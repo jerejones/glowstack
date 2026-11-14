@@ -1364,6 +1364,7 @@ export interface TryOnLook {
   brightness: number;
   lifetime: LifetimeSet | null;
   gone?: boolean;
+  sets: string[] | null;
 }
 
 export interface ShowDraftAct {

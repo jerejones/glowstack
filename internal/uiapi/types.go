@@ -1790,6 +1790,11 @@ type TryOnLook struct {
 	// Gone is set on an edit whose look is no longer on the house: it is
 	// not drawn, and Put on is refused until it is dropped.
 	Gone bool `json:"gone,omitempty"`
+	// Sets is, for an edit, the values (undo.go's value keys) the try-on
+	// sets on the look it changes, sorted; the rest follow the house. An
+	// edit that sets none changes nothing yet (the desk's panel starts one
+	// as it opens on a look that is on). Empty for a new look.
+	Sets []string `json:"sets"`
 }
 
 // Conflict is a look this screen changed that someone else then changed

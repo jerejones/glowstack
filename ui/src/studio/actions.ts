@@ -1,0 +1,28 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The studio's completed actions (decision 27): each is one press, never a
+// gesture's value, listed in tools/senders.ts's COMPLETED_ACTIONS by the
+// function it is in. The settings panel's changes go through the one
+// sender instead (useTryEdit.ts).
+
+import { act } from '../api/client.ts';
+import type { Outcome } from '../api/commands.ts';
+import { leave } from '../app/lock.ts';
+import { currentLocation, navigate } from '../app/router.ts';
+import { studio } from './state.ts';
+
+/** startTryOn starts trying a look on: a look in Looks pressed (or its Enter), or dropped on the house at a place. */
+export function startTryOn(look: string, place: string | null): Promise<Outcome> {
+  return act('tryon.start', { look, ...(place ? { place: { targets: [place], except: [] } } : {}) }).outcome;
+}
+
+/** discardTryOn drops everything waiting (app/lock.ts's leave): Discard's press, or Escape (keys.ts); off /try it goes back to the studio. */
+export function discardTryOn(): void {
+  studio.setHolding(false);
+  leave(() => {
+    const at = currentLocation().parts;
+    if (at.length === 1 && at[0] === 'try') navigate('', { replace: true });
+  });
+}

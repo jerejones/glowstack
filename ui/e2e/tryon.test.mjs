@@ -1086,7 +1086,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator(`[data-row-name="${second.id}"] button`).click();
       await page.waitForSelector(`[data-panel="settings"][data-subject="${second.id}"]`);
       assert.match(new URL(page.url()).pathname, new RegExp(`/look/${second.id}$`));
-      assert.equal(await waiting(), false, 'choosing a row starts nothing');
+      // Decision 27 (WP6's note for v2-wp8): opening the panel on a look that is on starts its edit, a completed
+      // action before any change, setting nothing (TryOnLook.sets; useTryEdit.ts startEdit). Nothing waits to be put
+      // on: no Put on, its row as it was, the house showing what is on (tryEdit.ts, untouched; stack.test.ts).
+      await page.waitForFunction((id) => { const l = (window.glowstack.mine()?.tryon?.looks ?? []).find((x) => x.edit === id && !x.gone); return l && (l.sets ?? []).length === 0; }, second.id);
+      assert.equal(await page.locator('[data-put-on]').count(), 0, 'choosing a row puts nothing in the way: no Put on');
+      assert.equal(await page.locator(`[data-row-name="${second.id}"]`).getByText('This screen only').count(), 0, 'its row as it was');
+      assert.equal(await page.locator('[data-house]').first().getAttribute('data-show'), 'house', 'the house shows what is on');
       const strip = page.locator('[data-panel="settings"] input[type=range]').first();
       await strip.focus();
       await page.keyboard.press(Number(await strip.inputValue()) > 10 ? 'ArrowLeft' : 'ArrowRight');
@@ -1096,7 +1102,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Enter once the change is answered: Put on shows its cap only then (a press before does nothing, M1).
       await page.locator('[data-put-on] [data-cap="enter"]').waitFor();
       await page.keyboard.press('Enter');
-      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+      // Put on: the house has it (the panel, still open on the row, starts a fresh edit that sets nothing).
+      await until(async () => (await layers())[1].params?.brightness !== stack[1].params?.brightness, 'Enter put the edit on');
       const after = await layers();
       assert.deepEqual(after.map((l) => l.id), stack.map((l) => l.id), 'it kept its place');
       assert.notEqual(after[1].params?.brightness, stack[1].params?.brightness, 'its brightness changed');
@@ -1107,12 +1114,15 @@ describe('the try-on', { concurrency: 16 }, () => {
       await undone;
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !/\/look\//.test(location.pathname));
+      // The row let go: the edit its panel started, setting nothing, is dropped (useTryEdit.ts dropEdit).
+      await page.waitForFunction((id) => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && !l.gone), second.id);
 
       // Review 1, S3: a setting open in the panel is in the address (subRoute.ts, its unit test): loaded straight, it
       // opens; closed (Enter on Back, then Escape), the address follows and the keyboard is back on its row.
       const settingAt = `/v2/look/${second.id}/setting?name=see-through`;
       await goto(page, `${gs.url}${settingAt}`, { waitUntil: 'load' });
       await live(page);
+      await page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && !l.gone), second.id); // the panel's edit, started as it opened
       await page.locator('[data-panel="settings"]').getByRole('heading', { name: 'See-through' }).waitFor();
       await page.waitForFunction(() => document.activeElement?.closest('[data-panel="settings"]') !== null);
       await page.keyboard.press('Enter'); // Back to the settings, where the editor put the keyboard
@@ -1126,6 +1136,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => document.activeElement?.closest('[data-setting="see-through"]') !== null);
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !/\/look\//.test(location.pathname));
+      await page.waitForFunction((id) => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && !l.gone), second.id);
 
       // A look dropped on the house is tried on at the place of the strip it was dropped on (placeFor is
       // stack.test.ts's; the pick is the renderer's, which only the browser has).

@@ -436,3 +436,30 @@ func TestATryOnSaysItsSeeThrough(t *testing.T) {
 		t.Errorf("the look on the house changed: %+v", h)
 	}
 }
+
+// WP8 after decision 27: an edit says what it sets on its look. Started with
+// nothing (the desk's panel opening on a look that is on), it sets nothing;
+// a change makes it set that value, and only that one.
+func TestATryOnEditSaysWhatItSets(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	under := r.push("shed", "#00ff00")
+	sc := r.screen("")
+	sc.do("tryon.start", "", map[string]any{"edit": under}).must(t)
+	m := sc.mineAt(0, "the edit", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 1 })
+	if s := m.TryOn.Looks[0].Sets; len(s) != 0 {
+		t.Errorf("an edit started with nothing sets %v", s)
+	}
+	it := m.TryOn.Looks[0]
+	sc.do("tryon.change", m.TryOn.Version, map[string]any{"item": it.Item, "settings": map[string]any{"brightness": 0.4}}).must(t)
+	m = sc.mineAt(0, "the edit changed", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks[0].Sets) > 0 })
+	if s := m.TryOn.Looks[0].Sets; len(s) != 1 {
+		t.Errorf("a brightness changed: sets %v, want that one value", s)
+	}
+	sc.do("tryon.clear", "", map[string]any{}).must(t)
+	sc.mineAt(0, "cleared", func(m *Mine) bool { return m.TryOn == nil })
+	sc.do("tryon.start", "", map[string]any{"pattern": "solid"}).must(t)
+	m = sc.mineAt(0, "a new look", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 1 })
+	if s := m.TryOn.Looks[0].Sets; s == nil || len(s) != 0 {
+		t.Errorf("a new look sets %v, want []", s)
+	}
+}

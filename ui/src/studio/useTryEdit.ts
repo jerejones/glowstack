@@ -6,40 +6,50 @@
 // design's "A drag is an edit, and at a desk an edit is tried on first"):
 //
 //   - The panel's look is either a look being tried on (a try-on item) or
-//     a look that is on (a chosen row). A change to a look that is on
-//     starts its edit in this screen's try-on (tryon.start, or tryon.add
-//     when something is already being tried on); every change after it
-//     changes that edit (tryon.change). Nothing reaches the house until
-//     Put on.
-//   - Changes go one at a time (editQueue.ts): the first starts the edit,
-//     the ones made meanwhile wait, merged, and change it. So a drag sends
-//     no faster than the server answers, and its last value always goes.
-//     (A try-on reaches no lights, so the phone's pacing for the house,
-//     paced.ts, is not needed here.) From the first change until every one
-//     is answered the try-on's changes are pending, so Put on waits.
-//   - Each change is tracked with the try-on's other changes
+//     a look that is on (a chosen row). Opening the panel on a look that is
+//     on starts its edit in this screen's try-on (startEdit: tryon.start,
+//     or tryon.add when something is already being tried on), a completed
+//     action, before any change (decision 27; WP6's note for v2-wp8: a
+//     setting's queue never starts it). Until a change is made the edit is
+//     untouched (tryEdit.ts) and the studio shows the row as it was; let
+//     go, the row's untouched edit is dropped (dropEdit). Nothing reaches
+//     the house until Put on.
+//   - Every setting's change is tryon.change of that item, through the one
+//     sender (api/sender.ts; tryEdit.ts guards it): a drag paced, its end
+//     sent once, an abandoned gesture's unsent steps retired, the panel's
+//     leaving retiring what was not sent. The place and the time are one
+//     press each (changeEdit).
+//   - Each command is tracked with the try-on's other changes
 //     (app/edits.ts), so Put on waits until every one is answered and
 //     then names the try-on's version as shown (decision 19). While a Put
-//     on is unanswered nothing is sent (app/lock.ts), and the control
-//     says why.
+//     on is unanswered nothing is sent (app/lock.ts): the change is the
+//     gesture's cancel, and the control says why.
 //   - It holds no copy of the values: a control shows its own gesture's
 //     value while it lasts and the server's otherwise (kit/useHeldValue).
 //     A change that was not done leaves its line at the control.
 
-import { useMemo, useRef, useState } from 'react';
-import { act } from '../api/client.ts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { act, pressAct } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
+import { createSender, type Values } from '../api/sender.ts';
 import { store } from '../api/store.ts';
 import type { HouseLook, TryOnLook } from '../api/types.gen.ts';
-import { refuse, says, track } from '../app/edits.ts';
-import { lockedFor } from '../app/lock.ts';
+import { says, track } from '../app/edits.ts';
+import { useLights } from '../app/LightsGate.tsx';
+import { lockedFor, useLock } from '../app/lock.ts';
 import { forget } from '../app/putting.ts';
 import { WORDS } from '../app/tryWords.ts';
-import { queue, type Change } from './editQueue.ts';
-import type { Phase } from '../kit/useHeldValue.ts';
+import type { Phase } from '../kit/gesture.ts';
+import { guarded, STARTING } from './tryEdit.ts';
 
 /** The look the panel shows: being tried on, or on the house (its edit not started yet). */
 export type Subject = { kind: 'item'; item: TryOnLook } | { kind: 'house'; look: HouseLook };
+
+/** A change of the place or the time: one press. */
+export interface Change {
+  place?: { targets: string[]; except: string[] };
+  lifetime?: { for?: string; until?: string };
+}
 
 /** itemFor is the try-on item that is the subject now, as the store holds it, or null when none is. */
 function itemFor(lookID: string | null, item: string | null): string | null {
@@ -49,95 +59,121 @@ function itemFor(lookID: string | null, item: string | null): string | null {
   return null;
 }
 
-/** send sends one change: to the item when there is one, else it starts the edit of the look that is on. */
-function send(lookID: string | null, item: string | null, c: Change): Promise<Outcome> {
-  const it = itemFor(lookID, item);
-  if (it) return act('tryon.change', { item: it, ...c }).outcome;
-  if (!lookID) return Promise.resolve({ kind: 'refused', code: 'gone', text: WORDS.tryOnGone } as Outcome);
+/** startEdit starts the edit of a look that is on, in this screen's try-on: a completed action as the panel opens on its row, never a control's change. */
+export function startEdit(lookID: string): Promise<Outcome> {
   const open = (store.getSnapshot().topics.mine?.tryon?.looks?.length ?? 0) > 0;
-  return act(open ? 'tryon.add' : 'tryon.start', { edit: lookID, ...c }).outcome;
+  if (open) return track('settings', act('tryon.add', { edit: lookID }).outcome);
+  return track('settings', act('tryon.start', { edit: lookID }).outcome);
+}
+
+/** dropEdit drops the untouched edit of a row let go (tryEdit.ts, untouched): a completed action, the row's own, never a control's. */
+export function dropEdit(item: string): void {
+  void act('tryon.drop', { item }).outcome;
+}
+
+/** changeEdit sets the try-on item's place or time: one press, a choice in the panel's list. */
+function changeEdit(item: string, c: Change): Promise<Outcome> {
+  return track('settings', act('tryon.change', { item, ...c }).outcome);
+}
+
+/** Lines: the line under a control whose change was not done, by what it was for ("blend+opacity", "brightness", "place", "time"). */
+export interface Lines {
+  errors: Record<string, string>;
+  /** Sets a key's line, or clears it (null). */
+  line(key: string, text: string | null): void;
+}
+
+/** useLines holds the panel's lines, written by its sender and by its presses alike. */
+export function useLines(): Lines {
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const line = useCallback(
+    (key: string, text: string | null) =>
+      setErrors((e) => {
+        const { [key]: _, ...rest } = e;
+        return text ? { ...rest, [key]: text } : rest;
+      }),
+    [],
+  );
+  return { errors, line };
+}
+
+const subjectIDs = (subject: Subject | null) => ({
+  lookID: subject?.kind === 'house' ? subject.look.id : subject?.kind === 'item' ? (subject.item.edit ?? null) : null,
+  item: subject?.kind === 'item' ? subject.item.item : null,
+});
+
+/**
+ * useEditSender is the panel's controls' one path (decision 27): every
+ * setting's change is tryon.change of the panel's item, through the one
+ * sender, guarded (tryEdit.ts). A gesture reaches this and nothing else.
+ */
+export function useEditSender(subject: Subject | null, line: Lines['line']): (values: Values, phase: Phase) => void {
+  const { lookID, item } = subjectIDs(subject);
+  // One sender for the panel's subject (a new subject, a new sender).
+  const sender = useMemo(
+    () =>
+      guarded(
+        createSender(
+          (values: Values) => {
+            const p = pressAct('tryon.change', { item: itemFor(lookID, item) ?? '', settings: values });
+            // Tracked with the try-on's other changes, so Put on waits for its answer (app/edits.ts).
+            return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track('settings', s.outcome) }; } };
+          },
+          { outcome: (key, _values, out) => line(key, says(out)) },
+        ),
+        {
+          item: () => itemFor(lookID, item),
+          locked: () => lockedFor(),
+          refused: (key, why) => line(key, why === STARTING ? why : WORDS.notChanged(why)),
+          sending: () => forget(),
+        },
+      ),
+    [lookID ?? item, line],
+  );
+  // The panel goes, or its subject changes: what of a gesture was not sent is retired; an end let go of still goes.
+  useEffect(() => () => sender.leave(), [sender]);
+  return sender.set;
+}
+
+/** shownOf is what the panel shows of its subject: the server's values and brightness (the try-on item's, or the look's on the house). */
+export function shownOf(subject: Subject): { values: Record<string, unknown>; brightness: number } {
+  return subject.kind === 'item' ? { values: subject.item.values ?? {}, brightness: subject.item.brightness } : { values: subject.look.values ?? {}, brightness: subject.look.brightness };
 }
 
 export interface TryEdit {
-  /** The values the panel shows: the server's (the try-on item's, or the look's on the house). */
-  values: Record<string, unknown>;
-  brightness: number;
-  /** The line for a change that did not take, by what it was for ("blend+opacity", "brightness", "place", "time"). */
-  errors: Record<string, string>;
-  /** Settings, as a control gives them: `end` true once when its gesture ends, 'cancel' when it is abandoned. */
-  set(values: Record<string, unknown>, end: Phase): void;
   /** The place or the time: one change, at once. */
-  change(c: Omit<Change, 'settings'>, key: 'place' | 'time'): void;
+  change(c: Change, key: 'place' | 'time'): void;
+  /** The edit of the look that is on is on its way: its controls wait (their reason). */
+  starting: string | null;
 }
 
-/** keyOf names a change by what it changes, as SettingsColumn's errors are named. */
-const keyOf = (values: Record<string, unknown>) => Object.keys(values).sort().join('+');
+/** useTryEdit is the panel's subject's presses: its edit's start as the panel opens on a look that is on, and its place and time. */
+export function useTryEdit(subject: Subject | null, line: Lines['line']): TryEdit {
+  const { lookID, item } = subjectIDs(subject);
+  const lights = useLights();
+  const lock = useLock();
 
-export function useTryEdit(subject: Subject | null): TryEdit {
-  const lookID = subject?.kind === 'house' ? subject.look.id : subject?.kind === 'item' ? (subject.item.edit ?? null) : null;
-  const item = subject?.kind === 'item' ? subject.item.item : null;
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  // One queue for the subject: its first change starts the edit, the rest change it.
-  const q = useMemo(
-    () =>
-      queue<Outcome>(
-        (c) => track('settings', send(lookID, item, c)),
-        (c, out) => {
-          const keys = [...(c.settings ? [keyOf(c.settings)] : []), ...(c.place ? ['place'] : []), ...(c.lifetime ? ['time'] : [])];
-          setErrors((e) => {
-            const next = { ...e };
-            for (const k of keys) {
-              const line = says(out);
-              if (line) next[k] = line;
-              else delete next[k];
-            }
-            return next;
-          });
-        },
-      ),
-    // A new subject is a new queue; the item of a subject's edit is found at each send.
-    [lookID ?? item],
-  );
-  // The value each gesture in progress last gave, by setting.
-  const last = useRef(new Map<string, string>());
+  // The edit's start: as the panel opens on a look that is on, once for it, when a change could be sent.
+  const started = useRef<string | null>(null);
+  const needsStart = subject?.kind === 'house' ? subject.look.id : null;
+  useEffect(() => {
+    if (needsStart === null) {
+      started.current = null;
+      return;
+    }
+    if (started.current === needsStart || !lights.live || lock !== null) return;
+    started.current = needsStart;
+    void startEdit(needsStart).then((out) => line('settings', says(out)));
+  }, [needsStart, lights.live, lock, line]);
 
-  const blocked = (key: string): boolean => {
+  const change = (c: Change, key: 'place' | 'time') => {
     const why = lockedFor();
-    if (!why) return false;
-    refuse('settings', WORDS.notChanged(why));
-    setErrors((e) => ({ ...e, [key]: WORDS.notChanged(why) }));
-    return true;
-  };
-
-  const set = (values: Record<string, unknown>, end: Phase) => {
-    if (!subject) return;
-    const key = keyOf(values);
-    if (end === 'cancel') {
-      // An abandoned gesture sends nothing more: what of it still waits is dropped.
-      last.current.delete(key);
-      q.forget(Object.keys(values));
-      return;
-    }
-    if (blocked(key)) return;
+    if (why) return line(key, WORDS.notChanged(why));
+    const it = itemFor(lookID, item);
+    if (!it) return line(key, STARTING);
     forget();
-    // A gesture's end that repeats the value it last gave is already on its way, or waiting: not sent twice.
-    const json = JSON.stringify(values);
-    if (end && last.current.get(key) === json) {
-      last.current.delete(key);
-      return;
-    }
-    if (end) last.current.delete(key);
-    else last.current.set(key, json);
-    q.push({ settings: values });
+    void changeEdit(it, c).then((out) => line(key, says(out)));
   };
 
-  const change = (c: Omit<Change, 'settings'>, key: 'place' | 'time') => {
-    if (!subject || blocked(key)) return;
-    forget();
-    q.push(c);
-  };
-
-  const values = subject?.kind === 'item' ? (subject.item.values ?? {}) : (subject?.look.values ?? {});
-  const brightness = subject?.kind === 'item' ? subject.item.brightness : (subject?.look.brightness ?? 1);
-  return { values, brightness, errors, set, change };
+  return { change, starting: subject?.kind === 'house' ? STARTING : null };
 }

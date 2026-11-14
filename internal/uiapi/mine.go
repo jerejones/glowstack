@@ -123,6 +123,15 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 			life := *it.life
 			tl.Lifetime = &life
 		}
+		tl.Sets = []string{}
+		if it.edit != "" {
+			for k, on := range it.set {
+				if on {
+					tl.Sets = append(tl.Sets, k)
+				}
+			}
+			slices.Sort(tl.Sets)
+		}
 		out.Looks = append(out.Looks, tl)
 	}
 	lights, edits, _, ok := u.tryOnLights(st)

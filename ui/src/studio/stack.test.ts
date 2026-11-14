@@ -89,8 +89,8 @@ test('rows: newest on top, covered by a newer look, hatched where not wired, a g
 test('a try-on: its new look on top under its own heading, an edit in place, and After you put it on', () => {
   const a = look('a', where(['eave'], [[0, 9]]), { covered: ['none', 'none', 'none', 'none', 'none'] });
   const b = look('b', where(['gate', 'rail'], [[20, 39]]), { covered: ['none', 'none', 'none', 'none', 'none'] });
-  const fresh: TryOnLook = { item: 'n1', name: 'New', look: 'new', pattern: 'solid', place: where(['everything'], [[0, 49]], 'Everything'), settings: {}, values: {}, pitch: 0.03, see_through: { mode: 'off', amount: 1, gaps: false }, brightness: 0.7, lifetime: null };
-  const edit: TryOnLook = { item: 'eb', edit: 'b', name: 'b', look: 'b', pattern: 'solid', place: where(['rail'], [[30, 39]]), settings: {}, values: {}, pitch: 0.03, see_through: { mode: 'off', amount: 1, gaps: false }, brightness: 0.3, lifetime: null };
+  const fresh: TryOnLook = { item: 'n1', name: 'New', look: 'new', pattern: 'solid', place: where(['everything'], [[0, 49]], 'Everything'), settings: {}, values: {}, pitch: 0.03, see_through: { mode: 'off', amount: 1, gaps: false }, brightness: 0.7, lifetime: null, sets: [] };
+  const edit: TryOnLook = { item: 'eb', edit: 'b', name: 'b', look: 'b', pattern: 'solid', place: where(['rail'], [[30, 39]]), settings: {}, values: {}, pitch: 0.03, see_through: { mode: 'off', amount: 1, gaps: false }, brightness: 0.3, lifetime: null, sets: ['brightness'] };
   const tryon: TryOn = { version: '1', looks: [fresh, edit], dark: [], also: [], over: [] };
   const m = model({ site, house: [a, b], tryon, now: 0 });
   assert.equal(m.trying, true);
@@ -107,8 +107,8 @@ test('a try-on: its new look on top under its own heading, an edit in place, and
 
 test('review 1, M3: a try-on is see-through as the server reads it, never as the look on the house it changes', () => {
   const a = look('a', where(['eave'], [[0, 9]]), { covered: ['none', 'none', 'none', 'none', 'none'] });
-  const sparkle: TryOnLook = { item: 'n1', name: 'Sparkle', look: '', pattern: 'sparkle', place: where(['eave'], [[0, 9]]), settings: {}, values: { blend: 'over', opacity: 1 }, pitch: 0.03, see_through: { mode: 'mixes', amount: 1, gaps: true }, brightness: 1, lifetime: null };
-  const edit: TryOnLook = { ...sparkle, item: 'ea', edit: 'a', name: 'a', pattern: 'solid', see_through: { mode: 'adds', amount: 1, gaps: false } };
+  const sparkle: TryOnLook = { item: 'n1', name: 'Sparkle', look: '', pattern: 'sparkle', place: where(['eave'], [[0, 9]]), settings: {}, values: { blend: 'over', opacity: 1 }, pitch: 0.03, see_through: { mode: 'mixes', amount: 1, gaps: true }, brightness: 1, lifetime: null, sets: [] };
+  const edit: TryOnLook = { ...sparkle, item: 'ea', edit: 'a', name: 'a', pattern: 'solid', see_through: { mode: 'adds', amount: 1, gaps: false }, sets: ['blend'] };
   const m = model({ site, house: [a], tryon: { version: '1', looks: [sparkle, edit], dark: [], also: [], over: [] }, now: 0 });
   assert.equal(m.rows[0]?.sheer, true, 'a sparkle over what is under it, whose values alone (over, full) read as covering');
   assert.equal(m.rows[1]?.sheer, true, 'the edit adds, though the look on the house covers');
@@ -150,4 +150,15 @@ test('a look dropped on a strip goes on the smallest named place that holds the 
   assert.equal(placeFor({ strips }, 1), 'ridge', 'no ladder: the strip\'s own place');
   assert.equal(placeFor({ strips }, null), null, 'dropped on no strip');
   assert.equal(placeFor({ strips }, 9), null, 'no such strip');
+});
+
+test('an edit the panel started and nothing changed is not waiting: its row is as it was (tryEdit.ts, untouched)', () => {
+  const a = look('a', where(['eave'], [[0, 9]]), { covered: ['none', 'none', 'none', 'none', 'none'] });
+  const started: TryOnLook = { item: 'ea', edit: 'a', name: 'a', look: 'a', pattern: 'solid', place: where(['eave'], [[0, 9]]), settings: {}, values: {}, pitch: 0.03, see_through: null, brightness: 0.6, lifetime: null, sets: [] };
+  const m = model({ site, house: [a], tryon: { version: '1', looks: [started], dark: [], also: [], over: [] }, now: 0 });
+  assert.equal(m.trying, false, 'nothing waits to be put on');
+  assert.equal(m.rows[0]?.edit, null, 'the row as it was, not an edit in place');
+  const changed = model({ site, house: [a], tryon: { version: '1', looks: [{ ...started, sets: ['brightness'], brightness: 0.3 }], dark: [], also: [], over: [] }, now: 0 });
+  assert.equal(changed.trying, true);
+  assert.equal(changed.rows[0]?.edit?.item, 'ea', 'once it sets something, an edit in place');
 });

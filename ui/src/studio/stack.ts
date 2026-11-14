@@ -37,6 +37,7 @@
 import type { Column, HouseLook, Site, StripState, TryOn, TryOnLook, Where } from '../api/types.gen.ts';
 import { placeLine } from '../app/placeLine.ts';
 import { rowOf } from '../kit/seeThrough.ts';
+import { changing } from './tryEdit.ts';
 
 /** A column of the stack: a place, under its zone. */
 export interface Col {
@@ -235,7 +236,8 @@ const pictureOf = (look: string, pattern: string): Picture => (look ? { look } :
 export function model(i: Inputs): Model {
   const { cols, zones } = columnsOf(i.site, i.strips);
   const ranges = columnRanges(i.site);
-  const tryLooks = (i.tryon?.looks ?? []).filter((l) => !l.gone);
+  // What waits to be put on: an untouched edit (the panel's start, nothing changed) is its row as it was (tryEdit.ts).
+  const tryLooks = changing(i.tryon?.looks, i.house);
   const trying = tryLooks.length > 0;
   const edits = new Map(tryLooks.filter((l) => l.edit).map((l) => [l.edit as string, l]));
 

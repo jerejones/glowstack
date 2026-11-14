@@ -47,11 +47,13 @@ import type { Reading } from '../kit/seeThrough.ts';
 import { clock } from '../words.ts';
 import { enterHint, putOnReady, type Context } from './keys.ts';
 import { studio, useStudio } from './state.ts';
-import { useTryEdit, type Subject } from './useTryEdit.ts';
+import { changing } from './tryEdit.ts';
+import { shownOf, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
 import styles from './Panel.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+import { discardTryOn } from './actions.ts';
 
 export interface PanelProps {
   subject: Subject;
@@ -63,8 +65,6 @@ export interface PanelProps {
   context: Omit<Context, 'holding'>;
   /** Put on's key was pressed while it could not be: nothing was put on (review 1, M1). */
   notDone: boolean;
-  /** Drop what is waiting. */
-  onDiscard: () => void;
   /** Let go of the chosen row. */
   onClose: () => void;
   /** Put on's button, so a pointer that starts a try-on can give it the keyboard. */
@@ -85,11 +85,18 @@ function Sub({ title, onBack, children }: { title: string; onBack: () => void; c
   );
 }
 
-export function Panel({ subject, site, tryon, onHouse, context, notDone, onDiscard, onClose, putOnRef }: PanelProps) {
-  const edit = useTryEdit(subject);
+export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef }: PanelProps) {
+  // Three parts, so a control's gesture reaches only the one sender (decision 27): the lines, the subject's
+  // edit (its start, its place and time, its values), and the controls' path.
+  const lines = useLines();
+  const edit = useTryEdit(subject, lines.line);
+  const set = useEditSender(subject, lines.line);
+  const shown = shownOf(subject);
   const put = usePutting();
   const edits = useEdits();
   const lock = useLock();
+  // A control waits, saying why, while a Put on is unanswered (the lock) or the edit of a look that is on is starting.
+  const controlsWait = lock ?? edit.starting;
   const house = useTopic('house');
   const server = useTopic('server');
   const st = useStudio();
@@ -101,7 +108,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
   const schema = [...(pattern?.settings ?? []), ...(site.common_settings ?? [])];
   const perMeter = look.pitch ? 1 / look.pitch : null;
   const isEdit = subject.kind === 'house' || Boolean(subject.item.edit);
-  const waiting = (tryon?.looks?.length ?? 0) > 0;
+  // What waits to be put on (tryEdit.ts, changing): an edit the panel started and nothing changed yet does not.
+  const waiting = changing(tryon?.looks, house?.looks).length > 0;
   const where = placeLine(look.place, { places: site.places });
   const underneath = (() => {
     const list = house?.looks ?? [];
@@ -163,7 +171,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
           rows={choices}
           value={now}
           changesLights
-          disabled={lock}
+          disabled={controlsWait}
           onChange={(id) => {
             edit.change({ place: { targets: [id], except: [] } }, 'place');
             close();
@@ -179,7 +187,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
           rows={TIMES.map((t) => ({ id: t.key, name: t.label }))}
           value={timeKey(subject.kind === 'item' ? subject.item.lifetime : null) ?? ''}
           changesLights
-          disabled={lock}
+          disabled={controlsWait}
           onChange={(k) => {
             const t = TIMES.find((x) => x.key === k);
             edit.change({ lifetime: (t?.lifetime ?? {}) as { for?: string; until?: string } }, 'time');
@@ -194,19 +202,19 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
       <Sub title={sub.band !== null ? 'Color' : row.label} onBack={() => (sub.band !== null ? studio.open({ ...sub, band: null }) : close())}>
         <SettingEditor
           row={row}
-          values={edit.values}
+          values={shown.values}
           schema={schema}
           perMeter={perMeter}
           palettes={site.palettes ?? []}
           travels={site.travels ?? []}
           reading={reading}
           band={sub.band}
-          set={edit.set}
+          set={set}
           onRecolor={(i) => studio.open({ kind: 'setting', key: row.key, band: i })}
         />
-        {errorFor(edit.errors, row) && (
+        {errorFor(lines.errors, row) && (
           <p className={cx(text.m, styles.error)} role="alert">
-            {errorFor(edit.errors, row)}
+            {errorFor(lines.errors, row)}
           </p>
         )}
       </Sub>
@@ -225,22 +233,22 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
             <span className={styles.lookWords}>{look.name}</span>
           </span>
           <span className={cx(text.b, styles.word)}>{WORDS.sOn}</span>
-          <Token changesLights disabled={lock} reasonElsewhere onPress={() => studio.open({ kind: 'place' })}>
+          <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'place' })}>
             <span data-part="place">{where}</span>
           </Token>
           {!isEdit && (
             <>
               <span className={cx(text.b, styles.word)}>{WORDS.sFor}</span>
-              <Token changesLights disabled={lock} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
+              <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
                 <span data-part="time">{timeWords(subject.kind === 'item' ? subject.item.lifetime : null, clock)}</span>
               </Token>
             </>
           )}
-          {subject.kind === 'house' && !waiting && <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />}
+          {isEdit && !waiting && <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />}
         </div>
-        {(edit.errors.place || edit.errors.time) && (
+        {(lines.errors.place || lines.errors.time) && (
           <p className={cx(text.m, styles.error)} role="alert">
-            {edit.errors.place ?? edit.errors.time}
+            {lines.errors.place ?? lines.errors.time}
           </p>
         )}
 
@@ -265,12 +273,12 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
           <>
             {cannot && <p className={cx(text.m, styles.line, styles.cannot)}>{cannot}</p>}
             <div className={styles.group}>
-              <HeldValue server={Math.round(edit.brightness * 100)} send={(v: number, phase: Phase) => edit.set({ brightness: v / 100 }, phase)}>
-                {(h) => <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={h.value} colors={colors} changesLights disabled={lock} onChange={h.move} onChangeEnd={h.end} />}
+              <HeldValue server={Math.round(shown.brightness * 100)} send={(v: number, phase: Phase) => set({ brightness: v / 100 }, phase)}>
+                {(h) => <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={h.value} colors={colors} changesLights disabled={controlsWait} onChange={h.move} onChangeEnd={h.end} onChangeCancel={h.cancel} />}
               </HeldValue>
-              {edit.errors.brightness && (
+              {lines.errors.brightness && (
                 <p className={cx(text.m, styles.error)} role="alert">
-                  {edit.errors.brightness}
+                  {lines.errors.brightness}
                 </p>
               )}
             </div>
@@ -280,8 +288,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
               <div className={styles.settings}>
               <SettingsColumn
                 sections={secs}
-                values={edit.values}
-                errors={edit.errors}
+                values={shown.values}
+                errors={lines.errors}
                 schema={schema}
                 perMeter={perMeter}
                 palettes={site.palettes ?? []}
@@ -289,8 +297,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
                 reading={reading}
                 underneath={underneath}
                 changesLights
-                disabled={lock}
-                onSet={edit.set}
+                disabled={controlsWait}
+                onSet={set}
                 onOpen={(row) => studio.open({ kind: 'setting', key: row.key, band: null })}
               />
               </div>
@@ -300,7 +308,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
       </div>
 
       <div className={styles.foot}>
-        {!waiting && subject.kind === 'house' ? (
+        {!waiting ? (
           <p className={cx(text.m, styles.line)}>{WORDS.triedFirst}</p>
         ) : (
           <>
@@ -354,7 +362,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
             )}
             <div className={styles.buttons}>
               <span className={styles.discard}>
-                <Button tone="quiet" size="md" disabled={main.busy ? WORDS.waitForIt : null} reasonElsewhere onPress={onDiscard}>
+                <Button tone="quiet" size="md" disabled={main.busy ? WORDS.waitForIt : null} reasonElsewhere onPress={discardTryOn}>
                   {WORDS.discard}
                 </Button>
               </span>

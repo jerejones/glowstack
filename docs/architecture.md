@@ -2821,17 +2821,30 @@ Numbered by slice, so slices built side by side never collide.
   Undo (`UndoButton.tsx`, which the studio's Ctrl Z presses) and one
   setting's editor (`SettingEditor.tsx`, the phone's setting screen and
   the studio's panel). The shells differ; the meaning does not.
-- **WP8.3. At a desk an edit is tried on first** (`studio/useTryEdit.ts`).
-  The panel's look is the chosen row's (`/look/{id}`) or the newest look
-  tried on. A change to a look that is on starts its edit in this
-  screen's try-on (`tryon.start`, or `tryon.add` when something is
-  already tried on) and every later change changes that edit; changes go
-  one at a time, merged while one is in flight (`studio/editQueue.ts`),
-  and are tracked with the try-on's other changes, so Put on waits for
-  them and then names the try-on's version (decision 19). Nothing in the
-  panel reaches the house but Put on and the amber line's raise. The
-  server says a try-on's `values` and `pitch` as it says a look's on the
-  house, so the panel shows every setting.
+- **WP8.3. At a desk an edit is tried on first, on the one sender**
+  (`studio/useTryEdit.ts`, `studio/tryEdit.ts`; decision 27). The
+  panel's look is the chosen row's (`/look/{id}`) or the newest look
+  tried on. Opening the panel on a look that is on starts its edit in
+  this screen's try-on (`startEdit`: `tryon.start`, or `tryon.add` when
+  something is already tried on), a completed action before any change:
+  a setting's queue never starts it. Until a change is made the edit sets
+  nothing on its look (the server's `TryOnLook.sets`; the rest of it
+  follows the house), so it is untouched: nothing waits to be put on,
+  the row is drawn as it was, and letting the row go drops it
+  (`dropEdit`). Every setting's change is `tryon.change` of the item
+  through the one sender (`api/sender.ts`): one queue per setting, paced
+  while dragged, its end sent once, an abandoned gesture's unsent steps
+  retired, the panel's leaving retiring what was not sent while an end
+  let go of still goes. A change the panel cannot send (a Put on
+  unanswered, or the edit not there yet) is the gesture's cancel, and
+  its control says why (`guarded`). Each command is tracked with the
+  try-on's other changes, so Put on waits for them and then names the
+  try-on's version (decision 19); M1's rule is unchanged. The place and
+  the time are one press each (`changeEdit`); Discard and a look pressed
+  or dropped are `studio/actions.ts`'s. Nothing in the panel reaches the
+  house but Put on and the amber line's raise. The server says a
+  try-on's `values`, `pitch` and `see_through` as it says a look's on
+  the house, so the panel shows every setting.
 - **WP8.4. Keys: one dispatcher, one table** (`studio/keys.ts`,
   `studio/useKeys.ts`; the build's decisions, section 4). Enter puts on
   what is waiting only where it has no other job (a slider, the house,

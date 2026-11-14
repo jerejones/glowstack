@@ -23,7 +23,9 @@
 //     waiting; otherwise the newest look being tried on.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { act } from '../api/client.ts';
+import { discardTryOn, startTryOn } from './actions.ts';
+import { changing, untouched } from './tryEdit.ts';
+import { dropEdit } from './useTryEdit.ts';
 import { useMine } from '../api/mine.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -93,7 +95,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
     return () => clearInterval(t);
   }, []);
 
-  const items = (shown?.looks ?? []).filter((l) => !l.gone);
+  // What waits to be put on: the try-on less an edit the panel started and nothing has changed yet (tryEdit.ts).
+  const items = changing(shown?.looks, house?.looks);
   const waiting = items.length > 0;
   const chosenID = ROW_ROUTES.has(match.route.name) ? (match.params.look ?? null) : null;
   const chosen = chosenID ? (house?.looks?.find((l) => l.id === chosenID) ?? null) : null;
@@ -101,7 +104,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const gone = chosenID !== null && house !== undefined && chosen === null;
   let subject: Subject | null = null;
   if (chosen) {
-    const e = items.find((l) => l.edit === chosen.id);
+    // Its edit, untouched or not: the panel's started it as the row opened (useTryEdit.ts).
+    const e = (shown?.looks ?? []).find((l) => l.edit === chosen.id && !l.gone);
     subject = e ? { kind: 'item', item: e } : { kind: 'house', look: chosen };
   } else if (waiting) {
     subject = { kind: 'item', item: items.find((l) => !l.edit) ?? (items[items.length - 1] as (typeof items)[number]) };
@@ -130,6 +134,16 @@ export default function Studio({ match, title }: { match: Match; title: string }
     const to = base ? pathOfSub(now, base) : null;
     if (to !== null && hrefFor(to) !== location.href.split('#')[0]) navigate(to);
   }, [st.sub]);
+  // A row let go: the edit its panel started and nothing changed is dropped (a completed action, the row's own).
+  const wasChosen = useRef<string | null>(null);
+  useEffect(() => {
+    const was = wasChosen.current;
+    wasChosen.current = chosenID;
+    if (!was || was === chosenID) return;
+    const it = shown?.looks?.find((l) => l.edit === was && !l.gone);
+    if (it && untouched(it)) dropEdit(it.item);
+  }, [chosenID]);
+
   // A setting open in the panel belongs to its look: another look, and it closes (unless the address opens one).
   const subjectKey = subject?.kind === 'item' ? subject.item.item : (subject?.look.id ?? null);
   useEffect(() => {
@@ -158,7 +172,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
       clearEdits();
       setStartError(null);
       wantPutOn.current = pointer;
-      void act('tryon.start', { look: look.id, ...(place ? { place: { targets: [place], except: [] } } : {}) }).outcome.then((out) => {
+      void startTryOn(look.id, place).then((out) => {
         if (out.kind === 'refused') setStartError(out.fix ? `${out.text} ${out.fix}` : out.text);
         else if (out.kind !== 'done') setStartError(WORDS.tryOnNotStarted);
         if (out.kind === 'done' && (match.route.name !== 'try' || match.query.setting)) navigate(pathTo('try'));
@@ -177,12 +191,6 @@ export default function Studio({ match, title }: { match: Match; title: string }
   }, []);
   const onTryLook = useCallback((l: LibraryLook) => onTry(l), [onTry]);
 
-  const discard = useCallback(() => {
-    studio.setHolding(false);
-    leave(() => {
-      if (match.route.name === 'try') navigate('', { replace: true });
-    });
-  }, [match.route.name]);
 
   useKeys(context, {
     putOn: () => {
@@ -191,7 +199,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
     // Nothing is done and nothing kept: said only where the key had said it would put on (its cap was showing).
     notNow: () => setNotDone(document.querySelector('[data-put-on] [data-cap="enter"]') !== null),
     undo: () => void pressUndo(),
-    discard,
+    discard: discardTryOn,
     closeSub: () => studio.open(null),
     unchoose: () => navigate(''),
   });
@@ -267,7 +275,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         </div>
         {panelOpen && subject && site && (
           <div className={styles.right}>
-            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onDiscard={discard} onClose={() => navigate('')} putOnRef={putOnRef} />
+            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate('')} putOnRef={putOnRef} />
           </div>
         )}
       </div>
