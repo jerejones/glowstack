@@ -247,6 +247,17 @@ const TABLE: [string, string][] = [
   ['lanterns on the lane on the shed', 'put Lanterns on the lane on Shed'],
   ['lanterns on porch', 'ask: Which lanterns? Lanterns drifting past the far cart gate | Lanterns on the lane'],
   ['lanterns drifting past the far cart gate cinder walk', 'red: One look at a time: Lanterns drifting past the far cart gate or Cinder walk.'],
+  // Review 1, S3: a sign before a number is the number's, at the lexical boundary; a time is more than nothing.
+  ['dim house to -40%', 'red: A level is 0 to 100%.'],
+  ['dim house to -40', 'red: A level is 0 to 100%.'],
+  ['hearth at -10%', 'red: A level is 0 to 100%.'],
+  ['hearth for -10 min', 'red: How long? A time is more than 0, like 10 min.'],
+  ['hearth -10min', 'red: How long? A time is more than 0, like 10 min.'],
+  ['hearth for 0 min', 'red: How long? A time is more than 0, like 10 min.'],
+  ['dim house to 0%', 'dim Everything to 0%'],
+  ['hearth at 100%', 'put Hearth glow on Everything (everything) at 100%'],
+  ['hearth at 100.5%', 'red: A level is 0 to 100%.'],
+  ['hearth on gate-2', 'put Hearth glow on Gate 2'],
   // With faults in two places, the first by position.
   ['purpel hearth at 150%', 'red: No look or place starts with “purpel”.'],
 ];

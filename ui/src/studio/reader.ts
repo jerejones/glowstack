@@ -160,9 +160,12 @@ function words(text: string, pins: readonly Pin[]): Tok[] {
       const core = /^[^\p{L}\p{N}]*(.*?)[^\p{L}\p{N}%]*$/u.exec(raw)?.[1] ?? raw;
       const lead = raw.indexOf(core);
       const s = at + Math.max(0, lead);
+      // A minus sign right before a number is kept with it, so a value below zero is refused, not read as its
+      // size (review 1, S3). Other punctuation around words still goes.
+      const sign = lead > 0 && /[-−]/.test(raw[lead - 1] as string) && /^\d/.test(core) ? -1 : 1;
       const lvl = /^(\d+(?:\.\d+)?)%$/.exec(core);
       if (lvl) {
-        out.push({ kind: 'level', w: core, start: s, end: s + core.length, n: Number(lvl[1]) });
+        out.push({ kind: 'level', w: sign < 0 ? `-${core}` : core, start: sign < 0 ? s - 1 : s, end: s + core.length, n: sign * Number(lvl[1]) });
         continue;
       }
       const clock = /^(\d{1,2}):(\d{2})(am|pm)?$/.exec(core);
@@ -171,17 +174,22 @@ function words(text: string, pins: readonly Pin[]): Tok[] {
         continue;
       }
       const wre = /[\p{L}\p{N}]+/gu;
+      let first = true;
       for (let x = wre.exec(raw); x; x = wre.exec(raw)) {
         const w = x[0];
         const ws = at + x.index;
         const t: Tok = { kind: 'word', w, start: ws, end: ws + w.length };
         const glued = /^(\d+)([a-z]+)$/.exec(w);
+        const signed = first && sign < 0 ? -1 : 1;
+        first = false;
         if (/^\d+$/.test(w)) {
           t.kind = 'num';
-          t.n = Number(w);
+          t.n = signed * Number(w);
+          if (signed < 0) t.start -= 1;
         } else if (glued && UNITS[glued[2] as string]) {
           t.kind = 'span';
-          t.n = Number(glued[1]);
+          t.n = signed * Number(glued[1]);
+          if (signed < 0) t.start -= 1;
           t.unit = UNITS[glued[2] as string] as 'min' | 'h';
         } else if (glued && (glued[2] === 'am' || glued[2] === 'pm')) {
           t.kind = 'clock';
@@ -343,6 +351,8 @@ export function read(text: string, names: Names, pins: readonly Pin[] = []): Res
   const gone = new Set<Tok>();
   const setTime = (t: Time, at: Tok, end: Tok) => {
     if (time) fault({ start: at.start, end: end.end }, 'One time at a time.');
+    // As the server refuses it: a time is more than nothing.
+    else if ('for' in t && !(t.for > 0)) fault({ start: at.start, end: end.end }, 'How long? A time is more than 0, like 10 min.');
     else time = t;
   };
   const setLevel = (n: number, at: Tok, end: Tok) => {
