@@ -33,6 +33,11 @@
   outline: none;
 }
 
+/* The menu's lines' keys are the kit's (Overlays.tsx, Menu: K2f): a wrapper that draws nothing. */
+.lines {
+  display: contents;
+}
+
 .menu {
   display: flex;
   flex-direction: column;

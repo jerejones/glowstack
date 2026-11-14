@@ -1763,7 +1763,11 @@ Numbered by slice, so slices built side by side never collide.
   `/kit`. Nothing builds a second sheet. The other things that open over
   a screen are `kit/Overlays.tsx`: a menu (React Aria's `MenuTrigger`;
   an action that cannot be done is disabled with its reason as its
-  second line), a tip on pointer-over and focus, the confirmation that
+  second line; K2f: Enter's or Space's first down on one of its lines is
+  the kit's, run there for that key's own gesture, `useGated`'s `keyed`,
+  on the line it went down on, and stopped before the line's own handler,
+  so React Aria's click on itself is never made and a script's click,
+  during a key or after it, stays refused), a tip on pointer-over and focus, the confirmation that
   asks first (a modal; Escape is the way out) and a task screen's top.
   Each draws inside a `GateRegion`, so it goes stale with the screen.
 
