@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { listRoutes } from '../tools/routes.ts';
-import { busy, chrome, commandAnswer, glowctlBin, playwright, startGlowstack, goto, within } from './harness.mjs';
+import { busy, chrome, commandAnswer, glowctlBin, livePage, paused, playwright, startGlowstack, goto, within } from './harness.mjs';
 import { appExpect } from './sweep/app.mjs';
 import { NO_BOOT, findings, report, sweep } from './sweep/sweep.mjs';
 
@@ -59,8 +59,8 @@ test('on a dark house, the try-on routes pass the sweep, the amber line with eve
 });
 
 // A button's change of state is instant, fill and words together (kit/Button.module.css): forced, on a dark house at
-// 390 px, the try-on's seed answer held (Put on and Raise drawn disabled) and then let go. Every frame from the hold
-// through 600 ms after both are enabled again, each control's words read against its own fill: never under 4.5 to 1
+// 390 px, the try-on's seed answer held (Put on and Raise drawn disabled) and then let go, inside a live paused. Read from the hold
+// back to back through 600 ms after both are enabled again, each control's words against its own fill: never under 4.5 to 1
 // (with the fill fading under words that did not, the worst frame read 1.00 to 1). Then, at a desk, pointer-over still
 // eases in and out (review of FX1b, S2): the fill's own transition is gone, the overlay's is its opacity, and a frame
 // after the pointer leaves the overlay is part-way out, not gone at once.
@@ -75,43 +75,51 @@ test("a held try-on's Put on and Raise read on their fill at every frame as the 
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'no-preference' });
     try {
       const page = await ctx.newPage();
-      const held = await commandAnswer(page, 'tryon.start', { hold: true });
-      await goto(page, gs.url + route, { waitUntil: 'load' });
-      await held.arrived;
-      const disabled = (name) => page.getByRole('button', { name }).first().and(page.locator('[data-disabled]'));
-      await within(page, 'Put on and Raise drawn disabled while the seed is held', Promise.all([disabled(/^Put (all \d+ )?on/).waitFor({ timeout: 0 }), disabled(/^Raise/).waitFor({ timeout: 0 })]));
-      // The recorder, in the page, every frame: each control's state, and its words against its fill as computed then.
-      await page.evaluate(() => {
+      // Tonight first, live; then the try-on opened by the app's own navigation, its seed's answer held, inside a live
+      // paused (the confirm timer cannot settle it there; harness.mjs) and let go there.
+      await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+      await within(page, 'Tonight live', page.waitForFunction(livePage, null, { timeout: 0 }));
+      // Each read, in the page: both controls' state and words against their own fill as computed now. Read back to
+      // back from here, on real time (CSS transitions run on it whatever the page's clock), so a fade is caught.
+      const sample = () => page.evaluate(() => {
         const lum = (c) => {
           const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
           return 0.2126 * r + 0.7152 * g + 0.0722 * b;
         };
         const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-        const rec = { frames: 0, worst: {}, states: {}, done: false };
-        window.__buttonRead = rec;
-        let enabledAt = null;
-        const frame = () => {
-          rec.frames++;
-          const controls = [...document.querySelectorAll('button')].filter((b) => /^(Raise|Put )/.test(b.textContent.trim()));
-          for (const b of controls) {
-            const k = b.textContent.trim().split(' ')[0];
-            const c = getComputedStyle(b);
-            const r = ratio(c.backgroundColor, getComputedStyle(b.querySelector('span') ?? b).color);
-            const st = b.hasAttribute('data-disabled') ? 'disabled' : 'enabled';
-            rec.states[k] = [...new Set([...(rec.states[k] ?? []), st])];
-            if (!(k in rec.worst) || r < rec.worst[k].ratio) rec.worst[k] = { ratio: Math.round(r * 100) / 100, state: st, bg: c.backgroundColor };
-          }
-          const allOn = controls.length >= 2 && controls.every((b) => !b.hasAttribute('data-disabled'));
-          if (allOn && enabledAt === null) enabledAt = performance.now();
-          if (enabledAt !== null && performance.now() - enabledAt > 600) rec.done = true;
-          else requestAnimationFrame(frame);
-        };
-        requestAnimationFrame(frame);
+        return [...document.querySelectorAll('button')].filter((b) => /^(Raise|Put )/.test(b.textContent.trim())).map((b) => {
+          const c = getComputedStyle(b);
+          return { k: b.textContent.trim().split(' ')[0], st: b.hasAttribute('data-disabled') ? 'disabled' : 'enabled', bg: c.backgroundColor, ratio: Math.round(ratio(c.backgroundColor, getComputedStyle(b.querySelector('span') ?? b).color) * 100) / 100 };
+        });
       });
-      await held.release();
-      await within(page, 'the recorder through 600 ms after both are enabled', page.waitForFunction(() => window.__buttonRead?.done, null, { timeout: 0 }));
-      const read = await page.evaluate(() => window.__buttonRead);
-      console.log('every frame, worst words-on-fill:', JSON.stringify(read));
+      const read = { samples: 0, worst: {}, states: {} };
+      const take = (rows) => {
+        read.samples++;
+        for (const r of rows) {
+          read.states[r.k] = [...new Set([...(read.states[r.k] ?? []), r.st])];
+          if (!(r.k in read.worst) || r.ratio < read.worst[r.k].ratio) read.worst[r.k] = r;
+        }
+        return rows;
+      };
+      const held = await commandAnswer(page, 'tryon.start', { hold: true });
+      await paused(page, async () => {
+        await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, route);
+        await held.arrived;
+        const disabled = (name) => page.getByRole('button', { name }).first().and(page.locator('[data-disabled]'));
+        await within(page, 'Put on and Raise drawn disabled while the seed is held', Promise.all([disabled(/^Put (all \d+ )?on/).waitFor({ timeout: 0 }), disabled(/^Raise/).waitFor({ timeout: 0 })]));
+        take(await sample());
+        await held.release();
+        // Back to back until both are enabled and 600 ms more have passed, bounded and named.
+        await within(page, 'Put on and Raise read until 600 ms after both are enabled', (async () => {
+          let on = null;
+          for (;;) {
+            const rows = take(await sample());
+            if (on === null && rows.length >= 2 && rows.every((r) => r.st === 'enabled')) on = Date.now();
+            if (on !== null && Date.now() - on > 600) return;
+          }
+        })());
+      }, { live: true });
+      console.log('every read, worst words-on-fill:', JSON.stringify(read));
       assert.deepEqual([read.states.Put?.sort(), read.states.Raise?.sort()], [['disabled', 'enabled'], ['disabled', 'enabled']], 'both read held and released');
       for (const k of ['Put', 'Raise']) assert.ok(read.worst[k].ratio >= 4.5, `${k}'s words read on its fill at every frame: worst ${JSON.stringify(read.worst[k])}`);
     } finally {
