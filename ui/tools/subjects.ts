@@ -216,7 +216,7 @@ function spreadObjects(t: Tree, e: Node | undefined): Node[] | null {
  * const's), and one it cannot read may not come after a destination (it could overwrite it) nor be where the only
  * destination would come from.
  */
-function destinationsFromSubject(t: Tree, call: Node, command: string, names: ReadonlySet<string>): boolean {
+function destinationsFromSubject(t: Tree, call: Node, command: string, names: Subjects): boolean {
   const keys = DESTINATIONS[command];
   if (!keys) return uses(t, call, names) || list(call, 'arguments').flatMap((a) => objectsOf(a)).some((o) => carriesProven(t, o, names));
   const c = calleeOf(call);
@@ -267,13 +267,13 @@ function destinationsFromSubject(t: Tree, call: Node, command: string, names: Re
  * subject name (a shorthand's too), a member of one (open.id), or a choice whose two branches both are. A call, a
  * choice with another value in it, or anything else is not proven, whatever it uses.
  */
-function usesValue(t: Tree, e: Node, names: ReadonlySet<string>): boolean {
+function usesValue(t: Tree, e: Node, names: Subjects): boolean {
   const x = unwrap(e);
   if (!x) return false;
-  if (x.kind === K.Identifier) return names.has(idText(x) ?? '');
+  if (x.kind === K.Identifier) return isSubject(t, x, names);
   if (x.kind === K.PropertyAccessExpression) {
     const base = unwrap(field(x, 'expression'));
-    return base?.kind === K.Identifier && names.has(idText(base) ?? '');
+    return base?.kind === K.Identifier && isSubject(t, base, names);
   }
   if (x.kind === K.ConditionalExpression) return usesValue(t, field(x, 'whenTrue')!, names) && usesValue(t, field(x, 'whenFalse')!, names);
   // A template whose every part is the subject's (`e${open.id}`): a function of the subject alone. One with another
@@ -288,10 +288,10 @@ function usesValue(t: Tree, e: Node, names: ReadonlySet<string>): boolean {
 }
 
 /** carriesProven: whether an object a command carries (or reads through a spread) has a property whose value is proven. */
-function carriesProven(t: Tree, o: Node, names: ReadonlySet<string>): boolean {
+function carriesProven(t: Tree, o: Node, names: Subjects): boolean {
   return list(o, 'properties').some((p) => {
     if (p.kind === K.SpreadAssignment) return (spreadObjects(t, field(p, 'expression')) ?? []).some((io) => carriesProven(t, io, names));
-    if (p.kind === K.ShorthandPropertyAssignment) return names.has(idText(field(p, 'name')) ?? '');
+    if (p.kind === K.ShorthandPropertyAssignment) return isSubject(t, field(p, 'name')!, names);
     const v = p.kind === K.PropertyAssignment ? field(p, 'initializer') : undefined;
     return !!v && usesValue(t, v, names);
   });
@@ -302,7 +302,7 @@ function carriesProven(t: Tree, o: Node, names: ReadonlySet<string>): boolean {
  * no spread, under a const nothing changes (mutable): { edit: open.id }. One with another value in it
  * ({ id, wrong: prop }) is not, so a member read from it is no subject's.
  */
-function provenObject(t: Tree, decl: Node, init: Node, names: ReadonlySet<string>): boolean {
+function provenObject(t: Tree, decl: Node, init: Node, names: Subjects): boolean {
   const os = objectsOf(init);
   if (os.length === 0) return false;
   const list_ = decl.parent;
@@ -310,7 +310,7 @@ function provenObject(t: Tree, decl: Node, init: Node, names: ReadonlySet<string
   if (!isConst || mutable(t, decl)) return false;
   return os.every((o) =>
     list(o, 'properties').every((p) => {
-      if (p.kind === K.ShorthandPropertyAssignment) return names.has(idText(field(p, 'name')) ?? '');
+      if (p.kind === K.ShorthandPropertyAssignment) return isSubject(t, field(p, 'name')!, names);
       if (p.kind !== K.PropertyAssignment) return false;
       const v = field(p, 'initializer');
       return !!v && usesValue(t, v, names);
@@ -384,32 +384,82 @@ function outermost(n: Node): { name: string; fn: Node } | null {
   return out;
 }
 
-/** The names a function binds from its subject (useSubjectOf, useSubjectIn, useSubject), and every name derived from one. */
-function subjectNames(t: Tree, fn: Node): Set<string> {
-  const names = new Set<string>();
+/**
+ * The subject's bindings in a function: the declarations (a variable, a binding element, a parameter) a name is bound
+ * to, never a spelling (K2d review 3, S1: a nested block's const target = prop is not the outer target, whatever its
+ * name). A use is the subject's only when it resolves to one of them (isSubject).
+ */
+type Subjects = ReadonlySet<Node>;
+
+/** Whether a name, as used here, is bound to one of the subject's declarations. */
+function isSubject(t: Tree, id: Node, names: Subjects): boolean {
+  const d = t.decl(id);
+  return d !== null && names.has(d);
+}
+
+/** The declarations a binding binds: a variable or parameter named once, or each element of its pattern, nested too. */
+function bindingDecls(d: Node): Node[] {
+  const name = field(d, 'name');
+  if (!name) return [];
+  if (name.kind === K.Identifier) return [d];
+  return list(name, 'elements').flatMap((e) => (e.kind === K.BindingElement ? bindingDecls(e) : []));
+}
+
+/** The names an assignment's target writes: a name, or every name in a destructuring pattern ({ target } = …). */
+function targetsOf(left: Node | undefined): Node[] {
+  const x = unwrap(left);
+  if (!x) return [];
+  if (x.kind === K.Identifier) return [x];
+  if (x.kind === K.ObjectLiteralExpression) {
+    return list(x, 'properties').flatMap((p) => {
+      if (p.kind === K.ShorthandPropertyAssignment) return [field(p, 'name')!];
+      if (p.kind === K.PropertyAssignment) return targetsOf(field(p, 'initializer'));
+      if (p.kind === K.SpreadAssignment) return targetsOf(field(p, 'expression'));
+      return [];
+    });
+  }
+  if (x.kind === K.ArrayLiteralExpression) return list(x, 'elements').flatMap((e) => targetsOf(e.kind === K.SpreadElement ? field(e, 'expression') : e));
+  if (x.kind === K.BinaryExpression && field(x, 'operatorToken')?.kind === K.EqualsToken) return targetsOf(field(x, 'left')); // a default: { target = id }
+  return [];
+}
+
+/** The declarations a function binds from its subject (useSubjectOf, useSubjectIn, useSubject), and every one derived from one. */
+function subjectNames(t: Tree, fn: Node): Set<Node> {
+  const names = new Set<Node>();
   const all = walk(fn);
   for (const n of all) {
     if (n.kind !== K.VariableDeclaration) continue;
     const init = unwrap(field(n, 'initializer'));
-    if (init?.kind === K.CallExpression && /^useSubject(Of|In)?$/.test(calleeOf(init) ?? '')) for (const b of bindingNames(field(n, 'name'))) names.add(b);
+    if (init?.kind === K.CallExpression && /^useSubject(Of|In)?$/.test(calleeOf(init) ?? '')) for (const b of bindingDecls(n)) names.add(b);
   }
   // A press given to useLive: its third parameter is the subject's id (useLive gives it).
   for (const n of all) {
     if (n.kind !== K.CallExpression || calleeOf(n) !== 'useLive') continue;
     const press = list(n, 'arguments')[2];
     const third = press && isFunction(unwrap(press)) ? list(unwrap(press)!, 'parameters')[2] : undefined;
-    if (third) for (const b of bindingNames(field(third, 'name'))) names.add(b);
+    if (third) for (const b of bindingDecls(third)) names.add(b);
   }
-  // A name reassigned anywhere in the function (x = …, x += …) is not a subject's, whatever it began as (K2b, item 5),
-  // and nothing is derived from it: found first, so a name made from it before or after is not derived either (K2b
-  // review 1, S1: let x = id; x = prop; const y = x).
-  const reassigned = new Set<string>();
+  // A binding written anywhere in the function (x = …, x += …, x++, or a destructuring write: ({ x } = …), [x] = …) is
+  // not a subject's, whatever it began as (K2b, item 5; K2d review 3, S1), and nothing is derived from it: found first,
+  // so a name made from it before or after is not derived either (K2b review 1, S1: let x = id; x = prop; const y = x).
+  const reassigned = new Set<Node>();
+  const written = (id: Node) => {
+    const d = t.decl(id);
+    if (d) reassigned.add(d);
+  };
   for (const n of all) {
-    if (n.kind !== K.BinaryExpression) continue;
-    const op = field(n, 'operatorToken')?.kind ?? 0;
-    if (op < K.FirstAssignment || op > K.LastAssignment) continue;
-    const left = unwrap(field(n, 'left'));
-    if (left?.kind === K.Identifier) reassigned.add(idText(left) ?? '');
+    if (n.kind === K.BinaryExpression) {
+      const op = field(n, 'operatorToken')?.kind ?? 0;
+      if (op < K.FirstAssignment || op > K.LastAssignment) continue;
+      targetsOf(field(n, 'left')).forEach(written);
+    } else if (n.kind === K.PrefixUnaryExpression || n.kind === K.PostfixUnaryExpression) {
+      const op = (n as unknown as { operator: number }).operator;
+      const x = unwrap(field(n, 'operand'));
+      if ((op === K.PlusPlusToken || op === K.MinusMinusToken) && x?.kind === K.Identifier) written(x);
+    } else if (n.kind === K.ForOfStatement || n.kind === K.ForInStatement) {
+      const init = field(n, 'initializer');
+      if (init && init.kind !== K.VariableDeclarationList) targetsOf(init).forEach(written);
+    }
   }
   for (const r of reassigned) names.delete(r);
   // Derived, by the same proof a destination's value takes (usesValue; K2d review 1, S1): a name whose initializer is a
@@ -423,9 +473,9 @@ function subjectNames(t: Tree, fn: Node): Set<string> {
       const init = field(n, 'initializer');
       const bind = field(n, 'name');
       if (!init || !bind) continue;
-      const fromSubject = bind.kind === K.Identifier ? usesValue(t, init, names) || provenObject(t, n, init, names) : (() => { const x = unwrap(init); return x?.kind === K.Identifier && names.has(idText(x) ?? ''); })();
+      const fromSubject = bind.kind === K.Identifier ? usesValue(t, init, names) || provenObject(t, n, init, names) : (() => { const x = unwrap(init); return x?.kind === K.Identifier && isSubject(t, x, names); })();
       if (!fromSubject) continue;
-      for (const b of bindingNames(bind)) if (!names.has(b) && !reassigned.has(b)) (names.add(b), (grew = true));
+      for (const b of bindingDecls(n)) if (!names.has(b) && !reassigned.has(b)) (names.add(b), (grew = true));
     }
   }
   return names;
@@ -436,20 +486,13 @@ function callsIn(e: Node): boolean {
   return [e, ...walk(e)].some((x) => x.kind === K.CallExpression || x.kind === K.NewExpression || x.kind === K.TaggedTemplateExpression || isFunction(x));
 }
 
-/** The names a binding pattern (or a name) binds. */
-function bindingNames(name: Node | undefined): string[] {
-  if (!name) return [];
-  if (name.kind === K.Identifier) return [idText(name) ?? ''];
-  return list(name, 'elements').flatMap((e) => bindingNames(field(e, 'name')));
-}
-
 /** Whether an expression uses any of these names (as an identifier). */
-function uses(t: Tree, e: Node, names: ReadonlySet<string>): boolean {
+function uses(t: Tree, e: Node, names: Subjects): boolean {
   if (names.size === 0) return false;
   // A use names a variable: not a member's name (o.place) nor an object's key ({ place: other }); a shorthand
   // ({ place }) is a use.
   const key = (x: Node) => (x.parent?.kind === K.PropertyAccessExpression || x.parent?.kind === K.PropertyAssignment) && field(x.parent, 'name') === x;
-  return [e, ...walk(e)].some((x) => x.kind === K.Identifier && names.has(idText(x) ?? '') && !key(x));
+  return [e, ...walk(e)].some((x) => x.kind === K.Identifier && isSubject(t, x, names) && !key(x));
 }
 
 export function subjectProblems(files: ReadonlyMap<string, Tree>, hooks: Record<string, string> = SENDER_HOOKS, exceptions: Record<string, string> = SENDER_EXCEPTIONS, subjects: Record<string, string> = SUBJECTS, commands: Record<string, string> = COMMANDS): string[] {

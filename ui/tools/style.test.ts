@@ -995,3 +995,49 @@ test('a component wrapped in memo or forwardRef, bound by a const, an assignment
   // A loader (the component is read in its own file) and a constant are not components to read.
   assert.equal(read("const Page = lazy(() => import('./Page.tsx'));\nconst TICKS = Array.from({ length: 4 }, (_, i) => i);"), '');
 });
+
+// K2d review 3, S1: an object is the render's own only when it is made there; a stored callback the render runs
+// writes in the render; an unknown wrapper is refused wherever a component sits (the reviewer's plants first).
+test('K2d review 3, S1: an alias of a ref, React.useRef, a stored callback run in the render, and observer are each caught', async () => {
+  const { renderWriteProblems } = await import('./style.ts');
+  const { parseTree } = await import('./ast.ts');
+  const read = (src: string) => renderWriteProblems('src/phone/C.tsx', parseTree('src/phone/C.tsx', src)).join('\n');
+  // The reviewer's five.
+  assert.match(read('function C({ value }: { value: number }) { const ref = useRef(0); const alias = ref; alias.current = value; return null; }'), /C: alias.current is written in the render/);
+  assert.match(read('function C({ value }: { value: number }) { const ref = React.useRef(0); ref.current = value; return null; }'), /C: ref.current is written in the render/);
+  assert.match(read('function C({ value }: { value: number }) { const ref = useRef(0); const write = () => { ref.current = value; }; write(); return null; }'), /C: ref.current is written in the render/);
+  assert.match(read('export default observer(() => { ref.current = value; return null; });'), /Default: a component wrapped in observer is not read/);
+  assert.match(read('const Control = memo(observer(() => { ref.current = value; return null; }));'), /Control: a component wrapped in observer is not read/);
+  // Their kin: a member of a ref, a parameter, a stored callback handed to a row's map or useMemo, one stored
+  // callback run by another the render runs, a camelCase const inside memo.
+  assert.match(read('function C({ value }: { value: number }) { const ref = useRef({ a: 0 }); const inner = ref.current; inner.a = value; return null; }'), /inner.a is written/);
+  assert.match(read('function C({ box }: { box: { a: number } }) { box.a = 1; return null; }'), /box.a is written/);
+  assert.match(read('function C({ xs }: { xs: number[] }) { const ref = useRef(0); const row = (x: number) => { ref.current = x; return null; }; return xs.map(row); }'), /ref.current is written/);
+  assert.match(read('function C() { const ref = useRef(0); const make = () => { ref.current = 1; return 0; }; const v = useMemo(make, []); return v; }'), /ref.current is written/);
+  assert.match(read('function C() { const ref = useRef(0); const a = () => { ref.current = 1; }; const b = () => { a(); }; b(); return null; }'), /ref.current is written/);
+  assert.match(read('export const x = memo(observer(function inner() { return null; }));'), /x: a component wrapped in observer/);
+  // Still allowed: an object, array or new made there, a non-hook call's value, a stored callback run later (an
+  // event, an effect, a report), one handed to a deferring call, and a camelCase const given to another call.
+  assert.equal(read('function C({ v }: { v: number }) { const o = { a: 0 }; o.a = v; const xs = [0]; xs[0] = v; const m = new Map(); m.size; const ctx = make(); ctx.font = "x"; return null; }'), '');
+  assert.equal(read('function C() { const ref = useRef(0); const go = () => { ref.current = 1; }; useEffect(go); useEffect(() => { go(); }); const on = gate.report("x", go); return <b onClick={go} onKeyDown={() => go()} />; }'), '');
+  assert.equal(read('const handler = debounce(() => { x.y = 1; }, 10);'), '');
+});
+
+// K2e, FX2's review: createSetting's shown() wrote known in the render, unseen. A render calls only the kit
+// objects' methods listed as reads, and each listed read writes nothing outside itself.
+test("a render calls only listed reads of the kit's own objects, and a listed read writes nothing", async () => {
+  const { renderWriteProblems, renderReadProblems, factoryMethods } = await import('./style.ts');
+  const { parseTree, parseTrees } = await import('./ast.ts');
+  // The plant: shown() as it was, assigning known.
+  const kit = (shown: string) => parseTrees([['src/kit/setting.ts', `export function createSetting() { let known; return { shown: (server) => { ${shown} }, claim() { known = 1; } }; }`]]);
+  const read = (src: string) => renderReadProblems(new Map(kit(src).map((t) => [t.file, t])), { shown: 'a read' }).join('\n');
+  assert.match(read('known = server; return server;'), /shown: known is written in a method a render calls/);
+  assert.equal(read('return server;'), '');
+  assert.match(renderReadProblems(new Map(kit('return 1;').map((t) => [t.file, t])), { shown: 'a read', gone: 'x' }).join('\n'), /RENDER_READS lists gone/);
+  // The render side: a direct call of a factory's method not listed is refused; one in a handler is not the render's.
+  const methods = new Set(factoryMethods(kit('return 1;')[0]!).map((m) => m.name));
+  assert.deepEqual([...methods].sort(), ['claim', 'shown']);
+  const render = (body: string) => renderWriteProblems('src/kit/useX.ts', parseTree('src/kit/useX.ts', `export function useX(s: { claim(): void; shown(v: number): number }) { ${body} }`), methods).join('\n');
+  assert.match(render('s.claim(); return null;'), /useX: s.claim is called in the render, and claim is a method of the kit's own objects/);
+  assert.equal(render('const v = s.shown(1); return () => s.claim();'), '');
+});

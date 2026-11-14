@@ -53,6 +53,7 @@ export function useSetting<T>(server: T, opts: SettingHookOptions<T> = {}): Held
   const shown = setting.shown(server);
   useLayoutEffect(() => {
     held.value = shown;
+    setting.showing(server);
   });
   const view = useMemo(() => Object.create(held, { value: { value: shown, enumerable: true } }) as HeldSetting<T>, [held, shown]);
   const inert = opts.inert === true;
