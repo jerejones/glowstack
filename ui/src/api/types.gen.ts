@@ -1314,6 +1314,7 @@ export interface StripProgress {
   corners: CornerInfo[] | null;
   end: EndInfo;
   out?: OutLight[];
+  out_more?: number;
 }
 
 export interface GapProgress {

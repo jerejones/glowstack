@@ -560,3 +560,36 @@ func TestAStartWithNoRevisionIsFencedByWhenItArrived(t *testing.T) {
 	}
 	f.m.As(api).End()
 }
+
+// A strip's lights recorded as out are listed up to twenty, the first
+// along it, and how many more there are is said (review 5, N1): 25 lights
+// recorded out on one strip list 20 and say 5 more; taking one listed back
+// lists the next.
+func TestTheLightsRecordedOutSayHowManyMoreThereAre(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, exampleDir+"/data", nil)
+	r, _ := findRun(f.app.Current().Layout, "fence-west")
+	b, _ := os.ReadFile(filepath.Join(f.data, config.AnchorsFileName))
+	more := fmt.Sprintf("dead:\n  - { run: fence-west, offsets: [10, 34], pixels: %d }\n", configLights(r))
+	if _, err := f.app.WriteDataConfig(config.AnchorsFileName, append(b, more...)); err != nil {
+		t.Fatal(err)
+	}
+	strip := func() StripProgress {
+		for _, p := range f.m.State().Strips {
+			if p.Run == "fence-west" {
+				return p
+			}
+		}
+		t.Fatal("no fence-west")
+		return StripProgress{}
+	}
+	p := strip()
+	if len(p.Out) != 20 || p.OutMore != 5 {
+		t.Fatalf("25 lights out: %d listed, %d more said; want 20 and 5", len(p.Out), p.OutMore)
+	}
+	first := p.Out[0]
+	f.ok(f.m.As(screenA).Forget(&Target{Kind: KindDead, Controller: first.Controller, Indices: []int{first.Index}}))
+	if p := strip(); len(p.Out) != 20 || p.OutMore != 4 {
+		t.Fatalf("one taken back: %d listed, %d more said; want 20 and 4", len(p.Out), p.OutMore)
+	}
+}

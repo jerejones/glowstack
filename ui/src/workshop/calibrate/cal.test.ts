@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, boxOf, calibrateIt, lightsOut, othersOn, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, calibrateIt, lightsOut, outsMore, othersOn, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 import { CAL_THINGS } from './cal.ts';
@@ -185,6 +185,10 @@ test('the Strips detail lists the lights Calibrate recorded as out, keyed by con
   const s = session({ strips: [strip('shed-eave', 'Shed eave', { out: [{ light: 1352, controller: 'shed', index: 1450 }] }), strip('fence-w7', 'Fence w7')] });
   assert.deepEqual(lightsOut(s), [{ key: 'shed:1450', says: 'Light 1,352 on Shed eave' }]);
   assert.deepEqual(lightsOut(session()), []);
+  // Past twenty a strip, how many more (review 5, N1).
+  const many = session({ strips: [strip('shed-eave', 'Shed eave', { out: [{ light: 1, controller: 'shed', index: 99 }], out_more: 5 }), strip('fence-w7', 'Fence w7', { out_more: 1 })] });
+  assert.deepEqual(outsMore(many), ['5 more lights on Shed eave are recorded as out. Take one above back and the next is listed.', '1 more light on Fence w7 is recorded as out. Take one above back and the next is listed.']);
+  assert.deepEqual(outsMore(s), []);
 });
 
 test('the desk\'s chip names the other screens that pressed in the session, by their public id, and is there only when one did (W8, N2; review 5, S2)', () => {

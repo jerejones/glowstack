@@ -512,9 +512,14 @@ type StripProgress struct {
 	End EndInfo `json:"end"`
 	// Out are the lights calibration recorded as out on it, for "That
 	// light works after all" outside the walk (the Strips detail; WP17).
-	// At most 20.
-	Out []OutLight `json:"out,omitempty"`
+	// At most maxOut, the first along it; OutMore says how many more
+	// there are (review 5, N1), so the list never stops without a word.
+	Out     []OutLight `json:"out,omitempty"`
+	OutMore int        `json:"out_more,omitempty"`
 }
+
+// maxOut is how many of a strip's lights recorded as out are listed.
+const maxOut = 20
 
 // OutLight is a light calibration recorded as out: its number along the
 // strip, from 1, and its controller and index.
@@ -557,7 +562,11 @@ func (m *Manager) stripProgress() []StripProgress {
 				if d.Controller != ctl {
 					continue
 				}
-				for idx := max(lo, d.Indices[0]); idx <= min(hi, d.Indices[1]) && len(s.Out) < 20; idx++ {
+				for idx := max(lo, d.Indices[0]); idx <= min(hi, d.Indices[1]); idx++ {
+					if len(s.Out) == maxOut {
+						s.OutMore++
+						continue
+					}
 					s.Out = append(s.Out, OutLight{Light: idx - dataStart(r) + 1, Controller: ctl, Index: idx})
 				}
 			}

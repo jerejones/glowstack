@@ -14,7 +14,7 @@ import { act } from '../../api/client.ts';
 import { useWorkshopTopic } from '../../api/useTopic.ts';
 import { Button } from '../../kit/Button.tsx';
 import { Subject, useSubjectOf } from '../../kit/subject.ts';
-import { lightsOut } from './cal.ts';
+import { lightsOut, outsMore } from './cal.ts';
 import { useOutcome } from './Parts.tsx';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
@@ -41,6 +41,7 @@ export function LightsOut({ shell }: { shell: 'phone' | 'desktop' }) {
   const cal = useWorkshopTopic('calibration');
   const s = cal?.session;
   const rows = s ? lightsOut(s) : [];
+  const more = s ? outsMore(s) : [];
   if (!s || rows.length === 0) return null;
   return (
     <section className={styles.outs} aria-labelledby="lights-out" data-lights-out>
@@ -56,6 +57,12 @@ export function LightsOut({ shell }: { shell: 'phone' | 'desktop' }) {
           </li>
         ))}
       </ul>
+      {/* The list stops at twenty a strip: how many more, never a silent stop (review 5, N1). */}
+      {more.map((line) => (
+        <p key={line} className={cx(text.b, styles.outWords)} data-outs-more>
+          {line}
+        </p>
+      ))}
     </section>
   );
 }

@@ -641,6 +641,13 @@ export function lightsOut(s: Session): { key: string; says: string }[] {
   return out;
 }
 
+/** outsMore is a line for each strip whose lights recorded as out are more than are listed (review 5, N1). */
+export function outsMore(s: Session): string[] {
+  return (s.strips ?? [])
+    .filter((p) => (p.out_more ?? 0) > 0)
+    .map((p) => `${plural(p.out_more ?? 0, 'more light', 'more lights')} on ${p.name} ${p.out_more === 1 ? 'is' : 'are'} recorded as out. Take one above back and the next is listed.`);
+}
+
 /**
  * othersOn is the desk's chip (W8: "who else is on it, and is there only when another screen is"): the other screens
  * whose press changed this session in the last ten minutes, or null for none. A screen is one by its public id (me is
