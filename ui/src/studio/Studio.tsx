@@ -870,6 +870,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
       {slot && cmd && createPortal(<BarField bar={bar} model={cmd} onEnter={runBar} />, slot)}
       {st.askSends && shown && site && (
         <SendsAsk
+          // Another list is another question, seen again (B2).
+          key={`${shown.version}`}
           tryon={shown}
           site={site}
           held={putOnReady(context) ? null : (lock ?? (edits.pending ? WORDS.waitForChange : WORDS.waitForIt))}

@@ -19,3 +19,13 @@ test('a list is in view only when every row is inside every box that clips it, a
   assert.equal(wholly([], [view]), false, 'no rows read: nothing seen');
   assert.equal(wholly([b(10.2, 30.4)], [b(10, 30)]), true, 'half a pixel of rounding is in view');
 });
+
+// B2: Put on's question's list has been seen whole once all of it was in view, or once scrolled to its end.
+test("the question's list is seen whole when it all fits, or once read to its end, and stays seen", async () => {
+  const { seenToEnd } = await import('./sendsSeen.ts');
+  assert.equal(seenToEnd(false, { scrollTop: 0, clientHeight: 300, scrollHeight: 300 }), true, 'it all fits');
+  assert.equal(seenToEnd(false, { scrollTop: 0, clientHeight: 300, scrollHeight: 900 }), false, 'longer than the room, at its start');
+  assert.equal(seenToEnd(false, { scrollTop: 400, clientHeight: 300, scrollHeight: 900 }), false, 'halfway');
+  assert.equal(seenToEnd(false, { scrollTop: 600, clientHeight: 300, scrollHeight: 900 }), true, 'at its end');
+  assert.equal(seenToEnd(true, { scrollTop: 0, clientHeight: 300, scrollHeight: 900 }), true, 'scrolled back up: still seen');
+});

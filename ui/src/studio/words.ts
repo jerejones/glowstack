@@ -140,6 +140,9 @@ export const WORDS = {
   /** What Put on sends, beside it (S5, S7; studio/sends.ts). */
   /** Put on's question when its list is not wholly in view (M2). */
   sendsAskTitle: 'Put all of this on the house?',
+  /** Its Put on, held until the list has been seen to its end (B2). */
+  sendsAskScroll: 'Read the list to its end first',
+  sendsAskList: 'What Put on sends',
   sends: {
     head: (n: number) => (n === 1 ? 'Put on sends this:' : `Put on sends these ${n}:`),
     change: (name: string, place: string) => `Change ${name} on ${place}`,

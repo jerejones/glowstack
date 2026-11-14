@@ -86,3 +86,19 @@ export function useSendsSeen(ref: RefObject<HTMLElement | null>, key: string): v
     };
   }, [ref, key]);
 }
+
+/** A scroll box as read: how far it is scrolled, how tall its window, how tall what it holds. */
+export interface Scrolled {
+  scrollTop: number;
+  clientHeight: number;
+  scrollHeight: number;
+}
+
+/**
+ * seenToEnd is Put on's question's rule (FX2 review 2, B2): its list has been seen whole once every row was in view
+ * at once, or, for a list longer than the room, once it has been scrolled to its end from its start, each row having
+ * passed through view. Sticky: seen stays seen while the list is the same (the question is keyed by it).
+ */
+export function seenToEnd(was: boolean, box: Scrolled): boolean {
+  return was || box.scrollTop + box.clientHeight >= box.scrollHeight - 1;
+}

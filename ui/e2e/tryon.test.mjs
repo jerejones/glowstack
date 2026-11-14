@@ -3189,6 +3189,53 @@ describe('the try-on', { concurrency: 16 }, () => {
             await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
             await page.keyboard.press('Control+z');
             await within(page, 'one Undo takes back the six', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === onBefore, 'the house as before the six'));
+            // FX2 review 2, B2: names at their limits (ten looks of 60 characters on a place of 40) make a list taller
+            // than the question can show. The question still fits the window, its buttons in view; its Put on is held
+            // until the list has been read to its end (Enter on it sends nothing); then it sends what it listed, once.
+            const ten = (await (await fetch(`${gs.url}/api/v1/presets`)).json()).presets.slice(0, 10);
+            const long = (i) => `Look ${i} with a long name, slow over every gate and the low walls`.slice(0, 60);
+            const P40 = 'Porch rail, steps and the long side path';
+            try {
+              for (const [i, p] of ten.entries()) assert.equal((await page.evaluate(([id, name]) => window.glowstack.send('looks.rename', { look: id, name }), [p.id, long(i)])).kind, 'done');
+              assert.equal((await page.evaluate((name) => window.glowstack.send('place.rename', { place: 'porch', name }), P40)).kind, 'done');
+              await page.evaluate(async (ids) => {
+                await window.glowstack.send('tryon.start', { look: ids[0], place: { targets: ['porch'], except: [] } });
+                for (const id of ids.slice(1)) await window.glowstack.send('tryon.add', { look: id, place: { targets: ['porch'], except: [] } });
+              }, ten.map((p) => p.id));
+              await within(page, 'ten waiting', page.locator('[data-panel="settings"] [data-sends="10"]').waitFor());
+              const atTen = putOns();
+              const tenBefore = JSON.stringify((await layers()).map((l) => l.id));
+              await page.locator('[data-panel="settings"] [data-put-on] button').click();
+              await within(page, 'the question, ten', page.locator('[data-sends-ask] [data-sends="10"]').waitFor());
+              const ask = page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') });
+              const fits = await ask.evaluate((d) => { const r = d.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: innerHeight }; });
+              assert.ok(fits.top >= 0 && fits.bottom <= fits.h, `the question fits the window: ${JSON.stringify(fits)}`);
+              const askButtons = await inView('[role="dialog"] [data-sends-ask] ~ * button, [role="dialog"] button');
+              assert.equal(askButtons.cut.length, 0, `its buttons in view: ${JSON.stringify(askButtons)}`);
+              const confirmTen = ask.getByRole('button', { name: 'Put on the house' });
+              assert.equal(await confirmTen.isDisabled(), true, 'held until the list is read to its end');
+              await confirmTen.click({ force: true });
+              if (await confirmTen.evaluate((b) => (b.focus(), document.activeElement === b))) await page.keyboard.press('Enter');
+              assert.equal(putOns(), atTen, 'the held Put on, clicked or by Enter, sends nothing');
+              assert.equal(await page.locator('[data-sends-ask]').count(), 1, 'the question still open');
+              // Read to its end from the keyboard: the list is a stop of its own.
+              await page.locator('[data-sends-ask]').focus();
+              await page.keyboard.press('End');
+              await within(page, 'the list read to its end', page.locator('[data-sends-ask][data-seen]').waitFor());
+              await within(page, 'Put on pressable', page.waitForFunction(() => { const b = [...document.querySelectorAll('[role="dialog"] button')].find((x) => x.textContent === 'Put on the house'); return !!b && !b.disabled; }));
+              const undoWasTen = await page.evaluate(() => document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '');
+              await confirmTen.click();
+              await within(page, 'nothing waits after the ten', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits'));
+              assert.equal(putOns(), atTen + 1, 'one Put on, of what it listed');
+              assert.equal((await layers()).filter((l) => !JSON.parse(tenBefore).includes(l.id)).length, 10, 'the ten on');
+              await within(page, 'Undo offers the ten', page.waitForFunction((was) => { const b = document.querySelector('header [data-step-button="undo"] button'); const n = b?.getAttribute('aria-label') ?? ''; return !!b && !b.hasAttribute('data-pending') && n.startsWith('Undo: ') && n !== was; }, undoWasTen));
+              await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+              await page.keyboard.press('Control+z');
+              await within(page, 'one Undo takes back the ten', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === tenBefore, 'the house as before the ten'));
+            } finally {
+              for (const p of ten) await page.evaluate(([id, name]) => window.glowstack.send('looks.rename', { look: id, name }), [p.id, p.name]);
+              await page.evaluate(() => window.glowstack.send('place.rename', { place: 'porch', name: 'Porch' }));
+            }
           } finally {
             page.off('request', onDo);
           }
