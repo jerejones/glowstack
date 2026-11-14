@@ -2098,6 +2098,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await goto(page, `${gs.url}/v2/look/${crawl}/eyes-up`);
       await page.getByText('Drag anywhere on the screen.').waitFor();
       const eyesWords = await page.locator('#eyes-speed').innerText();
+      // Before a change here, Eyes up offers no Undo (FX1, D5): a bare "Undo" there took the look off the house.
+      assert.equal(await page.getByRole('button', { name: /^Undo/ }).count(), 0, 'no Undo on Eyes up before a change there');
       assert.match(spokenAdjust, /^1 inch every \d+ seconds, forward$/, `Adjust says the crawl (${spokenAdjust})`);
       assert.equal(eyesWords, `1 in every ${spokenAdjust.match(/\d+/)[0]} s`, 'Eyes up says the speed Adjust says');
       assert.ok(thumb >= 0.05, `the thumb stands off Stopped (${thumb})`);
@@ -2134,6 +2136,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.up();
       });
       await until(async () => (await layer(eyes)).params.brightness > up.params.brightness + 0.1, 'an up drag is brighter');
+      // After one, its words say what it takes back, in full (FX1, D5).
+      assert.match(await page.getByRole('button', { name: /^Undo/ }).innerText(), /^Undo: \S/, 'the Undo on Eyes up says what it undoes');
       const late = await commandAnswer(page, 'look.change', { refuse: { code: 'stale', text: 'That change arrived too late.', fix: 'Please try it again.' } }, { times: 0 });
       await surface.focus();
       await page.keyboard.press('ArrowUp');

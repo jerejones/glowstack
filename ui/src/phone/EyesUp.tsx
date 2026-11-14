@@ -83,12 +83,16 @@ export function EyesUp() {
  */
 function Screen({ d, look }: { d: LookScreen; look: HouseLook }) {
   const [asking, setAsking] = useState(false);
+  // Undo is offered here once a change has been made here, and says in full what it takes back (FX1, D5): it is
+  // the visit's one step (settings/visit.ts), which a change on Adjust before may share, so its words say all of
+  // it. Before a change here it is not offered: the eyes are on the house, and a bare "Undo" took the look off.
+  const [changed, setChanged] = useState(false);
   return (
     <div className={styles.screen}>
       <div className={styles.frame}>
-        <Dimmer d={d} look={look} asking={asking} />
+        <Dimmer d={d} look={look} asking={asking} onChange={() => setChanged(true)} />
         <div className={styles.buttons}>
-          <UndoButton short className={styles.button} onAsking={setAsking} armAfter={ARM_MS} />
+          {changed && <UndoButton short className={styles.button} onAsking={setAsking} armAfter={ARM_MS} />}
           <Done onPress={() => closeTo(pathTo('look', { look: look.id }))} />
         </div>
       </div>
@@ -96,7 +100,7 @@ function Screen({ d, look }: { d: LookScreen; look: HouseLook }) {
   );
 }
 
-function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: boolean }) {
+function Dimmer({ d, look, asking, onChange }: { d: LookScreen; look: HouseLook; asking: boolean; onChange: () => void }) {
   // The whole surface is one control through the kit's guard: a gesture's right to act is decided when it
   // starts, and none acts while the surface is inert (the link not live), the one predicate for it.
   // While Undo's question is open the surface is inert, by the same predicate: the question owns the screen.
@@ -110,12 +114,18 @@ function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: b
   // press ends by any route (press.ts): the link lost, the window blurred, the screen left, or Undo's
   // question open (inert).
   const hb = useSetting(Math.round(Number(d.values.brightness ?? look.brightness) * 100), {
-    send: (pct: number, end) => d.set({ brightness: pct / 100 }, end),
+    send: (pct: number, end) => {
+      onChange();
+      d.set({ brightness: pct / 100 }, end);
+    },
     inert: asking,
   });
   const hr = useSetting<number | null>(rate && d.perMeter !== null ? rateValue(rate, d.values, d.schema, d.perMeter) : null, {
     send: (x, end) => {
-      if (rate && x !== null) d.set({ [rate.key]: writeRateValue(rate, x) }, end);
+      if (rate && x !== null) {
+        onChange();
+        d.set({ [rate.key]: writeRateValue(rate, x) }, end);
+      }
     },
     release: rate?.release ?? false,
     inert: asking,

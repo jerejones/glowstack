@@ -39,8 +39,9 @@ export function pressUndo(): boolean {
  * confirmation names the same step.
  */
 /**
- * Eyes up's form (WP6): `short` is the one word "Undo", what it takes back
- * said to assistive technology, and `className` is the button's.
+ * Eyes up's form (WP6): `short` is the large button, its words still what it
+ * takes back in full (FX1, D5: a visible label never says less than its
+ * action), and `className` is the button's.
  * `onAsking` is told when its question opens and closes, so the screen can
  * stop taking gestures meanwhile; `armAfter` arms the question's confirm
  * only that long after it opens (the kit's ConfirmDialog). Otherwise
@@ -99,7 +100,6 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
         tone="quiet"
         size={short ? 'lg' : size}
         className={short ? className : undefined}
-        label={short && undo.text ? WORDS.undoWhat(undo.text) : undefined}
         icon="undo"
         busy={busy}
         error={undoLine(u, undo.step)}
@@ -107,7 +107,7 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
         disabled={undo.text && undo.step ? null : WORDS.restartedUndo}
         onPress={() => go(undo.step, false)}
       >
-        {short ? WORDS.undo : undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo}
+        {undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo}
       </Button>
       {ask && (
         <Suspense fallback={<Waiting />}>
