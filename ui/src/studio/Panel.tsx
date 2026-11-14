@@ -34,7 +34,7 @@ import { LookRibbon, useSprite } from '../app/Thumb.tsx';
 import { alsoLine, conditionLine, darkLine, raiseList, raiseWords, TIMES, timeKey, timeWords, unlit } from '../app/tryon.ts';
 import { placeLine } from '../app/placeLine.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
-import { SettingTarget, SettingValue, type Phase } from '../kit/useSetting.ts';
+import { SettingValue, type Phase } from '../kit/useSetting.ts';
 import { Button } from '../kit/Button.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -48,7 +48,7 @@ import { clock } from '../words.ts';
 import { enterHint, putOnReady, type Context } from './keys.ts';
 import { studio, useStudio } from './state.ts';
 import { changing, footOf } from './tryEdit.ts';
-import { shownOf, subjectKey, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
+import { shownOf, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
 import styles from './Panel.module.css';
 import text from '../styles/type.module.css';
@@ -90,7 +90,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // edit (its start, its place and time, its values), and the controls' path.
   const lines = useLines();
   const edit = useTryEdit(subject, lines.line);
-  const set = useEditSender(subject, lines.line);
+  const set = useEditSender(lines.line);
   const shown = shownOf(subject);
   const put = usePutting();
   const edits = useEdits();
@@ -226,8 +226,6 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   }
 
   return (
-    // Every setting in the panel changes its subject: another subject ends a gesture begun on this one (review 7, M1).
-    <SettingTarget value={subjectKey(subject)}>
     <section ref={panelRef} className={styles.panel} aria-label={WORDS.settingsOf(look.name)} data-panel="settings" data-subject={subject.kind === 'item' ? (subject.item.edit ?? subject.item.item) : subject.look.id}>
       {/* The sentence first, then the settings, in one scroll; the foot never scrolls (review 1, M4): Put on, and the
           amber line's consequence and raise beside it, stay in view in a panel of any height. */}
@@ -406,6 +404,5 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         )}
       </div>
     </section>
-    </SettingTarget>
   );
 }

@@ -99,8 +99,9 @@ const SAY = {
 const outcomeWords = (out: { kind: string; text?: string; fix?: string }): string | null =>
   out.kind === 'done' ? null : out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : (out.text ?? SAY.unconfirmed)) : SAY.unconfirmed;
 
-export function Adjust({ id }: { id: string }) {
-  const d = useLookScreen(id);
+/** Adjust is the look open here (its subject, decision 31: PhoneShell opens it, the same key under Stays on's sheet). */
+export function Adjust() {
+  const d = useLookScreen();
   if (d.look === null) return <Gone />;
   if (d.look === undefined) return <Shape kind="task" />;
   return <AdjustLook d={d} look={d.look} />;

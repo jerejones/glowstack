@@ -226,10 +226,10 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     c.spec.ended?.(how);
   };
 
-  // Live: not over, its permit still holds, and every setting it feeds is still bound to it (a setting whose
-  // destination changed, setting.ts's identify, has let it go: review 7, M1). The one test of everything a
-  // press does: delivery, each effect, its timers, and (through its settings' Leases) the sender's firing of
-  // its steps.
+  // Live: not over, its permit still holds, and every setting it feeds is still bound to it (a setting lapsed
+  // by its instance's unmount, or whose Lease its sender revoked as its screen left, has let it go). The one
+  // test of everything a press does: delivery, each effect, its timers, and (through its settings' Leases) the
+  // sender's firing of its steps.
   const live = (p: Press) => !p.over && p.permitted() && (p.claim?.bound.every((b) => b.live()) ?? true);
 
   const apply = (p: Press, effects: readonly Effect[], dom?: { preventDefault(): void }) => {

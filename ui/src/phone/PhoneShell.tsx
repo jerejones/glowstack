@@ -12,6 +12,8 @@
 // comes after the screen in reading order, so the screen is the first
 // thing the keyboard and a screen reader reach.
 
+import { Subject } from '../kit/subject.ts';
+import { TryItem } from './settings/TryItem.tsx';
 import { Suspense, useEffect, type ReactNode } from 'react';
 import { useTopic } from '../api/useTopic.ts';
 import { later, preload } from '../app/later.ts';
@@ -127,7 +129,8 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const pixel = m.route.name === 'light' ? Number(m.params.pixel) : null;
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              {pixel !== null ? <PlaceScreen pixel={Number.isInteger(pixel) && pixel >= 0 ? pixel : -1} /> : <PlaceScreen place={m.params.place ?? ''} strip={m.query.strip} />}
+              {/* Another place or light is another screen (decision 31): its presses are completed, keyed all the same. */}
+              {pixel !== null ? <PlaceScreen key={loc.path} pixel={Number.isInteger(pixel) && pixel >= 0 ? pixel : -1} /> : <PlaceScreen key={loc.path} place={m.params.place ?? ''} strip={m.query.strip} />}
             </Suspense>
           );
           break;
@@ -148,7 +151,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
             <Suspense fallback={<Waiting />}>
               <Sheet title={page.heading} onClose={close}>
                 <Suspense fallback={<Shape kind="list" />}>
-                  <TimeRows item={m.query.item} />
+                  <TimeRows key={m.query.item ?? ''} item={m.query.item} />
                 </Suspense>
               </Sheet>
             </Suspense>
@@ -161,7 +164,10 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const id = m.params.look ?? '';
           screen = (
             <Suspense fallback={<Shape kind="task" />}>
-              <Adjust id={id} />
+              {/* The same boundary as Adjust's own route, so opening Stays on over it does not remount it (decision 31). */}
+              <Subject kind="look" id={id}>
+                <Adjust />
+              </Subject>
             </Suspense>
           );
           sheet = (
@@ -169,7 +175,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
               <Suspense fallback={<Waiting />}>
                 <Sheet title={page.heading} onClose={close}>
                   <Suspense fallback={<Shape kind="list" />}>
-                    <StaysOnRows id={id} />
+                    <StaysOnRows key={id} id={id} />
                   </Suspense>
                 </Sheet>
               </Suspense>
@@ -204,7 +210,10 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const id = m.params.look ?? '';
           screen = (
             <Suspense fallback={<Shape kind="task" />}>
-              {m.route.name === 'look' ? <Adjust id={id} /> : <EyesUp id={id} />}
+              {/* One look per instance (decision 31): another look's Adjust is another Adjust, with its own sender. */}
+              <Subject kind="look" id={id}>
+                {m.route.name === 'look' ? <Adjust /> : <EyesUp />}
+              </Subject>
             </Suspense>
           );
           break;
@@ -213,7 +222,16 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const id = m.params.look ?? '';
           screen = (
             <Suspense fallback={<Shape kind={m.route.phoneShape} />}>
-              {m.route.name === 'look-more' ? <MoreSettings id={id} /> : <SettingScreen key={loc.search} id={id} name={m.query.name ?? ''} band={m.query.band} />}
+              <Subject kind="look" id={id}>
+                {m.route.name === 'look-more' ? (
+                  <MoreSettings />
+                ) : (
+                  // Then the setting, its name and band (a band's color is a position: a change of it is another screen).
+                  <Subject kind="setting" id={`${m.query.name ?? ''}&${m.query.band ?? ''}`}>
+                    <SettingScreen name={m.query.name ?? ''} band={m.query.band} />
+                  </Subject>
+                )}
+              </Subject>
             </Suspense>
           );
           break;
@@ -222,7 +240,16 @@ export function PhoneShell({ loc }: { loc: Location }) {
           // A try-on's settings (WP7 review 1, N1): the same screens, cool, sent to the try-on alone.
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              {m.route.name === 'try-more' ? <TryMoreSettings item={m.query.item} /> : <TrySettingScreen key={loc.search} item={m.query.item} name={m.query.name ?? ''} band={m.query.band} />}
+              {/* The sentence's item, once "named or first" is resolved (TryItem), then the setting inside it (decision 31). */}
+              <TryItem named={m.query.item}>
+                {m.route.name === 'try-more' ? (
+                  <TryMoreSettings />
+                ) : (
+                  <Subject kind="setting" id={`${m.query.name ?? ''}&${m.query.band ?? ''}`}>
+                    <TrySettingScreen name={m.query.name ?? ''} band={m.query.band} />
+                  </Subject>
+                )}
+              </TryItem>
             </Suspense>
           );
           break;
@@ -255,7 +282,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const form = m.route.name === 'try-place' ? 'try' : m.route.name === 'house-places' ? 'tonight' : 'look';
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              <PlacePicker form={form} look={m.params.look} item={m.query.item} />
+              <PlacePicker key={`${form}:${m.params.look ?? ''}:${m.query.item ?? ''}`} form={form} look={m.params.look} item={m.query.item} />
             </Suspense>
           );
           break;

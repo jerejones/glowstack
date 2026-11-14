@@ -25,9 +25,6 @@ import { pathTo } from '../../app/routes.ts';
 
 export type Subject = { kind: 'look'; id: string } | { kind: 'try'; item: string };
 
-/** targetOf is what a subject's settings change (kit/useSetting.ts's SettingTarget): another ends their gestures. */
-export const targetOf = (s: Subject) => (s.kind === 'look' ? `look:${s.id}` : `try:${s.item}`);
-
 /** Where a subject's screens are: More settings, a setting's own screen (a band's color with band), and where More settings closes to. */
 export interface Places {
   more: string;

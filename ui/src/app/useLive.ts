@@ -14,11 +14,12 @@
 // (live.ts), and `touching` while a thumb is down, so nothing else on the
 // screen moves under it (a tag arriving waits for it).
 
-import { useEffect, useMemo, useReducer, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import { randomID, type Outcome, type Pressed } from '../api/commands.ts';
 import { createLive } from '../api/live.ts';
 import { store } from '../api/store.ts';
 import { useSetting, type HeldSetting } from '../kit/useSetting.ts';
+import { useSubjectOf } from '../kit/subject.ts';
 import { hold } from './touching.ts';
 
 export { useTouching } from './touching.ts';
@@ -55,16 +56,20 @@ export interface LiveOptions {
 
 /**
  * useLive keeps a dragged value; press makes the command for one value in
- * an undo group (the sender presses it, and fires it in its turn).
+ * an undo group (the sender presses it, and fires it in its turn), for the
+ * subject open here of one of kinds (decision 31): its id is given to press,
+ * which names nothing else, so the control and its command name one subject.
  */
-export function useLive(server: number, press: (value: number, group: string) => Pressed, opts: LiveOptions = {}): LiveControl {
+export function useLive(kinds: readonly string[], server: number, press: (value: number, group: string, id: string) => Pressed, opts: LiveOptions = {}): LiveControl {
+  const { id } = useSubjectOf(kinds, 'useLive');
   const [, tick] = useReducer((n: number) => n + 1, 0);
   const latest = useRef({ press, allow: opts.allow });
   latest.current = { press, allow: opts.allow };
   const live = useMemo(
     () =>
       createLive({
-        press: (v, g) => latest.current.press(v, g),
+        // This instance's subject for its whole life: another is another instance (kit/subject.ts).
+        press: (v, g) => latest.current.press(v, g, id),
         version: () => store.getSnapshot().v,
         newGroup: randomID,
         changed: tick,
@@ -72,8 +77,9 @@ export function useLive(server: number, press: (value: number, group: string) =>
     [],
   );
   useEffect(() => store.subscribe(() => live.check()), [live]);
-  // The screen goes: the steps not yet sent are retired; an end let go of still goes.
-  useEffect(() => () => live.leave(), [live]);
+  // The instance goes (its screen, or its subject): the steps not yet sent are retired, its leases revoked; an end
+  // let go of still goes. At commit, in a layout cleanup (decision 29: nothing waits on a passive effect).
+  useLayoutEffect(() => () => live.leave(), [live]);
   const h = useSetting<number>(server, {
     inert: opts.inert,
     send(v, phase) {

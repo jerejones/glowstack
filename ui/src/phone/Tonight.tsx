@@ -39,6 +39,7 @@ import { Card } from '../kit/Card.tsx';
 import { collapseMs } from '../styles/motion.ts';
 import { Guarded, useGated } from '../kit/control.tsx';
 import { useSetting } from '../kit/useSetting.ts';
+import { Subject } from '../kit/subject.ts';
 import { IconButton } from '../kit/IconButton.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
@@ -502,7 +503,10 @@ export function Tonight() {
           {stack(withLeaving(looks, leaving)).map(({ look: l, kind, over }) => (
             <li key={l.id} data-look={l.id}>
               {over && <Over words={over} />}
-              {one(l, kind === 'line')}
+              {/* The card's look is its subject (decision 31): its strip, its swipe and its controls send to it. */}
+              <Subject kind="look" id={l.id}>
+                {one(l, kind === 'line')}
+              </Subject>
             </li>
           ))}
         </ol>

@@ -51,6 +51,7 @@ import { Shape } from '../app/Shape.tsx';
 import { LookRibbon, useSprite } from '../app/Thumb.tsx';
 import { placeLine } from '../app/placeLine.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
+import { Subject } from '../kit/subject.ts';
 import { Button } from '../kit/Button.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -196,8 +197,10 @@ function PartLine({ error }: { error: string | null }) {
 function useBrightness(look: TryOnLook | null, locked: boolean) {
   const item = look?.item ?? '';
   return useLive(
+    ['item'],
     Math.round((look?.brightness ?? 1) * 100),
-    (v) => {
+    // The sentence's item, from its boundary (decision 31): the same as look.item, by the one place that opens it.
+    (v, _group, item) => {
       const p = pressAct('tryon.change', { item, settings: { brightness: v / 100 } });
       // Its answer is the sentence's part line (edits.ts), a lost answer by the state; Put on and Save wait for it.
       return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track(partOf('bright', item), s.outcome) }; } };
@@ -447,7 +450,9 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
         {() => (
           <div className={styles.blocks} data-blocks>
             {looks.map((l, i) => (
-              <Sentence key={l.item} look={l} index={i} count={looks.length} over={tryon.over} before={looks.slice(0, i).map((x) => x.name)} version={tryon.version} saveHeld={saveHeld} />
+              <Subject key={l.item} kind="item" id={l.item}>
+                <Sentence look={l} index={i} count={looks.length} over={tryon.over} before={looks.slice(0, i).map((x) => x.name)} version={tryon.version} saveHeld={saveHeld} />
+              </Subject>
             ))}
             <div className={styles.another}>
               <Button tone="quiet" size="md" icon="plus" block changesLights disabled={lock ?? (full ? WORDS.tryOnFull(MAX_TRY_ON) : null)} busy={edits.busy('add')} error={edits.error('add')} onPress={() => navigate(pathTo('looks', {}, { add: '1' }))}>
