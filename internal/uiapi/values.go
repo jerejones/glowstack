@@ -177,6 +177,8 @@ func (x *run) valueOf(key string) any {
 		return slices.Contains(x.overlay().ExpectedOff, id)
 	case "name":
 		return x.overlay().Names[id]
+	case "also":
+		return slices.Clone(x.overlay().Also[id])
 	case "group":
 		if g := x.overlay().Group(id); g != nil {
 			return slices.Clone(g.Places)
@@ -249,6 +251,18 @@ func (x *run) setValueOf(key string, v any) {
 		}
 		if len(p.Names) == 0 {
 			p.Names = nil
+		}
+	case "also":
+		if names := v.([]string); len(names) > 0 {
+			if p.Also == nil {
+				p.Also = map[string][]string{}
+			}
+			p.Also[id] = slices.Clone(names)
+		} else {
+			delete(p.Also, id)
+		}
+		if len(p.Also) == 0 {
+			p.Also = nil
 		}
 	case "group":
 		places := v.([]string)
@@ -331,6 +345,8 @@ func (x *run) footprint(key string, before, after any) []string {
 	switch kind {
 	case "name":
 		return []string{"name:" + id, "group:" + id + "/name"}
+	case "also":
+		return []string{"also:" + id}
 	case "group":
 		if before.([]string) == nil || after.([]string) == nil {
 			// Making or deleting: undoing it removes or brings back the
@@ -422,6 +438,8 @@ func (x *run) touches(key string, before, after any) {
 	switch kind {
 	case "name":
 		things, said = []string{"name:" + id, "group:" + id + "/name"}, "renamed "+x.u.app.PlaceWord(id)
+	case "also":
+		things, said = []string{"also:" + id}, "changed the other names of "+x.u.app.PlaceWord(id)
 	case "group":
 		switch {
 		case after.([]string) == nil:

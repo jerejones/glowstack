@@ -121,6 +121,19 @@ func checkName(s *Site, self, name string, strip bool) *ErrorDetail {
 	return nil
 }
 
+// shownChanged is the refusal of a command naming what a screen showed of
+// a place, a group or an order, when that is not what is here now
+// (decision 19; WP18 review 1, M2).
+func shownChanged(what string) *ErrorDetail {
+	return &ErrorDetail{Code: "changed", Text: what + " changed on another screen since this screen showed it, so nothing was changed.",
+		Fix: "Look at it again, and do it again if you still want it."}
+}
+
+// groupShown says whether a group is as a screen showed it.
+func groupShown(g *Group, e *ShownGroup) bool {
+	return e == nil || (g.Name == e.Name && slices.Equal(g.Places, e.Places))
+}
+
 // placeRename is place.rename: a place, a zone, a group or a strip takes a
 // name; with no name, the config's again.
 func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
@@ -145,6 +158,9 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 	if p != nil && p.Everything {
 		return CommandReply{}, &ErrorDetail{Code: "not_renamed", Text: "Everything is always called Everything."}
 	}
+	if c.Expect != nil && *c.Expect != old {
+		return CommandReply{}, shownChanged(old)
+	}
 	name := strings.TrimSpace(c.Name)
 	value := name
 	if name == "" {
@@ -166,6 +182,53 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.change("name/"+id, value, "Rename "+cmpOr(name, "it")+" back to "+old)
 	x.placesText = text
 	return CommandReply{IDs: []string{id}, Text: text}, nil
+}
+
+// placeAlso is place.also: a place's other names, set whole (WP18, after
+// FX1). A strip's own place and Everything have none here; a group may.
+func placeAlso(x *run, a any) (CommandReply, *ErrorDetail) {
+	c := a.(*PlaceAlso)
+	s := x.site()
+	p, g, st := findPlace(s, c.Place)
+	switch {
+	case p == nil && g == nil && st == nil:
+		return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no place " + c.Place + "."}
+	case st != nil && p == nil && g == nil:
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A strip is found by its own name; other names are for places."}
+	case p != nil && p.Everything:
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Everything is always found as Everything."}
+	}
+	now, _ := x.valueOf("also/" + c.Place).([]string)
+	if c.Expect != nil && !sameValue(c.Expect, now) {
+		return CommandReply{}, shownChanged("The other names of " + x.u.app.PlaceWord(c.Place))
+	}
+	var names []string
+	for _, raw := range c.Also {
+		n := strings.TrimSpace(raw)
+		if n == "" {
+			return CommandReply{}, &ErrorDetail{Code: "bad_name", Text: "An other name needs at least one character."}
+		}
+		if utf8.RuneCountInString(n) > maxPlaceName {
+			return CommandReply{}, &ErrorDetail{Code: "bad_name", Text: fmt.Sprintf("An other name is at most %d characters.", maxPlaceName)}
+		}
+		if slices.ContainsFunc(names, func(m string) bool { return strings.EqualFold(m, n) }) {
+			return CommandReply{}, &ErrorDetail{Code: "bad_name", Text: n + " is in the list twice."}
+		}
+		if other := nameTaken(s, "", n); other != "" {
+			return CommandReply{}, &ErrorDetail{Code: "name_taken", Text: "A place is called " + other + ", so it can't be another name.", Fix: "Choose another name."}
+		}
+		names = append(names, n)
+	}
+	word := x.u.app.PlaceWord(c.Place)
+	if !x.change("also/"+c.Place, names, "Give "+word+" its other names back") {
+		return CommandReply{IDs: []string{c.Place}, Text: word + "'s other names are already those."}, nil
+	}
+	text := fmt.Sprintf("%s changed the other names of %s", x.by.Name(), word)
+	if len(names) == 0 {
+		text = fmt.Sprintf("%s took away the other names of %s", x.by.Name(), word)
+	}
+	x.placesText = text
+	return CommandReply{IDs: []string{c.Place}, Text: text}, nil
 }
 
 // Kinds of place that move among their own (place.move).
@@ -237,6 +300,9 @@ func placeMove(x *run, a any) (CommandReply, *ErrorDetail) {
 	if c.Before == c.Place {
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A place can't go before itself."}
 	}
+	if c.Expect != nil && !slices.Equal(c.Expect, sib) {
+		return CommandReply{}, shownChanged("The order of "+x.u.app.PlaceWord(c.Place)+"'s list")
+	}
 	if c.Before != "" && !slices.Contains(sib, c.Before) {
 		return CommandReply{}, &ErrorDetail{Code: "not_moved", Text: x.u.app.PlaceWord(c.Place) + " can only move among places of its own kind, and " +
 			x.u.app.PlaceWord(c.Before) + " isn't one.", Fix: "Move it within its own list."}
@@ -276,6 +342,9 @@ func placeGroup(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 		if g.Config {
 			return CommandReply{}, &ErrorDetail{Code: "from_config", Text: "It comes from the config files, so its places are changed there."}
+		}
+		if !groupShown(g, c.Expect) {
+			return CommandReply{}, shownChanged(g.Name)
 		}
 		name = cmpOr(name, g.Name)
 	}
@@ -406,6 +475,9 @@ func placeUngroup(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	if g.Config {
 		return CommandReply{}, &ErrorDetail{Code: "from_config", Text: "It comes from the config files, so it is deleted there."}
+	}
+	if !groupShown(g, c.Expect) {
+		return CommandReply{}, shownChanged(g.Name)
 	}
 	order := x.valueOf("order/group") // with the group where it was
 	x.change("group/"+c.Group, []string(nil), "Bring back the group "+g.Name)
