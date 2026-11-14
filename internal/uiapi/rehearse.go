@@ -563,7 +563,7 @@ func (u *ui) showView(v app.View, lib map[string]config.Show, ed *editing, key s
 func (u *ui) showsTopic() ShowsTopic {
 	v := u.app.Current()
 	shows := v.Config.ShowsInEffect()
-	lib, ed := showsByID(shows), &editing{}
+	lib, ed := showsByID(shows), noEditing
 	out := ShowsTopic{Shows: make([]ShowView, 0, len(shows))}
 	for _, s := range shows {
 		out.Shows = append(out.Shows, u.showView(v, lib, ed, s.ID, nil))

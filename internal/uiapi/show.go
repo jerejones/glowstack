@@ -138,12 +138,16 @@ func effectID(key string) string {
 	return key
 }
 
+// noEditing is a session's editing before it has any: one value, never
+// changed, so what is cached by it stays valid (WP19b review 1, S2).
+var noEditing = &editing{}
+
 // editingOf is the session's editing; never nil.
 func (s *session) editingOf() *editing {
 	if ed := s.edit.Load(); ed != nil {
 		return ed
 	}
-	return &editing{}
+	return noEditing
 }
 
 // editVersion is the opaque version of the editing a screen is shown.
