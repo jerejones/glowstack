@@ -237,3 +237,21 @@ test('a guard inside another judges the click on its own, after the outer one ha
   assert.equal(g.clickOn(outer), true);
   assert.equal(g.clickOn(inner), false);
 });
+
+test('a click a script makes while a key\'s down is handled is that key\'s (React Aria\'s menu item on Enter, WP18c); after it, a script\'s click is no one\'s', () => {
+  const { g, c } = rig();
+  g.keyDown('Enter', false);
+  assert.equal(clicked(g, c, 'script'), true, 'the menu item\'s own click, made by Enter\'s down');
+  assert.equal(reports(g, c), true, 'and the action it reports');
+  g.keyHandled();
+  assert.equal(clicked(g, c, 'script'), false, 'a script\'s click once the down is handled');
+  g.keyDown('Enter', false);
+  g.keyUp('Enter');
+  assert.equal(clicked(g, c, 'script'), false, 'nor after its key came up');
+  g.keyDown('Enter', false);
+  g.pointerDown(1, 0);
+  assert.equal(clicked(g, c, 'script'), false, 'nor once a pointer went down');
+  const off = rig(true);
+  off.g.keyDown('Enter', false);
+  assert.equal(clicked(off.g, off.c, 'script'), false, 'a key on an inert control has no permit for its click either');
+});
