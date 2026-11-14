@@ -1,0 +1,403 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The timeline (d-show): one scroller; the row names stay at the left and
+ * the acts and the ruler at the top. Where each thing goes is timeline.ts's,
+ * given here as custom properties. The playhead runs behind every label. */
+
+.timeline {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.scroller {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-top: 1px solid var(--line); /* not text: the timeline's hairline */
+}
+
+.scroller:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.grid {
+  position: relative;
+  width: calc(var(--names) + var(--content));
+  min-width: 100%;
+}
+
+/* Acts, then the ruler: stuck to the top while the rows scroll under them. */
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line); /* not text: under the ruler */
+}
+
+.corner {
+  position: sticky;
+  left: 0;
+  z-index: 7;
+  flex: none;
+  width: var(--names);
+  background: var(--bg);
+}
+
+.band {
+  position: relative;
+  flex: none;
+  width: var(--content);
+}
+
+.acts {
+  position: relative;
+  height: 34px;
+}
+
+.act {
+  position: absolute;
+  top: 3px;
+  left: var(--x);
+  width: var(--w);
+  height: 28px;
+}
+
+.actButton {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-8);
+  border-left: 1px solid var(--line2); /* not text: where an act begins */
+  border-radius: 0;
+  color: var(--t2);
+  cursor: grab;
+  touch-action: none;
+}
+
+.actButton[data-hovered],
+.actButton:hover {
+  background: var(--hover);
+  color: var(--t1);
+}
+
+.actButton:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.chosenAct .actButton {
+  background: var(--s2);
+  color: var(--t1);
+  box-shadow: inset 0 0 0 1.5px var(--t1);
+  border-radius: var(--radius-6);
+}
+
+.actName {
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.ruler {
+  position: relative;
+  height: 26px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.tick {
+  position: absolute;
+  z-index: 2; /* over the playhead's knob: the playhead runs behind every label */
+  left: var(--x);
+  top: 2px;
+  padding: 0 var(--space-4);
+  background: var(--bg);
+  border-left: 1px solid var(--line2); /* not text: a mark of the ruler */
+  color: var(--t2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.body {
+  position: relative;
+  display: flex;
+  height: var(--rows);
+}
+
+.names {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  flex: none;
+  width: var(--names);
+  background: var(--bg);
+}
+
+.rowName {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--y);
+  height: var(--h);
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-12) 0 var(--space-16);
+  border-bottom: 1px solid var(--line); /* not text: between rows */
+  color: var(--t2);
+}
+
+.rowTarget {
+  color: var(--t1);
+  box-shadow: inset 3px 0 0 var(--screen);
+}
+
+.lanes {
+  position: relative;
+  flex: none;
+  width: var(--content);
+}
+
+.row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--y);
+  height: var(--h);
+  border-bottom: 1px solid var(--line); /* not text: between rows */
+}
+
+.empty {
+  position: absolute;
+  top: 18px;
+  left: var(--space-16);
+  right: var(--space-16);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-12) var(--space-16);
+  border: 1.5px dashed var(--screen-line);
+  border-radius: var(--radius-14);
+  color: var(--t1);
+  pointer-events: none;
+}
+
+/* A cue: its light (the dots of its own colors) under sloped ends, its plate, and its handles once chosen. */
+.cue {
+  position: absolute;
+  z-index: 2;
+  left: var(--x);
+  top: var(--y);
+  width: var(--w);
+  height: var(--h);
+}
+
+.light {
+  position: absolute;
+  inset: 0;
+  background: var(--light);
+  clip-path: polygon(0 100%, var(--fi) 0, calc(100% - var(--fo)) 0, 100% 100%);
+  /* not text: the cue's light drawn as dots, as the lights are */
+  mask-image: radial-gradient(circle at center, black 1.7px, transparent 2.3px);
+  mask-size: 6px 6px;
+}
+
+.cueButton {
+  position: absolute;
+  /* The cue as drawn, or HIT_W around its middle when it is drawn narrower (review 2, S2): the light keeps its length. */
+  top: 0;
+  bottom: 0;
+  left: var(--bx, 0);
+  width: var(--bw, 100%);
+  display: flex;
+  align-items: center;
+  padding: 0 2px;
+  border-radius: var(--radius-6);
+  cursor: grab;
+  touch-action: none;
+}
+
+.cueButton:hover {
+  background: var(--hover);
+}
+
+.cueButton:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.moving .cueButton {
+  cursor: grabbing;
+}
+
+.chosen .cueButton {
+  box-shadow: 0 0 0 2px var(--t1);
+}
+
+/* The name on a solid plate, inside the cue: timeline.ts cuts it to the room the cue has, or leaves it out. */
+.plate {
+  position: relative;
+  z-index: 1;
+  padding: 1px var(--space-6);
+  border-radius: var(--radius-4);
+  background: var(--bg);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.aShow {
+  font-weight: var(--weight-regular);
+  color: var(--t2);
+}
+
+.probe {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.handle {
+  position: absolute;
+  z-index: 3;
+  width: 10px;
+  height: calc(var(--h) + 8px);
+  top: -4px;
+  border-radius: var(--radius-4);
+  background: var(--t1);
+  box-shadow: 0 0 0 2px var(--bg);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.handle:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.hStart {
+  left: -5px;
+}
+
+.hEnd {
+  right: -5px;
+}
+
+.hFadeIn,
+.hFadeOut {
+  width: 12px;
+  height: 12px;
+  top: -6px;
+  border-radius: 50%;
+}
+
+.hFadeIn {
+  left: calc(var(--fi) - 6px);
+}
+
+.hFadeOut {
+  right: calc(var(--fo) - 6px);
+}
+
+.act .handle {
+  height: 32px;
+  top: -2px;
+}
+
+/* The playhead: from the acts' foot down through every row, behind every plate (the plates are z-index 1 inside
+ * cues at 2; the line is at 1 under them), its knob on the ruler. */
+.playhead {
+  position: absolute;
+  z-index: 1;
+  top: 61px;
+  bottom: 0;
+  left: calc(var(--names) + var(--at, 0px) - 12px);
+  width: 24px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 11px;
+  width: 2px;
+  background: var(--screen);
+}
+
+.knob {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  left: calc(var(--at, 0px) - 8px);
+  pointer-events: none;
+  width: 16px;
+  height: 14px;
+  background: var(--screen);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.playhead:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* Targets at least 24 px at a desk (review 1, S4): a larger area to point at, the drawing unchanged. */
+.cueButton::before,
+.handle::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 24px);
+  height: max(100%, 24px);
+  transform: translate(-50%, -50%);
+}
+
+.cueTip {
+  position: fixed;
+  z-index: 10;
+  left: var(--tx);
+  top: var(--ty);
+  transform: translate(-50%, calc(-100% - var(--space-6)));
+  max-width: 280px;
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-10);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  pointer-events: none;
+}
+
+/* Inside a show: where the show around moves on (review 2, S5), a line down the rows; the cues after it quiet (their
+   light, never their words). */
+.movesOn {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  bottom: 0;
+  left: var(--x);
+  width: 0;
+  border-left: 2px dashed var(--t2);
+  pointer-events: none;
+}
+
+.cue[data-quiet] .light {
+  opacity: 0.35; /* not text: the cue's light, an aria-hidden span; its name is on the plate, a sibling */
+}

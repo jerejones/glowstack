@@ -1,0 +1,155 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The editor's panel (d-show's .insp): a head, the settings scrolling
+ * under it, and the foot with the one warm button, which never scrolls. */
+
+.head {
+  flex: none;
+  padding: var(--space-14) 18px var(--space-10);
+  border-bottom: 1px solid var(--line); /* not text: under the head */
+}
+
+.eyebrow {
+  margin: 0 0 var(--space-4);
+  color: var(--t2);
+}
+
+.title {
+  margin: 0;
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+.aShow {
+  color: var(--t2);
+}
+
+.status {
+  margin: var(--space-4) 0 0;
+  color: var(--warn);
+}
+
+.status[data-saved] {
+  color: var(--t2);
+}
+
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-bottom: var(--space-12);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  min-height: 44px;
+  padding: var(--space-4) 18px;
+  border-bottom: 1px solid var(--line); /* not text: between lines */
+}
+
+.name {
+  flex: none;
+  color: var(--t2);
+}
+
+.value {
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.pair {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.time {
+  width: 104px;
+}
+
+.pair .time {
+  width: 88px;
+}
+
+.select {
+  max-width: 200px;
+  min-height: 36px;
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-10);
+  background: var(--s3);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+
+.select:hover {
+  background: var(--s4);
+}
+
+.select:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.select:disabled {
+  background: var(--dis-fill);
+  color: var(--dis-text);
+}
+
+.block {
+  padding: var(--space-12) 18px;
+  border-bottom: 1px solid var(--line); /* not text: between groups */
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-10);
+  padding: var(--space-14) 18px;
+}
+
+.saveNew {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  align-self: stretch;
+}
+
+.foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-14) var(--space-14);
+  border-top: 1px solid var(--line); /* not text: above the foot */
+}
+
+.putsOn {
+  margin: 0;
+  color: var(--t2);
+}
+
+.blockName {
+  margin: 0 0 var(--space-8);
+  color: var(--t2);
+}
+
+.layers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  padding: var(--space-12) 18px 0;
+}
+
+.cueSettings {
+  padding: var(--space-8) 18px 0;
+  border-bottom: 1px solid var(--line); /* not text: under the pattern's settings */
+}

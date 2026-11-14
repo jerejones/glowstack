@@ -248,3 +248,121 @@ export function whereOf(f: FocusFacts | null): Where {
   if (f.tag === 'button' || f.tag === 'a' || (f.role && BUTTON_ROLES.has(f.role))) return 'button';
   return 'none';
 }
+
+// ---------------------------------------------------------------------------
+// The show editor's column (T1, T2a, T2b; plan 3.4, M2 review 3, S9). The
+// same keys, where the keyboard can be in the editor, and what each does
+// there. Its screen is not the studio's, so its context and its actions are
+// its own; show/useShowKeys.ts is its one dispatcher. The six rules hold
+// here as they do in the studio (keys.test.ts, cell by cell), and more
+// strictly for the house:
+//
+//   - Nothing is ever waiting in the show editor: no key puts anything on
+//     the house. Enter and Ctrl Enter never do; the one way the show
+//     reaches the house is "Put the show on the house", by its own Enter or
+//     Space or a click (rule 2), and no action below can reach it.
+//   - Space with the keyboard on the timeline, the playhead, a handle, the
+//     house or on nothing plays and pauses the rehearsal, which is this
+//     screen's alone. On a button or a cue it presses it (rule 2).
+//   - Ctrl Z is the editor's undo (show.undo, the draft's own list) and
+//     never falls through to the house's, even with nothing to undo.
+//   - Delete takes out the chosen cue only with the keyboard on that cue;
+//     Left and Right move it, only there. On a handle or an act they move
+//     that; on the playhead they seek.
+//   - Escape lets go of the chosen cue or act, then backs out of a show
+//     inside a show; it never changes the house or the show.
+
+/** Where the keyboard is in the show editor. */
+export type ShowWhere =
+  | 'text' //     a text or number field: its keys are its own
+  | 'button' //   a button, link, switch, a look in Looks
+  | 'value' //    a slider of the panel's
+  | 'menu' //     an open menu, list, popover or dialog
+  | 'house' //    one of the two pictures of the house
+  | 'timeline' // the timeline itself: its rows, its ruler, between cues
+  | 'cue' //      a cue
+  | 'handle' //   an end or a slope of the chosen cue, or an end of the chosen act
+  | 'act' //      an act, along the top
+  | 'playhead' // the playhead
+  | 'none'; //    on no control
+
+/** What a key does in the show editor. None of these reaches the house. */
+export type ShowAction =
+  | 'native' //   the focused control or the browser has it
+  | 'quiet' //    nothing at all, and the browser's own meaning is held back (Ctrl Enter: nothing is waiting here)
+  | 'play' //     play or pause the rehearsal (this screen only)
+  | 'undo' //     the editor's undo: the draft's newest change taken back (show.undo)
+  | 'unchoose' // the chosen cue or act lets go
+  | 'backOut' //  out of a show inside a show, to the show around it
+  | 'remove' //   the cue the keyboard is on is taken out of the show (the draft)
+  | 'nudge' //    the cue, handle or act the keyboard is on moves (Left, Right)
+  | 'seek' //     the playhead moves (Left, Right)
+  | 'open'; //    the chosen cue, a show inside the show, opens
+
+/** What the editor holds that changes what a key does. */
+export interface ShowContext {
+  /** A cue or an act is chosen (its settings in the panel). */
+  chosen: boolean;
+  /** The keyboard is on the chosen cue, and it is a show inside the show. */
+  showCue: boolean;
+  /** The editor is inside a show inside a show. */
+  inner: boolean;
+}
+
+type ShowCell = ShowAction | ((c: ShowContext) => ShowAction);
+
+/** Escape in the editor: the chosen thing first, then out of a show inside a show (rule 6). */
+const showEscape: ShowCell = (c) => (c.chosen ? 'unchoose' : c.inner ? 'backOut' : 'native');
+
+/** SHOW_TABLE is key by where the keyboard is in the editor: every cell states its result (keys.test.ts, "no empty cell"). */
+export const SHOW_TABLE: Record<ShowWhere, Record<Key, ShowCell>> = {
+  text: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'native', Escape: 'native', Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  button: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  value: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  menu: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'native', Escape: 'native', Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  house: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  timeline: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  // A cue is a button: Enter and Space choose it (rule 2), and Enter on the chosen show inside the show opens it. Its
+  // arrows move it: Left and Right in time, Up and Down to the row above or below, Alt with Up or Down a layer.
+  cue: { Enter: (c) => (c.chosen && c.showCue ? 'open' : 'native'), CtrlEnter: 'quiet', CtrlZ: 'undo', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'remove', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  handle: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  // An act is a button too: Enter and Space choose it; its arrows move it.
+  act: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  playhead: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'seek', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  none: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+};
+
+export const SHOW_WHERES: readonly ShowWhere[] = ['text', 'button', 'value', 'menu', 'house', 'timeline', 'cue', 'handle', 'act', 'playhead', 'none'];
+
+/** showKeyFor is the editor's table: what a key does from where. */
+export function showKeyFor(key: Key, where: ShowWhere, c: ShowContext): ShowAction {
+  const cell = SHOW_TABLE[where][key];
+  return typeof cell === 'function' ? cell(c) : cell;
+}
+
+/** What the editor's dispatcher reads of the focused element, beyond the studio's facts: the part of the timeline it is. */
+export interface ShowFacts extends FocusFacts {
+  /** data-show-part on it: cue, handle, act, playhead or timeline. */
+  part?: string | null | undefined;
+}
+
+/** showWhereOf names where the keyboard is in the editor. */
+export function showWhereOf(f: ShowFacts | null): ShowWhere {
+  if (!f) return 'none';
+  if (f.inMenu) return 'menu';
+  switch (f.part) {
+    case 'cue':
+    case 'handle':
+    case 'act':
+    case 'playhead':
+    case 'timeline':
+      return f.part;
+  }
+  const w = whereOf(f);
+  if (w === 'bar' || w === 'barPanel') return 'text';
+  // The studio's stack is not in the editor; were one of its stops focused, it is a button here (WP9's places).
+  if (w === 'names' || w === 'row' || w === 'chosenRow' || w === 'handle') return 'button';
+  // The editor's pictures are never a Workshop view; a house is a house.
+  if (w === 'view') return 'house';
+  return w;
+}

@@ -24,6 +24,8 @@ import { join, resolve } from 'node:path';
 import { launch, webkit } from './launch.mjs';
 import { leases } from './leases.mjs';
 import { follow } from './navigate.mjs';
+import { checkpoint } from './progress.mjs';
+export { checkpoint } from './progress.mjs';
 
 export { webkit };
 
@@ -136,6 +138,23 @@ async function freeBlock(n) {
 const release = (port, n) => unclaim((port - 20000) / n);
 
 /**
+ * ended stops a process the harness started and waits for its exit, bounded (WP20 review 2, M3): sig, then SIGKILL
+ * if it has not exited within EXIT_MS, then a failure naming it if even that did not end it.
+ */
+const EXIT_MS = 15_000;
+async function ended(p, sig, what) {
+  if (p.exitCode !== null || p.signalCode !== null) return;
+  const done = new Promise((ok) => p.once('exit', ok));
+  p.kill(sig);
+  try {
+    await within(null, `${what} to exit after ${sig}`, done, EXIT_MS);
+  } catch {
+    p.kill('SIGKILL');
+    await within(null, `${what} to exit after SIGKILL`, done, 5_000);
+  }
+}
+
+/**
  * fakesUp resolves once every fake fakewled starts answers on its port:
  * each named in a "fake WLED" line before its "fakes started" line (the
  * site's controllers, less those the flags skip), and taking connections
@@ -235,11 +254,7 @@ export async function startGlowstack(site = SITE, opts = {}) {
   let orphan = null;
   const unwind = async () => {
     for (const p of [child, fake]) {
-      if (p && p.exitCode === null && p.signalCode === null) {
-        const done = new Promise((ok) => p.once('exit', ok));
-        p.kill('SIGKILL');
-        await done;
-      }
+      if (p) await ended(p, 'SIGKILL', p === child ? 'glowstack' : 'fakewled');
     }
     if (base !== null) release(base, 64);
     if (onExit) process.off('exit', onExit);
@@ -274,16 +289,8 @@ export async function startGlowstack(site = SITE, opts = {}) {
     throw err;
   }
   const stop = async () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      const done = new Promise((ok) => child.once('exit', ok));
-      child.kill('SIGINT');
-      await done;
-    }
-    if (fake && fake.exitCode === null) {
-      const done = new Promise((ok) => fake.once('exit', ok));
-      fake.kill('SIGTERM');
-      await done;
-    }
+    await ended(child, 'SIGINT', 'glowstack');
+    if (fake) await ended(fake, 'SIGTERM', 'fakewled');
     if (base !== null) release(base, 64);
     if (onExit) process.off('exit', onExit);
     process.off('exit', orphan);
@@ -291,11 +298,7 @@ export async function startGlowstack(site = SITE, opts = {}) {
   };
   /** kill stops it at once, as a crash does: nothing is saved on the way out. Its data folder stays. */
   const kill = async () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      const done = new Promise((ok) => child.once('exit', ok));
-      child.kill('SIGKILL');
-      await done;
-    }
+    await ended(child, 'SIGKILL', 'glowstack');
     process.off('exit', orphan);
   };
   // fakeBase: controller i's fake answers HTTP on 127.0.0.1:fakeBase+i (GET /frame is what it shows).
@@ -644,6 +647,9 @@ export const KEEP_ALIVE_MS = 300;
 /** Per page: whether paused has its clock stopped, and the release barriers waiting for it to run again. */
 const pauses = new WeakMap();
 
+/** PAUSE_TRIES bounds paused's retries (WP20 review 2, M3). */
+const PAUSE_TRIES = 20;
+
 /**
  * paused runs fn with the page's clock stopped (Playwright's, installed on the context before the page loads,
  * running as real time does otherwise), then lets it run again (in finally): no timer of the page fires and no
@@ -679,8 +685,12 @@ const pauses = new WeakMap();
  * prefix proxy), inside a hold or out of one: every test has that limit the same way, and no helper can mend it.
  */
 export async function paused(page, fn, { live = false } = {}) {
-  for (;;) {
-    for (;;) {
+  // Bounded (WP20 review 2, M3): a pause the clock keeps overtaking, or a page never live at a stopped clock, fails
+  // naming which, rather than retrying for ever.
+  for (let tries = 0; ; tries++) {
+    if (tries === PAUSE_TRIES) throw new Error(`paused: the page was not live when its clock stopped, ${PAUSE_TRIES} times`);
+    for (let at = 0; ; at++) {
+      if (at === PAUSE_TRIES) throw new Error(`paused: the clock could not be stopped ahead of the page's time, ${PAUSE_TRIES} times`);
       const now = await page.evaluate(() => Date.now());
       try {
         await page.clock.pauseAt(now + 1000);
@@ -691,7 +701,7 @@ export async function paused(page, fn, { live = false } = {}) {
     }
     if (!live || (await page.evaluate(livePage))) break;
     await page.clock.resume();
-    await page.waitForFunction(livePage);
+    await within(page, 'paused: the page live again, its clock running', page.waitForFunction(livePage, null, { timeout: 0 }));
   }
   const state = { barriers: [] };
   pauses.set(page, state);
@@ -779,13 +789,16 @@ export const DIAGNOSE_MS = 1000;
  * whether it can act, its try-on, the start of its main text), which says which prerequisite was unmet. The failure
  * comes at ms, plus at most diagnose for the page's answer: the page's reading is best-effort, with its own bound,
  * so a page that no longer answers (the very thing that may have stalled) cannot hold the failure back (K2c review
- * 1, S2). page.evaluate runs with the page's clock stopped, so it reads inside paused too.
+ * 1, S2). page.evaluate runs with the page's clock stopped, so it reads inside paused too. page may be null, for a
+ * wait with no page (a process's exit, a probe's socket: WP20 review 2, M3).
  */
 export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = DIAGNOSE_MS } = {}) {
   let timer;
   let quiet;
   const late = new Promise((_, no) => {
     timer = setTimeout(() => {
+      // A wait with no page (a process's exit, a probe's socket): what it waited for is all there is to say.
+      if (!page) return no(new Error(`${what}: not within ${ms / 1000} s`));
       const read = Promise.resolve()
         .then(() =>
           page.evaluate(() => ({
@@ -804,7 +817,9 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
     }, ms);
   });
   try {
-    return await Promise.race([promise, late]);
+    const out = await Promise.race([promise, late]);
+    checkpoint(what); // a wait met is an operation done (progress.mjs)
+    return out;
   } finally {
     clearTimeout(timer);
   }
@@ -824,7 +839,10 @@ export async function until(fn, what, ms = 15_000) {
     const late = new Promise((ok) => (timer = setTimeout(() => ok('late'), left)));
     const got = await Promise.race([Promise.resolve().then(fn), late]).finally(() => clearTimeout(timer));
     if (got === 'late') break;
-    if (got) return;
+    if (got) {
+      checkpoint(what); // a wait met is an operation done (progress.mjs)
+      return;
+    }
     await new Promise((ok) => setTimeout(ok, Math.min(200, Math.max(0, end - Date.now()))));
   }
   throw new Error(`timed out: ${what} (not within ${ms / 1000} s)`);

@@ -27,7 +27,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, useLayoutEffect } from 'react';
 import { Button } from 'react-aria-components';
 import { useLink } from '../api/connection.ts';
-import { feed } from '../api/feed.ts';
+import { feed, takes, type FeedShow } from '../api/feed.ts';
 import { GenChanged, loadGeometry, loadScene, loadSite } from '../api/site.ts';
 import { store } from '../api/store.ts';
 import type { Site } from '../api/types.gen.ts';
@@ -185,8 +185,14 @@ export function middlesOf(g: Geometry): { strip: number; at: [number, number, nu
  */
 export interface HouseStageProps {
   shell: Shell;
-  /** view: a Workshop view (W2a): no frames are asked for, and the strips are drawn in `ink`. */
-  show?: 'mine' | 'house' | 'view';
+  /**
+   * view: a Workshop view (W2a): no frames are asked for, and the strips are drawn in `ink`. rehearsal: the
+   * rehearsal of the show `of` (the show editor, decision 32), drawn as tried on; a picture of one show's rehearsal
+   * takes only that show's frames (api/feed.ts, takes). A screen showing another show mounts another picture.
+   */
+  show?: 'mine' | 'house' | 'view' | 'rehearsal';
+  /** The show whose rehearsal a `rehearsal` picture draws (":new" for the new show). Read once, when the picture is made. */
+  of?: string | undefined;
   /** A view's answer: each strip's ink by its index in the site, null for none. */
   ink?: readonly (Ink | null)[] | null | undefined;
   /** Which side the picture starts from: the site's camera, or the other side of the house (a view's back yard). */
@@ -222,11 +228,15 @@ export interface HouseStageProps {
   keyBelow?: boolean;
   /** At the key line's start, before Reset view (the studio's hold chip). */
   keyStart?: ReactNode;
+  /** The picture's spoken name, where a screen shows more than one (the show editor's two). */
+  label?: string | undefined;
   /** Given the element over the drawn picture, its box the canvas's, for what a screen draws on the house (the studio's travel handles, D6); null when it goes. */
   onOverlay?: ((el: HTMLElement | null) => void) | undefined;
 }
 
-export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, onOverlay }: HouseStageProps) {
+export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, label: named, of, onOverlay }: HouseStageProps) {
+  // What this picture asks the feed for: its show is its own for its whole life (decision 31).
+  const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
   // Each strip's middle light, of the site shown: where the keyboard's walk stands on it (stripPoints).
@@ -452,10 +462,10 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
           log.push({ seq: frame.seq, time: frame.time });
           if (log.length > 128) log.shift();
         },
-        showRef.current,
+        asks.current,
       );
       feedOff.current = off;
-      h.setMode(showRef.current === 'mine' ? 'tryOn' : 'live');
+      h.setMode(showRef.current === 'mine' || showRef.current === 'rehearsal' ? 'tryOn' : 'live');
       offs.push(() => {
         feedOff.current = null;
         off();
@@ -540,7 +550,7 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
     h.resize();
     h.setStrips(store.getSnapshot().topics.strips?.strips ?? null);
     const last = feed.last();
-    if (last && linkRef.current === 'live' && drawFrame(h, last.frame.rgb, last.watching.ranges ?? [], last.watching.gen)) {
+    if (last && takes(asks.current, last.watching) && linkRef.current === 'live' && drawFrame(h, last.frame.rgb, last.watching.ranges ?? [], last.watching.gen)) {
       // A still house sends no frame again: the one shown now is the one to read.
       frameRef.current?.(last.frame.rgb, last.watching.ranges ?? [], view.site);
     }
@@ -571,7 +581,8 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
 
   // The try-on's own frames, or (held) the house's.
   useEffect(() => {
-    if (show === 'view') return;
+    if (show === 'view' || show === 'rehearsal') return;
+    asks.current = show;
     if (feedOff.current) feed.show(feedOff.current, show);
     houseRef.current?.setMode(show === 'mine' ? 'tryOn' : 'live');
   }, [show, renderer]);
@@ -591,11 +602,11 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
     if (!h) return;
     h.setLink(linkState);
     const last = feed.last();
-    if (linkState === 'live' && last) drawFrame(h, last.frame.rgb, last.watching.ranges ?? [], last.watching.gen);
+    if (linkState === 'live' && last && takes(asks.current, last.watching)) drawFrame(h, last.frame.rgb, last.watching.ranges ?? [], last.watching.gen);
   }, [linkState, renderer]);
 
   const drawn = view.kind === 'drawn';
-  const label = [WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
+  const label = [named ?? WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
 
   const stage = (
     <div className={styles.stage} hidden={view.kind === 'fallback'}>
