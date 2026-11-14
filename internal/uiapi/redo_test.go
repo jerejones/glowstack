@@ -313,3 +313,22 @@ func TestARedoOfAKeptFileAcrossAReload(t *testing.T) {
 		t.Fatalf("after the redo: yard %q, porch %q", r.a.PlaceWord("yard"), r.a.PlaceWord("porch"))
 	}
 }
+
+// A manual rig's command clock stands still (E-redo review 1, M2): a
+// command held past its freshness deadline by a slow goroutine is still
+// done, so no test on the manual clock fails because the machine was
+// busy. The hold is real time, longer than a command may live.
+func TestASlowCommandOnTheManualClockIsNotStale(t *testing.T) {
+	t.Parallel()
+	r, _, sc := d32(t)
+	id := r.push("porch", "#ff0000")
+	sc.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}}).must(t)
+	hold := func(name string) {
+		if name == "undo" {
+			time.Sleep(commandMaxAge + 100*time.Millisecond)
+		}
+	}
+	r.uiOf().hooks.committing.Store(&hold)
+	defer r.uiOf().hooks.committing.Store(nil)
+	sc.do("undo", "", nil).must(t)
+}

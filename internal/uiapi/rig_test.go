@@ -215,6 +215,13 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	if o.manual && !o.keepAlive {
 		r.uiOf().hooks.noKeepAlive.Store(true) // before any socket is opened
 	}
+	if o.manual {
+		// On the test's clock, a command's freshness deadline does not
+		// run on its own either: the command clock stands still, so a
+		// command is never stale because a goroutine was slow (E-redo
+		// review 1, M2). A test of a deadline moves it on with skew.
+		r.uiOf().clock.freeze()
+	}
 	if o.wled {
 		// Each device logs that it listens: read the log at each record.
 		for len(r.wled) < len(a.Config.Zones) {
