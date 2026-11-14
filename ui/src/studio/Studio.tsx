@@ -398,9 +398,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // Working the chosen row (D3a): its bar, its place, its menu (row.ts), and what its menu's items and Delete do.
   const chosenRow = chosenID && model ? (model.rows.find((r) => r.id === chosenID && r.section === 'house') ?? null) : null;
   const rowButton = () => (chosenRow ? document.querySelector<HTMLElement>(`[data-stack] [data-row="${CSS.escape(chosenRow.key)}"]`) : null);
-  const menuNow = st.menu && st.menu.row === chosenID && chosenRow && chosen && lookup && site && model
-    ? rowMenu({ name: chosen.name, rowKey: chosenRow.key, house: setOf(chosen.place), on: barOf(chosenRow), drawn: setOf(chosenRow.where), cols: model.cols, place: forPlace, look: lookup, around: { rows: model.rows }, site })
-    : null;
+  const menuNow = useMemo(
+    () =>
+      st.menu && st.menu.row === chosenID && chosenRow && chosen && lookup && site && model
+        ? rowMenu({ name: chosen.name, rowKey: chosenRow.key, house: setOf(chosen.place), on: barOf(chosenRow), drawn: setOf(chosenRow.where), cols: model.cols, place: forPlace, look: lookup, around: { rows: model.rows }, site })
+        : null,
+    [st.menu, chosenID, chosenRow, chosen, lookup, site, model, forPlace],
+  );
   // The menu closes when the link is lost (an inert menu reports nothing, so it could not close itself).
   useEffect(() => {
     if (!lights.live && studio.get().menu) studio.setMenu(null);
@@ -437,8 +441,14 @@ export default function Studio({ match, title }: { match: Match; title: string }
     else if ((item.id === 'takeOffHere' || item.id === 'takeOffOn') && item.place) takeOffChosen(item.place);
     else if (item.id === 'putBack' && item.set) tryEdit.change({ place: item.set }, 'place');
   };
-  const work: RowWork | null =
-    chosenRow && lookup && site
+  // The stack is drawn again only when what it shows changes, not on every render of the studio (which follows the
+  // keyboard from control to control): its callbacks are stable, each calling the latest of this render's (acts),
+  // and the chosen row's parts are made again only when their data change.
+  const acts = useRef({ choosePlace, onBarMenu: (_r: { id: string | null }, _c: number) => {}, runMenu, closeMenu });
+  const workSubject = subject ?? (chosen ? ({ kind: 'house', look: chosen } as const) : null);
+  const workData = workSubject?.kind === 'item' ? workSubject.item : (workSubject?.look ?? null);
+  const work: RowWork | null = useMemo(() =>
+    chosenRow && lookup && site && workSubject
       ? {
           rowKey: chosenRow.key,
           name: chosenRow.name,
@@ -446,16 +456,19 @@ export default function Studio({ match, title }: { match: Match; title: string }
           on: barOf(chosenRow),
           set: setOf(chosenRow.where),
           look: lookup,
-          subject: subject ?? { kind: 'house', look: chosen as NonNullable<typeof chosen> },
+          subject: workSubject,
           disabled: lock,
           onLine: setRowError,
           placeLine: (set) => lineOf(whereOf(set, lookup), { places: site.places, joiner: 'commas' }),
           menu: menuNow && st.menu ? { menu: menuNow, at: st.menu.at, place: forPlace } : null,
           onMenu: () => studio.setMenu({ at: 'button', row: chosenRow.id as string }),
-          onMenuAction: runMenu,
-          onMenuClose: closeMenu,
+          onMenuAction: (item: MenuItem) => acts.current.runMenu(item),
+          onMenuClose: () => acts.current.closeMenu(),
         }
-      : null;
+      : null,
+    // menuNow is made from these and the menu's state.
+    [chosenRow, lookup, site, workData, lock, st.menu, forPlace, chosen, model],
+  );
   const onBarMenu = (r: { id: string | null }, col: number) => {
     const p = model?.cols[col]?.place;
     if (!r.id || !p) return;
@@ -463,6 +476,20 @@ export default function Studio({ match, title }: { match: Match; title: string }
     studio.setMenu({ at: 'cell', row: r.id });
     if (r.id !== chosenID) navigate(pathTo('look', { look: r.id }));
   };
+  acts.current = { choosePlace, onBarMenu, runMenu, closeMenu };
+  const stable = useMemo(
+    () => ({
+      onPlace: (p: string) => acts.current.choosePlace(p),
+      onBarMenu: (r: { id: string | null }, col: number) => acts.current.onBarMenu(r, col),
+    }),
+    [],
+  );
+  const doneAdding = useCallback(() => studio.setAdding(false), []);
+  const routeName = match.route.name;
+  const dimmersButton = useCallback(
+    (label: string) => <DimmersPopover label={label} open={routeName === 'dimmers'} onOpen={() => navigate(pathTo('dimmers'))} onClose={() => closeTo(home(studio.get().place))} />,
+    [routeName],
+  );
   // The stack's keys (keys.ts's stack rows): the names' arrows, the rows', the chosen row's Left and Right.
   const stackArrow = (e: KeyboardEvent) => {
     const el = document.activeElement as HTMLElement | null;
@@ -598,7 +625,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         ) : (
           (!sideOpen || adding) && (
             <div className={styles.left}>
-              <LooksPanel forName={forName} onTry={onTryLook} disabled={lights.live ? null : lights.reason} adding={adding} onDoneAdding={() => studio.setAdding(false)} />
+              <LooksPanel forName={forName} onTry={onTryLook} disabled={lights.live ? null : lights.reason} adding={adding} onDoneAdding={doneAdding} />
             </div>
           )
         )}
@@ -670,10 +697,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
           onChoose={onChoose}
           place={forPlace}
           placeCols={placeCols}
-          onPlace={choosePlace}
-          onBarMenu={onBarMenu}
+          onPlace={stable.onPlace}
+          onBarMenu={stable.onBarMenu}
           work={work}
-          dimmersButton={(label) => <DimmersPopover label={label} open={match.route.name === 'dimmers'} onOpen={() => navigate(pathTo('dimmers'))} onClose={() => closeTo(home(forPlace))} />}
+          dimmersButton={dimmersButton}
         />
       )}
     </div>

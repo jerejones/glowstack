@@ -16,7 +16,7 @@
 // lights, and is one step for Undo; Delete and Restore ask first
 // (app/LookDialogs.tsx).
 
-import { memo, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { act } from '../api/client.ts';
 import { AskDialog, RenameDialog, said } from '../app/LookDialogs.tsx';
 import { wherePlaces } from '../app/manage.ts';
@@ -36,6 +36,9 @@ import { WORDS } from './words.ts';
 import styles from './LooksPanel.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+
+/** No places: one array for every look that is not on. */
+const NONE: readonly string[] = [];
 
 /** The type a look carries while it is dragged onto the house. */
 export const LOOK_DRAG = 'application/x-glowstack-look';
@@ -114,6 +117,10 @@ export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled, a
   const on = new Set((house?.looks ?? []).map((l) => l.look).filter(Boolean));
   const list = pick(looks, filter, '');
   const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete' | 'restore'; look: LibraryLook } | null>(null);
+  // Stable, so a look's row is drawn again only when the look changes (the studio draws this panel on every focus move).
+  // Where each look is on, once per change of the house, so each row's list is the same array until then.
+  const whereOf = useMemo(() => new Map(looks.map((l) => [l.id, wherePlaces(l.id, house?.looks)])), [looks, house]);
+  const onDialog = useCallback((kind: 'rename' | 'delete' | 'restore', look: LibraryLook) => setDialog({ kind, look }), []);
   // The studio's chips: Build your own is the phone's Looks tab's until the desk has a way to name a new look.
   const row = chips(looks, 0).map((c) => (c.key === 'all' ? { ...c, label: WORDS.allN(looks.length) } : c));
 
@@ -141,7 +148,7 @@ export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled, a
           <div className={styles.listWrap}>
             <ul className={styles.list} aria-label={WORDS.looks}>
               {list.map((l) => (
-                <Item key={l.id} look={l} on={on.has(l.id)} where={wherePlaces(l.id, house?.looks)} disabled={disabled} onTry={onTry} onDialog={(kind, look) => setDialog({ kind, look })} />
+                <Item key={l.id} look={l} on={on.has(l.id)} where={whereOf.get(l.id) ?? NONE} disabled={disabled} onTry={onTry} onDialog={onDialog} />
               ))}
             </ul>
             <div className={styles.fade} aria-hidden="true" />

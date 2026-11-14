@@ -1411,8 +1411,15 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.locator('[data-command-panel] [data-reads]').getByText('Put White on Porch for 10 minutes').waitFor();
         await ready();
         assert.equal((await barLook())?.name, 'White', 'tried on');
+        const enterAt = sent.length;
         await page.keyboard.press('Enter');
-        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+        // If the bar stays open, say what it showed, what Enter sent and where the keyboard was (WP9 met this once, not
+        // since; its cause is not known yet), rather than a bare timeout.
+        await page.locator('[data-command-panel]').waitFor({ state: 'detached' }).catch(async (e) => {
+          const panel = await page.locator('[data-command-panel]').innerText().catch(() => '(gone)');
+          const at = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160));
+          assert.fail(`the bar did not close after Enter: ${e.message.split('\n')[0]}; its panel: ${JSON.stringify(panel)}; sent after Enter: ${JSON.stringify(sent.slice(enterAt))}; keyboard on: ${at}`);
+        });
         await until(async () => (await layers()).length === beforeBar.length + 1, 'Enter put the quick light on');
         const white = (await layers())[0];
         assert.deepEqual([white.name, white.target, white.lifetime?.for], ['White', 'porch', '600 s'], 'White on Porch for 10 minutes');
