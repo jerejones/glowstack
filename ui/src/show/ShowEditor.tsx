@@ -300,7 +300,7 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
   // While the link is not live the pictures are frozen at their last frame, so the playhead holds where it was when
   // the link went, and carries on from the server's clock when it is back (review 1, S6).
   const link = useLink();
-  const live = link.kind === 'open';
+  const linkLive = link.kind === 'open';
   const heldAt = useRef<number | null>(null);
   const timeNow = useCallback(() => {
     if (heldAt.current !== null) return heldAt.current;
@@ -308,12 +308,12 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
     return showTime(d.clock, d.length, d.loop, now());
   }, [now]);
   useLayoutEffect(() => {
-    if (live) heldAt.current = null;
+    if (linkLive) heldAt.current = null;
     else if (heldAt.current === null) {
       const d = clockRef.current;
       heldAt.current = showTime(d.clock, d.length, d.loop, now());
     }
-  }, [live, now]);
+  }, [linkLive, now]);
   const playing = draft.clock.playing;
 
   const libLook = (lookId: string): LibraryLook | null => library?.looks?.find((l) => l.id === lookId) ?? null;
