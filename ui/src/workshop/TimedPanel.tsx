@@ -373,6 +373,9 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
 }
 
 /** Where the house is (schedule.locate): degrees north and east, and its time zone; kept in the data folder. */
+/** Why Save waits while a pasted pair cannot be read. */
+const PASTE_PROBLEM = 'Paste two figures, latitude then longitude, like 12.5, -34.25';
+
 /** A field of the location form, its name in the one field-label style (FX3c, WS69; FX2's, S45). */
 function LocateField({ name, children }: { name: string; children: ReactNode }) {
   return (
@@ -392,11 +395,21 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
   const fill = (l: typeof base) => ({ lat: l ? String(l.latitude) : '', lon: l ? String(l.longitude) : '', zone: l?.time_zone || topic.time_zone });
   const [fields, setFields] = useState(() => fill(topic.location));
   const { lat, lon, zone } = fields;
-  const setLat = (v: string) => setFields((f) => ({ ...f, lat: v }));
-  const setLon = (v: string) => setFields((f) => ({ ...f, lon: v }));
+  // Typing a figure retires a paste, in view: the fields are then what Save sends (review 1, M4).
+  const setLat = (v: string) => {
+    setPasted('');
+    setFields((f) => ({ ...f, lat: v }));
+  };
+  const setLon = (v: string) => {
+    setPasted('');
+    setFields((f) => ({ ...f, lon: v }));
+  };
+
   const setZone = (v: string) => setFields((f) => ({ ...f, zone: v }));
   // A pair pasted at once: read, it fills the two fields; what is pasted stays to say what was read.
   const [pasted, setPasted] = useState('');
+  // A paste that cannot be read is the form's problem: Save never sends the pair from before it (review 1, M4).
+  const pasteBad = pasted.trim() !== '' && !readPair(pasted);
   const paste = (v: string) => {
     setPasted(v);
     const p = readPair(v);
@@ -407,7 +420,7 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
   const [error, setError] = useState<string | null>(null);
   const la = Number(lat);
   const lo = Number(lon);
-  const problem = moved ? 'It changed on another screen: choose which to keep' : lat.trim() === '' || !Number.isFinite(la) || la < -90 || la > 90 ? 'Type degrees north, from -90 to 90' : lon.trim() === '' || !Number.isFinite(lo) || lo < -180 || lo > 180 ? 'Type degrees east, from -180 to 180' : null;
+  const problem = moved ? 'It changed on another screen: choose which to keep' : pasteBad ? PASTE_PROBLEM : lat.trim() === '' || !Number.isFinite(la) || la < -90 || la > 90 ? 'Type degrees north, from -90 to 90' : lon.trim() === '' || !Number.isFinite(lo) || lo < -180 || lo > 180 ? 'Type degrees east, from -180 to 180' : null;
   const save = () => {
     if (problem) return;
     setBusy(true);
@@ -436,10 +449,10 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
       )}
       {/* One paste of both figures, as a map copies them (FX3c, WS44); read here, never looked up. */}
       <LocateField name="Both, pasted">
-        <TextField label="Both, pasted" value={pasted} onChange={paste} disabled={off} error={pasted.trim() && !readPair(pasted) ? 'Paste two figures, like 12.5, -34.25' : null} />
+        <TextField label="Both, pasted" value={pasted} onChange={paste} disabled={off} error={pasteBad ? PASTE_PROBLEM : null} />
       </LocateField>
       <p className={cx(text.m, styles.note)} data-locate-help>
-        In a map, press and hold the house and copy the two figures it shows. North and east are positive; south and west are negative.
+        In a map, press and hold the house and copy the two figures it shows: latitude, then longitude. North and east are positive; south and west are negative.
       </p>
       <LocateField name="Degrees north">
         <TextField label="Degrees north" numeric decimal value={lat} onChange={setLat} disabled={off} />

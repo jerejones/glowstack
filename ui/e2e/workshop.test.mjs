@@ -1153,6 +1153,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
   test('W7: with no location the Schedule offers to set one, and sets it; its times are the server’s clock; a waiting look is not on', { skip }, async () => {
     const small = await startGlowstack(join(ROOT, 'examples/fictional'));
     const desk = await open({ ...DESK, timezoneId: 'Pacific/Honolulu' }, 'workshop/schedule', { server: small });
+    const other = await open(DESK, 'workshop/schedule', { server: small });
     try {
       const { page } = desk;
       const note = page.locator('[data-zone-note]');
@@ -1215,12 +1216,52 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await form.getByLabel('Both, pasted').fill('52.0° N, 5.0° E');
       assert.equal(await form.getByLabel('Degrees north').inputValue(), '52');
       assert.equal(await form.getByLabel('Degrees east').inputValue(), '5');
-      assert.match(await form.locator('[data-locate-help]').innerText(), /North and east are positive/);
+      assert.match(await form.locator('[data-locate-help]').innerText(), /latitude, then longitude\. North and east are positive/);
       assert.match(await form.innerText(), /nothing is sent anywhere/);
+      // WS69 (review 1, S5): the form's field names are the one field-label style: the page's text size, semibold.
+      const label = await form.locator('[class*="fieldName"]').first().evaluate((e) => {
+        const c = getComputedStyle(e);
+        // The token as the page computes it (it is written in rem): a probe of that size.
+        const probe = document.createElement('span');
+        probe.style.fontSize = 'var(--type-m-size)';
+        document.body.append(probe);
+        const want = getComputedStyle(probe).fontSize;
+        probe.remove();
+        return { size: c.fontSize, want, weight: c.fontWeight };
+      });
+      assert.deepEqual({ size: label.size, weight: label.weight }, { size: label.want, weight: '600' }, 'the field-label style');
+      // Review 1, M4: one validity for the form. A paste that cannot be read after a good one holds Save back with
+      // its reason (never the pair from before it); typing a figure retires the paste, in view.
+      const locates = [];
+      page.on('request', (r) => r.url().endsWith('/do/schedule.locate') && locates.push(JSON.parse(r.postData())));
+      const save = form.getByRole('button', { name: 'Save' });
+      await form.getByLabel('Both, pasted').fill('(52.0, nonsense');
+      await within(page, 'Save held back by the paste', page.waitForFunction(() => document.querySelector('[data-locate] button[type="submit"]')?.getAttribute('aria-disabled') === 'true' || document.querySelector('[data-locate] button[type="submit"]')?.disabled === true));
+      assert.match(await form.innerText(), /Paste two figures, latitude then longitude, like 12\.5, -34\.25/);
+      await form.getByLabel('Both, pasted').press('Enter');
+      assert.deepEqual(locates, [], 'Enter sends nothing either');
+      await form.getByLabel('Degrees north').fill('52.5'); // a figure that differs, so it is a change
+      assert.equal(await form.getByLabel('Both, pasted').inputValue(), '', 'the paste retired by typing a figure');
+      // A location set meanwhile on another screen is replaced: theirs taken into the fields, then a paste that
+      // cannot be read holds Save back, and a good one replaces it; Save sends what the fields show, naming theirs.
+      const theirs = { latitude: 50, longitude: 5, time_zone: 'Europe/Amsterdam' };
+      const set = await sendFrom(other.page, 'the house located on the other screen', 'schedule.locate', { location: theirs, expect: { location: null } });
+      assert.equal(set.kind, 'done', JSON.stringify(set));
+      await within(page, 'the form says it changed', form.locator('[data-locate-conflict]').waitFor());
+      await form.getByRole('button', { name: 'Use theirs' }).click();
+      assert.equal(await form.getByLabel('Degrees north').inputValue(), '50');
+      await form.getByLabel('Both, pasted').fill('52°75\'N 5°0\'E');
+      await within(page, 'Save held back by the paste again', form.getByText('Paste two figures, latitude then longitude, like 12.5, -34.25').first().waitFor());
+      await save.click({ trial: true }).catch(() => {});
+      assert.deepEqual(locates, [], 'nothing sent while the paste cannot be read');
+      await form.getByLabel('Both, pasted').fill('52.0° N, 5.0° E');
+      assert.equal(await form.getByLabel('Degrees north').inputValue(), '52');
       await form.getByLabel('Time zone').fill('Europe/Amsterdam');
-      await form.getByRole('button', { name: 'Save' }).click();
+      await save.click();
       await within(page, 'the sunset flag, once the house is located', page.locator('[data-sunset]').waitFor());
       assert.equal(await offer.count(), 0, 'the offer is gone');
+      assert.deepEqual(locates.map((l) => [l.location.latitude, l.location.longitude, l.expect.location?.latitude ?? null]), [[52, 5, 50]], 'Save sent what the fields showed, naming the location it replaced');
+
       // WS42, located: a start at sunset ending at 8:00 pm writes its first run and the summer it misses, the range
       // in the clock's words, its first date not after its last.
       const summer = await add('aurora-drift', 'porch', async (e) => {
@@ -1255,6 +1296,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.deepEqual(desk.errors, []);
     } finally {
       await desk.ctx.close();
+      await other.ctx.close();
       await small.stop();
     }
   });
