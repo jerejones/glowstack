@@ -2814,17 +2814,24 @@ describe('the try-on', { concurrency: 16 }, () => {
       {
         await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'looks');
         await within(page, 'no place chosen, for SB1', page.waitForFunction(() => !document.querySelector('[data-stack-names] [aria-current="true"]')));
-        // A place busy-11 lights that is one column (a place drawn as two columns is a part's, not one cell's).
-        const here = await page.evaluate(() => [...document.querySelectorAll('[data-stack] [data-row-line="busy-11"] [data-cell]')]
-          .filter((c) => c.querySelector('[data-mark="lit"], [data-mark="covered"]'))
-          .map((c) => c.getAttribute('data-cell').split(':')[1])
-          .find((p) => document.querySelectorAll(`[data-stack-names] [data-col="${CSS.escape(p)}"]`).length === 1));
-        assert.ok(here, 'busy-11 lights a place that is one column');
+        // A look on the house (not one taken off a place above) that lights two places or more each one column (a place
+        // drawn as two columns is not one cell's), and the first of those places.
+        const [look, here] = await page.evaluate(() => {
+          const one = (p) => document.querySelectorAll(`[data-stack-names] [data-col="${CSS.escape(p)}"]`).length === 1;
+          for (const r of document.querySelectorAll('[data-stack] [data-row-line]')) {
+            const k = r.getAttribute('data-row-line');
+            if (k === 'busy-01' || k === 'busy-03') continue;
+            const lit = [...new Set([...r.querySelectorAll('[data-cell]')].filter((c) => c.querySelector('[data-mark="lit"], [data-mark="covered"]')).map((c) => c.getAttribute('data-cell').split(':')[1]))].filter(one);
+            if (lit.length >= 2) return [k, lit[0]];
+          }
+          return [null, null];
+        });
+        assert.ok(look && here, 'a look on the house lights two places, each one column');
         const colName = page.locator(`[data-stack-names] [data-col="${here}"] button[data-place="${here}"]`);
         const shown = await colName.getAttribute('aria-label');
         await colName.click();
         await within(page, 'the column chosen', page.waitForFunction((p) => document.querySelector('[data-stack-names] [aria-current="true"]')?.getAttribute('data-place') === p, here));
-        await choose('busy-11');
+        await choose(look);
         await page.locator('[data-stack]').getByRole('button', { name: /^Menu for / }).click();
         const item = page.locator(`[data-row-menu-open] [data-action="takeOffHere:${here}"], [data-row-menu-open] [data-action="takeOffHere"]`).first();
         await within(page, "the menu's item for the chosen place", item.waitFor());
@@ -2836,8 +2843,13 @@ describe('the try-on', { concurrency: 16 }, () => {
         }, here);
         assert.equal(overlap, false, "the menu does not cover the chosen column's name");
         await item.click();
-        await within(page, `busy-11 taken off ${here} alone`, until(async () => (await layer('busy-11'))?.except?.includes(here), 'taken off that place'));
-        await within(page, "busy-11's place line says except that place", page.waitForFunction((n) => (document.querySelector('[data-stack] [data-row="busy-11"]')?.getAttribute('aria-label') ?? '').includes(`except ${n}`), shown));
+        await within(page, `${look} taken off ${here} alone`, until(async () => (await layer(look))?.except?.includes(here), 'taken off that place'));
+        // Its place line, the shortest true form (S36): the wider place "except" that one, or the places it stays on, which
+        // do not name it.
+        await within(page, `${look}'s place line leaves that place out`, page.waitForFunction(([k, n]) => {
+          const said = (document.querySelector(`[data-stack] [data-row="${k}"]`)?.getAttribute('aria-label') ?? '').split(', on ')[1] ?? '';
+          return said !== '' && (said.includes(`except ${n}`) || !said.split(/, | and /).includes(n));
+        }, [look, shown]));
         // SB38: a look put on the chosen place; the place stays chosen and the address names it.
         await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
         await page.keyboard.press('Escape'); // the row let go; the place stays
