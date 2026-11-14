@@ -539,9 +539,10 @@ func afterwards(t *testing.T, w *world) string {
 	// link does, so the same session is taken up again, try-on and all.
 	s := w.u.sessions.get(w.sc.session.Session)
 	trying := s.try.Load().has()
+	gone := detachedFrom(w.u, s.id) // an event: the server has let go of it
 	w.sc.c.cancel()
 	w.sc.c.ws.CloseNow()
-	w.sc.c.until(5*time.Second, "the old socket gone", func() bool { return w.u.sessions.current(s) == nil })
+	<-gone
 	c := w.r.dial(w.sc.session.Session)
 	first := c.first()
 	if first.Session != w.sc.session.Session {

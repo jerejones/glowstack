@@ -24,7 +24,7 @@ const awning = ctl('awning', 'Awning', {
 });
 const porch = ctl('porch', 'Porch', {
   strips: [2], working: 1, lights: 2040,
-  power: { known: true, drawn_ma: 12000, max_ma: 12000, held: true, outputs: [{ output: 1, drawn_ma: 6000, max_ma: 6000, held: true }, { output: 2, drawn_ma: 6000, max_ma: 8000, held: false }] },
+  power: { known: true, drawn_ma: 11000, max_ma: 11000, held: true, outputs: [{ output: 1, drawn_ma: 5500, max_ma: 5500, held: true }, { output: 2, drawn_ma: 5500, max_ma: 8000, held: false }] },
   frames: { fps: 20, max: 40, dropped: 3 },
 });
 const shedHigh = ctl('shed-high', 'Shed high', { state: 'idle', strips: [], power: { known: true, drawn_ma: 0, max_ma: 12500, held: false, outputs: [] }, frames: { fps: 20, max: 30, dropped: 0 } });
@@ -56,10 +56,10 @@ const SITE = {
 
 test('figures as a person reads them', () => {
   assert.equal(amps(2400), '2.4 A');
-  assert.equal(amps(12000), '12 A');
+  assert.equal(amps(11000), '11 A');
   assert.equal(amps(0), '0 A');
   assert.equal(ampsOf(25000, 30000), '25 of 30 A');
-  assert.equal(ampsOf(14600, 12000), '14.6 of 12 A');
+  assert.equal(ampsOf(13700, 11000), '13.7 of 11 A');
   assert.equal(age(30_000), 'less than a minute');
   assert.equal(age(4 * 60000 + 59_000), '4 min');
   assert.equal(age(125 * 60000), '2 h 5 min');
@@ -83,7 +83,7 @@ test('the four tiles', () => {
   assert.equal(framesTile(HEALTH).line, 'Last hour · 3 late');
   assert.equal(framesTile({ ...HEALTH, frames: { ...HEALTH.frames, late_hour: 0 } }).line, 'Last hour · none late');
   const p = powerTile(HEALTH);
-  assert.deepEqual([p.known, p.drawnMA, p.maxMA, p.held, p.line], [true, 12000, 24500, 1, 'One supply at its limit']);
+  assert.deepEqual([p.known, p.drawnMA, p.maxMA, p.held, p.line], [true, 11000, 23500, 1, 'One supply at its limit']);
   assert.equal(powerTile({ ...HEALTH, controllers: [hoops] }).line, 'No figures: the config files do not say what a light draws');
   const s = stripsTile(HEALTH);
   assert.deepEqual([s.working, s.of, s.line], [4, 8, '4 working · 3 not wired yet · 1 needs repair']);
@@ -93,7 +93,7 @@ test('a needs-you card opens the detail it belongs to, with its row open', () =>
   const cards = HEALTH.needs.map((nd) => needCard(nd, HEALTH, SITE, NOW));
   assert.deepEqual(cards.map((c) => c.to), ['workshop/health/controllers?row=awning', 'workshop/health/power?row=porch', 'workshop/health/strips?row=working']);
   assert.equal(cards[0]!.detail, `For 4 min · last answered ${new Date(NOW - 240000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase()}`);
-  assert.equal(cards[1]!.detail, 'Draws 12 of 12 A · its supply holds it back');
+  assert.equal(cards[1]!.detail, 'Draws 11 of 11 A · its supply holds it back');
   assert.equal(cards[2]!.detail, 'On Porch rail · recorded by Calibrate');
 });
 
@@ -107,7 +107,7 @@ test("a controller's line says its state, why a powered-off one is quiet, and it
 });
 
 test("a row's value: power now, a stopped controller's last figure with its age, nothing for one that is off", () => {
-  assert.deepEqual(controllerValue(porch, NOW), { text: '12 of 12 A', held: true, then: false });
+  assert.deepEqual(controllerValue(porch, NOW), { text: '11 of 11 A', held: true, then: false });
   assert.deepEqual(controllerValue(awning, NOW), { text: '2.5 A, 4 min ago', held: false, then: true });
   assert.equal(controllerValue(hoops, NOW), null);
 });
@@ -154,7 +154,7 @@ test('each detail: rows, order, figure, key, last row', () => {
 
   const p = detail('power', HEALTH, SITE, NOW);
   assert.deepEqual(p.rows.map((r) => r.id), ['porch', 'shed-high'], 'held back first, then by amps');
-  assert.deepEqual(p.rows[0]!.lines.map((l) => l.value), ['6 of 6 A · held back', '6 of 8 A']);
+  assert.deepEqual(p.rows[0]!.lines.map((l) => l.value), ['5.5 of 5.5 A · held back', '5.5 of 8 A']);
 
   const s = detail('strips', HEALTH, SITE, NOW);
   assert.deepEqual(s.rows.map((r) => [r.name, r.line, r.value?.text]), [['Working', '4 strips', '4,000 lights'], ['Not wired yet', '3 strips', '1,500 lights'], ['Needs repair', '1 strip', '100 lights']]);

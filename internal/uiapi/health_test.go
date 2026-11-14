@@ -205,15 +205,12 @@ func (h Health) controller(t *testing.T, id string) ControllerHealth {
 // waitHealth reads health until ok, or fails.
 func (r *rig) waitHealth(what string, ok func(Health) bool) Health {
 	r.t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	// Read again every 20 ms, a recheck, not a deadline: the test's own
+	// timeout is the only one (E-redo review 2, M2b).
 	for {
 		h := r.health()
 		if ok(h) {
 			return h
-		}
-		if time.Now().After(deadline) {
-			b, _ := json.MarshalIndent(h, "", " ")
-			r.t.Fatalf("health never %s:\n%s", what, b)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -342,11 +339,7 @@ func TestHealthWhenAControllerStopsAnswering(t *testing.T) {
 	}
 	noDarkClaim(t, h)
 	// The porch's frames still arrive: it is only its checks that fail.
-	select {
-	case <-f.devs["porch"].Shown():
-	case <-time.After(5 * time.Second):
-		t.Error("the porch's frames stopped: none shown in 5 s once its checks failed")
-	}
+	<-f.devs["porch"].Shown() // the test's own timeout is the only deadline (E-redo review 2, M2b)
 
 	sc := r.screen("Hall phone")
 	sc.do("controller.mark_off", "m1", map[string]any{"controller": "awning", "off": true}).must(t)
@@ -403,7 +396,7 @@ func TestHealthOnlyWhenWatched(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{})
 	s := r.session(SessionRequest{})
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithCancel(context.Background()) // no duration (E-redo review 2, M2b)
 	defer cancel()
 	ws, _, err := websocket.Dial(ctx, strings.Replace(r.url, "http", "ws", 1)+APIPath+"ws?session="+s.Session, nil)
 	if err != nil {

@@ -20,7 +20,7 @@ export function press(b, on) {
 }
 // plural is a count with its noun: "1 output", "2 outputs".
 export const plural = (n, one, many = one + 's') => `${count(n)} ${n === 1 ? one : many}`;
-// count groups a number's thousands: "22,322".
+// count groups a number's thousands: "12,345".
 export const count = (n) => Number(n).toLocaleString('en-US');
 // humanize turns an id or parameter key into words: "sparkle.fade_in" is
 // "Sparkle fade in"; "colors.0" is "Color 1". The server's internal/names
