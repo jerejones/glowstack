@@ -2300,16 +2300,17 @@ pointer and a keyboard.
 
   | The look travels | Its handle |
   |---|---|
-  | Along the roofline | A pin at the path's start; dragged, it snaps to the nearest node. Arrow keys step it from node to node |
-  | Across the property | An arrow on the ground under the house, as long as the lights reach along it, with a turn handle at its head and a label ("The way the arrow points · 2 m/s"). Arrow keys turn it 5° (15° with Shift) |
+  | Along the roofline | The path along its strips with an arrow on each piece long enough (34 px), the way the pattern moves, and each gap it crosses as a dashed bridge; a pin at its start, which, dragged, snaps to the nearest node. Arrow keys step it from node to node |
+  | Across the property | An arrow on the ground under the house, as long as the lights reach along it, the wave fronts it makes, a turn handle at its head and a label with its heading in degrees and its speed ("Heading 270° · 2 m/s"; the site names no north). Arrow keys turn it 5° (15° with Shift) |
   | Out from a point | A pin, with rings spreading from it; dragged, it snaps to a node within 14 px, else stays where it is let go at its own height. Arrow keys move it 0.5 m (2 m with Shift) the way they point on the screen |
-  | Around the house | A pin at the middle, moved as a pin is |
-  | Along a drawn route | Its points, numbered in order. A strip clicked on the house is added to its end, along itself from its nearer end; from the keyboard, Add a strip chooses one from a list, and Take the last strip off takes one back |
+  | Around the house | A pin at the middle, moved as a pin is, and a curved arrow round it, counter-clockwise from where its lap starts |
+  | Along a drawn route | Its points, numbered in order (points at one place share one label that reads every step there; a closed route is drawn closed). A strip clicked on the house is added to its end, along itself from its nearer end; from the keyboard, Add a strip chooses one from a list, and Take the last strip off takes one back |
   | Each strip by itself | Nothing |
 
   A handle turned changes this screen's try-on, which follows it; the
   look then carries a travel of its own, and the panel says "Moved on
-  this screen only" and offers **Save this travel**, which names it and
+  this screen only" and offers **Save this travel**, which waits while a
+  change of it is still on its way (and says so), names it and
   keeps it with the house's travels (`mappings.saved.yaml`). The look
   then travels along the saved travel, and every screen lists it, the
   phone included. A handle stays on its strips while the picture turns.

@@ -5042,10 +5042,27 @@ the house".
   drag turns a saved travel into the look's own inline one at its first
   answered step, and keying by id would end the drag there; another kind
   is another handle and another instance.
-- **D6.5. Save this travel** is `travel.save {name, def, item}`, a
-  completed action (`tools/senders.ts`), E4's command: the travel is
+- **D6.5. Save this travel** is `travel.save {name, def, item, expect}`,
+  a completed action (`tools/senders.ts`), E4's command: the travel is
   kept in `mappings.saved.yaml`, and the try-on's look, named by its
-  item, travels along it in the same change.
+  item, travels along it in the same change. It commits the travel
+  shown, so, as Put on and the phone's Save, it is disabled with its
+  reason while a change is unanswered or the panel's sender is not idle
+  (a drag's released value waiting behind its first step), and it names
+  the try-on's version shown (decision 19): a change that lands after
+  the press refuses it (`changed`) and nothing is kept
+  (`saveTravelHeld`, `TestSavingATravelNamesTheTryOnShown`; review 3,
+  M2). A refused change of the travel is said under Travels with its fix
+  (the sender's line for `mapping`; review 3, M3).
+- **D6.6. The drawn cues** (review 3, S1). A roofline's path comes from
+  the server, which solves the definition shown, saved or not:
+  `GET travels/path?def=…` answers each piece of strip the flow reaches,
+  from the end the pattern reaches first (by the solve's node distances),
+  and each gap it crosses (`TestARooflinesPathRunsTheWayThePatternMoves`).
+  A sweep's wave fronts, an Around's curved arrow and where a piece's
+  arrow goes are pure (`waveFronts`, `aroundArc`, `pieceArrow`). At a
+  desk a tile chooses a travel that can be aimed (`deskTiles`; the
+  phone's choice is unchanged), and a travel with none says why.
 
 ### Shows drafted, rehearsed and saved (slices E9a, E9b)
 
