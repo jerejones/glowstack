@@ -166,7 +166,7 @@ func (f *fleet) requests() map[string][]string {
 }
 
 // healthRig is the large site on its fakes, checked every 20 ms.
-func healthRig(t *testing.T, data string) (*rig, *fleet) {
+func healthRig(t *testing.T, data string, opts ...rigOptions) (*rig, *fleet) {
 	t.Helper()
 	site := "../../examples/fictional-large"
 	f := newFleet(t, filepath.Join(site, "config"), largeSkipped)
@@ -178,7 +178,12 @@ func healthRig(t *testing.T, data string) (*rig, *fleet) {
 		return out, err
 	}
 	run := func(ctx context.Context, _ *app.App) error { return out.Run(ctx) }
-	r := newRig(t, rigOptions{site: "fictional-large", data: data, sink: sink, services: []app.Service{run}})
+	o := rigOptions{}
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	o.site, o.data, o.sink, o.services = "fictional-large", data, sink, []app.Service{run}
+	r := newRig(t, o)
 	return r, f
 }
 
@@ -558,5 +563,128 @@ func TestHealthGivesEachStripAndEachControllersLateFrames(t *testing.T) {
 	f := u.healthTopic().controller(t, "shed-low").Frames
 	if f == nil || f.Late != 6 || f.LateHour != 4 {
 		t.Fatalf("shed-low's frames: %+v, want 6 late since the start and 4 in the hour", f)
+	}
+}
+
+// T-power: a controller answers a check, a screen is told so, and the next
+// check finds it down with no once-a-second sample between the two (the
+// hub's clock is manual here, so nothing samples but the test). Its figures
+// from the answered check are kept all the same, at the end of the round
+// that checked it (output.RoundWatcher), and said as then: the Power view's "Not answering: its figures are its last"
+// needs them (workshop.test.mjs, review 1, M5). Before T-power only the
+// sample kept them, and a check that answered less than a second before the
+// one that did not left the controller with no figures from before.
+func TestTheLastFiguresAreKeptWithNoSampleBetweenTwoChecks(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional-large/data", data)
+	r, f := healthRig(t, data, rigOptions{clock: clock.NewManual(time.Unix(1_790_000_000, 0))})
+	u := r.uiOf()
+	topic := func(what string, ok func(ControllerHealth) bool) ControllerHealth {
+		t.Helper()
+		// Built again every 20 ms (the checks' own interval here), a recheck, not a deadline: the test's own timeout is the only one.
+		for {
+			if c := u.healthTopic().controller(t, "awning"); ok(c) {
+				return c
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	told := topic("awning answering", func(c ControllerHealth) bool { return c.Answers != nil && *c.Answers })
+	if told.Power == nil || !told.Power.Known {
+		t.Fatalf("awning answering, its figures: %+v", told.Power)
+	}
+	f.stop("awning")
+	c := topic("awning found down", func(c ControllerHealth) bool { return c.State == "not_answering" })
+	if c.Last == nil || c.Last.Power == nil || !c.Last.Power.Known {
+		t.Fatalf("awning not answering, with no sample since its last answered check: its last figures %+v; want the answered check's", c.Last)
+	}
+	if c.LastAnswered == nil || !c.Last.At.Equal(*c.LastAnswered) {
+		t.Errorf("its last figures at %v, want its last answered check's time %v", c.Last.At, c.LastAnswered)
+	}
+}
+
+// T-power review 1, M1: only a newer answered check replaces the figures
+// kept. The schedule the review forced (a sample that read answered check
+// A, then paused while round B kept its figures and a down round followed)
+// cannot arise now that every reading is taken under the model's lock, so
+// the rule is held where it is decided: B kept, then a reading of A
+// arriving late, then a down reading. B stays.
+func TestAnOlderReadingNeverReplacesNewerKeptFigures(t *testing.T) {
+	m := &healthModel{fps: map[string]float64{}, last: map[string]*LastFigures{}, seen: map[string]time.Time{}}
+	yes, no := true, false
+	a, b := time.Unix(1_790_000_000, 0), time.Unix(1_790_000_060, 0)
+	reading := func(up bool, at time.Time) output.ControllerHealth {
+		r := up
+		return output.ControllerHealth{Reachable: &r, LastSeen: &at}
+	}
+	figures := func(ma float64) *ControllerDraw { return &ControllerDraw{Known: true, DrawnMA: ma} }
+	m.keepLast("awning", reading(yes, b), figures(900))
+	m.keepLast("awning", reading(yes, a), figures(400)) // the older reading, late
+	m.keepLast("awning", reading(no, b), figures(0))    // down: nothing kept
+	if got := m.last["awning"]; got == nil || !got.At.Equal(b) || got.Power.DrawnMA != 900 {
+		t.Fatalf("kept %+v; want check B's figures (900 mA at %v)", got, b)
+	}
+	m.keepLast("awning", reading(yes, b.Add(time.Minute)), figures(1200))
+	if got := m.last["awning"]; !got.At.Equal(b.Add(time.Minute)) || got.Power.DrawnMA != 1200 {
+		t.Fatalf("a newer answered check was not kept: %+v", got)
+	}
+}
+
+// T-power review 1, M2: the UI registers its round watcher while the
+// monitor may already be checking (they start side by side). Registered
+// during an answered round, it is told at that round's end; registered
+// between rounds, it is told at once of the last finished one. Either way
+// the down round that follows finds the answered round's figures kept. The
+// monitor runs with an hour's interval, so the only rounds are the ones
+// held or asked for here, and the hub's clock is manual, so nothing
+// samples.
+func TestRegistrationKeepsTheAnsweredRoundAroundIt(t *testing.T) {
+	for _, during := range []bool{true, false} {
+		name := "between rounds"
+		if during {
+			name = "during an answered round"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newFleet(t, filepath.Join("../../examples/fictional-large", "config"), largeSkipped)
+			entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			ctx, cancel := context.WithCancel(context.Background())
+			var out *wire.Outputs
+			var once sync.Once
+			sink := func(a *app.App) (output.Sink, error) {
+				var err error
+				out, err = wire.New(a.Layout, wire.Options{Select: "all", Loopback: f.base, HealthInterval: time.Hour, Client: &http.Client{Transport: f}, Log: slog.New(slog.DiscardHandler)})
+				if err != nil {
+					return nil, err
+				}
+				if during {
+					// Hold the first round at its end, its checks answered, before the UI is mounted.
+					out.OnRound(func() { once.Do(func() { close(entered); <-release }) })
+				}
+				go func() { _ = out.Run(ctx); close(done) }()
+				if during {
+					<-entered
+				} else {
+					<-out.CheckNow() // an answered round, finished before the UI is mounted
+				}
+				return out, nil
+			}
+			r := newRig(t, rigOptions{site: "fictional-large", quiet: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0)), sink: sink})
+			defer func() { cancel(); <-done }()
+			u := r.uiOf() // the mount registers the model's round watcher here
+			answered := out.Health()["awning"].LastSeen
+			if answered == nil {
+				t.Fatal("no answered check of awning before the mount")
+			}
+			f.stop("awning")
+			if during {
+				close(release)
+			}
+			<-out.CheckNow() // the down round
+			c := u.healthTopic().controller(t, "awning")
+			if c.State != "not_answering" || c.Last == nil || c.Last.Power == nil || !c.Last.Power.Known || !c.Last.At.Equal(*answered) {
+				t.Fatalf("after the down round: state %s, last %+v; want the answered round's figures at %v", c.State, c.Last, *answered)
+			}
+		})
 	}
 }
