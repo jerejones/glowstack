@@ -1754,8 +1754,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
         }, true);
       }));
       const path = () => page.evaluate(() => window.__focusPath.splice(0));
-      const onlyOn = (got, want, what) => {
-        assert.ok(got.length >= 1, `${what}: focus given back`);
+      const onlyOn = (got, want, what, { kept = false } = {}) => {
+        // kept: the control is never remounted (the group's editor, docked outside every list since FX3c, WS45), so
+        // focus does not move at all.
+        if (!kept) assert.ok(got.length >= 1, `${what}: focus given back`);
         assert.deepEqual(got.filter((g) => JSON.stringify(g) !== JSON.stringify(want)), [], `${what}: by no other control`);
       };
       const after = async (what, fn) => {
@@ -1799,7 +1801,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await name.evaluate((e) => e.setSelectionRange(3, 3));
       await path();
       await move('a zone moved back elsewhere', { place: zones[0], before: zones[1] });
-      onlyOn((await path()).map(({ editor, tag }) => ({ editor, tag })), { editor: group.id, tag: 'INPUT' }, 'the Name field');
+      onlyOn((await path()).map(({ editor, tag }) => ({ editor, tag })), { editor: group.id, tag: 'INPUT' }, 'the Name field', { kept: true });
       assert.deepEqual(await focused().then(({ editor, tag, value, caret }) => ({ editor, tag, value, caret })), { editor: group.id, tag: 'INPUT', value: 'Way in, typed', caret: [3, 3] }, 'the Name field keeps the keyboard, its text and its caret');
       await editor.getByRole('button', { name: 'Cancel' }).click();
 
