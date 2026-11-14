@@ -57,7 +57,7 @@ import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { ActPanel, CuePanel, Foot, ShowPanel } from './Panels.tsx';
 import { actAt, showTime } from './playhead.ts';
-import { addAct, addCue, clearShowLine, closeShow, openShow, refOf, removeCue, startNewShow, transport, undoShow, useShowLine } from './send.ts';
+import { addAct, addCue, clearShowLine, dropLook, closeShow, openShow, refOf, removeCue, startNewShow, transport, undoShow, useShowLine } from './send.ts';
 import { Timeline, type Chosen, type Draft, type TimelineKeys } from './Timeline.tsx';
 import { clockText, cueNameFor, rowsOf, zoomStep, zooms, type RowDef } from './timeline.ts';
 import { useShowKeys } from './useShowKeys.ts';
@@ -289,11 +289,14 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
     if (!me || !s) return null;
     return s.id === me || (s.contains ?? []).includes(me) ? W.containsThis : null;
   };
-  const add = (look: LibraryLook, at: number, r: RowDef | undefined) => {
+  // A look pressed in Looks (addCue) or dropped on a row (dropLook: the browser's drag, one completed action at its
+  // drop, decision 29's addendum): a new cue at that moment on that row's place.
+  const add = (look: LibraryLook, at: number, r: RowDef | undefined, dropped = false) => {
     if (contains(look)) return;
     const what = look.show && look.pattern === look.id ? { pattern: look.pattern } : { look: look.id };
     const name = cueNameFor(look.name, draft.cues.map((c) => c.name));
-    void addCue(ref, { ...what, name, at: Math.round(at * 10) / 10, for: NEW_CUE, place: r?.place ?? '' }).then((o) => {
+    const args = { ...what, name, at: Math.round(at * 10) / 10, for: NEW_CUE, place: r?.place ?? '' };
+    void (dropped ? dropLook(ref, args) : addCue(ref, args)).then((o) => {
       if (o.kind === 'done' && o.reply.item) setChosen({ kind: 'cue', key: o.reply.item });
     });
   };
@@ -477,7 +480,7 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
             playing={playing}
             addDropped={(lookId, at, r) => {
               const l = libLook(lookId);
-              if (l) add(l, at, r);
+              if (l) add(l, at, r, true);
             }}
             onOpen={open}
             keysRef={keysRef}

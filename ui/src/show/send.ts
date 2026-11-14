@@ -128,10 +128,21 @@ export function closeShow(ref: ShowRef): Promise<Outcome> {
   return ending(act('show.close', named(ref)).outcome).then(heard);
 }
 
-/** addCue is a look dropped on a row (or chosen in Looks): a new cue in the draft. */
+/** addCue is a look pressed in Looks (Enter or a click): a new cue in the draft, at the playhead on the chosen row. */
 export function addCue(ref: ShowRef, args: Omit<ShowCueAdd, 'draft'>): Promise<Outcome> {
   if (locked()) return NOTHING;
   abandonEverywhere(); // a change of the timeline's members ends every press first (decision 31)
+  return act('show.cue.add', { ...named(ref), ...args }).outcome.then(heard);
+}
+
+/**
+ * dropLook is a look dropped on a row: the browser's own drag from Looks, as the studio's drop onto the house is
+ * (decision 29's addendum: its drop is one completed action, and it has no steps to retire). A drag ended any other
+ * way (Escape, a drop outside every row, the link lost) sends nothing: the timeline takes no drop then.
+ */
+export function dropLook(ref: ShowRef, args: Omit<ShowCueAdd, 'draft'>): Promise<Outcome> {
+  if (locked()) return NOTHING;
+  abandonEverywhere();
   return act('show.cue.add', { ...named(ref), ...args }).outcome.then(heard);
 }
 
