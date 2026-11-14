@@ -108,8 +108,12 @@ func (u *ui) built(s *session, r *rehearsal) (stack.Layer, config.Show, bool, st
 				l.Phase = nil
 			}
 			r.layer, r.ok, r.problem, r.version = l, true, "", cp.Version
-			r.spec = overlay(v.Config, ed)[effectID(r.show)]
 		}
+		// Its cues and acts follow the show's document whenever it
+		// changes, also when the layer drawn is kept (an act draws
+		// nothing): the steps go to the acts as they are (WP19b review 1,
+		// M7).
+		r.spec = overlay(v.Config, ed)[effectID(r.show)]
 		r.gen = v.Gen
 	}
 	l := r.layer

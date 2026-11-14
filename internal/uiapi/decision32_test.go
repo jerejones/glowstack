@@ -776,3 +776,18 @@ func TestD32ASaveMarksTheNamedShowWhateverItWrites(t *testing.T) {
 		})
 	}
 }
+
+// WP19b review 1, M7, the library's case: an act-only save by another
+// screen moves the steps of a rehearsal of the show with no draft here.
+func TestD32AnActSavedElsewhereMovesTheRehearsalsSteps(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	a, b := r.screen("A"), r.screen("B")
+	a.do("rehearse", "", map[string]any{"show": "evening", "at": 0.0}).must(t)
+	b.do("show.act.add", "", b.of("evening", map[string]any{"name": "Later", "at": 30.0})).must(t)
+	b.do("show.save", "", b.saving("evening", "")).must(t)
+	a.do("rehearse", "", map[string]any{"show": "evening", "step": 1}).must(t)
+	if pos := r.uiOf().rehearsalAt(a.sess(), a.slot()); pos.at != 30 {
+		t.Fatalf("a step after another screen saved an act: %v, want 30", pos.at)
+	}
+}
