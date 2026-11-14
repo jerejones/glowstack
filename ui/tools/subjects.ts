@@ -60,6 +60,7 @@ export const SENDER_HOOKS: Record<string, string> = {
   'src/workshop/useMoveSender.ts useMoveSender': "a row of the Places tree: place.move {place} for the row's place, from its grip's drop and its menu's Move up and Move down",
   'src/show/send.ts useCueSender': "the show editor's cue (subjects show and cue): show.cue.change of its times, a drag's end",
   'src/show/send.ts useCueSettingsSender': "the show editor's cue panel (subjects show and cue): show.cue.change of its pattern's settings, a gesture's end",
+  'src/show/send.ts useCueBrightnessSender': "the show editor's cue panel (subjects show and cue): show.cue.change of the cue's own brightness, a gesture's end (WP20b)",
   'src/show/send.ts useActSender': "the show editor's act (subjects show and act): show.act.change of its times, a drag's end",
   'src/show/send.ts useScrubSender': "the show editor's playhead (subject show): rehearse of the show in view, paced, its end once",
 };

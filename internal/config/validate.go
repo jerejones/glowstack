@@ -800,6 +800,9 @@ func (v *validator) show(s *Show, targets map[string]bool) {
 		if c.Opacity != nil && (*c.Opacity < 0 || *c.Opacity > 1) {
 			v.errorf(c.Pos, "opacity %v is outside 0–1", *c.Opacity)
 		}
+		if c.Brightness != nil && (*c.Brightness < 0 || *c.Brightness > 1) {
+			v.errorf(c.Pos, "brightness %v is outside 0–1", *c.Brightness)
+		}
 	}
 }
 

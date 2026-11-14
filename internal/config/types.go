@@ -809,18 +809,21 @@ func (s *Show) Holds() bool { return s.Hold == nil || *s.Hold }
 // ShowCue is one cue of a show.
 type ShowCue struct {
 	Pos     `yaml:",inline" json:"-"`
-	Name    string         `yaml:"name,omitempty" json:"name,omitempty"`         // parameter prefix; default the effect id
-	Effect  string         `yaml:"effect,omitempty" json:"effect"`               // effect, composite or show id
-	At      string         `yaml:"at,omitempty" json:"at,omitempty"`             // duration from the show's start; default 0 s
-	For     string         `yaml:"for,omitempty" json:"for,omitempty"`           // duration; default: to the end of the show
-	FadeIn  string         `yaml:"fade_in,omitempty" json:"fade_in,omitempty"`   // duration; default 0 s
-	FadeOut string         `yaml:"fade_out,omitempty" json:"fade_out,omitempty"` // duration; default 0 s
-	Mapping any            `yaml:"mapping,omitempty" json:"mapping,omitempty"`   // mapping id or inline mapping; default the layer's
-	Target  string         `yaml:"target,omitempty" json:"target,omitempty"`     // area id; default the layer's target
-	Reverse bool           `yaml:"reverse,omitempty" json:"reverse,omitempty"`   // flip the cue's u
-	Blend   string         `yaml:"blend,omitempty" json:"blend,omitempty"`       // onto the cues below; default over
-	Opacity *float64       `yaml:"opacity,omitempty" json:"opacity,omitempty"`   // default 1
-	Params  map[string]any `yaml:"params,omitempty" json:"params,omitempty"`     // the cue's default params
+	Name    string   `yaml:"name,omitempty" json:"name,omitempty"`         // parameter prefix; default the effect id
+	Effect  string   `yaml:"effect,omitempty" json:"effect"`               // effect, composite or show id
+	At      string   `yaml:"at,omitempty" json:"at,omitempty"`             // duration from the show's start; default 0 s
+	For     string   `yaml:"for,omitempty" json:"for,omitempty"`           // duration; default: to the end of the show
+	FadeIn  string   `yaml:"fade_in,omitempty" json:"fade_in,omitempty"`   // duration; default 0 s
+	FadeOut string   `yaml:"fade_out,omitempty" json:"fade_out,omitempty"` // duration; default 0 s
+	Mapping any      `yaml:"mapping,omitempty" json:"mapping,omitempty"`   // mapping id or inline mapping; default the layer's
+	Target  string   `yaml:"target,omitempty" json:"target,omitempty"`     // area id; default the layer's target
+	Reverse bool     `yaml:"reverse,omitempty" json:"reverse,omitempty"`   // flip the cue's u
+	Blend   string   `yaml:"blend,omitempty" json:"blend,omitempty"`       // onto the cues below; default over
+	Opacity *float64 `yaml:"opacity,omitempty" json:"opacity,omitempty"`   // default 1
+	// Brightness scales the cue's own light, 0–1, before it is blended (WP20b); default 1. An older
+	// build refuses a file that has it (the config's decoder knows its fields: `unknown field "brightness"`).
+	Brightness *float64       `yaml:"brightness,omitempty" json:"brightness,omitempty"`
+	Params     map[string]any `yaml:"params,omitempty" json:"params,omitempty"` // the cue's default params
 }
 
 // CompositeLayer is one part of a composite.

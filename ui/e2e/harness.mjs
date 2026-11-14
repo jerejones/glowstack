@@ -24,8 +24,8 @@ import { join, resolve } from 'node:path';
 import { launch, webkit } from './launch.mjs';
 import { leases } from './leases.mjs';
 import { follow } from './navigate.mjs';
-import { checkpoint } from './progress.mjs';
-export { checkpoint } from './progress.mjs';
+import { begin, checkpoint, fail } from './progress.mjs';
+export { begin, checkpoint, fail } from './progress.mjs';
 
 export { webkit };
 
@@ -849,6 +849,7 @@ export const DIAGNOSE_MS = 1000;
  * wait with no page (a process's exit, a probe's socket: WP20 review 2, M3).
  */
 export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = DIAGNOSE_MS } = {}) {
+  const op = begin(what); // the operation in flight, should the watchdog's ceiling come first (progress.mjs)
   let timer;
   let quiet;
   const late = new Promise((_, no) => {
@@ -873,8 +874,14 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
     }, ms);
   });
   try {
-    const out = await Promise.race([promise, late]);
-    checkpoint(what); // a wait met is an operation done (progress.mjs)
+    let out;
+    try {
+      out = await Promise.race([promise, late]);
+    } catch (e) {
+      fail(what, op);
+      throw e;
+    }
+    checkpoint(what, op); // a wait met is an operation done (progress.mjs)
     return out;
   } finally {
     clearTimeout(timer);
