@@ -442,6 +442,7 @@ func TestTheScreensThatPressedAreListedForTenMinutes(t *testing.T) {
 	if got := f.m.State().Screens; !slices.Equal(got, []string{screenA.By.Label}) {
 		t.Fatalf("after one press and one refused: %v", got)
 	}
+	f.clock.Advance(time.Second) // the order is by time: B presses after A (review 5, M1)
 	f.ok(f.m.As(screenB).Start(nil))
 	if got := f.m.State().Screens; !slices.Equal(got, []string{screenA.By.Label, screenB.By.Label}) {
 		t.Fatalf("after both pressed: %v", got)
@@ -449,6 +450,25 @@ func TestTheScreensThatPressedAreListedForTenMinutes(t *testing.T) {
 	f.clock.Advance(Lease + time.Second)
 	if got := f.m.State().Screens; len(got) != 0 {
 		t.Fatalf("ten minutes later: %v", got)
+	}
+}
+
+// Screens that pressed at the same instant are listed by name, never in
+// the order a map gives them (review 5, M1): six screens' presses on a
+// frozen clock, listed sorted, whatever order they pressed in.
+func TestScreensThatPressedAtOneInstantAreListedByName(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, exampleDir+"/data", nil)
+	names := []string{"Phone 3", "Desk", "Phone 1", "Tablet", "Laptop", "Phone 2"}
+	for _, n := range names {
+		by := screenA.By
+		by.Label = n
+		f.ok(f.m.As(Call{By: by}).Aim(eaveMid, AimOptions{}))
+		f.ok(f.m.As(Call{By: by}).Aim(gate, AimOptions{}))
+	}
+	want := slices.Sorted(slices.Values(names))
+	if got := f.m.State().Screens; !slices.Equal(got, want) {
+		t.Fatalf("six presses at one instant: %v, want %v", got, want)
 	}
 }
 

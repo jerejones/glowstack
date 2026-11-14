@@ -5,6 +5,7 @@
 package calibrate
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1042,7 +1043,9 @@ func (m *Manager) screensNow(now time.Time) []string {
 			out = append(out, name)
 		}
 	}
-	slices.SortFunc(out, func(a, b string) int { return m.pressed[a].Compare(m.pressed[b]) })
+	// Oldest first; screens that pressed at the same instant by name, so
+	// the order never depends on the map's (review 5, M1).
+	slices.SortFunc(out, func(a, b string) int { return cmp.Or(m.pressed[a].Compare(m.pressed[b]), strings.Compare(a, b)) })
 	return out
 }
 
