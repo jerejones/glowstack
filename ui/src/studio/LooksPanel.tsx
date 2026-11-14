@@ -9,7 +9,7 @@
 // one onto the house to choose where as you drop it. Nothing here changes
 // the lights: trying on is this screen's own.
 
-import { memo, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type { LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { chips, defaultFilter, filterKey, pick, type Filter } from '../app/looks.ts';
@@ -49,20 +49,38 @@ function Seen({ url }: { url: string }) {
   return <span ref={ref}>{seen ? <LookRibbon of={{ url }} width={64} height={34} round={false} /> : <Ribbon colors={[[255, 217, 168]]} width={64} height={34} round={false} off />}</span>;
 }
 
-const Item = memo(function Item({ look, on, disabled, onTry }: { look: LibraryLook; on: boolean; disabled: string | null; onTry: (l: LibraryLook) => void }) {
+const Item = memo(function Item({ look, on, disabled, own, onTry }: { look: LibraryLook; on: boolean; disabled: string | null; own: string | null; onTry: (l: LibraryLook) => void }) {
   const drag = (e: DragEvent) => {
     e.dataTransfer.setData(LOOK_DRAG, look.id);
     e.dataTransfer.setData('text/plain', look.name);
     e.dataTransfer.effectAllowed = 'copy';
   };
   return (
-    <li className={styles.item} draggable={disabled === null} onDragStart={drag} data-look={look.id}>
-      <ListRow name={look.name} sub={on ? WORDS.onTheHouseNow : look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled} reasonElsewhere onPress={() => onTry(look)} />
+    <li className={styles.item} draggable={disabled === null && own === null} onDragStart={drag} data-look={look.id}>
+      {/* The panel's one reason is drawn in its foot; a reason of this look's own (own), under its row. */}
+      <ListRow name={look.name} sub={on ? WORDS.onTheHouseNow : look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled ?? own} reasonElsewhere={disabled !== null || own === null} onPress={() => onTry(look)} />
     </li>
   );
 });
 
-export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled }: { forName: string | null; onTry: (look: LibraryLook) => void; disabled: string | null }) {
+export const LooksPanel = memo(function LooksPanel({
+  forName,
+  onTry,
+  disabled,
+  reasonFor,
+  hint,
+  head,
+}: {
+  forName: string | null;
+  onTry: (look: LibraryLook) => void;
+  disabled: string | null;
+  /** Why one look cannot be used here (the show editor's: it contains the show), or null. */
+  reasonFor?: ((look: LibraryLook) => string | null) | undefined;
+  /** The foot's line, where a press does something else than try on (the show editor adds a cue). */
+  hint?: string | undefined;
+  /** More under the title (the show editor's row to add to). */
+  head?: ReactNode;
+}) {
   const library = useTopic('looks');
   const house = useTopic('house');
   const looks = useMemo(() => library?.looks ?? [], [library]);
@@ -79,6 +97,7 @@ export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled }:
         <h2 id="looks-title" className={cx(text.d2, styles.title)}>
           {forName ? WORDS.looksFor(forName) : WORDS.looks}
         </h2>
+        {head}
       </div>
       {library === undefined ? (
         <Shape kind="list" />
@@ -96,13 +115,13 @@ export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled }:
           <div className={styles.listWrap}>
             <ul className={styles.list} aria-label={WORDS.looks}>
               {list.map((l) => (
-                <Item key={l.id} look={l} on={on.has(l.id)} disabled={disabled} onTry={onTry} />
+                <Item key={l.id} look={l} on={on.has(l.id)} disabled={disabled} own={reasonFor?.(l) ?? null} onTry={onTry} />
               ))}
             </ul>
             <div className={styles.fade} aria-hidden="true" />
           </div>
           <div className={styles.foot}>
-            <span className={cx(text.m, styles.hint)}>{disabled ?? WORDS.clickToTry}</span>
+            <span className={cx(text.m, styles.hint)}>{disabled ?? hint ?? WORDS.clickToTry}</span>
             {filter.kind !== 'all' && (
               <Button tone="quiet" size="sm" trail="right" className={styles.all} onPress={() => setChosen({ kind: 'all' })}>
                 {WORDS.allN(looks.length)}

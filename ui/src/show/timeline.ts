@@ -142,7 +142,7 @@ export function zoomStep(room: number, span: number, z: number, dir: 1 | -1): nu
 /** stepOf is the ruler's step at pps: the first whose marks are MIN_TICK apart. */
 export function stepOf(pps: number): number {
   for (const s of STEPS) if (s * pps >= MIN_TICK) return s;
-  return STEPS[STEPS.length - 1];
+  return STEPS[STEPS.length - 1] as number;
 }
 
 /** clock writes seconds of a show as the editor does: 0:00, 1:05, 1:05.4 when tenths are asked for, 1:02:05 past an hour. */
@@ -328,4 +328,15 @@ export function overlaps(boxes: readonly { key: string; x: number; w: number; y:
 /** timeAt is the moment of the show at px (from the timeline's left edge), within the span. */
 export function timeAt(px: number, pps: number, span: number): number {
   return Math.min(Math.max(px / Math.max(pps, 1e-9), 0), span);
+}
+
+/** parseClock reads a typed time ("1:05.4", "65", "1:02:05"; "0:00" is 0) as seconds in tenths, or null. */
+export function parseClock(s: string): number | null {
+  const v = s.trim();
+  if (!/^\d+(:\d{1,2}){0,2}(\.\d+)?$/.test(v)) return null;
+  const parts = v.split(':');
+  let t = 0;
+  for (const p of parts) t = t * 60 + Number(p);
+  if (parts.length > 1 && parts.slice(1).some((p) => Number(p) >= 60)) return null;
+  return Number.isFinite(t) ? Math.round(t * 10) / 10 : null;
 }

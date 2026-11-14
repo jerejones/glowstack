@@ -79,6 +79,20 @@ export const COMPLETED_ACTIONS: Record<string, string> = {
   'phone/TryOn.tsx looks.save save': "a press: the try-on's save dialog keeps its sentence in Looks, naming the try-on's version shown (decision 19), and changes no light",
   'app/lock.ts tryon.add addTryOn': 'a press: a look chosen in Looks for "Try another look with it" adds a sentence to the try-on',
   'app/lock.ts tryon.drop dropTryOn': "a press: a sentence's X takes it out of the try-on",
+  'show/send.ts show.open openShow': "a press: the show editor's Open … here gives this screen its draft of the show (an end of the draft it replaces, held as one), and changes no light",
+  'show/send.ts show.open startNewShow': "a press: the show editor's Start a new show here (an end of the draft it replaces, held as one), and changes no light",
+  'show/send.ts show.close closeShow': "a press: the show editor's Put the show away (an end, held as one), and changes no light",
+  'show/send.ts show.cue.add addCue': 'a drop or a press: a look dropped on a row of the timeline, or pressed in the editor\'s Looks, is a new cue of the draft; no light changes',
+  'show/send.ts show.cue.remove removeCue': "a press: Delete on a cue, or the panel's Take it out of the show; the draft only",
+  'show/send.ts show.cue.change changeCue': "a press: a cue's time typed and set by Enter, or a choice of its place or See-through, in the panel; the draft only",
+  'show/send.ts show.act.add addAct': "a press: the timeline's + Act adds an act at the playhead; the draft only",
+  'show/send.ts show.act.change changeAct': "a press: an act's name, start or length typed and set by Enter; the draft only",
+  'show/send.ts show.act.remove removeAct': "a press: the act panel's Take the act out; the draft only",
+  'show/send.ts show.set setShow': "a press: one of the show's own settings in its panel; the draft only",
+  'show/send.ts show.undo undoShow': "a press: the editor's Undo, or its Ctrl Z, names the draft's version shown (decision 19); the draft only",
+  'show/send.ts show.save saveShow': "a press: Save, or Save as a new show, names the draft's version shown; keeps it in Looks and changes no light",
+  'show/send.ts rehearse transport': "a press of the transport: play, pause, step by act, loop, speed; this screen's rehearsal only",
+  'show/send.ts show.put_on putShowOn': "a press: Put the show on the house, the editor's one warm button, naming the saved show's version shown (decision 19)",
 };
 
 /**

@@ -36,7 +36,7 @@ import { parseColor, cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
-import { actAdapter, actTimes, cueAdapter, cueTimes, momentAt, nudge, scrubAdapter, type ActEdge, type ActTimes, type CueEdge, type CueTimes } from './drags.ts';
+import { actAdapter, actTimes, cueAdapter, cueTimes, momentAt, nudge, scrubAdapter, type ActEdge, type ActTimes, type CueEdge, type CueTimes, type ScrubCtx } from './drags.ts';
 import { actSender, cueSender, scrubSender } from './send.ts';
 import { clockText, layout, type Layout, type RowDef, type SitePart } from './timeline.ts';
 import { SHOW_WORDS as W } from './words.ts';
@@ -44,6 +44,9 @@ import styles from './Timeline.module.css';
 
 /** The row names' column, and the band of acts and the ruler, as drawn (Timeline.module.css's). */
 export const NAMES_W = 140;
+
+/** A draft whose cues and acts are lists (the wire's always are; its type allows null). */
+export type Draft = ShowDraft & { cues: ShowDraftCue[]; acts: ShowDraftAct[] };
 
 /** What is chosen in the timeline. */
 export type Chosen = { kind: 'cue'; key: string } | { kind: 'act'; key: string } | null;
@@ -121,8 +124,8 @@ interface CueProps {
 }
 
 /** A cue: its block in its own light, its plate, and, chosen, its four handles. */
-const Cue = memo(function Cue({ cue, box, draft, pps, span, chosen, reason, sender, register, onChoose, onOpen }: CueProps) {
-  const { claim, guard, isDisabled } = useGated({ disabled: reason });
+function CueBlock({ cue, box, draft, pps, span, chosen, reason, sender, register, onChoose, onOpen }: CueProps) {
+  const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
   const server = useMemo(() => timesOf(cue), [cue.at, cue.for, cue.fade_in, cue.fade_out]);
   const setting = useSetting<CueTimes>(server, {
     release: true,
@@ -138,10 +141,7 @@ const Cue = memo(function Cue({ cue, box, draft, pps, span, chosen, reason, send
   const fi = setting.active ? Math.min(Math.round(t.fade_in * pps), w) : box.fadeIn;
   const fo = setting.active ? Math.min(Math.round(t.fade_out * pps), w - fi) : box.fadeOut;
   const ctx = (edge: CueEdge) => ({ edge, from: setting.value, end: endOf(setting.value, cue.end > cue.at ? cue.end : span), limit: span, pps });
-  const down = (edge: CueEdge) => (e: PointerEvent<HTMLElement>) => {
-    onChoose(cue.key);
-    claim(e, { adapter: cueAdapter, ctx: ctx(edge), settings: [setting] });
-  };
+  const choose = report(() => onChoose(cue.key));
   // The keyboard's step of the cue or one of its handles: one completed change, through the same queue.
   useEffect(() => {
     register(cue.key, (el, dt) => {
@@ -157,7 +157,7 @@ const Cue = memo(function Cue({ cue, box, draft, pps, span, chosen, reason, send
     <Guarded guard={guard}>
       <div
         className={cx(styles.cue, chosen && styles.chosen, setting.active && styles.moving)}
-        style={vars({ '--x': `${x}px`, '--w': `${w}px`, '--y': `${box.y}px`, '--h': `${box.h}px`, '--fi': `${fi}px`, '--fo': `${fo}px`, '--light': cueLight(cue.light) })}
+        style={vars({ '--x': `${x}px`, '--w': `${w}px`, '--y': `${box.y}px`, '--h': `${box.h}px`, '--fi': `${fi}px`, '--fo': `${fo}px`, '--light': cueLight(cue.light ?? []) })}
         data-cue-box={cue.key}
       >
         <span className={styles.light} aria-hidden="true" />
@@ -172,9 +172,12 @@ const Cue = memo(function Cue({ cue, box, draft, pps, span, chosen, reason, send
           aria-describedby={chosen ? 'show-cue-times' : undefined}
           disabled={isDisabled}
           title={tip}
-          onPointerDown={down('move')}
-          onClick={() => onChoose(cue.key)}
-          onDoubleClick={() => cue.is_show && onOpen(cue)}
+          onPointerDown={(e) => {
+            choose();
+            claim(e, { adapter: cueAdapter, ctx: ctx('move'), settings: [setting] });
+          }}
+          onClick={() => choose()}
+          onDoubleClick={report(() => cue.is_show && onOpen(cue))}
         >
           {box.label.text !== null && (
             <span className={cx(text.m, styles.plate)} data-plate>
@@ -206,7 +209,10 @@ const Cue = memo(function Cue({ cue, box, draft, pps, span, chosen, reason, send
                 aria-valuemax={span}
                 aria-valuenow={Math.round(value * 10) / 10}
                 aria-valuetext={clockText(value, true)}
-                onPointerDown={down(edge)}
+                onPointerDown={(e) => {
+                  choose();
+                  claim(e, { adapter: cueAdapter, ctx: ctx(edge), settings: [setting] });
+                }}
               />
             ))}
           </>
@@ -214,7 +220,8 @@ const Cue = memo(function Cue({ cue, box, draft, pps, span, chosen, reason, send
       </div>
     </Guarded>
   );
-});
+}
+const Cue = memo(CueBlock);
 
 interface ActProps {
   act: ShowDraftAct;
@@ -230,8 +237,8 @@ interface ActProps {
 }
 
 /** An act, along the top: its name, and, chosen, its two ends to drag. */
-const Act = memo(function Act({ act, box, draft, pps, span, chosen, reason, sender, register, onChoose }: ActProps) {
-  const { claim, guard, isDisabled } = useGated({ disabled: reason });
+function ActBlock({ act, box, draft, pps, span, chosen, reason, sender, register, onChoose }: ActProps) {
+  const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
   const server = useMemo<ActTimes>(() => ({ at: act.at, for: act.for }), [act.at, act.for]);
   const setting = useSetting<ActTimes>(server, { release: true, identity: `${draft}/${act.key}`, inert: isDisabled, send: (v, phase: Phase) => sender.set({ ...v }, phase) });
   const end = act.end > act.at ? act.end : span;
@@ -239,10 +246,8 @@ const Act = memo(function Act({ act, box, draft, pps, span, chosen, reason, send
   const tEnd = setting.active ? (t.for > 0 ? t.at + t.for : end) : end;
   const x = setting.active ? Math.round(t.at * pps) : box.x;
   const w = setting.active ? Math.max(Math.round((tEnd - t.at) * pps), 1) : box.w;
-  const down = (edge: ActEdge) => (e: PointerEvent<HTMLElement>) => {
-    onChoose(act.key);
-    claim(e, { adapter: actAdapter, ctx: { edge, from: setting.value, end, limit: span, pps }, settings: [setting] });
-  };
+  const choose = report(() => onChoose(act.key));
+  const ctx = (edge: ActEdge) => ({ edge, from: setting.value, end, limit: span, pps });
   useEffect(() => {
     register(act.key, (el, dt) => {
       const edge = (el.getAttribute('data-edge') ?? 'move') as ActEdge;
@@ -262,8 +267,11 @@ const Act = memo(function Act({ act, box, draft, pps, span, chosen, reason, send
           aria-pressed={chosen}
           disabled={isDisabled}
           title={box.label.cut ? act.name : undefined}
-          onPointerDown={down('move')}
-          onClick={() => onChoose(act.key)}
+          onPointerDown={(e) => {
+            choose();
+            claim(e, { adapter: actAdapter, ctx: ctx('move'), settings: [setting] });
+          }}
+          onClick={() => choose()}
         >
           {box.label.text !== null && <span className={cx(text.m, styles.actName)}>{box.label.text}</span>}
         </button>
@@ -283,7 +291,10 @@ const Act = memo(function Act({ act, box, draft, pps, span, chosen, reason, send
                 aria-valuemax={span}
                 aria-valuenow={Math.round((edge === 'start' ? t.at : tEnd) * 10) / 10}
                 aria-valuetext={clockText(edge === 'start' ? t.at : tEnd, true)}
-                onPointerDown={down(edge)}
+                onPointerDown={(e) => {
+                  choose();
+                  claim(e, { adapter: actAdapter, ctx: ctx(edge), settings: [setting] });
+                }}
               />
             ))}
           </>
@@ -291,10 +302,11 @@ const Act = memo(function Act({ act, box, draft, pps, span, chosen, reason, send
       </div>
     </Guarded>
   );
-});
+}
+const Act = memo(ActBlock);
 
 export interface TimelineProps {
-  draft: ShowDraft;
+  draft: Draft;
   site: SitePart;
   rows: readonly RowDef[];
   /** The zoom factor over fitting the whole show (view state, timeline.ts's zooms). */
@@ -312,7 +324,7 @@ export interface TimelineProps {
   timeNow: () => number;
   playing: boolean;
   /** A look dropped on a row at a moment. */
-  onDropLook: (look: string, at: number, row: RowDef) => void;
+  addDropped: (look: string, at: number, row: RowDef) => void;
   onOpen: (cue: ShowDraftCue) => void;
   /** What the editor's keys ask of it. */
   keysRef: RefObject<TimelineKeys | null>;
@@ -320,12 +332,13 @@ export interface TimelineProps {
   empty?: ReactNode;
 }
 
-export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, row, onRow, reason, timeNow, playing, onDropLook, onOpen, keysRef, empty }: TimelineProps) {
+export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, row, onRow, reason, timeNow, playing, addDropped, onOpen, keysRef, empty }: TimelineProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const lanes = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
   const measure = useMeasure(probe);
   const [room, setRoom] = useState(800);
   useLayoutEffect(() => {
@@ -392,13 +405,10 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
     else nudgers.current.delete(key);
   }, []);
 
-  // The playhead: its scrub (a press on the ruler or on the playhead) and its keys.
-  const { claim, guard, isDisabled } = useGated({ disabled: reason });
+  // The playhead: its scrub (a press on the ruler or on the playhead: Ruler and Playhead) and its keys.
   const origin = () => (lanes.current?.getBoundingClientRect().left ?? 0);
-  const scrubSetting: HeldSetting<{ at: number }> = useSetting<{ at: number }>({ at: 0 }, { identity: life, inert: isDisabled, send: (v, phase) => scrub.set({ ...v }, phase) });
-  const scrubDown = (e: PointerEvent<HTMLElement>) => {
-    claim(e, { adapter: scrubAdapter, ctx: { origin, pps, span }, settings: [scrubSetting], focus: () => line.current?.focus() });
-  };
+  const scrubSetting: HeldSetting<{ at: number }> = useSetting<{ at: number }>({ at: 0 }, { identity: life, inert: reason !== null, send: (v, phase) => scrub.set({ ...v }, phase) });
+  const scrubCtx = { origin, pps, span };
   keysRef.current = {
     nudge(el, dt) {
       const key = el.getAttribute('data-cue') ?? el.getAttribute('data-act');
@@ -418,7 +428,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
     const draw = () => {
       const t = scrubbing ? held : timeNow();
       const x = Math.round(t * pps);
-      line.current?.style.setProperty('--at', `${x}px`);
+      gridRef.current?.style.setProperty('--at', `${x}px`);
       line.current?.setAttribute('aria-valuenow', String(Math.round(t * 10) / 10));
       line.current?.setAttribute('aria-valuetext', clockText(t, true));
       // Playing past the right edge: the timeline follows it (view only).
@@ -443,7 +453,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
       if (!id || reason !== null) return;
       e.preventDefault();
       onRow(r.id);
-      onDropLook(id, momentAt(e.clientX, { origin, pps, span }), r);
+      addDropped(id, momentAt(e.clientX, { origin, pps, span }), r);
     },
   });
   const unchoose = (e: MouseEvent) => {
@@ -460,7 +470,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
         x
       </span>
       <div ref={scroller} className={styles.scroller} tabIndex={0} data-show-part="timeline" aria-label={W.timelineName} data-scroller>
-        <div className={styles.grid} style={vars({ '--content': `${contentW}px`, '--names': `${NAMES_W}px`, '--rows': `${lay.height}px` })}>
+        <div ref={gridRef} className={styles.grid} style={vars({ '--content': `${contentW}px`, '--names': `${NAMES_W}px`, '--rows': `${lay.height}px` })}>
           <div ref={head} className={styles.head}>
             <div className={styles.corner} />
             <div className={styles.band}>
@@ -470,15 +480,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
                   return a ? <Act key={b.key} act={a} box={b} draft={life} pps={pps} span={lay.span} chosen={chosen?.kind === 'act' && chosen.key === b.key} reason={reason} sender={senderFor('act', b.key)} register={register} onChoose={(k) => onChoose({ kind: 'act', key: k })} /> : null;
                 })}
               </div>
-              <Guarded guard={guard}>
-                <div className={styles.ruler} onPointerDown={scrubDown} data-ruler>
-                  {lay.ticks.map((t) => (
-                    <span key={t.x} className={cx(text.m, styles.tick)} style={vars({ '--x': `${t.x}px` })}>
-                      {t.text}
-                    </span>
-                  ))}
-                </div>
-              </Guarded>
+              <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={() => line.current?.focus()} />
             </div>
           </div>
           <div className={styles.body}>
@@ -500,23 +502,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
               {draft.cues.length === 0 && empty && <div className={styles.empty}>{empty}</div>}
             </div>
           </div>
-          <Guarded guard={guard}>
-            <div
-              ref={line}
-              className={styles.playhead}
-              role="slider"
-              tabIndex={0}
-              data-show-part="playhead"
-              data-playhead
-              aria-label={W.playhead}
-              aria-valuemin={0}
-              aria-valuemax={lay.span}
-              aria-disabled={isDisabled || undefined}
-              onPointerDown={scrubDown}
-            >
-              <span className={styles.knob} aria-hidden="true" />
-            </div>
-          </Guarded>
+          <Playhead lineRef={line} span={lay.span} reason={reason} setting={scrubSetting} ctx={scrubCtx} />
         </div>
       </div>
       {/* The chosen cue's times, said to assistive technology from its block. */}
@@ -524,6 +510,53 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
         {chosen?.kind === 'cue' && cueOf.get(chosen.key) ? `${clockText(cueOf.get(chosen.key)!.at, true)} to ${clockText(cueOf.get(chosen.key)!.end, true)}` : ''}
       </span>
     </div>
+  );
+}
+
+/** The ruler: its marks, and a press on it scrubs the playhead (the one press, scrubAdapter). */
+function Ruler({ ticks, reason, setting, ctx, focus }: { ticks: Layout['ticks']; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void }) {
+  const { claim, guard } = useGated({ disabled: reason });
+  return (
+    <Guarded guard={guard}>
+      <div
+        className={styles.ruler}
+        data-ruler
+        onPointerDown={(e) => {
+          claim(e, { adapter: scrubAdapter, ctx, settings: [setting], focus });
+        }}
+      >
+        <span className={styles.knob} aria-hidden="true" />
+        {ticks.map((t) => (
+          <span key={t.x} className={cx(text.m, styles.tick)} style={vars({ '--x': `${t.x}px` })}>
+            {t.text}
+          </span>
+        ))}
+      </div>
+    </Guarded>
+  );
+}
+
+/** The playhead's line, from the ruler down through every row: a slider for the keyboard (its arrows seek), and a press on it scrubs. */
+function Playhead({ lineRef, span, reason, setting, ctx }: { lineRef: RefObject<HTMLDivElement | null>; span: number; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx }) {
+  const { claim, guard, isDisabled } = useGated({ disabled: reason });
+  return (
+    <Guarded guard={guard}>
+      <div
+        ref={lineRef}
+        className={styles.playhead}
+        role="slider"
+        tabIndex={0}
+        data-show-part="playhead"
+        data-playhead
+        aria-label={W.playhead}
+        aria-valuemin={0}
+        aria-valuemax={span}
+        aria-disabled={isDisabled || undefined}
+        onPointerDown={(e) => {
+          claim(e, { adapter: scrubAdapter, ctx, settings: [setting], focus: () => lineRef.current?.focus() });
+        }}
+      />
+    </Guarded>
   );
 }
 

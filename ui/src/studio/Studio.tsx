@@ -46,6 +46,7 @@ import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/pu
 import { hrefFor, navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
+import { Link } from '../app/Link.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { useSeed } from '../app/useSeed.ts';
 import { useSite } from '../app/useSite.ts';
@@ -479,6 +480,15 @@ export default function Studio({ match, title }: { match: Match; title: string }
               stage.current = api;
             }}
           />
+          {mine?.show && waiting && (
+            // This screen's draft show is drawn in its own frames ahead of its try-on (slice E9a): say so, with the way back.
+            <div className={styles.startError} data-draft-open>
+              <Notice tone="cool">
+                {WORDS.draftOpen(mine.show.name)}{' '}
+                <Link to={pathTo('show', { show: mine.show.show || 'new' })}>{WORDS.backToShow(mine.show.name)}</Link>
+              </Notice>
+            </div>
+          )}
           {(startError || seed.error || gone) && (
             <div className={styles.startError}>
               <Notice tone="bad" live>

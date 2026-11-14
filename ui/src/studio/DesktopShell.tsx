@@ -24,6 +24,7 @@
 
 import { lazy, Suspense, useState, type MouseEvent } from 'react';
 import { BarSlot } from './barSlot.ts';
+import { EditorSlot } from './editorSlot.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { UndoButton } from '../app/UndoButton.tsx';
 import { Notice } from '../kit/Notes.tsx';
@@ -80,7 +81,7 @@ function Screen({ page }: { page: Page }) {
     case 'editor':
       return (
         <Suspense fallback={<Shape kind={route.deskShape} />}>
-          <ShowEditor title={page.heading} />
+          <ShowEditor title={page.heading} match={page.match} />
         </Suspense>
       );
     case 'workshop':
@@ -111,6 +112,9 @@ export default function DesktopShell({ loc }: { loc: Location }) {
   const practice = useTopic('server')?.practice ?? false;
   // The slot's element: the studio draws its command bar there (barSlot.ts).
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  // The show editor's: its trail in the slot, its own Undo where the house's stands (editorSlot.ts).
+  const inEditor = route?.desk === 'editor';
+  const [undoSlot, setUndoSlot] = useState<HTMLDivElement | null>(null);
 
   return (
     <div className={styles.desk}>
@@ -125,10 +129,10 @@ export default function DesktopShell({ loc }: { loc: Location }) {
           </span>
         </Link>
         <div className={styles.slot} ref={setSlot}>
-          <Slot page={page} />
+          {!inEditor && <Slot page={page} />}
         </div>
         <div className={styles.end}>
-          <UndoButton className={styles.undo} />
+          {inEditor ? <div className={styles.undo} ref={setUndoSlot} /> : <UndoButton className={styles.undo} />}
           {!inStudio && (
             <Link to="" className={cx(styles.last)}>
               <Icon name="home" size={18} />
@@ -146,7 +150,9 @@ export default function DesktopShell({ loc }: { loc: Location }) {
       <GateRegion>
         <main id="main" className={styles.main} tabIndex={-1} data-studio-main={inStudio || undefined}>
           <BarSlot.Provider value={inStudio ? slot : null}>
-            <Screen page={page} />
+            <EditorSlot.Provider value={inEditor ? { trail: slot, undo: undoSlot } : { trail: null, undo: null }}>
+              <Screen page={page} />
+            </EditorSlot.Provider>
           </BarSlot.Provider>
         </main>
       </GateRegion>

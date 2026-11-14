@@ -171,3 +171,10 @@ test('the thirty-act show at its worst: every zoom, no cue covers another and no
     }
   }
 });
+
+test('a typed time', async () => {
+  const { parseClock } = await import('./timeline.ts');
+  for (const [s, want] of [['1:05.4', 65.4], ['65', 65], ['0:00', 0], ['1:02:05', 3725], [' 2:30 ', 150], ['1:75', null], ['abc', null], ['-3', null], ['', null], ['1.26', 1.3]] as const) {
+    assert.equal(parseClock(s), want, s);
+  }
+});
