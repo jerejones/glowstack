@@ -253,6 +253,11 @@ export interface TravelMove {
   before: string;
 }
 
+export interface TravelPath {
+  pieces: TravelPiece[] | null;
+  gaps: TravelGap[] | null;
+}
+
 export interface TryOnLookSet {
   look?: string;
   pattern?: string;
@@ -665,6 +670,19 @@ export interface WhyStep {
   text: string;
   lights: number;
   fix: WhyFix | null;
+}
+
+export interface TravelPiece {
+  strip: number;
+  from: Point;
+  to: Point;
+  rises: boolean;
+}
+
+export interface TravelGap {
+  from: Point;
+  to: Point;
+  length: number;
 }
 
 export interface TimedLookDraft {

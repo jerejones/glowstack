@@ -52,6 +52,7 @@ var Wire = []any{
 	TravelID{},
 	TravelDuplicate{},
 	TravelMove{},
+	TravelPath{},
 	TryOnLookSet{},
 	TryOnChange{},
 	TryOnItem{},
@@ -431,6 +432,33 @@ type TravelHandle struct {
 	// when it reaches no light.
 	Near *TravelLight `json:"near,omitempty"`
 	Far  *TravelLight `json:"far,omitempty"`
+}
+
+// TravelPath is GET /travels/path's answer: what the studio draws along a
+// path that travels along the roofline (a flow): its strips' pieces, each
+// from the end the pattern reaches first, and the gaps it crosses in step.
+type TravelPath struct {
+	Pieces []TravelPiece `json:"pieces"`
+	Gaps   []TravelGap   `json:"gaps"`
+}
+
+// TravelPiece is a part of a strip between two nodes the path reaches,
+// from the end the pattern reaches first (From) to the other (To). Rises
+// is false where both ends are reached at the same moment (lit together:
+// no arrow).
+type TravelPiece struct {
+	Strip int   `json:"strip"`
+	From  Point `json:"from"`
+	To    Point `json:"to"`
+	Rises bool  `json:"rises"`
+}
+
+// TravelGap is a gap between strips the pattern crosses in step, from its
+// end reached first, and its length in meters.
+type TravelGap struct {
+	From   Point   `json:"from"`
+	To     Point   `json:"to"`
+	Length float64 `json:"length"`
 }
 
 // TravelPoint is a point a handle draws: a node of the layout, or a

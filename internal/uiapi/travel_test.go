@@ -6,6 +6,9 @@ package uiapi
 
 import (
 	"bytes"
+	"encoding/json"
+	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -768,5 +771,64 @@ func TestALookPutOnDuringATravelsWriteFollowsIt(t *testing.T) {
 				t.Errorf("%s: the case can't tell: the travel draws the same before and after", c.name)
 			}
 		})
+	}
+}
+
+// A path along the roofline, as the studio draws it (review 3, S1): each
+// piece of strip it reaches from the end the pattern reaches first, as the
+// solve has it, and the gate it crosses in step from the side it comes
+// from; any other kind has no such path.
+func TestARooflinesPathRunsTheWayThePatternMoves(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	def := map[string]any{"origin": "gate-w", "unreached": "dark"}
+	raw, _ := json.Marshal(def)
+	var p TravelPath
+	if code := r.do("GET", r.url+APIPath+"travels/path?def="+url.QueryEscape(string(raw)), nil, &p); code != 200 {
+		t.Fatalf("GET travels/path: %d", code)
+	}
+	st, err := config.ParseTravel("path", def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := r.a.SolveTravel(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := r.a.Current().Layout
+	nearest := func(at Point, strip int) float32 {
+		best, u := math.Inf(1), float32(math.NaN())
+		for _, e := range l.Edges {
+			if e.Run != strip {
+				continue
+			}
+			for _, px := range e.Pixels {
+				q := l.Pixels[px]
+				if d := math.Hypot(float64(q.X)-at.X, float64(q.Y)-at.Y); d < best {
+					best, u = d, m.U[px]
+				}
+			}
+		}
+		return u
+	}
+	rising := 0
+	for _, pc := range p.Pieces {
+		if !pc.Rises {
+			continue
+		}
+		rising++
+		if a, b := nearest(pc.From, pc.Strip), nearest(pc.To, pc.Strip); !(a < b) {
+			t.Errorf("strip %d runs from %+v (u %v) to %+v (u %v): not the way the pattern moves", pc.Strip, pc.From, a, pc.To, b)
+		}
+	}
+	if rising == 0 {
+		t.Error("no piece of the path rises")
+	}
+	if len(p.Gaps) != 1 || p.Gaps[0].Length != 1.2 {
+		t.Errorf("the gate: %+v", p.Gaps)
+	}
+	radial, _ := json.Marshal(map[string]any{"kind": "radial", "center": "gate-w"})
+	if code := r.do("GET", r.url+APIPath+"travels/path?def="+url.QueryEscape(string(radial)), nil, nil); code != 400 {
+		t.Errorf("a radial travel's path: %d, want 400", code)
 	}
 }
