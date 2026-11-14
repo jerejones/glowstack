@@ -92,7 +92,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
   let screen;
   let sheet = null;
   let tabs = true;
-  let tab: 'tonight' | 'looks' | undefined;
+  let tab: 'tonight' | 'looks' | 'workshop' | undefined;
 
   if (page.kind !== 'page') {
     screen = <NotFound page={page} shell="phone" />;

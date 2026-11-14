@@ -70,7 +70,7 @@ test('every path in the plan\'s table has its own name in each shell, and the do
     ['places', 'Places', 'Places'],
     ['look/1/place', 'Change where it is', 'Change where it is'],
     ['shows/1', 'Show editor', 'Show editor'],
-    ['workshop', 'Workshop', 'Workshop'],
+    ['workshop', 'Workshop', 'Health'], // at a desk the Workshop opens on its Health page (W4)
     ['workshop/health/power', 'Health', 'Health'],
     ['workshop/calibrate', 'Calibrate', 'Calibrate'],
     ['workshop/views/wiring', 'The Wiring view', 'The Wiring view'],

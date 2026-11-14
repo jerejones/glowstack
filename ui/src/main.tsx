@@ -17,6 +17,8 @@ import { createCommands, type CommandArgs, type SendOptions } from './api/comman
 import { booted, provideCommands, restart, send } from './api/client.ts';
 import { feed } from './api/feed.ts';
 import { connect } from './api/socket.ts';
+import { createTopicWants, topicsFor } from './api/topics.ts';
+import { provideTopicWants, workshopTopics } from './api/useTopic.ts';
 import { store } from './api/store.ts';
 import { App, bootShell } from './app/App.tsx';
 import { startRouter } from './app/router.ts';
@@ -65,8 +67,15 @@ const connection = connect({
 // Every topic the client reads, mine and power included, from the first socket on, with no frames
 // until a picture of the house asks for them: a screen that draws no house (the dashboard card, Manage
 // looks opened from a link) would otherwise keep the socket's default six topics, with no Undo.
+// The Workshop's topics (health) are added while a screen that shows one is open (api/topics.ts).
 connection.watch({ topics: null, frames: null });
-feed.attach((w) => connection.watch(w));
+feed.attach((w) => connection.watch({ ...w, topics: topicsFor(workshopTopics.names()) }));
+provideTopicWants(
+  createTopicWants(
+    () => connection.watch({ topics: topicsFor(workshopTopics.names()), frames: feed.asked() }),
+    (name) => store.drop(name),
+  ),
+);
 // The page's own events: hidden or shown (the frames), stopped and running
 // again (the link wakes), online (it tries again now): app/pageEvents.ts.
 followPage({ doc: document, win: window }, connection, feed);

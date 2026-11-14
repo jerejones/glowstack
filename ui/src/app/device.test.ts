@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULTS, MAX_NAME, parse, toolsAsked } from './device.ts';
+import { DEFAULTS, MAX_NAME, parse, tabsFor, toolsAsked } from './device.ts';
 
 test('stored settings: the defaults for anything missing or wrong', () => {
   assert.deepEqual(parse(null), DEFAULTS);
@@ -21,4 +21,10 @@ test('owner tools are on for a new phone; ?tools= turns them off or on', () => {
   assert.equal(toolsAsked('?shell=phone&tools=on'), true);
   assert.equal(toolsAsked(''), undefined);
   assert.equal(toolsAsked('?tools=maybe'), undefined);
+});
+
+test('the Workshop\'s tab is in the bar only while owner tools are on (W1; a new phone has them)', () => {
+  assert.deepEqual(tabsFor({ tools: true }), ['tonight', 'looks', 'workshop']);
+  assert.deepEqual(tabsFor({ tools: false }), ['tonight', 'looks']);
+  assert.deepEqual(tabsFor(DEFAULTS), ['tonight', 'looks', 'workshop']);
 });

@@ -1,0 +1,164 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { ControllerHealth, Health, Site } from '../api/types.gen.ts';
+import { age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
+
+const NOW = Date.parse('2026-11-14T21:41:00Z');
+const at = (minAgo: number) => new Date(NOW - minAgo * 60000).toISOString();
+
+function ctl(id: string, name: string, c: Partial<ControllerHealth>): ControllerHealth {
+  return {
+    id, name, state: 'lighting', answers: true, sending: true, since: at(60), last_answered: at(0), notes: [], reboots: 0, problems: [],
+    host: '192.0.2.1', lights: 100, strips: [], working: 0, power: null, frames: null, last: null, ...c,
+  };
+}
+
+const awning = ctl('awning', 'Awning', {
+  state: 'not_answering', answers: false, since: at(4), last_answered: at(4), light_unknown: true, can_mark: true,
+  strips: [0, 1], working: 2, lights: 3357, board: '0.15.0-fake', host: '192.0.2.109',
+  last: { at: at(4), fps: 20, power: { known: true, drawn_ma: 2500, max_ma: 3000, held: false, outputs: [] } },
+});
+const porch = ctl('porch', 'Porch', {
+  strips: [2], working: 1, lights: 2040,
+  power: { known: true, drawn_ma: 12000, max_ma: 12000, held: true, outputs: [{ output: 1, drawn_ma: 6000, max_ma: 6000, held: true }, { output: 2, drawn_ma: 6000, max_ma: 8000, held: false }] },
+  frames: { fps: 20, max: 40, dropped: 3 },
+});
+const shedHigh = ctl('shed-high', 'Shed high', { state: 'idle', strips: [], power: { known: true, drawn_ma: 0, max_ma: 12500, held: false, outputs: [] }, frames: { fps: 20, max: 30, dropped: 0 } });
+const hoops = ctl('hoops', 'Hoops', { state: 'powered_off', why: 'no_working_strip', answers: false, light_unknown: true, strips: [3], working: 0, notes: ['not_sent'] });
+const tower = ctl('tower-top', 'Tower top', { state: 'powered_off', why: 'expected', answers: false, light_unknown: true, expected: true, can_mark: true, strips: [4], working: 1 });
+
+const HEALTH: Health = {
+  needs: [
+    { kind: 'not_answering', tile: 'controllers', controller: 'awning', since: at(4), text: 'Awning is not answering' },
+    { kind: 'at_limit', tile: 'power', controller: 'porch', text: 'Porch is at its power limit' },
+    { kind: 'light_out', tile: 'strips', strip: 2, text: 'A light is out on Porch rail' },
+  ],
+  controllers: [awning, porch, shedHigh, tower, hoops],
+  unassigned: { strips: [5, 6], lights: 900 },
+  strips: [
+    { condition: 'working', strips: [0, 1, 2, 4], lights: 4000 },
+    { condition: 'not_wired', strips: [3, 5, 6], lights: 1500 },
+    { condition: 'repair', strips: [7], lights: 100 },
+  ],
+  frames: { fps: 20, target: 20, late_hour: 3, late: 9, hour: [] },
+};
+
+const strip = (id: string, name: string, condition: string) => ({ id, name, condition }) as unknown as NonNullable<Site['strips']>[number];
+const SITE = {
+  strips: [strip('awning-front', 'Awning front', 'working'), strip('awning-side', 'Awning side', 'working'), strip('porch-rail', 'Porch rail', 'working'),
+    strip('hoop-1', 'Hoop 1', 'not_wired'), strip('tower-ring', 'Tower ring', 'working')],
+  controllers: [{ id: 'awning', outputs: [{ output: 1, start: 0, count: 2000 }, { output: 2, start: 2000, count: 1357 }] }],
+} as unknown as Site;
+
+test('figures as a person reads them', () => {
+  assert.equal(amps(2400), '2.4 A');
+  assert.equal(amps(12000), '12 A');
+  assert.equal(amps(0), '0 A');
+  assert.equal(ampsOf(25000, 30000), '25 of 30 A');
+  assert.equal(ampsOf(14600, 12000), '14.6 of 12 A');
+  assert.equal(age(30_000), 'less than a minute');
+  assert.equal(age(4 * 60000 + 59_000), '4 min');
+  assert.equal(age(125 * 60000), '2 h 5 min');
+  assert.equal(age(60 * 60000), '1 h');
+  assert.equal(age(50 * 3600000), '2 days');
+  assert.equal(tileOf('power'), 'power');
+  assert.equal(tileOf('constructor'), null);
+});
+
+test('a list of names: six whole, more as the first five and "and N more"', () => {
+  assert.deepEqual(nameList(['a', 'b', 'c', 'd', 'e', 'f']), { names: ['a', 'b', 'c', 'd', 'e', 'f'], more: 0 });
+  assert.deepEqual(nameList(['a', 'b', 'c', 'd', 'e', 'f', 'g']), { names: ['a', 'b', 'c', 'd', 'e'], more: 2 });
+});
+
+test('the four tiles', () => {
+  const c = controllersTile(HEALTH);
+  assert.equal(c.lighting, 1);
+  assert.equal(c.of, 5);
+  assert.equal(c.line, '1 not answering · 1 lighting · 1 idle · 2 off');
+  assert.deepEqual(c.marks, ['not_answering', 'lighting', 'idle', 'powered_off', 'powered_off']);
+  assert.equal(framesTile(HEALTH).line, 'Last hour · 3 late');
+  assert.equal(framesTile({ ...HEALTH, frames: { ...HEALTH.frames, late_hour: 0 } }).line, 'Last hour · none late');
+  const p = powerTile(HEALTH);
+  assert.deepEqual([p.known, p.drawnMA, p.maxMA, p.held, p.line], [true, 12000, 24500, 1, 'One supply at its limit']);
+  assert.equal(powerTile({ ...HEALTH, controllers: [hoops] }).line, 'No figures: the config files do not say what a light draws');
+  const s = stripsTile(HEALTH);
+  assert.deepEqual([s.working, s.of, s.line], [4, 8, '4 working · 3 not wired yet · 1 needs repair']);
+});
+
+test('a needs-you card opens the detail it belongs to, with its row open', () => {
+  const cards = HEALTH.needs.map((nd) => needCard(nd, HEALTH, SITE, NOW));
+  assert.deepEqual(cards.map((c) => c.to), ['workshop/health/controllers?row=awning', 'workshop/health/power?row=porch', 'workshop/health/strips?row=working']);
+  assert.equal(cards[0]!.detail, `For 4 min · last answered ${new Date(NOW - 240000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase()}`);
+  assert.equal(cards[1]!.detail, 'Draws 12 of 12 A · its supply holds it back');
+  assert.equal(cards[2]!.detail, 'On Porch rail · recorded by Calibrate');
+});
+
+test("a controller's line says its state, why a powered-off one is quiet, and its notes", () => {
+  assert.equal(stateLine(awning, NOW), 'Not answering for 4 min');
+  assert.equal(stateLine(porch, NOW), 'Lighting 1 strip');
+  assert.equal(stateLine(shedHigh, NOW), 'Answering, idle · no strips connected');
+  assert.equal(stateLine(hoops, NOW), 'Powered off · no strip of its own lights yet');
+  assert.equal(stateLine(tower, NOW), 'Powered off · expected');
+  assert.equal(stateLine({ ...porch, notes: ['expected_off', 'rebooted'], reboots: 2, expected: true }, NOW), 'Lighting 1 strip · expected to be off · restarted 2 times');
+});
+
+test("a row's value: power now, a stopped controller's last figure with its age, nothing for one that is off", () => {
+  assert.deepEqual(controllerValue(porch, NOW), { text: '12 of 12 A', held: true, then: false });
+  assert.deepEqual(controllerValue(awning, NOW), { text: '2.5 A, 4 min ago', held: false, then: true });
+  assert.equal(controllerValue(hoops, NOW), null);
+});
+
+test('a controller that stopped answering: when it last answered, its figures then, the strips it feeds, light state unknown; never dark', () => {
+  const lines = controllerLines(awning, SITE, NOW);
+  assert.deepEqual(lines.map((l) => l.label), ['Last answered', 'Power then', 'Sending then', 'Board', 'Reached at', 'Lights', 'Strips it feeds', 'Their lights']);
+  const v = Object.fromEntries(lines.map((l) => [l.label, l.value]));
+  assert.equal(v['Power then'], '2.5 of 3 A');
+  assert.equal(v['Sending then'], '20 frames a second');
+  assert.equal(v['Lights'], '3,357 on 2 outputs');
+  assert.equal(v['Strips it feeds'], 'Awning front, Awning side');
+  assert.equal(v['Their lights'], 'Light state unknown');
+  // Nothing on a stopped controller's row, card, line or value says its lights are dark.
+  const words = [...lines.flatMap((l) => [l.label, l.value]), stateLine(awning, NOW), controllerValue(awning, NOW)!.text, needCard(HEALTH.needs[0]!, HEALTH, SITE, NOW).detail,
+    ...detail('controllers', HEALTH, SITE, NOW).rows.flatMap((r) => [r.line, ...r.lines.map((l) => l.value)])];
+  for (const w of words) assert.doesNotMatch(w, NEVER, w);
+});
+
+test('a controller held back by its supply leads with Power and its bar', () => {
+  const lines = controllerLines(porch, SITE, NOW);
+  assert.equal(lines[0]!.label, 'Power');
+  assert.deepEqual(lines[0]!.bar, { share: 1, held: true });
+  assert.equal(lines[1]!.value, '20 frames a second');
+});
+
+test('each detail: rows, order, figure, key, last row', () => {
+  const c = detail('controllers', HEALTH, SITE, NOW);
+  assert.deepEqual(c.rows.map((r) => r.id), ['awning', 'porch', 'shed-high', 'tower-top', 'hoops']);
+  assert.deepEqual([c.figure, c.word], ['1 of 5', 'lighting']);
+  assert.deepEqual(c.key, ['not_answering', 'lighting', 'idle', 'powered_off']);
+  assert.deepEqual(c.last, { text: '2 strips have no controller yet', to: 'workshop/health/strips?row=not_wired' });
+  // The key names only the states on the screen.
+  assert.deepEqual(detail('controllers', { ...HEALTH, controllers: [porch, hoops] }, SITE, NOW).key, ['lighting', 'powered_off']);
+  assert.equal(detail('controllers', { ...HEALTH, controllers: [], unassigned: { strips: [], lights: 0 } }, SITE, NOW).last?.text, 'No controllers yet. They are set in the config files.');
+
+  const f = detail('frames', HEALTH, SITE, NOW);
+  assert.deepEqual(f.rows.map((r) => [r.id, r.value?.text]), [['porch', '20 a second'], ['shed-high', '20 a second']]);
+
+  const p = detail('power', HEALTH, SITE, NOW);
+  assert.deepEqual(p.rows.map((r) => r.id), ['porch', 'shed-high'], 'held back first, then by amps');
+  assert.deepEqual(p.rows[0]!.lines.map((l) => l.value), ['6 of 6 A · held back', '6 of 8 A']);
+
+  const s = detail('strips', HEALTH, SITE, NOW);
+  assert.deepEqual(s.rows.map((r) => [r.name, r.line, r.value?.text]), [['Working', '4 strips', '4,000 lights'], ['Not wired yet', '3 strips', '1,500 lights'], ['Needs repair', '1 strip', '100 lights']]);
+});
+
+test('the row a detail opens on: the address names it, else the only row, else none', () => {
+  const c = detail('controllers', HEALTH, SITE, NOW);
+  assert.equal(openRow(c, 'porch'), 'porch');
+  assert.equal(openRow(c, 'nope'), null);
+  assert.equal(openRow(c, null), null);
+  assert.equal(openRow(detail('controllers', { ...HEALTH, controllers: [porch] }, SITE, NOW), null), 'porch');
+});

@@ -54,6 +54,14 @@ export function parse(raw: string | null): DeviceSettings {
   };
 }
 
+/** The phone's tabs. */
+export type TabId = 'tonight' | 'looks' | 'workshop';
+
+/** tabsFor is the phone's tabs for this device's settings: the Workshop's only while owner tools are on (decision O1). */
+export function tabsFor(s: Pick<DeviceSettings, 'tools'>): TabId[] {
+  return s.tools ? ['tonight', 'looks', 'workshop'] : ['tonight', 'looks'];
+}
+
 /** toolsAsked reads ?tools= from an address: true, false, or undefined when it says nothing. */
 export function toolsAsked(search: string): boolean | undefined {
   const v = new URLSearchParams(search).get('tools');

@@ -32,7 +32,7 @@
 import { apiURL } from './base.ts';
 import { noteServerWall } from './serverClock.ts';
 import { frameSeq, parseFrame, type Frame } from './frames.ts';
-import type { Store } from './store.ts';
+import type { AllTopics, Store } from './store.ts';
 import type { FrameWatch, Freshness, PongMessage, SessionReply, StateMessage, Topics, WatchingMessage } from './types.gen.ts';
 
 /** Close codes the server ends a socket with (uiapi socket.go). */
@@ -121,7 +121,7 @@ export interface ConnectOptions {
 
 /** What the screen wants sent: topics (null for every topic) and frames (null for none). */
 export interface Watch {
-  topics: (keyof Topics)[] | null;
+  topics: (keyof AllTopics)[] | null;
   frames: FrameWatch | null;
 }
 
