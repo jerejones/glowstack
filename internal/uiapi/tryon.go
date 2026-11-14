@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/engine"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -62,6 +63,13 @@ type tryState struct {
 	// house. A command that puts it on names the version the screen showed
 	// (decision 19), and is refused if it is not this one.
 	version uint64
+	// cfg is the config every look in it was checked on (validOn); nil for
+	// one a command has just built, whose looks may have been checked on
+	// more than one. Whoever puts a try-on in place (a command, a reload's
+	// prune, a reader) first brings it to the config there is now, so no
+	// look the config can no longer draw is ever put back (E-private review
+	// 1, M1).
+	cfg *config.Config
 }
 
 // tryItem is one look of a try-on.
@@ -124,7 +132,42 @@ func (st *tryState) find(key string) int {
 
 // with is a copy of st with items in place of its own.
 func (st *tryState) with(items []tryItem) *tryState {
-	return &tryState{items: items, next: st.next, version: st.version}
+	return &tryState{items: items, next: st.next, version: st.version, cfg: st.cfg}
+}
+
+// validOn is st with every look cfg can't draw (checked by eng, an engine
+// on cfg) left out, stamped with cfg; st itself when it was checked on cfg
+// already. Leaving a look out is a change a screen sees.
+func (u *ui) validOn(t *tryOn, st *tryState, eng *engine.Engine, cfg *config.Config) *tryState {
+	if st.cfg == cfg {
+		return st
+	}
+	kept := slices.DeleteFunc(slices.Clone(st.items), func(it tryItem) bool {
+		l := it.layer
+		return eng.Check(&l) != nil
+	})
+	next := st.with(kept)
+	next.cfg = cfg
+	if len(kept) != len(st.items) {
+		next.version = t.versions.Add(1)
+	}
+	return next
+}
+
+// putTry puts next in place of t's try-on, brought to the config there is
+// now (on reads the engine and config to check on), by compare-and-swap,
+// again from the start if anyone put another in place meanwhile: a reload's
+// prune, or a reader. So a store and a prune each see the other: a prune
+// that put its value first makes this one check again on the new config,
+// and a store that lands first is what the prune then checks (pruneTryOns).
+func (u *ui) putTry(t *tryOn, next *tryState, on func() (*engine.Engine, *config.Config)) {
+	for {
+		cur := t.state.Load()
+		eng, cfg := on()
+		if t.state.CompareAndSwap(cur, u.validOn(t, next, eng, cfg)) {
+			return
+		}
+	}
 }
 
 // layerFor gets a look ready to be tried: its own params, places and a
@@ -230,7 +273,8 @@ func (u *ui) synced(eng *engine.Engine, t *tryOn, st *tryState, house []stack.La
 // try-on meanwhile; a command always brings its own up to date.
 func (u *ui) view(t *tryOn, house []stack.Layer) *tryState {
 	st := t.load()
-	next := u.synced(u.privEngine(), t, st, house)
+	v := u.privCurrent()
+	next := u.validOn(t, u.synced(v.Engine, t, st, house), v.Engine, v.Config)
 	if next != st {
 		t.state.CompareAndSwap(st, next)
 	}
@@ -242,11 +286,22 @@ func (u *ui) view(t *tryOn, house []stack.Layer) *tryState {
 // it, its write's (run.kept).
 func (x *run) stage(t *tryOn, next *tryState) {
 	next.version = t.versions.Add(1)
+	next.cfg = nil // checked as it is put in place (putTry)
+	u, h := x.u, x.h
+	on := func() (*engine.Engine, *config.Config) {
+		if h != nil { // in the house transaction: the house's engine
+			v := u.app.Current()
+			return v.Engine, v.Config
+		}
+		v := u.privCurrent()
+		return v.Engine, v.Config
+	}
+	put := func() { u.putTry(t, next, on) }
 	if !x.priv && x.h == nil {
-		x.kept = append(x.kept, func() { t.state.Store(next) })
+		x.kept = append(x.kept, put)
 		return
 	}
-	x.also(func() { t.state.Store(next) })
+	x.also(put)
 }
 
 // also stages fn, a change beyond the house, to be made at the command's
@@ -860,21 +915,32 @@ func (u *ui) tryOnLights(eng *engine.Engine, st *tryState) (lights []int32, edit
 // it replaces each try-on only if no command replaced it meanwhile.
 func (u *ui) pruneTryOns() {
 	var changed []*session
-	eng := u.app.Current().Engine
 	for _, s := range u.sessions.all() {
 		t := s.try.Load()
 		if t == nil {
 			continue
 		}
-		st := t.load()
-		kept := slices.DeleteFunc(slices.Clone(st.items), func(it tryItem) bool {
-			l := it.layer
-			return eng.Check(&l) != nil
-		})
-		next := st.with(kept)
-		next.version = t.versions.Add(1)
-		if len(kept) != len(st.items) && t.state.CompareAndSwap(st, next) {
-			changed = append(changed, s)
+		// Brought to the new config by compare-and-swap, again from the
+		// start if a command or a reader put another value in place
+		// meanwhile (putTry), so a store that lands while it works is
+		// checked too (E-private review 1, M1). Checked with the private
+		// engine on the same published view (review 1, S1).
+		for {
+			st := t.load()
+			v := u.privCurrent()
+			next := u.validOn(t, st, v.Engine, v.Config)
+			if next == st {
+				break
+			}
+			if hook := u.hooks.pruning.Load(); hook != nil {
+				(*hook)()
+			}
+			if t.state.CompareAndSwap(st, next) {
+				if len(next.items) != len(st.items) {
+					changed = append(changed, s)
+				}
+				break
+			}
 		}
 	}
 	if len(changed) > 0 {

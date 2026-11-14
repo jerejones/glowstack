@@ -902,6 +902,10 @@ type hooks struct {
 	// privateBuilding is told when a private command takes the engine it
 	// builds with (run.eng): a test holds its build there (E-private).
 	privateBuilding atomic.Pointer[func()]
+	// pruning is told by a reload's prune of try-ons between its reading of
+	// a try-on and its putting the pruned one in place: a test holds it
+	// there (E-private review 1, M1).
+	pruning atomic.Pointer[func()]
 	// building is told when a reader of a rehearsal (a drawer, a topic)
 	// is building its layer again, before it has its result.
 	building atomic.Pointer[func()]

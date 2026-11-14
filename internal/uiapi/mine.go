@@ -96,7 +96,10 @@ func (u *ui) conflict(v *undoView, house []stack.Layer) *Conflict {
 func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(*tryState) string) *TryOn {
 	// One whole value, never changed once made: read without a lock.
 	st := u.view(t, house)
-	v := u.app.Current()
+	// Private facts, from one published view with the private engine in
+	// it: lookFacts' Pixels, Expand and Mapping never touch the house's
+	// engine's caches (E-private review 1, S1).
+	v := u.privCurrent()
 	site := u.gens.get(u.app).site
 	out := &TryOn{Version: version(st), Looks: []TryOnLook{}, Dark: []RaisedDimmer{}, Also: []LookRef{}, Over: []LookRef{}}
 	for _, it := range st.items {
@@ -112,7 +115,7 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 		if tl.Values == nil {
 			tl.Values = tl.Settings
 		}
-		if L, err := u.privEngine().Inspect(&l); err == nil && L != nil {
+		if L, err := v.Engine.Inspect(&l); err == nil && L != nil {
 			tl.Pitch = L.Pitch
 			st := lookdesc.ReadSeeThrough(L.Def, L.Params, L.Common)
 			tl.SeeThrough = &SeeThrough{Mode: st.Mode, Amount: st.Amount, Gaps: st.Gaps}
@@ -135,7 +138,7 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 		}
 		out.Looks = append(out.Looks, tl)
 	}
-	lights, edits, _, ok := u.tryOnLights(u.privEngine(), st)
+	lights, edits, _, ok := u.tryOnLights(v.Engine, st)
 	if ok {
 		r := u.raiseFor(liveView{u.app}, lights, edits...)
 		for _, ch := range r.changes {
@@ -160,7 +163,7 @@ func (u *ui) over(v app.View, house []stack.Layer, lights []int32, edits []strin
 		if slices.Contains(edits, l.ID) {
 			continue
 		}
-		pix, err := u.privEngine().Pixels(&l)
+		pix, err := v.Engine.Pixels(&l)
 		if err != nil {
 			continue
 		}

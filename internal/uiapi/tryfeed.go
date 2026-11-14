@@ -391,28 +391,36 @@ type privEngines struct {
 	base *engine.Engine
 	cfg  *config.Config
 	ms   *layout.Mappings
-	eng  *engine.Engine
+	view app.View // the view it was made on, with it as its engine
 }
 
 // privEngine is the private builders' engine for the house as it is now.
-func (u *ui) privEngine() *engine.Engine {
+func (u *ui) privEngine() *engine.Engine { return u.privCurrent().Engine }
+
+// privCurrent is the published view as it is now with the private
+// builders' engine in place of the house's: what a private builder reads
+// its config, layout, palettes and engine from, all one view (E-private
+// review 1, S1).
+func (u *ui) privCurrent() app.View {
 	v := u.app.Current()
 	p := &u.priv
 	p.mu.Lock()
-	if p.eng != nil && p.base == v.Engine && p.cfg == v.Config && p.ms == v.Mappings {
-		e := p.eng
+	if p.view.Engine != nil && p.base == v.Engine && p.cfg == v.Config && p.ms == v.Mappings && p.view.Gen == v.Gen {
+		pv := p.view
 		p.mu.Unlock()
-		return e
+		return pv
 	}
 	p.mu.Unlock()
 	// Made outside the lock: two builders may each make one, and the last
 	// is kept; both are right.
 	e := engine.New(v.Config, v.Layout, v.Mappings, u.app.Effects, v.Palettes)
 	e.OnError = func(id string, err error) { u.log.Debug("a private look can't be drawn", "look", id, "err", err) }
+	pv := v
+	pv.Engine = e
 	p.mu.Lock()
-	p.base, p.cfg, p.ms, p.eng = v.Engine, v.Config, v.Mappings, e
+	p.base, p.cfg, p.ms, p.view = v.Engine, v.Config, v.Mappings, pv
 	p.mu.Unlock()
-	return e
+	return pv
 }
 
 // eng is the engine a command builds with: the house's inside the house
