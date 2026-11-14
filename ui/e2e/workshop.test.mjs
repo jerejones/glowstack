@@ -178,7 +178,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const working = site.strips.find((x) => x.controller === ai && x.condition === 'working').id;
       const stripRow = row.locator(`[data-strip="${working}"]`);
       await stripRow.locator('button').click();
-      assert.match(await stripRow.innerText(), /Showing now\nLight state unknown\nIts controller is not answering\. Glowstack is sending it /);
+      // What the server's light path says for it: unknown, with its reason; nothing said to be sent (review 2, M1).
+      const words = await stripRow.innerText();
+      assert.match(words, /Showing now\nLight state unknown\nWhat it shows is not known: Glowstack can't reach the controller\./);
+      assert.doesNotMatch(words, /sending it/);
       // The key names the controllers' states that are on the screen, and no other.
       const keyed = await page.locator('[data-key-state]').evaluateAll((els) => els.map((e) => e.dataset.keyState));
       const shown = await page.locator('[data-controller][data-state]').evaluateAll((els) => [...new Set(els.map((e) => e.dataset.state))]);
@@ -237,16 +240,14 @@ describe('the Workshop', { concurrency: 1 }, () => {
 
   test('review 2, M1: with the whole house at 0%, a strip\'s card says what the light path says, not the look at its own brightness', { skip }, async () => {
     const glowctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { encoding: 'utf8' });
-    glowctl('push', '--id', 'e2e-hearth', 'porch-rail-west', 'hearth-glow', 'fade_in=0');
+    glowctl('push', '--id', 'e2e-hearth', 'porch-rail', 'hearth-glow', 'fade_in=0');
     glowctl('bri', '0');
     const { page, ctx, errors } = await open(PHONE, 'workshop/views/wiring?strip=porch-rail-west');
     try {
       const card = page.locator('[data-strip="porch-rail-west"]');
-      // Wait on the answer itself: the line leaves "Checking…" once the light path answers for the house as it is.
-      await page.waitForFunction(() => {
-        const t = document.querySelector('[data-strip="porch-rail-west"]')?.innerText ?? '';
-        return /Showing now\n(?!Checking)/.test(t);
-      });
+      // Wait on the answer itself: until a frame is measured after the change the server says it does not know
+      // yet (decision 20), and the card says so; the card asks again as the house's measured figures move on.
+      await page.waitForFunction(() => /Showing now\nNone of its lights is lit\n/.test(document.querySelector('[data-strip="porch-rail-west"]')?.innerText ?? ''));
       const words = await card.innerText();
       assert.match(words, /Showing now\nNone of its lights is lit\n[^\n]*Dimmers: the whole house is at 0%/);
       assert.doesNotMatch(words, /Hearth glow, at|at 100%|sending it/);
