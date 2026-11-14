@@ -85,8 +85,9 @@ function ItemRow({ look, on, where, disabled, own, onTry, onDialog, onEdit, with
     <li className={styles.item} draggable={disabled === null && own === null} onDragStart={drag} data-look={look.id}>
       <div className={styles.itemRow}>
         <span className={styles.itemMain} data-try>
-          {/* The panel's one reason is drawn in its foot; a reason of this look's own (own: the show editor's), under its row. */}
-          <ListRow name={look.name} sub={on ?? look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled ?? own} reasonElsewhere={disabled !== null || own === null} onPress={() => onTry(look)} />
+          {/* The panel's one reason is drawn in its foot; a reason of this look's own (own: the show editor's) is the row's
+              own second line, inside its row, so it cannot be read as the next row's (FX4, T31). */}
+          <ListRow name={look.name} sub={own ?? on ?? look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled ?? own} reasonElsewhere onPress={() => onTry(look)} />
         </span>
         {/* A show is a look (the design's Looks: "Shows are looks, so they are here too"); at a desk it also opens in the show editor (WP20). */}
         {look.show && onEdit && (

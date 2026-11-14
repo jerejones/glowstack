@@ -4908,6 +4908,20 @@ describe('the try-on', { concurrency: 16 }, () => {
           assert.equal(await page.locator('[data-around-row]').evaluate((e) => e.scrollWidth <= e.clientWidth + 0.5 && e.scrollHeight <= e.clientHeight + 0.5), true, `${width} px: the strip's row label whole`);
         }
         await page.setViewportSize({ width: 1440, height: 900 });
+        // FX4, T31: in this show's Looks, the show around (which contains it) is disabled, its reason in its own row.
+        await page.getByRole('button', { name: 'Looks', exact: true }).click();
+        const outerRow = page.locator('[data-panel=looks] [data-look="night-market"]');
+        for (let k = 0; k < 80 && !(await outerRow.count()); k++) await page.locator('[data-panel=looks] [data-look]').last().scrollIntoViewIfNeeded();
+        await outerRow.scrollIntoViewIfNeeded();
+        assert.match(await outerRow.innerText(), /It contains this show/, 'its reason with its row');
+        assert.equal(await outerRow.evaluate((li) => {
+          const at = [...li.querySelectorAll('*')].find((e) => e.children.length === 0 && /It contains this show/.test(e.textContent ?? ''));
+          const row = li.querySelector('[data-try] button, [data-try] [role=button], [data-try] a');
+          return !!at && !!row && row.contains(at);
+        }), true, 'inside the row itself, not a line under it');
+        const next = await outerRow.evaluate((li) => li.nextElementSibling?.textContent ?? '');
+        assert.ok(!/It contains this show/.test(next), 'and not in the row after it');
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
         const inner = await view(innerId);
         const span = spanOf(outer.length, outer.cues.map((c) => ({ key: c.key, name: c.name, at: c.at, end: c.end, fadeIn: 0, fadeOut: 0, place: c.place })), []);
         const at = movesOnOf(opened, span, inner.length);
