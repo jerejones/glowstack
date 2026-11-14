@@ -87,6 +87,16 @@ import { cx } from '../styles/cx.ts';
 const ROW_ROUTES = new Set(['look', 'look-more', 'look-setting', 'look-place', 'look-time', 'eyes-up']);
 
 
+/** keyboardHome puts the keyboard on the stack when it is on nothing (S55): a row (the look's, else the top), else the names. */
+function keyboardHome(look: string | null): void {
+  const a = document.activeElement;
+  if (a && a !== document.body) return;
+  const row =
+    (look ? document.querySelector<HTMLElement>(`[data-stack] [data-row="${CSS.escape(look)}"]`) : null) ??
+    document.querySelector<HTMLElement>('[data-stack] [data-row-line] [data-row]');
+  (row ?? document.querySelector<HTMLElement>('[data-stack-names] [data-stop][tabindex="0"]'))?.focus();
+}
+
 export default function Studio({ match, title }: { match: Match; title: string }) {
   const mine = useMine();
   const house = useTopic('house');
@@ -337,6 +347,16 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // A Put on pressed from the bar: the bar closes on its own outcome, or stays open with why.
   // The opening a Put on was pressed in, or 0: its outcome finishes only that opening, and sends nothing (review 2, M1).
   const barPut = useRef(0);
+  // After a Put on (the panel's, the bar's, Enter, Ctrl Enter) or a bar's act, the keyboard is never left on the page
+  // (S55): if what had it went away, it goes to the row that changed, the chosen row's, else the top row, where a look
+  // put on goes; with no row, to the stack's place names.
+  const wasPut = useRef(put.kind);
+  useEffect(() => {
+    const was = wasPut.current;
+    wasPut.current = put.kind;
+    if (!(was === 'putting' || was === 'checking') || put.kind !== 'idle') return;
+    requestAnimationFrame(() => keyboardHome(chosenID));
+  }, [put.kind]);
   useEffect(() => {
     if (!barPut.current) return;
     const pressed = barPut.current;
@@ -385,7 +405,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
       // Its answer finishes only the opening that pressed it, and sends nothing: its reading already set the bar's
       // try-on to none (review 2, M1). A later opening is new work, left alone.
       if (!finishes(pressed, studio.get().bar)) return;
-      if (out === 'none' || out.kind === 'done') closeBar(true, false);
+      if (out === 'none' || out.kind === 'done') {
+        closeBar(true, false);
+        requestAnimationFrame(() => keyboardHome(studio.get().menu?.row ?? null));
+      }
       else if (out.kind === 'refused') setBarError(out.fix ? `${out.text} ${out.fix}` : out.text);
       else if (out.kind === 'unconfirmed') setBarError(WORDS.barUnconfirmed);
       else setBarError(WORDS.restartedPending);

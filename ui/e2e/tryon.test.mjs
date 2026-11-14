@@ -1149,6 +1149,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('[data-put-on] [data-cap="enter"]').waitFor();
       await page.keyboard.press('Enter');
       await until(async () => (await layers())[1].params?.brightness !== stack[1].params?.brightness, 'Enter put the edit on');
+      // S55 (FX2): the keyboard is left on the row that changed, never on the page.
+      await within(page, 'the keyboard on the changed row after Enter', page.waitForFunction((id) => document.activeElement?.getAttribute('data-row') === id, second.id));
       // and the page has the state after it (its Undo): Ctrl Z presses what the screen shows.
       await page.waitForFunction(() => window.glowstack.mine()?.undo);
       const after = await layers();
