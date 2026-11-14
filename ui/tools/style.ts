@@ -66,7 +66,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseColor, resolve, rootTokens } from './tokens.ts';
-import { barProblems, COMPLETED_ACTIONS, senderProblems } from './senders.ts';
+import { barProblems, COMPLETED_ACTIONS, firedProblems, senderProblems } from './senders.ts';
 import { pointerProblems } from './pointers.ts';
 import { subjectProblems } from './subjects.ts';
 import { parseCss, readCss, walk, type CssDecl, type CssItem } from './css.ts';
@@ -1207,6 +1207,52 @@ export function gatedComponents(source: string, t: Tree = parseTree('x.tsx', sou
  * every way an event reaches the control; gestures.test.ts holds the
  * guard's rule.
  */
+/**
+ * renderWriteProblems (decision 34, K2d): a render writes nothing an event can reach. In a component's or a hook's
+ * body (a top-level function named as one: Capitalized, or use…), outside every nested function (a handler, an
+ * effect, a callback), there is no assignment to a member (x.current = …, o.p = …, a[i] = …; x.current ??= … makes
+ * a ref's first value, once, and is allowed) and no call of a listed mutator (RENDER_MUTATORS). What a render
+ * computes for events goes into the committed record (useGated's report) or through useCommitted (kit/committed.ts),
+ * which a layout effect publishes.
+ */
+export const RENDER_MUTATORS = new Set(['gestures.draw']);
+/** A render's write that is no event's, by file and component, with why. */
+export const RENDER_WRITES: Record<string, string> = {
+  'src/kit/KitSubjects.tsx Renders': "/kit's count of the renders it is given, committed or not (kit.test.mjs reads it, no event does): it must see the render React abandons",
+};
+export function renderWriteProblems(file: string, t: Tree): string[] {
+  const K = SyntaxKind;
+  const out: string[] = [];
+  const fnKinds = new Set([K.ArrowFunction, K.FunctionExpression, K.FunctionDeclaration, K.MethodDeclaration, K.GetAccessor, K.SetAccessor, K.Constructor]);
+  for (const d of topLevel(t)) {
+    if (!/^(use[A-Z]|[A-Z])/.test(d.name) || RENDER_WRITES[`${file} ${d.name}`] !== undefined) continue;
+    const fn = d.kind === 'function' ? d.node : unwrap(field(d.node, 'initializer'));
+    if (!fn || !fnKinds.has(fn.kind)) continue;
+    const body = (n: Node) => {
+      for (let a = n.parent; a; a = a.parent) {
+        if (a === fn) return true;
+        if (fnKinds.has(a.kind)) return false;
+      }
+      return false;
+    };
+    for (const n of within(t, fn)) {
+      if (!body(n)) continue;
+      if (n.kind === K.BinaryExpression) {
+        const op = field(n, 'operatorToken')?.kind ?? 0;
+        if (op < K.FirstAssignment || op > K.LastAssignment) continue;
+        const left = unwrap(field(n, 'left'));
+        if (left?.kind !== K.PropertyAccessExpression && left?.kind !== K.ElementAccessExpression) continue;
+        if (op === K.QuestionQuestionEqualsToken && left.kind === K.PropertyAccessExpression && idText(field(left, 'name')) === 'current') continue;
+        out.push(`${file}:${t.line(n)}: ${d.name}: ${textOf(t, left)} is written in the render: a render writes nothing an event can reach (decision 34): put it in the committed record (report) or useCommitted`);
+      } else if (n.kind === K.CallExpression) {
+        const callee = textOf(t, field(n, 'expression')!);
+        if (RENDER_MUTATORS.has(callee)) out.push(`${file}:${t.line(n)}: ${d.name}: ${callee} is called in the render: a render writes nothing an event can reach (decision 34): call it in the layout effect that publishes the record`);
+      }
+    }
+  }
+  return out;
+}
+
 export function guardProblems(file: string, source: string, gated?: ReadonlySet<string>, own?: ReadonlySet<string>, tree?: Tree): string[] {
   const t = tree ?? parseTree(file, source);
   gated ??= gatedComponents(source, t);
@@ -1508,7 +1554,7 @@ function main(ui: string): number {
   const own = new Set(kitFiles.flatMap(([f, t]) => [...kitComponents(t, trees.get(f))]));
   for (const [f, text] of texts) {
     if (!f.endsWith('.css')) {
-      problems.push(...tsProblems(f, text, trees.get(f)), ...guardProblems(f, text, gated, own, trees.get(f)));
+      problems.push(...tsProblems(f, text, trees.get(f)), ...guardProblems(f, text, gated, own, trees.get(f)), ...renderWriteProblems(f, trees.get(f) ?? parseTree(f, text)));
       continue;
     }
     problems.push(...grammarProblems(f, text));
@@ -1517,7 +1563,7 @@ function main(ui: string): number {
   }
   // The one path for a gesture's values (senders.ts), over every script at once; COMPLETED_ACTIONS stays true.
   const sends = senderProblems(trees);
-  problems.push(...sends.problems, ...barProblems(trees));
+  problems.push(...sends.problems, ...barProblems(trees), ...firedProblems(trees));
   // A pointer's candidate is the guard's from its pointerdown (pointers.ts).
   problems.push(...pointerProblems(trees));
   // One subject per instance (decision 31; subjects.ts): who makes a sender, and every boundary listed.

@@ -185,6 +185,25 @@ interface Region { file: string; node: Node }
  * senderProblems reads every script at once (files: path under ui/ → its
  * tree) and returns the problems, and the COMPLETED_ACTIONS keys it used.
  */
+/**
+ * firedProblems (decision 34): nothing subscribes to fired commands. Whose write a value is, the server says
+ * (StateMessage.touched); a screen that kept what its sender fired to compare with what arrives would be guessing by
+ * value again. So the sender (src/api/sender.ts) exports no subscription (no function named on…), and nothing under
+ * src/ names onFired.
+ */
+export function firedProblems(files: ReadonlyMap<string, Tree>): string[] {
+  const out: string[] = [];
+  for (const t of files.values()) {
+    if (!t.file.startsWith('src/') || /\.test\.tsx?$/.test(t.file)) continue;
+    for (const n of t.all) {
+      if (n.kind === SyntaxKind.Identifier && idText(n) === 'onFired') out.push(`${t.file}:${t.line(n)}: onFired: nothing subscribes to fired commands (decision 34): who wrote a value is the server's to say (StateMessage.touched)`);
+      if (t.file === 'src/api/sender.ts' && n.kind === SyntaxKind.FunctionDeclaration && /^on[A-Z]/.test(idText(field(n, 'name')) ?? '') && (n as unknown as { modifiers?: { kind: number }[] }).modifiers?.some((m) => m.kind === SyntaxKind.ExportKeyword))
+        out.push(`${t.file}:${t.line(n)}: ${idText(field(n, 'name'))}: the sender exports no subscription to what it fires (decision 34)`);
+    }
+  }
+  return out;
+}
+
 export function senderProblems(files: ReadonlyMap<string, Tree>, actions: Record<string, string> = COMPLETED_ACTIONS): { problems: string[]; used: Set<string> } {
   const problems: string[] = [];
   const used = new Set<string>();

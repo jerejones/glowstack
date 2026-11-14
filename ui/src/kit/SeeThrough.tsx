@@ -13,7 +13,7 @@
 // choice the house refused, moves the row to what the house has, and the
 // amount then writes that blend (reconcile; review 1, M5).
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { ChoiceList } from './ChoiceList.tsx';
 import { Slider } from './Slider.tsx';
 import { amount, choose, LEAST, reconcile, rowOf, ROWS, type Reading, type Row, type Written } from './seeThrough.ts';
@@ -43,7 +43,9 @@ export function SeeThrough({ blend, opacity, reading, setting, label = 'See-thro
   const pct = Math.round(Math.max(LEAST, Math.min(1, opacity)) * 100);
   // The slider's setting: its percent, written as the row chosen now (the slider is drawn only for one that is not off).
   const rowNow = useRef(row);
-  rowNow.current = row;
+  useLayoutEffect(() => {
+    rowNow.current = row;
+  });
   const amountOf = useMemo(() => (setting ? derive<{ blend: string; opacity: number }, number>(setting, (v) => amount(rowNow.current as Exclude<Row, 'off'>, v / 100)) : undefined), [setting]);
   return (
     <div className={styles.list}>

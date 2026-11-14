@@ -20,8 +20,10 @@ import type { Phase } from '../../kit/useSetting.ts';
 import { useSubjectOf } from '../../kit/subject.ts';
 import { guarded } from '../../studio/tryEdit.ts';
 
+/** The sender as a render reads it: a new object each render, so nothing is written to a kept one during render (decision 34; K2d review 1, S2). */
 export interface PathSet {
-  (values: Values, phase: Phase): void;
+  /** A handle's change: the moved path, set whole. */
+  move: (values: Values, phase: Phase) => void;
   /** Nothing of this screen's moves held, in flight or waiting: Save may be pressed (saveTravelHeld). */
   idle(): boolean;
   /** The last move's refusal, with what to do, or null. */
@@ -53,14 +55,10 @@ export function usePathSender(): PathSet {
   );
   // The page goes, or another path is open: what of a drag was not sent is retired (decision 29, at commit).
   useLayoutEffect(() => () => sender.leave(), [sender]);
-  const [send] = useState(() => {
-    const f = ((values: Values, phase: Phase) => {
-      sender.set(values, phase);
-      bump();
-    }) as PathSet;
-    f.idle = () => sender.idle();
-    return f;
+  const [move] = useState(() => (values: Values, phase: Phase) => {
+    sender.set(values, phase);
+    bump();
   });
-  send.said = said;
-  return send;
+  const [idle] = useState(() => () => sender.idle());
+  return { move, idle, said };
 }

@@ -527,16 +527,34 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const kept = (await get('site')).travels.find((t) => t.name === name);
       assert.deepEqual(kept.def, last, 'the new path is the last move, not the one before it');
 
-      // M4: A moves the new path, holding its handle; B deletes it.
+      // K2d's foreign write (decision 34): A holds the new path's handle and moves it; B saves the path. A's press ends
+      // there, its handle is drawn again on the saved path, and the rest of the held drag sends nothing.
       await page.goto(`${gs.url}/v2/workshop/travel?path=${encodeURIComponent(kept.id)}`);
       await within(page, "the new path's handle", grip.waitFor());
-      const box = await grip.boundingBox();
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 + 10, { steps: 4 });
+      const hold = async () => {
+        const box = await grip.boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 + 10, { steps: 4 });
+        return box;
+      };
+      let box = await hold();
       await within(page, "the held move, this screen's", page.locator(`[data-path="${kept.id}"] [data-tag="moved"]`).waitFor());
-      await within(b.page, 'B: the deleted path in the list', b.page.locator(`[data-path="${kept.id}"]`).waitFor());
-      const del = await within(b.page, 'B deletes it', b.page.evaluate(([id, v]) => window.glowstack.send('travel.delete', { travel: id, version: v }), [kept.id, kept.version]));
+      await within(b.page, 'B: the path in the list', b.page.locator(`[data-path="${kept.id}"]`).waitFor());
+      // B saves A's move as it now is (a definition other than the saved one, so a write the server lists).
+      const theirs = await page.evaluate((id) => window.glowstack.mine().paths.find((d) => d.travel === id).def, kept.id);
+      const saved = await within(b.page, 'B saves it', b.page.evaluate(([id, v, def]) => window.glowstack.send('travel.save', { travel: id, version: v, def }), [kept.id, kept.version, theirs]));
+      assert.equal(saved.kind, 'done', JSON.stringify(saved));
+      await within(page, "A: saved on another screen, said", page.locator('[data-changed-elsewhere]').waitFor());
+      const before = sent.filter((x) => x === 'travel.draft').length;
+      await page.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2 + 30, { steps: 4 });
+      await page.mouse.up();
+      assert.equal(sent.filter((x) => x === 'travel.draft').length, before, 'the press held across another hand\'s save sent nothing more');
+
+      // M4: A holds the handle again; B deletes the path.
+      box = await hold();
+      const now = (await get('site')).travels.find((t) => t.id === kept.id);
+      const del = await within(b.page, 'B deletes it', b.page.evaluate(([id, v]) => window.glowstack.send('travel.delete', { travel: id, version: v }), [kept.id, now.version]));
       assert.equal(del.kind, 'done', JSON.stringify(del));
       await within(page, 'A: the path said to be deleted', page.locator('[data-gone]').waitFor());
       const moves = sent.filter((x) => x === 'travel.draft').length;

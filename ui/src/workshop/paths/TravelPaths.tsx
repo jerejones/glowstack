@@ -49,6 +49,7 @@ import { Button, ButtonRow } from '../../kit/Button.tsx';
 import { Icon } from '../../kit/Icon.tsx';
 import { Menu } from '../../kit/Overlays.tsx';
 import { Subject, useSubjectOf } from '../../kit/subject.ts';
+import { useWholeList } from '../../kit/members.ts';
 import { TextField } from '../../kit/TextField.tsx';
 import { Handles } from '../../studio/Handles.tsx';
 import type { Def } from '../../studio/handles.ts';
@@ -309,6 +310,9 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
   const box = useRef<HTMLElement | null>(null);
   const moved = !!draft;
   const savedAt = t.handle.start?.at ?? null;
+  // Another hand's write of this path (a save, a delete, a restore elsewhere: the server lists it, decision 34) ends a
+  // press held on the handle and remounts it on the saved path; nothing is sent by ending (K2d; review 1, N2).
+  const whole = useWholeList([`travel:${t.id}`, `travel:${t.id}/def`], box);
   return (
     <>
       <section className={styles.house} aria-label="The path on the house" ref={box}>
@@ -355,7 +359,7 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
           }}
         />
         {overlay && stage && (
-          <Handles key={`${open.id}|${t.kind}`} el={overlay} stage={stage} def={def} nodes={site.nodes ?? []} set={(values: Values, phase: Phase) => set({ ...values, version: t.version }, phase)} disabled={lock} speed={null} gen={site.gen} cue={false} labels={false} />
+          <Handles key={`${open.id}|${t.kind}|${whole.gen}`} el={overlay} stage={stage} def={def} nodes={site.nodes ?? []} set={(values: Values, phase: Phase) => set.move({ ...values, version: t.version }, phase)} disabled={lock} speed={null} gen={site.gen} cue={false} labels={false} />
         )}
         <div className={styles.key}>
           {pv ? (
