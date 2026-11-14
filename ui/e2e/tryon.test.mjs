@@ -882,6 +882,7 @@ describe('the try-on', { concurrency: 16 }, () => {
   d1.test('the studio at a desk: laid out to the window at 1440 and 1024 px; click a look, Enter, Ctrl Z; an edit in its row; Space held; a field keeps its keys; a look dropped on the house', { skip }, async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {
+      await ctx.clock.install(); // this desk's clock, so the held edit's reads can stop it (paused)
       const page = await ctx.newPage();
       const sent = [];
       page.on('request', (r) => { const m = /\/api\/ui\/v1\/do\/([^?]+)$/.exec(r.url()); if (m) sent.push(m[1]); });
@@ -1022,24 +1023,35 @@ describe('the try-on', { concurrency: 16 }, () => {
         const arrived = new Promise((ok) => page.route(/\/do\/tryon\.change$/, (r) => { held = r; ok(); }, { times: 1 }));
         await range.focus();
         await page.locator('[data-put-on] [data-cap="enter"]').waitFor();
-        await page.keyboard.press(Number(await range.inputValue()) > 10 ? 'ArrowLeft' : 'ArrowRight');
-        await arrived;
-        await page.waitForFunction(() => !document.querySelector('[data-put-on] [data-cap="enter"]'));
-        const from = sent.length;
-        await page.keyboard.press('Enter');
-        await page.keyboard.press('Control+Enter');
-        if (answer === 'done') await held.continue();
-        else await held.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'busy', text: 'Another change to this look is still being made.' } }) });
-        // Settled: Put on can be pressed again, and its cap is back with the keyboard on the slider. A press kept
-        // for the answer would go out as it settled; the page's own request after that marks the end of the read.
-        await page.waitForFunction(() => document.querySelector('[data-put-on] [data-cap="enter"]') || !window.glowstack.mine()?.tryon);
-        const marker = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?m1'));
-        await page.evaluate(() => fetch('/api/ui/v1/site?m1'));
-        await marker;
+        // With the page's clock stopped (paused, on a live page): the change is unanswered for as long as the read
+        // takes, never given up by its 5 s confirm timer (review 2, R2). The answer is staged and served, and the
+        // screen has taken it (Put on's cap back), before the clock runs again.
+        const from = await paused(page, async () => {
+          await page.keyboard.press(Number(await range.inputValue()) > 10 ? 'ArrowLeft' : 'ArrowRight');
+          await arrived;
+          await page.waitForFunction(() => !document.querySelector('[data-put-on] [data-cap="enter"]'));
+          const n = sent.length;
+          await page.keyboard.press('Enter');
+          await page.keyboard.press('Control+Enter');
+          if (answer === 'done') await held.continue();
+          else await held.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'busy', text: 'Another change to this look is still being made.' } }) });
+          // Settled: Put on can be pressed again, and its cap is back with the keyboard on the slider. A press kept
+          // for the answer would go out as it settled; the page's own request after that marks the end of the read.
+          await page.waitForFunction(() => document.querySelector('[data-put-on] [data-cap="enter"]') || !window.glowstack.mine()?.tryon);
+          const marker = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?m1'));
+          await page.evaluate(() => fetch('/api/ui/v1/site?m1'));
+          await marker;
+          return n;
+        }, { live: true });
         assert.deepEqual(sent.slice(from).filter((c) => c === 'tryon.put_on'), [], `${answer}: the keys pressed while the change was unanswered put nothing on`);
         assert.equal(await waiting(), true, `${answer}: still trying on`);
       }
       assert.deepEqual((await layers()).map((l) => l.id), before, 'the house never changed');
+      // On from a page that can act now: its newest evidence of the link (the ping its next command counts from) came
+      // before the paused clock ran again, so a command would read as pressed while the link was failing (stale,
+      // rightly) after a long pause; a ping counted since, and it can.
+      const counted = await page.evaluate(() => window.glowstack.stamp()?.n ?? -1);
+      await page.waitForFunction((n) => (window.glowstack.stamp()?.n ?? -1) > n, counted);
 
       // A field of the settings panel keeps its keys (rule 1, whereOf on a real field): typing, Space, Delete and
       // Ctrl Z there send nothing to the house; one Escape closes the field; with two things waiting, the next
