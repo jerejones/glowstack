@@ -93,6 +93,23 @@
   --wire-9: #7ba2ff;
   --wire-10: #cc82bc;
 
+  /* The other views' scales (W5a, W5b; ported from the mockups' ui.css). Used by nothing but the views. Each
+   * scale rises in lightness at every step, so its order survives grayscale; none carries an answer alone. */
+  --v-seq-1: #1fad72; /* less to more, darker to lighter, blended evenly from the first through the second to the third: */
+  --v-seq-2: #6ad69c; /* distance along a path, current on an output. The second is Measured's ink */
+  --v-seq-3: #bff7cf;
+  --v-sq: #25a873; /* Stretch: squeezed, even, stretched; how much is the spacing of the marks */
+  --v-ev: #beb4a6;
+  --v-st: #ffc4ee;
+  --v-z1: #f08adb; /* the zones' colors in Places, in the stack's order; each zone also has a mark with a shape */
+  --v-z2: #3fbf7a;
+  --v-z3: #c6ea72;
+  --v-z4: #a329a3;
+  --v-z5: #5151f6;
+  --v-z6: #6ef7f7;
+  --v-z7: #c96ef7;
+  --v-z8: #6cdaac;
+  --v-none: #787168; /* a wired strip this view has no answer for: a hairline */
   /* Calibrate's ruler as the strip shows it (E6's own light): red toward light 1, green toward the strip's end, a
      gap's two lights green and pink, a light recorded as out a hollow amber ring. Marks, never text. */
   --ruler-red: #ff3b30;

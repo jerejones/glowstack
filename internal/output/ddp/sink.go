@@ -53,6 +53,10 @@ type Stats struct {
 	Bytes     uint64 // data bytes, without headers
 	Errors    uint64 // failed lookups and writes
 	Coalesced uint64 // frames replaced by a newer one before they were sent
+	// Late are frames that were still being sent when the next frame was
+	// ready for this controller (WP16): sent, but after their successor
+	// existed, so the controller showed them late.
+	Late      uint64
 	LastError string
 	ErrorAt   time.Time
 }
@@ -77,6 +81,10 @@ type Sink struct {
 	// frames while it is held and see them coalesce. Set it before the
 	// first Send.
 	Taking atomic.Pointer[func(id string)]
+	// Sending, when set (tests), is called by a controller's sender with
+	// the controller's id after it has taken a frame and before it sends
+	// it, so a test can hand it the next frame while one is going out.
+	Sending atomic.Pointer[func(id string)]
 }
 
 // New starts a sender per target.
@@ -94,7 +102,7 @@ func New(targets []Target, opts Options) *Sink {
 	s := &Sink{workers: map[string]*worker{}, stop: make(chan struct{})}
 	for _, t := range targets {
 		w := &worker{t: t, opts: opts, wake: make(chan struct{}, 1), stop: s.stop,
-			now: c.Now, timers: clock.TimersOf(c), taking: &s.Taking}
+			now: c.Now, timers: clock.TimersOf(c), taking: &s.Taking, sending: &s.Sending}
 		w.stats.ID, w.stats.Addr = t.ID, t.Addr
 		if t.MaxFPS > 0 {
 			w.minGap = time.Duration(float64(time.Second) / t.MaxFPS)
@@ -166,9 +174,10 @@ type worker struct {
 	wake   chan struct{}
 	stop   chan struct{}
 	// now and timers are Options.Clock's, for the MaxFPS gap.
-	now    func() time.Time
-	timers clock.Timers
-	taking *atomic.Pointer[func(id string)]
+	now     func() time.Time
+	timers  clock.Timers
+	taking  *atomic.Pointer[func(id string)]
+	sending *atomic.Pointer[func(id string)]
 
 	mu         sync.Mutex
 	next       []byte // waiting frame
@@ -218,7 +227,16 @@ func (w *worker) run() {
 		w.pending = false
 		w.mu.Unlock()
 		last = w.now()
+		if f := w.sending.Load(); f != nil {
+			(*f)(w.t.ID)
+		}
 		w.send(w.cur, ch)
+		// A frame still going out when the next one is ready reached the controller late.
+		w.mu.Lock()
+		if w.pending {
+			w.stats.Late++
+		}
+		w.mu.Unlock()
 	}
 }
 

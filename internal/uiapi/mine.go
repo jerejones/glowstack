@@ -77,6 +77,7 @@ func (u *ui) mine(s *session) Mine {
 	}
 	m.Editing = u.editingTopic(s)
 	m.Rehearsal = u.rehearsalTopic(s)
+	m.Paths = pathsTopic(s)
 	if t := s.try.Load(); t.has() {
 		m.TryOn = u.tryOnTopic(s, t, house, func(st *tryState) string { return tryVersion(st, houseV, dimmersV, gen) })
 	}

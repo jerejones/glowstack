@@ -1,0 +1,360 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Travel paths at a desk (d-travel-paths): the list, the house with the
+ * path's handle, the panel. Under 1280 px the panel goes under the house. */
+.frame {
+  align-items: start;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-8) var(--space-20);
+}
+
+.name {
+  display: flex;
+  flex-direction: column;
+}
+
+.title {
+  margin: 0;
+}
+
+.says {
+  margin: 0;
+  color: var(--t2);
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-12);
+  max-width: 560px;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(240px, 290px) minmax(0, 1fr);
+  gap: var(--space-16);
+  align-items: start;
+}
+
+@media (min-width: 1280px) {
+  .columns {
+    grid-template-columns: minmax(240px, 290px) minmax(0, 1fr) minmax(280px, 310px);
+  }
+}
+
+.list,
+.house,
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+  padding: var(--space-12);
+  border: 1px solid var(--line2); /* not text: the column's panel edge */
+  border-radius: var(--radius-20);
+  background: var(--s1);
+}
+
+@media (max-width: 1279px) {
+  .panel {
+    grid-column: 2;
+  }
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-6);
+  border-radius: var(--radius-14);
+}
+
+.row[data-chosen] {
+  background: var(--s2);
+  box-shadow: inset 0 0 0 1px var(--line2); /* not text: the chosen row's edge */
+}
+
+.rowMain {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-10);
+  color: var(--t2);
+}
+
+.rowLink {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: var(--hit-desk);
+  border-radius: var(--radius-8);
+  color: var(--t1);
+  text-decoration: none;
+}
+
+.rowLink[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* A long name wraps and is never cut. */
+.rowName {
+  overflow-wrap: anywhere;
+}
+
+.rowSub {
+  color: var(--t2);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding-top: var(--space-2);
+}
+
+/* 13 px at a desk at least (W6b, R6): a tag is the m style, not a smaller one. */
+.tag {
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-6);
+  background: var(--s3);
+  color: var(--t1);
+}
+
+.cool {
+  background: var(--screen-bg);
+  color: var(--screen);
+}
+
+.warnTag {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.foot {
+  margin: 0;
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--line); /* not text: the foot's hairline */
+  color: var(--t2);
+}
+
+.houseTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.sides {
+  display: inline-flex;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+}
+
+.side {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: var(--h-btn-sm);
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-pill);
+  color: var(--t2);
+  font-weight: var(--weight-semibold);
+}
+
+.side[aria-pressed='true'] {
+  background: var(--t1);
+  color: var(--on-chosen);
+}
+
+.side[data-hovered]:not([aria-pressed='true']) {
+  background: var(--s3);
+}
+
+.side[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.movedChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: var(--h-btn-sm);
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-pill);
+  background: var(--screen-bg);
+  color: var(--screen);
+  font-weight: var(--weight-semibold);
+}
+
+.savedMark {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.savedMark circle {
+  fill: none;
+  stroke: var(--t1);
+  stroke-width: 2;
+}
+
+.key {
+  padding: 0 var(--space-4);
+}
+
+.panelHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.nameRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.pathName {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: 0;
+}
+
+.facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+.facts dt {
+  color: var(--t2);
+}
+
+.facts dd {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: 0;
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-align: end;
+}
+
+.usedBy {
+  margin: 0;
+  color: var(--t2);
+}
+
+.uses {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.uses li {
+  display: flex;
+  flex-direction: column;
+  color: var(--t1);
+}
+
+.useSays {
+  color: var(--t2);
+}
+
+.on {
+  color: var(--real);
+}
+
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border: 1px solid var(--line2); /* not text: the question's edge */
+  border-radius: var(--radius-16);
+  background: var(--s2);
+  color: var(--t1);
+}
+
+.question p {
+  margin: 0;
+}
+
+/* A look that uses it is on the house: the question takes a warm outline. */
+.warm {
+  border-color: var(--real); /* not text: the warm outline of a question that changes the house */
+}
+
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.rename {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.note {
+  margin: 0;
+  color: var(--t2);
+}
+
+.error {
+  margin: 0;
+  color: var(--bad);
+}
+
+.panelFoot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin-top: auto;
+  padding-top: var(--space-12);
+  border-top: 1px solid var(--line); /* not text: the foot's hairline */
+}

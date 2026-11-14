@@ -5,6 +5,7 @@
 package health_test
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,7 +14,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/fakewled"
 	"github.com/jerejones/glowstack/internal/output/health"
 )
@@ -228,5 +231,71 @@ func TestRebootAfterOfflineRefreshesSettings(t *testing.T) {
 	st := m.Status()[0]
 	if st.Reboots != 1 || cfgReads.Load() != 2 || !strings.Contains(strings.Join(st.Mismatches, "\n"), "realtime receive is off") {
 		t.Fatalf("missed offline reboot: %+v; cfg reads %d", st, cfgReads.Load())
+	}
+}
+
+// Run's schedule (WP16 review 1, M5): a round of checks at start, then one
+// a minute (DefaultInterval), and one at once when CheckNow asks (the test
+// servers' seam: SIGUSR1 with --loopback). Each tick is the test's, at a
+// time the manual clock gives, so nothing here waits on the clock.
+func TestRunChecksAtStartEveryMinuteAndWhenAsked(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/json/info" {
+			hits.Add(1)
+		}
+		http.Error(w, "gone", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+	m := &health.Monitor{Log: quiet(), Targets: []health.Target{{ID: "shed", URL: srv.URL, Pixels: 10, Channels: "rgb", White: "explicit"}}}
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	tick := make(chan time.Time)
+	asked := make(chan time.Duration, 1)
+	rounds := make(chan struct{}, 4)
+	health.Schedule(m, func(d time.Duration) (<-chan time.Time, func()) {
+		asked <- d
+		return tick, func() {}
+	}, func() { rounds <- struct{}{} })
+	// A round that never comes fails here by name; the bound is a failure's, not a wait the test relies on.
+	round := func(what string) {
+		t.Helper()
+		select {
+		case <-rounds:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("no round of checks %s", what)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error)
+	go func() { done <- m.Run(ctx) }()
+	round("at start")
+	if d := <-asked; d != time.Minute {
+		t.Fatalf("the schedule's interval: %v, want a minute", d)
+	}
+	if n := hits.Load(); n != 1 {
+		t.Fatalf("checks at start: %d", n)
+	}
+	clk.Advance(time.Minute)
+	tick <- clk.Now()
+	round("after a minute's tick")
+	if n := hits.Load(); n != 2 {
+		t.Fatalf("checks after a minute's tick: %d", n)
+	}
+	answered := m.CheckNow()
+	round("after CheckNow")
+	select {
+	case <-answered:
+	default:
+		t.Fatal("the round CheckNow asked for is done, and its channel is still open")
+	}
+	if n := hits.Load(); n != 3 || m.Status()[0].Reachable {
+		t.Fatalf("checks after CheckNow: %d, %+v", n, m.Status()[0])
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if n := hits.Load(); n != 3 {
+		t.Fatalf("a round with no tick and no ask: %d checks", n)
 	}
 }
