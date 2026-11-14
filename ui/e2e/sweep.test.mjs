@@ -340,7 +340,7 @@ test("Tonight's newest card and its slider against the tab bar; Done and Open on
     const rects = () => page.evaluate(() => {
       const r = (e) => (e ? (({ top, bottom }) => ({ top: Math.round(top), bottom: Math.round(bottom) }))(e.getBoundingClientRect()) : null);
       const card = document.querySelector('ol li[data-look]');
-      return { slider: r(card?.querySelector('[role="slider"]') ?? null), tabs: r(document.querySelector('nav[data-tabs]')), stage: r(document.querySelector('section[data-house]')) };
+      return { slider: r(card?.querySelector('input[type="range"], [role="slider"]') ?? null), tabs: r(document.querySelector('nav[data-tabs]')), stage: r(document.querySelector('section[data-house]')) };
     });
     // (a) 100% text, one change: Undo alone.
     await open('/v2/');
@@ -358,13 +358,13 @@ test("Tonight's newest card and its slider against the tab bar; Done and Open on
     await within(page, 'Tonight at rest at 130%', page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 0 }));
     const b = await rects();
     console.log('S1 (b) 130%, Undo and Redo, first screen:', JSON.stringify(b));
-    await page.locator('ol li[data-look] [role="slider"]').first().scrollIntoViewIfNeeded();
+    await page.locator('ol li[data-look]').first().getByRole('slider').first().scrollIntoViewIfNeeded();
     const b2 = await rects();
     assert.ok(b2.slider.bottom <= b2.tabs.top, `scrolled into view, the newest card's slider is clear of the tabs: ${JSON.stringify(b2)}`);
     const end = await page.evaluate(() => {
       window.scrollTo(0, document.scrollingElement.scrollHeight);
       const tabs = document.querySelector('nav[data-tabs]').getBoundingClientRect().top;
-      const last = [...document.querySelectorAll('main *')].filter((e) => e.matches('button, a, [role="slider"]')).map((e) => e.getBoundingClientRect().bottom);
+      const last = [...document.querySelectorAll('main *')].filter((e) => e.matches('button, a, input, [role="slider"]')).map((e) => e.getBoundingClientRect().bottom);
       return { tabs: Math.round(tabs), lastControl: Math.round(Math.max(...last)) };
     });
     assert.ok(end.lastControl <= end.tabs, `the page's end clears the tabs: ${JSON.stringify(end)}`);
