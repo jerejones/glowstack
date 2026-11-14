@@ -586,18 +586,18 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 	out := []WhyStep{lookStep}
 	// Dimmers.
 	d := WhyStep{Step: stepDimmers, Status: "fine", Title: "Dimmers", Lights: r.stopped[stepDimmers]}
-	factors := []string{}
+	look := ""
 	if brightness >= 0 {
-		factors = append(factors, "Look "+percentText(brightness))
+		look = percentText(brightness)
 	}
 	b := h.u.app.Brightness()
+	var zones []zoneFactor
 	for _, z := range h.v.Config.Zones {
 		if zl := h.x.zoneLights[z.ID]; len(zl) > 0 && h.touches(r, zl) {
-			factors = append(factors, h.u.app.PlaceWord(z.Area)+" "+percentText(b.Zones[z.ID]))
+			zones = append(zones, zoneFactor{name: h.u.app.PlaceWord(z.Area), level: percentText(b.Zones[z.ID])})
 		}
 	}
-	factors = append(factors, "Whole house "+percentText(h.master))
-	d.Text = strings.Join(factors, " × ") + "."
+	d.Text = dimmerFactors(look, zones, percentText(h.master))
 	if d.Lights > 0 {
 		d.Status = "blocking"
 		_, d.Cause = topCause(r, stepDimmers)
@@ -838,4 +838,38 @@ func (h *pathHouse) stripOf(p int32) int32 {
 		return -1
 	}
 	return h.x.strip[p]
+}
+
+// zoneFactor is one zone's dimmer, as the dimmer step names it.
+type zoneFactor struct{ name, level string }
+
+// dimmerFactors writes what acts on the lights asked about at the dimmer
+// step: the look's level (empty for none), each zone's dimmer, the whole
+// house's. Lights in one zone (or none) read as one product; lights in
+// several zones read zone by zone, since each zone's dimmer acts only on
+// its own lights and one chain across them hides which factors act on
+// which light (FX2, S44).
+func dimmerFactors(look string, zones []zoneFactor, house string) string {
+	chain := func(z *zoneFactor) string {
+		var f []string
+		if look != "" {
+			f = append(f, "Look "+look)
+		}
+		if z != nil {
+			f = append(f, z.name+" "+z.level)
+		}
+		return strings.Join(append(f, "Whole house "+house), " × ")
+	}
+	if len(zones) <= 1 {
+		var z *zoneFactor
+		if len(zones) == 1 {
+			z = &zones[0]
+		}
+		return chain(z) + "."
+	}
+	parts := make([]string, len(zones))
+	for i := range zones {
+		parts[i] = "On " + zones[i].name + ": " + chain(&zones[i]) + "."
+	}
+	return strings.Join(parts, " ")
 }

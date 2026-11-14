@@ -2642,6 +2642,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       await within(page, "the bar's why opens the light path", page.waitForSelector('[data-panel="why"] [data-step="dimmers"][data-status="blocking"]'));
       assert.ok(page.url().endsWith('/why/look/busy-09'), page.url());
       await page.locator('[data-panel="why"]').getByRole('button', { name: 'Close' }).click();
+      // S44 (FX2): a look on several zones: the dimmer step names each zone's factors on its own, not one chain.
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'why/look/busy-01');
+      const dimStep = page.locator('[data-panel="why"] [data-step="dimmers"]');
+      await within(page, "busy-01's dimmer step", dimStep.waitFor());
+      assert.match(await dimStep.innerText(), /On .+: Look \d+% × .+ \d+% × Whole house \d+%\. On .+: /, 'zone by zone');
+      await page.locator('[data-panel="why"]').getByRole('button', { name: 'Close' }).click();
       // The shed chosen as a place (its name, or its strips on the house): where the choice is shown, a line says how many
       // of its strips are dark, from the frame, with Why?.
       await page.locator('[data-stack-names] button[data-place]', { hasText: /^Shed$/ }).first().click();
