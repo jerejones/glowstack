@@ -16,7 +16,7 @@
 // the row's subject (decision 31), and each is one step for Undo. Which
 // strips make a place is the config's: no row offers to change it.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
@@ -83,6 +83,15 @@ export interface TreeContext {
   /** Other names being typed, by place id, kept as names are. */
   others: ReadonlyMap<string, AlsoDraft>;
   setOther: (id: string, draft: AlsoDraft | null) => void;
+  /**
+   * Why a reorder can't be pressed now, or null (WP18c): another screen wrote an order this page shows, and the
+   * site document the tree is drawn from has not been read again yet, so what is shown is not what the server holds.
+   */
+  fenced: string | null;
+  /** Raised when a tree read again after another hand's write is drawn: every list remounts on it, ending what was under way. */
+  epoch: number;
+  /** The tree's focus recovery (useTreeFocus): run by each list's rows as they mount (review 2, R2-S1). */
+  restoreFocus: () => void;
 }
 
 /** The grip: a press on it drags the row along its list, and a drop sends place.move; a line shows only where it can land. */
@@ -196,7 +205,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
       if (g) answered(act('place.group', { place: a.slice(4), name: g.name, places: [...g.places.filter((p) => p !== id), id], expect: g }).outcome);
     }
   };
-  const menu = menuOf(row, tree);
+  const menu = menuOf(row, tree, REORDER, ctx.fenced);
   const inGroup = editing?.places.includes(id) ?? false;
   const canJoin = row.kind === 'zone' || row.kind === 'place';
   const problem = renaming ? nameProblem(site, id, renaming.value, strip) : null;
@@ -229,7 +238,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   return (
     <>
       <div className={cx(styles.line, chosen && styles.chosen, editing && inGroup && styles.inGroup)} style={vars({ '--depth': depth })}>
-        {REORDER && row.list && !editing ? <Grip row={row} list={list} order={order} send={send} disabled={off} onLanding={setLanding} /> : <span className={styles.noGrip} />}
+        {REORDER && row.list && !editing ? <Grip row={row} list={list} order={order} send={send} disabled={off ?? ctx.fenced} onLanding={setLanding} /> : <span className={styles.noGrip} />}
         {opens ? (
           <AriaButton className={cx(styles.arrow)} aria-expanded={isOpen} aria-label={`${isOpen ? 'Close' : 'Open'} ${row.name}`} onPress={() => ctx.toggle(row.key)}>
             <Icon name={isOpen ? 'down' : 'right'} size={18} />
@@ -313,17 +322,35 @@ export interface Landing {
  * what is under way here and draws the lists again from the server, and nothing is sent by ending.
  */
 export function RowList({ rows, ctx, depth, label, children }: { rows: readonly Row[]; ctx: TreeContext; depth: number; label?: string; children?: (row: Row) => ReactNode }) {
+  const lists = [...new Set(rows.map((r) => r.list).filter((l): l is string => !!l))];
+  // What these lists are as the server's writes name them (a places list is no look's: its things are given).
+  const things = [...new Set(lists.flatMap((l) => listThings(ctx.site, l, ctx.tree.lists[l] ?? [])))];
+  // The rows keyed by the epoch too (WP18c): a tree read again after another hand's write remounts every list as it
+  // commits. Inside WholeList, so its own focus memory (K2b, item 6) outlives that remount (review 1, M4); the tree's
+  // keeper (useTreeFocus) puts the keyboard back on the control it was on.
+  return (
+    <WholeList setting="places" things={things}>
+      <Rows key={ctx.epoch} rows={rows} ctx={ctx} depth={depth} {...(label ? { label } : {})}>
+        {children}
+      </Rows>
+    </WholeList>
+  );
+}
+
+/** A list's rows, inside its WholeList's keyed element: the landing line is theirs, so a remount clears it with them. */
+function Rows({ rows, ctx, depth, label, children }: { rows: readonly Row[]; ctx: TreeContext; depth: number; label?: string; children?: ((row: Row) => ReactNode) | undefined }) {
   const [landing, setLanding] = useState<Landing | null>(null);
+  // Mounted anew (a remount of its list): the keyboard back on the control it was on, before WholeList's keeper looks.
+  const restore = ctx.restoreFocus;
+  useLayoutEffect(() => {
+    restore();
+  }, [restore]);
   // An inert grip reports nothing, its ending included: the line goes with the link (a press ends with it, press.ts).
   const live = useLights().live;
   useEffect(() => {
     if (!live) setLanding(null);
   }, [live]);
-  const lists = [...new Set(rows.map((r) => r.list).filter((l): l is string => !!l))];
-  // What these lists are as the server's writes name them (a places list is no look's: its things are given).
-  const things = [...new Set(lists.flatMap((l) => listThings(ctx.site, l, ctx.tree.lists[l] ?? [])))];
   return (
-    <WholeList setting="places" things={things}>
         <ul className={styles.list} data-move-list="" {...(label ? { 'aria-label': label } : {})}>
           {rows.map((row) => {
             const list = row.list ? (ctx.tree.lists[row.list] ?? []) : [];
@@ -341,6 +368,120 @@ export function RowList({ rows, ctx, depth, label, children }: { rows: readonly 
             );
           })}
         </ul>
-    </WholeList>
   );
+}
+
+/** What can take the keyboard, in the order Tab reaches it. */
+const FOCUSABLE = 'button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])';
+/** What a control is found again by: the row or the group editor it is in. */
+const HOLDER = '[data-row], [data-group-editor]';
+
+/** Where the keyboard was in the tree: its row's or editor's selector, its place among that one's controls, a caret. */
+interface FocusSpot {
+  holder: string | null;
+  at: number;
+  caret: [number, number] | null;
+}
+
+function spotOf(tree: HTMLElement, el: HTMLElement): FocusSpot {
+  const holder = el.closest<HTMLElement>(HOLDER);
+  const within = holder && tree.contains(holder) ? holder : tree;
+  const sel = holder && within === holder ? (holder.dataset.row !== undefined ? `[data-row="${CSS.escape(holder.dataset.row)}"]` : `[data-group-editor="${CSS.escape(holder.dataset.groupEditor ?? '')}"]`) : null;
+  const caret = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? ([el.selectionStart ?? 0, el.selectionEnd ?? 0] as [number, number]) : null;
+  return { holder: sel, at: [...within.querySelectorAll<HTMLElement>(FOCUSABLE)].indexOf(el), caret };
+}
+
+/** Whether the keyboard is nowhere (its control removed). */
+function lostNow(): boolean {
+  const active = document.activeElement;
+  return !active || active === document.body || !document.contains(active);
+}
+
+/** The control a spot names in the tree now, or null when it is gone. */
+function exact(el: HTMLElement, was: FocusSpot): HTMLElement | null {
+  const holder = was.holder ? el.querySelector<HTMLElement>(was.holder) : el;
+  return holder ? ([...holder.querySelectorAll<HTMLElement>(FOCUSABLE)][was.at] ?? null) : null;
+}
+
+/** The keyboard on a control, its caret as it stood. */
+function give(to: HTMLElement, was: FocusSpot): void {
+  to.focus();
+  if (was.caret && (to instanceof HTMLInputElement || to instanceof HTMLTextAreaElement)) to.setSelectionRange(...was.caret);
+}
+
+/**
+ * useTreeFocus keeps the keyboard in the place tree across a remount of its lists (WP18c review 1, M4): the epoch's,
+ * and WholeList's on another hand's write. It is the tree's one recovery owner (review 2, R2-S1): its memory is the
+ * tree's, outside every key those replace, and it gives back the restore that the lists' rows run as they mount
+ * (Rows), inside the new keyed element, in the commit that removed the control: before WholeList's own keeper (an
+ * outer component's layout effect) looks, so that keeper finds the keyboard in place and moves nothing, and focus
+ * goes once, to the same control of the same row or group editor, its caret as it stood when focus left. Only when
+ * that control is gone does a fallback act, once the commit is done: where WholeList's keeper put it, else its row's
+ * first control, else the tree's first. Focus that left the tree, or a control still there, is never taken. drawn:
+ * the tree is on the page (it is not while the site document is first read).
+ */
+export function useTreeFocus(tree: RefObject<HTMLElement | null>, drawn: boolean): () => void {
+  const spot = useRef<FocusSpot | null>(null);
+  // The control removed under the keyboard, waiting to be given it back; null when there is none.
+  const lostAt = useRef<FocusSpot | null>(null);
+  // The rows' restore, as they mount: the exact control, if it is there and the keyboard is nowhere.
+  const restore = useCallback(() => {
+    const el = tree.current;
+    const was = lostAt.current;
+    if (!el || !was || !lostNow()) return;
+    const to = exact(el, was);
+    if (!to) return;
+    lostAt.current = null;
+    give(to, was);
+  }, [tree]);
+  useLayoutEffect(() => {
+    const el = tree.current;
+    if (!el) return;
+    const on = (e: FocusEvent) => {
+      if (e.target instanceof HTMLElement) spot.current = spotOf(el, e.target);
+    };
+    const off = (e: FocusEvent) => {
+      const next = e.relatedTarget;
+      // The caret as focus leaves (it moved since focus came: typing, an arrow).
+      const t = e.target;
+      const was = spot.current && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) ? { ...spot.current, caret: [t.selectionStart ?? 0, t.selectionEnd ?? 0] as [number, number] } : spot.current;
+      if (next instanceof Node) {
+        if (!el.contains(next)) spot.current = null;
+        return;
+      }
+      // Nowhere next: a click on the page (it left the tree), or the control removed under it (a remount). The rows
+      // that mount in the same commit give it back (restore); what is left is decided once the commit is done.
+      lostAt.current = was;
+      const from = e.target;
+      queueMicrotask(() => {
+        const left = lostAt.current;
+        lostAt.current = null;
+        if (!left) return; // given back as the rows mounted
+        if (!(from instanceof Node) || from.isConnected || !el.isConnected) {
+          if (from instanceof Node && from.isConnected && document.activeElement !== from) spot.current = null;
+          return;
+        }
+        const lost = lostNow();
+        const active = document.activeElement;
+        if (!lost && !el.contains(active)) return; // somewhere else now: not the tree's to take
+        const there = exact(el, left);
+        if (there) {
+          if (there !== active) give(there, left);
+          return;
+        }
+        // The control is gone: WholeList's keeper's choice stands; with none, the row's first, else the tree's.
+        if (!lost) return;
+        const holder = left.holder ? el.querySelector<HTMLElement>(left.holder) : null;
+        const to = holder?.querySelector<HTMLElement>(FOCUSABLE) ?? el.querySelector<HTMLElement>(FOCUSABLE);
+        to?.focus();
+      });
+    };
+    el.addEventListener('focusin', on);
+    el.addEventListener('focusout', off);
+    return () => {
+      el.removeEventListener('focusin', on);
+      el.removeEventListener('focusout', off);
+    };
+  }, [tree, drawn]);
+  return restore;
 }
