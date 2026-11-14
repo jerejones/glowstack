@@ -153,9 +153,7 @@ func Mount(opts Options) httpserver.Mount {
 		// point, with who made it (a system source where no screen did: the
 		// lease, a reload) and what it touched (WP17 review 3, N1), so
 		// another screen's pad ends when the light is stopped under it.
-		u.cal.OnWrite(func(w calibrate.Write) {
-			u.hub.touch(Touch{By: u.sessions.source(w.By), Things: w.Things, Seq: w.Seq})
-		})
+		u.cal.OnWrite(u.calWrote)
 		s.Go(u.cal.Run)
 		u.startSchedule()
 		s.Go(u.schedRun)
@@ -205,10 +203,10 @@ type ui struct {
 	// commandTable is the commands this ui runs (commandTable, the
 	// package's, copied: a test may replace one on its own ui).
 	commandTable map[string]command
+	hooks        hooks
 	// idWait bounds how long a sending of an id waits for another of it
 	// being done (takeID); a test shortens it.
 	idWait time.Duration
-	hooks        hooks
 	// timers are the app clock's: the system's, but for tests.
 	timers   clock.Timers
 	files    fs.FS
@@ -429,4 +427,11 @@ func buildVersion() string {
 		rev += "-dirty"
 	}
 	return rev
+}
+
+// calWrote lists a change of the calibration session for the screens, at
+// its marking point (calibrate.Manager.OnWrite): who made it and what it
+// touched.
+func (u *ui) calWrote(w calibrate.Write) {
+	u.hub.touch(Touch{By: u.sessions.source(w.By), Things: w.Things, Seq: w.Seq})
 }

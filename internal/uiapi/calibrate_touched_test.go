@@ -7,6 +7,7 @@ package uiapi
 import (
 	"encoding/json"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,85 +17,159 @@ import (
 
 // Each change of the calibration session a screen sees is listed on the
 // wire with who made it and what it touched (decision 34; WP17 review 3,
-// N1), in the message that first holds its value: a screen's Start (the
-// session, its seq); a Stop through doEnd (the light, by the screen that
-// stopped it, with its seq); the lease running out (the light, by
-// Calibration, no screen); and a reload (the anchors, by the system).
-func TestCalibratesChangesAreListedByWhoMadeThem(t *testing.T) {
+// N1), to the hub's contract (K2d; WP17 review 4, M3): a write may be
+// listed early, in a message whose value is still the old one, but the
+// first message that exposes its value lists it too. Both sides of a
+// build are forced: the change made before the hub builds, and made while
+// a build holds, after it read the calibration topic's old value (that
+// build lists it early; the next exposes the value and lists it again).
+// The changes: a screen's Start (the session, its seq); a Stop through
+// doEnd (the light, by the screen that stopped it, with its seq); the
+// lease running out (the light, by Calibration, no screen); and a reload
+// (the anchors, by the system). The rig is quiet: every build is this
+// test's or a command's own, none the hub's loop's.
+func TestCalibratesChangesAreListedWithTheirValue(t *testing.T) {
 	t.Parallel()
 	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
-	r := newRig(t, rigOptions{manual: true, clock: clk, live: true})
+	r := newRig(t, rigOptions{quiet: true, clock: clk, live: true})
+	u, h := r.uiOf(), r.uiOf().hub
 	phone, desk := r.screen("Phone"), r.screen("Desk")
-	if err := desk.c.send(WatchMessage{Type: "watch", Topics: []string{topicCalibration}}); err != nil {
-		t.Fatal(err)
-	}
-	desk.c.until("watching", func() bool { return len(desk.c.watch) > 0 })
-
-	// listed waits for desk's socket to list a write of thing that ok
-	// accepts, and returns it with whether the session was lighting in the
-	// newest calibration topic sent up to and including its message.
-	listed := func(what, thing string, ok func(Touch) bool) (Touch, bool) {
-		t.Helper()
-		var w Touch
-		var lighting, late bool
-		start := time.Now()
-		desk.c.until(what, func() bool {
-			if time.Since(start) > 10*time.Second { // names a write never listed; nothing waits on it when the code is right
-				late = true
-				return true
-			}
-			lit := false
-			for i, s := range desk.c.states {
-				var m struct {
-					Topics struct {
-						Calibration *CalibrationTopic `json:"calibration"`
-					} `json:"topics"`
-				}
-				if err := json.Unmarshal(desk.c.raws[i], &m); err == nil && m.Topics.Calibration != nil {
-					lit = m.Topics.Calibration.Session.Lighting
-				}
-				for _, x := range s.msg.Touched {
-					if slices.Contains(x.Things, thing) && ok(x) {
-						w, lighting = x, lit
-						return true
-					}
-				}
-			}
-			return false
-		})
-		if late {
-			t.Fatalf("%s: no write of %s was listed", what, thing)
-		}
-		return w, lighting
-	}
 	ps, ds := phone.session.Screen, desk.session.Screen
 
-	phone.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
-	if w, lit := listed("the phone's Start", calibrate.ThingSession, func(x Touch) bool { return x.By.Screen == ps }); w.Seq != phone.seq || !lit {
-		t.Errorf("the phone's Start: listed %+v, lighting %v; want its seq %d, with the session lit", w, lit, phone.seq)
+	// Every publication, as the hub made it: the calibration topic when it
+	// changed there, and the writes listed with it.
+	type pub struct {
+		cal     *calibrate.State
+		touched []Touch
+	}
+	var mu sync.Mutex
+	var pubs []pub
+	record := func(v uint64, topics map[string]json.RawMessage) {
+		p := pub{}
+		if raw, ok := topics[topicCalibration]; ok {
+			var c CalibrationTopic
+			if err := json.Unmarshal(raw, &c); err == nil {
+				p.cal = &c.Session
+			}
+		}
+		for _, w := range h.touched { // the hub's lock is held here
+			if w.V == v {
+				p.touched = append(p.touched, w)
+			}
+		}
+		mu.Lock()
+		pubs = append(pubs, p)
+		mu.Unlock()
+	}
+	h.published.Store(&record)
+	t.Cleanup(func() { h.published.Store(nil) })
+	h.mark(topicCalibration)
+	h.update()
+
+	// exposes checks the publications since from: the first whose
+	// calibration topic shows the change (value) lists a write of thing
+	// that want accepts. It returns the publications it read.
+	exposes := func(what string, from int, thing string, value func(calibrate.State) bool, want func(Touch) bool) []pub {
+		t.Helper()
+		mu.Lock()
+		since := slices.Clone(pubs[from:])
+		mu.Unlock()
+		for _, p := range since {
+			if p.cal == nil || !value(*p.cal) {
+				continue
+			}
+			if !slices.ContainsFunc(p.touched, func(w Touch) bool { return slices.Contains(w.Things, thing) && want(w) }) {
+				t.Errorf("%s: the first message exposing it lists %+v, no write of %s by its maker", what, p.touched, thing)
+			}
+			return since
+		}
+		t.Errorf("%s: no message exposed it (%d published)", what, len(since))
+		return since
+	}
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(pubs)
+	}
+	lit := func(s calibrate.State) bool { return s.Lighting }
+	idle := func(s calibrate.State) bool { return !s.Lighting }
+	byScreen := func(screen string, seq *uint64) func(Touch) bool {
+		return func(w Touch) bool { return w.By.Screen == screen && w.By.Kind == "screen" && w.Seq == *seq }
 	}
 
+	// Before a build: each command's own publication.
+	n := count()
+	phone.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+	exposes("the phone's Start", n, calibrate.ThingSession, lit, byScreen(ps, &phone.seq))
+	n = count()
 	desk.do("cal.stop", "", map[string]any{}).must(t)
-	w, lit := listed("the desk's Stop", calibrate.ThingLight, func(x Touch) bool { return x.By.Screen == ds })
-	if w.Seq != desk.seq || w.By.Kind != "screen" || lit {
-		t.Errorf("the desk's Stop: listed %+v, lighting %v; want the desk's seq %d, with the session not lit", w, lit, desk.seq)
+	exposes("the desk's Stop", n, calibrate.ThingLight, idle, byScreen(ds, &desk.seq))
+
+	// During a build: the hub holds just after it read the calibration
+	// topic (lit); the desk's Stop is made and listed then; the build is let
+	// go, and then the Stop's own publication runs.
+	phone.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+	n = count()
+	at, release, wrote := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	build := h.build
+	var held, listed sync.Once
+	h.build = func(tp string) any {
+		v := build(tp)
+		if tp == topicCalibration {
+			held.Do(func() {
+				close(at)
+				<-release
+			})
+		}
+		return v
+	}
+	u.cal.OnWrite(func(w calibrate.Write) {
+		u.calWrote(w)
+		if slices.Contains(w.Things, calibrate.ThingLight) {
+			listed.Do(func() { close(wrote) })
+		}
+	})
+	h.mark(topicCalibration)
+	built := make(chan struct{})
+	go func() {
+		h.update()
+		close(built)
+	}()
+	<-at
+	stopped := make(chan answer, 1)
+	go func() { stopped <- desk.do("cal.stop", "", map[string]any{}) }()
+	<-wrote
+	close(release)
+	<-built
+	(<-stopped).must(t)
+	h.build = build
+	u.cal.OnWrite(u.calWrote)
+	since := exposes("the desk's Stop during a build", n, calibrate.ThingLight, idle, byScreen(ds, &desk.seq))
+	// The held build published the old value (the topic unchanged, so not
+	// in it, or lit) with the Stop listed early: the schedule was forced.
+	if len(since) == 0 || (since[0].cal != nil && !since[0].cal.Lighting) ||
+		!slices.ContainsFunc(since[0].touched, func(w Touch) bool { return slices.Contains(w.Things, calibrate.ThingLight) }) {
+		t.Errorf("the forced schedule did not happen: the held build should publish the old (lit) value with the Stop listed early; got %+v", since)
 	}
 
+	// The lease, and a reload: made, then built by the hub.
 	phone.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+	n = count()
 	clk.Advance(calibrate.Lease + time.Second)
 	if err := r.cal().Keep(); err != nil {
 		t.Fatal(err)
 	}
-	w, lit = listed("the lease", calibrate.ThingLight, func(x Touch) bool { return x.By.Kind == "calibration" })
-	if w.By.Screen != "" || w.Seq != 0 || lit {
-		t.Errorf("the lease running out: listed %+v, lighting %v; want Calibration's, no screen, with the session not lit", w, lit)
-	}
+	h.update()
+	h.update()
+	exposes("the lease", n, calibrate.ThingLight, idle, func(w Touch) bool { return w.By.Kind == "calibration" && w.By.Screen == "" && w.Seq == 0 })
 
+	rev := r.cal().State().Rev
+	n = count()
 	if _, err := r.a.Reload(); err != nil {
 		t.Fatal(err)
 	}
-	w, _ = listed("the reload", calibrate.ThingAnchors, func(x Touch) bool { return x.By.Kind == "system" })
-	if w.By.Screen != "" || w.Seq != 0 {
-		t.Errorf("the reload: listed %+v; want the system's, no screen", w)
-	}
+	h.update()
+	h.update()
+	exposes("the reload", n, calibrate.ThingAnchors, func(s calibrate.State) bool { return s.Rev != rev },
+		func(w Touch) bool { return w.By.Kind == "system" && w.By.Screen == "" && w.Seq == 0 })
 }
