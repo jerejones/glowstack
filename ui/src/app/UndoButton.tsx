@@ -98,7 +98,8 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
   }, [u.done]);
   // A key presses it only as the button could be pressed: enabled, not busy, not asking, with a step to name.
   press.current = () => {
-    if (!lights.live || busy || ask || said || !undo.text || !undo.step) return false;
+    // A key is a deliberate press (the desk's Ctrl Z, again and again): the reading time holds only a tap.
+    if (!lights.live || busy || ask || !undo.text || !undo.step) return false;
     go(undo.step, false);
     return true;
   };

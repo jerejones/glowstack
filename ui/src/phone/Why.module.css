@@ -168,6 +168,9 @@
 }
 
 .stripLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-phone);
   color: var(--t1);
   text-decoration: underline;
   text-underline-offset: 3px;

@@ -463,6 +463,9 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
 
 export function Tonight() {
   const undo = useUndo();
+  const seen = useRef(false);
+  seen.current ||= Boolean(undo.text || undo.restarted);
+  const undoSeen = seen.current;
   const house = useTopic('house');
   const library = useTopic('looks');
   const link = useLink();
@@ -520,7 +523,8 @@ export function Tonight() {
       <header className={cx(styles.head)}>
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
         <span className={cx(styles.headEnd)}>
-          {undo.text || undo.restarted ? (
+          {/* Loaded once there is something to undo, then kept: it says "Undone: …" after the last undo too (FX1, D14). */}
+          {undoSeen ? (
             <Suspense fallback={<Waiting />}>
               <UndoButton />
             </Suspense>
