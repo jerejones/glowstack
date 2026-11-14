@@ -4173,10 +4173,28 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(names(from), ['show.put_on']);
       assert.equal(sent.at(-1).body.show, 'lantern-trial');
       assert.ok((await layers()).some((l) => l.effect === 'lantern-trial'), 'the saved show is on the house');
-      // Undone from the studio's Undo: the house's.
+      // FX4, T1 and T20: the press is answered where it was made, and the editor says, from the house, that the show
+      // is on: the status region names it and its place, the foot's line is there, a second press sends nothing, and
+      // Take it off takes it off (the house's take-off), the line going with it.
+      await within(page, 'the status region saying it went on', page.locator('[data-put-said]', { hasText: /^Put Lantern trial on the house, on / }).waitFor({ timeout: 0 }));
+      assert.match(await page.locator('[data-on-house]').innerText(), /^Lantern trial is on the house, on .*These pictures are still the rehearsal\./, 'the foot\'s line, from the house');
+      const putOn = page.getByRole('button', { name: 'Put the show on the house' });
+      assert.ok(await putOn.isDisabled(), 'not offered for a second copy');
+      assert.match(await page.locator('[data-put-show]').innerText(), /Lantern trial is on the house as saved\. Take it off first to put it on again\./, 'and it says why');
+      await putOn.click({ force: true }).catch(() => {});
+      assert.deepEqual(names(from), ['show.put_on'], 'one show.put_on on the wire');
+      from = sent.length;
+      await page.locator('[data-on-house]').getByRole('button', { name: 'Take it off' }).click();
+      await within(page, 'taken off: the house as it was', page.waitForFunction(async (n) => (await (await fetch('/api/v1/layers')).json()).layers.length === n, before, { timeout: 0 }));
+      assert.deepEqual(names(from), ['look.take_off'], 'the house\'s take-off');
+      await within(page, 'the line gone', page.locator('[data-on-house]').waitFor({ state: 'detached', timeout: 0 }));
+      assert.ok(await putOn.isEnabled(), 'and Put on is offered again');
+      // The take-off is on the house's undo list: the studio's Undo puts it back, and again takes the show off.
       await page.getByRole('link', { name: 'The house' }).click();
       await page.locator('header button', { hasText: /^Undo: / }).click();
-      await page.waitForFunction(async (n) => (await (await fetch('/api/v1/layers')).json()).layers.length === n, before);
+      await within(page, 'the take-off undone', page.waitForFunction(async (n) => (await (await fetch('/api/v1/layers')).json()).layers.length === n, before + 1, { timeout: 0 }));
+      await page.locator('header button', { hasText: /^Undo: / }).click();
+      await within(page, 'the put on undone', page.waitForFunction(async (n) => (await (await fetch('/api/v1/layers')).json()).layers.length === n, before, { timeout: 0 }));
 
       // Review 2, M2: a show saved as "New" is a saved show like any other, at its own address, never the creation
       // slot's: saved, it opens with its cue; opened again by its address and from the studio's Looks, it is that show.

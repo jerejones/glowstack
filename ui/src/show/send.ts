@@ -287,6 +287,13 @@ export function useRootPresses() {
       putOn(expect: string): Promise<Outcome> {
         return act('show.put_on', { show, expect }).outcome.then(heard);
       },
+      /**
+       * "Take it off": the house's take-off of the look that plays this show (FX4, T20), as the studio's is, on the
+       * house's undo list. look is that look's id, as the house shows it (onhouse.ts).
+       */
+      takeOff(look: string): Promise<Outcome> {
+        return act('look.take_off', { look }).outcome;
+      },
     }),
     [show],
   );

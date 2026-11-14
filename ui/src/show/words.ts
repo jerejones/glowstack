@@ -43,6 +43,8 @@ export const SHOW_WORDS = {
   noCues: 'It has no cues yet.',
   putOn: 'Put the show on the house',
   putsOn: (name: string) => `Puts on ${name}, the show you opened.`,
+  /** Beside the line that says the opened show is on the house (FX4, T20). */
+  takeItOff: 'Take it off',
   /** The show the editor was opened for is not there (review 2, S4): Save and Put on wait. */
   /** The row "The show around" (review 2, S5): the row it is, in the show around; when that show moves on. */
   aroundIn: (row: string, show: string) => `${row}, in ${show}`,

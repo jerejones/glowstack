@@ -110,6 +110,7 @@ export const COMPLETED_ACTIONS: Record<string, string> = {
   'show/send.ts show.undo undoShow': "a press: the editor's Undo, or its Ctrl Z: the newest step of its one list, naming the list's version shown (decision 19); no light changes",
   'show/send.ts show.save save': "a press: Save (every changed show of the opened show's closure, each as shown) or Save as a new show; keeps them in Looks and changes no light",
   'show/send.ts rehearse transport': "a press of the transport: play, pause, step by act, loop, speed; this screen's rehearsal only",
+  'show/send.ts look.take_off takeOff': "a press: Take it off, beside the line that says the opened show is on the house (FX4, T20), the house's own take-off of that look",
   'show/send.ts show.put_on putOn': "a press: Put the show on the house, the editor's one warm button, naming the saved show's version shown (decision 19)",
 };
 

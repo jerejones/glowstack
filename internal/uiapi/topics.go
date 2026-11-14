@@ -124,6 +124,9 @@ func (u *ui) houseDetail() (House, []lookPath) {
 			Owner: l.Owner, Started: l.Created, Settings: l.Params, Brightness: f.brightness,
 			Place: f.where, Travel: f.travel, Travels: u.layerTravels(v, l),
 		}
+		if l.Show != nil {
+			hl.ShowVersion = l.Show.Version
+		}
 		if hl.Settings == nil {
 			hl.Settings = map[string]any{}
 		}

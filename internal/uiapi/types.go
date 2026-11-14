@@ -1168,7 +1168,10 @@ type HouseLook struct {
 	// is the pattern either way.
 	Look    string `json:"look"`
 	Pattern string `json:"pattern"`
-	Place   Where  `json:"place"`
+	// ShowVersion is the saved version of the show it plays, when it plays a show (FX4, T1): the show editor says
+	// whether the house has the version it shows, or an earlier one.
+	ShowVersion string `json:"show_version,omitempty"`
+	Place       Where  `json:"place"`
 	// Travel is the travel its pattern moves along.
 	Travel string `json:"travel"`
 	// Travels are every saved travel it moves along: its own (or its

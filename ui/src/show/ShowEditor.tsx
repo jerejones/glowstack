@@ -589,7 +589,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
               ) : (
                 <ShowPanel draft={draft} reason={reason} save={save} discard={() => presses.discard(draft.version)} />
               )}
-              <Foot gate={gate} rootName={root?.name ?? names(rootId)} inside={steps.length > 0} live={live} />
+              <Foot gate={gate} rootId={rootId} rootName={root?.name ?? names(rootId)} saved={root?.saved?.version ?? null} inside={steps.length > 0} live={live} />
             </div>
           )}
         </aside>

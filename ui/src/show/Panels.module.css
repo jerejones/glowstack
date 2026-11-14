@@ -153,3 +153,30 @@
   padding: var(--space-8) 18px 0;
   border-bottom: 1px solid var(--line); /* not text: under the pattern's settings */
 }
+
+/* The opened show on the house (FX4, T1 and T20): in the tone of real light, never the rehearsal's cool one. */
+.onHouse {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-8);
+  background: var(--real-bg);
+}
+
+.onHouseLine {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--t1);
+}
+
+/* The status region for the press: empty takes no room. */
+.putSaid {
+  margin: 0;
+  color: var(--t1);
+}
+
+.putSaid:empty {
+  display: none;
+}
