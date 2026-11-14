@@ -7,13 +7,15 @@
 // phone's Manage looks and the studio's Looks panel open the same ones.
 // Nothing here changes the lights: a look's settings on the house are its
 // own (the build's decision 17), so deleting or restoring one leaves it on
-// the house. Each is one step for Undo.
+// the house. Each is one step for Undo. Each names the look of the subject
+// it is opened in (kind library, decision 31), never a prop's.
 
 import { useState } from 'react';
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 import { ConfirmDialog } from '../kit/Overlays.tsx';
+import { useSubjectOf } from '../kit/subject.ts';
 import { TextField } from '../kit/TextField.tsx';
 import { deleteLine, restoreLine } from './manage.ts';
 import { WORDS } from './tryWords.ts';
@@ -44,6 +46,7 @@ export function said(out: Outcome): string | null {
 
 /** RenameDialog is the kit's dialog with one text field: the new name, sent once; it closes when the library has it. */
 export function RenameDialog({ look, onDone }: { look: LibraryLook; onDone: () => void }) {
+  const { id } = useSubjectOf(['library'], 'RenameDialog');
   const [name, setName] = useState(look.name);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,7 +62,7 @@ export function RenameDialog({ look, onDone }: { look: LibraryLook; onDone: () =
     }
     setBusy(true);
     setError(null);
-    void act('looks.rename', { look: look.id, name: n }).outcome.then((out) => {
+    void act('looks.rename', { look: id, name: n }).outcome.then((out) => {
       setBusy(false);
       const why = said(out);
       if (why) setError(why);
@@ -76,12 +79,13 @@ export function RenameDialog({ look, onDone }: { look: LibraryLook; onDone: () =
 
 /** AskDialog asks before Delete and Restore original, and says what each leaves on the house. */
 export function AskDialog({ kind, look, on, onDone }: { kind: 'delete' | 'restore'; look: LibraryLook; on: readonly string[]; onDone: () => void }) {
+  const { id } = useSubjectOf(['library'], 'AskDialog');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const go = () => {
     setBusy(true);
     setError(null);
-    const sent = kind === 'delete' ? act('looks.delete', { look: look.id }) : act('looks.restore', { look: look.id });
+    const sent = kind === 'delete' ? act('looks.delete', { look: id }) : act('looks.restore', { look: id });
     void sent.outcome.then((out) => {
       setBusy(false);
       const why = said(out);

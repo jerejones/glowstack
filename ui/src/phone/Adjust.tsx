@@ -34,6 +34,7 @@ import { pathTo } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { useSetting } from '../kit/useSetting.ts';
+import { useSubjectOf } from '../kit/subject.ts';
 import { useSprite } from '../app/Thumb.tsx';
 import { restColors } from '../api/thumbs.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
@@ -96,8 +97,9 @@ const SAY = {
 const outcomeWords = (out: { kind: string; text?: string; fix?: string }): string | null =>
   out.kind === 'done' ? null : out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : (out.text ?? SAY.unconfirmed)) : SAY.unconfirmed;
 
-export function Adjust({ id }: { id: string }) {
-  const d = useLookScreen(id);
+/** Adjust is the look open here (its subject, decision 31: PhoneShell opens it, the same key under Stays on's sheet). */
+export function Adjust() {
+  const d = useLookScreen();
   if (d.look === null) return <Gone />;
   if (d.look === undefined) return <Shape kind="task" />;
   return <AdjustLook d={d} look={d.look} />;
@@ -118,7 +120,7 @@ function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
       <div className={styles.context}>
         <ContextLine />
       </div>
-      <Conflict id={id} group={visitGroup(id)} />
+      <Conflict group={visitGroup(id)} />
       <div className={styles.body}>
         <Brightness d={d} look={look} />
         {/* The look's main controls and travels come from the site document: until it is in, its loading
@@ -158,6 +160,8 @@ function PlaceButton({ look }: { look: HouseLook }) {
 
 /** The menu: Eyes up, and trying the changes on this screen first. */
 function AdjustMenu({ look }: { look: HouseLook }) {
+  // Its commands name the look open here (decision 31's addendum, item 1).
+  const { id } = useSubjectOf(['look'], 'AdjustMenu');
   const mine = useMine();
   const [error, setError] = useState<string | null>(null);
   const tryOpen = Boolean(mine?.tryon?.looks?.length);
@@ -183,7 +187,7 @@ function AdjustMenu({ look }: { look: HouseLook }) {
               setError(why);
               return;
             }
-            void ending(act('tryon.start', { edit: look.id }).outcome).then((out) => {
+            void ending(act('tryon.start', { edit: id }).outcome).then((out) => {
               if (out.kind === 'done') navigate(pathTo('try'));
               else setError(outcomeWords(out));
             });
@@ -381,13 +385,14 @@ function Rows({ d, look }: { d: LookScreen; look: HouseLook }) {
 
 /** Save as a look (changes no lights), and Take off. Taking it off is part of the visit's one undo step. */
 function Footer({ look }: { look: HouseLook }) {
+  const { id } = useSubjectOf(['look'], 'Footer');
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const takeOff = () => {
     setBusy(true);
     setError(null);
-    void act('look.take_off', { look: look.id }, { group: visitGroup(look.id) }).outcome.then((out) => {
+    void act('look.take_off', { look: id }, { group: visitGroup(id) }).outcome.then((out) => {
       setBusy(false);
       if (out.kind === 'done') closeTo('');
       else setError(outcomeWords(out));
@@ -431,7 +436,9 @@ function useNow(): number {
  * choice goes to the house at once, as part of the visit's step, and the
  * sheet closes when the house has it; otherwise it says why and stays.
  */
-export function StaysOnRows({ id }: { id: string }) {
+export function StaysOnRows() {
+  // The look open here: the sheet's own boundary (PhoneShell), the same look as Adjust's under it.
+  const { id } = useSubjectOf(['look'], 'StaysOnRows');
   const house = useTopic('house');
   const look = house?.looks?.find((l) => l.id === id);
   const now = useNow();

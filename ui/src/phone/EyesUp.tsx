@@ -64,8 +64,9 @@ const SAY = {
   surface: (name: string) => `Dimmer for ${name}: drag up or down for brightness, left or right for speed`,
 };
 
-export function EyesUp({ id }: { id: string }) {
-  const d = useLookScreen(id);
+/** EyesUp is the look open here (its subject, decision 31: PhoneShell opens it). */
+export function EyesUp() {
+  const d = useLookScreen();
   useNoScroll();
   useWakeLock();
   if (d.look === null) return <Gone />;

@@ -50,7 +50,11 @@ import { Guarded, useGated } from '../kit/control.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { AnchoredMenu } from '../kit/Overlays.tsx';
 import { SettingValue, useSetting, type Phase } from '../kit/useSetting.ts';
-import { useEditSender, type Subject } from './useTryEdit.ts';
+import { useEditSender, useTryEdit } from './useTryEdit.ts';
+import { Subject, useSubjectOf } from '../kit/subject.ts';
+import { act } from '../api/client.ts';
+import type { Outcome } from '../api/commands.ts';
+import { abandonEverywhere } from '../kit/press.ts';
 import { endAdapter, type EndView } from './barEnd.ts';
 import type { Lookup, PlaceSet } from './placeSet.ts';
 import { endSet, moved, startOf, stepEnd, stops, type End, type MenuItem, type RowMenu } from './row.ts';
@@ -235,8 +239,6 @@ export interface RowWork {
   on: readonly boolean[];
   set: PlaceSet;
   look: Lookup;
-  /** The look it changes (decision 31: the row's tools are mounted for this subject alone, and make their own senders). */
-  subject: Subject;
   /** Why it cannot be changed now (a Put on or an end unanswered), or null. */
   disabled: string | null;
   /** A change of the row's that was not done: its line, shown by the studio. */
@@ -245,7 +247,8 @@ export interface RowWork {
   /** The open menu (row.ts's), where it is anchored, or null. */
   menu: { menu: RowMenu; at: 'cell' | 'button' | 'row'; place: string | null } | null;
   onMenu: () => void;
-  onMenuAction: (item: MenuItem) => void;
+  /** A take-off of the menu's answered: its line, and the row let go when the look is off the house (the screen's). */
+  onTookOff: (place: string | null, out: Outcome) => void;
   onMenuClose: () => void;
 }
 
@@ -326,7 +329,7 @@ function Handles({ work, ...rest }: { work: RowWork; cols: readonly Col[]; gridC
   // old one's leave() would revoke a drag's lease under it.
   const onLine = work.onLine;
   const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
-  const send = useEditSender(work.subject, line);
+  const send = useEditSender(line);
   return (
     <>
       {(['left', 'right'] as const).map((end) => (
@@ -340,7 +343,7 @@ function Handles({ work, ...rest }: { work: RowWork; cols: readonly Col[]; gridC
 function ChosenTools({ work, buttonRef }: { work: RowWork; buttonRef: RefObject<HTMLButtonElement | null> }) {
   const onLine = work.onLine;
   const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
-  const send = useEditSender(work.subject, line);
+  const send = useEditSender(line);
   return (
     <div className={styles.tools} data-row-tools>
       <SettingValue server={work.percent} send={(v: number, phase: Phase) => send({ brightness: v / 100 }, phase)} inert={work.disabled !== null}>
@@ -349,6 +352,32 @@ function ChosenTools({ work, buttonRef }: { work: RowWork; buttonRef: RefObject<
       <IconButton icon="more" label={WORDS.menuFor(work.name)} buttonRef={buttonRef} onPress={work.onMenu} />
     </div>
   );
+}
+
+/**
+ * The chosen row's menu, open, under the row's subject (decision 31): its take-offs name the look of that subject, and
+ * Put back here is the panel's own change of its place (useTryEdit), tried on first. Each closes the menu first.
+ */
+function RowMenuOpen({ work, menu, anchor }: { work: RowWork; menu: RowMenu; anchor: RefObject<Element | null> }) {
+  const { id } = useSubjectOf(['edit'], 'RowMenuOpen');
+  const onLine = work.onLine;
+  const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
+  const edit = useTryEdit(line);
+  const pick = (which: string) => {
+    const item = menu.items.find((i) => i.id === which);
+    if (!item) return;
+    work.onMenuClose();
+    if (item.id === 'putBack') {
+      if (item.set) edit.change({ place: item.set }, 'place');
+      return;
+    }
+    const place = item.id === 'takeOff' ? null : (item.place ?? null);
+    onLine(null);
+    // A press that removes a member of the stack, or changes it, ends every press at its source first (decision 31).
+    abandonEverywhere();
+    void act('look.take_off', { look: id, ...(place ? { place } : {}) }).outcome.then((out) => work.onTookOff(place, out));
+  };
+  return <AnchoredMenu anchor={anchor} label={WORDS.menuFor(work.name)} title={menu.title} actions={menu.items.map((i) => ({ id: i.id, label: i.label, says: i.says }))} changesLights onAction={pick} onClose={work.onMenuClose} />;
 }
 
 export interface StackProps {
@@ -716,7 +745,12 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                             onPress={() => onChoose(r)}
                             onHover={(on) => hoverRow(on ? r : null)}
                           />
-                          {w && <ChosenTools work={w} buttonRef={menuButton} />}
+                          {/* The chosen row's own parts, one instance for its look (decision 31): kind edit with the look's id, as the panel's. */}
+                          {w && (
+                            <Subject kind="edit" id={w.rowKey}>
+                              <ChosenTools work={w} buttonRef={menuButton} />
+                            </Subject>
+                          )}
                         </div>
                       </div>
                       <div className={styles.pill} />
@@ -756,7 +790,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                               </div>
                             );
                           })}
-                          {w && <Handles work={w} cols={cols} gridCol={gridCol} colAt={colAt} draw={drawDrag} reveal={reveal} />}
+                          {w && (
+                            <Subject kind="edit" id={w.rowKey}>
+                              <Handles work={w} cols={cols} gridCol={gridCol} colAt={colAt} draw={drawDrag} reveal={reveal} />
+                            </Subject>
+                          )}
                         </div>
                       </div>
                       <div className={styles.pill} />
@@ -794,18 +832,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         </div>
       )}
       {work?.menu && menuAnchor.current && (
-        <AnchoredMenu
-          anchor={menuAnchor}
-          label={WORDS.menuFor(work.name)}
-          title={work.menu.menu.title}
-          actions={work.menu.menu.items.map((i) => ({ id: i.id, label: i.label, says: i.says }))}
-          changesLights
-          onAction={(id) => {
-            const item = work.menu?.menu.items.find((i) => i.id === id);
-            if (item) work.onMenuAction(item);
-          }}
-          onClose={work.onMenuClose}
-        />
+        <Subject kind="edit" id={work.rowKey}>
+          <RowMenuOpen work={work} menu={work.menu.menu} anchor={menuAnchor} />
+        </Subject>
       )}
       {tip && (
         <div role="tooltip" id={tipId} className={cx(text.m, styles.tip)} style={vars({ '--tx': `${tip.x}px`, '--ty': `${tip.y}px` })} data-name-tip>

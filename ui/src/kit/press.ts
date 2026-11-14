@@ -175,10 +175,16 @@ export interface Presses {
   abandonOn(token: object): void;
   /** The link is lost: every press ends, abandoned, and every setting holding a value lapses. */
   abandonAll(): void;
+  /** Escape: every claimed press still live ends, abandoned; whether there was one. A pointer down on nothing is not a gesture, and is left. */
+  abandonClaimed(): boolean;
   /** A timer of the control's live press (a held stepper's): stopped when the press ends. Its own stop, or null when there is no live press. */
   timer(token: object, fn: () => void, ms: number): (() => void) | null;
   /** Whether the control has a live press (a hold's touch is its own until it lifts). */
   holding(token: object): boolean;
+  /** Whether a live press is claimed on an element inside root (a list editor's strip, its rows' steppers). */
+  within(root: { contains(n: Node): boolean }): boolean;
+  /** End every press claimed on an element inside root, abandoned (another hand changed what they change). */
+  abandonWithin(root: { contains(n: Node): boolean }): void;
   /** Stop listening (tests). */
   stop(): void;
 }
@@ -189,6 +195,16 @@ const kindOf = (t: string | undefined): Kind => (t === 'mouse' ? 'mouse' : t ===
 /** The page's owners (one, in the app; a test's each): what abandonEverywhere reaches. */
 const owners = new Set<Presses>();
 
+/** pressesWithin says whether any owner has a live press claimed on an element inside root. */
+export function pressesWithin(root: { contains(n: Node): boolean }): boolean {
+  return [...owners].some((o) => o.within(root));
+}
+
+/** abandonWithin ends every press claimed on an element inside root, in every owner (decision 31's addendum, item 3). */
+export function abandonWithin(root: { contains(n: Node): boolean }): void {
+  for (const o of [...owners]) o.abandonWithin(root);
+}
+
 /**
  * abandonEverywhere ends every press and every setting holding a value, abandoned, as the link's loss does: called
  * at the source of a try-on's lock (app/lock.ts: an end of this screen's work, a Put on), so nothing of a gesture
@@ -197,6 +213,19 @@ const owners = new Set<Presses>();
 export function abandonEverywhere(): void {
   for (const o of [...owners]) o.abandonAll();
   lapseAll();
+}
+
+/**
+ * escapePress is the first rule of Escape at a desk, for every screen's key dispatcher (the studio's and the show
+ * editor's): "Escape undoes one thing, the innermost first: a drag in progress". When a control's press is live, it
+ * ends abandoned through its owner (what it holds is retired; its release, later, is no one's and sends nothing),
+ * and the key does nothing else; true when it did. With no press live it does nothing, and Escape goes on to the
+ * next innermost thing.
+ */
+export function escapePress(): boolean {
+  let any = false;
+  for (const o of [...owners]) any = o.abandonClaimed() || any;
+  return any;
 }
 
 export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) } }: PressSources): Presses {
@@ -226,10 +255,10 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     c.spec.ended?.(how);
   };
 
-  // Live: not over, its permit still holds, and every setting it feeds is still bound to it (a setting whose
-  // destination changed, setting.ts's identify, has let it go: review 7, M1). The one test of everything a
-  // press does: delivery, each effect, its timers, and (through its settings' Leases) the sender's firing of
-  // its steps.
+  // Live: not over, its permit still holds, and every setting it feeds is still bound to it (a setting lapsed
+  // by its instance's unmount, or whose Lease its sender revoked as its screen left, has let it go). The one
+  // test of everything a press does: delivery, each effect, its timers, and (through its settings' Leases) the
+  // sender's firing of its steps.
   const live = (p: Press) => !p.over && p.permitted() && (p.claim?.bound.every((b) => b.live()) ?? true);
 
   const apply = (p: Press, effects: readonly Effect[], dom?: { preventDefault(): void }) => {
@@ -369,6 +398,15 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
       for (const p of [...byId.values()]) finish(p, 'abandon');
       lapseAll();
     },
+    abandonClaimed() {
+      let any = false;
+      for (const p of [...byId.values()]) {
+        if (p.over || !p.claim) continue;
+        any = true;
+        finish(p, 'abandon');
+      }
+      return any;
+    },
     timer(token, fn, ms) {
       const p = byToken.get(token);
       if (!p || p.over) return null;
@@ -384,6 +422,12 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     holding(token) {
       const p = byToken.get(token);
       return !!p && !p.over;
+    },
+    within(root) {
+      return [...byToken.values()].some((p) => !p.over && !!p.claim?.spec.el && root.contains(p.claim.spec.el as unknown as Node));
+    },
+    abandonWithin(root) {
+      for (const p of [...byToken.values()]) if (!p.over && p.claim?.spec.el && root.contains(p.claim.spec.el as unknown as Node)) finish(p, 'abandon');
     },
     stop() {
       owners.delete(self);

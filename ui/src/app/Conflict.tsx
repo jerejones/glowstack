@@ -16,6 +16,7 @@ import { useMine } from '../api/mine.ts';
 import { Button, ButtonRow } from '../kit/Button.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import { settleCommand } from './conflict.ts';
+import { useSubjectIn } from '../kit/subject.ts';
 import styles from './Conflict.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -31,12 +32,18 @@ const SAY = {
 const outcomeWords = (out: { kind: string; text?: string; fix?: string }): string | null =>
   out.kind === 'done' ? null : out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : (out.text ?? SAY.unconfirmed)) : SAY.unconfirmed;
 
-/** Conflict is the notice for look id, when this screen has one about it; group is the undo step "Put mine back" joins. */
-export function Conflict({ id, group }: { id: string; group?: string | undefined }) {
+/**
+ * Conflict is the notice for the look of the subject it is in (a look's screen, kind look; the studio's panel on a
+ * look that is on, kind edit with the look's id: decision 31), when this screen has one about it; group is the undo
+ * step "Put mine back" joins. Under a new look's panel (kind item) there is none.
+ */
+export function Conflict({ group }: { group?: string | undefined }) {
+  const open = useSubjectIn(['look', 'edit']);
+  const id = open?.id ?? '';
   const c = useMine()?.conflict;
   const [busy, setBusy] = useState<'theirs' | 'mine' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  if (!c || c.look !== id) return null;
+  if (!open || !c || c.look !== id) return null;
   const settle = (keep: 'theirs' | 'mine', expect: string) => {
     setBusy(keep);
     setError(null);

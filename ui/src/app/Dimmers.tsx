@@ -10,6 +10,7 @@
 // else moves a dimmer its row pulses once and carries a tag for a minute.
 // Nothing here is a power command: 0% is a dimmer, not off.
 
+import { Subject } from '../kit/subject.ts';
 import { press } from '../api/client.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useLive } from './useLive.ts';
@@ -32,7 +33,7 @@ const SAY = {
 
 function Row({ row }: { row: DimmerRow }) {
   const mark = useMark('dimmer', row.zone);
-  const live = useLive(Math.round(row.level * 100), (v, group) => press('dimmer.set', { zone: row.zone, level: v / 100 }, { group }));
+  const live = useLive(['zone'], Math.round(row.level * 100), (v, group, zone) => press('dimmer.set', { zone, level: v / 100 }, { group }));
   return (
     <li className={cx(styles.row, mark.pulse && styles.pulse)} data-zone={row.zone} data-pulse={mark.pulse || undefined}>
       <div className={cx(styles.head)}>
@@ -76,7 +77,9 @@ export function Dimmers() {
       <p className={cx(text.b, styles.lead)}>{SAY.lead}</p>
       <ul className={cx(styles.rows)}>
         {rows.map((r) => (
-          <Row key={r.zone} row={r} />
+          <Subject key={r.zone} kind="zone" id={r.zone}>
+            <Row row={r} />
+          </Subject>
         ))}
       </ul>
     </div>

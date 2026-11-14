@@ -76,6 +76,7 @@ export const WORDS = {
   tryOnNotStarted: "We couldn't confirm the try-on started. Pick the look again.",
   nothingTriedOn: 'Nothing is being tried on',
   tryOnGone: 'That look is no longer being tried on here.',
+  backToTryOn: 'Back to the try-on',
   nothingTriedOnWhy: 'Pick a look to see it on this screen before it goes on the house.',
 
   places: 'Places',

@@ -14,6 +14,8 @@
 // Under the controls is the token and type specimen (F1b), measured from
 // the rendered page.
 
+import { Subject } from './subject.ts';
+import { SubjectKinds } from './KitSubjects.tsx';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Button, ButtonRow } from './Button.tsx';
 import { IconButton } from './IconButton.tsx';
@@ -870,7 +872,12 @@ function Cards() {
 
 /** KitPage draws the kit. */
 export default function KitPage() {
-  return <Kit />;
+  // Every demo control sends to the page's own state: one subject, the demo page (decision 31).
+  return (
+    <Subject kind="demo" id="kit">
+      <Kit />
+    </Subject>
+  );
 }
 
 function Kit() {
@@ -899,6 +906,7 @@ function Kit() {
       <Cards />
       <Icons />
       <Specimen />
+      <SubjectKinds />
     </main>
   );
 }

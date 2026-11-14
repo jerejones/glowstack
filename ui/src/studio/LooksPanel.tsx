@@ -21,6 +21,7 @@ import { act } from '../api/client.ts';
 import { AskDialog, RenameDialog, said } from '../app/LookDialogs.tsx';
 import { wherePlaces } from '../app/manage.ts';
 import { Menu } from '../kit/Overlays.tsx';
+import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { IconButton } from '../kit/IconButton.tsx';
 import { manageActions, manageLabel } from './manageMenu.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
@@ -65,14 +66,14 @@ function Seen({ url }: { url: string }) {
   return <span ref={ref}>{seen ? <LookRibbon of={{ url }} width={64} height={34} round={false} /> : <Ribbon colors={[[255, 217, 168]]} width={64} height={34} round={false} off />}</span>;
 }
 
-/** manageLook is a press of the manage menu's Duplicate or Favorite: one completed action on the library, no light. */
-function manageLook(look: LibraryLook, id: string): Promise<string | null> {
-  if (id === 'duplicate') return act('looks.duplicate', { look: look.id }).outcome.then(said);
-  return act('looks.favorite', { look: look.id, favorite: !look.favorite }).outcome.then(said);
-}
 
-const Item = memo(function Item({ look, on, where, disabled, onTry, onDialog }: { look: LibraryLook; on: boolean; where: readonly string[]; disabled: string | null; onTry: (l: LibraryLook) => void; onDialog: (kind: 'rename' | 'delete' | 'restore', l: LibraryLook) => void }) {
+function ItemRow({ look, on, where, disabled, onTry, onDialog }: { look: LibraryLook; on: boolean; where: readonly string[]; disabled: string | null; onTry: (l: LibraryLook) => void; onDialog: (kind: 'rename' | 'delete' | 'restore', l: LibraryLook) => void }) {
   const [error, setError] = useState<string | null>(null);
+  // The manage menu's Duplicate and Favorite: one completed action each on the library, no light, naming the look of
+  // the row's subject (kind library, decision 31).
+  const { id } = useSubjectOf(['library'], 'ItemRow');
+  const manageLook = (which: string): Promise<string | null> =>
+    which === 'duplicate' ? act('looks.duplicate', { look: id }).outcome.then(said) : act('looks.favorite', { look: id, favorite: !look.favorite }).outcome.then(said);
   const drag = (e: DragEvent) => {
     e.dataTransfer.setData(LOOK_DRAG, look.id);
     e.dataTransfer.setData('text/plain', look.name);
@@ -91,10 +92,10 @@ const Item = memo(function Item({ look, on, where, disabled, onTry, onDialog }: 
             actions={manageActions(look, where)}
             changesLights
             reasonElsewhere
-            onAction={(id) => {
+            onAction={(which) => {
               setError(null);
-              if (id === 'rename' || id === 'delete' || id === 'restore') onDialog(id, look);
-              else void manageLook(look, id).then(setError);
+              if (which === 'rename' || which === 'delete' || which === 'restore') onDialog(which, look);
+              else void manageLook(which).then(setError);
             }}
           />
         </span>
@@ -106,7 +107,10 @@ const Item = memo(function Item({ look, on, where, disabled, onTry, onDialog }: 
       )}
     </li>
   );
-});
+}
+
+/** A look's row is drawn again only when what it shows changes. */
+const Item = memo(ItemRow);
 
 export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled, adding = false, onDoneAdding }: { forName: string | null; onTry: (look: LibraryLook) => void; disabled: string | null; adding?: boolean; onDoneAdding?: () => void }) {
   const library = useTopic('looks');
@@ -148,7 +152,9 @@ export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled, a
           <div className={styles.listWrap}>
             <ul className={styles.list} aria-label={WORDS.looks}>
               {list.map((l) => (
-                <Item key={l.id} look={l} on={on.has(l.id)} where={whereOf.get(l.id) ?? NONE} disabled={disabled} onTry={onTry} onDialog={onDialog} />
+                <Subject key={l.id} kind="library" id={l.id}>
+                  <Item look={l} on={on.has(l.id)} where={whereOf.get(l.id) ?? NONE} disabled={disabled} onTry={onTry} onDialog={onDialog} />
+                </Subject>
               ))}
             </ul>
             <div className={styles.fade} aria-hidden="true" />
@@ -163,8 +169,16 @@ export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled, a
           </div>
         </>
       )}
-      {dialog?.kind === 'rename' && <RenameDialog look={dialog.look} onDone={() => setDialog(null)} />}
-      {(dialog?.kind === 'delete' || dialog?.kind === 'restore') && <AskDialog kind={dialog.kind} look={dialog.look} on={wherePlaces(dialog.look.id, house?.looks)} onDone={() => setDialog(null)} />}
+      {dialog?.kind === 'rename' && (
+        <Subject kind="library" id={dialog.look.id}>
+          <RenameDialog look={dialog.look} onDone={() => setDialog(null)} />
+        </Subject>
+      )}
+      {(dialog?.kind === 'delete' || dialog?.kind === 'restore') && (
+        <Subject kind="library" id={dialog.look.id}>
+          <AskDialog kind={dialog.kind} look={dialog.look} on={wherePlaces(dialog.look.id, house?.looks)} onDone={() => setDialog(null)} />
+        </Subject>
+      )}
     </section>
   );
 });

@@ -61,9 +61,11 @@ import { columnOfStrip, model as stackModel, placeFor } from './stack.ts';
 import { studio, useStudio } from './state.ts';
 import { baseOf, pathOfSub, sameSub, subOf } from './subRoute.ts';
 import { passOn, useKeys } from './useKeys.ts';
-import { subjectKey as panelKey, useTryEdit, type Subject } from './useTryEdit.ts';
+import { panelSubject, type Subject as PanelSubject } from './useTryEdit.ts';
+import type { Outcome } from '../api/commands.ts';
+import { Subject } from '../kit/subject.ts';
 import { lookupOf, setOf, whereOf } from './placeSet.ts';
-import { barOf, columnsOf, placeStep, rowMenu, type MenuItem } from './row.ts';
+import { barOf, columnsOf, placeStep, rowMenu } from './row.ts';
 import { placeLine as lineOf } from '../app/placeLine.ts';
 import { DimmersPopover } from './DimmersPopover.tsx';
 import { WhyPanel } from './WhyPanel.tsx';
@@ -123,7 +125,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const chosen = chosenID ? (house?.looks?.find((l) => l.id === chosenID) ?? null) : null;
   // A link to a look that is no longer on the house (it ended, or was taken off): the studio says so.
   const gone = chosenID !== null && house !== undefined && chosen === null;
-  let subject: Subject | null = null;
+  let subject: PanelSubject | null = null;
   if (chosen) {
     // Its edit, once a change has made it (decision 28); until then the look as the house has it.
     const e = items.find((l) => l.edit === chosen.id);
@@ -144,8 +146,6 @@ export default function Studio({ match, title }: { match: Match; title: string }
     () => (site && house ? stackModel({ site, strips: strips?.strips, house: house.looks ?? [], tryon: shown, now }) : null),
     [site, house, strips, shown, now],
   );
-  // The chosen row's presses (its menu's Put back here): one completed change each, its line shown with the row's.
-  const tryEdit = useTryEdit(subject, (_k, text) => setRowError(text));
   const lookup = useMemo(() => (site ? lookupOf(site) : null), [site]);
   // The light path (D3b): /why/look/{id} or /why/strip/{id} opens it in the right-hand panel, and the house outlines
   // the strips it names.
@@ -417,14 +417,12 @@ export default function Studio({ match, title }: { match: Match; title: string }
       if (!a || a === document.body) rowButton()?.focus();
     });
   };
-  const takeOffChosen = (place: string | null) => {
-    if (!chosen || !lights.live) return;
-    setRowError(null);
-    const id = chosen.id;
-    void takeOff(id, place).then((out) => {
-      if (out.kind === 'refused') setRowError(out.fix ? `${out.text} ${out.fix}` : out.text);
-      else if (out.kind !== 'done') setRowError(WORDS.barUnconfirmed);
-      else if (!place && studio.get().menu === null) {
+  // What a take-off's answer does at the screen: its line, and, off the house, the row let go. The press itself is
+  // the row menu's, under the row's subject (Stack.tsx), or Delete's (here, the screen's key, below).
+  const tookOff = (place: string | null, out: Outcome) => {
+    if (out.kind === 'refused') setRowError(out.fix ? `${out.text} ${out.fix}` : out.text);
+    else if (out.kind !== 'done') setRowError(WORDS.barUnconfirmed);
+    else if (!place && studio.get().menu === null) {
         // Off the house: the row is let go, and the keyboard goes to the stack's names.
         navigate(home(studio.get().place), { replace: true });
         // Only if its row's going left the keyboard on nothing: never taken from where it has gone since.
@@ -432,19 +430,18 @@ export default function Studio({ match, title }: { match: Match; title: string }
           const a = document.activeElement;
           if (!a || a === document.body) document.querySelector<HTMLElement>('[data-stack-names] [data-stop][tabindex="0"]')?.focus();
         });
-      }
-    });
+    }
   };
-  const runMenu = (item: MenuItem) => {
-    closeMenu();
-    if (item.id === 'takeOff') takeOffChosen(null);
-    else if ((item.id === 'takeOffHere' || item.id === 'takeOffOn') && item.place) takeOffChosen(item.place);
-    else if (item.id === 'putBack' && item.set) tryEdit.change({ place: item.set }, 'place');
+  // Delete on the chosen row (the screen's key dispatcher): the route's chosen look, read at the press.
+  const takeOffChosen = (place: string | null) => {
+    if (!chosen || !lights.live) return;
+    setRowError(null);
+    void takeOff(chosen.id, place).then((out) => tookOff(place, out));
   };
   // The stack is drawn again only when what it shows changes, not on every render of the studio (which follows the
   // keyboard from control to control): its callbacks are stable, each calling the latest of this render's (acts),
   // and the chosen row's parts are made again only when their data change.
-  const acts = useRef({ choosePlace, onBarMenu: (_r: { id: string | null }, _c: number) => {}, runMenu, closeMenu });
+  const acts = useRef({ choosePlace, onBarMenu: (_r: { id: string | null }, _c: number) => {}, tookOff, closeMenu });
   const workSubject = subject ?? (chosen ? ({ kind: 'house', look: chosen } as const) : null);
   const workData = workSubject?.kind === 'item' ? workSubject.item : (workSubject?.look ?? null);
   const work: RowWork | null = useMemo(() =>
@@ -456,13 +453,12 @@ export default function Studio({ match, title }: { match: Match; title: string }
           on: barOf(chosenRow),
           set: setOf(chosenRow.where),
           look: lookup,
-          subject: workSubject,
           disabled: lock,
           onLine: setRowError,
           placeLine: (set) => lineOf(whereOf(set, lookup), { places: site.places, joiner: 'commas' }),
           menu: menuNow && st.menu ? { menu: menuNow, at: st.menu.at, place: forPlace } : null,
           onMenu: () => studio.setMenu({ at: 'button', row: chosenRow.id as string }),
-          onMenuAction: (item: MenuItem) => acts.current.runMenu(item),
+          onTookOff: (place: string | null, out: Outcome) => acts.current.tookOff(place, out),
           onMenuClose: () => acts.current.closeMenu(),
         }
       : null,
@@ -476,7 +472,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
     studio.setMenu({ at: 'cell', row: r.id });
     if (r.id !== chosenID) navigate(pathTo('look', { look: r.id }));
   };
-  acts.current = { choosePlace, onBarMenu, runMenu, closeMenu };
+  acts.current = { choosePlace, onBarMenu, tookOff, closeMenu };
   const stable = useMemo(
     () => ({
       onPlace: (p: string) => acts.current.choosePlace(p),
@@ -678,7 +674,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
         {panelOpen && subject && site && (
           // While the bar is open its panel is at the left and this one steps aside, kept (its gesture's sender too).
           <div className={styles.right} hidden={bar.open || whyQuery !== null}>
-            <Panel key={panelKey(subject)} subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} />
+            {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
+                look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
+            <Subject {...panelSubject(subject)}>
+              <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} />
+            </Subject>
           </div>
         )}
         {whyQuery !== null && (

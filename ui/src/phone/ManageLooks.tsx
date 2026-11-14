@@ -22,6 +22,7 @@
 // server sends it: a change made on another screen appears here at once,
 // and one made here appears on the others.
 
+import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { act, useUndo } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
@@ -167,8 +168,9 @@ export function ManageLooks() {
       ) : (
         <ul className={styles.list} aria-label={SAY.title}>
           {list.map((l) => (
+            // Each row's look is its subject (decision 31's addendum, item 1): its star and its Duplicate name it.
+            <Subject key={l.id} kind="library" id={l.id}>
             <Row
-              key={l.id}
               look={l}
               current={l.id === stop}
               onKey={onKey}
@@ -179,19 +181,16 @@ export function ManageLooks() {
                 setCurrent(l.id);
                 setOpen((o) => (o === l.id ? null : l.id));
               }}
-              onFavorite={() => run(l.id, 'favorite', act('looks.favorite', { look: l.id, favorite: !l.favorite }).outcome)}
-              onDuplicate={() =>
-                run(l.id, 'duplicate', act('looks.duplicate', { look: l.id }).outcome, (out) => {
-                  // The copy opens, in its place in the list, and comes into view.
-                  if (out.kind === 'done' && out.reply.look) {
-                    scrollTo.current = out.reply.look;
-                    setOpen(out.reply.look);
-                  }
-                })
-              }
+              run={run}
+              onCopied={(copy) => {
+                // The copy opens, in its place in the list, and comes into view.
+                scrollTo.current = copy;
+                setOpen(copy);
+              }}
               onEdit={() => navigate(pathTo('try', {}, { look: l.id, ...(tryingOn ? { swap: '1' } : {}) }))}
               onDialog={(kind) => setDialog({ kind, look: l })}
             />
+            </Subject>
           ))}
         </ul>
       )}
@@ -203,8 +202,17 @@ export function ManageLooks() {
           </Suspense>
         </div>
       )}
-      {dialog?.kind === 'rename' && <RenameDialog look={dialog.look} onDone={() => setDialog(null)} />}
-      {(dialog?.kind === 'delete' || dialog?.kind === 'restore') && <AskDialog kind={dialog.kind} look={dialog.look} on={wherePlaces(dialog.look.id, house?.looks)} onDone={() => setDialog(null)} />}
+      {/* A dialog's look is the one it was opened on, its subject: another is another dialog. */}
+      {dialog?.kind === 'rename' && (
+        <Subject kind="library" id={dialog.look.id}>
+          <RenameDialog look={dialog.look} onDone={() => setDialog(null)} />
+        </Subject>
+      )}
+      {(dialog?.kind === 'delete' || dialog?.kind === 'restore') && (
+        <Subject kind="library" id={dialog.look.id}>
+          <AskDialog kind={dialog.kind} look={dialog.look} on={wherePlaces(dialog.look.id, house?.looks)} onDone={() => setDialog(null)} />
+        </Subject>
+      )}
     </div>
   );
 }
@@ -218,13 +226,21 @@ interface RowProps {
   open: boolean;
   state: RowState;
   onToggle: () => void;
-  onFavorite: () => void;
-  onDuplicate: () => void;
+  /** The list's record of a row's press: busy while it is answered, then its line. */
+  run: (id: string, busy: RowState['busy'], sent: Promise<Outcome>, then?: (out: Outcome) => void) => void;
+  /** A copy made: it opens. */
+  onCopied: (copy: string) => void;
   onEdit: () => void;
   onDialog: (kind: 'rename' | 'delete' | 'restore') => void;
 }
 
-function Row({ look, current, onKey, on, open, state, onToggle, onFavorite, onDuplicate, onEdit, onDialog }: RowProps) {
+function Row({ look, current, onKey, on, open, state, onToggle, run, onCopied, onEdit, onDialog }: RowProps) {
+  const { id } = useSubjectOf(['library'], 'Row');
+  const onFavorite = () => run(id, 'favorite', act('looks.favorite', { look: id, favorite: !look.favorite }).outcome);
+  const onDuplicate = () =>
+    run(id, 'duplicate', act('looks.duplicate', { look: id }).outcome, (out) => {
+      if (out.kind === 'done' && out.reply.look) onCopied(out.reply.look);
+    });
   const f = facts(look);
   const reason = reasonLine(look, on);
   const body = `manage-${look.id}`;

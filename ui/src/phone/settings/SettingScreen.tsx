@@ -28,20 +28,22 @@ import { Frame, Gone, TryGone, Waiting } from './Frame.tsx';
 import { TryStrip } from './TryStrip.tsx';
 import { useLookScreen, type LookScreen } from './useLookScreen.ts';
 import { useTryScreen, type TryScreen } from './useTryScreen.ts';
-import { placesOf, targetOf, type Subject } from './subject.ts';
-import { SettingTarget } from '../../kit/useSetting.ts';
+import { placesOf, type Subject } from './subject.ts';
+import { useSubjectOf } from '../../kit/subject.ts';
 import styles from './SettingScreen.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
 
 
-export default function SettingScreen({ id, name, band }: { id: string; name: string; band?: string | undefined }) {
-  return <SettingBody d={useLookScreen(id)} subject={{ kind: 'look', id }} name={name} band={band} />;
+/** SettingScreen is one setting of the look open here (its subject, decision 31), its name and band opened inside it. */
+export default function SettingScreen({ name, band }: { name: string; band?: string | undefined }) {
+  const { id } = useSubjectOf(['look'], 'SettingScreen');
+  return <SettingBody d={useLookScreen()} subject={{ kind: 'look', id }} name={name} band={band} />;
 }
 
 /** TrySettingScreen is a setting's own screen for a sentence of this screen's try-on: the cool context, nothing sent to the house. */
-export function TrySettingScreen({ item, name, band }: { item?: string | undefined; name: string; band?: string | undefined }) {
-  const d = useTryScreen(item);
+export function TrySettingScreen({ name, band }: { name: string; band?: string | undefined }) {
+  const d = useTryScreen();
   return <SettingBody d={d} subject={{ kind: 'try', item: d.item }} name={name} band={band} />;
 }
 
@@ -88,7 +90,6 @@ function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; su
   // Color and Bands draw the look themselves, at the top: a sheet never has two strips.
   const strip = 'spans' in d.look && !['color', 'bands', 'colors'].includes(row.kind) ? <TryStrip spans={d.look.spans} /> : null;
   return (
-    <SettingTarget value={targetOf(subject)}>
     <Frame title={title} look={d.look.name} back={back} cool={cool} strip={strip}>
       {body}
       {error && (
@@ -97,6 +98,5 @@ function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; su
         </p>
       )}
     </Frame>
-    </SettingTarget>
   );
 }
