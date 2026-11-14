@@ -49,7 +49,7 @@ import { clock, WORDS } from '../words.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from '../app/useSite.ts';
-import { cardForm, partDark, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
+import { cardForm, partDark, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
 import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
@@ -504,7 +504,7 @@ export function Tonight() {
           <DimmersButton />
         </div>
         <ol className={cx(styles.cards)} aria-label={WORDS.topFirst}>
-          {stack(withLeaving(looks, leaving)).map(({ look: l, kind, over }) => (
+          {stack(withLeaving(looks, leaving), (a, b) => spansMeet(a.place.spans, b.place.spans)).map(({ look: l, kind, over }) => (
             <li key={l.id} data-look={l.id}>
               {over && <Over words={over} />}
               {/* The card's look is its subject (decision 31): its strip, its swipe and its controls send to it. */}

@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardForm, partDark, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
+import { cardForm, partDark, spansMeet, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 
 test('up to three looks are full cards; beyond that the newest two, and the rest fold', () => {
@@ -76,4 +76,10 @@ test('Tonight says under the house what keeps part of a look dark, in decision 2
     says: "Gable east south isn't wired yet, so part of Meadow crawl stays dark.",
   });
   assert.equal(partDark([look('3', 'Tide breath', { step: 'controllers', text: "Shed high isn't answering" })])?.says, "Shed high isn't answering, so what part of Tide breath shows is not known.", 'not known is never said dark');
+});
+
+test('"on top of" joins a card to the one above only where their places meet (FX1, D17)', () => {
+  const l = (id: string, spans: [number, number][]) => ({ id, spans });
+  const over = stack([l('a', [[0, 9]]), l('b', [[20, 29]]), l('c', [[0, 99]])], (x, y) => spansMeet(x.spans, y.spans)).map((r) => r.over);
+  assert.deepEqual(over, [null, null, 'on top of'], 'apart: nothing joins them; the whole house is under the one above it');
 });

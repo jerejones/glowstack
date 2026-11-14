@@ -370,7 +370,9 @@ function Travels({ d, look }: { d: LookScreen; look: HouseLook }) {
   if (look.travel_kind === 'show' || !d.site) return null;
   const travels = d.site.travels ?? [];
   const tiles = travelTiles(travels, look.travel, d.site.default_travel);
-  const named = travels.find((t) => t.id === look.travel)?.name ?? (look.travel || SAY.placeOwn);
+  // What the chosen chip is moving along, named (FX1, D38): "along Street" beside a chosen Roofline.
+  const travel = travels.find((t) => t.id === look.travel);
+  const named = travel ? `along ${travel.name}` : look.travel ? `along ${look.travel}` : SAY.placeOwn;
   return (
     <section className={styles.section} data-setting="mapping">
       <div className={styles.label}>

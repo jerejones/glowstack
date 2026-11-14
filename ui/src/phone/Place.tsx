@@ -91,8 +91,8 @@ const SAY = {
   noLightTitle: 'There’s no such light',
   noLight: 'This house has no light with that number, or it couldn’t be read just now.',
   dead: 'This light is out.',
-  wholePlace: (strip: string) => `White, Dark, Take off here and choosing a look act on a whole place. This light is on ${strip}.`,
-  goTo: (strip: string) => `Go to ${strip}`,
+  wholePlace: (strip: string) => `This light is on ${strip}. To light it, or to choose a look for it, open ${strip}.`,
+  goTo: (strip: string) => `Open ${strip}`,
 };
 
 type For = '10 min' | '1 h' | 'until';

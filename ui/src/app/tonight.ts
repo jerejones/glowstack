@@ -26,10 +26,12 @@ export function fold<T>(looks: readonly T[]): { full: T[]; folded: T[] } {
  * stack's order said in place: "on top of" between full cards, "on top of
  * N more" above the first folded line, and nothing above the first look.
  */
-export function stack<T>(looks: readonly T[]): { look: T; kind: 'card' | 'line'; over: string | null }[] {
+export function stack<T>(looks: readonly T[], overlaps: (above: T, below: T) => boolean = () => true): { look: T; kind: 'card' | 'line'; over: string | null }[] {
   const { full, folded } = fold(looks);
   return [
-    ...full.map((look, i) => ({ look, kind: 'card' as const, over: i > 0 ? 'on top of' : null })),
+    // "on top of" joins a card to the one above only where their places share lights (FX1, D17): two looks on
+    // places apart are not one over the other.
+    ...full.map((look, i) => ({ look, kind: 'card' as const, over: i > 0 && overlaps(full[i - 1] as T, look) ? 'on top of' : null })),
     ...folded.map((look, i) => ({ look, kind: 'line' as const, over: i === 0 ? `on top of ${folded.length} more` : null })),
   ];
 }
@@ -106,4 +108,9 @@ export function partDark(looks: readonly { id: string; name: string; cant_light?
   if (!l?.cant_light) return null;
   const leaves = l.cant_light.step === 'strips' ? `so part of ${l.name} stays dark` : `so what part of ${l.name} shows is not known`;
   return { look: l.id, says: `${l.cant_light.text}, ${leaves}.` };
+}
+
+/** spansMeet says whether two places, as their spans, share any light. */
+export function spansMeet(a: readonly (readonly [number, number])[] | null | undefined, b: readonly (readonly [number, number])[] | null | undefined): boolean {
+  return (a ?? []).some(([lo, hi]) => (b ?? []).some(([p, q]) => lo <= q && hi >= p));
 }
