@@ -98,7 +98,8 @@ type Manager struct {
 	calls    sync.Mutex
 	mu       sync.Mutex
 	writing  bool
-	// litGen goes up each time the light is ended (Stop, End, the lease),
+	// litGen goes up each time the light is ended (every Stop, lit or
+	// not; End; the lease),
 	// with mu alone: ending the light never waits on a disk or on a call
 	// (review 1, M3). A call whose save was on the disk when it went up
 	// keeps its measurement but neither relights nor undoes the stop
@@ -110,7 +111,7 @@ type Manager struct {
 	pressed map[string]time.Time
 	// rev is the session's revision as the screens see it (State.Rev):
 	// raised by every call that changes what they show (but Keep going),
-	// by the light ending, and by a reload. A press that changes a
+	// by the light ending and by every Stop (lit or not), and by a reload. A press that changes a
 	// measurement names the rev its screen showed (Expect.Rev; review 1,
 	// M4), so a second screen's press on the same view is refused.
 	rev       uint64
@@ -929,16 +930,24 @@ func (o Op) Stop() (State, error) {
 		// for a screen to resume.
 		m.target, m.plan, m.origin, m.back = nil, nil, "", nil
 	}
+	// Every Stop is a barrier for what was pressed before it (review 3,
+	// M1): the generation and the revision move whether or not anything
+	// was lit, so a Start admitted before it and arriving after (it names
+	// the revision its screen showed) is refused "changed", and a call
+	// on the disk does not relight. A Start pressed after it, on the
+	// revision it publishes, starts.
+	m.litGen++
+	m.rev++
 	if m.fingerprint() == print {
 		m.message = message
 		st := m.state()
+		st.Changed = true // its revision, for the screens to press on
 		m.mu.Unlock()
+		m.changed()
 		return st, nil
 	}
 	m.message = "stopped; nothing is lit"
-	m.litGen++
-	m.rev++
-	m.seen(o.c.By)
+	m.seen(o.c.By) // who else is on it: a Stop that ended a light
 	m.touched = m.now()
 	serr := m.sync()
 	st := m.state()

@@ -90,3 +90,68 @@ func TestStopThroughHTTPNeverWaitsOnASave(t *testing.T) {
 		}
 	}
 }
+
+// Every Stop is a barrier for the Starts pressed before it, also when
+// nothing is lit (WP17 review 3, M1): a Start from an idle view, admitted
+// and held there, crossed by a Stop that answers first (from another
+// screen, and from the same one), is refused "changed" when it arrives,
+// and nothing lights. The Stop published a new revision; a Start pressed
+// on it starts.
+func TestAnIdleStopRefusesTheStartItCrossed(t *testing.T) {
+	t.Parallel()
+	for _, same := range []bool{false, true} {
+		r := newRig(t, rigOptions{live: true})
+		a, b := r.screen("Phone"), r.screen("Desk")
+		stopper := b
+		if same {
+			stopper = a
+		}
+		shown := r.cal().State().Rev
+		at, release := make(chan struct{}), make(chan struct{})
+		hook := func(name string) {
+			if name == "cal.start" {
+				close(at)
+				<-release
+			}
+		}
+		r.uiOf().hooks.admitted.Store(&hook)
+		started := make(chan answer, 1)
+		go func() {
+			started <- a.do("cal.start", "", map[string]any{"target": eaveMid, "expect": map[string]any{"idle": true, "rev": shown}})
+		}()
+		select {
+		case <-at:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the Start was never admitted")
+		}
+		r.uiOf().hooks.admitted.Store(nil)
+		stopped := make(chan answer, 1)
+		go func() { stopped <- stopper.do("cal.stop", "", map[string]any{}) }()
+		select {
+		case s := <-stopped:
+			s.must(t)
+			if s.reply.V == 0 {
+				t.Errorf("same screen %v: the idle Stop's reply names no version", same)
+			}
+		case <-time.After(10 * time.Second): // names a hang; nothing waits on it when the code is right
+			close(release)
+			t.Fatalf("same screen %v: the idle Stop waited for the Start held at its admission", same)
+		}
+		moved := r.cal().State().Rev
+		if moved == shown {
+			t.Errorf("same screen %v: an idle Stop left the revision at %d", same, shown)
+		}
+		close(release)
+		if late := <-started; late.err.Code != "changed" {
+			t.Errorf("same screen %v: the crossed Start: %d %+v, want changed", same, late.status, late.err)
+		}
+		if r.cal().State().Lighting {
+			t.Fatalf("same screen %v: a Start pressed before the Stop lit after it answered", same)
+		}
+		a.do("cal.start", "", map[string]any{"target": eaveMid, "expect": map[string]any{"idle": true, "rev": moved}}).must(t)
+		if !r.cal().State().Lighting {
+			t.Fatalf("same screen %v: a Start on the Stop's revision did not light", same)
+		}
+		a.do("cal.stop", "", map[string]any{}).must(t)
+	}
+}
