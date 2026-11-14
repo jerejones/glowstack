@@ -5607,8 +5607,8 @@ layer owns.
   only by `show.discard` (an end: it names the version shown, records
   its mark even with no draft, and is a step of the editor's undo), the
   session's end or a restart. The editor's undo is one list per session,
-  across every show, each step naming its show and its draft before
-  (`show.undo` names the list's version); undoing the change that made a
+  across every show, each step naming its show and its draft before;
+  what an editor offers from it is E9a.5's. Undoing the change that made a
   draft leaves none, unless it was saved since. Every show is drawn and
   checked as the session has it (`asHad`, over the library with the
   session's drafts in place): the rehearsal, the seek, the views
@@ -5695,6 +5695,46 @@ layer owns.
   picture (`api.Strips.StripLight`), cached; a show inside the show, the
   first color of each of its cues. It is in the mine topic beside the
   cue.
+- **E9a.5. The editor's Undo offers what the editor is working on;
+  Redo** (package E-show; decision 35, with decision 33). Code:
+  `uiapi/editundo.go`. Every step has an id from a counter that only
+  goes up (`stepIDs`, for the whole start, as draft versions); a save as
+  new moves a step to the new show and it keeps its id. An editor's root
+  is the show it was opened for (the first of the trail); its scope is the
+  root and every show inside it at any depth, over the overlay.
+  `offerOf(cfg, editing, root, list)` is the one function that says what
+  Undo or Redo offers there: the newest entry of the list whose show is
+  in the scope, with what applying it would leave and, when that can't
+  be applied, why. Two things are checked on the result before anything
+  is staged, reading only the shows' graph (a draft that can't be drawn
+  yet vetoes nothing): a show put inside itself (`contains`, naming the
+  show to open) and a draft brought back past the cap (`too_many`, the
+  cap's words). A refusal changes nothing, keeps the entry and never
+  skips to an older one. The mine topic publishes, for every root with
+  something to offer, `editing.offers[root] {undo, redo}`, each
+  `{step, show, name, text, saved, refused}`; a root with nothing is
+  absent. The root is the screen's to name, since looking at a show sends
+  nothing (decision 28): publishing every root's offer keeps the server
+  free of any record of which show a screen has open, survives a
+  reconnect with no message, and costs one closure walk per show at each
+  change of the editing (cached with the views). `show.undo {within,
+  step}` and `show.redo {within, step}` compute the offer for `within`
+  again and refuse `changed` unless it is `step`; `apply` is the one path
+  that puts a snapshot back, for both: an undo removes that one step,
+  wherever it is, and keeps what it replaced (with whether a draft was
+  there) as a redo entry; a redo puts that back and returns the step to
+  the undo list with a new id. A redo's words are the step's, since it
+  puts back exactly what the undo replaced (33's addendum, by
+  construction). Any change of the screen's that is not an undo or a redo
+  (an edit of any show, a discard, a save that writes) clears the redo
+  list; a save keeps the undo list and marks each step of a show it wrote
+  `saved` (past the save). The cap is per show (50 steps of each). A
+  step's words say what was done (`editWords`, a table): "comets
+  moved", "Act Opening added", "Changes thrown away", the show left out
+  for the screen to say. Going, for the editor on main until FX4: the
+  old `show.undo {expect}` (the newest step of the whole list, through the
+  same function with every show in scope) and `mine.editing.undo`,
+  `undo_show`.
 - **E9b.1. Kept in a file of its own.** `shows.saved.yaml` in the data
   folder, loaded strictly as `places.yaml` is (E7.1) and written as it is
   (E7.2, decision 16): one replace, whose last steps are the command's
