@@ -781,6 +781,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await rowName(), 'Shed', 'Tab reaches the row the filter leaves');
       await page.keyboard.press('Enter');
       await page.waitForURL(/\/v2\/place\/shed$/);
+      // The place's ladder opens on a whole chip, never one cut mid-word (FX1, D26): its rule is chipRow.test.ts's.
+      const cut = await page.locator('[role="radiogroup"], [class*="ladder"]').first().evaluate((g) => {
+        let row = g.parentElement;
+        while (row && !/auto|scroll/.test(getComputedStyle(row).overflowX)) row = row.parentElement;
+        if (!row) return null;
+        const v = row.getBoundingClientRect();
+        const first = [...g.querySelectorAll('button')].find((b) => b.getBoundingClientRect().right > v.left + 1);
+        return first ? Math.round(v.left - first.getBoundingClientRect().left) : null;
+      });
+      assert.ok(cut === null || cut <= 1, `the first chip shown is cut by ${cut} px`);
       const here = page.locator(`li[data-look="${id}"] [data-claim]`);
       const shows = async (text) => {
         const w = await measured('place=shed');
@@ -2246,10 +2256,15 @@ describe('the try-on', { concurrency: 16 }, () => {
       const undoPosts = [];
       const onUndo = (r) => r.method() === 'POST' && r.url().endsWith('/do/undo') && undoPosts.push(r.url());
       page.on('request', onUndo);
+      // Undo's row keeps its height and the button its one line, Undo and Undone alike (FX1, D9).
+      const undoRow = page.locator('[data-undo-row]');
+      const rowAt = await undoRow.evaluate((e) => e.getBoundingClientRect().height);
+      assert.ok((await page.getByRole('button', { name: /^Undo: / }).evaluate((b) => b.getBoundingClientRect().height)) <= 48, 'Undo is one line');
       await paused(page, async () => {
         await answered(() => page.getByRole('button', { name: /^Undo: / }).click(), 'undo');
         const doneButton = page.getByRole('button', { name: /^Undone: / });
         await doneButton.waitFor();
+        assert.equal(await undoRow.evaluate((e) => e.getBoundingClientRect().height), rowAt, 'the row did not change height');
         await doneButton.click();
       }, { live: true });
       page.off('request', onUndo);

@@ -24,6 +24,7 @@
 // place without pointing is the list of places, a named control (later
 // screens); the canvas's label says what it is.
 
+import { keyBreaks } from './keyRows.ts';
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useLink } from '../api/connection.ts';
@@ -630,7 +631,7 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
             {key.map((k, i) => (
               <Fragment key={k}>
                 {/* Four or more go in two balanced rows, so no item is left alone on a line (FX1, D37). */}
-                {key.length >= 4 && i === Math.ceil(key.length / 2) && <li className={styles.keyBreak} aria-hidden="true" />}
+                {keyBreaks(key.length).includes(i) && <li className={styles.keyBreak} aria-hidden="true" />}
                 <li className={cx(text.m, styles.entry)}>
                   <KeyMark entry={k} />
                   {WORDS.keys[k]}

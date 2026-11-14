@@ -145,6 +145,15 @@ describe('the house', { concurrency: 1 }, () => {
       // The key under the house names each state shown, in its words (HouseStage, WORDS.keys; the order is states.test.ts's).
       assert.deepEqual(await diag(page, (d) => d.key()), ['lit', 'off', 'not_wired', 'repair', 'replace', 'unanswered']);
       assert.deepEqual((await page.locator('ul[aria-label="Key"] li').allInnerTexts()).filter(Boolean), ['Lit', 'Off', 'Not wired yet', 'Needs repair', 'To be replaced', 'Not answering']);
+      // Its marks large enough to read outdoors, and its six in rows of two, none alone (FX1, D37; keyRows.test.ts), as laid out.
+      const key = await page.locator('ul[aria-label="Key"]').evaluate((ul) => {
+        const marks = [...ul.querySelectorAll('svg')].map((m) => Math.round(m.getBoundingClientRect().width));
+        const rows = new Map();
+        for (const li of ul.querySelectorAll('li')) if (li.textContent) rows.set(Math.round(li.getBoundingClientRect().top), (rows.get(Math.round(li.getBoundingClientRect().top)) ?? 0) + 1);
+        return { marks: Math.min(...marks), rows: [...rows.values()] };
+      });
+      assert.ok(key.marks >= 32, `the key's marks are ${key.marks} px wide`);
+      assert.ok(key.rows.every((n) => n > 1), `no item alone on a line: ${JSON.stringify(key.rows)}`);
       // A drawn frame is read only while it holds still: the shed's moving look (northern veil, at the server's 40 fps)
       // draws a lit dot 2 px thick at one moment and 1.4 px at another, as its colors pass under the ink's threshold.
       // So for the grayscale reads a still look goes on top of it (the site's Signal amber, no fade), until every light
