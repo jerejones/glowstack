@@ -3180,7 +3180,13 @@ Numbered by slice, so slices built side by side never collide.
   `studio/lightCard.ts`): `/light/{pixel}` is the studio's, in its
   right-hand panel over the settings, as the light path is; a press and
   hold on a light of the house opens it (a click still chooses the strip's
-  place). It says what is known of the light (`GET /lights/{pixel}`) and
+  place). A tap and a hold on the picture, on both shells, are a press of
+  the kit's one owner (`house/tapHold.ts`'s adapter, claimed by
+  `app/HouseCanvas.tsx`), the hold's timer the press's own, so a release,
+  a cancel, the window's blur, Escape or the stage going away leaves
+  nothing to fire; `house.ts` keeps only the orbit and the hover, and
+  `tools/pointers.ts` refuses a timer in a view's pointer listener
+  (review 2, M2). It says what is known of the light (`GET /lights/{pixel}`) and
   what is on it by membership: the looks on the house whose place holds
   it, top first, apart from the looks waiting on this screen, and its
   dimmers' levels; never what it shows (decision 20). Why is it dark?

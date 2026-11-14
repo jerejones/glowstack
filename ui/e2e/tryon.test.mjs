@@ -2496,6 +2496,45 @@ describe('the try-on', { concurrency: 16 }, () => {
       const known = await (await fetch(`${gs.url}/api/ui/v1/lights/${px}`)).json();
       assert.equal(new URL(page.url()).searchParams.get('for'), known.place, "the light's place chosen: Looks for it");
 
+      // Review 2, M2: a hold on the house is the kit's one press, its timer the press's own. The reviewer's schedule:
+      // down on a light, the window's blur, the release outside the picture; the page's time then moves on past the
+      // hold's 500 ms and nothing opens. Then a hold that is held: the light's card, once, and its release nothing more.
+      const canvas = page.locator('canvas[role="img"]');
+      await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn');
+      const box = await canvas.boundingBox();
+      const spot = await page.evaluate(([w, h]) => {
+        for (let y = 12; y < h - 12; y += 6) for (let x = 12; x < w - 12; x += 6) {
+          const p = window.glowstack.house().pick(x, y);
+          if (p) return { x, y, pixel: p.pixel };
+        }
+        return null;
+      }, [box.width, box.height]);
+      assert.ok(spot, 'a light on the picture');
+      const picksNow = () => page.evaluate(() => window.glowstack.house().picks().map((p) => p.hold));
+      const before = (await picksNow()).length;
+      const from = page.url();
+      await paused(page, async () => {
+        await page.mouse.move(box.x + spot.x, box.y + spot.y);
+        await page.mouse.down();
+        await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+        // Its release, outside the picture (the reviewer's injected event: a real one off the picture would drag the
+        // picture round under the held button first).
+        await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 0 })));
+        await page.clock.runFor(1500);
+      });
+      await page.mouse.up(); // the mouse's own button, let go where it went down: no press is live to hear it
+      assert.equal(page.url(), from, 'an ended hold opens nothing');
+      assert.deepEqual((await picksNow()).slice(before), [], 'and the picture told nothing');
+      await paused(page, async () => {
+        await page.mouse.move(box.x + spot.x, box.y + spot.y);
+        await page.mouse.down();
+        await page.clock.runFor(600);
+      });
+      await page.waitForURL((u) => u.pathname === `/v2/light/${spot.pixel}`);
+      await page.mouse.up();
+      await page.waitForSelector('[data-panel="light"]');
+      assert.deepEqual((await picksNow()).slice(before), [true], 'one hold; its release told nothing more');
+
       assert.deepEqual(seen.errors, []);
     } finally {
       await ctx.close();
