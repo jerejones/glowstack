@@ -43,9 +43,9 @@
   position: absolute;
   left: var(--x);
   top: var(--y);
-  min-width: 24px;
-  height: 24px;
-  padding: 0 var(--space-4);
+  /* As tall as its line, whatever the text size, so the number never touches the ring. */
+  min-width: calc(var(--type-m-line) + 4px);
+  padding: 0 var(--space-6);
   transform: translate(-50%, -50%);
   border: 2px solid var(--screen);
   border-radius: var(--radius-pill);
