@@ -2052,6 +2052,35 @@ describe('the controls kit', () => {
     }
   });
 
+  // WS35 (the Workshop's council; its remainder after 4e2f4fd1): a row's buttons keep their own heights, on one top,
+  // whether or not a sibling carries a reason line. /kit's HeldThenAble row holds both shapes: held, "Count it" is
+  // disabled with its reason under it, beside its toggle with none; able, neither has a line.
+  test('WS35: a row of buttons is one height on one line, whichever carries a reason line', { skip }, async () => {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      const { ctx, page } = await open({ viewport });
+      try {
+        const box = page.locator('[data-held-then-able]');
+        await box.scrollIntoViewIfNeeded();
+        const held = box.getByRole('button', { name: 'Count it', exact: true });
+        const toggle = box.getByRole('button', { name: /^(Let it act|Hold it again)$/ });
+        const pair = async (what) => {
+          const [a, b] = [await held.boundingBox(), await toggle.boundingBox()];
+          assert.ok(a && b, what);
+          assert.ok(Math.abs(a.height - b.height) < 0.5, `${what} at ${viewport.width} px: "Count it" ${a.height} px tall, its neighbour ${b.height} px`);
+          assert.ok(Math.abs(a.y - b.y) < 0.5, `${what} at ${viewport.width} px: tops at ${a.y} and ${b.y}`);
+        };
+        assert.equal(await held.isDisabled(), true);
+        assert.ok(await held.locator('xpath=..').getByText('Something else comes first').isVisible(), 'its reason line is drawn, under it');
+        await pair('held: one button with its reason line, one with none');
+        await toggle.click();
+        await within(page, 'it can act', page.waitForFunction(() => !document.querySelector('[data-held-then-able] button[disabled]')));
+        await pair('able: neither with a line');
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
   // K2c, after K2b review 1, M3 (reviewer-hands.ts, in the integration): the bands list's record of what it sent
   // (kit/members.ts) begins each interaction on its event (a press claimed inside it) and counts only what left. With
   // the harness's server holding its echoes (window.__k2Quiet), a tap on One more sends a list that never comes
