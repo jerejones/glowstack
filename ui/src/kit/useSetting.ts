@@ -19,8 +19,29 @@
 // what it holds (its layout cleanup below).
 
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
-import { createSetting, type Setting, type SettingOptions } from './setting.ts';
+import { createSetting, type Answers, type Setting, type SettingOptions } from './setting.ts';
 import { useSubject } from './subject.ts';
+import { answerOf, collectPresses } from '../api/commands.ts';
+import { settle } from '../api/settle.ts';
+import { store } from '../api/store.ts';
+import { foreign } from './members.ts';
+
+/**
+ * The store's facts for a completed value (setting.ts, S50): the commands a send pressed, a command's answer once
+ * the store holds it, and the writes each state message lists with who made them (decision 34).
+ */
+export const storeAnswers: Answers = {
+  collect: collectPresses,
+  settled(id) {
+    const a = answerOf(id);
+    return { outcome: settle(store, a.outcome), cancel: a.cancel };
+  },
+  onForeign: (things, fn) =>
+    store.onTouched((touched, gap) => {
+      const me = store.getSnapshot().screen;
+      if (things === undefined ? gap || touched.some((t) => t.by.screen !== me) : foreign(touched, gap, things, me)) fn();
+    }),
+};
 
 export type { Phase, Setting } from './setting.ts';
 
@@ -41,7 +62,7 @@ export function useSetting<T>(server: T, opts: SettingHookOptions<T> = {}): Held
   });
   const made = useRef<{ setting: Setting<T>; held: { value: T } & Setting<T> } | null>(null);
   made.current ??= (() => {
-    const setting = createSetting<T>(() => o.current);
+    const setting = createSetting<T>(() => o.current, storeAnswers);
     // One object for the screen's whole life (a claim binds it), whose value is the committed render's.
     const held = Object.create(setting, { value: { value: server, writable: true } }) as { value: T } & Setting<T>;
     return { setting, held };

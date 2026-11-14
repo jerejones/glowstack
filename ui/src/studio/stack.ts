@@ -483,12 +483,16 @@ export function dimmersSay(d: DimmerLevels | null | undefined, pct: (level: numb
 /**
  * whyLine is a row's line when its look has lights that do not show (S1), whether or not the row is chosen: the
  * server's reason in its own words, with "Why?" to the light path beside it. A look that shows nothing for a cause
- * the app can fix (a dimmer, power, a controller) has its amber reason; one on places not wired yet says so plainly.
- * A look covered by a newer look has none: the stack draws that, cell by cell.
+ * the app can fix (a dimmer, power, a controller) has its amber reason; one on places not wired yet says so plainly;
+ * one that shows in part, some of its lights unable to light, says what stops them. A look covered by a newer look
+ * has none: the stack draws that, cell by cell.
  */
-export function whyLine(l: Pick<HouseLook, 'showing' | 'not_showing'>, w: { notShowing: (why: string) => string; notWired: string }): { words: string; tone: 'warn' | 'plain' } | null {
+export function whyLine(l: Pick<HouseLook, 'showing' | 'not_showing' | 'cant_light'>, w: { notShowing: (why: string) => string; notWired: string; partDark: (why: string, known: boolean) => string }): { words: string; tone: 'warn' | 'plain' } | null {
   const ns = l.not_showing;
-  if (!ns) return null;
+  // Some of its lights cannot light (FX2 review 1, S-F1): a look that shows in part has its line too, from cant_light,
+  // as the phone's Tonight says it (tonight.ts partDark): what stops them, and that part stays dark, or that what
+  // part shows is not known.
+  if (!ns) return l.cant_light ? { words: w.partDark(l.cant_light.text, l.cant_light.step === 'strips'), tone: 'warn' } : null;
   if (ns.step === 'look' && ns.cause === 'covered') return null;
   if (ns.step === 'strips' && ns.cause === 'not_wired') return { words: w.notWired, tone: 'plain' };
   return { words: w.notShowing(ns.text), tone: 'warn' };

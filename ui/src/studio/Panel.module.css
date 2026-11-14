@@ -4,8 +4,8 @@
 
 /* The settings panel (d-travel's .panel.insp): 356 px on the right, the
  * sentence first and the settings under it, scrolling together above the
- * foot, which never scrolls: Put on, and the amber line's consequence and
- * raise beside it (review 1, M4). */
+ * foot: Put on, and the amber line's consequence and raise beside it
+ * (review 1, M4), whose buttons are never cut (FX2 review 1, M2). */
 .panel {
   position: relative;
   display: flex;
@@ -78,7 +78,9 @@
 }
 
 .scroll {
-  flex: 1 1 auto;
+  /* From nothing: it takes the room the foot leaves, so the foot gives way only when the panel is short (M2), never
+     because the settings are long. */
+  flex: 1 1 0;
   /* The settings keep a floor: never squeezed to a row (S13). The foot's upper part gives way first (.footMore). */
   min-height: min(140px, 30%);
   overflow-y: auto;
@@ -149,8 +151,11 @@
   padding: var(--space-12) var(--space-14);
 }
 
+/* The foot gives way before it is cut (M2): it shrinks to the room the panel has, its upper part first (.footMore
+   scrolls), and never its buttons. What that leaves out of view is said whole in Put on's question (sendsSeen.ts). */
 .foot {
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-10);
@@ -158,7 +163,7 @@
   border-top: 1px solid var(--line); /* not text: the buttons' hairline */
 }
 
-/* The foot's part above the buttons: as tall as it needs, up to half the panel, then it scrolls inside itself. */
+/* The foot's part above the buttons: as tall as it needs, up to half the panel and the room left, then it scrolls inside itself. */
 .footMore {
   flex: 0 1 auto;
   min-height: 0;
@@ -218,6 +223,7 @@
 }
 
 .buttons {
+  flex: none;
   display: flex;
   flex-wrap: wrap; /* Put on takes a row of its own when its words and key cap do not fit beside Discard (130% text) */
   align-items: center;

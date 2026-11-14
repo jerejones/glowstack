@@ -21,6 +21,7 @@
 // (Brighter, Dimmer, Slower, Faster), and the arrow keys do the same
 // anywhere on the screen.
 
+import { useValueThings } from '../kit/members.ts';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, useLayoutEffect } from 'react';
 import { useSetting } from '../kit/useSetting.ts';
 import { Button as AriaButton } from 'react-aria-components';
@@ -113,12 +114,14 @@ function Dimmer({ d, look, asking, markChanged }: { d: LookScreen; look: HouseLo
   // values, its steps sent (a rate that goes only on release, its end alone), and what waits retired when the
   // press ends by any route (press.ts): the link lost, the window blurred, the screen left, or Undo's
   // question open (inert).
+  const brightnessThings = useValueThings('brightness');
   const hb = useSetting(Math.round(Number(d.values.brightness ?? look.brightness) * 100), {
     send: (pct: number, end) => {
       markChanged();
       d.set({ brightness: pct / 100 }, end);
     },
     inert: asking,
+    things: brightnessThings,
   });
   const hr = useSetting<number | null>(rate && d.perMeter !== null ? rateValue(rate, d.values, d.schema, d.perMeter) : null, {
     send: (x, end) => {

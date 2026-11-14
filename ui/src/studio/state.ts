@@ -48,14 +48,16 @@ export interface StudioState {
   bar: Bar;
   /** The strip the keyboard is on, walking the house (D5), by its index in the site; null when not walking. */
   walk: number | null;
+  /** Put on was pressed while no list of what it sends was wholly in view: its question shows the list whole (M2). */
+  askSends: boolean;
 }
 
-let state: StudioState = { where: 'none', place: null, menu: null, adding: false, holding: false, sub: null, bar: CLOSED, walk: null };
+let state: StudioState = { where: 'none', place: null, menu: null, adding: false, holding: false, sub: null, bar: CLOSED, walk: null, askSends: false };
 const listeners = new Set<() => void>();
 
 function set(next: Partial<StudioState>) {
   const merged = { ...state, ...next };
-  if (merged.where === state.where && merged.place === state.place && merged.menu === state.menu && merged.adding === state.adding && merged.holding === state.holding && merged.sub === state.sub && merged.bar === state.bar && merged.walk === state.walk) return;
+  if (merged.where === state.where && merged.place === state.place && merged.menu === state.menu && merged.adding === state.adding && merged.holding === state.holding && merged.sub === state.sub && merged.bar === state.bar && merged.walk === state.walk && merged.askSends === state.askSends) return;
   state = merged;
   for (const fn of listeners) fn();
 }
@@ -71,6 +73,7 @@ export const studio = {
   setPlace: (place: string | null) => set({ place }),
   setMenu: (menu: RowMenuOpen) => set({ menu }),
   setAdding: (adding: boolean) => set({ adding }),
+  setAskSends: (askSends: boolean) => set({ askSends }),
   subscribe(fn: () => void): () => void {
     listeners.add(fn);
     return () => listeners.delete(fn);

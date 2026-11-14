@@ -3,16 +3,18 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // What Put on will send, beside the button that sends it (sends.ts; S5,
-// S7): in the settings panel's foot and the command bar's, neither of
-// which scrolls, so the whole list is in view whenever the button is. It
-// is written from the try-on the screen shows, the version Put on names.
+// S7): in the settings panel's foot and the command bar's, and whole in
+// Put on's question when neither is wholly in view (sendsSeen.ts; FX2
+// review 1, M2). It is written from the try-on the screen shows, the
+// version Put on names.
 
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import type { Site, TryOn, TryOnLook } from '../api/types.gen.ts';
 import { placeLine } from '../app/placeLine.ts';
 import { timeWords } from '../app/tryon.ts';
 import { clock } from '../words.ts';
 import { sends } from './sends.ts';
+import { useSendsSeen } from './sendsSeen.ts';
 import { WORDS } from './words.ts';
 import styles from './Sends.module.css';
 import text from '../styles/type.module.css';
@@ -24,10 +26,17 @@ const timeOf = (l: TryOnLook) => (l.lifetime && (l.lifetime.for || l.lifetime.un
 export function Sends({ tryon, site, add = null }: { tryon: TryOn | null; site: Site; /** A control on the head's line (the panel's "Try another look with it"). */ add?: ReactNode }) {
   const s = sends(tryon?.looks, WORDS.sends, (l) => placeLine(l.place, { places: site.places }), timeOf);
   if (!s) return null;
+  return <SendsList s={s} add={add} />;
+}
+
+/** The list drawn, saying whether it is wholly in view (sendsSeen.ts): a press of Put on asks first when none is. */
+function SendsList({ s, add }: { s: NonNullable<ReturnType<typeof sends>>; add: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useSendsSeen(ref, `${s.head}\u0000${s.rows.map((r) => r.words).join('\u0000')}`);
   return (
-    <div className={styles.sends} data-sends={s.rows.length}>
+    <div className={styles.sends} data-sends={s.rows.length} ref={ref}>
       <div className={styles.headLine}>
-        <p className={cx(text.m, styles.head)}>{s.head}</p>
+        <p className={cx(text.m, styles.head)} data-sends-head>{s.head}</p>
         {add}
       </div>
       <ul className={styles.list}>

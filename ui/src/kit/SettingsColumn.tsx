@@ -23,7 +23,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useSetting, type Phase } from './useSetting.ts';
-import { useKeepFocus, useMembers } from './members.ts';
+import { useKeepFocus, useMembers, useValueThings } from './members.ts';
 import { WholeList } from './WholeList.tsx';
 import type { Palette, Setting, Travel } from '../api/types.gen.ts';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
@@ -223,8 +223,8 @@ type RowProps = { row: Row; v: ReturnType<typeof read>; set: (value: unknown, en
  * scale is held for its length (steady; review 1, M1). For a setting that
  * goes only on release, its steps are shown and not sent.
  */
-function useGesture(fresh: Bounds, server: number, release: boolean, send: (x: number, end: Phase) => void, inert: boolean) {
-  const setting = useSetting(server, { send, release, inert });
+function useGesture(fresh: Bounds, server: number, release: boolean, send: (x: number, end: Phase) => void, inert: boolean, key: string) {
+  const setting = useSetting(server, { send, release, inert, things: useValueThings(key) });
   const held = useRef<Bounds | null>(null);
   // The bounds as drawn: this render's, kept from the last committed while a value is held (published at commit).
   const bounds = steady(held.current, fresh, setting.value, setting.active);
@@ -236,7 +236,7 @@ function useGesture(fresh: Bounds, server: number, release: boolean, send: (x: n
 
 function AngleRow({ row, v, set, zero, g }: Omit<RowProps, 'release'> & { zero?: string | undefined }) {
   const deg = v.kind === 'number' ? v.value : 0;
-  const gesture = useGesture({ min: 0, max: 359 }, deg, false, (d, end) => set(writeAngle(d), end), !!g.disabled);
+  const gesture = useGesture({ min: 0, max: 359 }, deg, false, (d, end) => set(writeAngle(d), end), !!g.disabled, row.key);
   return (
     <div className={styles.stack}>
       <p className={cx(text.h, styles.name)}>{row.label}</p>
@@ -247,14 +247,14 @@ function AngleRow({ row, v, set, zero, g }: Omit<RowProps, 'release'> & { zero?:
 
 function BrightnessRow({ row, v, set, g }: Omit<RowProps, 'release'>) {
   const pct = v.kind === 'number' ? Math.round(v.value * 100) : 100;
-  const gesture = useGesture({ min: 0, max: 100 }, pct, false, (n, end) => set(n / 100, end), !!g.disabled);
+  const gesture = useGesture({ min: 0, max: 100 }, pct, false, (n, end) => set(n / 100, end), !!g.disabled, row.key);
   return <BrightnessStrip label={row.label} heading={row.label} size="big" value={gesture.value} setting={gesture.setting} {...g} />;
 }
 
 function LengthRow({ row, v, perMeter, set, release, g }: RowProps & { perMeter: number }) {
   const [unit, setUnit] = useState<Unit>(HOME_UNIT);
   const l = v.kind === 'length' ? v.value : { meters: 0, px: false, measure: '' as const };
-  const gesture = useGesture(lengthScale(row, l.meters), l.meters, release, (m, end) => set(writeLength(m, perMeter, l), end), !!g.disabled);
+  const gesture = useGesture(lengthScale(row, l.meters), l.meters, release, (m, end) => set(writeLength(m, perMeter, l), end), !!g.disabled, row.key);
   return (
     <div className={styles.stack}>
       <Length
@@ -279,7 +279,7 @@ function SpeedRow({ row, v, set, release, g }: RowProps) {
   // speed curve (speedPos), so a slow look's thumb, its words and its spoken value say the one speed (FX1, D1).
   const held = useRef<Bounds | null>(null);
   const span = (held.current ?? { max: speedScale(mps).max }).max;
-  const gesture = useGesture({ min: -1, max: 1 }, speedPos(mps, span), release, (p, end) => set(writeSpeed(speedAt(p, span)), end), !!g.disabled);
+  const gesture = useGesture({ min: -1, max: 1 }, speedPos(mps, span), release, (p, end) => set(writeSpeed(speedAt(p, span)), end), !!g.disabled, row.key);
   const fresh = speedScale(mps).max;
   const bounds = steady(held.current, { min: -fresh, max: fresh }, mps, gesture.setting.active);
   useLayoutEffect(() => {
@@ -325,7 +325,7 @@ function NumberRow({ row, v, set, release, g }: RowProps) {
         return x;
     }
   };
-  const gesture = useGesture({ min: sc.min, max: sc.max }, value, release, (x, end) => set(write(x), end), !!g.disabled);
+  const gesture = useGesture({ min: sc.min, max: sc.max }, value, release, (x, end) => set(write(x), end), !!g.disabled, row.key);
   const { min, max } = gesture.bounds;
   // The step is the held scale's, not a fresh one's: a value the server has must be one the slider can show.
   const held = scale(row, (row.measure === 'fraction' ? 1 : 0.5) * max);

@@ -54,6 +54,9 @@ import { pathTo } from '../app/routes.ts';
 import { enterHint, putOnReady, type Context } from './keys.ts';
 import { studio, useStudio } from './state.ts';
 import { changing, footOf } from './tryEdit.ts';
+import { useValueThings } from '../kit/members.ts';
+import { useSubjectPath } from '../kit/subject.ts';
+import { sendsInView } from './sendsSeen.ts';
 import { shownOf, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
 import { PanelTravel } from './PanelTravel.tsx';
@@ -122,25 +125,28 @@ function PlaceChoice({ site, house, value, disabled, onChange }: { site: Site; h
   );
 }
 
-/** A length or an end time typed in the bar's forms (typedTime.ts): used with Enter or its button; what is wrong is said once it is asked for. */
+/**
+ * A length or an end time typed in the bar's forms (typedTime.ts): used with Enter or its button; what is wrong is said
+ * once it is asked for. Enter and the button both go through the kit (FX2 review 1, M3): Enter is the field's own
+ * reported action, the button its press, and each gives one offer drawn in the same render, the lifetime parsed and
+ * the subject this instance has for its life (decision 31), so what is sent is what was shown, and a disabled or
+ * inert field or button sends nothing.
+ */
 function TypedTime({ disabled, onPick }: { disabled: string | null; onPick: (lifetime: LifetimeSet) => void }) {
   const [typed, setTyped] = useState('');
   const [asked, setAsked] = useState(false);
+  const subject = useSubjectPath();
   const got = typedTime(typed, new Date());
   const error = asked && got && 'error' in got ? got.error : null;
-  const use = () => {
+  const offer: TimeOffer = { lifetime: got && 'lifetime' in got ? got.lifetime : null, subject };
+  const use = (o: unknown) => {
+    const t = o as TimeOffer;
     setAsked(true);
-    if (got && 'lifetime' in got) onPick(got.lifetime);
+    // The subject is the instance's for its life: an offer of another is never this one's to send.
+    if (t.lifetime && t.subject === subject) onPick(t.lifetime);
   };
   return (
-    <form
-      className={styles.typedTime}
-      data-typed-time
-      onSubmit={(e) => {
-        e.preventDefault();
-        use();
-      }}
-    >
+    <div className={styles.typedTime} data-typed-time>
       <TextField
         label={WORDS.typeATime}
         showLabel
@@ -152,12 +158,20 @@ function TypedTime({ disabled, onPick }: { disabled: string | null; onPick: (lif
           setTyped(v);
           setAsked(false);
         }}
+        onEnter={use}
+        enterOffer={offer}
       />
-      <Button tone="gray" size="sm" changesLights disabled={disabled ?? (got && 'lifetime' in got ? null : WORDS.typeATimeFirst)} onPress={use}>
+      <Button tone="gray" size="sm" changesLights disabled={disabled ?? (offer.lifetime ? null : WORDS.typeATimeFirst)} onPress={() => use(offer)}>
         {got && 'words' in got ? WORDS.useTime(got.words) : WORDS.useTime(null)}
       </Button>
-    </form>
+    </div>
   );
+}
+
+/** What a typed time's Enter or button sends: the lifetime parsed (null: nothing to use) and the subject it is for. */
+interface TimeOffer {
+  lifetime: LifetimeSet | null;
+  subject: string;
 }
 
 /** The common settings' section, by its title (kit/settings.ts sections). */
@@ -170,6 +184,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const lines = useLines();
   const edit = useTryEdit(lines.line);
   const set = useEditSender(lines.line);
+  // What the brightness is, as the server names its writes: another hand's ends a completed step's showing (S50).
+  const brightnessThings = useValueThings('brightness');
   const shown = shownOf(subject);
   const put = usePutting();
   const edits = useEdits();
@@ -267,6 +283,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const press = () => {
     if (!tryon) return;
     if (put.kind === 'notOn') putOn(put.held, put.only, put.id);
+    // Everything waiting goes (decision 30): seen first, whole (M2). With no list wholly in view, Put on's question shows it.
+    else if (!sendsInView()) studio.setAskSends(true);
     else putOn(tryon, false);
   };
   // The Enter cap: only where Enter presses this button (keys.ts), or with the keyboard on it.
@@ -422,7 +440,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               </div>
             )}
             <div className={styles.group}>
-              <SettingValue server={Math.round(shown.brightness * 100)} send={(v: number, phase: Phase) => set({ brightness: v / 100 }, phase)} inert={controlsWait !== null}>
+              <SettingValue server={Math.round(shown.brightness * 100)} send={(v: number, phase: Phase) => set({ brightness: v / 100 }, phase)} inert={controlsWait !== null} things={brightnessThings}>
                 {(h) => <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={h.value} colors={colors} changesLights disabled={controlsWait} setting={h} />}
               </SettingValue>
               {lines.errors.brightness && (
@@ -583,7 +601,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               </div>
             )}
             {/* Everything Put on sends, by name and place, beside it (S5, S7): from the try-on shown, the version Put on
-                names; the foot never scrolls, so it is in view whenever the button is. */}
+                names. Where the panel is too short for all of it, Put on asks first with it whole (sendsSeen.ts, M2). */}
             {/* "Try another look with it" on the list's own line (S20: the foot gives the settings their room): Looks opens
                 beside the panel, and a look clicked there is added (Studio's onTry). */}
             <Sends

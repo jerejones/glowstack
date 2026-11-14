@@ -1,0 +1,88 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Whether what Put on sends is in view (FX2 review 1, M2): Put on puts on
+// everything waiting (decision 30), so a person sees all of it before it
+// goes. The list (Sends.tsx) is beside every button that sends it, but a
+// short window at a large text size can leave part of it out of view: cut
+// by the panel, or scrolled out of the foot's own scroll. So each list
+// on screen says whether it is wholly in view, every row inside every
+// box that clips it and inside the window, read where that changes (a
+// ResizeObserver on it and on what clips it, and a scroll of any of
+// them); and a press of Put on by any route (its button, Enter, Ctrl
+// Enter, the command bar's Enter) asks whether one is. When none is, the
+// press opens the list whole in a question of its own first (SendsAsk in
+// Studio.tsx), and only its own Put on sends.
+
+import { useLayoutEffect, type RefObject } from 'react';
+
+/** The lists on screen now that are wholly in view. */
+const whole = new Set<object>();
+
+/** sendsInView says whether what Put on sends is wholly in view in some list now: if not, a press asks first. */
+export function sendsInView(): boolean {
+  return whole.size > 0;
+}
+
+/** A box: what clips, as rectangles read. */
+export interface Box {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+/**
+ * wholly says whether every row is inside every clip (the boxes of its ancestors that clip, and the window): pure,
+ * so the rule is a table (sendsSeen.test.ts). A row is in view when all of it is: half a line is not read.
+ */
+export function wholly(rows: readonly Box[], clips: readonly Box[]): boolean {
+  if (rows.length === 0) return false;
+  return rows.every((r) => clips.every((c) => r.top >= c.top - 0.5 && r.bottom <= c.bottom + 0.5 && r.left >= c.left - 0.5 && r.right <= c.right + 0.5));
+}
+
+/** clipsOf is every ancestor of el that clips what overflows it, nearest first. */
+function clipsOf(el: Element): Element[] {
+  const out: Element[] = [];
+  for (let a = el.parentElement; a; a = a.parentElement) {
+    const s = getComputedStyle(a);
+    if (s.overflowX !== 'visible' || s.overflowY !== 'visible' || s.clipPath !== 'none') out.push(a);
+  }
+  return out;
+}
+
+const box = (r: DOMRect): Box => ({ top: r.top, bottom: r.bottom, left: r.left, right: r.right });
+
+/**
+ * useSendsSeen keeps whether the list at ref is wholly in view, every row inside every box that clips it and the
+ * window, for as long as it is on screen. key changes with what it lists, so a list that grows is read again.
+ */
+export function useSendsSeen(ref: RefObject<HTMLElement | null>, key: string): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const me = {};
+    const clips = clipsOf(el);
+    const read = () => {
+      const rows = [...el.querySelectorAll('[data-sends-item], [data-sends-head]')].map((r) => box(r.getBoundingClientRect()));
+      const view: Box = { top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth };
+      if (wholly(rows, [...clips.map((c) => box(c.getBoundingClientRect())), view])) whole.add(me);
+      else whole.delete(me);
+      el.toggleAttribute('data-sends-whole', whole.has(me));
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    for (const c of clips) ro.observe(c);
+    // A scroll of what clips it moves its rows in or out of view without a change of size.
+    for (const c of clips) c.addEventListener('scroll', read, { passive: true });
+    window.addEventListener('resize', read);
+    return () => {
+      ro.disconnect();
+      for (const c of clips) c.removeEventListener('scroll', read);
+      window.removeEventListener('resize', read);
+      whole.delete(me);
+    };
+  }, [ref, key]);
+}

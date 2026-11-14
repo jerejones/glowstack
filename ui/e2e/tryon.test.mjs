@@ -1005,7 +1005,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await cutName.hover();
         await within(page, `${w} px: the whole name under the pointer`, page.getByRole('tooltip').filter({ hasText: whole }).waitFor());
         await page.mouse.move(1, 1);
-        await page.getByRole('tooltip').waitFor({ state: 'detached' });
+        await within(page, 'the tip gone', page.getByRole('tooltip').waitFor({ state: 'detached' }));
       }
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.waitForFunction(() => document.documentElement.clientWidth === 1440);
@@ -1147,6 +1147,45 @@ describe('the try-on', { concurrency: 16 }, () => {
       await within(page, "the look's edit carries the typed time", page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && l.lifetime?.for === '45 min'), timed));
       await within(page, 'the time said in its sentence', page.locator(`[data-panel="settings"][data-subject="${timed}"] [data-part="time"]`, { hasText: '45 minutes' }).waitFor());
       assert.equal(await page.locator('[data-panel="settings"] [data-sends]').getAttribute('data-sends'), '3', 'the two waiting and the edit, listed by Put on');
+      // FX2 review 1, M3: Enter in the typed time is the field's own press, through the kit as its button's is, each
+      // with the offer drawn with it (the lifetime parsed and the panel's subject). Held, it sends once; a field replaced
+      // by another look's sends nothing of the first; disabled (the try-on held while Put on is unanswered), neither
+      // Enter nor the button sends.
+      const timeChanges = () => sent.filter((c) => c === 'tryon.change').length;
+      const timeField = page.getByLabel('Or type a length or an end time');
+      const lifetimeOf = (id) => page.evaluate((x) => (window.glowstack.mine()?.tryon?.looks ?? []).find((l) => l.edit === x)?.lifetime?.for ?? null, id);
+      await timeField.fill('30 min');
+      let atTyped = timeChanges();
+      await page.keyboard.down('Enter');
+      await page.keyboard.down('Enter'); // the key held: its repeat
+      await page.keyboard.up('Enter');
+      await within(page, 'the held Enter used the 30 minutes', page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && l.lifetime?.for === '30 min'), timed));
+      assert.equal(timeChanges() - atTyped, 1, 'a held Enter sends once');
+      await timeField.fill('20 min');
+      atTyped = timeChanges();
+      const otherTimed = stack[0].id;
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, `look/${encodeURIComponent(otherTimed)}/time`);
+      await within(page, "another look's panel at its time", page.locator(`[data-panel="settings"][data-subject="${otherTimed}"] [data-typed-time]`).waitFor());
+      assert.equal(await timeField.inputValue(), '', "the other look's field is its own, empty");
+      await timeField.focus();
+      await page.keyboard.press('Enter');
+      assert.equal(timeChanges(), atTyped, 'Enter in the replacing field sends nothing, of either look');
+      assert.equal(await lifetimeOf(timed), '30 min', 'the first look keeps what it had');
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, `look/${encodeURIComponent(timed)}/time`);
+      await within(page, "the first look's time again", page.locator(`[data-panel="settings"][data-subject="${timed}"] [data-typed-time]`).waitFor());
+      await timeField.fill('50 min');
+      const putHeld = await commandAnswer(page, 'tryon.put_on', { refuse: { code: 'stale', text: 'Held for the read.' }, hold: true });
+      await paused(page, async () => {
+        atTyped = timeChanges();
+        await page.locator('[data-panel="settings"] [data-put-on] button').click();
+        await within(page, 'Put on sent, its answer held', putHeld.arrived);
+        await within(page, 'the typed time disabled while Put on is unanswered', page.waitForFunction(() => document.querySelector('[data-typed-time] input')?.disabled === true));
+        await page.locator('[data-typed-time] button').click({ force: true });
+        await page.locator('[data-typed-time] input').dispatchEvent('keydown', { key: 'Enter' });
+        assert.equal(timeChanges(), atTyped, 'disabled: neither Enter nor the button sends');
+        await within(page, 'the held Put on answered (refused: nothing on the house)', putHeld.release());
+      }, { live: true });
+      assert.equal(await lifetimeOf(timed), '30 min', 'nothing typed while disabled was used');
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'try');
       await blur();
       await page.keyboard.press('Escape');
@@ -1768,10 +1807,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(!site.strips.some((x) => x.name === placeName && x.ladder[named(x)]?.name !== placeName), `not a strip's own name: ${placeName}`);
       const k = named(walkedStrip);
       await page.keyboard.press('Enter');
-      await page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder[k].place);
-      await page.locator('#looks-title').getByText(`Looks for ${placeName}`).waitFor();
+      await within(page, 'the walked place chosen', page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder[k].place));
+      await within(page, 'Looks for the walked place', page.locator('#looks-title').getByText(`Looks for ${placeName}`).waitFor());
       await page.keyboard.press('Escape');
-      await page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder[k + 1].place);
+      await within(page, 'the next rung chosen', page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder[k + 1].place));
       for (let i = k + 2; i < walkedStrip.ladder.length; i++) await page.keyboard.press('Escape');
       await page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder.at(-1).place);
       await page.keyboard.press('Escape');
@@ -2455,7 +2494,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       }).then((h) => h.jsonValue()));
       assert.ok(inside.ok, `the menu inside the panel and the window: ${JSON.stringify(inside)}`);
       await page.keyboard.press('Escape');
-      await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
+      await within(page, 'the Looks menu closed', page.waitForFunction(() => !document.querySelector('[role="menu"]')));
       // S42 (FX2): the palette list names WLED's palettes of the look's colors in words, never with "* ".
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/busy-01/setting?name=palette');
       await within(page, 'the palette list in the panel', page.locator('[data-panel="settings"]').getByText('Its first color', { exact: true }).waitFor());
@@ -2499,7 +2538,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const want8 = (from8 > 50 ? from8 - 10 : from8 + 10) / 100;
       await within(page, 'ten presses, ten steps', page.waitForFunction((w) => Math.abs((window.glowstack.mine()?.tryon?.looks ?? []).find((l) => l.edit === 'busy-08')?.brightness - w) < 0.001, want8));
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
-      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+      await within(page, 'the try-on cleared', page.waitForFunction(() => !window.glowstack.mine()?.tryon));
       // S31 (FX2): choosing where: zones with their places under them, narrowed by typing.
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/busy-01/place');
       const findPlace = page.locator('[data-place-choice]').getByLabel('Find a place');
@@ -2509,7 +2548,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await within(page, 'the list narrowed', page.waitForFunction((n) => { const r = document.querySelectorAll('[data-place-choice] [role="radio"], [data-place-choice] button'); return r.length > 0 && r.length < n; }, allPlaces));
       assert.ok((await page.locator('[data-place-choice]').innerText()).toLowerCase().includes('gate'), 'what is left fits the word');
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'looks');
-      await page.waitForSelector('[data-panel="looks"]');
+      await within(page, 'Looks back', page.waitForSelector('[data-panel="looks"]'));
 
       const layer = async (id) => (await layers()).find((l) => l.id === id) ?? null;
       const mine = () => page.evaluate(() => window.glowstack.mine());
@@ -2577,7 +2616,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // E8 from the menu button, no place chosen (FX2, S16): "Take off on one place…", then the look's places, each its
       // own Take off; one taken off, the rest stays.
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'looks');
-      await page.waitForFunction(() => !document.querySelector('[data-stack-names] [aria-current="true"]'));
+      await within(page, 'no place chosen', page.waitForFunction(() => !document.querySelector('[data-stack-names] [aria-current="true"]')));
       await choose('busy-01');
       await page.locator('[data-stack]').getByRole('button', { name: /^Menu for / }).click();
       await page.locator('[data-row-menu-open] [data-action="onePlace"]').click();
@@ -2838,7 +2877,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       });
       assert.ok(gaps.columns > 0 && gaps.gaps.length === 0, `one band per chosen column, unbroken: ${JSON.stringify(gaps)}`);
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'looks'); // the place let go
-      await page.waitForFunction(() => !document.querySelector('[data-stack-names] [aria-current="true"]'));
+      await within(page, 'no place chosen', page.waitForFunction(() => !document.querySelector('[data-stack-names] [aria-current="true"]')));
       await choose('busy-09');
       await page.waitForSelector('[data-amber]');
       await page.locator('[data-amber] a').click();
@@ -2889,6 +2928,74 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => !document.querySelector('[data-row-menu-open]'));
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
       await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
+
+      // FX2 review 1, M2 (S5, S7): five things waiting and the 0% line, at 1024 by 768 and 130% text. Put on's buttons
+      // are never cut, and a person sees everything Put on sends before it goes: in the foot when all of it is in
+      // view there, else in Put on's question, which every way to send opens first (the button, Enter, Ctrl Enter).
+      // In view is read through every box that clips (inView), not each row's own box.
+      const inView = (sel) => page.evaluate((q) => {
+        const els = [...document.querySelectorAll(q)];
+        const clipped = (el) => {
+          const r = el.getBoundingClientRect();
+          if (r.height === 0 || r.top < 0 || r.bottom > innerHeight + 0.5 || r.left < 0 || r.right > innerWidth + 0.5) return true;
+          for (let a = el.parentElement; a; a = a.parentElement) {
+            const cs = getComputedStyle(a);
+            if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+            const c = a.getBoundingClientRect();
+            if (r.top < c.top - 0.5 || r.bottom > c.bottom + 0.5 || r.left < c.left - 0.5 || r.right > c.right + 0.5) return true;
+          }
+          return false;
+        };
+        return { n: els.length, cut: els.filter(clipped).map((e) => e.textContent.slice(0, 40)) };
+      }, sel);
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+      try {
+        const five = (await (await fetch(`${gs.url}/api/v1/presets`)).json()).presets.slice(0, 5).map((p) => p.id);
+        await page.evaluate(async (ids) => {
+          await window.glowstack.send('tryon.start', { look: ids[0] });
+          for (const id of ids.slice(1)) await window.glowstack.send('tryon.add', { look: id });
+        }, five);
+        await within(page, 'five waiting, listed in the foot', page.locator('[data-panel="settings"] [data-sends="5"]').waitFor());
+        await within(page, 'the 0% line', page.locator('[data-panel="settings"] [data-dark]').waitFor());
+        const buttons = await inView('[data-panel="settings"] [data-put-on] button, [data-panel="settings"] [data-foot-more] ~ div button');
+        assert.ok(buttons.n >= 2 && buttons.cut.length === 0, `Put on and Discard whole in the panel and the window: ${JSON.stringify(buttons)}`);
+        const foot = await inView('[data-panel="settings"] [data-sends] [data-sends-item], [data-panel="settings"] [data-sends] [data-sends-head]');
+        const whole = await page.locator('[data-panel="settings"] [data-sends][data-sends-whole]').count();
+        assert.equal(whole === 1, foot.cut.length === 0, `the list says it is in view exactly when it is: ${JSON.stringify(foot)}`);
+        const putOns = () => sent.filter((x) => x === 'tryon.put_on').length;
+        const before = putOns();
+        const asks = async (how, press) => {
+          await press();
+          await within(page, `Put on's question, by ${how}`, page.locator('[data-sends-ask] [data-sends="5"]').waitFor());
+          const rows = await inView('[data-sends-ask] [data-sends-item], [data-sends-ask] [data-sends-head]');
+          assert.ok(rows.n === 6 && rows.cut.length === 0, `by ${how}: all five and the head, whole in the question: ${JSON.stringify(rows)}`);
+          assert.equal(putOns(), before, `by ${how}: nothing sent before it is seen`);
+        };
+        if (foot.cut.length > 0) {
+          await asks('the button', () => page.locator('[data-panel="settings"] [data-put-on] button').click());
+          await page.keyboard.press('Escape');
+          await within(page, 'the question closed by Escape, nothing sent', page.locator('[data-sends-ask]').waitFor({ state: 'detached' }));
+          await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+          await asks('Enter', () => page.keyboard.press('Enter'));
+          await page.getByRole('button', { name: 'Cancel' }).click();
+          await within(page, 'the question closed by Cancel', page.locator('[data-sends-ask]').waitFor({ state: 'detached' }));
+          await asks('Ctrl Enter', () => page.keyboard.press('Control+Enter'));
+          assert.equal(putOns(), before, 'nothing sent by any of them');
+          // Only the question's own Put on sends: everything it listed, once.
+          await page.locator('[data-sends-ask]').getByRole('button', { name: 'Put on the house' }).click();
+          await within(page, 'put on from the question', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits'));
+          assert.equal(putOns(), before + 1, 'one Put on, from the question');
+          await page.keyboard.press('Control+z');
+          await within(page, 'one Undo takes back the five', until(async () => !(await layers()).some((l) => five.includes(l.preset)), 'the five off'));
+        } else {
+          await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+        }
+      } finally {
+        await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+        await page.setViewportSize({ width: 1440, height: 900 });
+      }
+      await within(page, 'nothing waiting', page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length));
       assert.equal((await api('dimmer.set', { zone: '', level: 1 })).status, 200, 'the house back at 100%');
 
       // Other hands: another hand's change to the chosen row's look tags its row and takes away neither the choice nor the edit waiting.
@@ -3092,6 +3199,36 @@ describe('the try-on', { concurrency: 16 }, () => {
         const l = await layer(id);
         return l.params.brightness === 0.5 && !l.params.mapping && l.target === 'porch-rail' && !l.lifetime;
       }, 'one Undo takes back the whole visit');
+
+      // S50 (FX2, review 1, M1): a key's step is shown until its own command is answered, so the next key steps from
+      // it; another hand's write inside the run is shown at once, and the next key steps from that. Whose a value is
+      // is the server's to say (a state message's writes), never read from the number: here another hand writes a
+      // value between where the run began and its newest. Every answer is held at the boundary, so nothing of this
+      // read depends on when an answer arrives.
+      await goto(page, `${gs.url}/v2/look/${id}`);
+      await onAdjust(id);
+      const bright = page.getByRole('slider', { name: /^Brightness of/ });
+      assert.equal(await bright.inputValue(), '50');
+      const heldChanges = await commandAnswer(page, 'look.change', { hold: true }, { times: 0 });
+      // The page's clock stopped while the answers are held, so no limit of its own (an answer's 5 s) ends them.
+      try {
+        await paused(page, async () => {
+          await bright.focus();
+          for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+          await within(page, 'the first step at the server, its answer held', heldChanges.arrived);
+          await within(page, "five steps shown, each from the one before, none answered", until(async () => (await bright.inputValue()) === '45', 'the strip at 45'));
+          await within(page, 'the house has the first step only', until(async () => (await layer(id)).params.brightness === 0.49, 'the first step at the server'));
+          await api('PATCH', `/api/v1/layers/${id}`, { params: { brightness: 0.47 } });
+          await within(page, "another hand's 47, inside the run, shown at once", until(async () => (await bright.inputValue()) === '47', 'the strip at 47'));
+          await page.keyboard.press('ArrowLeft');
+          await within(page, 'the next key steps from 47', until(async () => (await bright.inputValue()) === '46', 'the strip at 46'));
+          await within(page, 'the held answers', heldChanges.release());
+        }, { live: true });
+      } finally {
+        heldChanges.stop();
+      }
+      await within(page, 'the newest step at the house', until(async () => (await layer(id)).params.brightness === 0.46, 'the step from 47 is what the house holds'));
+      await within(page, 'shown as the house has it', until(async () => (await bright.inputValue()) === '46', 'the strip at 46'));
 
       // Put mine back names the conflict shown (R2).
       const solid = (await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000' } })).id;
@@ -4488,7 +4625,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const k = JSON.parse(byKey);
       // The grip redrawn where the key put it, before a pointer starts from it.
       await page.waitForFunction((w) => document.querySelector('[data-handle="pin"]')?.getAttribute('aria-valuetext') === w, `At ${k[0].toFixed(1)} m, ${k[1].toFixed(1)} m`);
-      await page.locator('[data-travel-moved="screen"]').waitFor();
+      await within(page, 'the travel said moved on this screen', page.locator('[data-travel-moved="screen"]').waitFor());
       assert.equal(await page.locator('[data-travel-name]').innerText(), 'Moved by hand');
       assert.equal(await page.locator('[data-travel-where]').innerText(), 'This screen only · Put on the house sends it');
       assert.equal(await refusal.count(), 0, 'a change that was done cleared the refusal');
@@ -4592,7 +4729,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await within(page, 'the moved travel said to be this screen only', page.locator('[data-travel-moved="screen"]').waitFor());
       const putMoved = page.waitForResponse((r) => r.url().includes('/do/tryon.put_on'));
       await page.getByRole('button', { name: /^Put on/ }).click();
-      await within(page, 'the Put on of the moved travel answered', (await putMoved).finished());
+      await within(page, 'the Put on of the moved travel answered', putMoved.then((r) => r.finished()));
       await within(page, 'the moved travel said to be on the house', page.locator('[data-travel-moved="plain"]').waitFor());
       assert.equal(await page.locator('[data-travel-where]').innerText(), 'On the house now');
       assert.equal(await page.locator('[data-travel-name]').innerText(), 'Moved by hand');

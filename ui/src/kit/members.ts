@@ -158,6 +158,17 @@ export function useListThings(key: string, top = false): string[] {
   return look ? [`look:${look}/${top ? key : `settings/${key}`}`] : [];
 }
 
+/**
+ * useValueThings is what a setting's value is, as the server's writes name it (setting.ts's things, S50): key's of
+ * the look on the house the subject is; none for a try-on's (an edit's or an item's), whose value is this screen's
+ * own, written only by its commands; and not known (undefined: any other hand's write counts) with no such subject.
+ */
+export function useValueThings(key: string, top = false): string[] | undefined {
+  const at = useSubjectIn(['look', 'edit', 'item']);
+  if (!at) return undefined;
+  return at.kind === 'look' ? [`look:${at.id}/${top ? key : `settings/${key}`}`] : [];
+}
+
 export interface WholeList {
   /** What keys the whole editor (strip and rows): raised when another hand wrote the list. */
   readonly gen: number;

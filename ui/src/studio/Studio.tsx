@@ -36,7 +36,7 @@ import { useUndo } from '../api/client.ts';
 import { overLine } from '../app/tryon.ts';
 import { changing } from './tryEdit.ts';
 import { useMine } from '../api/mine.ts';
-import type { LibraryLook } from '../api/types.gen.ts';
+import type { LibraryLook, TryOn } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { pressUndo } from '../app/UndoButton.tsx';
 import { clearEdits, useEdits } from '../app/edits.ts';
@@ -56,7 +56,7 @@ import { useSite } from '../app/useSite.ts';
 import { HoldChip } from '../kit/HoldChip.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { holdHint } from './keys.ts';
+import { holdHint, putOnReady } from './keys.ts';
 import { litCount, litWords, placeDark } from './lit.ts';
 import { LOOK_DRAG, LooksPanel } from './LooksPanel.tsx';
 import { Panel } from './Panel.tsx';
@@ -77,6 +77,8 @@ import { useClaim } from '../app/claim.ts';
 import { outlineOf } from '../app/WhyPath.tsx';
 import type { RowWork } from './Stack.tsx';
 import { WORDS } from './words.ts';
+import { sendsInView } from './sendsSeen.ts';
+import { SendsAsk } from './SendsAsk.tsx';
 import { afterTakeOff } from './tookOff.ts';
 import { LightCard } from './LightCard.tsx';
 import { Sends } from './Sends.tsx';
@@ -243,6 +245,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const walking = st.walk !== null && st.where === 'house';
   // "Try another look with it" open counts as the panel's sub for Escape: the innermost thing, closed first.
   const context = { waiting: waiting || edits.pending, canPutOn, pending: edits.pending, sub: st.sub !== null || st.adding, chosen: chosenID !== null, walking, place: forPlace !== null };
+  // Put on by a key: everything waiting goes (decision 30), seen first, whole (M2): with no list of it wholly in view,
+  // its question shows the list, and only its own Put on sends.
+  const sendOrAsk = (t: TryOn) => (sendsInView() ? putOn(t, false) : studio.setAskSends(true));
+  // The question closes when nothing waits any more (put on from elsewhere, discarded).
+  useEffect(() => {
+    if (st.askSends && !waiting) studio.setAskSends(false);
+  }, [st.askSends, waiting]);
   const [notDone, setNotDone] = useState(false);
   useEffect(() => setNotDone(false), [waiting, put.kind]);
 
@@ -391,6 +400,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
       if (!gate.ok || !shown) return;
       forget();
       setBarError(null);
+      if (!sendsInView()) {
+        studio.setAskSends(true);
+        return;
+      }
       barPut.current = bar.opening;
       putOn(shown, false);
       return;
@@ -639,7 +652,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
       canvas.dispatchEvent(own);
     },
     putOn: () => {
-      if (shown) putOn(shown, false);
+      if (shown) sendOrAsk(shown);
     },
     // Nothing is done and nothing kept: said only where the key had said it would put on (its cap was showing).
     notNow: () => setNotDone(document.querySelector('[data-put-on] [data-cap="enter"]') !== null),
@@ -854,6 +867,19 @@ export default function Studio({ match, title }: { match: Match; title: string }
         )}
       </div>
       {slot && cmd && createPortal(<BarField bar={bar} model={cmd} onEnter={runBar} />, slot)}
+      {st.askSends && shown && site && (
+        <SendsAsk
+          tryon={shown}
+          site={site}
+          held={putOnReady(context) ? null : (lock ?? (edits.pending ? WORDS.waitForChange : WORDS.waitForIt))}
+          putOnWords={WORDS.putOnHouse}
+          onPutOn={() => {
+            studio.setAskSends(false);
+            putOn(shown, false);
+          }}
+          onCancel={() => studio.setAskSends(false)}
+        />
+      )}
       {model && (
         <Stack
           model={model}

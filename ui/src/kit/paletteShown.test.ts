@@ -22,4 +22,8 @@ test('a palette is named and drawn as a person reads it (S42, S68)', () => {
   assert.equal(paletteShown({ name: '* Random Cycle', wled: 1, stops: party }).name, 'Random colors, changing');
   assert.ok(JSON.stringify(paletteShown({ name: '* Random Cycle', wled: 1, stops: party }).colors) !== JSON.stringify(paletteShown({ name: 'Default', wled: 0, stops: party }).colors), 'not one stand-in strip for all');
   assert.equal(paletteShown({ name: '* Colors Only', wled: 5, stops: party }).name, 'Its colors, in blocks');
+  // S-F5: Default is each pattern's own palette, which the screen is not told: said so, and never drawn as Party.
+  const def = paletteShown({ name: 'Default', wled: 0, stops: party }, look);
+  assert.equal(def.name, "Its pattern's own (not drawn here)");
+  assert.ok(!def.colors.some((c) => JSON.stringify(c) === JSON.stringify([155, 0, 213])), `not another palette's stops: ${JSON.stringify(def.colors)}`);
 });

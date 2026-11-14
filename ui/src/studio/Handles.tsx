@@ -487,7 +487,11 @@ function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: Gri
               complete(next);
             }
       }
-    />
+    >
+      {/* The turn grip says what it does (FX2 review 1, N2): a turning mark, so the head reads as the place to turn the
+          arrow from; the arm is its drawing, not a second grip. */}
+      {kind === 'turn' && <Icon name="retry" size={14} className={styles.turnMark} />}
+    </div>
     </Guarded>
   );
 }

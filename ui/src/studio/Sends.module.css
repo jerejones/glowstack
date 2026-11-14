@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-/* What Put on will send: a head and one line per look, never scrolled and never cut (the foot it sits in does not
-   scroll). A long name wraps. */
+/* What Put on will send: a head and one line per look. A long name wraps. Where the foot is too short for all of it,
+   Put on asks first with it whole (sendsSeen.ts). */
 .sends {
   display: flex;
   flex-direction: column;

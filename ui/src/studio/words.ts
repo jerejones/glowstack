@@ -72,6 +72,8 @@ export const WORDS = {
   whyOf: (name: string) => `Why is ${name} dark?`,
   placeSays: (place: string, words: string) => `${place}: ${words.charAt(0).toLowerCase()}${words.slice(1)}`,
   rowNotWired: 'Its places are not wired yet, so it stays dark.',
+  /** A row whose look shows in part (S-F1): what stops some of its lights, and what that leaves. */
+  rowPartDark: (why: string, known: boolean) => (known ? `${why}, so part of it stays dark.` : `${why}, so what part of it shows is not known.`),
   tookOff: (name: string) => `${name} is off the house.`,
   /** The settings panel. */
   settingsOf: (name: string) => `Settings of ${name}`,
@@ -118,7 +120,7 @@ export const WORDS = {
   newShow: 'New show',
   /** The travel handles on the house (D6). */
   handleStart: 'Where the path starts',
-  handleTurn: 'Which way it sweeps',
+  handleTurn: 'Which way it sweeps: drag its head around to turn it',
   handlePin: 'Where it spreads from',
   /** A handle off the picture: its marker at the edge (S49). */
   offPicture: (handle: string) => `${handle}: off the picture. Show it`,
@@ -136,6 +138,8 @@ export const WORDS = {
   travels: 'Travels',
   /** A travel moved by hand (an inline mapping), said once (S40); where it is, under it (S2). */
   /** What Put on sends, beside it (S5, S7; studio/sends.ts). */
+  /** Put on's question when its list is not wholly in view (M2). */
+  sendsAskTitle: 'Put all of this on the house?',
   sends: {
     head: (n: number) => (n === 1 ? 'Put on sends this:' : `Put on sends these ${n}:`),
     change: (name: string, place: string) => `Change ${name} on ${place}`,

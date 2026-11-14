@@ -205,9 +205,13 @@ test('what a column puts out, how strongly a swatch is drawn, and what Dimmers s
 // S1: a row whose look does not show carries its reason and "Why?", chosen or not; a covered look's is the stack's.
 test('a row says why its look does not show (S1)', async () => {
   const { whyLine } = await import('./stack.ts');
-  const w = { notShowing: (t: string) => `Not showing: ${t}`, notWired: 'Its places are not wired yet' };
-  const ns = (step: string, cause: string, text = 'x') => ({ showing: 'none', not_showing: { step, cause, text } }) as never;
-  assert.equal(whyLine({ showing: 'all', not_showing: null } as never, w), null);
+  const w = { notShowing: (t: string) => `Not showing: ${t}`, notWired: 'Its places are not wired yet', partDark: (t: string, known: boolean) => `${t}: part ${known ? 'dark' : 'unknown'}` };
+  const ns = (step: string, cause: string, text = 'x') => ({ showing: 'none', not_showing: { step, cause, text }, cant_light: null }) as never;
+  // A look that shows in part, some of its lights unable to light (S-F1): its line from cant_light.
+  const part = (step: string, text: string) => ({ showing: 'part', not_showing: null, cant_light: { step, cause: 'not_answering', text } }) as never;
+  assert.deepEqual(whyLine(part('strips', 'A controller is not answering'), w), { words: 'A controller is not answering: part dark', tone: 'warn' });
+  assert.deepEqual(whyLine(part('controllers', 'Not known yet'), w), { words: 'Not known yet: part unknown', tone: 'warn' });
+  assert.equal(whyLine({ showing: 'all', not_showing: null, cant_light: null } as never, w), null);
   assert.deepEqual(whyLine(ns('dimmers', 'zero', 'Shed is at 0%'), w), { words: 'Not showing: Shed is at 0%', tone: 'warn' });
   assert.deepEqual(whyLine(ns('strips', 'not_wired'), w), { words: 'Its places are not wired yet', tone: 'plain' });
   assert.equal(whyLine(ns('look', 'covered'), w), null);

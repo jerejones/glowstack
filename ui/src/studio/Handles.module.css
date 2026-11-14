@@ -118,10 +118,17 @@
   background: var(--screen);
 }
 
+/* The turn grip's mark is its turning arrow (N2), not a ring. */
 .turn::after {
-  inset: 8px;
-  background: transparent;
-  border: 2px solid var(--screen);
+  content: none;
+}
+
+.turnMark {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  color: var(--screen);
+  pointer-events: none;
 }
 
 .grip:hover {

@@ -55,7 +55,7 @@ import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import { abandonEverywhere } from '../kit/press.ts';
-import { useKeepFocus, useListThings, useWholeList } from '../kit/members.ts';
+import { useKeepFocus, useListThings, useValueThings, useWholeList } from '../kit/members.ts';
 import { endAdapter, type EndView } from './barEnd.ts';
 import { type Lookup, type PlaceSet } from './placeSet.ts';
 import { endSet, moved, startOf, stepEnd, stops, type End, type MenuItem, type RowMenu } from './row.ts';
@@ -402,12 +402,13 @@ function ChosenTools({ work, buttonRef, lockLine }: { work: RowWork; buttonRef: 
   const onLine = work.onLine;
   const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
   const send = useEditSender(line);
+  const brightnessThings = useValueThings('brightness');
   return (
     <div className={styles.tools} data-row-tools>
       {/* The lock's reason, drawn here (the panel may be hidden): the strip and the handles are described by it (K2b, item 8). */}
       <Reasoned reason={work.disabled} block lineId={lockLine}>
         {() => (
-      <SettingValue server={work.percent} send={(v: number, phase: Phase) => send({ brightness: v / 100 }, phase)} inert={work.disabled !== null}>
+      <SettingValue server={work.percent} send={(v: number, phase: Phase) => send({ brightness: v / 100 }, phase)} inert={work.disabled !== null} things={brightnessThings}>
         {(h) => <BrightnessStrip label={WORDS.brightnessOf(work.name)} value={h.value} noNumber changesLights disabled={work.disabled} reasonElsewhere setting={h} />}
       </SettingValue>
         )}
@@ -719,20 +720,29 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const b = body.current;
     const row = target ? b?.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(target)}"]`) : null;
     if (!b || !row) return;
-    // Brought in whole at the top of the rows, so no row above it is left cut under the place names (S33).
+    // Brought in whole, so no row is left cut under the place names (S33).
     const top = row.offsetTop - b.offsetTop;
     // Only when it is not wholly in view: a row already in view stays where it is, and so do the rows around it (S19:
-    // staging an edit scrolled the other looks out of sight). Brought in, it comes to the top of the rows.
+    // staging an edit scrolled the other looks out of sight). Brought in, it comes only as far as it must.
     const seen = top >= b.scrollTop - 1 && top + row.offsetHeight <= b.scrollTop + b.clientHeight + 1;
     if (!seen) {
+      // Only as far as needed (FX2 review 1, S-F3): above the view, its top to the top; below it, its bottom to the
+      // bottom, then on to the next row's top, so no row is left cut under the names (S33) and the rows that were in
+      // view stay as many as can.
+      let to = top;
+      if (top > b.scrollTop) {
+        to = top + row.offsetHeight - b.clientHeight;
+        const lines = [...b.querySelectorAll<HTMLElement>('[data-row-line]')].map((l) => l.offsetTop - b.offsetTop);
+        to = Math.min(top, lines.find((t) => t >= to - 1) ?? top);
+      }
       // Near the end the rows cannot scroll that far: they take the room they need under the last row (the chosen
       // place's band goes on through it), so no row above is left cut under the names.
       const max = b.scrollHeight - tailRef.current - b.clientHeight;
-      const need = Math.max(0, top - max);
+      const need = Math.max(0, to - max);
       tailRef.current = need;
       setTail(need);
       (b.firstElementChild as HTMLElement | null)?.style.setProperty('--tail', `${need}px`); // this frame; the state keeps it
-      b.scrollTop = top;
+      b.scrollTop = to;
     }
     brought.current = target ? { key: target, at: b.scrollTop } : null;
     const r = rows.find((x) => x.key === target);
@@ -745,6 +755,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     });
     if (!shows && on[0] !== undefined) reveal(on[0]);
   };
+  // A dark result cell's click: the light path of the place the cell shows, as drawn.
+  const whyOfCell = useCallback((e: { currentTarget: Element }) => {
+    const p = e.currentTarget.getAttribute('data-result');
+    if (p) onWhy(p);
+  }, [onWhy]);
   // Published at the commit, never written in a render (decision 34): the resize observer brings with this commit's rows.
   useLayoutEffect(() => {
     bringRef.current = bring;
@@ -908,7 +923,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                           {/* Its look does not show, some or all: why, a press away, chosen or not (S1). */}
                           {(() => {
                             const l = r.section === 'house' && r.id ? houseLook.get(r.id) : undefined;
-                            const why = l ? whyLine(l, { notShowing: ROOT.notShowing, notWired: WORDS.rowNotWired }) : null;
+                            const why = l ? whyLine(l, { notShowing: ROOT.notShowing, notWired: WORDS.rowNotWired, partDark: WORDS.rowPartDark }) : null;
                             return why && l ? (
                               <p className={cx(text.m, styles.rowWhy, why.tone === 'warn' && styles.rowWhyWarn)} data-row-why={r.key}>
                                 <span>{why.words}</span>{' '}
@@ -1010,7 +1025,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                     data-band={placeCols.includes(ci) ? ci : undefined}
                     onPointerEnter={() => hover(ci)}
                     // A place dark here, hatched or at 0%, opens its light path (S1); the keyboard's way is the place's line.
-                    onClick={cell.mark === 'hatched' || (cell.mark !== 'empty' && out <= 0) ? () => cols[ci] && onWhy(cols[ci].place) : undefined}
+                    // The place is the cell's as drawn (its data-result, committed with it), read at the click, never a
+                    // render's closure (S-F4); onWhy is the committed record's (Studio's acts).
+                    onClick={cell.mark === 'hatched' || (cell.mark !== 'empty' && out <= 0) ? whyOfCell : undefined}
                     title={cell.mark === 'hatched' || (cell.mark !== 'empty' && out <= 0) ? WORDS.whyDark : undefined}
                     data-result={cols[ci]?.place}
                     data-shows={cell.row ?? ''}

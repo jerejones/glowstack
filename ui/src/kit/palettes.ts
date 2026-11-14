@@ -23,7 +23,8 @@ const RANDOM_HUES: RGB[] = [[255, 42, 31], [255, 225, 79], [61, 220, 90], [42, 8
 /**
  * paletteShown is a palette as a person reads it (S42, S68): WLED's palettes 1 to 5 take the look's own colors, so
  * their names lose WLED's "* " and say so, and their swatches are drawn from the look's colors (lookColors: its
- * first, second and third), never one stand-in strip for all; every other palette is its name and its stops.
+ * first, second and third), never one stand-in strip for all; Default (0), each pattern's own, says it is not drawn
+ * here; every other palette is its name and its stops.
  */
 export function paletteShown(p: Pick<Palette, 'name' | 'stops' | 'wled'>, lookColors: readonly RGB[] = []): { name: string; colors: RGB[] } {
   const c = (i: number) => lookColors[i] ?? lookColors[0] ?? null;
@@ -31,6 +32,10 @@ export function paletteShown(p: Pick<Palette, 'name' | 'stops' | 'wled'>, lookCo
   // Without the look's colors to read, a plain warm swatch: never another palette's strip standing in.
   const own = (colors: RGB[]) => (colors.length ? colors : [WARM]);
   switch (p.wled) {
+    case 0:
+      // Default is each pattern's own palette (WLED's), which the server does not say (S-F5): named for what it is and
+      // drawn plain, never another palette's stops standing in for colors not known here.
+      return { name: "Its pattern's own (not drawn here)", colors: [WARM] };
     case 1:
       return { name: 'Random colors, changing', colors: RANDOM_HUES };
     case 2:
