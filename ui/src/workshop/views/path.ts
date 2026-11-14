@@ -295,6 +295,14 @@ export function oneIs(pv: PathView): string {
 }
 
 /**
+ * noneShowsFrom is whether none of a path shows from one side (FX3a, WS28): every piece's middle is behind the house
+ * there. Only with a second picture to tell behind from in front (hasOther); a path with no pieces shows nothing to say.
+ */
+export function noneShowsFrom<P>(mids: readonly P[], hasOther: boolean, behind: (p: P) => boolean): boolean {
+  return hasOther && mids.length > 0 && mids.every(behind);
+}
+
+/**
  * twoLengths names the two lengths a path has, each for what it is (FX3a, WS27): the path's own (Travel's figure: its
  * end, or one lap) and the strip it reaches (Stretch's: every strip it reaches, end to end), with why they differ.
  */

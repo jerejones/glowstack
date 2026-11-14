@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { PathView, Site } from '../../api/types.gen.ts';
 import {
-  cardFirst, keepApart, twoLengths, marks, mostSqueezed, mostStretched, OFF, oneIs, paintLevels, paintSteps, pathMeters, pathOf, ramp, rangeWords, scaleWords, stepMeters, stretchRange, stretchRows, times, TOP,
+  cardFirst, keepApart, twoLengths, noneShowsFrom, marks, mostSqueezed, mostStretched, OFF, oneIs, paintLevels, paintSteps, pathMeters, pathOf, ramp, rangeWords, scaleWords, stepMeters, stretchRange, stretchRows, times, TOP,
   type RGB,
 } from './path.ts';
 
@@ -116,4 +116,12 @@ test('FX3a, WS27 and WS51: the path\'s length and the strip it reaches are named
   });
   assert.match(twoLengths({ laps: true, lap: 26, to: 26, length: 40 }).line, /^The path is 85\.3 ft long a lap, as Travel says/);
   assert.match(oneIs(pv()), /^At ×1, one foot of the pattern is one foot on the house\./);
+});
+
+test('FX3a, WS28: a side says none of the path shows only when every piece is behind the house there (and then draws nothing of it)', () => {
+  const behind = (z: number) => z < 0;
+  assert.equal(noneShowsFrom([-1, -2], true, behind), true);
+  assert.equal(noneShowsFrom([-1, 2], true, behind), false, 'one piece in front: the path shows');
+  assert.equal(noneShowsFrom([-1, -2], false, behind), false, 'no other picture to tell behind by');
+  assert.equal(noneShowsFrom([], true, behind), false, 'no pieces: nothing to say');
 });

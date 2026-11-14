@@ -27,7 +27,7 @@ import type { CardLead } from './wiring.ts';
 import { stripName } from './wiring.ts';
 import {
   decode, HOW, keepApart, ramp, TOP, marks, mostSqueezed, mostStretched, oneIs, paintLevels, paintSteps, pathMeters, rangeWords, runsWords, scaleWords, STEP_WORDS, stepMeters,
-  stretchRows, travelRows, twoLengths, type RGB,
+  stretchRows, travelRows, twoLengths, noneShowsFrom, type RGB,
 } from './path.ts';
 import { cornerCount, cornerPips, cornersOf, measuredCounts, measuredInk, measuredTitle, straightLine } from './measured.ts';
 import { inNoPlace, placeLabels, zoneColors, zonesOf, type Shape } from './places.ts';
@@ -420,7 +420,10 @@ function TravelMarks({ pv, a }: { pv: PathView; a: OverlayArgs }) {
   const behind = (p: { x: number; y: number; z: number }) => !!a.nearer && !a.nearer(v(p));
   const back = ms.map((m) => behind(m.at));
   const boxes = ms.map((m, i) => ({ x: at[i]!.x - pillWidth(m.text) / 2, y: at[i]!.y - PILL_H - 8, w: pillWidth(m.text), h: PILL_H, order: (back[i] ? 1000 : 0) + (m.kind === 'start' ? -1 : i) }));
-  const noneShows = !!a.nearer && pieces.length > 0 && pieces.every((p) => behind(p.mid));
+  // One function decides both (FX3a, WS28): when none of the path shows from this side, the side says so and draws
+  // no start, end, distance or arrow.
+  const noneShows = noneShowsFrom(pieces.map((p) => p.mid), !!a.nearer, behind);
+  if (noneShows) return <p className={cx(text.m, styles.noneShows)} data-none-shows>None of this path shows from the {a.side ?? 'this side'}: it is behind the house here.</p>;
   const keep = keepApart(boxes);
   const start = pv.start && !a.noWords ? a.project([v(pv.start)])[0]! : null;
   const lap = pv.lap_line && pv.lap_line.length === 2 ? a.project(pv.lap_line.map(v)) : null;
@@ -450,7 +453,6 @@ function TravelMarks({ pv, a }: { pv: PathView; a: OverlayArgs }) {
         )}
       </svg>
       {ms.map((m, i) => (keep[i] && at[i]!.visible ? <Pill key={i} x={at[i]!.x} y={at[i]!.y - PILL_H / 2 - 10} kind={m.kind} behind={back[i]!}>{m.text}</Pill> : null))}
-      {noneShows && <p className={cx(text.m, styles.noneShows)} data-none-shows>None of this path shows from the {a.side ?? 'this side'}: it is behind the house here.</p>}
     </>
   );
 }
