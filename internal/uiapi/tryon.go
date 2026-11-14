@@ -30,10 +30,12 @@ import (
 // change.
 //
 // A try-on is an immutable value (tryState), replaced whole. A command
-// builds the next value, checking every look in it, inside the house
-// transaction, and stages it with House.Also: it is put in place at the
-// commit, after the deadline is checked with the house's locks held, or
-// not at all (decision F5a.11). So a refused or late command leaves the
+// builds the next value, checking every look in it, and stages it
+// (run.also): it is put in place at the commit, after the deadline is
+// checked, or not at all (decision F5a.11). Every try-on command but
+// tryon.put_on is private (E-private): it runs under its session's lock on
+// one reading of the house, and holds none of the house's locks; a put on
+// runs in the house transaction and syncs the try-on with the house there. So a refused or late command leaves the
 // try-on exactly as it was, and a reader (the hub, the frames) always
 // reads a whole, unchanging value without a lock.
 

@@ -35,9 +35,10 @@ import (
 //
 // The session's editing (drafts and the editor's one undo list, across
 // every show) is an immutable value, replaced whole, as a try-on is: a
-// command builds the next one inside the house transaction, with every
-// check made, and stages it with House.Also, so it is put in place at the
-// commit, after the deadline is checked, or not at all. The house is
+// command builds the next one, with every check made, and stages it
+// (run.also), so it is put in place at the commit, after the deadline is
+// checked, or not at all. The show commands are private (E-private): they
+// run under their session's lock, not the house's. The house is
 // never changed, and no show command but show.save and show.put_on is a
 // step of the screen's own undo.
 //
@@ -336,13 +337,9 @@ func (x *run) changeDraft(d *drafting, spec config.Show, cues, acts []string, un
 // stageEditing puts ed in place as the session's editing at the command's
 // commit, with the session's rehearsal built for it now, so the commit
 // only swaps finished values in (WP19b review 1, S3). A change of a speed
-// is anchored at the moment the command is made. The build is still the
-// handler's work, inside App.Change with the house's locks held (about
-// 2.5 ms on the 30-act show, BenchmarkReview2MeasuredSlotHold), and the
-// house's engine's caches it shares with a rehearsal's reader
-// (Engine.copyMu, inlineMu, placeMu) can make it wait for one build of
-// theirs; taking it out of the transaction is package E-private's
-// (docs/architecture.md, E9a.2).
+// is anchored at the moment the command is made. A show command is
+// private (E-private): it holds none of the house's locks while it builds,
+// and builds with the private engine (privEngine).
 func (x *run) stageEditing(ed *editing) {
 	s := x.s
 	r, next := x.u.slotFor(s, ed, x.renamed)

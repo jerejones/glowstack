@@ -52,8 +52,8 @@ type rehearsal struct {
 
 	// state is what the layer was built from and the layer, a finished
 	// value swapped whole: the slot has no lock that anyone waits on
-	// (WP19b review 1, S3; the house engine's own caches are another
-	// matter, E9a.2).
+	// (WP19b review 1, S3), and it is built with the private engine
+	// (E-private).
 	state atomic.Pointer[slotState]
 }
 
