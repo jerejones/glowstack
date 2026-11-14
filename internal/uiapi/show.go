@@ -85,8 +85,8 @@ type editStep struct {
 type draftState struct {
 	key     string // a saved show's id, or newShow
 	version uint64
-	// base is the library's version of the show (effects.ShowVersion)
-	// when the draft was made or last saved here, "" for a new show;
+	// base is the library's revision of the show (revision) when the
+	// draft was made or last saved here, "" for a new show;
 	// source is "config", "saved" or "new".
 	base, source string
 	spec         config.Show // the show as drafted; its ID is effectID(key)
@@ -222,7 +222,7 @@ func showLayer(cp *stack.ShowCopy, target string) stack.Layer {
 // a copy, with the keys the shows topic publishes it with.
 func fromLibrary(cfg *config.Config, all map[string]config.Show, key string) *draftState {
 	s := all[key]
-	st := &draftState{key: key, version: draftSerials.Add(1), base: effects.ShowVersion(all, key), source: "config", spec: cloneShow(s)}
+	st := &draftState{key: key, version: draftSerials.Add(1), base: revision(all, key), source: "config", spec: cloneShow(s)}
 	if _, mine := cfg.ConfigShow(key); !mine {
 		st.source = "saved"
 	}
@@ -282,7 +282,7 @@ func (x *run) draftFor(key, base string) (*drafting, *CommandReply, *ErrorDetail
 		switch base {
 		case "":
 			return nil, nil, &ErrorDetail{Code: "bad_request", Text: "Say which version of the show this is for (base), as the screen showed it."}
-		case effects.ShowVersion(all, key):
+		case revision(all, key):
 		default:
 			return nil, nil, &errDraftChanged
 		}
@@ -1042,7 +1042,7 @@ func showDiscard(x *run, a any) (CommandReply, *ErrorDetail) {
 	if st == nil {
 		shown := newShow
 		if c.Show != newShow {
-			shown = effects.ShowVersion(showsByID(x.u.app.Current().Config.ShowsInEffect()), c.Show)
+			shown = revision(showsByID(x.u.app.Current().Config.ShowsInEffect()), c.Show)
 		}
 		if c.Expect != shown {
 			return CommandReply{}, &errDraftChanged
@@ -1057,6 +1057,21 @@ func showDiscard(x *run, a any) (CommandReply, *ErrorDetail) {
 	name := showName(withID(st.spec, c.Show))
 	x.stageEditing(ed.with(c.Show, nil, &editStep{show: c.Show, before: st, text: "Bring back the changes to " + name}))
 	return CommandReply{IDs: []string{}, Item: c.Show, Text: "Threw away the changes to " + name}, nil
+}
+
+// revision names saved show key's document as the library has it in lib:
+// everything a person can edit and that is written to the file (its name,
+// settings, acts and cues), and nothing of the shows inside it; "" for
+// none. It is what a first change's base, a draft's base, Moved and a
+// save's check compare (WP19b review 1, M1). What is drawn and put on is
+// named by the closure's version (effects.ShowVersion), which leaves the
+// acts out, since they draw nothing.
+func revision(lib map[string]config.Show, key string) string {
+	s, ok := lib[key]
+	if !ok || key == newShow {
+		return ""
+	}
+	return showHash(withID(s, key))[:24]
 }
 
 // showsByID is shows by id.

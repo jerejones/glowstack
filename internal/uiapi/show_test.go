@@ -40,7 +40,7 @@ func (sc *screen) shownOf(key string) string {
 	if key == newShow {
 		return newShow
 	}
-	return effects.ShowVersion(showsByID(sc.r.a.Current().Config.ShowsInEffect()), key)
+	return revision(showsByID(sc.r.a.Current().Config.ShowsInEffect()), key)
 }
 
 // of is a change's fields for show key as a press on the screen carries
@@ -80,11 +80,7 @@ func (sc *screen) saving(key, name string) map[string]any {
 			k = newShow
 		}
 		if st := ed.drafts[k]; (st != nil && unsaved(lib, st)) || (k == key && name != "") {
-			saved := ""
-			if _, ok := lib[k]; ok {
-				saved = effects.ShowVersion(lib, k)
-			}
-			expect = append(expect, map[string]any{"show": k, "version": sc.shownOf(k), "saved": saved})
+			expect = append(expect, map[string]any{"show": k, "version": sc.shownOf(k), "saved": revision(lib, k)})
 		}
 	}
 	out := map[string]any{"show": key, "expect": expect}

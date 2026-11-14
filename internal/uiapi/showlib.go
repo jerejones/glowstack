@@ -241,7 +241,7 @@ func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 		if st != nil {
 			version, specs[i] = draftVersion(st), cloneShow(st.spec)
 		} else {
-			version, specs[i] = effects.ShowVersion(lib, key), cloneShow(lib[key])
+			version, specs[i] = revision(lib, key), cloneShow(lib[key])
 		}
 		if !ok || e.Version != version {
 			return CommandReply{}, &errShowsSaveChanged
@@ -279,11 +279,7 @@ func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 	check := func(cur *config.Config) *ErrorDetail {
 		now := showsByID(cur.ShowsInEffect())
 		for _, key := range keys {
-			got := ""
-			if _, ok := now[key]; ok && key != newShow {
-				got = effects.ShowVersion(now, key)
-			}
-			if shown[key].Saved != got {
+			if shown[key].Saved != revision(now, key) {
 				return &errShowsSaveChanged
 			}
 		}
@@ -304,7 +300,7 @@ func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 				continue
 			}
 			saved := *st
-			saved.key, saved.version, saved.base, saved.source = id, draftSerials.Add(1), effects.ShowVersion(lib, id), "saved"
+			saved.key, saved.version, saved.base, saved.source = id, draftSerials.Add(1), revision(lib, id), "saved"
 			saved.spec = cloneShow(specs[i])
 			saved.spec.ID = id
 			if _, ok := u.app.Current().Config.ConfigShow(id); ok {

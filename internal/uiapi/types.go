@@ -2440,14 +2440,14 @@ type ShowsTopic struct {
 type ShowView struct {
 	// Show is the show's id, or "new" for this screen's new show.
 	Show string `json:"show"`
-	// Version names what the screen is shown: a draft's changes with every
-	// change, a saved show (with no draft here) as the library has it. A
-	// first change names it (base), as do show.discard and show.save
-	// (decision 19).
+	// Version names what the screen is shown of the show's document: a
+	// draft's, which changes with every change, or a saved show's (with no
+	// draft here) as the library has it (Saved.Revision). A first change
+	// names it (base), as do show.discard and show.save (decision 19).
 	Version string `json:"version"`
 	// Draft says this is this screen's draft. Base is the library's
-	// version of the show the draft was made from or last saved as ("" for
-	// a new show).
+	// revision of the show (Saved.Revision) the draft was made from or
+	// last saved as ("" for a new show).
 	Draft bool   `json:"draft"`
 	Base  string `json:"base"`
 	// Source is the saved show's ("config" or "saved"), or "new".
@@ -2489,12 +2489,16 @@ type ShowView struct {
 	In       []string `json:"in"`
 }
 
-// ShowSavedInfo is the show in the library, as it has it now: what
-// show.put_on would put on (Version, which it names) and what show.save
-// names as the version shown (ShowSaveShown.Saved).
+// ShowSavedInfo is the show in the library, as it has it now. Version
+// names what it draws, with every show inside it (the closure; acts left
+// out): what show.put_on would put on, and names (expect). Revision names
+// its document, everything a person edits and that is kept (name,
+// settings, acts, cues), not the shows inside it: what show.save names as
+// the version shown (ShowSaveShown.Saved), and what Moved compares.
 type ShowSavedInfo struct {
-	Version string `json:"version"`
-	Name    string `json:"name"`
+	Version  string `json:"version"`
+	Revision string `json:"revision"`
+	Name     string `json:"name"`
 }
 
 // ShowDraftProblem is why a show can't be drawn as it is.
@@ -2725,8 +2729,9 @@ type ShowSave struct {
 }
 
 // ShowSaveShown is one show a save keeps, as the screen showed it: its
-// draft's version (ShowView.Version) and the library's version of it
-// (ShowView.Saved.Version; "" for a new show or one that is gone).
+// draft's version (ShowView.Version) and the library's revision of its
+// document (ShowView.Saved.Revision; "" for a new show or one that is
+// gone), compared under the write's lock.
 type ShowSaveShown struct {
 	Show    string `json:"show"`
 	Version string `json:"version"`

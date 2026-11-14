@@ -621,3 +621,24 @@ func TestReviewerNestedSavedVersion(t *testing.T) {
 	b.do("show.delete", "", map[string]any{"show": outer}).must(t)
 	a.do("show.put_on", "", map[string]any{"show": outer, "expect": after.Saved.Version}).refused(t, "not_found")
 }
+
+// WP19b review 1, M1, the reload's case: an act added to a saved show by
+// hand and reloaded moves the draft made from it (its document's revision
+// changed), and a save naming the revision shown before is refused.
+func TestD32AnActOnlyReloadMovesTheDraft(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	a := r.screen("A")
+	a.do("show.set", "", a.of("evening", map[string]any{"speed": 2.0})).must(t)
+	a.do("show.save", "", a.saving("evening", "")).must(t)
+	a.do("show.set", "", a.of("evening", map[string]any{"speed": 3.0})).must(t)
+	save := a.saving("evening", "")
+	handEditShows(t, r, func(f *config.ShowsFile) {
+		f.Shows[0].Acts = append(f.Shows[0].Acts, config.ShowAct{Name: "By hand"})
+	})
+	v := r.a.Current()
+	if view := r.uiOf().showView(v, showsByID(v.Config.ShowsInEffect()), a.sess().editingOf(), "evening", a.draft("evening")); !view.Moved {
+		t.Fatal("an act added by hand doesn't move the draft")
+	}
+	a.do("show.save", "", save).refused(t, "changed")
+}

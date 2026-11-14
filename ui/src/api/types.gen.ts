@@ -1432,6 +1432,7 @@ export interface ShowViewCue {
 
 export interface ShowSavedInfo {
   version: string;
+  revision: string;
   name: string;
 }
 

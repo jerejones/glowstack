@@ -424,15 +424,15 @@ func (u *ui) showView(v app.View, lib map[string]config.Show, ed *editing, key s
 		case !inLib:
 			out.Gone = true
 		case st == nil:
-			out.Version, out.Source = effects.ShowVersion(lib, key), "saved"
+			out.Version, out.Source = revision(lib, key), "saved"
 			if _, mine := v.Config.ConfigShow(key); mine {
 				out.Source = "config"
 			}
 		}
 		if inLib {
-			ver := effects.ShowVersion(lib, key)
-			out.Saved = &ShowSavedInfo{Version: ver, Name: showName(saved)}
-			out.Moved = st != nil && ver != st.base
+			rev := revision(lib, key)
+			out.Saved = &ShowSavedInfo{Version: effects.ShowVersion(lib, key), Revision: rev, Name: showName(saved)}
+			out.Moved = st != nil && rev != st.base
 		}
 	} else if st == nil {
 		out.Version, spec = newShow, config.Show{Name: "New show"}
