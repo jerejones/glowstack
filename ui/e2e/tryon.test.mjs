@@ -4512,6 +4512,15 @@ describe('the try-on', { concurrency: 16 }, () => {
       // very end and played there, it is at its end at once (nothing waits on the clock).
       {
         const len = (await view('almanac')).length;
+        // FX4, T7: the rows scrolled a little, a click on the ruler and the playhead's keys leave them where they are.
+        const rowsAt = () => page.evaluate(() => document.querySelector('[data-scroller]').scrollTop);
+        await page.evaluate(() => { document.querySelector('[data-scroller]').scrollTop = 30; });
+        const top = await rowsAt();
+        assert.ok(top > 0, 'the rows can scroll');
+        const rb = await page.locator('[data-ruler]').boundingBox();
+        await page.mouse.click(rb.x + rb.width / 3, rb.y + rb.height / 2);
+        assert.equal(await rowsAt(), top, 'a click on the ruler does not scroll the rows');
+        assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-playhead')), true, 'and the keyboard is on the playhead');
         await page.locator('[data-playhead]').focus();
         // Each step from where the last one landed: a press reads the moment the page has, so it waits for the answer.
         for (let i = 0; i <= Math.ceil(len / 10); i++) {
@@ -4521,6 +4530,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           await within(page, `a step on from ${was}`, page.waitForFunction((w) => window.glowstack.mine()?.rehearsal?.clock.at !== w, was, { timeout: 0 }));
         }
         assert.ok((await rehearsal()).clock.at >= len - 1e-6, 'sought to the end');
+        assert.equal(await rowsAt(), top, 'the playhead\'s keys do not scroll the rows (T7)');
         await page.keyboard.press('Space');
         await within(page, 'playing, held at its end', page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.playing === true, null, { timeout: 0 }));
         const playBtn = page.locator('[data-transport]').getByRole('button', { name: 'Play', exact: true });
@@ -4531,8 +4541,23 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.deepEqual([names(from), sent.at(-1).body.at, sent.at(-1).body.play], [['rehearse'], 0, true], 'Play at the end starts the show again');
         await page.keyboard.press('Space');
         await within(page, 'paused again', page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.playing === false, null, { timeout: 0 }));
-        // What the playhead's steps brought into view, put back for the reads below.
-        await page.evaluate(() => { for (const el of document.querySelectorAll('[data-timeline], [data-timeline] *')) if (el.scrollLeft || el.scrollTop) { el.scrollLeft = 0; el.scrollTop = 0; } });
+        await page.evaluate(() => { const sc = document.querySelector('[data-scroller]'); sc.scrollTop = 0; sc.scrollLeft = 0; });
+      }
+      // FX4, T33: zooming keeps the chosen cue where it was on the screen, in and back out.
+      {
+        const c = page.locator('[data-show-part=cue]').nth(12);
+        await c.click();
+        const xOf = async () => (await page.locator(`[data-cue-box="${await c.getAttribute('data-cue')}"]`).boundingBox()).x;
+        const x0 = await xOf();
+        const pps0 = await page.locator('[data-timeline]').getAttribute('data-pps');
+        await page.getByRole('button', { name: 'Zoom the timeline in' }).click();
+        await within(page, 'zoomed in', page.waitForFunction((p) => document.querySelector('[data-timeline]')?.getAttribute('data-pps') !== p, pps0, { timeout: 0 }));
+        assert.ok(Math.abs((await xOf()) - x0) <= 2, `the chosen cue where it was, zoomed in: ${x0} then ${await xOf()}`);
+        await page.getByRole('button', { name: 'Zoom the timeline out' }).click();
+        await within(page, 'zoomed out again', page.waitForFunction((p) => document.querySelector('[data-timeline]')?.getAttribute('data-pps') === p, pps0, { timeout: 0 }));
+        assert.ok(Math.abs((await xOf()) - x0) <= 2, `and zoomed out again: ${x0} then ${await xOf()}`);
+        await page.keyboard.press('Escape');
+        await page.evaluate(() => { const sc = document.querySelector('[data-scroller]'); sc.scrollTop = 0; sc.scrollLeft = 0; });
       }
 
       // A drag as the first change: one command, naming the show and the base shown, and it makes the draft.

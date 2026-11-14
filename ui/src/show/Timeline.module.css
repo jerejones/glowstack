@@ -341,19 +341,33 @@
   background: var(--screen);
 }
 
+/* The playhead's knob in the ruler: the keyboard's slider (FX4, T7), 24 px to point at, its mark drawn inside. Brought
+   into view sideways it clears the row names, which stay at the left. */
 .knob {
   position: absolute;
   z-index: 1;
-  top: 6px;
-  left: calc(var(--at, 0px) - 8px);
-  pointer-events: none;
+  top: 2px;
+  left: calc(var(--at, 0px) - 12px);
+  width: 24px;
+  height: 22px;
+  scroll-margin-left: calc(var(--names) + var(--space-16));
+  scroll-margin-right: var(--space-16);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.knob::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 4px;
   width: 16px;
   height: 14px;
   background: var(--screen);
   clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 
-.playhead:focus-visible {
+.knob:focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }

@@ -489,6 +489,54 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
     return () => cancelAnimationFrame(raf);
   }, [pps, timeNow, playing, scrubbing, held]);
 
+  // Zooming keeps the chosen cue, else the playhead, where it was on the screen (FX4, T33): the moment under it is
+  // kept at the same distance from the timeline's left edge as the scale changes.
+  const zoomRef = useRef({ pps, at: 0 });
+  const chosenAt = chosen?.kind === 'cue' ? (lay.cues.find((c) => c.key === chosen.key)?.x ?? null) : null;
+  useLayoutEffect(() => {
+    const sc = scroller.current;
+    const was = zoomRef.current;
+    if (sc && was.pps !== pps && was.pps > 0) {
+      const t = chosenAt !== null ? chosenAt / pps : timeNow();
+      const onScreen = t * was.pps - was.at;
+      sc.scrollLeft = Math.max(0, t * pps - onScreen);
+    }
+    zoomRef.current = { pps, at: sc?.scrollLeft ?? 0 };
+  }, [pps, chosenAt, timeNow]);
+  useEffect(() => {
+    const sc = scroller.current;
+    if (!sc) return;
+    const keep = () => {
+      zoomRef.current = { ...zoomRef.current, at: sc.scrollLeft };
+    };
+    sc.addEventListener('scroll', keep, { passive: true });
+    return () => sc.removeEventListener('scroll', keep);
+  }, []);
+  // A cue just added or moved (the chosen one, where it now is) is brought into view, clear of the ruler at the top and
+  // the row names at the left, which stay over the rows (T33). Nothing moves when it is in view already.
+  const chosenBox = chosen?.kind === 'cue' ? (lay.cues.find((c) => c.key === chosen.key) ?? null) : null;
+  const boxKey = chosenBox ? `${chosenBox.key}:${chosenBox.x}:${chosenBox.y}:${chosenBox.w}` : '';
+  useLayoutEffect(() => {
+    const sc = scroller.current;
+    if (!sc || !chosenBox) return;
+    const headH = head.current?.offsetHeight ?? 0;
+    const left = sc.scrollLeft;
+    const top = sc.scrollTop;
+    const x0 = chosenBox.x;
+    const x1 = chosenBox.x + Math.min(chosenBox.w, sc.clientWidth - NAMES_W - 32);
+    if (x0 < left + 16) sc.scrollLeft = Math.max(0, x0 - 16);
+    else if (NAMES_W + x1 > left + sc.clientWidth - 16) sc.scrollLeft = NAMES_W + x1 - sc.clientWidth + 16;
+    const y0 = headH + chosenBox.y;
+    const y1 = y0 + chosenBox.h;
+    if (y0 < top + headH + 8) sc.scrollTop = Math.max(0, y0 - headH - 8);
+    else if (y1 > top + sc.clientHeight - 8) sc.scrollTop = y1 - sc.clientHeight + 8;
+    // Only when the chosen cue or where it is drawn changes, never as the person scrolls.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boxKey]);
+
+  // A press on the ruler or the line puts the keyboard on the playhead without moving the view (FX4, T7).
+  const focusPlayhead = useCallback(() => line.current?.focus({ preventScroll: true }), []);
+
   // A look dragged from Looks onto a row: a new cue at the moment it is dropped.
   const dropOn = (r: RowDef) => ({
     onDragOver: (e: DragEvent) => {
@@ -534,7 +582,7 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
                   ) : null;
                 })}
               </div>
-              <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={() => line.current?.focus()} />
+              <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={focusPlayhead} knobRef={line} span={lay.span} />
             </div>
           </div>
           <div className={styles.body}>
@@ -562,7 +610,7 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
               {movesOn !== null && <div className={styles.movesOn} style={vars({ '--x': `${Math.round(movesOn * pps)}px` })} role="img" aria-label={W.movesOnLine} data-moves-on={movesOn} />}
             </div>
           </div>
-          <Playhead lineRef={line} span={lay.span} reason={reason} setting={scrubSetting} ctx={scrubCtx} />
+          <Playhead reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={focusPlayhead} />
         </div>
       </div>
       {tip && (
@@ -625,8 +673,8 @@ function Handle({ part, edge, label, value, span, className, reason, onDown, ctx
 }
 
 /** The ruler: its marks, and a press on it scrubs the playhead (the one press, scrubAdapter). */
-function Ruler({ ticks, reason, setting, ctx, focus }: { ticks: Layout['ticks']; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void }) {
-  const { claim, guard } = useGated({ disabled: reason });
+function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span }: { ticks: Layout['ticks']; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void; knobRef: RefObject<HTMLDivElement | null>; span: number }) {
+  const { claim, guard, isDisabled } = useGated({ disabled: reason });
   return (
     <Guarded guard={guard}>
       <div
@@ -636,7 +684,20 @@ function Ruler({ ticks, reason, setting, ctx, focus }: { ticks: Layout['ticks'];
           claim(e, { adapter: scrubAdapter, ctx, settings: [setting], focus });
         }}
       >
-        <span className={styles.knob} aria-hidden="true" />
+        {/* The playhead for the keyboard: a slider in the ruler, which stays at the top while the rows scroll, so focus on
+            it never scrolls the rows (FX4, T7); its arrows seek. */}
+        <div
+          ref={knobRef}
+          className={styles.knob}
+          role="slider"
+          tabIndex={0}
+          data-show-part="playhead"
+          data-playhead
+          aria-label={W.playhead}
+          aria-valuemin={0}
+          aria-valuemax={span}
+          aria-disabled={isDisabled || undefined}
+        />
         {ticks.map((t) => (
           <span key={t.x} className={cx(text.m, styles.tick)} style={vars({ '--x': `${t.x}px` })}>
             {t.text}
@@ -647,24 +708,16 @@ function Ruler({ ticks, reason, setting, ctx, focus }: { ticks: Layout['ticks'];
   );
 }
 
-/** The playhead's line, from the ruler down through every row: a slider for the keyboard (its arrows seek), and a press on it scrubs. */
-function Playhead({ lineRef, span, reason, setting, ctx }: { lineRef: RefObject<HTMLDivElement | null>; span: number; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx }) {
-  const { claim, guard, isDisabled } = useGated({ disabled: reason });
+/** The playhead's line, from the ruler down through every row: a press on it scrubs (the keyboard's is the ruler's knob). */
+function Playhead({ reason, setting, ctx, focus }: { reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void }) {
+  const { claim, guard } = useGated({ disabled: reason });
   return (
     <Guarded guard={guard}>
       <div
-        ref={lineRef}
         className={styles.playhead}
-        role="slider"
-        tabIndex={0}
-        data-show-part="playhead"
-        data-playhead
-        aria-label={W.playhead}
-        aria-valuemin={0}
-        aria-valuemax={span}
-        aria-disabled={isDisabled || undefined}
+        aria-hidden="true"
         onPointerDown={(e) => {
-          claim(e, { adapter: scrubAdapter, ctx, settings: [setting], focus: () => lineRef.current?.focus() });
+          claim(e, { adapter: scrubAdapter, ctx, settings: [setting], focus });
         }}
       />
     </Guarded>
