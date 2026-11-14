@@ -243,6 +243,7 @@
 }
 
 .cut {
+  min-width: 9ch; /* eight characters and the ellipsis (S5): less, and it joins the dots */
   max-width: 14em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -332,4 +333,9 @@
 
 .transportWhy {
   color: var(--t1);
+}
+
+.dots {
+  flex: none;
+  display: inline-flex;
 }

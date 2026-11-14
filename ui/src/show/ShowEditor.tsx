@@ -31,7 +31,7 @@
 // keyboard is on, Escape lets go and then backs out of a show inside a
 // show. Nothing is ever waiting here, so no key puts anything on.
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useMine } from '../api/mine.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
@@ -51,6 +51,7 @@ import { Chip, ChipRow } from '../kit/Chip.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { Notice } from '../kit/Notes.tsx';
+import { Menu } from '../kit/Overlays.tsx';
 import { EditorSlot } from '../studio/editorSlot.ts';
 import { LooksPanel } from '../studio/LooksPanel.tsx';
 import { cx } from '../styles/cx.ts';
@@ -81,27 +82,47 @@ function useServerNow(): () => number {
   return useCallback(() => serverNow(), []);
 }
 
-/** The trail in the top bar: Shows, the shows around this one (folded), and this show's name. */
+/**
+ * The trail in the top bar (d-show-nested): Shows, the shows between (folded into one button of three dots that
+ * opens a list of them), the show directly around, and the current name. A name cut keeps at least eight
+ * characters (the CSS's min-width); when there is not room for that, the show around joins the dots too (review 1,
+ * S5). The current name is cut last.
+ */
 function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: (id: string) => string; name: string; status: string | null }) {
-  const outer = steps.at(-1)?.show;
-  const folded = steps.slice(0, -1).map((st) => st.show);
+  const navRef = useRef<HTMLElement>(null);
+  const [tight, setTight] = useState(false);
+  const key = formatTrail(steps) + '|' + name;
+  useLayoutEffect(() => setTight(false), [key]);
+  useLayoutEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const check = () => {
+      if (el.scrollWidth > el.clientWidth + 1) setTight(true);
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [key, tight]);
   const href = (i: number) => pathTo('show', { show: steps[i]?.show as string }, i > 0 ? { in: formatTrail(steps.slice(0, i)) } : {});
+  const shownOuter = tight ? -1 : steps.length - 1;
+  const folded = steps.map((st, i) => ({ i, show: st.show })).filter((x) => x.i !== shownOuter);
   return (
-    <nav className={styles.trail} aria-label={W.showsAround}>
+    <nav ref={navRef} className={styles.trail} aria-label={W.showsAround}>
       <span className={cx(text.h, styles.crumb)}>{W.shows}</span>
       {folded.length > 0 && (
         <>
           <Icon name="right" size={18} className={styles.sep} />
-          <span className={cx(text.m, styles.crumb)} title={folded.map(names).join(' › ')} aria-label={`${W.more}: ${folded.map(names).join(', ')}`}>
-            …
+          <span className={styles.dots} data-trail-more>
+            <Menu label={W.more} title={W.showsAround} actions={folded.map((f) => ({ id: String(f.i), label: names(f.show) }))} onAction={(id) => navigate(href(Number(id)))} />
           </span>
         </>
       )}
-      {outer && (
+      {shownOuter >= 0 && (
         <>
           <Icon name="right" size={18} className={styles.sep} />
-          <Link to={href(steps.length - 1)} className={cx(text.h, styles.crumb, styles.cut)}>
-            <span title={names(outer)}>{names(outer)}</span>
+          <Link to={href(shownOuter)} className={cx(text.h, styles.crumb, styles.cut)}>
+            <span title={names(steps[shownOuter]?.show as string)}>{names(steps[shownOuter]?.show as string)}</span>
           </Link>
         </>
       )}
