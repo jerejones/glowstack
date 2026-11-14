@@ -154,6 +154,10 @@ export function concretePaths(src: Sources): string[] {
   }
   // An open row: Health's Controllers with the busiest controller's row open (its strips' names and links).
   if (src.controller) out.push(`workshop/health/controllers?row=${encodeURIComponent(src.controller)}`);
+  // The Schedule with its "now" fixed (WP18b): the sweep reads #now= and sets the page's test seam before it loads
+  // (sweep.mjs, measureLoad); the page never reads the address for it. Now at the page's sunset, twenty minutes
+  // either side of it, and at the page's two ends: the day's flags laid out where they would touch.
+  for (const now of ['sunset', 'sunset+20', 'sunset-20', 'from+0', 'from+1435']) out.push(`workshop/schedule#now=${now}`);
   out.splice(1, 0, '?tools=off');
   out.push(UNKNOWN);
   return [...new Set(out)];
