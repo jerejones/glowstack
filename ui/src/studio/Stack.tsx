@@ -270,6 +270,7 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal 
   const list = stops(work.on, end);
   const setting = useSetting<PlaceSet>(work.set, { send: (v, phase) => send({ place: v }, phase), release: true });
   const g = useGated({ changesLights: true, disabled: work.disabled });
+  const complete = g.report('complete', (s: PlaceSet) => setting.complete(s));
   const ref = useRef<HTMLSpanElement>(null);
   const [view, setView] = useState<EndView | null>(null);
   // What the stack draws of the drag (the cells it adds and takes, the note) follows what the handle draws: drawing, not a
@@ -289,7 +290,7 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal 
     e.preventDefault();
     const next = stepEnd(list, start, dir);
     const set = next === null ? null : setAt(next);
-    if (set && !g.inert) g.report(() => setting.complete(set))();
+    if (set && !g.inert) complete(set);
   };
   const name = end === 'left' ? WORDS.leftEnd(work.name) : WORDS.rightEnd(work.name);
   return (
