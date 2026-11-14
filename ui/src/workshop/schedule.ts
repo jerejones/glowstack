@@ -726,37 +726,43 @@ export function readClock(text: string): string | null {
 export const clockWords = (at: string): string => clockOf(at);
 
 /**
- * readPair reads a house's location pasted as one pair (FX3c, WS44), in the common written forms a map gives:
- * "40.71, -74.01", "40.71 -74.01", "40.71° N, 74.01° W", "N 40.71 W 74.01", "40°42'46\"N 74°0'22\"W". North and east
- * are positive. It gives {latitude, longitude}, or null for what is not one pair in range. Nothing is looked up.
+ * readPair reads a house's location pasted as one pair (FX3c, WS44), latitude then longitude, in the common written
+ * forms a map gives: "12.5, -34.25", "+12.5 -34.25", "(12.5, -34.25)", "12.5° N, 34.25° W", "N 12.5 W 34.25",
+ * "12°30'00\"N 34°15'00\"W". North and east are positive; hemisphere letters may also say which figure is which.
+ * Each figure keeps the sign it is written with, minus zero included (review 1, M5). Minutes and seconds are whole
+ * parts under 60 of a whole degree; a figure with both a sign and a letter, or anything else malformed, is no pair.
+ * It gives {latitude, longitude}, or null. Nothing is looked up.
  */
 export function readPair(text: string): { latitude: number; longitude: number } | null {
-  const t = text.trim().replace(/[′’']/g, "'").replace(/[″”"]/g, '"').replace(/\s+/g, ' ');
+  let t = text.trim().replace(/[′’']/g, "'").replace(/[″”"]/g, '"').replace(/\s+/g, ' ');
+  const inParens = /^\((.*)\)$/.exec(t);
+  if (inParens) t = inParens[1]!.trim();
   if (!t) return null;
-  // One coordinate: degrees, with minutes and seconds or not, and a hemisphere letter, or a sign. A pair whose first
-  // letter comes first ("N 12.5 W 34.25") has its letters before each number; otherwise after.
-  const first = /^[NSEW]/i.test(t);
-  const num = String.raw`(-?\d+(?:\.\d+)?)\s*°?\s*(?:(\d+(?:\.\d+)?)\s*'\s*(?:(\d+(?:\.\d+)?)\s*"\s*)?)?`;
-  const one = first ? String.raw`([NSEW])?\s*${num}()` : String.raw`()${num}\s*([NSEW])?`;
-  const m = new RegExp(`^${one}(?:\\s*[,;]\\s*|\\s+)${one}$`, 'i').exec(t);
+  // A pair whose first letter comes first ("N 12.5 W 34.25") has a letter before each figure; otherwise after, if any.
+  const lettersFirst = /^[NSEW]/i.test(t);
+  const num = String.raw`([+-])?(\d+(?:\.\d+)?)\s*°?\s*(?:(\d+(?:\.\d+)?)\s*'\s*(?:(\d+(?:\.\d+)?)\s*"\s*)?)?`;
+  const one = lettersFirst ? String.raw`([NSEW])\s*${num}()` : String.raw`()${num}\s*([NSEW])?`;
+  const m = new RegExp(String.raw`^${one}(?:\s*[,;]\s*|\s+)${one}$`, 'i').exec(t);
   if (!m) return null;
-  const value = (deg: string, min: string | undefined, sec: string | undefined, before: string | undefined, after: string | undefined) => {
-    const letter = (before || after || undefined)?.toUpperCase();
-    const d = Number(deg);
-    if ((min !== undefined || sec !== undefined || letter) && d < 0 && letter) return null;
-    const mag = Math.abs(d) + Number(min ?? 0) / 60 + Number(sec ?? 0) / 3600;
-    const sign = d < 0 || letter === 'S' || letter === 'W' ? -1 : 1;
-    return { v: sign * mag, letter };
+  const figure = (before: string | undefined, sign: string | undefined, deg: string, min: string | undefined, sec: string | undefined, after: string | undefined) => {
+    const letter = (before || after || '').toUpperCase() || undefined;
+    if (sign && letter) return null; // "-12.5 N": which is meant is not ours to guess
+    if (min !== undefined && (deg.includes('.') || Number(min) >= 60)) return null;
+    if (sec !== undefined && (min === undefined || min.includes('.') || Number(sec) >= 60)) return null;
+    const size = Number(deg) + Number(min ?? 0) / 60 + Number(sec ?? 0) / 3600;
+    const south = sign === '-' || letter === 'S' || letter === 'W';
+    return { v: south ? -size : size, letter };
   };
-  const a = value(m[2]!, m[3], m[4], m[1], m[5]);
-  const b = value(m[7]!, m[8], m[9], m[6], m[10]);
+  const a = figure(m[1], m[2], m[3]!, m[4], m[5], m[6]);
+  const b = figure(m[7], m[8], m[9]!, m[10], m[11], m[12]);
   if (!a || !b) return null;
   // Letters say which is which ("E 5, N 52" is fine); without them, latitude comes first.
   const isLon = (l: string | undefined) => l === 'E' || l === 'W';
   const [lat, lon] = isLon(a.letter) && !isLon(b.letter) ? [b, a] : [a, b];
   if (isLon(lat.letter) || (lon.letter && !isLon(lon.letter))) return null;
-  const latitude = Math.round(lat.v * 1e6) / 1e6;
-  const longitude = Math.round(lon.v * 1e6) / 1e6;
-  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+  const round = (v: number) => Math.round(v * 1e6) / 1e6 || 0; // 1e6 is a tenth of a metre; no minus on zero
+  const latitude = round(lat.v);
+  const longitude = round(lon.v);
+  if (Math.abs(lat.v) > 90 || Math.abs(lon.v) > 180) return null;
   return { latitude, longitude };
 }

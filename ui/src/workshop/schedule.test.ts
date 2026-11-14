@@ -360,6 +360,14 @@ test('WS44: a pair pasted from a map is read in its common forms; nothing else i
     [`12°30'0"N 34°15'0"W`, { latitude: 12.5, longitude: -34.25 }],
     ['-12.5;56.75', { latitude: -12.5, longitude: 56.75 }],
     ['95, 10', null], ['10, 190', null], ['12.5', null], ['north', null], ['12.5 N 34.25 N', null], ['', null],
+    // Review 1, M5: the sign as written, minus zero included, on either figure; parts under 60; nothing malformed.
+    [`-0°30'00" 34°15'00"`, { latitude: -0.5, longitude: 34.25 }],
+    [`12°30'00" -0°15'00"`, { latitude: 12.5, longitude: -0.25 }],
+    ['-0.5, -0.25', { latitude: -0.5, longitude: -0.25 }],
+    ['(12.5, -34.25)', { latitude: 12.5, longitude: -34.25 }],
+    ['+12.5, +34.25', { latitude: 12.5, longitude: 34.25 }],
+    [`12°75'00"N 34°15'00"W`, null], [`12°30'60"N 34°15'00"W`, null], [`12.5°30'N 34°15'W`, null],
+    ['-12.5 N, 34.25 W', null], ['https://maps.example/?q=12.5,-34.25', null],
   ];
   for (const [typed, want] of table) assert.deepEqual(readPair(typed), want, typed);
 });
