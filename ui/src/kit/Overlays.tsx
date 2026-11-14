@@ -22,7 +22,7 @@
 // Each draws its content inside the gate (GateRegion), so it takes the
 // stale treatment like the screen it opened over.
 
-import { useEffect, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import {
   Dialog,
   Heading,
@@ -78,33 +78,54 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', ...gat
 }
 
 /**
- * AnchoredMenu is the same menu opened where something else says (the
- * stack's row menu, D3a: a right-click on a bar, the row's menu button,
- * the menu key): at its anchor, open until an action, Escape or a press
- * outside closes it (onClose), the keyboard on its first item. It is no
- * wider than 420 px, and its second lines wrap. Its opener closes it when
- * it goes inert (the link lost): an inert menu reports nothing.
+ * AnchoredMenu is a menu opened where something else says (the stack's
+ * row menu, D3a: a right-click on a bar, the row's menu button, the menu
+ * key): at its anchor, a line that says what it is about, then its actions,
+ * each a button with a second line where it needs one; the keyboard on the
+ * first, Up and Down between them, Escape or a press outside closes it
+ * (onClose). It is no wider than 420 px, and its second lines wrap. Its
+ * actions are real buttons, so Enter's or Space's press is that key's own
+ * (the guard's rule for a key, control.tsx): a menu outside a MenuTrigger
+ * would turn the key into a script's click, which the guard refuses. Its
+ * opener closes it when it goes inert (the link lost): an inert menu
+ * reports nothing.
  */
 export function AnchoredMenu({ label, title, actions, onAction, onClose, anchor, ...gate }: Gated & { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; onClose: () => void; anchor: RefObject<Element | null> }) {
   const m = menuOf(actions);
-  const { report, guard } = useGated(gate);
+  const { report, guard, inert } = useGated(gate);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+  }, []);
+  // Up and Down move between its actions, as a menu's arrows do.
+  const arrows = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const all = [...(list.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
+    const next = all[(at + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length];
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
+  };
   return (
     <Guarded guard={guard}>
       <Popover triggerRef={anchor} isOpen onOpenChange={(open) => !open && report(onClose)()} className={cx(styles.popover, styles.wide)} placement="bottom start" offset={6} shouldFlip data-row-menu-open>
-        <GateRegion>
-          {title && <p className={cx(styles.menuTitle)}>{title}</p>}
-          <AriaMenu className={cx(styles.menu)} aria-label={label} autoFocus="first" {...m.menu} onAction={(k) => report(onAction)(String(k))} onClose={report(onClose)}>
-            {m.items.map(({ action: a, line }) => (
-              <MenuItem key={a.id} id={a.id} className={cx(styles.item)} textValue={a.label} data-action={a.id}>
-                {a.icon && <Icon name={a.icon} size={18} className={cx(styles.itemIcon)} />}
-                <span className={cx(styles.itemWords)}>
-                  <span className={cx(styles.itemName)}>{a.label}</span>
-                  {line && <span className={cx(styles.itemSays)}>{line}</span>}
-                </span>
-              </MenuItem>
-            ))}
-          </AriaMenu>
-        </GateRegion>
+        <Dialog aria-label={label} className={cx(styles.anchored)}>
+          <GateRegion>
+            {title && <p className={cx(styles.menuTitle)}>{title}</p>}
+            <div ref={list} role="group" aria-label={label} className={cx(styles.menu)} onKeyDown={arrows}>
+              {m.items.map(({ action: a, line }) => (
+                <button key={a.id} type="button" className={cx(styles.item)} disabled={inert || !!a.disabled} data-action={a.id} onClick={report(() => onAction(a.id))}>
+                  {a.icon && <Icon name={a.icon} size={18} className={cx(styles.itemIcon)} />}
+                  <span className={cx(styles.itemWords)}>
+                    <span className={cx(styles.itemName)}>{a.label}</span>
+                    {line && <span className={cx(styles.itemSays)}>{line}</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </GateRegion>
+        </Dialog>
       </Popover>
     </Guarded>
   );

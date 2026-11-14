@@ -423,7 +423,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
       else if (!place && studio.get().menu === null) {
         // Off the house: the row is let go, and the keyboard goes to the stack's names.
         navigate(home(studio.get().place), { replace: true });
-        requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-stack-names] [data-stop][tabindex="0"]')?.focus());
+        // Only if its row's going left the keyboard on nothing: never taken from where it has gone since.
+        requestAnimationFrame(() => {
+          const a = document.activeElement;
+          if (!a || a === document.body) document.querySelector<HTMLElement>('[data-stack-names] [data-stop][tabindex="0"]')?.focus();
+        });
       }
     });
   };
@@ -624,6 +628,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
             highlight={walkStrip?.place ?? highlight}
             chosen={whyQuery ? (outline.length > 0 ? outline : null) : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : forPlace}
             keysLabel={WORDS.houseKeysDesk}
+            // A click on a strip chooses its place, as a click on the place's name over its column does (D3a).
+            onPick={(e) => {
+              const p = site && e.strip !== null ? placeFor(site, e.strip) : null;
+              if (p) choosePlace(p);
+            }}
             onHoverStrip={(s) => setHot(s === null || !model ? null : columnOfStrip(model.cols, s))}
             onReady={(api) => {
               stage.current = api;

@@ -3093,6 +3093,68 @@ Numbered by slice, so slices built side by side never collide.
   minus zoom and 0 puts it back; **turning the picture is by pointer only
   there**, since the plain arrows walk.
 
+- **WP9.1. The chosen place is the studio's own** (`studio/state.ts`,
+  `place`): a row and a place can be chosen together (the design's "A row
+  and a place can be chosen together"), so they no longer share
+  `/looks?for=`. `/looks?for=X` and `/place/X` choose it, `/looks` alone
+  lets it go; with no row chosen the address follows it, and a row's
+  address (`/look/{id}`) does not carry it, so a reload with a row chosen
+  forgets the place. A place's or a zone's name over the columns is a
+  button that chooses it, and the column takes a quiet band to the result
+  row.
+- **WP9.2. Working a row is pure** (`studio/row.ts`, `studio/placeSet.ts`):
+  the bar's ends, where a handle may rest (outward anywhere, inward on the
+  bar's places, never on a gap or past the other end), the chosen place's
+  steps along the bar, and the row's menu (Take off here, Take off on a
+  zone or group, Put back here on a gap, Take off). A change of a look's
+  place set is made a place at a time and checked against the lights it
+  must give; a change the set cannot say exactly is none, and nothing is
+  offered. The handles are a press adapter (`studio/barEnd.ts`, decision
+  29); a drag's setting goes to the house only on release, through the
+  edit's sender, as `tryon.change {edit, place}`, tried on first. A handle
+  let go where it began sends nothing.
+- **WP9.3. Take off here keeps this screen's edit, less that place**
+  (`internal/uiapi/house.go`, `trimEdit`): `look.take_off` with a place also
+  takes the place out of this session's edit of the look when the edit
+  sets its own place, in the same transaction; an edit left on nothing
+  follows the house's place again. Another screen's try-on is never
+  touched, and it is not on Undo.
+- **WP9.4. The stack's keys** (`studio/keys.ts`): four more rows, the
+  place names (the stack's one Tab stop: Left and Right along them, zone
+  names included, Down to the top row), a row (Up and Down between rows;
+  Left, Right and Delete do nothing; the menu key chooses it and opens its
+  menu), the chosen row (Left and Right move the chosen place along its
+  bar; Delete takes its look off) and a handle (Left and Right move its
+  end, each a change tried on; Enter is Put on's), and one more key, the
+  menu key or Shift F10. Delete takes a look off only with the keyboard on
+  that look's own chosen row.
+- **WP9.5. One subject per instance** (decision 31, ahead of K2): the
+  settings panel is keyed by its look and makes its own sender; the chosen
+  row's strip and its handles are mounted only while that row is chosen,
+  each with its own sender; the studio keeps no sender across subjects.
+  Discard retires every open sender's unsent steps (`openPanel.ts`). A
+  take-off ends every press at its source before it sends.
+- **WP9.6. A Looks click never discards waiting work.** With anything
+  waiting, or a change of it unanswered, a look clicked in Looks is added
+  to the try-on (`tryon.add`), as "Try another look with it" does (the
+  panel's button opens Looks beside it); only with nothing waiting does it
+  start one, which then replaces nothing.
+- **WP9.7. Dimmers and the light path at a desk.** The stack's "Dimmers"
+  button opens the phone's strips (`app/Dimmers.tsx`) in a popover at
+  `/dimmers`: an open menu for the keys, Enter and Escape close it, and a
+  dimmer is a house command that leaves the try-on and its lock alone.
+  `/why/look/{id}` and `/why/strip/{id}` open the six steps
+  (`app/WhyPath.tsx`) in the right-hand panel, the house outlining the
+  strips named; a chosen row whose look shows nothing has the amber line
+  with "Why?".
+- **WP9.8. Other hands and managing looks at a desk.** A change by another
+  hand pulses its row and tags it for a minute (`app/useOthers.ts`), and
+  takes away no choice and no edit. The top bar's "who else is here"
+  (`studio/who.ts`) lists the screens connected and the other hands of
+  the last ten minutes from the presence topic. A chosen row's panel shows
+  the conflict notice (`app/Conflict.tsx`). Each look in Looks has a menu
+  with the phone's actions (`studio/manageMenu.ts`, `app/LookDialogs.tsx`).
+
 - **P4a.1. A card's controls are in Tonight's first load**
   (`phone/CardControls.tsx`): the strip and the menu draw with the card,
   never a still picture swapped for them a moment later. They were loaded

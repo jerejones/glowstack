@@ -17,7 +17,9 @@ test('whoOf: the screens, then the latest other hand; only this screen says so',
   assert.equal(w.label, 'Who else is here: 2 screens, Command line, Home Assistant');
   assert.deepEqual(w.screens, [{ name: 'Desktop 1', mine: true }, { name: 'Phone 3', mine: false }]);
   assert.deepEqual(w.others.map((o) => o.name), ['Command line', 'Home Assistant'], 'latest first');
-  assert.equal(whoOf({ screens: [screen('Desktop 1')], others: [hand('Home Assistant', '2026-11-14T10:00:00Z'), hand('Home Assistant', '2026-11-14T09:00:00Z')] }, 'Desktop 1').line, 'Home Assistant', 'one hand once');
+  const once = whoOf({ screens: [screen('Desktop 1')], others: [hand('Home Assistant', '2026-11-14T09:00:00Z'), hand('Home Assistant', '2026-11-14T10:00:00Z')] }, 'Desktop 1');
+  assert.equal(once.line, 'Home Assistant', 'one hand once');
+  assert.deepEqual(once.others, [{ name: 'Home Assistant', at: '2026-11-14T10:00:00Z' }], 'with its latest change');
   assert.equal(whoOf(undefined, 'x').line, 'Only this screen');
 });
 

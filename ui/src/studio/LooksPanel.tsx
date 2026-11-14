@@ -78,7 +78,7 @@ const Item = memo(function Item({ look, on, where, disabled, onTry, onDialog }: 
   return (
     <li className={styles.item} draggable={disabled === null} onDragStart={drag} data-look={look.id}>
       <div className={styles.itemRow}>
-        <span className={styles.itemMain}>
+        <span className={styles.itemMain} data-try>
           <ListRow name={look.name} sub={on ? WORDS.onTheHouseNow : look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled} reasonElsewhere onPress={() => onTry(look)} />
         </span>
         <span className={styles.itemMenu} data-manage-menu>
