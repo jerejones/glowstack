@@ -3182,6 +3182,16 @@ Numbered by slice, so slices built side by side never collide.
   reaching out evenly around a cue drawn narrower, and a row's lanes are
   laid out by those reaches (S2). The trail is measured again on the
   window's resize and a change of the text's size (S1).
+- **WP20b. A cue's own brightness** (`config.ShowCue.Brightness`,
+  `effects/show.go`): each cue's light is scaled by it before the blend,
+  as the compositor scales a layer's; the show declares
+  `<cue>.brightness` only for a cue that has one, so a show written
+  before lists the parameters it always did (the old interface's
+  `/api/v1/effects` is unchanged). `show.cue.change` carries it (1 is
+  written as none), the view says it, and the cue panel's strip sends it
+  through the cue's own sender (`useCueBrightnessSender`). Its cost on the
+  thirty-act rehearsal frame: none with no brightness set, about 4% with
+  every cue dimmed (`BenchmarkRehearsalFrameDimmed`).
 - **WP9.1. The chosen place is the studio's own** (`studio/state.ts`,
   `place`): a row and a place can be chosen together (the design's "A row
   and a place can be chosen together"), so they no longer share

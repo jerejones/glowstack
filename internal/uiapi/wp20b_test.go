@@ -93,3 +93,41 @@ func TestACuesBrightnessIsChangedDrawnUndoneAndSaved(t *testing.T) {
 	}
 	t.Fatalf("no saved show %q", saved)
 }
+
+// BenchmarkRehearsalFrameDimmed is BenchmarkRehearsalFrame with every cue of
+// the thirty-act show at half its own brightness (WP20b), set through the
+// engine's own show.cue.change: the cost of the per-cue scale on the frame
+// path, against the same frame with none.
+func BenchmarkRehearsalFrameDimmed(b *testing.B) {
+	a, u, s := benchUI(b)
+	lib := showsByID(a.Current().Config.ShowsInEffect())
+	keys, _ := libraryKeys(lib, "almanac")
+	base := revision(lib, "almanac")
+	half := 0.5
+	for i, k := range keys {
+		x := &run{u: u, s: s, priv: true}
+		x.house()
+		c := &ShowCueChange{Show: "almanac", Cue: k, Brightness: &half}
+		if i == 0 {
+			c.Base = base
+		}
+		if _, bad := showCueChange(x, c); bad != nil {
+			b.Fatal(bad.Text)
+		}
+		for _, fn := range x.alsos {
+			fn()
+		}
+	}
+	r := u.newRehearsal(s, "almanac")
+	s.rehearsal.Store(r)
+	draw := newTryDraw(u, s, "almanac")
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		r.clock.Seek(r.origin.Add(time.Duration(170_000+i*25) * time.Millisecond))
+		if draw.frame() == nil {
+			b.Fatal("no frame")
+		}
+		i++
+	}
+}
