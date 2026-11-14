@@ -128,6 +128,8 @@ export interface CommandReply {
   skipped?: boolean;
   undo: string | null;
   undo_step: string | null;
+  redo?: string;
+  redo_step?: string;
   raised?: RaisedDimmer[];
   also?: LookRef[];
   item?: string;
@@ -167,6 +169,10 @@ export interface ConflictSettle {
 }
 
 export interface Undo {
+  step: string;
+}
+
+export interface Redo {
   step: string;
 }
 
@@ -998,6 +1004,8 @@ export interface Mine {
   rehearsal?: RehearsalState;
   undo: string | null;
   undo_step: string | null;
+  redo: string | null;
+  redo_step: string | null;
   conflict: Conflict | null;
 }
 

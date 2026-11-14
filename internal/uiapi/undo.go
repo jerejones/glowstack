@@ -518,6 +518,15 @@ func (x *run) judgeStep(a any, puts string) (*undoStep, string, *ErrorDetail) {
 	return step, text, nil
 }
 
+// judgeStepNoMarks is judgeStep without its marks, for a kind of step that
+// judges them inside its write (a show's, showUndoStep).
+func (x *run) judgeStepNoMarks(a any) (*undoStep, string, *ErrorDetail) {
+	confirm := x.confirm
+	x.confirm = true
+	defer func() { x.confirm = confirm }()
+	return x.judgeStep(a, "")
+}
+
 // redoText is what a redo entry puts back, as its button says it: what
 // the step its undo took back did ("Put Warm white on Porch").
 func redoText(step *undoStep) string {
@@ -722,24 +731,11 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 // step is consumed either way.
 func placesUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
-	step := x.s.lastStep()
-	switch want := a.(*Undo).Step; {
-	case want == "":
-		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Undo must say which step it means (step: the undo_step this screen was showing)."}
-	case step.id != want:
-		return CommandReply{}, &ErrorDetail{Code: "changed", Text: "What Undo would take back changed before your press arrived, so nothing was undone.",
-			Fix: "Check what Undo says now."}
+	step, text, bad := x.judgeStep(a, "Undo puts back what you changed as it was before.")
+	if bad != nil {
+		return CommandReply{}, bad
 	}
-	text := x.u.stepText(step)
-	if by := setBy(step); len(by) > 0 && !x.confirm {
-		var said []string
-		for _, t := range by {
-			said = append(said, x.u.sayTouch(t))
-		}
-		return CommandReply{}, &ErrorDetail{Code: "needs_confirm",
-			Text: "Since your change, " + joinAnd(uniq(said)) + ". Undo puts back what you changed as it was before.",
-			Fix:  text + " anyway?"}
-	}
+	w := x.words()
 	// A places value can't be put back while places.yaml doesn't load
 	// (the app runs without it): the undo is refused until the owner
 	// fixes the file. So with a travel and mappings.saved.yaml.
@@ -750,28 +746,37 @@ func placesUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was taken back", app.ErrTravelsUnreadable, err))
 	}
 	var ids []string
+	var inv []undoItem // what it replaced: the step that takes it back (decision 33)
+	put := func(v *valueItem) {
+		was := x.valueOf(v.key)
+		if sameValue(was, v.before) {
+			return
+		}
+		x.setValueOf(v.key, v.before)
+		ids = append(ids, valueID(v))
+		// The same value, its footprint and its words: what taking this
+		// back says is what the step it was says (twice inverted).
+		inv = append(inv, undoItem{value: &valueItem{key: v.key, before: was, after: v.before, things: v.things, text: v.text}})
+	}
 	// Orders go back last, once the groups and names are.
 	var positions []*valueItem
 	for _, it := range step.items {
 		v := it.value
 		if strings.HasPrefix(v.key, "order/") {
 			positions = append(positions, v)
-		} else if !sameValue(x.valueOf(v.key), v.before) {
-			x.setValueOf(v.key, v.before)
-			ids = append(ids, valueID(v))
+		} else {
+			put(v)
 		}
 	}
 	for _, v := range positions {
-		if !sameValue(x.valueOf(v.key), v.before) {
-			x.setValueOf(v.key, v.before)
-			ids = append(ids, valueID(v))
-		}
+		put(v)
 	}
-	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
-	x.placesText = x.by.Name() + " undid: " + lowerFirst(text)
+	x.consume()
+	x.inverse(step, inv)
+	x.placesText = x.by.Name() + " " + w.verb + ": " + lowerFirst(text)
 	x.travelsText = x.placesText
 	if len(ids) == 0 {
-		return CommandReply{IDs: ids, Text: "That was already as it was before, so there was nothing to take back"}, nil
+		return CommandReply{IDs: ids, Text: w.already}, nil
 	}
 	return CommandReply{IDs: ids, Text: x.placesText}, nil
 }
