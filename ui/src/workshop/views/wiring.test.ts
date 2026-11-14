@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { HouseLook, Site } from '../../api/types.gen.ts';
 import type { Health } from '../health.ts';
-import { badgeOf, card, controllersOf, dataIn, fedBy, inks, showingNow, stateWords, stripName, unassignedOf } from './wiring.ts';
+import { badgeOf, card, controllersOf, dataIn, fedBy, inks, sentTo, showingNowLine, stripName, unassignedOf } from './wiring.ts';
 
 const strip = (id: string, name: string, controller: number, first: number, last: number, extra: Record<string, unknown> = {}) =>
   ({ id, name, controller, first, last, lights: last - first + 1, condition: 'working', zone: 'porch', place: `run:${id}`,
@@ -47,12 +47,7 @@ test('ten colors, then they repeat and the number tells two apart', () => {
   assert.deepEqual(controllersOf(many, null).map((c) => c.color), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1, 2]);
 });
 
-test("what a controller is doing, and its mark's shape (not its color)", () => {
-  const h = health({ porch: 'lighting', hoops: 'idle', 'shed-low': 'not_answering' });
-  const [porch, shed, hoops] = controllersOf(SITE, h);
-  assert.equal(stateWords(porch!, h), 'Lighting 2 strips');
-  assert.equal(stateWords(hoops!, h), 'Answering, idle');
-  assert.equal(stateWords(shed!, h), 'Not answering');
+test("a controller's mark's shape (not its color)", () => {
   assert.deepEqual(['lighting', 'idle', 'powered_off', 'not_answering', null].map((s) => badgeOf(s as never)), ['filled', 'outline', 'dashed', 'dashed', 'dashed']);
 });
 
@@ -90,10 +85,10 @@ test('the technical card: Fed by first, its numbers labeled; a strip with no con
   assert.equal(c[1]!.value, 'Porch rail · Porch');
   assert.equal(c[2]!.value, '900 · working');
   assert.equal(c[3]!.value, 'Red comet, at 80%, and 1 more under it');
+  assert.equal(sentTo(looks, { first: 1000, last: 1100 }), null);
   assert.match(card(SITE, 1, looks, null)[0]!.more!, /its light 300, the end its numbers end at/);
-  assert.equal(showingNow(looks, { first: 1000, last: 1100 }), 'Nothing');
   const none = card(SITE, 4, looks, null);
-  assert.deepEqual([none[0]!.value, none[0]!.more, none.at(-1)!.value], ['No controller yet', 'No output yet', 'Nothing. It cannot light yet']);
+  assert.deepEqual([none[0]!.value, none[0]!.more, none.at(-1)!.value], ['No controller yet', 'No output yet', 'Nothing. It is not wired yet']);
 });
 
 test('badges are kept apart on screen: none covers another, each as near its controller as is free', async () => {
@@ -106,4 +101,22 @@ test('badges are kept apart on screen: none covers another, each as near its con
     const a = placed[i]!, b = placed[j]!;
     assert.ok(Math.abs(a.x - b.x) >= 30 || Math.abs(a.y - b.y) >= 30, `${i} and ${j} overlap`);
   }
+});
+
+test('"Showing now" under each strip: what is sent, said as shown only where that is known (review 1, M1)', () => {
+  const looks = [{ name: 'Red comet', brightness: 0.8, place: { spans: [[0, 10]] } }] as unknown as HouseLook[];
+  const at = { first: 0, last: 20 };
+  const line = (condition: string, ctl?: { light_unknown?: boolean }) => {
+    const l = showingNowLine({ ...at, condition } as never, looks, ctl);
+    return [l.value, l.more ?? null];
+  };
+  assert.deepEqual(line('working', { light_unknown: false }), ['Red comet, at 80%', null], 'its controller answers: what is sent shows');
+  assert.deepEqual(line('working', { light_unknown: true }), ['Light state unknown', 'Its controller is not answering. Glowstack is sending it Red comet, at 80%.'], 'not answering: unknown, and what is sent said as sent');
+  assert.deepEqual(line('repair'), ['It needs repair', 'Glowstack is sending it Red comet, at 80%.'], 'a condition, not a claim that it is all dark');
+  assert.deepEqual(line('replace'), ['It is to be replaced', 'Glowstack is sending it Red comet, at 80%.']);
+  assert.deepEqual(line('not_wired'), ['Nothing. It is not wired yet', null]);
+  assert.deepEqual(showingNowLine({ first: 100, last: 120, condition: 'working' } as never, looks, undefined).value, 'Nothing is on it');
+  // Through the card, for a strip whose controller's light state is unknown.
+  const h = { controllers: [{ id: 'shed-low', light_unknown: true }] } as unknown as Health;
+  assert.equal(card(SITE, 0, looks, h).at(-1)!.value, 'Light state unknown');
 });

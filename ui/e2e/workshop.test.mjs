@@ -156,6 +156,16 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const hex = (s) => [1, 3, 5].map((i) => parseInt(s.trim().slice(i, i + 2), 16));
       assert.deepEqual(ink.porch, hex(ink.wire8), 'Porch is controller 8, at full strength');
       assert.deepEqual(ink.shed, hex(ink.wire1).map((c) => Math.round(c * 0.3)), 'Shed low, not chosen, stepped down');
+      // Review 1, M1: Wiring says what Health says of a stopped controller, and its strip's card does not say what it shows.
+      const row = page.locator('[data-controller="awning"]');
+      await row.locator('button').first().click();
+      assert.match(await row.locator('button').first().innerText(), /Not answering for \d+ min|Not answering for less than a minute/);
+      await row.locator('[data-strip] button').first().click();
+      assert.match(await row.locator('[data-strip]').first().innerText(), /Showing now\nLight state unknown\nIts controller is not answering\. Glowstack is sending it /);
+      // The key names the controllers' states that are on the screen, and no other.
+      const keyed = await page.locator('[data-key-state]').evaluateAll((els) => els.map((e) => e.dataset.keyState));
+      const shown = await page.locator('[data-controller][data-state]').evaluateAll((els) => [...new Set(els.map((e) => e.dataset.state))]);
+      assert.deepEqual([...keyed].sort(), [...shown].sort());
     } finally {
       await phone.ctx.close();
     }

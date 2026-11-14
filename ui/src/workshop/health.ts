@@ -282,6 +282,12 @@ export function stateLine(c: ControllerHealth, now: number): string {
   return parts.join(' · ');
 }
 
+/** stateLineFor is a controller's line by its id in the health topic: its stateLine, the one line every screen gives (Health and Wiring), or "Not known yet" before health arrives. */
+export function stateLineFor(health: Health | null, id: string, now: number): string {
+  const c = health?.controllers.find((x) => x.id === id);
+  return c ? stateLine(c, now) : 'Not known yet';
+}
+
 export interface RowValue {
   text: string;
   /** The bolt: its supply holds it back. */

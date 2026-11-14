@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from '../api/types.gen.ts';
-import { solid, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
+import { solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
 
 const NOW = Date.parse('2026-11-14T21:41:00Z');
 const at = (minAgo: number) => new Date(NOW - minAgo * 60000).toISOString();
@@ -166,4 +166,26 @@ test('the row a detail opens on: the address names it, else the only row, else n
 test('the wire may send null for an empty list: solid makes every list present', () => {
   const h = solid({ needs: null, controllers: [{ ...hoops, notes: null, problems: null, strips: null, power: { known: true, drawn_ma: 0, max_ma: 0, held: false, outputs: null } }], unassigned: { strips: null, lights: 0 }, strips: null, frames: { ...HEALTH.frames, hour: null } });
   assert.deepEqual([h.needs, h.controllers[0]!.notes, h.controllers[0]!.strips, h.controllers[0]!.power!.outputs, h.unassigned.strips, h.strips, h.frames.hour], [[], [], [], [], [], [], []]);
+});
+
+test('one line for a controller in every state, the same on Health and in Wiring (review 1, M1)', () => {
+  const marked = { ...awning, state: 'powered_off' as const, why: 'expected' as const, expected: true };
+  const answeringMarked = { ...porch, expected: true, notes: ['expected_off'] };
+  const rebooted = { ...porch, reboots: 1, notes: ['rebooted'] };
+  const cases: [ControllerHealth, string][] = [
+    [porch, 'Lighting 1 strip'],
+    [shedHigh, 'Answering, idle · no strips connected'],
+    [awning, 'Not answering for 4 min'],
+    [hoops, 'Powered off · no strip of its own lights yet'],
+    [marked, 'Powered off · expected'],
+    [answeringMarked, 'Lighting 1 strip · expected to be off'],
+    [rebooted, 'Lighting 1 strip · restarted once'],
+  ];
+  for (const [c, want] of cases) {
+    const h = { ...HEALTH, controllers: [c] };
+    assert.equal(stateLine(c, NOW), want, c.id);
+    // Wiring's rows read the same function, by id (views/PhoneWiring.tsx, views/DeskView.tsx).
+    assert.equal(stateLineFor(h, c.id, NOW), want, `${c.id} in Wiring`);
+  }
+  assert.equal(stateLineFor(null, 'porch', NOW), 'Not known yet');
 });

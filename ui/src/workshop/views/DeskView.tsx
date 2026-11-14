@@ -28,18 +28,19 @@ import { Icon } from '../../kit/Icon.tsx';
 import { nameList } from '../health.ts';
 import { SideList } from '../WorkshopPage.tsx';
 import { Badge } from './Badge.tsx';
+import { stateLineFor } from '../health.ts';
 import { WiringOverlay } from './Overlay.tsx';
 import { CardLines, openFor, WiringLegend, WIRING } from './PhoneWiring.tsx';
 import { useViewKeys } from './useViewKeys.ts';
 import { useWiring } from './useWiring.ts';
-import { card, inks, stateWords, stripName, unassignedOf } from './wiring.ts';
+import { card, inks, stripName, unassignedOf } from './wiring.ts';
 import styles from './DeskView.module.css';
 import desk from '../Desk.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
 
 export default function DeskView({ title, query }: { title: string; query: { controller?: string; strip?: string } }) {
-  const { site, health, looks, controllers, colors } = useWiring();
+  const { site, health, now, looks, controllers, colors } = useWiring();
   const asked = site ? openFor(site, controllers, query) : { controller: null, strip: null };
   const [chosen, setChosen] = useState<string | null | undefined>(undefined);
   const [kept, setKept] = useState<number | null | undefined>(undefined);
@@ -154,7 +155,7 @@ export default function DeskView({ title, query }: { title: string; query: { con
           {house('back')}
         </div>
         <div className={styles.legend}>
-          <WiringLegend unassigned={unassigned.length > 0} />
+          <WiringLegend unassigned={unassigned.length > 0} states={controllers.map((c) => c.state)} />
         </div>
         <h2 className={cx(text.cap, styles.label)}>
           {controllers.length === 1 ? 'The one controller' : `The ${controllers.length} controllers`}
@@ -176,7 +177,7 @@ export default function DeskView({ title, query }: { title: string; query: { con
                       <span className={cx(text.h)}>{c.name}</span>
                     </span>
                     <span className={cx(text.m)}>Controller {c.number}{ch?.board ? ` · ${ch.board}` : ''} · {meta?.outputs?.length ?? 0} outputs</span>
-                    <span className={cx(text.m, styles.state)}>{stateWords(c, health)}</span>
+                    <span className={cx(text.m, styles.state)}>{stateLineFor(health, c.id, now)}</span>
                     <span className={cx(text.m)}>{(meta?.lights ?? 0).toLocaleString('en-US')} lights</span>
                     <span className={cx(text.m, styles.feeds)}>
                       {c.strips.length === 0 ? 'No strips assigned yet' : `Feeds ${names.names.join(', ')}${names.more ? `, and ${names.more} more` : ''}`}

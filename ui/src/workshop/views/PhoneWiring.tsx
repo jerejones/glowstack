@@ -24,9 +24,10 @@ import { Shape } from '../../app/Shape.tsx';
 import type { Site } from '../../api/types.gen.ts';
 import { Icon } from '../../kit/Icon.tsx';
 import { Badge } from './Badge.tsx';
+import { STATE_ORDER, STATE_WORDS, stateLineFor, type State } from '../health.ts';
 import { WiringOverlay } from './Overlay.tsx';
 import { useWiring } from './useWiring.ts';
-import { card, fedBy, inks, placeOf, stateWords, stripName, unassignedOf, type CardLine, type WireController } from './wiring.ts';
+import { card, fedBy, inks, placeOf, stripName, unassignedOf, type CardLine, type WireController } from './wiring.ts';
 import styles from './Views.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
@@ -54,8 +55,8 @@ export function CardLines({ lines }: { lines: readonly CardLine[] }) {
   );
 }
 
-/** The legend: what the view's marks mean, in words, wrapping. */
-export function WiringLegend({ unassigned }: { unassigned: boolean }) {
+/** The legend: what the view's marks mean, in words, wrapping; it names only the controllers' states on the screen (W2a). */
+export function WiringLegend({ unassigned, states }: { unassigned: boolean; states: readonly (State | null)[] }) {
   return (
     <ul className={cx(text.m, styles.legend)} aria-label="Key">
       <li>
@@ -67,18 +68,12 @@ export function WiringLegend({ unassigned }: { unassigned: boolean }) {
           Not assigned to a controller yet
         </li>
       )}
-      <li>
-        <Badge number={1} color={1} state="lighting" />
-        Lighting strips
-      </li>
-      <li>
-        <Badge number={2} color={2} state="idle" />
-        Answering, idle
-      </li>
-      <li>
-        <Badge number={3} color={3} state="powered_off" />
-        Powered off or not answering
-      </li>
+      {STATE_ORDER.filter((s) => states.includes(s)).map((s, i) => (
+        <li key={s} data-key-state={s}>
+          <Badge number={i + 1} color={i + 1} state={s} />
+          {STATE_WORDS[s]}
+        </li>
+      ))}
     </ul>
   );
 }
@@ -108,7 +103,7 @@ function StripRow({ site, strip, open, onToggle, lines }: { site: Site; strip: n
 }
 
 export function PhoneWiring({ query }: { query: { controller?: string; strip?: string } }) {
-  const { site, health, looks, controllers, colors } = useWiring();
+  const { site, health, now: clock, looks, controllers, colors } = useWiring();
   const [side, setSide] = useState<'front' | 'back'>('front');
   const [stage, setStage] = useState<StageAPI | null>(null);
   // What is open: a controller (or the unassigned row, ''), and a strip inside it. The address opens them first.
@@ -151,7 +146,7 @@ export function PhoneWiring({ query }: { query: { controller?: string; strip?: s
         side={side}
         chosen={chosenSpans}
         keysLabel="Arrows turn the picture. A tap on a strip opens its controller and its row."
-        legend={<WiringLegend unassigned={unassigned.length > 0} />}
+        legend={<WiringLegend unassigned={unassigned.length > 0} states={controllers.map((c) => c.state)} />}
         onReady={setStage}
         onPick={(e) => {
           if (e.strip === null) return;
@@ -177,7 +172,7 @@ export function PhoneWiring({ query }: { query: { controller?: string; strip?: s
           const isOpen = now.controller === c.id;
           const meta = site.controllers?.find((x) => x.id === c.id);
           return (
-            <li key={c.id} className={cx(styles.row, isOpen && styles.open)} data-controller={c.id}>
+            <li key={c.id} className={cx(styles.row, isOpen && styles.open)} data-controller={c.id} data-state={c.state ?? undefined}>
               <Button className={cx(styles.rowHead)} aria-expanded={isOpen} onPress={() => toggle(c)}>
                 <Badge number={c.number} color={c.color} state={c.state} />
                 <span className={styles.words}>
@@ -186,7 +181,7 @@ export function PhoneWiring({ query }: { query: { controller?: string; strip?: s
                     Controller {c.number} · {meta?.outputs?.length ?? 0} outputs · {c.strips.length} strips
                   </span>
                 </span>
-                <span className={cx(text.b, styles.value)}>{stateWords(c, health)}</span>
+                <span className={cx(text.b, styles.value)}>{stateLineFor(health, c.id, clock)}</span>
                 <Icon name={isOpen ? 'up' : 'down'} size={18} className={styles.chevron} />
               </Button>
               {isOpen && (
