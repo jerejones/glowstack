@@ -582,6 +582,7 @@ export interface Place {
   zones: string[] | null;
   renamed?: boolean;
   config_name?: string;
+  also?: string[];
 }
 
 export interface Group {
@@ -787,7 +788,7 @@ export interface WhyLook {
 
 export interface WhyStep {
   step: 'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house';
-  status: 'fine' | 'blocking' | 'not_applicable';
+  status: 'fine' | 'blocking' | 'not_checked' | 'not_applicable';
   cause: string;
   title: string;
   text: string;
@@ -971,6 +972,7 @@ export interface Plan {
 export interface House {
   looks: HouseLook[] | null;
   version: string;
+  places: HousePlace[] | null;
 }
 
 export interface Strips {
@@ -1297,6 +1299,13 @@ export interface HouseLook {
   cells: ('on' | 'part' | 'off')[] | null;
   covered: ('none' | 'part' | 'all' | 'unknown')[] | null;
   not_showing: NotShowing | null;
+  cant_light: NotShowing | null;
+}
+
+export interface HousePlace {
+  id: string;
+  looks: string[] | null;
+  whole: boolean;
 }
 
 export interface StripState {
@@ -1584,6 +1593,7 @@ export interface NotShowing {
   step: 'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house';
   cause: string;
   text: string;
+  lights?: number;
 }
 
 export interface Held {

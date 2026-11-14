@@ -952,6 +952,17 @@ func (u *ui) itemText(it undoItem) string {
 	case it.after != nil:
 		l := it.restored(*it.after)
 		if _, moved := it.fields["place"]; moved {
+			// A take-off from part of its place names the part it came off (FX1, D38): "back on Office",
+			// not the whole place it is on again.
+			var off []string
+			for _, e := range it.after.Except {
+				if !slices.Contains(l.Except, e) {
+					off = append(off, u.app.PlaceWord(e))
+				}
+			}
+			if len(off) > 0 && slices.Equal(l.Areas(), it.after.Areas()) {
+				return fmt.Sprintf("Put %s back on %s", u.app.LookName(l), joinAnd(off))
+			}
 			return fmt.Sprintf("Put %s back on %s", u.app.LookName(l), u.app.PlaceName(l))
 		}
 		return fmt.Sprintf("Put %s on %s back as it was", u.app.LookName(l), u.app.PlaceName(l))

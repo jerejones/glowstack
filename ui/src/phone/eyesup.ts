@@ -23,7 +23,8 @@
 
 import type { Setting } from '../api/types.gen.ts';
 import type { Adapter, Effect } from '../kit/press.ts';
-import { read, releaseOnly, rowFor, scale, speedScale, type Row } from '../kit/settings.ts';
+import { read, releaseOnly, rowFor, scale, speedAt, speedPos, speedScale, type Row } from '../kit/settings.ts';
+import { speedWords } from '../kit/units.ts';
 import { round, writeDuration, writeRate, writeSpeed } from '../kit/quantity.ts';
 
 export type RateKind = 'speed' | 'up' | 'down';
@@ -75,9 +76,13 @@ export function mainRate(main: readonly string[] | null | undefined, schema: rea
   return pick(own[0]);
 }
 
-/** rateValue reads the rate's value now, in its unit (m/s, each second, seconds). */
-export function rateValue(r: MainRate, values: Readonly<Record<string, unknown>>, schema: readonly Setting[]): number | null {
-  const v = read(r.row, values, schema, 1);
+/**
+ * rateValue reads the rate's value now, in its unit (m/s, each second,
+ * seconds), at the look's lights per meter: a speed set in lights ("1 px/8s")
+ * is meters a second only through it, as Adjust reads it (FX1, D1).
+ */
+export function rateValue(r: MainRate, values: Readonly<Record<string, unknown>>, schema: readonly Setting[], perMeter: number): number | null {
+  const v = read(r.row, values, schema, perMeter);
   return v.kind === 'number' ? v.value : null;
 }
 
@@ -104,7 +109,7 @@ export function rateBounds(r: MainRate, start: number): { min: number; max: numb
 /**
  * rateAt is the value a horizontal drag gives: `frac` is how far the
  * finger has gone across the screen since the drag began (-1 to 1, right
- * positive). A speed moves by its slider's span for the whole width, so a
+ * positive). A speed moves along the speed slider's curve, half of it for the whole width, so a
  * small speed is set finely and a large one can still reach the end; it
  * goes through zero. A rate or duration is scaled: four times for a whole
  * width, which never reaches zero.
@@ -113,11 +118,10 @@ export function rateAt(r: MainRate, start: number, frac: number): number {
   const { min, max } = rateBounds(r, start);
   const clamp = (x: number) => Math.min(max, Math.max(min, x));
   if (r.kind === 'speed') {
+    // Along the speed slider's curve, for the span the drag began with: a whole width is half the slider (Stopped to an end)
+    // and a slow look moves slowly at first, as on Adjust (FX1, D1).
     const span = speedScale(start).max;
-    const x = clamp(start + frac * span);
-    // The slider's step for the span the drag began with: no false precision.
-    const step = span <= 2 ? 0.01 : span <= 20 ? 0.1 : 1;
-    return Math.round(x / step) * step;
+    return clamp(speedAt(Math.min(1, Math.max(-1, speedPos(start, span) + frac)), span));
   }
   const from = start > 0 ? start : r.kind === 'up' ? Math.max(min, 0.1) : Math.max(min, 1);
   const k = 4 ** frac;
@@ -147,7 +151,7 @@ export function stepRate(r: MainRate, start: number, dir: 1 | -1): number {
 
 /** rateWords says the rate as the screen shows it: "0.6 m/s", "2 s", "1.5 each second". */
 export function rateWords(r: MainRate, x: number): string {
-  if (r.kind === 'speed') return x === 0 ? 'Stopped' : `${Math.abs(round(x, 2))} m/s`;
+  if (r.kind === 'speed') return speedWords(x);
   return scale(r.row, x).words(x);
 }
 

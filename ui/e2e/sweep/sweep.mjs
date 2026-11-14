@@ -437,8 +437,9 @@ export function judgePage(page, want) {
     throw new Error(`sweep: expect gave ${JSON.stringify(want)}; it must give { title, heading, link, needs } for every screen`);
   }
   return {
-    title: page.title === want.title ? [] : [{ el: 'title', text: page.title, want: want.title }],
-    heading: want.heading === null || page.heading === want.heading ? [] : [{ el: 'heading', text: page.heading ?? '(none)', want: want.heading }],
+    // A screen whose name follows its state (the light path: FX1, D11) gives each form it may take as `also`.
+    title: page.title === want.title || (want.also ?? []).some((a) => page.title === a.title) ? [] : [{ el: 'title', text: page.title, want: want.title }],
+    heading: want.heading === null || page.heading === want.heading || (want.also ?? []).some((a) => page.heading === a.heading) ? [] : [{ el: 'heading', text: page.heading ?? '(none)', want: want.heading }],
     deadLinks: page.links.filter((l) => !want.link(l)).map((l) => ({ el: 'a', text: l })),
     noWayOn: want.needs.filter((n) => !page.ways.some((w) => w.path === n.path && (n.words === undefined || w.words === n.words))).map((n) => ({ el: 'a', text: n.words ? `${n.path} saying "${n.words}"` : n.path })),
   };

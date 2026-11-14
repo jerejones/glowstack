@@ -75,8 +75,8 @@ export function countLine(looks: number, onHouse: number): string {
 export function reasonLine(l: Pick<LibraryLook, 'source' | 'shadows' | 'show' | 'original_changed'>, on: readonly string[]): string | null {
   const f = facts(l);
   const parts: string[] = [];
-  if (f.config) parts.push("It comes from the config files, so it can't be deleted here.");
-  if (f.changed) parts.push(l.original_changed ? "Its file's version has changed since. Restore original brings that back." : "Restore original brings back the file's version.");
+  if (f.config) parts.push("It's a built-in look, so it can't be deleted here.");
+  if (f.changed) parts.push(l.original_changed ? "The built-in version has changed since. Restore original brings that back." : "Restore original brings back the built-in version.");
   if (on.length > 0) parts.push(f.fourth === 'delete' ? `It is on ${joinNames(on)} now. Deleting it here leaves it on the house until you take it off.` : `It is on ${joinNames(on)} now.`);
   if (f.changed && on.length > 0) parts.push('The house keeps what it is wearing.');
   if (l.show) parts.push('Its cues are edited at a desk.');
@@ -92,7 +92,7 @@ export function deleteLine(name: string, on: readonly string[]): string {
 /** restoreLine is what the restore dialog says. */
 export function restoreLine(on: readonly string[]): string {
   const house = on.length > 0 ? ` The house keeps what it is wearing on ${joinNames(on)}.` : '';
-  return `Looks gets the version in the config files back, and what was changed here goes.${house} Undo brings the change back.`;
+  return `Looks gets the built-in version back, and what was changed here goes.${house} Undo brings the change back.`;
 }
 
 /** starLabel is the star's spoken name, with its state: "Favorite, on: Aurora". */

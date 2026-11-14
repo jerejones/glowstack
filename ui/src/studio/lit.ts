@@ -10,6 +10,7 @@
 // nothing. Pure, so node --test runs it (lit.test.ts).
 
 import type { Site, StripState } from '../api/types.gen.ts';
+import { count } from '../words.ts';
 
 export interface LitCount {
   strips: number;
@@ -47,5 +48,5 @@ export function litCount(rgb: Uint8Array, ranges: readonly (readonly [number, nu
 
 /** litWords writes a count the design's way. */
 export function litWords(c: LitCount): string {
-  return `${c.strips} of ${c.ofStrips} strips lit · ${c.lights.toLocaleString('en-US')} of ${c.ofLights.toLocaleString('en-US')} lights`;
+  return `${count(c.strips)} of ${count(c.ofStrips)} strips lit · ${count(c.lights)} of ${count(c.ofLights)} lights`;
 }

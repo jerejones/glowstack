@@ -39,7 +39,7 @@ import { TextField } from './TextField.tsx';
 import { useSetting } from './useSetting.ts';
 import type { Setting } from './setting.ts';
 import { defined, demoAttrs, Guarded, Reasoned, useGated, type Claim, type Demo, type Gated, type GuardProps, type Taken } from './control.tsx';
-import { inUnits, readLength, readWhole, seedOf, spoken, stepLimits, typedDecimal, UNIT_WORD, UNITS, type Unit } from './units.ts';
+import { line, readLength, readWhole, seedOf, spoken, stepLimits, typedDecimal, UNIT_LABEL, UNIT_WORD, UNITS_SHOWN, type Unit } from './units.ts';
 import type { RGB } from './BrightnessStrip.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
@@ -419,7 +419,6 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, settin
   const { isDisabled, reason, why, report, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const trigger = useReturnFocus(typing);
-  const all = inUnits(meters, perMeter);
   const asNumber = (u: Unit) => (u === 'm' ? String(Math.round(meters * 100) / 100) : u === 'ft' ? String(Math.round((meters / 0.3048) * 10) / 10) : String(Math.round(meters * perMeter)));
   const shared = { disabled: reason, reasonElsewhere: true };
   return (
@@ -427,7 +426,7 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, settin
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {() => (
         <div className={cx(styles.length)}>
-          <Slider label={label} valueText={`${all.m} · ${all.ft} · ${all.lights}`} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} setting={setting} demo={demo} {...shared} />
+          <Slider label={label} valueText={line(meters, perMeter, unit)} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} setting={setting} demo={demo} {...shared} />
           {typing ? (
             <NumberEditor
               label={`${label}, in ${UNIT_WORD[unit]}`}
@@ -443,7 +442,7 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, settin
               onCancel={() => setTyping(false)}
             />
           ) : (
-            <Choice label={`${label}, typed in`} equal options={UNITS.map((u) => ({ id: u, label: all[u] }))} value={unit} onChange={report('unit', onUnit)} {...shared} />
+            <Choice label={`${label}, typed in`} equal options={UNITS_SHOWN.map((u) => ({ id: u, label: UNIT_LABEL[u] }))} value={unit} onChange={report('unit', onUnit)} {...shared} />
           )}
           {!typing && (
             <Button tone="quiet" size="sm" buttonRef={trigger} opens="editor" onPress={() => setTyping(true)} {...shared}>

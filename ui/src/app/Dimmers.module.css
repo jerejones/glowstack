@@ -60,11 +60,13 @@
 }
 
 .sub {
+  display: block; /* its own line under the name, never small words on the name's baseline (FX1, D33) */
   color: var(--t2);
 }
 
 /* At 0%: who set it, in amber. */
 .off {
+  display: block;
   color: var(--warn);
 }
 

@@ -11,6 +11,7 @@
 // A search finds by name and by tag, whatever the chip.
 
 import type { LibraryLook } from '../api/types.gen.ts';
+import { count } from '../words.ts';
 
 /** A look as Looks reads it: the library's, with its line and tags. */
 export type Described = LibraryLook;
@@ -77,10 +78,10 @@ export function pick(looks: readonly Described[], f: Filter, query: string): Des
 export function noMatch(f: Filter, query: string, total: number): { title: string; line: string; wider: string | null } {
   const q = `“${query.trim()}”`;
   const where = f.kind === 'favorites' ? 'favorites' : f.kind === 'shows' ? 'shows' : f.kind === 'tag' ? `${f.tag} looks` : 'looks';
-  if (f.kind === 'all' || f.kind === 'build') return { title: `No looks match ${q}`, line: `There are ${total} looks in all.`, wider: null };
+  if (f.kind === 'all' || f.kind === 'build') return { title: `No looks match ${q}`, line: `There are ${count(total)} looks in all.`, wider: null };
   return {
     title: `No ${where} match ${q}`,
-    line: `You searched your ${where}. There are ${total} looks in all.`,
-    wider: `Search all ${total} looks`,
+    line: `You searched your ${where}. There are ${count(total)} looks in all.`,
+    wider: `Search all ${count(total)} looks`,
   };
 }

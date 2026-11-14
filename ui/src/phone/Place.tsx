@@ -47,10 +47,13 @@ import { Ladder } from '../kit/Ladder.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import type { PickEvent } from '../house/house.ts';
 import { WORDS } from '../app/tryWords.ts';
-import { aboutPlace, lightAt, rungIndex, sample, stripOf, tapped } from './place.ts';
+import { aboutPlace, hereWords, lightAt, rungIndex, sample, stripOf, tapped } from './place.ts';
 import { CHECKING, useClaim } from '../app/claim.ts';
 import { placeLine } from '../app/why.ts';
-import { thumbFor } from './Tonight.tsx';
+import { thumbFor, useNow } from './Tonight.tsx';
+import { timeLeft } from '../app/tonight.ts';
+import { clock } from '../words.ts';
+import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { UndoButton } from '../app/UndoButton.tsx';
 import { useSite } from '../app/useSite.ts';
 import { lightTitle as lightName } from '../app/page.ts';
@@ -69,8 +72,8 @@ const SAY = {
   quickOn: (color: string, place: string) => `${color} on ${place}`,
   chooseFor: (place: string) => `Choose a look for ${place}`,
   whyDark: 'Why is this dark?',
-  whyUnknown: 'Why is this not known?',
-  underneath: (claim: string) => `Underneath · ${claim}`,
+  whyPart: 'Why is part of this dark?',
+  whyUnknown: "Why isn't this showing?",
   light: 'Light',
   lightOf: (n: number) => `1 to ${n.toLocaleString('en-US')}`,
   showLight: 'Show this light',
@@ -88,8 +91,8 @@ const SAY = {
   noLightTitle: 'There’s no such light',
   noLight: 'This house has no light with that number, or it couldn’t be read just now.',
   dead: 'This light is out.',
-  wholePlace: (strip: string) => `White, Dark, Take off here and choosing a look act on a whole place. This light is on ${strip}.`,
-  goTo: (strip: string) => `Go to ${strip}`,
+  wholePlace: (strip: string) => `This light is on ${strip}. To light it, or to choose a look for it, open ${strip}.`,
+  goTo: (strip: string) => `Open ${strip}`,
 };
 
 type For = '10 min' | '1 h' | 'until';
@@ -151,6 +154,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const site = useSite();
   const house = useTopic('house');
   const library = useTopic('looks');
+  const now = useNow();
   const gen = useTopic('server')?.gen;
   const light = useLight(pixel, gen);
   // One light's screen is named after its strip and number once known.
@@ -208,6 +212,10 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const stripNames = placeDoc ? (placeDoc.strips ?? []).map((i) => site.strips?.[i]?.name ?? '').filter(Boolean) : [];
   const about = lightInfo ? null : aboutPlace({ lights: placeDoc?.lights ?? strip?.lights ?? 0, strips: isStrip ? [] : stripNames, zone: !isZone && zoneOfPlace ? zoneName(zoneOfPlace) : null });
   const rows = sample(spans, house?.looks);
+  const left = (id: string) => {
+    const l = house?.looks?.find((x) => x.id === id);
+    return l ? timeLeft(l.until, now, (ms) => (l.ends ? endWords(l.ends, phoneZone(), now) : clock(ms))) : null;
+  };
   const rung = strip ? rungIndex(strip, place) : -1;
   // Each look's line is its own claim over exactly these lights; the place's line is the claim over all of
   // them, with the first step that stops its light and a dark strip whose light path explains it.
@@ -235,14 +243,14 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
       {/* The place's actions are its subject's (decision 31's addendum, item 1): another place is another instance of
           them, with its own presses and lines, while the house's picture above stays (P5). */}
       <Subject kind="place" id={place}>
-        <PlaceActions {...{ site, strip, rung, lightInfo, title, about, rows, lookClaim, why, line, isStrip, name, go, library }} />
+        <PlaceActions {...{ site, strip, rung, lightInfo, title, about, rows, lookClaim, why, line, isStrip, name, go, library, left }} />
       </Subject>
     </div>
   );
 }
 
 /** What a place's screen acts with, for the place open here: its quick lights, Take off here, its light field. */
-function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookClaim, why, line, isStrip, name, go, library }: {
+function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookClaim, why, line, isStrip, name, go, library, left }: {
   site: Site;
   strip: Strip | null;
   rung: number;
@@ -257,6 +265,8 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
   name: string;
   go: (to: string) => void;
   library: ReturnType<typeof useTopic<'looks'>>;
+  /** When a look on the house ends, in Tonight's words, or null (FX1, D12). */
+  left: (id: string) => string | null;
 }) {
   const { id: place } = useSubjectOf(['place'], 'PlaceActions');
   const [quickFor, setQuickFor] = useState<For>(lastFor);
@@ -309,9 +319,13 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
             <li key={r.id} className={cx(styles.sampleRow, i > 0 && styles.under)} data-look={r.id}>
               <LookRibbon of={thumbFor({ look: r.look }, library?.looks)} width={i === 0 ? 44 : 36} height={i === 0 ? 30 : 24} />
               <span className={cx(styles.sampleWords)}>
-                <span className={cx(text.b, styles.sampleName)}>{r.name}</span>
+                <span className={cx(text.b, styles.sampleName)}>
+                  {r.name}
+                  {/* When it ends, as Tonight's card says it (FX1, D12): a quick light for ten minutes says so where it was pressed. */}
+                  {left(r.id) && <span className={cx(text.m, styles.sampleLeft)} data-left>{` · ${left(r.id)}`}</span>}
+                </span>
                 <span className={cx(text.m, styles.sampleHere)} data-claim={lookClaim(r.id)?.shows ?? 'checking'} data-version={lookClaim(r.id) ? why?.version : undefined}>
-                  {i === 0 ? (lookClaim(r.id)?.text ?? CHECKING) : SAY.underneath(lookClaim(r.id)?.text ?? CHECKING)}
+                  {lookClaim(r.id) ? hereWords(i, r.here, lookClaim(r.id), rows.length === 1 && line.kind !== 'none' && line.kind !== 'checking') : CHECKING}
                 </span>
               </span>
               {r.here !== 'hidden' && !lightInfo && (
@@ -331,13 +345,14 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
         ) : (
           line.kind !== 'none' && (
             <>
-              <p className={cx(text.b, line.kind === 'unknown' ? styles.about : styles.darkLine)} data-claim={line.kind} data-version={line.version}>
+              <p className={cx(text.b, line.warn ? styles.darkLine : styles.about)} data-claim={line.kind} data-version={line.version} data-warn={line.warn || undefined}>
                 {line.says}
               </p>
               {line.why && (
-                <Link to={pathTo('why-strip', { strip: line.why.strip })} className={cx(text.b, styles.why)}>
+                // The place's own light path, answering for the place asked about (FX1, D18); a strip's or a light's, the strip's.
+                <Link to={!isStrip && !lightInfo ? pathTo('why-place', { place }) : pathTo('why-strip', { strip: line.why.strip })} className={cx(text.b, styles.why)}>
                   <Icon name="alert" size={18} />
-                  {line.why.asks === 'unknown' ? SAY.whyUnknown : SAY.whyDark}
+                  {line.why.asks === 'unknown' ? SAY.whyUnknown : line.kind === 'part' ? SAY.whyPart : SAY.whyDark}
                 </Link>
               )}
             </>

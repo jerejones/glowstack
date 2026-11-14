@@ -51,6 +51,7 @@ import { WORDS } from './tryWords.ts';
 import { refuse, track, type Part } from './edits.ts';
 import { forget, frozen, putting, subscribePutting } from './putting.ts';
 import { abandonEverywhere } from '../kit/press.ts';
+import { currentLocation } from './router.ts';
 
 let ends = 0;
 const endListeners = new Set<() => void>();
@@ -153,8 +154,10 @@ export function raise(dark: readonly RaisedDimmer[]): boolean {
 /** leave drops the try-on (the X); done is called once the server has dropped it. */
 export function leave(done: () => void): boolean {
   if (lockedFor()) return false;
+  // Leaves the address it was pressed on, and no other: a link opened meanwhile is the screen's to handle (FX1 review 1, M1).
+  const at = currentLocation().path;
   void track('leave', ending(act('tryon.clear', {}).outcome)).then((out) => {
-    if (out.kind === 'done') done();
+    if (out.kind === 'done' && currentLocation().path === at) done();
   });
   return true;
 }

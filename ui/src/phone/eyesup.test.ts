@@ -39,27 +39,39 @@ test('every look with a rate has one, by its main settings first', () => {
 
 const pick = (r: ReturnType<typeof mainRate>) => r && { key: r.key, kind: r.kind, release: r.release };
 
-test('a speed drags through zero with no step, either way, within E2b\'s ends', () => {
+test('a speed drags through zero along the slider\'s curve, either way, within E2b\'s ends', () => {
   const r = mainRate(['speed'], CHASE)!;
-  assert.equal(rateValue(r, { speed: '0.6 m/s' }, CHASE), 0.6);
-  // The whole width is the slider's span (2 m/s for 0.6): left of center is through zero.
+  assert.equal(rateValue(r, { speed: '0.6 m/s' }, CHASE, 60), 0.6);
+  // A whole width is half the slider (Stopped to an end, 2 m/s for 0.6), on the cube curve Adjust's slider uses.
   assert.equal(rateAt(r, 0.6, 0), 0.6);
-  assert.equal(rateAt(r, 0.6, -0.3), 0);
-  assert.equal(rateAt(r, 0.6, -0.5), -0.4);
-  // Small moves give small changes, and every point between is reached (no jump).
+  assert.equal(rateAt(r, 0.6, -Math.cbrt(0.3)), 0);
+  assert.ok(rateAt(r, 0.6, -1) < 0, 'left of center is through zero');
+  // Small moves give small changes (two significant digits: 0.1 m/s steps past 1 m/s), and no jump.
   let prev = rateAt(r, 0.6, -1);
   for (let f = -1; f <= 1.0001; f += 0.01) {
     const x = rateAt(r, 0.6, f);
-    assert.ok(x >= prev && x - prev <= 0.03, `${f}: ${prev} to ${x}`);
+    assert.ok(x >= prev && x - prev <= 0.11, `${f}: ${prev} to ${x}`);
     prev = x;
   }
-  // The ends: never past 25 m/s, and a firework's 250.
+  // The ends: the slider's, never past 25 m/s, and a firework's past that (200 from 100, the next drag further).
   assert.equal(rateAt(r, 20, 10), 25);
   assert.equal(rateAt(r, -20, -10), -25);
-  assert.equal(rateAt(r, 100, 10), 250);
+  assert.equal(rateAt(r, 100, 10), 200);
+  assert.equal(rateAt(r, 200, 10), 250);
   assert.equal(writeRateValue(r, -0.4), '-0.4 m/s');
   assert.equal(rateWords(r, 0), 'Stopped');
-  assert.equal(rateWords(r, -0.4), '0.4 m/s');
+  assert.equal(rateWords(r, -0.4), '1.3 ft/s');
+});
+
+test('a speed set in lights is read at the look\'s lights per meter, and a crawl is never zero (FX1, D1)', () => {
+  const r = mainRate(['speed'], CHASE)!;
+  // One light every 8 seconds at 60 a meter: about 2 mm a second, as Adjust reads it; not 0.125 "m/s".
+  const crawl = rateValue(r, { speed: '1 px/8s' }, CHASE, 60)!;
+  assert.ok(Math.abs(crawl - 1 / 480) < 1e-9, String(crawl));
+  assert.equal(rateWords(r, crawl), '1 in every 12 s');
+  // A key's step from a crawl stays a slow look, not fifty times faster.
+  const up = stepRate(r, crawl, 1);
+  assert.ok(up > crawl && up < 0.05, String(up));
 });
 
 test('right is faster for a rate and for a duration, which never reaches 0', () => {

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { feet, inUnits, lights, line, meters, parse, seedOf, spoken, spokenSpeed, readLength, readWhole, stepLimits, typedDecimal } from './units.ts';
+import { feet, sig, speedWords, inUnits, lights, line, meters, parse, seedOf, spoken, spokenSpeed, readLength, readWhole, stepLimits, typedDecimal } from './units.ts';
 import { spokenPercent } from './range.ts';
 
 test('the three units, as the design writes them', () => {
@@ -37,14 +37,30 @@ test('a typed number is read in its unit, and nothing else is a length', () => {
   assert.equal(parse('three', 'm', 60), null);
 });
 
+test('a speed in words: feet a second, two digits, a crawl by the inch, never a moving look as zero (FX1, D1, D15)', () => {
+  const rows: [number, string][] = [
+    [0, 'Stopped'],
+    [0.04, '0.13 ft/s'],
+    [-0.04, '0.13 ft/s'],
+    [0.6, '2 ft/s'],
+    [5, '16 ft/s'],
+    [1 / 480, '1 in every 12 s'],
+    [0.0001, '1 in every 254 s'],
+  ];
+  for (const [mps, want] of rows) assert.equal(speedWords(mps), want, String(mps));
+  assert.equal(sig(0.0020833), 0.0021);
+  assert.equal(sig(123.4), 120);
+});
+
 test('lengths and speeds as a person would say them', () => {
   assert.equal(spoken(3, 60), '3 meters, 10 feet, 180 lights');
   assert.equal(spoken(1.1, 60, 'lights'), '66 lights, 1.1 meters, 3 feet 7 inches');
   assert.equal(spoken(0.1, 60, 'lights'), '6 lights, 10 centimeters, 4 inches');
   assert.equal(spoken(1 / 60, 60, 'lights'), '1 light, 2 centimeters, 1 inch');
-  assert.equal(spokenSpeed(0.6, ['toward the gate', 'toward the shed']), '0.6 meters a second, toward the shed');
-  assert.equal(spokenSpeed(-2, ['toward the gate', 'toward the shed']), '2 meters a second, toward the gate');
-  assert.equal(spokenSpeed(1, ['back', 'on']), '1 meter a second, on');
+  assert.equal(spokenSpeed(0.6, ['toward the gate', 'toward the shed']), '2 feet a second, toward the shed');
+  assert.equal(spokenSpeed(-2, ['toward the gate', 'toward the shed']), '6.6 feet a second, toward the gate');
+  assert.equal(spokenSpeed(0.3048, ['back', 'on']), '1 foot a second, on');
+  assert.equal(spokenSpeed(1 / 480, ['back', 'on']), '1 inch every 12 seconds, on');
   assert.equal(spokenSpeed(0, ['back', 'on']), 'Stopped');
   assert.equal(spokenPercent(0), '0 percent');
   assert.equal(spokenPercent(100, true), '100 percent, held back by the power supply');
