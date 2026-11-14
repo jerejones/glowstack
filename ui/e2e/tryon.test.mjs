@@ -2419,6 +2419,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-action')), 'takeOffHere', 'the menu opens with the keyboard on Take off here');
       await page.keyboard.press('Enter');
       await until(async () => (await layer('busy-01'))?.except?.includes(first), `busy-01 taken off ${first} alone`);
+      // S36 (FX2): its row's place line is the shortest true form, from its lights: Everything, less that one place.
+      const firstName = await page.locator(`[data-stack-names] [data-place="${first}"]`).first().getAttribute('aria-label');
+      await within(page, "busy-01's place line", page.waitForFunction((n) => document.querySelector('[data-stack] [data-row="busy-01"]')?.getAttribute('aria-label')?.endsWith(`on Everything, except ${n}`), firstName));
 
       // E8 by the pointer: a right-click on busy-03's bar chooses it and that place, and its menu's Take off here.
       const cell = page.locator('[data-stack] [data-row-line="busy-03"] [data-cell] [data-mark="lit"], [data-stack] [data-row-line="busy-03"] [data-cell] [data-mark="covered"]').first();
