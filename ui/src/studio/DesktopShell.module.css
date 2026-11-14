@@ -143,9 +143,10 @@
   flex-direction: column;
 }
 
-/* Undo, in the same place on every page: 228 px (desk.css .tb-undo), its words cut to fit. */
+/* The editor's Undo and Redo, in the same box as the studio's (FX4, T32), their words cut to fit. */
 .undo {
-  width: 228px;
+  width: clamp(228px, 24vw, 340px);
+  min-width: 0;
   display: flex;
   justify-content: flex-end;
 }

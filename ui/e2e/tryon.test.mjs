@@ -4432,6 +4432,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForSelector('[data-timeline] [data-cue-box]');
       await page.waitForFunction(() => [...document.querySelectorAll('[data-rehearsal] [data-house]')].every((e) => e.getAttribute('data-house') === 'drawn'));
       assert.deepEqual(names(), [], 'arriving sends nothing');
+      // FX4, T32: the top bar's height with nothing to undo, which no offer may change (and which is the studio's, below).
+      const bar = () => page.evaluate(() => document.querySelector('header')?.getBoundingClientRect().height);
+      const barAt = await bar();
       assert.deepEqual(await page.evaluate(() => window.glowstack.frames()), { fps: 20, show: 'rehearsal', of: 'almanac', areas: null }, 'the pictures watch the show\'s rehearsal');
       assert.deepEqual(await page.locator('[data-rehearsal] [data-house]').evaluateAll((els) => els.map((e) => e.getAttribute('data-show'))), ['rehearsal', 'rehearsal']);
       assert.equal((await view('almanac')).draft, false, 'no copy is made by looking');
@@ -4730,6 +4733,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForSelector('[data-studio]:not([data-loading])');
       await page.waitForFunction(() => window.glowstack.frames()?.show === 'house');
       assert.equal(await page.locator('[data-studio] [data-house]').getAttribute('data-show'), 'house');
+      // FX4, T32: the editor's bar, with nothing to undo, was the studio's height.
+      assert.equal(barAt, await bar(), 'the editor\'s top bar is the studio\'s height');
 
       // A show inside a show: opened by navigation (nothing sent), changed, undone across both shows on one list, and
       // saved with its outer show in one Save.
@@ -4813,6 +4818,21 @@ describe('the try-on', { concurrency: 16 }, () => {
       const undoBtn = page.locator('[data-editor-undo] button').first();
       await within(page, 'the Undo naming the show around', page.waitForFunction(() => /^In Night market: /.test(document.querySelector('[data-editor-undo] button')?.textContent ?? ''), null, { timeout: 0 }));
       assert.match(await undoBtn.getAttribute('aria-label'), /^Undo in Night market, not the show in view: /, 'its spoken name in full');
+      // FX4, T32: that longer offer is one line in the bar, which keeps its height; cut, it gives up the show's name
+      // first, never "In" or what will happen, and its tip says it whole (at 1440 px and at 1024 px).
+      for (const width of [1440, 1024]) {
+        await page.setViewportSize({ width, height: 900 });
+        await within(page, `the bar at ${width} px as it was`, page.waitForFunction((h) => document.querySelector('header')?.getBoundingClientRect().height === h, barAt, { timeout: 0 }));
+        const cut = await page.evaluate(() => {
+          const b = document.querySelector('[data-editor-undo] button');
+          const part = (sel) => { const e = b?.querySelector(sel); return e ? e.scrollWidth - e.clientWidth : 0; };
+          return { lead: part('[class*=undoLead]'), tail: part('[class*=undoTail]'), name: part('[class*=undoName]'), tip: document.querySelector('[data-editor-undo] [data-undo-full]')?.textContent ?? '' };
+        });
+        assert.equal(cut.lead, 0, `${width} px: what leads is whole`);
+        assert.ok(cut.tail === 0 || cut.name > 0, `${width} px: what will happen is cut only once the name is: ${JSON.stringify(cut)}`);
+        assert.match(cut.tip, /^Undo in Night market, not the show in view: /, `${width} px: its tip says it whole`);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
       const inInner = (await view(innerId)).version;
       const here = page.url();
       v = await versions();

@@ -231,11 +231,16 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf }: { offers
       else setRefusal(o.kind === 'refused' ? { text: o.fix ? `${o.text} ${o.fix}` : o.text, at } : null);
     });
   };
-  const controls = (['undo', 'redo'] as const).map((kind) => ({ kind, c: undoControl(kind, offers?.[kind], inView, rootName, nameOf) }));
+  // A Redo with nothing to redo is not drawn (the studio's rule); Undo always is, in the box's larger share (T32).
+  const controls = (['undo', 'redo'] as const).map((kind) => ({ kind, c: undoControl(kind, offers?.[kind], inView, rootName, nameOf) })).filter(({ kind }) => kind === 'undo' || offers?.redo);
+  const said = elsewhere && elsewhere.at >= sentNow ? elsewhere : null;
+  const refused = !said && refusal && refusal.at >= sentNow ? refusal : null;
   return (
     <span className={styles.undo} data-editor-undo>
       {controls.map(({ kind, c }) => (
-        <span key={kind} className={styles.undoOne} title={c.spoken}>
+        // One line, never wrapping, so the top bar keeps its height (FX4, T32): cut, the show's name first, and said
+        // whole on its tip, with why it cannot be pressed, while the pointer is over it or the keyboard is on it.
+        <span key={kind} className={cx(styles.undoOne, kind === 'undo' && styles.undoFirst)}>
           <Button
             tone="quiet"
             size="sm"
@@ -243,11 +248,19 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf }: { offers
             label={c.spoken}
             busy={busy === kind}
             disabled={reason ?? c.why}
-            reasonElsewhere={kind === 'redo' && !c.open}
+            reasonElsewhere
             onPress={() => press(kind, c.step)}
           >
-            {c.words}
+            <span className={styles.undoWords}>
+              <span className={styles.undoLead}>{c.parts.lead}</span>
+              {c.parts.name && <span className={styles.undoName}>{c.parts.name}</span>}
+              {c.parts.tail && <span className={styles.undoTail}>{c.parts.tail}</span>}
+            </span>
           </Button>
+          <span className={styles.undoFull} aria-hidden="true" data-undo-full>
+            {c.spoken}
+            {(reason ?? c.why) && (reason ?? c.why) !== c.spoken && <span className={styles.undoWhy}>{reason ?? c.why}</span>}
+          </span>
           {c.open && (
             <Button tone="quiet" size="sm" onPress={() => navigate(showPath(c.open!.show))}>
               {c.open.words}
@@ -255,13 +268,14 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf }: { offers
           )}
         </span>
       ))}
-      {((elsewhere && elsewhere.at >= sentNow) || (refusal && refusal.at >= sentNow)) && (
+      {/* What a press did to another show, or why it was refused: under the bar, never in it (T32), until the next change. */}
+      {(said || refused) && (
         <span className={cx(text.m, styles.undoSaid)} role="status" data-undo-said>
-          {elsewhere && elsewhere.at >= sentNow ? elsewhere.text : refusal?.text}
-          {elsewhere && elsewhere.at >= sentNow && (
+          {said ? said.text : refused?.text}
+          {said && (
             <>
               {' · '}
-              <Link to={showPath(elsewhere.show)}>{UNDO_WORDS.openIt}</Link>
+              <Link to={showPath(said.show)}>{UNDO_WORDS.openIt}</Link>
             </>
           )}
         </span>

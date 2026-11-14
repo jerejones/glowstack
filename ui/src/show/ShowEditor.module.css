@@ -300,26 +300,88 @@
 
 
 
-/* The editor's Undo, in the house's 228 px place: its words on one line, cut to fit, whole on hover. */
+/* The editor's Undo and Redo, in the studio's box (FX4, T32): each one line, never wrapping, so the top bar keeps its
+   height; Undo, always there, takes the larger share. */
 .undo {
+  position: relative;
   display: flex;
   justify-content: flex-end;
+  gap: var(--space-6);
   min-width: 0;
-  max-width: 100%;
+  width: 100%;
 }
 
 .undo button {
   max-width: 100%;
+  min-width: 0;
   white-space: nowrap;
 }
 
-.undo button > * {
+.undo button > span {
+  min-width: 0;
+}
+
+/* The words in three parts: the show's name gives way first, then what follows, never what leads ("In", "Undo:"). */
+.undoWords {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.undoLead {
+  flex: none;
+  white-space: pre;
+}
+
+.undoName {
+  flex: 0 1000 auto;
+  min-width: 3ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.undoTail {
+  flex: 0 1 auto;
+  white-space: pre;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+/* Its words whole, and why it cannot be pressed, under it on hover and on keyboard focus (the studio's tip, S11). */
+.undoFull {
+  position: absolute;
+  top: calc(100% + var(--space-6));
+  right: 0;
+  z-index: 30;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-10);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  font-family: var(--text);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  pointer-events: none;
+  visibility: hidden;
+}
 
+.undoWhy {
+  display: block;
+  color: var(--t2);
+}
+
+.undoOne:has(:focus-visible) .undoFull {
+  visibility: visible;
+}
+
+@media (hover: hover) {
+  .undoOne:hover .undoFull {
+    visibility: visible;
+  }
+}
 
 .transportWhy {
   color: var(--t1);
@@ -354,12 +416,18 @@
   visibility: hidden;
 }
 
-/* The editor's Undo and Redo (FX4, T2 and T34), side by side; Redo's arrow is Undo's, mirrored. */
 .undoOne {
+  position: relative;
+  flex: 0 1 auto;
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
   min-width: 0;
+}
+
+.undoFirst {
+  flex-grow: 2;
+  justify-content: flex-end;
 }
 
 /* Looks and Settings, side by side (FX4, T49). */
@@ -369,6 +437,14 @@
 }
 
 .undoSaid {
+  position: absolute;
+  top: calc(100% + var(--space-6));
+  right: 0;
+  z-index: 29;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-10);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
   color: var(--t1);
-  white-space: nowrap;
 }
