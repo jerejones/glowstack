@@ -5124,6 +5124,23 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('button', { name: 'Open New in the show editor' }).click();
       await page.waitForURL(/\/shows\/new$/);
       await opensNew('opened from Looks');
+      // FX4, T35: opened from Looks, leaving by the top bar lands on Looks showing the shows, the one saved among them;
+      // and the trail's "Shows" goes there too.
+      {
+        const onShows = async (how) => {
+          await within(page, `${how}: the studio's Looks on the shows`, page.waitForURL((u) => u.pathname.endsWith('/looks') && u.searchParams.get('only') === 'shows', { timeout: 0 }));
+          await within(page, `${how}: New among them`, page.locator('[data-panel=looks] [data-look="new"]').waitFor({ timeout: 0 }));
+          assert.equal(await page.locator('[data-panel=looks] [role=radio][aria-checked=true], [data-panel=looks] [aria-pressed=true]').first().innerText(), 'Shows', `${how}: the Shows chip chosen`);
+        };
+        await page.getByRole('link', { name: 'The house' }).click();
+        await onShows('left by the top bar');
+        await page.getByRole('button', { name: 'Open New in the show editor' }).click();
+        await page.waitForURL(/\/shows\/new$/);
+        await page.locator('nav').getByRole('link', { name: 'Shows', exact: true }).click();
+        await onShows('the trail\'s Shows');
+        await page.getByRole('button', { name: 'Open New in the show editor' }).click();
+        await opensNew('opened from the shows');
+      }
 
       // FX4, T2 (decision 35): an editor offers only steps of the show it was opened for or of a show inside it. A
       // ("New") changed and saved; B, a show this session has no step of: its Undo is disabled, naming B, and Ctrl Z

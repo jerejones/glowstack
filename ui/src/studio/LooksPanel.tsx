@@ -140,6 +140,7 @@ export const LooksPanel = memo(function LooksPanel({
   head,
   onEdit,
   onNew,
+  only,
 }: {
   forName: string | null;
   /** Opened as Manage looks (S10): titled so, and says where managing is done. */
@@ -160,11 +161,17 @@ export const LooksPanel = memo(function LooksPanel({
   onEdit?: ((look: LibraryLook) => void) | undefined;
   /** The studio's: "New show", in the panel's footer, opens the show editor on a new show (WP20). */
   onNew?: (() => void) | undefined;
+  /** Opened on the shows (FX4, T35: the show editor's "Shows", and leaving it for the studio it came from). */
+  only?: 'shows' | undefined;
 }) {
   const library = useTopic('looks');
   const house = useTopic('house');
   const looks = useMemo(() => library?.looks ?? [], [library]);
-  const [chosen, setChosen] = useState<Filter | null>(null);
+  const [chosen, setChosen] = useState<Filter | null>(only === 'shows' ? { kind: 'shows' } : null);
+  // Asked for the shows again (an address with only=shows), the panel shows them.
+  useEffect(() => {
+    if (only === 'shows') setChosen({ kind: 'shows' });
+  }, [only]);
   const filter = chosen ?? defaultFilter(looks);
   // The panel's element: a look's menu opens inside it (S66).
   const [panelEl, setPanelEl] = useState<HTMLElement | null>(null);

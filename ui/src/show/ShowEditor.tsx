@@ -72,7 +72,7 @@ import { firstLength, playsOf } from './cue.ts';
 import { inRowOf, movesOnOf } from './around.ts';
 import { Timeline, type Chosen, type View, type TimelineKeys } from './Timeline.tsx';
 import { clockText, cueNameFor, rowOf, rowsOf, spanOf, zooms, zoomStep, type RowDef } from './timeline.ts';
-import { NEW_SHOW, showOfRoute, showPath } from './route.ts';
+import { NEW_SHOW, SHOWS, showOfRoute, showPath } from './route.ts';
 import { doneElsewhere, undoControl, UNDO_WORDS, type UndoKind } from './undo.ts';
 import { useShowKeys } from './useShowKeys.ts';
 import { formatTrail, inside, opened, outOf, parseTrail, type Step } from './trail.ts';
@@ -181,7 +181,10 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
   const folded = steps.map((st, i) => ({ i, show: st.show })).filter((x) => x.i !== shownOuter);
   return (
     <nav ref={navRef} className={styles.trail} aria-label={W.showsAround}>
-      <span className={cx(text.h, styles.crumb, styles.home)}>{W.shows}</span>
+      {/* "Shows" goes to the studio with Looks on the shows (FX4, T35). */}
+      <Link to={SHOWS()} className={cx(text.h, styles.crumb, styles.home)}>
+        {W.shows}
+      </Link>
       {folded.length > 0 && (
         <>
           <Icon name="right" size={18} className={styles.sep} />
