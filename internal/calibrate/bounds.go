@@ -219,7 +219,7 @@ func (m *Manager) boundReason(r *layout.Run, b *Bound, corners int, up bool) str
 	return lightText(b.Light) + " is where the strip starts now."
 }
 
-// lightText is a light number as the screens print it, "1,061".
+// lightText is a light number as the screens print it, "1,234".
 func lightText(n int) string {
 	s := fmt.Sprint(n)
 	if n < 0 {

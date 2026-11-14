@@ -25,5 +25,5 @@ test('what a frame lights, by strip and by light', () => {
   const lit = new Uint8Array(10 * 3).fill(5);
   assert.deepEqual(litCount(lit, [[0, 9]], half), { strips: 2, ofStrips: 3, lights: 6, ofLights: 10 });
   assert.deepEqual(litCount(lit, [[0, 9]], half, [{ id: 's8', condition: 'working', answers: true, sending: false }]), { strips: 1, ofStrips: 3, lights: 4, ofLights: 10 });
-  assert.equal(litWords({ strips: 8, ofStrips: 54, lights: 5179, ofLights: 22322 }), '8 of 54 strips lit · 5,179 of 22,322 lights');
+  assert.equal(litWords({ strips: 3, ofStrips: 11, lights: 2345, ofLights: 12345 }), '3 of 11 strips lit · 2,345 of 12,345 lights');
 });
