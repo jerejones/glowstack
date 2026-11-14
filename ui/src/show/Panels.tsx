@@ -13,7 +13,7 @@
 // See-through are the list's ("Mixes with it", "Off"), never "On" as
 // d-show draws (M2 review 2, note 4).
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { ShowView, ShowViewAct, ShowViewCue, Site } from '../api/types.gen.ts';
 import { Button } from '../kit/Button.tsx';
 import { Choice } from '../kit/Choice.tsx';
@@ -34,31 +34,99 @@ import { footWords, ON_HOUSE_WORDS } from './onhouse.ts';
 import { useTopic } from '../api/useTopic.ts';
 import type { Outcome } from '../api/commands.ts';
 import { clockText, parseClock } from './timeline.ts';
+import { leave, type Leave } from './typed.ts';
+import { useCommitted } from '../kit/committed.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './Panels.module.css';
 
 /** TimeField: a time of the show typed as 1:05.4, set by Enter; it shows the draft's again when that changes. */
-function TimeField({ label, value, disabled, onSet }: { label: string; value: number; disabled: string | null; onSet: (t: number) => void }) {
+/**
+ * TypedField: a typed field of the panels (FX4, T3; show/typed.ts). Leaving it by any means applies a value that
+ * reads (Enter keeps the keyboard in it; Tab, Shift Tab, a click elsewhere, choosing another cue, the panel going),
+ * Escape puts back the subject's value, and a text that does not read is said at the field and not applied. While an
+ * applied value is on its way the field is marked as typed (data-typed). Applied when the panel goes, it is applied
+ * through apply, which is the panel's own subject's (decision 31): the cue or act it was typed for. Every value
+ * applied is a command like any other, so Save's gate counts it (send.ts: the screen's record of edits).
+ */
+function TypedField<T>({ label, showLabel = false, value, format, parse, apply, disabled, decimal = false, badWords }: {
+  label: string;
+  showLabel?: boolean;
+  value: T;
+  format: (v: T) => string;
+  parse: (text: string) => T | null;
+  apply: (v: T) => void;
+  disabled: string | null;
+  decimal?: boolean;
+  badWords: string;
+}) {
   const [typed, setTyped] = useState<string | null>(null);
   const [bad, setBad] = useState(false);
+  // The subject's value arriving (or changing elsewhere): it is what is shown.
   useEffect(() => {
     setTyped(null);
     setBad(false);
+    sent.current = null;
   }, [value]);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (typed === null) return;
-    const t = parseClock(typed);
-    if (t === null) return setBad(true);
-    setBad(false);
-    if (t !== value) onSet(t);
-    else setTyped(null);
-  };
-  return (
-    <form className={styles.time} onSubmit={submit}>
-      <TextField label={label} value={typed ?? clockText(value, true)} onChange={setTyped} decimal disabled={disabled} error={bad ? W.badTime : null} />
-    </form>
+  // What the committed render holds: read by the keyboard's leaving (focusout) and by the panel going.
+  const shown = useCommitted({ typed, value, parse, apply });
+  // The text applied last and still on its way: leaving again (the panel going after the keyboard left it) sends it
+  // once only. Written by the handlers here, never in a render.
+  const sent = useRef<string | null>(null);
+  const left = useCallback(
+    (how: Leave) => {
+      const now = shown();
+      const l = leave(now.typed, now.value, now.parse, how);
+      if (how !== 'unmount') {
+        setTyped(l.typed);
+        setBad(l.bad);
+      }
+      if (l.apply === null || now.typed === sent.current) return;
+      sent.current = now.typed;
+      now.apply(l.apply);
+    },
+    [shown],
   );
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    // The keyboard leaving the field, by any means (Tab, Shift Tab, a click elsewhere, another cue chosen).
+    const away = (e: FocusEvent) => {
+      if (!(e.relatedTarget instanceof Node && el.contains(e.relatedTarget))) left('away');
+    };
+    el.addEventListener('focusout', away);
+    return () => el.removeEventListener('focusout', away);
+  }, [left]);
+  // The panel going: what was typed and reads goes to the subject it was typed for.
+  useEffect(() => () => left('unmount'), [left]);
+  return (
+    <span
+      ref={box}
+      className={styles.typed}
+      data-typed={(typed !== null && !bad) || undefined}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          left('enter');
+        } else if (e.key === 'Escape' && typed !== null) {
+          // Escape undoes one thing, the innermost first: the typing, and nothing else this press.
+          e.preventDefault();
+          e.stopPropagation();
+          left('escape');
+        }
+      }}
+    >
+      <TextField label={label} showLabel={showLabel} value={typed ?? format(value)} onChange={setTyped} decimal={decimal} disabled={disabled} error={bad ? badWords : null} />
+    </span>
+  );
+}
+
+/** readName reads a typed name: its words, or null when there are none. */
+const readName = (t: string): string | null => (t.trim() ? t.trim() : null);
+
+/** TimeField: a TypedField of a time, read as the editor's clock (timeline.ts, parseClock). */
+function TimeField({ label, value, disabled, onSet }: { label: string; value: number; disabled: string | null; onSet: (t: number) => void }) {
+  return <TypedField label={label} value={value} format={(v) => clockText(v, true)} parse={parseClock} apply={onSet} disabled={disabled} decimal badWords={W.badTime} />;
 }
 
 function Line({ name, children, id }: { name: string; children: ReactNode; id?: string }) {
@@ -253,8 +321,6 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
 /** The chosen act's settings: its name, its start and length, and Take the act out. */
 export function ActPanel({ draft, act, reason, onRemoved }: { draft: ShowView; act: ShowViewAct; reason: string | null; onRemoved: () => void }) {
   const ap = useActPresses(baseOf(draft));
-  const [name, setName] = useState<string | null>(null);
-  useEffect(() => setName(null), [act.name]);
   return (
     <>
       <div className={styles.head}>
@@ -264,15 +330,9 @@ export function ActPanel({ draft, act, reason, onRemoved }: { draft: ShowView; a
         </h2>
       </div>
       <div className={styles.scroll}>
-        <form
-          className={styles.block}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (name !== null && name.trim() && name.trim() !== act.name) void ap.change({ name: name.trim() });
-          }}
-        >
-          <TextField label={W.actName} showLabel value={name ?? act.name} onChange={setName} disabled={reason} />
-        </form>
+        <div className={styles.block}>
+          <TypedField label={W.actName} showLabel value={act.name} format={(v) => v} parse={readName} apply={(v) => void ap.change({ name: v })} disabled={reason} badWords={W.nameBlank} />
+        </div>
         <Line name={W.startsAt}>
           <TimeField label={W.startsAt} value={act.at} disabled={reason} onSet={(t) => void ap.change({ at: t })} />
         </Line>
@@ -305,7 +365,6 @@ export interface SaveProps {
 
 /** The show's own settings, with nothing chosen: its name, what it does at its end, its speed, Save, and throwing its changes away. */
 export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome> }) {
-  const [name, setName] = useState<string | null>(null);
   const [asNew, setAsNew] = useState('');
   // Save as a new show pressed with no name: said under it, until a name is typed.
   const [nameless, setNameless] = useState(false);
@@ -313,7 +372,6 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
     if (asNew.trim()) setNameless(false);
   }, [asNew]);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setName(null), [draft.name]);
   const end: End = draft.loop ? 'loop' : draft.hold ? 'hold' : 'stop';
   // A press that found, at its release, an edit still on its way: said under the button pressed, until it settles.
   const [waited, setWaited] = useState<{ on: 'save' | 'new'; text: string } | null>(null);
@@ -344,15 +402,9 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
         </p>
       </div>
       <div className={styles.scroll}>
-        <form
-          className={styles.block}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (name !== null && name.trim() && name.trim() !== draft.name) void sp.setShow({ name: name.trim() });
-          }}
-        >
-          <TextField label={W.name} showLabel value={name ?? draft.name} onChange={setName} disabled={reason} />
-        </form>
+        <div className={styles.block}>
+          <TypedField label={W.name} showLabel value={draft.name} format={(v) => v} parse={readName} apply={(v) => void sp.setShow({ name: v })} disabled={reason} badWords={W.nameBlank} />
+        </div>
         <div className={styles.block}>
           <p className={cx(text.m, styles.blockName)} aria-hidden="true">
             {W.loopsAtEnd}

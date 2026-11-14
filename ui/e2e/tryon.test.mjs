@@ -3886,6 +3886,38 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.equal((await view('almanac')).cues.find((x) => x.key === k0).brightness, 1, 'undone on the one list');
         await page.keyboard.press('Escape');
       }
+      // FX4, T3: a typed time is applied by any way of leaving its field. A new length typed and Tab: one change of that
+      // cue, its length on the wire and in the show, which is changed; then typed again and another cue clicked: the
+      // change names the cue it was typed for, not the one arrived at.
+      {
+        const c1 = page.locator('[data-show-part=cue]').nth(2);
+        const c2 = page.locator('[data-show-part=cue]').nth(4);
+        const [k1, k2] = [await c1.getAttribute('data-cue'), await c2.getAttribute('data-cue')];
+        await c1.click();
+        const lasts = page.getByRole('textbox', { name: 'Lasts', exact: true });
+        await within(page, 'the cue\'s Lasts', lasts.waitFor({ timeout: 0 }));
+        const was = (await view('almanac')).cues.find((c) => c.key === k1);
+        const want = Math.round(was.for > 0 ? was.for : was.end - was.at) + 2;
+        from = sent.length;
+        v = (await editing()).version;
+        await lasts.fill(String(want));
+        await page.keyboard.press('Tab');
+        await within(page, 'Tab applied it', changedFrom(v));
+        assert.deepEqual(names(from), ['show.cue.change'], 'Tab applied it: one change');
+        assert.deepEqual([sent.at(-1).body.cue, sent.at(-1).body.for], [k1, want], 'of that cue, its length');
+        assert.equal((await view('almanac')).cues.find((c) => c.key === k1).for, want, 'the cue has it');
+        assert.equal((await view('almanac')).unsaved, true, 'and the show is changed, not saved');
+        from = sent.length;
+        v = (await editing()).version;
+        await c1.click();
+        await lasts.fill(String(want + 1));
+        await c2.click();
+        await within(page, 'leaving by another cue applied it', changedFrom(v));
+        assert.deepEqual(names(from).filter((n) => n === 'show.cue.change'), ['show.cue.change']);
+        assert.deepEqual([sent.at(-1).body.cue, sent.at(-1).body.for], [k1, want + 1], 'to the cue it was typed for, not the one arrived at');
+        assert.notEqual(k1, k2);
+        await page.keyboard.press('Escape');
+      }
       // Review 1, S2: a look's drag ended any way but a drop on a row sends nothing: Escape (a dragend with no drop), a
       // drop outside every row, and a drop while the link is lost.
       {

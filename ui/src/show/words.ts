@@ -64,6 +64,8 @@ export const SHOW_WORDS = {
   copies: "This screen's copies of shows",
   throwAway: 'Throw away',
   giveName: 'Give the new show a name first.',
+  /** A typed name with no words (FX4, T3). */
+  nameBlank: 'A name needs at least one letter.',
   /** Save waits for this screen's own last change (review 2, M1). */
   waitToSave: 'Your last change is still on its way. Save when it has arrived.',
   newFirst: 'Save it first, with a name: the house plays only a saved show.',
