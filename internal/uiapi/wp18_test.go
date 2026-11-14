@@ -224,14 +224,16 @@ func TestAKeptFileEditorNamesWhatItShowed(t *testing.T) {
 	})
 }
 
-// WP18 review 1, M5: the schedule's zone is always named: the site's own,
-// else the server's from $TZ or /etc/localtime, else its offset now, said
-// as such; never "Local", which a screen would read in its own clock.
-// (Plant: time.Local returned by its Go name, "Local": the server cases
-// fail.)
+// WP18 review 1, M5 and review 2, R2-M3: the schedule's zone is always
+// the one the server reads times in: the site's own, else the server's from
+// $TZ or /etc/localtime, else the server's own offset now, fractional hours
+// included, never "Local" and never UTC unless that is the server's clock.
+// (Plants: time.Local returned by its Go name, "Local": the server cases
+// fail; the offset rounded to whole hours: the +05:30 server fails.)
 func TestTheScheduleZoneIsNamed(t *testing.T) {
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 	ams := siteZone(t)
+	local := time.Local
 	none := func() (string, error) { return "", os.ErrNotExist }
 	link := func() (string, error) { return "/usr/share/zoneinfo/Pacific/Honolulu", nil }
 	for _, c := range []struct {
@@ -242,24 +244,25 @@ func TestTheScheduleZoneIsNamed(t *testing.T) {
 		from      string
 	}{
 		{ams, "", none, "Europe/Amsterdam", "site"},
-		{time.Local, ":America/Chicago", none, "America/Chicago", "server"},
-		{time.Local, "", link, "Pacific/Honolulu", "server"},
-		{time.Local, "Not/AZone", link, "Pacific/Honolulu", "server"},
+		{local, ":America/Chicago", none, "America/Chicago", "server"},
+		{local, "", link, "Pacific/Honolulu", "server"},
+		{local, "Not/AZone", link, "Pacific/Honolulu", "server"},
 	} {
-		name, from := zoneName(c.z, now, c.tz, c.localtime)
+		name, from := zoneName(c.z, local, now, c.tz, c.localtime)
 		if name != c.name || from != c.from {
 			t.Errorf("%v %q: %q %q, want %q %q", c.z, c.tz, name, from, c.name, c.from)
 		}
 	}
-	// No name anywhere: the offset now, as an Etc zone that reads as the same clock at that moment.
-	name, from := zoneName(time.Local, now, "", none)
-	z, err := time.LoadLocation(name)
-	if err != nil || from != "server_offset" {
-		t.Fatalf("%q %q %v", name, from, err)
-	}
-	_, want := now.In(time.Local).Zone()
-	if _, got := now.In(z).Zone(); got != want && want%3600 == 0 {
-		t.Errorf("%s is %d s from UTC, the server %d", name, got, want)
+	// A server whose own zone has no name and is not UTC: its offset, fractional hours kept.
+	for _, c := range []struct {
+		offset int
+		want   string
+	}{{5*3600 + 1800, "+05:30"}, {-4 * 3600, "-04:00"}, {-(3*3600 + 1800), "-03:30"}, {0, "+00:00"}} {
+		unnamed := time.FixedZone("", c.offset)
+		name, from := zoneName(unnamed, unnamed, now, "", none)
+		if name != c.want || from != "server_offset" {
+			t.Errorf("offset %d: %q %q, want %q server_offset", c.offset, name, from, c.want)
+		}
 	}
 }
 

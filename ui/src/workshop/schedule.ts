@@ -41,7 +41,7 @@ export function zoneNote(name: string, from: 'site' | 'server' | 'server_offset'
   if (zone !== name) return `Times are in UTC: Glowstack named a zone this screen does not know (${name}).`;
   if (from === 'site') return `Times are the house’s clock (${zone}).`;
   if (from === 'server') return `Times are Glowstack’s own clock (${zone}): no zone is set for the house.`;
-  return `Times are Glowstack’s clock as it is now (${zone}): the server names no zone, so a clock change is not shown.`;
+  return `Times are Glowstack’s own clock as it is now (UTC${zone}): its zone has no name, so a clock change is not followed.`;
 }
 
 export interface Wall {

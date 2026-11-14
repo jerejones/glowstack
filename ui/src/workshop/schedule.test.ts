@@ -240,7 +240,10 @@ test('review 1, M5: the page reads every time in the zone the server names, and 
   assert.equal(zoneOf(''), 'UTC');
   assert.equal(zoneNote('Europe/Amsterdam', 'site'), 'Times are the house’s clock (Europe/Amsterdam).');
   assert.equal(zoneNote('America/Chicago', 'server'), 'Times are Glowstack’s own clock (America/Chicago): no zone is set for the house.');
-  assert.match(zoneNote('Etc/GMT+5', 'server_offset'), /a clock change is not shown/);
+  // Review 2, R2-M3: a server whose zone has no name gives its own offset, fractional hours kept, and the page reads
+  // its times in it and says so: 06:30 UTC is noon on a +05:30 server's clock.
+  assert.equal(zoneNote('+05:30', 'server_offset'), 'Times are Glowstack’s own clock as it is now (UTC+05:30): its zone has no name, so a clock change is not followed.');
+  assert.equal(timeOf(Date.parse('2026-11-10T06:30:00Z'), zoneOf('+05:30')), 'noon');
   // An event the server put at 6:00 pm in its zone reads 6:00 pm, whatever this process's own zone.
   assert.equal(timeOf(Date.parse('2026-11-10T18:00:00-06:00'), zoneOf('America/Chicago')), '6:00 pm');
   assert.equal(whenOf(Date.parse('2026-03-08T18:00:00-05:00'), Date.parse('2026-03-08T12:00:00-05:00'), 'America/Chicago'), '6:00 pm'); // the spring-forward day

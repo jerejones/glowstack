@@ -14,13 +14,16 @@ import (
 // zoneName names the zone the schedule reads every time of day in, so a
 // screen can read the server's times in the server's clock and never in
 // its own (WP18 review 1, M5). The site's zone has its own name ("site").
-// The server's own zone, time.Local, is named by Go only as "Local", so
-// its IANA name is found where the system says it: $TZ, else the target of
-// /etc/localtime ("server"). With neither, the zone the server is in now is
-// given as a fixed offset ("Etc/GMT+5" is five hours behind), which reads
-// a clock change wrongly, and says so ("server_offset").
-func zoneName(z *time.Location, now time.Time, tz string, localtime func() (string, error)) (name, from string) {
-	if z != time.Local {
+// The server's own zone, local, is named by Go only as "Local", so its IANA
+// name is found where the system says it: $TZ, else the target of
+// /etc/localtime ("server"). With neither (an /etc/localtime that is a
+// copied file, say), the server's own offset now is given as an offset
+// zone, "+05:30" or "-04:00", fractional hours included, which Intl reads
+// as that fixed clock; a clock change is not followed, and the page says so
+// ("server_offset"; review 2, R2-M3). It is never UTC unless the server's
+// clock is.
+func zoneName(z, local *time.Location, now time.Time, tz string, localtime func() (string, error)) (name, from string) {
+	if z != local {
 		return z.String(), "site"
 	}
 	if n := strings.TrimPrefix(tz, ":"); n != "" {
@@ -35,18 +38,20 @@ func zoneName(z *time.Location, now time.Time, tz string, localtime func() (stri
 			}
 		}
 	}
-	_, offset := now.In(time.Local).Zone()
-	if offset%3600 != 0 {
-		return "UTC", "server_offset" // no Etc zone for part of an hour: UTC, said as such
+	return offsetName(now.In(local)), "server_offset"
+}
+
+// offsetName is a moment's offset from UTC as an offset zone: "+05:30".
+func offsetName(t time.Time) string {
+	_, offset := t.Zone()
+	sign := '+'
+	if offset < 0 {
+		sign, offset = '-', -offset
 	}
-	h := -offset / 3600 // Etc/GMT's sign is the other way round
-	if h == 0 {
-		return "UTC", "server_offset"
-	}
-	return fmt.Sprintf("Etc/GMT%+d", h), "server_offset"
+	return fmt.Sprintf("%c%02d:%02d", sign, offset/3600, offset%3600/60)
 }
 
 // serverZoneName is zoneName on this machine.
 func serverZoneName(z *time.Location, now time.Time) (string, string) {
-	return zoneName(z, now, os.Getenv("TZ"), func() (string, error) { return os.Readlink("/etc/localtime") })
+	return zoneName(z, time.Local, now, os.Getenv("TZ"), func() (string, error) { return os.Readlink("/etc/localtime") })
 }

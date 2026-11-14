@@ -2446,10 +2446,10 @@ type ScheduleTopic struct {
 	// "config" (glowstack.yaml).
 	Location     *SiteLocation `json:"location"`
 	LocationFrom string        `json:"location_from" ts:"'here' | 'config' | ''"`
-	// TimeZone is the zone every time of day is read in, an IANA name: the
-	// location's ("site"), the server's own ("server"), or, when the server
-	// has no name for its own, its offset now as an Etc zone, which reads a
-	// clock change wrongly ("server_offset"). A screen reads every time in
+	// TimeZone is the zone every time of day is read in: an IANA name, the
+	// location's ("site") or the server's own ("server"), or, when the
+	// server has no name for its own, its own offset now, "+05:30"
+	// ("server_offset"), which does not follow a clock change. A screen reads every time in
 	// it, never in its own (WP18 review 1, M5).
 	TimeZone     string `json:"time_zone"`
 	TimeZoneFrom string `json:"time_zone_from" ts:"'site' | 'server' | 'server_offset'"`
