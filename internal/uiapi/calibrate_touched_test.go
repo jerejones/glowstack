@@ -17,12 +17,15 @@ import (
 
 // Each change of the calibration session a screen sees is listed on the
 // wire with who made it and what it touched (decision 34; WP17 review 3,
-// N1), to the hub's contract (K2d; WP17 review 4, M3): a write may be
-// listed early, in a message whose value is still the old one, but the
-// first message that exposes its value lists it too. Both sides of a
-// build are forced: the change made before the hub builds, and made while
-// a build holds, after it read the calibration topic's old value (that
-// build lists it early; the next exposes the value and lists it again).
+// N1), to the hub's contract (K2d, 34369454; WP17 review 4, M3): the
+// topics a write touched are built in the pass that takes it, and it is
+// listed with their value; a write that lands during a build is listed
+// twice, early in that build (whose value may be the old one) and again
+// with its value in the next, the carried build. So the first message
+// that exposes a change's value lists it. Both sides of a build are
+// forced: the change made before the hub builds, and made while a build
+// holds, after it read the calibration topic's old value (that build lists
+// it early; the carried build exposes the value and lists it again).
 // The changes: a screen's Start (the session, its seq); a Stop through
 // doEnd (the light, by the screen that stopped it, with its seq); the
 // lease running out (the light, by Calibration, no screen); and a reload
@@ -147,9 +150,14 @@ func TestCalibratesChangesAreListedWithTheirValue(t *testing.T) {
 	since := exposes("the desk's Stop during a build", n, calibrate.ThingLight, idle, byScreen(ds, &desk.seq))
 	// The held build published the old value (the topic unchanged, so not
 	// in it, or lit) with the Stop listed early: the schedule was forced.
-	if len(since) == 0 || (since[0].cal != nil && !since[0].cal.Lighting) ||
-		!slices.ContainsFunc(since[0].touched, func(w Touch) bool { return slices.Contains(w.Things, calibrate.ThingLight) }) {
+	// The carried build, the next, exposes the value and lists it again.
+	stop := func(w Touch) bool {
+		return slices.Contains(w.Things, calibrate.ThingLight) && byScreen(ds, &desk.seq)(w)
+	}
+	if len(since) < 2 || (since[0].cal != nil && !since[0].cal.Lighting) || !slices.ContainsFunc(since[0].touched, stop) {
 		t.Errorf("the forced schedule did not happen: the held build should publish the old (lit) value with the Stop listed early; got %+v", since)
+	} else if c := since[1]; c.cal == nil || c.cal.Lighting || !slices.ContainsFunc(c.touched, stop) {
+		t.Errorf("the carried build should expose the session idle and list the Stop with it; got %+v", c)
 	}
 
 	// The lease, and a reload: made, then built by the hub.
