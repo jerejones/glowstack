@@ -5471,10 +5471,10 @@ sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
     a control removed by a remount gets the keyboard back on the same
     control of the same row or group editor, caret included; focus
     outside the tree is never taken (review 1, M4).
-  - A kit `Menu`'s action does not run from the keys (React Aria's item
-    clicks itself on Enter, and the guard matches that click to nothing);
-    the kit's fix is the kit's (WP18c review 1, M1), and the keyboard
-    reorder waits for it.
+  - Move up and Move down from the keys go by the kit's own path for a
+    `Menu`'s line (K2f: the line acts on its key's own down, bound to the
+    line and the action the key went down on); WP18c's change to the
+    guard was withdrawn for it (review 1, M1).
 - **WP18.3. Names and groups are checked before Save** by the server's
   own rules (`nameProblem`, `groupProblem`), and Save is disabled with the
   reason; the server still decides. A rename open while another screen
