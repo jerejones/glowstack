@@ -113,8 +113,9 @@
 }
 
 .locator > section {
-  flex: 1 1 auto;
-  min-height: 0;
+  /* The picture is drawn to the box the locator has (it fills it: review 1, S1), however far it gave way. */
+  position: absolute;
+  inset: 0;
 }
 
 .deskLocator {

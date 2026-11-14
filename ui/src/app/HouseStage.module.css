@@ -296,3 +296,11 @@
   position: relative;
   min-width: 0;
 }
+
+/* A picture that fills its box keeps filling it with something drawn over it (Calibrate's locator, WP17). */
+.house[data-fill] .withOverlay {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
