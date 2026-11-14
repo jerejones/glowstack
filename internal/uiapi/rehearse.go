@@ -51,8 +51,9 @@ type rehearsal struct {
 	loop atomic.Bool
 
 	// state is what the layer was built from and the layer, a finished
-	// value swapped whole: no reader or writer of it waits for another
-	// (WP19b review 1, S3).
+	// value swapped whole: the slot has no lock that anyone waits on
+	// (WP19b review 1, S3; the house engine's own caches are another
+	// matter, E9a.2).
 	state atomic.Pointer[slotState]
 }
 

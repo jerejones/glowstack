@@ -196,3 +196,46 @@ func TestReview2TheSwapsOtherSchedules(t *testing.T) {
 		}
 	})
 }
+
+// BenchmarkShowEditHoldsTheHouse is how long a show edit holds the
+// house's locks on the largest fictional show (the 30-act one), with a
+// rehearsal of it: the whole handler's work inside App.Change, the
+// change's validation (asHad) and the rehearsal's build (stageEditing)
+// together, as house-held-ns/op. (BenchmarkReview2MeasuredSlotHold, the
+// reviewer's, times the rehearsal's build alone.) The ruling on WP19b
+// review 2's M1 records this; taking it out of the house's transaction is
+// package E-private's.
+func BenchmarkShowEditHoldsTheHouse(b *testing.B) {
+	a := largeHouse(b)
+	u := &ui{app: a, log: slog.New(slog.DiscardHandler), sessions: newSessions(time.Now)}
+	s := u.sessions.create("desk", "")
+	r := u.newRehearsal(s, "almanac")
+	s.rehearsal.Store(r)
+	u.built(s, r)
+	lib := showsByID(a.Current().Config.ShowsInEffect())
+	orig := fromLibrary(a.Current().Config, lib, "almanac")
+	n := 0
+	var held time.Duration
+	b.ReportAllocs()
+	for b.Loop() {
+		speed := 1.0 + float64(n%2)
+		notify, err := a.Change(nil, func(h *app.House) error {
+			start := time.Now()
+			x := &run{u: u, s: s, h: h}
+			spec := cloneShow(orig.spec)
+			spec.Speed = &speed
+			d := &drafting{ed: s.editingOf(), st: orig, obj: "show/almanac/"}
+			if bad := x.changeDraft(d, spec, orig.cues, orig.acts, "Put its speed back"); bad != nil {
+				b.Fatal(bad.Text)
+			}
+			held += time.Since(start)
+			return nil
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		notify()
+		n++
+	}
+	b.ReportMetric(float64(held.Nanoseconds())/float64(n), "house-held-ns/op")
+}

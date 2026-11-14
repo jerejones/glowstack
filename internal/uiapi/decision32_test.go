@@ -853,9 +853,10 @@ func TestD32AShowCalledNewIsASavedShow(t *testing.T) {
 }
 
 // WP19b review 1, S3, in K1's shape: a show change's commit, which holds
-// the house's locks, never waits on a rehearsal's reader. A drawer is held
-// in the middle of building the rehearsal's layer; a change of the show
-// commits all the same, and the house's frame is drawn meanwhile.
+// the house's locks, never waits on the slot: a drawer is held in the
+// middle of building the rehearsal's layer (before the engine's shared
+// caches, which this does not cover: E9a.2); a change of the show commits
+// all the same, and the house's frame is drawn after.
 func TestD32ACommitNeverWaitsOnARehearsalsReader(t *testing.T) {
 	t.Parallel()
 	r, clk, sc := d32(t)

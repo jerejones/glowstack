@@ -334,10 +334,15 @@ func (x *run) changeDraft(d *drafting, spec config.Show, cues, acts []string, un
 }
 
 // stageEditing puts ed in place as the session's editing at the command's
-// commit, with the session's rehearsal built for it now, so the commit,
-// which holds the house's locks, only swaps finished values in and waits
-// on nothing (WP19b review 1, S3). A change of a speed is anchored at the
-// moment the command is made.
+// commit, with the session's rehearsal built for it now, so the commit
+// only swaps finished values in (WP19b review 1, S3). A change of a speed
+// is anchored at the moment the command is made. The build is still the
+// handler's work, inside App.Change with the house's locks held (about
+// 2.5 ms on the 30-act show, BenchmarkReview2MeasuredSlotHold), and the
+// house's engine's caches it shares with a rehearsal's reader
+// (Engine.copyMu, inlineMu, placeMu) can make it wait for one build of
+// theirs; taking it out of the transaction is package E-private's
+// (docs/architecture.md, E9a.2).
 func (x *run) stageEditing(ed *editing) {
 	s := x.s
 	r, next := x.u.slotFor(s, ed, x.renamed)

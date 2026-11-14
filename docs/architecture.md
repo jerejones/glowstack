@@ -5069,10 +5069,31 @@ layer owns.
   inside another plays by itself from its own 0:00; its layer is built
   again when that changes, anchored from the one before, and its cues and
   acts follow the document whenever it changes. The layer is a finished
-  value swapped whole (`slotState`): a show command builds it before its
-  commit, which holds the house's locks and only swaps it in, and a
-  reader (a drawer, a topic) that finds it out of date builds its own and
-  takes no lock, so nothing on the house's path waits on a rehearsal. A screen's
+  value swapped whole (`slotState`, behind an atomic pointer; the slot has
+  no mutex). A reader (a drawer, a topic) loads the state first and reads
+  what it builds from after, and puts a build in place by
+  compare-and-swap, so no build from older inputs replaces one from newer
+  (WP19b review 2, M2); a command puts its state in only while the config
+  it built on is still the one there is.
+
+  **What a show command holds the house's locks for** (the ruling on
+  WP19b review 2's M1). Every command's handler runs inside `App.Change`,
+  with the dimmers' lock and the stack's transaction held, and so does a
+  private command's: a show edit validates the changed show as the
+  session has it (`asHad`: the closure built, `Engine.Check`) and builds
+  the rehearsal's next state (`slotFor`: built, checked, re-anchored) in
+  there; a `rehearse` reads and seeks the slot there; the commit only
+  swaps pointers. On the 30-act fictional show that is about 3.9 ms for an
+  edit with a rehearsal of it, of which about 2.5 ms is the rehearsal's
+  build (medians of five, `BenchmarkShowEditHoldsTheHouse`'s and
+  `BenchmarkReview2MeasuredSlotHold`'s held-ns/op, at load 18 to 21), and
+  the frame loop can wait that long. It never waits on a disk, nor on the
+  slot (no lock), but it can wait on locks of the house's engine that a
+  rehearsal's reader shares with it: `Engine.copyMu`, held while a show
+  is built from a layer's own copy (`effects.BuildShows`), `inlineMu`
+  (inline mappings solved) and `placeMu` (places that are sets), each for
+  one such build by another goroutine. Taking private commands out of the
+  house's transaction is package E-private's (decision 32's ruling). A screen's
   frames are named by its watch: `mine` is the house with its try-on and
   never a draft or a rehearsal; `rehearsal` with `of` is that show, on
   the slot's clock when the slot is of it, else paused at 0:00, drawn
