@@ -485,3 +485,26 @@ func TestOneControllerReadsOneWay(t *testing.T) {
 		t.Errorf("controllers not checked: %s %q", c.Status, c.Text)
 	}
 }
+
+// TestNoLookIsSaidOnceMeasured holds the schedule behind a chance failure
+// of the Wiring view's read (FX1b): a strip with no look on it, asked
+// before the house is measured, is not known and its path does not count
+// the look step (a light with no look may still be lit by one fading out:
+// decision 20); once a sample is in, the look step leads: no look covers it.
+func TestNoLookIsSaidOnceMeasured(t *testing.T) {
+	t.Parallel()
+	a := newSiteApp(t, "fictional-large")
+	u := mountedUI(t, a)
+	site := siteOf(t, a)
+	k := slices.IndexFunc(site.Strips, func(s Strip) bool { return s.Condition == ConditionWorking })
+	g := u.gens.get(a)
+	before, _ := u.whyStrip(g, site.Strips[k].ID)
+	if before.Shows != "unknown" || before.Steps[0].Cause == "no_look" {
+		t.Errorf("before a sample: shows %s, look step %s %s", before.Shows, before.Steps[0].Status, before.Steps[0].Cause)
+	}
+	measureNow(t, a, u)
+	after, _ := u.whyStrip(u.gens.get(a), site.Strips[k].ID)
+	if after.Steps[0].Cause != "no_look" {
+		t.Errorf("after a sample: look step %s %s", after.Steps[0].Status, after.Steps[0].Cause)
+	}
+}

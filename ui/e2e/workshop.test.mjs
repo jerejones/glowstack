@@ -246,6 +246,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // it says Checking… because the house changed since it was last measured, and then what it found (K2c part
       // 1's landing run read it in that moment). The wait is bounded and names what it waited for.
       await within(page, "awning's strip card settled on what the light path found", stripRow.getByText('Light state unknown').waitFor());
+      // And measured: before the first sample after a change the path cannot count what is dark, so it names only the
+      // controller; once a sample is in it leads with the confirmed cause, no look (FX1b: the chance failure WP17 saw
+      // was this read taking the first answer; TestNoLookIsSaidOnceMeasured holds the two answers in Go).
+      await within(page, "awning's strip card measured: no look covers it", stripRow.getByText(/first: No look covers this/).waitFor());
       const words = await stripRow.innerText();
       // A confirmed cause leads what is not known (FX1, D11): here, that no look covers it.
       assert.match(words, /Showing now\nLight state unknown\nThe light stops at \d+ steps, first: No look covers this\. What it shows is not known: Glowstack can't reach the controller\./);
