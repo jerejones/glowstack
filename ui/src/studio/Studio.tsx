@@ -119,6 +119,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const [highlight, setHighlight] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [stackNeed, setStackNeed] = useState<StackNeed | null>(null);
+  // The strip under the pointer on the picture: the place a click there chooses, its name, and where to say it (SB30).
+  const houseArea = useRef<HTMLDivElement>(null);
+  const [pointing, setPointing] = useState<{ place: string; name: string; x: number | null; y: number | null } | null>(null);
   const [lit, setLit] = useState<string | null>(null);
   // The strips the last frame of the house showed lit (S1's place line); none while a try-on is drawn instead.
   const [litIds, setLitIds] = useState<ReadonlySet<string> | null>(null);
@@ -764,7 +767,12 @@ export default function Studio({ match, title }: { match: Match; title: string }
             </div>
           )
         )}
-        <div className={styles.houseArea} data-try-frame={waiting || undefined} onDrop={onDrop} onDragOver={onDragOver}>
+        <div ref={houseArea} className={styles.houseArea} data-try-frame={waiting || undefined} data-pointing={pointing ? '' : undefined} onDrop={onDrop} onDragOver={onDragOver}>
+          {pointing && pointing.x !== null && pointing.y !== null && (
+            <span className={cx(text.m, styles.pointTag)} style={vars({ '--x': `${pointing.x}px`, '--y': `${pointing.y}px` })} role="status" data-point-tag>
+              {WORDS.clickChooses(pointing.name)}
+            </span>
+          )}
           {waiting && (
             <p className={cx(text.m, holding ? styles.nowLabel : styles.coolLabel)} data-house-label>
               <Icon name={holding ? 'home' : 'eye'} size={18} />
@@ -810,7 +818,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
                 </span>
               ) : null
             }
-            highlight={walkStrip?.place ?? highlight}
+            highlight={walkStrip?.place ?? highlight ?? pointing?.place ?? null}
             // While the keyboard walks the strips, the strip it is on is outlined as a chosen place is (S63).
             chosen={whyQuery ? (outline.length > 0 ? outline : null) : walkStrip ? walkStrip.place : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : forPlace}
             keysLabel={WORDS.houseKeysDesk}
@@ -823,7 +831,17 @@ export default function Studio({ match, title }: { match: Match; title: string }
               const p = site && e.strip !== null ? placeFor(site, e.strip) : null;
               if (p) choosePlace(p);
             }}
-            onHoverStrip={(s) => setHot(s === null || !model ? null : columnOfStrip(model.cols, s))}
+            onHoverStrip={(s) => {
+              setHot(s === null || !model ? null : columnOfStrip(model.cols, s));
+              // The place a click would choose (FX2b, SB30): outlined on the picture and named by the pointer.
+              const p = site && s !== null ? placeFor(site, s) : null;
+              const at = s !== null ? stage.current?.stripPoints().points.find((q) => q.strip === s) : undefined;
+              // The strip's middle, from the canvas's pixels to the house area's, where the name is said.
+              const area = houseArea.current?.getBoundingClientRect();
+              const canvas = houseArea.current?.querySelector('canvas')?.getBoundingClientRect();
+              const off = area && canvas ? { x: canvas.left - area.left, y: canvas.top - area.top } : null;
+              setPointing(p && lookup ? { place: p, name: lookup.name(p), x: at && off ? at.x + off.x : null, y: at && off ? at.y + off.y : null } : null);
+            }}
             onReady={(api) => {
               stage.current = api;
               setStageApi(api);

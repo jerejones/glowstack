@@ -109,11 +109,10 @@
   color: var(--t2);
 }
 
-/* Travels a press away, under Brightness (FX2b, SB8). */
+/* Travels a press away, above Brightness (FX2b, SB8): one line, in the first view however short the window is. */
 .toTravels {
   display: flex;
-  margin-top: var(--space-8);
-  margin-left: calc(0px - var(--space-8));
+  padding: var(--space-6) 10px 0;
 }
 
 .group {
@@ -195,7 +194,7 @@
 .footMore {
   flex: 0 1 auto;
   min-height: 0;
-  max-height: 50cqh;
+  max-height: min(50cqh, var(--foot-room, 50cqh)); /* held under the control just used (FX2b, SB6) */
   display: flex;
   flex-direction: column;
   gap: var(--space-10);

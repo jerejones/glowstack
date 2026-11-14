@@ -56,6 +56,8 @@ export const WORDS = {
   waitingWord: 'Waiting',
   /** The row under Brightness that brings the panel's Travels into view (SB8). */
   toTravels: 'Travels: aim it on the house',
+  /** By the pointer over a strip of the picture (SB30): what a click there chooses. */
+  clickChooses: (place: string) => `Click: ${place}`,
   /** Under the Dimmers popover's title (SB41). */
   dimmersNow: 'They change the house as you move them',
   labelToTravels: (said: string) => `${said}: its Travels`,

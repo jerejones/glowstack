@@ -154,6 +154,26 @@
   flex: 1 1 auto;
 }
 
+/* A strip under the pointer (FX2b, SB30): a pointer's cursor, and the place a click chooses named over the strip. */
+.houseArea[data-pointing] canvas {
+  cursor: pointer;
+}
+
+.pointTag {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  z-index: 3;
+  transform: translate(-50%, calc(-100% - 14px));
+  padding: var(--space-2) var(--space-10);
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  border: 1px solid var(--line2); /* not text: the tag's edge */
+  color: var(--t1);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .coolLabel,
 .nowLabel {
   position: absolute;

@@ -21,6 +21,7 @@
 // the panel's sentence holds still.
 
 import { Twin } from './Twin.tsx';
+import { vars } from '../styles/vars.ts';
 import { ownColors } from './stack.ts';
 import { Ribbon } from '../kit/Ribbon.tsx';
 import { ROW_WORDS } from './rowWords.ts';
@@ -247,6 +248,13 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // Whether the settings go on below what is in view (S20), measured from the scroll and kept as it changes size.
   const scrollRef = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
+  // The room the foot's list is held to while the control just used is near the window's bottom (SB6); null: its own,
+  // again once Put on is gone.
+  const [footRoom, setFootRoom] = useState<number | null>(null);
+  const putOnShown = foot.putOn;
+  useEffect(() => {
+    if (!putOnShown) setFootRoom(null);
+  }, [putOnShown]);
   const measureMore = () => {
     const el = scrollRef.current;
     if (el) setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 2);
@@ -255,16 +263,18 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
     const el = scrollRef.current;
     if (!el) return;
     measureMore();
-    // The settings' window loses room at its bottom when Put on arrives (SB6): the control just used stays where it is,
-    // unless the foot would cover it; then it comes up only as far as it must, never under the foot.
+    // The settings' window loses room at its bottom when Put on arrives (SB6): the control just used neither moves nor
+    // is covered. Where the foot would cover it, the foot's list gives way instead (it scrolls inside itself, its
+    // buttons whole), held to the room that leaves the control in view.
     let tall = el.clientHeight;
     const keepUsed = () => {
       const shrank = el.clientHeight < tall;
       tall = el.clientHeight;
       const used = document.activeElement;
       if (!shrank || !(used instanceof HTMLElement) || !el.contains(used)) return;
-      const over = used.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom;
-      if (over > 0) el.scrollTop += Math.ceil(over) + 8;
+      const over = used.getBoundingClientRect().bottom + 6 - el.getBoundingClientRect().bottom;
+      const more = el.parentElement?.querySelector<HTMLElement>('[data-foot-more]');
+      if (over > 0 && more) setFootRoom(Math.max(0, Math.floor(more.getBoundingClientRect().height - over)));
     };
     const ro = new ResizeObserver(() => {
       keepUsed();
@@ -473,6 +483,15 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </Notice>
               </div>
             )}
+            {/* Where it is aimed, a press away from the first view (FX2b, SB8): its Travels comes into view and takes
+                the keyboard; the look's own settings stay first below (S20). */}
+            {perMeter !== null && (
+              <div className={styles.toTravels} data-travels-row>
+                <Button tone="quiet" size="sm" icon="travel-sweep" trail="right" onPress={toTravels}>
+                  {WORDS.toTravels}
+                </Button>
+              </div>
+            )}
             <div className={styles.group}>
               <SettingValue server={Math.round(shown.brightness * 100)} send={(v: number, phase: Phase) => set({ brightness: v / 100 }, phase)} inert={controlsWait !== null} things={brightnessThings}>
                 {(h) => (
@@ -496,15 +515,6 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 <p className={cx(text.m, styles.error)} role="alert">
                   {lines.errors.brightness}
                 </p>
-              )}
-              {/* Where it is aimed, a press away from the first view (FX2b, SB8): its Travels comes into view and takes
-                  the keyboard; the look's own settings stay first below (S20). */}
-              {perMeter !== null && (
-                <div className={styles.toTravels} data-travels-row>
-                  <Button tone="quiet" size="sm" icon="travel-sweep" trail="right" onPress={toTravels}>
-                    {WORDS.toTravels}
-                  </Button>
-                </div>
               )}
             </div>
             {/* The look's own settings first, under the brightness, then its Travels, then what every look has (S20):
@@ -592,7 +602,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             {/* Everything above the buttons: what Put on is doing, the 0% line, what it sends. It takes what it needs, up
                 to part of the panel, and scrolls inside itself only past that, so the buttons and the settings above
                 both keep their room at every width and text size (S13). */}
-            <div className={styles.footMore} data-foot-more>
+            <div className={styles.footMore} data-foot-more style={vars(footRoom !== null ? { '--foot-room': `${footRoom}px` } : {})}>
             {put.kind === 'checking' && (
               <Notice tone="bad" live>
                 <strong>{WORDS.couldNotConfirm(put.name)}</strong> {WORDS.checkingKept}
