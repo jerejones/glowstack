@@ -36,6 +36,14 @@
 //     a limit reached (the button may never see its press end then);
 //   - the control gone (unmounted).
 //
+// Each tick is a completed step (decision 27, addendum, item 2): a whole
+// change the person held the button through and saw, as each repeat of a
+// held arrow key on a slider is. It reaches the sender as an end. An
+// ending stops the hold and makes nothing new; a tick already made is not
+// taken back, and one waiting behind a command in flight is still sent,
+// as a key's repeat already made is (api/sender.ts's table, its row for
+// press-and-repeat).
+//
 // Every step reports with the permit of the
 // press it belongs to, taken when the press starts (useGated's take): a
 // step never borrows a later gesture's permit.

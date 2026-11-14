@@ -15,6 +15,7 @@ import type { Newest, Outcome, Pressed } from './commands.ts';
 import { createSender, type Values } from './sender.ts';
 import { createGesture, watchEnds, type Phase } from '../kit/gesture.ts';
 import { IDLE as RANGE_IDLE, rangeStep, type RangeEvent } from '../kit/rangeGesture.ts';
+import { createPressRepeat, HOLD_MS, REPEAT_MS } from '../kit/pressRepeat.ts';
 
 /** clock is a pacing clock the test moves on by hand. */
 function clock() {
@@ -282,7 +283,7 @@ test('an ordinary release still commits, and a scroll taken before the slider ow
 // built with the real sender and queue on the test's clock; the ending is given; "now" is what has
 // fired at that moment (handed on is not fired); then every command is answered and the clock run
 // out, and "fired" is everything sent. One setting (speed); a gesture in progress where the state has one.
-type State = 'idle' | 'I' | 'Q' | 'E' | 'QE' | 'P' | 'PE';
+type State = 'idle' | 'I' | 'Q' | 'E' | 'QE' | 'P' | 'PE' | 'P0' | 'PQE';
 type Ending = 'release' | 'repeat' | 'cancel' | 'leave';
 const STATES: Record<State, { says: string; build: (q: ReturnType<typeof queued>) => Promise<void>; last: number }> = {
   // a step fired and answered: nothing in flight or waiting
@@ -295,6 +296,10 @@ const STATES: Record<State, { says: string; build: (q: ReturnType<typeof queued>
   // the pacer holds 7 (within its gap of the 6 handed on behind I)
   P: { says: 'P (I in flight, Q behind it)', last: 7, build: async (q) => (q.s.set({ speed: 5 }, false), q.advance(40), q.s.set({ speed: 6 }, false), q.s.set({ speed: 7 }, false)) },
   PE: { says: 'P while E waits behind I', last: 3, build: async (q) => (q.s.set({ speed: 1 }, false), q.advance(40), q.s.set({ speed: 2 }, true), q.s.set({ speed: 3 }, false)) },
+  // review 4, S1: the pacer holds 2 while the transport is idle (1 answered inside the pacer's gap)
+  P0: { says: 'P with nothing in flight', last: 2, build: async (q) => (q.s.set({ speed: 1 }, false), q.s.set({ speed: 2 }, false), await q.answer()) },
+  // review 4, S1: an end 2 waits; the next gesture's step 3 is queued in front of it, and 4 is held by the pacer
+  PQE: { says: 'P and Q in front of an older E', last: 4, build: async (q) => (q.s.set({ speed: 1 }, false), q.advance(40), q.s.set({ speed: 2 }, true), q.advance(40), q.s.set({ speed: 3 }, false), q.s.set({ speed: 4 }, false)) },
 };
 const R = 9;
 // [what has fired at the moment of the ending, everything fired in the end]
@@ -306,6 +311,8 @@ const TABLE: Record<State, Record<Ending, [number[], number[]]>> = {
   QE: { release: [[1], [1, R]], repeat: [[1], [1, 3]], cancel: [[1], [1, 2]], leave: [[1], [1, 2]] },
   P: { release: [[5], [5, R]], repeat: [[5], [5, 7]], cancel: [[5], [5]], leave: [[5], [5]] },
   PE: { release: [[1], [1, R]], repeat: [[1], [1, 3]], cancel: [[1], [1, 2]], leave: [[1], [1, 2]] },
+  P0: { release: [[1, R], [1, R]], repeat: [[1, 2], [1, 2]], cancel: [[1], [1]], leave: [[1], [1]] },
+  PQE: { release: [[1], [1, R]], repeat: [[1], [1, 4]], cancel: [[1], [1, 2]], leave: [[1], [1, 2]] },
 };
 for (const [state, row] of Object.entries(TABLE) as [State, Record<Ending, [number[], number[]]>][]) {
   for (const [ending, [now, all]] of Object.entries(row) as [Ending, [number[], number[]]][]) {
@@ -354,4 +361,49 @@ test('a system cancel reaches the sender before any answer can run: the waiting 
     await q.answer();
     assert.deepEqual(q.fired, [{ angle: 20 }], `${ending}: only the step sent before it`);
   }
+});
+
+// Decision 27's addendum, item 2 (review 4, R4-M2): a held stepper's ticks are completed steps. A tick queued
+// behind one in flight, then the window blurs, then the reply: that tick is sent; no further tick is made.
+test('a held stepper: a tick waiting behind the one in flight is sent after the hold is abandoned; no new tick is made', async () => {
+  const q = queued();
+  const timers: { at: number; fn: () => void; id: number }[] = [];
+  let now = 0;
+  let next = 1;
+  const clock = {
+    setTimeout: (fn: () => void, ms: number) => (timers.push({ at: now + ms, fn, id: next }), next++),
+    clearTimeout: (id: unknown) => {
+      const k = timers.findIndex((t) => t.id === id);
+      if (k >= 0) timers.splice(k, 1);
+    },
+  };
+  const run = (ms: number) => {
+    const end = now + ms;
+    for (;;) {
+      const due = timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (!due) break;
+      timers.splice(timers.indexOf(due), 1);
+      now = due.at;
+      due.fn();
+    }
+    now = end;
+  };
+  let width = 20;
+  const ends: { blur: (() => void) | null } = { blur: null };
+  // Each tick is a whole value, handed to the sender as an end (Bands' rows: onChange(b, true)).
+  const m = createPressRepeat<number>(
+    () => q.s.set({ width: ++width }, true),
+    () => 1,
+    clock,
+    (abandon) => ((ends.blur = abandon), () => void (ends.blur = null)),
+  );
+  m.pressStart('mouse'); // 21: fires
+  run(HOLD_MS); // 22: waits behind 21
+  q.advance(HOLD_MS);
+  assert.deepEqual(q.fired, [{ width: 21 }], 'one in flight, the next waiting');
+  ends.blur?.(); // the window blurs: the hold stops
+  run(10 * REPEAT_MS);
+  await q.answer();
+  await q.answer();
+  assert.deepEqual(q.fired, [{ width: 21 }, { width: 22 }], 'the tick already made is sent; none after the blur');
 });

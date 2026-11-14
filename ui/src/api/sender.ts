@@ -30,17 +30,23 @@
 // event: a system cancel (pointercancel, a range's or a drag's cancel), the
 // link lost or the control inert (Undo's question open), the window
 // blurred, the control gone. Only a pointer's release waits a turn, so the
-// control's own end handler runs first. A screen going calls leave(). The
-// source check (tools/style.ts, senderProblems) holds the boundary: nothing
-// under src/ sends a command from a gesture except through this sender, and
-// a component that takes an end takes a cancel and passes it on.
+// control's own end handler runs first. A screen going calls leave().
+// Tonight's swipe is such a gesture, release-only (phone/Tonight.tsx). The
+// source check (tools/senders.ts) holds the boundary: the transport is
+// called by its own name, nothing under src/ sends a command from a gesture
+// except through this sender, a completed action it lists is reached by no
+// gesture's handler, and a component that takes an end takes a cancel and
+// passes it on.
 //
 // The specification: what each ending does in each state of one setting's
 // queue. "Handed on" is given to the queue (newest); "fires" is the request
 // sent. I is the command in flight; P a step held by the pacer; Q a step
 // handed on, waiting behind I; E an end handed on, waiting behind I; R the
 // value released. A command in flight is never undone. sender.test.ts has
-// one case per cell.
+// one case per cell. Where states overlap, each part keeps its own rule:
+// the pacer's step is dropped or handed on, the queue's step is replaced or
+// retired, and an older end behind it waits again unless a newer end
+// supersedes it.
 //
 //  state before       release, a new value R  release repeating the   'cancel' (every         leave(): the
 //                                             last step given         ending but release)     screen goes
@@ -66,6 +72,21 @@
 //                     when I answers          when I answers
 //  P while E waits    P dropped; R replaces   P handed on as the end, P dropped; E kept       P dropped; E kept
 //  behind I           E                       replacing E
+//  P, nothing in      P dropped; R fires now  P fires now, as the     P dropped: nothing      P dropped: nothing
+//  flight (I answered                         end                     fires                   fires
+//  inside the pacer's
+//  gap)
+//  P and Q in front   P dropped; R replaces   P handed on as the end, P dropped; Q retired;   P dropped; Q retired;
+//  of an older E      Q; E superseded         replacing Q; E          E waits again: fires    E waits again
+//  (behind I)                                 superseded              when I answers
+//
+// Press-and-repeat (a held stepper, kit/pressRepeat.ts) gives no steps:
+// each tick is a completed step, an end (decision 27, addendum, item 2),
+// handed on as R in the first column. An ending of the hold (its press
+// ended, the window blurred, the link lost or the control inert, the
+// control gone) stops it: no new tick is made. Ticks already handed on are
+// ends, so no ending retires them: one waiting behind I fires when I
+// answers.
 //
 // A fired command's later fate (a refusal, a restart) is the transport's
 // and the outcome's: nothing here sends it again.
