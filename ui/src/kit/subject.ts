@@ -20,7 +20,7 @@
 // one is open, useSubjectOf when it sends to it and needs its id. Neither
 // has a fallback: with no subject open they throw, in production too,
 // naming the hook that asked, so a screen without its boundary fails on
-// its first render, on any route. tools/senders.ts lists every <Subject>
+// its first render, on any route. tools/subjects.ts lists every <Subject>
 // site with what its id is.
 
 import { createContext, createElement, Fragment, useContext, type ReactNode } from 'react';
@@ -50,8 +50,8 @@ export class NoSubject extends Error {
   constructor(who: string, kinds?: readonly string[]) {
     super(
       kinds
-        ? `${who} sends to a subject of kind ${kinds.join(' or ')}, and none is open here: open it with <Subject kind="${kinds[0]}" id={…}> (kit/subject.tsx) around the screen or part that changes it, and list the site in ui/tools/senders.ts's SUBJECTS (decision 31)`
-        : `${who} owns a destination, and no subject is open here: open what it changes with <Subject kind=… id={…}> (kit/subject.tsx) around the screen or part that changes it, and list the site in ui/tools/senders.ts's SUBJECTS (decision 31)`,
+        ? `${who} sends to a subject of kind ${kinds.join(' or ')}, and none is open here: open it with <Subject kind="${kinds[0]}" id={…}> (ui/src/kit/subject.ts) around the screen or part that changes it, and list the site in ui/tools/subjects.ts's SUBJECTS (decision 31)`
+        : `${who} owns a destination, and no subject is open here: open what it changes with <Subject kind=… id={…}> (ui/src/kit/subject.ts) around the screen or part that changes it, and list the site in ui/tools/subjects.ts's SUBJECTS (decision 31)`,
     );
     this.name = 'NoSubject';
   }
