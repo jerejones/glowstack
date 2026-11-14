@@ -1,0 +1,276 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The Places tree's rows (slice W6a; d-places). A row has a grip that
+// moves it, its name, its lights and a menu that lists only what can be
+// done (places.ts, menuOf); Everything has neither grip nor menu, a strip
+// no grip. Clicking a name chooses the row; its arrow opens it. Rename is
+// a field in place with Save and Cancel; Delete group asks first, in the
+// row. While a group is being made or changed, each place and zone has
+// "Add" where its menu was, or reads "In the group".
+//
+// Every command here changes the places overlay (places.yaml) and no
+// light: place.rename, place.group, place.ungroup, and place.move through
+// the row's own sender (useMoveSender). Each names the place open here,
+// the row's subject (decision 31), and each is one step for Undo. Which
+// strips make a place is the config's: no row offers to change it.
+
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Button as AriaButton } from 'react-aria-components';
+import { act } from '../api/client.ts';
+import type { Outcome } from '../api/commands.ts';
+import type { Site, TimedLook } from '../api/types.gen.ts';
+import { useLights } from '../app/LightsGate.tsx';
+import { Button, ButtonRow } from '../kit/Button.tsx';
+import { Guarded, useGated } from '../kit/control.tsx';
+import { Icon } from '../kit/Icon.tsx';
+import { Menu } from '../kit/Overlays.tsx';
+import { Subject, useSubjectOf } from '../kit/subject.ts';
+import { TextField } from '../kit/TextField.tsx';
+import { usePointerDrag } from '../kit/usePointerDrag.ts';
+import { WholeList } from '../kit/WholeList.tsx';
+import { useSetting } from '../kit/useSetting.ts';
+import { deleteQuestion, dropAt, lightsLine, menuOf, moveTo, nameProblem, PLACES, type Action, type Row, type Tree } from './places.ts';
+import { failed, useMoveSender } from './useMoveSender.ts';
+import styles from './DeskPlaces.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+import { vars } from '../styles/vars.ts';
+
+/** A group being made (group '') or changed: its name and places as typed and chosen here. */
+export interface GroupEdit {
+  group: string;
+  name: string;
+  places: string[];
+}
+
+export interface TreeContext {
+  site: Site;
+  tree: Tree;
+  timed: readonly TimedLook[];
+  chosen: string | null;
+  choose: (row: Row) => void;
+  open: ReadonlySet<string>;
+  toggle: (key: string) => void;
+  editing: GroupEdit | null;
+  setEditing: (e: GroupEdit | null) => void;
+  /** A zone's swatch: its color in the house's picture, by zone place id. */
+  swatch: (id: string) => string | null;
+}
+
+/** The grip: a press on it drags the row along its list, and a drop sends place.move; a line shows only where it can land. */
+function Grip({ row, list, send, disabled, onLanding }: { row: Row; list: readonly string[]; send: ReturnType<typeof useMoveSender>; disabled: string | null; onLanding: (l: Landing | null) => void }) {
+  const { claim, touched, guard, report } = useGated({ disabled });
+  const at = useRef<HTMLSpanElement>(null);
+  const setting = useSetting<string | null>(null, { release: true, send: (v, phase) => send(v, phase) });
+  const slotAt = (y: number): number | null => {
+    const box = at.current?.closest<HTMLElement>('[data-move-list]');
+    if (!box || !row.list) return null;
+    const rows = [...box.querySelectorAll<HTMLElement>(':scope > [data-move-row]')].filter((r) => r.dataset.moveRow === row.list);
+    const top = rows[0]?.getBoundingClientRect().top ?? 0;
+    const bottom = rows[rows.length - 1]?.getBoundingClientRect().bottom ?? 0;
+    if (y < top - 24 || y > bottom + 24) return null; // outside the list: it lands nowhere
+    return rows.filter((r) => {
+      const b = r.getBoundingClientRect();
+      return b.top + b.height / 2 < y;
+    }).length;
+  };
+  const drag = usePointerDrag<number | null>({
+    claim,
+    touched,
+    settings: [setting],
+    view: (v) => report(onLanding)(typeof v === 'number' && row.list ? { list: row.list, slot: v } : null),
+    ended: () => report(onLanding)(null),
+    act: (a, p) => {
+      const slot = slotAt(p.y);
+      const lands = slot === null ? null : dropAt(list, row.id, slot);
+      if (a === 'tap') return { effects: [{ do: 'view', view: null }] };
+      if (a === 'end') return { effects: [{ do: 'view', view: null }, ...(lands ? [{ do: 'give' as const, value: lands.before, end: true }] : [])] };
+      return { effects: [{ do: 'view', view: lands ? slot : null }, { do: 'give', value: lands?.before ?? null, end: false }] };
+    },
+  });
+  return (
+    <Guarded guard={guard}>
+      <span
+        ref={(node) => {
+          at.current = node;
+          drag.ref(node);
+        }}
+        className={cx(styles.grip, disabled && styles.gripOff)}
+        data-drag
+        data-grip={row.id}
+        aria-hidden="true"
+        onPointerDown={drag.onPointerDown}
+      />
+    </Guarded>
+  );
+}
+
+/** The line under a row: what went wrong, in the red line's color. */
+function ErrorLine({ error }: { error: string | null }) {
+  return error ? (
+    <p className={cx(text.m, styles.error)} role="alert">
+      <Icon name="alert" size={18} />
+      {error}
+    </p>
+  ) : null;
+}
+
+/** A row's own part: under its subject (the place it names), so everything it sends names that place. */
+function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeContext; depth: number; setLanding: (l: Landing | null) => void; list: readonly string[] }) {
+  const { id } = useSubjectOf(['place'], 'RowBody');
+  const lights = useLights();
+  const off = lights.live ? null : lights.reason;
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [renaming, setRenaming] = useState<{ value: string; was: string } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const send = useMoveSender(setError);
+  const setting = useSetting<string | null>(null, { send: (v, phase) => send(v, phase) });
+  const { tree, site, editing } = ctx;
+  const strip = row.kind === 'strip';
+  const answered = (p: Promise<Outcome>, done?: () => void) => {
+    setBusy(true);
+    setError(null);
+    void p.then((out) => {
+      setBusy(false);
+      const words = failed(out);
+      if (words) setError(words);
+      else done?.();
+    });
+  };
+  const run = (a: Action) => {
+    setError(null);
+    if (a === 'rename') setRenaming({ value: row.name, was: row.name });
+    else if (a === 'up' || a === 'down') {
+      const to = moveTo(tree, row, a);
+      if (to) setting.complete(to.before);
+    } else if (a === 'config-name') answered(act('place.rename', { place: id, name: '' }).outcome);
+    else if (a === 'delete') setAsking(true);
+    else if (a === 'change') {
+      const g = site.groups?.find((x) => x.id === id);
+      if (g) ctx.setEditing({ group: g.id, name: g.name, places: [...(g.places ?? [])] });
+    } else if (a === 'new-group') ctx.setEditing({ group: '', name: '', places: [id] });
+    else if (a.startsWith('add:')) {
+      const g = site.groups?.find((x) => x.id === a.slice(4));
+      if (g) answered(act('place.group', { place: g.id, name: g.name, places: [...(g.places ?? []).filter((p) => p !== id), id] }).outcome);
+    }
+  };
+  const menu = menuOf(row, tree);
+  const inGroup = editing?.places.includes(id) ?? false;
+  const canJoin = row.kind === 'zone' || row.kind === 'place';
+  const problem = renaming ? nameProblem(site, id, renaming.value, strip) : null;
+  // Renamed on another screen while the field is open: the field stays, and Save writes this one.
+  const elsewhere = renaming && renaming.was !== row.name && row.name !== renaming.value.trim() ? `Renamed to ${row.name} on another screen` : null;
+  const save = () => {
+    if (!renaming || problem) return;
+    answered(act('place.rename', { place: id, name: renaming.value.trim() }).outcome, () => setRenaming(null));
+  };
+  const chosen = ctx.chosen === row.key;
+  const swatch = row.kind === 'zone' ? ctx.swatch(row.id) : null;
+  const opens = row.children.length > 0;
+  const isOpen = ctx.open.has(row.key);
+  return (
+    <>
+      <div className={cx(styles.line, chosen && styles.chosen, editing && inGroup && styles.inGroup)} style={vars({ '--depth': depth })}>
+        {row.list && !editing ? <Grip row={row} list={list} send={send} disabled={off} onLanding={setLanding} /> : <span className={styles.noGrip} />}
+        {opens ? (
+          <AriaButton className={cx(styles.arrow)} aria-expanded={isOpen} aria-label={`${isOpen ? 'Close' : 'Open'} ${row.name}`} onPress={() => ctx.toggle(row.key)}>
+            <Icon name={isOpen ? 'down' : 'right'} size={18} />
+          </AriaButton>
+        ) : (
+          <span className={styles.noArrow} />
+        )}
+        <AriaButton className={cx(styles.name)} aria-pressed={chosen} onPress={() => ctx.choose(row)} data-name={row.id}>
+          {swatch && <span className={styles.swatch} style={vars({ '--swatch': swatch })} aria-hidden="true" />}
+          <span className={cx(row.kind === 'zone' || row.kind === 'everything' ? text.h : text.b, styles.nameWords)}>{row.name}</span>
+          {row.notWired && <span className={cx(text.m, styles.notWired)}>{PLACES.notWired}</span>}
+        </AriaButton>
+        <span className={cx(text.m, text.num, styles.lights)}>{lightsLine(row)}</span>
+        <span className={styles.end}>
+          {editing && canJoin ? (
+            <Button tone={inGroup ? 'gray' : 'quiet'} size="sm" icon={inGroup ? 'check' : 'plus'} label={inGroup ? `Take ${row.name} out of the group` : `Add ${row.name} to the group`} disabled={off}
+              onPress={() => ctx.setEditing({ ...editing, places: inGroup ? editing.places.filter((p) => p !== id) : [...editing.places, id] })}>
+              {inGroup ? 'In the group' : 'Add'}
+            </Button>
+          ) : !editing && menu.items.length > 0 ? (
+            <Menu label={`What to do with ${row.name}`} {...(menu.title ? { title: menu.title } : {})} actions={menu.items} onAction={(a) => run(a as Action)} disabled={off} />
+          ) : null}
+        </span>
+      </div>
+      {(row.line || row.fromConfig || row.renamed) && (
+        <p className={cx(text.m, styles.second)} style={vars({ '--depth': depth })}>
+          {row.fromConfig && <span className={cx(text.m, styles.tag)}>{PLACES.fromConfig}</span>}
+          {row.renamed && <span className={cx(text.m, styles.tag)}>{PLACES.changedHere}</span>}
+          {row.line && <span>{row.line}</span>}
+        </p>
+      )}
+      {renaming && (
+        <form className={styles.rename} style={vars({ '--depth': depth })} onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <TextField label={`New name for ${row.name}`} value={renaming.value} onChange={(value) => setRenaming({ ...renaming, value })} error={problem} disabled={off} />
+          <ButtonRow>
+            <Button tone="gray" size="sm" submit disabled={problem ?? off} reasonElsewhere={!!problem} busy={busy}>Save</Button>
+            <Button tone="quiet" size="sm" onPress={() => { setRenaming(null); setError(null); }}>Cancel</Button>
+          </ButtonRow>
+          <p className={cx(text.m, styles.says)}>{elsewhere ?? PLACES.renameSays}</p>
+        </form>
+      )}
+      {asking && (
+        <div className={styles.ask} role="group" aria-label={`Delete ${row.name}`} style={vars({ '--depth': depth })}>
+          <p className={cx(text.b)}>{deleteQuestion({ id, name: row.name }, ctx.timed)}</p>
+          <ButtonRow>
+            <Button tone="warn" size="sm" disabled={off} busy={busy} onPress={() => answered(act('place.ungroup', { place: id }).outcome, () => setAsking(false))}>Delete group</Button>
+            <Button tone="quiet" size="sm" onPress={() => setAsking(false)}>Cancel</Button>
+          </ButtonRow>
+        </div>
+      )}
+      <ErrorLine error={error} />
+    </>
+  );
+}
+
+/** Where a dragged row would land: before the row at slot of its list (slot = its length: last). */
+export interface Landing {
+  list: string;
+  slot: number;
+}
+
+/**
+ * A list of rows, and the line where a dragged row would land. The lists its rows move in are written whole
+ * (decision 31's addendum, item 3): another hand's reorder while a drag or a field here is live ends it and
+ * draws the list again from the server, and nothing is sent by ending.
+ */
+export function RowList({ rows, ctx, depth, label, children }: { rows: readonly Row[]; ctx: TreeContext; depth: number; label?: string; children?: (row: Row) => ReactNode }) {
+  const [landing, setLanding] = useState<Landing | null>(null);
+  // An inert grip reports nothing, its ending included: the line goes with the link (a press ends with it, press.ts).
+  const live = useLights().live;
+  useEffect(() => {
+    if (!live) setLanding(null);
+  }, [live]);
+  const lists = [...new Set(rows.map((r) => r.list).filter((l): l is string => !!l))];
+  const whole = lists.map((l) => [l, ctx.tree.lists[l] ?? []]);
+  return (
+    <WholeList list={whole}>
+      {() => (
+        <ul className={styles.list} data-move-list="" {...(label ? { 'aria-label': label } : {})}>
+          {rows.map((row) => {
+            const list = row.list ? (ctx.tree.lists[row.list] ?? []) : [];
+            const at = list.indexOf(row.id);
+            const here = landing && row.list === landing.list;
+            return (
+              <li key={row.key} className={cx(styles.row, here && landing.slot === at && styles.landBefore, here && landing.slot === list.length && at === list.length - 1 && styles.landAfter)}
+                data-move-row={row.list ?? undefined} data-row={row.key} data-place={row.id} data-kind={row.kind}>
+                <Subject kind="place" id={row.id}>
+                  <RowBody row={row} ctx={ctx} depth={depth} setLanding={setLanding} list={list} />
+                </Subject>
+                {children?.(row)}
+                {row.children.length > 0 && ctx.open.has(row.key) && <RowList rows={row.children} ctx={ctx} depth={depth + 1} />}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </WholeList>
+  );
+}

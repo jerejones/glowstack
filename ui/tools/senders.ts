@@ -49,6 +49,11 @@ import { ancestors, field, idText, isFunction, keyName, list, str, SyntaxKind, t
  * route; the test hook. `*` is a command named by a value.
  */
 export const COMPLETED_ACTIONS: Record<string, string> = {
+  'workshop/PlaceTree.tsx place.rename run': "a press: a row's menu's Use the config's name gives the place its config name back; it changes no light",
+  'workshop/PlaceTree.tsx place.rename save': "a press: Rename's Save gives the place, group, zone or strip the name typed; it changes no light",
+  'workshop/PlaceTree.tsx place.group run': "a press: a row's menu's Add to {group} adds the place to that group; it changes no light",
+  'workshop/PlaceTree.tsx place.ungroup RowBody': "a press: Delete group's question answered Delete group; looks that are on keep their places",
+  'workshop/DeskPlaces.tsx place.group save': "a press: the group editor's Save group makes the group, or gives it its places and name; it changes no light",
   'main.tsx * send': "the test hook: the end-to-end harness's own window.glowstack.send; no control sends through it",
   'studio/PanelTravel.tsx travel.save save': "a press: Save this travel names the look's travel moved on this screen and keeps it with the house's travels (a file the app keeps, E4); the look then travels along it, in the same change",
   'phone/Adjust.tsx tryon.start AdjustMenu': "a press: the menu's Try it on this screen first starts a try-on",

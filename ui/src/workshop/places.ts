@@ -1,0 +1,339 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The Places page (slice W6a; d-places), as rules: the tree of places the
+// page draws from the site document, what each row's menu offers, the
+// rules a name and a group are held to (the same as the server's,
+// place_commands.go, so Save is disabled with the reason before it is
+// pressed), the lines at the tree's foot and the question "Delete group"
+// asks. Pure, so node --test runs it (places.test.ts).
+//
+// The tree is Everything, then the groups, then each zone with its places,
+// then the places that reach across zones and are no column. Under a zone
+// its columns come first, in the stack's order (what the studio's columns
+// are), then its places that are not columns (a place of whole strips that
+// another division took, then a part of a strip), each marked so. Under a
+// place of several strips are its strips. Which strips make a place, and
+// its zone, are the config's: nothing here offers to change either.
+
+import type { Group, Place, Site, TimedLook } from '../api/types.gen.ts';
+import { joinNames } from '../app/placeLine.ts';
+
+/** The longest name a place takes, in characters (the server's maxPlaceName). */
+export const MAX_NAME = 40;
+
+export type RowKind = 'everything' | 'group' | 'zone' | 'place' | 'strip';
+
+export interface Row {
+  /** Unique in the tree (a column that is under two zones is two rows). */
+  key: string;
+  /** What a command names: a place's id, a group's, a strip's own place. */
+  id: string;
+  kind: RowKind;
+  name: string;
+  lights: number;
+  /** How many strips it has (a place of several opens to them). */
+  strips: number;
+  /** Its second line: a group's places; "Part of Shed eave · not a column"; "Not a column". */
+  line: string | null;
+  /** A column of the stack (a zone's place that is one). */
+  column: boolean;
+  /** A group from the config files: renamed and moved, its places changed there. */
+  fromConfig: boolean;
+  /** Its name was given here ("Changed here", "Use the config's name"). */
+  renamed: boolean;
+  /** The list it moves in (its siblings' ids, in their order), or null: it does not move. */
+  list: string | null;
+  /** A strip not wired yet (its condition). */
+  notWired: boolean;
+  children: Row[];
+}
+
+export interface Tree {
+  everything: Row | null;
+  groups: Row[];
+  zones: Row[];
+  /** Places that reach across zones and are no column of any. */
+  across: Row[];
+  /** Each list a row moves in: its ids in their order now (the server's, from the site document). */
+  lists: Record<string, string[]>;
+  /** Whether any row under a zone is marked "not a column" (the foot's line says so). */
+  mixed: boolean;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
+/** lightsLine is a row's figure: "2 strips · 571 lights", "204 lights", "6 places · 8,238 lights". */
+export function lightsLine(r: Pick<Row, 'kind' | 'strips' | 'lights' | 'children'>): string {
+  const lights = plural(r.lights, 'light');
+  if (r.kind === 'zone') return `${plural(r.children.length, 'place')} · ${lights}`;
+  if (r.kind === 'everything' || (r.kind === 'place' && r.strips > 1)) return `${plural(r.strips, 'strip')} · ${lights}`;
+  return lights;
+}
+
+/** isAppGroup: a group made here (in Site.groups, not from the config). */
+const isAppGroup = (g: Group) => !g.config;
+
+/** byId finds a place, a group (made here) or a strip's own place by id: its name. */
+export function nameOf(site: Site, id: string): string {
+  return (
+    site.places?.find((p) => p.id === id)?.name ??
+    site.groups?.find((g) => g.id === id)?.name ??
+    site.strips?.find((s) => s.place === id)?.name ??
+    id
+  );
+}
+
+const GROUPS = 'groups';
+const ZONES = 'zones';
+
+/**
+ * treeOf builds the tree the page draws from the site document. Each row that moves names the list it moves in,
+ * as the page shows it: the groups, the zones, a zone's columns, a zone's other places, and the places across
+ * the same zones. Each such list is a run of the server's own list for that kind (place_commands.go, siblingIDs:
+ * a place moves among the places with exactly its zones), so a move before the row shown above it is a move the
+ * server makes, and the page then shows it there.
+ */
+export function treeOf(site: Site): Tree {
+  const places = site.places ?? [];
+  const groups = site.groups ?? [];
+  const strips = site.strips ?? [];
+  const lists: Record<string, string[]> = {};
+  let mixed = false;
+  const placeById = new Map(places.map((p) => [p.id, p]));
+  const into = (list: string, id: string) => (lists[list] ??= []).push(id);
+  const stripRow = (k: number, key: string): Row | null => {
+    const s = strips[k];
+    if (!s) return null;
+    return {
+      key: `${key}/strip:${s.id}`, id: s.place, kind: 'strip', name: s.name, lights: s.lights, strips: 1, line: null, column: false,
+      fromConfig: false, renamed: !!s.renamed, list: null, notWired: s.condition === 'not_wired', children: [],
+    };
+  };
+  const stripsUnder = (p: Pick<Place, 'strips'>, key: string): Row[] =>
+    (p.strips ?? []).length > 1 ? (p.strips ?? []).map((k) => stripRow(k, key)).filter((r): r is Row => r !== null) : [];
+  const placeRow = (p: Place, key: string, column: boolean, line: string | null, list: string | null): Row => {
+    if (list) into(list, p.id);
+    return {
+      key, id: p.id, kind: 'place', name: p.name, lights: p.lights, strips: p.strips?.length ?? 0, line, column,
+      fromConfig: false, renamed: !!p.renamed, list,
+      notWired: (p.strips ?? []).length > 0 && (p.strips ?? []).every((k) => strips[k]?.condition === 'not_wired'),
+      children: stripsUnder(p, key),
+    };
+  };
+  const whole = (p: Place) => (p.partial?.length ?? 0) === 0;
+
+  const ev = places.find((p) => p.everything);
+  const everything: Row | null = ev
+    ? { key: 'everything', id: ev.id, kind: 'everything', name: ev.name, lights: ev.lights, strips: ev.strips?.length ?? 0, line: null, column: false, fromConfig: false, renamed: false, list: null, notWired: false, children: [] }
+    : null;
+
+  const groupRows: Row[] = groups.map((g) => {
+    into(GROUPS, g.id);
+    return {
+      key: `group:${g.id}`, id: g.id, kind: 'group', name: g.name, lights: g.lights, strips: 0, line: joinNames((g.places ?? []).map((id) => nameOf(site, id)), 'commas'),
+      column: false, fromConfig: !!g.config, renamed: !!g.renamed && !!g.config_name, list: GROUPS, notWired: false, children: [],
+    };
+  });
+
+  const groupIds = new Set(groups.map((g) => g.id));
+  const listed = new Set<string>();
+  const zoneRows: Row[] = (site.zones ?? []).map((z) => {
+    const zp = placeById.get(z.place);
+    const key = `zone:${z.id}`;
+    if (zp) into(ZONES, zp.id);
+    const children: Row[] = [];
+    for (const c of z.columns ?? []) {
+      const p = placeById.get(c.place);
+      if (p) {
+        listed.add(p.id);
+        // A column that reaches across zones moves among the places that do, not among this zone's.
+        children.push(placeRow(p, `${key}/${p.id}`, true, null, (p.zones?.length ?? 0) > 1 ? null : `${key}/columns`));
+      } else {
+        // A strip in no named place is a column of its own: its own row, with no grip.
+        const k = c.strips?.[0];
+        const r = k === undefined ? null : stripRow(k, key);
+        if (r) children.push({ ...r, key: `${key}/${c.place}`, column: true });
+      }
+    }
+    const inZone = places.filter((p) => !p.everything && !p.zone && !groupIds.has(p.id) && !listed.has(p.id) && (p.zones?.length ?? 0) === 1 && p.zones?.[0] === z.id);
+    for (const p of inZone.filter(whole)) {
+      listed.add(p.id);
+      mixed = true;
+      children.push(placeRow(p, `${key}/${p.id}`, false, NOT_COLUMN, `${key}/others`));
+    }
+    for (const p of inZone.filter((p) => !whole(p))) {
+      listed.add(p.id);
+      mixed = true;
+      const of = (p.partial ?? []).map((k) => strips[k]?.name).filter((n): n is string => !!n);
+      children.push(placeRow(p, `${key}/${p.id}`, false, `Part of ${joinNames(of)} · not a column`, null));
+    }
+    return {
+      key, id: z.place, kind: 'zone', name: zp?.name ?? z.name, lights: zp?.lights ?? 0, strips: z.strips?.length ?? 0, line: null, column: false,
+      fromConfig: false, renamed: !!zp?.renamed, list: zp ? ZONES : null, notWired: false, children,
+    } satisfies Row;
+  });
+  const across = places
+    .filter((p) => !p.everything && !p.zone && !groupIds.has(p.id) && !listed.has(p.id))
+    .map((p) => placeRow(p, `across/${p.id}`, false, whole(p) ? NOT_COLUMN : 'Part of a strip · not a column', whole(p) ? `across:${(p.zones ?? []).join('+')}` : null));
+  return { everything, groups: groupRows, zones: zoneRows, across, lists, mixed };
+}
+
+const NOT_COLUMN = 'Not a column';
+
+/** The words of the page. */
+export const PLACES = {
+  says: 'What each part of the house is called, their order, and your groups.',
+  groups: 'Groups · a group is a place everywhere',
+  zones: 'Zones, and the places in each',
+  across: 'Places across zones',
+  noGroups: 'No groups yet. A group is places you use together, such as the front of the house.',
+  noPlaces: 'No places yet. Places are set in the config files.',
+  fromConfig: 'From the config files',
+  changedHere: 'Changed here',
+  configGroup: 'It comes from the config files, so its places are changed there.',
+  renameSays: 'Shows everywhere at once. The home-automation system keeps its own names.',
+  editorSays: 'Add from the list, or click the house.',
+  configLine: 'Which strips make a place, and its zone, are set in the config files.',
+  orderLine: 'The places under a zone are the stack’s columns, in this order.',
+  mixedLine: 'Whole-strip columns follow this order; rows marked “not a column” add no column.',
+  notWired: 'Not wired yet',
+};
+
+/** footLines are the two lines at the tree's foot: what the config decides, and what the order is (true of mixed rows, S1). */
+export function footLines(tree: Pick<Tree, 'mixed'>): [string, string] {
+  return [PLACES.configLine, tree.mixed ? PLACES.mixedLine : PLACES.orderLine];
+}
+
+export type Action = 'rename' | 'up' | 'down' | 'config-name' | 'change' | 'delete' | `add:${string}` | 'new-group';
+
+export interface MenuItem {
+  id: Action;
+  label: string;
+}
+
+/** menuOf is what a row's menu offers: only what can be done (Everything has none). */
+export function menuOf(row: Row, tree: Tree): { items: MenuItem[]; title: string | null } {
+  if (row.kind === 'everything') return { items: [], title: null };
+  const items: MenuItem[] = [{ id: 'rename', label: 'Rename' }];
+  const list = row.list ? tree.lists[row.list] : undefined;
+  if (list) {
+    const at = list.indexOf(row.id);
+    if (at > 0) items.push({ id: 'up', label: 'Move up' });
+    if (at >= 0 && at < list.length - 1) items.push({ id: 'down', label: 'Move down' });
+  }
+  if (row.kind === 'zone' || row.kind === 'place') {
+    for (const g of tree.groups) if (!g.fromConfig) items.push({ id: `add:${g.id}`, label: `Add to ${g.name}` });
+    items.push({ id: 'new-group', label: 'New group with this' });
+  }
+  if (row.kind === 'group' && !row.fromConfig) {
+    items.push({ id: 'change', label: 'Change its places' });
+    items.push({ id: 'delete', label: 'Delete group' });
+  }
+  if (row.renamed) items.push({ id: 'config-name', label: 'Use the config’s name' });
+  return { items, title: row.kind === 'group' && row.fromConfig ? PLACES.configGroup : null };
+}
+
+/** moveTo is where Move up or Move down puts a row: the place.move it sends ({before}: '' for last), or null. */
+export function moveTo(tree: Tree, row: Pick<Row, 'id' | 'list'>, way: 'up' | 'down'): { before: string } | null {
+  const list = row.list ? tree.lists[row.list] : undefined;
+  if (!list) return null;
+  const at = list.indexOf(row.id);
+  if (at < 0) return null;
+  if (way === 'up') return at > 0 ? { before: list[at - 1]! } : null;
+  if (at >= list.length - 1) return null;
+  return { before: list[at + 2] ?? '' };
+}
+
+/**
+ * dropAt is where a dragged row lands in its list: the place.move for a drop before the row now at index slot
+ * (slot = list.length: last), or null when that leaves it where it is (no line is drawn there).
+ */
+export function dropAt(list: readonly string[], id: string, slot: number): { before: string } | null {
+  const at = list.indexOf(id);
+  if (at < 0 || slot < 0 || slot > list.length || slot === at || slot === at + 1) return null;
+  return { before: list[slot] ?? '' };
+}
+
+/** nameProblem is why a name can't be saved, or null: the server's rules (checkName), said before Save. */
+export function nameProblem(site: Site, self: string, typed: string, strip: boolean): string | null {
+  const name = typed.trim();
+  if (name === '') return 'A name needs at least one character.';
+  if ([...name].length > MAX_NAME) return `A name is at most ${MAX_NAME} characters.`;
+  if (strip) return null;
+  const same = (n: string) => n.toLowerCase() === name.toLowerCase();
+  if (name.toLowerCase() === 'everything') return 'Another place is called Everything.';
+  for (const p of site.places ?? []) if (p.id !== self && same(p.name)) return `Another place is called ${p.name}.`;
+  for (const g of site.groups ?? []) if (g.id !== self && same(g.name)) return `Another place is called ${g.name}.`;
+  for (const z of site.zones ?? []) if (z.place !== self && same(z.name)) return `Another place is called ${z.name}.`;
+  return null;
+}
+
+type Span = readonly [number, number];
+
+/** union is the lights of several places as one normal list of ranges. */
+export function union(spans: readonly (readonly Span[])[]): [number, number][] {
+  const all = spans.flat().map(([a, b]) => [a, b] as [number, number]).sort((p, q) => p[0] - q[0]);
+  const out: [number, number][] = [];
+  for (const [lo, hi] of all) {
+    const last = out[out.length - 1];
+    if (last && lo <= last[1] + 1) last[1] = Math.max(last[1], hi);
+    else out.push([lo, hi]);
+  }
+  return out;
+}
+
+const sameRanges = (a: readonly Span[], b: readonly Span[]) => {
+  const x = union([a]);
+  const y = union([b]);
+  return x.length === y.length && x.every(([lo, hi], i) => lo === y[i]![0] && hi === y[i]![1]);
+};
+
+/**
+ * groupProblem is why Save group is disabled, or null (the server's groupPlaces and checkName): the name, then
+ * two places or more counting a zone as its places, then a set that is exactly a place already there.
+ */
+export function groupProblem(site: Site, self: string, name: string, ids: readonly string[]): string | null {
+  const bad = nameProblem(site, self, name, false);
+  if (bad) return bad;
+  const places = site.places ?? [];
+  let count = 0;
+  const spans: (readonly Span[])[] = [];
+  for (const id of new Set(ids)) {
+    const p = places.find((q) => q.id === id);
+    if (!p) continue;
+    const zone = p.zone ? site.zones?.find((z) => z.id === p.zone) : undefined;
+    count += zone ? Math.max(1, zone.columns?.length ?? 0) : 1;
+    spans.push(p.spans ?? []);
+  }
+  if (count < 2) return 'A group needs two places or more.';
+  const set = union(spans);
+  const p = places.find((q) => q.id !== self && sameRanges(q.spans ?? [], set));
+  if (p) return `That is all of ${p.name}, which is already a place.`;
+  const g = (site.groups ?? []).find((q) => q.id !== self && sameRanges(q.spans ?? [], set));
+  if (g) return `That is all of ${g.name}, which is already a group.`;
+  return null;
+}
+
+/** groupFigure is the editor's count: "2 places, 900 lights". */
+export function groupFigure(site: Site, ids: readonly string[]): string {
+  const set = union(ids.map((id) => site.places?.find((p) => p.id === id)?.spans ?? []));
+  const lights = set.reduce((n, [a, b]) => n + b - a + 1, 0);
+  return `${plural(ids.length, 'place')}, ${plural(lights, 'light')}`;
+}
+
+/** deleteQuestion is what "Delete group" asks first, in the row: what names the group, and what that leaves. */
+export function deleteQuestion(group: { id: string; name: string }, timed: readonly Pick<TimedLook, 'place' | 'look_name'>[]): string {
+  const naming = timed.filter((t) => t.place === group.id).map((t) => t.look_name);
+  const looks = 'Looks that are on keep the places they are on.';
+  if (naming.length === 0) return `Delete ${group.name}? Nothing else names it. ${looks}`;
+  const who = naming.length === 1 ? `${naming[0]}, a timed look, names ${group.name}` : `${joinNames(naming)}, timed looks, name ${group.name}`;
+  return `Delete ${group.name}? ${who}; it has no place then, and its starts are missed until it is given one. ${looks} Undo brings the group back.`;
+}
+
+/** isAppGroupId: the group was made here (its places can be changed and it can be deleted). */
+export function isAppGroupId(site: Site, id: string): boolean {
+  const g = site.groups?.find((x) => x.id === id);
+  return !!g && isAppGroup(g);
+}

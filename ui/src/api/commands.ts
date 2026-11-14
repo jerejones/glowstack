@@ -34,7 +34,7 @@
 // (sessionStorage), since the server orders a resumed session's values by
 // it and refuses an id older than its records.
 
-import type { CommandReply, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, QuickLight, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
+import type { CommandReply, ConflictSettle, ControllerMarkOff, PlaceGroupSet, PlaceMove, PlaceRename, PlaceUngroup, ScheduleLocate, ScheduleRemove, ScheduleSave, ScheduleSwitch, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, QuickLight, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
 import { apiURL } from './base.ts';
 
 /**
@@ -79,6 +79,16 @@ export interface CommandArgs {
   'travel.move': TravelMove;
   /** A note for Glowstack that a controller is expected to be off: it switches nothing and sends nothing (E5.5). */
   'controller.mark_off': ControllerMarkOff;
+  /** The places overlay (E7, W6a): a name, an order, a group. They change no light. */
+  'place.rename': PlaceRename;
+  'place.move': PlaceMove;
+  'place.group': PlaceGroupSet;
+  'place.ungroup': PlaceUngroup;
+  /** The schedule (E8, W7): a timed look saved, switched, removed; where the house is. None changes what is on now. */
+  'schedule.save': ScheduleSave;
+  'schedule.switch': ScheduleSwitch;
+  'schedule.remove': ScheduleRemove;
+  'schedule.locate': ScheduleLocate;
 }
 
 export type Outcome =
