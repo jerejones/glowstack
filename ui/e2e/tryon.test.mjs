@@ -270,7 +270,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // A try-on of Candy stripes, then every part changed through its own control.
       await live(page);
-      await page.getByRole('row', { name: 'Try on Candy stripes' }).click();
+      await page.getByRole('option', { name: 'Try on Candy stripes' }).click();
       await page.getByText('Not on the house yet').waitFor();
       // The try-on's touches as the cascade gave them (kit.test.mjs reads the kit's; tools/kitcss.test.ts says why each):
       // the house's canvas and the hold button take every touch, the brightness strip's grip drags sideways.
@@ -319,7 +319,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       if (!/\/try$/.test(page.url())) await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
       // the look, from its token (a new look starts at its own brightness): Looks, and another
       await reach(page, () => page.getByRole('button', { name: /^Candy stripes/ }).click({ timeout: 2_000 }), /\/looks$/);
-      await reach(page, () => page.getByRole('row', { name: /^Try on Warm white/ }).click({ timeout: 2_000 }), /\/try$/);
+      await reach(page, () => page.getByRole('option', { name: /^Try on Warm white/ }).click({ timeout: 2_000 }), /\/try$/);
       await until(async () => (await held(page))?.look === LOOK && (await shown(page)).look === LOOK, 'the look was changed');
       // the brightness, last, by its key: refused once (it has its own path, useBrightness, not changeTryOn's):
       // the refusal is shown and the strip is the server's value again; then a step down taken
@@ -3376,11 +3376,11 @@ describe('the try-on', { concurrency: 16 }, () => {
         return out;
       }));
       await goto(page, `${gs.url}/v2/looks`);
-      await page.getByRole('grid', { name: 'Looks' }).waitFor();
-      const rows = await page.getByRole('row').count();
+      await page.getByRole('listbox', { name: 'Looks' }).waitFor();
+      const rows = await page.getByRole('option').count();
       const looksStops = await tabStops();
       assert.ok(rows > 100 && looksStops < 40, `the wall of ${rows} looks is one stop (${looksStops} on the page)`);
-      await page.getByRole('row').first().focus();
+      await page.getByRole('option').first().focus();
       await page.keyboard.press('ArrowDown');
       assert.match(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''), /^Try on /, 'the arrow keys move from look to look');
       await goto(page, `${gs.url}/v2/looks/manage`);

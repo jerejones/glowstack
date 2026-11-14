@@ -84,7 +84,7 @@
 }
 
 .on {
-  color: var(--t2);
+  color: var(--t1); /* where a look is carries state: the primary tone (FX1b, P19) */
 }
 
 .bright {
@@ -166,7 +166,7 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  color: var(--t2);
+  color: var(--t1); /* a line that carries state reads in the primary tone, outdoors at night (FX1b, P19) */
   overflow-wrap: anywhere;
 }
 
@@ -652,7 +652,7 @@
   flex-basis: 100%;
   margin: calc(var(--space-6) * -1) 0 var(--space-2);
   padding-left: calc(28px + var(--space-8));
-  color: var(--t2);
+  color: var(--t1); /* FX1b, P19 */
   overflow-wrap: anywhere;
 }
 

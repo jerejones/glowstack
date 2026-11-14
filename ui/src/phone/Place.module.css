@@ -89,7 +89,7 @@
 }
 
 .sampleHere {
-  color: var(--t2);
+  color: var(--t1); /* a line that carries state reads in the primary tone, outdoors at night (FX1b, P19) */
 }
 
 .why {
