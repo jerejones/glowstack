@@ -42,7 +42,7 @@ export function Choice<K extends string>({ label, options, value, onChange, demo
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
         <ToggleButtonGroup
-          className={cx(styles.group, equal && styles.equal)}
+          className={cx(styles.group, equal && styles.equal, options.length === 4 && styles.four)}
           aria-label={label}
           selectionMode="single"
           disallowEmptySelection

@@ -2448,6 +2448,24 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/busy-01/setting?name=palette');
       await within(page, 'the palette list in the panel', page.locator('[data-panel="settings"]').getByText('Its first color', { exact: true }).waitFor());
       assert.equal(await page.locator('[data-panel="settings"]').getByText(/^\* /).count(), 0, 'no palette named with "* "');
+      // S57 (FX2): a choice of four (White LED) never leaves one alone on a row of its own.
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/busy-08');
+      await within(page, "busy-08's White LED", page.locator('[data-panel="settings"] [data-setting="white"] button').first().waitFor());
+      const rowsOfFour = await page.evaluate(() => {
+        const tops = [...document.querySelectorAll('[data-panel="settings"] [data-setting="white"] button')].map((b) => Math.round(b.getBoundingClientRect().top));
+        const by = new Map();
+        for (const t of tops) by.set(t, (by.get(t) ?? 0) + 1);
+        return [...by.values()];
+      });
+      assert.ok(rowsOfFour.length > 0 && !rowsOfFour.includes(1) || rowsOfFour.length === 1, `no choice alone on its row: ${JSON.stringify(rowsOfFour)}`);
+      // S45 (FX2): the panel has one section-heading style and one field-label style.
+      const styles = await page.evaluate(() => {
+        const p = document.querySelector('[data-panel="settings"] [data-panel-scroll]');
+        const seen = new Set();
+        for (const e of p.querySelectorAll('h2, h3, [class*="_name_"], [class*="_heading_"]')) { const cs = getComputedStyle(e); seen.add(`${cs.fontSize} ${cs.fontWeight} ${cs.textTransform}`); }
+        return [...seen];
+      });
+      assert.equal(styles.length, 2, `one heading style and one label style: ${JSON.stringify(styles)}`);
       // S31 (FX2): choosing where: zones with their places under them, narrowed by typing.
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/busy-01/place');
       const findPlace = page.locator('[data-place-choice]').getByLabel('Find a place');

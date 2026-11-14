@@ -130,7 +130,8 @@ export function PanelTravel({ site, lookName, speed, values, effective, tried, s
   return (
     <div className={styles.group} data-setting="mapping" data-travel={t.saved?.id ?? 'here'}>
       <div className={styles.travelHead}>
-        <h3 className={cx(text.h, styles.travelTitle)}>{WORDS.travels}</h3>
+        {/* A section of the panel, in its one section-heading style, as the look's own and Every look are (S45). */}
+        <h3 className={cx(text.cap, styles.travelTitle)}>{WORDS.travels}</h3>
         <Token disabled={disabled} reasonElsewhere onPress={onChoose}>
           {says.follows && <span className={styles.follows}>{WORDS.follows} </span>}
           <span data-travel-name>{says.name}</span>
