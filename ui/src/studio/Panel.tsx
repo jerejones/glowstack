@@ -47,7 +47,9 @@ import type { Reading } from '../kit/seeThrough.ts';
 import { clock } from '../words.ts';
 import { enterHint, putOnReady, type Context } from './keys.ts';
 import { studio, useStudio } from './state.ts';
-import { changing } from './tryEdit.ts';
+import { CHECKING, changing, STARTING } from './tryEdit.ts';
+import { NOT_STARTED } from './rowEdit.ts';
+import { rowEdits, useRowEdit } from './rowEdits.ts';
 import { shownOf, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
 import styles from './Panel.module.css';
@@ -95,8 +97,13 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const put = usePutting();
   const edits = useEdits();
   const lock = useLock();
-  // A control waits, saying why, while a Put on is unanswered (the lock) or the edit of a look that is on is starting.
-  const controlsWait = lock ?? edit.starting;
+  // A row's edit, from its owner (rowEdits.ts): until it is there the controls wait and say why (starting, checking,
+  // or the start's own refusal, shown once above the settings with Try again; review 3, S2).
+  const rowLook = subject.kind === 'house' ? subject.look.id : null;
+  const row = useRowEdit(rowLook);
+  const notReady = rowLook === null ? null : row?.phase === 'refused' ? (row.error ?? NOT_STARTED) : row?.phase === 'checking' ? CHECKING : STARTING;
+  // A control waits, saying why, while a Put on is unanswered (the lock) or the edit of a look that is on is not there.
+  const controlsWait = lock ?? notReady;
   const house = useTopic('house');
   const server = useTopic('server');
   const st = useStudio();
@@ -254,6 +261,16 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
 
         {/* What the raise sets and what else is on those dimmers: the long part of the amber line, first in the scroll
             (review 1, M4); the consequence and the raise stay beside Put on, in the foot. */}
+        {rowLook !== null && row?.phase === 'refused' && (
+          <div className={styles.startRefused} data-start-refused>
+            <Notice tone="bad" live>
+              {row.error ?? NOT_STARTED}
+            </Notice>
+            <Button tone="quiet" size="sm" changesLights onPress={() => rowEdits.retry(rowLook)}>
+              {WORDS.tryAgain}
+            </Button>
+          </div>
+        )}
         {showDark && (raiseList(dark).length > 0 || alsoLine(dark, tryon?.also)) && (
           <div className={styles.darkMore} data-dark-more>
             {raiseList(dark).length > 0 && (

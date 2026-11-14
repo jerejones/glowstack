@@ -31,8 +31,8 @@ import { BarField, BarPanel, closeBar, focusBar } from './CommandBar.tsx';
 import { directionOf, step, wider } from './walk.ts';
 import { useUndo } from '../api/client.ts';
 import { overLine } from '../app/tryon.ts';
-import { changing, untouched } from './tryEdit.ts';
-import { dropEdit } from './useTryEdit.ts';
+import { changing } from './tryEdit.ts';
+import { rowEdits } from './rowEdits.ts';
 import { useMine } from '../api/mine.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -146,14 +146,17 @@ export default function Studio({ match, title }: { match: Match; title: string }
     const to = base ? pathOfSub(now, base) : null;
     if (to !== null && hrefFor(to) !== location.href.split('#')[0]) navigate(to);
   }, [st.sub]);
-  // A row let go: the edit its panel started and nothing changed is dropped (a completed action, the row's own).
-  const wasChosen = useRef<string | null>(null);
+  // The edit a row opens is its owner's (rowEdits.ts): opened as the row is chosen (the lights live, nothing locked),
+  // closed as it is let go however that happens (another row, closed, Escape, the studio left); the owner drops it
+  // only once it is in fact untouched (review 3, M2 and S1).
   useEffect(() => {
-    const was = wasChosen.current;
-    wasChosen.current = chosenID;
-    if (!was || was === chosenID) return;
-    const it = shown?.looks?.find((l) => l.edit === was && !l.gone);
-    if (it && untouched(it)) dropEdit(it.item);
+    if (chosenID && chosen && lights.live && lock === null) rowEdits.open(chosenID);
+  }, [chosenID, chosen !== null, lights.live, lock]);
+  useEffect(() => {
+    const id = chosenID;
+    return () => {
+      if (id) rowEdits.close(id);
+    };
   }, [chosenID]);
 
   // A setting open in the panel belongs to its look: another look, and it closes (unless the address opens one).

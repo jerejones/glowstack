@@ -41,6 +41,9 @@ export const keyOf = (values: Values) => Object.keys(values).sort().join('+');
 /** The line for a change made before the edit of a look that is on has started. */
 export const STARTING = 'Getting this look ready to change. Try again in a moment.';
 
+/** The line while a start's answer was lost and the state is awaited (rowEdit.ts, checking). */
+export const CHECKING = 'Checking whether this look is ready to change…';
+
 /**
  * guarded is the panel's sender: sender, with a change it cannot send now
  * made the gesture's cancel. An abandonment is always passed on, so what

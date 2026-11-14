@@ -1114,7 +1114,76 @@ describe('the try-on', { concurrency: 16 }, () => {
       await undone;
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !/\/look\//.test(location.pathname));
-      // The row let go: the edit its panel started, setting nothing, is dropped (useTryEdit.ts dropEdit).
+      // The row let go: the edit its panel started, setting nothing, is dropped (its owner, rowEdits.ts).
+      await page.waitForFunction((id) => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && !l.gone), second.id);
+
+      // Review 3: the edit a row opens has one owner to its end (rowEdit.ts has the table; rowEdit.test.ts holds it).
+      // Each held request below is held with the page's clock stopped (paused, live), and the page proves its link
+      // again after (fresh), so no timer of the product ends it however long this process is held up.
+      const editOf = (id) => (window.glowstack.mine()?.tryon?.looks ?? []).find((l) => l.edit === id && !l.gone) ?? null;
+      const fresh = async () => {
+        const n = await page.evaluate(() => window.glowstack.stamp()?.n ?? -1);
+        await page.waitForFunction((k) => (window.glowstack.stamp()?.n ?? -1) > k, n);
+      };
+      const row = page.locator(`[data-row-name="${second.id}"] button`);
+      // M2: a completed change in flight, then the row left by the brand's link (not Discard, not Escape): the owner
+      // waits for its answer and keeps the edit, with its value.
+      await row.click();
+      await page.waitForFunction((id) => { const l = (window.glowstack.mine()?.tryon?.looks ?? []).find((x) => x.edit === id && !x.gone); return l && (l.sets ?? []).length === 0; }, second.id);
+      const strip2 = page.locator('[data-panel="settings"] input[type=range]').first();
+      await strip2.focus();
+      const was = Number(await strip2.inputValue());
+      let heldChange;
+      const changeArrived = new Promise((ok) => page.route(/\/do\/tryon\.change$/, (r) => { heldChange = r; ok(); }, { times: 1 }));
+      await paused(page, async () => {
+        await page.keyboard.press(was > 10 ? 'ArrowLeft' : 'ArrowRight'); // a key's step: a completed change
+        await changeArrived;
+        await page.getByRole('link', { name: 'Glowstack: the studio' }).click();
+        await page.waitForFunction(() => !/\/look\//.test(location.pathname));
+        const from = sent.length;
+        await heldChange.continue();
+        await page.waitForFunction((id) => { const l = (window.glowstack.mine()?.tryon?.looks ?? []).find((x) => x.edit === id && !x.gone); return l && (l.sets ?? []).length > 0; }, second.id);
+        // The page's own request after the answer ends the read: a drop the answer set off would go before it.
+        const marker = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?m2'));
+        await page.evaluate(() => fetch('/api/ui/v1/site?m2'));
+        await marker;
+        assert.deepEqual(sent.slice(from).filter((c) => c === 'tryon.drop'), [], 'no drop under a completed change');
+      }, { live: true });
+      await fresh();
+      const kept = await page.evaluate(editOf, second.id);
+      assert.ok(kept && Math.round(kept.brightness * 100) !== was, `the edit and its value survive leaving the row: ${JSON.stringify(kept && kept.brightness)}`);
+      await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+
+      // S1: Escape while the start is unanswered: once it is answered, the edit it made is dropped; nothing is left.
+      let heldStart;
+      const startArrived = new Promise((ok) => page.route(/\/do\/tryon\.(start|add)$/, (r) => { heldStart = r; ok(); }, { times: 1 }));
+      const { dropped } = await paused(page, async () => {
+        await row.click();
+        await startArrived;
+        await blur();
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !/\/look\//.test(location.pathname));
+        const d = page.waitForRequest((r) => /\/do\/tryon\.drop$/.test(r.url()));
+        await heldStart.continue();
+        return { dropped: d }; // wrapped: returned bare, the pause would wait for it
+      }, { live: true });
+      // Its owner learns which edit the start made from the state once current (whenCurrent, on the page's clock),
+      // so the drop comes after the clock runs again.
+      await dropped;
+      await fresh();
+      await page.waitForFunction((id) => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && !l.gone), second.id);
+
+      // S2: a refused start: its words shown once at the panel, the controls waiting with them, and Try again works.
+      await page.route(/\/do\/tryon\.(start|add)$/, (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'busy', text: 'Review: edit start refused.' } }) }), { times: 1 });
+      await row.click();
+      await page.locator('[data-start-refused]').getByText('Review: edit start refused.').waitFor();
+      assert.ok(await page.locator('[data-panel="settings"] input[type=range]').first().isDisabled(), 'its controls wait');
+      await page.locator('[data-start-refused]').getByRole('button', { name: 'Try again' }).click();
+      await page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && !l.gone), second.id);
+      await page.locator('[data-start-refused]').waitFor({ state: 'detached' });
+      await blur();
+      await page.keyboard.press('Escape');
       await page.waitForFunction((id) => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && !l.gone), second.id);
 
       // Review 1, S3: a setting open in the panel is in the address (subRoute.ts, its unit test): loaded straight, it
@@ -1169,7 +1238,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.doesNotMatch(await seeThrough.innerText(), /\bOff\b/);
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
       // The one refusal planted for M1, as the browser logs it, and nothing else.
-      assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/tryon\.change|console: Failed to load resource: the server responded with a status of 409 \(Conflict\))$/.test(e)), [], 'no error on the page but the planted refusal');
+      assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/tryon\.(change|start|add)|console: Failed to load resource: the server responded with a status of 409 \(Conflict\))$/.test(e)), [], 'no error on the page but the planted refusals');
     } finally {
       await ctx.close();
     }
