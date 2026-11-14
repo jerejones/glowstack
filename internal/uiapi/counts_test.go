@@ -57,7 +57,7 @@ func TestQuotedWordsAreGone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, q := range []string{"(above)", `"Wire `, "in the config files", "isn't working"} {
+		for _, q := range []string{"(above)", `"Wire `, "in the config files", "isn't working", "The light stops at", "can't light yet"} {
 			if strings.Contains(string(b), q) {
 				t.Errorf("%s still says %q", f, q)
 			}

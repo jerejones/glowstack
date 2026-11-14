@@ -64,7 +64,7 @@ func (r Reason) Text() string {
 	case NotSent:
 		return "Glowstack isn't sending to the controller."
 	case StripNotWorking:
-		return "it is on strips that can't light yet."
+		return "it is on strips that aren't connected yet."
 	case Changed:
 		return "the house has changed since it was last measured."
 	default:
@@ -267,7 +267,7 @@ func House(l Lights, strips, dark int, why Reason) string {
 	}
 	if unknown > 0 && why == StripNotWorking {
 		// One phrase for one state (FX1, D11): on strips that cannot light, never "not known".
-		parts = append(parts, fmt.Sprintf("%s of %s are on strips that can't light yet", Count(unknown), Count(l.n)))
+		parts = append(parts, fmt.Sprintf("%s of %s are on strips that aren't connected yet", Count(unknown), Count(l.n)))
 	} else if unknown > 0 {
 		parts = append(parts, fmt.Sprintf("%s of %s are not known", Count(unknown), Count(l.n)))
 	}
@@ -472,7 +472,7 @@ func LookHere(l Lights, covered int) string {
 		tail = fmt.Sprintf(" %s of them %s not known: %s", Count(unknown), map[bool]string{true: "is", false: "are"}[unknown == 1], l.Why().Text())
 		if l.Why() == StripNotWorking {
 			// One phrase for one state (FX1, D11): lights on strips that cannot light are said so, never "not known".
-			tail = fmt.Sprintf(" %s of them %s on strips that can't light yet.", Count(unknown), map[bool]string{true: "is", false: "are"}[unknown == 1])
+			tail = fmt.Sprintf(" %s of them %s on strips that aren't connected yet.", Count(unknown), map[bool]string{true: "is", false: "are"}[unknown == 1])
 		}
 	}
 	switch Kind(l) {
@@ -501,13 +501,9 @@ func LookHere(l Lights, covered int) string {
 // D11). A controller or strip that is itself why the light is not known
 // follows it, as it always did.
 func Summary(l Lights, blocking int, first string, look, confirmed bool) string {
-	stops := ""
-	switch {
-	case blocking == 1:
-		stops = "The light stops at one step: " + first + "."
-	case blocking > 1:
-		stops = fmt.Sprintf("The light stops at %s steps, first: %s.", Count(blocking), first)
-	}
+	// One plain sentence that says what is dark and why, in a household's words (FX1b, P11): the first step's
+	// own words without its step's name, never a count of steps; the path below is the detail.
+	why := plainCause(first)
 	lit, unknown := l.Lit(), l.NotKnown()
 	join := func(a, b string) string {
 		if b == "" {
@@ -515,34 +511,79 @@ func Summary(l Lights, blocking int, first string, look, confirmed bool) string 
 		}
 		return a + " " + b
 	}
+	because := ""
+	if why != "" {
+		because = " because " + why
+	}
 	switch Kind(l) {
 	case "unknown":
-		// A confirmed cause leads; what is not known follows (FX1, D11).
-		if stops != "" && confirmed {
-			return join(stops, Checking(l.Why()))
+		// A confirmed cause leads; what is not known follows (FX1, D11; FX1b, P3).
+		if why != "" && confirmed {
+			return join("It's dark"+because+".", Checking(l.Why()))
 		}
-		if stops != "" {
-			return join(Checking(l.Why()), stops)
+		if why != "" {
+			return join(Checking(l.Why()), capFirst(why)+".")
 		}
 		return Checking(l.Why())
 	case "all":
 		return "It isn't dark: all of its lights are lit."
 	case "part":
 		s := fmt.Sprintf("%s of its %s lights are lit", Count(lit), Count(l.n))
-		if unknown > 0 && l.Why() == StripNotWorking {
-			s += fmt.Sprintf(", %s on strips that can't light yet", Count(unknown))
-		} else if unknown > 0 {
-			s += fmt.Sprintf(", %s not known", Count(unknown))
+		switch {
+		case unknown > 0 && l.Why() == StripNotWorking:
+			s += fmt.Sprintf("; %s are on strips that aren't connected yet", Count(unknown))
+		case unknown > 0:
+			s += fmt.Sprintf("; what %s show is not known", Count(unknown))
 		}
-		return join(s+".", stops)
+		if why != "" {
+			s += "; the rest are dark" + because
+		}
+		return s + "."
 	}
 	if l.n == 0 {
 		return "It has no lights."
 	}
-	if look && stops != "" {
-		return "It's on the house, but " + noneLit(l.n) + " " + stops
+	if look {
+		return "It's on the house, but it's dark" + because + "."
 	}
-	return join(capFirst(noneLit(l.n)), stops)
+	return "It's dark" + because + "."
+}
+
+// plainCause is a step's title as the end of "because …": its step's name
+// taken off ("Dimmers: Porch is at 0%" is "Porch is at 0%"), and the look
+// step's own phrases said of the look ("No look covers this" is "no look
+// is on it").
+func plainCause(title string) string {
+	if title == "" {
+		return ""
+	}
+	if title == "No look covers this" {
+		return "no look is on it"
+	}
+	for _, p := range []string{"The look: ", "Dimmers: ", "Power: ", "Controllers: ", "Strips: "} {
+		if rest, ok := strings.CutPrefix(title, p); ok {
+			return lowerFirst(rest)
+		}
+	}
+	return lowerFirst(title)
+}
+
+// lowerFirst starts words with a lower-case letter, unless they start with a name (two capitals or a word kept).
+func lowerFirst(s string) string {
+	if s == "" || strings.HasPrefix(s, "Glowstack") {
+		return s
+	}
+	if len(s) > 1 && s[1] >= 'A' && s[1] <= 'Z' {
+		return s
+	}
+	// A cause that begins with a name ("Porch is at 0%", "Awning isn't answering") keeps its capital: only the
+	// sentence's own words are lowered.
+	for _, w := range []string{"The ", "None ", "It ", "Its "} {
+		if strings.HasPrefix(s, w) {
+			return strings.ToLower(s[:1]) + s[1:]
+		}
+	}
+	return s
 }
 
 // Count writes a count of things the one way every screen does (FX1, D13):

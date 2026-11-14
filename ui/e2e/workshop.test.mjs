@@ -249,10 +249,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // And measured: before the first sample after a change the path cannot count what is dark, so it names only the
       // controller; once a sample is in it leads with the confirmed cause, no look (FX1b: the chance failure WP17 saw
       // was this read taking the first answer; TestNoLookIsSaidOnceMeasured holds the two answers in Go).
-      await within(page, "awning's strip card measured: no look covers it", stripRow.getByText(/first: No look covers this/).waitFor());
+      await within(page, "awning's strip card measured: no look covers it", stripRow.getByText(/because no look is on it/).waitFor());
       const words = await stripRow.innerText();
       // A confirmed cause leads what is not known (FX1, D11): here, that no look covers it.
-      assert.match(words, /Showing now\nLight state unknown\nThe light stops at \d+ steps, first: No look covers this\. What it shows is not known: Glowstack can't reach the controller\./);
+      // One plain sentence, the confirmed cause first (FX1b, P11).
+      assert.match(words, /Showing now\nLight state unknown\nIt's dark because no look is on it\. What it shows is not known: Glowstack can't reach the controller\./);
       assert.doesNotMatch(words, /sending it/);
       // The key names the controllers' states that are on the screen, and no other.
       const keyed = await page.locator('[data-key-state]').evaluateAll((els) => els.map((e) => e.dataset.keyState));
