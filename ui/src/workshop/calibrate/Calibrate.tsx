@@ -31,7 +31,7 @@ import type { Site } from '../../api/types.gen.ts';
 import { Button } from '../../kit/Button.tsx';
 import { Icon } from '../../kit/Icon.tsx';
 import { Subject } from '../../kit/subject.ts';
-import { pointKey, targetOf, useCalActs, useSessionActs, type From } from './acts.ts';
+import { fromOf, pointKey, targetOf, useCalActs, useSessionActs, type OpenedFrom } from './acts.ts';
 import { askedOf, counts, header, idleLine, inSentence, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
 import { Answers, DoneLine, Foot, FootSlot, LitStop, ProgressPill, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
 import { useCal, useNow } from './useCal.ts';
@@ -223,7 +223,7 @@ function dropCorner(out: Outcome): void {
 }
 
 /** The warm Start: "Start · lights the real house". Under the aimed point's subject; it names the session idle as shown. */
-export function StartButton({ label, cannot, practice, shell, from, rev }: { label: string; cannot: string | null; practice: boolean; shell: 'phone' | 'desktop'; from: From; rev: number }) {
+export function StartButton({ label, cannot, practice, shell, from, rev }: { label: string; cannot: string | null; practice: boolean; shell: 'phone' | 'desktop'; from: OpenedFrom; rev: number }) {
   const acts = useCalActs();
   const { busy, error, run } = useOutcome();
   return (
@@ -236,7 +236,7 @@ export function StartButton({ label, cannot, practice, shell, from, rev }: { lab
 /** The walk's point: a corner (W3a), a strip's end, a gap (W3b). Under the point's subject: another point is another instance. */
 function PointScreen({ s, site, practice, now }: { s: Session; site: Site | null; practice: boolean; now: number }) {
   const screen = screenOf(s);
-  const back = (s.origin ?? 'walk') as From;
+  const back = fromOf(s.origin);
   return (
     <Frame kind={screen} head={<Head s={s} site={site} />}>
       <Subject kind="cal" id={pointKey(s.target, back)}>
@@ -371,7 +371,7 @@ function CalibrateProblemInner({ close }: { close: () => void }) {
   }
   const h = header(s, site);
   return (
-    <Subject kind="cal" id={pointKey(s.target, (s.origin ?? 'walk') as From)}>
+    <Subject kind="cal" id={pointKey(s.target, fromOf(s.origin))}>
       <div className={styles.sheetBody}>
         <p className={cx(text.b, styles.sheetSub)}>
           {h.title} · {h.sub.toLowerCase()}

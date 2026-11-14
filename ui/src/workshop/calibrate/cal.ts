@@ -159,7 +159,8 @@ export function measuredNow(s: Session, t: Target): boolean {
 export function whatNext(s: Session, site: Site | null): { target: Target; what: string; from: 'walk' | 'corner' | 'progress'; aimed: boolean } | null {
   const t = s.target;
   if (t && (t.kind === 'anchor' || t.kind === 'end' || t.kind === 'gap') && !measuredNow(s, t)) {
-    const from = s.origin === 'progress' || s.origin === 'corner' ? s.origin : 'walk';
+    // Along a strip, a Start again comes from progress by strip, so its next confirm goes on along the strip.
+    const from = s.origin === 'progress' || s.origin === 'strip' ? 'progress' : s.origin === 'corner' ? 'corner' : 'walk';
     return { target: t, what: pointName(s, site, t), from, aimed: true };
   }
   const w = s.walk?.[0];

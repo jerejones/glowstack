@@ -25,7 +25,7 @@ import { Button } from '../../kit/Button.tsx';
 import { Icon } from '../../kit/Icon.tsx';
 import { useConnection } from '../../api/useTopic.ts';
 import { Subject } from '../../kit/subject.ts';
-import { pointKey, targetOf, type From } from './acts.ts';
+import { fromOf, pointKey, targetOf } from './acts.ts';
 import { askedOf, othersOn, counts, header, idleLine, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
 import { StartButton } from './Calibrate.tsx';
 import { Answers, DoneLine, GapControls, Locator, Photo, PointControls, Problems, Progress, useOutcome } from './Parts.tsx';
@@ -99,7 +99,7 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
     );
   }
   const h = header(s, site);
-  const back = (s.origin ?? 'walk') as From;
+  const back = fromOf(s.origin);
   return (
     <aside className={desk.panel} aria-label="Calibrate" data-panel={screen}>
       <Subject kind="cal" id={pointKey(s.target, back)}>
