@@ -3216,7 +3216,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, 'Escape from a closed list discards', ed.waitFor({ state: 'detached' }));
       assert.deepEqual(saves, [], 'nothing sent');
       // FX5c, WR7: a new timed look whose save is not done says what was being done, adding a timed look, and what is
-      // so now; never "moved". Not answered: not known, and where the list will show it. Refused: not added, the
+      // so now; never "moved". Not answered: not known, checked, then not added (review 1, M4). Refused: not added, the
       // server's reason, what was entered still here, and Save sends it again. The list has no new row either way.
       // Then the save let through: its row. (States held: an add not answered, refused and done; not held: an add
       // whose answer comes after Glowstack restarted, which the sentences' table in schedule.test.ts holds.)
@@ -3228,16 +3228,18 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await ed.getByLabel('Ends').selectOption('at');
       await ed.getByRole('textbox', { name: 'Until' }).fill('9:45 pm');
       const rowsBefore = await page.locator('[data-timed]').count();
-      // Not answered (the reviewer's case: the save's request fails before Glowstack has it): not known, and where the
-      // list will show it; never "moved".
+      // Not answered (the reviewer's case: the save's request fails before Glowstack has it): not known, and checked
+      // (review 1, M4); then, the screen current and no write of it listed, not added, with what is still here; never
+      // "moved".
       await paused(page, async () => {
         await commandAnswer(page, 'schedule.save', { unsent: true });
         await ed.getByRole('button', { name: 'Save' }).click();
-        await within(page, 'the save not answered, said', ed.getByRole('alert').first().waitFor());
+        await within(page, 'the save not answered, said', ed.getByText('We couldn’t confirm the timed look was added. Checking…').waitFor());
       }, { live: true });
-      const lostWords = await ed.getByRole('alert').first().innerText();
+      const lost = ed.getByText('The timed look was not added. What you entered is still here, and Save sends it again.');
+      await within(page, 'known: not added', lost.waitFor());
+      const lostWords = await lost.innerText();
       assert.doesNotMatch(lostWords, /\bmoved\b/i, `a save not answered says what was being done: ${lostWords}`);
-      assert.equal(lostWords, 'We couldn’t confirm the timed look was added. The list shows it once Glowstack has it.');
       assert.equal(await page.locator('[data-timed]').count(), rowsBefore, 'no new row');
       // Refused: not added, the server's reason, what is still here.
       await paused(page, async () => {
