@@ -422,7 +422,10 @@ export async function measureLoad(browser, base, listed, w, { settings = SETTING
       await prepare(page, route);
       rested = await page.waitForFunction(atRest, null, { timeout: T.readyCapMs }).then(() => true, () => false);
     }
-    const shown = rested ? await page.evaluate(ready, T) : { ready: false, why: `not at rest after ${T.readyCapMs} ms (fonts, the first state, the house or an animation)` };
+    // Not at rest: what the page itself says it still waits for (app/ready.ts), read now (WP21: a landing run's finding
+    // said only "not at rest", and the cause, a house still being built on a starved machine, had to be forced to find).
+    const waiting = rested ? null : await page.evaluate(() => window.glowstack?.notReady?.() ?? null).catch(() => null);
+    const shown = rested ? await page.evaluate(ready, T) : { ready: false, why: `not at rest after ${T.readyCapMs} ms (${waiting ?? 'fonts, the first state, the house or an animation'})` };
     // The landmarks the caller's expect asks to be counted ({ role, name? }), as the page was first drawn at
     // this load's width (before any setting or edge changes it), each counted by Playwright's own role and
     // accessible-name locator, never by reading attributes (review 10, finding 5). Keyed "role" or "role:name".
