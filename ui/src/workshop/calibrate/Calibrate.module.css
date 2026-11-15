@@ -633,13 +633,14 @@
   min-width: 0;
   margin: 0;
   color: var(--t1);
-  /* The live line wraps to two lines at most, then is cut at the second's end with an ellipsis; the whole sentence
-     stays in the page, and the Undo beside it is never pushed out of the row (FX5b, WR9). */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
+  /* The live line is whole, on as many lines as it takes beside its Undo, which is never pushed out of the row (FX5b,
+     WR9). It was cut at its second line's end: at 390 px with 130% text that took the light ("Corner 1 of Shed eave north
+     measured…") and cut "· corner 3 is next" mid-phrase (FX6b, seen in the states' pictures). */
+}
+
+/* What comes next along the strip is never broken across lines: it is read whole or starts the next line (FX6b, WT8). */
+.doneNext {
+  white-space: nowrap;
 }
 
 

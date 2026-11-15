@@ -731,7 +731,7 @@ export function inUnit(words: string, unit: LengthUnit): string {
  * strip, and live once the session is on another strip. The time is the step's own (Done.at), never the wall clock.
  * The Undo's visible word is always "Undo"; what it takes back is its spoken name (undo).
  */
-export function doneLine(s: Session, unit: LengthUnit = 'ft', where: 'point' | 'list' | 'start' = 'point'): { text: string; quiet: boolean; drawn: { lead: string; tail: string } | null; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
+export function doneLine(s: Session, unit: LengthUnit = 'ft', where: 'point' | 'list' | 'start' = 'point'): { text: string; quiet: boolean; drawn: { lead: string; tail: string } | null; next: string; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
   const d = s.done;
   if (!d) return null;
   const quiet = !s.lighting || !!s.photo || !d.lit;
@@ -748,6 +748,7 @@ export function doneLine(s: Session, unit: LengthUnit = 'ft', where: 'point' | '
     // Lit, the quiet row is drawn shortened and reordered: what was done, with its strip and corner first, then its time
     // last, so a cut can take only the time (FX6b, WT1). Its whole words (text) stay its spoken name.
     drawn: quiet && (s.lighting || !!s.photo) ? { lead: words.replace(' measured at light ', ' at light '), tail: ` · ${clockTime(d.at)}` } : null,
+    next, // what comes next along the strip, the end of text: drawn unbroken (WT8)
     undo: s.undo ? inUnit(s.undo, unit) : null,
     undoWords: s.undo ? 'Undo' : null,
     step: s.undo_step ?? null,

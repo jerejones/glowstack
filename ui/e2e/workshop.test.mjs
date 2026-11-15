@@ -2348,6 +2348,18 @@ describe('the Workshop', { concurrency: 1 }, () => {
           const sub = phone.page.locator('[data-calibrate="corner"] header p').first();
           await within(phone.page, 'the header names the corner lit', sub.filter({ hasText: new RegExp(`^Corner ${est[1].number} of \\d+$`) }).waitFor());
           await within(phone.page, 'the line about the step just made says what is next', phone.page.locator('[data-calibrate="corner"] [data-done]', { hasText: new RegExp(`^Corner ${est[0].number} measured at light [\\d,]+ · corner ${est[1].number} is next`) }).waitFor());
+          // The line is drawn whole, at 100% and 130% text: what was measured, its light, and what is next, never broken
+          // mid-phrase (FX6b, WT8; it was cut at its second line, which took "is next" at 130%).
+          for (const size of ['', '130%']) {
+            await phone.page.evaluate((f) => { document.documentElement.style.fontSize = f; }, size);
+            await within(phone.page, `the line laid out at ${size || '100%'}`, phone.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+            const d = await drawnOf(phone.page.locator('[data-calibrate="corner"] [data-done] p').first());
+            const bare = d.text.replace(/\s/g, '');
+            assert.ok(!d.cut && bare.includes(`Corner${est[0].number}measuredatlight`) && bare.endsWith(`corner${est[1].number}isnext`), `at ${size || '100%'}, the line drawn whole: ${JSON.stringify(d)}`);
+            const next = await phone.page.locator('[data-calibrate="corner"] [data-done] p span').first().evaluate((e) => e.getClientRects().length);
+            assert.equal(next, 1, `at ${size || '100%'}, what is next on one line`);
+          }
+          await phone.page.evaluate(() => { document.documentElement.style.fontSize = ''; });
           // The list is one press away: "Back to the list", or, where it gives way to the mark's light (FX5b, WR2, WR38), the
           // count's menu, whose first row is progress by strip. It is never drawn cut by the screen's edge.
           const backList = phone.page.getByRole('button', { name: 'Back to the list' });

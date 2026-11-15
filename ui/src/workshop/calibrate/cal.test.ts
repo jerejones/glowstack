@@ -465,6 +465,8 @@ test('along a strip, the header says which corner the light is on, and the line 
   // The line about the step just made says what comes next, after its own words: past a corner measured.
   const stepped = { ...along('shed-eave-a'), done: { seq: 3, text: 'Corner 1 measured at light 40', by: 'Phone', at: '', saved: true, strip: 'shed-eave', lit: true } } as Session;
   assert.equal(doneLine(stepped, 'ft', 'point')!.text, 'Corner 1 measured at light 40 · corner 3 is next');
+  assert.equal(doneLine(stepped, 'ft', 'point')!.next, ' · corner 3 is next', 'what is next, drawn unbroken');
+  assert.equal(doneLine(stepped, 'ft', 'list')!.next, '');
   // Not on the list, not quiet, and not when the session is not going along the strip.
   assert.equal(doneLine(stepped, 'ft', 'list')!.text, 'Corner 1 of Shed eave measured at light 40');
   assert.equal(doneLine({ ...stepped, origin: 'walk' } as Session, 'ft', 'point')!.text, 'Corner 1 measured at light 40');

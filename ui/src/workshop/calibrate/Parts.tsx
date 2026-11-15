@@ -675,7 +675,16 @@ export function DoneLine({ s, now, shell, noBack = false, where = 'point' }: { s
               <span className={cx(styles.doneTail)} aria-hidden="true">{d.drawn.tail}</span>
             </p>
           ) : (
-            <p className={cx(d.quiet ? text.m : text.b, styles.doneText)}>{d.text}</p>
+            <p className={cx(d.quiet ? text.m : text.b, styles.doneText)}>
+              {d.next ? (
+                <>
+                  {d.text.slice(0, d.text.length - d.next.length)}
+                  <span className={cx(styles.doneNext)}>{d.next}</span>
+                </>
+              ) : (
+                d.text
+              )}
+            </p>
           )}
           {d.back && s.target && !noBack ? (
             <BackButton back={d.back} shell={shell} rev={s.rev} />
