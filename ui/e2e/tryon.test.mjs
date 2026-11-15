@@ -4540,18 +4540,20 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.click(rb.x + rb.width / 3, rb.y + rb.height / 2);
         assert.equal(await rowsAt(), top, 'a click on the ruler does not scroll the rows');
         assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-playhead')), true, 'and the keyboard is on the playhead');
+        // Review 2, R2-M3: the end set by one acknowledged seek, sent as a control sends it; the playhead's key read apart,
+        // from the position the editor has drawn, so a press never works from a moment the page has not committed.
+        await page.evaluate((l) => window.glowstack.send('rehearse', { show: 'almanac', at: l }), len);
+        await within(page, 'sought to the end', page.waitForFunction((l) => window.glowstack.mine()?.rehearsal?.clock.at >= l - 0.05, len, { timeout: 0 }));
+        await within(page, 'the playhead drawn at the end', page.waitForFunction((l) => Math.abs(Number(document.querySelector('[data-playhead]')?.getAttribute('aria-valuenow')) - l) < 0.11, len, { timeout: 0 }));
+        // The playhead's key, from that drawn end: one press, its own request ten seconds back.
+        const k0 = sent.length;
         await page.locator('[data-playhead]').focus();
-        // Each step from where the last one landed: a press reads the moment the page has, so it waits for the answer.
-        // A press steps from the moment the page has, which can lag the server's answer by a frame: a step may land short
-        // of ten seconds, so the presses are bounded generously, not by len / 10 (review 1: a chance stop here).
-        for (let i = 0; i < 4 * Math.ceil(len / 10); i++) {
-          const was = (await rehearsal()).clock.at;
-          if (was >= len - 0.11) break;
-          await page.keyboard.press('Shift+ArrowRight');
-          await within(page, `a step on from ${was}`, page.waitForFunction((w) => window.glowstack.mine()?.rehearsal?.clock.at !== w, was, { timeout: 0 }));
-        }
-        const atEnd = (await rehearsal()).clock.at;
-        assert.ok(atEnd >= len - 0.11, `sought to the end: ${atEnd} of ${len}`);
+        await page.keyboard.press('Shift+ArrowLeft');
+        await until(async () => sent.slice(k0).some((c) => c.name === 'rehearse' && Math.abs(c.body.at - (len - 10)) < 0.11), 'the key sends ten seconds back from the drawn end');
+        await within(page, 'the key answered', page.waitForFunction((l) => Math.abs(window.glowstack.mine()?.rehearsal?.clock.at - (l - 10)) < 0.11, len, { timeout: 0 }));
+        // Back to the end by the same one seek, the keyboard still on the playhead (Space plays from there).
+        await page.evaluate((l) => window.glowstack.send('rehearse', { show: 'almanac', at: l }), len);
+        await within(page, 'at the end again', page.waitForFunction((l) => window.glowstack.mine()?.rehearsal?.clock.at >= l - 0.05, len, { timeout: 0 }));
         assert.equal(await rowsAt(), top, 'the playhead\'s keys do not scroll the rows (T7)');
         assert.equal(await transportW(), transportAt, 'at the last act, the transport as wide as at the first (T45)');
         await page.keyboard.press('Space');
