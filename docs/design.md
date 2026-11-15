@@ -2612,7 +2612,9 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
     does not fit, the part above the dock scrolls; the dock does not move.
     The fit runs when a sheet comes to rest, a look is put on or taken off,
     a row arrives, or the text size or the window changes. The house
-    finishing its drawing and a claim arriving change no height.
+    finishing its drawing and a claim arriving change no height. While a
+    sheet is still sliding in, no fit is made, since every part is drawn
+    off where it lies; the fit is made where the sheet rests.
 - **Nothing moves under a held press** (every phone screen, the
   orchestrator's rule after review 2). While a pointer is down, nothing
   arrives that changes a height or covers what is under it, and the
