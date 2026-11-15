@@ -269,7 +269,7 @@ export interface BarPanelProps {
   notes: readonly string[];
   /** How many times Enter was pressed on a tie (S17): each says again what to press. */
   nudge?: number;
-  /** What Put on sends (studio/Sends.tsx), shown above the warm button, in the foot that never gives way (S5). */
+  /** What Put on sends (studio/Sends.tsx), shown above the warm button, scrolling in its own box where the panel is short. */
   sends?: ReactNode;
   /** The dimmers at 0% that keep the reading's place dark (O2). */
   dark: readonly RaisedDimmer[];
@@ -403,7 +403,16 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
       // The list: its rows, up to its three rows' room (the design: "the list has room for three rows"; past that it
       // scrolls, as it always has), never more.
       const three = ul?.parentElement ? parseFloat(getComputedStyle(ul.parentElement).flexBasis) || Infinity : Infinity;
-      const need = Math.ceil(content(top) + hidden + Math.min(content(ul), three) + (foot?.offsetHeight ?? 0) + border);
+      // The foot whole: its sends list counted at its full height where it scrolls in its box.
+      const box = foot?.querySelector<HTMLElement>('[data-bar-sends]') ?? null;
+      const footWhole = (foot?.offsetHeight ?? 0) + (box ? box.scrollHeight - box.clientHeight : 0);
+      // The foot's least: all of it but the sends list, and of the list its first two lines (FX2d review, M1).
+      if (foot) {
+        const line = parseFloat(getComputedStyle(foot).lineHeight) || 20;
+        const least = Math.ceil(foot.offsetHeight - (box?.clientHeight ?? 0) + Math.min(box?.scrollHeight ?? 0, 2 * line));
+        if (p.style.getPropertyValue('--foot-least') !== `${least}px`) p.style.setProperty('--foot-least', `${least}px`);
+      }
+      const need = Math.ceil(content(top) + hidden + Math.min(content(ul), three) + footWhole + border);
       if (need === needSaid.current) return;
       needSaid.current = need;
       needRef.current?.(need);
@@ -540,9 +549,14 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
             </Button>
           </div>
         )}
-        {/* Everything Put on sends, the bar's look and what was waiting before it, in full above the button: the foot
-            never scrolls or gives way, so nothing it sends is out of view (S5). */}
-        {warm && sends}
+        {/* Everything Put on sends, the bar's look and what was waiting before it, above the button. Where the panel is
+            short it scrolls in a box of its own, the first part of the foot to give way, and the button stays in the
+            panel (FX2d review, M1); a press of Put on asks first while the list is not wholly in view (sendsSeen.ts). */}
+        {warm && sends && (
+          <div className={styles.sendsBox} data-bar-sends>
+            {sends}
+          </div>
+        )}
         {words !== null && (
           <span data-bar-button>
             <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} reasonElsewhere={quiet || r.kind === 'invalid' || r.kind === 'ambiguous'} onPress={onPress}>

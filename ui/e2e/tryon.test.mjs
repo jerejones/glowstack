@@ -6057,6 +6057,48 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
+  // FX2d review, M1: the command bar's Put on is in its panel at every size. At 1024x768 at 130% text, with six looks
+  // waiting (five tried on and the bar's own) and with ten long-named ones, the panel is shorter than its foot was: the
+  // button's box is inside the panel and the point at its middle is the button (a pointer can press it), and the list of
+  // what it sends scrolls in its own box; Enter, with that list not wholly in view, asks first and sends nothing.
+  // Plant: the foot that never gives way (CommandBar.module.css .foot flex: none) fails at "the button inside the panel".
+  d1.test('FX2d review, M1: the command bar\'s Put on inside its panel at 1024x768 at 130%, six and ten waiting', { skip }, async () => {
+    for (const [what, looks] of [['six', ['quiet-blue', 'signal-amber', 'hearth-glow', 'plum-dusk', 'peppermint-twist']], ['ten long-named', Array(9).fill('lanterns-past-the-far-cart-gate')]]) {
+      const { ctx, page } = await colStudio(1024, 768, '130%');
+      try {
+        const putOns = [];
+        page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/do/tryon.put_on')) putOns.push(r.url()); });
+        for (const look of looks) assert.equal(await page.evaluate(async (l) => (await window.glowstack.send('tryon.add', { look: l }))?.kind, look), 'done', `${what}: ${look} tried on`);
+        await page.getByRole('combobox').fill('quiet blue on everything');
+        await within(page, `${what}: the bar reads it`, page.waitForFunction(() => document.querySelector('[data-command-panel]')?.dataset.result === 'resolved', null, { timeout: 0 }));
+        await within(page, `${what}: every look listed`, page.waitForFunction((n) => document.querySelectorAll('[data-command-panel] [data-sends-item]').length === n, looks.length + 1, { timeout: 0 }));
+        await roomSettled(page);
+        const r = await page.evaluate(() => {
+          const panel = document.querySelector('[data-command-panel]');
+          const button = panel.querySelector('[data-bar-button] button');
+          const box = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.top * 10) / 10, Math.round(b.bottom * 10) / 10]; };
+          const b = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          const list = panel.querySelector('[data-bar-sends]');
+          return { panel: box(panel), button: box(button), hit: hit !== null && button.contains(hit), list: list ? [list.clientHeight, list.scrollHeight] : null };
+        });
+        const at = `${what}: ${JSON.stringify(r)}`;
+        assert.ok(r.button[0] >= r.panel[0] && r.button[1] <= r.panel[1], `the button inside the panel, ${at}`);
+        assert.equal(r.hit, true, `the point at the button's middle is the button, ${at}`);
+        if (r.list && r.list[1] > r.list[0] + 1) {
+          await page.getByRole('combobox').press('Enter');
+          await within(page, `${what}: Enter asks first`, page.locator('[data-sends-ask]').waitFor({ timeout: 0 }));
+          assert.deepEqual(putOns, [], `${what}: nothing put on by Enter`);
+          await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Cancel', exact: true }).click();
+          await within(page, `${what}: the question closed`, page.locator('[data-sends-ask]').waitFor({ state: 'detached', timeout: 0 }));
+        }
+        assert.deepEqual(putOns, [], `${what}: nothing put on`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
   // FX2d, the picture keeps its size while the same looks are on (the orchestrator's rule; T-house's hunt, HS4's report).
   // Northern veil on the shed, then a look put over it, at 1440x900 and 1024x768. Every state of the server's after the
   // first one that follows the put-on is held 1.5 s (the hunt's way: as a loaded machine may), so the new look's row
