@@ -4436,17 +4436,31 @@ describe('the try-on', { concurrency: 16 }, () => {
       // the list's own version is the engine's no longer).
       const versions = () => page.evaluate(() => JSON.stringify((window.glowstack.mine()?.editing?.shows ?? []).map((x) => [x.show, x.version])));
       const changedFrom = (v) => page.waitForFunction((was) => JSON.stringify((window.glowstack.mine()?.editing?.shows ?? []).map((x) => [x.show, x.version])) !== was, v);
+      // The panel's foot read whole (review 1, M4): every part of it inside the panel and on one piece, no button broken
+      // inside its words, and the body above it at least 96 px.
+      const footFits = (pg) => pg.evaluate(() => {
+        const panel = document.querySelector('[data-panel=show]')?.getBoundingClientRect();
+        const f = document.querySelector('[data-panel=show] [data-put-show]');
+        const fr = f?.getBoundingClientRect();
+        const body = f?.parentElement?.querySelector('[class*=scroll]') ?? document.querySelector('[data-panel=looks]');
+        const br = body?.getBoundingClientRect();
+        const put = [...(f?.querySelectorAll('button') ?? [])].find((b) => /Put the show on the house/.test(b.textContent ?? ''));
+        const buttons = [...(f?.querySelectorAll('button') ?? [])].map((b) => { const r = b.getBoundingClientRect(); return { words: b.textContent?.trim(), oneLine: r.height <= 56 }; });
+        return !!panel && !!fr && !!put && fr.top >= panel.top - 0.5 && fr.bottom <= panel.bottom + 0.5 && fr.bottom <= innerHeight + 0.5 && !put.closest('[class*=scroll]') && !!br && br.height >= 96 && buttons.every((b) => b.oneLine);
+      });
       const rehearsal = () => page.evaluate(() => window.glowstack.mine()?.rehearsal ?? null);
 
       // Arriving: nothing is sent, the show is drawn from the library's view, and both pictures draw its rehearsal.
       await goto(page, `${gs.url}/v2/shows/almanac`, { waitUntil: 'load' });
       await live(page);
-      await page.waitForSelector('[data-timeline] [data-cue-box]');
-      await page.waitForFunction(() => [...document.querySelectorAll('[data-rehearsal] [data-house]')].every((e) => e.getAttribute('data-house') === 'drawn'));
+      await within(page, '[data-timeline] [data-cue-box] on the page', page.waitForSelector('[data-timeline] [data-cue-box]'));
+      await within(page, '[...document.querySelectorAll(\'[data-rehearsal] [data-house]\')].every(', page.waitForFunction(() => [...document.querySelectorAll('[data-rehearsal] [data-house]')].every((e) => e.getAttribute('data-house') === 'drawn')));
       assert.deepEqual(names(), [], 'arriving sends nothing');
       // FX4, T32: the top bar's height with nothing to undo, which no offer may change (and which is the studio's, below).
       const bar = () => page.evaluate(() => document.querySelector('header')?.getBoundingClientRect().height);
       const barAt = await bar();
+      // FX4, review 1, S3: the trail's Shows and the playhead are at least 24 px each way.
+      assert.deepEqual(await page.evaluate(() => [document.querySelector('nav a'), document.querySelector('[data-playhead]')].map((e) => { const r = e.getBoundingClientRect(); return r.width >= 24 && r.height >= 24; })), [true, true], 'Shows and the playhead at least 24 x 24');
       // FX4, T45: the transport's width, which an act's name coming or going does not change.
       const transportW = () => page.evaluate(() => Math.round(document.querySelector('[data-transport]').getBoundingClientRect().width));
       const transportAt = await transportW();
@@ -4465,7 +4479,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // name stays inside its cue, a row per zone, and the page does not scroll.
       for (const [w, h] of [[1440, 900], [1024, 768]]) {
         await page.setViewportSize({ width: w, height: h });
-        await page.waitForFunction((width) => document.documentElement.clientWidth === width, w);
+        await within(page, 'document.documentElement.clientWidth === width, w', page.waitForFunction((width) => document.documentElement.clientWidth === width, w));
         for (const deepest of [false, true]) {
           if (deepest) await zoomToEnd(page, 'Zoom the timeline in');
           const g = await within(page, `the timeline's layout read at ${w}×${h}${deepest ? ', deepest zoom' : ''} (a frame drawn)`, page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => {
@@ -4503,12 +4517,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       let from = sent.length;
       await page.locator('[data-timeline] [data-scroller]').focus();
       await page.keyboard.press('Space');
-      await page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.show === 'almanac' && window.glowstack.mine().rehearsal.clock.playing === true);
+      await within(page, 'mine()?.rehearsal?.show === \'almanac\' && mine().rehearsal.clock.playin', page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.show === 'almanac' && window.glowstack.mine().rehearsal.clock.playing === true));
       assert.deepEqual(await keyNow(), keyAt, 'the key while the show plays is the key at its start (T28)');
       await page.keyboard.press('Space');
-      await page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.playing === false);
+      await within(page, 'mine()?.rehearsal?.clock.playing === false', page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.playing === false));
       const at = (await rehearsal()).clock.at;
-      await page.waitForFunction((t) => Math.abs(Number(document.querySelector('[data-playhead]')?.getAttribute('aria-valuenow')) - t) < 0.11, at);
+      await within(page, 'Math.abs(Number(document.querySelector(\'[data-playhead]\')?.getAttribut', page.waitForFunction((t) => Math.abs(Number(document.querySelector('[data-playhead]')?.getAttribute('aria-valuenow')) - t) < 0.11, at));
       await page.keyboard.press('Enter');
       await page.keyboard.press('Control+Enter');
       assert.deepEqual(names(from), ['rehearse', 'rehearse']);
@@ -4545,8 +4559,10 @@ describe('the try-on', { concurrency: 16 }, () => {
         await playBtn.click();
         await until(async () => sent.length > from, 'the press sent');
         assert.deepEqual([names(from), sent.at(-1)?.body.at, sent.at(-1)?.body.play], [['rehearse'], 0, true], 'Play at the end starts the show again');
-        await page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.at < 1, null, { timeout: 20000 })
-          .catch(async () => assert.fail(`started again: the clock is ${JSON.stringify(await page.evaluate(() => window.glowstack.mine()?.rehearsal?.clock))} after ${JSON.stringify(sent.slice(from).map((x) => [x.name ?? x.cmd, x.body]))}`));
+        // Review 1, M7: restarted is read from what stays true for minutes, not a passing moment: the clock playing and
+        // no longer held at the show's end. What the button draws is read apart: Pause, the show playing again.
+        await within(page, 'started again: playing, away from its end', page.waitForFunction((l) => { const c = window.glowstack.mine()?.rehearsal?.clock; return c?.playing === true && c.at < l - 5; }, len, { timeout: 0 }));
+        await within(page, 'the button says Pause again', page.locator('[data-transport]').getByRole('button', { name: 'Pause', exact: true }).waitFor({ timeout: 0 }));
         await page.keyboard.press('Space');
         await within(page, 'paused again', page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.playing === false, null, { timeout: 0 }));
         await page.evaluate(() => { const sc = document.querySelector('[data-scroller]'); sc.scrollTop = 0; sc.scrollLeft = 0; });
@@ -4602,12 +4618,12 @@ describe('the try-on', { concurrency: 16 }, () => {
           return long.getAttribute('data-cue-box');
         });
         assert.ok(under, 'a long cue to scroll under the names');
-        await page.waitForFunction((k) => {
+        await within(page, 'its name beside the names', page.waitForFunction((k) => {
           const names = document.querySelector('[data-row-name]').getBoundingClientRect().right;
           const box = document.querySelector(`[data-cue-box="${k}"]`).getBoundingClientRect();
           const plate = document.querySelector(`[data-cue-box="${k}"] [data-plate]`)?.getBoundingClientRect();
           return !!plate && box.left < names - 20 && plate.left >= names - 0.5 && plate.right <= box.right + 0.5;
-        }, under, { timeout: 5000 }).catch(async () => assert.fail(`its name beside the names: ${JSON.stringify(await page.evaluate((k) => ({ names: document.querySelector('[data-row-name]').getBoundingClientRect().right, box: [document.querySelector(`[data-cue-box="${k}"]`).getBoundingClientRect().left, document.querySelector(`[data-cue-box="${k}"]`).getBoundingClientRect().right], plate: [document.querySelector(`[data-cue-box="${k}"] [data-plate]`)?.getBoundingClientRect().left, document.querySelector(`[data-cue-box="${k}"] [data-plate]`)?.getBoundingClientRect().right] }), under))}`));
+        }, under, { timeout: 0 }), 5000).catch(async () => assert.fail(`its name beside the names: ${JSON.stringify(await page.evaluate((k) => ({ names: document.querySelector('[data-row-name]').getBoundingClientRect().right, box: [document.querySelector(`[data-cue-box="${k}"]`).getBoundingClientRect().left, document.querySelector(`[data-cue-box="${k}"]`).getBoundingClientRect().right], plate: [document.querySelector(`[data-cue-box="${k}"] [data-plate]`)?.getBoundingClientRect().left, document.querySelector(`[data-cue-box="${k}"] [data-plate]`)?.getBoundingClientRect().right] }), under))}`));
         await page.evaluate(() => { document.querySelector('[data-scroller]').scrollLeft = 0; });
         for (let k = 0; k < 4; k++) await page.getByRole('button', { name: 'Zoom the timeline out' }).click();
         await within(page, 'back to the whole show', page.waitForFunction((p) => document.querySelector('[data-timeline]')?.getAttribute('data-pps') === p, pps0, { timeout: 0 }));
@@ -4623,13 +4639,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       const base = (await view('almanac')).version;
       const pps = Number(await page.locator('[data-timeline]').getAttribute('data-pps'));
       const b = await cue.boundingBox();
-      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(b.x + b.width / 2 + 40, b.y + b.height / 2, { steps: 4 });
-      await page.mouse.move(b.x + b.width / 2 + 80, b.y + b.height / 2, { steps: 4 });
-      assert.deepEqual(names(from), [], 'nothing is sent while the cue is dragged');
-      await page.mouse.up();
-      await page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.some((v) => v.show === 'almanac' && v.draft));
+      // The drag is held across waits: inside a live hold, so no scheduling can end the press (review 1, M7).
+      await paused(page, async () => {
+        await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(b.x + b.width / 2 + 40, b.y + b.height / 2, { steps: 4 });
+        await page.mouse.move(b.x + b.width / 2 + 80, b.y + b.height / 2, { steps: 4 });
+        assert.deepEqual(names(from), [], 'nothing is sent while the cue is dragged');
+        await page.mouse.up();
+        await within(page, 'mine()?.editing?.shows?.some((v) => v.show === \'almanac\' && v.draft)', page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.some((v) => v.show === 'almanac' && v.draft)));
+      }, { live: true });
       assert.deepEqual(names(from), ['show.cue.change']);
       assert.equal(sent.at(-1).body.show, 'almanac');
       assert.equal(sent.at(-1).body.base, base, 'the first change names the base the screen showed');
@@ -4639,26 +4658,29 @@ describe('the try-on', { concurrency: 16 }, () => {
       let v = await versions();
       await page.locator(`[data-show-part=cue][data-cue="${key}"]`).focus();
       await page.keyboard.press('ArrowRight');
-      await changedFrom(v);
+      await within(page, 'the change answered', changedFrom(v));
       v = await versions();
       await page.keyboard.press('Control+z');
-      await changedFrom(v);
+      await within(page, 'the change answered', changedFrom(v));
       v = await versions();
       await page.locator(`[data-show-part=cue][data-cue="${key}"]`).focus();
       await page.keyboard.press('Delete');
-      await changedFrom(v);
+      await within(page, 'the change answered', changedFrom(v));
       assert.deepEqual(names(from), ['show.cue.change', 'show.undo', 'show.cue.remove']);
       assert.equal((await view('almanac')).cues.some((c) => c.key === key), false, 'Delete on the cue took it out');
       // The scrub: a press on the ruler and a move send the rehearsal's moments, the last at the release.
       from = sent.length;
       const ruler = await page.locator('[data-ruler]').boundingBox();
-      await page.mouse.move(ruler.x + 200, ruler.y + ruler.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(ruler.x + 320, ruler.y + ruler.height / 2, { steps: 6 });
-      await page.mouse.up();
+      // The scrub, held: inside a live hold (review 1, M7).
+      await paused(page, async () => {
+        await page.mouse.move(ruler.x + 200, ruler.y + ruler.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(ruler.x + 320, ruler.y + ruler.height / 2, { steps: 6 });
+        await page.mouse.up();
+      }, { live: true });
       const left = (await page.locator('[data-row]').first().boundingBox()).x;
       const end = Math.round((ruler.x + 320 - left) / pps * 10) / 10;
-      await page.waitForFunction((t) => window.glowstack.mine()?.rehearsal?.clock.at === t, end);
+      await within(page, 'mine()?.rehearsal?.clock.at === t, end', page.waitForFunction((t) => window.glowstack.mine()?.rehearsal?.clock.at === t, end));
       assert.ok(names(from).length >= 2 && names(from).every((n) => n === 'rehearse'), `the scrub sent ${names(from)}`);
       assert.equal(sent.at(-1).body.at, end, 'the last sent is the release');
 
@@ -4670,19 +4692,22 @@ describe('the try-on', { concurrency: 16 }, () => {
         const at0 = (await view('almanac')).cues.find((x) => x.key === k).at;
         await c.scrollIntoViewIfNeeded();
         const r = await c.boundingBox();
-        await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
-        await page.mouse.down();
-        await page.mouse.move(r.x + r.width / 2 + 60, r.y + r.height / 2, { steps: 4 });
-        await page.waitForSelector(`[data-cue-box="${k}"][data-moving]`);
-        await page.keyboard.press('Escape');
-        assert.equal(await page.locator(`[data-cue-box="${k}"][data-moving]`).count(), 0, 'Escape ended the drag at once');
-        await page.mouse.move(r.x + r.width / 2 + 90, r.y + r.height / 2, { steps: 2 });
-        await page.mouse.up();
+        // The drag Escape ends, held across a wait: inside a live hold (review 1, M7).
+        await paused(page, async () => {
+          await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(r.x + r.width / 2 + 60, r.y + r.height / 2, { steps: 4 });
+          await within(page, '[data-cue-box="${k}"][data-moving] on the page', page.waitForSelector(`[data-cue-box="${k}"][data-moving]`));
+          await page.keyboard.press('Escape');
+          assert.equal(await page.locator(`[data-cue-box="${k}"][data-moving]`).count(), 0, 'Escape ended the drag at once');
+          await page.mouse.move(r.x + r.width / 2 + 90, r.y + r.height / 2, { steps: 2 });
+          await page.mouse.up();
+        }, { live: true });
         // A command that went would be named by now: the next press is answered after it, in order.
         await page.locator('[data-show-part=cue]').first().focus();
         v = await versions();
         await page.keyboard.press('ArrowRight');
-        await changedFrom(v);
+        await within(page, 'the change answered', changedFrom(v));
         assert.deepEqual(names(from), ['show.cue.change'], 'Escape ended the drag: only the key that came after was sent');
         assert.equal((await view('almanac')).cues.find((x) => x.key === k).at, at0, 'the dragged cue did not move');
       }
@@ -4692,17 +4717,20 @@ describe('the try-on', { concurrency: 16 }, () => {
         const [a, bb] = [page.locator('[data-show-part=cue]').nth(2), page.locator('[data-show-part=cue]').nth(3)];
         const kb = await bb.getAttribute('data-cue');
         const bAt = (await view('almanac')).cues.find((x) => x.key === kb).at;
-        await a.focus();
-        v = await versions();
-        await page.keyboard.down('ArrowRight');
-        await changedFrom(v);
-        await bb.focus();
-        await page.keyboard.down('ArrowRight'); // a repeat: the key is held
-        await page.keyboard.down('ArrowRight');
-        await page.keyboard.up('ArrowRight');
+        // The arrow held across a wait for its answer: inside a live hold (review 1, M7).
+        await paused(page, async () => {
+          await a.focus();
+          v = await versions();
+          await page.keyboard.down('ArrowRight');
+          await within(page, 'the change answered', changedFrom(v));
+          await bb.focus();
+          await page.keyboard.down('ArrowRight'); // a repeat: the key is held
+          await page.keyboard.down('ArrowRight');
+          await page.keyboard.up('ArrowRight');
+        }, { live: true });
         v = await versions();
         await page.keyboard.press('ArrowRight');
-        await changedFrom(v);
+        await within(page, 'the change answered', changedFrom(v));
         assert.deepEqual(names(from), ['show.cue.change', 'show.cue.change'], 'the first press on A and the fresh press on B; no repeat');
         assert.equal((await view('almanac')).cues.find((x) => x.key === kb).at, Math.round((bAt + 1) * 10) / 10, 'B moved once');
         // Review 2, S3: a hold the keyboard left stays over even when it comes back. A held on A, the keyboard to B and
@@ -4710,17 +4738,20 @@ describe('the try-on', { concurrency: 16 }, () => {
         from = sent.length;
         const ka = await a.getAttribute('data-cue');
         const aAt = (await view('almanac')).cues.find((x) => x.key === ka).at;
-        await a.focus();
-        v = await versions();
-        await page.keyboard.down('ArrowRight');
-        await changedFrom(v);
-        await bb.focus();
-        await a.focus();
-        await page.keyboard.down('ArrowRight'); // a repeat, back on A
-        await page.keyboard.up('ArrowRight');
+        // The arrow held across a wait and two moves of the keyboard: inside a live hold (review 1, M7).
+        await paused(page, async () => {
+          await a.focus();
+          v = await versions();
+          await page.keyboard.down('ArrowRight');
+          await within(page, 'the change answered', changedFrom(v));
+          await bb.focus();
+          await a.focus();
+          await page.keyboard.down('ArrowRight'); // a repeat, back on A
+          await page.keyboard.up('ArrowRight');
+        }, { live: true });
         v = await versions();
         await page.keyboard.press('ArrowRight');
-        await changedFrom(v);
+        await within(page, 'the change answered', changedFrom(v));
         assert.deepEqual(names(from), ['show.cue.change', 'show.cue.change'], 'the first press and the fresh one; no repeat after the keyboard came back');
         assert.equal((await view('almanac')).cues.find((x) => x.key === ka).at, Math.round((aAt + 2) * 10) / 10, 'A moved twice, not three times');
       }
@@ -4732,17 +4763,17 @@ describe('the try-on', { concurrency: 16 }, () => {
         const k0 = await c0.getAttribute('data-cue');
         await c0.click();
         const strip = page.locator('[data-cue-brightness] input[type=range]');
-        await strip.waitFor();
+        await within(page, 'strip shown', strip.waitFor());
         v = await versions();
         await strip.focus();
         await page.keyboard.press('Shift+ArrowLeft');
-        await changedFrom(v);
+        await within(page, 'the change answered', changedFrom(v));
         assert.deepEqual(names(from), ['show.cue.change'], 'one change');
         assert.deepEqual([sent.at(-1).body.cue, sent.at(-1).body.brightness], [k0, 0.9], 'of that cue, its brightness');
         assert.equal((await view('almanac')).cues.find((x) => x.key === k0).brightness, 0.9);
         v = await versions();
         await page.keyboard.press('Control+z');
-        await changedFrom(v);
+        await within(page, 'the change answered', changedFrom(v));
         assert.equal((await view('almanac')).cues.find((x) => x.key === k0).brightness, 1, 'undone on the one list');
         // FX2 review 2, B1: the cue's brightness is the draft's, this session's own (decision 32): steps shown before
         // their answers are not ended by another hand's write of anything else. Every answer held, the clock stopped:
@@ -4788,8 +4819,10 @@ describe('the try-on', { concurrency: 16 }, () => {
             await within(page, 'two more', until(async () => Math.abs((await bri()) - 0.89) < 1e-6, 'the cue at 89%'));
           }, { live: true });
           const groups = sent.slice(from).filter((c) => c.name === 'show.cue.change').map((c) => c.body.group ?? null);
-          assert.equal(groups.length, 5, `five changes: ${JSON.stringify(groups)}`);
-          assert.ok(groups.every(Boolean) && new Set(groups.slice(0, 3)).size === 1 && new Set(groups.slice(3)).size === 1 && groups[0] !== groups[3], `two adjustments, each its own group: ${JSON.stringify(groups)}`);
+          // The sender paces a hold's steps (one in flight, the newest waiting), so a hold is one or more changes; every
+          // one carries its adjustment's group, the first hold's one group and the second's another, never interleaved.
+          const runs = groups.filter((g, i) => i === 0 || g !== groups[i - 1]);
+          assert.ok(groups.length >= 2 && groups.every(Boolean) && runs.length === 2 && runs[0] !== runs[1], `two adjustments, each its own group: ${JSON.stringify(groups)}`);
           v = await versions();
           await page.keyboard.press('Control+z');
           await within(page, 'one undo', changedFrom(v));
@@ -4848,7 +4881,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // drop outside every row, and a drop while the link is lost.
       {
         await page.getByRole('button', { name: 'Looks', exact: true }).click();
-        await page.waitForSelector('[data-panel=looks] [data-look]');
+        await within(page, '[data-panel=looks] [data-look] on the page', page.waitForSelector('[data-panel=looks] [data-look]'));
         from = sent.length;
         const drag = (where, drop) => page.evaluate(([w, d]) => {
           const item = document.querySelector('[data-panel=looks] [data-look]');
@@ -4880,13 +4913,13 @@ describe('the try-on', { concurrency: 16 }, () => {
         await drag('[data-row=shed]', false);
         await drag('[data-ruler]', true);
         await link.down();
-        await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') !== 'true');
+        await within(page, 'document.querySelector(\'[data-gate]\')?.getAttribute(\'data-live\') !== \'', page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') !== 'true'));
         await drag('[data-row=shed]', true);
         link.up();
         await live(page);
         const n = (await view('almanac')).cues.length;
         await drag('[data-row=shed]', true);
-        await page.waitForFunction((m) => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.cues.length === m + 1, n);
+        await within(page, 'mine()?.editing?.shows?.find((x) => x.show === \'almanac\')?.cues.length', page.waitForFunction((m) => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.cues.length === m + 1, n));
         assert.deepEqual(names(from), ['show.cue.add'], 'only the drop on a row, live, sent its cue');
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
       }
@@ -4896,8 +4929,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       // What is left behind changes nobody's picture: in the studio, with almanac changed and its rehearsal paused here,
       // the studio's pictures watch the house's frames, not a rehearsal.
       await page.getByRole('link', { name: 'The house' }).click();
-      await page.waitForSelector('[data-studio]:not([data-loading])');
-      await page.waitForFunction(() => window.glowstack.frames()?.show === 'house');
+      await within(page, '[data-studio]:not([data-loading]) on the page', page.waitForSelector('[data-studio]:not([data-loading])'));
+      await within(page, 'frames()?.show === \'house\'', page.waitForFunction(() => window.glowstack.frames()?.show === 'house'));
       assert.equal(await page.locator('[data-studio] [data-house]').getAttribute('data-show'), 'house');
       // FX4, T32: the editor's bar, with nothing to undo, was the studio's height.
       assert.equal(barAt, await bar(), 'the editor\'s top bar is the studio\'s height');
@@ -4905,7 +4938,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // A show inside a show: opened by navigation (nothing sent), changed, undone across both shows on one list, and
       // saved with its outer show in one Save.
       await goto(page, `${gs.url}/v2/shows/night-market`);
-      await page.waitForSelector('[data-cue-box]');
+      await within(page, '[data-cue-box] on the page', page.waitForSelector('[data-cue-box]'));
       // FX4, T9: at 1440 x 900 every row of a show of ordinary size is in view, under the pictures.
       {
         const rows = await page.evaluate(() => {
@@ -4915,13 +4948,9 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.ok(rows.length > 0 && rows.every(([, seen]) => seen), `every row in view at 1440 x 900: ${JSON.stringify(rows)}`);
         // T6, T8, T40: the panel's foot is outside what scrolls, under the show's panel and under Looks alike; "At its
         // end" is one line, each of its options one line.
-        const foot = () => page.evaluate(() => {
-          const panel = document.querySelector('[data-panel=show]').getBoundingClientRect();
-          const save = document.querySelector('[data-panel=show] [data-put-show]') ?? document.querySelector('[data-panel=show] button[class*=putOn], [data-panel=show] [data-put-on]');
-          const put = [...document.querySelectorAll('[data-panel=show] button')].find((b) => /Put the show on the house/.test(b.textContent ?? ''));
-          const r = put?.getBoundingClientRect();
-          return !!r && r.bottom <= panel.bottom + 0.5 && r.top >= panel.top && !put.closest('[class*=scroll]') && !!save + 1 > 0;
-        });
+        // The whole foot (data-put-show) inside the panel, in view, outside what scrolls, with Put on in it; and the body
+        // above it of a usable height (review 1, M4: the foot read whole, not one button).
+        const foot = () => footFits(page);
         assert.equal(await foot(), true, 'Put on in the foot, in view, outside what scrolls');
         const ends = await page.locator('[data-panel=show] [role=radio]').evaluateAll((els) => els.slice(0, 3).map((e) => [e.textContent?.trim(), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().height)]));
         assert.equal(new Set(ends.map(([, t]) => t)).size, 1, `"At its end" on one line: ${JSON.stringify(ends)}`);
@@ -4940,7 +4969,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       }));
       for (const [w, h] of [[1440, 900], [1024, 768]]) {
         await page.setViewportSize({ width: w, height: h });
-        await page.waitForFunction((width) => document.documentElement.clientWidth === width, w);
+        await within(page, 'document.documentElement.clientWidth === width, w', page.waitForFunction((width) => document.documentElement.clientWidth === width, w));
         const ps = await plates();
         assert.deepEqual(ps.filter((p) => !p.inside).map((p) => p.key), [], `${w}×${h}: a plate leaves its cue`);
         assert.ok(ps.every((p) => p.text === null || (p.text.match(/a show/g) ?? []).length <= 1), `${w}×${h}: "a show" said once: ${ps.map((p) => p.text)}`);
@@ -4953,7 +4982,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       v = await versions();
       await outerCue.focus();
       await page.keyboard.press('ArrowRight'); // the outer show changed: its copy
-      await changedFrom(v);
+      await within(page, 'the change answered', changedFrom(v));
       await outerCue.click();
       assert.equal(await page.locator('[data-cue-brightness]').count(), 1, 'a show\'s cue has its brightness too (WP20b)');
       // Its block made ten seconds shorter than the show inside (its end handle, Shift for ten seconds), so the show
@@ -4961,10 +4990,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       v = await versions();
       await page.locator('[data-show-part=handle][data-edge=end]').focus();
       await page.keyboard.press('Shift+ArrowLeft');
-      await changedFrom(v);
+      await within(page, 'the change answered', changedFrom(v));
       await outerCue.press('Enter'); // opens the show inside, from this cue
-      await page.waitForURL((u) => u.pathname.endsWith(`/shows/${innerId}`) && u.searchParams.get('in') === `night-market:${outerKey}`);
-      await page.waitForSelector('[data-around] [data-opened]');
+      await within(page, 'the address: (u) => u.pathname.endsWith(`/shows/${innerId}`) && u.searchP', page.waitForURL((u) => u.pathname.endsWith(`/shows/${innerId}`) && u.searchParams.get('in') === `night-market:${outerKey}`));
+      await within(page, '[data-around] [data-opened] on the page', page.waitForSelector('[data-around] [data-opened]'));
       assert.equal(await page.locator('[data-around] [data-opened]').getAttribute('data-around-cue'), outerKey, 'the row The show around: the cue it was opened from');
       // Review 2, S5: the row is the one the opened cue plays in, its cues alone, named for it; where that block is
       // shorter than the show inside, the inner timeline marks where the show around moves on, the cues after it quiet.
@@ -5008,21 +5037,21 @@ describe('the try-on', { concurrency: 16 }, () => {
           assert.match(await page.locator('[data-around-moves-on]').innerText(), /^Moves on at /);
         }
       }
-      await page.waitForFunction((id) => window.glowstack.frames()?.of === id, innerId);
+      await within(page, 'frames()?.of === id, innerId', page.waitForFunction((id) => window.glowstack.frames()?.of === id, innerId));
       // A cue of the inner show that starts after 0:00, so a step back moves it.
       const innerKey = (await view(innerId)).cues.find((c) => c.at >= 1).key;
       const innerCue = page.locator(`[data-show-part=cue][data-cue="${innerKey}"]`);
       v = await versions();
       await innerCue.focus();
       await page.keyboard.press('ArrowLeft'); // the inner show changed: its own copy
-      await changedFrom(v);
+      await within(page, 'the change answered', changedFrom(v));
       assert.deepEqual(names(from), ['show.cue.change', 'show.cue.change', 'show.cue.change'], 'opening sent nothing (the outer cue: a step and its end; then the inner cue: a step)');
       assert.deepEqual([sent.at(-2).body.show, sent.at(-1).body.show], ['night-market', innerId]);
       // One undo list, across both shows: the inner change, then the outer, with the keyboard inside.
       from = sent.length;
       v = await versions();
       await page.keyboard.press('Control+z');
-      await changedFrom(v);
+      await within(page, 'the change answered', changedFrom(v));
       assert.equal((await editing()).offers['night-market'].undo.show, 'night-market', 'the next step back offered, for the show opened, is the outer show\'s');
       // FX4, T2: inside the show, that step of the show around says which show it changes, and pressing it says so
       // once done, with a way to open it; the view does not change.
@@ -5048,18 +5077,42 @@ describe('the try-on', { concurrency: 16 }, () => {
       const here = page.url();
       v = await versions();
       await undoBtn.click();
-      await changedFrom(v);
+      await within(page, 'the change answered', changedFrom(v));
       await within(page, 'the line saying it was undone in the show around', page.locator('[data-undo-said]', { hasText: /^Undone in Night market: .* · Open it$/ }).waitFor({ timeout: 0 }));
       assert.equal(page.url(), here, 'the view did not change');
       assert.equal((await view(innerId)).version, inInner, 'nor the show in view');
       assert.deepEqual(names(from), ['show.undo', 'show.undo']);
       const { within: w, step, expect } = sent.at(-1).body;
       assert.deepEqual([w, /^step-/.test(step), expect], ['night-market', true, undefined], 'naming the show opened and the offered step, never the old expect');
+      // FX4, review 1, M2: the keys press the same buttons. Ctrl Shift Z on the timeline puts that step back and says so
+      // with Open it; Ctrl Z takes it back again and says so; in a text field both are the field's own, nothing sent.
+      {
+        await page.locator('[data-scroller]').focus();
+        from = sent.length;
+        v = await versions();
+        await page.keyboard.press('Control+Shift+z');
+        await within(page, 'Ctrl Shift Z: redone', changedFrom(v));
+        await within(page, 'the line by the key, as by the button', page.locator('[data-undo-said]', { hasText: /^Redone in Night market: .* · Open it$/ }).waitFor({ timeout: 0 }));
+        v = await versions();
+        await page.keyboard.press('Control+z');
+        await within(page, 'Ctrl Z: undone', changedFrom(v));
+        await within(page, 'its line', page.locator('[data-undo-said]', { hasText: /^Undone in Night market: .* · Open it$/ }).waitFor({ timeout: 0 }));
+        assert.deepEqual(names(from), ['show.redo', 'show.undo'], 'one redo and one undo, by the keys');
+        assert.equal(page.url(), here, 'the view did not change');
+        await page.locator('[data-panel=show]').getByRole('textbox', { name: 'Name', exact: true }).focus();
+        from = sent.length;
+        await page.keyboard.press('Control+Shift+z');
+        await page.keyboard.press('Control+y');
+        await page.keyboard.press('Control+z');
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
+        assert.deepEqual(names(from).filter((n) => /^show\.(undo|redo)$/.test(n)), [], "in a text field the keys are the field's own");
+        await page.locator('[data-scroller]').focus(); // not Escape: in an empty field it backs out of the show inside
+      }
       // Changed again, inside and out; Put on waits for Save, which keeps both in one write.
       v = await versions();
       await innerCue.focus();
       await page.keyboard.press('ArrowLeft');
-      await changedFrom(v);
+      await within(page, 'the change answered', changedFrom(v));
       assert.equal((await view(innerId)).changed, true, 'the inner show is changed');
       // Review 2, S1: inside a show, from 1440 to 900 px and then 130% text, the trail is measured again each time: the
       // current name stays in its bar and clear of Undo.
@@ -5106,7 +5159,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.keyboard.press('ArrowRight');
         await step.arrived;
         await page.keyboard.press('Escape');
-        await saveBtn.waitFor();
+        await within(page, 'saveBtn shown', saveBtn.waitFor());
         from = sent.length;
         assert.ok(await saveBtn.isDisabled(), 'Save waits while the step is unanswered');
         assert.ok(await page.getByRole('button', { name: 'Save as a new show…' }).isDisabled(), 'and Save as a new show');
@@ -5117,20 +5170,20 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.deepEqual(names(from), [], 'nothing saved while the step is on its way');
         await step.release();
       }, { live: true });
-      await page.waitForFunction(() => [...document.querySelectorAll('[data-save] button')].find((b) => /^Save /.test(b.textContent ?? ''))?.disabled === false, null, { timeout: 5000 });
+      await within(page, '[...document.querySelectorAll(\'[data-save] button\')].find((b) => /^Sav', page.waitForFunction(() => [...document.querySelectorAll('[data-save] button')].find((b) => /^Save /.test(b.textContent ?? ''))?.disabled === false, null, { timeout: 5000 }));
       assert.ok(await page.getByRole('button', { name: 'Put the show on the house' }).isDisabled(), 'Put on waits while shows have changes');
       from = sent.length;
       assert.match(await saveBtn.innerText(), /^Save Night market and /);
       await saveBtn.click();
       // The two shows of this closure kept; almanac's copy, changed above and outside it, is left as it was.
-      await page.waitForFunction((ids) => !(window.glowstack.mine()?.editing?.shows ?? []).some((x) => ids.includes(x.show) && x.unsaved), ['night-market', innerId]);
+      await within(page, '!(mine()?.editing?.shows ?? []).some((x) => ids.includes(x.show) && x.', page.waitForFunction((ids) => !(window.glowstack.mine()?.editing?.shows ?? []).some((x) => ids.includes(x.show) && x.unsaved), ['night-market', innerId]));
       assert.equal((await view('almanac')).unsaved, true, 'a changed show outside the closure is not saved with it');
       assert.deepEqual(names(from), ['show.save']);
       assert.deepEqual(sent.at(-1).body.expect.map((e) => e.show).sort(), ['night-market', innerId].sort(), 'Save named both changed shows');
       assert.equal(sent.at(-1).body.show, 'night-market');
       assert.equal((await view('night-market')).cues.find((c) => c.key === outerKey).at, Math.round((outerAt + 1) * 10) / 10, 'the step held during the wait is kept');
-      await page.getByRole('button', { name: 'Put the show on the house' }).waitFor();
-      await page.waitForFunction(() => !document.querySelector('[data-put-show] button')?.disabled);
+      await within(page, 'e.getByRole(\'button\', { name: \'Put the show on the house\' }) shown', page.getByRole('button', { name: 'Put the show on the house' }).waitFor());
+      await within(page, '!document.querySelector(\'[data-put-show] button\')?.disabled', page.waitForFunction(() => !document.querySelector('[data-put-show] button')?.disabled));
       assert.equal((await layers()).length, before, 'saving changes no light');
 
       // Review 3, M1: a cue's pattern setting stepped twice, the first answer held and the second end queued behind it;
@@ -5184,10 +5237,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Job O4: a new show, two cues, rehearsed, saved, put on the house, undone; from the studio, by its New show (M6).
       await goto(page, `${gs.url}/v2/`);
       await page.getByRole('button', { name: 'New show', exact: true }).click();
-      await page.waitForURL(/\/shows\/(%3A|:)new$/);
-      await page.waitForSelector('[data-show-editor][data-show=":new"]');
+      await within(page, 'the address: /\\/shows\\/(%3A|:)new$/', page.waitForURL(/\/shows\/(%3A|:)new$/));
+      await within(page, '[data-show-editor][data-show=":new"] on the page', page.waitForSelector('[data-show-editor][data-show=":new"]'));
       from = sent.length;
-      await page.waitForSelector('[data-panel=looks] [data-look]');
+      await within(page, '[data-panel=looks] [data-look] on the page', page.waitForSelector('[data-panel=looks] [data-look]'));
       assert.deepEqual(names(from), [], 'a new show sends nothing until its first change');
       // FX4, T22: the timeline's scale is the one it opened with, a cue added or not: never squeezed by what the show holds.
       const ppsNow = async () => Number(await page.locator('[data-timeline]').getAttribute('data-pps'));
@@ -5208,17 +5261,39 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(arrows.length > 0 && arrows.every((n) => /^(More|Earlier) (filters|rows)$/.test(n)), `the scroll buttons: ${JSON.stringify(arrows)}`);
       const look = page.locator('[data-panel=looks] [data-look]');
       await look.nth(0).locator('button, [role=button]').first().press('Enter');
-      await page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === ':new')?.cues.length === 1);
+      await within(page, 'mine()?.editing?.shows?.find((x) => x.show === \':new\')?.cues.length ==', page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === ':new')?.cues.length === 1));
       assert.equal(sent.at(-1).body.show, ':new');
-      await page.locator('[data-panel=looks] button', { hasText: /^Shed$/ }).first().click();
-      await look.nth(2).locator('button, [role=button]').first().press('Enter');
-      await page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === ':new')?.cues.length === 2);
-      assert.equal((await view(':new')).cues[1].place, site.zones.find((z) => z.id === 'shed').place, 'the second cue on the chosen row');
+      // FX4, review 1, M5: the second look is dropped into the empty room after the first cue, on the shed's row, at
+      // about 0:26 of the minute the timeline opened with: the rows and the drop reach as far as the scale shown.
+      {
+        const target = await page.evaluate(() => {
+          const row = document.querySelector('[data-row=shed]').getBoundingClientRect();
+          const pps = Number(document.querySelector('[data-timeline]').getAttribute('data-pps'));
+          const origin = document.querySelector('[data-row=shed]').getBoundingClientRect().left;
+          return { x: origin + 26 * pps, y: row.top + row.height / 2, inRow: origin + 26 * pps < row.right };
+        });
+        assert.ok(target.inRow, 'the shed\'s row reaches 0:26');
+        from = sent.length;
+        await page.evaluate(({ x, y }) => {
+          const item = document.querySelectorAll('[data-panel=looks] [data-look]')[2];
+          const dt = new DataTransfer();
+          dt.setData('application/x-glowstack-look', item.getAttribute('data-look'));
+          item.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
+          const at = document.elementFromPoint(x, y);
+          const ev = { dataTransfer: dt, bubbles: true, cancelable: true, clientX: x, clientY: y };
+          at.dispatchEvent(new DragEvent('dragover', ev));
+          at.dispatchEvent(new DragEvent('drop', ev));
+          item.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
+        }, target);
+        await within(page, 'the second cue, dropped', page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === ':new')?.cues.length === 2, null, { timeout: 0 }));
+        const second = (await view(':new')).cues[1];
+        assert.deepEqual([names(from), second.place, Math.abs(second.at - 26) <= 1], [['show.cue.add'], site.zones.find((z) => z.id === 'shed').place, true], `one cue added, on the shed's row, at about 0:26: ${second.at}`);
+      }
       assert.equal(await ppsNow(), ppsAt, 'two cues added, the scale as it opened (T22)');
       await page.getByRole('button', { name: 'Play', exact: true }).click();
-      await page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.show === ':new' && window.glowstack.mine().rehearsal.clock.playing === true);
+      await within(page, 'mine()?.rehearsal?.show === \':new\' && mine().rehearsal.clock.playing =', page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.show === ':new' && window.glowstack.mine().rehearsal.clock.playing === true));
       await page.getByRole('button', { name: 'Pause', exact: true }).click();
-      await page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.playing === false);
+      await within(page, 'mine()?.rehearsal?.clock.playing === false', page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.playing === false));
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.keyboard.press('Escape'); // the newest cue is chosen: Escape lets it go, and the panel is the show's own
       // FX4, T5: a new show has one name; the foot's Save keeps it under that name.
@@ -5226,14 +5301,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('Tab');
       await within(page, 'the foot\'s Save, named for the show', page.locator('[data-save] button', { hasText: 'Save Lantern trial' }).waitFor({ timeout: 0 }));
       await page.locator('[data-save] button', { hasText: 'Save Lantern trial' }).click();
-      await page.waitForURL(/\/shows\/lantern-trial$/);
-      await page.waitForFunction(() => window.glowstack.shows()?.shows?.some((x) => x.show === 'lantern-trial'));
-      await page.waitForFunction(() => !document.querySelector('[data-put-show] button')?.disabled);
+      await within(page, 'the address: /\\/shows\\/lantern-trial$/', page.waitForURL(/\/shows\/lantern-trial$/));
+      await within(page, 'shows()?.shows?.some((x) => x.show === \'lantern-trial\')', page.waitForFunction(() => window.glowstack.shows()?.shows?.some((x) => x.show === 'lantern-trial')));
+      await within(page, '!document.querySelector(\'[data-put-show] button\')?.disabled', page.waitForFunction(() => !document.querySelector('[data-put-show] button')?.disabled));
       assert.equal((await layers()).length, before, 'saving changes no light');
       assert.equal(names().filter((x) => HOUSE.includes(x)).length, 0, 'nothing of the house was sent before Put on');
       from = sent.length;
       await page.getByRole('button', { name: 'Put the show on the house' }).click();
-      await page.waitForFunction(async (n) => (await (await fetch('/api/v1/layers')).json()).layers.length === n, before + 1);
+      await within(page, 'async (n) => (await (await fetch(\'/api/v1/layers\')).json()).layers.len', page.waitForFunction(async (n) => (await (await fetch('/api/v1/layers')).json()).layers.length === n, before + 1));
       assert.deepEqual(names(from), ['show.put_on']);
       assert.equal(sent.at(-1).body.show, 'lantern-trial');
       assert.ok((await layers()).some((l) => l.effect === 'lantern-trial'), 'the saved show is on the house');
@@ -5241,7 +5316,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // is on: the status region names it and its place, the foot's line is there, a second press sends nothing, and
       // Take it off takes it off (the house's take-off), the line going with it.
       await within(page, 'the status region saying it went on', page.locator('[data-put-said]', { hasText: /^Put Lantern trial on the house, on / }).waitFor({ timeout: 0 }));
-      assert.match(await page.locator('[data-on-house]').innerText(), /^Lantern trial is on the house, on .*These pictures are still the rehearsal\./, 'the foot\'s line, from the house');
+      assert.match(await page.locator('[data-on-house] p').innerText(), /^Lantern trial is on the house, on .*These pictures are still the rehearsal\./, 'the foot\'s line, from the house');
       const putOn = page.getByRole('button', { name: 'Put the show on the house' });
       assert.ok(await putOn.isDisabled(), 'not offered for a second copy');
       assert.match(await page.locator('[data-put-show]').innerText(), /Lantern trial is on the house as saved\. Take it off first to put it on again\./, 'and it says why');
@@ -5256,17 +5331,83 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The take-off is on the house's undo list: the studio's Undo puts it back, and again takes the show off.
       await page.getByRole('link', { name: 'The house' }).click();
       await page.locator('header button', { hasText: /^Undo: / }).click();
-      await within(page, 'the take-off undone', page.waitForFunction(async (n) => (await (await fetch('/api/v1/layers')).json()).layers.length === n, before + 1, { timeout: 0 }));
+      // Read by the show itself on the house, not by a count the busy looks' own ends can also meet (review 1).
+      await within(page, 'the take-off undone', page.waitForFunction(async () => (await (await fetch('/api/v1/layers')).json()).layers.some((l) => l.effect === 'lantern-trial'), null, { timeout: 0 }));
       await page.locator('header button', { hasText: /^Undo: / }).click();
-      await within(page, 'the put on undone', page.waitForFunction(async (n) => (await (await fetch('/api/v1/layers')).json()).layers.length === n, before, { timeout: 0 }));
+      await within(page, 'the put on undone', page.waitForFunction(async () => !(await (await fetch('/api/v1/layers')).json()).layers.some((l) => l.effect === 'lantern-trial'), null, { timeout: 0 }));
+
+      // FX4, review 1, M3: the line never says which saved version is older. Lantern trial (v1) put on; changed and saved
+      // (v2); a second screen takes v1 off and puts v2 on; this screen's Undo in the studio takes its save back, the
+      // library at v1 and this screen keeping v2's changes unsaved: the house has the newer version. The line says "a
+      // different saved version" and that the pictures are this screen's changes; thrown away, the version saved now.
+      {
+        const layersNow = (n) => (async (k) => (await (await fetch('/api/v1/layers')).json()).layers.length === k);
+        const saved = async () => (await page.evaluate(() => window.glowstack.shows()?.shows?.find((x) => x.show === 'lantern-trial')?.saved?.version ?? null));
+        await goto(page, `${gs.url}/v2/shows/lantern-trial`);
+        await within(page, 'Lantern trial drawn', page.waitForSelector('[data-show-editor][data-show="lantern-trial"]', { timeout: 0 }));
+        await live(page);
+        // What the house has of it now, whatever came before: off first, and counted from there.
+        if (await page.locator('[data-on-house]').count()) {
+          await page.locator('[data-on-house]').getByRole('button', { name: 'Take it off' }).click();
+          await within(page, 'Lantern trial off first', page.locator('[data-on-house]').waitFor({ state: 'detached', timeout: 0 }));
+        }
+        const base = (await layers()).length;
+        await page.getByRole('button', { name: 'Put the show on the house' }).click();
+        await within(page, 'v1 on the house', page.waitForFunction(layersNow(), base + 1, { timeout: 0 }));
+        const v1 = await saved();
+        const speeds = page.locator('[data-panel=show]').getByRole('radio');
+        const options = await speeds.evaluateAll((els) => els.map((e) => [e.getAttribute('aria-label') ?? e.textContent, e.getAttribute('aria-checked') === 'true' || e.checked]));
+        await speeds.nth(options.findLastIndex(([label, on]) => /×$/.test(label ?? '') && !on)).click();
+        await within(page, 'the change made', page.locator('[data-save] button').waitFor({ timeout: 0 }));
+        await page.locator('[data-save] button').click();
+        await within(page, 'v2 saved', page.waitForFunction((v) => window.glowstack.shows()?.shows?.find((x) => x.show === 'lantern-trial')?.saved?.version !== v, v1, { timeout: 0 }));
+        const v2 = await saved();
+        const ctxB = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+        const b = await ctxB.newPage();
+        await goto(b, `${gs.url}/v2/shows/lantern-trial`);
+        await live(b);
+        await within(b, 'B: the line, v1 on the house', b.locator('[data-on-house]').waitFor({ timeout: 0 }));
+        await b.locator('[data-on-house]').getByRole('button', { name: 'Take it off' }).click();
+        await within(b, 'B: v1 off', b.waitForFunction(layersNow(), base, { timeout: 0 }));
+        await b.getByRole('button', { name: 'Put the show on the house' }).click();
+        await within(b, 'B: v2 on', b.waitForFunction(layersNow(), base + 1, { timeout: 0 }));
+        await ctxB.close();
+        await page.getByRole('link', { name: 'The house' }).click();
+        await within(page, '[data-studio]:not([data-loading]) on the page', page.waitForSelector('[data-studio]:not([data-loading])'));
+        // The studio's Undo of this screen's save: the library no longer has v2 (it takes the save back, decision 32).
+        await page.locator('header button', { hasText: /^Undo: Lantern trial saved/ }).click();
+        await within(page, 'the save taken back', page.waitForFunction((v) => !!document.querySelector('dialog[open]') || window.glowstack.shows()?.shows?.find((x) => x.show === 'lantern-trial')?.saved?.version !== v, v2, { timeout: 0 }));
+        if (await page.locator('dialog[open]').count()) await page.locator('dialog[open] button').last().click();
+        await within(page, 'the library without v2', page.waitForFunction((v) => window.glowstack.shows()?.shows?.find((x) => x.show === 'lantern-trial')?.saved?.version !== v, v2, { timeout: 0 }));
+        await goto(page, `${gs.url}/v2/shows/lantern-trial`);
+        const line = page.locator('[data-on-house]');
+        await within(page, 'A: the line', line.waitFor({ timeout: 0 }));
+        const said = await line.locator('p').innerText();
+        assert.match(said, /in a different saved version from the one saved now\. These pictures rehearse this screen's changes, not saved\./, `the house newer, this screen's changes not saved: ${said}`);
+        assert.ok(!/before|earlier|older|new one/.test(said), 'never which is older');
+        // Review 1, M4: this is the foot's longest state (Save, the house's line with Take it off, Put on held with its
+        // reason): the whole foot fits, the body keeps its room, at 1440 x 900 and 1024 x 768.
+        for (const [width, height] of [[1440, 900], [1024, 768]]) {
+          await page.setViewportSize({ width, height });
+          await within(page, `${width} px: the whole foot and a usable body`, page.waitForFunction(() => document.querySelector('[data-on-house]') !== null, null, { timeout: 0 }));
+          assert.equal(await footFits(page), true, `${width} px: the whole foot in the panel, the body usable, no button broken`);
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.locator('[data-panel=show]').getByRole('button', { name: /^Throw away/ }).click();
+        await within(page, 'thrown away: the pictures the version saved now', page.locator('[data-on-house]', { hasText: /in a different saved version from the one saved now\. These pictures rehearse the version saved now\./ }).waitFor({ timeout: 0 }));
+        await line.getByRole('button', { name: 'Take it off' }).click();
+        await within(page, 'taken off again', page.waitForFunction(layersNow(), base, { timeout: 0 }));
+        await goto(page, `${gs.url}/v2/`);
+        await within(page, 'back in the studio', page.waitForSelector('[data-studio]:not([data-loading])', { timeout: 0 }));
+      }
 
       // Review 2, M2: a show saved as "New" is a saved show like any other, at its own address, never the creation
       // slot's: saved, it opens with its cue; opened again by its address and from the studio's Looks, it is that show.
       await page.getByRole('button', { name: 'New show', exact: true }).click();
-      await page.waitForSelector('[data-show-editor][data-show=":new"]');
-      await page.waitForSelector('[data-panel=looks] [data-look]');
+      await within(page, '[data-show-editor][data-show=":new"] on the page', page.waitForSelector('[data-show-editor][data-show=":new"]'));
+      await within(page, '[data-panel=looks] [data-look] on the page', page.waitForSelector('[data-panel=looks] [data-look]'));
       await page.locator('[data-panel=looks] [data-look]').nth(1).locator('button, [role=button]').first().press('Enter');
-      await page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === ':new')?.cues.length === 1);
+      await within(page, 'mine()?.editing?.shows?.find((x) => x.show === \':new\')?.cues.length ==', page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === ':new')?.cues.length === 1));
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.keyboard.press('Escape');
       // FX4, T5: a new show has one name; the foot's Save keeps it under that name.
@@ -5274,8 +5415,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('Tab');
       await within(page, 'the foot\'s Save, named for the show', page.locator('[data-save] button', { hasText: 'Save New' }).waitFor({ timeout: 0 }));
       await page.locator('[data-save] button', { hasText: 'Save New' }).click();
-      await page.waitForURL(/\/shows\/new$/);
-      await page.waitForFunction(() => window.glowstack.shows()?.shows?.some((x) => x.show === 'new' && x.name === 'New'));
+      await within(page, 'the address: /\\/shows\\/new$/', page.waitForURL(/\/shows\/new$/));
+      await within(page, 'shows()?.shows?.some((x) => x.show === \'new\' && x.name === \'New\')', page.waitForFunction(() => window.glowstack.shows()?.shows?.some((x) => x.show === 'new' && x.name === 'New')));
       const saved = await page.evaluate(() => window.glowstack.shows().shows.find((x) => x.show === 'new'));
       assert.equal(saved.cues.length, 1, 'kept with its cue');
       const opensNew = async (how) => {
@@ -5283,7 +5424,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         // Its cues as saved, by name (this screen's copy and the library's view key a cue each their own way).
         const want = saved.cues.map((c) => c.name).join();
         const drawn = () => page.evaluate(() => ({ cues: [...document.querySelectorAll('[data-timeline] [data-cue-box]')].map((e) => e.getAttribute('aria-label') ?? e.textContent), editor: document.querySelector('[data-show-editor]')?.getAttribute('data-show') }));
-        await page.waitForFunction((k) => document.querySelectorAll('[data-timeline] [data-cue-box]').length === k, saved.cues.length, { timeout: 10000 })
+        await within(page, `${how}: its cues drawn`, page.waitForFunction((k) => document.querySelectorAll('[data-timeline] [data-cue-box]').length === k, saved.cues.length, { timeout: 0 }), 10000)
           .catch(async (e) => assert.fail(`${how}: the show New's ${saved.cues.length} cue(s) not drawn within 10 s: ${JSON.stringify(await drawn())} (${e.message})`));
         assert.equal((await page.evaluate(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'new') ?? window.glowstack.shows()?.shows?.find((x) => x.show === 'new'))).cues.map((c) => c.name).join(), want, `${how}: its cues`);
         assert.equal(await page.locator('[data-panel=show] [data-panel-title]').innerText(), 'New', `${how}: the show called New`);
@@ -5309,7 +5450,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await goto(page, `${gs.url}/v2/`);
       }
       await page.getByRole('button', { name: 'Open New in the show editor' }).click();
-      await page.waitForURL(/\/shows\/new$/);
+      await within(page, 'the address: /\\/shows\\/new$/', page.waitForURL(/\/shows\/new$/));
       await opensNew('opened from Looks');
       // FX4, T35: opened from Looks, leaving by the top bar lands on Looks showing the shows, the one saved among them;
       // and the trail's "Shows" goes there too.
@@ -5322,7 +5463,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.getByRole('link', { name: 'The house' }).click();
         await onShows('left by the top bar');
         await page.getByRole('button', { name: 'Open New in the show editor' }).click();
-        await page.waitForURL(/\/shows\/new$/);
+        await within(page, 'the address: /\\/shows\\/new$/', page.waitForURL(/\/shows\/new$/));
         await page.locator('nav').getByRole('link', { name: 'Shows', exact: true }).click();
         await onShows('the trail\'s Shows');
         await page.getByRole('button', { name: 'Open New in the show editor' }).click();
@@ -5397,6 +5538,159 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.equal(await openB.count(), 1, 'and a way to open the show its reason names');
         await openB.click();
         await within(page, 'B opened from the refusal', page.waitForSelector(`[data-show-editor][data-show="${b.show}"]`, { timeout: 0 }));
+      }
+      // FX4, review 1, S2: a new show saved, its save undone from the studio (taken out of Looks, its cues kept here): the
+      // line says what the Save beside it does, and that Save puts it back with its cue.
+      {
+        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await within(page, 'a new show', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
+        // The creation slot may hold an earlier read's cue: Looks opened by its button, the new cue counted from there.
+        const had = (await view(':new'))?.cues.length ?? 0;
+        await page.getByRole('button', { name: 'Looks', exact: true }).click();
+        await within(page, 'its Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+        await page.locator('[data-panel=looks] [data-look]').first().locator('button, [role=button]').first().press('Enter');
+        await within(page, 'its cue', page.waitForFunction((n) => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === ':new')?.cues.length === n + 1, had, { timeout: 0 }));
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        await page.keyboard.press('Escape');
+        await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Paper boats');
+        await page.keyboard.press('Tab');
+        await within(page, 'Save Paper boats', page.locator('[data-save] button', { hasText: 'Save Paper boats' }).waitFor({ timeout: 0 }));
+        await page.locator('[data-save] button').click();
+        await within(page, 'saved', page.waitForURL(/\/shows\/paper-boats$/, { timeout: 0 }));
+        await page.getByRole('link', { name: 'The house' }).click();
+        await within(page, 'the studio', page.waitForSelector('[data-studio]:not([data-loading])', { timeout: 0 }));
+        await page.locator('header button', { hasText: /^Undo: / }).click();
+        await within(page, 'taken out of the shows', page.waitForFunction(() => !window.glowstack.shows()?.shows?.some((x) => x.show === 'paper-boats'), null, { timeout: 0 }));
+        await goto(page, `${gs.url}/v2/shows/paper-boats`);
+        const status = page.locator('[data-panel=show] [data-saved], [data-panel=show] p[class*=status]').first();
+        await within(page, 'the line', page.locator('[data-panel=show]', { hasText: 'No longer in Looks: Save Paper boats puts it back, as it is here' }).waitFor({ timeout: 0 }));
+        assert.ok(await status.count() > 0);
+        await page.locator('[data-save] button', { hasText: 'Save Paper boats' }).click();
+        await within(page, 'put back by its Save, with its cues', page.waitForFunction((n) => window.glowstack.shows()?.shows?.find((x) => x.show === 'paper-boats')?.cues?.length === n + 1, had, { timeout: 0 }));
+      }
+      // FX4, review 1, S1: what is promised at 1440 x 900. A show whose cues sit in one lane a zone (night-market, read
+      // above) has every row in view; one with more lanes, here twelve cues, two overlapping in each zone, scrolls its
+      // rows, and the pictures keep at least 300 px.
+      {
+        await page.getByRole('button', { name: 'Looks', exact: true }).click();
+        const chips = page.locator('[data-panel=looks] [role=group]').first().getByRole('button');
+        const rowNames = (await chips.allInnerTexts()).map((t) => t.trim()).filter((t) => t && t !== 'Everything').slice(0, 6);
+        for (const r of rowNames) {
+          await chips.filter({ hasText: new RegExp(`^${r}$`) }).first().click();
+          for (const n of [1, 2]) {
+            const before = (await view('paper-boats')).cues.length;
+            await page.locator('[data-panel=looks] [data-look]').nth(n).locator('button, [role=button]').first().press('Enter');
+            await within(page, `a cue on ${r}`, page.waitForFunction((m) => (window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'paper-boats')?.cues.length ?? 0) > m, before, { timeout: 0 }));
+          }
+        }
+        const got = await page.evaluate(() => {
+          const sc = document.querySelector('[data-scroller]');
+          return { cues: document.querySelectorAll('[data-cue-box]').length, scrolls: sc.scrollHeight > sc.clientHeight + 1, pictures: Math.round(document.querySelector('[data-rehearsal]').getBoundingClientRect().height) };
+        });
+        assert.ok(got.cues >= 12 && got.scrolls && got.pictures >= 300, `twelve cues: the rows scroll, the pictures keep 300 px: ${JSON.stringify(got)}`);
+      }
+      // (Each field's third value differs from what is saved, so Ctrl S has something to save.)
+      // FX4, review 1, M1: every typed field, with a held answer (it says it is on its way until the draft has it), a
+      // refusal and its retry (said, and the same value sent again), and Ctrl S in the field (the field's value applied,
+      // then the save); an end before its start is said and not sent.
+      {
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        const cueKey = await page.locator('[data-show-part=cue]').first().getAttribute('data-cue');
+        const chooseCue = async () => {
+          if (await page.locator(`[data-show-part=cue][data-cue="${cueKey}"][aria-pressed=true]`).count()) return;
+          await page.locator(`[data-show-part=cue][data-cue="${cueKey}"]`).click();
+        };
+        await page.getByRole('button', { name: 'Add an act at the playhead' }).click();
+        await within(page, 'an act', page.waitForFunction(() => (window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'paper-boats')?.acts ?? []).length === 1, null, { timeout: 0 }));
+        const actKey = (await view('paper-boats')).acts[0].key;
+        const chooseAct = async () => {
+          if (await page.locator(`[data-show-part=act][aria-pressed=true]`).count()) return;
+          await page.locator('[data-show-part=act]').first().click();
+        };
+        const cueOf = async () => (await view('paper-boats')).cues.find((c) => c.key === cueKey);
+        const actOf = async () => (await view('paper-boats')).acts.find((a) => a.key === actKey);
+        const fields = [
+          { label: 'Starts at', choose: chooseCue, cmd: 'show.cue.change', typed: ['0:04', '0:05', '0:06'], read: async () => (await cueOf()).at, want: [4, 5, 6] },
+          { label: 'Lasts', choose: chooseCue, cmd: 'show.cue.change', typed: ['0:08', '0:09', '0:07'], read: async () => (await cueOf()).end - (await cueOf()).at, want: [8, 9, 7] },
+          { label: 'Ends at', choose: chooseCue, cmd: 'show.cue.change', typed: ['0:20', '0:21', '0:22'], read: async () => (await cueOf()).end, want: [20, 21, 22], before: '0:01' },
+          { label: 'Fades, In', choose: chooseCue, cmd: 'show.cue.change', typed: ['1', '2', '3'], read: async () => (await cueOf()).fade_in, want: [1, 2, 3] },
+          { label: 'Fades, Out', choose: chooseCue, cmd: 'show.cue.change', typed: ['1', '2', '3'], read: async () => (await cueOf()).fade_out, want: [1, 2, 3] },
+          { label: 'Its name', choose: chooseAct, cmd: 'show.act.change', typed: ['Low water', 'High water', 'Slack water'], read: async () => (await actOf()).name, want: ['Low water', 'High water', 'Slack water'] },
+          { label: 'Starts at', choose: chooseAct, cmd: 'show.act.change', typed: ['0:02', '0:03', '0:01'], read: async () => (await actOf()).at, want: [2, 3, 1] },
+          { label: 'Lasts', choose: chooseAct, cmd: 'show.act.change', typed: ['0:10', '0:12', '0:11'], read: async () => (await actOf()).end - (await actOf()).at, want: [10, 12, 11] },
+          { label: 'Name', choose: async () => { await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); }, cmd: 'show.set', typed: ['Paper boats two', 'Paper boats three', 'Paper boats four'], read: async () => (await view('paper-boats')).name, want: ['Paper boats two', 'Paper boats three', 'Paper boats four'] },
+        ];
+        const close = (a, b) => (typeof b === 'number' ? Math.abs(a - b) < 0.05 : a === b);
+        for (const f of fields) {
+          const what = `${f.cmd} ${f.label}`;
+          const field = () => page.locator('[data-panel=show]').getByRole('textbox', { name: f.label, exact: true });
+          const box = () => page.locator('[data-panel=show] [data-typed-field]').filter({ has: page.getByRole('textbox', { name: f.label, exact: true }) });
+          await f.choose();
+          await within(page, `${what}: the field`, field().waitFor({ timeout: 0 }));
+          // A held answer: on its way, said, until the draft has it (held inside a live hold, as every held answer is).
+          await paused(page, async () => {
+            const held = await commandAnswer(page, f.cmd, { hold: true });
+            await field().fill(f.typed[0]);
+            assert.equal(await box().getAttribute('data-state'), 'typing', `${what}: typing, marked`);
+            assert.match(await box().innerText(), /Not applied yet/, `${what}: typing, said`);
+            await field().press('Tab');
+            await within(page, `${what}: on its way`, box().and(page.locator('[data-state=waiting]')).waitFor({ timeout: 0 }));
+            assert.match(await box().innerText(), /Applying…/, `${what}: on its way, said`);
+            await held.release();
+          }, { live: true });
+          await until(async () => close(await f.read(), f.want[0]), `${what}: the draft has the first value`);
+          await f.choose();
+          await within(page, `${what}: settled`, box().and(page.locator('[data-state=idle]')).waitFor({ timeout: 0 }));
+          // A refusal, said; the same value sent again.
+          await commandAnswer(page, f.cmd, { refuse: { code: 'bad_request', text: 'Refused for this read.' } });
+          from = sent.length;
+          await field().fill(f.typed[1]);
+          await field().press('Enter');
+          await within(page, `${what}: refused, said`, box().and(page.locator('[data-state=refused]')).waitFor({ timeout: 0 }));
+          assert.match(await box().innerText(), /Refused for this read\./, `${what}: the server's words`);
+          await field().press('Enter');
+          await until(async () => close(await f.read(), f.want[1]), `${what}: the same value sent again, and the draft has it`);
+          assert.equal(names(from).filter((n) => n === f.cmd).length, 2, `${what}: sent twice, the refused one and its retry`);
+          // Ctrl S in the field: its value applied, then saved.
+          await f.choose();
+          from = sent.length;
+          await field().fill(f.typed[2]);
+          await field().press('Control+s');
+          await until(async () => names(from).includes('show.save'), `${what}: Ctrl S saved`).catch(async (e) => assert.fail(`${e.message}; sent ${JSON.stringify(sent.slice(from).map((x) => [x.name, x.body?.fade_in, x.body?.fade_out]))}; the field ${await box().getAttribute('data-state')} "${await box().innerText()}" ${await field().inputValue()}`));
+          assert.deepEqual(names(from).filter((n) => n === f.cmd || n === 'show.save'), [f.cmd, 'show.save'], `${what}: the field's change, then the save`);
+          await until(async () => close(await f.read(), f.want[2]), `${what}: the third value kept`);
+          await within(page, `${what}: saved`, page.waitForFunction(() => !(window.glowstack.mine()?.editing?.shows ?? []).some((x) => x.show === 'paper-boats' && x.unsaved), null, { timeout: 0 }));
+          if (f.before) {
+            // An end before its start: said, nothing sent.
+            from = sent.length;
+            await field().fill(f.before);
+            await field().press('Tab');
+            await within(page, `${what}: an end before its start, said`, box().and(page.locator('[data-state=refused]')).waitFor({ timeout: 0 }));
+            assert.match(await box().innerText(), /It must end after it starts/, `${what}: why`);
+            assert.deepEqual(names(from).filter((n) => n === f.cmd), [], `${what}: nothing sent`);
+            await f.choose();
+            await field().press('Escape');
+          }
+        }
+        // The save-as name: held (on its way, said), refused and sent again, and Ctrl S in it presses Save as a new show.
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Save as a new show…' }).click();
+        const asName = page.getByRole('textbox', { name: 'The new show’s name', exact: true });
+        const asBox = page.locator('[data-panel=show] [data-typed-field]').last();
+        await commandAnswer(page, 'show.save', { refuse: { code: 'bad_request', text: 'Refused for this read.' } });
+        await asName.fill('Paper kites');
+        assert.equal(await asBox.getAttribute('data-state'), 'typing', 'save-as: typing, marked');
+        await asName.press('Control+s');
+        await within(page, 'save-as: refused, said', asBox.and(page.locator('[data-state=refused]')).waitFor({ timeout: 0 }));
+        assert.match(await asBox.innerText(), /Refused for this read\./, "save-as: the server's words");
+        await paused(page, async () => {
+          const heldNew = await commandAnswer(page, 'show.save', { hold: true });
+          await asName.press('Control+s');
+          await within(page, 'save-as: on its way', asBox.and(page.locator('[data-state=waiting]')).waitFor({ timeout: 0 }));
+          await heldNew.release();
+        }, { live: true });
+        await within(page, 'save-as: saved as Paper kites', page.waitForURL(/\/shows\/paper-kites$/, { timeout: 0 }));
       }
     } finally {
       await ctx.close();

@@ -39,52 +39,89 @@ import { useCommitted } from '../kit/committed.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './Panels.module.css';
 
-/** TimeField: a time of the show typed as 1:05.4, set by Enter; it shows the draft's again when that changes. */
 /**
- * TypedField: a typed field of the panels (FX4, T3; show/typed.ts). Leaving it by any means applies a value that
- * reads (Enter keeps the keyboard in it; Tab, Shift Tab, a click elsewhere, choosing another cue, the panel going),
- * Escape puts back the subject's value, and a text that does not read is said at the field and not applied. While an
- * applied value is on its way the field is marked as typed (data-typed). Applied when the panel goes, it is applied
- * through apply, which is the panel's own subject's (decision 31): the cue or act it was typed for. Every value
- * applied is a command like any other, so Save's gate counts it (send.ts: the screen's record of edits).
+ * What a typed field asks of the editor (review 1, M1): Ctrl S finds the focused one by its element and commits it, then
+ * saves only once it holds (true), or saves nothing (false: the field says why).
  */
-function TypedField<T>({ label, showLabel = false, value, format, parse, apply, disabled, decimal = false, badWords }: {
+export const typedCommits = new WeakMap<Element, () => Promise<boolean>>();
+
+/** A typed field's state, seen and heard (review 1, M1): typing, its value applied and on its way, or refused. */
+type FieldState = 'idle' | 'typing' | 'waiting' | 'refused';
+
+/**
+ * TypedField: a typed field of the panels (FX4, T3; show/typed.ts; review 1, M1). Leaving it by any means applies a
+ * value that reads (Enter keeps the keyboard in it; Tab, Shift Tab, a click elsewhere, choosing another cue, the panel
+ * going), Escape puts back the subject's value. A text that does not read, or a value check refuses (an end before its
+ * start), is said at the field and not sent. Its state is shown and spoken under it: typing ("not applied yet"), its
+ * value on its way ("Applying…") until the subject has it, refused (the server's words; the same value may be sent
+ * again). Applied when the panel goes, it goes to the panel's own subject (decision 31). Every value applied is a
+ * command like any other, so Save's gate counts it (send.ts).
+ */
+function TypedField<T>({ label, showLabel = false, value, format, parse, apply, check, disabled, decimal = false, badWords }: {
   label: string;
   showLabel?: boolean;
   value: T;
   format: (v: T) => string;
   parse: (text: string) => T | null;
-  apply: (v: T) => void;
+  apply: (v: T) => Promise<Outcome>;
+  /** Why a value that reads cannot be applied (an end before its start, as it will be), or null. */
+  check?: ((v: T) => string | null) | undefined;
   disabled: string | null;
   decimal?: boolean;
   badWords: string;
 }) {
   const [typed, setTyped] = useState<string | null>(null);
-  const [bad, setBad] = useState(false);
-  // The subject's value arriving (or changing elsewhere): it is what is shown.
+  const [state, setState] = useState<FieldState>('idle');
+  const [said, setSaid] = useState<string | null>(null);
+  // Who waits for this field to settle (Ctrl S): told true once the subject has the value, false when it cannot.
+  const waiters = useRef<((ok: boolean) => void)[]>([]);
+  const settle = (ok: boolean) => {
+    const w = waiters.current;
+    waiters.current = [];
+    for (const f of w) f(ok);
+  };
+  // The subject's value arriving (or changing elsewhere): it is what is shown, and what was applied has arrived.
   useEffect(() => {
     setTyped(null);
-    setBad(false);
+    setSaid(null);
+    setState('idle');
     sent.current = null;
+    settle(true);
   }, [value]);
-  // What the committed render holds: read by the keyboard's leaving (focusout) and by the panel going.
-  const shown = useCommitted({ typed, value, parse, apply });
-  // The text applied last and still on its way: leaving again (the panel going after the keyboard left it) sends it
-  // once only. Written by the handlers here, never in a render.
+  // What the committed render holds: read by the keyboard's leaving (focusout), Ctrl S and the panel going.
+  const shown = useCommitted({ typed, value, parse, apply, check, state });
+  // The text applied last and still on its way: leaving again sends it once only. Cleared by a refusal, so the same
+  // value may be sent again (review 1, M1). Written by the handlers here, never in a render.
   const sent = useRef<string | null>(null);
   const left = useCallback(
-    (how: Leave) => {
+    (how: Leave): 'none' | 'sent' | 'bad' => {
       const now = shown();
       const l = leave(now.typed, now.value, now.parse, how);
+      const why = l.apply !== null && now.check ? now.check(l.apply) : null;
       if (how !== 'unmount') {
         setTyped(l.typed);
-        setBad(l.bad);
+        setSaid(why ?? (l.bad ? badWords : null));
+        if (l.typed === null) setState('idle');
       }
-      if (l.apply === null || now.typed === sent.current) return;
+      if (why !== null) {
+        if (how !== 'unmount') setState('refused');
+        return 'bad';
+      }
+      if (l.bad) return 'bad';
+      if (l.apply === null) return 'none';
+      if (now.typed === sent.current) return 'sent';
       sent.current = now.typed;
-      now.apply(l.apply);
+      if (how !== 'unmount') setState('waiting');
+      void now.apply(l.apply).then((o) => {
+        if (o.kind === 'done') return; // what was applied shows, marked, until the subject has it (the effect above)
+        sent.current = null;
+        setState('refused');
+        setSaid(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
+        settle(false);
+      });
+      return 'sent';
     },
-    [shown],
+    [shown, badWords],
   );
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -95,16 +132,43 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
       if (!(e.relatedTarget instanceof Node && el.contains(e.relatedTarget))) left('away');
     };
     el.addEventListener('focusout', away);
-    return () => el.removeEventListener('focusout', away);
-  }, [left]);
+    // Ctrl S with the keyboard here: apply what is typed and wait for the subject to have it, or say why not.
+    typedCommits.set(el, () => {
+      const r = left('enter');
+      if (r === 'none') return Promise.resolve(shown().state !== 'refused');
+      if (r === 'bad') return Promise.resolve(false);
+      return new Promise<boolean>((done) => waiters.current.push(done));
+    });
+    return () => {
+      el.removeEventListener('focusout', away);
+      typedCommits.delete(el);
+    };
+  }, [left, shown]);
   // The panel going: what was typed and reads goes to the subject it was typed for.
-  useEffect(() => () => left('unmount'), [left]);
+  useEffect(
+    () => () => {
+      left('unmount');
+    },
+    [left],
+  );
+  useEffect(
+    () => () => {
+      settle(false);
+    },
+    [],
+  );
+  const shownState: FieldState = state === 'idle' && typed !== null ? 'typing' : state === 'refused' && typed === null ? 'idle' : state;
+  const sayId = useId();
+  const says = shownState === 'typing' ? W.typingNotApplied : shownState === 'waiting' ? W.applying : null;
   return (
     <span
       ref={box}
       className={styles.typed}
-      data-typed={(typed !== null && !bad) || undefined}
+      data-typed-field
+      data-state={shownState}
+      data-typed={shownState === 'waiting' || undefined}
       data-typing={typed !== null || undefined}
+      aria-describedby={says ? sayId : undefined}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -117,7 +181,11 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
         }
       }}
     >
-      <TextField label={label} showLabel={showLabel} value={typed ?? format(value)} onChange={setTyped} decimal={decimal} disabled={disabled} error={bad ? badWords : null} />
+      <TextField label={label} showLabel={showLabel} value={typed ?? format(value)} onChange={(t) => { setTyped(t); setSaid(null); if (state === 'refused') setState('idle'); }} decimal={decimal} disabled={disabled} error={said} />
+      {/* What the field holds, seen and heard: typing not applied yet, or its value on its way. */}
+      <span id={sayId} className={cx(text.m, styles.fieldSays)} role="status" data-field-says={shownState}>
+        {says ?? ''}
+      </span>
     </span>
   );
 }
@@ -126,8 +194,8 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
 const readName = (t: string): string | null => (t.trim() ? t.trim() : null);
 
 /** TimeField: a TypedField of a time, read as the editor's clock (timeline.ts, parseClock). */
-function TimeField({ label, value, disabled, onSet }: { label: string; value: number; disabled: string | null; onSet: (t: number) => void }) {
-  return <TypedField label={label} value={value} format={(v) => clockText(v, true)} parse={parseClock} apply={onSet} disabled={disabled} decimal badWords={W.badTime} />;
+function TimeField({ label, value, disabled, onSet, check }: { label: string; value: number; disabled: string | null; onSet: (t: number) => Promise<Outcome>; check?: (t: number) => string | null }) {
+  return <TypedField label={label} value={value} format={(v) => clockText(v, true)} parse={parseClock} apply={onSet} check={check} disabled={disabled} decimal badWords={W.badTime} />;
 }
 
 function Line({ name, children, id }: { name: string; children: ReactNode; id?: string }) {
@@ -240,7 +308,21 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onB
   const whereId = useId();
   const seeId = useId();
   const cp = useCuePresses(baseOf(draft));
-  const change = (c: Parameters<typeof cp.change>[0]) => void cp.change(c);
+  const change = (c: Parameters<typeof cp.change>[0]): Promise<Outcome> => cp.change(c);
+  // The start as it will be (review 1, M1): a start applied and still on its way is what an end is checked against and
+  // worked out from, so an end typed meanwhile is never computed from the old start.
+  const startWillBe = useRef<number | null>(null);
+  useEffect(() => {
+    if (startWillBe.current !== null && Math.abs(cue.at - startWillBe.current) < 0.05) startWillBe.current = null;
+  }, [cue.at]);
+  const startNow = () => startWillBe.current ?? cue.at;
+  const setStart = (t: number) => {
+    startWillBe.current = t;
+    return change({ at: t }).then((o) => {
+      if (o.kind !== 'done') startWillBe.current = null;
+      return o;
+    });
+  };
   // The pattern the cue plays (a show inside the show has no settings of its own here: it is opened instead).
   const pattern = cue.is_show ? undefined : site.patterns?.find((p) => p.id === cue.pattern);
   // See-through's reading: the list's rule with the pattern's own gaps and the cue's strength, zero included (review 1, S3).
@@ -264,7 +346,7 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onB
       </div>
       <div className={styles.scroll}>
         <Line name={W.where} id={whereId}>
-          <select className={cx(text.m, styles.select)} aria-labelledby={whereId} value={cue.place} disabled={reason !== null} onChange={(e) => change({ place: e.currentTarget.value })}>
+          <select className={cx(text.m, styles.select)} aria-labelledby={whereId} value={cue.place} disabled={reason !== null} onChange={(e) => void change({ place: e.currentTarget.value })}>
             {placeOptions(site).map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -273,10 +355,10 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onB
           </select>
         </Line>
         <Line name={W.startsAt}>
-          <TimeField label={W.startsAt} value={cue.at} disabled={reason} onSet={(t) => change({ at: t })} />
+          <TimeField label={W.startsAt} value={cue.at} disabled={reason} onSet={setStart} />
         </Line>
         <Line name={W.lasts}>
-          <TimeField label={W.lasts} value={cue.for > 0 ? cue.for : Math.max(cue.end - cue.at, 0)} disabled={reason} onSet={(t) => change({ for: t })} />
+          <TimeField label={W.lasts} value={cue.for > 0 ? cue.for : Math.max(cue.end - cue.at, 0)} disabled={reason} check={(t) => (t > 0 ? null : W.lastsNothing)} onSet={(t) => change({ for: t })} />
         </Line>
         {plays && (
           <p className={cx(text.m, styles.plays)} data-plays>
@@ -285,7 +367,13 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onB
         )}
         {/* Its end, set directly: changing it changes the length (FX4, T25); one change, one step. */}
         <Line name={W.endsAt}>
-          <TimeField label={W.endsAt} value={cue.end} disabled={reason} onSet={(t) => t > cue.at && change({ for: Math.round((t - cue.at) * 10) / 10 })} />
+          <TimeField
+            label={W.endsAt}
+            value={cue.end}
+            disabled={reason}
+            check={(t) => (t > startNow() ? null : W.endBeforeStart(clockText(startNow(), true)))}
+            onSet={(t) => change({ for: Math.round((t - startNow()) * 10) / 10 })}
+          />
         </Line>
         <Line name={W.fades}>
           <span className={styles.pair}>
@@ -302,7 +390,7 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onB
             data-see-through
             onChange={(e) => {
               const w = choose(row, cue.opacity ?? 1, e.currentTarget.value as Row);
-              change({ blend: w.blend, opacity: w.opacity });
+              void change({ blend: w.blend, opacity: w.opacity });
             }}
           >
             {ROWS.map((r) => (
@@ -354,14 +442,14 @@ export function ActPanel({ draft, act, reason, onRemoved, onBack }: { draft: Sho
       <div className={styles.scroll}>
         <Line name={W.actName}>
           <span className={styles.nameField}>
-            <TypedField label={W.actName} value={act.name} format={(v) => v} parse={readName} apply={(v) => void ap.change({ name: v })} disabled={reason} badWords={W.nameBlank} />
+            <TypedField label={W.actName} value={act.name} format={(v) => v} parse={readName} apply={(v) => ap.change({ name: v })} disabled={reason} badWords={W.nameBlank} />
           </span>
         </Line>
         <Line name={W.startsAt}>
-          <TimeField label={W.startsAt} value={act.at} disabled={reason} onSet={(t) => void ap.change({ at: t })} />
+          <TimeField label={W.startsAt} value={act.at} disabled={reason} onSet={(t) => ap.change({ at: t })} />
         </Line>
         <Line name={W.lasts}>
-          <TimeField label={W.lasts} value={Math.max(act.end - act.at, 0)} disabled={reason} onSet={(t) => void ap.change({ for: t })} />
+          <TimeField label={W.lasts} value={Math.max(act.end - act.at, 0)} disabled={reason} check={(t) => (t > 0 ? null : W.lastsNothing)} onSet={(t) => ap.change({ for: t })} />
         </Line>
         <div className={styles.actions}>
           <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void ap.remove().then((o) => o.kind === 'done' && onRemoved())}>
@@ -403,20 +491,45 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null }: { 
   useEffect(() => {
     if (!save.held) setWaited(null);
   }, [save.held]);
-  const press = (n?: string) => {
+  // A save as a new show refused for its own reason (a name taken): said at the name, which may be sent again (M1).
+  const [newRefused, setNewRefused] = useState<string | null>(null);
+  const press = (n?: string): Promise<boolean> => {
     setBusy(true);
-    void save.run(n).then((o) => {
+    setNewRefused(null);
+    return save.run(n).then((o) => {
       setBusy(false);
       if (o.kind === 'done') {
         setAsNew('');
         setAsking(false);
       }
       setWaited(o.kind === 'refused' && o.code === 'wait' ? { on: n ? 'new' : 'save', text: o.text } : null);
+      if (n && o.kind !== 'done' && !(o.kind === 'refused' && o.code === 'wait')) setNewRefused(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
+      return o.kind === 'done';
     });
   };
+  // The save-as name is a typed field like the others (review 1, M1): Ctrl S in it presses Save as a new show with it.
+  const asNewBox = useRef<HTMLSpanElement>(null);
+  const pressNew = useCommitted({ asNew, press, setNameless });
+  useEffect(() => {
+    const el = asNewBox.current;
+    if (!el) return;
+    typedCommits.set(el, () => {
+      const now = pressNew();
+      if (!now.asNew.trim()) {
+        now.setNameless(true);
+        return Promise.resolve(false);
+      }
+      // Pressed here, so Ctrl S saves nothing else after it.
+      return now.press(now.asNew.trim()).then(() => false);
+    });
+    return () => {
+      typedCommits.delete(el);
+    };
+  });
+  const asNewState = busy && asNew.trim() ? 'waiting' : newRefused ? 'refused' : asNew.trim() ? 'typing' : 'idle';
   const saveOff = reason ?? save.held;
   const fresh = draft.source === 'new';
-  const status = fresh && !draft.draft ? W.newShow : draft.gone ? W.gone : draft.moved ? W.changedElsewhere : draft.unsaved ? W.notSaved : W.saved;
+  const status = fresh && !draft.draft ? W.newShow : draft.gone ? W.gone(draft.name) : draft.moved ? W.changedElsewhere : draft.unsaved ? W.notSaved : W.saved;
   const sp = useShowPresses(baseOf(draft));
   return (
     <>
@@ -428,19 +541,19 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null }: { 
         <p className={cx(text.m, styles.status)} data-saved={!draft.unsaved || undefined}>
           {status}
         </p>
+      </div>
+      <div className={styles.scroll}>
         {/* A saved show whose copy here differs from its save (an undo stepped it back, FX4 T2): what it is, and what
-            Throw away returns it to. */}
+            Throw away returns it to. In the body, so the head stays short and the foot keeps its room (review 1, M4). */}
         {savedName && draft.draft && draft.unsaved && (
-          <p className={cx(text.m, styles.status)} data-saved-as>
+          <p className={cx(text.m, styles.status, styles.savedAs)} data-saved-as>
             {W.savedAs(savedName)}
           </p>
         )}
-      </div>
-      <div className={styles.scroll}>
         {/* A line like a cue's: its label left, the field right (FX4, T6, T16). */}
         <Line name={W.name}>
           <span className={styles.nameField}>
-            <TypedField label={W.name} value={draft.name} format={(v) => v} parse={readName} apply={(v) => void sp.setShow({ name: v })} disabled={reason} badWords={W.nameBlank} />
+            <TypedField label={W.name} value={draft.name} format={(v) => v} parse={readName} apply={(v) => sp.setShow({ name: v })} disabled={reason} badWords={W.nameBlank} />
           </span>
         </Line>
         <div className={styles.block}>
@@ -486,7 +599,12 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null }: { 
                 if (asNew.trim()) press(asNew.trim());
               }}
             >
-              <TextField label={W.newName} showLabel value={asNew} onChange={setAsNew} disabled={reason} />
+              <span ref={asNewBox} className={styles.typed} data-typed-field data-state={asNewState}>
+                <TextField label={W.newName} showLabel value={asNew} onChange={(t) => { setAsNew(t); setNewRefused(null); }} disabled={reason} error={newRefused} />
+                <span className={cx(text.m, styles.fieldSays)} role="status" data-field-says={asNewState}>
+                  {asNewState === 'typing' ? W.newNameNotUsed : asNewState === 'waiting' ? W.applying : ''}
+                </span>
+              </span>
               <Button tone="gray" size="md" icon="plus" busy={busy} disabled={saveOff} error={nameless ? W.giveName : waited?.on === 'new' ? waited.text : null} onPress={() => (asNew.trim() ? press(asNew.trim()) : setNameless(true))}>
                 {W.saveNew}
               </Button>
@@ -517,11 +635,13 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null }: { 
  * why: which shows to save first. A refusal that comes anyway (changed,
  * unsaved, not_found) is said under it.
  */
-export function Foot({ gate, rootId, rootName, saved, inside, live, save, fresh, saveRef }: {
+export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, live, save, fresh, saveRef }: {
   gate: PutOnGate;
   rootId: string;
   rootName: string;
   saved: string | null;
+  /** The opened show has changes here not saved: what the pictures rehearse (review 1, M3). */
+  unsaved?: boolean;
   inside: boolean;
   live: string | null;
   save: SaveProps;
@@ -535,7 +655,7 @@ export function Foot({ gate, rootId, rootName, saved, inside, live, save, fresh,
   // A press answered done: said in the status region, with the place the house shows, while it is on.
   const [put, setPut] = useState(false);
   const house = useTopic('house');
-  const words = footWords({ show: rootId, name: rootName, saved, gate: live ?? (gate.ok ? null : gateWords(gate.why)), looks: house?.looks ?? [], pending: busy });
+  const words = footWords({ show: rootId, name: rootName, saved, unsaved, gate: live ?? (gate.ok ? null : gateWords(gate.why)), looks: house?.looks ?? [], pending: busy });
   const onPlace = (house?.looks ?? []).find((l) => l.id === words.takeOff)?.place.name ?? null;
   useEffect(() => {
     if (!words.takeOff) setPut(false);
@@ -582,7 +702,8 @@ export function Foot({ gate, rootId, rootName, saved, inside, live, save, fresh,
       {inside && <p className={cx(text.m, styles.putsOn)}>{W.putsOn(rootName)}</p>}
       {words.line && (
         <div className={styles.onHouse} data-on-house>
-          <p className={cx(text.m, styles.onHouseLine)}>{words.line}</p>
+          {/* Take it off at the line's end, its words flowing around it: no row of its own (review 1, M4). */}
+          <span className={styles.takeOff}>
           <Button
             tone="gray"
             size="sm"
@@ -600,6 +721,8 @@ export function Foot({ gate, rootId, rootName, saved, inside, live, save, fresh,
           >
             {W.takeItOff}
           </Button>
+          </span>
+          <p className={cx(text.m, styles.onHouseLine)}>{words.line}</p>
         </div>
       )}
       <Button
@@ -625,7 +748,8 @@ export function Foot({ gate, rootId, rootName, saved, inside, live, save, fresh,
         {W.putOn}
       </Button>
       {/* The editor's status region for what reaches the house: the press answered, announced (T1). */}
-      <p className={cx(text.m, styles.putSaid)} role="status" data-put-said>
+      {/* Announced always; drawn only while the line from the house is not there to say it (review 1, M4). */}
+      <p className={cx(text.m, styles.putSaid, words.line && styles.said)} role="status" data-put-said>
         {put && onPlace ? ON_HOUSE_WORDS.put(rootName, onPlace) : busy ? ON_HOUSE_WORDS.putting : ''}
       </p>
     </div>

@@ -214,9 +214,11 @@ test('adding or taking out one cue moves no other cue to another lane (FX4, T23)
   assert.deepEqual(lanes(clash), { n: 2, b: 1, c: 0 }, 'one that no longer fits its lane takes the first free');
 });
 
-test('a show that never ends is drawn at least as wide as the scale it opened with (FX4, T22)', () => {
+test('a show is drawn at least as wide as the scale it opened with, its length or not (FX4, T22; review 1, M5)', () => {
   const l = layout({ rows, site, length: 0, pps: 10, measure, cues: [cue('a', 0, 10)], acts: [], minSpan: 60 });
   assert.equal(l.span, 60, 'the scale, not the cue and its tail');
   assert.equal(layout({ rows, site, length: 0, pps: 10, measure, cues: [cue('a', 0, 50)], acts: [], minSpan: 60 }).span, 80, 'past it, the show and its tail');
-  assert.equal(layout({ rows, site, length: 40, pps: 10, measure, cues: [], acts: [], minSpan: 60 }).span, 40, 'a show with a length: its length');
+  const first = layout({ rows, site, length: 10, pps: 10, measure, cues: [cue('a', 0, 10)], acts: [], minSpan: 60 });
+  assert.deepEqual([first.span, first.width], [60, 600], 'a first cue of ten seconds: the scale, so the room after it takes a drop');
+  assert.equal(layout({ rows, site, length: 90, pps: 10, measure, cues: [], acts: [], minSpan: 60 }).span, 90, 'longer than the scale: its length');
 });

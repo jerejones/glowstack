@@ -30,7 +30,7 @@
 // keyboard is on, Escape lets go and then backs out of a show inside a
 // show. Nothing is ever waiting here, so no key puts anything on.
 
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useMine } from '../api/mine.ts';
 import { useWorkshopTopic } from '../api/useTopic.ts';
@@ -62,9 +62,9 @@ import { EditorSlot } from '../studio/editorSlot.ts';
 import { LooksPanel } from '../studio/LooksPanel.tsx';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
-import { ActPanel, CuePanel, Foot, ShowPanel } from './Panels.tsx';
+import { ActPanel, CuePanel, Foot, ShowPanel, typedCommits } from './Panels.tsx';
 import { actAt, msToEnd, showTime } from './playhead.ts';
-import { baseOf, editsUnsettled, redoStep, undoStep, useEditsSent, useEditsUnsettled, useRootPresses, useShowCapped, useShowLine, useShowPresses } from './send.ts';
+import { baseOf, editsSettled, editsUnsettled, redoStep, undoStep, useEditsSent, useEditsUnsettled, useRootPresses, useShowCapped, useShowLine, useShowPresses } from './send.ts';
 import { Subject } from '../kit/subject.ts';
 import { changedIn, joinNames, openedOf, putOnGate, saveExpect, saveHeld, type ClosureView, type PutOnGate } from './closure.ts';
 import { AroundRow } from './AroundRow.tsx';
@@ -223,7 +223,7 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
  * went down (the kit runs the handler committed at the down). An undo or redo that changed a show other than the one
  * in view is said here, announced, with a way to open it, until this screen's next change.
  */
-function EditorUndo({ offers, root, rootName, inView, reason, nameOf }: { offers: ShowEditOffers | null; root: string; rootName: string; inView: string; reason: string | null; nameOf: (show: string) => string }) {
+function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef }: { offers: ShowEditOffers | null; root: string; rootName: string; inView: string; reason: string | null; nameOf: (show: string) => string; pressRef: RefObject<UndoPresses | null> }) {
   const [busy, setBusy] = useState<UndoKind | null>(null);
   // What a press said, and how many edits this screen had sent then: the next one ends it (it stays until the next
   // change, FX4 T2), the press's own included in the count it keeps.
@@ -242,6 +242,18 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf }: { offers
       else setRefusal(o.kind === 'refused' ? { text: o.fix ? `${o.text} ${o.fix}` : o.text, at } : null);
     });
   };
+  // Its keys (Ctrl Z; Ctrl Shift Z, Ctrl Y) press these buttons, as the committed render has them: one path for the
+  // result, the refusal, the line said and Open it (FX4, review 1, M2). Published at the commit, never in a render.
+  useLayoutEffect(() => {
+    const fire = (kind: UndoKind) => {
+      const c = undoControl(kind, offers?.[kind], inView, rootName, nameOf);
+      if (reason === null && c.why === null && c.step && busy === null) press(kind, c.step);
+    };
+    pressRef.current = { undo: () => fire('undo'), redo: () => fire('redo') };
+  });
+  useLayoutEffect(() => () => {
+    pressRef.current = null;
+  }, [pressRef]);
   // A Redo with nothing to redo is not drawn (the studio's rule); Undo always is, in the box's larger share (T32).
   const controls = (['undo', 'redo'] as const).map((kind) => ({ kind, c: undoControl(kind, offers?.[kind], inView, rootName, nameOf) })).filter(({ kind }) => kind === 'undo' || offers?.redo);
   const said = elsewhere && elsewhere.at >= sentNow ? elsewhere : null;
@@ -293,6 +305,12 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf }: { offers
       )}
     </span>
   );
+}
+
+/** What the editor's Undo and Redo keys press: the top bar's own buttons (EditorUndo). */
+interface UndoPresses {
+  undo: () => void;
+  redo: () => void;
 }
 
 /** The moment of the rehearsal, and its act, drawn each frame by itself (the rest of the editor does not redraw for it). */
@@ -537,10 +555,27 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   // gone down on an earlier render), so what it keeps is what the person sees.
   const unsettled = useEditsUnsettled();
   const editorRef = useRef<HTMLDivElement>(null);
-  // Ctrl S (Cmd S) presses the foot's Save (FX4, T21), from anywhere in the editor.
+  // Ctrl S (Cmd S) presses the foot's Save (FX4, T21), from anywhere in the editor. In a typed field it first applies
+  // what is typed there and waits for the draft to have it, or saves nothing and the field says why (review 1, M1).
   const saveKey = useRef<(() => void) | null>(null);
-  // Its Redo key presses the offered redo of the show the editor was opened for (FX4, T34), as this render has it.
-  const redoKey = useRef<(() => void) | null>(null);
+  const ctrlS = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    ctrlS.current = () => {
+      const el = document.activeElement?.closest('[data-typed-field]');
+      const commit = el ? typedCommits.get(el) : undefined;
+      if (!commit) {
+        saveKey.current?.();
+        return;
+      }
+      void commit()
+        .then((ok) => (ok ? editsSettled().then(() => true) : false))
+        .then((ok) => {
+          if (ok) saveKey.current?.();
+        });
+    };
+  });
+  // Its Undo and Redo keys press the top bar's buttons (FX4, review 1, M2).
+  const undoPress = useRef<UndoPresses | null>(null);
   const shownRef = useRef({ changed, root });
   useLayoutEffect(() => {
     shownRef.current = { changed, root };
@@ -562,12 +597,6 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       });
     },
   };
-  useLayoutEffect(() => {
-    redoKey.current = () => {
-      const c = undoControl('redo', editing?.offers?.[rootId]?.redo, draft.show, names(rootId), names);
-      if (reason === null && c.step) void redoStep(rootId, c.step);
-    };
-  });
   const gate: PutOnGate = root ? putOnGate(root, closureOf) : { ok: false, why: { kind: 'gone', show: names(rootId) } };
   // The show directly around, as this screen draws it, and the step that opened this one from it.
   const outerStep = steps.at(-1) ?? null;
@@ -592,11 +621,9 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       play: () => {
         if (reason === null && !draft.problem) void playOrPause();
       },
-      undo: () => {
-        // Ctrl Z: the step offered for the show the editor was opened for, as this render has it (decision 35).
-        const c = undoControl('undo', editing?.offers?.[rootId]?.undo, draft.show, names(rootId), names);
-        if (reason === null && c.step) void undoStep(rootId, c.step);
-      },
+      // Ctrl Z, and Ctrl Shift Z or Ctrl Y: the top bar's Undo and Redo pressed, the step each offers (decision 35).
+      undo: () => undoPress.current?.undo(),
+      redo: () => undoPress.current?.redo(),
       unchoose: () => setChosen(null),
       backOut,
       remove: (e) => {
@@ -613,8 +640,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       },
       open: () => chosenCue && open(chosenCue),
     },
-    saveKey,
-    redoKey,
+    ctrlS,
   );
 
   const status = draft.unsaved ? W.notSaved : draft.source === 'new' ? null : W.saved;
@@ -633,7 +659,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
     <div ref={editorRef} className={styles.editor} data-show-editor data-show={draft.show} data-version={draft.version} data-draft={draft.draft || undefined}>
       <Heading className={styles.hide}>{title}</Heading>
       {slots.trail && createPortal(<Trail steps={steps} names={names} name={draft.name} status={status} />, slots.trail)}
-      {slots.undo && createPortal(<EditorUndo offers={editing?.offers?.[rootId] ?? null} root={rootId} rootName={names(rootId)} inView={draft.show} reason={reason} nameOf={names} />, slots.undo)}
+      {slots.undo && createPortal(<EditorUndo offers={editing?.offers?.[rootId] ?? null} root={rootId} rootName={names(rootId)} inView={draft.show} reason={reason} nameOf={names} pressRef={undoPress} />, slots.undo)}
       <div className={styles.upper}>
         <div className={styles.houses} data-rehearsal>
           <p className={cx(text.m, styles.coolLabel)}>
@@ -724,7 +750,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                 )}
               </>
             )}
-            <Foot gate={gate} rootId={rootId} rootName={root?.name ?? names(rootId)} saved={root?.saved?.version ?? null} inside={steps.length > 0} live={live} save={save} fresh={root?.source === 'new'} saveRef={saveKey} />
+            <Foot gate={gate} rootId={rootId} rootName={root?.name ?? names(rootId)} saved={root?.saved?.version ?? null} unsaved={root?.unsaved ?? false} inside={steps.length > 0} live={live} save={save} fresh={root?.source === 'new'} saveRef={saveKey} />
           </div>
         </aside>
       </div>

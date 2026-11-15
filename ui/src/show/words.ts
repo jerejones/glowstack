@@ -93,7 +93,8 @@ export const SHOW_WORDS = {
   saved: 'Saved',
   notSaved: 'Changes not saved',
   changedElsewhere: 'Saved by another screen since this one opened it',
-  gone: 'No longer in Looks: save it as a new show to keep it',
+  /** A saved show taken out of the library (its save undone, T27): what its Save does, the button beside it (review 1, S2). */
+  gone: (name: string) => `No longer in Looks: Save ${name} puts it back, as it is here`,
   name: 'Name',
   newName: 'The new show’s name',
   newShow: 'New show',
@@ -103,6 +104,12 @@ export const SHOW_WORDS = {
   cue: 'Cue',
   cueIn: (act: string) => `Cue · ${act}`,
   aShow: 'a show',
+  /** A typed field's state, under it (review 1, M1). */
+  typingNotApplied: 'Not applied yet: Enter or Tab applies it, Escape puts it back',
+  applying: 'Applying…',
+  newNameNotUsed: 'Not saved yet: Save as a new show uses this name',
+  endBeforeStart: (start: string) => `It must end after it starts (${start})`,
+  lastsNothing: 'It must last longer than 0',
   /** The key's word for a strip not wired yet, in a rehearsal (d-show). */
   shownAsItWillLook: 'Not wired yet, shown as it will look',
   where: 'Where',

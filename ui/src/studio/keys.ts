@@ -315,7 +315,8 @@ export type ShowAction =
   | 'native' //   the focused control or the browser has it
   | 'quiet' //    nothing at all, and the browser's own meaning is held back (Ctrl Enter: nothing is waiting here)
   | 'play' //     play or pause the rehearsal (this screen only)
-  | 'undo' //     the editor's undo: the draft's newest change taken back (show.undo)
+  | 'undo' //     the editor's undo: the step offered for the show it was opened for (show.undo), as its button
+  | 'redo' //     the editor's redo, wherever its undo is (FX4, review 1, M2): the step offered to put back (show.redo)
   | 'unchoose' // the chosen cue or act lets go
   | 'backOut' //  out of a show inside a show, to the show around it
   | 'remove' //   the cue the keyboard is on is taken out of the show (the draft)
@@ -345,19 +346,19 @@ const showEscapeText: ShowCell = (c) => (c.typing ? 'native' : showEscape(c));
 /** SHOW_TABLE is key by where the keyboard is in the editor: every cell states its result (keys.test.ts, "no empty cell"). */
 export const SHOW_TABLE: Record<ShowWhere, Record<Key, ShowCell>> = {
   text: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'native', Redo: 'native', Escape: showEscapeText, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  button: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'native', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  value: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'native', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  button: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  value: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
   menu: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  house: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'native', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  timeline: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'native', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  house: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  timeline: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
   // A cue is a button: Enter and Space choose it (rule 2), and Enter on the chosen show inside the show opens it. Its
   // arrows move it: Left and Right in time, Up and Down to the row above or below, Alt with Up or Down a layer.
-  cue: { Enter: (c) => (c.chosen && c.showCue ? 'open' : 'native'), CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'native', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'remove', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  handle: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'native', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  cue: { Enter: (c) => (c.chosen && c.showCue ? 'open' : 'native'), CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'remove', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  handle: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
   // An act is a button too: Enter and Space choose it; its arrows move it.
-  act: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'native', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  playhead: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'native', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'seek', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  none: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'native', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  act: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  playhead: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'seek', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  none: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
 };
 
 export const SHOW_WHERES: readonly ShowWhere[] = ['text', 'button', 'value', 'menu', 'house', 'timeline', 'cue', 'handle', 'act', 'playhead', 'none'];

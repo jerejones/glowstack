@@ -247,7 +247,10 @@ export interface LayoutInput {
    * the first lane free for it. Without it, the cues are packed afresh (by start).
    */
   prev?: ReadonlyMap<string, { row: string; lane: number }> | undefined;
-  /** The least span drawn for a show that never ends: the editor's scale, so the timeline fills its room (FX4, T22). */
+  /**
+   * The least span drawn: the editor's scale, so the rows, the ruler and the room to drop a look in are as wide as the
+   * scale shown, whatever the show's length (FX4, T22; review 1, M5).
+   */
   minSpan?: number | undefined;
 }
 
@@ -259,7 +262,7 @@ export function reachOf(x: number, w: number): { hitX: number; hitW: number } {
 
 /** layout places every cue, act and mark of the timeline. */
 export function layout(i: LayoutInput): Layout {
-  const span = i.length > 0 ? i.length : Math.max(spanOf(i.length, i.cues, i.acts), i.minSpan ?? 0);
+  const span = Math.max(spanOf(i.length, i.cues, i.acts), i.minSpan ?? 0);
   const pps = i.pps;
   const width = Math.ceil(span * pps);
   const xOf = (t: number) => Math.round(Math.min(Math.max(t, 0), span) * pps);

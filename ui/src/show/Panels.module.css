@@ -39,7 +39,10 @@
    (the fade scrolls with the content, its cover stays). */
 .scroll {
   flex: 1 1 auto;
-  min-height: 0;
+  /* A usable body whatever the foot carries (review 1, M4): about three lines, never a sliver. Its content does not
+     size the panel (it scrolls), so the panel is as tall as this least and the foot whole. */
+  min-height: 100px;
+  contain: size;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -142,8 +145,8 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
-  padding: var(--space-12) var(--space-14) var(--space-14);
+  gap: var(--space-6);
+  padding: var(--space-8) var(--space-14) var(--space-10);
   border-top: 1px solid var(--line); /* not text: above the foot */
 }
 
@@ -169,17 +172,24 @@
 }
 
 /* The opened show on the house (FX4, T1 and T20): in the tone of real light, never the rehearsal's cool one. */
+/* Take it off at the line's end, floated, the line's words around it; its own words never broken (review 1, M4). */
 .onHouse {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
+  display: flow-root;
   padding: var(--space-8) var(--space-10);
   border-radius: var(--radius-8);
   background: var(--real-bg);
 }
 
+.takeOff {
+  float: right;
+  margin: 0 0 var(--space-4) var(--space-8);
+}
+
+.onHouse button {
+  white-space: nowrap;
+}
+
 .onHouseLine {
-  flex: 1 1 auto;
   min-width: 0;
   margin: 0;
   color: var(--t1);
@@ -225,4 +235,37 @@
   min-width: 0;
   padding-inline: var(--space-6);
   white-space: nowrap;
+}
+
+/* The status region, still announced, not drawn while the house's line says the same (review 1, M4). */
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.savedAs {
+  margin: 0;
+  padding: var(--space-8) 18px;
+  border-bottom: 1px solid var(--line); /* not text: between lines */
+}
+
+/* A typed field's state under it, seen and heard (review 1, M1); its box marked while typing or on its way. */
+.fieldSays {
+  display: block;
+  color: var(--t2);
+  text-align: right;
+}
+
+.fieldSays:empty {
+  display: none;
+}
+
+.typed[data-state='typing'] input,
+.typed[data-state='waiting'] input {
+  outline: 1.5px dashed var(--screen-line);
+  outline-offset: 1px;
 }

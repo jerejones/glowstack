@@ -357,10 +357,10 @@
 .knob {
   position: absolute;
   z-index: 1;
-  top: 2px;
+  top: 0;
   left: calc(var(--at, 0px) - 12px);
   width: 24px;
-  height: 22px;
+  height: 24px; /* the least target at a desk (review 1, S3); its mark drawn where it was */
   scroll-margin-left: calc(var(--names) + var(--space-16));
   scroll-margin-right: var(--space-16);
   cursor: ew-resize;
@@ -370,7 +370,7 @@
 .knob::before {
   content: '';
   position: absolute;
-  top: 4px;
+  top: 6px;
   left: 4px;
   width: 16px;
   height: 14px;

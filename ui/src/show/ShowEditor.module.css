@@ -32,10 +32,11 @@
    the editor (every row of the example sites' shows at 1440 x 900), never leaving the pictures less than 320 px. */
 .upper {
   flex: 1 1 0;
-  min-height: 320px;
+  /* As tall as the panel needs for its body and its whole foot (review 1, M4), the room taken from the timeline. */
+  min-height: auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: minmax(min-content, 1fr);
   gap: var(--space-16);
   padding: var(--space-8) var(--space-16) var(--space-12);
 }
@@ -51,7 +52,7 @@
 .houses {
   position: relative;
   min-width: 0;
-  min-height: 0;
+  min-height: 300px; /* the pictures' least, with the timeline's own least (220 px) below */
   display: flex;
   flex-direction: column;
   padding: var(--space-8);
@@ -216,7 +217,7 @@
 
 .lower {
   flex: 0 1 auto;
-  min-height: 220px;
+  min-height: 190px; /* its head, the ruler and a row, with the panel's foot whole above (review 1, M4) */
   max-height: 58%;
   display: flex;
   flex-direction: column;
@@ -279,9 +280,14 @@
   pointer-events: none;
 }
 
-/* "Shows" keeps its width: the current name is what is cut (Trail), never drawn over it. */
+/* "Shows" keeps its width: the current name is what is cut (Trail), never drawn over it. A link of at least 24 px
+   each way (review 1, S3): its line 32 px tall, its words where they were. */
 .home {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  min-width: 24px;
 }
 
 .cut {
@@ -473,7 +479,9 @@
 /* Looks in the panel's frame, above the foot: its own frame and footer line kept, its border the panel's. */
 .looks {
   flex: 1 1 auto;
-  min-height: 0;
+  /* As the settings' body: its list scrolls and never sizes the panel, at least a few rows of it (review 1, M4). */
+  min-height: 160px;
+  contain: size;
   display: flex;
   flex-direction: column;
 }

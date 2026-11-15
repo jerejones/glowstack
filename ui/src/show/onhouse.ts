@@ -11,8 +11,13 @@
 //   - The show the editor was opened for is on the house, as saved: the
 //     line says so, in the tone of real light, beside "Take it off"; Put
 //     on is not offered for a second copy, and says why.
-//   - It is on, in a version saved before the one on screen: the line
-//     says the house still has the earlier version, and Put on returns.
+//   - It is on in another saved version than the one saved now: the line
+//     says "a different saved version" (FX4, review 1, M3). Two versions'
+//     ids being unequal says they differ, never which is older: a second
+//     screen may have put a newer one on, and the library's Undo taken
+//     this one back. Put on returns.
+//   - Whichever: the line says what the pictures rehearse, this screen's
+//     changes not saved, or the version saved now, apart from the house.
 //   - It is not on: no line; Put on is as the gate says.
 //   - A press unanswered: the button says so and cannot be pressed again.
 //
@@ -46,22 +51,25 @@ export interface FootWordsOf {
   gate: string | null;
   looks: readonly OnHouseLook[];
   pending: boolean;
+  /** The opened show on this screen has changes not saved (the pictures rehearse them). */
+  unsaved?: boolean;
 }
 
 export const ON_HOUSE_WORDS = {
-  on: (name: string, place: string) => `${name} is on the house, on ${place}. These pictures are still the rehearsal.`,
-  earlier: (name: string, place: string) => `${name} is on the house, on ${place}, as it was before its last save. These pictures are the rehearsal of the new one.`,
+  on: (name: string, place: string, unsaved = false) => `${name} is on the house, on ${place}. ${unsaved ? 'These pictures rehearse this screen\'s changes, not saved.' : 'These pictures are still the rehearsal.'}`,
+  different: (name: string, place: string, unsaved = false) =>
+    `${name} is on the house, on ${place}, in a different saved version from the one saved now. ${unsaved ? 'These pictures rehearse this screen\'s changes, not saved.' : 'These pictures rehearse the version saved now.'}`,
   already: (name: string) => `${name} is on the house as saved. Take it off first to put it on again.`,
   putting: 'Putting it on…',
   put: (name: string, place: string) => `Put ${name} on the house, on ${place}.`,
 };
 
-export function footWords({ show, name, saved, gate, looks, pending }: FootWordsOf, w = ON_HOUSE_WORDS): FootWords {
+export function footWords({ show, name, saved, gate, looks, pending, unsaved = false }: FootWordsOf, w = ON_HOUSE_WORDS): FootWords {
   const mine = looks.filter((l) => l.pattern === show && l.show_version);
   const same = saved ? mine.find((l) => l.show_version === saved) : undefined;
   const other = mine.find((l) => l.show_version !== saved);
   const on = same ?? other ?? null;
-  const line = !on ? null : same ? w.on(name, on.place.name) : w.earlier(name, on.place.name);
+  const line = !on ? null : same ? w.on(name, on.place.name, unsaved) : w.different(name, on.place.name, unsaved);
   if (pending) return { why: null, busy: true, line, takeOff: on?.id ?? null };
   return { why: same ? w.already(name) : gate, busy: false, line, takeOff: on?.id ?? null };
 }

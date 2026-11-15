@@ -155,6 +155,22 @@ export function editsUnsettled(): boolean {
   editsMoved();
   return unsettledNow;
 }
+/**
+ * editsSettled resolves once no edit of this screen is on its way (at once when none is): Ctrl S waits for it after
+ * committing a typed field, so Save's gate finds the field's edit answered (FX4, review 1, M1).
+ */
+export function editsSettled(): Promise<void> {
+  if (!editsUnsettled()) return Promise.resolve();
+  return new Promise((done) => {
+    const check = () => {
+      if (editsUnsettled()) return;
+      unsettledListeners.delete(check);
+      done();
+    };
+    unsettledListeners.add(check);
+  });
+}
+
 /** useEditsUnsettled is editsUnsettled as a render reads it. */
 export function useEditsUnsettled(): boolean {
   return useSyncExternalStore(
