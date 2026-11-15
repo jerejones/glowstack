@@ -3227,7 +3227,18 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(gaps.columns > 0 && gaps.gaps.length === 0, `one band per chosen column, unbroken: ${JSON.stringify(gaps)}`);
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'looks'); // the place let go
       await within(page, 'no place chosen', page.waitForFunction(() => !document.querySelector('[data-stack-names] [aria-current="true"]')));
-      await choose('busy-09');
+      // A look on the shed whose light path breaks at the shed's dimmer: the amber line names the cause that explains
+      // most of the dark (FX1c, PT14), and busy-09, moved above onto two shed places most of whose lights are on strips
+      // not wired yet, now leads with those strips (its one line, not the amber one). Found from the server, never
+      // assumed.
+      const dimmed = await within(page, 'a look whose path breaks at the dimmers', page.waitForFunction(async () => {
+        for (const id of window.glowstack.looksOn()) {
+          const w = await (await fetch(`/api/ui/v1/why?look=${encodeURIComponent(id)}`)).json();
+          if (w.steps?.[w.first]?.step === 'dimmers') return id;
+        }
+        return null;
+      }, null, { timeout: 0, polling: 500 }).then((h) => h.jsonValue()));
+      await choose(dimmed);
       await page.waitForSelector('[data-amber]');
       await page.locator('[data-amber] a').click();
       await page.waitForSelector('[data-panel="why"] [data-step="dimmers"][data-status="blocking"]');
