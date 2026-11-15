@@ -1704,19 +1704,19 @@ describe('the house', { concurrency: 1 }, () => {
               const { stride } = await stats(page);
               const shed = site.strips.filter((s) => s.zone === site.zones.find((z) => z.name === 'Shed')?.id && s.condition === 'working' && s.last - s.first >= 2 * stride)
                 .map((s) => s.first + Math.floor((mid(s) - s.first) / stride) * stride);
-              // The look's colors in, and the studio's page settled round it: a look put on changes the page (what is on
-              // now), so the stage, and the picture fitted to it, change size after the colors may be in (HS4 r1: a read
-              // projected the dots before the picture moved). The canvas's size held for ten frames, its fit drawn.
-              await within(page, 'the still look drawn, the page settled', page.waitForFunction((ps) => {
+              // The look's colors in, and the studio's page settled round it, by name. A look put on changes the studio's
+              // stack under the picture, and the picture, which takes the height the stack leaves, refits: once for the
+              // new look's row, and again when the server, after its next sample of the house, says why the look now
+              // under it is not showing (its row's words wrap to another line). The server says that only once it has
+              // that sample (internal/uiapi path.go, notShowing), so a frame or a time is not a state to wait for (T-house:
+              // under load the second step came after ten still frames). On this site the look under, Northern veil on the
+              // shed, is not showing because the shed's side does not answer (three of the fakes never do).
+              await within(page, 'the still look drawn, the look under it said not showing, the picture fitted again', page.waitForFunction((ps) => {
                 const h = window.glowstack.house();
-                const c = document.querySelector('canvas[role="img"]');
                 const f = h.fitted();
-                const size = `${c.clientWidth}x${c.clientHeight}`;
-                const w = (window.__hs4Still ??= { size, frames: 0 });
-                w.frames = w.size === size ? w.frames + 1 : 0;
-                w.size = size;
-                return ps.length > 0 && ps.every((p) => h.colorAt(p)?.join(',') === '255,176,64') && !!f && f.drawn === f.rev && !h.stats().pending && w.frames >= 10;
-              }, shed, { polling: 'raf' }));
+                const under = document.querySelector('a[aria-label="Why is Northern veil dark?"]')?.parentElement?.textContent ?? '';
+                return ps.length > 0 && ps.every((p) => h.colorAt(p)?.join(',') === '255,176,64') && under.startsWith('Not showing:') && !!f && f.drawn === f.rev && !h.stats().pending;
+              }, shed));
               const where = () => page.evaluate(() => { const c = document.querySelector('canvas[role="img"]'); const f = window.glowstack.house().fitted(); return `${c.clientWidth}x${c.clientHeight}, fit ${f.rev}, moved ${window.glowstack.house().moved}`; });
               const before = await where();
               const cores = await page.evaluate(async ([ps, png]) => {
@@ -1872,6 +1872,90 @@ describe('the house', { concurrency: 1 }, () => {
         };
         const read = await readLines(page, `ratio ${from} to ${to}`, 40, 90, 2, shoot);
         assert.ok(read.every((r) => r.dpr === to), `${from} to ${to}: read at the new ratio (${read.map((r) => r.dpr)})`);
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // T-house: on the phone's Tonight the picture keeps its size while the same looks are on. A look put on over the one
+  // on (Northern veil on the shed) adds a card, and the picture gives way, as designed. The server then says, after
+  // its next sample of the house, why the look under it is not showing, and that card's words wrap to more lines:
+  // the picture and the newest card stay where they are, the card under it keeps its top and grows downward. The
+  // server's states after the one that brings the new look are held back, in order, until the read lets them go, so
+  // the read sees both steps apart however fast the server answers (the lights' frames and pongs come as they come).
+  // The look under is found by its name (the suite put it on with an id of the server's).
+  test('T-house: on the phone, a card whose words wrap grows downward; the picture and the newest card stay; a card added, the picture gives way', { skip }, async () => {
+    const ctx = await browser.newContext(PHONE);
+    const page = await ctx.newPage();
+    const held = { on: false, passed: false, queue: [], ws: null };
+    await page.routeWebSocket(/./, (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((m) => {
+        const state = typeof m === 'string' && m.startsWith('{"type":"state"');
+        if (held.on && held.passed && state) {
+          held.queue.push(m);
+          held.ws = ws;
+          return;
+        }
+        // The states up to the one that brings the new look pass (the power topic's own, every half second, may come
+        // first); every state after that one is held.
+        if (held.on && state && m.includes('"t-house"')) held.passed = true;
+        ws.send(m);
+      });
+      ws.onMessage((m) => server.send(m));
+    });
+    const release = () => {
+      held.on = false;
+      for (const m of held.queue.splice(0)) held.ws.send(m);
+    };
+    // The fit done for the page as it stands (T-frame's witness, as adjust.test.mjs reads it).
+    const fitDone = () => page.waitForFunction(() => {
+      const el = document.querySelector('[data-fit-asked]');
+      if (!el || Number(el.dataset.fit ?? 0) < Number(el.dataset.fitAsked)) return false;
+      const end = el.querySelector('[data-fit-end]');
+      const stage = el.querySelector('section[data-house]');
+      if (!end || !stage || !el.dataset.fitAt) return true;
+      return el.dataset.fitAt === `${Math.round(stage.getBoundingClientRect().top + scrollY)}|${Math.round(end.getBoundingClientRect().bottom + scrollY)}`;
+    });
+    const boxes = () => page.evaluate(() => {
+      const r = (e) => { const b = e?.getBoundingClientRect(); return b ? [Math.round(b.left), Math.round(b.top + scrollY), Math.round(b.width), Math.round(b.height)] : null; };
+      const under = [...document.querySelectorAll('li[data-look]')].find((x) => x.textContent.includes('Northern veil'));
+      return { picture: r(document.querySelector('canvas[role="img"]')), newest: r(document.querySelector('li[data-look="t-house"]')), under: r(under), favs: r(document.querySelector('[data-favs]')), words: (under?.textContent ?? '').replace(/\s+/g, ' ') };
+    });
+    try {
+      await goto(page, `${lit.url}/v2/`);
+      await within(page, 'Tonight: drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && [...document.querySelectorAll('li[data-look]')].some((x) => x.textContent.includes('Northern veil'))));
+      await within(page, 'Tonight: fitted', fitDone());
+      const one = await boxes();
+      held.on = true;
+      glowctl(lit.url, 'push', '--id', 't-house', 'shed', 'solid', 'color="#40a0ff"', 'fade_in=0s', 'fade_out=0s');
+      try {
+        // A card added: the picture gives way.
+        await within(page, 'the new card', page.waitForFunction(() => !!document.querySelector('li[data-look="t-house"]')));
+        await within(page, 'the new card: fitted', fitDone());
+        const added = await boxes();
+        console.error(`T-house, one look on: ${JSON.stringify(one)}; a card added: ${JSON.stringify(added)}; held states: ${held.queue.length}`);
+        assert.ok(!added.words.startsWith('Not showing') && !/Not showing/.test(added.words), `the under card's words not yet the server's second answer (${added.words})`);
+        assert.ok(added.picture[3] < one.picture[3], `a card added: the picture gives way (${one.picture[3]} to ${added.picture[3]} px)`);
+        // As the fit promises (FX1c, PT8): the two newest cards whole above the favorites, the card arrived whole (its
+        // tag with it) when the fit measured it.
+        assert.ok(added.under[1] + added.under[3] <= added.favs[1], `a card added: the second card ends above the favorites (${added.under[1] + added.under[3]} against ${added.favs[1]})`);
+        // The server's later answers let go: the card under the newest says why it is not showing, a line more.
+        release();
+        await within(page, 'the under card says it is not showing', page.waitForFunction(() => /Not showing/.test([...document.querySelectorAll('li[data-look]')].find((x) => x.textContent.includes('Northern veil'))?.textContent ?? '')));
+        await within(page, 'the words: fitted', fitDone());
+        await within(page, 'the words: drawn', page.waitForFunction(() => !window.glowstack.house().stats().pending));
+        const wrapped = await boxes();
+        console.error(`T-house, the under card's words in: ${JSON.stringify(wrapped)}`);
+        assert.ok(wrapped.under[3] > added.under[3], `the under card grew (${added.under[3]} to ${wrapped.under[3]} px): the read reads a change`);
+        assert.deepEqual(wrapped.picture, added.picture, 'the picture where it was');
+        assert.deepEqual(wrapped.newest, added.newest, 'the newest card where it was');
+        assert.equal(wrapped.under[1], added.under[1], "the under card's top where it was");
+        assert.ok(wrapped.under[1] + wrapped.under[3] > added.under[1] + added.under[3], "the under card's bottom lower");
+      } finally {
+        release();
+        glowctl(lit.url, 'rm', 't-house');
       }
     } finally {
       await ctx.close();

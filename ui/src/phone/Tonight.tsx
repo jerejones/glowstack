@@ -606,7 +606,13 @@ export function Tonight() {
   const dark = useHeld(houseDark(looks, site?.strips, stripStates?.strips, site?.places?.find((p) => p.everything)?.id));
   // The newest two cards whole above the favorites, pinned above the tab bar (FX1c, PT8): the second card (or the only
   // one) is what must end above them.
-  const { ref: screenRef, height: stageHeight } = useFitStage('[data-fit-end]', undefined, '[data-favs]');
+  // The cards as drawn (those still collapsing too), in order; the fit's question is the newest of them, up to its end
+  // (data-fit-end), so the fit runs when those change, never for a card's words alone (T-house: the card under the
+  // newest growing a line when the server says why it is not showing moved the picture under the thumb), nor for an
+  // older card below the end taken off (T-frame: scrolled, nothing moves under the thumb for a change below the end).
+  const cards = looks ? stack(withLeaving(looks, leaving), (a, b) => spansMeet(a.place.spans, b.place.spans)) : [];
+  const drawn = cards.slice(0, FULL).map((c) => c.look.id).join(' ');
+  const { ref: screenRef, height: stageHeight } = useFitStage('[data-fit-end]', undefined, '[data-favs]', { set: drawn });
 
   let body;
   if (!house) {
@@ -629,7 +635,7 @@ export function Tonight() {
       <section className={cx(styles.stack)} aria-labelledby="tonight-on">
         <StackHead n={looks.length} />
         <ol className={cx(styles.cards)} aria-label={WORDS.topFirst}>
-          {stack(withLeaving(looks, leaving), (a, b) => spansMeet(a.place.spans, b.place.spans)).map(({ look: l, kind, over }, i, all) => (
+          {cards.map(({ look: l, kind, over }, i, all) => (
             <li key={l.id} data-look={l.id} data-fit-end={i === Math.min(FULL, all.length) - 1 || undefined}>
               {over && <Over words={over} />}
               {/* The card's look is its subject (decision 31): its strip, its swipe and its controls send to it. */}
