@@ -898,12 +898,27 @@
   flex: none;
 }
 
-/* Under 1280 px with the settings column open (FX2d's column, point 5): the looks' names column is 200 px, so more place
-   columns are whole. The pills keep their own room: laid over the ends of the place-names line they covered the names
-   there (the sweep's finding). */
+/* Under 1280 px with the settings column open (FX2d's column, point 5): the looks' names column is 200 px, and the pills
+   are their narrowest, "N more" on one line (their name and tip say the rest), so more place columns are whole. They keep
+   a room of their own: laid over the ends of the place-names line they covered the names there (the sweep's finding). */
 @media (max-width: 1279.98px) {
   :global([data-studio][data-column]:not([data-bar])) .frame {
     --names: 200px;
+    --pill-room: 6.5rem;
+  }
+
+  :global([data-studio][data-column]:not([data-bar])) .pill {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+
+  :global([data-studio][data-column]:not([data-bar])) .pill button {
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  :global([data-studio][data-column]:not([data-bar])) .pillMine {
+    display: none;
   }
 }
 
@@ -937,4 +952,9 @@
   overflow-wrap: normal;
   word-break: normal;
   hyphens: none;
+}
+
+/* A pill's "· this look on M" (Stack.tsx, MineWords): drawn, except where the pills are their narrowest. */
+.pillMine {
+  white-space: normal;
 }

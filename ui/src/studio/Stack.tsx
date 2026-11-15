@@ -584,6 +584,21 @@ function ResultCell({ place, onWhy, className, gc, band, onHover, shows, out, re
   );
 }
 
+/**
+ * MineWords: a pill's "N more · this look on M", its second half in a box of its own, which the narrowest pills (the
+ * settings column open under 1280 px) do not draw: the button's name and tip say it whole.
+ */
+function MineWords({ words }: { words: string }) {
+  const at = words.indexOf(' · ');
+  if (at < 0) return <>{words}</>;
+  return (
+    <>
+      {words.slice(0, at)}
+      <span className={styles.pillMine}>{words.slice(at)}</span>
+    </>
+  );
+}
+
 /** textWidth is how wide a text is drawn on one line in an element's font and letter spacing (a canvas's measure). */
 let pen: CanvasRenderingContext2D | null = null;
 function textWidth(t: string, cs: CSSStyleDeclaration): number {
@@ -610,6 +625,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   // The key wraps to a line of its own under the title when it does not fit beside it; Dimmers stays on the first line.
   const titleRef = useRef<HTMLElement>(null);
   const [wrapKey, setWrapKey] = useState(false);
+  // Whether the title's line fits whole saying its sentence, and saying the keys' line (the title's fit, below).
+  const [lineFits, setLineFits] = useState({ plain: true, keys: true });
   // The title line's sentence as it is now (published at the commit, below) and the title's fit, run again when it changes.
   const plainRef = useRef('');
   const fitRef = useRef<() => void>(() => {});
@@ -626,21 +643,20 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       const kids = key ? ([...key.children] as HTMLElement[]) : [];
       const width = (cs: HTMLElement[]) => cs.reduce((n, c) => n + c.offsetWidth, 0) + 16 * Math.max(0, cs.length - 1);
       // The line beside the title is one line, drawn whole or not at all (SC24: it goes before it wraps; the sweep: never
-      // cut to an ellipsis). Its room is kept for the longer of the two things it can say, its sentence and the keys' line
-      // (the keyboard on the place names), each measured in its font: the keyboard moving onto the names or off them
-      // changes the words at once, and moves nothing and uncovers nothing (the sweep's focus walk). Its sentence is drawn
-      // only from 1280 px with no column open; the keys' line everywhere.
+      // cut to an ellipsis). It says one of two things: its sentence (drawn only from 1280 px with no column open) or,
+      // with the keyboard on the place names, the keys' line. Its room is its sentence's; whether each of the two fits
+      // whole in the room it would have is worked out here, each measured in its font, and kept, so the render that
+      // changes its words draws it or not at once and nothing moves (the keyboard moves synchronously: the sweep's walk).
       const lineEl = el.querySelector<HTMLElement>('[data-stack-line]');
-      lineEl?.removeAttribute('data-out');
       const lineCs = lineEl ? getComputedStyle(lineEl) : null;
-      const said = [WORDS.namesKeys, ...(innerWidth >= 1280 && !columnNow.current ? [plainRef.current] : [])];
-      const whole = lineEl ? Math.ceil(Math.max(...said.map((t) => textWidth(t, lineCs!)))) + 2 : 0;
-      // The title's other parts as drawn: a wrapper drawn as its contents (Dimmers' reason) counts as its children; the
-      // line counts at its room whether it is drawn now or not.
+      const plainW = lineCs && innerWidth >= 1280 && !columnNow.current ? Math.ceil(textWidth(plainRef.current, lineCs)) + 2 : 0;
+      const keysW = lineCs ? Math.ceil(textWidth(WORDS.namesKeys, lineCs)) + 2 : 0;
+      // The title's other parts as drawn: a wrapper drawn as its contents (Dimmers' reason) counts as its children.
       const others = [...el.children]
         .flatMap((c) => (getComputedStyle(c).display === 'contents' ? [...c.children] : [c]))
         .filter((c) => c !== key && c !== lineEl && !c.hasAttribute('data-grow') && (c as HTMLElement).offsetParent !== null && getComputedStyle(c).display !== 'none');
-      const fixed = others.reduce((n, c) => n + (c as HTMLElement).offsetWidth, 0) + gap * others.length + (whole > 0 ? whole + gap : 0);
+      const rest = others.reduce((n, c) => n + (c as HTMLElement).offsetWidth, 0) + gap * others.length;
+      const fixed = rest + (plainW > 0 ? plainW + gap : 0);
       const style = getComputedStyle(el);
       const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       // Under 1280 px the stack's line is given up and the key stays beside the title, wrapping in its own column (FX2b-
@@ -657,11 +673,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           // pushed it past the stack's edge, under the column (WP9).
           const dims = [...el.querySelectorAll('button')].at(-1)?.getBoundingClientRect();
           const edge = el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight) - (dims ? dims.width + gap : 0);
-          // The line, where drawn, is whole before any mark: it goes only where it alone does not fit.
-          const lineFits = whole > 0 && (h2?.right ?? 0) + gap + whole <= edge - gap;
-          if (whole > 0 && !lineFits) lineEl?.setAttribute('data-out', '');
-          const lineR = lineFits ? (h2?.right ?? 0) + gap + whole : (h2?.right ?? 0);
-          let left = edge - Math.max(h2?.right ?? 0, lineR) - 2 * gap;
+          // The line (here only the keys' line: its sentence is the column's) is not drawn beside the marks (render: column).
+          let left = edge - (h2?.right ?? 0) - 2 * gap;
           for (const [i, k] of kids.entries()) {
             left -= k.offsetWidth + (i > 0 ? 16 : 0);
             if (left < 0) k.setAttribute('data-out', '');
@@ -675,7 +688,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       // key's widest mark too (the key wraps in its own column there).
       const wrap = innerWidth >= 1280 && width(kids) + fixed > room;
       const widest = Math.max(0, ...kids.map((k) => k.offsetWidth));
-      if (whole > 0 && fixed + (wrap || innerWidth >= 1280 ? 0 : widest + gap) > room) lineEl?.setAttribute('data-out', '');
+      // The room the line has beside the title, Dimmers and, on the same row, the key (its widest mark under 1280 px).
+      const keyBeside = wrap ? 0 : innerWidth >= 1280 ? width(kids) + gap : kids.length ? widest + gap : 0;
+      const lineRoom = room - rest - keyBeside - gap;
+      const next = { plain: plainW <= lineRoom, keys: keysW <= lineRoom };
+      setLineFits((f) => (f.plain === next.plain && f.keys === next.keys ? f : next));
       setWrapKey(wrap);
     };
     fit();
@@ -1189,7 +1206,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         <h2 id="stack-title" className={cx(text.d2, styles.heading)}>
           {title}
         </h2>
-        <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} data-stack-line data-shrinks data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined} title={line}>
+        <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} data-stack-line data-out={column || !(onNames ? lineFits.keys : lineFits.plain) ? '' : undefined} data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined} title={line}>
           {/* Its words in a box of their own, so the line, where it goes (data-out), clips them as a hidden label does. */}
           <span>{line}</span>
         </p>
@@ -1277,7 +1294,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           <div className={styles.pill}>
             {edges.after > 0 && (
               <Button tone="pill" size="sm" trail="right" label={edges.mine > 0 && chosenName ? WORDS.morePlacesMine(edges.after, chosenName, edges.mine) : WORDS.morePlaces(edges.after, 'after')} onPress={() => move('after')}>
-                {edges.mine > 0 && chosenName ? WORDS.moreMine(edges.after, edges.mine) : WORDS.moreN(edges.after)}
+                {edges.mine > 0 && chosenName ? <MineWords words={WORDS.moreMine(edges.after, edges.mine)} /> : WORDS.moreN(edges.after)}
               </Button>
             )}
           </div>
