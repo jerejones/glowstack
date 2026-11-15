@@ -161,7 +161,7 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
   const href = (i: number) => showPath(steps[i]?.show as string, i > 0 ? { in: formatTrail(steps.slice(0, i)) } : {});
   const shownOuter = tight ? -1 : steps.length - 1;
   // The current name is cut last: with the show around folded and the status gone, cut to what the bar holds, at
-  // least eight characters and "…" (its whole on hover and focus, as a title), never by an overflow.
+  // least three characters and "…" (its whole on hover and focus, as a title), never under the pair beside it.
   const currentRef = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState<number | null>(null);
   useLayoutEffect(() => setCut(null), [key, epoch]);
@@ -177,7 +177,9 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
     el.parentElement?.appendChild(probe);
     const chars = [...name];
     let n = chars.length - 1;
-    for (; n > 8; n--) {
+    // Down to three characters and "…" when the bar has no more room (FX4b review 1, S5: the pair beside it keeps its
+    // least width, and the trail gives way to it).
+    for (; n > 3; n--) {
       probe.textContent = chars.slice(0, n).join('').trimEnd() + '…';
       if (probe.offsetWidth <= room) break;
     }
@@ -908,6 +910,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                 reasonFor={contains}
                 title={false}
                 footLine={false}
+                filterLabel
                 onTry={(l) => add(l, timeNow(), rowDef)}
                 head={
                   // Its visible label on its own line, taking no height (FX4b, TB16): the chips set where a look is added.
@@ -941,7 +944,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                 )}
               </>
             )}
-            <Foot gate={gate} rootId={rootId} rootName={root?.name ?? names(rootId)} saved={root?.saved?.version ?? null} unsaved={root?.unsaved ?? false} inside={steps.length > 0} live={live} save={save} fresh={root?.source === 'new'} saveRef={saveKey} askName={askName} />
+            <Foot gate={gate} rootId={rootId} rootName={root?.name ?? names(rootId)} saved={root?.saved?.version ?? null} unsaved={root?.unsaved ?? false} inside={steps.length > 0} live={live} save={save} fresh={root?.source === 'new'} saveRef={saveKey} askName={askName} looksOpen={looksOpen} />
           </div>
         </aside>
       </div>

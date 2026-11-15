@@ -37,7 +37,7 @@ export function changesOf(before: readonly CueSpot[], after: readonly CueSpot[])
 export const SAID_WORDS = {
   added: (name: string, at: string, row: string) => `${name} added at ${at}, on ${row}.`,
   moved: (name: string, at: string, row: string) => `${name} moved to ${at}, on ${row}.`,
-  removed: (name: string) => `${name} taken out.`,
+  removed: (name: string, at: string, row: string) => `${name} taken out, from ${at} on ${row}.`,
   undone: 'Undone: ',
   redone: 'Redone: ',
   more: (n: number) => ` And ${n} more ${n === 1 ? 'change' : 'changes'}.`,
@@ -48,7 +48,7 @@ export function saidOf(changes: readonly Change[], by: 'key' | 'undo' | 'redo', 
   const first = changes[0];
   if (!first) return '';
   const at = clockText(first.cue.at, first.cue.at % 1 !== 0);
-  const what = first.kind === 'removed' ? w.removed(first.cue.name) : first.kind === 'added' ? w.added(first.cue.name, at, first.cue.row) : w.moved(first.cue.name, at, first.cue.row);
+  const what = first.kind === 'removed' ? w.removed(first.cue.name, at, first.cue.row) : first.kind === 'added' ? w.added(first.cue.name, at, first.cue.row) : w.moved(first.cue.name, at, first.cue.row);
   const lead = by === 'undo' ? w.undone : by === 'redo' ? w.redone : '';
   return lead + what + (changes.length > 1 ? w.more(changes.length - 1) : '');
 }

@@ -5971,7 +5971,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         const fr = f?.getBoundingClientRect();
         const body = f?.parentElement?.querySelector('[class*=scroll]') ?? document.querySelector('[data-panel=looks]');
         const br = body?.getBoundingClientRect();
-        const put = [...(f?.querySelectorAll('button') ?? [])].find((b) => /Put the show on the house/.test(b.textContent ?? ''));
+        const put = [...(f?.querySelectorAll('button') ?? [])].find((b) => /Put the show on the house/.test(b.getAttribute('aria-label') ?? b.textContent ?? ''));
         const buttons = [...(f?.querySelectorAll('button') ?? [])].map((b) => { const r = b.getBoundingClientRect(); return { words: b.textContent?.trim(), oneLine: r.height <= 56 }; });
         const placed = !!put || !!f?.querySelector('[data-put-why]') || !!f?.querySelector('[data-on-house]');
         const ok = !!panel && !!fr && placed && fr.top >= panel.top - 0.5 && fr.bottom <= panel.bottom + 0.5 && fr.bottom <= innerHeight + 0.5 && !put?.closest('[class*=scroll]') && !!br && br.height >= 96 && buttons.every((b) => b.oneLine);
@@ -6912,7 +6912,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       // is on: the status region names it and its place, the foot's line is there, a second press sends nothing, and
       // Take it off takes it off (the house's take-off), the line going with it.
       await within(page, 'the status region saying it went on', page.locator('[data-put-said]', { hasText: /^Put Lantern trial on the house, on / }).waitFor({ timeout: 0 }));
-      assert.match(await page.locator('[data-on-house] p').innerText(), /^Lantern trial is on the house, on .*These pictures are still the rehearsal\./, 'the foot\'s line, from the house');
+      // FX4b review 1, M1, M3: read once the house's measure of it has come; with looks under it, the statement is short
+      // and what it covers is said once beside it; with none, the long form.
+      await within(page, 'the house\'s measure of it', page.locator('[data-put-show][data-measured]').waitFor({ timeout: 0 }));
+      if (await page.locator('[data-put-show] [data-over]').count()) {
+        assert.match(await page.locator('[data-on-house] p').innerText(), /^Lantern trial is on the house, on [^.]+\.$/, 'the foot\'s line, from the house');
+        assert.match(await page.locator('[data-put-show] [data-over]').innerText(), /^It covers \d+ looks?\.$/, 'what it covers, once');
+      } else assert.match(await page.locator('[data-on-house] p').innerText(), /^Lantern trial is on the house, on .*These pictures are still the rehearsal\./, 'the foot\'s line, from the house');
       const putOn = page.getByRole('button', { name: 'Put the show on the house' });
       // FX4b, TB8: on the house as saved, the foot says so once, with Take it off on its line, and offers no second copy.
       assert.equal(await putOn.count(), 0, 'not offered for a second copy');
@@ -6980,8 +6986,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         const line = page.locator('[data-on-house]');
         await within(page, 'A: the line', line.waitFor({ timeout: 0 }));
         const said = await line.locator('p').innerText();
-        // With Save in the foot the statement is its short form (FX4b, TB8): still "different", never which.
-        assert.match(said, /^Lantern trial is on the house, on .*, in a different saved version\.$/, `the house newer, this screen's changes not saved: ${said}`);
+        // With Put on beside it the statement is its short form (FX4b, TB8; review 1, M1): still "different", never which.
+        assert.match(said, /^A different saved version is on\.$/, `the house newer, this screen's changes not saved: ${said}`);
         assert.ok(!/before|earlier|older|new one/.test(said), 'never which is older');
         // Review 1, M4: this is the foot's longest state (Save, the house's line with Take it off, Put on held with its
         // reason): the whole foot fits, the body keeps its room, at 1440 x 900 and 1024 x 768.
@@ -6992,7 +6998,10 @@ describe('the try-on', { concurrency: 16 }, () => {
         }
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.locator('[data-panel=show]').getByRole('button', { name: /^Throw away/ }).click();
-        await within(page, 'thrown away: the pictures the version saved now', page.locator('[data-on-house]', { hasText: /in a different saved version from the one saved now\. These pictures rehearse the version saved now\./ }).waitFor({ timeout: 0 }));
+        // Thrown away: Put on is offered beside the different version, and says it goes on top of it, which shows again
+        // when this one is taken off (FX4b review 1, M4).
+        // Its words as drawn (innerText): the count's tip, with the names, is not drawn until hovered or focused.
+        await within(page, 'thrown away: Put on beside the different version', page.waitForFunction(() => /^(Goes on top of it( and \d+ looks?)?; taking this one off shows it again|Over it( and \d+ looks?)?; taken off, it shows again)\.$/.test(document.querySelector('[data-put-show] [data-over]')?.innerText ?? ''), null, { timeout: 0 }));
         await line.getByRole('button', { name: 'Take it off' }).click();
         await within(page, 'taken off again', page.waitForFunction(layersNow(), base, { timeout: 0 }));
         await goto(page, `${gs.url}/v2/`);
@@ -7351,7 +7360,14 @@ describe('the try-on', { concurrency: 16 }, () => {
           // Read 3: a field's own message, whole in the body's visible box and above the foot.
           const said = [...panel.querySelectorAll('[data-typed-field] *')].find((e) => e.children.length === 0 && /It must end after it starts/.test(e.textContent ?? ''));
           const footText = panel.querySelector('[data-put-show]')?.innerText ?? '';
-          return { lines, bright: !!bright && isWhole(bright), looks: [...panel.querySelectorAll('[data-look]')].filter(isWhole).length, foot: foot && Math.round(foot.height), message: said ? isWhole(said) : null, onHouseSaid: (footText.match(/is on the house/g) ?? []).length };
+          // FX4b review 1, M1: every control of the foot whole inside the panel; whether a refusal is said; whether a
+          // different version is on with Put on beside it; the field of a message whole with it.
+          const pr = panel.getBoundingClientRect();
+          const controls = [...panel.querySelectorAll('[data-put-show] button')].filter((b) => b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return r.top >= pr.top - 0.5 && r.bottom <= pr.bottom + 0.5 && r.height >= 24; });
+          const refused = /Refused for this read\./.test(footText);
+          const differentOn = !!panel.querySelector('[data-put-show] [data-on-house]') && [...panel.querySelectorAll('[data-put-show] button')].some((b) => /Put the show on the house/.test(b.getAttribute('aria-label') ?? b.textContent ?? ''));
+          const endsLine = panel.querySelector('[data-line="Ends at"]');
+          return { lines, bright: !!bright && isWhole(bright), looks: [...panel.querySelectorAll('[data-look]')].filter(isWhole).length, foot: foot && Math.round(foot.height), message: said ? isWhole(said) && !!endsLine && isWhole(endsLine) : null, onHouseSaid: (footText.match(/(is on|\bOn) the house/g) ?? []).length, controls: controls.every(Boolean), refused, differentOn };
         });
         const unsaved = async () => !!(await view('almanac'))?.unsaved;
         // Every alert drawn outside the panel's foot, by its words (TB11: a failed save says so once, at Save).
@@ -7365,26 +7381,42 @@ describe('the try-on', { concurrency: 16 }, () => {
           await lastsField().press('Enter');
           await within(page, 'the length changed', changedFrom(v));
         };
-        const withLooks = async (rows) => {
+        const withLooks = async (rows, what) => {
           await page.getByRole('button', { name: 'Looks', exact: true }).click();
           await within(page, 'Looks open, its rows', page.locator('[data-panel=show] [data-look]').first().waitFor({ timeout: 0 }));
           const w = await whole();
-          rows.push(w.looks);
+          rows.push({ what, n: w.looks, refused: w.refused, controls: w.controls });
           await page.getByRole('button', { name: 'Settings', exact: true }).click();
           return w;
         };
-        // Looks whole: three at 1440 and one at 1024 (TB9), its title and its foot's sentence left out (FX2c's props).
-        for (const [w, h, minLines, minLooks] of [[1440, 900, 6, 3], [1024, 768, 3, 1]]) {
+        // The house's measure of the show's own look has come: what it covers is said or known to be nothing (M3).
+        const measuredOn = (what) => within(page, `${what}: the house's measure of it`, page.locator('[data-put-show][data-measured]').waitFor({ timeout: 0 }));
+        // FX4b review 1, M1: what holds at each size, measured with the house's coverage arrived. The cue's lines whole
+        // without a refusal and with one; the looks whole with Looks open without a refusal and with one; the foot's
+        // bound. At 100% text the text's own figures; at 130% what this build holds, said in the report.
+        const SIZES = [
+          { w: 1440, h: 900, t: 1, lines: 6, linesRefused: 5, looks: 3, looksRefused: 2, foot: 160 },
+          { w: 1440, h: 900, t: 1.3, lines: 3, linesRefused: 3, looks: 1, looksRefused: 0, foot: 190 },
+          { w: 1024, h: 768, t: 1, lines: 3, linesRefused: 3, looks: 0, looksRefused: 0, foot: 160 },
+          { w: 1024, h: 768, t: 1.3, lines: 3, linesRefused: 1, looks: 0, looksRefused: 0, foot: 210 },
+        ];
+        for (const { w, h, t, lines: minLines, linesRefused, looks: minLooks, looksRefused, foot: footBound } of SIZES) {
+          const textSize = () => page.evaluate((x) => { document.documentElement.style.fontSize = x === 1 ? '' : `${x * 100}%`; }, t);
           await page.setViewportSize({ width: w, height: h });
           await within(page, 'the window at its width', page.waitForFunction((width) => document.documentElement.clientWidth === width, w));
           await goto(page, `${gs.url}/v2/shows/:new`);
+          await textSize();
           await within(page, 'the new show drawn', page.locator('[data-timeline] [data-row]').first().waitFor({ timeout: 0 }));
           const fresh = await layout();
           await goto(page, `${gs.url}/v2/shows/almanac`);
+          await textSize();
           await within(page, 'almanac drawn', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
           const steps = [];
           const looksWhole = [];
-          const at = async (what, { cue = true } = {}) => steps.push({ what, layout: await layout(), cue, ...(await whole()), unsaved: await unsaved() });
+          const at = async (what, { cue = true } = {}) => {
+            if (cue) await chooseCue();
+            steps.push({ what, layout: await layout(), cue, ...(await whole()), unsaved: await unsaved() });
+          };
           await at('opened', { cue: false });
           // Read 5: each picture's drawn house (its ink: what is brighter than the frame's wash) against its picture's
           // box, read from a picture of the page. Recorded; the bound waits on the stage's fit (the report's ask to HS).
@@ -7416,14 +7448,14 @@ describe('the try-on', { concurrency: 16 }, () => {
           };
           await chooseCue();
           await at('a cue chosen');
-          await withLooks(looksWhole);
+          await withLooks(looksWhole, 'a cue chosen');
           await at('Looks opened and closed');
           await page.locator('[data-show-part=act]').first().click();
           await at('an act chosen', { cue: false });
           await chooseCue();
           await lengthen();
           await at('a field changed');
-          await withLooks(looksWhole);
+          await withLooks(looksWhole, 'a field changed');
           const ends = page.locator('[data-panel=show]').getByRole('textbox', { name: 'Ends at', exact: true });
           await ends.fill('0:00');
           await ends.press('Tab');
@@ -7449,21 +7481,52 @@ describe('the try-on', { concurrency: 16 }, () => {
           // FX4b, TB11: said once, at Save; no other alert on the page.
           assert.deepEqual(await otherAlerts(), [], `${w}: a save refused, said at Save and nowhere else`);
           await at('a save refused');
-          await withLooks(looksWhole);
+          await withLooks(looksWhole, 'a save refused');
           await page.locator('[data-save] button').first().click();
           await within(page, 'saved', page.waitForFunction(() => !window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.unsaved, null, { timeout: 0 }));
           await at('saved');
-          // FX4b, TB14: before the press, what Put on will go over, from the house (the busy house has looks on).
-          if (w === 1440) assert.match(await page.locator('[data-put-show] [data-put-covers]').innerText(), /^Goes on top, over .+\.$/, 'what Put on will cover, said before the press');
+          // FX4b, TB14; review 1, M1: before the press, what Put on goes on top of, from the house (the busy house has
+          // looks on), as a count whose names are a tip away.
+          assert.match(await page.locator('[data-put-show] [data-over]').innerText(), /^Goes on top of \d+ looks?\.$/, `${w}: what Put on goes on top of, said before the press`);
+          await withLooks(looksWhole, 'saved');
           await page.getByRole('button', { name: 'Put the show on the house' }).click();
           await within(page, 'on the house', page.locator('[data-on-house]').waitFor({ timeout: 0 }));
+          await measuredOn('put on');
           await at('put on');
-          await withLooks(looksWhole);
-          await page.locator('[data-on-house]').getByRole('button', { name: 'Take it off' }).click();
-          await within(page, 'taken off', page.locator('[data-on-house]').waitFor({ state: 'detached', timeout: 0 }));
+          await withLooks(looksWhole, 'put on');
+          // On the house, changes waiting; then a save refused while it is on (M1's table).
+          await lengthen();
+          await at('on the house, changes waiting');
+          await withLooks(looksWhole, 'on the house, changes waiting');
+          await commandAnswer(page, 'show.save', { refuse: { code: 'bad_request', text: 'Refused for this read.' } });
+          await page.locator('[data-save] button').first().click();
+          await within(page, 'the save refused while on the house, said', page.locator('[data-put-show]', { hasText: 'Refused for this read.' }).waitFor({ timeout: 0 }));
+          await at('a save refused while on the house');
+          await withLooks(looksWhole, 'a save refused while on the house');
+          // Saved now: a newer saved version, the older one on the house (M4: Put on goes on top of it).
+          await page.locator('[data-save] button').first().click();
+          await within(page, 'saved, the older version on', page.waitForFunction(() => !window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.unsaved, null, { timeout: 0 }));
+          await within(page, 'Put on beside the different version', page.getByRole('button', { name: 'Put the show on the house' }).waitFor({ timeout: 0 }));
+          await at('saved, a different version on');
+          assert.match(await page.locator('[data-put-show] [data-over]').innerText(), /^(Goes on top of it and \d+ looks?; taking this one off shows it again|Over it and \d+ looks?; taken off, it shows again)\.$/, `${w}: Put on says it goes on top of the version on, and that it shows again`);
+          await withLooks(looksWhole, 'saved, a different version on');
+          await commandAnswer(page, 'show.put_on', { refuse: { code: 'bad_request', text: 'Refused for this read.' } });
+          await page.getByRole('button', { name: 'Put the show on the house' }).click();
+          await within(page, 'Put on refused, said', page.locator('[data-put-show] [data-put-refused]').waitFor({ timeout: 0 }));
+          await at('Put on refused, a different version on');
+          await withLooks(looksWhole, 'Put on refused, a different version on');
+          // Put on, then both versions taken off.
+          await page.getByRole('button', { name: 'Put the show on the house' }).click();
+          await within(page, 'the new version on', page.getByRole('button', { name: 'Put the show on the house' }).waitFor({ state: 'detached', timeout: 0 }));
+          while (await page.locator('[data-on-house]').count()) {
+            // The count before the press: read after it, the house may already have answered.
+            const before = await page.evaluate(() => window.glowstack.looksOn().length);
+            await page.locator('[data-on-house]').getByRole('button', { name: 'Take it off' }).click();
+            await within(page, 'one version taken off', page.waitForFunction((n) => (window.glowstack.looksOn() ?? []).length < n, before, { timeout: 0 }));
+          }
           await at('taken off');
           // FX4b, TB11: a save that is never answered is said once too, at Save; Save again saves.
-          if (w === 1440) {
+          if (w === 1440 && t === 1) {
             await lengthen();
             await commandAnswer(page, 'show.save', { unsent: true });
             await page.locator('[data-save] button').first().click();
@@ -7475,22 +7538,33 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.keyboard.press('Escape');
           await page.keyboard.press('Escape');
           await at('nothing chosen', { cue: false });
-          const size = `${w}×${h}`;
+          const size = `${w}×${h} at ${Math.round(t * 100)}%`;
           const first = steps[0].layout;
-          console.log(`FX4b reads 1, 2, 4 at ${size} [state, lines whole, Brightness whole, foot px]: ${JSON.stringify(steps.map((s) => [s.what, s.lines, s.bright, s.foot]))}; looks whole ${JSON.stringify(looksWhole)}`);
+          console.log(`FX4b reads 1, 2, 4 at ${size} [state, lines whole, Brightness whole, foot px]: ${JSON.stringify(steps.map((s) => [s.what, s.lines, s.bright, s.foot]))}; looks whole ${JSON.stringify(looksWhole.map((l) => [l.what, l.n]))}`);
           for (const s of steps) assert.equal(s.layout, first, `${size}, ${s.what}: the frame's box, the toolbar's top and the first row's top as when opened`);
           assert.equal(fresh, first, `${size}: the frame, the toolbar and the first row on a new show as on the show with the most lanes`);
           for (const s of steps.filter((x) => x.cue)) {
-            assert.ok(s.lines >= minLines, `${size}, ${s.what}: ${s.lines} of the cue's six lines whole (at least ${minLines}; the foot ${s.foot} px)`);
-            if (w === 1440 && !s.unsaved) assert.ok(s.bright, `${size}, ${s.what}: nothing waiting to be saved, Brightness whole too`);
+            // A field's own message holds a line as a refusal's words do: the same figure (review 1, M1: what holds).
+            const want = s.refused || s.message !== null ? linesRefused : minLines;
+            assert.ok(s.lines >= want, `${size}, ${s.what}: ${s.lines} of the cue's six lines whole (at least ${want}; the foot ${s.foot} px)`);
+            // TB1: nothing waiting to be saved, Brightness too, at 1440 at 100% (not where a different version is on with
+            // Put on beside it: the report says it gives there).
+            if (w === 1440 && t === 1 && !s.unsaved && !s.differentOn) assert.ok(s.bright, `${size}, ${s.what}: nothing waiting to be saved, Brightness whole too`);
           }
-          // Read 3: the message whole, clear of the foot, in the state that shows it.
-          assert.equal(steps.find((x) => x.what === 'an end before its start').message, true, `${size}: the end-before-start message whole in the body, above the foot`);
-          // Read 4: the foot within its bound at 1440 (FX4b, TB8), and the statement said once while on the house.
-          if (w === 1440) for (const s of steps) assert.ok(s.foot <= 130, `${size}, ${s.what}: the foot ${s.foot} px, within 130`);
+          // M1: Save, Put on and Take it off whole and pressable in every state; the foot within its bound.
+          for (const s of steps) assert.ok(s.controls, `${size}, ${s.what}: every control of the foot whole in the panel`);
+          for (const s of steps) assert.ok(s.foot <= footBound, `${size}, ${s.what}: the foot ${s.foot} px, within ${footBound}`);
+          for (const l of looksWhole) assert.ok(l.controls, `${size}, Looks, ${l.what}: every control of the foot whole`);
+          // Read 3: the message and its field whole, clear of the foot, in the state that shows it (the body scrolls to it).
+          assert.equal(steps.find((x) => x.what === 'an end before its start').message, true, `${size}: the end-before-start field and its message whole in the body, above the foot`);
+          // Read 4: on the house, said once in the foot.
           assert.equal(steps.find((x) => x.what === 'put on').onHouseSaid, 1, `${size}: on the house, said once in the foot`);
-          for (const n of looksWhole) assert.ok(n >= minLooks, `${size}: ${n} looks whole with Looks open (at least ${minLooks}): ${JSON.stringify(looksWhole)}`);
+          for (const l of looksWhole) {
+            const want = l.refused ? looksRefused : minLooks;
+            assert.ok(l.n >= want, `${size}, Looks, ${l.what}: ${l.n} looks whole (at least ${want}): ${JSON.stringify(looksWhole)}`);
+          }
         }
+        await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
         await page.setViewportSize({ width: 1440, height: 900 });
       }
       // FX4b, TB3: Undo and Redo can be read. With a show's name of forty characters renamed and the rename undone, both
@@ -7499,19 +7573,23 @@ describe('the try-on', { concurrency: 16 }, () => {
       {
         const long = 'The lanterns along the far orchard fence';
         const labels = () => page.evaluate(() => [...document.querySelectorAll('[data-undo-words]')].map((e) => ({ text: e.textContent, whole: e.scrollWidth <= e.clientWidth + 0.5 })));
-        for (const [w, h] of [[1440, 900], [1024, 768]]) {
+        // FX4b review 1, S5: at 1024 x 768 at 130% text too, and the pair against its neighbor, the trail.
+        for (const [w, h, t] of [[1440, 900, 1], [1024, 768, 1], [1024, 768, 1.3]]) {
+          const textSize = () => page.evaluate((x) => { document.documentElement.style.fontSize = x === 1 ? '' : `${x * 100}%`; }, t);
           await page.setViewportSize({ width: w, height: h });
           await goto(page, `${gs.url}/v2/shows/:new`);
+          await textSize();
           await within(page, 'a new show', page.locator('[data-undo-words]').first().waitFor({ timeout: 0 }));
           assert.deepEqual(await labels(), [{ text: 'Nothing to undo', whole: true }], `${w}: "Nothing to undo", whole`);
           await goto(page, `${gs.url}/v2/shows/almanac`);
+          await textSize();
           await within(page, 'almanac', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
           const name = page.locator('[data-panel=show]').getByRole('textbox', { name: 'Name', exact: true });
           await within(page, 'the show\'s panel', name.waitFor({ timeout: 0 }));
           // FX4b, TB12: the show's panel says how long the show is and what decides it (the words: cue.test.ts).
           if (w === 1440) assert.match(await page.locator('[data-panel=show] [data-length-line]').innerText(), /^\d+:\d\d(\.\d)? long: (it ends when its last cue, .+, ends\.|its own length)/, 'the length, and what decides it');
           let v = await versions();
-          await name.fill(w === 1440 ? long : `${long}.`);
+          await name.fill(w === 1440 ? long : t === 1 ? `${long}.` : `${long}!`);
           await name.press('Enter');
           await within(page, 'renamed', changedFrom(v));
           v = await versions();
@@ -7529,8 +7607,17 @@ describe('the try-on', { concurrency: 16 }, () => {
             assert.match(got[i].text, verb, `${w}: ${got[i].text} begins with its verb`);
           }
           assert.match(got[1].text, / renamed /, `${w}: Redo's action kept: ${got[1].text}`);
-          console.log(`FX4b TB3 at ${w}: ${JSON.stringify(got.map((x) => x.text))}`);
+          // S5: the trail is never drawn under the pair: its visible part ends before the pair begins.
+          const apart = await page.evaluate(() => {
+            const trail = document.querySelector('header nav')?.getBoundingClientRect();
+            const pair = document.querySelector('[data-editor-undo]')?.getBoundingClientRect();
+            const ones = [...document.querySelectorAll('[data-undo-one]')].map((e) => e.getBoundingClientRect().left);
+            return { trailRight: trail && Math.round(trail.right), pairLeft: ones.length ? Math.round(Math.min(...ones)) : pair && Math.round(pair.left) };
+          });
+          assert.ok(apart.trailRight <= apart.pairLeft + 0.5, `${w} at ${t * 100}%: the trail clear of Undo and Redo: ${JSON.stringify(apart)}`);
+          console.log(`FX4b TB3 at ${w} at ${t * 100}%: ${JSON.stringify(got.map((x) => x.text))}`);
         }
+        await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
         await page.setViewportSize({ width: 1440, height: 900 });
       }
       // FX4b, TB5: one press on Save saves. A new show with a cue; its name typed and the keyboard left in the field;
@@ -7622,15 +7709,28 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'said after the held key', page.waitForFunction((n) => window.__said > n, before, { timeout: 0 }));
         assert.equal(await page.evaluate((n) => window.__said - n, before), 1, 'a held key: said once');
         assert.match(await said(), / moved to /, 'and says the move');
+        // FX4b review 1, S4: what it says is where the cue is once its steps have arrived.
+        {
+          const key = await cue.getAttribute('data-cue');
+          const m = /moved to (\d+):(\d\d(?:\.\d)?), on /.exec(await said());
+          const told = m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+          await within(page, 'the cue where it was said to be', page.waitForFunction(([k, t]) => Math.abs((window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.cues.find((c) => c.key === k)?.at ?? -1) - t) < 0.05, [key, told], { timeout: 0 }));
+        }
         v = await versions();
         await cue.focus();
         await page.keyboard.press('Delete');
         await within(page, 'taken out', changedFrom(v));
-        await saysNow(/ taken out\.$/, 'said: taken out');
+        // S4: a removal says the cue, its start and its row.
+        await saysNow(/ taken out, from \d+:\d\d(\.\d)? on .+\.$/, 'said: taken out, its start and row');
         v = await versions();
         await page.keyboard.press('Control+z');
         await within(page, 'put back', changedFrom(v));
         await saysNow(/^Undone: .+ added at \d+:\d\d(\.\d)?, on .+\.$/, 'said: put back by Undo');
+        // S4: and taken out again by Redo, said so.
+        v = await versions();
+        await page.keyboard.press('Control+Shift+z');
+        await within(page, 'taken out again', changedFrom(v));
+        await saysNow(/^Redone: .+ taken out, from \d+:\d\d(\.\d)? on .+\.$/, 'said: taken out again by Redo');
         await page.getByRole('button', { name: 'Looks', exact: true }).click();
         await within(page, 'Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
         v = await versions();
@@ -7714,6 +7814,18 @@ describe('the try-on', { concurrency: 16 }, () => {
           await within(page, 'a cue', changedFrom(v0));
         }
         assert.equal((await view(':new')).name, 'New show', 'never named');
+        // FX4b review 1, S2: the keyboard in Name, nothing typed, Ctrl S: asked, nothing saved (decided after the
+        // field's commit, not by whether a field was in use).
+        from = sent.length;
+        await page.locator('[data-panel=show]').getByRole('textbox', { name: 'Name', exact: true }).focus();
+        await page.keyboard.press('Control+s');
+        await within(page, 'Ctrl S in an unchanged Name: asked to name it', page.locator('[data-name-says]', { hasText: /^Give it a name, then press Save again\./ }).waitFor({ timeout: 0 }));
+        assert.deepEqual(names(from).filter((n) => n === 'show.save'), [], 'Ctrl S in an unchanged Name saves nothing');
+        // Opened again, asked afresh: the first press on Save.
+        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await within(page, 'the new show again', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
         from = sent.length;
         await page.locator('[data-save] button').first().click();
         await within(page, 'asked to name it', page.locator('[data-name-says]', { hasText: /^Give it a name, then press Save again\./ }).waitFor({ timeout: 0 }));

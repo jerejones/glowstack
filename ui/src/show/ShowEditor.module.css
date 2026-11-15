@@ -285,6 +285,10 @@
   align-items: center;
   gap: var(--space-6);
   min-width: 0;
+  /* Never drawn under the editor's Undo and Redo (FX4b review 1, S5): what the cut cannot fit is clipped at the trail's
+     own edge, its focus rings kept. */
+  overflow: clip;
+  overflow-clip-margin: 4px;
 }
 
 .crumb {

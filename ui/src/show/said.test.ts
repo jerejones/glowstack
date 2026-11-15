@@ -16,10 +16,10 @@ test('a change to the timeline made from the keyboard is said: the cue, its star
     ['moved to another row', [a, b], [{ ...a, row: 'Shed' }, b], 'key', W.moved('Owl flock', '1:05', 'Shed')],
     ['a tenth', [a], [{ ...a, at: 65.1 }], 'key', W.moved('Owl flock', '1:05.1', 'Porch')],
     ['a cue added', [a], [a, b], 'key', W.added('Moths', '0:10', 'Shed')],
-    ['a cue taken out', [a, b], [a], 'key', W.removed('Moths')],
+    ['a cue taken out', [a, b], [a], 'key', W.removed('Moths', '0:10', 'Shed')],
     ['put back by Undo', [a], [a, b], 'undo', W.undone + W.added('Moths', '0:10', 'Shed')],
     ['moved back by Redo', [a], [{ ...a, at: 60 }], 'redo', W.redone + W.moved('Owl flock', '1:00', 'Porch')],
-    ['two at once: the first, and how many more', [a, b], [], 'undo', W.undone + W.removed('Owl flock') + W.more(1)],
+    ['two at once: the first, and how many more', [a, b], [], 'undo', W.undone + W.removed('Owl flock', '1:05', 'Porch') + W.more(1)],
     ['nothing changed: nothing said', [a, b], [a, b], 'key', ''],
   ] as const) assert.equal(saidOf(changesOf(before, after), by), want, name);
 });

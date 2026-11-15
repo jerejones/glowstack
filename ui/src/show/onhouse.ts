@@ -65,17 +65,24 @@ export const ON_HOUSE_WORDS = {
   already: (name: string) => `${name} is on the house as saved. Take it off first to put it on again.`,
   putting: 'Putting it on…',
   put: (name: string, place: string) => `Put ${name} on the house, on ${place}.`,
-  // FX4b, TB8: the statement when it shares the foot (changes waiting, a refusal), each at most two lines.
+  // FX4b, TB8: the statement when it shares the foot (changes waiting, a refusal) or the foot is compact.
   onShort: (name: string, place: string) => `${name} is on the house, on ${place}.`,
+  onCompact: (place: string) => `On the house, on ${place}.`,
   onWaiting: (name: string, place: string) => `${name} is on the house, on ${place}. Save to put these changes on.`,
+  onWaitingCompact: (place: string) => `On the house, on ${place}. Save to put these changes on.`,
   differentShort: (name: string, place: string) => `${name} is on the house, on ${place}, in a different saved version.`,
+  differentCompact: (_place: string) => 'A different saved version is on.',
   putAfterSave: 'Put the show on the house once it is saved.',
-  // FX4b, TB14: what the show covers on the house, from the house as published (the studio's word: "covered").
-  covers: (names: string) => ` It covers ${names}.`,
-  // Before the press: it goes on top, over what is there (the studio's try-on: "on top of everything and cover it").
-  willCover: (top: string, more: number) => `Goes on top, over ${top}${more ? ` and ${more} more` : ''}.`,
-  /** Two named, then how many more: the statement stays within the foot's bound. */
-  andMore: (two: readonly string[], more: number) => `${two.join(', ')} and ${more} more ${more === 1 ? 'look' : 'looks'}`,
+  // FX4b review 1, M1, M4: the looks under the show, said once, as a count whose names are a tip away. {n} is the count.
+  covers: 'It covers {n}.',
+  willCover: 'Goes on top of {n}.',
+  // Its own different version on the house: the new one goes on top of it, and taken off shows it again (M4).
+  overOwn: 'Goes on top of it; taking this one off shows it again.',
+  overOwnAnd: 'Goes on top of it and {n}; taking this one off shows it again.',
+  // Compact: the same, in fewer words.
+  overOwnCompact: 'Over it; taken off, it shows again.',
+  overOwnAndCompact: 'Over it and {n}; taken off, it shows again.',
+  count: (n: number) => `${n} ${n === 1 ? 'look' : 'looks'}`,
 };
 
 export function footWords({ show, name, saved, gate, looks, pending, unsaved = false }: FootWordsOf, w = ON_HOUSE_WORDS): FootWords {
@@ -109,6 +116,8 @@ export interface FootOf extends Omit<FootWordsOf, 'gate'> {
   under?: readonly { id: string; name: string }[] | null;
   /** The editor is inside a show inside a show: Put on puts on the one opened. */
   inside: boolean;
+  /** The foot's short form: Looks open, a window under 1280 px, or text larger than 100% (M1: the bound per size). */
+  compact?: boolean;
 }
 
 /** What the foot holds (FX4b, TB8): each thing once, from the house as published. */
@@ -121,8 +130,12 @@ export interface Foot {
   /** Put on: the warm button, or one quiet line saying why it waits, in its place; null when it is not offered. */
   put: { kind: 'button'; busy: boolean } | { kind: 'why'; text: string } | null;
   putSaid: string | null;
-  /** Before the press, what Put on will go over, one quiet line under it; null when nothing (FX4b, TB14). */
-  putCovers: string | null;
+  /**
+   * The looks under the show, said once (FX4b review 1, M1, M4): after the press what it covers (the house's hidden_by),
+   * before it what Put on will go over (House.under_put_on), its own different version first. The text holds {n}, where
+   * the count is drawn, its names a tip away; null when there is nothing to say or no room for it.
+   */
+  over: { text: string; names: readonly string[] } | null;
   /** The line naming the show Put on puts on, inside a show inside a show (only beside the button). */
   putsOnRoot: boolean;
 }
@@ -139,18 +152,12 @@ export function footOf(f: FootOf, w = ON_HOUSE_WORDS): Foot {
   const words = footWords({ ...f, gate: f.live ?? f.gate?.text ?? null }, w);
   const mine = f.looks.filter((l) => l.pattern === f.show && l.show_version);
   const same = f.saved ? mine.some((l) => l.show_version === f.saved) : false;
-  const place = words.takeOff ? (f.looks.find((l) => l.id === words.takeOff)?.place.name ?? '') : '';
-  const crowded = f.save !== null || f.saveSaid !== null || f.putSaid !== null;
+  const on = words.takeOff;
+  const place = on ? (f.looks.find((l) => l.id === on)?.place.name ?? '') : '';
+  const refused = f.saveSaid !== null || f.putSaid !== null;
+  // Short: compact, or anything else in the foot beside the statement (Save, a refusal).
+  const short = !!f.compact || f.save !== null || refused;
   const waitsForSave = f.live === null && f.gate !== null && SAVE_FIRST.has(f.gate.kind) && f.save !== null;
-  let statement: Foot['statement'] = null;
-  if (words.takeOff) {
-    const on = words.takeOff;
-    // The looks the house says this one hides (hidden_by), said when the statement has the foot to itself.
-    const under = f.looks.filter((l) => l.id !== on && (l.hidden_by ?? []).some((h) => h.id === on)).map((l) => l.name ?? '').filter(Boolean);
-    const covers = !crowded && under.length ? w.covers(under.length > 2 ? w.andMore(under.slice(0, 2), under.length - 2) : joinAnd(under)) : '';
-    const text = (same ? (waitsForSave ? w.onWaiting(f.name, place) : crowded ? w.onShort(f.name, place) : w.on(f.name, place, f.unsaved)) : crowded ? w.differentShort(f.name, place) : w.different(f.name, place, f.unsaved)) + covers;
-    statement = { text, takeOff: on };
-  }
   let put: Foot['put'];
   if (words.busy) put = { kind: 'button', busy: true };
   else if (f.live !== null) put = { kind: 'why', text: f.live };
@@ -158,15 +165,36 @@ export function footOf(f: FootOf, w = ON_HOUSE_WORDS): Foot {
   else if (f.gate === null) put = { kind: 'button', busy: false };
   else if (waitsForSave) put = same ? null : { kind: 'why', text: w.putAfterSave };
   else put = { kind: 'why', text: f.gate.text };
-  // Before the press, what it will go over: the house's own list, the show's own look left out (it is never under itself).
-  const mineIds = new Set(mine.map((l) => l.id));
-  const over = (f.under ?? []).filter((l) => !mineIds.has(l.id)).map((l) => l.name);
-  // One line: the top one named, then how many more (the foot keeps TB1's lines and Brightness whole).
-  const putCovers = put?.kind === 'button' && !put.busy && !f.putSaid && over.length ? w.willCover(over[0] as string, over.length - 1) : null;
-  return { save: f.save, saveSaid: f.saveSaid, statement, put, putSaid: f.putSaid, putsOnRoot: f.inside && put?.kind === 'button', putCovers };
-}
-
-/** joinAnd joins names as a sentence does: "A", "A and B", "A, B and C". */
-function joinAnd(names: readonly string[]): string {
-  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  // The looks under it, said once; a refusal's words take the place of this sentence (M1).
+  let over: Foot['over'] = null;
+  if (!refused && !words.busy) {
+    const mineIds = new Set(mine.map((l) => l.id));
+    if (put?.kind === 'button') {
+      // Before the press: what Put on goes on top of, its own different version said first (M4). Its own comes from
+      // the looks on the house, not from under_put_on, which leaves out a look with no lights (an unwired place).
+      const others = (f.under ?? []).filter((l) => !mineIds.has(l.id)).map((l) => l.name);
+      const own = mine.length > 0;
+      if (own) over = others.length ? { text: f.compact ? w.overOwnAndCompact : w.overOwnAnd, names: others } : { text: f.compact ? w.overOwnCompact : w.overOwn, names: [] };
+      else if (others.length) over = { text: w.willCover, names: others };
+    } else if (same && on && put === null && !waitsForSave) {
+      // On as saved: what it covers, from the house's own measure (each look's hidden_by).
+      const under = f.looks.filter((l) => l.id !== on && (l.hidden_by ?? []).some((h) => h.id === on)).map((l) => l.name ?? '').filter(Boolean);
+      if (under.length) over = { text: w.covers, names: under };
+    }
+  }
+  // What is on, once: its long form only when it is alone in the foot (no Save, no refusal, nothing under it said,
+  // not compact); short beside anything else; a different version, with Put on beside it, always short (M1).
+  let statement: Foot['statement'] = null;
+  if (on) {
+    const alone = !short && over === null;
+    const text = same
+      ? waitsForSave && f.saveSaid === null
+        ? f.compact ? w.onWaitingCompact(place) : w.onWaiting(f.name, place)
+        : waitsForSave
+        ? f.compact ? w.onCompact(place) : w.onShort(f.name, place)
+        : f.compact ? w.onCompact(place) : alone ? w.on(f.name, place, f.unsaved) : w.onShort(f.name, place)
+      : w.differentCompact(place);
+    statement = { text, takeOff: on };
+  }
+  return { save: f.save, saveSaid: f.saveSaid, statement, put, putSaid: f.putSaid, putsOnRoot: f.inside && put?.kind === 'button', over };
 }

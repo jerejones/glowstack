@@ -60,6 +60,7 @@ export const SHOW_WORDS = {
   emptyKeys: 'Or open Looks, choose a row, and press Enter on a look.',
   noCues: 'It has no cues yet.',
   putOn: 'Put the show on the house',
+  putOnShort: 'Put it on',
   putsOn: (name: string) => `Puts on ${name}, the show you opened.`,
   /** Beside the line that says the opened show is on the house (FX4, T20). */
   takeItOff: 'Take it off',

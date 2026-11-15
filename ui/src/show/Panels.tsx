@@ -194,6 +194,22 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
   );
   const shownState: FieldState = state === 'idle' && typed !== null ? 'typing' : state === 'refused' && typed === null ? 'idle' : state;
   const sayId = useId();
+  // A field's own message is in view when the field is (FX4b, TB7; review 1, M1): said, the body scrolls to show the
+  // field and its whole message, never past the field's own top, and again while it is said whenever the body's room
+  // changes (the foot growing as Save comes, a larger text).
+  useLayoutEffect(() => {
+    if (!said) return undefined;
+    const line = box.current?.closest<HTMLElement>('[data-line]') ?? box.current;
+    if (!line) return undefined;
+    const show = () => line.scrollIntoView({ block: 'nearest' });
+    show();
+    let body: HTMLElement | null = line.parentElement;
+    while (body && !/(auto|scroll)/.test(getComputedStyle(body).overflowY)) body = body.parentElement;
+    if (!body) return undefined;
+    const ro = new ResizeObserver(show);
+    ro.observe(body);
+    return () => ro.disconnect();
+  }, [said]);
   const says = shownState === 'typing' ? W.typingNotApplied : shownState === 'waiting' ? W.applying : null;
   return (
     <span
@@ -371,16 +387,26 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onB
   return (
     <>
       <div className={styles.head}>
-        <span className={styles.back}>
-          <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
-            {W.backToShow}
-          </Button>
-        </span>
-        <p className={cx(text.cap, styles.eyebrow, styles.eyebrowLine)}>{act ? W.cueIn(act) : W.cue}</p>
-        <h2 className={cx(text.d2, styles.title)} data-panel-title>
-          {cue.name}
-          {cue.is_show && <span className={cx(text.m, styles.aShow)}> {W.aShow}</span>}
-        </h2>
+        <div className={styles.eyebrowLine}>
+          <p className={cx(text.cap, styles.eyebrow)}>{act ? W.cueIn(act) : W.cue}</p>
+          <span className={styles.backNarrow}>
+            <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
+              {W.backToShow}
+            </Button>
+          </span>
+        </div>
+        {/* The title, and the way back to the show's panel at its end, on the title's own line (FX4b review 1, M1). */}
+        <div className={styles.titleLine}>
+          <h2 className={cx(text.d2, styles.title)} data-panel-title>
+            {cue.name}
+            {cue.is_show && <span className={cx(text.m, styles.aShow)}> {W.aShow}</span>}
+          </h2>
+          <span className={cx(styles.back, styles.backWide)}>
+            <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
+              {W.backToShow}
+            </Button>
+          </span>
+        </div>
       </div>
       <div className={styles.scroll}>
         <Line name={W.where} id={whereId}>
@@ -469,15 +495,25 @@ export function ActPanel({ draft, act, reason, onRemoved, onBack }: { draft: Sho
   return (
     <>
       <div className={styles.head}>
-        <span className={styles.back}>
-          <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
-            {W.backToShow}
-          </Button>
-        </span>
-        <p className={cx(text.cap, styles.eyebrow, styles.eyebrowLine)}>{W.actTitle}</p>
-        <h2 className={cx(text.d2, styles.title)} data-panel-title>
-          {act.name}
-        </h2>
+        <div className={styles.eyebrowLine}>
+          <p className={cx(text.cap, styles.eyebrow)}>{W.actTitle}</p>
+          <span className={styles.backNarrow}>
+            <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
+              {W.backToShow}
+            </Button>
+          </span>
+        </div>
+        {/* The title, and the way back to the show's panel at its end, on the title's own line (FX4b review 1, M1). */}
+        <div className={styles.titleLine}>
+          <h2 className={cx(text.d2, styles.title)} data-panel-title>
+            {act.name}
+          </h2>
+          <span className={cx(styles.back, styles.backWide)}>
+            <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
+              {W.backToShow}
+            </Button>
+          </span>
+        </div>
       </div>
       <div className={styles.scroll}>
         <Line name={W.actName}>
@@ -693,7 +729,7 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null, leng
  * why: which shows to save first. A refusal that comes anyway (changed,
  * unsaved, not_found) is said under it.
  */
-export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, live, save, fresh, saveRef, askName }: {
+export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, live, save, fresh, saveRef, askName, looksOpen = false }: {
   gate: PutOnGate;
   rootId: string;
   rootName: string;
@@ -709,7 +745,24 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
   saveRef: RefObject<(() => void) | null>;
   /** Before the first save of a show never named: asks for a name, once, and says whether it did (FX4b, TB20). */
   askName?: () => boolean;
+  /** Looks is open in the panel: the foot takes its short form, so the list keeps its room (FX4b review 1, M1). */
+  looksOpen?: boolean;
 }) {
+  // The foot's short form (M1: a bound per size): Looks open, a window under 1280 px, or text larger than 100%. Read
+  // after layout, and again when the foot's own size changes (a change of text size changes it) or the window's.
+  const footEl = useRef<HTMLDivElement>(null);
+  const [tight, setTight] = useState(false);
+  useLayoutEffect(() => {
+    const read = () => setTight(window.innerWidth < 1280 || parseFloat(getComputedStyle(document.documentElement).fontSize) > 16.5);
+    read();
+    const ro = new ResizeObserver(read);
+    if (footEl.current) ro.observe(footEl.current);
+    window.addEventListener('resize', read);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', read);
+    };
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A press answered done: said in the status region, with the place the house shows, while it is on.
@@ -738,8 +791,11 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
     putSaid: error,
     inside,
     under: house?.under_put_on ?? [],
+    compact: looksOpen || tight,
   });
-  const onPlace = (house?.looks ?? []).find((l) => l.id === foot.statement?.takeOff)?.place.name ?? null;
+  const onLook = (house?.looks ?? []).find((l) => l.id === foot.statement?.takeOff) ?? null;
+  const onPlace = onLook?.place.name ?? null;
+  const measured = onLook !== null && onLook.showing !== 'unknown';
   useEffect(() => {
     if (!foot.statement) setPut(false);
   }, [foot.statement]);
@@ -758,11 +814,8 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
     // Save took the keyboard from.
     const inField = document.activeElement?.closest('[data-typed-field]');
     const first = (inField ? typedCommits.get(inField) : undefined) ?? carrying;
-    // A show never named is asked for a name, once, before its first save; a name being typed is that name (TB20).
-    if (!first && askName?.()) {
-      setSaving(false);
-      return;
-    }
+    // What the Name field holds at the press (a name being typed is that name), for the ask below (TB20; review 1, S2).
+    const typedName = document.querySelector<HTMLInputElement>('[data-panel=show] [data-name-field] input')?.value.trim();
     noteLeftForSave(null);
     // The typed value first: applied and arrived, or the field says why and nothing is saved.
     const ready = first ? first().then((ok) => (ok ? editsSettled().then(() => true) : false)) : Promise.resolve(true);
@@ -771,13 +824,20 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
         setSaving(false);
         return;
       }
+      // Decided after the field's value is applied, not by whether a field was in use: a show still under the
+      // placeholder (its Name unchanged, or not typed in) is asked for a name, once, and nothing is saved (S2).
+      const named = !!typedName && typedName !== NAME_WORDS.placeholder;
+      if (!named && latest.current.askName?.()) {
+        setSaving(false);
+        return;
+      }
       pressSaveNow();
     });
   };
   // After the wait, the save as it is then (a new show's name is the one just applied), read from the last commit.
-  const latest = useRef({ save, fresh, rootName });
+  const latest = useRef({ save, fresh, rootName, askName });
   useLayoutEffect(() => {
-    latest.current = { save, fresh, rootName };
+    latest.current = { save, fresh, rootName, askName };
   });
   const pressSaveNow = () => {
     const now = latest.current;
@@ -792,7 +852,15 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
     saveRef.current = pressSave;
   });
   return (
-    <div className={styles.foot} data-put-show>
+    <div
+      ref={footEl}
+      className={styles.foot}
+      data-put-show
+      data-compact={looksOpen || tight || undefined}
+      // The house's measure of the show's own look has come (its showing, and so what it covers): a read waits for it
+      // (FX4b review 1, M3); absent while nothing of it is on the house.
+      data-measured={measured || undefined}
+    >
       {foot.save && (
         <div
           className={styles.saveRow}
@@ -804,63 +872,88 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
           </Button>
         </div>
       )}
-      {foot.statement && (
-        <div className={styles.onHouse} data-on-house>
-          {/* Take it off at the line's end, its words flowing around it: no row of its own (review 1, M4). */}
-          <span className={styles.takeOff}>
-            <Button
-              tone="gray"
-              size="sm"
-              busy={taking}
-              changesLights
-              disabled={live}
-              onPress={() => {
-                const off = foot.statement?.takeOff;
-                if (!off) return;
-                setTaking(true);
-                setError(null);
-                void root.takeOff(off).then((o) => {
-                  setTaking(false);
-                  if (o.kind !== 'done') setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
-                });
-              }}
-            >
-              {W.takeItOff}
-            </Button>
-          </span>
-          <p className={cx(text.m, styles.onHouseLine)}>{foot.statement.text}</p>
-        </div>
-      )}
-      {foot.putsOnRoot && <p className={cx(text.m, styles.putsOn)}>{W.putsOn(rootName)}</p>}
-      {foot.put?.kind === 'button' && (
-        <Button
-          tone="primary"
-          icon="arrowup"
-          block
-          busy={foot.put.busy}
-          changesLights
-          error={foot.putSaid}
-          onPress={() => {
-            if (!gate.ok) return;
-            setBusy(true);
-            setError(null);
-            setPut(false);
-            void root.putOn(gate.expect).then((o) => {
-              setBusy(false);
-              if (o.kind === 'done') setPut(true);
-              else setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
-            });
-          }}
-        >
-          {W.putOn}
-        </Button>
-      )}
-      {/* Before the press, what it will go over, from the house (FX4b, TB14). */}
-      {foot.putCovers && (
-        <p className={cx(text.m, styles.putWhy)} data-put-covers>
-          {foot.putCovers}
-        </p>
-      )}
+      {(() => {
+        const takeOffButton = (
+          <Button
+            tone="gray"
+            size="sm"
+            busy={taking}
+            changesLights
+            disabled={live}
+            onPress={() => {
+              const off = foot.statement?.takeOff;
+              if (!off) return;
+              setTaking(true);
+              setError(null);
+              void root.takeOff(off).then((o) => {
+                setTaking(false);
+                if (o.kind !== 'done') setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
+              });
+            }}
+          >
+            {W.takeItOff}
+          </Button>
+        );
+        const putButton = foot.put?.kind === 'button' && (
+          <Button
+            tone="primary"
+            icon="arrowup"
+            size={looksOpen || tight ? 'sm' : 'lg'}
+            label={W.putOn}
+            block
+            busy={foot.put.busy}
+            changesLights
+            onPress={() => {
+              if (!gate.ok) return;
+              setBusy(true);
+              setError(null);
+              setPut(false);
+              void root.putOn(gate.expect).then((o) => {
+                setBusy(false);
+                if (o.kind === 'done') setPut(true);
+                else setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
+              });
+            }}
+          >
+            {/* Short beside Take it off in the foot's short form; its spoken name whole (FX4b review 1, M1). */}
+            {looksOpen || tight ? W.putOnShort : W.putOn}
+          </Button>
+        );
+        return (
+          <>
+            {foot.statement && (
+              <div className={styles.onHouse} data-on-house>
+                {putButton ? (
+                  <>
+                    <p className={cx(text.m, styles.onHouseLine)}>{foot.statement.text}</p>
+                    {/* Take it off and Put on in one row: the foot gives no row to each (FX4b review 1, M1). */}
+                    <span className={styles.controlRow}>
+                      <span className={styles.controlRowOff}>{takeOffButton}</span>
+                      <span className={styles.controlRowPut}>{putButton}</span>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {/* Take it off at the line's end, its words flowing around it: no row of its own (review 1, M4). */}
+                    <span className={styles.takeOff}>{takeOffButton}</span>
+                    <p className={cx(text.m, styles.onHouseLine)}>{foot.statement.text}</p>
+                  </>
+                )}
+              </div>
+            )}
+            {foot.putsOnRoot && <p className={cx(text.m, styles.putsOn)}>{W.putsOn(rootName)}</p>}
+            {!foot.statement && putButton}
+            {/* A Put on refused: its words whole, the foot's full width, under the press (FX4b review 1, M1). */}
+            {foot.put?.kind === 'button' && foot.putSaid && (
+              <p className={cx(text.m, styles.putRefused)} role="alert" data-put-refused>
+                {foot.putSaid}
+              </p>
+            )}
+            {/* The looks under the show, said once: what it covers, or what Put on goes on top of (FX4b review 1, M1, M4). */}
+            {foot.over && <OverLine text={foot.over.text} names={foot.over.names} />}
+          </>
+        );
+      })()}
       {/* A Put on that cannot be pressed: one quiet line, in its place, saying why (FX4b, TB8). */}
       {foot.put?.kind === 'why' && (
         <p className={cx(text.m, styles.putWhy)} data-put-why>
@@ -878,6 +971,29 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
         {put && onPlace ? ON_HOUSE_WORDS.put(rootName, onPlace) : busy ? ON_HOUSE_WORDS.putting : ''}
       </p>
     </div>
+  );
+}
+
+/**
+ * OverLine: the one sentence about the looks under the show (FX4b review 1, M1), its count where {n} is, and the
+ * count's names a tip away: on hover and on keyboard focus, and in its spoken description.
+ */
+function OverLine({ text: words, names }: { text: string; names: readonly string[] }) {
+  const tipId = useId();
+  const [before, after = ''] = words.split('{n}');
+  return (
+    <p className={cx(text.m, styles.putWhy)} data-over>
+      {before}
+      {words.includes('{n}') && (
+        <span className={styles.overCount} tabIndex={0} aria-describedby={tipId} data-over-count>
+          {ON_HOUSE_WORDS.count(names.length)}
+          <span id={tipId} role="tooltip" className={styles.overNames}>
+            {names.join(', ')}
+          </span>
+        </span>
+      )}
+      {after}
+    </p>
   );
 }
 

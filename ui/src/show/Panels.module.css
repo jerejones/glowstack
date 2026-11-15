@@ -8,21 +8,23 @@
 .head {
   position: relative;
   flex: none;
-  padding: var(--space-10) 18px var(--space-8);
+  padding: var(--space-8) 18px var(--space-6);
   border-bottom: 1px solid var(--line); /* not text: under the head */
 }
 
-/* One short block (FX4b): the eyebrow, with the show's state at its end, then the title; the way back to the show's
-   panel at the block's right, costing no line of its own. */
+/* One short block (FX4b): the eyebrow, with the show's state or the way back to the show's panel at its end, then the
+   title, which has the head's whole width (review 1, M1: it no longer wraps beside Back). */
 .eyebrowLine {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-8);
   margin: 0 0 var(--space-2);
   min-width: 0;
 }
 
 .eyebrow {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
   color: var(--t2);
 }
@@ -32,34 +34,32 @@
   min-width: 0;
 }
 
+/* Back at the eyebrow's end, at the desk's 24 px (the kit's small button is 36: this line's own size). */
 .back {
-  position: absolute;
-  top: var(--space-10);
-  right: var(--space-10);
+  flex: none;
+  margin-left: auto;
 }
 
-.head:has(.back) .eyebrowLine,
-.head:has(.back) .title {
-  padding-right: 96px; /* clear of Back's words */
+/* The title and Back on one line: the title wraps beside Back only when it must (a long name in a narrow panel). */
+.titleLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
 }
 
-.title {
-  margin: 0;
-  color: var(--t1);
-  overflow-wrap: anywhere;
+.titleLine .title {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-.aShow {
-  color: var(--t2);
+.head .titleLine .back button {
+  min-height: 24px;
+  padding-block: 0;
 }
 
-.status {
-  margin: var(--space-4) 0 0;
-  color: var(--warn);
-}
-
-.status[data-saved] {
-  color: var(--t2);
+.eyebrowLine:has(.status) .eyebrow {
+  flex: none;
 }
 
 /* A panel that scrolls shows that it does (FX4, T6, T8): a fade at its foot while there is more below, gone at the end
@@ -377,4 +377,103 @@
   padding: var(--space-4) 18px var(--space-6);
   border-bottom: 1px solid var(--line); /* not text: between lines */
   color: var(--t1);
+}
+
+/* The count of the looks under the show, its names a tip away (FX4b review 1, M1): shown on hover and keyboard focus,
+   drawn over what is around it, never taking room in the foot. */
+.overCount {
+  position: relative;
+  color: var(--t1);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+.overCount:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.overNames {
+  position: absolute;
+  z-index: 30;
+  bottom: calc(100% + var(--space-6));
+  left: 0;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-10);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  white-space: normal;
+  pointer-events: none;
+  display: none;
+}
+
+.overCount:focus-visible .overNames,
+.overCount:focus .overNames {
+  display: block;
+}
+
+@media (hover: hover) {
+  .overCount:hover .overNames {
+    display: block;
+  }
+}
+
+/* Take it off and Put on side by side, when both are offered (FX4b review 1, M1): Put on takes the rest of the row. */
+.controlRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-8);
+  margin-top: var(--space-6);
+}
+
+.controlRowOff {
+  flex: none;
+}
+
+.controlRowPut {
+  flex: 1 1 104px; /* beside Take it off where both fit on one line; under it where they do not */
+  min-width: 0;
+}
+
+/* The foot's short form (FX4b review 1, M1): its gaps and Put on smaller, so the body keeps its lines. */
+.foot[data-compact] {
+  gap: var(--space-4);
+}
+
+.foot[data-compact] .controlRow {
+  margin-top: var(--space-4);
+}
+
+/* Back on the title's line at a desk's width; on the eyebrow's under 1280 px, where the title needs the whole width
+   (FX4b review 1, M1). One of the two is drawn. */
+.backNarrow {
+  display: none;
+}
+
+@media (max-width: 1279.98px) {
+  .backWide {
+    display: none;
+  }
+
+  .backNarrow {
+    display: inline-flex;
+    flex: none;
+    margin-left: auto;
+  }
+
+  .eyebrowLine:has(.backNarrow) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+}
+
+.head .eyebrowLine .backNarrow button {
+  min-height: 24px;
+  padding-block: 0;
 }

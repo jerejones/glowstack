@@ -35,70 +35,63 @@ test('no line says which saved version is older: only "different" (review 1, M3)
 
 // FX4b, TB8: the foot's every state from the code, and what each holds. Each thing once: no Put on beside a statement
 // that the show is on the house as saved; a Put on that waits is one quiet line; a statement sharing the foot is short.
-test('the foot holds each thing once, in every state (FX4b, TB8)', () => {
-  const f = { ...base, gate: null, live: null, save: null, saveSaid: null, putSaid: null, inside: false };
+// FX4b review 1, M1, M4: the foot's every state from the code, the house's coverage absent and arrived, full and
+// compact. Each thing is said once: what is on, and the looks under it (what it covers, or what Put on will go over,
+// its own different version said first), as a count with its names. A refusal takes the place of that sentence.
+// Controls (Save, Put on, Take it off) are in every state they belong to.
+test('the foot holds each thing once, in every state (FX4b, TB8; review 1, M1, M4)', () => {
+  const f = { ...base, gate: null, live: null, save: null, saveSaid: null, putSaid: null, inside: false, under: [] as { id: string; name: string }[] };
   const unsaved = { kind: 'unsaved' as const, text: 'Save Lamp parade first: the house plays the show as saved.' };
   const fresh = { kind: 'new' as const, text: 'Save it first: the house plays only a saved show.' };
   const moved = { kind: 'moved' as const, text: 'It was saved elsewhere since these pictures drew it.' };
-  const on = [look('l1', 'lamp-parade', 'v2')];
-  const older = [look('l1', 'lamp-parade', 'v1')];
+  const ours = look('l1', 'lamp-parade', 'v2');
+  const older = look('l1', 'lamp-parade', 'v1');
+  const ww = { id: 'l2', name: 'Warm white' };
+  const sp = { id: 'l3', name: 'Sparks' };
+  const hid = (o: { id: string; name: string }) => ({ ...look(o.id, 'x'), name: o.name, hidden_by: [{ id: 'l1', name: 'Lamp parade' }] });
   const button = { kind: 'button', busy: false };
   const why = (text: string) => ({ kind: 'why', text });
   const stated = (text: string) => ({ text, takeOff: 'l1' });
-  const none = { save: null, saveSaid: null, statement: null, put: button, putSaid: null, putsOnRoot: false, putCovers: null };
+  const none = { save: null, saveSaid: null, statement: null, put: button, putSaid: null, putsOnRoot: false, over: null };
+  const over = (text: string, names: string[]) => ({ text, names });
   for (const [name, input, want] of [
+    // Off the house.
     ['never saved: Save, and Put on waits in one quiet line', { ...f, saved: null, gate: fresh, save: 'Save Lamp parade' }, { ...none, save: 'Save Lamp parade', put: why(W.putAfterSave) }],
-    ['saved, nothing changed, not on the house: Put on', f, none],
-    ['changes not saved, not on the house: Save, and the quiet line', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade' }, { ...none, save: 'Save Lamp parade', put: why(W.putAfterSave) }],
-    ['on the house as saved: the statement once, with Take it off, and no Put on', { ...f, looks: on }, { ...none, statement: stated(W.on('Lamp parade', 'Everything')), put: null }],
-    ['on in a different saved version: the statement, and Put on', { ...f, looks: older }, { ...none, statement: stated(W.different('Lamp parade', 'Everything')) }],
-    ['on as saved with changes waiting: Save, and the statement says Put on waits for it', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', looks: on }, { ...none, save: 'Save Lamp parade', statement: stated(W.onWaiting('Lamp parade', 'Everything')), put: null }],
-    ['in a different version with changes waiting: Save, the short statement, the quiet line', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', looks: older }, { ...none, save: 'Save Lamp parade', statement: stated(W.differentShort('Lamp parade', 'Everything')), put: why(W.putAfterSave) }],
-    ['a save unanswered: as its state', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade' }, { ...none, save: 'Save Lamp parade', put: why(W.putAfterSave) }],
-    ['a save refused: its words under Save', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', saveSaid: 'Refused.' }, { ...none, save: 'Save Lamp parade', saveSaid: 'Refused.', put: why(W.putAfterSave) }],
-    ['a save refused while on the house: the statement short', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', saveSaid: 'Refused.', looks: on }, { ...none, save: 'Save Lamp parade', saveSaid: 'Refused.', statement: stated(W.onWaiting('Lamp parade', 'Everything')), put: null }],
-    ['a Put on unanswered: busy', { ...f, pending: true }, { ...none, put: { kind: 'button', busy: true } }],
-    ['a Put on refused: its words under it', { ...f, putSaid: 'Refused.' }, { ...none, putSaid: 'Refused.' }],
-    ['a Put on refused, a different version on: the statement short', { ...f, putSaid: 'Refused.', looks: older }, { ...none, putSaid: 'Refused.', statement: stated(W.differentShort('Lamp parade', 'Everything')) }],
+    ['saved, nothing on the house: Put on', f, none],
+    ['saved, looks on the house: Put on, and what it goes on top of', { ...f, under: [ww, sp] }, { ...none, over: over(W.willCover, ['Warm white', 'Sparks']) }],
+    ['changes waiting: Save, the quiet line', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', under: [ww] }, { ...none, save: 'Save Lamp parade', put: why(W.putAfterSave) }],
+    ['a save refused: its words under Save, no other sentence', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', saveSaid: 'Refused.', under: [ww] }, { ...none, save: 'Save Lamp parade', saveSaid: 'Refused.', put: why(W.putAfterSave) }],
+    ['a Put on unanswered: busy, nothing more', { ...f, pending: true, under: [ww] }, { ...none, put: { kind: 'button', busy: true } }],
+    ['a Put on refused: its words in place of what it goes over', { ...f, putSaid: 'Refused.', under: [ww] }, { ...none, putSaid: 'Refused.' }],
+    // On the house as saved.
+    ['on as saved, coverage not yet arrived: the statement, Take it off', { ...f, looks: [ours] }, { ...none, statement: stated(W.on('Lamp parade', 'Everything')), put: null }],
+    ['on as saved, coverage arrived: and what it covers, once', { ...f, looks: [ours, hid(ww), hid(sp)], under: [{ id: 'l1', name: 'Lamp parade' }, ww, sp] }, { ...none, statement: stated(W.onShort('Lamp parade', 'Everything')), put: null, over: over(W.covers, ['Warm white', 'Sparks']) }],
+    ['on as saved, compact: the short statement, and what it covers', { ...f, compact: true, looks: [ours, hid(ww)] }, { ...none, statement: stated(W.onCompact('Everything')), put: null, over: over(W.covers, ['Warm white']) }],
+    ['on as saved, changes waiting: Save, the statement says Put on waits for it', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', looks: [ours, hid(ww)] }, { ...none, save: 'Save Lamp parade', statement: stated(W.onWaiting('Lamp parade', 'Everything')), put: null }],
+    ['on as saved, a save refused: its words, the short statement', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', saveSaid: 'Refused.', looks: [ours, hid(ww)] }, { ...none, save: 'Save Lamp parade', saveSaid: 'Refused.', statement: stated(W.onShort('Lamp parade', 'Everything')), put: null }],
+    // A different saved version on the house (M4: Put on goes on top of it; taken off, it shows again).
+    ['a different version on, nothing else: Put on goes on top of it', { ...f, looks: [older], under: [{ id: 'l1', name: 'Lamp parade' }] }, { ...none, statement: stated(W.differentCompact('Everything')), over: over(W.overOwn, []) }],
+    ['a different version on an unwired place, absent from under_put_on: still said first', { ...f, looks: [older], under: [ww] }, { ...none, statement: stated(W.differentCompact('Everything')), over: over(W.overOwnAnd, ['Warm white']) }],
+    ['a different version on over other looks: it, and how many more', { ...f, looks: [older], under: [{ id: 'l1', name: 'Lamp parade' }, ww, sp] }, { ...none, statement: stated(W.differentCompact('Everything')), over: over(W.overOwnAnd, ['Warm white', 'Sparks']) }],
+    ['a different version on, compact', { ...f, compact: true, looks: [older], under: [{ id: 'l1', name: 'Lamp parade' }, ww] }, { ...none, statement: stated(W.differentCompact('Everything')), over: over(W.overOwnAndCompact, ['Warm white']) }],
+    ['a different version on, changes waiting: Save, the quiet line', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', looks: [older], under: [{ id: 'l1', name: 'Lamp parade' }] }, { ...none, save: 'Save Lamp parade', statement: stated(W.differentCompact('Everything')), put: why(W.putAfterSave) }],
+    ['a different version on, a save refused', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', saveSaid: 'Refused.', looks: [older], under: [{ id: 'l1', name: 'Lamp parade' }] }, { ...none, save: 'Save Lamp parade', saveSaid: 'Refused.', statement: stated(W.differentCompact('Everything')), put: why(W.putAfterSave) }],
+    ['a different version on, a Put on refused: its words in place of what it goes over', { ...f, putSaid: 'Refused.', looks: [older], under: [{ id: 'l1', name: 'Lamp parade' }, ww] }, { ...none, putSaid: 'Refused.', statement: stated(W.differentCompact('Everything')) }],
+    // The rest.
     ['inside a show inside a show: the root named beside Put on', { ...f, inside: true }, { ...none, putsOnRoot: true }],
-    ['inside, Put on waiting: the quiet line names what to save, no second line', { ...f, inside: true, gate: unsaved }, { ...none, put: why(unsaved.text) }],
+    ['inside, Put on waiting: the quiet line names what to save', { ...f, inside: true, gate: unsaved }, { ...none, put: why(unsaved.text) }],
     ['saved elsewhere since: the gate\'s own words', { ...f, gate: moved }, { ...none, put: why(moved.text) }],
-    ['the link lost: its reason in Put on\'s place', { ...f, live: 'Not connected.' }, { ...none, put: why('Not connected.') }],
+    ['the link lost: its reason in Put on\'s place', { ...f, live: 'Not connected.', under: [ww] }, { ...none, put: why('Not connected.') }],
     ['no longer in Looks (its root gone)', { ...f, saved: null, gate: { kind: 'gone' as const, text: 'Lamp parade is not in the library any more.' } }, { ...none, put: why('Lamp parade is not in the library any more.') }],
   ] as const) {
     assert.deepEqual(footOf(input as Parameters<typeof footOf>[0]), want, name);
   }
 });
 
-test('the statement says what the show covers on the house, from the house as published (FX4b, TB14)', () => {
+test('a show never goes under itself: only its own different version is under it, said as "it" (FX4b review 1, M4)', () => {
   const f = { ...base, gate: null, live: null, save: null, saveSaid: null, putSaid: null, inside: false };
-  const ours = look('l1', 'lamp-parade', 'v2');
-  const under = (id: string, name: string) => ({ ...look(id, 'warm-white'), name, hidden_by: [{ id: 'l1', name: 'Lamp parade' }] });
-  const other = { ...look('l9', 'kite-fair'), name: 'Kite fair', hidden_by: null };
-  for (const [name, looks, crowded, want] of [
-    ['one look under it', [ours, under('l2', 'Warm white')], false, W.on('Lamp parade', 'Everything') + W.covers('Warm white')],
-    ['two under it', [ours, under('l2', 'Warm white'), under('l3', 'Sparks')], false, W.on('Lamp parade', 'Everything') + W.covers('Warm white and Sparks')],
-    ['four under it: two named, then how many more', [ours, under('l2', 'Warm white'), under('l3', 'Sparks'), under('l4', 'Frost'), under('l5', 'Glow')], false, W.on('Lamp parade', 'Everything') + W.covers('Warm white, Sparks and 2 more looks')],
-    ['nothing under it, another look beside it: nothing said of it', [ours, other], false, W.on('Lamp parade', 'Everything')],
-    ['sharing the foot: the short statement, no more', [ours, under('l2', 'Warm white')], true, W.onShort('Lamp parade', 'Everything')],
-  ] as const) {
-    const got = footOf({ ...f, looks, putSaid: crowded ? 'Refused.' : null } as Parameters<typeof footOf>[0]);
-    assert.equal(got.statement?.text, want, name);
-  }
-});
-
-test('before the press, Put on says what it will go over, from the house as published (FX4b, TB14)', () => {
-  const f = { ...base, gate: null, live: null, save: null, saveSaid: null, putSaid: null, inside: false };
-  const ww = { id: 'l2', name: 'Warm white' };
-  const em = { id: 'l3', name: 'Sparks' };
-  for (const [name, input, want] of [
-    ['nothing on the house: nothing said', { ...f, under: [] }, null],
-    ['one look under: named', { ...f, under: [ww] }, W.willCover('Warm white', 0)],
-    ['two: the top one named, then one more', { ...f, under: [ww, em] }, W.willCover('Warm white', 1)],
-    ['four: the top one named, then how many more', { ...f, under: [ww, em, { id: 'l4', name: 'Frost' }, { id: 'l5', name: 'Glow' }] }, W.willCover('Warm white', 3)],
-    ['its own older version under it: left out', { ...f, looks: [look('l1', 'lamp-parade', 'v1')], under: [{ id: 'l1', name: 'Lamp parade' }, ww] }, W.willCover('Warm white', 0)],
-    ['Put on waiting: nothing', { ...f, gate: { kind: 'unsaved' as const, text: 'Save first.' }, under: [ww] }, null],
-    ['Put on refused: its refusal, not this', { ...f, putSaid: 'Refused.', under: [ww] }, null],
-    ['Put on on its way: nothing', { ...f, pending: true, under: [ww] }, null],
-  ] as const) assert.equal(footOf(input as Parameters<typeof footOf>[0]).putCovers, want, name);
+  // Its own older layer is in what Put on goes over, said first, never left out of the count.
+  const got = footOf({ ...f, looks: [look('l1', 'lamp-parade', 'v1')], under: [{ id: 'l1', name: 'Lamp parade' }, { id: 'l2', name: 'Warm white' }] } as Parameters<typeof footOf>[0]);
+  assert.deepEqual(got.over, { text: W.overOwnAnd, names: ['Warm white'] });
+  assert.match(W.overOwnAnd, /taking this one off shows it again/);
 });
