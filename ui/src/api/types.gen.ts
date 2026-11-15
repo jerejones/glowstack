@@ -1607,7 +1607,6 @@ export interface UndoOf {
   kind: 'travel';
   id: string;
   name: string;
-  deleted: boolean;
 }
 
 export interface ControllerDraw {

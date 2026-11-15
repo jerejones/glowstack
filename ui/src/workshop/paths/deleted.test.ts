@@ -7,7 +7,7 @@ import test from 'node:test';
 import type { UndoOf } from '../../api/types.gen.ts';
 import { afterDelete, deletedNotice, goneSays, UNDO_WHERE } from './deleted.ts';
 
-const mine = (id: string, deleted = true): UndoOf => ({ kind: 'travel', id, name: id === 'drift' ? 'Drift' : 'Fan', deleted });
+const mine = (id: string): UndoOf => ({ kind: 'travel', id, name: id === 'drift' ? 'Drift' : 'Fan' });
 
 // FX5a review 2: the panel for a path not in the list is a function of what the server says now: this screen's Undo
 // offer, and whether this screen's delete of the path is unanswered. Each row is a state the reviewer's orders reach,
@@ -18,7 +18,7 @@ test('FX5a review 2: what the panel says of a path not saved, from the offer and
     ['its delete is out and the list already lacks it', null, 'Drift', 'asked'],
     ['its delete is out, and its Undo offer is already that deletion: the offer speaks', mine('drift'), 'Drift', 'yours'],
     ['another screen won while this screen\'s delete was out, now refused: nothing known', null, null, 'missing'],
-    ['Undo before the answer: the offer is no longer the deletion', mine('drift', false), null, 'missing'],
+    ['Undo before the answer: no offer of a deletion (null)', null, null, 'missing'],
     ['two deletes, the second answered: the offer is the second path\'s', mine('fan'), null, 'missing'],
     ['another screen\'s Undo, or a later change of this screen\'s', null, null, 'missing'],
     ['a reload', null, null, 'missing'],
@@ -37,7 +37,6 @@ test('FX5a review 2: the notice over a neighbor is there while the offer is a de
   assert.equal(deletedNotice(mine('drift'), ['fan'], 'fan'), `Drift deleted. ${UNDO_WHERE}`);
   assert.equal(deletedNotice(mine('drift'), ['fan'], null), `Drift deleted. ${UNDO_WHERE}`, 'over the empty list too');
   assert.equal(deletedNotice(mine('drift'), ['drift', 'fan'], 'fan'), null, 'the path is back (an Undo elsewhere): no notice');
-  assert.equal(deletedNotice(mine('drift', false), ['fan'], 'fan'), null, 'the offer is not a deletion');
   assert.equal(deletedNotice(null, ['fan'], 'fan'), null, 'no offer');
   assert.equal(deletedNotice(mine('drift'), ['fan'], 'drift'), null, 'at its own address the panel says it');
 });
@@ -45,7 +44,7 @@ test('FX5a review 2: the notice over a neighbor is there while the offer is a de
 // Rule 5: a completion never moves a person who has moved on, and never to a path deleted since.
 test('FX5a review 2: after a delete\'s answer, a neighbor only while the page is still at its address, from the list as it is then', () => {
   const pressed = ['a', 'b', 'c', 'd'];
-  const b: UndoOf = { kind: 'travel', id: 'b', name: 'B', deleted: true };
+  const b: UndoOf = { kind: 'travel', id: 'b', name: 'B' };
   for (const [name, at, offer, now, want] of [
     ['still at it: the next', 'b', b, ['a', 'c', 'd'], 'workshop/travel?path=c'],
     ['the next deleted since: the one after it', 'b', b, ['a', 'd'], 'workshop/travel?path=d'],
@@ -54,7 +53,7 @@ test('FX5a review 2: after a delete\'s answer, a neighbor only while the page is
     ['moved on to another path (a second delete chose it)', 'c', b, ['a', 'c', 'd'], null],
     ['moved on to another Workshop page', null, b, ['a', 'c', 'd'], null],
     ['the list still has it (the old document): never it', 'b', b, ['a', 'b', 'c'], 'workshop/travel?path=c'],
-    ['an Undo before the answer: the offer is no longer the deletion', 'b', { ...b, deleted: false }, ['a', 'b', 'c'], null],
+    ['an Undo before the answer: no offer of a deletion', 'b', null, ['a', 'b', 'c'], null],
     ['a later step of this screen\'s', 'b', { ...b, id: 'z' }, ['a', 'c'], null],
     ['no offer (the answer\'s state not here)', 'b', null, ['a', 'c'], null],
   ] as [string, string | null, UndoOf | null, string[], string | null][]) {

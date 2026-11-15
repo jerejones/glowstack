@@ -10,7 +10,6 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	lookdesc "github.com/jerejones/glowstack/internal/describe"
-	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -66,34 +65,28 @@ func (u *ui) publishUndo(s *session) {
 	s.undo.Store(v)
 }
 
-// undoOf is what a step is about when its changes to saved paths are to
-// one path: its id, its name as it was (its own name if renamed, else the
-// name made from its id), and whether the step deleted it (its definition
-// went from saved to gone). nil when the step touches no path, or several.
+// undoOf is the saved path a step's undo would bring back, when the step
+// deleted exactly one (its travel item went from saved to gone): its id and
+// the exact name it had, as the delete's own undo item says it (FX5a
+// review 3). nil for any other step: one that made or changed a path, or
+// touched several.
 func undoOf(step *undoStep) *UndoOf {
 	var of *UndoOf
+	paths := 0
 	for _, it := range step.items {
 		v := it.value
 		if v == nil || !strings.HasPrefix(v.key, "travel/") {
 			continue
 		}
-		id := strings.TrimPrefix(v.key, "travel/")
-		if of != nil && of.ID != id {
-			return nil
-		}
+		paths++
 		before, _ := v.before.(travelDef)
 		after, _ := v.after.(travelDef)
-		of = &UndoOf{Kind: "travel", ID: id, Name: names.Humanize(id), Deleted: after.Gone && !before.Gone}
-	}
-	if of == nil {
-		return nil
-	}
-	for _, it := range step.items {
-		if v := it.value; v != nil && v.key == "tname/"+of.ID {
-			if n, ok := v.before.(string); ok && n != "" {
-				of.Name = n
-			}
+		if after.Gone && !before.Gone && strings.HasPrefix(v.text, bringBackTravel) {
+			of = &UndoOf{Kind: "travel", ID: strings.TrimPrefix(v.key, "travel/"), Name: strings.TrimPrefix(v.text, bringBackTravel)}
 		}
+	}
+	if paths != 1 {
+		return nil
 	}
 	return of
 }

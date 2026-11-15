@@ -1099,6 +1099,14 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const del = (what) => within(page, `${what}: Delete pressed`, panel.getByRole('button', { name: 'Delete', exact: true }).click());
       const goneFromList = (what, id) => within(page, `${what}: gone from the list`, page.locator(`li[data-path="${id}"]`).waitFor({ state: 'detached' }));
       const never = (said, what) => assert.ok(!/another screen|never saved/i.test(said), `${what}: nothing says another screen or never saved: ${said}`);
+      // What each step is about (review 3, N1): that delete's own offer subject, and that completion's decision.
+      const offerOf = (what, id) => within(page, `${what}: this screen's offer is that deletion`, page.waitForFunction((x) => window.glowstack.mine()?.undo_of?.id === x, id));
+      const decided = () => page.evaluate(() => window.glowstack.travelDeletes());
+      const decidedPast = (what, n) => within(page, `${what}: that completion decided`, page.waitForFunction((k) => window.glowstack.travelDeletes() > k, n));
+      // Inside paused the page's clock is stopped: a completion's own wait runs as the clock is moved on.
+      const runUntil = (what, done) => within(page, what, (async () => {
+        while (!(await done())) await page.clock.runFor(250);
+      })());
 
       // 1. Another screen wins while this screen's request is out; then its 404.
       {
@@ -1139,7 +1147,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         try {
           await del('2');
           // Answered, the document still old: the list still shows the copy, and nothing says who deleted it.
-          await within(page, '2: the answer in (its Undo offer)', page.locator('header').getByRole('button', { name: /^Undo/ }).first().waitFor());
+          await offerOf('2', x.id);
           never(await words('2, the document held'), '2, the document held');
           open2();
         } finally {
@@ -1168,6 +1176,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       {
         const x = await copy('4');
         const held = await commandAnswer(page, 'travel.delete', { hold: true });
+        const before4 = await decided();
         await paused(page, async () => {
           await del('4');
           await held.arrived;
@@ -1178,8 +1187,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await within(page, '4: the copy back', panel.locator('h2', { hasText: x.name }).waitFor());
           await held.release();
         }, { live: true });
-        await within(page, '4: the delete settled', page.waitForFunction(() => window.glowstack.ready()));
-        await within(page, '4: two frames', page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+        await decidedPast('4', before4);
         assert.equal(at(), x.id, '4: still at the copy, never moved by the late answer');
         assert.equal(await page.locator('[data-deleted-here]').count(), 0, '4: no notice of a deletion undone');
         assert.ok(!/You deleted/.test(await words('4, settled')), '4, settled: nothing says it is deleted');
@@ -1192,21 +1200,23 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await goto(page, `${gs.url}/v2/workshop/travel?path=${x.id}`);
         await within(page, "5: the first's panel", page.locator(`[data-path="${x.id}"][data-chosen]`).waitFor());
         const held = await commandAnswer(page, 'travel.delete', { hold: true });
+        const before5 = await decided();
+        let landed;
         await paused(page, async () => {
           await del('5, first');
           await held.arrived;
           await within(page, '5: the second chosen', page.locator(`li[data-path="${y.id}"] a`).first().click());
           await within(page, "5: the second's panel", page.locator(`[data-path="${y.id}"][data-chosen]`).waitFor());
           await del('5, second');
+          // The second's completion first: it decides and moves the page to its neighbor while the first is held.
+          await runUntil("5: the second's completion first", async () => (await decided()) > before5);
+          await within(page, "5: the second's neighbor", page.waitForURL((u) => ![null, x.id, y.id].includes(u.searchParams.get('path'))));
+          landed = at();
           await held.release();
         }, { live: true });
-        // Both answered: the page goes to the second's neighbor, and the first's answer, the page no longer at its
-        // address, moves nothing.
-        await within(page, "5: the second's neighbor", page.waitForURL((u) => ![null, x.id, y.id].includes(u.searchParams.get('path'))));
-        await within(page, '5: both settled', page.waitForFunction(() => window.glowstack.ready()));
-        await within(page, '5: two frames', page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
-        const landed = at();
+        await decidedPast("5: the first's completion", before5 + 1);
         await within(page, '5: the page settled', page.locator(`[data-path="${landed}"][data-chosen]`).waitFor());
+        assert.equal(at(), landed, '5: the first\'s late answer did not move the page');
         assert.ok(![x.id, y.id].includes(landed), '5: never a deleted path');
         assert.ok((await site()).travels.some((t) => t.id === landed), '5: the page is on a saved path');
       }
@@ -1215,6 +1225,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       {
         const x = await copy('6');
         const held = await commandAnswer(page, 'travel.delete', { hold: true });
+        const before6 = await decided();
         await paused(page, async () => {
           await del('6');
           await held.arrived;
@@ -1222,12 +1233,90 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await within(page, '6: on Schedule', page.waitForURL(/workshop\/schedule/));
           await held.release();
         }, { live: true });
-        // Settled: its lock let go (ready), then two frames for the completion's own reads.
-        await within(page, '6: the delete settled', page.waitForFunction(() => window.glowstack.ready()));
-        await within(page, '6: two frames', page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+        await decidedPast('6', before6);
         assert.ok(!(await site()).travels.some((t) => t.id === x.id), '6: the copy is deleted');
         await within(page, '6: still on Schedule', page.locator('main h1', { hasText: 'Schedule' }).waitFor());
         assert.match(page.url(), /workshop\/schedule/, '6: the late answer did not bring the page back');
+      }
+      // 7. The same path deleted, restored by Undo, and deleted again, both answers held; then this screen's offer moves
+      // on (a dimmer): the second is said unanswered; once both settle, only what is so (review 3, M1).
+      {
+        const x = await copy('7');
+        const zone = (await site()).zones[0].id;
+        const h1 = await commandAnswer(page, 'travel.delete', { hold: true });
+        const before7 = await decided();
+        await paused(page, async () => {
+          await del('7, first');
+          await h1.arrived;
+          await goneFromList('7, first', x.id);
+          await offerOf('7, first', x.id);
+          await within(page, '7: Undo pressed', page.locator('header').getByRole('button', { name: /^Undo/ }).first().click());
+          await within(page, '7: the copy back', panel.locator('h2', { hasText: x.name }).waitFor());
+          const h2 = await commandAnswer(page, 'travel.delete', { hold: true });
+          await del('7, second');
+          await h2.arrived;
+          await goneFromList('7, second', x.id);
+          const moved = await within(page, '7: a dimmer moves the offer on', page.evaluate((z) => window.glowstack.send('dimmer.set', { zone: z, level: 0.9 }).then((o) => o.kind), zone));
+          assert.equal(moved, 'done');
+          await within(page, '7: the offer no longer the deletion', page.waitForFunction(() => window.glowstack.mine()?.undo_of == null));
+          await within(page, '7: the second said unanswered', page.getByText(`This screen asked to delete ${x.name}, and Glowstack has not answered yet.`).waitFor());
+          await h1.release();
+          await runUntil("7: the first's completion", async () => (await decided()) > before7);
+          // The client settles a command from the published state once the ones before it have settled, so the second
+          // (its effect already published) is answered with the first, not by its held HTTP answer. What the page says
+          // then is only what is so: never this screen's deletion (the offer moved on), never a refusal or another
+          // screen. That the first's completion settles only its own request is deleting.test.ts's.
+          const settled1 = await words('7, the first settled');
+          never(settled1, '7, the first settled');
+          assert.ok(!/You deleted/.test(settled1), `7: after the first settles, no "you deleted" while the offer is not a deletion: ${settled1}`);
+          assert.equal(await page.locator('[data-refused]').count(), 0, '7: no refusal after the first settles');
+          // The second's held answer has nothing left to answer (the page settled it from the state): its route goes.
+          await h2.stop();
+        }, { live: true });
+        await decidedPast("7: the second's completion", before7 + 1);
+        await within(page, '7: no saved path here', page.getByText('No saved path is at this address.').waitFor());
+        const after = await words('7, settled');
+        never(after, '7, settled');
+        assert.ok(!/You deleted|has not answered/.test(after), `7, settled: ${after}`);
+        assert.equal(await page.locator('[data-refused]').count(), 0, '7: no refusal');
+        await within(page, '7: the dimmer back', page.evaluate((z) => window.glowstack.send('dimmer.set', { zone: z, level: 1 }).then((o) => o.kind), zone));
+      }
+
+      // 8. An older refused delete settles after a newer delete of the same path, restored meanwhile by another screen,
+      // succeeded: the refusal is the old attempt's and is not said beside "You deleted …" (review 3, M1).
+      {
+        const x = await copy('8');
+        const r1 = await commandAnswer(page, 'travel.delete', { refuse: { code: 'changed', text: 'The path changed before this press arrived; nothing was done.' }, hold: true });
+        const other = await open(DESK, `workshop/travel?path=${x.id}`);
+        const before8 = await decided();
+        try {
+          const op = other.page.locator('section[aria-label="The path"]');
+          await paused(page, async () => {
+            await del('8, first');
+            await r1.arrived;
+            await within(other.page, '8: the other screen deletes it', op.getByRole('button', { name: 'Delete', exact: true }).click());
+            await goneFromList('8, the other screen deleted it', x.id);
+            await within(other.page, "8: the other screen's Undo", other.page.locator('header').getByRole('button', { name: /^Undo/ }).first().click());
+            await within(page, '8: saved again', page.locator(`[data-path="${x.id}"][data-chosen]`).waitFor());
+            await del('8, second');
+            await goneFromList('8, second', x.id);
+            await offerOf('8, second', x.id);
+            await r1.release();
+          }, { live: true });
+        } finally {
+          await other.ctx.close();
+        }
+        await decidedPast("8: the second's completion", before8);
+        // Back at the deleted path's address, in the app (the page's own state kept): this screen's deletion, and not
+        // the old attempt's refusal beside it.
+        await within(page, "8: back to the deleted path's address", page.evaluate((id) => {
+          history.pushState(null, '', `/v2/workshop/travel?path=${encodeURIComponent(id)}`);
+          dispatchEvent(new PopStateEvent('popstate'));
+        }, x.id));
+        await within(page, "8: this screen's deletion said", page.getByText(`You deleted ${x.name} on this screen.`).waitFor());
+        const after = await words('8, settled');
+        never(after, '8, settled');
+        assert.equal(await page.locator('[data-refused]').count(), 0, `8: the old attempt's refusal is not said: ${after}`);
       }
       assert.deepEqual(errors, []);
     } finally {

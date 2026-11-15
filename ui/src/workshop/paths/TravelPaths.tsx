@@ -63,7 +63,8 @@ import { PageHeader } from '../PageHeader.tsx';
 import { goneWords, pathMoves } from './moves.ts';
 import { afterDelete, deletedNotice, goneSays } from './deleted.ts';
 import { deleting } from './deleting.ts';
-import { currentLocation } from '../../app/router.ts';
+import { currentLocation, onLocation } from '../../app/router.ts';
+import { CONFIRM_MS } from '../../api/commands.ts';
 import { loadSite } from '../../api/site.ts';
 import { store as appStore } from '../../api/store.ts';
 import type { Values } from '../../api/sender.ts';
@@ -105,6 +106,11 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
   const house = useTopic('house');
   const library = useTopic('looks');
   const mine = useTopic('mine');
+  // The list as published, for this screen's unanswered deletes and a refusal's life (deleting.ts): a read of now.
+  const ids = (site?.travels ?? []).map((t) => t.id).join(' ');
+  useEffect(() => {
+    if (site) deleting.saw(ids ? ids.split(' ') : []);
+  }, [ids]); // site is read as it stands when its list of ids changes
   if (!site) return <Shape kind="workshop" />;
   const paths = listed(site);
   const chosen = chosenOf(paths, query.path);
@@ -502,11 +508,22 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
         setNewName(null);
       }
       if (name === 'delete' && !why) {
-        // What the server says now, not as of this answer: an Undo, a second delete or a move since are in it.
-        await whenCurrent(Date.now());
-        const now = await loadSite().then((s) => listed(s).map((x) => x.id), () => null);
-        const to = now && afterDelete(t.id, travelAddress(), appStore.getSnapshot().topics.mine?.undo_of, pressed, now);
-        if (to) navigate(to);
+        // What the server says now, not as of this answer: an Undo, a second delete or a move since are in it. The wait
+        // ends if the page leaves this path's address, and at CONFIRM_MS, a command's own bound; then nothing moves.
+        const left = new AbortController();
+        const off = onLocation(() => {
+          if (travelAddress() !== t.id) left.abort();
+        });
+        try {
+          const current = await whenCurrent(Date.now(), { signal: left.signal, within: CONFIRM_MS });
+          if (!current || left.signal.aborted) return;
+          const now = await loadSite().then((s) => listed(s).map((x) => x.id), () => null);
+          const to = now && afterDelete(t.id, travelAddress(), appStore.getSnapshot().topics.mine?.undo_of, pressed, now);
+          if (to) navigate(to);
+        } finally {
+          off();
+          deleting.decide();
+        }
       }
     });
   };

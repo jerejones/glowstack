@@ -33,7 +33,7 @@ export interface GoneSays {
  * only that no saved path is at the address. moved: this screen has a move of it not saved, whose offer the panel adds.
  */
 export function goneSays(id: string, offer: UndoOf | null | undefined, asked: string | null, moved = false): GoneSays {
-  if (offer && offer.kind === 'travel' && offer.deleted && offer.id === id) {
+  if (offer && offer.kind === 'travel' && offer.id === id) {
     return { kind: 'yours', title: offer.name, line: `You deleted ${offer.name} on this screen.`, undo: moved ? null : UNDO_WHERE };
   }
   if (asked !== null) {
@@ -47,7 +47,7 @@ export function goneSays(id: string, offer: UndoOf | null | undefined, asked: st
  * while this screen's Undo offer is the deletion of a path not in the list, and gone when the offer is not.
  */
 export function deletedNotice(offer: UndoOf | null | undefined, ids: readonly string[], shown: string | null): string | null {
-  if (!offer || offer.kind !== 'travel' || !offer.deleted || ids.includes(offer.id) || offer.id === shown) return null;
+  if (!offer || offer.kind !== 'travel' || ids.includes(offer.id) || offer.id === shown) return null;
   return `${offer.name} deleted. ${UNDO_WHERE}`;
 }
 
@@ -59,7 +59,7 @@ export function deletedNotice(offer: UndoOf | null | undefined, ids: readonly st
  * saved, else the one before it, else the empty list; never the deleted path or one deleted since.
  */
 export function afterDelete(id: string, at: string | null, offer: UndoOf | null | undefined, pressed: readonly string[], now: readonly string[]): string | null {
-  if (at !== id || !offer || offer.kind !== 'travel' || !offer.deleted || offer.id !== id) return null;
+  if (at !== id || !offer || offer.kind !== 'travel' || offer.id !== id) return null;
   const saved = new Set(now.filter((x) => x !== id));
   const i = pressed.indexOf(id);
   const after = i < 0 ? undefined : pressed.slice(i + 1).find((x) => saved.has(x));
