@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { barModel, buttonWords, darkFor, listFor, movePins, namesOf, onTop, placeShows, sendOf, sentence, untilOf, wordAt, writeIn } from './bar.ts';
+import { hintFor, barModel, buttonWords, darkFor, listFor, movePins, namesOf, onTop, placeShows, sendOf, sentence, untilOf, wordAt, writeIn } from './bar.ts';
 import { read, type Pin } from './reader.ts';
 
 const SITE = {
@@ -204,4 +204,15 @@ test('a place\'s dots: the look showing on its first column that shows one; hatc
   assert.deepEqual(placeShows([0], cols, result), { picture: null, hatched: false }, 'nothing on it');
   assert.deepEqual(placeShows([3], cols, result), { picture: null, hatched: true }, 'not wired yet');
   assert.deepEqual(placeShows([9], cols, result), { picture: null, hatched: false }, 'no column of it');
+});
+
+test('the bar\'s hint is whole: the long one where it fits, else the short one (FX2d, SC4)', () => {
+  const long = 'Type what you want: porch white for 10 min';
+  const short = 'Type what you want';
+  for (const [room, width, want] of [
+    [320, 300, long],
+    [300, 300, long],
+    [299.5, 300, short],
+    [120, 300, short],
+  ] as const) assert.equal(hintFor(room, width, long, short), want, `${room} px of room for ${width} px of words`);
 });

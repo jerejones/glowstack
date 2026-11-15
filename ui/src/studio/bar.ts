@@ -380,3 +380,11 @@ export function placeShows<P>(strips: readonly number[], cols: readonly { strips
   }
   return { picture: null, hatched: at.every((i) => cols[i]?.unwired) };
 }
+
+/**
+ * hintFor is the command bar's hint for the room its field has (FX2d, SC4): the long one, with its example, where it
+ * fits whole; else the design's short one. A hint is never cut.
+ */
+export function hintFor(room: number, longWidth: number, long: string, short: string): string {
+  return longWidth <= room ? long : short;
+}

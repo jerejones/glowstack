@@ -18,7 +18,7 @@
 // its end takes the whole name), Ctrl Z takes back typing. The panel is
 // the bar's own (whereOf: 'menu'): its rows keep the caret in the field.
 
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { ThumbOf } from '../api/thumbs.ts';
 import type { RaisedDimmer } from '../api/types.gen.ts';
 import { raise } from '../app/lock.ts';
@@ -27,7 +27,7 @@ import { darkLine, raiseList, raiseWords } from '../app/tryon.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Notice } from '../kit/Notes.tsx';
-import { movePins, pinEndingAt, sentence, writeIn, type Item, type Model } from './bar.ts';
+import { hintFor, movePins, pinEndingAt, sentence, writeIn, type Item, type Model } from './bar.ts';
 import type { Reading } from './reader.ts';
 import { studio, type Bar } from './state.ts';
 import { WORDS } from './words.ts';
@@ -177,6 +177,24 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
     }
   };
 
+  // The hint whole in the field's room, by the field's own font (FX2d, SC4): the long one where it fits, else the short.
+  const [hint, setHint] = useState<string>(WORDS.barHint);
+  useLayoutEffect(() => {
+    const el = input.current;
+    const pen = el ? document.createElement('canvas').getContext('2d') : null;
+    if (!el || !pen || typeof ResizeObserver === 'undefined') return undefined;
+    const fit = () => {
+      const cs = getComputedStyle(el);
+      pen.font = cs.font;
+      const room = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      setHint(hintFor(room, pen.measureText(WORDS.barHint).width, WORDS.barHint, WORDS.barLabel));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   // The rest of the highlighted name after the caret, in the quietest text, while the caret is at the end of what was typed.
   const item = model.items[model.hi];
   const typed = model.list ? bar.text.slice(model.list.start, model.list.end).toLowerCase() : '';
@@ -200,7 +218,7 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
           {...(bar.open && model.hi >= 0 ? { 'aria-activedescendant': optionId(model.hi) } : {})}
           autoComplete="off"
           spellCheck={false}
-          placeholder={WORDS.barHint}
+          placeholder={hint}
           value={bar.text}
           onFocus={(e) => studio.setBar({ open: true, caret: caretOf(e.currentTarget) })}
           onChange={(e) => {
