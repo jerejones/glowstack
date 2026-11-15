@@ -341,5 +341,5 @@ test('WS50: Places says a strip not wired as its condition, in the one phrase, a
   const by = (id: string) => rows.find((r) => r.id === id)!;
   assert.equal(by('yard-a').notWired, true, 'its condition: not wired');
   assert.equal(by('yard-b').notWired, false, 'a strip no controller feeds, working: no condition to say');
-  for (const [k, v] of Object.entries(PLACES)) if (typeof v === 'string') assert.doesNotMatch(v, /controller|assigned/i, `PLACES.${k}`);
+  for (const [k, v] of Object.entries(PLACES)) if (typeof v === 'string') assert.ok(!/controller|assigned/i.test(v), `PLACES.${k}: ${v}`);
 });
