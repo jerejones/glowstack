@@ -190,6 +190,14 @@ export function useOutcome(): { busy: boolean; error: string | null; refused: bo
   const say = (next: Known) => {
     if (live.current) setK(next);
   };
+  // A refusal's words come into view as they are said (FX6b): on a phone at 130% text, or in the desk panel's scroller,
+  // the line under the button pressed can be below the fold, and the screen grew as the save was refused (Not saved,
+  // Set now). The alert that says it is brought to the nearest edge; nothing moves when it is in view already.
+  useEffect(() => {
+    if (!k.error) return;
+    const said = [...document.querySelectorAll<HTMLElement>('[role="alert"]')].find((e) => e.textContent?.includes(k.error!));
+    said?.scrollIntoView({ block: 'nearest' });
+  }, [k.error]);
   return {
     busy,
     error: k.error,

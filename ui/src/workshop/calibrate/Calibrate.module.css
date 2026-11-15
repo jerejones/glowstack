@@ -493,6 +493,9 @@
 
 .main {
   margin-top: var(--space-4);
+  /* Never squeezed by a column with no room (the desk panel's scroller): its min-height is set, so a column could take
+     it down to that while three lines of words spill out of the pill (FX6b: the desk's Start at 1024 px, 130%). */
+  flex-shrink: 0;
 }
 
 /* Every button on Calibrate's phone screens is 56 px or more. */
@@ -564,16 +567,14 @@
   text-overflow: ellipsis;
 }
 
-/* While Calibrate is idle the quiet row is whole, on up to three lines, so what Undo would take back can be read by eye
- * (FX6b, WT1, choice a): the start screen has the room, its picture giving way first. Lit, it stays one line (WT1's lit
- * form waits for the orchestrator's look at three pictures). */
+/* While Calibrate is idle the quiet row is whole, so what Undo would take back can be read by eye (FX6b, WT1, choice
+ * a): the start screen has the room, its picture giving way first. Three lines on a phone at 390 px at 130% text; at a
+ * 1024 px desk at 130% the panel's column needs a fourth, so nothing cuts it. Lit, it stays one line (WT1's lit form
+ * waits for the orchestrator's look at the pictures). */
 .doneQuiet.doneIdle .doneText {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  display: block;
   white-space: normal;
-  overflow: hidden;
+  overflow: visible;
   text-overflow: clip;
 }
 

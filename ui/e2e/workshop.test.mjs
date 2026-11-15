@@ -69,6 +69,28 @@ describe('the Workshop', { concurrency: 1 }, () => {
     await gs?.stop();
   });
 
+  /**
+   * drawnOf reads what of a paragraph is drawn: the characters whose boxes are inside its own (not the page's text,
+   * which keeps a cut line whole), its lines and whether it is cut (FX6b, WT1).
+   */
+  const drawnOf = (loc) => loc.evaluate((p) => {
+    const box = p.getBoundingClientRect();
+    const lh = parseFloat(getComputedStyle(p).lineHeight);
+    let text = '';
+    const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      for (let i = 0; i < n.data.length; i++) {
+        const r = document.createRange();
+        r.setStart(n, i);
+        r.setEnd(n, i + 1);
+        const c = r.getBoundingClientRect();
+        if (c.width === 0 && c.height === 0) continue;
+        if (c.right <= box.right + 0.5 && c.bottom <= box.bottom + 0.5 && c.left >= box.left - 0.5 && c.top >= box.top - 0.5) text += n.data[i];
+      }
+    }
+    return { text, lines: Math.round(box.height / lh), cut: p.scrollWidth > p.clientWidth + 1 || p.scrollHeight > p.clientHeight + 1 };
+  });
+
   async function open(opts, path, { clock = false, server = gs } = {}) {
     const ctx = await browser.newContext(opts);
     if (clock) await ctx.clock.install(); // the page's clock, so a held answer's window can be read with it stopped (paused)
@@ -2154,6 +2176,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
           }
         }, { live: true });
         const alert = await phone.page.getByRole('alert').filter({ hasText: /^The gap at/ }).innerText();
+        // The refusal's words are in view as they are said (FX6b): the screen grew under the press (Not saved, Set now),
+        // and the line under Try again was below the fold at 390x844.
+        const seen = await phone.page.getByRole('alert').filter({ hasText: /^The gap at/ }).evaluate((e) => { const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), room: innerHeight }; });
+        assert.ok(seen.top >= 0 && seen.bottom <= seen.room, `the refusal's words in view as they are said: ${JSON.stringify(seen)}`);
         assert.match(alert, new RegExp(`^The gap at ${typed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} was not saved: .+\\. It is set at .+\\.$`), 'the alert names the length typed, says it was not saved and what is set');
         assert.doesNotMatch(alert, /shows what is set now/, 'not the app\'s generic line');
         await within(phone.page, 'the length typed, labeled not saved', phone.page.locator('[data-gap-entered]').waitFor());
@@ -2745,23 +2771,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       {
         const row = phone.page.locator('[data-calibrate="idle"] [data-done]').first();
         await within(phone.page, 'the line beside Undo on the start screen', row.waitFor());
-        const drawn = await row.locator('p').first().evaluate((p) => {
-          const box = p.getBoundingClientRect();
-          const lh = parseFloat(getComputedStyle(p).lineHeight);
-          let text = '';
-          const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
-          for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-            for (let i = 0; i < n.data.length; i++) {
-              const r = document.createRange();
-              r.setStart(n, i);
-              r.setEnd(n, i + 1);
-              const c = r.getBoundingClientRect();
-              if (c.width === 0 && c.height === 0) continue;
-              if (c.right <= box.right + 0.5 && c.bottom <= box.bottom + 0.5 && c.left >= box.left - 0.5 && c.top >= box.top - 0.5) text += n.data[i];
-            }
-          }
-          return { text, lines: Math.round(box.height / lh), cut: p.scrollWidth > p.clientWidth + 1 || p.scrollHeight > p.clientHeight + 1 };
-        });
+        const drawn = await drawnOf(row.locator('p').first());
         assert.ok(drawn.text.includes(strip.name), `the strip's whole name drawn beside Undo (${strip.name}): ${JSON.stringify(drawn)}`);
         assert.ok(drawn.text.includes(`light ${light.toLocaleString('en-US')}`), `the light's number drawn beside Undo: ${JSON.stringify(drawn)}`);
         assert.ok(!drawn.cut && drawn.lines <= 3, `the line whole, on three lines at most: ${JSON.stringify(drawn)}`);
@@ -2775,6 +2785,22 @@ describe('the Workshop', { concurrency: 1 }, () => {
         const deskLine = desk.page.locator('[data-idle-line]');
         await within(desk.page, 'the desk\'s start screen says it was kept', deskLine.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
         assert.ok(!/undone/.test(await deskLine.innerText()), `nothing says undone at the desk: ${await deskLine.innerText()}`);
+        // At a 1024 px desk at 130% text the panel's column is narrowest: the line beside Undo is still whole (it takes a
+        // fourth line there), and the Start's words are inside its pill, which the panel's scroller never squeezes (FX6b).
+        await desk.page.setViewportSize({ width: 1024, height: 768 });
+        await desk.page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+        await within(desk.page, 'the desk laid out at 1024 px, 130%', desk.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+        const deskDrawn = await drawnOf(desk.page.locator('[data-panel="idle"] [data-done] p').first());
+        assert.ok(deskDrawn.text.includes(strip.name) && deskDrawn.text.includes(`light ${light.toLocaleString('en-US')}`) && !deskDrawn.cut, `at 1024 px, 130%, the line beside Undo whole: ${JSON.stringify(deskDrawn)}`);
+        const startFits = await desk.page.locator('[data-panel="idle"]').getByRole('button', { name: /lights the real house$/ }).evaluate((b) => {
+          const r = b.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(b);
+          const t = range.getBoundingClientRect();
+          return { button: [Math.round(r.top), Math.round(r.bottom)], words: [Math.round(t.top), Math.round(t.bottom)], inside: t.top >= r.top - 0.5 && t.bottom <= r.bottom + 0.5 };
+        });
+        assert.ok(startFits.inside, `at 1024 px, 130%, the Start's words inside its pill: ${JSON.stringify(startFits)}`);
+        await desk.page.evaluate(() => { document.documentElement.style.fontSize = ''; });
         assert.deepEqual(desk.errors, []);
         const s2 = (await cal()).stopped;
         assert.deepEqual([s2.saved, s2.made, s2.undone], [1, 1, 0], `kept, made, undone: ${JSON.stringify(s2)}`);

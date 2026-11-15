@@ -114,14 +114,20 @@ test('the line that says what was done: Undo is always the word Undo, and its sp
   assert.equal(doneLine(session())?.undoWords ?? null, null);
 });
 
-test('a gap’s length: the first press goes to the next whole step; feet and inches, or meters', () => {
+test('a gap’s length: every press moves what is shown by one step; feet and inches, or meters', () => {
   const m = 1.58; // the config's: 5 ft 2 in to the nearest inch
   assert.equal(feet(m), '5 ft 2 in');
   const one = gapStep(m, 'ft', 1, false);
   assert.equal(feet(one), '5 ft 3 in');
   assert.equal(feet(gapStep(one, 'ft', 1, false)), '5 ft 4 in');
   assert.equal(feet(gapStep(one, 'ft', 1, true)), '6 ft 3 in', 'a foot');
-  assert.equal(gapStep(1.624, 'm', -1, false), 1.62);
+  // From a length shown rounded up (2.00 m is 78.74 in, shown 6 ft 7 in), a press is still a step on the screen (FX6b).
+  assert.equal(feet(2), '6 ft 7 in');
+  assert.equal(feet(gapStep(2, 'ft', 1, false)), '6 ft 8 in', 'one inch longer than shown');
+  assert.equal(feet(gapStep(2, 'ft', -1, false)), '6 ft 6 in', 'one inch shorter than shown');
+  assert.equal(feet(gapStep(1.58, 'ft', -1, false)), '5 ft 1 in', 'shown rounded down, one inch shorter than shown');
+  assert.equal(gapStep(1.624, 'm', -1, false), 1.61, 'one centimeter shorter than the 1.62 m shown');
+  assert.equal(gapStep(1.626, 'm', 1, false), 1.64, 'one centimeter longer than the 1.63 m shown');
   assert.equal(gapStep(0.01, 'm', -1, false), 0.01, 'never nothing');
   assert.deepEqual(readLength('5 ft 4 in', 'ft'), { value: 5 * 0.3048 + 4 * 0.0254 });
   assert.deepEqual(readLength('1.62 m', 'ft'), { value: 1.62 });

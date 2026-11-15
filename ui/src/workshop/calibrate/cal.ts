@@ -606,12 +606,15 @@ export function lengthText(m: number, unit: LengthUnit): string {
   return unit === 'ft' ? feet(m) : metersText(m);
 }
 
-/** gapStep moves a length by one small step (an inch, a centimeter) or a big one (a foot, 10 cm); the first press goes to the next whole small step. */
+/**
+ * gapStep moves a length by one small step (an inch, a centimeter) or a big one (a foot, 10 cm), from the length as it
+ * is shown (to the nearest small step): every press changes what is shown. From 2.00 m in feet (shown 6 ft 7 in, which
+ * is 78.74 in), one inch longer is 6 ft 8 in; it was the next whole inch, 6 ft 7 in again, which looked like nothing
+ * (FX6b: seen in the states' pictures, where a refused save's length typed and the one set then read the same).
+ */
 export function gapStep(m: number, unit: LengthUnit, dir: 1 | -1, big: boolean): number {
   const q = unit === 'ft' ? IN : 0.01;
-  const k = m / q;
-  const whole = Math.abs(k - Math.round(k)) < 1e-6;
-  const to = !whole ? (dir > 0 ? Math.ceil(k) : Math.floor(k)) : Math.round(k) + dir * (big ? (unit === 'ft' ? 12 : 10) : 1);
+  const to = Math.round(m / q) + dir * (big ? (unit === 'ft' ? 12 : 10) : 1);
   return Math.max(q, Math.round(to * q * 1e6) / 1e6);
 }
 
