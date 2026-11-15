@@ -137,9 +137,12 @@ export function Key({ entries, shell, words, links, hidden = false, className }:
  * words and the button stay in view; the list scrolls under them. A row does what a tap on that place in the picture
  * does where the screen's job is to choose a place (S1: `to` or `press`); elsewhere it is the place's name and size.
  */
-function Fallback({ why, site, retry, retrying, place }: { why: Why; site: Site | null; retry: () => void; retrying: boolean; place: PlaceAction | undefined }) {
+function Fallback({ why, site: known, retry, retrying, place, roomy }: { why: Why; site: Site | null; retry: () => void; retrying: boolean; place: PlaceAction | undefined; roomy: boolean }) {
+  // A picture too short for a list (HS review 2, R2-S1: the show editor's at 1024 by 768): why and Try again alone,
+  // and the words do not say the places are listed here.
+  const site = roomy ? known : null;
   return (
-    <div className={styles.fallback} data-house-fallback data-why={why} data-retrying={retrying || undefined}>
+    <div className={styles.fallback} data-house-fallback data-why={why} data-retrying={retrying || undefined} data-compact={roomy ? undefined : true}>
       <div className={styles.fallbackTop}>
         <p className={cx(text.b, styles.why)}>{retrying ? WORDS.houseTrying : site ? WHY_WORDS[why] : WHY_BARE[why]}</p>
         {retryable(why) && (
@@ -167,6 +170,12 @@ function Fallback({ why, site, retry, retrying, place }: { why: Why; site: Site 
     </div>
   );
 }
+
+/**
+ * The least height of the picture's room in which its places are listed in its stead (HS review 2, R2-S1): why, Try
+ * again and two rows of the list. Shorter (the show editor's pictures at 1024 by 768: 72 to 114 px), why and Try again alone.
+ */
+const ROOMY_PX = 180;
 
 /** What a row of the list that stands in for the picture does (S1): leads to a page, or does what the screen says. */
 export type PlaceAction = { to: (place: string) => string } | { press: (place: string) => void };
@@ -311,6 +320,17 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   // A Try again on its way (HS review 1, M2): until the newer load's outcome is shown (drawn, or a fallback again, at
   // its bound at the latest), the button is busy and a second press asks nothing.
   const [retrying, setRetrying] = useState(false);
+  // Whether the picture's room is tall enough for the list in its stead (HS review 2, R2-S1: ROOMY_PX), measured on the
+  // stage, whose size the list never changes (it is drawn over the canvas, inset 0).
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [roomy, setRoomy] = useState(true);
+  useEffect(() => {
+    const st = stageRef.current;
+    if (!st || typeof ResizeObserver === 'undefined') return;
+    const o = new ResizeObserver(() => setRoomy(st.clientHeight >= ROOMY_PX));
+    o.observe(st);
+    return () => o.disconnect();
+  }, []);
   // What the picture's state last said to a screen reader (M2), politely, never moving focus.
   const [said, setSaid] = useState('');
   const troubled = useRef(false);
@@ -675,7 +695,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
     setRetrying(false);
     if (view.kind === 'fallback' && retryable(view.why)) {
       troubled.current = true;
-      setSaid(view.site ? WHY_WORDS[view.why] : WHY_BARE[view.why]);
+      setSaid(view.site && roomy ? WHY_WORDS[view.why] : WHY_BARE[view.why]);
     } else if (view.kind === 'drawn' && troubled.current) {
       troubled.current = false;
       setSaid(WORDS.houseBack);
@@ -760,7 +780,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   const label = [named ?? WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
 
   const stage = (
-    <div className={styles.stage} data-fallback={view.kind === 'fallback' || undefined} style={vars({ '--stage-h': stageHeight ? `${stageHeight}px` : '260px' })}>
+    <div ref={stageRef} className={styles.stage} data-fallback={view.kind === 'fallback' || undefined} style={vars({ '--stage-h': stageHeight ? `${stageHeight}px` : '260px' })}>
       {/* A view's overlay (its marks over the picture, never a control's siblings) is drawn inside the stage, raised
           over the canvas: the stage keeps one place in the page whether a screen gives an overlay or not, so a change of
           view that adds or drops one never remounts the stage and its canvas (HS; FX3a's WS32). */}
@@ -788,7 +808,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
           <HouseOutline />
         </div>
       )}
-      {view.kind === 'fallback' && <Fallback why={view.why} site={view.site} retry={tryAgain} retrying={retrying} place={place} />}
+      {view.kind === 'fallback' && <Fallback why={view.why} site={view.site} retry={tryAgain} retrying={retrying} place={place} roomy={roomy} />}
     </div>
   );
 

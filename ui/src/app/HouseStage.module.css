@@ -245,6 +245,37 @@
   overflow: hidden;
 }
 
+/* Too short a room for a list (R2-S1; the show editor's pictures at 1024 by 768 are 72 px tall on a busy site): why
+   beside Try again on one line, from the top, in the smaller type, closer to the edges; it scrolls if even they do not
+   fit, so Try again is never out of reach. */
+.fallback[data-compact] {
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  overflow-y: auto;
+}
+
+.fallback[data-compact] > .fallbackTop {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-12);
+}
+
+.fallback[data-compact] .why {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+.fallback[data-compact] > .fallbackTop > * {
+  flex-shrink: 0;
+}
+
+.fallback[data-compact] > .fallbackTop > .why {
+  flex-shrink: 1;
+}
+
 .stage[data-fallback] > .picture {
   visibility: hidden;
 }

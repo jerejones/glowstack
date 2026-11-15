@@ -1677,7 +1677,10 @@ Numbered by slice, so slices built side by side never collide.
   newest one's, and the picture only its newest load's (`loads.ts`). A
   slow request that is still the newest is taken when it comes. The list
   of places that stands in for the picture is drawn in the picture's own
-  room and scrolls there. Where the screen's job is to choose a place
+  room and scrolls there; a room under 180 px (the show editor's
+  pictures at 1024 by 768) has no list, only why and Try again, and its
+  words do not say the places are listed. Where the screen's job is to
+  choose a place
   (Tonight, a place, the studio), a row does what a tap on that place
   would. Each state is said politely, without moving focus.
 - **F4b.11. One place decides what the picture shows** (reviews 1 to 4).

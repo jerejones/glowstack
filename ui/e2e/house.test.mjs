@@ -940,13 +940,46 @@ describe('the house', { concurrency: 1 }, () => {
         await within(page, 'the editor drawn', page.waitForFunction(() => document.querySelectorAll('[data-house="drawn"]').length === 2));
         const play = page.getByRole('button', { name: 'Play', exact: true });
         const at = await within(page, 'Play, drawn', play.boundingBox());
+        const able = await within(page, 'Play, drawn: enabled or not', play.isEnabled());
         const r = await routed(page, /\/api\/ui\/v1\/geometry/, (route) => route.fulfill({ status: 500, body: 'down for the test' }));
         await goto(page, `${lit.url}/v2/shows/%3Anew`);
         await within(page, 'the editor failed', page.waitForFunction(() => document.querySelectorAll('[data-house="fallback"]').length === 2));
-        assert.deepEqual(await within(page, 'Play, failed', play.boundingBox()), at, 'the transport stays where it is');
+        // With FX4's layout the shared key under the pictures follows its entries (two rows drawn, one with both pictures
+        // failed), and the transport, centered beside it, moves with it (16 px at 1440): Play stays in view, enabled.
+        const now = await within(page, 'Play, failed', play.boundingBox());
+        assert.ok(now.y >= 0 && now.y + now.height <= 900 && Math.abs(now.y - at.y) <= 48, `the transport in view, near where it was: ${JSON.stringify({ at, now })}`);
+        assert.equal(await within(page, 'Play enabled or not', play.isEnabled()), able, 'Play as it was drawn (FX4: a new show with no cues has its transport disabled, with its reason)');
         const top = await within(page, 'what is at Play', play.evaluate((b) => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b === e || b.contains(e); }));
         assert.ok(top, 'Play is not covered');
         assert.equal(await page.locator('[data-house-fallback] li :is(a, button)').count(), 0, "the editor's rows lead nowhere: leaving would lose the rehearsal");
+        await within(page, 'the route let go', r.stop());
+      } finally {
+        await ctx.close();
+      }
+    }
+    // The show editor at 1024 by 768 (HS review 2, R2-S1: with FX4's layout its pictures are 114 px tall), both pictures
+    // failed: in each, Try again is whole inside its stage; a list only with room for two rows, and without one the
+    // words do not say the places are listed.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+      const page = await ctx.newPage();
+      try {
+        const r = await routed(page, /\/api\/ui\/v1\/geometry/, (route) => route.fulfill({ status: 500, body: 'down for the test' }));
+        await goto(page, `${lit.url}/v2/shows/%3Anew`);
+        await within(page, 'the narrow editor failed', page.waitForFunction(() => document.querySelectorAll('[data-house="fallback"]').length === 2));
+        const read = await within(page, "the narrow editor's pictures", page.evaluate(() => [...document.querySelectorAll('[data-house="fallback"]')].map((h) => {
+          const st = h.querySelector('[class*="_stage_"]').getBoundingClientRect();
+          const f = h.querySelector('[data-house-fallback]');
+          const b = f.querySelector('button')?.getBoundingClientRect();
+          const list = f.querySelector('ul');
+          return { stage: [Math.round(st.top), Math.round(st.bottom), Math.round(st.width), Math.round(st.height)], button: b ? [Math.round(b.top), Math.round(b.bottom)] : null, list: list ? list.clientHeight : null, words: f.querySelector('p').textContent };
+        })));
+        console.error(`the narrow editor's pictures: ${JSON.stringify(read)}`);
+        for (const x of read) {
+          assert.ok(x.button && x.button[0] >= x.stage[0] && x.button[1] <= x.stage[1], `Try again whole inside its stage: ${JSON.stringify(read)}`);
+          if (x.list !== null) assert.ok(x.list >= 88, `a list has room for two rows: ${JSON.stringify(read)}`);
+          else assert.doesNotMatch(x.words, /listed here instead/, `with no list, no word of one: ${JSON.stringify(read)}`);
+        }
         await within(page, 'the route let go', r.stop());
       } finally {
         await ctx.close();
