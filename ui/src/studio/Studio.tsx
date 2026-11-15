@@ -31,7 +31,7 @@ import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, placeShows, send
 import { BarSlot } from './barSlot.ts';
 import { BarField, BarPanel, closeBar, focusBar, setBarCloser } from './CommandBar.tsx';
 import { barGate, desired, finishes } from './barTry.ts';
-import { createBarTry } from './useBarTry.ts';
+import { useBarTry } from './useBarTry.ts';
 import { directionOf, step, wider } from './walk.ts';
 import { useUndo } from '../api/client.ts';
 import { overLine } from '../app/tryon.ts';
@@ -332,7 +332,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const barWords = !cmd || cmd.result.kind === 'empty' ? null : reading && cmd.result.kind === 'resolved' ? buttonWords(reading, undo.label) : barAct === 'put' ? WORDS.putOnHouse : barAct === 'takeOff' ? 'Take off' : barAct === 'dim' ? 'Dim' : barAct === 'why' ? WORDS.whyDark : 'Undo';
   // The bar's try-on (decision 30): one sender, made here, once; a step at each change of what the bar wants tried on
   // while it is open and the link is live (so a link come back sends the reading again, as a new press).
-  const barTry = useMemo(() => createBarTry(), []);
+  const barTry = useBarTry();
   const bt = useSyncExternalStore(barTry.subscribe, barTry.get);
   useEffect(() => {
     setBarCloser((sendNone) => barTry.close(sendNone));
@@ -340,7 +340,6 @@ export default function Studio({ match, title }: { match: Match; title: string }
     return () => {
       closeBar(false);
       setBarCloser(null);
-      barTry.dispose();
     };
   }, [barTry]);
   const want = bar.open && cmd ? desired(cmd.result, new Date()) : null;

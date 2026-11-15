@@ -49,6 +49,8 @@ function rig() {
       };
     },
   });
+  // Watching the lock, as the studio's effect has it watch once mounted (useBarTry).
+  bar.watch();
   return { bar, pressed, answers };
 }
 
