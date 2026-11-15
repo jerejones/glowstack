@@ -6,8 +6,7 @@
  * by side from 1280 px (stacked under it), the key that wraps, the cards. */
 .frame {
   align-items: start;
-  /* The strip's card sits under the side list: wide enough that its six lines do not each wrap (FX3a, WS57). */
-  grid-template-columns: 248px minmax(0, 1fr);
+  /* The side column's width is the Workshop's shell's, the same on every page (Desk.module.css; FX5a, WR4). */
 }
 
 .page {
@@ -260,6 +259,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
+  /* Taller than the room it has: it scrolls inside itself, with "Calibrate it" kept in view at its foot (WR16). */
+  min-height: 0;
+  overflow-y: auto;
   padding: var(--space-16) var(--space-12);
   border: 1px solid var(--line2); /* not text: the card's edge */
   border-radius: var(--radius-20);
@@ -282,4 +284,11 @@
   height: 0;
   visibility: hidden;
   pointer-events: none;
+}
+
+/* "Calibrate it", kept at the foot of a card that scrolls inside itself (FX5a, WR16). */
+.card [data-calibrate-it] {
+  position: sticky;
+  bottom: 0;
+  flex: none;
 }

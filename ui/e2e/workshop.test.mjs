@@ -1194,6 +1194,67 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX5a, section 3, the Workshop's shell at a desk. WR4: the side list ends at one x on every page, at 1440 and 1024 px,
+  // and each page's heading starts at one x. WR16: on Views, a strip chosen from a row below the fold and the page
+  // scrolled to its foot, the side list's first row and the card's heading are inside the window and below the top bar.
+  // WR28: Health's four pages each have the way among them, the current one marked. It holds the pages as they open and
+  // one scrolled page; it does not hold a page whose own panel is taller than the window at 1024 (Schedule's, FX5c's).
+  test('FX5a, section 3: one side column on every Workshop page, held while the page scrolls; Health\'s four pages one set', { skip }, async () => {
+    for (const width of [1440, 1024]) {
+      const desk = await open({ viewport: { width, height: 900 } }, 'workshop');
+      try {
+        const { page, errors } = desk;
+        const side = page.locator('nav[aria-label="The Workshop’s pages"]');
+        const edges = new Set();
+        const heads = new Set();
+        for (const p of ['workshop', 'workshop/calibrate', 'workshop/views/wiring', 'workshop/places', 'workshop/travel', 'workshop/schedule', 'workshop/health/frames']) {
+          await goto(page, `${gs.url}/v2/${p}`);
+          await within(page, `${width}, ${p}: the page's heading`, page.locator('main h1').first().waitFor());
+          const at = await within(page, `${width}, ${p}: measured`, page.evaluate(() => ({
+            side: Math.round(document.querySelector('nav[aria-label="The Workshop’s pages"]').getBoundingClientRect().right),
+            head: Math.round(document.querySelector('main h1').getBoundingClientRect().left),
+          })));
+          edges.add(at.side);
+          heads.add(at.head);
+        }
+        assert.equal(edges.size, 1, `${width}: the side list's right edge is one x on every page: ${[...edges]}`);
+        assert.equal(heads.size, 1, `${width}: every page's heading starts at one x: ${[...heads]}`);
+        if (width === 1440) {
+          // WR28: the way among Health's four pages on all four, the current one marked.
+          for (const [p, current] of [['workshop', 'Health'], ['workshop/health/frames', 'Frames'], ['workshop/health/power', 'Power'], ['workshop/health/strips', 'Strips']]) {
+            await goto(page, `${gs.url}/v2/${p}`);
+            const nav = page.locator('nav[aria-label="Health’s pages"]');
+            await within(page, `${p}: Health's pages`, nav.waitFor());
+            assert.deepEqual(await within(page, `${p}: its links`, nav.locator('a').allInnerTexts()), ['Health', 'Frames', 'Power', 'Strips']);
+            assert.equal(await within(page, `${p}: the current one`, nav.locator('a[aria-current="page"]').innerText()), current);
+          }
+        }
+        // WR16: Views, a strip chosen from a row below the fold, the page scrolled to its foot.
+        await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+        const last = page.locator('[data-feed-strip] [data-point-strip]').last();
+        await within(page, `${width}: Wiring's last strip row`, last.waitFor());
+        await within(page, `${width}: brought into view`, last.scrollIntoViewIfNeeded());
+        await within(page, `${width}: chosen`, last.click());
+        const card = page.locator('[data-card] h2');
+        await within(page, `${width}: its card`, card.waitFor());
+        await within(page, `${width}: the page scrolled to its foot`, page.evaluate(() => document.querySelector('main').scrollTo(0, document.querySelector('main').scrollHeight)));
+        const held = await within(page, `${width}: where they are`, page.evaluate(() => {
+          const bar = document.querySelector('header').getBoundingClientRect().bottom;
+          const first = document.querySelector('nav[aria-label="The Workshop’s pages"] li').getBoundingClientRect();
+          const head = document.querySelector('[data-card] h2').getBoundingClientRect();
+          return { bar, first: [first.top, first.bottom], head: [head.top, head.bottom], height: innerHeight, scrolled: document.querySelector('main').scrollTop };
+        }));
+        assert.ok(held.scrolled > 0, `${width}: the page scrolled (${held.scrolled})`);
+        for (const [what, [top, bottom]] of [['the side list\'s first row', held.first], ['the card\'s heading', held.head]]) {
+          assert.ok(top >= held.bar && bottom <= held.height, `${width}: ${what} below the top bar and in the window (${JSON.stringify(held)})`);
+        }
+        assert.deepEqual(errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
+    }
+  });
+
   // Review 2, R2-M1: a move already on its way when another screen deletes the path. Its request is held in the
   // browser across the delete and let go after it, so the server refuses it (not_found). A's Gone panel waits for its
   // answer before Save as a new path, then says which move was not kept and that only the last accepted one can be

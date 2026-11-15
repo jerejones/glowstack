@@ -111,6 +111,22 @@ const TILE_SAYS: Readonly<Record<Tile, string>> = {
   strips: 'Every strip, by its condition.',
 };
 
+/**
+ * HealthPages is the way among Health's four pages at a desk (FX5a, WR28): on all four, Health's own included, in the
+ * same place in their header, as pages (the current one marked), not a line of small links.
+ */
+function HealthPages({ tile }: { tile: Tile }) {
+  return (
+    <nav className={styles.tileNav} aria-label="Health’s pages">
+      {(['controllers', 'frames', 'power', 'strips'] as const).map((t) => (
+        <Link key={t} to={t === 'controllers' ? 'workshop' : rowFor(t, null)} className={cx(text.b, styles.tileLink)} current={t === tile}>
+          {t === 'controllers' ? 'Health' : TILE_NAMES[t]}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 /** A tile's page at a desk (W4): its figure, key and rows, one open; Power on a controller opens its outputs' bars. */
 function DeskTile({ title, tile, row, health, now }: { title: string; tile: Tile; row: string | undefined; health: Health; now: number }) {
   const site = useSite();
@@ -123,15 +139,7 @@ function DeskTile({ title, tile, row, health, now }: { title: string; tile: Tile
         title={title}
         says={TILE_SAYS[tile]}
         figure={<><span className={cx(text.h, text.num)}>{d.figure}</span> {d.word}</>}
-        nav={
-          <nav className={styles.tileNav} aria-label="Health’s pages">
-            {(['controllers', 'frames', 'power', 'strips'] as const).map((t) => (
-              <Link key={t} to={t === 'controllers' ? 'workshop' : rowFor(t, null)} className={cx(text.m, styles.tileLink)} current={t === tile}>
-                {t === 'controllers' ? 'Health' : TILE_NAMES[t]}
-              </Link>
-            ))}
-          </nav>
-        }
+        nav={<HealthPages tile={tile} />}
       />
       <div className={styles.tileList}>
         <DetailList d={d} site={site} row={row} />
@@ -165,7 +173,7 @@ export default function DeskHealth({ title, tile, row }: { title: string; tile: 
   const lighting = health.controllers.filter((c) => c.state === 'lighting').length;
   return (
     <div className={styles.page} data-health="drawn">
-      <PageHeader title={title} says={TILE_SAYS.controllers} />
+      <PageHeader title={title} says={TILE_SAYS.controllers} nav={<HealthPages tile="controllers" />} />
       {link.kind === 'lost' && (
         <p className={cx(text.b, styles.stale)} role="status">
           {SAY.cant}. {SAY.lastKnown(link.since !== null ? clock(link.since) : 'a moment ago')}

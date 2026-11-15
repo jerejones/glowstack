@@ -6,12 +6,10 @@
  * locator large with progress by strip under it, and the panel at the
  * right, which keeps its width under 1280 px while the locator gives way. */
 
+/* The frame is the Workshop's shell's (../Desk.module.css): one side column on every page, held while the page scrolls
+   (FX5a, WR4, WR16). */
 .frame {
-  display: grid;
-  grid-template-columns: 196px minmax(0, 1fr);
-  gap: var(--space-20);
-  min-height: 100%;
-  padding: var(--space-20) var(--space-16) var(--space-24);
+  min-width: 0;
 }
 
 .page {
