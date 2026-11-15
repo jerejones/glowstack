@@ -39,6 +39,30 @@ import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
 
 /** The panel's foot while lighting: wall photo mode and "Stop calibrating" (the phone's X). */
+/**
+ * usePanelRoom keeps the sticky panel inside the room its page's scroller shows (FX5b review 1, S4): it measures the
+ * nearest scrolling ancestor, in an effect, and sets --panel-room on the panel, whose body then scrolls inside it while
+ * its foot (Stop calibrating) stays in view. With no scroller, the window. Nothing is written in a render.
+ */
+function usePanelRoom(): (el: HTMLElement | null) => void {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!el) return;
+    let scroller = el.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const fit = () => el.style.setProperty('--panel-room', `${scroller ? scroller.clientHeight : window.innerHeight}px`);
+    fit();
+    const ro = new ResizeObserver(fit);
+    if (scroller) ro.observe(scroller);
+    window.addEventListener('resize', fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', fit);
+    };
+  }, [el]);
+  return setEl;
+}
+
 function PanelFoot({ s }: { s: Session }) {
   const acts = useSessionActs();
   const stop = useOutcome();
@@ -62,6 +86,7 @@ function PanelFoot({ s }: { s: Session }) {
 
 /** The panel at the right: the start screen while idle; else the point, its answers, a gap, an end or wall photo mode. */
 function Panel({ s, practice, problem, query, now, onLight }: { s: Session; practice: boolean; problem: boolean; query: Readonly<Record<string, string>>; now: number; onLight: (light: number) => void }) {
+  const room = usePanelRoom(); // the panel within its scroller's room, Stop in view (S4)
   const site = useSite();
   const screen = screenOf(s);
   if (screen === 'idle' || screen === 'finished') {
@@ -69,7 +94,7 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
     // A stop seen on this arrival, with nothing new aimed at, is told as now; else it carries its time (FX5b, WR3).
     const idle = idleLine(s, { here: stoppedHere(), aimed: aimedSince(query) });
     return (
-      <aside className={desk.panel} aria-label="Calibrate" data-panel="idle">
+      <aside ref={room} className={desk.panel} aria-label="Calibrate" data-panel="idle">
         <div className={desk.panelBody}>
           <p className={cx(text.cap, desk.kicker)}>Not lit</p>
           <h2 className={cx(text.d2, desk.panelTitle)}>{aim.what ?? SAY.title}</h2>
@@ -104,7 +129,7 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
   const h = header(s, site);
   const back = fromOf(s.origin);
   return (
-    <aside className={desk.panel} aria-label="Calibrate" data-panel={screen}>
+    <aside ref={room} className={desk.panel} aria-label="Calibrate" data-panel={screen}>
       <Subject kind="cal" id={pointKey(s.target, back)}>
         <div className={desk.panelBody}>
           <p className={cx(text.cap, desk.kicker)}>{screen === 'photo' ? 'Wall photo' : h.sub.includes('again') ? 'Measuring again' : 'Measuring'}</p>

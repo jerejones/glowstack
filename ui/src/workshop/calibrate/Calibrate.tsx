@@ -111,16 +111,17 @@ function useWakeLock(on: boolean) {
 
 /** The screen's frame: a column the height of the window, the locator giving way first. */
 /**
- * The phone's frame (review 2, S1): a column the height of the window. The header at its top; at its foot, never
- * scrolled and never covered, what is pressed (the pad, the reason under it, the confirmation and its alternatives:
- * Foot puts them there); between them the rest, whose locator gives way first, down to 104 px, and which scrolls
- * inside itself when there is still not room.
+ * The phone's frame (review 2, S1; FX3b, WS9): a column the height of the window, the header at its top, then the
+ * rest, with what is pressed (the pad, the reason under it, the confirmation and its alternatives: Foot puts them
+ * there) at its foot. The locator gives way first, down to 104 px, then useRoom's levels; when there is still not room
+ * (large text), the page scrolls as a whole, the foot with it.
  */
 /**
- * useRoom applies the design's room rule past what CSS can see (FX3b, WS9): when the screen is taller than the window
- * once the locator has given way (to 104 px, by its flex basis), the second sentence of where to stand goes
- * (data-tight 1), then the mark's light (2). It measures, from nothing hidden, whenever the screen's size changes (a
- * step's line, a text size, the window), in an effect: nothing is written in a render.
+ * useRoom applies the design's room rule past what CSS can see (FX3b, WS9; FX5b, WR2): when the screen is taller than
+ * the window once the locator has given way (to 104 px, by its flex basis), the second sentence of where to stand goes
+ * (data-tight 1), then "Back to the list" (2). The mark's light is never dropped. It measures, from nothing hidden,
+ * whenever the screen's size changes (a step's line, a text size, the window), in an effect: nothing is written in a
+ * render.
  */
 function useRoom(screen: HTMLDivElement | null): void {
   useLayoutEffect(() => {

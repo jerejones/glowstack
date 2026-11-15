@@ -2155,6 +2155,43 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // O2 at a small desk (FX5b review 1, S4): at 1024x768, lit, the panel is never taller than its room, and its foot's
+  // Stop calibrating is in the window and hit at its center, as the page opens and with the page scrolled to its foot.
+  test('O2: at 1024x768, lit, the desk\'s Stop calibrating is in the window as the page opens and scrolled', { skip }, async () => {
+    const post = async (path, body) => {
+      const res = await fetch(`${gs.url}/api/v1/calibration/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
+      assert.ok(res.ok, `POST ${path}: ${res.status}`);
+    };
+    const st = await (await fetch(`${gs.url}/api/v1/calibration`, { signal: AbortSignal.timeout(5000) })).json();
+    const strip = st.strips.find((p) => p.lights && p.group !== 'waiting' && (p.corners ?? []).length > 0);
+    await post('start', { target: { kind: 'anchor', run: strip.run, node: strip.corners[0].node } });
+    const desk = await open({ viewport: { width: 1024, height: 768 } }, 'workshop/calibrate');
+    try {
+      const stop = desk.page.locator('[data-panel] button').filter({ hasText: /^Stop calibrating$/ });
+      await within(desk.page, 'the lit panel\'s Stop', stop.waitFor());
+      const read = async (where) => {
+        const r = await stop.evaluate((b) => {
+          const box = b.getBoundingClientRect();
+          const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return { top: Math.round(box.top), bottom: Math.round(box.bottom), h: innerHeight, hit: at === b || b.contains(at) };
+        });
+        assert.ok(r.top >= 0 && r.bottom <= r.h && r.hit, `Stop calibrating in the window and hit at its center (${where}): ${JSON.stringify(r)}`);
+      };
+      await read('as the page opens');
+      await stop.evaluate((b) => {
+        let s = b.parentElement;
+        while (s && !/(auto|scroll)/.test(getComputedStyle(s).overflowY)) s = s.parentElement;
+        (s ?? document.scrollingElement).scrollTo(0, 1e6);
+      });
+      await desk.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      await read('the page scrolled to its foot');
+      assert.deepEqual(desk.errors, []);
+    } finally {
+      await desk.ctx.close();
+      await post('end', {});
+    }
+  });
+
   // O2, the walk's end (FX5b, WR8; the decision on the light's lifetime, its fourth way): a walk with one point left,
   // the rest measured through the server, is confirmed to its end on the phone. The light ends, the session records a
   // stop of the walk's own, and the start screen says what the design's last screen does: nothing is lit, what is left
