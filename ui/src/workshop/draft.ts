@@ -176,10 +176,14 @@ export function keepMine<V, B>(d: Draft<V, B>): Draft<V, B> {
   return { ...d, base: d.theirs, theirs: null };
 }
 
-/** remake: the person chooses to make a thing that is gone again from what they typed: a new thing. */
+/**
+ * remake: the person chooses to make a thing that is gone again from what they typed: a new thing. What the last
+ * save's end said was of the change of the thing gone, not of this make (review 4, M3: kept, a change not known made
+ * the remake "a make not known" and Save sent nothing, for good).
+ */
 export function remake<V, B>(d: Draft<V, B>): Draft<V, B> {
   if (d.over || !d.gone) return d;
-  return { ...d, makes: true, thing: null, base: null, gone: false, ownAt: null, listed: true };
+  return { ...d, makes: true, thing: null, base: null, gone: false, ownAt: null, listed: true, outcome: null };
 }
 
 /** end: discarded, cancelled, closed, or the page left: the draft is over (a save in flight is still followed). */
