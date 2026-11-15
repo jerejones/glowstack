@@ -5562,7 +5562,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await page.evaluate(() => new URLSearchParams(location.search).get('for')), place, '2: the place still chosen');
 
       await fromShows('3, a reload');
-      await page.reload({ waitUntil: 'load' });
+      await leave(page, () => page.reload({ waitUntil: 'load' }));
       await live(page);
       await within(page, '3: the try-on back after the reload', page.locator('[data-panel="settings"] [data-panel-scroll]').waitFor());
       await discard(page);
