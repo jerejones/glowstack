@@ -6055,6 +6055,65 @@ describe('the try-on', { concurrency: 16 }, () => {
         }
         await page.setViewportSize({ width: 1440, height: 900 });
       }
+      // FX4b, TB5: one press on Save saves. A new show with a cue; its name typed and the keyboard left in the field;
+      // then one real pointer press on Save (down and up on the button): on the wire the name's change, then one save;
+      // the trail says saved; the address is the saved show's. Then with the name's request held: no save before it
+      // goes. Then by Enter on the button, the keyboard brought to it from the field.
+      {
+        const newShowWithCue = async () => {
+          await goto(page, `${gs.url}/v2/shows/%3Anew`);
+          await within(page, 'a new show', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
+          if (!(await view(':new'))?.cues?.length) {
+            const had = (await view(':new'))?.cues.length ?? 0;
+            await page.getByRole('button', { name: 'Looks', exact: true }).click();
+            await within(page, 'its Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+            await page.locator('[data-panel=looks] [data-look]').first().locator('button, [role=button]').first().press('Enter');
+            await within(page, 'its cue', page.waitForFunction((n) => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === ':new')?.cues.length === n + 1, had, { timeout: 0 }));
+            await page.getByRole('button', { name: 'Settings', exact: true }).click();
+          }
+          await page.keyboard.press('Escape');
+          await page.keyboard.press('Escape');
+        };
+        const name = () => page.locator('[data-panel=show]').getByRole('textbox', { name: 'Name', exact: true });
+        const pointerPress = async () => {
+          const b = await page.locator('[data-save] button').first().boundingBox();
+          await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+          await page.mouse.down();
+          await page.mouse.up();
+        };
+        const savedAs = async (slug, what) => {
+          await within(page, `${what}: saved, at its address`, page.waitForURL(new RegExp(`/shows/${slug}$`), { timeout: 0 }));
+          await within(page, `${what}: the trail says saved`, page.locator('nav [class*=saved]', { hasText: /^Saved/ }).waitFor({ timeout: 0 }));
+        };
+        // One pointer press.
+        await newShowWithCue();
+        from = sent.length;
+        await name().fill('Paper lanterns');
+        await pointerPress();
+        await savedAs('paper-lanterns', 'one pointer press');
+        assert.deepEqual(names(from).filter((n) => n === 'show.set' || n === 'show.save'), ['show.set', 'show.save'], 'one press saved: the name\'s change, then one save');
+        // The name's request held: nothing saved before it goes.
+        await newShowWithCue();
+        from = sent.length;
+        await name().fill('Paper moths');
+        await paused(page, async () => {
+          const held = await commandAnswer(page, 'show.set', { late: true });
+          await pointerPress();
+          await within(page, 'the name on its way', held.arrived);
+          assert.deepEqual(names(from).filter((n) => n === 'show.save'), [], 'no save before the name has gone');
+          await held.release();
+        }, { live: true });
+        await savedAs('paper-moths', 'the name held, then let go');
+        assert.deepEqual(names(from).filter((n) => n === 'show.set' || n === 'show.save'), ['show.set', 'show.save'], 'the name, then the save');
+        // By Enter, the keyboard brought to Save from the field.
+        await newShowWithCue();
+        from = sent.length;
+        await name().fill('Paper owls');
+        await page.locator('[data-save] button').first().focus();
+        await page.keyboard.press('Enter');
+        await savedAs('paper-owls', 'Enter on Save');
+        assert.deepEqual(names(from).filter((n) => n === 'show.set' || n === 'show.save'), ['show.set', 'show.save'], 'by Enter: the name, then the save');
+      }
     } finally {
       await ctx.close();
     }

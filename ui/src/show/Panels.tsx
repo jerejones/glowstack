@@ -13,7 +13,7 @@
 // See-through are the list's ("Mixes with it", "Off"), never "On" as
 // d-show draws (M2 review 2, note 4).
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode, type RefObject } from 'react';
 import type { ShowView, ShowViewAct, ShowViewCue, Site } from '../api/types.gen.ts';
 import { Button } from '../kit/Button.tsx';
 import { Choice } from '../kit/Choice.tsx';
@@ -28,7 +28,7 @@ import { SettingEditor } from '../app/SettingEditor.tsx';
 import { CUE_OWN, cueGaps, cueSeeThrough } from './cue.ts';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
-import { baseOf, useActPresses, useCueBrightnessSender, useCuePresses, useCueSettingsSender, useRootPresses, useShowPresses } from './send.ts';
+import { baseOf, editsSettled, useActPresses, useCueBrightnessSender, useCuePresses, useCueSettingsSender, useRootPresses, useShowPresses } from './send.ts';
 import { joinNames, type PutOnGate, type PutOnWhy } from './closure.ts';
 import { footOf, ON_HOUSE_WORDS } from './onhouse.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -45,6 +45,26 @@ import styles from './Panels.module.css';
  * saves only once it holds (true), or saves nothing (false: the field says why).
  */
 export const typedCommits = new WeakMap<Element, () => Promise<boolean>>();
+
+// The typed field last left toward Save, or toward nothing (a press's down on Save takes the keyboard out of the field
+// before the press is made): Save is not held for the edit leaving it sends, and the press applies it, waits for it,
+// then saves (FX4b, TB5). One for the page; cleared by the press, or when that field goes.
+let leftForSave: { el: Element; commit: () => Promise<boolean> } | null = null;
+const leftListeners = new Set<() => void>();
+function noteLeftForSave(next: typeof leftForSave): void {
+  if (next === leftForSave) return;
+  leftForSave = next;
+  for (const fn of leftListeners) fn();
+}
+function useLeftForSave(): (() => Promise<boolean>) | null {
+  return useSyncExternalStore(
+    (fn) => {
+      leftListeners.add(fn);
+      return () => leftListeners.delete(fn);
+    },
+    () => leftForSave?.commit ?? null,
+  );
+}
 
 /** A typed field's state, seen and heard (review 1, M1): typing, its value applied and on its way, or refused. */
 type FieldState = 'idle' | 'typing' | 'waiting' | 'refused';
@@ -136,7 +156,12 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
     if (!el) return;
     // The keyboard leaving the field, by any means (Tab, Shift Tab, a click elsewhere, another cue chosen).
     const away = (e: FocusEvent) => {
-      if (!(e.relatedTarget instanceof Node && el.contains(e.relatedTarget))) left('away');
+      if (e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) return;
+      // Toward Save, or toward nothing (a pointer's down on Save): noted for Save's press, before the value is sent.
+      const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+      const commit = typedCommits.get(el);
+      if (commit && (!to || to.closest('[data-save]'))) noteLeftForSave({ el, commit });
+      left('away');
     };
     el.addEventListener('focusout', away);
     // Ctrl S with the keyboard here: apply what is typed and wait for the subject to have it, or say why not.
@@ -150,6 +175,7 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
     return () => {
       el.removeEventListener('focusout', away);
       typedCommits.delete(el);
+      if (leftForSave?.el === el) noteLeftForSave(null);
     };
   }, [left, shown]);
   // The panel going: what was typed and reads goes to the subject it was typed for.
@@ -704,11 +730,37 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
   // The show the editor was opened for (its subject, `root`): what Put on puts on, at the saved version the gate gives.
   const root = useRootPresses();
   const [taking, setTaking] = useState(false);
+  // A press that leaves a typed field (FX4b, TB5): the field's value is applied, its answer waited for, then the save
+  // made, in one press, as Ctrl S does: the field the keyboard is in at the press, or the one Save took the keyboard
+  // from (Tab); meanwhile Save is not held for the edit that leaving the field sends.
+  const carrying = useLeftForSave();
   const pressSave = () => {
     if (saving || !save.words) return;
     setSaving(true);
     setSaveSaid(null);
-    void save.run(fresh ? rootName : undefined).then((o) => {
+    // The field the keyboard is in at the press (a pointer press leaves it there, as Ctrl S finds it), else the one
+    // Save took the keyboard from.
+    const inField = document.activeElement?.closest('[data-typed-field]');
+    const first = (inField ? typedCommits.get(inField) : undefined) ?? carrying;
+    noteLeftForSave(null);
+    // The typed value first: applied and arrived, or the field says why and nothing is saved.
+    const ready = first ? first().then((ok) => (ok ? editsSettled().then(() => true) : false)) : Promise.resolve(true);
+    void ready.then((ok) => {
+      if (!ok) {
+        setSaving(false);
+        return;
+      }
+      pressSaveNow();
+    });
+  };
+  // After the wait, the save as it is then (a new show's name is the one just applied), read from the last commit.
+  const latest = useRef({ save, fresh, rootName });
+  useLayoutEffect(() => {
+    latest.current = { save, fresh, rootName };
+  });
+  const pressSaveNow = () => {
+    const now = latest.current;
+    void now.save.run(now.fresh ? now.rootName : undefined).then((o) => {
       setSaving(false);
       if (o.kind === 'done') return;
       // A press that must still wait says why; a save that did not go through says the changes are still here (T36).
@@ -721,8 +773,12 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
   return (
     <div className={styles.foot} data-put-show>
       {foot.save && (
-        <div className={styles.saveRow} data-save data-waited={(saveSaid !== null && saveSaid === save.held) || undefined}>
-          <Button tone="gray" size="sm" icon="check" block busy={saving} disabled={live ?? save.held} error={foot.saveSaid} onPress={pressSave}>
+        <div
+          className={styles.saveRow}
+          data-save
+          data-waited={(saveSaid !== null && saveSaid === save.held) || undefined}
+        >
+          <Button tone="gray" size="sm" icon="check" block busy={saving} disabled={live ?? (carrying ? null : save.held)} error={foot.saveSaid} onPress={pressSave}>
             {foot.save}
           </Button>
         </div>
