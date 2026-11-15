@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alsoLine, conditionLine, darkLine, overLine, raiseList, raiseWords, seconds, timeKey, timeWords, unlit, unwired, unwiredLine } from './tryon.ts';
+import { alsoLine, conditionLine, conditionShort, darkLine, overLine, raiseList, raiseWords, seconds, timeKey, timeWords, unlit, unwired, unwiredLine } from './tryon.ts';
 
 const clock = () => '11:30 pm';
 
@@ -118,4 +118,11 @@ test('the time sheet: its sentence and the chosen row, or the try-on lost, or no
   assert.deepEqual(timeSheet([a], 'gone', null), { kind: 'gone' }, 'an item no longer there is gone, never another (decision 31, addendum item 2)');
   assert.deepEqual(timeSheet([], undefined, 'Signal amber'), { kind: 'lost', name: 'Signal amber' });
   assert.deepEqual(timeSheet(null, 'a', null), { kind: 'none' });
+});
+
+test('conditionShort counts the strips that cannot light, by their one condition or as several (FX2b-room)', () => {
+  assert.equal(conditionShort([]), null);
+  assert.equal(conditionShort([{ name: 'Fence w2', condition: 'replace' }]), '1 strip here is to be replaced.');
+  assert.equal(conditionShort([{ name: 'A', condition: 'not_wired' }, { name: 'B', condition: 'not_wired' }]), "2 strips here aren't wired yet.");
+  assert.equal(conditionShort([{ name: 'A', condition: 'not_wired' }, { name: 'B', condition: 'repair' }, { name: 'C', condition: 'replace' }]), "3 strips here aren't working.");
 });

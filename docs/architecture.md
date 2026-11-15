@@ -2298,6 +2298,58 @@ Numbered by slice, so slices built side by side never collide.
   opening its place's light path; the desk routes `look-time`,
   `try-more`, `try-setting` and `why-place` opening the studio in the
   state that covers them (`studio/subRoute.ts`). None adds a command.
+- **FX2.5. The chosen row holds still, and the settings get their room**
+  (FX2b; FX2b-room, the council's arrangement). With its settings panel
+  open the chosen row has no line of tools: its brightness is the panel's
+  Brightness (the row's strip and its twin code are gone), its Take off the
+  panel's (`Take off {look}`, sending `look.take_off` alone), and its menu
+  button (`Stack.tsx ChosenMenu`) sits at the end of its last line, which
+  keeps the button's room. Choosing a row gives it one values line
+  (`studio/rowWords.ts`: the house's value, and beside it the room of the
+  value waiting, a box as wide as "100% waiting", held unseen until one
+  waits), so nothing a first change brings takes height: no heading is held
+  or brought over an edited row (the try-on's headings, title and line come
+  with a new look), the cool note is the panel's foot's, and the stack
+  (`onNeed`) counts what it draws and a few pixels under the last row;
+  with a row chosen the chosen row's need stands for the stack's least
+  (`--stack-least` 0). The key's marks a first change can bring are held
+  unseen (`data-key-reserved`); under 1280 px the key stays beside the
+  title and wraps in its own column. The settings' foot before a first
+  change holds the buttons' height, and its list, given all its room to
+  the control just used, is not drawn. The panel's lead: the why line,
+  the full line where it and the way to Travels beside it fit two lines,
+  else its count (`app/tryon.ts conditionShort`) with the full line as its
+  tip and "Why?"; the sentence at the panel's body size, its tokens 28 px;
+  in Travels the tiles come before the travel's name, so a tile pressed
+  changes only words under it. A chosen row's bar is level with its last
+  line, beside its menu; a place waiting on the chosen row is said by its
+  bar, the panel's sentence and its spoken name, not by a line of its own
+  (no room can be held for a name of any length). The place names' keys
+  line comes with keyboard focus only (a click focusing a name under
+  1280 px took the title a line taller and moved the name under the
+  pointer).
+  While the row's handles or menu hold focus or a press, `bring()` does not
+  scroll, and a layout effect puts the row back if anything above it
+  moved. A row taller than the rows' window (the house at its floor) is
+  brought with its bottom at the window's bottom: its last line, menu and
+  bar whole. `bring()` works in whole pixels (review 1, M3), and the
+  menu's tip is a portal, fixed beside it, so hovering it changes no size
+  the stack reads. With the settings panel open the row draws no amber
+  line (choice (c)): the panel's lead has it. The handles' lock reason is
+  their tip and a description that takes no height. `stack.ts`'s `mostOf`
+  names a look only where it shows (showing "all" or "part"), lit on more
+  than half of the house's places that have lights and not dark at 0%,
+  with no tie.
+- **FX2.6. Darkness is said only of the lights known dark** (FX2b,
+  review 1, M6; FX1c's PT5 rule). `claim.Lights` counts the lights not
+  known that are on strips recorded as not working (`Unwired`) apart from
+  those that could light and are not measured (`Unmeasured`); `Why()` is
+  `StripNotWorking` only when every light not known is unwired.
+  `LookHere`, `Summary` and `House` say each group once with its own
+  reason ("It stays dark" only when all of them cannot light); `House`
+  takes the lights' reasons, not the path's aggregate. The desk's
+  `whyHeading` heads a look dark for strips only when no controller step
+  stops lights too.
 - **WP5.12. A mouse click is a click.** `arbiter.ts`: a mouse press
   starts a drag only once it has moved more than `SLACK` (4 px); a release
   before that is a tap. A band's drag carries its own middle by how far

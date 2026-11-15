@@ -17,6 +17,12 @@
   white-space: nowrap;
 }
 
+/* The words of a top-bar step (FX2b, SB11): a block of their line's width, so what does not fit is measured, and
+   cut in a look's name first (UndoButton.tsx FittedLine). */
+.line .stepWords {
+  display: block;
+}
+
 .wrap {
   position: relative;
   display: flex;
@@ -76,12 +82,8 @@
   visibility: hidden;
 }
 
-.wrap:has(:focus-visible) .full {
+/* Shown while the pointer is over it or the keyboard is on it, and gone when either leaves (FX2b, SB12; the button's
+   own state, UndoButton.tsx): never left over a panel. */
+.wrap[data-tip] .full {
   visibility: visible;
-}
-
-@media (hover: hover) {
-  .wrap:hover .full {
-    visibility: visible;
-  }
 }

@@ -188,21 +188,28 @@ export function onHere(around: Around, look: string, here: readonly Range[]): { 
   return { under, waiting };
 }
 
+/**
+ * onePlaceLabel is the label of every item of a row's menu that acts on one place (FX2b, SB1): it names that place, so
+ * the bare word "here" is never the whole of an item that changes the house, however the menu was opened (a cell's
+ * right-click, the row's button, the menu key) and whichever place the screen chose earlier.
+ */
+export function onePlaceLabel(kind: 'takeOff' | 'putBack', place: string): string {
+  return kind === 'takeOff' ? `Take off on ${place}` : `Put back on ${place}`;
+}
+
 const SAY = {
-  takeOffHere: 'Take off here',
   takeOff: 'Take off',
-  takeOffOn: (place: string) => `Take off on ${place}`,
-  putBack: 'Put back here',
   stays: (where: string) => `It stays on ${where}.`,
   under: (name: string) => `Under it on the house here: ${name}.`,
   noneUnder: 'No other look on the house is under it here.',
   waiting: (items: readonly { name: string; edit: boolean }[]) => `Waiting on this screen here, not on the house: ${items.map((w) => (w.edit ? `a change to ${w.name}` : w.name)).join(', ')}.`,
-  from: (where: string) => `From ${where}`,
+  from: (where: string) => `From ${where}. The house changes now.`,
+  /** A take-off acts at once, not tried first (FX2b, SB20): its second line says so. */
+  now: 'The house changes now.',
   putBackSays: 'Tried on this screen first: Enter puts it on the house.',
   about: (look: string, place: string) => `${look} on ${place}`,
   onePlace: 'Take off on one place…',
   onePlaceSays: 'Choose the place: it stays on the rest.',
-  takeOffAt: (place: string) => `Take off ${place}`,
   chooseOne: (look: string) => `Take ${look} off one place`,
   why: 'Why is it dark?',
   whySays: 'The light path, from the look to the lights.',
@@ -248,7 +255,7 @@ export function rowMenu(a: {
       const here = a.look.spans(c.place);
       if (!here || !meets(lights, here) || within(lights, here)) return;
       const left = without(a.house, c.place, a.look);
-      if (left) out.push({ id: 'takeOffHere', label: SAY.takeOffAt(a.look.name(c.place)), says: SAY.stays(line(left)), place: c.place });
+      if (left) out.push({ id: 'takeOffHere', label: onePlaceLabel('takeOff', a.look.name(c.place)), says: `${SAY.stays(line(left))} ${SAY.now}`, place: c.place });
     });
     return out;
   };
@@ -264,7 +271,7 @@ export function rowMenu(a: {
   const gap = s !== null && pcols.length > 0 && pcols.every((i) => i > s.first && i < s.last && !a.on[i]);
   if (gap) {
     const set = withPlace(a.drawn, p, a.look);
-    return { title, items: set ? [{ id: 'putBack', label: SAY.putBack, says: SAY.putBackSays, set }, takeOff, why] : [takeOff, why] };
+    return { title, items: set ? [{ id: 'putBack', label: onePlaceLabel('putBack', a.look.name(p)), says: SAY.putBackSays, set }, takeOff, why] : [takeOff, why] };
   }
   const lights = lightsOf(a.house, a.look);
   const here: Range[] = ps;
@@ -275,11 +282,11 @@ export function rowMenu(a: {
   const column = a.cols.some((c) => c.place === p);
   if (column) {
     const here = onHere(a.around, a.id, ps);
-    const says = [SAY.stays(line(left)), here.under ? SAY.under(here.under) : SAY.noneUnder, ...(here.waiting.length > 0 ? [SAY.waiting(here.waiting)] : [])].join(' ');
-    return { title, items: [{ id: 'takeOffHere', label: SAY.takeOffHere, says, place: p }, takeOff, why] };
+    const says = [SAY.stays(line(left)), here.under ? SAY.under(here.under) : SAY.noneUnder, ...(here.waiting.length > 0 ? [SAY.waiting(here.waiting)] : []), SAY.now].join(' ');
+    return { title, items: [{ id: 'takeOffHere', label: onePlaceLabel('takeOff', a.look.name(p)), says, place: p }, takeOff, why] };
   }
   // A zone or a group it is partly on: it is taken off every place of it, and its line names where it stays.
-  return { title, items: [{ id: 'takeOffOn', label: SAY.takeOffOn(a.look.name(p)), says: SAY.stays(line(left)), place: p }, takeOff, why] };
+  return { title, items: [{ id: 'takeOffOn', label: onePlaceLabel('takeOff', a.look.name(p)), says: `${SAY.stays(line(left))} ${SAY.now}`, place: p }, takeOff, why] };
 }
 
 export { setOf };

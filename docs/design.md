@@ -2323,7 +2323,12 @@ pointer and a keyboard.
   opens on the right (Looks gives way): the sentence ("Put Quiet blue on
   Everything for until I take it off"), the brightness strip, then every
   setting, scrolling together; a setting that opens a list opens it in
-  the panel, with its own address. At its foot: on a dark house the line
+  the panel, with its own address. The look's own choices come first; its
+  see-through and palette, and what every look has, are quieter (their
+  names in the second text color). For a look on the house the last
+  thing in the panel is a gray **Take off {look}**, apart from Put on: it
+  acts on the house at once (it says so), is one step for Undo, and sends
+  only the take-off, never what is tried on. At its foot: on a dark house the line
   saying it won't show and the raise, what Put on sends (every look
   waiting, by name and place, a change of a look that is on said as a
   change), then Discard and Put on, whose buttons are never cut. Put on
@@ -2335,12 +2340,14 @@ pointer and a keyboard.
   brought to its end. A time is
   chosen from the presets or typed ("45 min", "until 11 pm"), used with
   Enter or its button. An edit to
-  a look that is on is tried on first and shows in its own row, in the
-  cool color, with "This screen only · Enter puts it on the house · Esc
-  drops it"; Put on applies it without changing its order. **Put on the
+  a look that is on is tried on first and shows in its own row, marked in
+  the cool color with its value waiting beside the house's, and no heading
+  over it; what that means ("Changes here are tried on this screen first")
+  is said once, in the panel's foot. Put on applies it without changing
+  its order. **Put on the
   house** (Enter) and **Discard** (Escape) end the panel.
 - **Travel, aimed on the house** (D6). The panel's Travels has the six
-  ways as tiles (a tile chooses the house's travel of that kind), the
+  ways as tiles (a tile chooses the house's travel of that kind), under them the
   travel's name (which opens the list of saved travels), and the
   handle for the way it travels, drawn on the house in the cool color:
 
@@ -2361,7 +2368,8 @@ pointer and a keyboard.
   then travels along the saved travel, and every screen lists it, the
   phone included. A handle stays on its strips while the picture turns.
   A press on a handle is the handle's; a press beside it turns the
-  picture.
+  picture; a press on the arrow, anywhere along its line or at its far
+  end, is the handle's too.
 - **The start mark of a path that points straight down** (or up): the
   one rule for every picture of a travel (the studio's handle, and the
   Workshop's Travel view and Travel paths). A path whose direction
@@ -2404,12 +2412,26 @@ pointer and a keyboard.
   Enter chooses the strip's place, Escape widens it a rung at a time.
 - **Working a row.** Click a place's or a zone's name to choose it; its
   column takes a band down to the result row, and Looks tries the next
-  look on there. A row and a place can be chosen together. The chosen row
-  grows a third line with its brightness strip and a menu button, and its
-  bar gets a handle at each end: drag one, or press Left and Right on it,
-  to move that end a column, out over places or back in (an end never
-  rests on a gap). Each change is tried on in the row ("This screen only ·
-  Enter puts it on the house · Esc drops it") until Enter. The menu (a
+  look on there. A row and a place can be chosen together. With its
+  settings panel open (which choosing a row opens), the chosen row has no
+  line of tools: its brightness is the panel's Brightness and its Take off
+  the panel's. It grows one line, its values: "80% on the house", with the
+  room of "· 50% waiting" held beside it, so a change waiting adds no line
+  (one line at 100% text, two at 130%). Its menu button is at the end of
+  its last line (its name a tip beside it, over the page), and its bar
+  gets a handle at each end: drag one, or press Left and Right on it, to
+  move that end a column, out over places or back in (an end never rests
+  on a gap). Each change is tried on, the row marked, until Enter. Nothing
+  a first change brings takes height, so from the choice on nothing moves
+  under the hand, in the panel or on the bar: its bar is level with its
+  last line, beside the menu button, and a place waiting is said by the
+  bar and the panel's sentence. The row's amber line is the
+  panel's while its panel is open: it leads the panel, with the way to
+  Travels beside it, above the sentence. Where the window is too short for
+  the row (the house at its smallest), the row's last line, its menu and
+  its bar stay in view and its first lines go under the place names. While
+  the command bar is open over a chosen row, the panel steps aside and the
+  row is as it is with the panel open. The menu (a
   right-click on the bar, the menu button, the menu key or Shift F10) is
   about the chosen place: "Take off here" (it says where the look stays
   and what shows there instead), "Take off on Shed" for a zone or a group
@@ -2423,7 +2445,9 @@ pointer and a keyboard.
   house and each zone, acting on the house at once and leaving what is
   tried on alone; Enter or Escape closes it. **Why is it dark?** opens in
   the right-hand panel, from a chosen row's amber line ("Why?"), with the
-  house outlining the strips it names.
+  house outlining the strips it names. A step that is fine is one line
+  there; its words are its tip, and show under it when it has the
+  keyboard's focus (Tab reaches it).
 - **Other hands.** A change by another screen, Home Assistant or the
   command line pulses its row and tags it for a minute ("Home Assistant ·
   just now"), and takes away no choice and nothing tried on. The top bar

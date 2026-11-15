@@ -1,0 +1,114 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A look's row in the stack (LookRow.tsx), from the kit's StackRow: name and percent, then its place. */
+.row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 36px;
+  padding: var(--space-2) var(--space-6) var(--space-2) var(--space-12);
+  border-radius: 9px;
+  color: var(--t1);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-step);
+}
+
+.row[data-hovered] {
+  background: var(--s2);
+}
+
+.row[data-pressed] {
+  background: var(--s3);
+}
+
+.row[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(0px - var(--focus-width));
+}
+
+/* The chosen row: where I am, a quiet band with a hairline and no check. */
+.row.chosen {
+  /* Its right padding 2 px (6 for the others): its values' line, "100% on the house · 100% waiting", is one line at 100%
+     text in the column (FX2b-room: 216.5 px of words, which 216 did not hold). */
+  padding-right: var(--space-2);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+
+/* A row with an edit waiting carries the try-on's cool mark itself (SB4): a bar of the cool color at its start. */
+.row.trying {
+  box-shadow: inset 3px 0 0 var(--screen);
+}
+
+.row.chosen.trying {
+  box-shadow: inset 3px 0 0 var(--screen), inset 0 0 0 1px var(--line2);
+}
+
+.line1 {
+  display: flex;
+  align-items: flex-start;
+  gap: 0 var(--space-6);
+}
+
+.name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.pct {
+  margin-left: auto;
+  padding-left: var(--space-8);
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+}
+
+.place {
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+
+/* Only the value that will change (SB4). */
+.cool {
+  color: var(--screen);
+  font-weight: var(--weight-semibold);
+}
+
+.tagLine {
+  display: flex;
+  padding: var(--space-2) 0;
+}
+
+/* Room held, drawn but not seen: the chosen row's widest value waiting, before one waits (FX2b review 1, M2). */
+.held {
+  visibility: hidden;
+}
+
+/* A part drawn in the room of its widest value (FX2b review 1, M2): one box, as wide as the wider of the two, that
+   wraps as a whole; the sizer is drawn unseen under the words. */
+.room {
+  display: inline-grid;
+  white-space: nowrap;
+}
+
+.roomSizer,
+.roomText {
+  grid-area: 1 / 1;
+}
+
+.roomSizer {
+  visibility: hidden;
+}
+
+/* The chosen row's last line keeps the room of its menu button at its end (Stack.tsx ChosenMenu; FX2b-room, item 2):
+   as tall as the button, its words clear of it. */
+.chosen > [data-row-words-line]:last-child {
+  min-height: 28px;
+  padding-right: 32px;
+}

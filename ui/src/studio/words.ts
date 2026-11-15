@@ -28,6 +28,9 @@ export const WORDS = {
   discardWhy: 'Drop what is tried on here. Nothing on the house changes.',
   /** The stack. */
   onTheHouseCount: (n: number) => `On the house · ${n} ${n === 1 ? 'look' : 'looks'}`,
+  /** The stack's title and its line (FX2b, SB23): what is on, how many, and which shows on most of the house. */
+  onTheHouse: 'On the house',
+  onHouseLine: (n: number, most: string | null) => `${n} ${n === 1 ? 'look' : 'looks'} on${most ? ` · ${most} shows on more than half of the house's places` : ''}. Newest on top; each column is one place.`,
   namesKeys: '← → along the places · Enter chooses one · ↓ to the looks’ rows, then ↑ ↓ between them',
   stackLine: 'Newest on top. Each column is one place. A place shows the top look that covers it.',
   theStack: 'The stack',
@@ -45,6 +48,24 @@ export const WORDS = {
   nothingOnStack: 'Nothing is on the house. Click a look to try it on.',
   stackKey: 'Key to the stack',
   keyCovered: 'Covered by a newer look',
+  /** A look below its full level (SB28): its own mark, told from covered by its form. */
+  keyLevel: 'Below full: the bar is its level',
+  /** The panel's Brightness while a value waits (SB24), beside the number it marks. */
+  waitingWord: 'Waiting',
+  /** The row under Brightness that brings the panel's Travels into view (SB8). */
+  toTravels: 'Travels: aim it on the house',
+  /** The way to Travels on the lead's line beside the why (FX2b-room, (i)): its word; toTravels is its name and tip. */
+  travelsShort: 'Travels',
+  /** The panel's Take off (FX2b review 1, M1): named for the look, and that it acts at once. */
+  takeOffLook: (name: string) => `Take off ${name}`,
+  takeOffNow: 'The house changes now: it is not tried on first.',
+  /** On a tie in the bar (SB16): what Tab takes. */
+  tabTakes: (name: string) => (name ? `takes ${name}` : 'takes the highlighted one'),
+  /** By the pointer over a strip of the picture (SB30): what a click there chooses. */
+  clickChooses: (place: string) => `Click: ${place}`,
+  /** Under the Dimmers popover's title (SB41). */
+  dimmersNow: 'They change the house as you move them',
+  labelToTravels: (said: string) => `${said}: its Travels`,
   keyNotWired: 'Not wired yet, stays dark',
   keyDimmed: 'Dimmed to 0%, dark',
   keyTrying: 'Trying on',
@@ -52,7 +73,6 @@ export const WORDS = {
   seeThrough: 'See-through',
   morePlaces: (n: number, side: 'before' | 'after') => `${n} more ${n === 1 ? 'place' : 'places'} to the ${side === 'after' ? 'right' : 'left'}`,
   moreN: (n: number) => `${n} more`,
-  rowSays: (name: string, percent: number, place: string, sheer: boolean) => `${name}, ${percent}%, on ${place}${sheer ? ', see-through' : ''}`,
   columnsOf: 'Places',
   editWaiting: 'This screen only · Enter puts it on the house · Esc drops it',
   /** Working a row (D3a). */
@@ -123,11 +143,15 @@ export const WORDS = {
   /** The travel handles on the house (D6). */
   handleStart: 'Where the path starts',
   handleTurn: 'Which way it sweeps: drag its head around to turn it',
+  /** An upright sweep's grip, its value (SB3): which way it runs; a drag across the ground lays it across. */
+  sweepsDown: 'Down the house; drag it out across the ground to sweep across',
+  sweepsUp: 'Up the house; drag it out across the ground to sweep across',
+  /** The up-and-down switch's name: what it sets, never a direction (SB27). */
+  sweepWay: 'Up or down the house',
   handlePin: 'Where it spreads from',
   /** A handle off the picture: its marker at the edge (S49). */
   offPicture: (handle: string) => `${handle}: off the picture. Show it`,
   handleMiddle: 'What it goes around',
-  handleDown: 'Points down',
   down: 'Down',
   up: 'Up',
   startsAt: (node: string) => (node ? `Starts at ${humanize(node)}` : 'Starts nowhere yet'),
@@ -135,6 +159,9 @@ export const WORDS = {
   headingShort: (deg: number) => `Heading ${deg}°`,
   atNode: (node: string) => `At ${humanize(node)}`,
   atPoint: (x: number, y: number) => `At ${x.toFixed(1)} m, ${y.toFixed(1)} m`,
+  /** A pin's spoken value (SB42): the nearest named place, and how far from it in the home unit. */
+  atPlace: (place: string) => `At ${place}`,
+  nearPlace: (place: string, far: string) => `Near ${place}, ${far} away`,
   notPlaced: 'Not placed on the house',
   /** The panel's travel (D6). */
   travels: 'Travels',

@@ -102,16 +102,22 @@
 .foot {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-8);
+  justify-content: flex-end;
+  gap: var(--space-4) var(--space-8);
   min-height: 44px;
   padding: var(--space-4) var(--space-12) var(--space-4) var(--space-20);
   border-top: 1px solid var(--line); /* not text: the footer's hairline */
 }
 
+/* The hint on one line (FX2b, SB36): its own line above the buttons, cut short where the panel is narrower. */
 .hint {
+  flex: 1 1 100%;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--t2);
 }
 

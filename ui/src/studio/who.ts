@@ -15,7 +15,11 @@ export interface Who {
   line: string;
   /** Its count, for the narrow top bar: the screens and the other hands. */
   count: number;
-  /** Its spoken name, which says it whole. */
+  /**
+   * Its spoken name, which says it whole: it begins with the words shown (line) and holds the count the narrow top bar
+   * shows in their place, so the name contains what is seen in every state (WCAG 2.5.3; the Workshop's review, WS49),
+   * then who else is here, each by name.
+   */
   label: string;
   /** The list it opens: each screen (this one marked), then each other hand, latest first, with when. */
   screens: { name: string; mine: boolean }[];
@@ -35,8 +39,10 @@ export function whoOf(p: Pick<Presence, 'screens' | 'others'> | undefined, mine:
   const n = screens.length;
   const parts = [n > 1 || (n === 1 && !screens[0]?.mine) ? `${n} ${n === 1 ? 'screen' : 'screens'}` : null, ...others.slice(0, 1).map((o) => o.name), others.length > 1 ? `+${others.length - 1}` : null].filter((x): x is string => x !== null);
   const line = parts.length === 0 ? 'Only this screen' : parts.join(' · ').replace(' · +', ' +');
+  const count = Math.max(0, n - 1) + others.length;
   const spoken = [n > 0 ? `${n} ${n === 1 ? 'screen' : 'screens'}` : null, ...others.map((o) => o.name)].filter(Boolean).join(', ');
-  return { line, count: Math.max(0, n - 1) + others.length, label: `Who else is here: ${spoken || 'only this screen'}`, screens, others };
+  const counted = `${line} (${count} ${count === 1 ? 'other' : 'others'})`;
+  return { line, count, label: count === 0 ? counted : `${counted}. Who else is here: ${spoken}`, screens, others };
 }
 
 /** ago says how long ago a change was, from now: "just now", "4 min ago". */

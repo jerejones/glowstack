@@ -54,6 +54,7 @@ export interface StudioState {
 
 let state: StudioState = { where: 'none', place: null, menu: null, adding: false, holding: false, sub: null, bar: CLOSED, walk: null, askSends: false };
 const listeners = new Set<() => void>();
+let travels: (() => void) | null = null;
 
 function set(next: Partial<StudioState>) {
   const merged = { ...state, ...next };
@@ -74,6 +75,14 @@ export const studio = {
   setMenu: (menu: RowMenuOpen) => set({ menu }),
   setAdding: (adding: boolean) => set({ adding }),
   setAskSends: (askSends: boolean) => set({ askSends }),
+  /** The panel's Travels brought into view (FX2b, SB8): the travel's label on the house asks it; the panel open answers. */
+  toTravels: () => travels?.(),
+  onTravels(fn: () => void): () => void {
+    travels = fn;
+    return () => {
+      if (travels === fn) travels = null;
+    };
+  },
   subscribe(fn: () => void): () => void {
     listeners.add(fn);
     return () => listeners.delete(fn);

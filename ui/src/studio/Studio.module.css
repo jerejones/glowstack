@@ -68,28 +68,31 @@
 
 .studio[data-side='both'] .upper {
   grid-template-columns: var(--looks-w) minmax(0, 1fr) 356px;
-  min-height: max(280px, min(60%, 100% - var(--stack-least)));
+}
+
+/* With the panel open (the settings, a place's or a time's choice, the light path, a light's card), the band's height
+ * is the design's rule (FX2b, SB5; FX2b-room, item 4): the stack is as tall as what it draws and the band has the rest.
+ * What the stack draws (Stack.tsx onNeed) is every row as drawn, nothing unseen; up to 40% of the studio, past which its
+ * rows scroll; and at least the chosen row whole (SB2), down to the house's floor. With a row chosen, that row's need
+ * stands for the least the stack must show, and the studio sets --stack-least to 0 (Studio.tsx). A change in the
+ * number of looks, or choosing a row, may move the band; a first change never does. Until the stack has said, half. */
+.studio:is([data-side='settings'], [data-side='both']) .upper {
   flex: 0 0 auto;
-  height: max(280px, min(60%, 100% - var(--stack-least)));
+  --stack-h: max(min(var(--stack-content, 40%), 40%), var(--stack-row, 0px), var(--stack-least));
+  height: max(280px, calc(100% - var(--stack-h)));
+  min-height: max(280px, calc(100% - var(--stack-h)));
 }
 
 .studio[data-side='settings'] .upper {
-  /* With the settings panel open the band's height is fixed (S19): staging an edit adds the stack's try-on heading,
-     and nothing a person is holding or reading moves for it; the stack has the rest, and its rows scroll. */
-  flex: 0 0 auto;
-  height: max(280px, min(60%, 100% - var(--stack-least)));
   grid-template-columns: minmax(0, 1fr) 356px;
-  /* The settings panel needs room for its settings: with a long stack the
-   * band keeps 60% of the studio, and the stack's rows scroll; but never so
-   * much that the stack cannot show its names, one row and the result row
-   * (S33: no row cut mid-line). */
-  min-height: max(280px, min(60%, 100% - var(--stack-least)));
 }
 
 /* The command bar open (D4): its list has room for at least three rows at every width, so the band above the
  * stack grows to what the bar's panel needs while it is open, and the stack's rows scroll. */
 .studio[data-bar] .upper {
-  min-height: max(440px, 62%);
+  /* FX2b: the reading is whole first (SB15) with its notes' first line, so the panel holds it and three rows below
+     it: more than FX2's 440 px or 62%. */
+  min-height: max(560px, 70%);
 }
 
 .left,
@@ -151,6 +154,26 @@
 
 .houseArea > section {
   flex: 1 1 auto;
+}
+
+/* A strip under the pointer (FX2b, SB30): a pointer's cursor, and the place a click chooses named over the strip. */
+.houseArea[data-pointing] canvas {
+  cursor: pointer;
+}
+
+.pointTag {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  z-index: 3;
+  transform: translate(-50%, calc(-100% - 14px));
+  padding: var(--space-2) var(--space-10);
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  border: 1px solid var(--line2); /* not text: the tag's edge */
+  color: var(--t1);
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .coolLabel,

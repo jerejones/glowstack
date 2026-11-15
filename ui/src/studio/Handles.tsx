@@ -48,9 +48,11 @@ import { usePointerDrag } from '../kit/usePointerDrag.ts';
 import { SettingValue, type HeldSetting, type Phase } from '../kit/useSetting.ts';
 import {
   addStrip, aroundArc, arrowAt, pathShown, switchAt, type AskedPath, type SwitchPlace, boundsOf, directionWords, pieceArrow, routeLabels, routeLine, waveFronts, modelOf, nearestNode, NUDGE, NUDGE_BIG, nudge, pinTo, stepNode, stripEnds,
-  TURN_BIG, TURN_STEP, turnBy, turnTo, withCenter, withOrigin, type Def, type Lens, type Lights, type Model, type NodeAt, type Point, type Vec,
+  AT_PLACE, nearestLight, TURN_BIG, TURN_STEP, headingDef, turnAcross, turnBy, verticalDef, withCenter, withOrigin, type Def, type Spans, type Lens, type Lights, type Model, type NodeAt, type Point, type Vec,
 } from './handles.ts';
 import { WORDS } from './words.ts';
+import { studio } from './state.ts';
+import { homeLength } from '../kit/units.ts';
 import styles from './Handles.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -77,6 +79,10 @@ export interface HandlesProps {
   cue?: boolean;
   /** Whether the handle's words are written beside it (the studio's); Travel paths says them in its key and panel (W6b). */
   labels?: boolean;
+  /** The lights the look's place covers (Where.spans): an upright arrow is drawn on them (FX2b, SB3). */
+  covers?: Spans | null;
+  /** A strip's nearest named place, by name: what a pin is said to be near (SB42). */
+  placeOf?: ((strip: number) => string | null) | null;
 }
 
 /** useMoves re-renders whenever the picture says what is drawn moved on the canvas. */
@@ -96,7 +102,7 @@ export function Handles({ el, ...props }: HandlesProps): ReactNode {
   return createPortal(<Layer el={el} {...props} />, el);
 }
 
-function Layer({ el, stage, def, nodes, set, disabled, speed, gen, cue = true, labels = true }: HandlesProps) {
+function Layer({ el, stage, def, nodes, set, disabled, speed, gen, cue = true, labels = true, covers = null, placeOf = null }: HandlesProps) {
   useMoves(stage);
   // A try-on's travel: this screen's own (none); a look's on the house, by its name (review 2, B1).
   const mappingThings = useValueThings('mapping');
@@ -109,7 +115,7 @@ function Layer({ el, stage, def, nodes, set, disabled, speed, gen, cue = true, l
   const lens: Sized = { project: (p) => stage.project(p), unproject: (x, y, onto) => stage.unproject(x, y, onto), w: el.clientWidth, h: el.clientHeight, back: () => stage.resetView() };
   return (
     <SettingValue server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={disabled !== null} things={mappingThings}>
-      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} cue={cue} labels={labels} />}
+      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} cue={cue} labels={labels} covers={covers} placeOf={placeOf} />}
     </SettingValue>
   );
 }
@@ -126,11 +132,13 @@ interface DrawnProps {
   gen: number;
   cue: boolean;
   labels: boolean;
+  covers: Spans | null;
+  placeOf: ((strip: number) => string | null) | null;
 }
 
 const xy = (s: { x: number; y: number }) => `${s.x.toFixed(1)},${s.y.toFixed(1)}`;
 
-function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue, labels }: DrawnProps) {
+function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue, labels, covers, placeOf }: DrawnProps) {
   const words = directionWords(model);
   const label = speed ? `${words.forward} · ${speed}` : words.forward;
   // A tap on a strip adds it to a route (the design's "click strips in order").
@@ -173,13 +181,14 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue
       );
     }
     case 'arrow': {
-      const a = arrowAt(model, lens, lights);
+      const a = arrowAt(model, lens, lights, covers);
       const tail = lens.project(a.tail);
       const head = lens.project(a.head);
       const mid: Vec = [(a.tail[0] + a.head[0]) / 2, (a.tail[1] + a.head[1]) / 2, (a.tail[2] + a.head[2]) / 2];
       // The wave fronts it makes, faintest at the edges (d-travel), and its heading in degrees: the site names no north.
       const fronts = waveFronts(model, lens, lights).map(([p, q]) => [lens.project(p), lens.project(q)] as const);
       const said = model.upright || model.heading === null ? label : speed ? `${WORDS.headingShort(Math.round(model.heading))} · ${speed}` : WORDS.headingShort(Math.round(model.heading));
+      const down = model.upright && model.dir[2] < 0;
       return (
         <>
           <svg className={styles.ink} aria-hidden="true">
@@ -192,28 +201,31 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue
               </marker>
             </defs>
             <polyline points={`${xy(tail)} ${xy(head)}`} className={styles.line} markerEnd="url(#travel-arrowhead)" data-arrow={model.upright ? 'upright' : 'ground'} />
-            {/* No mark at the tail: it read as a second grip that turned nothing (S48). The turn grip is at the head; an
-                upright arrow has its switch. */}
+            {/* No mark at the tail: it read as a second grip that turned nothing (S48). The turn grip is at the head. */}
+            {/* The arrow, its far end included, takes a press: a drag that starts on it never turns the picture (SB3). */}
+            <HitLine from={tail} to={head} />
           </svg>
-          {model.upright ? (
-            <Flip h={h} place={switchAt(a.tail, a.head, lens, lens, FLIP_INSET)} down={model.dir[2] < 0} disabled={disabled} flip={() => turnBy(model, 0)} />
-          ) : (
-            <Grip
-              h={h}
-              at={a.head}
-              lens={lens}
-              label={WORDS.handleTurn}
-              valueText={WORDS.heading(Math.round(model.heading ?? 0))}
-              kind="turn"
-              disabled={disabled}
-              drag={(at) => turnTo(model, at, lens, lights)}
-              keys={(e) => {
-                const step = e.shiftKey || e.key === 'PageUp' || e.key === 'PageDown' ? TURN_BIG : TURN_STEP;
-                const by = { ArrowLeft: step, ArrowUp: step, PageUp: step, ArrowRight: -step, ArrowDown: -step, PageDown: -step }[e.key];
-                return by === undefined ? null : turnBy(model, by);
-              }}
-            />
-          )}
+          {/* One turn grip for every sweep (SB3): the same grip, upright or across, so one drag takes a sweep from down
+              the house to across it (turnAcross), and a ground one turns as before. */}
+          <Grip
+            key="turn"
+            h={h}
+            at={a.head}
+            lens={lens}
+            label={WORDS.handleTurn}
+            valueText={model.upright ? (down ? WORDS.sweepsDown : WORDS.sweepsUp) : WORDS.heading(Math.round(model.heading ?? 0))}
+            kind="turn"
+            disabled={disabled}
+            drag={(at) => turnAcross(model, at, lens, lights, covers)}
+            keys={(e) => {
+              const step = e.shiftKey || e.key === 'PageUp' || e.key === 'PageDown' ? TURN_BIG : TURN_STEP;
+              const by = { ArrowLeft: step, ArrowUp: step, PageUp: step, ArrowRight: -step, ArrowDown: -step, PageDown: -step }[e.key];
+              if (by === undefined) return null;
+              // Upright, an arrow key lays it across the ground, at that many degrees; across, it turns by them.
+              return model.upright ? headingDef(by) : turnBy(model, by);
+            }}
+          />
+          <Switch h={h} place={switchAt(a.tail, a.head, lens, lens, FLIP_INSET)} frame={lens} state={model.upright ? (down ? 'down' : 'up') : 'across'} disabled={disabled} />
           <Label show={labels} at={model.upright ? a.label : mid} lens={lens} words={said} />
         </>
       );
@@ -230,7 +242,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue
             at={center?.at ?? null}
             lens={lens}
             label={model.kind === 'pin' ? WORDS.handlePin : WORDS.handleMiddle}
-            valueText={pointWords(center)}
+            valueText={pointWords(center, lights, placeOf)}
             kind="pin"
             disabled={disabled}
             drag={(at) => {
@@ -282,10 +294,16 @@ function groundOf(lights: Lights): number {
   return Number.isFinite(z) ? z : 0;
 }
 
-function pointWords(p: Point | null): string {
-  if (!p) return WORDS.notPlaced;
-  if (p.node) return WORDS.atNode(p.node);
-  return p.at ? WORDS.atPoint(p.at[0], p.at[1]) : WORDS.notPlaced;
+/**
+ * pointWords is a pin's spoken value in the owner's words (FX2b, SB42): the nearest named place, by the light nearest
+ * the pin, and how far from it in the home unit (kit/units.ts homeLength), never a node's file name or meters.
+ */
+function pointWords(p: Point | null, lights: Lights, placeOf: ((strip: number) => string | null) | null): string {
+  if (!p?.at) return WORDS.notPlaced;
+  const near = nearestLight(p.at, lights);
+  const place = near && placeOf ? placeOf(lights.strip[near.light] as number) : null;
+  if (!near || !place) return WORDS.notPlaced;
+  return near.meters <= AT_PLACE ? WORDS.atPlace(place) : WORDS.nearPlace(place, homeLength(near.meters));
 }
 
 /** A lens with the picture's size, as its render read it, and what brings a handle off the picture back: the picture's own view again (S49). */
@@ -321,10 +339,11 @@ const LABEL_TOP = 64;
 function Label({ show, at, lens, words }: { show: boolean; at: Vec; lens: Sized; words: string }) {
   const p = placed(at, lens);
   if (!show || !p.shown || parseFloat(p.y) < LABEL_TOP) return null;
+  // A press on it brings the panel's Travels into view (FX2b, SB8): the travel on the house leads to where it is set.
   return (
-    <span className={cx(text.m, styles.label)} style={vars({ '--x': p.x, '--y': p.y })} data-handle-label>
+    <button type="button" className={cx(text.m, styles.label)} style={vars({ '--x': p.x, '--y': p.y })} aria-label={WORDS.labelToTravels(words)} onClick={() => studio.toTravels()} data-handle-label>
       {words}
-    </span>
+    </button>
   );
 }
 
@@ -505,26 +524,44 @@ function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: Gri
   );
 }
 
-/** The upright arrow's switch (the rule in handles.ts): down or up, a press flips it. */
-function Flip({ h, place, down, disabled, flip }: { h: HeldSetting<Def>; place: SwitchPlace | null; down: boolean; disabled: string | null; flip: () => Def }) {
+/**
+ * A sweep's way up or down the house (FX2b, SB3, SB27, SB35): the switch drawn as the switch it is, both ways written
+ * and the present one marked, its name what it sets (never a direction) and its value the way checked. It stands
+ * beside its arrow, never on its line: to the right of the point switchAt gives, or to its left where the right has no
+ * room. Across the ground, neither is marked, and either makes the sweep upright again.
+ */
+function Switch({ h, place, frame, state, disabled }: { h: HeldSetting<Def>; place: SwitchPlace | null; frame: { w: number }; state: 'down' | 'up' | 'across'; disabled: string | null }) {
   const { isDisabled, guard, report } = useGated({ disabled, changesLights: true, reasonElsewhere: true });
+  const set = report('set', (down: boolean) => h.complete(verticalDef(down)));
   if (!place) return null;
+  const right = place.x + SWITCH_GAP + SWITCH_W <= frame.w - FLIP_INSET.x / 2;
   return (
     <Guarded guard={guard}>
-    <button
-      type="button"
-      role="switch"
-      aria-checked={down}
-      aria-label={WORDS.handleDown}
-      disabled={isDisabled}
-      className={cx(styles.grip, styles.flip, text.m)}
-      style={vars({ '--x': `${place.x.toFixed(1)}px`, '--y': `${place.y.toFixed(1)}px` })}
-      data-handle="flip"
-      data-at={place.at.map((v) => v.toFixed(3)).join(',')}
-      onClick={report('flip', () => h.complete(flip()))}
-    >
-      {down ? WORDS.down : WORDS.up}
-    </button>
+      <div
+        role="radiogroup"
+        aria-label={WORDS.sweepWay}
+        className={cx(styles.switch, text.m)}
+        style={vars({ '--x': `${(right ? place.x + SWITCH_GAP : place.x - SWITCH_GAP).toFixed(1)}px`, '--y': `${place.y.toFixed(1)}px`, '--from': right ? '0%' : '-100%' })}
+        data-handle="flip"
+        data-way={state}
+        data-at={place.at.map((v) => v.toFixed(3)).join(',')}
+      >
+        {(['down', 'up'] as const).map((w) => (
+          <button key={w} type="button" role="radio" aria-checked={state === w} disabled={isDisabled} className={cx(styles.way)} data-way-option={w} onClick={() => state !== w && set(w === 'down')}>
+            {w === 'down' ? WORDS.down : WORDS.up}
+          </button>
+        ))}
+      </div>
     </Guarded>
   );
+}
+
+/** How far beside its arrow the switch stands, in px, and how wide it is drawn at most (two words and their room). */
+const SWITCH_GAP = 22;
+const SWITCH_W = 128;
+
+/** The arrow's line as a press target (SB3): a drag that starts on it stays off the picture. */
+function HitLine({ from, to }: { from: { x: number; y: number }; to: { x: number; y: number } }) {
+  // It takes the press (its stylesheet's pointer-events) and does nothing with it: the picture under it never sees it.
+  return <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} className={styles.hit} data-handle-line />;
 }
