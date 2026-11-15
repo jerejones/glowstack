@@ -125,6 +125,7 @@ export interface CommandRequest {
 
 export interface CommandReply {
   v: number;
+  wrote?: Wrote;
   text: string;
   ids: string[] | null;
   skipped?: boolean;
@@ -844,6 +845,15 @@ export interface ShowsTopic {
   shows: ShowView[] | null;
 }
 
+export interface Wrote {
+  gen?: number;
+  rev?: string;
+  name?: string;
+  also: string[] | null;
+  group?: WroteGroup;
+  location?: SiteLocation;
+}
+
 export interface RaisedDimmer {
   zone: string;
   name: string;
@@ -1275,6 +1285,11 @@ export interface ShowView {
   problem: ShowDraftProblem | null;
   contains: string[] | null;
   in: string[] | null;
+}
+
+export interface WroteGroup {
+  name: string;
+  places: string[] | null;
 }
 
 export interface WhyFix {

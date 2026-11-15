@@ -872,7 +872,7 @@ func scheduleSave(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad := x.schedChange(doc, []timedItem{{key: "timed/" + e.ID, before: was, after: entryValue(e, true), text: undoText}}, what, []string{e.ID}); bad != nil {
 		return CommandReply{}, bad
 	}
-	return CommandReply{IDs: []string{e.ID}, Text: what + ". " + x.u.firstRuns(doc, e)}, nil
+	return CommandReply{IDs: []string{e.ID}, Text: what + ". " + x.u.firstRuns(doc, e), Wrote: &Wrote{Rev: e.Rev()}}, nil
 }
 
 // firstRuns says when a timed look first runs: "First runs Fri at 5:32
@@ -999,7 +999,7 @@ func scheduleLocate(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 	}
 	if (doc.Location == nil && next == nil) || (doc.Location != nil && next != nil && *doc.Location == *next) {
-		return CommandReply{IDs: []string{}, Text: "That is already where the house is"}, nil
+		return CommandReply{IDs: []string{}, Text: "That is already where the house is", Wrote: &Wrote{Location: siteLocation(next)}}, nil
 	}
 	was := doc.Location
 	doc.Location = next
@@ -1013,7 +1013,15 @@ func scheduleLocate(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad := x.schedChange(doc, []timedItem{{key: "location", before: was, after: next, text: undo}}, what, []string{}); bad != nil {
 		return CommandReply{}, bad
 	}
-	return CommandReply{IDs: []string{}, Text: what}, nil
+	return CommandReply{IDs: []string{}, Text: what, Wrote: &Wrote{Location: siteLocation(next)}}, nil
+}
+
+// siteLocation is where the house is, as the schedule's topic shows it; nil for nowhere.
+func siteLocation(w *schedule.Location) *SiteLocation {
+	if w == nil {
+		return nil
+	}
+	return &SiteLocation{Latitude: w.Latitude, Longitude: w.Longitude, TimeZone: w.TimeZone}
 }
 
 // scheduleUndo is undo of a step of schedule changes: each timed look and
