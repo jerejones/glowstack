@@ -72,3 +72,10 @@ test('a look\'s line on a place: underneath only when hidden there, and the coun
   assert.equal(hereWords(0, 'showing', part, false), 'Shows on 1,250 of its 2,040 lights here.');
   assert.equal(hereWords(0, 'showing', null, false), 'Checking…');
 });
+
+test("a look on a place none of whose strips can light stays dark there, never \"not known\" (FX1c, PT5)", () => {
+  const stays = { shows: 'unknown', text: "It stays dark: it is on strips that aren't connected yet." };
+  assert.equal(hereWords(0, 'showing', stays, true), "Stays dark here, on strips that aren't connected yet.");
+  assert.equal(hereWords(0, 'showing', stays, false), "It stays dark: it is on strips that aren't connected yet.");
+  assert.equal(hereWords(0, 'showing', { shows: 'unknown', text: 'What it shows is not known: its controller is not answering.' }, true), 'Not known here.', 'not answering: not known');
+});

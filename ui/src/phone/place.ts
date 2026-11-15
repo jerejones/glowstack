@@ -135,6 +135,9 @@ type LookClaim = { shows: string; text: string } | null;
 export function hereWords(index: number, here: Here, claim: LookClaim, placeSaysCounts: boolean): string {
   if (!claim) return 'Checking…';
   const short: Record<string, string> = { all: 'Shows here.', part: 'Shows on part of it here.', none: 'Dark here.', unknown: 'Not known here.' };
-  const text = placeSaysCounts ? (short[claim.shows] ?? claim.text) : claim.text;
+  // Lights on strips that cannot light stay dark, never "not known" (FX1c, PT5): the server's claim says which
+  // (claim.go Checking: "It stays dark: …"), and the short form says the same.
+  const stays = claim.shows === 'unknown' && claim.text.startsWith('It stays dark');
+  const text = placeSaysCounts ? (stays ? "Stays dark here, on strips that aren't connected yet." : (short[claim.shows] ?? claim.text)) : claim.text;
   return index > 0 && (here === 'hidden' || here === 'part') ? `Underneath · ${text}` : text;
 }

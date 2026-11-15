@@ -83,3 +83,21 @@ test('the heading says dark for a look or a place none of whose strips is wired 
     assert.equal(whyHeading(name, at('part', 2, 4, path('not_wired'))), `Why is part of ${name} dark?`, `${name}: some lit`);
   }
 });
+
+// FX1c, PT5: lights on strips that cannot light are never "not known". For a look, a place and a strip: every strip unable
+// to light, with a look on (the strips step stops it, nothing lit): dark; some unable and the rest lit: part dark; some
+// unable and the rest not measured (the controllers step stops it first: lights that could light are not measured): not
+// known, the one case where that heading is true.
+test('a thing whose unlit lights are all on strips that cannot light is headed dark; not known only for unmeasured lights (FX1c, PT5)', () => {
+  const step = (s: string, cause: string, status = 'blocking') => ({ step: s, status, cause, title: '', text: '', lights: 1, fix: null });
+  const fine = (s: string) => ({ step: s, status: 'fine', cause: '', title: '', text: '', lights: 0, fix: null });
+  const path = (first: number, steps: unknown[]) => ({ first, steps }) as Record<string, unknown>;
+  for (const name of ['Sample look', 'Sample place', 'Sample strip']) {
+    const unableAll = { shows: 'unknown', lit: 0, ...path(4, [fine('look'), fine('dimmers'), fine('power'), fine('controllers'), step('strips', 'not_wired'), fine('house')]) };
+    assert.equal(whyHeading(name, unableAll as never), `Why is ${name} dark?`, `${name}: every strip unable to light`);
+    const unableSomeLit = { shows: 'part', lit: 40, ...path(4, [fine('look'), fine('dimmers'), fine('power'), fine('controllers'), step('strips', 'not_wired'), fine('house')]) };
+    assert.equal(whyHeading(name, unableSomeLit as never), `Why is part of ${name} dark?`, `${name}: some unable, the rest lit`);
+    const unableSomeUnmeasured = { shows: 'unknown', lit: 0, ...path(3, [fine('look'), fine('dimmers'), fine('power'), step('controllers', 'not_answering'), step('strips', 'not_wired'), fine('house')]) };
+    assert.equal(whyHeading(name, unableSomeUnmeasured as never), `What ${name} shows is not known`, `${name}: some unable, the rest not measured`);
+  }
+});

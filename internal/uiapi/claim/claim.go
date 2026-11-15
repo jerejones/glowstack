@@ -251,6 +251,15 @@ func LooksOn(names []string, place string, l Lights) string {
 // House is the house step's sentence: what the lights did, the strips
 // they are on (strips) and the dark ones (dark). why is the reason when
 // every light that is not lit is not known.
+// unconnected is the one phrase for lights on strips that cannot light (FX1, D11; FX1c, PT5): they stay dark, and why.
+// "1,200 stay dark, on strips that aren't connected yet", or with of, "1,200 of 3,400 stay dark, ...".
+func unconnected(n, of int) string {
+	if of > 0 {
+		return fmt.Sprintf("%s of %s stay dark, on strips that aren't connected yet", Count(n), Count(of))
+	}
+	return fmt.Sprintf("%s stay dark, on strips that aren't connected yet", Count(n))
+}
+
 func House(l Lights, strips, dark int, why Reason) string {
 	these := func(n int) string { return map[bool]string{true: "this", false: "these"}[n == 1] }
 	lit, unknown := l.Lit(), l.NotKnown()
@@ -280,7 +289,7 @@ func House(l Lights, strips, dark int, why Reason) string {
 	}
 	if unknown > 0 && why == StripNotWorking {
 		// One phrase for one state (FX1, D11): on strips that cannot light, never "not known".
-		parts = append(parts, fmt.Sprintf("%s of %s are on strips that aren't connected yet", Count(unknown), Count(l.n)))
+		parts = append(parts, unconnected(unknown, l.n))
 	} else if unknown > 0 {
 		parts = append(parts, fmt.Sprintf("%s of %s are not known", Count(unknown), Count(l.n)))
 	}
@@ -485,7 +494,7 @@ func LookHere(l Lights, covered int) string {
 		tail = fmt.Sprintf(" %s of them %s not known: %s", Count(unknown), map[bool]string{true: "is", false: "are"}[unknown == 1], l.Why().Text())
 		if l.Why() == StripNotWorking {
 			// One phrase for one state (FX1, D11): lights on strips that cannot light are said so, never "not known".
-			tail = fmt.Sprintf(" %s of them %s on strips that aren't connected yet.", Count(unknown), map[bool]string{true: "is", false: "are"}[unknown == 1])
+			tail = " " + capFirst(unconnected(unknown, 0)) + "."
 		}
 	}
 	switch Kind(l) {
@@ -541,15 +550,23 @@ func Summary(l Lights, blocking int, first string, look, confirmed bool) string 
 	case "all":
 		return "It isn't dark: all of its lights are lit."
 	case "part":
+		// Each group of lights once, with its count and its reason; a group of none is not said, and one cause is never
+		// given twice (FX1c, PT6: "the rest are dark because ..." was said of a rest that was nothing).
 		s := fmt.Sprintf("%s of its %s lights are lit", Count(lit), Count(l.n))
+		unwired := unknown > 0 && l.Why() == StripNotWorking
 		switch {
-		case unknown > 0 && l.Why() == StripNotWorking:
-			s += fmt.Sprintf("; %s are on strips that aren't connected yet", Count(unknown))
+		case unwired:
+			s += "; " + unconnected(unknown, 0)
 		case unknown > 0:
 			s += fmt.Sprintf("; what %s show is not known", Count(unknown))
 		}
-		if why != "" {
-			s += "; the rest are dark" + because
+		if d := l.Dark(); d > 0 {
+			// The dark lights' own cause, unless it is the strips that cannot light, already said of the group above.
+			if why != "" && !(unwired && strings.HasPrefix(first, "Strips: ")) {
+				s += fmt.Sprintf("; %s are dark%s", Count(d), because)
+			} else {
+				s += fmt.Sprintf("; %s are dark", Count(d))
+			}
 		}
 		return s + "."
 	}
