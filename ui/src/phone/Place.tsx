@@ -52,10 +52,11 @@ import { aboutPlace, hereWords, lightAt, rungIndex, sample, stripOf, tapped } fr
 import { CHECKING, useClaim } from '../app/claim.ts';
 import { placeLine } from '../app/why.ts';
 import { thumbFor, useNow } from './Tonight.tsx';
-import { timeLeft } from '../app/tonight.ts';
+import { ALL_FULL, FULL, timeLeft } from '../app/tonight.ts';
 import { clock } from '../words.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { UndoButton } from '../app/UndoButton.tsx';
+import { useFitStage } from './useFitStage.ts';
 import { useSite } from '../app/useSite.ts';
 import { lightTitle as lightName } from '../app/page.ts';
 import styles from './Place.module.css';
@@ -151,6 +152,12 @@ function nameOf(site: Site, id: string): string {
 }
 
 /** PlaceScreen is a place by its id (strip names the strip it was reached from), or one light by its global id. */
+/**
+ * The least height a place's picture gives up to (FX1c, PT3, PT19, PT31): 72 px, not Tonight's 120, so White and Dark
+ * stay on its first screen with Undo and Redo both showing; the ladder and the title name the place.
+ */
+const PLACE_FLOOR = 72;
+
 export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { place?: string; strip?: string | undefined; pixel?: number | null }) {
   const site = useSite();
   const house = useTopic('house');
@@ -168,6 +175,10 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
 
   // What the place gives is the server's claim for the house as it is now (claim.ts), never worked out here.
   const claim = useClaim(site ? claimQuery(site, asked, pixel, light) : null);
+  // What must be whole above the tab bar as the sheet opens (FX1c, PT3), marked data-fit-end by PlaceActions: White
+  // and Dark with a look on the place, "Choose a look" with none; one light's screen marks neither, and its picture
+  // keeps its height. The picture's floor here is lower than Tonight's (PLACE_FLOOR).
+  const { ref: fitRef, height: stageHeight } = useFitStage('[data-fit-end]', PLACE_FLOOR);
   if (!site) return <Shape kind="list" />;
   // A light's details are on their way: the house stays (it was just pressed), the rest is its shape in gray.
   if (pixel !== null && light === null) {
@@ -235,13 +246,14 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   };
 
   return (
-    <div className={cx(styles.screen)}>
+    <div className={cx(styles.screen)} ref={fitRef}>
       <div className={cx(styles.top)}>
         <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
       </div>
       {/* Undo's own row under the top bar, never beside Close (FX1b, P29). */}
       <UndoButton layout="row" />
-      <HouseStage shell="phone" chosen={spans.length > 0 ? spans : null} onPick={onPick} />
+      {/* The picture gives up height to a floor, so the place's own actions are on its first screen (FX1c, PT3). */}
+      <HouseStage shell="phone" stageHeight={stageHeight} chosen={spans.length > 0 ? spans : null} onPick={onPick} />
       {/* The place's actions are its subject's (decision 31's addendum, item 1): another place is another instance of
           them, with its own presses and lines, while the house's picture above stays (P5). */}
       <Subject kind="place" id={place}>
@@ -333,13 +345,21 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
         </div>
       )}
       <div className={cx(styles.body)}>
-        <Heading className={cx(text.d2, styles.title)}>{title}</Heading>
-        {about && <p className={cx(text.b, styles.about)}>{about}</p>}
+        {/* What the place is, beside its name where the line has room (FX1c, PT3: the actions on the first screen). */}
+        <div className={cx(styles.named)}>
+          <Heading className={cx(text.d2, styles.title)}>{title}</Heading>
+          {about && <p className={cx(text.b, styles.aboutBeside)}>{about}</p>}
+        </div>
 
         <ul className={cx(styles.sample)} aria-label={WORDS.showingHere}>
           {rows.length === 0 && <li className={cx(text.b, styles.about)}>{SAY.nothing}</li>}
-          {rows.map((r, i) => (
-            <li key={r.id} className={cx(styles.sampleRow, i > 0 && styles.under)} data-look={r.id}>
+          {rows.map((r, i) => {
+            // More looks than the screen holds: the top two whole and the rest one line each, as Tonight folds them
+            // (FX1c, PT3; app/tonight.ts fold), so the list gives way before the place's actions do. Each keeps its
+            // Take off here (FX1b, P43); its line is in its claim, unshown, and in the place's light path.
+            const lined = rows.length > ALL_FULL && i >= FULL;
+            return (
+            <li key={r.id} className={cx(styles.sampleRow, i > 0 && styles.under, lined && styles.lined)} data-look={r.id} data-folded={lined || undefined}>
               <LookRibbon of={thumbFor({ look: r.look }, library?.looks)} width={i === 0 ? 44 : 36} height={i === 0 ? 30 : 24} />
               <span className={cx(styles.sampleWords)}>
                 <span className={cx(text.b, styles.sampleName)}>
@@ -347,9 +367,16 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
                   {/* When it ends, as Tonight's card says it (FX1, D12): a quick light for ten minutes says so where it was pressed. */}
                   {left(r.id) && <span className={cx(text.m, styles.sampleLeft)} data-left>{` · ${left(r.id)}`}</span>}
                 </span>
-                <span className={cx(text.m, styles.sampleHere)} data-claim={lookClaim(r.id)?.shows ?? 'checking'} data-version={lookClaim(r.id) ? why?.version : undefined}>
-                  {lookClaim(r.id) ? hereWords(i, r.here, lookClaim(r.id), rows.length === 1 && line.kind !== 'none' && line.kind !== 'checking') : CHECKING}
-                </span>
+                {(() => {
+                  // With the place's line said under its one look, the row says nothing more (FX1c, PT3, PT6): its
+                  // claim stays on the row, unshown.
+                  const words = lookClaim(r.id) ? hereWords(i, r.here, lookClaim(r.id), rows.length === 1 && line.kind !== 'none' && line.kind !== 'checking') : CHECKING;
+                  return (
+                    <span className={cx(text.m, styles.sampleHere)} hidden={!words || lined} data-claim={lookClaim(r.id)?.shows ?? 'checking'} data-version={lookClaim(r.id) ? why?.version : undefined}>
+                      {words}
+                    </span>
+                  );
+                })()}
               </span>
               {/* Every look on the place can be taken off it here, underneath ones too (FX1b, P43). */}
               {!lightInfo && (
@@ -359,7 +386,8 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
                 </Subject>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
         {/* The place's own line: the server's sentence, with the first step that stops its light (why.ts, placeLine). */}
         {line.kind === 'checking' ? (
@@ -368,18 +396,21 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
           </p>
         ) : (
           line.kind !== 'none' && (
-            <>
-              <p className={cx(text.b, line.warn ? styles.darkLine : styles.about)} data-claim={line.kind} data-version={line.version} data-warn={line.warn || undefined}>
-                {line.says}
-              </p>
+            <p className={cx(text.b, line.warn ? styles.darkLine : styles.about)} data-claim={line.kind} data-version={line.version} data-warn={line.warn || undefined}>
+              {line.says}
               {line.why && (
-                // The place's own light path, answering for the place asked about (FX1, D18); a strip's or a light's, the strip's.
-                <Link to={!isStrip && !lightInfo ? pathTo('why-place', { place }) : pathTo('why-strip', { strip: line.why.strip })} className={cx(text.b, styles.why)}>
-                  <Icon name="alert" size={18} />
-                  {line.why.asks === 'unknown' ? SAY.whyUnknown : line.kind === 'part' ? SAY.whyPart : SAY.whyDark}
-                </Link>
+                // The place's own light path, answering for the place asked about (FX1, D18); a strip's or a light's,
+                // the strip's. The sentence's own end, not a row of its own, so the place's actions stay on its first
+                // screen (FX1c, PT3).
+                <>
+                  {' '}
+                  <Link to={!isStrip && !lightInfo ? pathTo('why-place', { place }) : pathTo('why-strip', { strip: line.why.strip })} className={cx(styles.why)}>
+                    <Icon name="alert" size={18} />
+                    {line.why.asks === 'unknown' ? SAY.whyUnknown : line.kind === 'part' ? SAY.whyPart : SAY.whyDark}
+                  </Link>
+                </>
               )}
-            </>
+            </p>
           )
         )}
 
@@ -416,7 +447,7 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
             setQuickFor(v);
           }}
         />
-        <div className={cx(styles.quick)}>
+        <div className={cx(styles.quick)} data-quick data-fit-end={rows.length > 0 || undefined}>
           <Button tone="gray" size="lg" changesLights busy={quick.busy === 'white'} label={SAY.quickOn(SAY.white, name)} buttonRef={whiteButton} onPress={() => quickLight('white')}>
             <span className={cx(styles.swatch, styles.white)} aria-hidden="true" />
             {SAY.white}
@@ -431,9 +462,11 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
             {quick.error}
           </p>
         )}
-        <Button tone="primary" size="lg" block icon="looks" onPress={() => navigate(pathTo('looks', {}, { for: place }))}>
-          {SAY.chooseFor(name)}
-        </Button>
+        <div data-choose data-fit-end={rows.length === 0 || undefined}>
+          <Button tone="primary" size="lg" block icon="looks" onPress={() => navigate(pathTo('looks', {}, { for: place }))}>
+            {SAY.chooseFor(name)}
+          </Button>
+        </div>
           </>
         )}
       </div>

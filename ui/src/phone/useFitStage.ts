@@ -1,0 +1,66 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import { useEffect, useState } from 'react';
+import { fitStage } from '../app/tonight.ts';
+
+/**
+ * useFitStage measures a phone screen as the cascade lays it out (a ResizeObserver on the screen and each of its
+ * parts: its content, the text size, the window) and gives its picture fitStage's height, so what must be on the
+ * first screen ends whole above the tab bar: on Tonight the newest card (FX1b, P8, P38), on a place its quick lights,
+ * or "Choose a look" when nothing is on it (FX1c, PT3). `end` is a selector for that, the first match within the
+ * screen; with none, the picture keeps its own height. `least` is the picture's floor (fitStage's, 120 px, unless
+ * given). A sheet that slides up is measured again once it has arrived.
+ */
+export function useFitStage(end: string, least?: number): { ref: (e: HTMLDivElement | null) => void; height: number | undefined } {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const [height, setHeight] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const stage = el.querySelector('section[data-house]');
+      const last = el.querySelector(end);
+      const bar = document.querySelector('nav[data-tabs]');
+      if (!stage || !last) {
+        setHeight(undefined);
+        return;
+      }
+      const y = window.scrollY;
+      const s = stage.getBoundingClientRect();
+      const inner = stage.firstElementChild?.getBoundingClientRect();
+      const now = inner?.height ?? s.height;
+      const c = last.getBoundingClientRect();
+      const barTop = (bar?.getBoundingClientRect().top ?? window.innerHeight) + y;
+      setHeight(fitStage({ stageTop: s.top + y, below: c.bottom - s.top - now, barTop }, least));
+    };
+    // The screen fills the window, so its own box rarely resizes: what changes is its parts (the Undo row arriving,
+    // a card added, the text size). Each part is watched, and the list of parts as it changes.
+    // A part with no box of its own (display: contents, as a place's actions are) is never resized: its parts are watched.
+    const o = new ResizeObserver(measure);
+    const parts = new MutationObserver(() => watch());
+    const watch = () => {
+      o.disconnect();
+      parts.disconnect();
+      const walk = (e: Element) => {
+        parts.observe(e, { childList: true });
+        for (const c of e.children) {
+          if (getComputedStyle(c).display === 'contents') walk(c);
+          else o.observe(c);
+        }
+      };
+      o.observe(el);
+      walk(el);
+      measure();
+    };
+    // A sheet's slide moves it without resizing it: measured where it comes to rest.
+    el.addEventListener('transitionend', measure);
+    watch();
+    return () => {
+      parts.disconnect();
+      o.disconnect();
+      el.removeEventListener('transitionend', measure);
+    };
+  }, [el, end, least]);
+  return { ref: setEl, height };
+}

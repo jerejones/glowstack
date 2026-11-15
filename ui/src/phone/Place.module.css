@@ -42,23 +42,37 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-12);
-  min-height: calc(var(--hit-phone) + var(--space-16)); /* Undo's one line comes and goes without moving anything (FX1, D9) */
-  padding: var(--space-12) var(--space-16) var(--space-4);
+  min-height: calc(var(--hit-phone) + var(--space-12)); /* Undo is a row of its own under it (FX1b, P29): this row holds Close */
+  padding: var(--space-8) var(--space-16) var(--space-4);
 }
 
 .ladder {
-  padding: var(--space-4) var(--space-16) 0;
+  padding: 0 var(--space-16);
 }
 
 .body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-10);
-  padding: var(--space-16) var(--space-20) 0;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-20) 0; /* tight under the ladder: the actions on the first screen (FX1c, PT3) */
 }
 
 .title {
   margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The place's name, and what it is beside it where the line has room, else under it. */
+.named {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-12);
+}
+
+.aboutBeside {
+  margin: 0;
+  color: var(--t2);
   overflow-wrap: anywhere;
 }
 
@@ -73,7 +87,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-10);
-  margin: var(--space-4) 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -114,15 +128,21 @@
   font-weight: var(--weight-semibold);
 }
 
+/* A folded look (FX1c, PT3): its name on one line, cut with an ellipsis (said whole by its Take off here's name). */
+.lined .sampleName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .sampleHere {
   color: var(--t1); /* a line that carries state reads in the primary tone, outdoors at night (FX1b, P19) */
 }
 
+/* At the end of the place's sentence (FX1c, PT3): its words a link in the line, the icon set in the text. */
 .why {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: var(--hit-phone);
+  display: inline;
+  white-space: nowrap;
   color: var(--t1);
   text-decoration: underline; /* a link, never the look of a warning (FX1, D34) */
   text-underline-offset: 3px;
@@ -130,6 +150,12 @@
 
 .why[data-hovered] {
   text-decoration-thickness: 2px;
+}
+
+.why svg {
+  display: inline;
+  margin-right: var(--space-4);
+  vertical-align: -3px;
 }
 
 .why[data-focus-visible] {
@@ -150,7 +176,7 @@
 }
 
 .cap {
-  margin: var(--space-12) 0 0;
+  margin: 0;
   color: var(--t3);
 }
 

@@ -806,15 +806,17 @@ describe('the try-on', { concurrency: 16 }, () => {
       });
       assert.ok(cut === null || cut <= 1, `the first chip shown is cut by ${cut} px`);
       const here = page.locator(`li[data-look="${id}"] [data-claim]`);
-      const shows = async (text) => {
+      // The row says the server's words, or nothing when the place's own line, said under its one look, speaks for it
+      // (FX1c, PT3, PT6).
+      const shows = async (text, onRow = text) => {
         const w = await measured('place=shed');
         assert.equal(w.looks.find((l) => l.id === id)?.text, text, `the server says ${text}`);
-        await until(async () => (await here.count()) === 1 && (await here.innerText()).trim() === text, `the place says ${text}`);
+        await until(async () => (await here.count()) === 1 && (await here.innerText()).trim() === onRow, `the place says ${onRow || 'nothing more on the row'}`);
         return w;
       };
       await shows('Shows here.');
       ctl4('edit', id, 'color="#000000"');
-      const black = await shows('Dark here.');
+      const black = await shows('Dark here.', '');
       await page.getByText(black.says, { exact: true }).waitFor();
       // Its Why answers for the shed, not one strip (FX1, D18): its strips counted by state and each named, under a
       // heading true of it (D11). The counting is why.test.ts's; this is the link and the screen wiring it.

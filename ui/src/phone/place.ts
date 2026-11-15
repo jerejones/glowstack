@@ -126,18 +126,15 @@ export function aboutPlace(p: { lights: number; strips: readonly string[]; zone:
 type LookClaim = { shows: string; text: string } | null;
 
 /**
- * hereWords is a look's line on a place's screen (FX1, D28, D29): the
- * server's claim over its lights there, "Underneath · …" only for a look
- * that a look above it hides there (in whole or in part), never for one
- * that shows beside or through it; and for the place's one look, when the
- * place's own line says the counts, the short form, so they are said once.
+ * hereWords is a look's line on a place's screen (FX1, D28): the server's claim over its lights there,
+ * "Underneath · …" only for a look that a look above it hides there (in whole or in part), never for one that shows
+ * beside or through it. For the place's one look, when the place's own line is said under it, nothing: that line
+ * speaks for it, so nothing is said twice and the place's actions keep their room on its first screen (FX1c, PT3,
+ * PT6; before, D29's short form, "Not known here." over "What it shows is not known: …").
  */
-export function hereWords(index: number, here: Here, claim: LookClaim, placeSaysCounts: boolean): string {
+export function hereWords(index: number, here: Here, claim: LookClaim, placeSays: boolean): string {
   if (!claim) return 'Checking…';
-  const short: Record<string, string> = { all: 'Shows here.', part: 'Shows on part of it here.', none: 'Dark here.', unknown: 'Not known here.' };
-  // Lights on strips that cannot light stay dark, never "not known" (FX1c, PT5): the server's claim says which
-  // (claim.go Checking: "It stays dark: …"), and the short form says the same.
-  const stays = claim.shows === 'unknown' && claim.text.startsWith('It stays dark');
-  const text = placeSaysCounts ? (stays ? "Stays dark here, on strips that aren't connected yet." : (short[claim.shows] ?? claim.text)) : claim.text;
+  if (placeSays) return '';
+  const text = claim.text;
   return index > 0 && (here === 'hidden' || here === 'part') ? `Underneath · ${text}` : text;
 }

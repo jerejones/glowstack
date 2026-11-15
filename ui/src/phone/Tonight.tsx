@@ -53,10 +53,11 @@ import { clock, WORDS } from '../words.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from '../app/useSite.ts';
-import { cardForm, fitStage, houseDark, pictureSays, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
+import { cardForm, houseDark, pictureSays, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
 import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
+import { useFitStage } from './useFitStage.ts';
 import { tagText } from '../app/others.ts';
 import { useMark } from '../app/useOthers.ts';
 import { vars } from '../styles/vars.ts';
@@ -497,55 +498,6 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
   return { leaving, errors, takeOff };
 }
 
-/**
- * useFitStage measures Tonight as the cascade lays it out (a ResizeObserver
- * on the screen: its content, the text size, the window) and gives the
- * picture fitStage's height, so the newest card is whole above the tab bar
- * on the first screen (FX1b, P8, P38). With no card, the picture's own.
- */
-function useFitStage(): { ref: (e: HTMLDivElement | null) => void; height: number | undefined } {
-  const [el, setEl] = useState<HTMLDivElement | null>(null);
-  const [height, setHeight] = useState<number | undefined>(undefined);
-  useEffect(() => {
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const measure = () => {
-      const stage = el.querySelector('section[data-house]');
-      // The newest card: what must end above the tab bar. With nothing on, the picture keeps its own height (the way
-      // to the looks heads the favorites' row, FX1b, P9).
-      const card = el.querySelector('ol li[data-look]');
-      const bar = document.querySelector('nav[data-tabs]');
-      if (!stage || !card) {
-        setHeight(undefined);
-        return;
-      }
-      const y = window.scrollY;
-      const s = stage.getBoundingClientRect();
-      const inner = stage.firstElementChild?.getBoundingClientRect();
-      const now = inner?.height ?? s.height;
-      const c = card.getBoundingClientRect();
-      const barTop = (bar?.getBoundingClientRect().top ?? window.innerHeight) + y;
-      setHeight(fitStage({ stageTop: s.top + y, below: c.bottom - s.top - now, barTop }));
-    };
-    // The screen fills the window, so its own box rarely resizes: what changes is its parts (the Undo row arriving,
-    // a card added, the text size). Each part is watched, and the list of parts as it changes.
-    const o = new ResizeObserver(measure);
-    const watch = () => {
-      o.disconnect();
-      o.observe(el);
-      for (const c of el.children) o.observe(c);
-      measure();
-    };
-    const parts = new MutationObserver(watch);
-    parts.observe(el, { childList: true });
-    watch();
-    return () => {
-      parts.disconnect();
-      o.disconnect();
-    };
-  }, [el]);
-  return { ref: setEl, height };
-}
-
 export function Tonight() {
   // The Undo row, from its first word on, kept so it can say "Undone" and offer Redo (app/undoRow.ts).
   const undoSeen = useUndoRow();
@@ -570,7 +522,7 @@ export function Tonight() {
   const stripStates = useTopic('strips');
   // The one line under the house speaks for all that is on (FX1c, PT13), leading to the light path of the whole house.
   const dark = houseDark(looks, site?.strips, stripStates?.strips, site?.places?.find((p) => p.everything)?.id);
-  const { ref: screenRef, height: stageHeight } = useFitStage();
+  const { ref: screenRef, height: stageHeight } = useFitStage('ol li[data-look]');
 
   let body;
   if (!house) {
