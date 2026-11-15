@@ -43,7 +43,15 @@ export function FindStrip({ site, onChoose }: { site: Site; onChoose: (strip: nu
   };
   const first = found[0];
   return (
-    <div className={styles.find} onKeyDown={keys} data-find-strip>
+    // Focused, the field goes to the top of the screen, so its matches have the room under it that an on-screen keyboard
+    // leaves (FX5a review 1, N1).
+    <div className={styles.find} onKeyDown={keys} data-find-strip
+      onFocus={(e) => {
+        if (e.target === field.current) {
+          const el = e.currentTarget;
+          requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
+        }
+      }}>
       <TextField label={FIND.label} placeholder={FIND.label} icon="search" value={typed} onChange={setTyped} inputRef={field}
         {...(first ? { onEnter: () => choose(first.strip), enterOffer: first.strip } : {})} />
       {typed.trim() !== '' && (

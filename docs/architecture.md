@@ -5458,6 +5458,30 @@ pages draw them.
   said, with only the last accepted move kept. A screen holds at most 32
   moved paths: a new one past that is refused `too_many`, and none is
   dropped.
+- **W6b.4. Who deleted a path, from what this screen did** (FX5a, WR6;
+  review 1, M1). `paths/deleted.ts` keeps, for the page's life, the
+  deletes this screen has sent (from the press, before their answer), the
+  ones answered done, and the paths it has seen saved. A path missing
+  from the list was deleted here if this screen sent its delete, answered
+  or not; elsewhere if this screen saw it saved; else no saved path is at
+  the address. A refusal takes the press back; a path seen saved again (an
+  Undo, here or anywhere) loses its provenance. After a delete answered
+  done the page goes to the path after it, else before it, else the empty
+  list (`afterDelete`), with a line naming it and where Undo is until the
+  next change to the list; an Undo brings the page back to the path. The
+  delete ends this screen's unsaved move of the path (`ends`), as before.
+- **W6b.5. The Workshop's shell at a desk** (FX5a, WR4, WR16): one side
+  column, 248 px, on every Workshop page (`workshop/Desk.module.css`), so
+  nothing moves sideways between pages; it is sticky at the frame's top
+  and never taller than the room under the top bar. On Views the strip's
+  card is in it: its lines (`data-card-body`) scroll, its foot
+  (`data-card-foot`, "Calibrate it") does not.
+- **W6b.6. Finding a strip on the phone's views** (FX5a, WR12):
+  `views/find.ts` matches every word typed against each strip's name as
+  the cards number it, in the house's order, the first six;
+  `FindStrip.tsx` is the field (one Tab stop; ArrowDown to the matches,
+  Enter the first, Escape back), and a choice opens the strip's row as a
+  tap on the house does. It sends nothing.
 - **W6b.2. What Travel paths lists:** the travels that are paths. The
   built-in each strip by itself, wiring order and plan are not paths and
   are not listed.
