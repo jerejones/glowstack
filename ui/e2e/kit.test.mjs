@@ -118,6 +118,8 @@ describe('the controls kit', () => {
    *     ring, border or shadow (S3, S8);
    *   - a disabled Button's label and icons, in every tone, at 4.5 to 1 against its own fill as drawn,
    *     with the opacity round them (WR43);
+   *   - one meaning, one mark (WR24): a light that is out (the dot-cross-dot), a gap between strips and
+   *     no controller yet are three drawings in the family's stroke, and no two icons are one drawing;
    *   - chosen is a fill and focus a ring, in the chips and the segments: a focused one keeps the
    *     fill it has unfocused, which is not the chosen fill; a chosen one has no ring; a chosen
    *     focused one is both; a chosen chip has its check and a focused one none;
@@ -267,6 +269,35 @@ describe('the controls kit', () => {
         }
       }
       for (const t of tones) if (!read.has(t)) out.push(`no disabled ${t} button to read`);
+
+      // WR24: one meaning, one mark. The three meanings' marks are three drawings, the first the dot-cross-dot, each in
+      // the family's stroke (no fill, round ends, the width every other icon of the grid is drawn at); and no two icons
+      // in the family are one drawing under two names.
+      const drawing = (svg) => svg.innerHTML.replace(/\s+/g, ' ').trim();
+      const marks = [...document.querySelectorAll('[data-marks] [data-mark]')].map((li) => ({ meaning: li.dataset.mark, svg: li.querySelector('svg') }));
+      if (marks.length !== 3 || marks.some((m) => !m.svg)) out.push(`${marks.length} marks to read, wanted three, each with its icon`);
+      const stroke = (svg) => { const s = cs(svg); return `fill ${s.fill}, ends ${s.strokeLinecap}, width ${s.strokeWidth}`; };
+      const cells = [...document.querySelectorAll('[data-icons] li')];
+      const family = new Map(cells.map((li) => [li.textContent.trim(), li.querySelector('svg')]).filter(([, svg]) => svg));
+      const theStroke = stroke(family.get('x') ?? document.createElementNS('http://www.w3.org/2000/svg', 'svg'));
+      if (!/^fill none, ends round, width /.test(theStroke)) out.push(`the family's stroke: ${theStroke}`);
+      const seen = new Map();
+      for (const m of marks) {
+        if (!m.svg) continue;
+        if (stroke(m.svg) !== theStroke) out.push(`the mark for "${m.meaning}": ${stroke(m.svg)}, not the family's ${theStroke}`);
+        const d = drawing(m.svg);
+        if (seen.has(d)) out.push(`the marks for "${seen.get(d)}" and "${m.meaning}" are one drawing`);
+        seen.set(d, m.meaning);
+      }
+      const lightOut = marks.find((m) => m.meaning === 'lightOut')?.svg;
+      if (!lightOut || !family.get('stripgap') || drawing(lightOut) !== drawing(family.get('stripgap'))) out.push("a light that is out is not the dot-cross-dot (the family's stripgap)");
+      const named = new Map();
+      for (const [n, svg] of family) {
+        const d = drawing(svg);
+        if (named.has(d)) out.push(`the icons "${named.get(d)}" and "${n}" are one drawing`);
+        named.set(d, n);
+      }
+      if (family.size < 40) out.push(`only ${family.size} icons in the family to read`);
 
       const edges = [];
       // every enabled control known by its outline: an opaque border (a translucent one is a filled control's hairline)

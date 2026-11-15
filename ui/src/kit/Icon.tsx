@@ -114,6 +114,25 @@ const SHAPES = {
       <path d="M10 9l4 6M14 9l-4 6" />
     </>
   ),
+  // WR24 (kit/marks.ts): a gap between strips, and strips with no controller yet. The dot-cross-dot above is a light
+  // that is out, and only that.
+  /** A gap between two strips: two strips' ends, each closed by a bar, facing an empty space. */
+  gap: (
+    <>
+      <path d="M2.5 12H8M16 12h5.5M8 8.5v7M16 8.5v7" />
+      <circle cx="4.5" cy="12" r="1.6" />
+      <circle cx="19.5" cy="12" r="1.6" />
+    </>
+  ),
+  /** No controller yet: a strip whose lead ends in a plug with nothing to go in. */
+  unwired: (
+    <>
+      <path d="M2.5 15.5H12" />
+      <circle cx="4.5" cy="15.5" r="1.6" />
+      <circle cx="10.5" cy="15.5" r="1.6" />
+      <path d="M12 15.5h2.5a2.5 2.5 0 0 0 2.5-2.5V11 M14.5 11h5V8h-5z M16 8V5M18 8V5" />
+    </>
+  ),
   dimmer: <path d="M4 18.5h16 M4 18.5L20 6v12.5" />,
   view: (
     <>
@@ -189,6 +208,9 @@ export const ICON_NAMES = Object.keys(SHAPES) as IconName[];
 
 /** The six ways a pattern travels (kit/travels.ts, pure, for the screens' tested modules). */
 export { TRAVELS } from './travels.ts';
+
+/** One meaning, one mark (kit/marks.ts, WR24): a light that is out, a gap between strips, no controller yet. */
+export { MARKS } from './marks.ts';
 
 /**
  * Sizes in px: 22 is the family's own, 18 small (in a small button or a

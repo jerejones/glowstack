@@ -20,7 +20,7 @@ import { SubjectKinds } from './KitSubjects.tsx';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Button, ButtonRow } from './Button.tsx';
 import { IconButton } from './IconButton.tsx';
-import { Icon, ICON_NAMES, TRAVELS } from './Icon.tsx';
+import { Icon, ICON_NAMES, MARKS, TRAVELS } from './Icon.tsx';
 import { Sheet, SheetFrame } from './Sheet.tsx';
 import { Slider } from './Slider.tsx';
 import { BrightnessStrip, type RGB } from './BrightnessStrip.tsx';
@@ -815,7 +815,7 @@ function Kinds() {
 
 function Icons() {
   return (
-    <Section id="kit-icons" title="Icons and travel pictograms" intro="One family: a 24 px grid, a 1.75 px stroke, round ends. Each of the six ways a pattern travels has its own pictogram.">
+    <Section id="kit-icons" title="Icons and travel pictograms" intro="One family: a 24 px grid, a 1.75 px stroke, round ends. Each of the six ways a pattern travels has its own pictogram, and each meaning its own mark: a light that is out, a gap between strips, no controller yet.">
       <ul className={s.travels}>
         {TRAVELS.map((t) => (
           <li key={t.icon} className={s.travel}>
@@ -824,7 +824,16 @@ function Icons() {
           </li>
         ))}
       </ul>
-      <ul className={s.icons}>
+      {/* WR24: one meaning, one mark. /kit's computed read holds that these three are drawn differently. */}
+      <ul className={s.travels} data-marks>
+        {Object.entries(MARKS).map(([meaning, m]) => (
+          <li key={meaning} className={s.travel} data-mark={meaning}>
+            <Icon name={m.icon} />
+            <span className={text.m}>{m.word}</span>
+          </li>
+        ))}
+      </ul>
+      <ul className={s.icons} data-icons>
         {ICON_NAMES.filter((n) => !n.startsWith('travel-')).map((n) => (
           <li key={n} className={s.iconCell}>
             <Icon name={n} />
