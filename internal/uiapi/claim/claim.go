@@ -564,9 +564,9 @@ func checkingOf(l Lights) string {
 }
 
 // LookHere is the sentence for one look over the lights of a selection it
-// is on (l, its claim over exactly those lights; covered, how many of them
-// the record has under looks above): where it shows, part, none, or not
-// known, by DegreeOf, with the counts.
+// is on (l, its claim over exactly those lights; covered, how many of its
+// dark ones the record has under looks above): where it shows, part, none,
+// or not known, by DegreeOf, with the counts.
 func LookHere(l Lights, covered int) string {
 	lit, unwired, unmeasured := l.Lit(), l.Unwired(), l.Unmeasured()
 	isAre := func(n int) string { return map[bool]string{true: "is", false: "are"}[n == 1] }
@@ -579,6 +579,11 @@ func LookHere(l Lights, covered int) string {
 	}
 	if l.known && unmeasured > 0 {
 		tail += fmt.Sprintf(" %s of them %s not known: %s", Count(unmeasured), isAre(unmeasured), l.Why().Text())
+	}
+	if l.known && lit == 0 && unmeasured == 0 && covered > 0 && covered == l.Dark() {
+		// Hidden under the looks above wherever its strips can light, the rest on strips that cannot (WP21, F2): said
+		// as both, never as only the strips that cannot light.
+		return "Hidden here under the looks above." + tail
 	}
 	switch Kind(l) {
 	case "unknown":

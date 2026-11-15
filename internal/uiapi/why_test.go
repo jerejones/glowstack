@@ -608,6 +608,16 @@ func TestCoveredWhereItCanLight(t *testing.T) {
 		!strings.Contains(house.Text, "on strips that aren't connected yet") {
 		t.Errorf("the house step: %+v, want 0 dark and %q, then the lights not wired", house, wantHouse)
 	}
+	// The place's light path (the phone's Porch screen) says the same of it: hidden where it can light, the rest on
+	// strips not wired, never only the strips.
+	wp, ok := u.whyPlace(g, "porch")
+	if !ok {
+		t.Fatal("no light path for porch")
+	}
+	k := slices.IndexFunc(wp.Looks, func(l WhyLook) bool { return l.ID == porch.ID })
+	if k < 0 || !strings.HasPrefix(wp.Looks[k].Text, "Hidden here under the looks above. ") || !strings.Contains(wp.Looks[k].Text, "on strips that aren't connected yet") {
+		t.Errorf("porch's light path: %+v, want the porch look hidden here, the rest not wired", wp.Looks)
+	}
 }
 
 // TestTheSameLookTwice: the older of the same look put on twice is under

@@ -341,7 +341,7 @@ func (u *ui) whySelIn(g *genData, h House, paths []lookPath, kind, id, name stri
 		mine := claim.Measured(rec, path.ver, path.reasonOf)
 		covered := 0
 		for k := range sel {
-			if rec.At(k) == atCovered {
+			if rec.At(k) == atCovered && mine.DarkAt(k) { // on a strip that can light (WP21, F2)
 				covered++
 			}
 		}
