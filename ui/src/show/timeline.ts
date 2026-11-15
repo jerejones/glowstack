@@ -69,7 +69,7 @@ export const LANE = 30;
 export const CUE_H = 26;
 export const ROW_PAD = 6;
 /** The least a row is drawn (d-show's rows). */
-export const ROW_MIN = 64;
+export const ROW_MIN = 44;
 /** The narrowest a cue is drawn, so it can be seen, pointed at and focused. */
 export const MIN_W = 10;
 /** Between two cues of one lane, as drawn. */

@@ -684,39 +684,45 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
           )}
         </div>
         <aside className={styles.panel} data-panel="show" aria-label={W.showTitle}>
-          {looksOpen ? (
-            <LooksPanel
-              forName={null}
-              disabled={reason}
-              reasonFor={contains}
-              hint={rowDef ? W.addHere(rowDef.name) : undefined}
-              onTry={(l) => add(l, timeNow(), rowDef)}
-              head={
-                <ChipRow label={W.rowFor} things={W.rows}>
-                  {rows.map((r) => (
-                    <Chip key={r.id} chosen={r.id === row} onChange={() => setRow(r.id)}>
-                      {r.name}
-                    </Chip>
-                  ))}
-                </ChipRow>
-              }
-            />
-          ) : (
-            <div className={styles.settings}>
-              {chosenCue && site ? (
-                <Subject kind="cue" id={chosenCue.key}>
-                  <CuePanel draft={draft} cue={chosenCue} site={site} reason={reason} act={cueAct} onOpen={open} onRemoved={() => setChosen(null)} onBack={() => setChosen(null)} plays={playsFor(chosenCue)} />
-                </Subject>
-              ) : chosenAct ? (
-                <Subject kind="act" id={chosenAct.key}>
-                  <ActPanel draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} onBack={() => setChosen(null)} />
-                </Subject>
-              ) : (
-                <ShowPanel draft={draft} reason={reason} save={save} discard={() => presses.discard(draft.version)} savedName={library?.shows?.find((x) => x.id === draft.show)?.name ?? null} />
-              )}
-              <Foot gate={gate} rootId={rootId} rootName={root?.name ?? names(rootId)} saved={root?.saved?.version ?? null} inside={steps.length > 0} live={live} save={save} fresh={root?.source === 'new'} saveRef={saveKey} />
-            </div>
-          )}
+          {/* One frame: the chosen panel or Looks, and under either the fixed foot with Save and Put on, outside what
+              scrolls, so Save is in view whenever there is something to save (FX4, T4, T21, T6, T8). */}
+          <div className={styles.settings}>
+            {looksOpen ? (
+              <div className={styles.looks}>
+              <LooksPanel
+                forName={null}
+                disabled={reason}
+                reasonFor={contains}
+                hint={rowDef ? W.addHere(rowDef.name) : undefined}
+                onTry={(l) => add(l, timeNow(), rowDef)}
+                head={
+                  <ChipRow label={W.rowFor} things={W.rows}>
+                    {rows.map((r) => (
+                      <Chip key={r.id} chosen={r.id === row} onChange={() => setRow(r.id)}>
+                        {r.name}
+                      </Chip>
+                    ))}
+                  </ChipRow>
+                }
+              />
+              </div>
+            ) : (
+              <>
+                {chosenCue && site ? (
+                  <Subject kind="cue" id={chosenCue.key}>
+                    <CuePanel draft={draft} cue={chosenCue} site={site} reason={reason} act={cueAct} onOpen={open} onRemoved={() => setChosen(null)} onBack={() => setChosen(null)} plays={playsFor(chosenCue)} />
+                  </Subject>
+                ) : chosenAct ? (
+                  <Subject kind="act" id={chosenAct.key}>
+                    <ActPanel draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} onBack={() => setChosen(null)} />
+                  </Subject>
+                ) : (
+                  <ShowPanel draft={draft} reason={reason} save={save} discard={() => presses.discard(draft.version)} savedName={library?.shows?.find((x) => x.id === draft.show)?.name ?? null} />
+                )}
+              </>
+            )}
+            <Foot gate={gate} rootId={rootId} rootName={root?.name ?? names(rootId)} saved={root?.saved?.version ?? null} inside={steps.length > 0} live={live} save={save} fresh={root?.source === 'new'} saveRef={saveKey} />
+          </div>
         </aside>
       </div>
       <section className={styles.lower} aria-label={W.timelineName}>
@@ -736,8 +742,14 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
               </Button>
             )}
             {/* Zoom, disabled at each limit with its reason (FX4, T57), named for what it zooms (T55). */}
-            <IconButton icon="minus" label={W.zoomOut} disabled={zoom <= zoomLimits[0] && wholeInView ? W.zoomedOut : null} onPress={zoomOut} />
-            <IconButton icon="plus" label={W.zoomIn} disabled={zoom >= zoomLimits[1] ? W.zoomedIn : null} onPress={() => setZoom((z) => zoomStep(room, scale, z, 1))} />
+            {/* The zoom's reason when it is at a limit, on this one line rather than under the button (T9). */}
+            {(zoom <= zoomLimits[0] && wholeInView) || zoom >= zoomLimits[1] ? (
+              <span className={cx(text.m, styles.zoomWhy)} data-zoom-why>
+                {zoom >= zoomLimits[1] ? W.zoomedIn : W.zoomedOut}
+              </span>
+            ) : null}
+            <IconButton icon="minus" label={W.zoomOut} disabled={zoom <= zoomLimits[0] && wholeInView ? W.zoomedOut : null} reasonElsewhere onPress={zoomOut} />
+            <IconButton icon="plus" label={W.zoomIn} disabled={zoom >= zoomLimits[1] ? W.zoomedIn : null} reasonElsewhere onPress={() => setZoom((z) => zoomStep(room, scale, z, 1))} />
             <Button tone="gray" size="sm" icon="plus" label={W.addAct} disabled={reason} onPress={() => void presses.addAct({ name: `${W.act} ${draft.acts.length + 1}`, at: Math.round(timeNow() * 10) / 10 })}>
               {W.act}
             </Button>

@@ -35,6 +35,8 @@
   color: var(--t2);
 }
 
+/* A panel that scrolls shows that it does (FX4, T6, T8): a fade at its foot while there is more below, gone at the end
+   (the fade scrolls with the content, its cover stays). */
 .scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -42,6 +44,9 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
   padding-bottom: var(--space-12);
+  background:
+    linear-gradient(var(--bg-clear), var(--panel)) bottom / 100% 28px no-repeat local,
+    linear-gradient(var(--bg-clear), var(--line2)) bottom / 100% 28px no-repeat scroll; /* not text: there is more below */
 }
 
 .line {
@@ -54,9 +59,19 @@
   border-bottom: 1px solid var(--line); /* not text: between lines */
 }
 
-.name {
+/* The editor's one field-label style, the settings panel's (FX2, S45; FX4, T16): the m size, semibold, the text's own
+   color. */
+.name,
+.blockName {
   flex: none;
-  color: var(--t2);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.nameField {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 200px;
 }
 
 .value {
@@ -104,7 +119,7 @@
 }
 
 .block {
-  padding: var(--space-12) 18px;
+  padding: var(--space-8) 18px var(--space-10);
   border-bottom: 1px solid var(--line); /* not text: between groups */
 }
 
@@ -139,7 +154,6 @@
 
 .blockName {
   margin: 0 0 var(--space-8);
-  color: var(--t2);
 }
 
 .layers {
@@ -195,4 +209,20 @@
   border-bottom: 1px solid var(--line); /* not text: between lines */
   color: var(--t2);
   text-align: right;
+}
+
+/* A choice whose options stay on one line, each on one line (FX4, T40): they share the room by their words. */
+.oneLine {
+  display: block;
+}
+
+.oneLine [role='radiogroup'],
+.oneLine [role='group'] {
+  flex-wrap: nowrap;
+}
+
+.oneLine [role='radio'] {
+  min-width: 0;
+  padding-inline: var(--space-6);
+  white-space: nowrap;
 }

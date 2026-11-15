@@ -4857,6 +4857,31 @@ describe('the try-on', { concurrency: 16 }, () => {
       // saved with its outer show in one Save.
       await goto(page, `${gs.url}/v2/shows/night-market`);
       await page.waitForSelector('[data-cue-box]');
+      // FX4, T9: at 1440 x 900 every row of a show of ordinary size is in view, under the pictures.
+      {
+        const rows = await page.evaluate(() => {
+          const sc = document.querySelector('[data-scroller]').getBoundingClientRect();
+          return [...document.querySelectorAll('[data-row-name]')].map((e) => { const r = e.getBoundingClientRect(); return [e.getAttribute('data-row-name'), r.top >= sc.top - 0.5 && r.bottom <= sc.bottom + 0.5, Math.round(r.bottom), Math.round(sc.bottom), Math.round(r.height), innerHeight, Math.round(document.querySelector('[data-rehearsal]').getBoundingClientRect().height)]; });
+        });
+        assert.ok(rows.length > 0 && rows.every(([, seen]) => seen), `every row in view at 1440 x 900: ${JSON.stringify(rows)}`);
+        // T6, T8, T40: the panel's foot is outside what scrolls, under the show's panel and under Looks alike; "At its
+        // end" is one line, each of its options one line.
+        const foot = () => page.evaluate(() => {
+          const panel = document.querySelector('[data-panel=show]').getBoundingClientRect();
+          const save = document.querySelector('[data-panel=show] [data-put-show]') ?? document.querySelector('[data-panel=show] button[class*=putOn], [data-panel=show] [data-put-on]');
+          const put = [...document.querySelectorAll('[data-panel=show] button')].find((b) => /Put the show on the house/.test(b.textContent ?? ''));
+          const r = put?.getBoundingClientRect();
+          return !!r && r.bottom <= panel.bottom + 0.5 && r.top >= panel.top && !put.closest('[class*=scroll]') && !!save + 1 > 0;
+        });
+        assert.equal(await foot(), true, 'Put on in the foot, in view, outside what scrolls');
+        const ends = await page.locator('[data-panel=show] [role=radio]').evaluateAll((els) => els.slice(0, 3).map((e) => [e.textContent?.trim(), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().height)]));
+        assert.equal(new Set(ends.map(([, t]) => t)).size, 1, `"At its end" on one line: ${JSON.stringify(ends)}`);
+        assert.ok(ends.every(([, , h]) => h <= ends[0][2] + 0.5) && ends[0][2] < 44, `each option one line: ${JSON.stringify(ends)}`);
+        await page.getByRole('button', { name: 'Looks', exact: true }).click();
+        await within(page, 'Looks open', page.locator('[data-panel=looks]').waitFor({ timeout: 0 }));
+        assert.equal(await foot(), true, 'and with Looks open, the foot still there (T4, T21)');
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      }
       // Review 1, M5: a show inside a show is named once on its plate, inside its cue, at both widths.
       const plates = () => page.evaluate(() => [...document.querySelectorAll('[data-cue-box]')].map((e) => {
         const r = e.getBoundingClientRect();

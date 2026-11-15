@@ -351,9 +351,11 @@ export function ActPanel({ draft, act, reason, onRemoved, onBack }: { draft: Sho
         </h2>
       </div>
       <div className={styles.scroll}>
-        <div className={styles.block}>
-          <TypedField label={W.actName} showLabel value={act.name} format={(v) => v} parse={readName} apply={(v) => void ap.change({ name: v })} disabled={reason} badWords={W.nameBlank} />
-        </div>
+        <Line name={W.actName}>
+          <span className={styles.nameField}>
+            <TypedField label={W.actName} value={act.name} format={(v) => v} parse={readName} apply={(v) => void ap.change({ name: v })} disabled={reason} badWords={W.nameBlank} />
+          </span>
+        </Line>
         <Line name={W.startsAt}>
           <TimeField label={W.startsAt} value={act.at} disabled={reason} onSet={(t) => void ap.change({ at: t })} />
         </Line>
@@ -434,25 +436,30 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null }: { 
         )}
       </div>
       <div className={styles.scroll}>
-        <div className={styles.block}>
-          <TypedField label={W.name} showLabel value={draft.name} format={(v) => v} parse={readName} apply={(v) => void sp.setShow({ name: v })} disabled={reason} badWords={W.nameBlank} />
-        </div>
+        {/* A line like a cue's: its label left, the field right (FX4, T6, T16). */}
+        <Line name={W.name}>
+          <span className={styles.nameField}>
+            <TypedField label={W.name} value={draft.name} format={(v) => v} parse={readName} apply={(v) => void sp.setShow({ name: v })} disabled={reason} badWords={W.nameBlank} />
+          </span>
+        </Line>
         <div className={styles.block}>
           <p className={cx(text.m, styles.blockName)} aria-hidden="true">
             {W.loopsAtEnd}
           </p>
-          <Choice<End>
+          {/* Its three on one line, "Starts again" too (FX4, T40). */}
+          <span className={styles.oneLine}>
+            <Choice<End>
             label={W.loopsAtEnd}
             options={[
               { id: 'loop', label: W.endLoop },
               { id: 'hold', label: W.endHold },
               { id: 'stop', label: W.endStop },
             ]}
-            equal
             value={end}
             disabled={reason}
             onChange={(v) => void sp.setShow({ loop: v === 'loop', hold: v === 'hold' })}
           />
+          </span>
         </div>
         <div className={styles.block}>
           <p className={cx(text.m, styles.blockName)} aria-hidden="true">
