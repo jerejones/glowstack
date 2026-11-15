@@ -5388,8 +5388,18 @@ pages draw them.
     is lit on the controller as on the card. It is null, not known, when
     no sample was drawn at the version now (a change before its first
     sample) or when sampling has stopped (the newest sample unchanged
-    for `litStale`, ten of the hub's asks for one, 5 s); the strip's card
-    is not known then too. A controller is lighting only with `lit` > 0.
+    for `litStale`, ten of the hub's asks for one, 5 s). The strip's card
+    is not known then too, an open one included: while sampling has
+    stopped the power topic's `measured` ends `/not-lately` (the hub
+    marks it at the change, `samplingChanged`), and a screen with a claim
+    open asks for it again; the claim's reason is `NotLately` ("it hasn't
+    been measured lately"). Every surface says it in one phrase, "Answering;
+    what it is sent hasn't been measured lately": a controller's line, the
+    Controllers tile (counted apart from the idle ones) and the key's idle
+    entry, with no fifth shape. A controller is lighting only with
+    `lit` > 0. A test server stops sampling with SIGUSR2 under `--loopback`
+    (the harness's `toggleSampling`), changing nothing sent or on the
+    house (FX3a review 2, M4).
   - `late`, `late_hour` and `sent_hour` (a controller's frames): its
     slow sends since the start and over the window, and the frames sent
     to it over the window. A slow send is a frame whose send took longer

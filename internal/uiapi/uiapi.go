@@ -97,6 +97,11 @@ type Options struct {
 	// Files, if set, replaces the embedded build (tests). It holds
 	// index.html and assets/ at its root.
 	Files fs.FS
+	// NoSampling, when set and true, stops the asks for a sample of what
+	// is sent (a test server's seam, cmd/glowstack with --loopback: FX3a
+	// review 2, M4). Nothing sent changes; Health and the strip cards
+	// then say what is lit is not measured lately.
+	NoSampling *atomic.Bool
 }
 
 // Mount returns the httpserver.Mount for the page and the API.
@@ -127,6 +132,7 @@ func Mount(opts Options) httpserver.Mount {
 		// house reads (E3c.3).
 		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower, topicHouse) })
 		u.power.measures = &u.measured
+		u.power.paused = opts.NoSampling
 		u.health = newHealthModel(a)
 		u.health.newest = func() *claim.Snap { return u.measured.Latest(a.Current().Gen) }
 		// Each controller's last good figures are kept when a round of checks ends, too (T-power).
@@ -152,7 +158,14 @@ func Mount(opts Options) httpserver.Mount {
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.timers = u.timers
 		u.hub.reread = u.power.request
-		u.hub.everySecond = u.health.sample
+		u.hub.everySecond = func() {
+			u.health.sample()
+			// Sampling stopped or started again: the power topic's measured says so, and a claim open on a screen is
+			// asked for again (FX3a review 2, M4).
+			if u.health.samplingChanged() {
+				u.hub.mark(topicPower)
+			}
+		}
 		u.power.request()
 		u.cal.OnChange(func() { u.hub.mark(topicCalibration) })
 		// Each change of the session a screen sees is listed at its marking

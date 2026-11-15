@@ -688,6 +688,62 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX3a review 2, M4: with sampling stopped (the server's seam: it asks for no sample, and nothing sent or on the house
+  // changes), what is lit is not taken as now on any surface: an open strip card, Health's tree, the phone's tile, the
+  // Wiring badge and its key say it is not measured lately, in one phrase; with sampling back, they are lit again.
+  test('FX3a review 2, M4: an open strip card, the tree, the tile and a badge through sampling stopping and coming back', { skip }, async () => {
+    const own = await startGlowstack(undefined, { fakes: true });
+    const api = async (method, path, body) => {
+      const c = new AbortController();
+      const read = fetch(`${own.url}${path}`, { method, signal: c.signal, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) })
+        .then(async (r) => ({ status: r.status, text: await r.text() }));
+      return within(null, `${method} ${path}`, read, 10_000).finally(() => c.abort());
+    };
+    const desk = await browser.newContext(DESK);
+    const phone = await browser.newContext(PHONE);
+    try {
+      const errors = [];
+      const [card, tree, p, pw] = [await desk.newPage(), await desk.newPage(), await phone.newPage(), await phone.newPage()];
+      for (const x of [card, tree, p, pw]) x.on('pageerror', (e) => errors.push(e.message));
+      await api('DELETE', '/api/v1/layers');
+      await api('POST', '/api/v1/layers', { target: 'porch-rail', effect: 'solid', params: { color: '#ff0000', fade_in: '0 s', fade_out: '0 s' } });
+      await goto(card, `${own.url}/v2/workshop/views/wiring?strip=porch-rail-west`);
+      await goto(tree, `${own.url}/v2/workshop`);
+      await goto(p, `${own.url}/v2/workshop`);
+      await goto(pw, `${own.url}/v2/workshop/views/wiring`);
+      const open = card.locator('[data-card="porch-rail-west"]');
+      const row = tree.locator('li[data-controller="porch"]');
+      const tile = p.locator('a[aria-label^="Controllers:"]');
+      // The phone's Wiring list: the porch's row's own badge (not the house's or the key's sample).
+      const badge = pw.locator('li[data-controller="porch"] > button [data-badge]');
+      const lit = async (when) => {
+        await within(card, `${when}: the open card lit`, open.filter({ hasText: /lights lit/ }).waitFor());
+        await within(tree, `${when}: the tree's porch lighting`, row.filter({ hasText: 'Lighting 4 strips' }).waitFor());
+        await within(p, `${when}: the tile, the porch lighting`, p.locator('a[aria-label^="Controllers: 1 of "]').waitFor());
+        await within(pw, `${when}: the porch's badge filled`, pw.locator('li[data-controller="porch"] > button [data-badge="filled"]').waitFor());
+        assert.ok(!/measured lately/.test(await within(p, `${when}: the tile's words`, tile.innerText())), `${when}: the tile says nothing of not measured`);
+      };
+      await lit('sampling');
+      await within(null, 'sampling stopped', own.toggleSampling());
+      const lately = "hasn’t been measured lately";
+      await within(card, 'stopped: the open card not known', open.filter({ hasText: /hasn['’]t been measured lately/ }).waitFor());
+      assert.ok(!/lights lit|isn't dark/.test(await within(card, "stopped: the card's words", open.innerText())), 'stopped: the card claims no light');
+      await within(tree, 'stopped: the tree says so', row.filter({ hasText: `Answering; what it is sent ${lately}` }).waitFor());
+      await within(p, 'stopped: the tile says so', tile.filter({ hasText: /not measured lately/ }).waitFor());
+      await within(pw, "stopped: the porch's badge, an answering mark", pw.locator('li[data-controller="porch"] > button [data-badge="outline"]').waitFor());
+      assert.equal(await within(pw, "stopped: the porch's badge", badge.getAttribute('data-badge')), 'outline', 'stopped: an answering mark, not lit, no fifth shape');
+      await within(pw, "stopped: the porch's row says so", pw.locator('li[data-controller="porch"]').filter({ hasText: lately }).first().waitFor());
+      assert.match(await within(card, 'stopped: the key', card.locator('ul[aria-label="Key"]').innerText()), new RegExp(`Answering, idle, or what it is sent ${lately}`));
+      await within(null, 'sampling started again', own.toggleSampling());
+      await lit('sampling again');
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.close();
+      await phone.close();
+      await own.stop();
+    }
+  });
+
   // FX3a, WS2: slow sends that matter are a need. Its own server, on a copy of the large site whose porch controller is
   // set to take 100,000 frames a second, a frame period of 10 us. Every porch frame is several packets and the sender
   // waits its packet gap (100 us) between them, so every send to it takes longer than its period by the sender's own
@@ -735,7 +791,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
       await goto(page, `${own.url}/v2/workshop`);
-      const card = page.locator('[data-need="late_frames"]');
+      // The porch's card, by where it leads (review 2, M2r): another controller may cross the threshold too, or first, on
+      // a busy machine, and its card is no part of what is compared. The revision is frozen once the porch's is there.
+      const card = page.locator('[data-need="late_frames"][href$="workshop/health/frames?row=porch"]');
       await within(page, "the porch's slow-sends card", card.waitFor({ timeout: 0 }), 30_000);
       frozen = true;
       const at = health;

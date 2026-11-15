@@ -2789,7 +2789,10 @@ What is lit is read as a strip's card reads its lights: from the samples
 of the house as it is now, over the same two seconds, so a controller and
 its strips' cards never say two things. It is not known (and the screens
 say so) before the first sample after a change, and when sampling has
-stopped.
+stopped: "Answering; what it is sent hasn't been measured lately", in
+those words on the controller's line, the Controllers tile and the key,
+and an open strip card is asked again and says it hasn't been measured
+lately rather than what it said before.
 
 Needs-you cards are a controller with a working strip that stopped
 answering, a supply holding its lights back, lights calibration recorded

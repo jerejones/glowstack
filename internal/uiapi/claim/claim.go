@@ -54,6 +54,9 @@ const (
 	StripNotWorking
 	// Changed: the house changed since it was last measured.
 	Changed
+	// NotLately: sampling has stopped, so the last measurement of the
+	// house as it is now is not taken as now (FX3a review 2, M4).
+	NotLately
 )
 
 // Text is the reason as the end of a sentence ("… is not known: " + Text).
@@ -67,6 +70,8 @@ func (r Reason) Text() string {
 		return "it is on strips that aren't connected yet."
 	case Changed:
 		return "the house has changed since it was last measured."
+	case NotLately:
+		return "it hasn't been measured lately."
 	default:
 		return "it hasn't been measured yet."
 	}

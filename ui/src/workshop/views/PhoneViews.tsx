@@ -29,7 +29,7 @@ import { Heading } from '../../app/Screens.tsx';
 import { Shape } from '../../app/Shape.tsx';
 import type { Site } from '../../api/types.gen.ts';
 import { Icon } from '../../kit/Icon.tsx';
-import { stateLineFor } from '../health.ts';
+import { notLately, stateLineFor } from '../health.ts';
 import { Badge } from './Badge.tsx';
 import { halo, pathTo, startOpen, toggle, type Open } from './list.ts';
 import { WiringOverlay } from './Overlay.tsx';
@@ -209,7 +209,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
         side={side}
         chosen={chosenSpans}
         keysLabel="Arrows turn the picture. A tap on a strip opens its row in the list."
-        legend={wiring ? <WiringLegend unassigned={unassignedOf(site).length > 0} states={controllers.map((c) => c.state)} /> : parts?.key}
+        legend={wiring ? <WiringLegend unassigned={unassignedOf(site).length > 0} states={controllers.map((c) => c.state)} notLately={!!health?.controllers.some(notLately)} /> : parts?.key}
         onReady={setStage}
         onPick={(e) => {
           if (e.strip === null) return;

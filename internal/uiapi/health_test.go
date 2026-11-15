@@ -906,9 +906,15 @@ func TestALateBurstIsNotANeedAfterAGapOfTwoHours(t *testing.T) {
 		t.Fatalf("the burst: no need; porch's frames %+v", h.controller(t, "porch").Frames)
 	}
 	// Frames sent during the gap: the porch's sender has sent some, and the last sample before the gap saw none of them.
-	sent := healthOf(r.a)["porch"].Frames
-	if sent == 0 {
-		t.Fatal("the porch's sender has sent nothing yet")
+	// A health answer is no barrier for a send (FX3a review 2, M5r): the sender's own count of frames whose send
+	// completed is waited for, bounded and named; it is rechecked every 20 ms, as waitHealth rechecks.
+	limit := time.After(30 * time.Second)
+	for healthOf(r.a)["porch"].Frames == 0 {
+		select {
+		case <-limit:
+			t.Fatal("the porch's sender: no completed send within 30 s")
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
 	u.health.mu.Lock()
 	u.health.sent["porch"] = 0
@@ -971,8 +977,25 @@ func TestAControllersLitStripsAreOfTheHouseNowOrNotKnown(t *testing.T) {
 	if got := lit(); got == nil || *got != 0 {
 		t.Errorf("a sample of the dark house: lit %s, want 0", say(got))
 	}
+	measured := func() string { return u.powerTopic().Measured }
+	if m := measured(); strings.HasSuffix(m, "/not-lately") {
+		t.Errorf("sampling: measured %q", m)
+	}
 	clk.Advance(litStale + time.Second) // no frame is drawn, so no sample is taken
 	if got := lit(); got != nil || card() != "unknown" {
 		t.Errorf("no sample for %v: lit %s, the strip's card %q; want both not known", litStale+time.Second, say(got), card())
+	}
+	// Review 2, M4: an open card asks again when power's measured changes; it says sampling stopped, and the card's
+	// words say not lately, as Health's do (the hub publishes it at the change: the rendered read in workshop.test.mjs).
+	if m := measured(); !strings.HasSuffix(m, "/not-lately") {
+		t.Errorf("sampling stopped: measured %q, want it to say so", m)
+	}
+	if w, _ := u.whyStrip(u.gens.get(r.a), "porch-rail-west"); !strings.Contains(w.Says, "hasn't been measured lately") {
+		t.Errorf("sampling stopped: the card says %q", w.Says)
+	}
+	// Sampling again: known, on both, and measured no longer says stopped.
+	measureNow(t, r.a, u)
+	if got := lit(); got == nil || *got != 0 || card() != "none" || strings.HasSuffix(measured(), "/not-lately") {
+		t.Errorf("sampling again: lit %s, the strip's card %q, measured %q", say(got), card(), measured())
 	}
 }

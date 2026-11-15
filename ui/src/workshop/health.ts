@@ -57,6 +57,20 @@ export const TILES: readonly Tile[] = ['controllers', 'frames', 'power', 'strips
 
 
 /** The words of each state: its mark in a key, and a controller's line. Four shapes, so they part in grayscale. */
+/**
+ * NOT_LATELY is an answering controller whose lit strips are not known (lit null: no sample since the house changed, or
+ * sampling stopped), in one phrase for every surface: its line, the tile, the key (FX3a review 2, M4). No fifth shape.
+ */
+export const NOT_LATELY = 'Answering; what it is sent hasn’t been measured lately';
+
+/** notLately is whether a controller answers with a strip that could be lit and what is lit is not known. */
+export const notLately = (c: Pick<ControllerHealth, 'state' | 'working' | 'lit'>): boolean => c.state === 'idle' && c.working > 0 && c.lit === null;
+
+/** keyWords is a state's entry in a key: idle's says the unknown too while a controller on the screen is (M4). */
+export function keyWords(s: State, anyNotLately: boolean): string {
+  return s === 'idle' && anyNotLately ? `${STATE_WORDS.idle}, or what it is sent hasn’t been measured lately` : STATE_WORDS[s];
+}
+
 export const STATE_WORDS: Readonly<Record<State, string>> = {
   not_answering: 'Not answering',
   lighting: 'Lighting strips',
@@ -124,17 +138,24 @@ export interface ControllersTile {
   of: number;
   /** Each controller's mark, in the list's order. */
   marks: State[];
-  /** "2 lighting · 1 idle · 3 off", naming only the states some controller is in. */
+  /** "2 lighting · 1 idle · 1 not measured lately · 3 off", naming only the states some controller is in. */
   line: string;
+  /** How many answering controllers' lit strips are not known (NOT_LATELY). */
+  unknown: number;
 }
 
 const TILE_STATE: Readonly<Record<State, string>> = { not_answering: 'not answering', lighting: 'lighting', idle: 'idle', powered_off: 'off' };
 
 export function controllersTile(h: Health): ControllersTile {
   const cs = h.controllers;
-  const count = (s: State) => cs.filter((c) => c.state === s).length;
-  const line = STATE_ORDER.filter((s) => count(s) > 0).map((s) => `${count(s)} ${TILE_STATE[s]}`).join(' · ');
-  return { lighting: count('lighting'), of: cs.length, marks: cs.map((c) => c.state), line: line || 'No controllers yet' };
+  // An idle controller whose lit strips are not known is counted apart, in words (FX3a review 2, M4).
+  const unknown = cs.filter(notLately).length;
+  const count = (s: State) => cs.filter((c) => c.state === s).length - (s === 'idle' ? unknown : 0);
+  const parts = STATE_ORDER.flatMap((s) => [
+    ...(count(s) > 0 ? [`${count(s)} ${TILE_STATE[s]}`] : []),
+    ...(s === 'idle' && unknown > 0 ? [`${unknown} not measured lately`] : []),
+  ]);
+  return { lighting: cs.filter((c) => c.state === 'lighting').length, of: cs.length, marks: cs.map((c) => c.state), line: parts.join(' · ') || 'No controllers yet', unknown };
 }
 
 export interface FramesTile {
@@ -303,7 +324,7 @@ export function stateLine(c: ControllerHealth, now: number): string {
     case 'idle':
       // Answering, and sent nothing lit; while what it is sent lit is not known (no sample since the house changed, or
       // sampling stopped: lit is null), it says so (decision 20; FX3a review 1, M4).
-      parts.push(c.working > 0 && c.lit === null ? 'Answering, what it is sent is not measured yet' : c.lit === 0 && c.working > 0 ? 'Answering, nothing lit' : 'Answering, idle');
+      parts.push(notLately(c) ? NOT_LATELY : c.lit === 0 && c.working > 0 ? 'Answering, nothing lit' : 'Answering, idle');
       if (c.strips.length === 0) parts.push('no strips connected');
       else if (c.working === 0) parts.push('no strip of its own lights yet');
       break;

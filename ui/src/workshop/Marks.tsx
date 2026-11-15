@@ -8,7 +8,7 @@
 // answering and idle a gray dot, powered off a hollow ring, not answering
 // a dashed amber ring. The key names only the marks on the screen.
 
-import { STATE_WORDS, type State } from './health.ts';
+import { keyWords, type State } from './health.ts';
 import styles from './Marks.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -25,14 +25,14 @@ export function StateMark({ state, size = 22 }: { state: State; size?: number })
 }
 
 /** The key: each state on the screen, its mark and its words. */
-export function StateKey({ states, className }: { states: readonly State[]; className?: string | undefined }) {
+export function StateKey({ states, className, notLately = false }: { states: readonly State[]; className?: string | undefined; notLately?: boolean }) {
   if (states.length === 0) return null;
   return (
     <ul className={cx(styles.key, className)} aria-label="Key">
       {states.map((s) => (
         <li key={s} className={cx(text.b, styles.entry)}>
           <StateMark state={s} size={20} />
-          {STATE_WORDS[s]}
+          {keyWords(s, notLately)}
         </li>
       ))}
     </ul>

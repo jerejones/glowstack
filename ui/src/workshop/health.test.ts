@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from '../api/types.gen.ts';
-import { STRIP_LIST_PLAIN, stripList, setupLine, slowWords, overWords, SLOW_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
+import { keyWords, NOT_LATELY, STRIP_LIST_PLAIN, stripList, setupLine, slowWords, overWords, SLOW_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
 
 const NOW = Date.parse('2026-11-14T21:41:00Z');
 const at = (minAgo: number) => new Date(NOW - minAgo * 60000).toISOString();
@@ -106,7 +106,7 @@ test("a controller's line says its state, why a powered-off one is quiet, and it
   assert.equal(stateLine(shedHigh, NOW), 'Answering, idle · no strips connected');
   // FX3a, WS1: answering and sent nothing lit is idle, in the owner's words; lighting counts the strips lit, not those working.
   assert.equal(stateLine({ ...porch, state: 'idle', lit: 0 }, NOW), 'Answering, nothing lit');
-  assert.equal(stateLine({ ...porch, state: 'idle', lit: null }, NOW), 'Answering, what it is sent is not measured yet', 'not known: no claim of dark, nor of lit (review 1, M4)');
+  assert.equal(stateLine({ ...porch, state: 'idle', lit: null }, NOW), 'Answering; what it is sent hasn’t been measured lately', 'not known: no claim of dark, nor of lit (review 1, M4; review 2)');
   assert.equal(stateLine({ ...porch, working: 4, lit: 2 }, NOW), 'Lighting 2 strips');
   assert.equal(stateLine(hoops, NOW), 'Powered off · no strip of its own lights yet');
   assert.equal(stateLine(tower, NOW), 'Powered off · expected');
@@ -261,4 +261,18 @@ test('FX3a review 1, M3: a worker or a producer stalled is no slow send, and the
   const over = detail('frames', { ...h, frames: { ...h.frames, late_hour: 1 } }, SITE, NOW).last?.text ?? '';
   assert.match(over, /ran over its frame time once in about the last hour$/);
   assert.ok(!/normal|skipped/.test(over), over);
+});
+
+// FX3a review 2, M4: an answering controller whose lit strips are not known is said so in one phrase on every surface:
+// its line, the tile (counted apart from the idle ones) and the key's idle entry; no fifth shape.
+test('FX3a review 2, M4: not measured lately, in words on the line, the tile and the key', () => {
+  const unknown = { ...porch, state: 'idle' as const, lit: null };
+  const dark = { ...porch, id: 'dark', state: 'idle' as const, lit: 0 };
+  const h = { ...HEALTH, controllers: [unknown, dark, shedHigh] };
+  assert.equal(stateLine(unknown, NOW), NOT_LATELY);
+  const t = controllersTile(h);
+  assert.deepEqual([t.line, t.unknown, t.marks], ['2 idle · 1 not measured lately', 1, ['idle', 'idle', 'idle']]);
+  assert.equal(keyWords('idle', true), 'Answering, idle, or what it is sent hasn’t been measured lately');
+  assert.equal(keyWords('idle', false), 'Answering, idle');
+  assert.equal(controllersTile({ ...HEALTH, controllers: [dark] }).line, '1 idle', 'none unknown: as before');
 });

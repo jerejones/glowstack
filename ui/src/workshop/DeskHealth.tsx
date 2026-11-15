@@ -28,7 +28,7 @@ import { Link } from '../app/Link.tsx';
 import { Heading } from '../app/Screens.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
-import { amps, clock, age, controllerLines, controllerValue, detail, framesTile, noController, powerTile, rowFor, stateLine, STATE_ORDER, stripsTile, TILE_NAMES, type ControllerHealth, type Health, type Tile } from './health.ts';
+import { amps, clock, age, controllerLines, controllerValue, detail, framesTile, noController, notLately, powerTile, rowFor, stateLine, STATE_ORDER, stripsTile, TILE_NAMES, type ControllerHealth, type Health, type Tile } from './health.ts';
 import { PageHeader } from './PageHeader.tsx';
 import { DetailList, Lines, wiringFor } from './HealthDetail.tsx';
 import { MarkSwitch } from './MarkSwitch.tsx';
@@ -197,7 +197,7 @@ export default function DeskHealth({ title, tile, row }: { title: string; tile: 
               ))}
             </ul>
           )}
-          <StateKey states={STATE_ORDER.filter((st) => health.controllers.some((c) => c.state === st))} className={styles.key} />
+          <StateKey states={STATE_ORDER.filter((st) => health.controllers.some((c) => c.state === st))} className={styles.key} notLately={health.controllers.some(notLately)} />
           {health.unassigned.strips.length > 0 && (
             // The phone's words and its way: the Strips detail on "Not wired yet" (FX3a, WS50).
             <Link to={rowFor('strips', 'not_wired')} className={cx(styles.unassigned)}>

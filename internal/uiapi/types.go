@@ -1287,7 +1287,9 @@ type Power struct {
 	// It changes whenever the measured evidence changes, at most once a
 	// sample, and not while the house shows the same thing, so the topic
 	// is not sent again for nothing (WP4 review 3, R1). Left out before any
-	// sample.
+	// sample. It ends "/not-lately" while sampling has stopped, so a claim
+	// open on a screen is asked for again then, and again when it starts
+	// (FX3a review 2, M4).
 	Measured string `json:"measured,omitempty"`
 }
 

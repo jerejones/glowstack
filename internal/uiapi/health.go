@@ -137,15 +137,17 @@ type healthModel struct {
 	// by every sample and every read. A newest sample unchanged for longer
 	// than litStale means sampling has stopped, and what is lit is not
 	// known (FX3a review 1, M4).
-	newest   func() *claim.Snap
-	litFrom  *claim.Snap
-	litSeen  time.Time
-	minDrawn uint64
-	minutes  []MinuteFrames
-	minute   time.Time // start of the minute being counted
-	minLate  uint64
-	minFPS   float64
-	minCount int
+	newest  func() *claim.Snap
+	litFrom *claim.Snap
+	litSeen time.Time
+	// wasSampling is sampling as samplingChanged last read it.
+	wasSampling bool
+	minDrawn    uint64
+	minutes     []MinuteFrames
+	minute      time.Time // start of the minute being counted
+	minLate     uint64
+	minFPS      float64
+	minCount    int
 }
 
 // DefaultLateNeed is the share of a controller's frames over the window
@@ -323,6 +325,19 @@ func (m *healthModel) sampling(now time.Time) bool {
 		m.litFrom, m.litSeen = n, now
 	}
 	return m.litFrom != nil && now.Sub(m.litSeen) <= litStale
+}
+
+// samplingChanged reports whether sampling has stopped or started again
+// since it was last asked: the hub then marks the power topic, whose
+// measured says it, so a screen with a claim open asks for it again
+// (FX3a review 2, M4).
+func (m *healthModel) samplingChanged() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sampling(m.now())
+	changed := s != m.wasSampling
+	m.wasSampling = s
+	return changed
 }
 
 // Sampling is sampling, for a reading outside the model (a strip's claim).

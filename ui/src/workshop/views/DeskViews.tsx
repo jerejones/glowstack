@@ -38,7 +38,7 @@ import { Heading } from '../../app/Screens.tsx';
 import { Shape } from '../../app/Shape.tsx';
 import { GateRegion } from '../../app/LightsGate.tsx';
 import { Icon } from '../../kit/Icon.tsx';
-import { nameList, stateLineFor } from '../health.ts';
+import { nameList, notLately, stateLineFor } from '../health.ts';
 import { SideList } from '../WorkshopPage.tsx';
 import { Badge } from './Badge.tsx';
 import { WiringOverlay } from './Overlay.tsx';
@@ -245,7 +245,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
           {house('back')}
         </div>
         <div className={styles.legend}>
-          {wiring ? <WiringLegend unassigned={unassigned.length > 0} states={controllers.map((c) => c.state)} /> : parts?.key}
+          {wiring ? <WiringLegend unassigned={unassigned.length > 0} states={controllers.map((c) => c.state)} notLately={!!health?.controllers.some(notLately)} /> : parts?.key}
         </div>
         {wiring ? (
           <StripPointing.Provider value={{ point: setPointed, pick, shown }}>

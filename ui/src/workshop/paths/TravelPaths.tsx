@@ -297,7 +297,9 @@ function Rename({ travel: t, site, onDone }: { travel: Travel; site: Site; onDon
       else onDone();
     });
   };
-  const unchanged = name.trim() === t.name ? 'It already has that name.' : bad;
+  // While its save is answered, the path may already carry the new name (by the topic): no reason is said then, only the
+  // busy Save, until the outcome is known (FX3a review 2, should fix 1).
+  const unchanged = busy ? null : name.trim() === t.name ? 'It already has that name.' : bad;
   // A form: Enter in the field saves, Escape cancels, as the Places page's rename (FX3a, WS34).
   const submit = (e: FormEvent) => {
     e.preventDefault();
