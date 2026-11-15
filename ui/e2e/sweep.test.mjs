@@ -591,7 +591,8 @@ test("a card's menu names the look it acts on, with that look's own dots, as its
     await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
     await within(page, 'Tonight at rest', page.waitForFunction(() => window.glowstack?.ready() && window.glowstack.looksOn().length > 1, null, { timeout: 0 }));
     // A full card (one whose colors are drawn in its strip): an earlier case may leave a look as one line first.
-    const card = page.locator('ol li[data-look]').filter({ has: page.getByRole('slider') }).first();
+    // A full card: its slider, and its colors drawn in its strip (an earlier case may leave a look as one line first).
+    const card = page.locator('ol li[data-look]').filter({ has: page.getByRole('slider') }).filter({ has: page.locator('[style*="--look"]') }).first();
     const opener = card.getByRole('button', { name: /^More for / });
     const name = (await opener.getAttribute('aria-label')).replace(/^More for /, '');
     await within(page, 'the menu opened', opener.tap());

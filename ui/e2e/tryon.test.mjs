@@ -3786,6 +3786,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       await card.waitFor();
       await card.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       await live(page);
+      // Tonight at rest before the finger goes down: the Undo row or the picture's fit can still move the card (a
+      // scroll of 64 px came between reading its box and the touch, which then landed on a button). The same box
+      // and scroll for ten frames running.
+      await within(page, "the card's slider at rest", page.waitForFunction(() => {
+        const r = document.querySelector('input[aria-label^="Brightness of"]')?.getBoundingClientRect();
+        const k = r ? `${Math.round(r.top)},${Math.round(scrollY)}` : null;
+        window.__cardRun = k && window.__cardAt === k ? (window.__cardRun ?? 0) + 1 : 0;
+        window.__cardAt = k;
+        return window.__cardRun >= 10;
+      }, null, { timeout: 0 }));
       const cb = await card.boundingBox();
       const cdp = await ctx.newCDPSession(page);
       const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] });
