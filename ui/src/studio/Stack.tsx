@@ -1038,7 +1038,15 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       let all = 0;
       for (const c of b.firstElementChild?.children ?? []) if (!(c as HTMLElement).classList.contains(styles.filler ?? '')) all += (c as HTMLElement).offsetHeight;
       const head = line?.previousElementSibling?.hasAttribute('data-section') ? (line.previousElementSibling as HTMLElement).offsetHeight : 0;
-      const need = { content: Math.ceil(fixed + all + FILLER_LEAST), row: line ? Math.ceil(fixed + head + line.offsetHeight + FILLER_LEAST) : null, fixed: Math.ceil(fixed) };
+      // As tall as it draws, exactly, as main's flex-basis auto took it (its border and its parts' rounding too), read
+      // without changing anything (a change of its size here would clamp the rows' scroll): its parts outside the rows'
+      // window, and all that is inside it, the filler at its least (no tail, nor the room it fills when the rows are few).
+      // The filler's least: its own least height, or its empty parts' padding (the pill's), whichever is more.
+      const filler = b.querySelector<HTMLElement>(`.${styles.filler}`);
+      const pads = (e: Element) => { const c = getComputedStyle(e); return (parseFloat(c.paddingTop) || 0) + (parseFloat(c.paddingBottom) || 0) + (parseFloat(c.borderTopWidth) || 0) + (parseFloat(c.borderBottomWidth) || 0); };
+      const fillerLeast = filler ? Math.max(FILLER_LEAST, ...[...filler.children].map(pads)) : 0;
+      const drawn = stack.offsetHeight - b.clientHeight + b.scrollHeight - (filler ? filler.offsetHeight - fillerLeast : 0);
+      const need = { content: Math.ceil(drawn), row: line ? Math.ceil(fixed + head + line.offsetHeight + FILLER_LEAST) : null, fixed: Math.ceil(fixed) };
       const said = JSON.stringify(need);
       if (said === needAt.current) return;
       needAt.current = said;
