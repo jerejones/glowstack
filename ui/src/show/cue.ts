@@ -49,7 +49,7 @@ export function cueSeeThrough(cue: { blend: string; opacity: number | null | und
 export const cueLength = (c: { at: number; for: number; end: number }): number => (c.for > 0 ? c.for : Math.max(c.end - c.at, 0));
 
 /**
- * playsOf is what a show placed in a show says when the cue is shorter than the show (FX4, T17): "plays 0:22 of 3:00",
+ * playsOf is what a show placed in a show says when the cue is shorter than the show (FX4, T17): "plays 0:35 of 2:10",
  * on its plate and beside Lasts; null when it plays all of it, or the show has no length of its own (it never ends).
  */
 export function playsOf(cue: { at: number; for: number; end: number }, showLength: number | null | undefined): string | null {

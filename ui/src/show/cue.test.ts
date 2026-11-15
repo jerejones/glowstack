@@ -42,17 +42,17 @@ test('See-through reads the list’s words from the blend, the strength and the 
 
 test('a show placed in a show says how much of it plays (FX4, T17)', () => {
   for (const [name, cue, len, want] of [
-    ['shorter, by its length', { at: 10, for: 22, end: 32 }, 180, 'plays 0:22 of 3:00'],
-    ['shorter, to its end', { at: 10, for: 0, end: 70 }, 180, 'plays 1:00 of 3:00'],
+    ['shorter, by its length', { at: 10, for: 35, end: 45 }, 130, 'plays 0:35 of 2:10'],
+    ['shorter, to its end', { at: 10, for: 0, end: 70 }, 130, 'plays 1:00 of 2:10'],
     ['tenths said', { at: 0, for: 12.5, end: 12.5 }, 60, 'plays 0:12.5 of 1:00'],
-    ['all of it', { at: 0, for: 180, end: 180 }, 180, null],
-    ['longer than it (it holds or loops)', { at: 0, for: 200, end: 200 }, 180, null],
+    ['all of it', { at: 0, for: 130, end: 130 }, 130, null],
+    ['longer than it (it holds or loops)', { at: 0, for: 150, end: 150 }, 130, null],
     ['a show that never ends', { at: 0, for: 20, end: 20 }, 0, null],
     ['a show not known', { at: 0, for: 20, end: 20 }, null, null],
   ] as const) {
     assert.equal(playsOf(cue, len), want, name);
   }
-  assert.equal(firstLength(180, 10), 180, 'placed, a show gets its own length');
+  assert.equal(firstLength(130, 10), 130, 'placed, a show gets its own length');
   assert.equal(firstLength(0, 10), 10, 'one that never ends, the default');
   assert.equal(firstLength(null, 10), 10, 'a look, the default');
 });
@@ -67,7 +67,7 @@ test("a cue's panel has one See-through, its own: its look's settings below have
     { name: 'sparkle.blend', type: 'enum', default: 'add', enum: ['over', 'add'] },
     { name: 'sparkle.opacity', type: 'number', default: 1 },
   ];
-  const rows = sections('Red comet', look, [], CUE_OWN).flatMap((s) => s.rows.map((r) => [s.prefix, r.label]));
+  const rows = sections('Moth lantern', look, [], CUE_OWN).flatMap((s) => s.rows.map((r) => [s.prefix, r.label]));
   assert.deepEqual(rows.filter(([p, l]) => p === '' && l === 'See-through'), [], "no second See-through for the look's own");
   assert.ok(rows.some(([p, l]) => p === 'sparkle.' && l === 'See-through'), "a part's own, inside the look, stays");
   assert.ok(!rows.some(([, l]) => /brightness/i.test(String(l))), 'nor a second Brightness');

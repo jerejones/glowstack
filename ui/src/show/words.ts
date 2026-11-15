@@ -68,7 +68,7 @@ export const SHOW_WORDS = {
   saveFirst: 'Save it first: the house plays the show as saved.',
   saveFirstNamed: (names: string) => `Save ${names} first: the house plays the show as saved.`,
   movedFirst: 'It was saved elsewhere since these pictures drew it. Look at it again before putting it on.',
-  /** Save's button is a command (FX4, T38): "Save Harvest", "Save Harvest and Ember". */
+  /** Save's button is a command (FX4, T38): "Save Kite fair", "Save Kite fair and Low tide". */
   saves: (names: string) => `Save ${names}`,
   discard: (name: string) => `Throw away the changes to ${name}`,
   /** A saved show with changes here, its own saved name and what throwing them away returns it to (FX4, T2). */
