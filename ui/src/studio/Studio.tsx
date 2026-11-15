@@ -77,7 +77,7 @@ import { useClaim } from '../app/claim.ts';
 import { outlineOf } from '../app/WhyPath.tsx';
 import type { RowWork, StackNeed } from './Stack.tsx';
 import { WORDS } from './words.ts';
-import { sendsInView } from './sendsSeen.ts';
+import { afterFootRoom, sendsInView } from './sendsSeen.ts';
 import { SendsAsk } from './SendsAsk.tsx';
 import { afterTakeOff } from './tookOff.ts';
 import { LightCard } from './LightCard.tsx';
@@ -252,7 +252,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const context = { waiting: waiting || edits.pending, canPutOn, pending: edits.pending, sub: st.sub !== null || st.adding, chosen: chosenID !== null, walking, place: forPlace !== null };
   // Put on by a key: everything waiting goes (decision 30), seen first, whole (M2): with no list of it wholly in view,
   // its question shows the list, and only its own Put on sends.
-  const sendOrAsk = (t: TryOn) => (sendsInView() ? putOn(t, false) : studio.setAskSends(true));
+  const sendOrAsk = (t: TryOn) => afterFootRoom(() => (sendsInView() ? putOn(t, false) : studio.setAskSends(true)));
   // The question closes when nothing waits any more (put on from elsewhere, discarded).
   useEffect(() => {
     if (st.askSends && !waiting) studio.setAskSends(false);

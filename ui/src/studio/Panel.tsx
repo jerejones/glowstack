@@ -22,7 +22,6 @@
 
 import { Twin } from './Twin.tsx';
 import { vars } from '../styles/vars.ts';
-import { flushSync } from 'react-dom';
 import { ownColors } from './stack.ts';
 import { Ribbon } from '../kit/Ribbon.tsx';
 import { ROW_WORDS } from './rowWords.ts';
@@ -62,7 +61,7 @@ import { studio, useStudio } from './state.ts';
 import { changing, footOf } from './tryEdit.ts';
 import { useValueThings } from '../kit/members.ts';
 import { useSubjectPath } from '../kit/subject.ts';
-import { sendsInView } from './sendsSeen.ts';
+import { afterFootRoom, holdFoot, sendsInView } from './sendsSeen.ts';
 import { shownOf, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
 import { PanelTravel } from './PanelTravel.tsx';
@@ -256,6 +255,11 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   useEffect(() => {
     if (!putOnShown) setFootRoom(null);
   }, [putOnShown]);
+  // How a press of Put on lets the held foot go (sendsSeen.ts afterFootRoom), published at the commit.
+  useEffect(() => {
+    holdFoot(footRoom !== null ? () => setFootRoom(null) : null);
+    return () => holdFoot(null);
+  }, [footRoom]);
   const measureMore = () => {
     const el = scrollRef.current;
     if (el) setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 2);
@@ -327,13 +331,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const wait = !main.busy && !ready && !changeOnItsWay ? lock : null;
   const press = () => {
     if (!tryon) return;
-    // Put on pressed: the foot's list has its room again (SB6 held it back only while the control just used was near
-    // it), drawn at once, so S5's rule reads the list as it is now.
-    if (footRoom !== null) flushSync(() => setFootRoom(null));
     if (put.kind === 'notOn') putOn(put.held, put.only, put.id);
-    // Everything waiting goes (decision 30): seen first, whole (M2). With no list wholly in view, Put on's question shows it.
-    else if (!sendsInView()) studio.setAskSends(true);
-    else putOn(tryon, false);
+    // Everything waiting goes (decision 30): seen first, whole (M2). With no list wholly in view, Put on's question shows
+    // it; the foot's list given its room first (SB6: held back only while the control just used was near it).
+    else afterFootRoom(() => (sendsInView() ? putOn(tryon, false) : studio.setAskSends(true)));
   };
   // The Enter cap: only where Enter presses this button (keys.ts), or with the keyboard on it.
   const focusedHere = st.where === 'button' && document.activeElement?.closest('[data-put-on]') !== null;

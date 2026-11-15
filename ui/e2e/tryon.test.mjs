@@ -1431,8 +1431,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Enter once every change is answered: Put on shows its cap only then (a press before does nothing, M1).
       await strip.focus();
       await page.locator('[data-put-on] [data-cap="enter"]').waitFor();
+      const enterAt = sent.length;
       await page.keyboard.press('Enter');
-      await until(async () => (await layers())[1].params?.brightness !== stack[1].params?.brightness, 'Enter put the edit on');
+      await until(async () => (await layers())[1].params?.brightness !== stack[1].params?.brightness, 'Enter put the edit on').catch(async (e) => {
+        assert.fail(`${e.message}; sent after Enter: ${JSON.stringify(sent.slice(enterAt))}; a dialog: ${await page.locator('[role="dialog"], [role="alertdialog"]').count()}; the keyboard on: ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 140))}; Put on: ${await page.locator('[data-put-on] button').getAttribute('aria-label')}`);
+      });
       // S55 (FX2): the keyboard stays on the control that changed it, or goes to its row: never to the page.
       await within(page, 'the keyboard not on the page after Enter', page.waitForFunction((id) => { const a = document.activeElement; return a && a !== document.body && (a.closest('[data-panel="settings"]') !== null || a.getAttribute('data-row') === id); }, second.id));
       // and the page has the state after it (its Undo): Ctrl Z presses what the screen shows.
@@ -1705,7 +1708,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await ready();
         assert.deepEqual((await tried()).map((l) => [l.edit ? 'edit' : 'bar', l.bar ?? false]), [['edit', false], ['bar', true]], 'the edit, then the bar\'s look');
         assert.equal(await page.locator('[data-try-frame]').count(), 1, 'the cool frame');
-        assert.ok(await page.locator('[data-stack]').getByText('Trying on · this screen only').isVisible(), 'the try-on under its heading');
+        assert.ok(await page.locator('[data-stack]').getByText('Trying on · this screen only').first().isVisible(), 'the try-on under its heading (the edit in place has its own: FX2b, SB31)');
         assert.ok(await page.locator('[data-stack]').getByText('After you put it on').isVisible(), 'the result row');
         // A held answer keeps Enter disabled, and an Enter then is not kept (paused: the page's clock stops, so no timer
         // of the product ends the hold; the hold is the answer's, through the harness).
@@ -1998,9 +2001,11 @@ describe('the try-on', { concurrency: 16 }, () => {
           const fade = document.querySelector('[data-command-panel] [role=listbox] + [aria-hidden]').getBoundingClientRect().height;
           const clear = (r) => r.top >= ul.top - 1 && r.bottom <= ul.bottom - fade + 1;
           const rows = [...document.querySelectorAll('[data-command-panel] [role=option]')].map((o) => o.getBoundingClientRect());
-          ok({ whole: rows.filter(clear).length, hi: clear(document.querySelector('[data-command-panel] [aria-selected=true]').getBoundingClientRect()) });
+          const p = document.querySelector('[data-command-panel]');
+          const h = (e) => Math.round(e.getBoundingClientRect().height);
+          ok({ whole: rows.filter(clear).length, hi: clear(document.querySelector('[data-command-panel] [aria-selected=true]').getBoundingClientRect()), panel: h(p), parts: [...p.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), top: [...p.firstElementChild.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), foot: [...p.lastElementChild.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), upper: h(p.closest('[data-studio] > *')) });
         })));
-        assert.ok(list.whole >= 3, `${w}×${h}: ${list.whole} whole rows in the bar's list`);
+        assert.ok(list.whole >= 3, `${w}×${h}: ${list.whole} whole rows in the bar's list: ${JSON.stringify(list)}`);
         assert.equal(list.hi, true, `${w}×${h}: the highlighted row is in view, clear of the fade`);
         await page.keyboard.press('Escape');
         await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
@@ -3157,14 +3162,23 @@ describe('the try-on', { concurrency: 16 }, () => {
           const r = e.getBoundingClientRect();
           if (r.height === 0) continue;
           const k = e.getAttribute('data-band');
-          by.set(k, [...(by.get(k) ?? []), [r.top, r.bottom]]);
+          const where = e.closest('[data-row-line]')?.getAttribute('data-row-line') ?? (e.closest('[data-stack-names]') ? 'names' : e.closest('[class*="_filler_"]') ? 'filler' : 'result');
+          by.set(k, [...(by.get(k) ?? []), [r.top, r.bottom, where]]);
         }
         const out = [];
         for (const [k, rs] of by) {
           rs.sort((a, b) => a[0] - b[0]);
-          for (let i = 1; i < rs.length; i++) if (rs[i][0] - rs[i - 1][1] > 1.5) out.push([k, rs[i - 1][1], rs[i][0]]);
+          // Against the furthest bottom so far (FX2b): a row scrolled on under the result row overlaps it, and the result
+          // row's band sorts between that row's and the next, though nothing is missing between them.
+          let reach = rs[0][1];
+          let from = rs[0][2];
+          for (let i = 1; i < rs.length; i++) {
+            if (rs[i][0] - reach > 1.5) out.push([k, reach, rs[i][0], from, rs[i][2]]);
+            if (rs[i][1] > reach) [reach, from] = [rs[i][1], rs[i][2]];
+          }
         }
-        return { columns: by.size, gaps: out };
+        const between = out.map(([, a, b]) => [...document.querySelectorAll('[data-stack-rows] > div > *')].filter((x) => { const r = x.getBoundingClientRect(); return r.bottom > a + 0.5 && r.top < b - 0.5; }).map((x) => `${x.className.slice(0, 30)}${x.getAttribute('data-section') ?? ''}${x.getAttribute('data-row-line') ?? ''}`));
+        return { columns: by.size, gaps: out, between };
       });
       assert.ok(gaps.columns > 0 && gaps.gaps.length === 0, `one band per chosen column, unbroken: ${JSON.stringify(gaps)}`);
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'looks'); // the place let go

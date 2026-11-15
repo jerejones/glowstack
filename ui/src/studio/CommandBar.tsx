@@ -334,20 +334,38 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
     </li>
   );
   const looksN = list?.looks.length ?? 0;
+  // The reading's own height, the box's least (FX2b, SB15): from its top to where its notes start (they give way, in
+  // their own scroll), and its padding under them; read where it changes (a ResizeObserver on the box).
+  const topRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const top = topRef.current;
+    if (!top) return undefined;
+    const least = () => {
+      const notes = top.querySelector<HTMLElement>('[data-notes]');
+      const pad = parseFloat(getComputedStyle(top).paddingBottom) || 0;
+      const h = notes ? notes.getBoundingClientRect().top - top.getBoundingClientRect().top + pad : top.scrollHeight;
+      top.style.setProperty('--top-least', `${Math.ceil(h)}px`);
+    };
+    least();
+    const ro = new ResizeObserver(least);
+    for (const c of top.children) ro.observe(c);
+    return () => ro.disconnect();
+  });
   // The highlighted row is in view: the arrows scroll the list to it (review 1, S1).
   useEffect(() => {
     if (model.hi >= 0) document.getElementById(optionId(model.hi))?.scrollIntoView({ block: 'nearest' });
   }, [model.hi, list?.start, list?.end]);
   return (
     <section className={styles.panel} aria-label={WORDS.barPanel} data-command-panel data-result={r.kind}>
-      <div className={styles.top}>
-        <p className={cx(text.cap, styles.capLine)}>{WORDS.barReads}</p>
+      <div ref={topRef} className={styles.top}>
+        {/* Asking which one, the question is the line's label (FX2b, SB15: the reading whole and the list's rows). */}
+        {r.kind !== 'ambiguous' && <p className={cx(text.cap, styles.capLine)}>{WORDS.barReads}</p>}
         {r.kind === 'empty' && <p className={cx(text.m, styles.hint)}>{WORDS.barEmpty}</p>}
         {/* On a tie, directly under the input (FX2b, SB16): which one, and that Tab takes the highlighted one. Enter there
             marks this line until the reading changes (no clock), and says it again (the alert below). */}
         {r.kind === 'ambiguous' && (
           <p className={cx(styles.ask, nudge > 0 && styles.nudged)} data-ask data-nudged={nudge > 0 || undefined}>
-            <span className={cx(text.d2)}>{r.ask}</span>{' '}
+            <span className={cx(text.d2, styles.askWords)}>{r.ask}</span>
             <span className={cx(text.m, styles.tabTakes)}>
               <kbd className={styles.kbd}>Tab</kbd> {WORDS.tabTakes(list && model.hi >= 0 ? ([...list.looks, ...list.places][model.hi]?.name ?? '') : '')}
             </span>
@@ -370,12 +388,17 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
             <Notice tone="bad">{r.line}</Notice>
           </div>
         )}
-        {reading &&
-          notes.map((n) => (
-            <p key={n} className={cx(text.m, styles.note)} data-note>
-              {n}
-            </p>
-          ))}
+        {/* The notes under the reading give way first (FX2b, SB15 with review 1's S1): they scroll in a box of their own,
+            so the reading is whole and the list keeps its three rows where the panel has the room. */}
+        {reading && notes.length > 0 && (
+          <div className={styles.notes} data-notes>
+            {notes.map((n) => (
+              <p key={n} className={cx(text.m, styles.note)} data-note>
+                {n}
+              </p>
+            ))}
+          </div>
+        )}
       </div>
       {list && (
         <div className={styles.listWrap}>

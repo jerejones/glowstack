@@ -112,9 +112,11 @@
   gap: var(--space-6);
   padding: var(--space-12) 18px var(--space-10);
   border-bottom: 1px solid var(--line); /* not text: the hairline under the reading */
-  /* The reading is never cut (FX2b, SB15): it takes its whole height first, asking which of two or not; the list
-     under it gives way (it scrolls), as Put on's list of what it sends does (S5). */
-  flex: none;
+  /* The reading is never cut (FX2b, SB15): it takes its whole height, asking which of two or not (this box does not
+     scroll, so its least height is its reading's); the notes under it give way first, then the list. */
+  flex: 0 1000 auto; /* shrinks before the list, down to its least: the reading (CommandBar.tsx --top-least) */
+  min-height: var(--top-least, 72px);
+  overflow: hidden;
 }
 
 .capLine {
@@ -129,6 +131,10 @@
 }
 
 .ask {
+  /* One line: the question whole, what Tab takes beside it, cut short where it must be (SB16, SB15). */
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
   margin: 0;
   padding: var(--space-2) var(--space-6);
   margin-inline: calc(0px - var(--space-6));
@@ -136,7 +142,15 @@
   color: var(--t1);
 }
 
+.askWords {
+  flex: none;
+}
+
 .tabTakes {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--t2);
   white-space: nowrap;
 }
@@ -148,6 +162,15 @@
 }
 
 /* How the bar reads what was typed: a sentence, the named parts in primary text. */
+.notes {
+  flex: 0 1000 auto; /* gives way long before the list does */
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
 .reads {
   composes: b from '../styles/type.module.css';
   margin: 0;
@@ -168,8 +191,8 @@
 
 .listWrap {
   position: relative;
-  /* Three rows, the list's title and the fade over its foot, where the panel has the room (D4); short, the list gives
-     way to the reading (SB15) down to one row. */
+  /* Three rows, the list's title and the fade over its foot (D4; review 1, S1), the notes above giving way first;
+     only where even that leaves no room does the list give way to the reading (SB15), down to one row. */
   flex: 1 1 calc(3 * var(--h-row) + 2 * var(--space-32));
   min-height: calc(var(--h-row) + var(--space-32));
   display: flex;
