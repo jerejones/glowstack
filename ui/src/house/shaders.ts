@@ -181,9 +181,19 @@ void main() {
 `;
 
 /** A mark at one point: the outline's rings (controller not answering), or a tick (repair, replace). */
+/**
+ * A mark (house.ts, markMaterial): a ring or a tick, drawn uSize buffer pixels across. uLift, in the mark's own sizes,
+ * moves it toward the eye along its ray, so it is drawn where it was but nearer by that many of its sizes in the world
+ * (uViewH, the buffer's height, gives a pixel's size there): the tick is a flat square facing the eye, and a face its
+ * strip lies on, sloping toward the eye, would otherwise cut it where the face is nearer than the square's middle (FX2d:
+ * the eave's roof hid a third of repair's tick, and the faint pass seen through the house drew there instead). A wall
+ * truly in front still hides it.
+ */
 export const MARK_VERTEX = /* glsl */ `
 uniform float uSize;
 uniform float uStride;
+uniform float uLift;
+uniform float uViewH;
 attribute vec3 aColor;
 attribute float aIndex;
 varying vec3 vColor;
@@ -194,12 +204,25 @@ void main() {
     return;
   }
   vColor = aColor;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  if (uLift > 0.0) {
+    vec4 at = projectionMatrix * mv;
+    float d = uLift * uSize * 2.0 * at.w / (projectionMatrix[1][1] * max(uViewH, 1.0));
+    if (projectionMatrix[2][3] != 0.0) mv.xyz *= max(0.0, 1.0 - d / max(length(mv.xyz), 1e-6));
+    else mv.z += d;
+  }
+  gl_Position = projectionMatrix * mv;
   gl_PointSize = uSize;
 }
 `;
 
-/** uShape 0: a ring, the outline drawn as a chain of them; 1: a short upright bar, the tick. */
+/**
+ * uShape 0: a ring, the outline drawn as a chain of them; 1: a short upright bar, the tick: 4 by 15 of the point's 18
+ * (house.ts, TICK_PX), in a dark rim one wide. The rim keeps the tick's own gray apart from a lit face or line behind it,
+ * so repair's and replace's ticks are told apart by their gray wherever they stand (FX2d: on a lit face the tick's
+ * gray ran into the face's). Its edges are whole: an even point and whole widths cover the same pixels wherever the
+ * point falls, never 3 one time and 4 the next.
+ */
 export const MARK_FRAGMENT = /* glsl */ `
 uniform float uShape;
 uniform float uGray;
@@ -208,16 +231,19 @@ varying vec3 vColor;
 void main() {
   vec2 c = gl_PointCoord - 0.5;
   float a;
+  float rim = 0.0;
   if (uShape < 0.5) {
     float d = length(c) * 2.0;
     a = smoothstep(0.62, 0.7, d) * (1.0 - smoothstep(0.86, 0.94, d)) * 0.85;
   } else {
-    a = step(abs(c.x), 0.11) * step(abs(c.y), 0.48);
+    vec2 q = abs(c) * 18.0;
+    a = step(q.x, 3.0) * step(q.y, 8.5);
+    rim = 1.0 - step(q.x, 2.0) * step(q.y, 7.5);
   }
   a *= uFaint;
   if (a < 0.01) discard;
   float lum = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
-  gl_FragColor = vec4(mix(vColor, vec3(lum * 0.55), uGray), a);
+  gl_FragColor = vec4(mix(mix(vColor, vec3(lum * 0.55), uGray), vec3(0.02), rim), a);
 }
 `;
 

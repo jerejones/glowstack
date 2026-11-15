@@ -164,61 +164,80 @@ describe('the house', { concurrency: 1 }, () => {
         const cs = ps.map((p) => window.glowstack.house().colorAt(p)?.join(','));
         return cs.length > 0 && cs.every((c) => c && c === cs[0]);
       }, shedLit, { timeout: 15_000 });
-      const looks = await diag(page, (d) => d.looks());
-      const { clearance } = await onScreen(page);
-      const room = site.strips.map((_, i) => clearance(i));
-      // Of the strips in a state, the one standing most clear of the others on screen.
-      const pick = (fn) => site.strips.reduce((best, s, i) => (fn(looks[i], s) && (best < 0 || room[i] > room[best]) ? i : best), -1);
-      const chosen = {
-        lit: pick((l) => l.state === 'lit' && !l.unanswered),
-        off: pick((l) => l.state === 'off' && !l.unanswered),
-        not_wired: pick((l) => l.state === 'not_wired' && !l.unanswered),
-        repair: pick((l) => l.state === 'repair'),
-        replace: pick((l) => l.state === 'replace'),
-        unanswered: pick((l) => l.unanswered),
-      };
-      const box = await canvas.boundingBox();
-      // Zoom in on the middle of each with the wheel, as a person would,
-      // read it in grayscale, and put the view back.
-      const features = {};
-      for (const [name, i] of Object.entries(chosen)) {
-        assert.ok(i >= 0, `a strip ${name}`);
-        const at = await lightAt(page, mid(site.strips[i]));
-        let [p] = await diag(page, (d, a) => d.project([a]), at);
-        await page.mouse.move(box.x + p.x, box.y + p.y);
-        for (let k = 0; k < 4; k++) await page.mouse.wheel(0, -300);
-        await page.waitForFunction(() => !window.glowstack.house().stats().pending);
-        [p] = await diag(page, (d, a) => d.project([a]), at);
-        const r = 12;
-        const png = await page.screenshot({ clip: { x: box.x + p.x - r, y: box.y + p.y - r, width: 2 * r, height: 2 * r } });
-        features[name] = await grayShapes(page, png);
-        await canvas.focus();
-        await page.keyboard.press('0');
-      }
-      glowctl(lit.url, 'rm', 'still-shed');
-      const f = features;
-      const say = (k) => `${k}: ${JSON.stringify(f[k])}`;
-      console.error(`house: in grayscale, ${Object.entries(f).map(([k, v]) => `${k}: ${v.marks} marks, top ${v.top}, ${v.thin} px thick, elongation ${v.elong}, ${v.bars.length} ticks, spread ${v.spread}`).join('; ')}`);
+      // The states are read at the picture's size here, and again with the window 38 px shorter, the stack as tall as
+      // before: the picture as tall as the stack leaves it, 438 px here and 400 px before the still look's words arrived
+      // (the picture keeps its size while the same looks are on). At one of those sizes repair's tick was cut by the
+      // roof its strip lies on, and its gray ran into the roof's (FX2d): the read holds at both.
+      try {
+        for (const shorter of [0, 38]) {
+          if (shorter) {
+            const was = (await canvas.boundingBox()).height;
+            const drawn = (await stats(page)).renders;
+            await page.setViewportSize({ width: DESK.viewport.width, height: DESK.viewport.height - shorter });
+            await within(page, 'the picture shorter, and drawn at its size', page.waitForFunction(([h, k]) => {
+              const s = window.glowstack.house().stats();
+              return document.querySelector('canvas[role="img"]').getBoundingClientRect().height <= h - 19 && s.renders > k && !s.pending;
+            }, [was, drawn], { timeout: 0 }));
+          }
+          const looks = await diag(page, (d) => d.looks());
+          const { clearance } = await onScreen(page);
+          const room = site.strips.map((_, i) => clearance(i));
+          // Of the strips in a state, the one standing most clear of the others on screen.
+          const pick = (fn) => site.strips.reduce((best, s, i) => (fn(looks[i], s) && (best < 0 || room[i] > room[best]) ? i : best), -1);
+          const chosen = {
+            lit: pick((l) => l.state === 'lit' && !l.unanswered),
+            off: pick((l) => l.state === 'off' && !l.unanswered),
+            not_wired: pick((l) => l.state === 'not_wired' && !l.unanswered),
+            repair: pick((l) => l.state === 'repair'),
+            replace: pick((l) => l.state === 'replace'),
+            unanswered: pick((l) => l.unanswered),
+          };
+          const box = await canvas.boundingBox();
+          const tall = `the picture ${Math.round(box.height)} px tall`;
+          // Zoom in on the middle of each with the wheel, as a person would,
+          // read it in grayscale, and put the view back.
+          const features = {};
+          for (const [name, i] of Object.entries(chosen)) {
+            assert.ok(i >= 0, `a strip ${name}`);
+            const at = await lightAt(page, mid(site.strips[i]));
+            let [p] = await diag(page, (d, a) => d.project([a]), at);
+            await page.mouse.move(box.x + p.x, box.y + p.y);
+            for (let k = 0; k < 4; k++) await page.mouse.wheel(0, -300);
+            await page.waitForFunction(() => !window.glowstack.house().stats().pending);
+            [p] = await diag(page, (d, a) => d.project([a]), at);
+            const r = 12;
+            const png = await page.screenshot({ clip: { x: box.x + p.x - r, y: box.y + p.y - r, width: 2 * r, height: 2 * r } });
+            features[name] = await grayShapes(page, png);
+            await canvas.focus();
+            await page.keyboard.press('0');
+          }
+          const f = features;
+          const say = (k) => `${tall}, ${k}: ${JSON.stringify(f[k])}`;
+          console.error(`house: in grayscale, ${tall}, ${Object.entries(f).map(([k, v]) => `${k}: ${v.marks} marks, top ${v.top}, ${v.thin} px thick, elongation ${v.elong}, ${v.bars.length} ticks, spread ${v.spread}`).join('; ')}`);
 
-      // Lit and off are dots (round, more than a pixel thick), lit far the
-      // brighter; a strip not wired is a one-pixel dashed stroke with nothing
-      // solid in it; repair and replace add a solid bar, the tick, told apart
-      // by its gray; the outline spreads ink to either side of the strip.
-      assert.ok(f.lit.peaks >= 2 && f.lit.thin >= 1.5, say('lit'));
-      assert.ok(f.off.marks >= 2 && f.off.thin >= 1.5, say('off'));
-      assert.ok(f.lit.top >= f.off.top + 40, `lit ${f.lit.top} against off ${f.off.top}`);
-      // S23 (FX2): a lit light reads at a glance: a dot at least a pixel thicker than an off one (2.1 px before, 3.1 now).
-      assert.ok(f.lit.thin >= f.off.thin + 1, `lit ${f.lit.thin} px against off ${f.off.thin} px`);
-      // Not wired is told from off by its form, in grayscale (HS4: no longer by being thinner; a line has a least width
-      // now): marks longer than they are wide, in a row, and no tick; off is round dots.
-      assert.ok(f.not_wired.marks >= 2 && f.not_wired.elong >= 2.5 && f.not_wired.bars.length === 0, say('not_wired'));
-      // A dot a few device pixels across reads a little long by its moments (1.7 here): round, against a dash's 3.
-      assert.ok(f.off.elong < 2.2, `off is round dots: ${say('off')}`);
-      assert.ok(f.not_wired.elong >= f.off.elong + 0.8, `off and not wired differ by their form: elongation ${f.off.elong} against ${f.not_wired.elong}`);
-      assert.equal(f.repair.bars.length, 1, say('repair'));
-      assert.equal(f.replace.bars.length, 1, say('replace'));
-      assert.ok(Math.abs(f.repair.bars[0] - f.replace.bars[0]) >= 20, `the two ticks in gray: ${f.repair.bars[0]} and ${f.replace.bars[0]}`);
-      assert.ok(f.unanswered.spread >= f.not_wired.spread + 1.5, `the outline: spread ${f.unanswered.spread} against ${f.not_wired.spread}`);
+          // Lit and off are dots (round, more than a pixel thick), lit far the
+          // brighter; a strip not wired is a one-pixel dashed stroke with nothing
+          // solid in it; repair and replace add a solid bar, the tick, told apart
+          // by its gray; the outline spreads ink to either side of the strip.
+          assert.ok(f.lit.peaks >= 2 && f.lit.thin >= 1.5, say('lit'));
+          assert.ok(f.off.marks >= 2 && f.off.thin >= 1.5, say('off'));
+          assert.ok(f.lit.top >= f.off.top + 40, `lit ${f.lit.top} against off ${f.off.top}`);
+          // S23 (FX2): a lit light reads at a glance: a dot at least a pixel thicker than an off one (2.1 px before, 3.1 now).
+          assert.ok(f.lit.thin >= f.off.thin + 1, `lit ${f.lit.thin} px against off ${f.off.thin} px`);
+          // Not wired is told from off by its form, in grayscale (HS4: no longer by being thinner; a line has a least width
+          // now): marks longer than they are wide, in a row, and no tick; off is round dots.
+          assert.ok(f.not_wired.marks >= 2 && f.not_wired.elong >= 2.5 && f.not_wired.bars.length === 0, say('not_wired'));
+          // A dot a few device pixels across reads a little long by its moments (1.7 here): round, against a dash's 3.
+          assert.ok(f.off.elong < 2.2, `off is round dots: ${say('off')}`);
+          assert.ok(f.not_wired.elong >= f.off.elong + 0.8, `off and not wired differ by their form: elongation ${f.off.elong} against ${f.not_wired.elong}`);
+          assert.equal(f.repair.bars.length, 1, say('repair'));
+          assert.equal(f.replace.bars.length, 1, say('replace'));
+          assert.ok(Math.abs(f.repair.bars[0] - f.replace.bars[0]) >= 20, `${tall}, the two ticks in gray: ${f.repair.bars[0]} and ${f.replace.bars[0]}`);
+          assert.ok(f.unanswered.spread >= f.not_wired.spread + 1.5, `the outline: spread ${f.unanswered.spread} against ${f.not_wired.spread}`);
+        }
+      } finally {
+        glowctl(lit.url, 'rm', 'still-shed');
+      }
       assert.deepEqual(errors, []);
       // The studio loads the desktop and not the show editor, which loads only when used (the deleted
       // shells case; tools/chunks.ts holds that each is a chunk outside the first load, not when it is fetched).
