@@ -2455,7 +2455,14 @@ pointer and a keyboard.
 - **Looks** has a menu on each look: Rename, Duplicate, Favorite, and
   Delete or Restore original, as Manage looks has on the phone. A look
   clicked while something is tried on is added to it ("Try another look
-  with it"); nothing waiting is ever discarded by a click in Looks.
+  with it"); nothing waiting is ever discarded by a click in Looks. A
+  look tried on from Looks showing the shows is left, by Discard or
+  Escape, back on Looks showing the shows, its chip in view. Where a
+  try-on came from is the try-on's own, set by the press that began it
+  and kept while it waits (a setting opened, a place chosen, another look
+  added, a reload), never taken from the address; a place chosen
+  meanwhile stays chosen. Put on goes to the house, as every Put on does.
+  The browser's Back moves the address but does not end a try-on.
 - A phone turned sideways keeps the phone; a window 900 px and wider
   that is not a phone gets the studio. A phone's screen the studio does
   not have yet (one light, the list of places, This device, a try-on's
