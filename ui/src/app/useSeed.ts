@@ -26,6 +26,7 @@ import { currentLocation, navigate } from './router.ts';
 import { pathTo } from './routes.ts';
 import { clearEdits, partOf } from './edits.ts';
 import { addTryOn, changeTryOn, ending, lockedFor, useLock } from './lock.ts';
+import { beginTry, settleTry } from '../studio/tryOrigin.ts';
 import { forget } from './putting.ts';
 import { WORDS } from './tryWords.ts';
 
@@ -110,8 +111,11 @@ export function useSeed(query: Record<string, string>): { error: string | null; 
     // The address this start answers: its answer takes the address to /try only while it is still that one. A newer
     // link opened meanwhile waits behind the lock and is handled when the state moves on (FX1 review 1, M1).
     const at = currentLocation().path;
-    // A replacing start: changes wait for its answer (lock.ts, ending).
+    // A replacing start: changes wait for its answer (lock.ts, ending). It is from nowhere Discard goes back to: its
+    // mark says so, so an earlier start's mark not yet settled never labels it (studio/tryOrigin.ts, FX2c review 2).
+    const mark = beginTry(null);
     void ending(act('tryon.start', { ...what, ...place }).outcome).then((out) => {
+      settleTry(mark, out);
       if (currentLocation().path !== at) {
         setState((x) => ({ ...x, starting: false }));
         return;
