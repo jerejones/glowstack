@@ -12,10 +12,17 @@ import styles from './KeyMark.module.css';
 /** KeyMark is the key's mark for one state, drawn where the same state is said elsewhere (Tonight's line: FX1b, P18). */
 export function KeyMark({ entry }: { entry: KeyEntry }) {
   const dots = [3, 9, 15, 21].map((x) => <circle key={x} cx={x} cy={6} r={1.6} />);
+  // Lit claims no color the lights may not have (FX4, T54): neutral, and told from Off by its glow, not its color (T47).
+  const glow = [3, 9, 15, 21].map((x) => <circle key={x} cx={x} cy={6} r={2.8} />);
   const dash = <path d="M1 6h4M9 6h4M17 6h4" />;
   return (
     <svg className={styles.mark} data-entry={entry} viewBox="0 0 24 12" aria-hidden="true" focusable="false">
-      {entry === 'lit' && <g className={styles.lit}>{dots}</g>}
+      {entry === 'lit' && (
+        <>
+          <g className={styles.glow}>{glow}</g>
+          <g className={styles.lit}>{dots}</g>
+        </>
+      )}
       {entry === 'off' && <g className={styles.off}>{dots}</g>}
       {entry === 'not_wired' && <g className={styles.dash}>{dash}</g>}
       {entry === 'tried_on' && (

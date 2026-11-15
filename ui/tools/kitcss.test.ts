@@ -272,6 +272,8 @@ test('lint: every touch-action a stylesheet declares is one of four, and a range
     'src/show/Timeline.module.css .actButton: none',
     'src/show/Timeline.module.css .cueButton: none',
     'src/show/Timeline.module.css .handle: none',
+    // the playhead's knob in the ruler, the keyboard's slider (FX4, T7): a press on it is the ruler's scrub, as the ruler's
+    'src/show/Timeline.module.css .knob: none',
     'src/show/Timeline.module.css .playhead: none',
     'src/show/Timeline.module.css .ruler: none',
     'src/studio/Handles.module.css .grip: none', // a travel handle on the house: dragged any way, over the picture, which takes every touch too

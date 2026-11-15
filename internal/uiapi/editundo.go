@@ -70,6 +70,9 @@ type editStep struct {
 	made   bool
 	saved  bool
 	op     editOp
+	// group is the command's (CommandRequest.Group): one adjustment's
+	// changes share it, and are one step (decision 36; FX4 review 1, N1).
+	group string
 }
 
 // editOp is what kind of change a step made (one of the w* kinds), the
@@ -384,7 +387,11 @@ func tooManyDrafts() *ErrorDetail {
 // back, for Undo and Redo. An undo takes its step off the undo list
 // (that one, wherever it is; the others stay in their places) and keeps
 // what it replaced as a redo entry; a redo takes its entry off the redo
-// list and puts its step back on the undo list with a new id.
+// list and puts its step back on the undo list with a new id. Either ends
+// every adjustment (decision 36, item 1: a restored step has no group): no
+// step on the list keeps a group, so a command still carrying an old group
+// never joins a step an Undo exposed or a Redo restored (FX4 review 2,
+// R2-M1).
 func (o *editOffer) apply(ed *editing) *editing {
 	next := &editing{serial: editSerials.Add(1), drafts: maps.Clone(ed.drafts)}
 	if next.drafts == nil {
@@ -399,15 +406,24 @@ func (o *editOffer) apply(ed *editing) *editing {
 		next.drafts[o.show] = &put
 	}
 	if o.list == undoList {
-		next.steps = slices.Delete(slices.Clone(ed.steps), o.at, o.at+1)
+		next.steps = ungrouped(slices.Delete(slices.Clone(ed.steps), o.at, o.at+1))
 		next.redos = append(slices.Clone(ed.redos), editRedo{id: stepIDs.Add(1), show: o.show, after: cur, step: ed.steps[o.at]})
 		return next
 	}
 	step := ed.redos[o.at].step
 	step.id = stepIDs.Add(1)
 	next.redos = slices.Delete(slices.Clone(ed.redos), o.at, o.at+1)
-	next.steps = withStep(ed.steps, step)
+	next.steps = ungrouped(withStep(ed.steps, step))
 	return next
+}
+
+// ungrouped is steps with no step keeping its group: an Undo or a Redo
+// ends every adjustment (decision 36).
+func ungrouped(steps []editStep) []editStep {
+	for i := range steps {
+		steps[i].group = ""
+	}
+	return steps
 }
 
 // withStep is steps with step added, the oldest step of its show forgotten

@@ -137,6 +137,8 @@ export const WORDS = {
   walkStart: 'Arrow keys walk the strips',
   /** A show's row in Looks, and the footer's New show (WP20). */
   editShow: (show: string) => `Open ${show} in the show editor`,
+  /** The visible word of the button that opens a show in the editor (FX4, T13). */
+  edit: 'Edit',
   newShow: 'New show',
   /** The travel handles on the house (D6). */
   handleStart: 'Where the path starts',

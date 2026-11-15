@@ -177,9 +177,12 @@
   border-bottom: 1px solid var(--line); /* not text: between rows */
 }
 
+/* Over the rows, on the page's own ground, so no row's divider runs through it (FX4, T50). */
 .empty {
   position: absolute;
+  z-index: 3;
   top: 18px;
+  background: var(--bg);
   left: var(--space-16);
   right: var(--space-16);
   display: flex;
@@ -245,8 +248,11 @@
 }
 
 /* The name on a solid plate, inside the cue: timeline.ts cuts it to the room the cue has, or leaves it out. */
+/* Solid, so its contrast is the text's on the page, whatever the look (T58). A cue scrolled partly under the row names
+   draws its name from their edge, fitted to what is in view (FX4, T44). */
 .plate {
   position: relative;
+  margin-left: var(--clip, 0px);
   z-index: 1;
   padding: 1px var(--space-6);
   border-radius: var(--radius-4);
@@ -291,6 +297,11 @@
 
 .hStart {
   left: -5px;
+}
+
+/* A cue at 0:00 keeps its whole start handle beside the row names (FX4, T51). */
+.cue[data-at-start] .hStart {
+  left: 0;
 }
 
 .hEnd {
@@ -341,19 +352,33 @@
   background: var(--screen);
 }
 
+/* The playhead's knob in the ruler: the keyboard's slider (FX4, T7), 24 px to point at, its mark drawn inside. Brought
+   into view sideways it clears the row names, which stay at the left. */
 .knob {
   position: absolute;
   z-index: 1;
+  top: 0;
+  left: calc(var(--at, 0px) - 12px);
+  width: 24px;
+  height: 24px; /* the least target at a desk (review 1, S3); its mark drawn where it was */
+  scroll-margin-left: calc(var(--names) + var(--space-16));
+  scroll-margin-right: var(--space-16);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.knob::before {
+  content: '';
+  position: absolute;
   top: 6px;
-  left: calc(var(--at, 0px) - 8px);
-  pointer-events: none;
+  left: 4px;
   width: 16px;
   height: 14px;
   background: var(--screen);
   clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 
-.playhead:focus-visible {
+.knob:focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }
@@ -400,4 +425,88 @@
 
 .cue[data-quiet] .light {
   opacity: 0.35; /* not text: the cue's light, an aria-hidden span; its name is on the plate, a sibling */
+}
+
+/* A look dragged over a row (FX4, T15): the row marked, and where it would start, with its moment. */
+.rowOver {
+  background: var(--screen-bg);
+  box-shadow: inset 0 0 0 1px var(--screen-line);
+}
+
+.dropAt {
+  position: absolute;
+  z-index: 4;
+  left: var(--x);
+  top: var(--y);
+  height: var(--h);
+  width: 2px;
+  background: var(--screen);
+  pointer-events: none;
+}
+
+.dropTime {
+  position: absolute;
+  top: 2px;
+  left: 6px;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-6);
+  background: var(--bg);
+  color: var(--screen);
+  white-space: nowrap;
+}
+
+/* Skip past the timeline (FX4, T18): out of sight until the keyboard is on it. */
+.skip {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px; /* a target of the desk's least, seen or not (review 2's sweep) */
+}
+
+.skip:focus-visible {
+  left: var(--space-12);
+  top: var(--space-8);
+  z-index: 20;
+  padding: var(--space-6) var(--space-16);
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  color: var(--t1);
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* The last ruler label at the timeline's end: drawn left of its mark, whole (FX4, T39). */
+.tickEnd {
+  transform: translateX(-100%);
+  border-left: 0;
+  border-right: 1px solid var(--line2); /* not text: a mark of the ruler */
+}
+
+/* A cue's extent whatever its look (FX4, T11): a bracket under it from its start to its end, fades included, drawn in
+   the page's line, not the look's light. */
+.cue::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 6px;
+  border: 1px solid var(--t2);
+  border-top: 0;
+  border-radius: 0 0 var(--radius-4) var(--radius-4);
+  pointer-events: none;
+}
+
+/* The knob's layer: the whole ruler, letting presses through to it but the knob's own (review 2's sweep: the playhead
+   behind the labels is the design, a layer of its own, not a sibling of a label). */
+.knobLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.knobLayer > .knob {
+  pointer-events: auto;
 }
