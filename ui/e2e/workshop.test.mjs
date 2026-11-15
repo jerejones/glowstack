@@ -3259,11 +3259,28 @@ describe('the Workshop', { concurrency: 1 }, () => {
     } finally {
       await desk.ctx.close();
     }
+    // FX5c, WR22: under "This is done at a desk.", each says in one line where the phone shows what the page is
+    // about, and its link goes there; the way back is kept. (Plant: no line for Travel paths fails there.)
+    const also = {
+      'workshop/places': ['A place’s strips and its zone are shown in the Places view. Open the Places view', 'Open the Places view', '/v2/workshop/views/places'],
+      'workshop/travel': ['A path’s strips and its length are shown in the Travel view. Open the Travel view', 'Open the Travel view', '/v2/workshop/views/travel'],
+      'workshop/schedule': ['A timed look that is on is tagged on Tonight; when one next runs is read at a desk. Open Tonight', 'Open Tonight', '/v2/'],
+    };
     for (const path of ['workshop/places', 'workshop/travel', 'workshop/schedule']) {
       const phone = await open(PHONE, path);
       try {
         await within(phone.page, `${path}: the desk job`, phone.page.getByText('This is done at a desk.').waitFor());
         assert.equal(await phone.page.locator('a[aria-current]').filter({ hasText: 'Workshop' }).count(), 1, `${path}: the Workshop tab is marked`);
+        const [line, action, to] = also[path];
+        const said = phone.page.locator('[data-desk-job-also]');
+        assert.equal(await said.count(), 1, `${path}: one line on where the phone shows it`);
+        assert.equal((await said.innerText()).replace(/\s+/g, ' ').trim(), line, `${path}: where the phone shows it`);
+        assert.equal(await phone.page.getByRole('link', { name: 'Back to the Workshop' }).count(), 1, `${path}: the way back kept`);
+        const link = said.getByRole('link', { name: action });
+        const box = await link.boundingBox();
+        assert.ok(box && box.x >= 0 && box.x + box.width <= PHONE.viewport.width, `${path}: the link inside the screen: ${JSON.stringify(box)}`);
+        await link.click();
+        await within(phone.page, `${path}: the link goes to ${to}`, phone.page.waitForFunction((want) => location.pathname === want, to));
       } finally {
         await phone.ctx.close();
       }

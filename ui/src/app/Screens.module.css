@@ -49,6 +49,15 @@
   overflow-wrap: anywhere;
 }
 
+/* A desk job's link to where the phone shows the same thing (FX5c, WR22): words in a line, underlined, its target
+   the line's full height. */
+.alsoLink {
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* The gray button (the kit's 52 px button), as a link: it goes somewhere, it changes nothing. */
 .action {
   margin-top: var(--space-12);

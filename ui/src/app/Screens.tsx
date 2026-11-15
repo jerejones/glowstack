@@ -123,11 +123,19 @@ export function Placeholder({ title, shape, shell, lead, picture }: { title: str
 }
 
 /** Message is one screen with a name, a line and one way on: "a desk job" and "not found". */
-export function Message({ title, line, to, action, shell }: MessageWords & { shell: Shell }) {
+export function Message({ title, line, to, action, also, shell }: MessageWords & { shell: Shell }) {
   return (
     <div className={cx(styles.screen, styles.message)} data-shell={shell}>
       <Heading className={text.d1}>{title}</Heading>
       <p className={cx(text.b, styles.line)}>{line}</p>
+      {also && (
+        <p className={cx(text.b, styles.line)} data-desk-job-also>
+          {also.line}{' '}
+          <Link to={also.to} className={cx(styles.alsoLink)}>
+            {also.action}
+          </Link>
+        </p>
+      )}
       <Link to={to} className={cx(text.b, styles.action)}>
         {action}
       </Link>
