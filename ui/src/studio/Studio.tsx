@@ -726,12 +726,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const over = whyQuery !== null || lightPixel !== null;
   // The right-hand panel shows the light path while its address is open, over the settings (kept, hidden).
   const sideOpen = panelOpen || over;
-  // A press cannot land on what just appeared (FX2d's column, point 7): the column, as it opens under a press, is covered
-  // by a shield that takes the mouse's presses and does nothing with them, until the mouse has moved 8 px from where that
-  // press was (or presses 8 px or more from it, which the shield also takes). So no press of the same multi-click, and
-  // none from a pointer that has not moved, reaches Take off, Put on or a setting. Nothing is read from a clock; the
-  // keyboard is not affected (the shield takes no focus). The press's own pointer events are the kit's (decision 29):
-  // this hears the mouse's.
+  // A press cannot land on what just appeared (FX2d's column, point 7): where the column opens under the press that opened
+  // it, a shield 16 px square over that point takes the mouse's presses and does nothing with them, and goes when the
+  // pointer leaves it. A pointer that has not moved about 8 px is inside it, and so is every press of the same
+  // multi-click; nothing else is covered. Nothing is read from a clock; the keyboard is not affected (the shield takes no
+  // focus). The press's own pointer events are the kit's (decision 29): this hears the mouse's.
   const lastPress = useRef<{ x: number; y: number } | null>(null);
   const [guardAt, setGuardAt] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => {
@@ -742,19 +741,21 @@ export default function Studio({ match, title }: { match: Match; title: string }
     return () => removeEventListener('mousedown', down, true);
   }, []);
   useLayoutEffect(() => {
-    setGuardAt(sideOpen ? lastPress.current : null);
+    const at = sideOpen ? lastPress.current : null;
+    const column = document.querySelector('[data-column-panel]:not([hidden])')?.getBoundingClientRect();
+    // Only where the column came under the pointer: a press left of its edge was on the stack, which did not change.
+    setGuardAt(at && column && at.x >= column.left && at.x <= column.right && at.y >= column.top && at.y <= column.bottom ? at : null);
   }, [sideOpen]);
-  const far = (e: { clientX: number; clientY: number }) => guardAt !== null && Math.hypot(e.clientX - guardAt.x, e.clientY - guardAt.y) >= 8;
   const shield = guardAt ? (
     <div
       className={styles.columnShield}
       aria-hidden="true"
       data-column-shield
-      onMouseMove={(e) => far(e) && setGuardAt(null)}
+      style={vars({ '--gx': `${guardAt.x - 8}px`, '--gy': `${guardAt.y - 8}px` })}
+      onMouseLeave={() => setGuardAt(null)}
       onMouseDown={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (far(e)) setGuardAt(null);
       }}
       onClick={(e) => {
         e.preventDefault();
