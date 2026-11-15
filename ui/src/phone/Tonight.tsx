@@ -53,7 +53,7 @@ import { clock, WORDS } from '../words.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from '../app/useSite.ts';
-import { cardForm, fitStage, partDark, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
+import { cardForm, fitStage, houseDark, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
 import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
@@ -567,7 +567,9 @@ export function Tonight() {
   const places = site?.places ?? null;
   const where = (l: HouseLook) => placeLine(l.place, { places });
   const { leaving, errors, takeOff } = useTakeOff(looks);
-  const dark = partDark(looks);
+  const stripStates = useTopic('strips');
+  // The one line under the house speaks for all that is on (FX1c, PT13), leading to the light path of the whole house.
+  const dark = houseDark(looks, site?.strips, stripStates?.strips, site?.places?.find((p) => p.everything)?.id);
   const { ref: screenRef, height: stageHeight } = useFitStage();
 
   let body;
@@ -658,9 +660,9 @@ export function Tonight() {
           </Button>
         }
       />
-      {/* A look that is on, part of which cannot show: said once, under the house, leading to its light path (FX1, D27). */}
+      {/* What is on, part of which cannot show: said once, under the house, for the whole house, leading to its light path (FX1, D27; FX1c, PT13). */}
       {dark && (
-        <Link to={pathTo('why-look', { look: dark.look })} className={cx(text.b, styles.partDark)} data-part-dark>
+        <Link to={pathTo('why-place', { place: dark.to })} className={cx(text.b, styles.partDark)} data-part-dark>
           <KeyMark entry={dark.mark} />
           <span>
             {dark.says} <span className={cx(styles.partDarkWhy)}>{WORDS.why}</span>

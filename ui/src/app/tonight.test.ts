@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardForm, fitStage, partDark, spansMeet, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
+import { cardForm, fitStage, houseDark, spansMeet, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 
 test('up to three looks are full cards; beyond that the newest two, and the rest fold', () => {
@@ -68,16 +68,17 @@ test('a card says in one line when its look cannot show', () => {
   assert.deepEqual(cardForm({ showing: 'all', not_showing: { step: 'dimmers', cause: 'zone_dimmer', text: 'Porch is at 0%' } }), { kind: 'amber', text: 'Porch is at 0%' });
 });
 
-test('Tonight says under the house what keeps part of a look dark, in decision 20\'s words (FX1, D27)', () => {
-  const look = (id: string, name: string, cant: { step: string; text: string } | null) => ({ id, name, cant_light: cant });
-  assert.equal(partDark([look('1', 'Ember glow', null)]), null, 'nothing to say');
-  assert.deepEqual(partDark([look('1', 'Ember glow', null), look('2', 'Meadow crawl', { step: 'strips', text: 'Gable east south isn\'t wired yet' })]), {
-    look: '2',
-    says: "Gable east south isn't wired yet, so part of Meadow crawl stays dark.",
-    mark: 'not_wired',
-  });
-  assert.equal(partDark([look('3', 'Tide breath', { step: 'controllers', text: "Shed high isn't answering" })])?.mark, 'unanswered', "the key's own mark for what it says (FX1b, P18)");
-  assert.equal(partDark([look('3', 'Tide breath', { step: 'controllers', text: "Shed high isn't answering" })])?.says, "Shed high isn't answering, so what part of Tide breath shows is not known.", 'not known is never said dark');
+test("Tonight's one line under the house speaks for all that is on, in decision 20's words (FX1, D27; FX1c, PT13)", () => {
+  // An invented site: six strips; a, b working, c and d not wired; e needs repair, f to be replaced.
+  const strip = (id: string, first: number, condition: 'working' | 'not_wired' | 'repair' | 'replace') => ({ id, first, last: first + 9, condition });
+  const strips = [strip('a', 0, 'working'), strip('b', 10, 'working'), strip('c', 20, 'not_wired'), strip('d', 30, 'not_wired'), strip('e', 40, 'repair'), strip('f', 50, 'replace')];
+  const on = (...spans: [number, number][]) => ({ place: { spans } });
+  assert.equal(houseDark([], strips, [], 'all'), null, 'nothing on');
+  assert.equal(houseDark([on([0, 19])], strips, [], 'all'), null, 'all it covers can light: nothing to say');
+  assert.deepEqual(houseDark([on([0, 9]), on([20, 39])], strips, [], 'all'), { says: "2 strips aren't wired yet, so part of what's on stays dark.", mark: 'not_wired', to: 'all' }, 'counted across every look on, not the top one alone');
+  assert.equal(houseDark([on([20, 59])], strips, [], 'all')?.says, "4 strips can't light yet, so part of what's on stays dark.", 'mixed conditions');
+  assert.deepEqual(houseDark([on([0, 19])], strips, [{ id: 'b', answers: false }], 'all'), { says: "1 strip isn't answering, so what part of what's on shows is not known.", mark: 'unanswered', to: 'all' }, 'not known is never said dark');
+  assert.equal(houseDark([on([20, 29])], strips, [], null), null, 'no whole-house place to lead to');
 });
 
 test('"on top of" joins a card to the one above only where their places meet (FX1, D17)', () => {

@@ -96,21 +96,42 @@ export function cardForm(l: { showing: string; not_showing: { step: string; caus
   return { kind: 'amber', text: ns.text };
 }
 
+/** The words of houseDark's line, by the strips' one condition (the key's), or mixed. */
+const UNABLE: Record<'not_wired' | 'repair' | 'replace' | 'mixed', (n: number) => string> = {
+  not_wired: (n) => `${count(n)} ${n === 1 ? "strip isn't" : "strips aren't"} wired yet`,
+  repair: (n) => `${count(n)} ${n === 1 ? 'strip needs' : 'strips need'} repair`,
+  replace: (n) => `${count(n)} ${n === 1 ? 'strip is' : 'strips are'} to be replaced`,
+  mixed: (n) => `${count(n)} ${n === 1 ? "strip can't light" : "strips can't light"} yet`,
+};
+
 /**
- * partDark is Tonight's one line under the house (FX1, D27): for the top
- * look that shows in part while some of its lights cannot (the server's
- * cant_light, a fact about the house), what stops them and what that
- * leaves, in decision 20's words: dark for a strip that cannot light, not
- * known for a controller that does not answer. Null when no look has it.
+ * houseDark is Tonight's one line under the house (FX1, D27; FX1c, PT13): it speaks for what is on the house as a
+ * whole, never for the top look alone. Of the strips under any look that is on, those that cannot light (their
+ * condition, a fact about the house) say how many and that part of what is on stays dark; else those whose controller
+ * does not answer say that what part of it shows is not known (decision 20's words). It leads to the light path of the
+ * whole house (to: the Everything place's id). Null when nothing is on or nothing under it is either. A look none of
+ * whose lights can show says so on its own line in the stack (cardForm's 'unwired').
  */
-export function partDark(looks: readonly { id: string; name: string; cant_light?: { step: string; cause?: string; text: string } | null }[] | null | undefined): { look: string; says: string; mark: 'not_wired' | 'repair' | 'replace' | 'unanswered' } | null {
-  const l = (looks ?? []).find((x) => x.cant_light);
-  if (!l?.cant_light) return null;
-  const leaves = l.cant_light.step === 'strips' ? `so part of ${l.name} stays dark` : `so what part of ${l.name} shows is not known`;
-  // The key's own mark for what the line says (FX1b, P18).
-  const cause = l.cant_light.cause;
-  const mark = l.cant_light.step !== 'strips' ? 'unanswered' : cause === 'repair' || cause === 'replace' ? cause : 'not_wired';
-  return { look: l.id, says: `${l.cant_light.text}, ${leaves}.`, mark };
+export function houseDark(
+  looks: readonly { place: { spans: readonly (readonly [number, number])[] | null } }[] | null | undefined,
+  strips: readonly { id: string; first: number; last: number; condition: 'working' | 'not_wired' | 'repair' | 'replace' }[] | null | undefined,
+  answers: readonly { id: string; answers: boolean | null }[] | null | undefined,
+  everything: string | null | undefined,
+): { says: string; mark: 'not_wired' | 'repair' | 'replace' | 'unanswered'; to: string } | null {
+  if (!everything || !looks?.length) return null;
+  const spans = looks.flatMap((l) => l.place.spans ?? []);
+  const under = (strips ?? []).filter((st) => spans.some(([lo, hi]) => lo <= st.last && hi >= st.first));
+  const unable = under.filter((st) => st.condition !== 'working');
+  if (unable.length) {
+    const first = unable[0]!.condition as 'not_wired' | 'repair' | 'replace';
+    const one = unable.every((st) => st.condition === first);
+    const kind = one ? first : 'mixed';
+    return { says: `${UNABLE[kind](unable.length)}, so part of what's on stays dark.`, mark: kind === 'mixed' ? 'not_wired' : kind, to: everything };
+  }
+  const silent = new Set((answers ?? []).filter((a) => a.answers === false).map((a) => a.id));
+  const quiet = under.filter((st) => silent.has(st.id));
+  if (quiet.length) return { says: `${count(quiet.length)} ${quiet.length === 1 ? "strip isn't" : "strips aren't"} answering, so what part of what's on shows is not known.`, mark: 'unanswered', to: everything };
+  return null;
 }
 
 /** spansMeet says whether two places, as their spans, share any light. */

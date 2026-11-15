@@ -4228,13 +4228,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       // server's clock (N2; the phone's calendar is 2030, so its own clock would say "ending now"), its Not showing
       // line, and the raise that line leads to.
       // D27 (FX1): a look on the whole house, part of whose strips are not wired, is said once under the house on
-      // Tonight, and the line leads to its light path. The words are tonight.test.ts's and the Go test's. One page load.
+      // Tonight, for all that is on (FX1c, PT13), and the line leads to the whole house's light path. The words are tonight.test.ts's and the Go test's. One page load.
       ctl('rm', '--all');
       ctl('push', 'everything', 'solid', 'color="#40ff80"');
       await goto(page, `${gs.url}/v2/`);
       const partLine = page.locator('[data-part-dark]');
       await partLine.filter({ hasText: /wired yet, so part of .+ stays dark\. Why\?$/ }).waitFor();
-      assert.match(await partLine.getAttribute('href'), /\/v2\/why\/look\/[^/]+$/, 'the line leads to the light path');
+      assert.match(await partLine.getAttribute('href'), /\/v2\/why\/place\/[^/]+$/, "the line leads to the whole house's light path (FX1c, PT13)");
       // D19 (FX1): the list of places finds the porch by another name it is given, and says so. The rule is places.test.ts's.
       await page.getByRole('button', { name: 'Places', exact: true }).click();
       await page.getByRole('textbox', { name: 'Search places' }).fill('doorstep');
