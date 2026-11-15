@@ -9,13 +9,14 @@
 // each opening to the strips it feeds, then the strips no controller
 // feeds. Nothing here sends anything: a pick in a view chooses what to show.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from 'react-aria-components';
 import { HouseStage, type StageAPI } from '../../app/HouseStage.tsx';
 import { Link } from '../../app/Link.tsx';
 import { Heading } from '../../app/Screens.tsx';
 import { navigate } from '../../app/router.ts';
 import { Button as KitButton } from '../../kit/Button.tsx';
+import { IconButton } from '../../kit/IconButton.tsx';
 import { calibrateIt, SAY as SAY_CAL } from '../calibrate/cal.ts';
 import { Shape } from '../../app/Shape.tsx';
 import type { Site } from '../../api/types.gen.ts';
@@ -94,11 +95,28 @@ export function StripCard({ site, strip, health, progress, lead }: { site: Site;
   const id = site.strips?.[strip]?.id;
   const claim = useClaim(id ? `strip=${encodeURIComponent(id)}` : null);
   const cal = calibrateIt(progress?.find((p) => p.run === id));
+  // Whether the card's lines go on below its room (a desk's side column; on the phone they never do).
+  const body = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const b = body.current;
+    if (!b) return;
+    const check = () => setMore(b.scrollHeight - b.scrollTop - b.clientHeight > 1);
+    check();
+    const sizes = new ResizeObserver(check);
+    sizes.observe(b);
+    for (const c of b.children) sizes.observe(c);
+    b.addEventListener('scroll', check, { passive: true });
+    return () => {
+      sizes.disconnect();
+      b.removeEventListener('scroll', check);
+    };
+  }, [strip]);
   return (
     <>
       {/* The card's lines, and its foot: at a desk the lines scroll inside a card taller than its room, and the foot,
           "Calibrate it" with a disabled one's reason, stays in view at the card's foot (FX5a review 1, M2). */}
-      <div data-card-body>
+      <div data-card-body ref={body}>
         <CardLines lines={card(site, strip, claim, health, progress, lead)} />
       </div>
       <div data-card-foot>
@@ -106,6 +124,9 @@ export function StripCard({ site, strip, health, progress, lead }: { site: Site;
         <KitButton tone="quiet" size="md" disabled={cal.reason} trail="right" onPress={() => cal.to && navigate(cal.to)}>
           {SAY_CAL.link} it
         </KitButton>
+        {/* While the lines above go on past the card's room, the card says so, and this brings the rest up (FX6a, WT6:
+            "Showing now" was under the card's edge with nothing to say it was there). It sends nothing. */}
+        {more && <IconButton icon="down" label="More below" onPress={() => body.current?.scrollBy({ top: body.current.clientHeight - 24, behavior: 'smooth' })} />}
       </div>
     </>
   );

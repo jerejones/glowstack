@@ -297,6 +297,10 @@
 }
 
 .card [data-card-foot] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-8);
   flex: none;
   padding-top: var(--space-8);
   border-top: 1px solid var(--line); /* not text: where the lines end and the foot begins */

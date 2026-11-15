@@ -1276,6 +1276,46 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX6a, WT6: the strip's card at a desk, a strip chosen (Power, by the address), at 1440x900 and 1280x720. No line of
+  // it runs past the card's width; "Calibrate it" is whole in the window; while its lines go on below its room the card
+  // says so ("More below"), and pressing it until it goes brings "Showing now" whole into the card's view. It holds the
+  // card as the address opens it; not a strip pointed at and not kept, nor a strip whose lines fit.
+  test('FX6a, WT6: the strip\'s card at a desk: no line past its width, "More below" while there is more, and it brings "Showing now" into view', { skip }, async () => {
+    for (const [width, height] of [[1440, 900], [1280, 720]]) {
+      const desk = await open({ viewport: { width, height } }, 'workshop/views/power?strip=shed-eave-south');
+      try {
+        const { page, errors } = desk;
+        const card = page.locator('[data-card="shed-eave-south"]');
+        await within(page, `${width}: the card`, card.locator('[data-card-body] dt').filter({ hasText: 'Showing now' }).waitFor());
+        const read = () => card.evaluate((c) => {
+          const b = c.querySelector('[data-card-body]');
+          const o = b.getBoundingClientRect();
+          const foot = c.querySelector('[data-card-foot] a, [data-card-foot] button')?.getBoundingClientRect();
+          const wide = [...b.querySelectorAll('dt, dd')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
+          const showing = [...b.querySelectorAll('dt')].find((d) => d.textContent === 'Showing now');
+          const sv = showing.parentElement.getBoundingClientRect();
+          return { more: b.scrollHeight - b.scrollTop - b.clientHeight > 1, wide, footIn: !!foot && foot.top >= 0 && foot.bottom <= innerHeight, showingIn: sv.top >= o.top - 0.5 && sv.bottom <= o.bottom + 0.5 };
+        });
+        let r = await within(page, `${width}: the card read`, read());
+        assert.deepEqual(r.wide, [], `${width}: no line runs past the card's width`);
+        assert.ok(r.footIn, `${width}: "Calibrate it" whole in the window`);
+        const button = card.getByRole('button', { name: 'More below' });
+        assert.equal(await button.count(), r.more ? 1 : 0, `${width}: "More below" exactly while the lines go on below: ${JSON.stringify(r)}`);
+        for (let i = 0; i < 6 && r.more; i++) {
+          await within(page, `${width}: More below pressed`, button.click());
+          await within(page, `${width}: the lines moved`, page.waitForFunction((was) => document.querySelector('[data-card] [data-card-body]').scrollTop > was, await card.evaluate((c) => c.querySelector('[data-card-body]').scrollTop)));
+          await within(page, `${width}: the scroll settled`, page.waitForFunction(() => new Promise((res) => { const b = document.querySelector('[data-card] [data-card-body]'); const t = b.scrollTop; requestAnimationFrame(() => requestAnimationFrame(() => res(b.scrollTop === t))); })));
+          r = await within(page, `${width}: the card read again`, read());
+        }
+        assert.ok(r.showingIn, `${width}: "Showing now" whole in the card's view at the end: ${JSON.stringify(r)}`);
+        assert.equal(await button.count(), 0, `${width}: "More below" gone at the end`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
+    }
+  });
+
   // FX3a review 1, S4: small reads at a desk, on pages the shared server already serves. WS19: a condition's long list
   // is ordinary links grouped by place, each group in the house's order. WS27: Stretch and Travel name their two lengths
   // apart. WS28: the picture none of the path shows from says so at its foot and draws no arrow or start. WS58: a zone
