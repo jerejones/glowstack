@@ -1075,3 +1075,27 @@ test("a line that carries state is one size up; the mark sits on the line's firs
     }
   }
 });
+
+// FX1c, PT34's second half: a down arrow closes what slid up and loses nothing; an X leaves a task. At 390 px, Adjust,
+// Manage looks and More settings, whose Close is the down arrow, are drawn as sheets (a sheet's 36 px handle on the
+// screen that holds the Close). Holds: those three. Does not hold: a place, a list of places and the light path
+// (P39's read, above), the try-on's X.
+test('a screen closed by the down arrow is a sheet (FX1c, PT34), at 390 px', { skip, timeout: 2 * 60_000 }, async () => {
+  const layers = (await within(null, 'GET the looks on', fetch(gs.url + '/api/v1/layers').then((r) => r.json()))).layers ?? [];
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    for (const path of [`/v2/look/${encodeURIComponent(layers[0].id)}`, '/v2/looks/manage', `/v2/look/${encodeURIComponent(layers[0].id)}/more`]) {
+      await goto(page, gs.url + path, { waitUntil: 'load' });
+      const close = page.getByRole('button', { name: 'Close' }).first();
+      await within(page, `${path}: its Close`, close.waitFor());
+      const handle = await close.evaluate((b) => {
+        for (let e = b.parentElement; e; e = e.parentElement) if (getComputedStyle(e, '::before').width === '36px') return true;
+        return false;
+      });
+      assert.ok(handle, `${path}: closed by the down arrow, it is drawn as a sheet`);
+    }
+  } finally {
+    await ctx.close();
+  }
+});
