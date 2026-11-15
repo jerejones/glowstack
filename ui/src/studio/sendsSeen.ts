@@ -20,6 +20,33 @@ import { useLayoutEffect, type RefObject } from 'react';
 /** The lists on screen now that are wholly in view. */
 const whole = new Set<object>();
 
+/** What gives the settings' foot its room back while it is held under the control just used (FX2b, SB6), or null. */
+let held: (() => void) | null = null;
+
+/** holdFoot says how the held foot is let go (null: it is not held); the panel's, at its commit. */
+export function holdFoot(release: (() => void) | null): void {
+  held = release;
+}
+
+/**
+ * afterFootRoom runs a press of Put on's decision (sendsInView, below) once the foot's list has its room: at once
+ * when it is not held; else after letting it go, two frames on, when its own observer has read it (SB6 held it back
+ * only while the control just used was near it; a press of Put on is past that use).
+ */
+export function afterFootRoom(then: () => void): void {
+  const release = held;
+  if (!release) return then();
+  held = null;
+  release();
+  // Frame by frame, not by a clock: once a list reads wholly in view, or after FOOT_FRAMES frames as it then is.
+  let n = 0;
+  const step = () => (whole.size > 0 || ++n >= FOOT_FRAMES ? then() : requestAnimationFrame(step));
+  requestAnimationFrame(step);
+}
+
+/** How many frames a press waits for the let-go foot's list to be read (its observer reads it within one or two). */
+const FOOT_FRAMES = 6;
+
 /** sendsInView says whether what Put on sends is wholly in view in some list now: if not, a press asks first. */
 export function sendsInView(): boolean {
   return whole.size > 0;

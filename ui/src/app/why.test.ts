@@ -70,3 +70,19 @@ test('the heading says dark when a confirmed cause stops every light, for a look
     assert.equal(whyHeading(name, at('part', 3, 1, path('dimmers'))), `Why is part of ${name} dark?`, `${name}: a cause that stops some`);
   }
 });
+
+test('the heading says dark for a look or a place none of whose strips is wired yet (or working): its cause is known (FX2b, SB18)', () => {
+  const step = (s: string, status = 'blocking', cause = '') => ({ step: s, status, cause, title: '', text: '', lights: 1, fix: null });
+  const at = (shows: string, lit: number, first: number, steps: ReturnType<typeof step>[]) => ({ shows, lit, first, steps }) as never;
+  const path = (cause: string, controllers = 'fine') => [step('look', 'fine'), step('dimmers', 'fine'), step('power', 'fine'), step('controllers', controllers, controllers === 'blocking' ? 'not_answering' : ''), step('strips', 'blocking', cause), step('house', 'blocking', 'unknown')];
+  for (const name of ['Ember glow', 'Porch']) {
+    assert.equal(whyHeading(name, at('unknown', 0, 4, path('not_wired'))), `Why is ${name} dark?`, `${name}: every strip not wired yet`);
+    assert.equal(whyHeading(name, at('unknown', 0, 3, path('not_wired', 'blocking'))), `What ${name} shows is not known`, `${name}: a controller not answering comes first, and what it shows is not known`);
+    assert.equal(whyHeading(name, at('unknown', 0, 4, path('repair'))), `Why is ${name} dark?`, `${name}: strips recorded as needing repair`);
+    assert.equal(whyHeading(name, at('unknown', 0, 4, path(''))), `What ${name} shows is not known`, `${name}: a strips step with no cause named (FX1b's table)`);
+    assert.equal(whyHeading(name, at('part', 2, 4, path('not_wired'))), `Why is part of ${name} dark?`, `${name}: some lit`);
+    // A mixture, the strips step given first (as a largest cause may be): the controller's lights could light and are
+    // not measured, so the heading stays not known (FX2b, review 1, M6).
+    assert.equal(whyHeading(name, at('unknown', 0, 4, path('not_wired', 'blocking'))), `What ${name} shows is not known`, `${name}: strips first, a controller not answering too`);
+  }
+});

@@ -170,6 +170,11 @@
 /* Undo and Redo (decision 33), in one box of a fixed width, so neither moves another control as it comes and goes.
    Each is one line, cut to its share of the box, and says its words whole on its tip (S11's rule); a label has no
    fixed length (E-words). Undo, the one more often there, takes the larger share. */
+/* With Redo showing, the pair takes the bar's free room before either is cut (FX2b, SB11): the command bar narrows. */
+.steps:has([data-step-button='redo']) {
+  width: clamp(300px, 46vw - 130px, 620px);
+}
+
 .steps {
   width: clamp(228px, 24vw, 340px);
   display: flex;
@@ -186,6 +191,11 @@
 .step:first-child {
   flex-grow: 2;
   flex-shrink: 1;
+}
+
+/* Both showing: an even share each, so each says its act and enough of its name. */
+.steps:has([data-step-button='redo']) .step {
+  flex: 1 1 0;
 }
 
 .practice {

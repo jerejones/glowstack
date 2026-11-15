@@ -42,7 +42,7 @@ import { fixedNowOf } from './sweep/sweep.mjs';
 import { addDays, drawnStretches, mustDraw, sameStretches } from './stretches.mjs';
 import { REORDER } from '../src/workshop/places.ts';
 import { parseGeometry } from '../src/house/geometry.ts';
-import { inUnit, lengthText, readLength, screenOf } from '../src/workshop/calibrate/cal.ts';
+import { doneLine, inUnit, lengthText, readLength, screenOf } from '../src/workshop/calibrate/cal.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -960,7 +960,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.equal(await page.getByText('View', { exact: true }).count(), 0, 'no "View" eyebrow');
       // WS17: a card's strips as rows with their outputs; pointing at one shows its card.
       const row = page.locator('[data-feed-strip]').first();
-      assert.match(await within(page, "the first strip row's words", row.innerText()), /output \d|No output yet|no output/);
+      assert.match(await within(page, "the first strip row's words", row.innerText()), /outputs? \d|No output yet|no output/);
       const sid = await within(page, "the first strip row's strip", row.getAttribute('data-feed-strip'));
       await within(page, 'the strip row pointed at', row.locator('[data-point-strip]').hover());
       await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
@@ -1071,6 +1071,447 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.deepEqual(errors, []);
     } finally {
       await desk.ctx.close();
+    }
+  });
+
+  // FX5a, WR6 (review 2): what Travel paths says of a path that is not saved is what the server says now: this screen's
+  // Undo offer (mine.undo_of), whether this screen's delete of it is unanswered, and the list. Each of the reviewer's
+  // orders, read before it settles and after: the other screen wins while this screen's request is out, then its 404;
+  // the success answer before the new site document; the answer lost; Undo before the answer; two deletes with the
+  // first unanswered; Schedule opened before the answer. On copies, so no other case's path changes. Not held here: a
+  // reconnect of the socket (the offer comes again with mine, as on any socket), and a reload (a new screen: no offer).
+  test('FX5a, WR6: a path not saved is said from the server now, in every order of its delete, answer, list and Undo', { skip }, async () => {
+    const desk = await open(DESK, 'workshop/travel?path=yard-sweep', { clock: true });
+    try {
+      const { page, errors } = desk;
+      const panel = page.locator('section[aria-label="The path"]');
+      const site = async () => within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+      const words = (what) => within(page, `${what}: the page's words`, page.locator('main').innerText());
+      const at = () => new URL(page.url()).searchParams.get('path');
+      const copy = async (what) => {
+        await goto(page, `${gs.url}/v2/workshop/travel?path=yard-sweep`);
+        await within(page, `${what}: Duplicate`, panel.getByRole('button', { name: 'Duplicate', exact: true }).click());
+        await within(page, `${what}: the copy chosen`, page.waitForURL((u) => !!u.searchParams.get('path') && u.searchParams.get('path') !== 'yard-sweep'));
+        const id = at();
+        await within(page, `${what}: the copy's panel`, page.locator(`[data-path="${id}"][data-chosen]`).waitFor());
+        return { id, name: await within(page, `${what}: its name`, panel.locator('h2').first().innerText()) };
+      };
+      const del = (what) => within(page, `${what}: Delete pressed`, panel.getByRole('button', { name: 'Delete', exact: true }).click());
+      const goneFromList = (what, id) => within(page, `${what}: gone from the list`, page.locator(`li[data-path="${id}"]`).waitFor({ state: 'detached' }));
+      const never = (said, what) => assert.ok(!/another screen|never saved/i.test(said), `${what}: nothing says another screen or never saved: ${said}`);
+      // What each step is about (review 3, N1): that delete's own offer subject, and that completion's decision.
+      const offerOf = (what, id) => within(page, `${what}: this screen's offer is that deletion`, page.waitForFunction((x) => window.glowstack.mine()?.undo_of?.id === x, id));
+      const decided = () => page.evaluate(() => window.glowstack.travelDeletes());
+      const decidedPast = (what, n) => within(page, `${what}: that completion decided`, page.waitForFunction((k) => window.glowstack.travelDeletes() > k, n));
+      // Inside paused the page's clock is stopped: a completion's own wait runs as the clock is moved on.
+      const runUntil = (what, done) => within(page, what, (async () => {
+        while (!(await done())) await page.clock.runFor(250);
+      })());
+
+      // 1. Another screen wins while this screen's request is out; then its 404.
+      {
+        const x = await copy('1');
+        const late = await commandAnswer(page, 'travel.delete', { late: true });
+        const other = await open(DESK, `workshop/travel?path=${x.id}`);
+        try {
+          await paused(page, async () => {
+            await del('1');
+            await late.arrived;
+            await within(other.page, "1: the other screen's Delete", other.page.locator('section[aria-label="The path"]').getByRole('button', { name: 'Delete', exact: true }).click());
+            await goneFromList('1', x.id);
+            await within(page, '1: this screen says it asked', page.getByText(`This screen asked to delete ${x.name}, and Glowstack has not answered yet.`).waitFor());
+            const before = await words('1, out');
+            never(before, '1, out');
+            assert.ok(!/You deleted/.test(before), '1, out: not "you deleted"');
+            await late.release();
+          }, { live: true });
+        } finally {
+          await other.ctx.close();
+        }
+        await within(page, '1: the refusal said', page.locator('[data-refused]').waitFor());
+        await within(page, '1: no saved path here', page.getByText('No saved path is at this address.').waitFor());
+        const after = await words('1, settled');
+        never(after, '1, settled');
+        assert.ok(!/You deleted|has not answered/.test(after), `1, settled: nothing says this screen deleted it: ${after}`);
+      }
+
+      // 2. The success answer before the new site document.
+      {
+        const x = await copy('2');
+        let open2;
+        const gate = new Promise((ok) => (open2 = ok));
+        const held = await routed(page, /\/api\/ui\/v1\/site(\?|$)/, async (route) => {
+          await gate;
+          await route.fallback();
+        });
+        try {
+          await del('2');
+          // Answered, the document still old: the list still shows the copy, and nothing says who deleted it.
+          await offerOf('2', x.id);
+          never(await words('2, the document held'), '2, the document held');
+          open2();
+        } finally {
+          await held.stop();
+        }
+        await within(page, '2: a neighbor', page.waitForURL((u) => !!u.searchParams.get('path') && u.searchParams.get('path') !== x.id));
+        await within(page, '2: the notice', page.locator('[data-deleted-here]').filter({ hasText: `${x.name} deleted.` }).waitFor());
+        assert.ok((await site()).travels.some((t) => t.id === at()), '2: the neighbor is saved');
+        never(await words('2, settled'), '2, settled');
+      }
+
+      // 3. The answer lost: the server deletes it, the page never hears. The offer says what happened.
+      {
+        const x = await copy('3');
+        const lost = await commandAnswer(page, 'travel.delete', { lost: true });
+        await del('3');
+        await lost.arrived;
+        await within(page, '3: the offer speaks', page.getByText(`You deleted ${x.name} on this screen.`).waitFor());
+        await lost.stop();
+        const after = await words('3, settled');
+        never(after, '3, settled');
+        assert.equal(await page.locator('[data-refused]').count(), 0, '3: a lost answer is not a refusal');
+      }
+
+      // 4. Undo before the answer: the answer, when it comes, moves nothing and says nothing.
+      {
+        const x = await copy('4');
+        const before4 = await decided();
+        await paused(page, async () => {
+          const held = await commandAnswer(page, 'travel.delete', { hold: true });
+          await del('4');
+          await held.arrived;
+          await goneFromList('4', x.id);
+          await within(page, '4: the offer speaks', page.getByText(`You deleted ${x.name} on this screen.`).waitFor());
+          never(await words('4, before Undo'), '4, before Undo');
+          await within(page, '4: Undo pressed', page.locator('header').getByRole('button', { name: /^Undo/ }).first().click());
+          await within(page, '4: the copy back', panel.locator('h2', { hasText: x.name }).waitFor());
+          await held.release();
+        }, { live: true });
+        await decidedPast('4', before4);
+        assert.equal(at(), x.id, '4: still at the copy, never moved by the late answer');
+        assert.equal(await page.locator('[data-deleted-here]').count(), 0, '4: no notice of a deletion undone');
+        assert.ok(!/You deleted/.test(await words('4, settled')), '4, settled: nothing says it is deleted');
+      }
+
+      // 5. Two deletes, the first unanswered: the second's neighbor stands; the first's answer moves nothing.
+      {
+        const x = await copy('5a');
+        const y = await copy('5b');
+        await goto(page, `${gs.url}/v2/workshop/travel?path=${x.id}`);
+        await within(page, "5: the first's panel", page.locator(`[data-path="${x.id}"][data-chosen]`).waitFor());
+        const before5 = await decided();
+        let landed;
+        await paused(page, async () => {
+          const held = await commandAnswer(page, 'travel.delete', { hold: true });
+          await del('5, first');
+          await held.arrived;
+          await within(page, '5: the second chosen', page.locator(`li[data-path="${y.id}"] a`).first().click());
+          await within(page, "5: the second's panel", page.locator(`[data-path="${y.id}"][data-chosen]`).waitFor());
+          await del('5, second');
+          // The second's completion first: it decides and moves the page to its neighbor while the first is held.
+          await runUntil("5: the second's completion first", async () => (await decided()) > before5);
+          await within(page, "5: the second's neighbor", page.waitForURL((u) => ![null, x.id, y.id].includes(u.searchParams.get('path'))));
+          landed = at();
+          await held.release();
+        }, { live: true });
+        await decidedPast("5: the first's completion", before5 + 1);
+        await within(page, '5: the page settled', page.locator(`[data-path="${landed}"][data-chosen]`).waitFor());
+        assert.equal(at(), landed, '5: the first\'s late answer did not move the page');
+        assert.ok(![x.id, y.id].includes(landed), '5: never a deleted path');
+        assert.ok((await site()).travels.some((t) => t.id === landed), '5: the page is on a saved path');
+      }
+
+      // 6. Schedule opened before the answer: the answer never brings the person back.
+      {
+        const x = await copy('6');
+        const before6 = await decided();
+        await paused(page, async () => {
+          const held = await commandAnswer(page, 'travel.delete', { hold: true });
+          await del('6');
+          await held.arrived;
+          await within(page, '6: Schedule', page.locator('nav[aria-label="The Workshop’s pages"]').getByRole('link', { name: 'Schedule' }).click());
+          await within(page, '6: on Schedule', page.waitForURL(/workshop\/schedule/));
+          await held.release();
+        }, { live: true });
+        await decidedPast('6', before6);
+        assert.ok(!(await site()).travels.some((t) => t.id === x.id), '6: the copy is deleted');
+        await within(page, '6: still on Schedule', page.locator('main h1', { hasText: 'Schedule' }).waitFor());
+        assert.match(page.url(), /workshop\/schedule/, '6: the late answer did not bring the page back');
+      }
+      // 7. The same path deleted, restored by Undo, and deleted again, both answers held; then this screen's offer moves
+      // on (a dimmer): the second is said unanswered; once both settle, only what is so (review 3, M1).
+      {
+        const x = await copy('7');
+        const zone = (await site()).zones[0].id;
+        const before7 = await decided();
+        await paused(page, async () => {
+          const h1 = await commandAnswer(page, 'travel.delete', { hold: true });
+          await del('7, first');
+          await h1.arrived;
+          await goneFromList('7, first', x.id);
+          await offerOf('7, first', x.id);
+          await within(page, '7: Undo pressed', page.locator('header').getByRole('button', { name: /^Undo/ }).first().click());
+          await within(page, '7: the copy back', panel.locator('h2', { hasText: x.name }).waitFor());
+          const h2 = await commandAnswer(page, 'travel.delete', { hold: true });
+          await del('7, second');
+          await h2.arrived;
+          await goneFromList('7, second', x.id);
+          const moved = await within(page, '7: a dimmer moves the offer on', page.evaluate((z) => window.glowstack.send('dimmer.set', { zone: z, level: 0.9 }).then((o) => o.kind), zone));
+          assert.equal(moved, 'done');
+          await within(page, '7: the offer no longer the deletion', page.waitForFunction(() => window.glowstack.mine()?.undo_of == null));
+          await within(page, '7: the second said unanswered', page.getByText(`This screen asked to delete ${x.name}, and Glowstack has not answered yet.`).waitFor());
+          await h1.release();
+          await runUntil("7: the first's completion", async () => (await decided()) > before7);
+          // The client settles a command from the published state once the ones before it have settled, so the second
+          // (its effect already published) is answered with the first, not by its held HTTP answer. What the page says
+          // then is only what is so: never this screen's deletion (the offer moved on), never a refusal or another
+          // screen. That the first's completion settles only its own request is deleting.test.ts's.
+          const settled1 = await words('7, the first settled');
+          never(settled1, '7, the first settled');
+          assert.ok(!/You deleted/.test(settled1), `7: after the first settles, no "you deleted" while the offer is not a deletion: ${settled1}`);
+          assert.equal(await page.locator('[data-refused]').count(), 0, '7: no refusal after the first settles');
+          // The second's held answer has nothing left to answer (the page settled it from the state): its route goes.
+          await h2.stop();
+        }, { live: true });
+        await decidedPast("7: the second's completion", before7 + 1);
+        await within(page, '7: no saved path here', page.getByText('No saved path is at this address.').waitFor());
+        const after = await words('7, settled');
+        never(after, '7, settled');
+        assert.ok(!/You deleted|has not answered/.test(after), `7, settled: ${after}`);
+        assert.equal(await page.locator('[data-refused]').count(), 0, '7: no refusal');
+        await within(page, '7: the dimmer back', page.evaluate((z) => window.glowstack.send('dimmer.set', { zone: z, level: 1 }).then((o) => o.kind), zone));
+      }
+
+      // 8. An older refused delete settles after a newer delete of the same path, restored meanwhile by another screen,
+      // succeeded: the refusal is the old attempt's and is not said beside "You deleted …" (review 3, M1).
+      {
+        const x = await copy('8');
+        const other = await open(DESK, `workshop/travel?path=${x.id}`);
+        const before8 = await decided();
+        try {
+          const op = other.page.locator('section[aria-label="The path"]');
+          await paused(page, async () => {
+            const r1 = await commandAnswer(page, 'travel.delete', { refuse: { code: 'changed', text: 'The path changed before this press arrived; nothing was done.' }, hold: true });
+            await del('8, first');
+            await r1.arrived;
+            await within(other.page, '8: the other screen deletes it', op.getByRole('button', { name: 'Delete', exact: true }).click());
+            await goneFromList('8, the other screen deleted it', x.id);
+            await within(other.page, "8: the other screen's Undo", other.page.locator('header').getByRole('button', { name: /^Undo/ }).first().click());
+            await within(page, '8: saved again', page.locator(`[data-path="${x.id}"][data-chosen]`).waitFor());
+            await del('8, second');
+            await goneFromList('8, second', x.id);
+            await offerOf('8, second', x.id);
+            await r1.release();
+          }, { live: true });
+        } finally {
+          await other.ctx.close();
+        }
+        await decidedPast("8: the second's completion", before8);
+        // Back at the deleted path's address, in the app (the page's own state kept): this screen's deletion, and not
+        // the old attempt's refusal beside it.
+        await within(page, "8: back to the deleted path's address", page.evaluate((id) => {
+          history.pushState(null, '', `/v2/workshop/travel?path=${encodeURIComponent(id)}`);
+          dispatchEvent(new PopStateEvent('popstate'));
+        }, x.id));
+        await within(page, "8: this screen's deletion said", page.getByText(`You deleted ${x.name} on this screen.`).waitFor());
+        const after = await words('8, settled');
+        never(after, '8, settled');
+        assert.equal(await page.locator('[data-refused]').count(), 0, `8: the old attempt's refusal is not said: ${after}`);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
+  // FX5a review 1, M2 (WR16): a strip's card taller than its room at 1024 x 768 (a working strip on two outputs, whose card
+  // has the most lines): its lines scroll inside it, and "Calibrate it" is whole in the window before the card is
+  // scrolled and after it is scrolled to its end. It holds the card as it opens and scrolled; not a card whose
+  // "Calibrate it" is disabled, whose reason is in the same foot.
+  test('FX5a review 1, M2: a tall strip card keeps Calibrate it in view at its foot, before and after its lines scroll', { skip }, async () => {
+    const site = await within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+    const two = site.strips.find((x) => {
+      const c = site.controllers[x.controller];
+      if (!c || c.unassigned || x.condition !== 'working') return false;
+      const from = x.first - c.first, to = x.last - c.first;
+      return (c.outputs ?? []).filter((o) => o.start <= to && o.start + o.count - 1 >= from).length > 1;
+    });
+    assert.ok(two, 'a working strip on two outputs');
+    const desk = await open({ viewport: { width: 1024, height: 768 } }, `workshop/views/wiring?strip=${two.id}`);
+    try {
+      const { page, errors } = desk;
+      const card = page.locator(`[data-card="${two.id}"]`);
+      const button = card.locator('[data-card-foot]').getByRole('button', { name: /^Calibrate it/ });
+      await within(page, "the strip's card and its Calibrate it", button.waitFor());
+      const read = (when) => within(page, `${when}: measured`, page.evaluate((id) => {
+        const c = document.querySelector(`[data-card="${id}"]`);
+        const body = c.querySelector('[data-card-body]');
+        const b = c.querySelector('[data-card-foot] button, [data-card-foot] [role="button"]').getBoundingClientRect();
+        return { top: b.top, bottom: b.bottom, height: innerHeight, scroll: body.scrollHeight - body.clientHeight, at: body.scrollTop };
+      }, two.id));
+      const first = await read('as it opens');
+      assert.ok(first.scroll > 0, `the card is taller than its room: its lines scroll (${JSON.stringify(first)})`);
+      assert.ok(first.top >= 0 && first.bottom <= first.height, `as it opens: Calibrate it whole in the window (${JSON.stringify(first)})`);
+      await within(page, 'the card scrolled to its end', page.evaluate((id) => {
+        const body = document.querySelector(`[data-card="${id}"] [data-card-body]`);
+        body.scrollTop = body.scrollHeight;
+      }, two.id));
+      const last = await read('scrolled');
+      assert.ok(last.at > 0 && last.top >= 0 && last.bottom <= last.height, `scrolled: Calibrate it whole in the window (${JSON.stringify(last)})`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
+  // FX5a, section 2: the phone's views at 390 x 844. In each of the six as it opens, the list's heading and its first row
+  // end above the tab bar (WR13). On Wiring, a strip found by part of its name and a strip tapped on the house each open
+  // its controller's row and its own, in view, with its card naming that controller (WR12). On Wiring and Frames, no
+  // part of a row's words breaks in its middle while the row has room for it (WR15). How much of the card's width the
+  // drawn house takes is reported, not held: framing it is the shared stage's (WR14).
+  test('FX5a, section 2: the phone views put the list on the first screen, find a strip by name or on the house, and keep each phrase whole', { skip }, async (t) => {
+    const phone = await open(PHONE, 'workshop/views/wiring');
+    try {
+      const { page, errors } = phone;
+      const site = await within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+      for (const v of ['wiring', 'travel', 'stretch', 'measured', 'places', 'power']) {
+        await goto(page, `${gs.url}/v2/workshop/views/${v}`);
+        const list = page.locator('main ul[aria-label$=": the list"]');
+        await within(page, `${v}: the list's first row`, list.locator(':scope > li').first().waitFor());
+        await within(page, `${v}: the house drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+        const at = await within(page, `${v}: where the list starts`, page.evaluate(() => {
+          const tab = document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top ?? innerHeight;
+          const ul = document.querySelector('main ul[aria-label$=": the list"]');
+          const heading = ul?.previousElementSibling?.closest('h2') ?? [...document.querySelectorAll('main h2')].at(-1);
+          return { tab, heading: heading?.getBoundingClientRect().bottom ?? Infinity, first: ul?.querySelector(':scope > li')?.getBoundingClientRect().bottom ?? Infinity };
+        }));
+        assert.ok(at.heading <= at.tab && at.first <= at.tab, `${v}: the list's heading and first row end above the tab bar (${JSON.stringify(at)})`);
+        // The drawn house's share of the card's width, from the picture's own pixels: reported only.
+        const share = await within(page, `${v}: the house's width`, page.locator('main canvas').first().screenshot().then((png) => page.evaluate(async (b64) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${b64}`;
+          await img.decode();
+          const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+          c.drawImage(img, 0, 0);
+          const d = c.getImageData(0, 0, img.width, img.height).data;
+          let lo = img.width, hi = -1;
+          for (let x = 0; x < img.width; x++) for (let y = 0; y < img.height; y++) {
+            const i = (y * img.width + x) * 4;
+            if (d[i] + d[i + 1] + d[i + 2] > 120) { lo = Math.min(lo, x); hi = Math.max(hi, x); break; }
+          }
+          return hi < 0 ? 0 : (hi - lo + 1) / img.width;
+        }, png.toString('base64'))));
+        t.diagnostic(`${v}: the drawn house is ${Math.round(share * 100)}% of the card's width`);
+      }
+      // WR12, by name: part of a working strip's name, chosen from the field's matches.
+      await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+      const wanted = site.strips.findIndex((x) => x.condition === 'working' && site.controllers[x.controller] && !site.controllers[x.controller].unassigned);
+      const s = site.strips[wanted];
+      const ctl = site.controllers[s.controller];
+      const opened = async (how) => {
+        await within(page, `${how}: its controller's row open`, page.locator(`li[data-controller="${ctl.id}"] > button[aria-expanded="true"]`).waitFor());
+        const row = page.locator(`li[data-strip="${s.id}"]`);
+        await within(page, `${how}: its own row open`, row.locator(':scope > button[aria-expanded="true"]').waitFor());
+        await within(page, `${how}: its card names its controller`, row.getByText(new RegExp(`^${ctl.name}, output`)).first().waitFor());
+        const box = await within(page, `${how}: its row measured`, row.locator(':scope > button').boundingBox());
+        assert.ok(box && box.y >= 0 && box.y + box.height <= 844, `${how}: its row in view (${JSON.stringify(box)})`);
+      };
+      const field = page.getByRole('textbox', { name: 'Find a strip' });
+      await within(page, 'the field', field.fill(s.name.split(' ').slice(0, 2).join(' ').toLowerCase()));
+      await within(page, 'its match chosen', page.locator(`[data-found="${s.id}"]`).click());
+      await opened('found by name');
+      // WR12, on the house: a tap on a strip of the picture opens its row the same way.
+      await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+      await within(page, 'the house drawn again', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      const spot = await within(page, 'a strip on the picture', page.evaluate(() => {
+        const c = document.querySelector('main canvas').getBoundingClientRect();
+        const h = window.glowstack.house();
+        for (let y = 8; y < c.height; y += 4) for (let x = 8; x < c.width; x += 4) {
+          const p = h.pick(x, y);
+          if (p && p.strip !== null) return { x: c.left + x, y: c.top + y, strip: p.strip };
+        }
+        return null;
+      }));
+      assert.ok(spot, 'a strip to tap on the picture');
+      await within(page, 'the strip tapped', page.touchscreen.tap(spot.x, spot.y));
+      const tapped = site.strips[spot.strip];
+      await within(page, "the tapped strip's row open", page.locator(`li[data-strip="${tapped.id}"] > button[aria-expanded="true"]`).waitFor());
+      await within(page, "the tapped strip's card names its controller", page.locator(`li[data-strip="${tapped.id}"]`).getByText(new RegExp(`^${site.controllers[tapped.controller].name}, output`)).first().waitFor());
+      // WR15: on Wiring and on Frames, no part of a row's words is taller than one line while its row has room for it.
+      for (const [path, what] of [['workshop/views/wiring', 'Wiring'], ['workshop/health/frames', 'Frames']]) {
+        await goto(page, `${gs.url}/v2/${path}`);
+        await within(page, `${what}: its rows`, page.locator('main [data-phrase]').first().waitFor());
+        const broken = await within(page, `${what}: its phrases measured`, page.locator('main [data-phrase]').evaluateAll((els) => els.filter((e) => {
+          const line = parseFloat(getComputedStyle(e).lineHeight);
+          const room = e.parentElement.getBoundingClientRect().width;
+          return e.getBoundingClientRect().height > line * 1.5 && e.scrollWidth < room - 1;
+        }).map((e) => e.textContent)));
+        assert.deepEqual(broken, [], `${what}: no phrase breaks in its middle`);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+  });
+
+  // FX5a, section 3, the Workshop's shell at a desk. WR4: the side list ends at one x on every page, at 1440 and 1024 px,
+  // and each page's heading starts at one x. WR16: on Views, a strip chosen from a row below the fold and the page
+  // scrolled to its foot, the side list's first row and the card's heading are inside the window and below the top bar.
+  // WR28: Health's four pages each have the way among them, the current one marked. It holds the pages as they open and
+  // one scrolled page; it does not hold a page whose own panel is taller than the window at 1024 (Schedule's, FX5c's).
+  test('FX5a, section 3: one side column on every Workshop page, held while the page scrolls; Health\'s four pages one set', { skip }, async () => {
+    for (const width of [1440, 1024]) {
+      const desk = await open({ viewport: { width, height: 900 } }, 'workshop');
+      try {
+        const { page, errors } = desk;
+        const side = page.locator('nav[aria-label="The Workshop’s pages"]');
+        const edges = new Set();
+        const heads = new Set();
+        for (const p of ['workshop', 'workshop/calibrate', 'workshop/views/wiring', 'workshop/places', 'workshop/travel', 'workshop/schedule', 'workshop/health/frames']) {
+          await goto(page, `${gs.url}/v2/${p}`);
+          await within(page, `${width}, ${p}: the page's heading`, page.locator('main h1').first().waitFor());
+          const at = await within(page, `${width}, ${p}: measured`, page.evaluate(() => ({
+            side: Math.round(document.querySelector('nav[aria-label="The Workshop’s pages"]').getBoundingClientRect().right),
+            head: Math.round(document.querySelector('main h1').getBoundingClientRect().left),
+          })));
+          edges.add(at.side);
+          heads.add(at.head);
+        }
+        assert.equal(edges.size, 1, `${width}: the side list's right edge is one x on every page: ${[...edges]}`);
+        assert.equal(heads.size, 1, `${width}: every page's heading starts at one x: ${[...heads]}`);
+        if (width === 1440) {
+          // WR28: the way among Health's four pages on all four, the current one marked.
+          for (const [p, current] of [['workshop', 'Health'], ['workshop/health/frames', 'Frames'], ['workshop/health/power', 'Power'], ['workshop/health/strips', 'Strips']]) {
+            await goto(page, `${gs.url}/v2/${p}`);
+            const nav = page.locator('nav[aria-label="Health’s pages"]');
+            await within(page, `${p}: Health's pages`, nav.waitFor());
+            assert.deepEqual(await within(page, `${p}: its links`, nav.locator('a').allInnerTexts()), ['Health', 'Frames', 'Power', 'Strips']);
+            assert.equal(await within(page, `${p}: the current one`, nav.locator('a[aria-current="page"]').innerText()), current);
+          }
+        }
+        // WR16: Views, a strip chosen from a row below the fold, the page scrolled to its foot.
+        await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+        const last = page.locator('[data-feed-strip] [data-point-strip]').last();
+        await within(page, `${width}: Wiring's last strip row`, last.waitFor());
+        await within(page, `${width}: brought into view`, last.scrollIntoViewIfNeeded());
+        await within(page, `${width}: chosen`, last.click());
+        const card = page.locator('[data-card] h2');
+        await within(page, `${width}: its card`, card.waitFor());
+        await within(page, `${width}: the page scrolled to its foot`, page.evaluate(() => document.querySelector('main').scrollTo(0, document.querySelector('main').scrollHeight)));
+        const held = await within(page, `${width}: where they are`, page.evaluate(() => {
+          const bar = document.querySelector('header').getBoundingClientRect().bottom;
+          const first = document.querySelector('nav[aria-label="The Workshop’s pages"] li').getBoundingClientRect();
+          const head = document.querySelector('[data-card] h2').getBoundingClientRect();
+          return { bar, first: [first.top, first.bottom], head: [head.top, head.bottom], height: innerHeight, scrolled: document.querySelector('main').scrollTop };
+        }));
+        assert.ok(held.scrolled > 0, `${width}: the page scrolled (${held.scrolled})`);
+        for (const [what, [top, bottom]] of [['the side list\'s first row', held.first], ['the card\'s heading', held.head]]) {
+          assert.ok(top >= held.bar && bottom <= held.height, `${width}: ${what} below the top bar and in the window (${JSON.stringify(held)})`);
+        }
+        assert.deepEqual(errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
     }
   });
 
@@ -1273,11 +1714,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
      * every route it reads at once, so a session lit for one read would change what every other Calibrate route shows.
      * So the fullest states are read here, in the case that reaches them.
      */
-    const fits = async (page, what, values) => {
+    const fits = async (page, what, values, { readout = false } = {}) => {
       for (const size of ['', '130%']) {
         const at = size || '100%';
         await page.evaluate((f) => { document.documentElement.style.fontSize = f; window.scrollTo(0, 0); }, size);
-        const bad = await page.evaluate(async (sels) => {
+        const bad = await page.evaluate(async ({ sels, readout, full }) => {
           const out = [];
           const frame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
           const hits = (e) => {
@@ -1293,6 +1734,39 @@ describe('the Workshop', { concurrency: 1 }, () => {
           else if (!hits(first)) out.push(`${sels[0]} is under something at its center`);
           for (const e of document.querySelectorAll('[data-instruction], [data-ruler] p')) {
             if (e.scrollHeight > e.clientHeight + 1) out.push(`${e.textContent.slice(0, 40)} is cut`);
+          }
+          // The line about what was done: its row inside the screen, and its words and its Undo inside the row (FX5b, WR9).
+          for (const row of document.querySelectorAll('[data-calibrate] [data-done]')) {
+            const r = row.getBoundingClientRect();
+            if (r.left < -0.5 || r.right > innerWidth + 0.5) out.push(`the line's row runs off the screen (${Math.round(r.left)} to ${Math.round(r.right)} of ${innerWidth})`);
+            for (const part of row.querySelectorAll(':scope > p, button')) {
+              const p = part.getBoundingClientRect();
+              if (p.width === 0) continue;
+              if (p.left < r.left - 0.5 || p.right > r.right + 0.5) out.push(`${name(part)} runs out of the line's row (${Math.round(p.left)} to ${Math.round(p.right)}, the row ${Math.round(r.left)} to ${Math.round(r.right)})`);
+              if (part.tagName === 'BUTTON' && part.scrollWidth > part.clientWidth + 1) out.push(`${name(part)}: its label is cut inside its box (${part.scrollWidth} of ${part.clientWidth} px)`);
+            }
+          }
+          // The header's name is one line, never a column a few characters wide (FX5b, WR10).
+          const title = document.querySelector('[data-calibrate] header h1');
+          if (title) {
+            const lh = parseFloat(getComputedStyle(title).lineHeight);
+            if (title.getBoundingClientRect().height > lh * 1.5) out.push(`the header's name is ${Math.round(title.getBoundingClientRect().height)} px tall, more than one line of ${lh}`);
+          }
+          // Which light the mark is on (FX5b, WR2): always drawn; at 100% text, in the screen at the page's top, above the pad.
+          if (readout) {
+            const ml = document.querySelector('[data-mark-line]');
+            const pad = document.querySelector('[aria-label="Move the mark"]');
+            if (!ml || ml.getBoundingClientRect().height === 0) out.push('the mark\'s light is not drawn');
+            else if (full) {
+              const m = ml.getBoundingClientRect();
+              if (m.top < 0 || m.bottom > innerHeight) out.push(`the mark's light is outside the screen at the page's top (${Math.round(m.top)} to ${Math.round(m.bottom)} of ${innerHeight})`);
+              if (pad && m.bottom > pad.getBoundingClientRect().top + 0.5) out.push('the mark\'s light is not above the pad');
+            }
+          }
+          // Every button drawn is whole across the screen.
+          for (const e of document.querySelectorAll('[data-calibrate] button')) {
+            const b = e.getBoundingClientRect();
+            if (b.height > 0 && (b.left < -0.5 || b.right > innerWidth + 0.5)) out.push(`${name(e)} runs off the screen's side (${Math.round(b.left)} to ${Math.round(b.right)})`);
           }
           // The decision's block: the values, the pad's buttons and the confirm.
           const block = [...sels.map((q) => document.querySelector(q)).filter(Boolean), ...document.querySelectorAll('[aria-label="Move the mark"] button, [aria-label="Change the length"] button')];
@@ -1313,7 +1787,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
           }
           window.scrollTo(0, 0);
           return out;
-        }, values);
+        }, { sels: values, readout, full: !size });
         assert.deepEqual(bad, [], `${what} at 390x844, ${at} text`);
       }
       await page.evaluate(() => { document.documentElement.style.fontSize = ''; window.scrollTo(0, 0); });
@@ -1355,7 +1829,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await row.click();
       const start = phone.page.getByRole('button', { name: /lights the real house$/ });
       await within(phone.page, 'the start screen', start.waitFor());
-      assert.match(await phone.page.locator('[data-idle-line]').innerText(), /^Calibrate lights nothing yet\. /);
+      assert.match(await phone.page.locator('[data-idle-line]').innerText(), /^Nothing is lit yet\. /);
       await bothSizes(phone.page, 'the start screen');
       assert.deepEqual(phone.sent, [], 'arriving sends nothing');
       assert.equal((await cal()).lighting, false, 'arriving lights nothing');
@@ -1447,11 +1921,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
         st = await cal();
         assert.match(st.done.text, /measured at light/);
         assert.equal(st.target?.kind, 'anchor', 'the large site\'s walk goes on to another corner');
-        await within(desk.page, 'the desk shows the phone\'s step', desk.page.locator('[data-done]', { hasText: st.done.text }).waitFor());
+        // The line as the screen says it (doneLine: it names its strip once the walk is on another; FX5b, WR3).
+        await within(desk.page, 'the desk shows the phone\'s step', desk.page.locator('[data-done]', { hasText: doneLine(st, 'ft', 'point').text }).waitFor());
         m = st.cursors[0];
         await until(phone.page, 'the ruler on the next corner on the fake', async () => white(await px(m.controller, m.index)));
         // A corner with the line of a step above it: the ruler, its key and the mark's light in view with the pad.
-        await fits(phone.page, 'a corner after a step', ['[data-ruler]', '[data-instruction]']);
+        await fits(phone.page, 'a corner after a step', ['[data-ruler]', '[data-instruction]'], { readout: true });
         await within(phone.page, 'the mark\'s light under the ruler', phone.page.locator('[data-mark-line]', { hasText: /^Light \d/ }).waitFor());
 
         // The reverse: the desk confirms, the phone shows the desk's step.
@@ -1459,7 +1934,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await desk.page.getByRole('button', { name: /^It’s on the corner/ }).click();
         await until(desk.page, 'the desk\'s confirm moved the session on', async () => JSON.stringify((await cal()).target) !== JSON.stringify(second));
         st = await cal();
-        await within(phone.page, 'the phone shows the desk\'s step', phone.page.locator('[data-done]', { hasText: st.done.text }).waitFor());
+        await within(phone.page, 'the phone shows the desk\'s step', phone.page.locator('[data-done]', { hasText: doneLine(st, 'ft', 'point').text }).waitFor());
         assert.equal(st.target?.kind, 'anchor');
 
         // A problem flow ends back on the walk and says what it did: Can't see it, Something is in the way.
@@ -1601,6 +2076,22 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await within(desk.page, 'the desk\'s mounted line in meters', deskDone.filter({ hasText: /saved as \d+\.\d\d m/ }).waitFor());
         const deskUndo = await deskDone.getByRole('button', { name: /^Undo/ }).getAttribute('aria-label');
         assert.match(deskUndo ?? '', /saved as \d+\.\d\d m\b/, `the desk's Undo's words in meters: ${deskUndo}`);
+        // A corner measured again with the gap's step as the session's last (FX5b, WR2, WR9, WR10): the gap's line and its
+        // Undo fit their row above it, the header's name is one line, and the mark's light is in view with the pad.
+        {
+          const again = (await cal()).strips.flatMap((p) => (p.lights && p.group !== 'waiting' ? (p.corners ?? []).filter((c) => c.source === 'measured').map((c) => ({ run: p.run, node: c.node })) : []))[0];
+          assert.ok(again, 'a measured corner to measure again');
+          const aimAt = async (t, what) => {
+            const res = await fetch(`${gs.url}/api/v1/calibration/target`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(t), signal: AbortSignal.timeout(5000) });
+            assert.ok(res.ok, `${what}: ${res.status}`);
+          };
+          const was = (await cal()).target;
+          await aimAt({ kind: 'anchor', ...again }, 'aimed at a measured corner');
+          await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+          await within(phone.page, 'a corner measured again, the gap\'s line above it', phone.page.locator('[data-calibrate="corner"] [data-done]', { hasText: 'saved as' }).waitFor());
+          await fits(phone.page, 'a corner measured again with a gap\'s step as the last', ['[data-ruler]', '[data-instruction]'], { readout: true });
+          await aimAt(was, 'back on the point it was on'); // the reads after this one start where the gap's left it
+        }
         if (await phone.page.locator('[data-calibrate="strips"]').count()) {
           await phone.page.getByRole('button', { name: 'Back to Calibrate' }).click();
         }
@@ -1682,14 +2173,29 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await until(phone.page, 'the walk gone on along the strip', async () => { const c = await cal(); return c.target?.node === est[1].node && c.origin === 'strip'; });
           await within(phone.page, 'still on a corner, not the list', phone.page.locator('[data-calibrate="corner"]').waitFor());
           assert.equal(await phone.page.locator('[data-calibrate="strips"]').count(), 0, 'the list is not back after an estimated corner');
-          await within(phone.page, 'the header saying the strip goes on', phone.page.getByText(/then this strip’s next/).first().waitFor());
-          await within(phone.page, 'the list one press away', phone.page.getByRole('button', { name: 'Back to the list' }).waitFor());
-          await fits(phone.page, 'a corner along its strip, after a step', ['[data-ruler]', '[data-instruction]']);
+          await within(phone.page, 'the header saying which corner comes next', phone.page.getByText(new RegExp(`Corner ${est[1].number} of \\d+ · (corner \\d+ is next|the strip’s last, then the list)`)).first().waitFor());
+          // The list is one press away: "Back to the list", or, where it gives way to the mark's light (FX5b, WR2, WR38), the
+          // count's menu, whose first row is progress by strip. It is never drawn cut by the screen's edge.
+          const backList = phone.page.getByRole('button', { name: 'Back to the list' });
+          const toList = async (what) => {
+            if (await backList.isVisible()) {
+              const b = await backList.boundingBox();
+              assert.ok(b && b.y >= 0 && b.y + b.height <= 844, `${what}: Back to the list is whole on the screen: ${JSON.stringify(b)}`);
+              await backList.click();
+              return;
+            }
+            await within(phone.page, `${what}: the count's menu`, phone.page.locator('[data-progress-button]').waitFor());
+            await phone.page.locator('[data-progress-button]').click();
+            const first = phone.page.locator('dialog[open] button').filter({ hasText: /^Progress by strip/ }).first();
+            await within(phone.page, `${what}: the menu's progress by strip`, first.waitFor());
+            await first.click();
+          };
+          await fits(phone.page, 'a corner along its strip, after a step', ['[data-ruler]', '[data-instruction]'], { readout: true });
           await onCorner.click();
           await until(phone.page, 'the third corner next', async () => (await cal()).target?.node === est[2].node);
           // While lit, the header's X says Stop in a word (WS13); stopping is one press from progress by strip (WS12).
           assert.match(await phone.page.locator('[data-x="stop"]').innerText(), /Stop/);
-          await phone.page.getByRole('button', { name: 'Back to the list' }).click();
+          await toList('from the third corner');
           await within(phone.page, 'progress by strip, lit', phone.page.locator('[data-calibrate="strips"] [data-lit-stop]').waitFor());
           await phone.page.locator('[data-lit-stop]').getByRole('button', { name: /^Stop calibrating/ }).click();
           await until(phone.page, 'stopped from progress by strip', async () => !(await cal()).lighting);
@@ -1699,7 +2205,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await within(phone.page, 'the Workshop in one press', phone.page.waitForURL(/\/v2\/workshop$/));
           await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(s3.run)}`);
           const idleRead = async (where) => {
-            await within(phone.page, `the idle line says it stopped (${where})`, phone.page.locator('[data-idle-line]', { hasText: /^Stopped\. Nothing is lit\. 2 steps saved while it was lit/ }).waitFor());
+            // A later arrival (by way of the Workshop), aimed at the strip: the stop carries its time, after what is left (FX5b, WR3).
+            await within(phone.page, `the idle line says it stopped, with its time (${where})`, phone.page.locator('[data-idle-line]', { hasText: /^Nothing is lit\. .* Stopped at \d{1,2}:\d{2} (am|pm)\. 2 measurements kept; nothing measured is lost\./ }).waitFor());
             await within(phone.page, `the Start names the strip's third corner (${where})`, phone.page.getByRole('button', { name: /lights the real house$/ }).filter({ hasText: `corner ${est[2].number} ` }).waitFor());
             const measured = (await cal()).strips.find((p) => p.run === s3.run).corners.filter((c) => c.source === 'measured').length;
             await until(phone.page, `a tick for each corner measured (${where})`, async () => (await phone.page.locator('[data-locator] [data-tick]').count()) === measured);
@@ -1708,6 +2215,84 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await goto(phone.page, `${gs.url}/v2/workshop`);
           await phone.page.getByRole('link', { name: /^Calibrate/ }).click();
           await idleRead('opened again from the Workshop');
+          // What a stop says was kept is what is still held (FX5b, WR5): on a strip with two corners still estimated, a
+          // corner confirmed and undone, then Stop: nothing was kept, and the header's count is what it was before Start.
+          // Then two confirmed, one undone, Stop: one kept, one undone.
+          {
+            // The strip just measured, its two corners put back to estimated through the server (nothing is lit by it).
+            for (const c of est.slice(0, 2)) {
+              const res = await fetch(`${gs.url}/api/v1/calibration/forget`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: { kind: 'anchor', run: s3.run, node: c.node } }), signal: AbortSignal.timeout(5000) });
+              assert.ok(res.ok, `forget ${c.node}: ${res.status}`);
+            }
+            const other = (await cal()).strips.find((p) => p.run === s3.run);
+            assert.ok(other.corners.filter((c) => c.source !== 'measured').length >= 2, 'the strip has two corners estimated again');
+            const count = phone.page.locator('[data-progress-button]');
+            const lightAndDo = async (what, confirms, undos) => {
+              await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(other.run)}`);
+              await within(phone.page, `${what}: the Start`, phone.page.getByRole('button', { name: /lights the real house$/ }).waitFor());
+              const before = await count.getAttribute('aria-label');
+              await phone.page.getByRole('button', { name: /lights the real house$/ }).click();
+              await within(phone.page, `${what}: a corner lit`, phone.page.locator('[data-calibrate="corner"]').waitFor());
+              for (let i = 0; i < confirms; i++) {
+                const n = (await cal()).done?.seq ?? 0;
+                await phone.page.getByRole('button', { name: /^It’s on the corner/ }).click();
+                await until(phone.page, `${what}: confirm ${i + 1} saved`, async () => ((await cal()).done?.seq ?? 0) > n);
+                await within(phone.page, `${what}: a corner after confirm ${i + 1}`, phone.page.locator('[data-calibrate="corner"]').waitFor());
+              }
+              for (let i = 0; i < undos; i++) {
+                const n = (await cal()).done?.seq ?? 0;
+                await within(phone.page, `${what}: Undo ${i + 1}`, phone.page.getByRole('button', { name: /^Undo calibration’s last step/ }).waitFor());
+                await phone.page.getByRole('button', { name: /^Undo calibration’s last step/ }).click();
+                await until(phone.page, `${what}: undo ${i + 1} made`, async () => ((await cal()).done?.seq ?? 0) > n);
+              }
+              // After an undo the line ("Undone: …") and what Undo would take back are two different steps (FX5b, WR9).
+              // Read once the page shows the undo (its line, on the corner it went back to), not when the server has it.
+              if (undos > 0) await within(phone.page, `${what}: the page shows the undo`, phone.page.locator('[data-calibrate="corner"] [data-done]', { hasText: /^Undone: / }).waitFor());
+              if (undos > 0 && confirms === 1) await fits(phone.page, `${what}: a corner after an undo`, ['[data-ruler]', '[data-instruction]'], { readout: true });
+              await within(phone.page, `${what}: the X says Stop`, phone.page.locator('[data-x="stop"]').waitFor());
+              await phone.page.locator('[data-x="stop"]').click();
+              await until(phone.page, `${what}: stopped`, async () => !(await cal()).lighting);
+              const line = phone.page.locator('[data-idle-line]');
+              await within(phone.page, `${what}: the idle line`, line.filter({ hasText: /^Stopped\. Nothing is lit\./ }).waitFor());
+              return { line: await line.innerText(), before, after: await count.getAttribute('aria-label') };
+            };
+            const one = await lightAndDo('a corner confirmed and undone', 1, 1);
+            assert.doesNotMatch(one.line, /1 (step|measurement)s? (saved|kept)|nothing measured is lost/i, `nothing undone is counted as kept: ${one.line}`);
+            assert.match(one.line, /Nothing was kept: the one step made was undone\./, one.line);
+            assert.equal(one.after, one.before, 'the header\'s count is what it was before Start');
+            // An earlier lighting's step, once the house is lit again on another strip, is the quiet row with its strip and
+            // its time, one line tall, until this lighting's first step takes its place (FX5b, WR3).
+            {
+              const second = (await cal()).strips.find((p) => p.run !== s3.run && p.lights && p.group !== 'waiting' && (p.corners ?? []).length > 0);
+              assert.ok(second, 'the large site has a second strip that lights, with a corner');
+              const c2 = second.corners.find((c) => c.source !== 'measured') ?? second.corners[0];
+              await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(second.run)}&corner=${encodeURIComponent(c2.node)}&from=progress`);
+              await within(phone.page, 'the second strip\'s Start', phone.page.getByRole('button', { name: /lights the real house$/ }).waitFor());
+              await phone.page.getByRole('button', { name: /lights the real house$/ }).click();
+              await within(phone.page, 'the second strip\'s corner lit', phone.page.locator('[data-calibrate="corner"]').waitFor());
+              const line = phone.page.locator('[data-done]').first();
+              await within(phone.page, 'the earlier lighting\'s undo, quiet', line.filter({ hasText: /^Earlier, at \d{1,2}:\d{2} (am|pm), undone: / }).waitFor());
+              assert.equal(await line.getAttribute('data-quiet'), 'true', 'the old step is in the quiet form');
+              const words = await line.locator('p').innerText();
+              assert.ok(words.includes(other.name), `it names its strip (${other.name}): ${words}`);
+              const tall = await line.locator('p').evaluate((p) => ({ h: p.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(p).lineHeight) }));
+              assert.ok(tall.h <= tall.lh * 1.5, `the quiet row is one line tall: ${JSON.stringify(tall)}`);
+              const head = await phone.page.locator('[data-calibrate="corner"] header').innerText();
+              assert.ok(head.includes(second.name), `the header names the second strip: ${head}`);
+              const n = (await cal()).done?.seq ?? 0;
+              await phone.page.getByRole('button', { name: /^It’s on the corner/ }).click();
+              await until(phone.page, 'the second strip\'s corner saved', async () => ((await cal()).done?.seq ?? 0) > n);
+              await within(phone.page, 'this lighting\'s step, live', phone.page.locator('[data-done]:not([data-quiet])', { hasText: new RegExp(`^Corner ${c2.number}( of .+)? measured`) }).waitFor());
+              assert.equal(await phone.page.locator('[data-done]', { hasText: /Earlier, at/ }).count(), 0, 'the old step is gone');
+              // Stopped from where the step left it: the corner's X, or progress by strip's warm line (a corner measured again).
+              const stop = phone.page.locator('[data-x="stop"], [data-lit-stop] button').first();
+              await within(phone.page, 'a Stop after the second strip\'s step', stop.waitFor());
+              await stop.click();
+              await until(phone.page, 'stopped after the second strip', async () => !(await cal()).lighting);
+            }
+            const two = await lightAndDo('two confirmed, one undone', 2, 1);
+            assert.match(two.line, /1 measurement kept; 1 step was undone\./, two.line);
+          }
         }
         // At a desk nothing opens over the house (WS15): the menu's and Can't see it's addresses are the Calibrate page,
         // titled so; with no corner being measured, the page says there is none to answer for.
@@ -1834,7 +2419,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         // The step the server holds, or progress by strip when the save, done, returns there (backFrom).
         const step = /\/calibrate\/strips/.test(page.url()) ? 'strips' : screenOf(now);
         await within(page, `${what}: the screen on the server's step (${step})`, page.locator(`[data-calibrate="${step}"]`).waitFor());
-        await within(page, `${what}: the line as the server holds it`, page.locator('[data-done]', { hasText: inUnit(now.done.text, 'm') }).first().waitFor());
+        await within(page, `${what}: the line as the server holds it`, page.locator('[data-done]', { hasText: doneLine(now, 'm', step === 'strips' ? 'list' : 'point').text }).first().waitFor());
         await within(page, `${what}: nothing waits once it is known`, page.waitForFunction(() => document.querySelectorAll('[data-calibrate] button[data-pending]').length === 0));
       };
       const ways = ['the topic held, the read answering', 'the topic held, the read held', 'the topic held, the read failing', 'the read held, the topic flowing'];
@@ -1946,6 +2531,165 @@ describe('the Workshop', { concurrency: 1 }, () => {
       link.releaseState();
       await api('end', {}).catch(() => {});
       await ctx.close();
+    }
+  });
+
+  // O2, a corner confirmed again where it was (FX5b review 1, M1): measured in one lighting, chosen again from progress
+  // in the next and confirmed without moving the mark, then Stop. Nothing was undone and the measurement is held: the
+  // phone's start screen and the desk's say it was kept, never that a step was undone.
+  test('O2: a corner confirmed again where it was is kept, and nothing says it was undone, on the phone and at a desk', { skip }, async () => {
+    const cal = async () => (await fetch(`${gs.url}/api/v1/calibration`, { signal: AbortSignal.timeout(5000) })).json();
+    await fetch(`${gs.url}/api/v1/calibration/end`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(5000) });
+    const st = await cal();
+    const strip = st.strips.find((p) => p.lights && p.group !== 'waiting' && (p.corners ?? []).length > 0);
+    assert.ok(strip, 'a strip that lights, with a corner');
+    const corner = strip.corners[0];
+    const phone = await open(PHONE, 'workshop/calibrate');
+    try {
+      const lightConfirmStop = async (what) => {
+        await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(strip.run)}&corner=${encodeURIComponent(corner.node)}&from=progress`);
+        const start = phone.page.getByRole('button', { name: /lights the real house$/ });
+        await within(phone.page, `${what}: the Start`, start.waitFor());
+        await start.click();
+        const confirm = phone.page.getByRole('button', { name: /^It’s on the corner/ });
+        await within(phone.page, `${what}: the corner lit`, confirm.waitFor());
+        const n = (await cal()).done?.seq ?? 0;
+        await confirm.click();
+        await within(phone.page, `${what}: confirmed`, (async () => {
+          for (;;) {
+            if (((await cal()).done?.seq ?? 0) > n) return;
+            await new Promise((ok) => setTimeout(ok, 100));
+          }
+        })());
+        const stop = phone.page.locator('[data-x="stop"], [data-lit-stop] button').first();
+        await within(phone.page, `${what}: a Stop`, stop.waitFor());
+        await stop.click();
+        await within(phone.page, `${what}: stopped`, (async () => {
+          for (;;) {
+            if (!(await cal()).lighting) return;
+            await new Promise((ok) => setTimeout(ok, 100));
+          }
+        })());
+      };
+      await lightConfirmStop('measured');
+      const light = (await cal()).strips.find((p) => p.run === strip.run).corners.find((c) => c.node === corner.node).light;
+      await lightConfirmStop('confirmed again where it was');
+      assert.equal((await cal()).strips.find((p) => p.run === strip.run).corners.find((c) => c.node === corner.node).light, light, 'the corner is where it was');
+      if (/\/strips/.test(phone.page.url())) await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+      const line = phone.page.locator('[data-idle-line]');
+      await within(phone.page, 'the phone\'s start screen says it was kept', line.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
+      assert.ok(!/undone/.test(await line.innerText()), `nothing says undone: ${await line.innerText()}`);
+      const desk = await open(DESK, 'workshop/calibrate');
+      try {
+        const deskLine = desk.page.locator('[data-idle-line]');
+        await within(desk.page, 'the desk\'s start screen says it was kept', deskLine.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
+        assert.ok(!/undone/.test(await deskLine.innerText()), `nothing says undone at the desk: ${await deskLine.innerText()}`);
+        assert.deepEqual(desk.errors, []);
+        const s2 = (await cal()).stopped;
+        assert.deepEqual([s2.saved, s2.made, s2.undone], [1, 1, 0], `kept, made, undone: ${JSON.stringify(s2)}`);
+      } finally {
+        await desk.ctx.close();
+      }
+      assert.deepEqual(phone.errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+  });
+
+  // O2 at a small desk (FX5b review 1, S4): at 1024x768, lit, the panel is never taller than its room, and its foot's
+  // Stop calibrating is in the window and hit at its center, as the page opens and with the page scrolled to its foot.
+  test('O2: at 1024x768, lit, the desk\'s Stop calibrating is in the window as the page opens and scrolled', { skip }, async () => {
+    const post = async (path, body) => {
+      const res = await fetch(`${gs.url}/api/v1/calibration/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
+      assert.ok(res.ok, `POST ${path}: ${res.status}`);
+    };
+    const st = await (await fetch(`${gs.url}/api/v1/calibration`, { signal: AbortSignal.timeout(5000) })).json();
+    const strip = st.strips.find((p) => p.lights && p.group !== 'waiting' && (p.corners ?? []).length > 0);
+    await post('start', { target: { kind: 'anchor', run: strip.run, node: strip.corners[0].node } });
+    const desk = await open({ viewport: { width: 1024, height: 768 } }, 'workshop/calibrate');
+    try {
+      const stop = desk.page.locator('[data-panel] button').filter({ hasText: /^Stop calibrating$/ });
+      await within(desk.page, 'the lit panel\'s Stop', stop.waitFor());
+      const read = async (where) => {
+        const r = await stop.evaluate((b) => {
+          const box = b.getBoundingClientRect();
+          const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return { top: Math.round(box.top), bottom: Math.round(box.bottom), h: innerHeight, hit: at === b || b.contains(at) };
+        });
+        assert.ok(r.top >= 0 && r.bottom <= r.h && r.hit, `Stop calibrating in the window and hit at its center (${where}): ${JSON.stringify(r)}`);
+      };
+      await read('as the page opens');
+      await stop.evaluate((b) => {
+        let s = b.parentElement;
+        while (s && !/(auto|scroll)/.test(getComputedStyle(s).overflowY)) s = s.parentElement;
+        (s ?? document.scrollingElement).scrollTo(0, 1e6);
+      });
+      await desk.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      await read('the page scrolled to its foot');
+      assert.deepEqual(desk.errors, []);
+    } finally {
+      await desk.ctx.close();
+      await post('end', {});
+    }
+  });
+
+  // O2, the walk's end (FX5b, WR8; the decision on the light's lifetime, its fourth way): a walk with one point left,
+  // the rest measured through the server, is confirmed to its end on the phone. The light ends, the session records a
+  // stop of the walk's own, and the start screen says what the design's last screen does: nothing is lit, what is left
+  // (here, that all that can light is measured), when the walk ended and what was kept; never the first arrival's
+  // words, never "Stopped.". The desk's start screen says the same.
+  test('O2: a walk confirmed to its end ends the light, and the start screen says so as the design\'s last screen does, on the phone and at a desk', { skip }, async () => {
+    const cal = async () => (await fetch(`${gs.url}/api/v1/calibration`, { signal: AbortSignal.timeout(5000) })).json();
+    const post = async (path, body) => {
+      const res = await fetch(`${gs.url}/api/v1/calibration/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
+      const said = await res.text();
+      assert.ok(res.ok, `POST ${path}: ${res.status} ${said}`);
+      return JSON.parse(said);
+    };
+    await post('end', {});
+    // Every point of the walk but one, measured through the server (the old API stays on its point; nothing walks).
+    for (let i = 0; i < 100; i++) {
+      const walk = (await cal()).walk ?? [];
+      if (walk.length <= 1) break;
+      const t = walk[0].target;
+      await post('target', t);
+      await post('confirm', t.kind === 'gap' ? { length: '1.5 m' } : {});
+    }
+    await post('end', {});
+    const before = await cal();
+    assert.equal((before.walk ?? []).length, 1, 'one point left on the walk');
+    const phone = await open(PHONE, 'workshop/calibrate');
+    const desk = await open(DESK, 'workshop/calibrate');
+    try {
+      const start = phone.page.getByRole('button', { name: /lights the real house$/ });
+      await within(phone.page, 'the start screen with one point left', start.waitFor());
+      await start.click();
+      const main = phone.page.locator('[data-calibrate] button').filter({ hasText: /^(It’s on the corner|It’s the last light|That’s the gap)/ }).first();
+      await within(phone.page, 'the walk\'s last point lit', main.waitFor());
+      await main.click();
+      await within(phone.page, 'the light ended by the walk\'s end', (async () => {
+        for (;;) {
+          if (!(await cal()).lighting) return;
+          await new Promise((ok) => setTimeout(ok, 100));
+        }
+      })());
+      if (/\/strips/.test(phone.page.url())) await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+      const said = /^Nothing is lit\. .*The walk ended at \d{1,2}:\d{2} (am|pm)\. \d+ measurements? kept; nothing measured is lost\./;
+      const line = phone.page.locator('[data-idle-line]');
+      await within(phone.page, 'the phone\'s start screen says the walk ended', line.filter({ hasText: said }).waitFor());
+      const words = await line.innerText();
+      assert.ok(!/\byet\b/.test(words) && !/Stopped\./.test(words), `never the first arrival's words, never "Stopped.": ${words}`);
+      assert.ok(words.includes('All') && words.includes('that can light are measured'), `what is left, as the design's last screen: ${words}`);
+      const st = await cal();
+      assert.ok(st.stopped?.walk && !st.stopped.lease, `a stop of the walk's own: ${JSON.stringify(st.stopped)}`);
+      const deskLine = desk.page.locator('[data-idle-line]');
+      await within(desk.page, 'the desk\'s start screen says the same', deskLine.filter({ hasText: said }).waitFor());
+      assert.equal(await deskLine.innerText(), words, 'the desk\'s sentence is the phone\'s');
+      assert.deepEqual(phone.errors, []);
+      assert.deepEqual(desk.errors, []);
+    } finally {
+      await phone.ctx.close();
+      await desk.ctx.close();
     }
   });
 

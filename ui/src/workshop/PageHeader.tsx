@@ -14,6 +14,7 @@ import type { ReactNode } from 'react';
 import { Heading } from '../app/Screens.tsx';
 import styles from './PageHeader.module.css';
 import text from '../styles/type.module.css';
+import read from './Read.module.css';
 import { cx } from '../styles/cx.ts';
 
 export function PageHeader({ title, says, figure, nav }: { title: string; says: string; figure?: ReactNode; nav?: ReactNode }) {
@@ -24,7 +25,7 @@ export function PageHeader({ title, says, figure, nav }: { title: string; says: 
         {figure && <span className={cx(text.b, styles.figure)}>{figure}</span>}
       </div>
       {nav}
-      <p className={cx(text.m, styles.says)}>{says}</p>
+      <p className={cx(text.m, read.read, styles.says)}>{says}</p>
     </header>
   );
 }

@@ -1170,6 +1170,7 @@ export interface Mine {
   redo_label: string | null;
   redo_full: string | null;
   conflict: Conflict | null;
+  undo_of: UndoOf | null;
 }
 
 export interface Source {
@@ -1419,13 +1420,18 @@ export interface Done {
   by: string;
   at: string;
   saved: boolean;
+  strip?: string;
+  lit?: boolean;
 }
 
 export interface Stopped {
   at: string;
   by: string;
   saved: number;
+  made: number;
+  undone: number;
   lease?: boolean;
+  walk?: boolean;
 }
 
 export interface ScreenOn {
@@ -1606,6 +1612,12 @@ export interface Conflict {
   by: Source;
   at: string;
   version: string;
+}
+
+export interface UndoOf {
+  kind: 'travel';
+  id: string;
+  name: string;
 }
 
 export interface ControllerDraw {

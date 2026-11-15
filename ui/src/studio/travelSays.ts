@@ -53,3 +53,21 @@ export function travelSays(t: Pick<TravelOf, 'saved' | 'moved' | 'gone'>, tried:
   if (t.gone) return { name: w.gone(t.gone), follows: true, where: null, save: null };
   return { name: w.placeOwn, follows: true, where: null, save: null };
 }
+
+/** What a hand moves of each kind of travel (FX2b, SB19): what "Moved by hand" moved. */
+export const MOVED_PART: Record<string, string> = {
+  flow: 'Its start',
+  axis: 'Its direction',
+  radial: 'Where it spreads from',
+  angular: 'Its middle',
+  route: 'Its route',
+};
+
+/**
+ * motionLine is the line beside the travel's token (SB19): how the travel moves (kit/travels.ts motionOf, the list's
+ * own words), and for one moved by hand, first what was moved.
+ */
+export function motionLine(kind: string, motion: string, moved: boolean): string {
+  const part = moved ? MOVED_PART[kind] : undefined;
+  return part ? `${part} moved by hand. ${motion}` : motion;
+}

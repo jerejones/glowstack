@@ -315,21 +315,34 @@
 .tileNav {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-4) var(--space-16);
+  gap: var(--space-8);
 }
 
+/* A page of Health's, as the views' chips are (FX5a, WR28): a pill, the current one filled. */
 .tileLink {
   display: inline-flex;
   align-items: center;
-  min-height: 24px;
+  min-height: var(--h-btn-sm);
+  padding: 0 var(--space-16);
+  border-radius: var(--radius-pill);
+  background: var(--s2);
   color: var(--t1);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration: none;
+}
+
+.tileLink[data-hovered] {
+  background: var(--s3);
 }
 
 .tileLink[aria-current='page'] {
-  text-decoration: none;
+  background: var(--t1);
+  color: var(--on-chosen);
   font-weight: var(--weight-semibold);
+}
+
+.tileLink[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
 }
 
 .figure {
@@ -337,7 +350,7 @@
 }
 
 .tileList {
-  max-width: 880px;
+  /* The width Health's own list has (FX5a, WR29: WS18's other half): no column with the desk's right half empty. */
   border: 1px solid var(--line2); /* not text: the list's panel edge */
   border-radius: var(--radius-20);
   overflow: hidden;

@@ -23,14 +23,17 @@ import { Shape } from '../app/Shape.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
 import type { Site } from '../api/types.gen.ts';
-import { detail, notLately, openRow, TILE_NAMES, type Detail, type Line, type Row, type Tile } from './health.ts';
+import { detail, notLately, openRow, rowWords, TILE_NAMES, type Detail, type Line, type Row, type Tile } from './health.ts';
+import { Phrases } from './Phrases.tsx';
 import { MarkSwitch } from './MarkSwitch.tsx';
 import { LightsOut } from './calibrate/LightsOut.tsx';
 import { StateKey, StateMark } from './Marks.tsx';
 import { useHealth } from './useHealth.ts';
 import styles from './Health.module.css';
 import text from '../styles/type.module.css';
+import read from './Read.module.css';
 import { cx } from '../styles/cx.ts';
+import { count } from '../words.ts';
 import { vars } from '../styles/vars.ts';
 
 /** wiringFor is the Wiring view on a controller or a strip. */
@@ -82,7 +85,8 @@ export function Lines({ lines, stripLinks, moreTo }: { lines: readonly Line[]; s
           <dd className={styles.stripList}>
             {l.list.map((g, gi) => (
               <div key={g.name ?? gi} className={styles.stripGroup}>
-                {g.name && <span className={cx(text.cap, styles.groupName)}>{g.name}</span>}
+                {/* A place's heading says how many of its strips are in the list (FX5a, WR27). */}
+                {g.name && <span className={cx(text.cap, styles.groupName)}>{g.name} · {g.items.length === 1 ? '1 strip' : `${count(g.items.length)} strips`}</span>}
                 <ul className={styles.stripRows}>
                   {g.items.map((it) => (
                     <li key={it.i}>{stripLinks ? <Link to={stripLinks(it.i)} className={cx(text.m, styles.stripLink)}>{it.name}</Link> : <span className={text.m}>{it.name}</span>}</li>
@@ -96,7 +100,7 @@ export function Lines({ lines, stripLinks, moreTo }: { lines: readonly Line[]; s
         // Help text (WS25): under the line it explains, ordinary weight, left-aligned; its label is for assistive technology.
         <div key={l.label} className={cx(styles.line, styles.helpLine)} data-help>
           <dt className={styles.helpLabel}>{l.label}</dt>
-          <dd className={cx(text.m, styles.help)}>{l.value}</dd>
+          <dd className={cx(text.m, read.read, styles.help)}>{l.value}</dd>
         </div>
       ) : (
         <div key={l.label} className={cx(styles.line, l.bar && styles.withBar)}>
@@ -122,18 +126,20 @@ function RowView({ row, open, onToggle, site }: { row: Row; open: boolean; onTog
   // A strip's name opens its card in the Wiring view; "and N more" opens the view on the controller.
   const stripLinks = stripIds.length > 0 ? (i: number) => wiringFor({ strip: stripIds[i] ?? '' }) : undefined;
   const id = `row-${row.id}`;
+  // One short value on the right; the value's other parts join the line, each part kept whole (FX5a, WR15).
+  const words = rowWords(row.line, row.value?.text ?? null);
   return (
     <li className={cx(styles.row, open && styles.open)} data-row={row.id} data-open={open || undefined}>
       <Button className={cx(styles.rowHead)} aria-expanded={open} aria-controls={id} onPress={onToggle}>
         {row.state ? <StateMark state={row.state} /> : <span className={styles.noMark} />}
         <span className={styles.rowWords}>
           <span className={cx(text.h, styles.rowName)}>{row.name}</span>
-          <span className={cx(text.b, styles.rowLine, row.state === 'not_answering' && styles.warn)}>{row.line}</span>
+          <span className={cx(text.b, styles.rowLine, row.state === 'not_answering' && styles.warn)}><Phrases parts={words.line} /></span>
         </span>
         {row.value && (
           <span className={cx(text.b, styles.rowValue)}>
             {row.value.held && <Icon name="bolt" size={18} className={styles.bolt} />}
-            {row.value.text}
+            {words.value}
           </span>
         )}
         <Icon name={open ? 'up' : 'down'} size={18} className={styles.chevron} />
@@ -181,7 +187,7 @@ export function DetailList({ d, site, row }: { d: Detail; site: Site | null; row
             ) : (
               <p className={cx(text.b, styles.lastText)}>{d.last.text}</p>
             )}
-            {d.last.help && <p className={cx(text.m, styles.help, styles.lastHelp)} data-help>{d.last.help}</p>}
+            {d.last.help && <p className={cx(text.m, read.read, styles.help, styles.lastHelp)} data-help>{d.last.help}</p>}
           </li>
         )}
       </ul>

@@ -43,7 +43,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseColor } from '../styles/color.ts';
-import { behind, merge, planView, poseFor, thinning, type Pose, type SiteCamera, type Vec } from './camera.ts';
+import { behind, boxAround, clipFor, corners, DEFAULT_FOV, fitPoints, homeAlong, POLAR_MAX, POLAR_MIN, merge, planView, poseFor, thinning, turned, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
 import { applyFrame, inkColors, inkOf, litStrips, type Ink, type Range } from './frame.ts';
 import { bounds, nextDead, NO_STRIP, placed, spacing, stripIndex, type Box, type Geometry } from './geometry.ts';
 import { nearest } from './pick.ts';
@@ -201,6 +201,19 @@ export interface House {
   setLightInk(rgb: Uint8Array | null): void;
   /** setSide starts the view from the site's camera (front) or from the other side of the house (back), and resets to it (W2a). */
   setSide(side: 'front' | 'back'): void;
+  /**
+   * setHome gives the picture a screen's own view (HS2): a box of the site to frame, or 'lights' to frame the lights'
+   * own extent, centered; on either side (setSide), from the site's camera's direction. It is where the picture starts
+   * and what Reset view and a resize while unmoved return to, and it is not "moved". Given while the view is unmoved,
+   * the picture goes there at once; moved, it stays, and Reset view goes there. null: the site's own view, as before.
+   */
+  setHome(home: Home | null): void;
+  /**
+   * The start view as fitted (HS2): the home it was fitted for (as JSON; '' for none), its revision (one more each time
+   * it is fitted: a home given, Reset view, a resize while unmoved), the revision the newest render drew, and the
+   * canvas size it was fitted at. A read waits for the view it asked for to be fitted and drawn.
+   */
+  view(): { home: string; rev: number; drawn: number; size: [number, number] };
   setChosen(place: string | null): void;
   setHighlight(place: string | null): void;
   /** Choose exact lights rather than a place (the light path outlines the strips in question); null clears. */
@@ -292,6 +305,13 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let camera: PerspectiveCamera | OrthographicCamera = new PerspectiveCamera(35, 1, 0.1, 2000);
   camera.up.set(0, 0, 1);
   let controls: OrbitControls<PerspectiveCamera | OrthographicCamera> = new OrbitControls(camera, canvas);
+  // The controls write `cursor: auto` on the canvas; the page's stylesheets say its cursor (the studio's pointer over a
+  // strip a click chooses, FX2b SB30).
+  const dropCursor = () => {
+    const st: Partial<CSSStyleDeclaration> = canvas.style ?? {};
+    if (typeof st.removeProperty === 'function') st.removeProperty('cursor');
+  };
+  dropCursor();
 
   // State.
   let geo: Geometry | null = null;
@@ -314,6 +334,15 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let looks: StripLook[] = [];
   let key: KeyEntry[] = [];
   let startPose: Pose | null = null;
+  // A screen's own view (setHome), or null for the site's own (startView as it always was).
+  let home: Home | null = null;
+  // The start view's revision: one more each time it is fitted (a home given, Reset view, a resize while unmoved), and
+  // the revision the newest render drew (HS2 review, M2: a read waits for the view it asked for to be drawn).
+  let viewRev = 0;
+  let viewDrawn = -1;
+  let viewSize: [number, number] = [0, 0];
+  // The drawing buffer's size and pixel ratio as last applied (applySize).
+  let buffer: [number, number, number] | null = null;
   let moved = false;
   let disposed = false;
   let lost = false;
@@ -489,6 +518,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     for (const t of [ticks, ticksBehind]) (t.material as ShaderMaterial).uniforms.uSize!.value = 16 * pr;
     renderer.render(scene, camera);
     stats.renders++;
+    viewDrawn = viewRev;
     stats.framesDrawn = stats.framesApplied;
     stats.drawCalls = renderer.info.render.calls;
     stats.drawCallsTotal += stats.drawCalls;
@@ -774,14 +804,15 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   function makeControls() {
     controls.dispose();
     controls = new OrbitControls(camera, canvas);
+    dropCursor();
     controls.enableDamping = false;
     controls.screenSpacePanning = true;
     controls.zoomToCursor = true;
     if (flat) {
       controls.enableRotate = false;
     } else {
-      controls.minPolarAngle = 0.05;
-      controls.maxPolarAngle = Math.PI * 0.49;
+      controls.minPolarAngle = POLAR_MIN;
+      controls.maxPolarAngle = POLAR_MAX;
     }
     controls.addEventListener('change', onControls);
   }
@@ -809,8 +840,10 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     cam.position.set(...p.from);
     controls.target.set(...p.to);
     const d = cam.position.distanceTo(controls.target);
-    cam.near = Math.max(0.05, d / 500);
-    cam.far = d * 20;
+    // The pose's own planes where it gives them (a home's, from its points' depths), else as always (clipFor).
+    const clip = clipFor(p);
+    cam.near = clip.near;
+    cam.far = clip.far;
     controls.minDistance = d / 12;
     controls.maxDistance = d * 4;
     cam.updateProjectionMatrix();
@@ -819,18 +852,19 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     placing = false;
   }
 
-  function fitPlan() {
-    if (!box) return;
+  function fitPlan(to: Box | null = box) {
+    if (!to) return;
     const cam = camera as OrthographicCamera;
-    const v = planView(box, aspect());
+    const v = planView(to, aspect());
     const a = aspect();
     cam.left = (-v.height * a) / 2;
     cam.right = (v.height * a) / 2;
     cam.top = v.height / 2;
     cam.bottom = -v.height / 2;
     cam.zoom = 1;
-    cam.position.set(v.x, v.y, box[5] + 100);
-    controls.target.set(v.x, v.y, box[5]);
+    const top = (box ?? to)[5];
+    cam.position.set(v.x, v.y, top + 100);
+    controls.target.set(v.x, v.y, top);
     cam.near = 1;
     cam.far = 400;
     controls.minZoom = 0.5;
@@ -841,8 +875,64 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     placing = false;
   }
 
+  /** homePoints is what a home frames: its box's corners, or every placed light. */
+  function homePoints(h: Home): Vec[] {
+    if (h !== 'lights') return corners(h);
+    const g = geo;
+    const out: Vec[] = [];
+    if (!g) return out;
+    for (let i = 0; i < g.count; i++) if (placed(g, i)) out.push([g.positions[i * 3]!, g.positions[i * 3 + 1]!, g.positions[i * 3 + 2]!]);
+    return out;
+  }
+
+  /**
+   * applySize brings the drawing buffer and the camera to the canvas's size now; false when it has none. A fit is made
+   * for the size it applies (HS2 review 2, M2: a home given between a size change and the ResizeObserver's call was
+   * fitted for one size and drawn at another), so startView applies it first, as resize does.
+   */
+  function applySize(): boolean {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (w === 0 || h === 0) return false;
+    // The buffer only when its size or pixel ratio differs from what was last applied: setting it clears what is drawn.
+    const pr = pixelRatio();
+    if (!buffer || buffer[0] !== w || buffer[1] !== h || buffer[2] !== pr) {
+      renderer.setPixelRatio(pr);
+      renderer.setSize(w, h, false);
+      buffer = [w, h, pr];
+    }
+    if (camera instanceof PerspectiveCamera) {
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    } else if (box) {
+      const a = w / h;
+      const half = (camera.top - camera.bottom) / 2;
+      camera.left = -half * a;
+      camera.right = half * a;
+      camera.updateProjectionMatrix();
+    }
+    viewSize = [w, h];
+    return true;
+  }
+
   function startView() {
     if (!box) return;
+    viewRev++;
+    applySize();
+    if (home !== null) {
+      // A screen's own view (HS2): its box or the lights, from the site camera's direction, on the side shown.
+      const pts = homePoints(home);
+      if (pts.length) {
+        if (flat) fitPlan(boxAround(pts));
+        else {
+          const cam = site?.cameras[0] ?? null;
+          const along = homeAlong(cam);
+          startPose = fitPoints(pts, side === 'back' ? turned(along) : along, cam && cam.fov > 0 ? cam.fov : DEFAULT_FOV, aspect());
+          applyPose(startPose);
+        }
+        return;
+      }
+    }
     if (flat) fitPlan();
     else {
       const front = poseFor(site?.cameras[0] ?? null, box, aspect());
@@ -1160,6 +1250,14 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       side = next;
       api.resetView();
     },
+    view() {
+      return { home: home === null ? '' : JSON.stringify(home), rev: viewRev, drawn: viewDrawn, size: viewSize };
+    },
+    setHome(next) {
+      if (JSON.stringify(next) === JSON.stringify(home)) return;
+      home = next;
+      if (!moved) api.resetView();
+    },
     setInk(next) {
       inks = next;
       if (mode !== 'view') return;
@@ -1203,21 +1301,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       invalidate();
     },
     resize() {
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
-      if (w === 0 || h === 0) return;
-      renderer.setPixelRatio(pixelRatio());
-      renderer.setSize(w, h, false);
-      if (camera instanceof PerspectiveCamera) {
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-      } else if (box) {
-        const a = w / h;
-        const half = (camera.top - camera.bottom) / 2;
-        camera.left = -half * a;
-        camera.right = half * a;
-        camera.updateProjectionMatrix();
-      }
+      if (!applySize()) return;
       // Until the view is moved, it stays fitted to the screen.
       if (!moved && box) startView();
       projected = null;

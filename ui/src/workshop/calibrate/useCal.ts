@@ -11,6 +11,7 @@ import { useWorkshopTopic } from '../../api/useTopic.ts';
 import { serverNow } from '../../api/serverClock.ts';
 import type { Session } from './cal.ts';
 import { shown, useBack, useWaiting } from './readback.ts';
+import { useSeenLit } from './visit.ts';
 
 /**
  * useCal is the session to show (the topic's, or a read of the server's while it is newer: readback.ts, FX3b review
@@ -20,7 +21,9 @@ export function useCal(): { s: Session | null; practice: boolean; waiting: boole
   const t = useWorkshopTopic('calibration');
   const b = useBack();
   const waiting = useWaiting();
-  return { s: shown(t?.session ?? null, b), practice: t?.practice ?? false, waiting };
+  const s = shown(t?.session ?? null, b);
+  useSeenLit(!!s?.lighting); // this arrival saw the house lit (visit.ts; FX5b, WR3)
+  return { s, practice: t?.practice ?? false, waiting };
 }
 
 /** useNow is the server's clock, read once a second while `on` (the last minute's countdown); a picture of time only, it sends nothing. */

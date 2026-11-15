@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from '../api/types.gen.ts';
-import { keyWords, NOT_LATELY, STRIP_LIST_PLAIN, stripList, setupLine, slowWords, overWords, SLOW_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
+import { keyWords, LEAVES, NOT_LATELY, rowWords, STRIP_LIST_PLAIN, stripList, setupLine, slowWords, overWords, SLOW_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
 
 const NOW = Date.parse('2026-11-14T21:41:00Z');
 const at = (minAgo: number) => new Date(NOW - minAgo * 60000).toISOString();
@@ -275,4 +275,38 @@ test('FX3a review 2, M4: not measured lately, in words on the line, the tile and
   assert.equal(keyWords('idle', true), 'Answering, idle, or what it is sent hasn’t been measured lately');
   assert.equal(keyWords('idle', false), 'Answering, idle');
   assert.equal(controllersTile({ ...HEALTH, controllers: [dark] }).line, '1 idle', 'none unknown: as before');
+});
+
+// FX5a, WR15: a narrow row's words, placed: one short value on the right, the value's other parts on the line.
+test('FX5a, WR15: one short value on the right, the rest of it on the line, the words kept', () => {
+  assert.deepEqual(rowWords('Answering, nothing lit', '20 a second · no slow sends'), { line: ['Answering, nothing lit', 'no slow sends'], value: '20 a second' });
+  assert.deepEqual(rowWords('Lighting 4 strips · rebooted', '3.0 of 4.5 A'), { line: ['Lighting 4 strips', 'rebooted'], value: '3.0 of 4.5 A' });
+  assert.deepEqual(rowWords('Powered off', null), { line: ['Powered off'], value: null });
+});
+
+// FX5a, WR27: the list "Still to set up" opens says what brings a strip out of it, above the list.
+test('FX5a, WR27: a condition\'s list says what brings a strip out of it; a working strip\'s has no such line', () => {
+  const h = { ...HEALTH, strips: [{ condition: 'not_wired' as const, strips: [4, 5], lights: 200 }, { condition: 'working' as const, strips: [0], lights: 900 }] };
+  const d = detail('strips', h, SITE, NOW);
+  const nw = d.rows.find((r) => r.id === 'not_wired')!;
+  assert.deepEqual(nw.lines.map((l) => [l.label, !!l.help]), [['What brings a strip out', true], ['Its strips', false]]);
+  assert.equal(nw.lines[0]!.value, LEAVES.not_wired);
+  // Review 1, M3: what takes a strip out is its condition marked working where it is recorded, and the three lines say
+  // it alike; a controller, an output or its corners are named as jobs of their own, never as what takes it out.
+  for (const c of ['not_wired', 'repair', 'replace'] as const) assert.match(LEAVES[c]!, /^A strip leaves this list once it is [a-z]+ and marked working in the scene model, the site’s \.glb that layout\.yaml names, where each strip’s condition is its run’s status\. That file is changed outside the Workshop, and Glowstack reads it again when it is reloaded\./);
+  assert.ok(!/leaves this list once[^.]*(controller|output|Calibrate)/.test(LEAVES.not_wired!), 'a controller, an output or Calibrate never take it out');
+  assert.deepEqual(d.rows.find((r) => r.id === 'working')!.lines.map((l) => l.label), ['Its strips']);
+});
+
+// FX5a review 1, M3: a strip that has a controller and an output and is still recorded not wired is in the list, and the
+// line over it does not promise that a controller or an output takes it out.
+test('FX5a review 1, M3: a strip with a controller and an output, still not wired, is in the list under the true line', () => {
+  // A strip on a controller with outputs, its condition recorded as not wired: Health lists it there.
+  const fed = { strips: [{ ...SITE.strips![0]!, id: 'gate-arch', name: 'Gate arch', condition: 'not_wired', controller: 0, first: 0, last: 299, ladder: [] }],
+    controllers: [{ id: 'gate', name: 'Gate', first: 0, outputs: [{ output: 1, start: 0, count: 150 }, { output: 2, start: 150, count: 150 }], strips: [0] }] } as unknown as Site;
+  const h = { ...HEALTH, strips: [{ condition: 'not_wired' as const, strips: [0], lights: 300 }] };
+  const row = detail('strips', h, fed, NOW).rows.find((r) => r.id === 'not_wired')!;
+  assert.deepEqual(row.lines.find((l) => l.list)!.list!.flatMap((g) => g.items.map((i) => i.name)), ['Gate arch']);
+  assert.equal(row.lines[0]!.value, LEAVES.not_wired);
+  assert.ok(!/leaves this list once[^.]*(controller|output)/.test(String(row.lines[0]!.value)), 'the line does not promise a controller or an output takes it out');
 });

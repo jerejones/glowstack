@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { HouseLook, Site, TryOn, TryOnLook } from '../api/types.gen.ts';
-import { cellsOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, placeFor, seenThrough, sheerOf } from './stack.ts';
+import { cellForm, cellsOf, mostOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, placeFor, seenThrough, sheerOf } from './stack.ts';
 
 // A small fictional site: two zones (shed, porch), five strips, one place
 // (gate) across both zones, one strip in no zone, and one strip not wired.
@@ -83,7 +83,7 @@ test('rows: newest on top, covered by a newer look, hatched where not wired, a g
   assert.equal(m.rows[3]?.place, 'Everything');
   // The result: the top look that is not see-through, hatched where not wired.
   assert.deepEqual(m.result.map((r) => [r.mark, r.row]), [['lit', 'top'], ['hatched', 'all'], ['lit', 'split'], ['lit', 'split'], ['lit', 'all'], ['lit', 'all']]);
-  assert.deepEqual(m.key, ['covered', 'notWired', 'gap']);
+  assert.deepEqual(m.key, ['covered', 'level', 'notWired', 'gap'], 'a look below full is on the screen: its mark is named (SB28)');
 });
 
 test('a try-on: its new look on top under its own heading, an edit in place, and After you put it on', () => {
@@ -102,7 +102,7 @@ test('a try-on: its new look on top under its own heading, an edit in place, and
   assert.deepEqual(m.rows[0]?.cells.map((c) => c.mark), ['lit', 'ghost', 'lit', 'lit', 'lit', 'lit'], 'the look tried on is drawn faintly where not wired');
   assert.deepEqual(m.result.map((r) => r.mark), ['lit', 'ghost', 'lit', 'lit', 'lit', 'lit']);
   assert.ok(m.result.every((r) => r.row === 'n1'));
-  assert.deepEqual(m.key, ['covered', 'tryingOn']);
+  assert.deepEqual(m.key, ['covered', 'level', 'tryingOn']);
 });
 
 test('review 1, M3: a try-on is see-through as the server reads it, never as the look on the house it changes', () => {
@@ -246,4 +246,58 @@ test('a look with no saved picture is drawn in its own color (S46)', async () =>
   assert.equal(ownColor({ look: '', values: { color: '#ffffff' } }), '#ffffff');
   assert.equal(ownColor({ look: 'harvest', values: { color: '#ffffff' } }), null);
   assert.equal(ownColor({ look: '', values: { colors: ['#ff0000'] } }), null);
+});
+
+test('FX2b, SB28: a covered cell and a dimmed one are told by their form: covered is faded and dotted, below full has a bar as long as its level', () => {
+  const rows: [Parameters<typeof cellForm>[0], number, ReturnType<typeof cellForm>][] = [
+    ['lit', 100, { faded: false, dotted: false, level: null }],
+    ['lit', 50, { faded: false, dotted: false, level: 0.5 }],
+    ['covered', 100, { faded: true, dotted: true, level: null }],
+    ['covered', 40, { faded: true, dotted: true, level: 0.4 }],
+    ['ghost', 30, { faded: false, dotted: false, level: 0.3 }],
+    ['hatched', 50, { faded: false, dotted: false, level: null }],
+    ['gap', 50, { faded: false, dotted: false, level: null }],
+    ['empty', 50, { faded: false, dotted: false, level: null }],
+    ['lit', 0, { faded: false, dotted: false, level: 0 }],
+  ];
+  for (const [mark, pct, want] of rows) assert.deepEqual(cellForm(mark, pct), want, `${mark} at ${pct}%`);
+});
+
+test('FX2b, SB23 (review 1, M5): a look said to show on most of the house only where it is known to show there', () => {
+  const rows = [{ key: 'b', name: 'Newer', showing: 'all' }, { key: 'a', name: 'Older', showing: 'part' }];
+  const lit = (row: string, dark = false) => ({ row, mark: 'lit' as const, dark });
+  assert.equal(mostOf(rows, [lit('a'), lit('a'), lit('b')]), 'Older', 'more than half, lit, known to show');
+  assert.equal(mostOf(rows, [lit('a'), lit('b'), { row: null, mark: 'empty' as const }]), null, 'a tie: none');
+  assert.equal(mostOf(rows, [lit('a'), lit('a'), lit('b'), lit('b'), { row: 'a', mark: 'hatched' as const }]), null, 'the largest under half: none');
+  assert.equal(mostOf(rows, [{ row: 'a', mark: 'hatched' as const }, { row: 'a', mark: 'hatched' as const }, lit('b')]), null, 'not wired yet does not show');
+  assert.equal(mostOf(rows, [lit('a', true), lit('a', true), lit('b')]), null, 'a dimmer at 0%: dark, not shown');
+  assert.equal(mostOf([{ key: 'a', name: 'Older', showing: 'unknown' }], [lit('a'), lit('a')]), null, 'not known: nothing claimed');
+  assert.equal(mostOf(rows, []), null, 'nothing on');
+});
+
+// FX2b, SB10: a name that would fit at the header's height is read whole: a one-word name is broken with a hyphen into
+// the lines above it, and a short two-word name keeps its first word, before anything is cut.
+test('a place name is broken with a hyphen before it is cut (SB10)', async () => {
+  const { cutName, SHY } = await import('./stack.ts');
+  // A column `w` letters wide and three lines high: words wrap at spaces, and at a soft hyphen (which draws a "-").
+  const lines = (w: number, n = 3) => (t: string) => {
+    const pieces = t.split(' ').flatMap((word) => {
+      const parts = word.split(SHY);
+      return parts.map((p, i) => (i < parts.length - 1 ? `${p}-` : p));
+    });
+    let count = 1;
+    let at = 0;
+    for (const p of pieces) {
+      if (p.length > w) return false;
+      if (at === 0) at = p.length;
+      else if (at + 1 + p.length <= w) at += 1 + p.length;
+      else [count, at] = [count + 1, p.length];
+    }
+    return count <= n;
+  };
+  assert.equal(cutName('Windmill', lines(6)), `Wind${SHY}mill`, 'one word: whole, on two lines');
+  assert.equal(cutName('Timber pergola', lines(6)), `Timber per${SHY}gola`, 'a short two-word name keeps its first word');
+  assert.equal(cutName('Shed eave', lines(6)), 'Shed eave', 'whole when it fits');
+  assert.equal(cutName('Greenhouse path', lines(6)), `Green${SHY}house path`, 'whole on three lines');
+  assert.equal(cutName('Far west fence sections past the cart gate', lines(8)), 'Far west fence se… gate', 'a name too long for three lines is still cut, its last word whole');
 });
