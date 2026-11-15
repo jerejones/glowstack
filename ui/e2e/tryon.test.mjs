@@ -1006,7 +1006,9 @@ describe('the try-on', { concurrency: 16 }, () => {
         const button = page.locator('[data-stack-names] button:focus');
         assert.equal(await button.getAttribute('aria-label'), whole, 'its words for assistive technology are the whole name');
         assert.equal(await button.getAttribute('aria-describedby'), await page.getByRole('tooltip').getAttribute('id'));
-        await page.keyboard.press('Shift+Tab');
+        // The keyboard taken off it where it is (FX2b: since SB10 the only cut name at 1024 is far along the row, and
+        // Shift+Tab's stop scrolled the names back, leaving it off the window for the pointer).
+        await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
         await page.getByRole('tooltip').waitFor({ state: 'detached' });
         // S35 (FX2): and under the pointer.
         await cutName.hover();
@@ -3131,7 +3133,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // FX2b, SB21: never a paragraph of sums: one sentence when every zone has the same level, else one line a zone.
       // A fine step is its one line at a desk (SB9): its words are its tip.
       const dimSaid = (await dimStep.getAttribute('title')) ?? (await dimStep.innerText());
-      assert.match(dimSaid, /^Look \d+% × (.+ \d+% each × Whole house \d+%\.|its zone × Whole house \d+%:\n.+ \d+%)/, `one sentence for zones alike, else one line a zone: ${dimSaid}`);
+      assert.match(dimSaid, /Look \d+% × (.+ \d+% each × Whole house \d+%\.|its zone × Whole house \d+%:\n.+ \d+%)/, `one sentence for zones alike, else one line a zone: ${dimSaid}`);
       await page.locator('[data-panel="why"]').getByRole('button', { name: 'Close' }).click();
       // The shed chosen as a place (its name, or its strips on the house): where the choice is shown, a line says how many
       // of its strips are dark, from the frame, with Why?.

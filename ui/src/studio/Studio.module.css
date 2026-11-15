@@ -78,7 +78,7 @@
  * looks may move the band. Until the stack has said, half. */
 .studio:is([data-side='settings'], [data-side='both']) .upper {
   flex: 0 0 auto;
-  --stack-h: max(min(var(--stack-content, 40%), 40%), var(--stack-row, 0px));
+  --stack-h: max(min(var(--stack-content, 40%), 40%), var(--stack-row, 0px), var(--stack-least));
   height: max(280px, calc(100% - var(--stack-h)));
   min-height: max(280px, calc(100% - var(--stack-h)));
 }

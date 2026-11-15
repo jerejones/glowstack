@@ -474,6 +474,16 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         )}
         {body ?? (
           <>
+            {/* Where it is aimed, a press away from the first view (FX2b, SB8): its Travels comes into view and takes
+                the keyboard; the look's own settings stay first below (S20). The first line under the sentence, before any line about it, so it
+                is in the first view however short the window is. */}
+            {perMeter !== null && (
+              <div className={styles.toTravels} data-travels-row>
+                <Button tone="quiet" size="sm" icon="travel-sweep" trail="right" onPress={toTravels}>
+                  {WORDS.toTravels}
+                </Button>
+              </div>
+            )}
             {cannot && <p className={cx(text.m, styles.line, styles.cannot)}>{cannot}</p>}
             {/* Someone else changed it after this screen did: Keep theirs or Put mine back (D3c). */}
             {onHouse && (
@@ -487,15 +497,6 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 <Notice tone="warn" icon="dimmer">
                   {ROOT.notShowing(amber)} {whyLink}
                 </Notice>
-              </div>
-            )}
-            {/* Where it is aimed, a press away from the first view (FX2b, SB8): its Travels comes into view and takes
-                the keyboard; the look's own settings stay first below (S20). */}
-            {perMeter !== null && (
-              <div className={styles.toTravels} data-travels-row>
-                <Button tone="quiet" size="sm" icon="travel-sweep" trail="right" onPress={toTravels}>
-                  {WORDS.toTravels}
-                </Button>
               </div>
             )}
             <div className={styles.group}>
