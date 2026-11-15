@@ -315,7 +315,11 @@ export async function fakesUp(fake, said, { deadline = 30_000 } = {}) {
  * system's way in; the Schedule's last row reads what it did), which wled()
  * gives by zone; without, they are off. The site's own timed looks are
  * switched off in the copy unless liveSchedule is set: they start by the
- * wall clock. It resolves to { url, stop, stopFakes, checkControllers, … }.
+ * wall clock. With clock (an instant, and fakes), the server's one clock
+ * starts there and runs, and setClock(at) moves it: whatever reads the app's
+ * time (the schedule, Calibrate, the pong's wall a page reads the server's
+ * time from) reads it. It resolves to { url, stop, stopFakes,
+ * checkControllers, setClock, … }.
  */
 export async function startGlowstack(site = SITE, opts = {}) {
   // fps: the engine's frame rate. A test's server draws one frame a second
@@ -324,7 +328,10 @@ export async function startGlowstack(site = SITE, opts = {}) {
   // every page drawing the house from that stream.
   // stopped: controllers whose fakes are never started (the Workshop's job O1: a controller that does not
   // answer from Glowstack's first check, so no test waits for the minute between checks).
-  const { bin, fakes = false, fps = TEST_FPS, stopped = [], wled = false } = opts;
+  const { bin, fakes = false, fps = TEST_FPS, stopped = [], wled = false, clock = null } = opts;
+  // clock: the server's one clock starts at this instant (an ISO string) and runs, and setClock moves it (--clock-at,
+  // which Glowstack honours only with --loopback, so only with fakes; FX5c review 1, M1).
+  if (clock && !fakes) throw new Error('startGlowstack: a clock needs fakes (Glowstack takes --clock-at only with --loopback)');
   const tmp = mkdtempSync(join(tmpdir(), 'glowstack-e2e-'));
   // opts.data reuses a data folder (a restart: it is kept by kill); opts.addr
   // listens there (the same port again) instead of on a free one.
@@ -383,7 +390,8 @@ export async function startGlowstack(site = SITE, opts = {}) {
   child = spawn(bin ?? binary(), [
     '--config', join(site, 'config'), '--data', data,
     '--http', opts.addr ?? '127.0.0.1:0', ...out, '--wled-bind', wled ? '127.0.0.1:0' : 'off', '--fps', String(fps),
-  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+    ...(clock ? ['--clock-at', new Date(clock).toISOString().replace(/\.\d{3}Z$/, 'Z')] : []),
+  ], { stdio: [clock ? 'pipe' : 'ignore', 'ignore', 'pipe'] });
   // Never outlive the test run, even when it is killed mid-way.
   const proc = child;
   orphan = () => proc.kill('SIGKILL');
@@ -479,7 +487,16 @@ export async function startGlowstack(site = SITE, opts = {}) {
     return logged(child.stderr, () => log, 'sampling stopped or started', seen);
   };
   serverLogs.set(new URL(url).origin, () => log);
-  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices, stopFakes, checkControllers, toggleSampling };
+  // setClock moves the server's clock (started with clock) to an instant and resolves once Glowstack says it has: its
+  // pending timers (the schedule's, Calibrate's) are armed again for the new time, and the schedule's topic is sent
+  // again. A page reads the server's time from its next pong. The wait is the caller's to bound (within).
+  const setClock = (at) => {
+    if (!clock) throw new Error('setClock: started without a clock');
+    const seen = count(() => log, 'msg="clock set"');
+    child.stdin.write(`clock ${new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z')}\n`);
+    return logged(child.stderr, () => log, 'msg="clock set"', seen);
+  };
+  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices, stopFakes, checkControllers, toggleSampling, setClock };
 }
 
 /**

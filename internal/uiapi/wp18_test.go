@@ -75,44 +75,73 @@ func TestATimedLookMadeOnTheSchedulePageFires(t *testing.T) {
 // FX5c, WR21: a timed look saved inside its own hours names that run as
 // inside, so the page can say why it is not on: the start before it was
 // saved is not made up, the night has no run for it, and it first runs at
-// the next start. Saved before its start, or once its hours are over, it
-// has none. (Plant: insideRun returning false fails at "inside".)
+// the next start. Saved at its start, before it, at its end or after its
+// hours, it has none. On a clock the test sets (review 1, M1): an ordinary
+// evening, across midnight, read after noon, and both clock changes in the
+// site's zone (Europe/Amsterdam, 2026-03-29 and 2026-10-25). (Plant:
+// insideRun returning false fails at "inside".)
 func TestATimedLookSavedInsideItsHoursSaysSo(t *testing.T) {
 	z := siteZone(t)
-	at := func(day, hh, mm int) time.Time { return time.Date(2026, 11, day, hh, mm, 0, 0, z) }
+	at := func(month time.Month, day, hh, mm int) time.Time { return time.Date(2026, month, day, hh, mm, 0, 0, z) }
+	utc := func(month time.Month, day, hh, mm int) time.Time {
+		return time.Date(2026, month, day, hh, mm, 0, 0, time.UTC)
+	}
 	raw, err := os.ReadFile("testdata/schedule-page-save.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var args map[string]any
-	if err := json.Unmarshal(raw, &args); err != nil {
-		t.Fatal(err)
-	}
 	for _, c := range []struct {
 		name         string
-		saved, after time.Time
-		inside       bool
+		start        string         // its start, "HH:MM"
+		end          map[string]any // its end
+		saved, after time.Time      // when it was saved, and when it is read
+		// The run whose hours hold the moment read, and the next start; a zero
+		// from for none.
+		from, to, next time.Time
 	}{
-		{"inside its hours", at(11, 18, 30), at(11, 18, 45), true},
-		{"before its start", at(11, 17, 30), at(11, 17, 45), false},
-		{"after its hours", at(11, 18, 30), at(11, 19, 0), false},
+		{"inside its hours", "18:00", map[string]any{"for": "1 h"}, at(11, 11, 18, 30), at(11, 11, 18, 45), at(11, 11, 18, 0), at(11, 11, 19, 0), at(11, 12, 18, 0)},
+		// Saved at its start: that run runs (it is on), so the next is the day after.
+		{"saved at its start", "18:00", map[string]any{"for": "1 h"}, at(11, 11, 18, 0), at(11, 11, 18, 15), time.Time{}, time.Time{}, at(11, 12, 18, 0)},
+		{"before its start", "18:00", map[string]any{"for": "1 h"}, at(11, 11, 17, 30), at(11, 11, 17, 45), time.Time{}, time.Time{}, at(11, 11, 18, 0)},
+		{"read at its end", "18:00", map[string]any{"for": "1 h"}, at(11, 11, 18, 30), at(11, 11, 19, 0), time.Time{}, time.Time{}, at(11, 12, 18, 0)},
+		{"after its hours", "18:00", map[string]any{"for": "1 h"}, at(11, 11, 18, 30), at(11, 11, 19, 30), time.Time{}, time.Time{}, at(11, 12, 18, 0)},
+		{"across midnight", "23:30", map[string]any{"for": "1 h"}, at(11, 12, 0, 10), at(11, 12, 0, 20), at(11, 11, 23, 30), at(11, 12, 0, 30), at(11, 12, 23, 30)},
+		{"read after noon", "11:00", map[string]any{"at": "13:00"}, at(11, 11, 11, 30), at(11, 11, 12, 15), at(11, 11, 11, 0), at(11, 11, 13, 0), at(11, 12, 11, 0)},
+		// 01:30 CET is 00:30 UTC; two hours on is 02:30 UTC, 04:30 CEST. The
+		// next start, the day after, is 01:30 CEST: 23 hours on.
+		{"the clock goes forward", "01:30", map[string]any{"for": "2 h"}, utc(3, 29, 1, 15), utc(3, 29, 1, 20), utc(3, 29, 0, 30), utc(3, 29, 2, 30), utc(3, 29, 23, 30)},
+		// 01:30 CEST is 23:30 UTC the day before; two hours on is 01:30 UTC,
+		// 02:30 CET; read in the hour said twice. The next, 01:30 CET: 25 hours on.
+		{"the clock goes back", "01:30", map[string]any{"for": "2 h"}, utc(10, 25, 1, 10), utc(10, 25, 1, 15), utc(10, 24, 23, 30), utc(10, 25, 1, 30), utc(10, 26, 0, 30)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := newSchedRig(t, c.saved, docOf(&fictionalSite), rigOptions{})
-			rep := s.screen("Desk").do("schedule.save", "", args).must(t)
-			id := rep.IDs[0]
-			s.tick(c.after)
-			tl := s.timedLook(id)
-			if got := tl.Inside != nil; got != c.inside {
-				t.Fatalf("inside: %v, want %v (%+v)", got, c.inside, tl.Inside)
+			var args map[string]any
+			if err := json.Unmarshal(raw, &args); err != nil {
+				t.Fatal(err)
 			}
-			if c.inside {
-				if !tl.Inside.Start.Equal(at(11, 18, 0)) || !tl.Inside.End.Equal(at(11, 19, 0)) || tl.Next == nil || !tl.Next.Start.Equal(at(12, 18, 0)) {
-					t.Fatalf("inside %+v, next %+v", tl.Inside, tl.Next)
-				}
-				if r := s.runs("2026-11-11")[id]; len(r) != 0 {
-					t.Fatalf("a run on the night it was saved inside: %+v", r)
-				}
+			d := args["draft"].(map[string]any)
+			d["start"], d["end"] = map[string]any{"at": c.start}, c.end
+			s := newSchedRig(t, c.saved, docOf(&fictionalSite), rigOptions{})
+			id := s.screen("Desk").do("schedule.save", "", args).must(t).IDs[0]
+			if c.after.After(c.saved) {
+				s.tick(c.after)
+			}
+			tl := s.timedLook(id)
+			if got, want := tl.Inside != nil, !c.from.IsZero(); got != want {
+				t.Fatalf("inside: %v, want %v (%+v)", got, want, tl.Inside)
+			}
+			if tl.Next == nil || !tl.Next.Start.Equal(c.next) {
+				t.Fatalf("next %+v, want a start at %v", tl.Next, c.next)
+			}
+			if c.from.IsZero() {
+				return
+			}
+			if !tl.Inside.Start.Equal(c.from) || !tl.Inside.End.Equal(c.to) {
+				t.Fatalf("inside %v to %v, want %v to %v", tl.Inside.Start, tl.Inside.End, c.from, c.to)
+			}
+			// The night that holds its start has no run for it: nothing made up.
+			if r := s.runs(c.from.In(z).Add(-12 * time.Hour).Format("2006-01-02"))[id]; len(r) != 0 {
+				t.Fatalf("a run on the night it was saved inside: %+v", r)
 			}
 		})
 	}

@@ -280,6 +280,12 @@ func (u *ui) startSchedule() {
 	// screens are told once the reload is done.
 	u.app.OnReloadHeld(func(h app.Held) { u.loadSchedule(h, true) })
 	u.app.OnReload(func() { u.hub.mark(topicSchedule) })
+	// A test server's clock moved (clock.Settable, --clock-at with
+	// --loopback only): what each timed look is doing is said again for the
+	// new time. The runner's timer is armed again by the clock itself.
+	if c, ok := u.app.Clock.(interface{ OnSet(func()) }); ok {
+		c.OnSet(func() { u.hub.mark(topicSchedule) })
+	}
 	// Any change to a look a run put on changes that run's status. This
 	// runs on the recording goroutine (the frame loop's, for an expiry): it
 	// waits on mu, memory only.
