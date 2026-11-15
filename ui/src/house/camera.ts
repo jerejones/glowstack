@@ -24,6 +24,18 @@ export interface Pose {
   from: Vec;
   to: Vec;
   fov: number;
+  /** The clipping planes, where the pose says them (a home's, fitPoints): else clipFor's, from the distance to the target. */
+  near?: number | undefined;
+  far?: number | undefined;
+}
+
+/**
+ * clipFor is the perspective eye's clipping planes for a pose, as the renderer applies them: the pose's own, where it
+ * gives them, else from the distance to its target (near a five-hundredth of it, at least 5 cm; far twenty times it).
+ */
+export function clipFor(p: Pose): { near: number; far: number } {
+  const d = Math.hypot(p.from[0] - p.to[0], p.from[1] - p.to[1], p.from[2] - p.to[2]);
+  return { near: p.near ?? Math.max(0.05, d / 500), far: p.far ?? d * 20 };
 }
 
 export const DEFAULT_FOV = 35;
@@ -93,6 +105,136 @@ export function framePose(cam: SiteCamera | null, box: Box, aspect: number): Pos
   const to = vec(cam?.to);
   const along = vec(cam?.direction) ?? (from && to ? ([from[0] - to[0], from[1] - to[1], from[2] - to[2]] as Vec) : null);
   return poseFor({ fov: cam?.fov ?? 0, direction: along && along.some((x) => x !== 0) ? along : undefined }, box, aspect);
+}
+
+/**
+ * A screen's own view of the house (HS2): the picture starts there, is not moved until a person moves it, and Reset
+ * view returns to it. A box of the site (meters, Z up) is framed; 'lights' frames the lights themselves, their extent
+ * as the camera sees it, centered (the site's box takes in the yard, so the house filled about half its picture).
+ */
+export type Home = Box | 'lights';
+
+/** homeAlong is the way from the target to the eye that a home is seen from: the site's camera's, else the default. */
+export function homeAlong(cam: SiteCamera | null): Vec {
+  const from = vec(cam?.from);
+  const to = vec(cam?.to);
+  const along = vec(cam?.direction) ?? (from && to ? sub(from, to) : null);
+  return norm(along && along.some((x) => x !== 0) ? along : DEFAULT_DIRECTION);
+}
+
+/** turned is the same way seen from the other side of the house: half round about the vertical (as behind turns it). */
+export function turned(along: Vec): Vec {
+  return [-along[0], -along[1], along[2]];
+}
+
+/** corners lists a box's eight corners. */
+export function corners(b: Box): Vec[] {
+  return Array.from({ length: 8 }, (_, i): Vec => [b[i & 1 ? 3 : 0], b[i & 2 ? 4 : 1], b[i & 4 ? 5 : 2]]);
+}
+
+/** The polar angles (from straight up) the picture's controls keep a perspective eye within: house.ts's makeControls. */
+export const POLAR_MIN = 0.05;
+export const POLAR_MAX = Math.PI * 0.49;
+
+/**
+ * keptAlong is along as the renderer keeps it: its angle from straight up held within POLAR_MIN and POLAR_MAX, its
+ * heading kept (HS2 review, M1: the controls clamp the eye after a pose is applied, so a fit for a direction outside
+ * those limits came out clipped; the fit is made for the direction that is kept).
+ */
+export function keptAlong(along: Vec): Vec {
+  const a = norm(along);
+  const polar = Math.acos(Math.max(-1, Math.min(1, a[2])));
+  const kept = Math.min(POLAR_MAX, Math.max(POLAR_MIN, polar));
+  if (kept === polar) return a;
+  const h = Math.hypot(a[0], a[1]);
+  const [hx, hy] = h > 1e-9 ? [a[0] / h, a[1] / h] : [0, -1];
+  return [hx * Math.sin(kept), hy * Math.sin(kept), Math.cos(kept)];
+}
+
+/** How near the eye may stand to the nearest point it frames, in meters (as fitDistance's least distance). */
+const NEAREST = 0.5;
+
+/**
+ * fitPoints is a pose looking at points along along (from the target to the eye; as the renderer keeps it, keptAlong),
+ * standing as near as it can with every point on the screen within FILL of it, and the points' extent centered on the
+ * screen (HS2 review, M1: an iterated correction overshot for long, deep, lopsided extents; this is solved directly).
+ *
+ * The eye's axes are fixed by the direction: f the way it looks, r and u the screen's right and up. On each axis, the
+ * nearest eye that keeps every point within that axis's half-angle has the extreme points on both edges: two lines of
+ * the frustum, each through its extreme point, solved for where they meet (the eye's depth along f and its offset on
+ * the axis). The eye stands at the deeper of the two axes' depths (and at least NEAREST before the nearest point), so
+ * that axis is exactly fitted: both its edges touched, centered, FILL of the screen. On the other axis, at that depth,
+ * the offset is the one whose projected extent is centered: its middle falls monotonically as the offset grows, so it
+ * is bisected between the points' least and greatest offsets to a millionth of a millimeter, or 200 halvings at most
+ * (where it stops at the bracket's middle, within that bracket's width of exact). A point, or points at the nearest
+ * distance, cannot fill FILL of the screen: they are centered, as near as allowed.
+ */
+export function fitPoints(points: readonly Vec[], along: Vec, fov: number, aspect: number): Pose {
+  const back = keptAlong(along);
+  const f: Vec = [-back[0], -back[1], -back[2]];
+  const worldUp: Vec = Math.abs(f[2]) > 0.999 ? [0, 1, 0] : [0, 0, 1];
+  const r = norm(cross(f, worldUp));
+  const u = cross(r, f);
+  const ty = Math.tan(((fov * Math.PI) / 180) / 2) * FILL;
+  const tx = ty * aspect;
+  if (!points.length) return { from: [back[0] * 10, back[1] * 10, back[2] * 10], to: [0, 0, 0], fov };
+  const xs = points.map((p) => dot(p, r));
+  const ys = points.map((p) => dot(p, u));
+  const zs = points.map((p) => dot(p, f));
+  // The nearest depth on one axis: the frustum's two edges through that axis's extreme points meet there.
+  const depthFor = (vs: readonly number[], t: number) => {
+    let hi = -Infinity, lo = -Infinity;
+    for (let i = 0; i < vs.length; i++) {
+      hi = Math.max(hi, vs[i]! - t * zs[i]!);
+      lo = Math.max(lo, -vs[i]! - t * zs[i]!);
+    }
+    return -(hi + lo) / (2 * t);
+  };
+  const zNear = Math.min(...zs);
+  const cf = Math.min(depthFor(xs, tx), depthFor(ys, ty), zNear - NEAREST);
+  // The offset on one axis whose projected extent is centered, at depth cf.
+  const centered = (vs: readonly number[]) => {
+    const middle = (c: number) => {
+      let a = Infinity, b = -Infinity;
+      for (let i = 0; i < vs.length; i++) {
+        const x = (vs[i]! - c) / (zs[i]! - cf);
+        if (x < a) a = x;
+        if (x > b) b = x;
+      }
+      return a + b;
+    };
+    let lo = Math.min(...vs), hi = Math.max(...vs);
+    for (let k = 0; k < 200 && hi - lo > 1e-9; k++) {
+      const mid = (lo + hi) / 2;
+      if (middle(mid) > 0) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) / 2;
+  };
+  const cr = centered(xs);
+  const cu = centered(ys);
+  const from: Vec = [r[0] * cr + u[0] * cu + f[0] * cf, r[1] * cr + u[1] * cu + f[1] * cf, r[2] * cr + u[2] * cu + f[2] * cf];
+  // The target on the eye's axis, at the middle of the points' depths (what a person's orbit turns about).
+  const zFar = Math.max(...zs);
+  const toDepth = (zNear + zFar) / 2 - cf;
+  // The clipping planes from the points' own depths (HS2 review 2, M1: a near plane from the distance to the target cut
+  // off near points the fit had framed): near no farther than half the nearest point's depth (and no farther than
+  // clipFor's own), far half as deep again as the farthest point (and no nearer than clipFor's).
+  const plain = clipFor({ from, to: [from[0] + f[0] * toDepth, from[1] + f[1] * toDepth, from[2] + f[2] * toDepth], fov });
+  const near = Math.min(plain.near, (zNear - cf) / 2);
+  const far = Math.max(plain.far, (zFar - cf) * 1.5);
+  return { from, to: [from[0] + f[0] * toDepth, from[1] + f[1] * toDepth, from[2] + f[2] * toDepth], fov, near, far };
+}
+
+/** boxAround is the box around points (lo, hi), or null for none. */
+export function boxAround(points: readonly Vec[]): Box | null {
+  if (!points.length) return null;
+  const b: Box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const p of points) for (let k = 0; k < 3; k++) {
+    b[k] = Math.min(b[k]!, p[k]!);
+    b[k + 3] = Math.max(b[k + 3]!, p[k]!);
+  }
+  return b;
 }
 
 /**

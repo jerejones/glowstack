@@ -60,6 +60,15 @@ const SHAPES = {
   prev: <path d="M18 5.5L8 12l10 6.5zM6 5v14" />,
   next: <path d="M6 5.5L16 12 6 18.5zM18 5v14" />,
   loop: <path d="M17 2.5l3.5 3.5L17 9.5 M3.5 11V9a3 3 0 0 1 3-3h14M7 21.5L3.5 18 7 14.5 M20.5 13v2a3 3 0 0 1-3 3h-14" />,
+  /** A show's timeline (HS2, for FX4b's TB4: the Looks panel's Edit beside a show): two cues on a track, and the playhead. */
+  timeline: (
+    <>
+      <path d="M3 19h18" />
+      <rect x="3.5" y="10.5" width="6.5" height="5" rx="1.25" />
+      <rect x="14" y="10.5" width="6.5" height="5" rx="1.25" />
+      <path d="M12 7.5v14M10 3.5h4v2.5L12 8l-2-2z" />
+    </>
+  ),
   layers: <path d="M12 3l9 4.5-9 4.5-9-4.5z M3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5" />,
   eye: (
     <>
