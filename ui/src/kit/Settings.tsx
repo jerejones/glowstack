@@ -438,12 +438,35 @@ export function Seed({ value, onChange, onCancel, ...gate }: Gated & { value: nu
 
 /** `demo` (/kit only) draws a state on the slider. */
 /** Its setting takes a press's steps and end, a key's step and a typed length applied, each a completed change. */
-export function Length({ label, meters, min, max, perMeter, unit, onUnit, setting, demo, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; setting?: Setting<number> | undefined; demo?: Demo | undefined }) {
+export function Length({ label, meters, min, max, perMeter, unit, onUnit, setting, demo, density, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; setting?: Setting<number> | undefined; demo?: Demo | undefined; /** 'compact' (K-dense): at a desk, the units and "Type it in" on one line. */ density?: 'regular' | 'compact' | undefined }) {
   const { isDisabled, reason, why, report, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const trigger = useReturnFocus(typing);
   const asNumber = (u: Unit) => (u === 'm' ? String(Math.round(meters * 100) / 100) : u === 'ft' ? String(Math.round((meters / 0.3048) * 10) / 10) : String(Math.round(meters * perMeter)));
   const shared = { disabled: reason, reasonElsewhere: true };
+  // The units, or the number being typed in their place; and the button that types one.
+  const units = typing ? (
+    <NumberEditor
+      label={`${label}, in ${UNIT_WORD[unit]}`}
+      initial={asNumber(unit)}
+      decimal={typedDecimal(unit)}
+      disabled={why}
+      lineElsewhere
+      read={(t) => readLength(t, unit, perMeter, min, max)}
+      onApply={report('typed', (m: number) => {
+        setting?.complete(m);
+        setTyping(false);
+      })}
+      onCancel={() => setTyping(false)}
+    />
+  ) : (
+    <Choice label={`${label}, typed in`} equal options={UNITS_SHOWN.map((u) => ({ id: u, label: UNIT_LABEL[u] }))} value={unit} onChange={report('unit', onUnit)} {...shared} />
+  );
+  const typeIt = !typing && (
+    <Button tone="quiet" size="sm" buttonRef={trigger} opens="editor" onPress={() => setTyping(true)} {...shared}>
+      Type it in {UNIT_WORD[unit]}
+    </Button>
+  );
   return (
     // One line under the whole setting says why it is disabled, and describes each part.
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
@@ -454,27 +477,18 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, settin
           <p className={cx(text.m, styles.otherUnits)} aria-hidden="true">
             {others(meters, perMeter, unit)}
           </p>
-          {typing ? (
-            <NumberEditor
-              label={`${label}, in ${UNIT_WORD[unit]}`}
-              initial={asNumber(unit)}
-              decimal={typedDecimal(unit)}
-              disabled={why}
-              lineElsewhere
-              read={(t) => readLength(t, unit, perMeter, min, max)}
-              onApply={report('typed', (m: number) => {
-                setting?.complete(m);
-                setTyping(false);
-              })}
-              onCancel={() => setTyping(false)}
-            />
+          {density === 'compact' ? (
+            // At a desk, one line (K-dense); on a phone this box is not drawn (display: contents) and its parts are the
+            // length's own, as regular.
+            <div className={cx(styles.unitLine)}>
+              {units}
+              {typeIt}
+            </div>
           ) : (
-            <Choice label={`${label}, typed in`} equal options={UNITS_SHOWN.map((u) => ({ id: u, label: UNIT_LABEL[u] }))} value={unit} onChange={report('unit', onUnit)} {...shared} />
-          )}
-          {!typing && (
-            <Button tone="quiet" size="sm" buttonRef={trigger} opens="editor" onPress={() => setTyping(true)} {...shared}>
-              Type it in {UNIT_WORD[unit]}
-            </Button>
+            <>
+              {units}
+              {typeIt}
+            </>
           )}
         </div>
       )}

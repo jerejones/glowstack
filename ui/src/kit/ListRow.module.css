@@ -18,6 +18,11 @@
   transition: background-color var(--dur-step);
 }
 
+/* Compact (K-dense), at a desk only: the desk's short row, 40 px, still growing with wrapped words. */
+:global(html[data-shell='desktop']) .compact {
+  min-height: var(--h-row-sm);
+}
+
 .picture {
   flex: none;
   display: flex;
