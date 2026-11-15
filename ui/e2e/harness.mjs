@@ -64,6 +64,10 @@ export async function chrome(pw, options) {
 
 /** Each page's requests not yet answered: request -> when it was sent (Date.now()). */
 const unanswered = new WeakMap();
+/** The status of each request whose answer's headers have come (its body may still be on the way). */
+const headed = new WeakMap();
+/** The requests a test's route (routed) has taken and not yet answered: request -> its pattern. */
+const heldBy = new WeakMap();
 
 function trackRequests(ctx) {
   const done = (r) => unanswered.get(r.frame?.()?.page?.() ?? null)?.delete(r);
@@ -77,16 +81,75 @@ function trackRequests(ctx) {
     if (!unanswered.has(page)) unanswered.set(page, new Map());
     unanswered.get(page).set(r, Date.now());
   });
+  ctx.on('response', (res) => headed.set(res.request(), res.status()));
   ctx.on('requestfinished', done);
   ctx.on('requestfailed', done);
 }
 
-/** outstanding is what a page has asked for and not yet been answered, oldest first: "GET /api/ui/v1/site (21.3 s)". */
-export function outstanding(page) {
+/** The servers this process started, by origin: their logs so far (startGlowstack). */
+const serverLogs = new Map();
+
+/**
+ * serverSaid is what the server at url's origin logged of the page's request to url sent at (Date.now()), the nth
+ * (from 0) of the page's unanswered requests to url: Glowstack logs each request it has held unanswered for
+ * httpserver.UnansweredAfter (5 s), and its answer when it comes late. Only lines logged since at are read, so an
+ * earlier request to the same address is not taken for this one; of several at once, the server holds the oldest
+ * (the browser sends a second request for an address only once the first is answered: its cache's lock).
+ */
+function serverSaid(url, at, nth) {
+  const log = serverLogs.get(url.origin)?.();
+  if (log === undefined) return null; // not a server of this process's (a proxy's address)
+  const path = url.pathname + url.search;
+  const mine = log.split('\n').filter((l) => (l.includes(`path=${path} `) || l.includes(`path="${path}"`)) && Date.parse(/^time=(\S+)/.exec(l)?.[1] ?? '') >= at);
+  const held = mine.filter((l) => l.includes('msg="http request unanswered"')).length;
+  const late = mine.filter((l) => l.includes('msg="http request answered late"'));
+  if (nth < held - late.length) return 'the server has it, unanswered';
+  if (nth < held) return `the server answered it late (${/took=(\S+)/.exec(late.at(-1))?.[1] ?? '?'})`;
+  return 'the server has not logged it unanswered (it answered within 5 s, or never had it)';
+}
+
+/** ASK_AGAIN_MS bounds outstanding's own GET of a request the page still waits for. */
+export const ASK_AGAIN_MS = 1000;
+
+/**
+ * outstanding is what a page has asked for and not yet been answered, oldest first, each with what tells a server
+ * that never answered from a page that never got or never read the answer (T-site): whether the answer's headers
+ * came, whether a route of the test's holds it, and, for a GET no route holds, what the server answers to the same
+ * URL asked now from this process (bounded by ASK_AGAIN_MS): "GET /api/ui/v1/site?gen=4 (19.8 s; no headers; no
+ * route of the test's holds it; the server has not logged it unanswered (…); asked again now, the server answers
+ * 200 in 4 ms)". The server's own line (serverSaid) says whether it has the request: one it has and
+ * has not answered is the server's fault; one it never logged, with no headers at the page and no route holding it,
+ * never reached it, or its answer never reached the page; and one it does not answer when asked again now is stuck.
+ */
+export async function outstanding(page) {
   const now = Date.now();
-  return [...(unanswered.get(page)?.entries() ?? [])]
-    .sort((a, b) => a[1] - b[1])
-    .map(([r, at]) => `${r.method()} ${new URL(r.url()).pathname}${new URL(r.url()).search} (${((now - at) / 1000).toFixed(1)} s)`);
+  const waiting = [...(unanswered.get(page)?.entries() ?? [])].sort((a, b) => a[1] - b[1]);
+  const seen = new Map(); // how many of the page's unanswered requests to each address are older than this one
+  return Promise.all(waiting.map(async ([r, at]) => {
+    const url = new URL(r.url());
+    const nth = seen.get(url.href) ?? 0;
+    seen.set(url.href, nth + 1);
+    const said = [`${((now - at) / 1000).toFixed(1)} s`];
+    said.push(headed.has(r) ? `its headers came (${headed.get(r)}), its body not finished` : 'no headers');
+    const held = heldBy.get(r);
+    said.push(held !== undefined ? `held by the test's route ${held}` : "no route of the test's holds it");
+    const server = serverSaid(url, at, nth);
+    if (server) said.push(server);
+    if (held === undefined && r.method() === 'GET' && /^https?:$/.test(url.protocol)) said.push(await askAgain(url.href));
+    return `${r.method()} ${url.pathname}${url.search} (${said.join('; ')})`;
+  }));
+}
+
+/** askAgain is what the server answers to a GET of href asked now from this process, bounded by ASK_AGAIN_MS. */
+async function askAgain(href) {
+  const t = Date.now();
+  try {
+    const res = await fetch(href, { signal: AbortSignal.timeout(ASK_AGAIN_MS) });
+    await res.arrayBuffer();
+    return `asked again now, the server answers ${res.status} in ${Date.now() - t} ms`;
+  } catch (e) {
+    return e?.name === 'TimeoutError' ? `asked again now, the server does not answer within ${ASK_AGAIN_MS / 1000} s either` : `asked again now, the request fails: ${e?.message ?? e}`;
+  }
 }
 
 let builtBin;
@@ -339,6 +402,7 @@ export async function startGlowstack(site = SITE, opts = {}) {
     throw err;
   }
   const stop = async () => {
+    serverLogs.delete(new URL(url).origin);
     await ended(child, 'SIGINT', 'glowstack');
     if (fake) await ended(fake, 'SIGTERM', 'fakewled');
     if (base !== null) release(base, 64);
@@ -414,6 +478,7 @@ export async function startGlowstack(site = SITE, opts = {}) {
     child.kill('SIGUSR2');
     return logged(child.stderr, () => log, 'sampling stopped or started', seen);
   };
+  serverLogs.set(new URL(url).origin, () => log);
   return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices, stopFakes, checkControllers, toggleSampling };
 }
 
@@ -1008,10 +1073,10 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
         )
         .catch((e) => `(the page could not be read: ${e.message})`);
     const silent = new Promise((ok) => (quiet = setTimeout(() => ok(`(the page did not answer within ${diagnose / 1000} s)`), diagnose)));
-    return Promise.race([read, silent]).then((showed) => {
+    return Promise.race([read, silent]).then(async (showed) => {
       clearTimeout(quiet);
       // The page's requests still unanswered (chrome tracks every context's): what a page that never became ready waits on.
-      const waiting = outstanding(page);
+      const waiting = await outstanding(page);
       return `the page then: ${JSON.stringify(showed)}; its requests unanswered: ${waiting.length ? waiting.join(', ') : 'none'}`;
     });
   };
@@ -1088,12 +1153,14 @@ export async function routed(page, pattern, handler, opts) {
     let done = false;
     const end = (p) => {
       taken.delete(route);
+      heldBy.delete(route.request());
       done = true;
       return p;
     };
     // Answered by stop already (gone on): a later answer does nothing, rather than being refused.
     const once = (fn) => (...args) => (done ? Promise.resolve() : end(fn(...args)));
     taken.add(route);
+    heldBy.set(route.request(), String(pattern));
     return {
       fetch: (o) => route.fetch(o),
       request: () => route.request(),

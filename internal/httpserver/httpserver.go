@@ -30,6 +30,13 @@ import (
 // ShutdownTimeout is how long in-flight requests get when the app stops.
 const ShutdownTimeout = 5 * time.Second
 
+// UnansweredAfter is how long a request may go unanswered before the
+// server logs that it has it and has not answered (T-site): a page left
+// waiting on a request then says whether the server ever had it. Its end
+// is logged too, with how long it took. A websocket's upgrade is not
+// counted: it is answered when it closes.
+var UnansweredAfter = 5 * time.Second
+
 // Mount registers a feature's routes. It's called once the App exists,
 // before the server starts accepting connections.
 type Mount func(a *app.App, s *Server) error
@@ -41,6 +48,10 @@ type Server struct {
 	// Authorize, if set, vets every request. Returning an error refuses it
 	// with 401 Unauthorized. nil allows everything (LAN only, for now).
 	Authorize func(*http.Request) error
+
+	// log, set by Service, says which requests go unanswered
+	// (UnansweredAfter); nil (Handler driven directly) says nothing.
+	log *slog.Logger
 
 	mux     *http.ServeMux
 	mounts  []Mount
@@ -74,6 +85,9 @@ func (s *Server) Go(fn func(ctx context.Context) error) { s.workers = append(s.w
 // Tests can drive it with httptest.
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.log != nil && r.Header.Get("Upgrade") == "" {
+			defer s.watchAnswer(r)()
+		}
 		if s.Authorize != nil {
 			if err := s.Authorize(r); err != nil {
 				http.Error(w, err.Error(), http.StatusUnauthorized)
@@ -82,6 +96,25 @@ func (s *Server) Handler() http.Handler {
 		}
 		s.mux.ServeHTTP(w, r)
 	})
+}
+
+// watchAnswer logs r once it has gone unanswered for UnansweredAfter, and
+// then its answer, with how long it took; the func it returns is called
+// when the handler returns.
+func (s *Server) watchAnswer(r *http.Request) func() {
+	start := time.Now()
+	logged := make(chan struct{})
+	t := time.AfterFunc(UnansweredAfter, func() {
+		s.log.Warn("http request unanswered", "method", r.Method, "path", r.URL.RequestURI(), "after", UnansweredAfter)
+		close(logged)
+	})
+	return func() {
+		if t.Stop() {
+			return
+		}
+		<-logged // the timer has fired: its line first
+		s.log.Warn("http request answered late", "method", r.Method, "path", r.URL.RequestURI(), "took", time.Since(start).Round(time.Millisecond))
+	}
 }
 
 // Mount runs the mounts against a. Service calls it; tests may call it
@@ -134,6 +167,7 @@ func (s *Server) Service() app.Service {
 			cancel()
 			wg.Wait()
 		}()
+		s.log = a.Log
 		srv := &http.Server{
 			Handler:           s.Handler(),
 			ReadHeaderTimeout: 10 * time.Second,
