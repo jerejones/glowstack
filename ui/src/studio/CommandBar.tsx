@@ -405,21 +405,33 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
   useLayoutEffect(() => {
     if (model.hi >= 0) document.getElementById(optionId(model.hi))?.scrollIntoView({ block: 'nearest' });
   }, [model.hi, list?.start, list?.end]);
-  // And again when the list's own height changes after (the reading's box settling to its least): the row the arrows
-  // reach stays in view whatever the box above it does.
+  // And again when the list's own height changes after (the reading's box settling to its least), or a row's (a state
+  // arriving lengthens a row's second line; FX2d, R2-M1 in a band that follows the bar's need): the row the arrows
+  // reach stays in view whatever the boxes above and in it do.
   const hiNow = useRef(model.hi);
+  const sizes = useRef(new WeakMap<Element, number>());
   useLayoutEffect(() => {
     hiNow.current = model.hi;
   });
   useEffect(() => {
     const ul = document.getElementById(LIST_ID);
     if (!ul || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(() => {
-      if (hiNow.current >= 0) document.getElementById(optionId(hiNow.current))?.scrollIntoView({ block: 'nearest' });
+    // Only a size that changed from the one last seen: observing reports every box once, and a list remade by a render
+    // must not pull a wheel's scroll back to the row.
+    const ro = new ResizeObserver((entries) => {
+      let changed = false;
+      for (const e of entries) {
+        const h = e.contentRect.height;
+        const was = sizes.current.get(e.target);
+        sizes.current.set(e.target, h);
+        if (was !== undefined && Math.abs(was - h) > 0.5) changed = true;
+      }
+      if (changed && hiNow.current >= 0) document.getElementById(optionId(hiNow.current))?.scrollIntoView({ block: 'nearest' });
     });
     ro.observe(ul);
+    for (const c of ul.children) ro.observe(c);
     return () => ro.disconnect();
-  }, [list !== null]);
+  }, [list]);
   return (
     <section ref={panelRef} className={styles.panel} aria-label={WORDS.barPanel} data-command-panel data-result={r.kind}>
       <div ref={topRef} className={styles.top}>
