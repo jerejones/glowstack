@@ -24,6 +24,18 @@ export interface Pose {
   from: Vec;
   to: Vec;
   fov: number;
+  /** The clipping planes, where the pose says them (a home's, fitPoints): else clipFor's, from the distance to the target. */
+  near?: number | undefined;
+  far?: number | undefined;
+}
+
+/**
+ * clipFor is the perspective eye's clipping planes for a pose, as the renderer applies them: the pose's own, where it
+ * gives them, else from the distance to its target (near a five-hundredth of it, at least 5 cm; far twenty times it).
+ */
+export function clipFor(p: Pose): { near: number; far: number } {
+  const d = Math.hypot(p.from[0] - p.to[0], p.from[1] - p.to[1], p.from[2] - p.to[2]);
+  return { near: p.near ?? Math.max(0.05, d / 500), far: p.far ?? d * 20 };
 }
 
 export const DEFAULT_FOV = 35;
@@ -203,8 +215,15 @@ export function fitPoints(points: readonly Vec[], along: Vec, fov: number, aspec
   const cu = centered(ys);
   const from: Vec = [r[0] * cr + u[0] * cu + f[0] * cf, r[1] * cr + u[1] * cu + f[1] * cf, r[2] * cr + u[2] * cu + f[2] * cf];
   // The target on the eye's axis, at the middle of the points' depths (what a person's orbit turns about).
-  const toDepth = (zNear + Math.max(...zs)) / 2 - cf;
-  return { from, to: [from[0] + f[0] * toDepth, from[1] + f[1] * toDepth, from[2] + f[2] * toDepth], fov };
+  const zFar = Math.max(...zs);
+  const toDepth = (zNear + zFar) / 2 - cf;
+  // The clipping planes from the points' own depths (HS2 review 2, M1: a near plane from the distance to the target cut
+  // off near points the fit had framed): near no farther than half the nearest point's depth (and no farther than
+  // clipFor's own), far half as deep again as the farthest point (and no nearer than clipFor's).
+  const plain = clipFor({ from, to: [from[0] + f[0] * toDepth, from[1] + f[1] * toDepth, from[2] + f[2] * toDepth], fov });
+  const near = Math.min(plain.near, (zNear - cf) / 2);
+  const far = Math.max(plain.far, (zFar - cf) * 1.5);
+  return { from, to: [from[0] + f[0] * toDepth, from[1] + f[1] * toDepth, from[2] + f[2] * toDepth], fov, near, far };
 }
 
 /** boxAround is the box around points (lo, hi), or null for none. */

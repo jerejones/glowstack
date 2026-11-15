@@ -43,7 +43,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseColor } from '../styles/color.ts';
-import { behind, boxAround, corners, DEFAULT_FOV, fitPoints, homeAlong, POLAR_MAX, POLAR_MIN, merge, planView, poseFor, thinning, turned, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
+import { behind, boxAround, clipFor, corners, DEFAULT_FOV, fitPoints, homeAlong, POLAR_MAX, POLAR_MIN, merge, planView, poseFor, thinning, turned, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
 import { applyFrame, inkColors, inkOf, litStrips, type Ink, type Range } from './frame.ts';
 import { bounds, nextDead, NO_STRIP, placed, spacing, stripIndex, type Box, type Geometry } from './geometry.ts';
 import { nearest } from './pick.ts';
@@ -341,6 +341,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let viewRev = 0;
   let viewDrawn = -1;
   let viewSize: [number, number] = [0, 0];
+  // The drawing buffer's size and pixel ratio as last applied (applySize).
+  let buffer: [number, number, number] | null = null;
   let moved = false;
   let disposed = false;
   let lost = false;
@@ -838,8 +840,10 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     cam.position.set(...p.from);
     controls.target.set(...p.to);
     const d = cam.position.distanceTo(controls.target);
-    cam.near = Math.max(0.05, d / 500);
-    cam.far = d * 20;
+    // The pose's own planes where it gives them (a home's, from its points' depths), else as always (clipFor).
+    const clip = clipFor(p);
+    cam.near = clip.near;
+    cam.far = clip.far;
     controls.minDistance = d / 12;
     controls.maxDistance = d * 4;
     cam.updateProjectionMatrix();
@@ -881,10 +885,40 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     return out;
   }
 
+  /**
+   * applySize brings the drawing buffer and the camera to the canvas's size now; false when it has none. A fit is made
+   * for the size it applies (HS2 review 2, M2: a home given between a size change and the ResizeObserver's call was
+   * fitted for one size and drawn at another), so startView applies it first, as resize does.
+   */
+  function applySize(): boolean {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (w === 0 || h === 0) return false;
+    // The buffer only when its size or pixel ratio differs from what was last applied: setting it clears what is drawn.
+    const pr = pixelRatio();
+    if (!buffer || buffer[0] !== w || buffer[1] !== h || buffer[2] !== pr) {
+      renderer.setPixelRatio(pr);
+      renderer.setSize(w, h, false);
+      buffer = [w, h, pr];
+    }
+    if (camera instanceof PerspectiveCamera) {
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    } else if (box) {
+      const a = w / h;
+      const half = (camera.top - camera.bottom) / 2;
+      camera.left = -half * a;
+      camera.right = half * a;
+      camera.updateProjectionMatrix();
+    }
+    viewSize = [w, h];
+    return true;
+  }
+
   function startView() {
     if (!box) return;
     viewRev++;
-    viewSize = [canvas.clientWidth, canvas.clientHeight];
+    applySize();
     if (home !== null) {
       // A screen's own view (HS2): its box or the lights, from the site camera's direction, on the side shown.
       const pts = homePoints(home);
@@ -1267,21 +1301,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       invalidate();
     },
     resize() {
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
-      if (w === 0 || h === 0) return;
-      renderer.setPixelRatio(pixelRatio());
-      renderer.setSize(w, h, false);
-      if (camera instanceof PerspectiveCamera) {
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-      } else if (box) {
-        const a = w / h;
-        const half = (camera.top - camera.bottom) / 2;
-        camera.left = -half * a;
-        camera.right = half * a;
-        camera.updateProjectionMatrix();
-      }
+      if (!applySize()) return;
       // Until the view is moved, it stays fitted to the screen.
       if (!moved && box) startView();
       projected = null;

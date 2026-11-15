@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Box } from './geometry.ts';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { center, corners as boxCorners, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, fitPoints, framePose, homeAlong, keptAlong, merge, planView, POLAR_MAX, POLAR_MIN, poseFor, thinning, turned, type Vec } from './camera.ts';
+import { center, clipFor, corners as boxCorners, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, fitPoints, framePose, homeAlong, keptAlong, merge, planView, POLAR_MAX, POLAR_MIN, poseFor, thinning, turned, type Vec } from './camera.ts';
 
 const box: Box = [-10, -2, 0, 10, 2, 6];
 
@@ -139,10 +139,13 @@ test('a home is seen along the site camera: its direction, or from its from towa
 
 /**
  * asRendered is where points fall under a pose as the renderer draws it: three's own perspective camera, Z up, looking
- * from the pose's eye at its target, the screen from -1 to 1. And the pose's angle from straight up.
+ * from the pose's eye at its target, with the clipping planes the renderer gives it (clipFor, as house.ts's applyPose),
+ * the screen and the depth from -1 to 1 (HS2 review 2, M1: a helper with planes of its own could not see a point the
+ * renderer's near plane cut off). And the pose's angle from straight up, and whether every point is inside the planes.
  */
-function asRendered(pose: { from: Vec; to: Vec; fov: number }, aspect: number, pts: readonly Vec[]) {
-  const c = new PerspectiveCamera(pose.fov, aspect, 0.001, 1e8);
+function asRendered(pose: { from: Vec; to: Vec; fov: number; near?: number | undefined; far?: number | undefined }, aspect: number, pts: readonly Vec[]) {
+  const clip = clipFor(pose);
+  const c = new PerspectiveCamera(pose.fov, aspect, clip.near, clip.far);
   c.up.set(0, 0, 1);
   c.position.set(...pose.from);
   c.lookAt(...pose.to);
@@ -151,7 +154,8 @@ function asRendered(pose: { from: Vec; to: Vec; fov: number }, aspect: number, p
   const xs = ps.map((p) => p.x), ys = ps.map((p) => p.y);
   const lo = [Math.min(...xs), Math.min(...ys)], hi = [Math.max(...xs), Math.max(...ys)];
   const back = [pose.from[0] - pose.to[0], pose.from[1] - pose.to[1], pose.from[2] - pose.to[2]];
-  return { lo, hi, mid: [(lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2], fills: Math.max((hi[0]! - lo[0]!) / 2, (hi[1]! - lo[1]!) / 2), most: Math.max(-lo[0]!, -lo[1]!, hi[0]!, hi[1]!), polar: Math.acos(back[2]! / Math.hypot(...back)) };
+  const depth = ps.every((p) => p.z >= -1 && p.z <= 1);
+  return { depth, lo, hi, mid: [(lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2], fills: Math.max((hi[0]! - lo[0]!) / 2, (hi[1]! - lo[1]!) / 2), most: Math.max(-lo[0]!, -lo[1]!, hi[0]!, hi[1]!), polar: Math.acos(back[2]! / Math.hypot(...back)) };
 }
 
 test('HS2 review, M1: long, deep and lopsided extents are fitted and centered as the renderer draws them, the review\'s counterexample among them', () => {
@@ -166,6 +170,7 @@ test('HS2 review, M1: long, deep and lopsided extents are fitted and centered as
   for (const c of cases) {
     const pose = fitPoints(c.pts, c.along, 35, c.aspect);
     const v = asRendered(pose, c.aspect, c.pts);
+    assert.ok(v.depth, `${c.what}: every point inside the clipping planes`);
     assert.ok(v.most <= FILL + 1e-6, `${c.what}: every point inside FILL (${v.most.toFixed(6)})`);
     assert.ok(v.fills >= FILL - 1e-6, `${c.what}: FILL of the screen on one axis (${v.fills.toFixed(6)})`);
     assert.ok(Math.abs(v.mid[0]!) < 1e-6 && Math.abs(v.mid[1]!) < 1e-6, `${c.what}: centered (${v.mid.map((x) => x.toFixed(9))})`);
@@ -181,10 +186,29 @@ test('HS2 review, M1: a direction outside the controls\' polar range is fitted f
     const pose = fitPoints(pts, along, 35, 2);
     const v = asRendered(pose, 2, pts);
     assert.ok(Math.abs(v.polar - polar) < 1e-9, `${along}: the pose looks along the kept direction (${v.polar.toFixed(6)} against ${polar.toFixed(6)})`);
-    assert.ok(v.most <= FILL + 1e-6 && Math.abs(v.mid[0]!) < 1e-6 && Math.abs(v.mid[1]!) < 1e-6, `${along}: inside and centered (${v.most.toFixed(6)}, ${v.mid.map((x) => x.toFixed(9))})`);
+    assert.ok(v.depth && v.most <= FILL + 1e-6 && Math.abs(v.mid[0]!) < 1e-6 && Math.abs(v.mid[1]!) < 1e-6, `${along}: inside the planes and FILL, and centered (${v.depth}, ${v.most.toFixed(6)}, ${v.mid.map((x) => x.toFixed(9))})`);
   }
   // Within the limits, the direction is kept as given.
   const inside = keptAlong([-0.3, -0.75, 0.55]);
   const given = Math.hypot(-0.3, -0.75, 0.55);
   assert.deepEqual(inside.map((x) => x.toFixed(9)), [-0.3 / given, -0.75 / given, 0.55 / given].map((x) => x.toFixed(9)));
+});
+
+test("HS2 review 2, M1: the review's two cases survive the renderer's clipping planes: a 2 km box along [3, -1, 0.2], and a far light straight above", () => {
+  // The far light is 1000 m toward the eye, which stands at the least distance before it (0.5 m): the rest, 1000 m on,
+  // cannot fill the screen, and are centered as near as allowed (fitPoints says so); the box fills FILL.
+  const cases: [string, Vec[], Vec, number, boolean][] = [
+    ['a 2 km long box', boxCorners([-1000, -1, 0, 1000, 1, 1]), [3, -1, 0.2], 2, true],
+    ['a far light', [[0, 0, 0], [1, 0, 1], [0, 2, 0], [0, 0, 1000]], [0, 0, 1], 390 / 400, false],
+  ];
+  for (const [what, pts, along, aspect, fills] of cases) {
+    const pose = fitPoints(pts, along, 35, aspect);
+    const v = asRendered(pose, aspect, pts);
+    assert.ok(v.depth, `${what}: every framed point inside the clipping planes (near ${clipFor(pose).near.toFixed(6)})`);
+    assert.ok(v.most <= FILL + 1e-6 && Math.abs(v.mid[0]!) < 1e-6 && Math.abs(v.mid[1]!) < 1e-6, `${what}: inside FILL and centered (${v.most.toFixed(6)}, ${v.mid.map((x) => x.toFixed(9))})`);
+    if (fills) assert.ok(v.fills >= FILL - 1e-6, `${what}: at FILL (${v.fills.toFixed(6)})`);
+  }
+  // A pose with no planes of its own has the renderer's as they always were.
+  assert.deepEqual(clipFor({ from: [0, -100, 0], to: [0, 0, 0], fov: 35 }), { near: 0.2, far: 2000 });
+  assert.deepEqual(clipFor({ from: [0, -10, 0], to: [0, 0, 0], fov: 35 }), { near: 0.05, far: 200 });
 });

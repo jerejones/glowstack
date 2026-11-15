@@ -1125,9 +1125,11 @@ describe('the house', { concurrency: 1 }, () => {
       // a revision newer than the one before the asking, and that revision drawn; then not moved, and no Reset view.
       const fitted = () => diag(page, (d) => d.fitted());
       const unmoved = async (what, home, before, size) => {
+        // Fitted at the canvas's size, both dimensions (and, for a resize, at the width asked for).
         await within(page, `${what}: fitted and drawn`, page.waitForFunction(([h, r, w]) => {
           const v = window.glowstack.house().fitted();
-          return !!v && v.home === h && v.rev > r && v.drawn === v.rev && (w === null || v.size[0] === w);
+          const c = document.querySelector('canvas[role="img"]');
+          return !!v && v.home === h && v.rev > r && v.drawn === v.rev && v.size[0] === c.clientWidth && v.size[1] === c.clientHeight && (w === null || v.size[0] === w);
         }, [home === undefined ? '' : JSON.stringify(home), before.rev, size ?? null]));
         assert.equal(await diag(page, (d) => d.moved()), false, `${what}: not moved`);
         assert.equal(await reset.count(), 0, `${what}: no Reset view`);
@@ -1215,7 +1217,7 @@ describe('the house', { concurrency: 1 }, () => {
         });
         await goto(page, `${lit.url}/v2/`);
         await within(page, `${direction}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
-        const b = [1000, -500, 0, 1100, -499, 1];
+      for (const b of [[1000, -500, 0, 1100, -499, 1], [-1000, -1, 0, 1000, 1, 1]]) {
         const before = await diag(page, (d) => d.fitted());
         await diag(page, (d, a) => d.home(a), b);
         await within(page, `${direction}: the box fitted and drawn`, page.waitForFunction(([h, rev]) => {
@@ -1229,18 +1231,78 @@ describe('the house', { concurrency: 1 }, () => {
           const ps = window.glowstack.house().project(pts);
           const xs = ps.map((p) => (p.x - w / 2) / (w / 2)), ys = ps.map((p) => (p.y - h / 2) / (h / 2));
           const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+          // visible: inside the canvas and inside the camera's clipping planes (house.ts's project).
           return { size: [w, h], most: Math.max(-x0, x1, -y0, y1), fills: Math.max((x1 - x0) / 2, (y1 - y0) / 2), mid: [(x0 + x1) / 2, (y0 + y1) / 2], visible: ps.every((p) => p.visible), moved: window.glowstack.house().moved() };
         }, b);
-        const what = `${direction} at ${read.size.join(' by ')}`;
+        const what = `${direction}, the box ${JSON.stringify(b)}, at ${read.size.join(' by ')}`;
         console.error(`HS2, M1 as drawn, ${what}: ${JSON.stringify(read)}`);
         assert.ok(read.visible && read.most <= 0.92 + 0.005, `${what}: every corner on the picture (${read.most.toFixed(4)})`);
         assert.ok(read.fills >= 0.92 - 0.005, `${what}: FILL of the picture on one axis (${read.fills.toFixed(4)})`);
         assert.ok(Math.abs(read.mid[0]) < 0.005 && Math.abs(read.mid[1]) < 0.005, `${what}: centered (${read.mid.map((v) => v.toFixed(4))})`);
         assert.equal(read.moved, false, `${what}: not moved`);
+      }
         await within(page, 'the route let go', r.stop());
       } finally {
         await ctx.close();
       }
+    }
+  });
+
+  // HS2 review 2, M2: a home given between a size change and the ResizeObserver's call is fitted for the size the
+  // canvas has, and the camera has that size too: the observer's calls held (the review's schedule), the window resized
+  // and 'lights' given; once fitted and drawn at the canvas's size (both dimensions), the lights are framed and centered
+  // as drawn, before the held calls run; let go, they change nothing.
+  test('HS2 review 2, M2: a home given before the ResizeObserver has run is fitted and drawn at the size the canvas has', { skip }, async () => {
+    const ctx = await browser.newContext(DESK);
+    await ctx.addInitScript(() => {
+      window.__holdRO = false;
+      window.__heldRO = [];
+      const Original = window.ResizeObserver;
+      window.ResizeObserver = class extends Original {
+        constructor(fn) {
+          super((...args) => (window.__holdRO ? window.__heldRO.push(() => fn(...args)) : fn(...args)));
+        }
+      };
+    });
+    const page = await ctx.newPage();
+    try {
+      await goto(page, `${lit.url}/v2/`);
+      await within(page, 'the studio drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      await within(page, "the site's view drawn", page.waitForFunction(() => { const v = window.glowstack.house().fitted(); return !!v && v.rev > 0 && v.drawn === v.rev; }));
+      const lights = await diag(page, (d) => d.lights(400));
+      const read = () => page.evaluate((pts) => {
+        const c = document.querySelector('canvas[role="img"]');
+        const [w, h] = [c.clientWidth, c.clientHeight];
+        const ps = window.glowstack.house().project(pts);
+        const xs = ps.map((p) => (p.x - w / 2) / (w / 2)), ys = ps.map((p) => (p.y - h / 2) / (h / 2));
+        const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+        return { css: [w, h], buffer: [c.width, c.height], fitted: window.glowstack.house().fitted(), held: window.__heldRO.length, most: Math.max(-x0, x1, -y0, y1), fills: Math.max((x1 - x0) / 2, (y1 - y0) / 2), mid: [(x0 + x1) / 2, (y0 + y1) / 2], at: ps.map((p) => [p.x, p.y]) };
+      }, lights);
+      const framed = (v, what) => {
+        assert.ok(v.most <= 0.92 + 0.02 && v.fills >= 0.92 - 0.05 && Math.abs(v.mid[0]) < 0.03 && Math.abs(v.mid[1]) < 0.03, `${what}: framed and centered as drawn: ${JSON.stringify({ css: v.css, buffer: v.buffer, size: v.fitted.size, most: v.most, fills: v.fills, mid: v.mid })}`);
+      };
+      const before = await diag(page, (d) => d.fitted());
+      const w0 = (await read()).css[0];
+      await page.evaluate(() => { window.__holdRO = true; });
+      await page.setViewportSize({ width: 1200, height: 860 });
+      await within(page, 'the canvas resized', page.waitForFunction((w) => document.querySelector('canvas[role="img"]').clientWidth !== w, w0));
+      await diag(page, (d) => d.home('lights'));
+      await within(page, "the lights' home fitted and drawn at the canvas's size", page.waitForFunction((r) => {
+        const v = window.glowstack.house().fitted();
+        const c = document.querySelector('canvas[role="img"]');
+        return !!v && v.home === '"lights"' && v.rev > r && v.drawn === v.rev && v.size[0] === c.clientWidth && v.size[1] === c.clientHeight;
+      }, before.rev));
+      const held = await read();
+      assert.ok(held.held > 0, `the observer's calls held: ${held.held}`);
+      framed(held, 'fitted before the observer has run');
+      await page.evaluate(() => { window.__holdRO = false; for (const f of window.__heldRO.splice(0)) f(); });
+      await within(page, 'the held calls run and drawn', page.waitForFunction(() => { const v = window.glowstack.house().fitted(); return v.drawn === v.rev; }));
+      const after = await read();
+      framed(after, 'after the observer has run');
+      const off = Math.max(...after.at.map((p, i) => Math.hypot(p[0] - held.at[i][0], p[1] - held.at[i][1])));
+      assert.ok(off <= 1, `the observer's calls change nothing once run: ${off.toFixed(2)} px`);
+    } finally {
+      await ctx.close();
     }
   });
 
