@@ -9,7 +9,7 @@ import { GenChanged, loadSite, onSiteStatus, siteStatus, type SiteStatus } from 
 import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 
-/** useSiteStatus is the site document's status, every screen's (api/site.ts, HS review 1, M1). */
+/** useSiteStatus is the site document's status, shared by every screen of this page (api/site.ts, HS review 1, M1). */
 export function useSiteStatus(): SiteStatus {
   return useSyncExternalStore(onSiteStatus, siteStatus);
 }
@@ -17,7 +17,7 @@ export function useSiteStatus(): SiteStatus {
 /**
  * useSite is the site document at the server's generation, once it has come; null until then. Asked for again at a
  * new generation, it stays the one it was until the new one comes. It is the newest request's answer, shared by every
- * screen: one asked again (retrySite, a Try again) reaches every screen waiting for it, and an answer to a request a
+ * screen: one asked again (retrySite, a Try again) reaches every screen of this page waiting for it, and an answer to a request a
  * newer one replaced is never taken (api/site.ts).
  */
 export function useSite(): Site | null {

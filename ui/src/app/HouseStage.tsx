@@ -582,7 +582,10 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
     let known: Site | null = null;
     const slow = setTimeout(() => L.deliver(token, { kind: 'failed', why: 'slow', site: known }), LOAD_MS);
     void load(token, renderer.house, fresh).then((o) => {
-      clearTimeout(slow);
+      // Stale (the server reloaded past this load's generation) ends nothing: the newer generation's load replaces this
+      // one when the socket brings it, and until then this load's bound still says slow, with Try again, so a Try
+      // again is never busy for ever (HS review 2, R2-M1).
+      if (o.kind !== 'stale') clearTimeout(slow);
       L.deliver(token, o);
     });
     // After the load's own (fresh) request is made, so this shares it, never a stuck one it replaced.

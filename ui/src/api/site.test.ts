@@ -170,3 +170,47 @@ test('a slow request still answered is taken: the bound offers Try again, and en
   assert.deepEqual([siteStatus().phase, siteStatus().site?.geometry_version], ['ready', 'late']);
   mock.timers.reset();
 });
+
+test('a 409 keeps the bound (HS review 2, R2-M1): a first load and a Try again each answered 409, the newer generation never told: slow at the bound, Try again accepted again', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  forgetSite();
+  const a = loadSite(80, 'B80');
+  last().answer(409);
+  await refused(a, GenChanged, 'the first load: a 409');
+  assert.equal(siteStatus().phase, 'loading', 'a 409 is no failure: waiting for the newer generation');
+  mock.timers.tick(SITE_BOUND_MS);
+  assert.deepEqual([siteStatus().phase, siteStatus().retrying], ['slow', false], 'the newer generation never told: slow at the bound');
+  const n = asked.length;
+  retrySite();
+  assert.equal(asked.length, n + 1, 'Try again is accepted');
+  assert.deepEqual([siteStatus().phase, siteStatus().retrying], ['loading', true]);
+  const b = last();
+  b.answer(409);
+  await tick();
+  retrySite();
+  assert.equal(asked.length, n + 1, 'its 409 leaves it trying: a second press asks nothing before the bound');
+  assert.deepEqual([siteStatus().phase, siteStatus().retrying], ['loading', true]);
+  mock.timers.tick(SITE_BOUND_MS);
+  assert.deepEqual([siteStatus().phase, siteStatus().retrying], ['slow', false], "the retry's 409: slow at its bound, never trying for ever");
+  retrySite();
+  assert.equal(asked.length, n + 2, 'Try again accepted again');
+  // The newer generation told at last: its request answers, and the screens have it.
+  loadSite(81, 'B80');
+  last().answer(200, site(81, 'g81'));
+  await tick();
+  assert.deepEqual([siteStatus().phase, siteStatus().site?.gen], ['ready', 81]);
+  asked.at(-2)!.answer(409);
+  await tick();
+  mock.timers.tick(SITE_BOUND_MS);
+  assert.equal(siteStatus().phase, 'ready', "a replaced request's 409 and its bound change nothing");
+  mock.timers.reset();
+});
+
+test('a body that is not a site document is a failure, never ready without one (HS review 2, R2-N2)', async () => {
+  forgetSite();
+  const a = loadSite(90, 'B90');
+  last().answer(200, null);
+  await refused(a, /not a site document/, 'a 200 with null');
+  assert.equal(siteStatus().phase, 'failed');
+  assert.match(siteStatus().failed ?? '', /not a site document/);
+});

@@ -933,6 +933,74 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
+  // HS review 2, R2-M1: a Try again answered 409 (the server reloaded past what was asked for) while the page's socket,
+  // which brings the newer generation, is delayed. The reviewer's schedule, on the quiet server: the site held until
+  // slow; the page's socket messages held; a place renamed from another screen (a new generation); Try again, let
+  // through, answered 409 by the server. Then, at its bound, slow again and Try again pressable, never "Trying again…"
+  // for ever; the socket let go, the screen draws. For a place's wait for the site, then for Tonight's picture.
+  test('HS review 2, R2-M1: a Try again answered 409 while the newer generation is delayed is slow again at its bound, and draws once it comes', { skip }, async () => {
+    const gs = quiet;
+    const other = await browser.newContext(DESK);
+    const sender = await other.newPage();
+    const send = (what, name, args) => within(sender, what, sender.evaluate(([n, a]) => window.glowstack.send(n, a), [name, args]));
+    try {
+      await goto(sender, `${gs.url}/v2/`);
+      await within(sender, 'the other screen live', sender.waitForFunction(() => document.querySelector('[data-gate][data-live="true"]')));
+      const doc = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+      const place = doc.places.find((x) => !x.everything);
+      for (const [where, path] of [['a place', `place/${encodeURIComponent(place.id)}`], ["Tonight's picture", '']]) {
+        const ctx = await browser.newContext(PHONE);
+        await ctx.clock.install();
+        // The page's socket, through a proxy that holds what the server sends while frozen.
+        let freeze = false;
+        const kept = [];
+        let toPage = null;
+        await ctx.routeWebSocket(/\/api\/ui\/v1\//, (ws) => {
+          toPage = ws;
+          const server = ws.connectToServer();
+          server.onMessage((m) => (freeze ? kept.push(m) : ws.send(m)));
+        });
+        const page = await ctx.newPage();
+        let hold = true;
+        const stale = takes();
+        const r = await routed(page, /\/api\/ui\/v1\/site\b/, async (route) => {
+          if (hold) return undefined; // held while the case runs (routed lets it go at stop)
+          const res = await route.fetch();
+          if (res.status() === 409) stale.took();
+          return route.fulfill({ response: res });
+        });
+        const renamed = `${place.name} for R2-M1`;
+        const from = (await (await fetch(gs.url + '/api/ui/v1/site')).json()).places.find((x) => x.id === place.id).name;
+        try {
+          await goto(page, `${gs.url}/v2/${path}`);
+          await within(page, `${where}: live`, page.waitForFunction(() => document.querySelector('[data-gate][data-live="true"]')));
+          await within(page, `${where}: the clock past the bound`, page.clock.runFor(20_000 + 100));
+          const again = page.getByRole('button', { name: 'Try again', exact: true });
+          await within(page, `${where}: slow, Try again`, again.waitFor({ timeout: 0 }));
+          freeze = true;
+          await send('a place renamed from another screen', 'place.rename', { place: place.id, expect: from, name: renamed });
+          hold = false;
+          await within(page, `${where}: Try again`, again.click());
+          await within(page, `${where}: its request answered 409`, stale.reach(1));
+          await within(page, `${where}: trying again`, page.waitForFunction(() => document.querySelector('[data-site-wait="retrying"], [data-house-fallback][data-retrying]')));
+          await within(page, `${where}: the bound`, page.clock.runFor(20_000 + 100));
+          await within(page, `${where}: slow again, not trying`, page.waitForFunction(() => !document.querySelector('[data-site-wait="retrying"], [data-house-fallback][data-retrying]') && !!document.querySelector('[data-site-wait="slow"], [data-house-fallback][data-why="slow"]')));
+          assert.equal(await within(page, `${where}: Try again pressable`, again.getAttribute('aria-disabled')), null, `${where}: Try again can be pressed again`);
+          // The socket let go: the newer generation comes, and the screen draws.
+          freeze = false;
+          for (const m of kept.splice(0)) toPage.send(m);
+          await within(page, `${where}: drawn once the generation comes`, page.waitForFunction(() => !document.querySelector('[data-site-wait]') && window.glowstack.house()?.state === 'drawn'));
+        } finally {
+          await within(sender, 'the name put back', sender.evaluate(([n, a]) => window.glowstack.send(n, a), ['place.rename', { place: place.id, expect: renamed, name: from }])).catch(() => undefined);
+          await r.stop();
+          await ctx.close();
+        }
+      }
+    } finally {
+      await other.close();
+    }
+  });
+
   // HS, 2: the phone's Tonight canvas, with a look on, at its stage's size in every frame of its first second (FX3a's
   // first fix held it at 122 px of 260 for over a second and a half).
   test("HS: Tonight's canvas on a phone, and its drawing buffer, are its stage's size from its first frame, a look on", { skip }, async () => {

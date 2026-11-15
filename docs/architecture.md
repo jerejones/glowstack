@@ -1656,11 +1656,18 @@ Numbered by slice, so slices built side by side never collide.
   is from.
 - **F4b.8a. A load that never comes, and asking again** (HS and its
   review 1). The site document is one shared request (`api/site.ts`),
-  and its fate is every screen's: on its way, slow once it is not
+  and its fate is every screen's of the page: on its way, slow once it is not
   answered within 20 s (`SITE_BOUND_MS`), failed, or answered
   (`siteStatus`, `useSiteStatus`). A screen that waits for it (its gray
   shape, `<Shape site>`) says when it is slow or failed, with Try again
-  (`retrySite`), which asks again for every screen at once. The picture's
+  (`retrySite`), which asks again for every screen of the page at once.
+  Another browser tab has its own request and its own Try again; nothing
+  is told between tabs. A 409 (the server reloaded past what was asked
+  for) is no failure, and the bound runs on through it: if the newer
+  generation comes late or never, the screen is slow at the bound, with
+  Try again. A body that is not a site document is a failure. When a
+  later load fails after a picture was drawn, the picture gives way to
+  the list. The picture's
   own load (`HouseStage`) has the same bound (`LOAD_MS`) and its own Try
   again, which asks afresh for the site, the light table and the scene.
   Either Try again is busy while its request is on its way, and asks

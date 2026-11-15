@@ -42,7 +42,17 @@ async function fetchSite(gen?: number): Promise<Site> {
   const res = await fetch(apiURL(base(), gen === undefined ? 'site' : `site?gen=${gen}`));
   if (res.status === 409) throw new GenChanged('The config was reloaded.');
   if (!res.ok) throw new Error(`The server answered ${res.status}.`);
-  return (await res.json()) as Site;
+  const body: unknown = await res.json();
+  // A body that is not a site document is a failure, so a document answered is always one (HS review 2, R2-N2).
+  if (!isSite(body)) throw new Error('The server’s answer was not a site document.');
+  return body;
+}
+
+/** isSite says whether a body is a site document, as far as the screens first read it: its generation and its scene. */
+function isSite(body: unknown): body is Site {
+  if (typeof body !== 'object' || body === null) return false;
+  const b = body as { gen?: unknown; scene?: unknown };
+  return typeof b.gen === 'number' && typeof b.scene === 'object' && b.scene !== null;
 }
 
 /**
@@ -62,29 +72,39 @@ export function loadSite(gen?: number, boot?: string, fresh = false): Promise<Si
   const fits = !fresh && c !== null && (gen === undefined || c.gen === gen) && (boot === undefined || c.boot === boot);
   if (c && fits) return c.promise;
   const req: Request = { gen, boot, promise: Promise.resolve(null as unknown as Site) };
-  // The newest request's fate is every screen's (HS review 1, M1): on the way, not answered within SITE_BOUND_MS
+  // The newest request's fate is every screen's of this page (HS review 1, M1; a browser tab has its own, R2-N1): on the way, not answered within SITE_BOUND_MS
   // (slow, and still taken if it answers later), failed, or answered. A request a newer one replaced is not cancelled:
   // the browser lets it finish, and its answer or failure changes nothing here, though a caller holding its promise
   // still has it (HouseStage's loads, whose own tokens keep it out of the picture).
   set({ phase: 'loading', failed: null, retrying: fresh && status.phase !== 'ready' });
+  // The bound is the newest request's (bounded), and outlives a 409 (HS review 2, R2-M1): the server has reloaded past
+  // what was asked for, and the screens wait for the newer generation, which the socket brings and useSite then asks
+  // for. If it comes late or never, the bound still says slow and offers Try again, so nothing waits for ever.
+  bounded = req;
   const slow = setTimeout(() => {
-    if (current === req) set({ phase: 'slow', retrying: false });
+    if (bounded === req) set({ phase: 'slow', retrying: false });
   }, SITE_BOUND_MS);
   // Under Node (the unit tests), a request never answered does not keep the process alive for the bound.
   (slow as unknown as { unref?: () => void }).unref?.();
   req.promise = fetchSite(gen).then(
     (site) => {
       clearTimeout(slow);
-      if (current === req) set({ site, phase: 'ready', failed: null, retrying: false });
+      if (current === req) {
+        bounded = null;
+        set({ site, phase: 'ready', failed: null, retrying: false });
+      }
       return site;
     },
     (err: unknown) => {
-      clearTimeout(slow);
       if (current === req) {
         current = null;
-        // A 409 is no failure: the server's newer generation asks again (useSite, on its topic).
-        if (!(err instanceof GenChanged)) set({ phase: 'failed', failed: err instanceof Error ? err.message : String(err), retrying: false });
-      }
+        // A 409 is no failure: the server's newer generation asks again (useSite, on its topic). Its bound runs on.
+        if (!(err instanceof GenChanged)) {
+          clearTimeout(slow);
+          bounded = null;
+          set({ phase: 'failed', failed: err instanceof Error ? err.message : String(err), retrying: false });
+        }
+      } else clearTimeout(slow);
       throw err;
     },
   );
@@ -97,7 +117,7 @@ export function loadSite(gen?: number, boot?: string, fresh = false): Promise<Si
 export const SITE_BOUND_MS = 20_000;
 
 /**
- * What every screen knows of the site document (HS review 1, M1): the newest one answered, and the newest request's
+ * What every screen of this page knows of the site document (HS review 1, M1; another tab has its own: R2-N1): the newest one answered, and the newest request's
  * fate. loading: on the way (retrying: asked again by a person, from slow or failed); slow: not answered within
  * SITE_BOUND_MS; failed: answered with an error (failed says it); ready: answered.
  */
@@ -110,6 +130,8 @@ export interface SiteStatus {
 
 let status: SiteStatus = { site: null, phase: 'loading', failed: null, retrying: false };
 let asked: { gen: number | undefined; boot: string | undefined } = { gen: undefined, boot: undefined };
+/** The request whose bound runs: the newest, until it is answered or fails (a 409 keeps it: R2-M1). */
+let bounded: Request | null = null;
 const listeners = new Set<() => void>();
 
 function set(next: Partial<SiteStatus>): void {
