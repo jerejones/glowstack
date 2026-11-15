@@ -2269,6 +2269,44 @@ Numbered by slice, so slices built side by side never collide.
   opening its place's light path; the desk routes `look-time`,
   `try-more`, `try-setting` and `why-place` opening the studio in the
   state that covers them (`studio/subRoute.ts`). None adds a command.
+- **FX2.5. The chosen row holds still** (FX2b). A row's lines are its
+  own (`studio/rowWords.ts`, a table: the house's value and the value
+  waiting, each worded; a chosen row draws the value waiting beside the
+  house's in a box as wide as "100% waiting", held unseen until a value
+  waits, so it wraps as one piece the same before and after). `Stack.tsx` reports the band it needs
+  (`onNeed`: its content and the chosen row's whole height, with the
+  first change's room counted) and keeps that room from the choice on:
+  a hidden heading over the chosen row, the key's marks a first change
+  adds reserved (`data-key-reserved`), the count of changes in the
+  explain line rather than the title. While the row's tools hold focus
+  or a press (`kit/press.ts`'s `pressesWithin`), `bring()` does not
+  scroll, and a layout effect puts the row back where it was on screen if
+  anything above it moved. A row taller than the rows' window (at the
+  house's floor: 1024x768 with 130% text) is brought with its controls
+  and its first change's room at the window's foot, or, where even those
+  do not fit, its controls at the window's top. `bring()` works in whole
+  pixels: a fractional tail, rounded by the scroll, resized the rows and
+  brought the row again, a pixel each way, without end (review 1, M3). The menu button's tip is a portal on the
+  page, fixed beside the button, so hovering it changes no size the
+  stack reads (review 1, M3: a tip inside the rows lengthened their
+  scroll, the row moved under the pointer, the tip went, and the two
+  alternated). With the settings panel open the row draws no amber line
+  (the orchestrator's choice (c)): the panel's lead block has it, and the
+  way to Travels, above the sentence. An on-house look's panel ends with
+  `Take off {look}`, sending `look.take_off` alone. `stack.ts`'s `mostOf`
+  names a look only where it shows (showing "all" or "part"), lit on
+  more than half of the house's places that have lights and not dark at
+  0%, with no tie.
+- **FX2.6. Darkness is said only of the lights known dark** (FX2b,
+  review 1, M6; FX1c's PT5 rule). `claim.Lights` counts the lights not
+  known that are on strips recorded as not working (`Unwired`) apart from
+  those that could light and are not measured (`Unmeasured`); `Why()` is
+  `StripNotWorking` only when every light not known is unwired.
+  `LookHere`, `Summary` and `House` say each group once with its own
+  reason ("It stays dark" only when all of them cannot light); `House`
+  takes the lights' reasons, not the path's aggregate. The desk's
+  `whyHeading` heads a look dark for strips only when no controller step
+  stops lights too.
 - **WP5.12. A mouse click is a click.** `arbiter.ts`: a mouse press
   starts a drag only once it has moved more than `SLACK` (4 px); a release
   before that is a tap. A band's drag carries its own middle by how far

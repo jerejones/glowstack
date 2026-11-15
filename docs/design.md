@@ -2320,7 +2320,12 @@ pointer and a keyboard.
   opens on the right (Looks gives way): the sentence ("Put Quiet blue on
   Everything for until I take it off"), the brightness strip, then every
   setting, scrolling together; a setting that opens a list opens it in
-  the panel, with its own address. At its foot: on a dark house the line
+  the panel, with its own address. The look's own choices come first; its
+  see-through and palette, and what every look has, are quieter (their
+  names in the second text color). For a look on the house the last
+  thing in the panel is a gray **Take off {look}**, apart from Put on: it
+  acts on the house at once (it says so), is one step for Undo, and sends
+  only the take-off, never what is tried on. At its foot: on a dark house the line
   saying it won't show and the raise, what Put on sends (every look
   waiting, by name and place, a change of a look that is on said as a
   change), then Discard and Put on, whose buttons are never cut. Put on
@@ -2358,7 +2363,8 @@ pointer and a keyboard.
   then travels along the saved travel, and every screen lists it, the
   phone included. A handle stays on its strips while the picture turns.
   A press on a handle is the handle's; a press beside it turns the
-  picture.
+  picture; a press on the arrow, anywhere along its line or at its far
+  end, is the handle's too.
 - **The start mark of a path that points straight down** (or up): the
   one rule for every picture of a travel (the studio's handle, and the
   Workshop's Travel view and Travel paths). A path whose direction
@@ -2402,11 +2408,22 @@ pointer and a keyboard.
 - **Working a row.** Click a place's or a zone's name to choose it; its
   column takes a band down to the result row, and Looks tries the next
   look on there. A row and a place can be chosen together. The chosen row
-  grows a third line with its brightness strip and a menu button, and its
-  bar gets a handle at each end: drag one, or press Left and Right on it,
+  grows a third line with its brightness strip and a menu button (the
+  button's tip stands beside it, over the page, and never changes what the
+  stack measures), and its bar gets a handle at each end: drag one, or press Left and Right on it,
   to move that end a column, out over places or back in (an end never
   rests on a gap). Each change is tried on in the row ("This screen only ·
-  Enter puts it on the house · Esc drops it") until Enter. The menu (a
+  Enter puts it on the house · Esc drops it") until Enter. The row owns
+  its lines: its name and place, then "80% on the house" and, once a
+  change waits, "· 50% waiting" beside it in the cool color. The room for the first
+  change (the try-on's heading, the waiting line, the key's marks) is
+  kept from the moment the row is chosen, so nothing under the hand moves
+  when it comes: the row is whole in the rows' window and stays where it
+  is while its strip or its menu is held. Where the window is too short
+  for all of it (1024x768 with 130% text, the house at its smallest), its
+  controls stay in view and its first lines go under the place names. While its settings panel is
+  open, the row's amber line is the panel's: it leads the panel, with the
+  way to Travels, above the sentence. The menu (a
   right-click on the bar, the menu button, the menu key or Shift F10) is
   about the chosen place: "Take off here" (it says where the look stays
   and what shows there instead), "Take off on Shed" for a zone or a group
@@ -2420,7 +2437,9 @@ pointer and a keyboard.
   house and each zone, acting on the house at once and leaving what is
   tried on alone; Enter or Escape closes it. **Why is it dark?** opens in
   the right-hand panel, from a chosen row's amber line ("Why?"), with the
-  house outlining the strips it names.
+  house outlining the strips it names. A step that is fine is one line
+  there; its words are its tip, and show under it when it has the
+  keyboard's focus (Tab reaches it).
 - **Other hands.** A change by another screen, Home Assistant or the
   command line pulses its row and tags it for a minute ("Home Assistant ·
   just now"), and takes away no choice and nothing tried on. The top bar
