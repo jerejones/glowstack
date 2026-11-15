@@ -19,14 +19,7 @@ import { backTo } from './tryFrom.ts';
 import { tryFrom } from './tryOrigin.ts';
 import { studio } from './state.ts';
 
-/** startTryOn starts trying a look on: a look in Looks pressed (or its Enter), or dropped on the house at a place. */
-export function startTryOn(look: { look: string } | { pattern: string }, place: string | null): Promise<Outcome> {
-  // While an end is unanswered (a Discard, another start, a Put on) a start waits too: the older end arriving after
-  // it would empty it (app/lock.ts). A replacing start ends the try-on's work: changes wait for its answer.
-  const why = lockedFor();
-  if (why) return Promise.resolve({ kind: 'refused', code: 'locked', text: why });
-  return ending(act('tryon.start', { ...look, ...(place ? { place: { targets: [place], except: [] } } : {}) }).outcome);
-}
+export { startTryOn } from './tryStart.ts';
 
 /**
  * discardTryOn drops everything waiting (app/lock.ts's leave: tryon.clear): Discard's press, or Escape (keys.ts). A

@@ -5595,6 +5595,132 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
+  // FX2c review 2, R2-M1: the mark is the request's. At 1024x768, on the large site's shows:
+  //   1. The start's answer lost (the server takes it; the page's request fails: unconfirmed) and its state held, so the
+  //      try-on is seen only after the answer; the page stays on /looks?only=shows. A place is then chosen on the house
+  //      (/looks?for=, which drops only=), and Discard goes to Looks on the shows with the place: the origin the lost
+  //      answer's start saved, not the address, says so.
+  //   2. Two shows pressed while the first start's answer and the state are held: the second is refused here (the
+  //      lock) and sends nothing; the first, answered, is the try-on, and Discard goes back to the shows.
+  d1.test('FX2c review 2, R2-M1: a start whose answer is lost keeps where it was begun, and a second press refused here takes nothing from the first', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+    await ctx.clock.install(); // the page's clock, so case 2 can stop it while its answer is held (paused)
+    const link = await socketSwitch(ctx);
+    try {
+      const page = await ctx.newPage();
+      await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'load' });
+      await live(page);
+      await onShows(page, '1, arriving');
+
+      const lost = await commandAnswer(page, 'tryon.start', { lost: true });
+      link.holdState();
+      await page.locator('[data-panel="looks"] [data-look] [data-try] button').first().click();
+      await lost.arrived;
+      await within(page, '1: the page says it could not confirm the start', page.getByText("We couldn't confirm the try-on started.", { exact: false }).first().waitFor());
+      await lost.stop();
+      assert.ok(link.heldStates() > 0, '1: the try-on\'s state held past the lost answer');
+      link.releaseState();
+      await within(page, '1: the try-on the server took, seen after its answer was lost', page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => !l.gone)));
+      assert.equal(await page.evaluate(() => location.pathname.endsWith('/looks')), true, '1: no start answered, so the address did not move to /try');
+      await page.locator('canvas[tabindex]').first().focus();
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Enter');
+      await within(page, '1: a place chosen, at /looks?for= (only= dropped)', page.waitForFunction(() => location.pathname.endsWith('/looks') && new URLSearchParams(location.search).has('for') && !new URLSearchParams(location.search).has('only')));
+      const place = await page.evaluate(() => new URLSearchParams(location.search).get('for'));
+      // The lost answer's start holds the lock for its confirm window (app/lock.ts, ending): its words drawn until then,
+      // and a Discard pressed under it does nothing. The page ready again (app/ready.ts: no lock's words) first.
+      await within(page, '1: the lost start no longer holding the lock', page.waitForFunction(() => window.glowstack.ready()));
+      await discard(page);
+      await nothingWaits(page, '1');
+      await onShows(page, '1, after Discard');
+      assert.equal(await page.evaluate(() => new URLSearchParams(location.search).get('for')), place, '1: the place still chosen');
+
+      await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'load' });
+      await live(page);
+      await onShows(page, '2, arriving');
+      const rows = page.locator('[data-panel="looks"] [data-look] [data-try] button');
+      // The first start's answer held (inside paused, so no confirm timer settles it meanwhile: harness.mjs).
+      await paused(page, async () => {
+        const held = await commandAnswer(page, 'tryon.start', { hold: true });
+        // By the keyboard (a row's Enter tries it, as its press does): with the page's clock stopped a click cannot
+        // wait for the row to be still, so the presses are the focus and Enter.
+        // The state held too, so the list is still drawn for the second press (its try-on would take Looks's place).
+        link.holdState();
+        await rows.nth(0).focus();
+        await page.keyboard.press('Enter');
+        await held.arrived;
+        await rows.nth(1).focus();
+        await page.keyboard.press('Enter');
+        link.releaseState();
+        await held.release();
+        await held.stop();
+      }, { live: true });
+      await tried(page, '2, the first show');
+      const looks = await page.evaluate(() => (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone).length);
+      assert.equal(looks, 1, '2: one show tried on, the first; the second press sent nothing');
+      await discard(page);
+      await nothingWaits(page, '2');
+      await onShows(page, '2, after Discard');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // FX2c review 2, R2-M2: the origin is its group's. At 1440x900: a show tried on from Looks on the shows (origin: the
+  // shows). This screen's link cut (socketSwitch); a second context resumes the same session (its stored session and
+  // seq, as a duplicated tab carries them), Discards that show, tries a look from All and closes. The link back: this
+  // screen is sent the state as it is now, with the second group, never the empty one between. Discard here then goes
+  // to the studio (the group's origin is none), not to the shows.
+  d1.test('FX2c review 2, R2-M2: a group replaced while this screen was away does not inherit its origin', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const link = await socketSwitch(ctx);
+    let other = null;
+    try {
+      const page = await ctx.newPage();
+      await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'load' });
+      await live(page);
+      await onShows(page, 'arriving');
+      await tryFirst(page, 'the show');
+      const first = await page.evaluate(() => (window.glowstack.mine()?.tryon?.looks ?? []).map((l) => l.item));
+      const kept = await page.evaluate(() => ({ session: sessionStorage.getItem('glowstack.session'), seq: sessionStorage.getItem('glowstack.seq'), from: sessionStorage.getItem('glowstack.tryFrom') }));
+      assert.ok(kept.session, 'this screen has a stored session');
+      assert.deepEqual(JSON.parse(kept.from ?? 'null'), { from: 'shows', items: first }, 'the origin kept with its group');
+      await link.down();
+
+      other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      await other.addInitScript((k) => {
+        if (!sessionStorage.getItem('glowstack.session')) {
+          sessionStorage.setItem('glowstack.session', k.session);
+          if (k.seq) sessionStorage.setItem('glowstack.seq', k.seq);
+        }
+      }, kept);
+      const there = await other.newPage();
+      await goto(there, `${gs.url}/v2/try`, { waitUntil: 'load' });
+      await live(there);
+      await within(there, 'the other screen: the same session, the show waiting', there.waitForFunction((items) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => items.includes(l.item)), first));
+      await within(there, 'the other screen: its panel', there.locator('[data-panel="settings"] [data-panel-scroll]').waitFor());
+      await discard(there);
+      await nothingWaits(there, 'the other screen');
+      await within(there, 'the other screen: Looks drawn', there.locator('[data-panel="looks"] [data-look] [data-try] button').first().waitFor());
+      await there.locator('[data-panel="looks"] [data-look] [data-try] button').first().click();
+      await within(there, 'the other screen: a look from All waiting', there.waitForFunction((items) => { const l = (window.glowstack.mine()?.tryon?.looks ?? []).filter((x) => !x.gone); return l.length > 0 && l.every((x) => !items.includes(x.item)); }, first));
+      await other.close();
+      other = null;
+
+      link.up();
+      await live(page);
+      await within(page, 'back: this screen sees the other group', page.waitForFunction((items) => { const l = (window.glowstack.mine()?.tryon?.looks ?? []).filter((x) => !x.gone); return l.length > 0 && l.every((x) => !items.includes(x.item)); }, first));
+      await within(page, 'back: its panel', page.locator('[data-panel="settings"] [data-panel-scroll]').waitFor());
+      await within(page, 'back: ready', page.waitForFunction(() => window.glowstack.ready()));
+      await discard(page);
+      await nothingWaits(page, 'back');
+      await atStudio(page, 'back, after Discard');
+    } finally {
+      await other?.close();
+      await ctx.close();
+    }
+  });
+
   // FX2c review 1, M3: the chosen chip kept in view by the row's measured layout, not by a guess at its timing.
   //   1. The fonts held: the page drawn on the shows with its three fonts unanswered (the chips in the fallback face),
   //      then let go; once they are loaded, the Shows chip whole and clear of the fades. The reviewer's schedule.

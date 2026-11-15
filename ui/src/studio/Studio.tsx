@@ -26,7 +26,6 @@ import { cameFrom, NEW_SHOW, showPath } from '../show/route.ts';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { discardTryOn, runCommand, startTryOn, takeOff } from './actions.ts';
-import { beginTry, startFailed } from './tryOrigin.ts';
 import { lookRef } from '../app/lookRef.ts';
 import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, placeShows, sendOf, whyOf, type Item } from './bar.ts';
 import { BarSlot } from './barSlot.ts';
@@ -282,18 +281,14 @@ export default function Studio({ match, title }: { match: Match; title: string }
       forget();
       clearEdits();
       wantPutOn.current = pointer;
-      // Where it is begun goes with the try-on, not the address (FX2c, TB10; review 1, M1, M2: tryOrigin.ts): Discard
-      // and Escape go back there (actions.ts). Said before the start is sent, so the try-on it begins is seen with it.
-      beginTry(from ?? null);
       // A show that is only a show is tried by its pattern (FX4, T19: one saved in this session has no look of its own).
-      void startTryOn(lookRef(look), place).then((out) => {
+      // Where it is begun goes with the try-on, not the address (FX2c, TB10; reviews 1 and 2: tryOrigin.ts, marked by
+      // the start itself once admitted): Discard and Escape go back there (actions.ts).
+      void startTryOn(lookRef(look), place, from ?? null).then((out) => {
         if (out.kind === 'refused') setStartError(out.fix ? `${out.text} ${out.fix}` : out.text);
         else if (out.kind !== 'done') setStartError(WORDS.tryOnNotStarted);
         if (out.kind === 'done' && (match.route.name !== 'try' || match.query.setting)) navigate(pathTo('try'));
-        if (out.kind !== 'done') {
-          wantPutOn.current = false;
-          startFailed();
-        }
+        if (out.kind !== 'done') wantPutOn.current = false;
       });
     },
     [forPlace, lights.live, match.route.name, waiting, edits.pending],
