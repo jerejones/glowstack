@@ -211,7 +211,7 @@ export function heading(m: Match, shell: Shell): string {
   if (m.route.name === 'look-setting' || m.route.name === 'try-setting') return settingTitle(m.query.name ?? '', m.query.band);
   if (m.route.name === 'view') {
     const view = viewName(m.params.view ?? '');
-    // Its name, as the view draws it under its label "View" (W2a).
+    // Its name, as the view draws it (W2a; no "View" eyebrow since FX3a, WS52).
     if (view) return view;
   }
   if (m.route.name === 'health') {
