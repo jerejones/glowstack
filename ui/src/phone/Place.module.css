@@ -59,7 +59,8 @@
 
 .title {
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 /* The place's name, and what it is beside it where the line has room, else under it. */
@@ -73,13 +74,15 @@
 .aboutBeside {
   margin: 0;
   color: var(--t2);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 .about {
   margin: calc(var(--space-8) * -1) 0 0;
   color: var(--t2);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 /* The core sample: the look showing here, and hanging from it what is underneath. */
@@ -120,7 +123,8 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 .sampleName {
@@ -237,7 +241,8 @@
 .dd {
   margin: 0;
   color: var(--t1);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 /* One light: the step to its strip, where the actions are. */
@@ -276,7 +281,8 @@
 .darkLine {
   margin: 0;
   color: var(--warn);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 /* The part of a place's screen that owns its actions (decision 31's addendum): its own subject, no box of its own. */

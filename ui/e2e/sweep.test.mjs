@@ -964,3 +964,77 @@ test("a list of places is one Tab stop, its rows reached by the arrow keys (FX1c
     await ctx.close();
   }
 });
+
+// FX1c, PT29: no notice leaves one word alone on a line, and a name is not broken in its middle. At 390 px: on a
+// look's list of places, the warm line's last line holds two words or more, and no word of the list's rows (names,
+// second lines) is split across lines; on the place of the looks on the site, the same for its looks' names. Holds:
+// these screens at 100% text. Does not hold: 130% text, other notices (the kit's own, the Notice of other screens).
+test('no word alone on a notice\'s last line, no name broken mid-word (FX1c, PT29), at 390 px', { skip, timeout: 2 * 60_000 }, async () => {
+  const layers = (await within(null, 'GET the looks on', fetch(gs.url + '/api/v1/layers').then((r) => r.json()))).layers ?? [];
+  const site = await within(null, 'GET the site', fetch(gs.url + '/api/ui/v1/site').then((r) => r.json()));
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  // Within el: the words split across two lines, and how many words its last line holds.
+  const lines = (selector) => page.evaluate((selector) => {
+    const out = { split: [], last: [] };
+    for (const el of document.querySelectorAll(selector)) {
+      const words = [];
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        for (const m of n.textContent.matchAll(/\S+/g)) {
+          const r = document.createRange();
+          r.setStart(n, m.index);
+          r.setEnd(n, m.index + m[0].length);
+          const rects = [...r.getClientRects()].filter((q) => q.width > 0);
+          if (new Set(rects.map((q) => Math.round(q.top))).size > 1) out.split.push(m[0]);
+          if (rects.length) words.push(Math.round(rects.at(-1).top));
+        }
+      }
+      const lastTop = Math.max(...words);
+      if (words.length > 1) out.last.push(words.filter((t) => t === lastTop).length);
+    }
+    return out;
+  }, selector);
+  let page;
+  try {
+    page = await ctx.newPage();
+    await goto(page, gs.url + `/v2/look/${encodeURIComponent(layers[0].id)}/place`, { waitUntil: 'load' });
+    await within(page, 'the list at rest', page.waitForFunction(() => document.querySelector('[data-row-line]') && !document.querySelector('[data-opening]'), null, { timeout: 0 }));
+    const warm = await lines('[data-sheet] > div:first-child p');
+    const rows = await lines('[data-row-line]');
+    console.error(`PT29: the warm line ${JSON.stringify(warm)}; the rows' split words ${JSON.stringify(rows.split)}`);
+    assert.ok(warm.last.length > 0 && warm.last.every((n) => n >= 2), `the head's lines end with two words or more: ${JSON.stringify(warm)}`);
+    assert.deepEqual(rows.split, [], 'no word of a row is split across lines');
+    // A place with several looks on it: its looks' names.
+    const place = site.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => a.lights - b.lights)[0];
+    await goto(page, gs.url + `/v2/place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
+    await within(page, 'its looks listed', page.locator('[data-place-actions] li[data-look]').first().waitFor());
+    const names = await lines('[data-place-actions] li[data-look]');
+    assert.deepEqual(names.split, [], `no look's name on ${place.id} is split across lines`);
+  } finally {
+    await ctx.close();
+  }
+});
+
+// FX1c, PT30: on a try-on, "Not on the house yet" is not the smallest text on the screen. At 390 px, on the first
+// try-on route: its font size against every drawn text's on the screen. Holds: that try-on at 100% text. Does not hold:
+// the other try-on routes (the same heading, TryOn.tsx), 130% text.
+test('"Not on the house yet" is not the smallest text on a try-on (FX1c, PT30), at 390 px', { skip, timeout: 2 * 60_000 }, async () => {
+  const route = (await listRoutes(gs.url)).find((r) => /\/try\?/.test(r));
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await goto(page, gs.url + route, { waitUntil: 'load' });
+    const heading = page.getByRole('heading', { name: 'Not on the house yet' });
+    await within(page, 'the try-on', heading.waitFor());
+    const sizes = await page.evaluate(() => {
+      const size = (e) => parseFloat(getComputedStyle(e).fontSize);
+      const texts = [...document.querySelectorAll('main *')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden');
+      const h = [...document.querySelectorAll('h1, h2')].find((e) => e.textContent.trim() === 'Not on the house yet');
+      return { heading: size(h), smallest: Math.min(...texts.map(size)) };
+    });
+    console.error(`PT30: ${JSON.stringify(sizes)}`);
+    assert.ok(sizes.heading > sizes.smallest, `"Not on the house yet" is larger than the screen's smallest text: ${JSON.stringify(sizes)}`);
+  } finally {
+    await ctx.close();
+  }
+});

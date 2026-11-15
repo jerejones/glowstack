@@ -63,6 +63,11 @@
   justify-content: center;
 }
 
+/* The kit's line, its two lines balanced, so no word stands alone on the second (FX1c, PT29). */
+.formLine > p {
+  text-wrap: balance;
+}
+
 .title {
   min-width: 0;
   text-align: center;
@@ -70,12 +75,14 @@
 
 .heading {
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 .sub {
   margin: 0;
   color: var(--t2);
+  text-wrap: balance; /* no word alone on its second line (FX1c, PT29) */
 }
 
 .frame {
@@ -231,7 +238,8 @@
 
 .name {
   font-weight: var(--weight-semibold);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 .rowSub {
@@ -239,7 +247,8 @@
   align-items: center;
   gap: var(--space-6);
   color: var(--t2);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 /* The not-wired mark: a short dashed line in the hatch color. */
