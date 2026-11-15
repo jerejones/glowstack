@@ -30,6 +30,8 @@
 // the location) and five page loads.
 import { after, before, describe, test } from 'node:test';
 import { join } from 'node:path';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chrome, commandAnswer, failAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, routed, socketSwitch, startGlowstack, within } from './harness.mjs';
@@ -245,8 +247,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const { page } = phone;
       await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn');
       await page.locator('[data-strip="porch-rail-sw"] button').click();
-      const cardText = await page.locator('[data-strip="porch-rail-sw"]').innerText();
-      assert.match(cardText, /Fed by\nPorch, output 1\nThe controller’s lights 300 to 539 \(its own numbers, from 0\)\. Data comes in at its light 1 \(the strip’s numbers, from 1\)\./);
+      const cardText = await within(page, "porch-rail-sw's card", page.locator('[data-strip="porch-rail-sw"]').innerText());
+      // The card as FX3a's WS29 has it: the design's lines in its order with the view's first (Fed by, in Wiring), the
+      // controller's lights counted from 1 as on every screen, where its data comes in in words.
+      assert.match(cardText, /Fed by\nPorch, output 1 · lights 301 to 540\nIts data comes in at its start\.\nPlace\nPorch rail · Porch\nLights\n240 · working\nCorners\n[^\n]+\nPower\n[\s\S]*\nShowing now\n/);
       // View mode: no frame is asked for, and a strip is drawn in its controller's color; another controller's stepped down.
       assert.equal(await page.evaluate(() => window.glowstack.frames()), null);
       const site = await (await fetch(`${gs.url}/api/ui/v1/site`)).json();
@@ -607,6 +611,466 @@ describe('the Workshop', { concurrency: 1 }, () => {
     } finally {
       await a.ctx.close();
       await b.ctx.close();
+    }
+  });
+
+  // FX3a, WS1: "lighting" is light Glowstack sends, not frames. Its own server (the house is cleared). With nothing on
+  // the house, and then a look on with every dimmer at 0, the phone's Controllers tile, the desk's tree and the Wiring
+  // view's badges say no controller is lighting; a look on the porch's rail makes the porch alone lighting. The
+  // server's rule is health_test.go's table; this reads that the four screens follow it.
+  test('FX3a, WS1: no controller reads as lighting on a dark house, and a look lights only the controllers it reaches', { skip }, async () => {
+    const own = await startGlowstack(undefined, { fakes: true });
+    const api = async (method, path, body) => {
+      const c = new AbortController();
+      // The body is read inside the bound, before the request is let go.
+      const read = fetch(`${own.url}${path}`, { method, signal: c.signal, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) })
+        .then(async (r) => ({ status: r.status, text: await r.text() }));
+      return within(null, `${method} ${path}`, read, 10_000).finally(() => c.abort());
+    };
+    const desk = await browser.newContext(DESK);
+    const phone = await browser.newContext(PHONE);
+    try {
+      const errors = [];
+      const d = await desk.newPage();
+      const p = await phone.newPage();
+      for (const x of [d, p]) x.on('pageerror', (e) => errors.push(e.message));
+      await api('DELETE', '/api/v1/layers');
+      await goto(d, `${own.url}/v2/workshop`);
+      await goto(p, `${own.url}/v2/workshop`);
+      const tree = d.locator('li[data-controller][data-state]');
+      // Settled when the porch says it is sent nothing lit: a sample of the dark house has reached Health ("idle" alone
+      // is also the state before any sample, so it is not what is waited for).
+      await within(d, 'the desk: the porch answering, nothing lit', d.locator('li[data-controller="porch"]', { hasText: 'Answering, nothing lit' }).waitFor());
+      const lit = async () => (await tree.evaluateAll((els) => els.filter((e) => e.dataset.state === 'lighting').map((e) => e.dataset.controller))).sort();
+      assert.deepEqual(await lit(), [], 'the desk on a dark house');
+      const tile = p.locator('a[aria-label^="Controllers:"]');
+      await within(p, "the phone's Controllers tile, none lighting", p.locator('a[aria-label^="Controllers: 0 of "]').waitFor());
+      // Review 1, S4: nothing needs the owner on this server's dark house. "Nothing needs you." is said once in the
+      // page, hidden text included (WS55), and under it the setup line opens the strips not wired yet, a whole target:
+      // 44 px by touch, 24 px at a desk (WS26; S2).
+      for (const [x, least, what] of [[p, 44, 'the phone'], [d, 24, 'the desk']]) {
+        await within(x, `${what}: no need`, x.locator('[data-needs="0"]').waitFor());
+        assert.equal(await x.evaluate(() => document.body.textContent.split('Nothing needs you.').length - 1), 1, `${what}: said once`);
+        const setup = x.locator('[data-setup]');
+        await within(x, `${what}: the setup line`, setup.waitFor());
+        assert.match(await within(x, `${what}: the setup line's link`, setup.getAttribute('href')), /workshop\/health\/strips\?row=not_wired$/);
+        const box = await within(x, `${what}: the setup line measured`, setup.boundingBox());
+        assert.ok(box && box.height >= least, `${what}: the setup line is ${box?.height} px tall, at least ${least}`);
+      }
+      assert.equal(await tile.locator('[data-state="lighting"]').count(), 0, 'no glowing mark on the tile');
+      await goto(p, `${own.url}/v2/workshop/views/wiring`);
+      await within(p, "the Wiring view's porch badge, outlined", p.locator('[data-controller="porch"] [data-badge="outline"]').waitFor());
+      assert.equal(await p.locator('[data-badge="filled"]').count(), 0, 'no filled badge on a dark house');
+      // A look on, every dimmer at 0: still dark.
+      const zones = JSON.parse((await api('GET', '/api/ui/v1/site')).text).zones;
+      const dim = async (level) => {
+        for (const z of zones) {
+          const r = await within(d, `dimmer ${z.id} at ${level}`, d.evaluate(([id, l]) => window.glowstack.send('dimmer.set', { zone: id, level: l }), [z.id, level]));
+          assert.equal(r.kind, 'done', JSON.stringify(r));
+        }
+      };
+      await dim(0);
+      await api('POST', '/api/v1/layers', { target: 'porch-rail', effect: 'solid', params: { color: '#ff0000', fade_in: '0 s', fade_out: '0 s' } });
+      await within(d, 'the porch still idle, the look dimmed to nothing', d.locator('li[data-controller="porch"][data-state="idle"]').waitFor());
+      assert.deepEqual(await lit(), [], 'every dimmer at 0');
+      // The dimmers back up: the porch alone is lighting, and says how many strips.
+      await dim(1);
+      await within(d, 'the porch lighting', d.locator('li[data-controller="porch"][data-state="lighting"]').waitFor());
+      assert.deepEqual(await lit(), ['porch'], 'only the controller the look reaches');
+      assert.match(await within(d, "the porch's row's words", d.locator('li[data-controller="porch"]').innerText()), /Lighting 4 strips/);
+      await within(p, "the Wiring view's porch badge, filled", p.locator('[data-controller="porch"] [data-badge="filled"]').waitFor());
+      // The list's rows (not the house's badges or the key's sample): the porch's alone is filled.
+      const filled = await p.locator('li[data-controller]').evaluateAll((els) => els.filter((e) => e.querySelector(':scope > button [data-badge="filled"]')).map((e) => e.dataset.controller));
+      assert.deepEqual(filled, ['porch']);
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.close();
+      await phone.close();
+      await own.stop();
+    }
+  });
+
+  // FX3a review 2, M4: with sampling stopped (the server's seam: it asks for no sample, and nothing sent or on the house
+  // changes), what is lit is not taken as now on any surface: an open strip card, Health's tree, the phone's tile, the
+  // Wiring badge and its key say it is not measured lately, in one phrase; with sampling back, they are lit again.
+  test('FX3a review 2, M4: an open strip card, the tree, the tile and a badge through sampling stopping and coming back', { skip }, async () => {
+    const own = await startGlowstack(undefined, { fakes: true });
+    const api = async (method, path, body) => {
+      const c = new AbortController();
+      const read = fetch(`${own.url}${path}`, { method, signal: c.signal, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) })
+        .then(async (r) => ({ status: r.status, text: await r.text() }));
+      return within(null, `${method} ${path}`, read, 10_000).finally(() => c.abort());
+    };
+    const desk = await browser.newContext(DESK);
+    const phone = await browser.newContext(PHONE);
+    try {
+      const errors = [];
+      const [card, tree, p, pw] = [await desk.newPage(), await desk.newPage(), await phone.newPage(), await phone.newPage()];
+      for (const x of [card, tree, p, pw]) x.on('pageerror', (e) => errors.push(e.message));
+      await api('DELETE', '/api/v1/layers');
+      await api('POST', '/api/v1/layers', { target: 'porch-rail', effect: 'solid', params: { color: '#ff0000', fade_in: '0 s', fade_out: '0 s' } });
+      await goto(card, `${own.url}/v2/workshop/views/wiring?strip=porch-rail-west`);
+      await goto(tree, `${own.url}/v2/workshop`);
+      await goto(p, `${own.url}/v2/workshop`);
+      await goto(pw, `${own.url}/v2/workshop/views/wiring`);
+      const open = card.locator('[data-card="porch-rail-west"]');
+      const row = tree.locator('li[data-controller="porch"]');
+      const tile = p.locator('a[aria-label^="Controllers:"]');
+      // The phone's Wiring list: the porch's row's own badge (not the house's or the key's sample).
+      const badge = pw.locator('li[data-controller="porch"] > button [data-badge]');
+      const lit = async (when) => {
+        await within(card, `${when}: the open card lit`, open.filter({ hasText: /lights lit/ }).waitFor());
+        await within(tree, `${when}: the tree's porch lighting`, row.filter({ hasText: 'Lighting 4 strips' }).waitFor());
+        await within(p, `${when}: the tile, the porch lighting`, p.locator('a[aria-label^="Controllers: 1 of "]').waitFor());
+        await within(pw, `${when}: the porch's badge filled`, pw.locator('li[data-controller="porch"] > button [data-badge="filled"]').waitFor());
+        assert.ok(!/measured lately/.test(await within(p, `${when}: the tile's words`, tile.innerText())), `${when}: the tile says nothing of not measured`);
+      };
+      await lit('sampling');
+      await within(null, 'sampling stopped', own.toggleSampling());
+      const lately = "hasn’t been measured lately";
+      await within(card, 'stopped: the open card not known', open.filter({ hasText: /hasn['’]t been measured lately/ }).waitFor());
+      assert.ok(!/lights lit|isn't dark/.test(await within(card, "stopped: the card's words", open.innerText())), 'stopped: the card claims no light');
+      await within(tree, 'stopped: the tree says so', row.filter({ hasText: `Answering; what it is sent ${lately}` }).waitFor());
+      await within(p, 'stopped: the tile says so', tile.filter({ hasText: /not measured lately/ }).waitFor());
+      await within(pw, "stopped: the porch's badge, an answering mark", pw.locator('li[data-controller="porch"] > button [data-badge="outline"]').waitFor());
+      assert.equal(await within(pw, "stopped: the porch's badge", badge.getAttribute('data-badge')), 'outline', 'stopped: an answering mark, not lit, no fifth shape');
+      await within(pw, "stopped: the porch's row says so", pw.locator('li[data-controller="porch"]').filter({ hasText: lately }).first().waitFor());
+      assert.match(await within(card, 'stopped: the key', card.locator('ul[aria-label="Key"]').innerText()), new RegExp(`Answering, idle, or what it is sent ${lately}`));
+      await within(null, 'sampling started again', own.toggleSampling());
+      await lit('sampling again');
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.close();
+      await phone.close();
+      await own.stop();
+    }
+  });
+
+  // FX3a, WS2: slow sends that matter are a need. Its own server, on a copy of the large site whose porch controller is
+  // set to take 100,000 frames a second, a frame period of 10 us. Every porch frame is several packets and the sender
+  // waits its packet gap (100 us) between them, so every send to it takes longer than its period by the sender's own
+  // construction, not by how busy the machine is: each is a slow send, and the share passes the threshold once 200 are
+  // sent (5 s at the loop's 40 a second; the bound below is 30 s). The phone's Workshop: the headline is not "Nothing
+  // needs you.", a card names the porch, its tap opens Frames on the porch's row.
+  // The comparisons are made at one health revision (review 1, M2): once the card is shown, every health topic the page
+  // is sent is that revision (its socket is routed here), and each rendered figure is compared with that revision's, never with a
+  // figure read at another moment. How many slow sends the real sender counted is reported, not asserted.
+  test('FX3a, WS2: a controller whose sends outlast its frame time is a need, its card opens Frames on its row', { skip }, async (t) => {
+    const site = mkdtempSync(join(tmpdir(), 'glowstack-ws2-'));
+    cpSync(join(ROOT, 'examples/fictional-large'), site, { recursive: true });
+    const ctl = join(site, 'config', 'controllers.yaml');
+    const yaml = readFileSync(ctl, 'utf8');
+    const quick = yaml.replace(/(- id: porch\n(?:.*\n)*?    max_fps: )40/, '$1100000');
+    assert.notEqual(quick, yaml, 'the porch asks for 100,000 frames a second');
+    writeFileSync(ctl, quick);
+    const own = await startGlowstack(site, { fakes: true, fps: 40 });
+    const ctx = await browser.newContext(PHONE);
+    // The page's socket, through this process: the last health topic it was sent, and, once frozen, none newer.
+    let frozen = false;
+    let health = null;
+    await ctx.routeWebSocket(/\/api\/ui\/v1\/ws\?/, (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((m) => {
+        if (typeof m === 'string') {
+          const msg = JSON.parse(m);
+          if (msg.type === 'state' && msg.topics?.health) {
+            if (frozen) {
+              // The frozen revision again, whatever the server now says: a page that asks for health anew (Frames,
+              // opened from the card) is given the one revision every figure is compared with.
+              msg.topics.health = health;
+              m = JSON.stringify(msg);
+            } else {
+              health = msg.topics.health;
+            }
+          }
+        }
+        ws.send(m);
+      });
+    });
+    const n = (x) => x.toLocaleString('en-US');
+    try {
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await goto(page, `${own.url}/v2/workshop`);
+      // The porch's card, by where it leads (review 2, M2r): another controller may cross the threshold too, or first, on
+      // a busy machine, and its card is no part of what is compared. The revision is frozen once the porch's is there.
+      const card = page.locator('[data-need="late_frames"][href$="workshop/health/frames?row=porch"]');
+      await within(page, "the porch's slow-sends card", card.waitFor({ timeout: 0 }), 30_000);
+      frozen = true;
+      const at = health;
+      const porch = at.controllers.find((c) => c.id === 'porch');
+      assert.ok(at.needs.some((x) => x.kind === 'late_frames' && x.controller === 'porch'), 'the revision has the need');
+      t.diagnostic(`the real sender: ${porch.frames.late_hour} slow sends of ${porch.frames.sent_hour} sent to the porch`);
+      // Every figure on the screen settles on the frozen revision's, then is read.
+      const shows = (what, loc, text) => within(page, what, loc.filter({ hasText: text }).first().waitFor());
+      await shows("the card: the porch's figures", card, `${n(porch.frames.late_hour)} slow sends, `);
+      assert.equal(await page.getByText('Nothing needs you.').count(), 0, 'the headline is not "Nothing needs you."');
+      assert.match(await within(page, "the card's words", card.innerText()), /Porch's sends are slow[\s\S]*of [\d,]+ sent in about the last hour · it clears as that hour passes/);
+      // The tile: every controller's slow sends of that revision, the porch's and any other's alike.
+      const sum = at.controllers.reduce((a, c) => a + (c.frames?.late_hour ?? 0), 0);
+      const sent = at.controllers.reduce((a, c) => a + (c.frames?.sent_hour ?? 0), 0);
+      await within(page, 'the tile at the revision', page.waitForFunction((want) => document.querySelector('a[aria-label^="Frames:"]')?.getAttribute('aria-label')?.includes(want), `${n(sum)} slow sends, `));
+      assert.match(await within(page, "the tile's label", page.locator('a[aria-label^="Frames:"]').getAttribute('aria-label')), new RegExp(`of ${n(sent)} sent`));
+      await within(page, 'the card tapped', card.click());
+      await within(page, "Frames, on the porch's row", page.waitForURL(/workshop\/health\/frames\?row=porch$/));
+      const row = page.locator('[data-row="porch"]');
+      await within(page, "the porch's row, open", row.locator('[data-help]').waitFor());
+      await shows("the porch's row at the revision", row, `${n(porch.frames.late_hour)} slow sends, `);
+      assert.match(await within(page, "the porch's row's words", row.innerText()), /enough to be a need/);
+      // Each controller's row says its own figure of that revision: the tile is their total, never another moment's.
+      for (const c of at.controllers.filter((x) => x.frames)) {
+        const words = c.frames.late_hour === 0 ? 'no slow sends' : `${n(c.frames.late_hour)} slow send`;
+        await shows(`${c.id}'s row at the revision`, page.locator(`[data-row="${c.id}"]`), words);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+      await own.stop();
+      rmSync(site, { recursive: true, force: true });
+    }
+  });
+
+  // FX3a, WS8: with no power figures, the design's sentence is said once on each screen, in the panel (desk, phone, and
+  // Health's Power detail), with the setting that would supply them; nothing refers to a mark that is not drawn. Its own
+  // server, on a copy of the large site with every controller's led_ma taken out.
+  test('FX3a, WS8: with no power figures, "No figures" is said once a screen, with the setting that supplies them', { skip }, async () => {
+    const site = mkdtempSync(join(tmpdir(), 'glowstack-ws8-'));
+    cpSync(join(ROOT, 'examples/fictional-large'), site, { recursive: true });
+    const ctl = join(site, 'config', 'controllers.yaml');
+    const yaml = readFileSync(ctl, 'utf8');
+    const none = yaml.replace(/^\s*led_ma:.*\n/gm, '');
+    assert.notEqual(none, yaml);
+    writeFileSync(ctl, none);
+    const own = await startGlowstack(site, { fakes: true });
+    const desk = await browser.newContext(DESK);
+    const phone = await browser.newContext(PHONE);
+    try {
+      const errors = [];
+      const sentence = 'No figures: the config files do not say what a light draws';
+      // Case aside: the phone's list label is set in capitals, and innerText gives them.
+      const times = (page) => page.evaluate((s) => (document.querySelector('main')?.innerText ?? '').toLowerCase().split(s.toLowerCase()).length - 1, sentence);
+      for (const [ctx, path, what] of [[desk, 'workshop/views/power', 'the desk\'s Power view'], [phone, 'workshop/views/power', 'the phone\'s Power view'], [desk, 'workshop/health/power', 'the desk\'s Health › Power'], [phone, 'workshop/health/power', 'the phone\'s Health › Power']]) {
+        const page = await ctx.newPage();
+        page.on('pageerror', (e) => errors.push(e.message));
+        await goto(page, `${own.url}/v2/${path}`);
+        await within(page, `${what}: the sentence`, page.getByText(sentence, { exact: false }).first().waitFor());
+        assert.equal(await times(page), 1, `${what}: said once`);
+        const words = await within(page, `${what}: its words`, page.locator('main').innerText());
+        assert.doesNotMatch(words, /circled number/, `${what}: no mark that is not drawn`);
+        // The setting that supplies them, named on every screen, Health's Power included (review 1, S1).
+        assert.match(words, /led_ma[\s\S]*controllers\.yaml|controllers\.yaml[\s\S]*led_ma/, `${what}: the setting named`);
+        await page.close();
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.close();
+      await phone.close();
+      await own.stop();
+      rmSync(site, { recursive: true, force: true });
+    }
+  });
+
+  // FX3a, WS56 and WS34: the panel's Duplicate opens the new copy; Rename is a form, Escape cancels it and Enter
+  // saves it. On the copy, so no other case's path changes.
+  test('FX3a, WS56 and WS34: Duplicate chooses the copy; Rename cancels on Escape and saves on Enter', { skip }, async () => {
+    const desk = await open(DESK, 'workshop/travel?path=yard-sweep');
+    try {
+      const { page, errors } = desk;
+      const panel = page.locator('section[aria-label="The path"]');
+      await within(page, "Yard sweep's panel", panel.getByRole('button', { name: 'Duplicate', exact: true }).waitFor());
+      await within(page, 'Duplicate pressed', panel.getByRole('button', { name: 'Duplicate', exact: true }).click());
+      await within(page, 'the copy chosen', page.waitForURL((u) => !!u.searchParams.get('path') && u.searchParams.get('path') !== 'yard-sweep'));
+      const copy = new URL(page.url()).searchParams.get('path');
+      const name = panel.locator('h2').first();
+      await within(page, "the copy's panel", page.locator(`[data-path="${copy}"][data-chosen]`).waitFor());
+      const was = await within(page, "the copy's name", name.innerText());
+      const form = page.locator(`[data-rename-path="${copy}"]`);
+      await within(page, 'Rename pressed', panel.getByRole('button', { name: 'Rename', exact: true }).click());
+      await within(page, 'the rename form', form.waitFor());
+      await within(page, 'the new name typed', form.locator('input').fill('Spare sweep'));
+      await within(page, 'Escape pressed', form.locator('input').press('Escape'));
+      await within(page, 'Escape: the form gone', form.waitFor({ state: 'detached' }));
+      assert.equal(await within(page, 'the name after Escape', name.innerText()), was, 'Escape keeps the name');
+      await within(page, 'Rename pressed again', panel.getByRole('button', { name: 'Rename', exact: true }).click());
+      await within(page, 'the rename form again', form.waitFor());
+      await within(page, 'the new name typed again', form.locator('input').fill('Spare sweep'));
+      await within(page, 'Enter pressed', form.locator('input').press('Enter'));
+      await within(page, 'Enter: the name saved', panel.locator('h2', { hasText: 'Spare sweep' }).waitFor());
+      // The form closes on the save's answer, which may come after the new name reaches the panel by the topic: waited
+      // for, never read at a moment (a chance failure of this read at cc2c02cd).
+      await within(page, 'the form closed on its save', form.waitFor({ state: 'detached' }));
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
+  // FX3a, WS33: with owner tools off on a phone, every Workshop address shows the one gate (the shell's), with the way
+  // to This phone, and nothing under it mounts; the desk-job pages keep their own screen. The setting is put back on.
+  test('FX3a, WS33: with owner tools off, no Workshop address opens on the phone, and a desk-job page keeps its screen', { skip }, async () => {
+    const phone = await open(PHONE, 'workshop?tools=off');
+    try {
+      const { page, errors } = phone;
+      for (const path of ['workshop', 'workshop/health/frames', 'workshop/views/wiring', 'workshop/calibrate', 'workshop/calibrate/menu']) {
+        await goto(page, `${gs.url}/v2/${path}`);
+        await within(page, `${path}: the gate`, page.locator('[data-tools-off]').waitFor());
+        assert.equal(await page.locator('[data-tools-off] a[href$="/device"]').count(), 1, `${path}: the way to This phone`);
+        assert.equal(await page.locator('[data-row], [data-need], a[aria-label^="Controllers:"], [data-house-overlay]').count(), 0, `${path}: nothing under the gate`);
+      }
+      await goto(page, `${gs.url}/v2/workshop/travel`);
+      await within(page, 'Travel paths: its own desk-job screen', page.getByText('This is done at a desk', { exact: false }).first().waitFor());
+      assert.equal(await page.locator('[data-tools-off]').count(), 0);
+      await goto(page, `${gs.url}/v2/workshop?tools=on`);
+      await within(page, 'tools back on: the Workshop', page.locator('a[aria-label^="Controllers:"]').waitFor());
+      assert.deepEqual(errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+  });
+
+  // FX3a, WS52, WS18, WS17 at a desk: one header (the name, then one line of what the page is for, no eyebrow) on Health,
+  // its details, Travel paths and the Views page; a detail has its total with its title and a way back to Health and
+  // between the details; the Wiring view's cards list their strips with their outputs, and a strip's row points at it.
+  test('FX3a, WS52, WS18, WS17: one header at a desk, Health\'s details link each other, Wiring\'s cards list their strips', { skip }, async () => {
+    const desk = await open(DESK, 'workshop');
+    try {
+      const { page, errors } = desk;
+      const header = page.locator('[data-page-header]');
+      for (const [path, name] of [['workshop', 'Health'], ['workshop/health/frames', 'Frames'], ['workshop/travel', 'Travel paths']]) {
+        await goto(page, `${gs.url}/v2/${path}`);
+        await within(page, `${path}: its header`, header.waitFor());
+        assert.equal(await within(page, `${path}: the name read`, header.locator('h1').innerText()), name, `${path}: the name`);
+        assert.equal(await header.locator('p').count(), 1, `${path}: one line of what it is for`);
+        assert.equal(await within(page, `${path}: the header's order`, header.evaluate((h) => h.firstElementChild?.querySelector('h1') !== null)), true, `${path}: the name first, no eyebrow`);
+      }
+      // A detail: its total with its title; the way to Health and between the details.
+      await goto(page, `${gs.url}/v2/workshop/health/frames`);
+      const nav = page.locator('nav[aria-label="Health’s pages"]');
+      await within(page, "the detail's own way between Health's pages", nav.waitFor());
+      assert.deepEqual(await nav.locator('a').allInnerTexts(), ['Health', 'Frames', 'Power', 'Strips']);
+      assert.match(await within(page, "the detail's header read", header.innerText()), /^Frames\s+\d+ a second/, 'the total with its title');
+      await within(page, 'Power pressed', nav.getByRole('link', { name: 'Power', exact: true }).click());
+      await within(page, 'to Power', page.waitForURL(/workshop\/health\/power$/));
+      await within(page, 'Health pressed', page.locator('nav[aria-label="Health’s pages"]').getByRole('link', { name: 'Health', exact: true }).click());
+      await within(page, 'back to Health', page.waitForURL(/\/v2\/workshop$/));
+      // The Views page: no eyebrow either.
+      await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+      await within(page, "Wiring's cards", page.locator('[data-feed-strip]').first().waitFor());
+      assert.equal(await page.getByText('View', { exact: true }).count(), 0, 'no "View" eyebrow');
+      // WS17: a card's strips as rows with their outputs; pointing at one shows its card.
+      const row = page.locator('[data-feed-strip]').first();
+      assert.match(await within(page, "the first strip row's words", row.innerText()), /output \d|No output yet|no output/);
+      const sid = await within(page, "the first strip row's strip", row.getAttribute('data-feed-strip'));
+      await within(page, 'the strip row pointed at', row.locator('[data-point-strip]').hover());
+      await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
+  // FX3a, WS31 and WS32 on the phone: the chosen view's chip is in view when the screen opens (Places, Power: the far
+  // end of the row); and the house stays drawn when the view changes with a strip chosen (Wiring, then Travel and on),
+  // never blank space.
+  test('FX3a, WS31 and WS32: the chosen chip is in view, and the house stays drawn across a change of view on the phone', { skip }, async () => {
+    const phone = await open(PHONE, 'workshop/views/power');
+    try {
+      const { page, errors } = phone;
+      const inView = (v) => page.locator(`[data-view-chip="${v}"]`).evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        return r.left >= 0 && r.right <= window.innerWidth;
+      });
+      for (const v of ['power', 'places']) {
+        await goto(page, `${gs.url}/v2/workshop/views/${v}`);
+        await within(page, `${v}: its chip`, page.locator(`[data-view-chip="${v}"][aria-current="page"]`).waitFor());
+        await within(page, `${v}: its chip brought into view`, page.waitForFunction((x) => {
+          const r = document.querySelector(`[data-view-chip="${x}"]`)?.getBoundingClientRect();
+          return !!r && r.left >= 0 && r.right <= window.innerWidth;
+        }, v));
+        assert.equal(await within(page, `${v}: its chip measured`, inView(v)), true);
+      }
+      // WS32: a strip chosen in Wiring, then each other view's chip in turn; the house is drawn each time.
+      // The site read whole, its body included, inside one bound (review 1, M2).
+      const site = await within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+      const strip = site.strips.find((x) => x.condition === 'working').id;
+      await goto(page, `${gs.url}/v2/workshop/views/wiring?strip=${strip}`);
+      const drawn = (what) => within(page, what, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && !!document.querySelector('main canvas')));
+      await drawn('Wiring: the house drawn');
+      for (const v of ['travel', 'stretch', 'measured', 'places', 'power', 'wiring']) {
+        await within(page, `${v}: its chip pressed`, page.locator(`[data-view-chip="${v}"]`).click());
+        await within(page, `${v}: its address`, page.waitForURL(new RegExp(`workshop/views/${v}`)));
+        await drawn(`${v}: the house drawn after the change of view`);
+        const box = await within(page, `${v}: the house measured`, page.locator('main canvas').first().boundingBox());
+        assert.ok(box && box.width > 100 && box.height > 100, `${v}: the house has room, ${JSON.stringify(box)}`);
+        // Drawn is not blank: the model is the scene, and the picture's pixels are not one flat field (a blank canvas's
+        // screenshot compresses to almost nothing).
+        assert.equal(await page.evaluate(() => window.glowstack.house().scene()), 'model', `${v}: the model is drawn`);
+        const shot = await within(page, `${v}: the house's picture`, page.locator('main canvas').first().screenshot());
+        assert.ok(shot.length > 8000, `${v}: the picture has something in it (${shot.length} bytes)`);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+  });
+
+  // FX3a review 1, S4: small reads at a desk, on pages the shared server already serves. WS19: a condition's long list
+  // is ordinary links grouped by place, each group in the house's order. WS27: Stretch and Travel name their two lengths
+  // apart. WS28: the picture none of the path shows from says so at its foot and draws no arrow or start. WS58: a zone
+  // card's figures are on their own line under its name, at a desk and at 1024.
+  test('FX3a review 1, S4: a condition\'s list, the two lengths, the side the path is behind, the zone cards', { skip }, async () => {
+    const desk = await open(DESK, 'workshop/health/strips?row=not_wired');
+    try {
+      const { page, errors } = desk;
+      const site = await within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+      const index = new Map(site.strips.map((x, i) => [x.id, i]));
+      // WS19.
+      const row = page.locator('[data-row="not_wired"]');
+      await within(page, 'the not-wired list', row.locator('a[href*="strip="]').first().waitFor());
+      const groups = await within(page, 'the list read', row.evaluate((r) => [...r.querySelectorAll('ul')].map((u) => [...u.querySelectorAll('a')].map((a) => ({ id: new URL(a.href).searchParams.get('strip'), weight: getComputedStyle(a).fontWeight, align: getComputedStyle(a).textAlign })))));
+      const wanted = site.strips.filter((x) => x.condition === 'not_wired').length;
+      assert.equal(groups.flat().length, wanted, 'every strip not wired, once');
+      assert.ok(groups.length > 1, `grouped by place: ${groups.length} groups`);
+      for (const g of groups) {
+        const at = g.map((x) => index.get(x.id));
+        assert.deepEqual(at, [...at].sort((x, y) => x - y), 'each group in the house\'s order');
+        for (const x of g) assert.ok(Number(x.weight) < 600 && x.align !== 'center', `${x.id}: an ordinary link, left-aligned (${x.weight}, ${x.align})`);
+      }
+      // WS27.
+      await goto(page, `${gs.url}/v2/workshop/views/stretch?path=yard-sweep`);
+      const two = page.locator('[data-two-lengths]');
+      await within(page, "Stretch's two lengths", two.waitFor());
+      assert.match(await within(page, "Stretch's line", two.textContent()), /^The path is .+ long.*, as Travel says; it reaches .+ of strip/);
+      await within(page, "Stretch's heading", page.locator('h2', { hasText: /The strip this path reaches · /i }).waitFor());
+      await goto(page, `${gs.url}/v2/workshop/views/travel?path=yard-sweep`);
+      await within(page, "Travel's title, its path's own length", page.locator('h2', { hasText: /The path, laid straight · .+ · (.+ long|one lap, .+)/i }).first().waitFor());
+      // WS28: the side none of the path shows from.
+      const none = page.locator('[data-none-shows]');
+      await within(page, 'the side the path is behind', none.waitFor());
+      const side = await within(page, 'that side read', none.evaluate((e) => {
+        const box = e.parentElement.getBoundingClientRect();
+        const r = e.getBoundingClientRect();
+        return { text: e.textContent, marks: e.parentElement.querySelectorAll('[data-path-arrow], [data-pin], [data-gap], [data-join]').length, foot: box.bottom - r.bottom };
+      }));
+      assert.match(side.text, /^None of this path shows from the .+: it is behind the house here\.$/);
+      assert.equal(side.marks, 0, 'no start, end, distance or arrow on that side');
+      assert.ok(side.foot >= 0 && side.foot < 40, `at the picture's foot (${side.foot} px above it)`);
+      assert.ok((await page.locator('[data-path-arrow]').count()) > 0, 'the other side draws its arrows');
+      // WS58, at the desk's width and at 1024.
+      for (const width of [1440, 1024]) {
+        await page.setViewportSize({ width, height: 900 });
+        await goto(page, `${gs.url}/v2/workshop/views/places`);
+        await within(page, `${width}: the zone cards`, page.locator('[data-zone] h2').first().waitFor());
+        const cards = await within(page, `${width}: the zone cards read`, page.locator('[data-zone] h2').evaluateAll((hs) => hs.map((h) => {
+          const [title, figures] = [h.querySelector('[class*="zoneTitle"]'), h.querySelector('[class*="zoneFigures"]')].map((e) => e.getBoundingClientRect());
+          return { name: h.textContent, below: figures.top - title.bottom, left: figures.left - title.left, inside: figures.right <= h.getBoundingClientRect().right + 0.5 };
+        })));
+        for (const c of cards) assert.ok(c.below >= -0.5 && c.inside, `${width}, ${c.name}: its figures on their own line under its name (${JSON.stringify(c)})`);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
     }
   });
 

@@ -1063,6 +1063,7 @@ export interface Rung {
   name: string;
   also: string[] | null;
   strip?: boolean;
+  named?: boolean;
   zone?: string;
   everything?: boolean;
   lights: number;
@@ -1178,8 +1179,8 @@ export interface Source {
 }
 
 export interface Need {
-  kind: 'not_answering' | 'at_limit' | 'light_out' | 'settings';
-  tile: 'controllers' | 'power' | 'strips';
+  kind: 'not_answering' | 'at_limit' | 'light_out' | 'settings' | 'late_frames';
+  tile: 'controllers' | 'power' | 'strips' | 'frames';
   controller?: string;
   strip?: number;
   since?: string;
@@ -1206,6 +1207,7 @@ export interface ControllerHealth {
   lights: number;
   strips: number[] | null;
   working: number;
+  lit: number | null;
   power: ControllerDraw | null;
   frames: ControllerFrames | null;
   last: LastFigures | null;
@@ -1227,6 +1229,7 @@ export interface HouseFrames {
   target: number;
   late_hour: number;
   late: number;
+  drawn_hour: number;
   hour: MinuteFrames[] | null;
 }
 
@@ -1613,6 +1616,7 @@ export interface ControllerFrames {
   dropped: number;
   late: number;
   late_hour: number;
+  sent_hour: number;
 }
 
 export interface LastFigures {
@@ -1625,6 +1629,7 @@ export interface MinuteFrames {
   at: string;
   fps: number;
   late: number;
+  drawn: number;
 }
 
 export interface ShowViewAct {

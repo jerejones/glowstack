@@ -23,7 +23,7 @@ import { Shape } from '../app/Shape.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
 import type { Site } from '../api/types.gen.ts';
-import { detail, openRow, TILE_NAMES, type Detail, type Line, type Row, type Tile } from './health.ts';
+import { detail, notLately, openRow, TILE_NAMES, type Detail, type Line, type Row, type Tile } from './health.ts';
 import { MarkSwitch } from './MarkSwitch.tsx';
 import { LightsOut } from './calibrate/LightsOut.tsx';
 import { StateKey, StateMark } from './Marks.tsx';
@@ -75,7 +75,30 @@ function Names({ names, more, links, moreTo }: { names: string[]; more: number; 
 export function Lines({ lines, stripLinks, moreTo }: { lines: readonly Line[]; stripLinks?: ((i: number) => string) | undefined; moreTo?: string | undefined }) {
   return (
     <dl className={styles.lines}>
-      {lines.map((l) => (
+      {lines.map((l) => (l.list ? (
+        // A list of strips: rows, left-aligned, each an ordinary link to its card (FX3a, WS19).
+        <div key={l.label} className={cx(styles.line, styles.listLine)}>
+          <dt className={styles.helpLabel}>{l.label}</dt>
+          <dd className={styles.stripList}>
+            {l.list.map((g, gi) => (
+              <div key={g.name ?? gi} className={styles.stripGroup}>
+                {g.name && <span className={cx(text.cap, styles.groupName)}>{g.name}</span>}
+                <ul className={styles.stripRows}>
+                  {g.items.map((it) => (
+                    <li key={it.i}>{stripLinks ? <Link to={stripLinks(it.i)} className={cx(text.m, styles.stripLink)}>{it.name}</Link> : <span className={text.m}>{it.name}</span>}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </dd>
+        </div>
+      ) : l.help ? (
+        // Help text (WS25): under the line it explains, ordinary weight, left-aligned; its label is for assistive technology.
+        <div key={l.label} className={cx(styles.line, styles.helpLine)} data-help>
+          <dt className={styles.helpLabel}>{l.label}</dt>
+          <dd className={cx(text.m, styles.help)}>{l.value}</dd>
+        </div>
+      ) : (
         <div key={l.label} className={cx(styles.line, l.bar && styles.withBar)}>
           <dt className={cx(text.b, styles.lineLabel)}>{l.label}</dt>
           <dd className={cx(text.b, styles.lineValue, l.quiet && styles.then)}>
@@ -88,7 +111,7 @@ export function Lines({ lines, stripLinks, moreTo }: { lines: readonly Line[]; s
             </span>
           )}
         </div>
-      ))}
+      )))}
     </dl>
   );
 }
@@ -142,7 +165,7 @@ export function DetailList({ d, site, row }: { d: Detail; site: Site | null; row
   const open = chosen && chosen.for === row ? chosen.id : openRow(d, row);
   return (
     <>
-      <StateKey states={d.key} className={styles.key} />
+      <StateKey states={d.key} className={styles.key} notLately={d.rows.some((r) => !!r.controller && notLately(r.controller))} />
       <ul className={styles.rows} data-detail={d.tile}>
         {d.rows.map((r) => (
           <RowView key={r.id} row={r} site={site} open={open === r.id} onToggle={() => setChosen({ for: row, id: open === r.id ? null : r.id })} />
@@ -158,6 +181,7 @@ export function DetailList({ d, site, row }: { d: Detail; site: Site | null; row
             ) : (
               <p className={cx(text.b, styles.lastText)}>{d.last.text}</p>
             )}
+            {d.last.help && <p className={cx(text.m, styles.help, styles.lastHelp)} data-help>{d.last.help}</p>}
           </li>
         )}
       </ul>

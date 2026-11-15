@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
@@ -602,6 +603,8 @@ func (g *placeGraph) ladder(k int, z *zoneInfo, col *areaInfo) []Rung {
 		} else {
 			rj.Place, rj.Name = g.stripPlace(k)
 		}
+		// A named place, by its identity: the strip's own rung is the run's place (FX3a review 1, S3).
+		rj.Named = !strings.HasPrefix(rj.Place, layout.AreaRunPrefix)
 		for _, a := range r.places {
 			if a != lead && a.order >= 0 {
 				rj.Also = append(rj.Also, a.id)

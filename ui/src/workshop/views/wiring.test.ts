@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import type { Site, Why } from '../../api/types.gen.ts';
 import type { Claim } from '../../app/claim.ts';
 import type { ControllerHealth, Health } from '../health.ts';
-import { badgeOf, card, cornersLine, powerLines, controllersOf, dataIn, fedBy, inks, showingNowLine, stripName, unassignedOf } from './wiring.ts';
+import { stripList } from '../health.ts';
+import { badgeOf, card, cornersLine, powerLines, controllersOf, dataIn, fedBy, inks, placeOf, showingNowLine, stripName, unassignedOf } from './wiring.ts';
 
 const strip = (id: string, name: string, controller: number, first: number, last: number, extra: Record<string, unknown> = {}) =>
   ({ id, name, controller, first, last, lights: last - first + 1, condition: 'working', zone: 'porch', place: `run:${id}`,
@@ -80,18 +81,21 @@ test('strips that share a name are numbered in the house\'s order', () => {
 /** A light-path answer for a strip, as the server gives it (GET why?strip=). */
 const why = (w: Partial<Why>): Claim => ({ kind: 'ok', why: { gen: 0, version: 'v1', kind: 'strip', id: 'x', name: 'X', shows: 'none', says: '', looks: [], lights: 300, lit: 0, unknown: 0, first: 1, steps: [], dark_strips: [], unknown_strips: [], ...w } as Why });
 
-test('the technical card: Fed by first, its numbers labeled; a strip with no controller says so', () => {
+test('the technical card (FX3a, WS29): the design\'s six in its order, the view\'s line first, Fed by as the design writes it, no line explaining numbering', () => {
   const claim = why({ shows: 'all', lit: 900, lights: 900, looks: [{ id: 'a', name: 'Red comet', lights: 900, lit: 900, unknown: 0, shows: 'all', text: '' }] });
   const c = card(SITE, 0, claim, null);
-  assert.deepEqual(c.map((l) => l.label), ['Fed by', 'Place', 'Lights', 'Corners', 'Power', 'Showing now'], 'the design\'s six, Fed by first');
-  assert.equal(c[0]!.value, 'Shed low, output 1 and output 2');
-  assert.equal(c[0]!.more, 'The controller’s lights 0 to 899 (its own numbers, from 0). Data comes in at its light 1 (the strip’s numbers, from 1).');
+  assert.deepEqual(c.map((l) => l.label), ['Fed by', 'Place', 'Lights', 'Corners', 'Power', 'Showing now'], 'Wiring: Fed by first');
+  assert.deepEqual(card(SITE, 0, claim, null, null, { move: 'Power' }).map((l) => l.label), ['Power', 'Place', 'Fed by', 'Lights', 'Corners', 'Showing now'], 'another view: its line first, then the design\'s order');
+  assert.equal(c[0]!.value, 'Shed low, output 1 and output 2 · lights 1 to 900');
+  assert.equal(c[0]!.more, 'Its data comes in at its start.');
   assert.equal(c[1]!.value, 'Porch rail · Porch');
   assert.equal(c[2]!.value, '900 · working');
   assert.equal(c.at(-1)!.value, 'Red comet · 900 of 900 lights lit');
-  assert.match(card(SITE, 1, claim, null)[0]!.more!, /its light 300, the end its numbers end at/);
+  assert.equal(card(SITE, 1, claim, null)[0]!.more, 'Its data comes in at its far end.');
+  assert.ok(c.every((l) => !/own numbers|from 0|numbers, from 1/.test(`${l.value} ${l.more ?? ''}`)), 'no line explains the app\'s numbering');
   const none = card(SITE, 4, claim, null);
   assert.deepEqual([none[0]!.value, none[0]!.more, none.at(-1)!.value], ['No controller yet', 'No output yet', 'Nothing. It is not wired yet']);
+  assert.equal(card(SITE, 0, why({ shows: 'none', looks: [], says: 'None of its lights is lit. The light stops at one step: No look covers this.' }), null).at(-1)!.value, 'No look is on this strip');
 });
 
 test('badges are kept apart on screen: none covers another, each as near its controller as is free', async () => {
@@ -122,9 +126,10 @@ test('"Showing now" is the server\'s light path for the strip, never worked out 
   // Held back by the power limit.
   assert.deepEqual(line(why({ shows: 'part', lit: 300, looks: [{ ...comet, lit: 300, shows: 'part' }], says: 'The power limit is holding these lights back.' })), ['Red comet · 300 of 300 lights lit', 'The power limit is holding these lights back.']);
   // Nothing on it.
-  assert.deepEqual(line(why({ shows: 'none', says: 'Nothing is on it.' })), ['None of its lights is lit', 'Nothing is on it.']);
+  // Nothing covers it: the design's words (FX3a, WS29).
+  assert.deepEqual(line(why({ shows: 'none', says: 'Nothing is on it.' })), ['No look is on this strip', null]);
   // Not sent (output left out): the server's words, no look said to be sent.
-  assert.deepEqual(line(why({ shows: 'none', says: 'Glowstack is not sending to its controller.' })), ['None of its lights is lit', 'Glowstack is not sending to its controller.']);
+  assert.deepEqual(line(why({ shows: 'none', says: 'Glowstack is not sending to its controller.' })), ['No look is on this strip', 'Glowstack is not sending to its controller.']);
   // Its controller not answering: unknown, from health or from the server.
   assert.deepEqual(line(why({ shows: 'unknown', says: 'Its controller is not answering, so what it shows is not known.' })), ['Light state unknown', 'Its controller is not answering, so what it shows is not known.']);
   assert.deepEqual(line(why({ shows: 'all', lit: 300, looks: [{ ...comet, lit: 300, shows: 'all' }] }), { light_unknown: true })[0], 'Light state unknown');
@@ -161,4 +166,33 @@ test("Power (WP16): the engine's own estimate for the strip, said as an estimate
   assert.deepEqual([line!.value, line!.more], ['3.4 A now', "Estimated from what its lights show, as its output's figure is. Its outputs: 3.0 A on output 1, 1.2 A on output 2."]);
   // No figure for that strip from the engine: as before, the output's said as the output's.
   assert.equal(powerLines(fedBy(SITE, 0), ctl, 5)[0]!.value, 'Not measured for one strip');
+});
+
+test("FX3a, WS30: a strip's Place is its place, never a group: a place of exactly this strip shares its rung, and a group above it is skipped", () => {
+  const site = {
+    zones: [{ id: 'z', name: 'Yard', place: 'yard' }],
+    groups: [{ id: 'front-run', name: 'Front run', places: ['eave-front'] }],
+    strips: [{ id: 's', name: 'Eave strip', zone: 'z', ladder: [
+      { place: 'eave-front', name: 'Eave front', strip: true, named: true, lights: 10, also: [] },
+      { place: 'front-run', name: 'Front run', lights: 30, also: [] },
+      { place: 'yard', name: 'Yard', lights: 90, also: [] },
+      { place: 'everything', name: 'Everything', everything: true, lights: 200, also: [] },
+    ] }],
+  } as unknown as Site;
+  assert.equal(placeOf(site, 0), 'Eave front · Yard');
+  // The strip's own rung with no place (not named) is not a place: the next place up is.
+  const bare = structuredClone(site);
+  bare.strips![0]!.ladder![0] = { place: 'run:s', name: 'Eave strip', strip: true, lights: 10, also: [] };
+  bare.strips![0]!.ladder!.splice(1, 0, { place: 'eaves', name: 'Eaves', named: true, lights: 20, also: [] });
+  assert.equal(placeOf(bare, 0), 'Eaves · Yard');
+  // Review 1, S3: a one-strip place named as its strip is its place, told by its identity (named), never by its name.
+  const same = structuredClone(site);
+  same.strips![0]!.ladder![0] = { place: 'eave-place', name: 'Eave strip', strip: true, named: true, lights: 10, also: [] };
+  assert.equal(placeOf(same, 0), 'Eave strip · Yard');
+  // Health's long lists group by the same rule: by the place, never the group above it, and by the zone with no place.
+  const many = structuredClone(site);
+  many.strips = Array.from({ length: 14 }, (_, i) => ({ ...structuredClone(site.strips![0]!), id: `s${i}`, name: `Strip ${i}` }));
+  many.strips[13]!.ladder = many.strips[13]!.ladder!.filter((r) => r.place !== 'eave-front');
+  many.strips[13]!.ladder!.unshift({ place: 'run:s13', name: 'Strip 13', strip: true, lights: 10, also: [] });
+  assert.deepEqual(stripList(many.strips.map((_, i) => i), many).map((g) => [g.name, g.items.length]), [['Eave front', 13], ['Yard', 1]]);
 });

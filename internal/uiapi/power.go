@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -41,7 +42,9 @@ type powerSampler struct {
 	// measures, when set, keeps what each look did to each light, from
 	// the same sample (claim's record).
 	measures *claim.Store
-	pending  *powerSample // the frame loop's alone
+	// paused, when set and true, stops request (Options.NoSampling).
+	paused  *atomic.Bool
+	pending *powerSample // the frame loop's alone
 
 	mu     sync.Mutex
 	seq    uint64
@@ -88,7 +91,12 @@ func newPowerSampler(a *app.App, onSample func()) *powerSampler {
 // a frame, so the sample is taken whole from one frame: drawn with its
 // covered lights, and kept by the stage (output.Capture) under the same
 // frame number (review 3 of WP2, M2).
-func (s *powerSampler) request() { s.app.RequestSample() }
+func (s *powerSampler) request() {
+	if s.paused != nil && s.paused.Load() {
+		return // a test server's seam (Options.NoSampling)
+	}
+	s.app.RequestSample()
+}
 
 // onFrame runs on the frame loop. It copies a few slices, and only when a
 // sample is being taken.
@@ -178,6 +186,11 @@ func (u *ui) powerTopic() Power {
 	win := u.measured.Window(v.Gen)
 	if m := win.Newest(); m != nil {
 		out.Measured = m.Version().String() + "/" + win.Evidence(m.Version())
+		// Sampling stopped: what is measured is not taken as now, and a claim made from it is asked for again
+		// (FX3a review 2, M4).
+		if !u.health.Sampling() {
+			out.Measured += "/not-lately"
+		}
 	}
 	figs := u.power.figures(v, u.gens.get(u.app).site)
 	if figs == nil {

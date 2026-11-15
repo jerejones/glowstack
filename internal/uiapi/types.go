@@ -385,11 +385,17 @@ type Rung struct {
 	Place string `json:"place"`
 	Name  string `json:"name"`
 	// Also are the other named places with exactly these lights.
-	Also       []string `json:"also"`
-	Strip      bool     `json:"strip,omitempty"`
-	Zone       string   `json:"zone,omitempty"`
-	Everything bool     `json:"everything,omitempty"`
-	Lights     int      `json:"lights"`
+	Also  []string `json:"also"`
+	Strip bool     `json:"strip,omitempty"`
+	// Named is set when a named place (of the config's or the owner's)
+	// gives this rung its name; a strip's own rung with no such place is
+	// named for the strip and has it unset. A one-strip place called as
+	// its strip is told from that rung by this, never by its name (FX3a
+	// review 1, S3).
+	Named      bool   `json:"named,omitempty"`
+	Zone       string `json:"zone,omitempty"`
+	Everything bool   `json:"everything,omitempty"`
+	Lights     int    `json:"lights"`
 }
 
 // Controller is a WLED controller the lights are wired to.
@@ -979,12 +985,16 @@ type Health struct {
 type Need struct {
 	// Kind is "not_answering" (a controller with a working strip stopped
 	// answering), "at_limit" (a supply is holding its lights back),
-	// "light_out" (calibration recorded lights as out) or "settings" (a
-	// controller's settings are not what Glowstack needs).
-	Kind string `json:"kind" ts:"'not_answering' | 'at_limit' | 'light_out' | 'settings'"`
+	// "light_out" (calibration recorded lights as out), "settings" (a
+	// controller's settings are not what Glowstack needs) or "late_frames"
+	// (more than DefaultLateNeed of the frames sent to a controller over
+	// the window were slow sends: FX3a, WS2). That one is the hour's
+	// history, not a reading of now: it clears as the hour passes (review
+	// 1, N1).
+	Kind string `json:"kind" ts:"'not_answering' | 'at_limit' | 'light_out' | 'settings' | 'late_frames'"`
 	// Tile is the detail it opens, with its row open: "controllers",
-	// "power" or "strips".
-	Tile string `json:"tile" ts:"'controllers' | 'power' | 'strips'"`
+	// "power", "strips" or "frames".
+	Tile string `json:"tile" ts:"'controllers' | 'power' | 'strips' | 'frames'"`
 	// Controller is the controller's id, for a controller's card.
 	Controller string `json:"controller,omitempty"`
 	// Strip is the strip's index in Site.Strips, for a light that is out.
@@ -999,14 +1009,17 @@ type Need struct {
 type ControllerHealth struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// State is one of four: "lighting" (it answers and frames go to its
-	// working strips), "idle" (it answers and nothing of Glowstack's
-	// lights through it), "powered_off" (it does not answer, and none of
-	// its strips works or it is marked as expected to be off) and
+	// State is one of four: "lighting" (it answers, is sent frames, and
+	// Glowstack sends at least one of its lights lit now: Lit > 0),
+	// "idle" (it answers and none of its lights is sent lit, or that is
+	// not known yet), "powered_off" (it does not answer, and none of its
+	// strips works or it is marked as expected to be off) and
 	// "not_answering" (it does not answer and has a working strip).
-	// Whether it was checked is in Answers; a controller not yet checked,
-	// or not checked because nothing is sent to it, is lighting or idle
-	// by what Glowstack sends it, with Answers null.
+	// Lighting is what Glowstack sends, never a measure of the light on
+	// the house (decision 20; FX3a, WS1). Whether it was checked is in
+	// Answers; a controller not yet checked, or not checked because
+	// nothing is sent to it, is lighting or idle by what Glowstack sends
+	// it, with Answers null.
 	State string `json:"state" ts:"'lighting' | 'idle' | 'powered_off' | 'not_answering'"`
 	// Why says why a powered-off one is quiet: "no_working_strip" or
 	// "expected".
@@ -1048,6 +1061,13 @@ type ControllerHealth struct {
 	// many of them are working.
 	Strips  []int `json:"strips"`
 	Working int   `json:"working"`
+	// Lit is how many of its strips Glowstack sends a light lit now, after
+	// the dimmers and the power limit: lit in some sample of the house at
+	// its version now, the samples and the rule a strip's card reads
+	// (claim.Window.LitAt). Null when that is not known: no sample since
+	// the house last changed, or sampling stopped (FX3a, WS1; review 1,
+	// M4).
+	Lit *int `json:"lit"`
 	// Power is its supply against its limit now; null while it is not
 	// answering (Last has the figures then) or nothing is known.
 	Power *ControllerDraw `json:"power"`
@@ -1105,10 +1125,16 @@ type ControllerFrames struct {
 	// Dropped are frames replaced by a newer one before they were sent,
 	// since the start.
 	Dropped uint64 `json:"dropped"`
-	// Late are frames still being sent to it when the next was ready
-	// (WP16), since the start, and in the last hour.
+	// Late are its slow sends (ddp.Stats.Late): frames whose send took
+	// longer than its frame period, timed from the send's start, since the
+	// start of Glowstack, and LateHour in the window (windowStart: the last
+	// 60 whole minutes and the minute under way, each minute aged by its
+	// start). SentHour are the frames sent to it in that window, the
+	// share's whole (FX3a, WS2; review 1, M3, M5). A frame waiting to be
+	// sent, a frame drawn late, or a receiver slow to show it is not in it.
 	Late     uint64 `json:"late"`
 	LateHour uint64 `json:"late_hour"`
+	SentHour uint64 `json:"sent_hour"`
 }
 
 // LastFigures are a controller's figures from when it last answered: At
@@ -1132,15 +1158,20 @@ type ConditionStrips struct {
 	StripGroup
 }
 
-// HouseFrames is the frame loop: its rate and the frames that came late.
+// HouseFrames is the frame loop: its rate and how often its drawing ran
+// over its frame time.
 type HouseFrames struct {
 	// FPS is the measured rate, Target the one asked for.
 	FPS    float64 `json:"fps"`
 	Target float64 `json:"target"`
-	// LateHour are the frames that came late (one or more skipped) in the
-	// last hour; Late since the start.
-	LateHour uint64 `json:"late_hour"`
-	Late     uint64 `json:"late"`
+	// LateHour are the times the loop's drawing ran over its frame time
+	// in the window (clock.Ticker.Late: one long overrun is one, however
+	// many frame times it lost), Late since the start. DrawnHour are the
+	// frames it drew in that window (FX3a, WS2; review 1, M3). Never a
+	// total of the controllers' slow sends.
+	LateHour  uint64 `json:"late_hour"`
+	Late      uint64 `json:"late"`
+	DrawnHour uint64 `json:"drawn_hour"`
 	// Hour is the last hour, a minute a point, oldest first: the tile's
 	// line. A minute Glowstack was not running is not in it.
 	Hour []MinuteFrames `json:"hour"`
@@ -1148,9 +1179,10 @@ type HouseFrames struct {
 
 // MinuteFrames is one minute of the frame loop.
 type MinuteFrames struct {
-	At   time.Time `json:"at"`
-	FPS  float64   `json:"fps"`
-	Late uint64    `json:"late"`
+	At    time.Time `json:"at"`
+	FPS   float64   `json:"fps"`
+	Late  uint64    `json:"late"`
+	Drawn uint64    `json:"drawn"`
 }
 
 // Change is one change someone made: to the house, a dimmer or the
@@ -1255,7 +1287,9 @@ type Power struct {
 	// It changes whenever the measured evidence changes, at most once a
 	// sample, and not while the house shows the same thing, so the topic
 	// is not sent again for nothing (WP4 review 3, R1). Left out before any
-	// sample.
+	// sample. It ends "/not-lately" while sampling has stopped, so a claim
+	// open on a screen is asked for again then, and again when it starts
+	// (FX3a review 2, M4).
 	Measured string `json:"measured,omitempty"`
 }
 
@@ -2585,9 +2619,9 @@ type CalAim struct {
 	Point string `json:"point,omitempty"`
 	// End, with Point, aims at that point's strip's End ("first" or
 	// "last"): "Strip ends early" from the corner shown.
-	End string `json:"end,omitempty"`
-	From   string           `json:"from,omitempty" ts:"'walk' | 'corner' | 'progress'"`
-	IfIdle bool             `json:"if_idle,omitempty"`
+	End    string `json:"end,omitempty"`
+	From   string `json:"from,omitempty" ts:"'walk' | 'corner' | 'progress'"`
+	IfIdle bool   `json:"if_idle,omitempty"`
 	// Expect is what the screen showed at the press (decision 19): when
 	// the session has moved on since, the command is refused "changed".
 	Expect *calibrate.Expect `json:"expect,omitempty"`
