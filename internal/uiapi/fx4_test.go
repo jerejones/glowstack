@@ -194,4 +194,82 @@ func TestOneAdjustmentIsOneStepOfTheShowsUndo(t *testing.T) {
 	if got := bri(); got != 0.9 {
 		t.Fatalf("ungrouped: %v, want 0.9", got)
 	}
+	// A save between two changes of one group: the step before it, marked saved, is not joined (review 2). Saved, the
+	// show is its id; its changes are a draft of that id.
+	id := sc.do("show.save", "", sc.saving(newShow, "Moth lantern")).must(t).Look
+	at := func(group string, v float64) {
+		t.Helper()
+		req := sc.req("")
+		req.Group = group
+		r.send("show.cue.change", req, sc.of(id, map[string]any{"cue": cue, "brightness": v})).must(t)
+	}
+	briOf := func() float64 {
+		t.Helper()
+		st := sc.draft(id)
+		i := slices.Index(st.cues, cue)
+		if b := st.spec.Cues[i].Brightness; b != nil {
+			return *b
+		}
+		return 1
+	}
+	at("across", 0.6)
+	sc.do("show.save", "", sc.saving(id, "")).must(t)
+	at("across", 0.5)
+	sc.do("show.undo", "", map[string]any{"within": id, "step": sc.offers(id).Undo.Step}).must(t)
+	if got := briOf(); got != 0.6 {
+		t.Fatalf("a change of a group after a save joined the saved step: Undo got %v, want 0.6", got)
+	}
+}
+
+// FX4 review 2, R2-M1 (decision 36, item 1): a step an Undo exposes or a
+// Redo restores keeps no group, so a later command still carrying that
+// group is a step of its own, through the command API.
+func TestAnUndoOrARedoEndsTheAdjustment(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional/data", data)
+	r := newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0)), data: data})
+	sc := r.screen("")
+	sc.newShowCalled("Moth lantern")
+	cue := sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "solid", "place": "porch", "settings": map[string]any{"color": "#3366ff"}})).must(t).Item
+	bri := func() float64 {
+		t.Helper()
+		st := sc.draft(newShow)
+		i := slices.Index(st.cues, cue)
+		if i < 0 {
+			t.Fatal("no cue")
+		}
+		if b := st.spec.Cues[i].Brightness; b != nil {
+			return *b
+		}
+		return 1
+	}
+	step := func(group string, v float64) {
+		t.Helper()
+		req := sc.req("")
+		req.Group = group
+		r.send("show.cue.change", req, sc.of(newShow, map[string]any{"cue": cue, "brightness": v})).must(t)
+	}
+	undo := func() {
+		t.Helper()
+		sc.do("show.undo", "", map[string]any{"within": newShow, "step": sc.offers(newShow).Undo.Step}).must(t)
+	}
+	// Redo's restore: the reviewer's case.
+	step("visit", 0.9)
+	undo()
+	sc.do("show.redo", "", map[string]any{"within": newShow, "step": sc.offers(newShow).Redo.Step}).must(t)
+	step("visit", 0.8)
+	undo()
+	if got := bri(); got != 0.9 {
+		t.Fatalf("a stale group after Redo joined its restored step: Undo got %v, want 0.9", got)
+	}
+	// Undo's exposure: a step of a group left at the end by an Undo is not joined by that group.
+	step("held", 0.7)
+	step("other", 0.6)
+	undo() // takes 0.6 back; the 0.7 step of "held" is newest again
+	step("held", 0.5)
+	undo()
+	if got := bri(); got != 0.7 {
+		t.Fatalf("a stale group after Undo joined the step it exposed: Undo got %v, want 0.7", got)
+	}
 }
