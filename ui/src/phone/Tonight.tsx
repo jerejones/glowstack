@@ -486,6 +486,50 @@ export function withLeaving(looks: readonly HouseLook[], leaving: ReadonlyMap<st
  * and stays collapsed until the house no longer has it; a refusal (or no
  * answer) brings it back with the words at the card.
  */
+// Whether the last press was the keyboard's (a key down after the last pointer down), read when a take-off is pressed.
+let byKeys = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', () => (byKeys = true), true);
+  window.addEventListener('pointerdown', () => (byKeys = false), true);
+}
+
+/**
+ * keepFocus keeps the keyboard on the screen when a look's card it was on goes (WP21): left inside the card, or fallen
+ * to the page when the last card's list gave way to "The house is dark", a screen reader would start again from the top
+ * and say nothing of what changed. It goes where the desk's stack sends it, the next look's card (else the one before),
+ * and with no other card to the Undo button, whose name says what was taken off. Only for a take-off pressed from the
+ * keyboard (keys): a pointer's focus is left where it is.
+ */
+export function keepFocus(id: string, keys: boolean, doc: Document = document) {
+  if (!keys) return;
+  const card = doc.querySelector(`[data-look="${CSS.escape(id)}"]`);
+  const at = doc.activeElement;
+  if (!(at === null || at === doc.body || card?.contains(at))) return;
+  const first = (el: Element | null | undefined) => el?.querySelector<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), [tabindex="0"]') ?? null;
+  const undo = () => doc.querySelector<HTMLElement>('[data-undo] button:not([disabled])');
+  const to = first(card?.nextElementSibling) ?? first(card?.previousElementSibling) ?? undo();
+  if (to) {
+    to.focus();
+    return;
+  }
+  // The last card: its list has given way to "The house is dark" and Undo comes with the next state. Focus waits for it,
+  // and stops waiting when the keyboard is put anywhere first.
+  const view = doc.defaultView;
+  if (!view) return;
+  const wait = new view.MutationObserver(() => {
+    const u = undo();
+    if (!u) return;
+    stop();
+    if (doc.activeElement === null || doc.activeElement === doc.body) u.focus();
+  });
+  const stop = () => {
+    wait.disconnect();
+    doc.removeEventListener('focusin', stop, true);
+  };
+  wait.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+  doc.addEventListener('focusin', stop, true);
+}
+
 export function useTakeOff(looks: readonly HouseLook[] | null) {
   const [leaving, setLeaving] = useState<ReadonlyMap<string, Leaving>>(new Map());
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
@@ -509,23 +553,29 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
   useLayoutEffect(() => {
     looksRef.current = looks;
   });
-  const drop = (id: string) =>
+  const drop = (id: string, keys = false) => {
+    keepFocus(id, keys);
     setLeaving((m) => {
       const n = new Map(m);
       n.delete(id);
       return n;
     });
+  };
   // Each look's take-off goes through the one sender (decision 27), in a queue of its own (its key is
   // the look's id): the swipe's, at the end of its gesture, and the menu's or the line's button, a
   // completed press, alike. Its answer is settled as act's is.
   const started = useRef(new Map<string, number>());
+  const pressedByKeys = useRef(new Set<string>());
   const settle = (id: string, out: Outcome) => {
     const at = started.current.get(id) ?? Date.now();
     started.current.delete(id);
     if (out.kind === 'done') {
-      setTimeout(() => drop(id), Math.max(0, collapseMs() - (Date.now() - at)));
+      const keys = pressedByKeys.current.has(id);
+      pressedByKeys.current.delete(id);
+      setTimeout(() => drop(id, keys), Math.max(0, collapseMs() - (Date.now() - at)));
       return;
     }
+    pressedByKeys.current.delete(id);
     drop(id);
     const words = out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'unconfirmed' ? WORDS.takeOffUnconfirmed : RESTARTED_PENDING;
     setErrors((m) => new Map(m).set(id, words));
@@ -545,6 +595,7 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
     });
     setLeaving((m) => new Map(m).set(id, { look, index }));
     started.current.set(id, Date.now());
+    if (byKeys) pressedByKeys.current.add(id);
     sender.current?.set({ [id]: true }, true);
   };
   return { leaving, errors, takeOff };

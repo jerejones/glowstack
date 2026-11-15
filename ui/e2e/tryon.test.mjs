@@ -989,9 +989,18 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // S1: a look that has gone: its light path leads back to Tonight by a 44 px target. It goes by its card's
       // menu (review 3, S3): Take off, the look's id gone from the house.
-      await card.getByRole('button', { name: 'More for Solid' }).click();
-      await page.getByRole('menuitem', { name: /^Take off/ }).click();
+      // By the keyboard (WP21): the menu opened and its Take off chosen by keys.
+      await card.getByRole('button', { name: 'More for Solid' }).focus();
+      await page.keyboard.press('Enter');
+      const offItem = page.getByRole('menuitem', { name: /^Take off/ });
+      await offItem.waitFor();
+      while (!(await offItem.evaluate((e) => e === document.activeElement))) await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
       await until(async () => !(await on()).some((l) => l.id === id), 'the menu\'s Take off takes the look off');
+      // WP21: the keyboard stays on the screen when the card it was on goes (its last card: the list gives way to "The
+      // house is dark"): on another card, else on Undo, never fallen to the page with nothing said.
+      await page.waitForFunction((l) => !document.querySelector(`[data-look="${l}"]`), id);
+      await within(page, 'the keyboard kept on the screen when the card it was on goes', page.waitForFunction(() => !!document.activeElement && document.activeElement !== document.body));
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, `why/look/${id}`);
       // The one "no longer on" screen every look's screen uses (FX1, D23).
       const back = page.getByRole('link', { name: 'Back to Tonight' });
