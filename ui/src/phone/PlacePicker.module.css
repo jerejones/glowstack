@@ -50,6 +50,12 @@
   background: var(--s1);
 }
 
+/* The places that hold the chosen one, across the whole top under the form's line (FX1c, PT12). */
+.wider {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
 /* The form's own line under the title, across the whole top (FX1b, P7). */
 .formLine {
   grid-column: 1 / -1;

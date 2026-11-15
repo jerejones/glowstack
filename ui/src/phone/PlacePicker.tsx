@@ -40,6 +40,7 @@ import { Shape } from '../app/Shape.tsx';
 import { LookRibbon } from '../app/Thumb.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
+import { Ladder } from '../kit/Ladder.tsx';
 import { ContextLine } from '../kit/Notes.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { thumbFor } from './Tonight.tsx';
@@ -48,7 +49,7 @@ import { useShownTryOn } from '../app/putting.ts';
 import { useEdits, partOf } from '../app/edits.ts';
 import { WORDS } from '../app/tryWords.ts';
 import { Link } from '../app/Link.tsx';
-import { CONDITION_WORDS, chosenPlace, parentOfChosen, placeRows, placeSub, type PlaceRow } from '../app/places.ts';
+import { CONDITION_WORDS, chosenPlace, holders, parentOfChosen, placeRows, placeSub, type PlaceRow } from '../app/places.ts';
 import { useSite } from '../app/useSite.ts';
 import { LOOK_GONE, lookIsOn } from '../app/page.ts';
 import { holdOpen, openScroll } from '../app/listOpen.ts';
@@ -66,6 +67,9 @@ const SAY = {
   noLookWhy: 'It ended or was taken off. Tonight shows what is on now.',
   unconfirmed: "We couldn't confirm it moved. The house shows where it is now.",
 };
+
+/** The ladder's name over a look's list of places (FX1c, PT12), as a place's sheet names its own. */
+const HOW_WIDE = 'How wide';
 
 export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
   // What it moves is the subject open here (decision 31's addendum): the try-on's sentence its screen resolved
@@ -101,6 +105,8 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
   }, []);
   const chosen = form !== 'tonight' && subject ? chosenPlace(subject.place) : null;
   const rows = site ? placeRows(site, house, query) : [];
+  const wider = site && form !== 'tonight' ? holders(site, chosen) : [];
+  const nameOf = (id: string) => (id.startsWith('run:') ? site?.strips?.find((st) => st.id === id.slice(4))?.name : site?.places?.find((p) => p.id === id)?.name) ?? id;
 
   // Reopened on a strip: its place opens and the list scrolls to it, once, on arrival (never on a later update).
   // The place that holds it with the fewest strips: the nearest, not Everything (places.ts).
@@ -236,6 +242,13 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
         {form !== 'tonight' && (
           <div className={cx(styles.formLine, form === 'look' && styles.warm)}>
             <ContextLine cool={form === 'try'} />
+          </div>
+        )}
+        {/* The places that hold the chosen one, nearest to Everything, in view as the list opens and wherever it is
+            scrolled, each one tap as a row is (FX1c, PT12): the ladder a place's sheet has. */}
+        {wider.length > 0 && chosen && (
+          <div className={cx(styles.wider)}>
+            <Ladder showChosen label={HOW_WIDE} rungs={[{ id: chosen, label: nameOf(chosen) }, ...wider.map((p) => ({ id: p.id, label: p.name }))]} value={chosen} disabled={why} onChange={(id) => choose(id)} />
           </div>
         )}
       </div>

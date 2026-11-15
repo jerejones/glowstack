@@ -654,9 +654,10 @@ test('a change not confirmed is said in view, above the tab bar, with Undo and R
 // mark beside its words, and its box inside the key's and clear of every control (the key's rows are keyRows.test.ts's). On a place with one
 // look on and an undo waiting, White's and Dark's boxes end above the tab bar's top; with that undo taken, so Redo
 // shows, still. On a look's list of places as it opens (at rest: data-opening gone), no text's box crosses the pinned
-// head's lower edge, and the whole rows in view under it are at least 12: 14 at ac6705a4 on this screen (measured by
-// FX1c's probe, slices/FX1/fx1c-logs/s3-ac6705a4.log, from its screenshot), which had no pinned head; P7's head, 114
-// px, is two of its 54 px rows, and a whole row at the head's edge leaves under a row empty at the list's end.
+// head's lower edge, and the whole rows in view under it are at least 11: 14 at ac6705a4 on this screen (measured by
+// FX1c's probe, slices/FX1/fx1c-logs/s3-ac6705a4.log, from its screenshot), which had no pinned head; the head, 170
+// px with P7's title, Close and line and PT12's ladder, is three of its 54 px rows. PT12: the ladder of the places
+// that hold the look's place is in the head, in view, ending at Everything.
 // Holds: these screens at 100% text. Does not hold: 130% text (White is below the fold there, the picture at its
 // floor), a place with more looks than fold leaves room for (five: White at 927 px), the key's rows at other widths.
 test('the key is whole entries; a place\'s quick lights on its first screen with Undo, then Redo; a list opens on a whole row (FX1c, section 3), at 390 px', { skip, timeout: 4 * 60_000 }, async () => {
@@ -763,7 +764,15 @@ test('the key is whole entries; a place\'s quick lights on its first screen with
     console.error(`section 3, a look's list as it opens: ${JSON.stringify(list)}`);
     assert.deepEqual(list.crossing, [], `no text crosses the head's lower edge as the list opens: ${JSON.stringify(list)}`);
     assert.ok(list.scrolled > 0, `it opened at the look's place, scrolled: ${JSON.stringify(list)}`);
-    assert.ok(list.rows >= 12, `whole rows in view under the head: ${list.rows}, at least 12 (14 at ac6705a4, with no pinned head; the head is two rows)`);
+    assert.ok(list.rows >= 11, `whole rows in view under the head: ${list.rows}, at least 11 (14 at ac6705a4, with no pinned head; the head is three rows)`);
+    // PT12: the places that hold the look's place, nearest to Everything, in the head and in view.
+    const ladder = await page.evaluate(() => {
+      const head = document.querySelector('[data-sheet] > div');
+      const group = head?.querySelector('[role="radiogroup"]');
+      const r = group?.getBoundingClientRect();
+      return group ? { rungs: [...group.querySelectorAll('[role="radio"]')].map((b) => b.textContent.trim()), inView: r.top >= 0 && r.bottom <= innerHeight } : null;
+    });
+    assert.ok(ladder && ladder.inView && ladder.rungs.length >= 2 && ladder.rungs.at(-1) === 'Everything', `the places that hold the look's place, in view above the rows: ${JSON.stringify(ladder)}`);
   } finally {
     await ctx.close();
   }

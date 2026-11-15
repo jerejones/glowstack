@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chosenPlace, parentOfChosen, placeRows, placeSub } from './places.ts';
+import { chosenPlace, holders, parentOfChosen, placeRows, placeSub } from './places.ts';
 
 const place = (id: string, name: string, lights: number, spans: [number, number][], more: object = {}) => ({
   id, name, lights, spans, strips: [] as number[], partial: null, zones: null, ...more,
@@ -129,4 +129,12 @@ test('a search finds a place by its name, by its other names, and by the places 
     ['Fence', 'Has Shed eave · 2 places · 60 lights'],
   ], 'its other name first, then the zone that holds it; never Everything for holding it');
   assert.deepEqual(found('loft'), [['Loft eave', 'Fence · Not wired yet · 40 lights'], ['Fence', 'Has Loft eave · 2 places · 60 lights']]);
+});
+
+test('the places that hold the chosen one, nearest first, Everything last (FX1c, PT12)', () => {
+  assert.deepEqual(holders(SITE, 'eave').map((p) => p.id), ['fence', 'all']);
+  assert.deepEqual(holders(SITE, 'run:gate').map((p) => p.id), ['yard', 'all'], 'a strip: the place it is in, then Everything');
+  assert.deepEqual(holders(SITE, 'fence').map((p) => p.id), ['all']);
+  assert.deepEqual(holders(SITE, 'all'), [], 'Everything is held by nothing');
+  assert.deepEqual(holders(SITE, null), []);
 });

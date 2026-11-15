@@ -193,3 +193,20 @@ export function parentOfChosen(rows: readonly { id: string; strips: readonly { i
   const holding = rows.filter((r) => r.strips.some((st) => `run:${st.id}` === chosen));
   return [...holding].sort((a, b) => a.strips.length - b.strips.length)[0]?.id ?? null;
 }
+
+/**
+ * holders are the places that hold every light of the chosen one (a place's id, or run:<strip id>), nearest first
+ * (the fewest lights), Everything last: the rungs a look's list of places shows above its rows, each one tap, as the
+ * ladder on a place's sheet has them (FX1c, PT12). Empty for nothing chosen.
+ */
+export function holders(site: Pick<Site, 'places' | 'strips'>, chosen: string | null): { id: string; name: string }[] {
+  if (!chosen) return [];
+  const strip = chosen.startsWith('run:') ? (site.strips ?? []).find((st) => st.id === chosen.slice(4)) : undefined;
+  const own: readonly (readonly [number, number])[] = strip ? [[strip.first, strip.last]] : ((site.places ?? []).find((p) => p.id === chosen)?.spans ?? []);
+  if (own.length === 0) return [];
+  const holds = (spans: readonly (readonly [number, number])[] | null | undefined) => own.every(([lo, hi]) => (spans ?? []).some(([a, b]) => a <= lo && hi <= b));
+  return (site.places ?? [])
+    .filter((p) => p.id !== chosen && holds(p.spans))
+    .sort((a, b) => (a.everything ? 1 : 0) - (b.everything ? 1 : 0) || a.lights - b.lights)
+    .map((p) => ({ id: p.id, name: p.name }));
+}
