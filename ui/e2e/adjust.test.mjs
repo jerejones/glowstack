@@ -1290,16 +1290,17 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
               const r = document.querySelector('[data-undo]');
               return { there: !!r, veiled: !!r?.hasAttribute('data-veiled'), words: r ? [...r.querySelectorAll('button')].map((b) => b.textContent.replace(/\s+/g, ' ').trim()) : [] };
             });
-            const second = async (form, what) => {
+            // answering makes the change's answer as each case asks (its form written where it is made).
+            const second = async (answering, what, late = false) => {
               const was = await page.evaluate(() => `${window.glowstack.mine().undo_step}|${window.glowstack.mine().undo_label}|${window.glowstack.mine().redo_step}`);
-              const answer = await commandAnswer(page, 'look.change', form);
+              const answer = await answering();
               try {
                 await page.locator('[data-eyes-surface]').focus();
                 await page.keyboard.press('ArrowUp');
                 await answer.arrived;
                 const during = await rowNow();
                 console.error(`M4, Eyes up, ${tag}, a second change ${what}, on its way: ${JSON.stringify(during)}`);
-                if (form.late) {
+                if (late) {
                   assert.ok(during.there && during.veiled, `${tag}: a second change on its way: the row veiled, no older step and no Redo offered: ${JSON.stringify(during)}`);
                   await answer.release();
                 }
@@ -1317,7 +1318,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
                 return !document.querySelector('[data-undo][data-veiled]') && t.length === 2 && /^Undo: /.test(t[0]) && /^Redo: /.test(t[1]);
               }, null, { timeout: 0 }));
             };
-            const wasSecond = await second({ late: true }, 'held unsent');
+            const wasSecond = await second(() => commandAnswer(page, 'look.change', { late: true }), 'held unsent', true);
             await within(page, `${tag}: the second change's state in`, page.waitForFunction((was) => { const m = window.glowstack.mine(); return `${m.undo_step}|${m.undo_label}|${m.redo_step}` !== was; }, wasSecond, { timeout: 0 }));
             await within(page, `${tag}: the row says the second change`, page.waitForFunction(() => {
               const r = document.querySelector('[data-undo]');
@@ -1329,12 +1330,12 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
             // Redo, the change not made), the refusal said.
             await backToBoth();
             const before = (await rowNow()).words;
-            await second({ refuse: { code: 'busy', text: 'Glowstack could not change it: a test refusal.' } }, 'refused');
+            await second(() => commandAnswer(page, 'look.change', { refuse: { code: 'busy', text: 'Glowstack could not change it: a test refusal.' } }), 'refused');
             await within(page, `${tag}: the refusal said`, page.waitForFunction(() => document.querySelector('[role="alert"]'), null, { timeout: 0 }));
             await within(page, `${tag}: refused, the row as the server says`, page.waitForFunction(() => !document.querySelector('[data-undo][data-veiled]'), null, { timeout: 0 }));
             assert.deepEqual((await rowNow()).words, before, `${tag}: refused, the row back to the older Undo and the Redo`);
             // Unanswered (its answer lost): the row goes back to what the server says now, the failure said.
-            await second({ lost: true }, 'unanswered');
+            await second(() => commandAnswer(page, 'look.change', { lost: true }), 'unanswered');
             await within(page, `${tag}: the unconfirmed change said`, page.waitForFunction(() => /couldn't confirm/.test(document.body.innerText), null, { timeout: 0 }));
             await within(page, `${tag}: unanswered, the row as the server says`, page.waitForFunction(() => {
               const r = document.querySelector('[data-undo]');
