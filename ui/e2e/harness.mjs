@@ -954,11 +954,9 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
   const op = begin(what); // the operation in flight, should the watchdog's ceiling come first (progress.mjs)
   let timer;
   let quiet;
-  const late = new Promise((_, no) => {
-    timer = setTimeout(() => {
-      // A wait with no page (a process's exit, a probe's socket): what it waited for is all there is to say.
-      if (!page) return no(new Error(`${what}: not within ${ms / 1000} s`));
-      const read = Promise.resolve()
+  /** What the page shows now (its address, readiness and the reason, its try-on, its main text), bounded: best-effort. */
+  const showing = () => {
+    const read = Promise.resolve()
         .then(() =>
           page.evaluate(() => ({
             at: location.pathname + location.search,
@@ -970,13 +968,19 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
           })),
         )
         .catch((e) => `(the page could not be read: ${e.message})`);
-      const silent = new Promise((ok) => (quiet = setTimeout(() => ok(`(the page did not answer within ${diagnose / 1000} s)`), diagnose)));
-      void Promise.race([read, silent]).then((showed) => {
-        clearTimeout(quiet);
-        // The page's requests still unanswered (chrome tracks every context's): what a page that never became ready waits on.
-        const waiting = outstanding(page);
-        no(new Error(`${what}: not within ${ms / 1000} s; the page then: ${JSON.stringify(showed)}; its requests unanswered: ${waiting.length ? waiting.join(', ') : 'none'}`));
-      });
+    const silent = new Promise((ok) => (quiet = setTimeout(() => ok(`(the page did not answer within ${diagnose / 1000} s)`), diagnose)));
+    return Promise.race([read, silent]).then((showed) => {
+      clearTimeout(quiet);
+      // The page's requests still unanswered (chrome tracks every context's): what a page that never became ready waits on.
+      const waiting = outstanding(page);
+      return `the page then: ${JSON.stringify(showed)}; its requests unanswered: ${waiting.length ? waiting.join(', ') : 'none'}`;
+    });
+  };
+  const late = new Promise((_, no) => {
+    timer = setTimeout(() => {
+      // A wait with no page (a process's exit, a probe's socket): what it waited for is all there is to say.
+      if (!page) return no(new Error(`${what}: not within ${ms / 1000} s`));
+      void showing().then((said) => no(new Error(`${what}: not within ${ms / 1000} s; ${said}`)));
     }, ms);
   });
   try {
@@ -987,10 +991,12 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
       fail(what, op);
       // What it waited for is named whichever bound came first (K2e review 2, S1r): an inner wait's own timeout
       // (Playwright's, its 20 s against ours) said only "page.waitForFunction: Timeout 20000ms exceeded". The inner
-      // error is kept as the cause, its words after the name. For every caller.
+      // error is kept as the cause, its words after the name, then what the page still waits for (T-unroute: its own
+      // not-ready reason and its requests unanswered), as at this bound. For every caller.
       const inner = e instanceof Error ? e : new Error(String(e));
       if (inner.message.startsWith(`${what}: `)) throw inner;
-      throw new Error(`${what}: ${inner.message}`, { cause: inner });
+      const said = page ? await showing() : null;
+      throw new Error(`${what}: ${inner.message}${said ? `; ${said}` : ''}`, { cause: inner });
     }
     checkpoint(what, op); // a wait met is an operation done (progress.mjs)
     return out;

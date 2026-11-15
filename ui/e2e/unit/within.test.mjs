@@ -91,3 +91,13 @@ test("an inner wait that fails first: within's failure names what it waited for,
     return true;
   });
 });
+
+// The merge of S1r and T-unroute: an inner wait that fails first with a page: the operation's name, the inner words,
+// then what the page still waits for (its own reason and its requests unanswered), as at within's own bound.
+test("an inner wait that fails first, with a page: the name, the inner words, then what the page still waits for", async () => {
+  const page = { evaluate: async () => ({ at: '/v2/try', ready: false, notReady: "the try-on's lock holds" }) };
+  await assert.rejects(within(page, 'Put on drawn able', Promise.reject(new Error('page.waitForFunction: Timeout 20000ms exceeded.')), 1000), (e) => {
+    assert.match(e.message, /^Put on drawn able: page\.waitForFunction: Timeout 20000ms exceeded\.; the page then: .*the try-on's lock holds.*; its requests unanswered: /);
+    return true;
+  });
+});
