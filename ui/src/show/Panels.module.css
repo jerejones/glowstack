@@ -395,10 +395,12 @@
 /* The count is not the tip's box: the foot is, so the whole list opens across the foot's width, inside the panel
    (FX4b review 2, R2-M1). */
 .overCount {
-  /* A control: the desk's 24 px target (the sweep's small controls), in the sentence's own line. */
+  /* A control: the desk's 24 px target (the sweep's small controls), in the sentence's own line: its margins give
+     the line back what the target adds, so the foot is no taller for it (TB1's Brightness at 1440). */
   display: inline-flex;
   align-items: center;
   min-height: 24px;
+  margin-block: -4px;
   vertical-align: middle;
   color: var(--t1);
   text-decoration: underline dotted;
