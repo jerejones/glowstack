@@ -290,6 +290,16 @@
   }
 }
 
+/* Its controls and the time keep their whole width (their words never break); only the act's name gives way. */
+.transport > *,
+.transport button {
+  flex-shrink: 0;
+}
+
+.transport > .actNow {
+  flex-shrink: 1;
+}
+
 .transport [data-on] {
   color: var(--screen);
 }

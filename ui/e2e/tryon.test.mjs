@@ -99,17 +99,28 @@ async function barSettled(page, at) {
 // FX4b review 1, S1 (TB6, TB32): the transport and the key over the pictures' foot, read after two frames, once what the
 // editor says it draws over each picture (data-covered, for the stage's covered) is what it draws: the transport one row,
 // the key one line, nothing cut, and the rest of the key behind its control.
+// What the editor draws over a picture, from the page's boxes: "top right bottom left", as its figure says it.
+const coverOf = `(fig) => {
+  const pic = (fig.querySelector('section') ?? fig).getBoundingClientRect();
+  const across = (r) => r.width > 0 && r.left < pic.right && r.right > pic.left && r.top < pic.bottom && r.bottom > pic.top;
+  const below = document.querySelector('[data-transport]').parentElement.getBoundingClientRect();
+  const tops = [document.querySelector('[data-rehearsing]'), fig.querySelector('figcaption')].map((e) => e?.getBoundingClientRect()).filter((r) => r && across(r)).map((r) => r.bottom - pic.top);
+  return \`\${Math.max(0, Math.round(Math.max(0, ...tops)))} 0 \${across(below) ? Math.max(0, Math.round(pic.bottom - below.top)) : 0} 0\`;
+}`;
 async function overlays(page, at) {
+  // Installed by the debugger's own evaluation, as the harness's reads are, never by the page's eval.
+  await page.evaluate(`window.__fx4bCoverOf = ${coverOf}`);
   const read = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const cover = window.__fx4bCoverOf;
     const r = (e) => e.getBoundingClientRect();
     const tr = document.querySelector('[data-transport]');
     const below = tr.parentElement;
     const line = document.querySelector('[data-key-line]');
     const entry = line.querySelector('[data-key-entry]') ?? line.querySelector('[data-key-more]');
-    const covered = [...document.querySelectorAll('[data-rehearsal] figure[data-covered]')].map((f) => {
-      const p = r(f.querySelector('section') ?? f);
-      return [f.dataset.covered, `0 0 ${Math.max(0, Math.round(p.bottom - r(below).top))} 0`];
-    });
+    const covered = [...document.querySelectorAll('[data-rehearsal] figure[data-covered]')].map((f) => [f.dataset.covered, cover(f)]);
+    // No control's words broken over two lines: none taller than the transport's own icon buttons.
+    const iconH = r(tr.querySelector('button')).height;
+    const broken = [...tr.querySelectorAll('button')].filter((b) => r(b).height > iconH + 0.5).length;
     const cut = [...below.querySelectorAll('button, [data-key-more], [data-key-entry]')].filter((b) => b.scrollWidth > b.clientWidth + 1 || r(b).right > r(below).right + 0.5 || r(b).left < r(below).left - 0.5).length;
     ok({
       oneRow: r(tr).height < 2 * r(tr.querySelector('button')).height,
@@ -121,18 +132,20 @@ async function overlays(page, at) {
       note: !!line.querySelector(':scope > p'),
       covered,
       cut,
+      broken,
       height: Math.round(r(below).height),
     });
   }))));
-  await within(page, `${at}: what the overlays draw over each picture, said`, page.waitForFunction(() => {
-    const below = document.querySelector('[data-transport]')?.parentElement;
+  await within(page, `${at}: what the editor draws over each picture, said`, page.waitForFunction(() => {
+    const cover = window.__fx4bCoverOf;
     const figs = [...document.querySelectorAll('[data-rehearsal] figure[data-covered]')];
-    return !!below && figs.length === 2 && figs.every((f) => f.dataset.covered === `0 0 ${Math.max(0, Math.round((f.querySelector('section') ?? f).getBoundingClientRect().bottom - below.getBoundingClientRect().top))} 0`);
+    return !!document.querySelector('[data-transport]') && figs.length === 2 && figs.every((f) => f.dataset.covered === cover(f));
   }, null, { timeout: 0 }));
   const o = await read();
   assert.ok(o.oneRow, `${at}: the transport on one row`);
   assert.ok(o.oneLine, `${at}: the key on one line`);
   assert.equal(o.cut, 0, `${at}: nothing of the transport or the key cut`);
+  assert.equal(o.broken, 0, `${at}: no control's words broken over two lines`);
   assert.equal(o.drawn, o.shown, `${at}: the entries drawn are the ones its line has room for`);
   assert.equal(o.more !== null, o.rest > 0 || !o.note, `${at}: the control there whenever anything is behind it, and only then`);
   if (o.rest > 0) assert.equal(o.more, `${o.rest} more`, `${at}: the control says how many entries are behind it`);

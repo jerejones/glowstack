@@ -841,21 +841,22 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       {slots.undo && createPortal(<EditorUndo offers={editing?.offers?.[rootId] ?? null} root={rootId} rootName={names(rootId)} inView={draft.show} reason={reason} nameOf={names} pressRef={undoPress} />, slots.undo)}
       <div className={styles.upper}>
         <div className={styles.houses} data-rehearsal>
-          <p className={cx(text.m, styles.coolLabel)}>
+          <p className={cx(text.m, styles.coolLabel)} data-rehearsing>
             <Icon name="eye" size={18} />
             {W.rehearsing}
           </p>
           {/* The stage is one subject, the show (decision 31): another show is another stage. */}
           <div className={styles.pair}>
-            {/* What the transport and the key draw over each picture, in CSS px (review 1, S1), for the stage's covered
-                (HS3) once it is on main: until then it is said here, and the stage fits the house to its whole box. */}
+            {/* What this screen draws over each picture, in CSS px (review 1, S1): at the bottom the transport, the key
+                and the note; at the top the chip and the picture's caption. The stage fits the house in what is left
+                (HS3's covered), and the figure says the same figure for the reads. */}
             <figure ref={streetRef} className={styles.view} data-covered={coveredSaid(covered.street)}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromStreet}</figcaption>
-              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} cornerReset home="lights" label={W.streetLabel} onKey={onStreetKey} />
+              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} cornerReset home="lights" covered={covered.street} label={W.streetLabel} onKey={onStreetKey} />
             </figure>
             <figure ref={backRef} className={styles.view} data-covered={coveredSaid(covered.back)}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromBack}</figcaption>
-              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} cornerReset home="lights" label={W.backLabel} side="back" onKey={onBackKey} />
+              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} cornerReset home="lights" covered={covered.back} label={W.backLabel} side="back" onKey={onBackKey} />
             </figure>
           </div>
           <div ref={belowRef} className={styles.below}>
@@ -1096,21 +1097,27 @@ function coveredSaid(c: Covered): string {
 }
 
 /**
- * useCovered measures what the transport and the key (`below`) draw over each picture (FX4b review 1, S1): from the
- * picture's bottom up to the overlays' top, where they cross it; at the right, nothing, since they end at the frame's
- * inset. It measures again as either changes size (a wrap, a larger text, the window), never from the clock.
+ * useCovered measures what this screen draws over each picture (FX4b review 1, S1): from the picture's bottom up to
+ * the top of the transport and the key (`below`), and from its top down to the chip's and its caption's foot, where they
+ * cross it; at the sides, nothing, since they end at the frame's inset. It measures again as any of them changes size
+ * (a wrap, a larger text, the window), never from the clock.
  */
 function useCovered(below: RefObject<HTMLDivElement | null>, street: RefObject<HTMLElement | null>, back: RefObject<HTMLElement | null>): { street: Covered; back: Covered } {
   const [got, setGot] = useState({ street: NONE, back: NONE });
   useLayoutEffect(() => {
     const b = below.current;
     if (!b) return undefined;
+    const across = (r: DOMRect, pic: DOMRect) => r.width > 0 && r.left < pic.right && r.right > pic.left && r.top < pic.bottom && r.bottom > pic.top;
     const of = (fig: HTMLElement | null): Covered => {
       if (!fig) return NONE;
       const pic = (fig.querySelector('section') ?? fig).getBoundingClientRect();
       const over = b.getBoundingClientRect();
-      const across = over.left < pic.right && over.right > pic.left;
-      return { ...NONE, bottom: across ? Math.max(0, Math.round(pic.bottom - over.top)) : 0 };
+      // At the top: the chip, where it crosses this picture, and the picture's own caption.
+      const tops = [b.closest('[data-rehearsal]')?.querySelector('[data-rehearsing]'), fig.querySelector('figcaption')]
+        .map((e) => e?.getBoundingClientRect())
+        .filter((r): r is DOMRect => !!r && across(r, pic))
+        .map((r) => r.bottom - pic.top);
+      return { ...NONE, top: Math.max(0, Math.round(Math.max(0, ...tops))), bottom: across(over, pic) ? Math.max(0, Math.round(pic.bottom - over.top)) : 0 };
     };
     const read = () => {
       const next = { street: of(street.current), back: of(back.current) };
@@ -1118,7 +1125,9 @@ function useCovered(below: RefObject<HTMLDivElement | null>, street: RefObject<H
     };
     read();
     const ro = new ResizeObserver(read);
-    for (const el of [b, street.current, back.current]) if (el) ro.observe(el);
+    const chip = b.closest('[data-rehearsal]')?.querySelector('[data-rehearsing]');
+    const caps = [street.current, back.current].map((f) => f?.querySelector('figcaption'));
+    for (const el of [b, street.current, back.current, chip, ...caps]) if (el) ro.observe(el);
     return () => ro.disconnect();
   }, [below, street, back]);
   return got;
