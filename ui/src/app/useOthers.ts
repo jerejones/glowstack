@@ -50,7 +50,10 @@ export function useMark(kind: Mark['kind'], id: string): Marked {
   const [, setNow] = useState(0); // a wake-up redraws
   const mark = live(all, Date.now()).get(`${kind}:${id}`) ?? null;
   const touching = useTouching();
-  const [shown, setShown] = useState<Mark | null>(null);
+  // The tag a card is drawn with from its first render, so a card that arrives with its mark is laid out whole at once
+  // (T-house: its tag came a render later, after the phone's fit had measured the card without it). A drag holds it
+  // back as it holds a new one.
+  const [shown, setShown] = useState<Mark | null>(() => held(null, mark, touching));
   // A new tag waits while a control is dragged; the old one stays meanwhile.
   useEffect(() => {
     setShown((was) => held(was, mark, touching));

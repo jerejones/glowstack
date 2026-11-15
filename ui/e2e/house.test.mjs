@@ -1882,7 +1882,7 @@ describe('the house', { concurrency: 1 }, () => {
   // on (Northern veil on the shed) adds a card, and the picture gives way, as designed. The server then says, after
   // its next sample of the house, why the look under it is not showing, and that card's words wrap to more lines:
   // the picture and the newest card stay where they are, the card under it keeps its top and grows downward. The
-  // server's states after the first that follows the put-on are held back, in order, until the read lets them go, so
+  // server's states after the one that brings the new look are held back, in order, until the read lets them go, so
   // the read sees both steps apart however fast the server answers (the lights' frames and pongs come as they come).
   // The look under is found by its name (the suite put it on with an id of the server's).
   test('T-house: on the phone, a card whose words wrap grows downward; the picture and the newest card stay; a card added, the picture gives way', { skip }, async () => {
@@ -1898,7 +1898,9 @@ describe('the house', { concurrency: 1 }, () => {
           held.ws = ws;
           return;
         }
-        if (held.on && state) held.passed = true;
+        // The states up to the one that brings the new look pass (the power topic's own, every half second, may come
+        // first); every state after that one is held.
+        if (held.on && state && m.includes('"t-house"')) held.passed = true;
         ws.send(m);
       });
       ws.onMessage((m) => server.send(m));
@@ -1919,7 +1921,7 @@ describe('the house', { concurrency: 1 }, () => {
     const boxes = () => page.evaluate(() => {
       const r = (e) => { const b = e?.getBoundingClientRect(); return b ? [Math.round(b.left), Math.round(b.top + scrollY), Math.round(b.width), Math.round(b.height)] : null; };
       const under = [...document.querySelectorAll('li[data-look]')].find((x) => x.textContent.includes('Northern veil'));
-      return { picture: r(document.querySelector('canvas[role="img"]')), newest: r(document.querySelector('li[data-look="t-house"]')), under: r(under), words: (under?.textContent ?? '').replace(/\s+/g, ' ') };
+      return { picture: r(document.querySelector('canvas[role="img"]')), newest: r(document.querySelector('li[data-look="t-house"]')), under: r(under), favs: r(document.querySelector('[data-favs]')), words: (under?.textContent ?? '').replace(/\s+/g, ' ') };
     });
     try {
       await goto(page, `${lit.url}/v2/`);
@@ -1936,6 +1938,9 @@ describe('the house', { concurrency: 1 }, () => {
         console.error(`T-house, one look on: ${JSON.stringify(one)}; a card added: ${JSON.stringify(added)}; held states: ${held.queue.length}`);
         assert.ok(!added.words.startsWith('Not showing') && !/Not showing/.test(added.words), `the under card's words not yet the server's second answer (${added.words})`);
         assert.ok(added.picture[3] < one.picture[3], `a card added: the picture gives way (${one.picture[3]} to ${added.picture[3]} px)`);
+        // As the fit promises (FX1c, PT8): the two newest cards whole above the favorites, the card arrived whole (its
+        // tag with it) when the fit measured it.
+        assert.ok(added.under[1] + added.under[3] <= added.favs[1], `a card added: the second card ends above the favorites (${added.under[1] + added.under[3]} against ${added.favs[1]})`);
         // The server's later answers let go: the card under the newest says why it is not showing, a line more.
         release();
         await within(page, 'the under card says it is not showing', page.waitForFunction(() => /Not showing/.test([...document.querySelectorAll('li[data-look]')].find((x) => x.textContent.includes('Northern veil'))?.textContent ?? '')));
