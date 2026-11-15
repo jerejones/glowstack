@@ -6,17 +6,26 @@
  * pages at the left, the page beside them. */
 .frame {
   display: grid;
-  grid-template-columns: 196px minmax(0, 1fr);
+  /* One width on every Workshop page, so nothing moves sideways from one to another (FX5a, WR4): the wider one, so the
+     strip's card under the pages keeps its lines whole (WS57's gain, kept). */
+  grid-template-columns: 248px minmax(0, 1fr);
   gap: var(--space-20);
   min-height: 100%;
   padding: var(--space-20) var(--space-16) var(--space-24);
 }
 
+/* The Workshop's pages, and the strip's card under them, stay where they are while the page scrolls under them (the
+   design's "Taller than the window"; FX5a, WR16): held at the frame's own top, never taller than the room under the top
+   bar. A card taller than what is left scrolls inside itself. */
 .side {
+  position: sticky;
+  top: var(--space-20);
+  align-self: start;
   display: flex;
   flex-direction: column;
   gap: var(--space-16);
   min-width: 0;
+  max-height: calc(100dvh - 60px - 2 * var(--space-20)); /* 60 px: the top bar's height at a desk (DesktopShell .top) */
 }
 
 .pages {

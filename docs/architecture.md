@@ -2809,7 +2809,7 @@ Numbered by slice, so slices built side by side never collide.
   sent to it alone (`hub.setPrivate`): its try-on (with its version) (each look with its
   place and settings, the dimmers at 0% that would keep it dark with the
   level `dimmer.raise` would set, the other looks raising them affects,
-  and the looks it goes on top of), its undo text and the id of the step it names (`undo_step`, which `undo` carries), and a conflict (an item of its newest step another hand has marked, decision F5a.12): a look
+  and the looks it goes on top of), its undo text and the id of the step it names (`undo_step`, which `undo` carries), the saved path its Undo would bring back, when that Undo would bring back one deleted path (`undo_of`, read-only, its exact name: W6b.4), and a conflict (an item of its newest step another hand has marked, decision F5a.12): a look
   its newest step changed that another hand changed since. It is rebuilt
   when the house, the dimmers or the library change and when its screen's
   own command changes it; a change to it raises `v` like any topic, and
@@ -5570,6 +5570,42 @@ pages draw them.
   said, with only the last accepted move kept. A screen holds at most 32
   moved paths: a new one past that is refused `too_many`, and none is
   dropped.
+- **W6b.4. What is said of a path that is not saved: the server's, now**
+  (FX5a, WR6; reviews 2 and 3, as decisions 29 to 34 for a press's echo:
+  the server says whose it is, and the client never compares or
+  remembers). The mine topic's `undo_of` is set only when this screen's
+  Undo would bring back one deleted saved path: `{kind: "travel", id,
+  name}`, the name exactly as it was (the delete's own undo item says it);
+  otherwise null (read-only; the old interface does not read the mine
+  topic). `paths/deleted.ts` is pure: `goneSays(id, offer, asked)` says
+  "You deleted …" exactly while the offer is that path; that this screen
+  asked, while a `travel.delete` of it from this screen is unanswered;
+  else only that no saved path is at the address. `deletedNotice` is the
+  line over a neighbor's panel or the empty list while the offer is a
+  path not in the list. `paths/deleting.ts` is the sender's fact: each
+  delete is its own request from its sending until its command settles,
+  and a completion settles only its own; a refusal is one attempt's, kept
+  only while that attempt is the newest for its path, the path has not
+  been saved again since and the list lacks it, and retired by the path
+  seen saved or its next delete. `afterDelete` moves the page after a done
+  answer only while it is still at that path's address and the offer is
+  still that path, read once the screen is current (`whenCurrent`, ended
+  when the page leaves the address and bounded at `CONFIRM_MS`; at either
+  the page stays), to a neighbor chosen from the list then. A refusal is
+  said by the page, not by a panel that may be gone. The delete ends this
+  screen's unsaved move of the path (`ends`), as before.
+- **W6b.5. The Workshop's shell at a desk** (FX5a, WR4, WR16): one side
+  column, 248 px, on every Workshop page (`workshop/Desk.module.css`), so
+  nothing moves sideways between pages; it is sticky at the frame's top
+  and never taller than the room under the top bar. On Views the strip's
+  card is in it: its lines (`data-card-body`) scroll, its foot
+  (`data-card-foot`, "Calibrate it") does not.
+- **W6b.6. Finding a strip on the phone's views** (FX5a, WR12):
+  `views/find.ts` matches every word typed against each strip's name as
+  the cards number it, in the house's order, the first six;
+  `FindStrip.tsx` is the field (one Tab stop; ArrowDown to the matches,
+  Enter the first, Escape back), and a choice opens the strip's row as a
+  tap on the house does. It sends nothing.
 - **W6b.2. What Travel paths lists:** the travels that are paths. The
   built-in each strip by itself, wiring order and plan are not paths and
   are not listed.

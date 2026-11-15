@@ -154,6 +154,17 @@ export function scaleWords(pv: Pick<PathView, 'kind' | 'laps' | 'lap' | 'from' |
   return `Distance along the path, from ${pathMeters(pv.from)} (darker) to its end, ${pathMeters(pv.to)} (lighter)`;
 }
 
+/**
+ * scaleShort is scaleWords in fewer words, for the phone's key (FX5a, WR13: "the desktop's marks, in fewer words"): the
+ * two ends and which is darker, without the sentence around them.
+ */
+export function scaleShort(pv: Pick<PathView, 'kind' | 'laps' | 'lap' | 'from' | 'to'>): string {
+  if (pv.to <= pv.from) return `All at ${pathMeters(pv.from)}, at once`;
+  if (pv.laps) return `${pathMeters(0)} to a lap, ${pathMeters(pv.lap)}: darker to lighter`;
+  if (pv.kind === 'radial') return `${pathMeters(pv.from)} to ${pathMeters(pv.to)} from the point: darker to lighter`;
+  return `${pathMeters(pv.from)} to ${pathMeters(pv.to)} along it: darker to lighter`;
+}
+
 /** A word written on the house at a point (meters), and what it marks. */
 export interface Mark {
   kind: 'start' | 'end' | 'join' | 'gap' | 'lap';

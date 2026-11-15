@@ -68,6 +68,9 @@
 /* A state's sample in the key: no controller's number or color, the quiet gray of a mark. */
 .sample {
   --wire: var(--idle);
+  /* The badge's own size in the list (its body text), whatever the key's smaller words (FX5a, WR32). */
+  font-size: var(--type-b-size);
+  color: var(--t2);
 }
 
 .badge[data-badge='filled'] {
@@ -115,7 +118,8 @@
 .screen {
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
+  /* 8 between its blocks, so the list's heading and first row are on the first screen at 390 x 844 (FX5a, WR13). */
+  gap: var(--space-8);
   padding-bottom: var(--space-32);
 }
 
@@ -159,6 +163,8 @@
   padding: var(--space-8) var(--space-16);
   overflow-x: auto;
   scrollbar-width: none;
+  /* The fade where there are more chips past an edge (FX5a, WR33), as the kit's chip row has it. */
+  mask-image: linear-gradient(90deg, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
 }
 
 .chip {
@@ -202,11 +208,17 @@
   color: var(--t2);
 }
 
+/* The picture and the switch on its top edge (FX5a, WR13). */
+.stageWrap {
+  position: relative;
+}
+
 .sides {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  position: absolute;
+  top: var(--space-8);
+  left: var(--space-16);
+  display: inline-flex;
   gap: var(--space-4);
-  margin: 0 var(--space-16);
   padding: var(--space-4);
   border-radius: var(--radius-pill);
   background: var(--s2);
@@ -214,6 +226,7 @@
 
 .side {
   min-height: var(--hit-phone);
+  padding: 0 var(--space-12);
   border-radius: var(--radius-pill);
   color: var(--t2);
   font-weight: var(--weight-semibold);
@@ -378,5 +391,47 @@
 .note {
   margin: 0;
   padding: var(--space-4) var(--space-16) 0;
+  color: var(--t2);
+}
+
+/* Finding a strip by its name (FX5a, WR12): the field, and its matches under it. */
+.find {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 0 var(--space-16);
+}
+
+.found {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line2); /* not text: the matches' edge */
+  border-radius: var(--radius-16);
+  overflow: hidden;
+}
+
+.foundRow {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-16);
+  color: var(--t1);
+  text-align: start;
+}
+
+.foundRow[data-hovered],
+.foundRow[data-focused] {
+  background: var(--s2);
+}
+
+.foundRow[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.foundNote {
+  padding: var(--space-8) var(--space-16);
   color: var(--t2);
 }
