@@ -19,7 +19,7 @@
 // disabled. Nothing here changes the lights: every command changes the
 // places overlay, shows at once on every screen, and is one step for Undo.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import type { Site } from '../api/types.gen.ts';
@@ -134,7 +134,7 @@ function NameOn({ id, name, x, y, mark }: { id: string; name: string; x: number;
  * stays, with what was typed and chosen, under a new group's subject, and offers to make it again or to leave (review
  * 2, R2-M2): never hidden with its row, never a page stuck editing.
  */
-function GroupEditor({ site, edit, setEditing, gone = false }: { site: Site; edit: GroupEdit; setEditing: (e: GroupEdit | null) => void; gone?: boolean }) {
+function GroupEditor({ site, edit, setEditing, onSaved, gone = false }: { site: Site; edit: GroupEdit; setEditing: (e: GroupEdit | null) => void; /** The group saved, by id: the page brings its row into view (FX5c, WR11). */ onSaved: (id: string) => void; gone?: boolean }) {
   const { id } = useSubjectOf(['group'], 'GroupEditor');
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
@@ -154,7 +154,12 @@ function GroupEditor({ site, edit, setEditing, gone = false }: { site: Site; edi
       setBusy(false);
       const words = saveWords(id === ':new' ? 'group.make' : 'group.change', out);
       if (words) setError(words);
-      else setEditing(null);
+      else {
+        // The group made (its id is the reply's) or changed: its row is where the eye and the keyboard go (WR11).
+        const saved = id === ':new' ? out.kind === 'done' ? out.reply.ids?.[0] : undefined : id;
+        setEditing(null);
+        if (saved) onSaved(saved);
+      }
     });
   };
   return (
@@ -270,6 +275,31 @@ export default function DeskPlaces({ title }: { title: string }) {
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
   const [scrollTo, setScrollTo] = useState<string | null>(null);
+  // After "Save group" (FX5c, WR11): the group's row, once it is in the tree read again, is chosen, scrolled into view
+  // inside the tree's box, and has the keyboard. After an Undo brings back a group deleted from this page: its row is
+  // brought into view. The dock that was open while places were added left the tree scrolled to them.
+  const [landOn, setLandOn] = useState<{ id: string; choose: boolean } | null>(null);
+  const deleted = useRef(new Set<string>());
+  const landOnGroup = useCallback((id: string) => setLandOn({ id, choose: true }), []);
+  useEffect(() => {
+    if (!landOn || !tree) return;
+    const row = tree.groups.find((g) => g.id === landOn.id);
+    if (!row) return;
+    if (landOn.choose) setChosen({ key: row.key, id: row.id });
+    const el = treeBox.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(row.key)}"]`);
+    el?.scrollIntoView({ block: 'nearest' });
+    if (landOn.choose) el?.querySelector<HTMLElement>('[data-name]')?.focus({ preventScroll: true });
+    setLandOn(null);
+  }, [landOn, tree]);
+  // A group deleted here and back again (an Undo): into view.
+  useEffect(() => {
+    if (!tree) return;
+    const back = tree.groups.find((g) => deleted.current.has(g.id));
+    if (back) {
+      deleted.current.delete(back.id);
+      setLandOn({ id: back.id, choose: false });
+    }
+  }, [tree]);
   const [stages, setStages] = useState<{ front?: StageAPI | null; back?: StageAPI | null }>({});
   useEffect(() => {
     if (!scrollTo) return;
@@ -309,6 +339,7 @@ export default function DeskPlaces({ title }: { title: string }) {
       setEditing(e);
       if (e) setChosen(null);
     },
+    deletedHere: (id) => deleted.current.add(id),
     mark,
     renames,
     setRename: (id, d) =>
@@ -399,15 +430,15 @@ export default function DeskPlaces({ title }: { title: string }) {
                   </p>
                   {editingGone ? (
                     <Subject kind="group" id=":new">
-                      <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} gone />
+                      <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} onSaved={landOnGroup} gone />
                     </Subject>
                   ) : editingNew ? (
                     <Subject kind="group" id=":new">
-                      <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} />
+                      <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} onSaved={landOnGroup} />
                     </Subject>
                   ) : (
                     <Subject kind="group" id={editing.group}>
-                      <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} />
+                      <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} onSaved={landOnGroup} />
                     </Subject>
                   )}
                 </div>

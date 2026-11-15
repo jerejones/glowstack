@@ -3037,6 +3037,40 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.match(await dock.locator('[data-dock-says]').innerText(), new RegExp(`^Changing ${wasName}`, 'i'), `the dock names ${was} as it was`);
         await dock.getByRole('button', { name: 'Cancel' }).click();
       } else await page.keyboard.press('Escape');
+
+      // FX5c, WR11: a group made with the tree scrolled to its end. After Save group its row is inside the tree's box,
+      // chosen, and has the keyboard. Deleted, and brought back by the top bar's Undo: its row is in view again.
+      const inTree = async (row) => {
+        const [t, r] = [await tree.boundingBox(), await row.boundingBox()];
+        return !!r && r.y >= t.y - 1 && r.y + r.height <= t.y + t.height + 1;
+      };
+      await page.getByRole('button', { name: 'New group' }).click();
+      await within(page, 'the docked editor', dock.waitFor());
+      await dock.getByRole('textbox', { name: 'Name' }).fill('Side lane');
+      const saveGroup = dock.getByRole('button', { name: 'Save group' });
+      // Places added until the group is one Save takes (two or more, and not all of a place already named).
+      for (let i = 0; i < 6 && (i < 2 || await saveGroup.isDisabled()); i++) await page.getByRole('button', { name: /^Add .* to the group$/ }).first().click();
+      await tree.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+      await saveGroup.click();
+      await within(page, 'out of editing', page.getByRole('button', { name: 'New group' }).waitFor());
+      const made = page.locator('[data-tree] [data-row^="group:"]').filter({ has: page.locator('[data-name]', { hasText: /^Side lane$/ }) });
+      await within(page, 'the new group’s row', made.waitFor());
+      const name = made.locator('[data-name]').first();
+      await within(page, 'the new group chosen', page.waitForFunction((n) => [...document.querySelectorAll('[data-tree] [data-name]')].some((b) => b.textContent === n && b.getAttribute('aria-pressed') === 'true'), 'Side lane'));
+      assert.ok(await inTree(made.locator(':scope > div').first()), `the new group's row inside the tree's box: tree ${JSON.stringify(await tree.boundingBox())}, row ${JSON.stringify(await made.boundingBox())}`);
+      assert.equal(await name.evaluate((b) => b === document.activeElement), true, 'the keyboard on the new group');
+      await made.getByRole('button', { name: 'What to do with Side lane', exact: true }).first().click();
+      await page.getByRole('menuitem', { name: /^Delete/ }).click();
+      await page.getByRole('group', { name: 'Delete Side lane' }).getByRole('button', { name: 'Delete group' }).click();
+      await within(page, 'the group gone', made.waitFor({ state: 'detached' }));
+      await tree.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+      await page.locator('button', { hasText: /^Undo: / }).first().click();
+      await within(page, 'the group back', made.waitFor());
+      await within(page, 'its row in view', page.waitForFunction(() => {
+        const t = document.querySelector('[data-tree]')?.getBoundingClientRect();
+        const r = [...document.querySelectorAll('[data-tree] [data-row^="group:"]')].find((e) => e.querySelector('[data-name]')?.textContent === 'Side lane')?.querySelector(':scope > div')?.getBoundingClientRect();
+        return !!t && !!r && r.top >= t.top - 1 && r.bottom <= t.bottom + 1;
+      }));
       assert.deepEqual(places.errors, []);
       assert.deepEqual(view.errors, []);
     } finally {

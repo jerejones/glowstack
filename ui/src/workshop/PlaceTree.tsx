@@ -76,6 +76,8 @@ export interface TreeContext {
   toggle: (key: string) => void;
   editing: GroupEdit | null;
   setEditing: (e: GroupEdit | null) => void;
+  /** A group deleted from this page: should an Undo bring it back, its row is brought into view (FX5c, WR11). */
+  deletedHere: (id: string) => void;
   /** A zone's mark, its color and shape as the Places view draws it, by zone place id (FX3c, WS4 and WS46). */
   mark: (id: string) => { color: string; shape: Shape } | null;
   /** Names being typed, by place id (they outlive a row's remount), and setting one (null: none). */
@@ -307,7 +309,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
         <div className={styles.ask} role="group" aria-label={`Delete ${row.name}`} style={vars({ '--depth': depth })}>
           <p className={cx(text.b)}>{deleteQuestion({ id, name: row.name }, ctx.timed)}</p>
           <ButtonRow>
-            <Button tone="warn" size="sm" disabled={off} busy={busy} onPress={() => answered('group.delete', act('place.ungroup', { place: id, expect: shownGroup(site, id) ?? { name: row.name, places: [] } }).outcome, () => setAsking(false))}>Delete group</Button>
+            <Button tone="warn" size="sm" disabled={off} busy={busy} onPress={() => answered('group.delete', act('place.ungroup', { place: id, expect: shownGroup(site, id) ?? { name: row.name, places: [] } }).outcome, () => { setAsking(false); ctx.deletedHere(id); })}>Delete group</Button>
             <Button tone="quiet" size="sm" onPress={() => setAsking(false)}>Cancel</Button>
           </ButtonRow>
         </div>
