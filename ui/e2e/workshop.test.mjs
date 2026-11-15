@@ -1653,6 +1653,54 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX6a, WT5 (the joint run's sweep): a pill drawn over the picture, and the line that says none of a path shows from a
+  // side, are on top of anything put into the same overlay after them (Travel paths' handles portal their route line and
+  // grips there: a pixel of that line was the ground of "Start · 0 ft" at 900 px). A positioned mark is put after them
+  // over each, as the handles are; at points across each one, what is on top is the pill's own. Travel paths at 900 and
+  // the Places view at 1440; not the phone (no handles there).
+  test('FX6a, WT5: a pill\'s words are on its own ground above anything put over the picture after it', { skip }, async () => {
+    for (const [path, width, what] of [['workshop/travel', 900, 'Start'], ['workshop/views/places', 1440, null]]) {
+      const desk = await open({ viewport: { width, height: 900 } }, path);
+      try {
+        const { page, errors } = desk;
+        await within(page, `${path}: the house drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+        const pill = page.locator('[class*="_pill_"], [class*="_namePill_"]');
+        await within(page, `${path}: a pill`, (what ? pill.filter({ hasText: what }) : pill).first().waitFor());
+        const covered = await within(page, `${path}: what is on top`, page.evaluate(() => {
+          const st = document.createElement('style');
+          st.textContent = '* { pointer-events: auto !important; }';
+          document.head.append(st);
+          const els = [...document.querySelectorAll('[class*="_pill_"], [class*="_namePill_"], [data-none-shows]')];
+          for (const e of els) {
+            const host = e.offsetParent;
+            const r = e.getBoundingClientRect();
+            const h = host.getBoundingClientRect();
+            const d = document.createElement('div');
+            d.style.cssText = `position:absolute;left:${r.left - h.left}px;top:${r.top - h.top}px;width:${r.width}px;height:${r.height}px`;
+            host.append(d);
+          }
+          const out = [];
+          for (const e of els) {
+            const r = e.getBoundingClientRect();
+            for (const fx of [0.2, 0.5, 0.8]) {
+              const x = r.left + r.width * fx;
+              const y = r.top + r.height / 2;
+              if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+              if (!e.contains(document.elementFromPoint(x, y))) out.push(e.textContent);
+            }
+          }
+          st.remove();
+          return { marks: els.length, out };
+        }));
+        assert.ok(covered.marks > 0, `${path}: pills over the picture`);
+        assert.deepEqual(covered.out, [], `${path} at ${width}: each pill on top`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
+    }
+  });
+
   // FX3a review 1, S4: small reads at a desk, on pages the shared server already serves. WS19: a condition's long list
   // is ordinary links grouped by place, each group in the house's order. WS27: Stretch and Travel name their two lengths
   // apart. WS28: the picture none of the path shows from says so at its foot and draws no arrow or start. WS58: a zone
