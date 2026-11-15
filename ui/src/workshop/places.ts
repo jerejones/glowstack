@@ -62,8 +62,11 @@ export interface Tree {
   across: Row[];
   /** Each list a row moves in: its ids in their order now (the server's, from the site document). */
   lists: Record<string, string[]>;
-  /** Whether any row under a zone is marked "not a column" (the foot's line says so). */
-  mixed: boolean;
+  /**
+   * The rows under a zone that are no column, by what each says of itself (the foot's clause, FX5c WR41): whole,
+   * "Not a column"; part, "Part of … · not a column".
+   */
+  notColumn: { whole: boolean; part: boolean };
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
@@ -129,7 +132,7 @@ export function treeOf(site: Site): Tree {
   const groups = site.groups ?? [];
   const strips = site.strips ?? [];
   const lists: Record<string, string[]> = {};
-  let mixed = false;
+  const notColumn = { whole: false, part: false };
   const placeById = new Map(places.map((p) => [p.id, p]));
   const into = (list: string, id: string) => (lists[list] ??= []).push(id);
   const stripRow = (k: number, key: string): Row | null => {
@@ -190,12 +193,12 @@ export function treeOf(site: Site): Tree {
     const inZone = places.filter((p) => !p.everything && !p.zone && !groupIds.has(p.id) && !listed.has(p.id) && (p.zones?.length ?? 0) === 1 && p.zones?.[0] === z.id);
     for (const p of inZone.filter(whole)) {
       listed.add(p.id);
-      mixed = true;
+      notColumn.whole = true;
       children.push(placeRow(p, `${key}/${p.id}`, false, NOT_COLUMN, `${key}/others`));
     }
     for (const p of inZone.filter((p) => !whole(p))) {
       listed.add(p.id);
-      mixed = true;
+      notColumn.part = true;
       const of = (p.partial ?? []).map((k) => strips[k]?.name).filter((n): n is string => !!n);
       children.push(placeRow(p, `${key}/${p.id}`, false, `Part of ${joinNames(of)} · not a column`, null));
     }
@@ -207,7 +210,7 @@ export function treeOf(site: Site): Tree {
   const across = places
     .filter((p) => !p.everything && !p.zone && !groupIds.has(p.id) && !listed.has(p.id))
     .map((p) => placeRow(p, `across/${p.id}`, false, whole(p) ? NOT_COLUMN : 'Part of a strip · not a column', whole(p) ? `across:${(p.zones ?? []).join('+')}` : null));
-  return { everything, groups: groupRows, zones: zoneRows, across, lists, mixed };
+  return { everything, groups: groupRows, zones: zoneRows, across, lists, notColumn };
 }
 
 const NOT_COLUMN = 'Not a column';
@@ -228,15 +231,22 @@ export const PLACES = {
   editorSays: 'Add from the list, or click the house.',
   configLine: 'Which strips make a place, and its zone, are set in the config files.',
   orderLine: 'The places under a zone are the stack’s columns, in this order.',
-  mixedLine: 'Whole-strip columns follow this order; rows marked “not a column” add no column.',
+  /** The clause after orderLine while a row under a zone is no column, in that row's own words (FX5c, WR41). */
+  notColumnClause: (words: string) => `A row marked “${words}” adds no column.`,
   // A strip's own condition, in the words every Workshop page says it with (FX3c, WS50; FX3a's CONDITION_WORDS):
   // Places says a strip's condition, never which controller feeds it.
   notWired: CONDITION_WORDS.not_wired,
 };
 
-/** footLines are the two lines at the tree's foot: what the config decides, and what the order is (true of mixed rows, S1). */
-export function footLines(tree: Pick<Tree, 'mixed'>): [string, string] {
-  return [PLACES.configLine, tree.mixed ? PLACES.mixedLine : PLACES.orderLine];
+/**
+ * footLines are the two lines at the tree's foot: what the config decides, and the design's line on the order. While a
+ * row under a zone is no column, a clause says so in the words that row says of itself (FX5c, WR41): "Not a column"
+ * when a whole place is one (a part's "· not a column" reads the same), else a part's "not a column".
+ */
+export function footLines(tree: Pick<Tree, 'notColumn'>): [string, string] {
+  const { whole, part } = tree.notColumn;
+  const words = whole ? NOT_COLUMN : part ? 'not a column' : null;
+  return [PLACES.configLine, words ? `${PLACES.orderLine} ${PLACES.notColumnClause(words)}` : PLACES.orderLine];
 }
 
 export type Action = 'rename' | 'also' | 'up' | 'down' | 'config-name' | 'change' | 'delete' | `add:${string}` | 'new-group';

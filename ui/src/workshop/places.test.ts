@@ -61,7 +61,7 @@ test('the tree: Everything, the groups, each zone with its columns first, then t
   // A place of several strips opens to them; a strip not wired says so.
   assert.deepEqual(find(shed.children, 'shed-eave').children.map((r) => [r.name, r.notWired]), [['Eave west', false], ['Eave east', true]]);
   assert.deepEqual(t.across.map((r) => [r.name, r.line]), [['Both steps', 'Not a column']]);
-  assert.equal(t.mixed, true);
+  assert.deepEqual(t.notColumn, { whole: true, part: true });
   // A config group is listed under Groups only, never again as a zone's place.
   assert.ok(!t.zones[1]!.children.some((r) => r.id === 'rail-and-steps'));
   assert.equal(lightsLine(shed), '4 places · 300 lights');
@@ -142,10 +142,25 @@ test('Save group is disabled with the reason: the name, two places or more count
   assert.equal(groupFigure(SITE, ['loft', 'porch-rail']), '2 places, 200 lights');
 });
 
-test('the foot’s lines: what the config decides, and an order line that is true of the rows shown', () => {
-  assert.deepEqual(footLines({ mixed: false }), [PLACES.configLine, PLACES.orderLine]);
-  assert.deepEqual(footLines({ mixed: true }), [PLACES.configLine, PLACES.mixedLine]);
-  assert.equal(treeOf({ ...SITE, places: (SITE.places ?? []).filter((p) => p.id !== 'loft' && p.id !== 'door-top') } as Site).mixed, false);
+// FX5c, WR41: the design's second line, as the design writes it; the clause about a row that is no column only while
+// such a row is in the tree, in the words that row says of itself. (Plant: the clause always said fails "none".)
+test('the foot’s lines: what the config decides, the design’s order line, and a clause only for a row that is no column', () => {
+  const without = (...ids: string[]) => treeOf({ ...SITE, places: (SITE.places ?? []).filter((p) => !ids.includes(p.id)) } as Site);
+  const order = 'The places under a zone are the stack’s columns, in this order.';
+  const rows: [string, ReturnType<typeof treeOf>, string, string | null][] = [
+    ['a whole place and a part that are no column', treeOf(SITE), `${order} A row marked “Not a column” adds no column.`, 'Not a column'],
+    ['a part only', without('loft'), `${order} A row marked “not a column” adds no column.`, 'Part of Door · not a column'],
+    ['none', without('loft', 'door-top'), order, null],
+  ];
+  for (const [name, tree, line, says] of rows) {
+    const [config, second] = footLines(tree);
+    assert.equal(config, PLACES.configLine, name);
+    assert.equal(second, line, name);
+    // The clause's words are on a row in the tree, as that row says them.
+    const lines = tree.zones.flatMap((z) => z.children.map((r) => r.line)).filter((l): l is string => !!l && /not a column/i.test(l));
+    if (says) assert.ok(lines.includes(says), `${name}: a row says “${says}”: ${lines}`);
+    else assert.deepEqual(lines, [], name);
+  }
 });
 
 test('Delete group asks first and names what names it', () => {
