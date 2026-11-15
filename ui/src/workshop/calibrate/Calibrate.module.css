@@ -919,3 +919,9 @@
 .outWords {
   color: var(--t1);
 }
+
+/* A mark in a row, said by the kit's name for it (data-mark): the icon's own box, nothing more. */
+.markWrap {
+  display: inline-flex;
+  flex: none;
+}

@@ -19,6 +19,7 @@
 //   - Every press that acts on the session names what its screen showed
 //     (expect, decision 19), so a press on an old view does nothing.
 
+import { MARKS, type MarkIcon } from '../../kit/marks.ts';
 import type { Outcome } from '../../api/commands.ts';
 import type { CalibrationTopic, CornerInfo, Cursor, Expect, GapProgress, ScreenOn, Site, State, StripProgress, Target, WalkStep } from '../../api/types.gen.ts';
 
@@ -53,8 +54,8 @@ export const SAY = {
   photoIdle: 'Start first: wall photo mode lights the real house.',
   turnOff: 'Turn the blocks off',
   blocksStop: 'They go off by themselves 10 minutes after the last touch.',
-  takePhoto: 'Take the photo with your camera,',
-  thenBack: 'then come back.',
+  // One sentence, in one element: the room rule never hides part of a sentence (FX6b, WT16).
+  takePhoto: 'Take the photo with your camera, then come back.',
   lightUp: 'Light up',
   brightness: 'Brightness for the photo',
   everything: 'Everything',
@@ -401,7 +402,9 @@ export function header(s: Session, site: Site | null, short = false): { title: s
   if (!c) return { title, sub: '' };
   // Which of the two the owner is in (FX3b, WS5): along a strip from progress by strip, or a corner measured again
   // alone; "again" only for a corner measured before this arrival at it (the walk moves on from one just confirmed).
-  const pass = s.pass && s.pass.run === t.run ? ' · measuring all again' : c.source === 'measured' ? ' · again' : s.origin === 'strip' ? ` · ${alongNext(s, c.number)}` : '';
+  // The header says which corner the light is on, and only that (FX6b, WT8, choice a; it takes back WR18's suffix):
+  // what comes next is said in the line about the step just made (doneLine).
+  const pass = s.pass && s.pass.run === t.run ? ' · measuring all again' : c.source === 'measured' ? ' · again' : '';
   return { title, sub: `Corner ${c.number} of ${total}${pass}` };
 }
 
@@ -527,7 +530,7 @@ export interface Answer {
   id: 'way' | 'out' | 'works' | 'dark';
   title: string;
   says: string;
-  icon: 'hand' | 'stripgap' | 'strip';
+  icon: 'hand' | MarkIcon | 'strip';
 }
 
 export function answers(s: Session): Answer[] {
@@ -543,8 +546,8 @@ export function answers(s: Session): Answer[] {
       : 'Skips this corner. It stays estimated and comes round again.';
   const light = n(m?.light ?? 0);
   const out: Answer = m?.dead
-    ? { id: 'works', title: 'That light works after all', says: `Takes back the record that light ${light} is out.`, icon: 'stripgap' }
-    : { id: 'out', title: 'That light is out', says: `Records light ${light} as out. Then put the dark spot between the colors on the corner.`, icon: 'stripgap' };
+    ? { id: 'works', title: 'That light works after all', says: `Takes back the record that light ${light} is out.`, icon: MARKS.lightOut.icon }
+    : { id: 'out', title: 'That light is out', says: `Records light ${light} as out. Then put the dark spot between the colors on the corner.`, icon: MARKS.lightOut.icon };
   return [
     { id: 'way', title: 'Something is in the way', says: way, icon: 'hand' },
     out,
@@ -732,7 +735,10 @@ export function doneLine(s: Session, unit: LengthUnit = 'ft', where: 'point' | '
   const inPass = !!s.pass;
   const strip = d.strip ? (s.strips?.find((p) => p.run === d.strip)?.name ?? null) : null;
   const named = !!strip && (quiet || where !== 'point' || s.target?.run !== d.strip);
-  const words = inUnit(named ? withStrip(d.text, strip!) : d.text, unit);
+  // Along a strip, the line about a corner just measured says what comes next (FX6b, WT8): alongNext is its source.
+  const measured = /^Corner (\d+) measured\b/.exec(d.text);
+  const next = !quiet && where === 'point' && s.origin === 'strip' && d.strip === s.target?.run && measured ? ` · ${alongNext(s, Number(measured[1]))}` : '';
+  const words = inUnit(named ? withStrip(d.text, strip!) : d.text, unit) + next;
   return {
     text: quiet ? earlier(clockTime(d.at), words) : words,
     quiet,

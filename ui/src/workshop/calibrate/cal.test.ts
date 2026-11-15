@@ -437,16 +437,21 @@ test('the idle sentence about the last stop is this arrival\'s, or carries its t
   assert.ok(lease.rest.includes(`Stopped by itself at ${time}, 10 minutes after the last touch.`), lease.rest);
 });
 
-test('along a strip, the header says which corner comes next, or that the list follows (FX5b, WR18)', () => {
+test('along a strip, the header says which corner the light is on, and the line about the step just made says what is next (FX6b, WT8)', () => {
   const corners = [
     { node: 'shed-eave-a', number: 1, light: 120, index: 119, source: 'estimated' },
     { node: 'shed-eave-b', number: 2, light: 300, index: 299, source: 'measured' },
     { node: 'shed-eave-c', number: 3, light: 400, index: 399, source: 'estimated' },
   ];
   const along = (node: string) => session({ lighting: true, origin: 'strip', target: { kind: 'anchor', run: 'shed-eave', node }, strip: { run: 'shed-eave', name: 'Shed eave', corners } as never });
-  assert.equal(header(along('shed-eave-a'), site).sub, 'Corner 1 of 3 · corner 3 is next', 'past a corner measured, to the next not measured');
-  assert.equal(header(along('shed-eave-c'), site).sub, 'Corner 3 of 3 · the strip’s last, then the list');
-  for (const node of ['shed-eave-a', 'shed-eave-c']) assert.ok(!/this strip’s next/.test(header(along(node), site).sub));
+  assert.equal(header(along('shed-eave-a'), site).sub, 'Corner 1 of 3', 'the header: which corner, and only that');
+  assert.equal(header(along('shed-eave-c'), site).sub, 'Corner 3 of 3', 'on the strip\'s last too');
+  // The line about the step just made says what comes next, after its own words: past a corner measured.
+  const stepped = { ...along('shed-eave-a'), done: { seq: 3, text: 'Corner 1 measured at light 40', by: 'Phone', at: '', saved: true, strip: 'shed-eave', lit: true } } as Session;
+  assert.equal(doneLine(stepped, 'ft', 'point')!.text, 'Corner 1 measured at light 40 · corner 3 is next');
+  // Not on the list, not quiet, and not when the session is not going along the strip.
+  assert.equal(doneLine(stepped, 'ft', 'list')!.text, 'Corner 1 of Shed eave measured at light 40');
+  assert.equal(doneLine({ ...stepped, origin: 'walk' } as Session, 'ft', 'point')!.text, 'Corner 1 measured at light 40');
 });
 
 test('a gap\'s long description is said once, on its own step, where to stand (FX5b, WR17)', () => {

@@ -369,9 +369,16 @@ function CalibrateStripsInner({ open }: { open?: string | undefined }) {
 function CalibrateProblemInner({ close }: { close: () => void }) {
   const { s, practice } = useCal();
   const site = useSite();
+  // While Calibrate is idle the three answers mean nothing: the address shows the start screen, and a sheet open when
+  // the light ends (a Stop elsewhere, the ten minutes, the walk's end) closes to it (FX6b, WT11, choice a).
+  const idle = !!s && !s.lighting && !s.photo;
+  useEffect(() => {
+    if (idle) closeTo('workshop/calibrate');
+  }, [idle]);
   if (!s) return <Shape kind="list" />;
+  if (idle) return null;
   if (!s.lighting || s.target?.kind !== 'anchor' || !mark(s)) {
-    return <p className={cx(text.b, styles.says, styles.sheetBody)}>{s.lighting ? 'Calibrate is not on a corner now.' : 'Calibrate is not lit now: start it first.'}</p>;
+    return <p className={cx(text.b, styles.says, styles.sheetBody)}>Calibrate is not on a corner now.</p>;
   }
   const h = header(s, site);
   return (
