@@ -33,6 +33,10 @@
   white-space: nowrap;
 }
 
+.keyReserved {
+  visibility: hidden;
+}
+
 .explain {
   flex: 1 1 220px;
   margin: 0;
@@ -130,6 +134,16 @@
 
   .grow {
     flex: 1 1 0;
+  }
+
+  /* The key beside the title, wrapping in its own column (FX2b-room, (ii)); the title as tall as the taller of the two. */
+  .key {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .title:has(.key) .grow {
+    flex: 0 0 0;
   }
 }
 
@@ -278,10 +292,29 @@
   background: var(--s3);
 }
 
+/* The chosen place (FX2b, SB1): seen at a glance, with a menu open over the stack too. A framed column, as the design's
+   d-stack-menu draws it: one surface lighter, a firm hairline down each side from its name to the result row, and its
+   name in the primary color and weight. Not text: the hairlines frame the column. */
 .colName.band,
 .slot.band,
 .resSlot.band {
-  background: var(--s2);
+  background: var(--s3);
+  box-shadow: inset 1px 0 0 var(--line2), inset -1px 0 0 var(--line2); /* not text: the chosen column's frame */
+}
+
+.colName.band {
+  border-radius: var(--radius-8) var(--radius-8) 0 0;
+  box-shadow: inset 1px 0 0 var(--line2), inset -1px 0 0 var(--line2), inset 0 1px 0 var(--line2); /* not text: the chosen column's frame */
+}
+
+.resSlot.band {
+  border-radius: 0 0 var(--radius-8) var(--radius-8);
+  box-shadow: inset 1px 0 0 var(--line2), inset -1px 0 0 var(--line2), inset 0 -1px 0 var(--line2); /* not text: the chosen column's frame */
+}
+
+.colName.band .nameButton {
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
 }
 
 /* A place's name: two lines, then cut (FitName), the whole name in a tip on focus and hover. At least 8 px between names: 4 px each side and the 3 px gap (standing difference 3). */
@@ -346,11 +379,16 @@
   scrollbar-width: thin;
 }
 
+/* A chosen row: the stack places the rows itself (whole, its heading with it, still under the hand: review 1, M2), and
+   the window's snap to a row's start would move them against it. */
+.body[data-holding] {
+  scroll-snap-type: none;
+}
+
 .rows {
   display: flex;
   flex-direction: column;
   min-height: 100%;
-  padding-bottom: var(--tail, 0px); /* the room to bring a row near the end to the top (Stack.tsx bring) */
 }
 
 /* The room between rows is inside each row, so the chosen place's band runs on through it (S65, S37). */
@@ -362,7 +400,7 @@
   height: 100%;
 }
 
-/* The bar stays level with the row's first line however tall the row grows (a long name, its why, its tools). */
+/* The bar stays level with the row's first line however tall the row grows (a long name, its values, its why). */
 .rows .slot {
   align-items: flex-start;
   padding-top: 3px;
@@ -371,13 +409,16 @@
 /* Under the last row, down to the result row: the chosen place's band goes on through the empty room. */
 .filler {
   flex: 1 1 auto;
-  min-height: var(--space-4);
+  /* With the room to bring a row near the end to the top (Stack.tsx bring): in the filler, so the chosen place's band
+     goes on through it (S65; FX2b: as padding it left the band broken). */
+  min-height: calc(var(--space-4) + var(--tail, 0px));
 }
 
 .section {
   display: flex;
   align-items: center;
   height: 24px;
+  scroll-snap-align: start; /* a scroll may rest at a heading, so the heading comes with its row (FX2b, SB31) */
   padding-left: var(--space-20);
   color: var(--t2);
 }
@@ -411,23 +452,47 @@
 }
 
 .rowWords {
+  position: relative; /* for the chosen row's menu button */
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
-/* The chosen row's third line: its brightness strip and its menu button. */
-.tools {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  padding: var(--space-4) 0 var(--space-6) var(--space-12);
+/* The chosen row's menu button, at the end of its last line (FX2b-room, item 2): over the row's own room there, which
+   its last line keeps (LookRow.module.css .chosen); 28 px to hit. */
+.rowMenu {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-2);
+  display: inline-flex;
 }
 
-.tools > :first-child {
-  flex: 1;
-  min-width: 0;
+.rowMenu .menuBtn {
+  width: 28px;
+  height: 28px;
+}
+
+/* The row's menu button and its tip (FX2b, SB26). The tip is on the page's top layer, fixed, to the left of the button
+   (Stack.tsx: never inside the rows' window, whose measurements it changed; review 1, M3). */
+.tipped {
+  display: inline-flex;
+}
+
+.menuTip {
+  position: fixed;
+  left: var(--tx);
+  top: var(--ty);
+  z-index: 40;
+  transform: translate(calc(-100% - var(--space-6)), -50%);
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-8);
+  background: var(--s3);
+  border: 1px solid var(--line2); /* not text: the tip's edge */
+  color: var(--t1);
+  width: max-content;
+  max-width: 220px;
+  pointer-events: none;
 }
 
 /* The chosen row's handles, together: drawn again as one on another hand's place (Stack.tsx's Handles). */
@@ -496,13 +561,21 @@
 }
 
 /* The place line as it will read, under the handle being dragged (fixed, so no window clips it). */
+/* Over its handle where the window has no room below (SB39). */
+.endNote.endNoteAbove {
+  transform: translate(-50%, calc(-100% - var(--space-6)));
+}
+
 .endNote {
   position: fixed;
   z-index: 10;
   left: var(--tx);
   top: var(--ty);
   transform: translate(-50%, var(--space-6));
-  max-width: 420px;
+  max-width: min(420px, calc(100vw - 32px));
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   padding: var(--space-6) var(--space-10);
   border-radius: var(--radius-10);
   background: var(--s1);
@@ -544,6 +617,32 @@
 
 .covered > * {
   opacity: var(--pic-covered-opacity); /* not text: a cell a newer look covers, faded */
+}
+
+/* Covered, told by its form (FX2b, SB28): the key's dotted mark around the faded cell. */
+.dotted {
+  outline: 1.5px dotted var(--t2); /* not text: the covered mark's dots */
+  outline-offset: -1.5px;
+}
+
+/* A look below its full level (SB28): a bar along the cell's foot, as long as its level, over the dimmed swatch. */
+.levelBar {
+  position: absolute;
+  left: 2px;
+  bottom: 2px;
+  width: calc((100% - 4px) * var(--level));
+  height: 3px;
+  border-radius: 2px;
+  background: var(--t1); /* not text: a look's level, as a bar */
+}
+
+/* The bar is the level's own mark: not faded with a covered cell's swatch. */
+.covered > .levelBar {
+  opacity: 1;
+}
+
+.levelSwatch {
+  position: relative;
 }
 
 .hatched {
@@ -662,8 +761,8 @@
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 56px;
-  height: 32px;
+  bottom: var(--below-at, 56px);
+  height: var(--below, 32px); /* the cut part of the lowest row, up to 32 px (Stack.tsx measure; FX2b, SB25) */
   /* Over the names too (S33): a row cut at the fold is under the fade, never cut bare. */
   background: linear-gradient(to bottom, var(--bg-clear), var(--s1) 80%); /* not text: rows scrolled out of view, above the result row */
   pointer-events: none;
@@ -740,4 +839,18 @@
   font-weight: var(--weight-semibold);
   font-size: var(--type-cap-size);
   line-height: var(--type-cap-line);
+}
+
+/* The chosen row's bar level with its last line, beside its menu button (FX2b-room): at the house's floor the row's
+   first lines go under the place names and its last line, its menu and its bar stay whole together. */
+.rows .chosenLine .slot {
+  align-items: flex-end;
+  padding-top: 0;
+  padding-bottom: 3px;
+}
+
+.rows .chosenLine .handle {
+  align-self: end;
+  margin-top: 0;
+  margin-bottom: 1px;
 }

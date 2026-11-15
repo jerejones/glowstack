@@ -98,6 +98,8 @@ export function AskDialog({ kind, look, on, onDone }: { kind: 'delete' | 'restor
       open
       title={kind === 'delete' ? SAY.deleteTitle(look.name) : SAY.restoreTitle(look.name)}
       confirm={kind === 'delete' ? SAY.del : SAY.restore}
+      // Deleting is not quieter than Cancel (FX2b, SB40): the kit's tone for such an act.
+      warn={kind === 'delete'}
       sends
       busy={busy}
       error={error}

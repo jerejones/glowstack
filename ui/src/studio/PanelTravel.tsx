@@ -35,9 +35,11 @@ import { lockedFor, useLock } from '../app/lock.ts';
 import type { EditSet } from './useTryEdit.ts';
 import { TRAVEL_ICON } from '../phone/adjust.ts';
 import { deskTiles } from './deskTiles.ts';
-import { travelSays } from './travelSays.ts';
+import { motionLine, travelSays } from './travelSays.ts';
+import { motionOf } from '../kit/travels.ts';
+import { placeFor } from './stack.ts';
 import { Handles } from './Handles.tsx';
-import { addStrip, dropLast, isPath, kindOf, stripEnds, travelOf } from './handles.ts';
+import { addStrip, dropLast, isPath, kindOf, stripEnds, travelOf, type Spans } from './handles.ts';
 import { WORDS } from './words.ts';
 import styles from './Panel.module.css';
 import text from '../styles/type.module.css';
@@ -66,11 +68,13 @@ export interface PanelTravelProps {
   disabled: string | null;
   /** The house's overlay and what the picture can be asked (null until the picture is drawn). */
   house: { el: HTMLElement | null; stage: StageAPI | null };
+  /** The lights the look's place covers: an upright sweep's arrow is drawn on them (FX2b, SB3). */
+  covers?: Spans | null;
   /** Open the list of saved travels. */
   onChoose: () => void;
 }
 
-export function PanelTravel({ site, lookName, speed, values, effective, tried, show, set, version, refused, disabled, house, onChoose }: PanelTravelProps) {
+export function PanelTravel({ site, lookName, speed, values, effective, tried, show, set, version, refused, disabled, house, covers = null, onChoose }: PanelTravelProps) {
   // The panel's subject (decision 31): the look on the house (its edit is item e<id>) or a new look's item. Save this
   // travel names that item, as the subject open here has it.
   const open = useSubjectOf(['edit', 'item'], 'PanelTravel');
@@ -132,11 +136,9 @@ export function PanelTravel({ site, lookName, speed, values, effective, tried, s
       <div className={styles.travelHead}>
         {/* A section of the panel, in its one section-heading style, as the look's own and Every look are (S45). */}
         <h3 className={cx(text.cap, styles.travelTitle)}>{WORDS.travels}</h3>
-        <Token disabled={disabled} reasonElsewhere onPress={onChoose}>
-          {says.follows && <span className={styles.follows}>{WORDS.follows} </span>}
-          <span data-travel-name>{says.name}</span>
-        </Token>
       </div>
+      {/* The tiles first, then the travel's name and how it moves (FX2b-room, read 2): a tile pressed changes only words
+          under it, so the tile under the hand never moves at a first change (a long name took two lines, a short one). */}
       <TravelTiles
         value={icon}
         missing={tiles.filter((x) => !x.travel).map((x) => x.icon)}
@@ -147,6 +149,18 @@ export function PanelTravel({ site, lookName, speed, values, effective, tried, s
           if (pick && pick.id !== t.saved?.id) set({ mapping: pick.id }, true);
         }}
       />
+      <div className={styles.travelName}>
+        <Token disabled={disabled} reasonElsewhere onPress={onChoose}>
+          {says.follows && <span className={styles.follows}>{WORDS.follows} </span>}
+          <span data-travel-name>{says.name}</span>
+        </Token>
+      </div>
+      {/* How the travel moves, under its token and not only in the list (FX2b, SB19): the list's own words. */}
+      {def && (
+        <p className={cx(text.m, styles.line, styles.travelMotion)} data-travel-motion>
+          {motionLine(kind, motionOf(kind, def as Record<string, unknown>, humanize), t.moved)}
+        </p>
+      )}
       {/* A travel the look names that is no longer saved (review 3, S5): what it does now, as the engine draws it. */}
       {t.gone && (
         <p className={cx(text.m, styles.line, styles.travelNote)} data-travel-gone>
@@ -228,7 +242,7 @@ export function PanelTravel({ site, lookName, speed, values, effective, tried, s
       {def && isPath(def) && house.el && house.stage && (
         // Under the panel's subject (another look is another panel, decision 31); another kind of travel is another
         // handle, remounted.
-        <Handles key={kind} el={house.el} stage={house.stage} def={def} nodes={site.nodes ?? []} set={set} disabled={disabled} speed={speed} gen={site.gen} />
+        <Handles key={kind} el={house.el} stage={house.stage} def={def} nodes={site.nodes ?? []} set={set} disabled={disabled} speed={speed} gen={site.gen} covers={covers} placeOf={(k) => { const p = placeFor(site, k); return p ? (site.places ?? []).find((x) => x.id === p)?.name ?? null : null; }} />
       )}
     </div>
   );

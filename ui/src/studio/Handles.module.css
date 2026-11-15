@@ -163,15 +163,60 @@
   background: var(--line2);
 }
 
-/* The upright arrow's switch (the start mark of a path straight down): a pill with its word. */
-.flip {
-  width: auto;
+/* A sweep's arrow as a press target (FX2b, SB3): wide and unseen, so a drag that starts on the arrow or its far end
+   stays on the handle and never turns the picture. */
+.hit {
+  stroke: transparent; /* not text: the arrow's press target, unseen */
+  stroke-width: 24;
+  stroke-linecap: round;
+  pointer-events: stroke;
+  cursor: default;
+}
+
+/* A sweep's way up or down the house (SB3, SB27, SB35): a switch of two, both written, the present one filled. It
+   stands beside its arrow, never on its line. */
+.switch {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  transform: translate(var(--from), -50%);
+  border: 1px solid var(--screen-line);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  pointer-events: auto;
+}
+
+.way {
   min-width: 52px;
-  height: 32px;
+  height: 30px;
   padding: 0 var(--space-12);
   border-radius: var(--radius-pill);
   color: var(--screen);
   cursor: pointer;
+}
+
+.way:hover {
+  background: var(--screen-hover);
+}
+
+.way[aria-checked='true'] {
+  background: var(--screen-hover);
+  box-shadow: inset 0 0 0 1.5px var(--screen); /* not text: the way checked, outlined */
+  font-weight: var(--weight-semibold);
+}
+
+.way:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.way:disabled {
+  color: var(--dis-text);
+  cursor: default;
 }
 
 .label {
@@ -185,7 +230,17 @@
   background: linear-gradient(var(--screen-bg), var(--screen-bg)), var(--bg);
   color: var(--screen);
   white-space: nowrap;
-  pointer-events: none;
+  pointer-events: auto; /* a part of the handle: a drag that starts on it never turns the picture (SB3) */
+  cursor: pointer; /* it leads to the panel's Travels (SB8) */
+}
+
+.label:hover {
+  background: linear-gradient(var(--screen-hover), var(--screen-hover)), var(--bg);
+}
+
+.label:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
 }
 
 /* A handle off the picture (S49): a marker at the edge, pointing to it; pressed, the picture's own view comes back. */
