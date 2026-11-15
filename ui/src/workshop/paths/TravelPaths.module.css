@@ -46,14 +46,15 @@
 
 .columns {
   display: grid;
-  grid-template-columns: minmax(240px, 290px) minmax(0, 1fr);
+  /* The list as wide as its longest ordinary row needs at 1440 px (FX6c, WT19: "206.7 ft across · in no look" whole, and the first part of a point's row with its separator). */
+  grid-template-columns: minmax(240px, 330px) minmax(0, 1fr);
   gap: var(--space-16);
   align-items: start;
 }
 
 @media (min-width: 1280px) {
   .columns {
-    grid-template-columns: minmax(240px, 290px) minmax(0, 1fr) minmax(280px, 310px);
+    grid-template-columns: minmax(240px, 330px) minmax(0, 1fr) minmax(280px, 310px);
   }
 }
 
@@ -129,6 +130,8 @@
 
 .rowSub {
   color: var(--t2);
+  /* A part longer than the line wraps inside itself without a word alone on its last line (FX6c, WT19). */
+  text-wrap: pretty;
 }
 
 .tags {
@@ -371,4 +374,11 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+}
+
+/* A part of a row's line, kept whole with its separator; it wraps inside itself only when it is longer than the line
+   (FX6c, WT19). */
+.part {
+  display: inline-block;
+  max-width: 100%;
 }

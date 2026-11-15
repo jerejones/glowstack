@@ -31,7 +31,7 @@
 // original, travel.restore {ends}. Only Save, Delete and Restore of a path
 // a look that is on the house uses change light, and they ask first.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Link } from '../../app/Link.tsx';
 import { act, whenCurrent } from '../../api/client.ts';
@@ -64,6 +64,7 @@ import { PageHeader } from '../PageHeader.tsx';
 import { goneWords, pathMoves } from './moves.ts';
 import { afterDelete, deletedNotice, goneSays } from './deleted.ts';
 import { deleting } from './deleting.ts';
+import { buttonNamed, formKey, useFormFocus } from '../formFocus.ts';
 import { pathLines } from './pathLines.ts';
 import { pathWords, settled, tryAgain, type PathAction } from './pathWords.ts';
 import { currentLocation, onLocation } from '../../app/router.ts';
@@ -78,6 +79,28 @@ import text from '../../styles/type.module.css';
 import read from '../Read.module.css';
 import { cx } from '../../styles/cx.ts';
 import { count } from '../../words.ts';
+import { PART } from '../health.ts';
+
+/**
+ * RowParts is a row's line in its parts (FX6c, WT19), as FX5a's Phrases sets them (each part kept whole), with the
+ * separator held to the part before it, so a line breaks only after "·", never before it.
+ */
+function RowParts({ line }: { line: string }) {
+  const parts = line.split(PART);
+  return (
+    <>
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          <span className={styles.part}>
+            {p}
+            {i < parts.length - 1 && '\u00a0·'}
+          </span>
+          {i < parts.length - 1 && ' '}
+        </Fragment>
+      ))}
+    </>
+  );
+}
 
 /** madeId is the path a done save made: from its answer, or from the write the server listed ("travel:<id>"). */
 function madeId(k: Known): string | undefined {
@@ -307,7 +330,8 @@ function PathRow({ travel: t, chosen, moved, uses, order, site }: { travel: Trav
         <Link className={cx(styles.rowLink)} to={`workshop/travel?path=${encodeURIComponent(open.id)}`} current={chosen}>
           <span className={cx(text.b, styles.rowName)}>{t.name}</span>
           <span className={cx(text.m, read.read, styles.rowSub)}>{how}</span>
-          <span className={cx(text.m, read.read, styles.rowSub)}>{more}</span>
+          {/* Its parts whole, breaking only after a separator (FX6c, WT19): never "look" or "· in 1" alone. */}
+          <span className={cx(text.m, read.read, styles.rowSub)}><RowParts line={more} /></span>
           {(moved || t.changed_here || t.fallback) && (
             <span className={styles.tags}>
               {moved && <span className={cx(text.m, styles.tag, styles.cool)} data-tag="moved">Moved, not saved</span>}
@@ -332,15 +356,25 @@ function PathRow({ travel: t, chosen, moved, uses, order, site }: { travel: Trav
           }}
         />
       </div>
-      {renaming && <Rename travel={t} site={site} onDone={() => setRenaming(false)} />}
+      {renaming && <Rename travel={t} site={site} where="row" onDone={() => setRenaming(false)} />}
       <SaveLine place={place} site={site} />
     </li>
   );
 }
 
-/** Rename: the name as a field in place, with Save and Cancel. A path's name is 1 to 40 characters and no other path's. */
-function Rename({ travel: t, site, onDone }: { travel: Travel; site: Site; onDone: () => void }) {
+/**
+ * Rename: the name as a field in place, with Save and Cancel. A path's name is 1 to 40 characters and no other path's.
+ * It takes the keyboard as it opens, the name selected; closed, the keyboard goes back to its row (opened from the row's
+ * menu, which is gone) or to the panel's Rename (FX6c, WT9).
+ */
+function Rename({ travel: t, site, where, onDone }: { travel: Travel; site: Site; where: 'row' | 'panel'; onDone: () => void }) {
   const open = useSubjectOf(['travel'], 'Rename');
+  const formRef = useRef<HTMLFormElement>(null);
+  const key = `travel-rename:${where}:${open.id}`;
+  useFormFocus(formRef, key, () =>
+    where === 'row'
+      ? document.querySelector<HTMLElement>(`li[data-path="${CSS.escape(open.id)}"] a`)
+      : buttonNamed(document.querySelector('section[aria-label="The path"]'), 'Rename'), { select: true });
   const [name, setName] = useState(t.name);
   const [busy, setBusy] = useState(false);
   const bad = checkName(name, t.id, site.travels ?? []);
@@ -377,7 +411,7 @@ function Rename({ travel: t, site, onDone }: { travel: Travel; site: Site; onDon
     close();
   };
   return (
-    <form className={styles.rename} onSubmit={submit} onKeyDown={escape} data-rename-path={t.id}>
+    <form ref={formRef} className={styles.rename} onSubmit={submit} onKeyDown={escape} data-rename-path={t.id} data-form-key={key}>
       <TextField label={`${t.name}: its new name`} value={name} onChange={setName} error={name === t.name ? null : bad} />
       <ButtonRow>
         <Button tone="gray" size="sm" submit disabled={unchanged} busy={busy}>Save</Button>
@@ -481,8 +515,12 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
 
 /** Save as a new path: its name, offered as Duplicate's would be, and its button, held while this screen's moves are unanswered (review 1, M3). */
 function SaveAsNew({ name, setName, bad, held, busy, onSave, onCancel }: { name: string; setName: (n: string | null) => void; bad: string | null; held: string | null; busy: boolean; onSave: () => void; onCancel?: () => void }) {
+  // It takes the keyboard, the offered name selected; closed, back to the question's first answer (FX6c, WT9).
+  const box = useRef<HTMLDivElement>(null);
+  const [key] = useState(() => `save-as-new:${formKey()}`);
+  useFormFocus(box, key, () => document.querySelector<HTMLElement>('[data-question] button'), { select: true });
   return (
-    <div className={styles.rename} data-save-as-new>
+    <div ref={box} className={styles.rename} data-save-as-new data-form-key={key}>
       <TextField label="The new path’s name" showLabel value={name} onChange={setName} error={bad} />
       <ButtonRow>
         <Button tone="gray" size="sm" disabled={held ?? bad} busy={busy} onPress={onSave}>Save as a new path</Button>
@@ -604,7 +642,7 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
           <h2 className={cx(text.d2, styles.pathName)}>{t.name}</h2>
           {!renaming && <Button tone="gray" size="sm" onPress={() => setRenaming(true)}>Rename</Button>}
         </div>
-        {renaming && <Rename travel={t} site={site} onDone={() => setRenaming(false)} />}
+        {renaming && <Rename travel={t} site={site} where="panel" onDone={() => setRenaming(false)} />}
       </div>
       <dl className={cx(text.m, styles.facts)}>
         <div><dt>Travels</dt><dd><Icon name={PATH_ICON[t.kind] ?? 'travel-route'} size={18} />{(HOW as Record<string, string>)[t.kind] ?? t.kind}</dd></div>

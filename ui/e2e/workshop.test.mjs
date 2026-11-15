@@ -979,6 +979,138 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX6c, WT9: a form that opens takes the keyboard, and gives it back. For each form the draft unit carries and each on
+  // Travel paths, opened by its press: the keyboard is in its first field (a rename's whole name selected), and typing
+  // at once changes it; after Cancel and after Escape the keyboard is on the control that opened it, or, where that is
+  // gone (a row's menu, New group, the panel's Rename), on the row or the button that stands for it. Holds each form
+  // opened by a press. Not held: where the house is (offered only on a site with no location), and Save as a new path
+  // (it needs a moved path); a Save that closes a form is held by WR11's read (the keyboard on the saved group's row).
+  test('FX6c, WT9: a form that opens takes the keyboard, and gives it back on Cancel and Escape', { skip }, async () => {
+    const desk = await open(DESK, 'workshop/places');
+    try {
+      const { page, errors } = desk;
+      const where = () => page.evaluate(() => {
+        const a = document.activeElement;
+        const field = a instanceof HTMLInputElement || a instanceof HTMLSelectElement || a instanceof HTMLTextAreaElement;
+        return {
+          tag: a?.tagName ?? null,
+          inForm: !!a?.closest('[data-form-key]') && field,
+          whole: a instanceof HTMLInputElement ? a.value.length > 0 && a.selectionStart === 0 && a.selectionEnd === a.value.length : null,
+          text: a?.textContent?.trim().slice(0, 60) ?? '',
+          name: a?.getAttribute('data-name') ?? null,
+          path: a?.closest('li[data-path]')?.getAttribute('data-path') ?? null,
+          timed: a?.closest('li[data-timed]')?.getAttribute('data-timed') ?? null,
+        };
+      });
+      const inField = async (what, whole = false) => {
+        await within(page, `${what}: the keyboard in the form's first field`, page.waitForFunction(() => {
+          const a = document.activeElement;
+          return !!a?.closest('[data-form-key]') && (a instanceof HTMLInputElement || a instanceof HTMLSelectElement || a instanceof HTMLTextAreaElement);
+        }));
+        const w = await where();
+        if (whole) assert.equal(w.whole, true, `${what}: the whole name selected: ${JSON.stringify(w)}`);
+        return w;
+      };
+      const typesAtOnce = async (what, field) => {
+        await page.keyboard.type('Qz');
+        assert.match(await within(page, `${what}: the field read`, field.inputValue()), /Qz$/, `${what}: typing at once changes the field`);
+      };
+      const back = async (what, test) => {
+        let w = null;
+        for (let i = 0; i < 40; i++) {
+          w = await within(page, `${what}: where the keyboard is`, where());
+          if (test(w)) return w;
+          await within(page, `${what}: a frame`, page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => ok()))));
+        }
+        assert.fail(`${what}: the keyboard back on the opener or the row: it is at ${JSON.stringify(w)}`);
+      };
+
+      // Places: New group.
+      const dock = page.locator('[data-editor-dock]');
+      for (const close of ['Cancel', 'Escape']) {
+        await within(page, 'New group pressed', page.getByRole('button', { name: 'New group', exact: true }).click());
+        await inField(`New group (${close})`);
+        await typesAtOnce('New group', dock.getByRole('textbox', { name: 'Name' }));
+        if (close === 'Cancel') await within(page, 'Cancel pressed', dock.getByRole('button', { name: 'Cancel', exact: true }).click());
+        else await page.keyboard.press('Escape');
+        await within(page, `${close}: the editor gone`, dock.waitFor({ state: 'detached' }));
+        await back(`New group, ${close}`, (w) => w.text === 'New group');
+      }
+      // Places: a zone's Rename and its other names; a group's change.
+      const zone = page.locator('[data-tree] [data-row^="zone:"]').first();
+      const zoneId = await within(page, 'a zone row', zone.locator('[data-name]').first().getAttribute('data-name'));
+      const zoneName = await zone.locator('[data-name]').first().innerText();
+      for (const [item, whole, form] of [['Rename', true, `[data-rename="${zoneId}"]`], [/other names/, false, `[data-also-editor="${zoneId}"]`]]) {
+        for (const close of ['Cancel', 'Escape']) {
+          await within(page, `${item}: the row's menu`, zone.getByRole('button', { name: `What to do with ${zoneName}`, exact: true }).first().click());
+          await within(page, `${item}: the menu's item`, page.getByRole('menuitem', { name: item }).click());
+          await inField(`${item} (${close})`, whole);
+          await typesAtOnce(String(item), page.locator(`${form} input`));
+          if (close === 'Cancel') await within(page, 'Cancel pressed', page.locator(form).getByRole('button', { name: 'Cancel', exact: true }).click());
+          else await page.keyboard.press('Escape');
+          await within(page, `${item}, ${close}: the form gone`, page.locator(form).waitFor({ state: 'detached' }));
+          await back(`${item}, ${close}`, (w) => w.name === zoneId);
+        }
+      }
+      const group = page.locator('[data-tree] [data-row^="group:"]').first();
+      const groupId = await within(page, 'a group made here', group.locator('[data-name]').first().getAttribute('data-name'));
+      const groupName = await group.locator('[data-name]').first().innerText();
+      for (const close of ['Cancel', 'Escape']) {
+        await within(page, "the group's menu", group.getByRole('button', { name: `What to do with ${groupName}`, exact: true }).first().click());
+        await within(page, 'Change its places', page.getByRole('menuitem', { name: 'Change its places' }).click());
+        await inField(`a group's change (${close})`);
+        if (close === 'Cancel') await within(page, 'Cancel pressed', dock.getByRole('button', { name: 'Cancel', exact: true }).click());
+        else await page.keyboard.press('Escape');
+        await within(page, `a group's change, ${close}: gone`, dock.waitFor({ state: 'detached' }));
+        await back(`a group's change, ${close}`, (w) => w.name === groupId);
+      }
+
+      // Travel paths: Rename in the panel, and from the row's menu.
+      await goto(page, `${gs.url}/v2/workshop/travel?path=yard-sweep`);
+      const panel = page.locator('section[aria-label="The path"]');
+      const pathForm = page.locator('[data-rename-path="yard-sweep"]');
+      for (const close of ['Cancel', 'Escape']) {
+        await within(page, "the panel's Rename", panel.getByRole('button', { name: 'Rename', exact: true }).click());
+        await inField(`a path's Rename (${close})`, true);
+        await typesAtOnce("a path's Rename", pathForm.locator('input'));
+        if (close === 'Cancel') await within(page, 'Cancel pressed', pathForm.getByRole('button', { name: 'Cancel', exact: true }).click());
+        else await page.keyboard.press('Escape');
+        await within(page, `a path's Rename, ${close}: gone`, pathForm.waitFor({ state: 'detached' }));
+        await back(`a path's Rename, ${close}`, (w) => w.text === 'Rename' && !w.path);
+      }
+      const pathName = await panel.locator('h2').first().innerText();
+      await within(page, "the row's menu", page.getByRole('button', { name: `${pathName}: more`, exact: true }).click());
+      await within(page, 'Rename in the menu', page.getByRole('menuitem', { name: 'Rename' }).click());
+      await inField("a path's Rename from its row", true);
+      await page.keyboard.press('Escape');
+      await back("a path's Rename from its row, Escape", (w) => w.path === 'yard-sweep');
+
+      // Schedule: a new timed look, and a timed look's change.
+      await goto(page, `${gs.url}/v2/workshop/schedule`);
+      const add = page.getByRole('button', { name: 'Add a timed look' }).first();
+      await within(page, 'the Schedule', add.waitFor());
+      for (const close of ['Cancel', 'Escape']) {
+        await within(page, 'Add a timed look pressed', add.click());
+        await inField(`a new timed look (${close})`);
+        const ed = page.locator('[data-timed-editor=":new"]');
+        if (close === 'Cancel') await within(page, 'Discard pressed', ed.getByRole('button', { name: /^(Discard|Cancel|Close)$/ }).first().click());
+        else await page.keyboard.press('Escape');
+        await within(page, `a new timed look, ${close}: gone`, ed.waitFor({ state: 'detached' }));
+        await back(`a new timed look, ${close}`, (w) => w.text === 'Add a timed look');
+      }
+      const row = page.locator('[data-timed]').filter({ has: page.locator('button[aria-pressed="false"]') }).first();
+      const timedId = await within(page, 'a timed look not shown', row.getAttribute('data-timed'));
+      await within(page, 'the timed look pressed', row.locator('button').first().click());
+      await inField("a timed look's change");
+      await page.keyboard.press('Escape');
+      await within(page, "a timed look's change, Escape: gone", page.locator(`[data-timed-editor="${timedId}"]`).waitFor({ state: 'detached' }));
+      await back("a timed look's change, Escape", (w) => w.timed === timedId);
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
   // FX3a, WS33: with owner tools off on a phone, every Workshop address shows the one gate (the shell's), with the way
   // to This phone, and nothing under it mounts; the desk-job pages keep their own screen. The setting is put back on.
   test('FX3a, WS33: with owner tools off, no Workshop address opens on the phone, and a desk-job page keeps its screen', { skip }, async () => {
@@ -4014,6 +4146,14 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const dock = page.locator('[data-editor-dock]');
       await within(page, 'the docked editor', dock.waitFor());
       const tree = page.locator('[data-tree]');
+      // FX6c, WT3: as the form opens, the rows that cannot be added (Everything, the groups) are left out, one line says
+      // why, once, and the first place that can be added is in the tree's box, under the editor, with no scrolling.
+      assert.equal(await page.locator('[data-tree] [data-row^="group:"], [data-tree] [data-row="everything"], [data-tree] [data-kind="group"], [data-tree] [data-kind="everything"]').count(), 0, 'no row that cannot be added');
+      assert.equal(await page.locator('[data-groups-left-out]').count(), 1, 'one line says why');
+      assert.match(await page.locator('[data-groups-left-out]').innerText(), /a group holds places, not other groups/);
+      const firstAdd = page.getByRole('button', { name: /^Add .* to the group$/ }).first();
+      const [tb0, ab0, db0] = [await tree.boundingBox(), await firstAdd.boundingBox(), await dock.boundingBox()];
+      assert.ok(ab0 && ab0.y >= db0.y + db0.height - 1 && ab0.y + ab0.height <= tb0.y + tb0.height, `the first Add in view as the form opens: tree ${JSON.stringify(tb0)}, dock ${JSON.stringify(db0)}, Add ${JSON.stringify(ab0)}`);
       await tree.evaluate((e) => { e.scrollTop = e.scrollHeight; });
       await within(page, 'the tree scrolled to its end', page.waitForFunction(() => { const t = document.querySelector('[data-tree]'); return !!t && t.scrollTop > 0 && t.scrollTop + t.clientHeight >= t.scrollHeight - 2; }));
       const [tb, eb] = [await tree.boundingBox(), await dock.locator('[data-group-editor]').boundingBox()];
@@ -4022,14 +4162,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // Every row says what it is in the group: Add, In the group, or why it cannot be added.
       const silent = await page.locator('[data-move-row], [data-row]').evaluateAll((rows) => rows.filter((r) => r.querySelector(':scope > div') && !r.querySelector(':scope > div [class*="end"] button') && !r.querySelector(':scope > p [data-join-why]')).map((r) => r.getAttribute('data-row')));
       assert.deepEqual(silent, [], 'no row simply lacks Add');
-      assert.ok(await page.locator('[data-join-why]').filter({ hasText: 'A group is not added to a group' }).count() > 0);
       // Lights keep one right edge, whatever the row's end says.
       const rights = await page.locator('[data-kind="zone"] > div [class*="lights"]').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().right)))]);
       assert.equal(rights.length, 1, `the zones' light counts at one right edge: ${rights}`);
       // Review 1, S2: the dock says what it is editing and where a new group goes; at 1024 px, six places chosen, it
       // keeps most of the tree for the tree; changing a group, it names the group as it was.
-      assert.match(await dock.locator('[data-dock-says]').innerText(), /^New group · it goes last among the groups/i);
-      assert.equal(await page.locator('[data-new-spot]').count(), 1, 'where the new group will sit');
+      assert.match(await dock.locator('[data-dock-says]').innerText(), /^New group · it goes (first among the groups|last among the groups|after .+?) · /i);
       await page.setViewportSize({ width: 1024, height: 900 });
       for (let i = 0; i < 6; i++) await page.getByRole('button', { name: /^Add .* to the group$/ }).first().click();
       const [d6, t6] = [await dock.boundingBox(), await tree.boundingBox()];
@@ -4058,6 +4196,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await page.getByRole('button', { name: 'New group' }).click();
       await within(page, 'the docked editor', dock.waitFor());
       await dock.getByRole('textbox', { name: 'Name' }).fill('Side lane');
+      // FX6c, WT2: where the dock says it goes, read before Save; checked against the tree after it.
+      const goes = /^New group · it goes (first among the groups|last among the groups|after (.+?)) · /i.exec(await dock.locator('[data-dock-says]').innerText());
+      assert.ok(goes, 'the dock says where it goes');
       const saveGroup = dock.getByRole('button', { name: 'Save group' });
       // Places added until the group is one Save takes (two or more, and not all of a place already named).
       for (let i = 0; i < 6 && (i < 2 || await saveGroup.isDisabled()); i++) await page.getByRole('button', { name: /^Add .* to the group$/ }).first().click();
@@ -4070,6 +4211,13 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, 'the new group chosen', page.waitForFunction((n) => [...document.querySelectorAll('[data-tree] [data-name]')].some((b) => b.textContent === n && b.getAttribute('aria-pressed') === 'true'), 'Side lane'));
       assert.ok(await inTree(made.locator(':scope > div').first()), `the new group's row inside the tree's box: tree ${JSON.stringify(await tree.boundingBox())}, row ${JSON.stringify(await made.boundingBox())}`);
       assert.equal(await name.evaluate((b) => b === document.activeElement), true, 'the keyboard on the new group');
+      // FX6c, WT2: the words were true. The groups' names in the tree's order, and where Side lane is among them.
+      const order = await page.locator('[data-tree] [data-row^="group:"] > div [data-name]').allInnerTexts();
+      const at = order.indexOf('Side lane');
+      const said = goes[1].toLowerCase();
+      if (said === 'first among the groups') assert.equal(at, 0, `said first; the groups are ${order}`);
+      else if (said === 'last among the groups') assert.equal(at, order.length - 1, `said last; the groups are ${order}`);
+      else assert.equal(order[at - 1], goes[2], `said after ${goes[2]}; the groups are ${order}`);
       await made.getByRole('button', { name: 'What to do with Side lane', exact: true }).first().click();
       await page.getByRole('menuitem', { name: /^Delete/ }).click();
       await page.getByRole('group', { name: 'Delete Side lane' }).getByRole('button', { name: 'Delete group' }).click();
