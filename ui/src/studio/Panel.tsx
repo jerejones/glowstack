@@ -634,7 +634,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           // A look that is on, nothing changed yet: its one note, and no room held under it (FX2b, SB6). The first change
           // brings Put on, and the settings above give up room at the bottom of their window: nothing above moves, and
           // the control just used is kept in view (keepUsed below).
-          <p className={cx(text.m, styles.line)}>{WORDS.triedFirst}</p>
+          // As tall as the buttons that take its place, so the first change takes no more of the settings than the foot's
+          // list can give back; the control just used is never left under it (review 1: the full run met the strip at the
+          // settings' last line covered).
+          <p className={cx(text.m, styles.line, styles.triedFirst)}>{WORDS.triedFirst}</p>
         ) : !foot.putOn ? (
           <div className={styles.buttons}>
             <span className={styles.discard}>
@@ -648,7 +651,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             {/* Everything above the buttons: what Put on is doing, the 0% line, what it sends. It takes what it needs, up
                 to part of the panel, and scrolls inside itself only past that, so the buttons and the settings above
                 both keep their room at every width and text size (S13). */}
-            <div className={styles.footMore} data-foot-more style={vars(footRoom !== null ? { '--foot-room': `${footRoom}px` } : {})}>
+            <div className={styles.footMore} data-foot-more data-given={footRoom === 0 || undefined} style={vars(footRoom !== null ? { '--foot-room': `${footRoom}px` } : {})}>
             {put.kind === 'checking' && (
               <Notice tone="bad" live>
                 <strong>{WORDS.couldNotConfirm(put.name)}</strong> {WORDS.checkingKept}

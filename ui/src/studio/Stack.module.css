@@ -37,15 +37,25 @@
   visibility: hidden;
 }
 
+/* The line a chosen row's first change brings, drawn unseen under the line shown (FX2b review 1, M2): one box as tall
+   as the taller of the two, so the title keeps its height when the first change comes. */
+.lineRoom {
+  display: grid;
+}
+
+.lineSizer,
+.lineText {
+  grid-area: 1 / 1;
+}
+
+.lineSizer {
+  visibility: hidden;
+}
+
 .explain {
   flex: 1 1 220px;
   margin: 0;
   min-width: 0;
-  /* One line, its whole words its tip: the stack's title keeps one height whatever it says, so a try-on beginning never
-     moves the rows under the hand (FX2b review 1, M2). */
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   color: var(--t2);
 }
 

@@ -219,6 +219,17 @@
   scrollbar-width: thin;
 }
 
+/* The note before a first change holds the buttons' height (the buttons row's: a 44 px button), and the list, given
+   all its room to the control just used, is not drawn, its gap with it: the first change then takes none of the
+   settings' window the list cannot give back (FX2b review 1). What it leaves out is said whole in Put on's question. */
+.triedFirst {
+  min-height: 44px;
+}
+
+.footMore[data-given] {
+  display: none;
+}
+
 .foot .line {
   padding: 0 var(--space-4);
 }

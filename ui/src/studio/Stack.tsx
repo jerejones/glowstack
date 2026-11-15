@@ -1001,6 +1001,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   // With the keyboard on the place names, the heading's line says how to reach the rows (S54: the stack is one Tab stop).
   const [onNames, setOnNames] = useState(false);
   const line = onNames ? WORDS.namesKeys : trying ? `${waitingCount} · ${tryLine(rows, WORDS.tryLine)}` : WORDS.onHouseLine(onHouse, mostOf(rows.filter((r) => r.section === 'house').map((r) => ({ key: r.key, name: r.name, showing: r.id ? (houseLook.get(r.id)?.showing ?? null) : null })), result.map((c, ci) => ({ row: c.row, mark: c.mark, dark: c.row !== null && outOf(ci, c.row) <= 0 }))));
+  // While a look that is on is chosen and nothing waits, the line its first change brings is drawn unseen under the line
+  // shown, so the stack's title is already as tall as the taller of the two and the first change moves nothing (FX2b
+  // review 1, M2: the line changing its words changed the title's height, and the rows' window took a heading's room).
+  const chosenRow = chosen !== null ? rows.find((r) => r.id === chosen) : undefined;
+  const firstLine = !trying && !onNames && chosenRow?.section === 'house' ? `${WORDS.waitingCount(1)} · ${WORDS.tryLine.change(chosenRow.name)}` : null;
   const hover = (ci: number | null) => onHot(ci, ci === null ? null : (cols[ci]?.place ?? null));
   const hoverRow = (r: Row | null) => {
     const on = r ? rows.find((x) => x.key === r.key) : null;
@@ -1019,8 +1024,17 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         <h2 id="stack-title" className={cx(text.d2, styles.heading)}>
           {title}
         </h2>
-        <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} title={line} data-stack-line data-shrinks data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined}>
-          {line}
+        <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} data-stack-line data-shrinks data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined}>
+          {firstLine === null ? (
+            line
+          ) : (
+            <span className={styles.lineRoom}>
+              <span className={styles.lineSizer} aria-hidden="true">
+                {firstLine}
+              </span>
+              <span className={styles.lineText}>{line}</span>
+            </span>
+          )}
         </p>
         <span className={styles.grow} data-grow />
         {keyShown.length > 0 && (

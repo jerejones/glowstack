@@ -1740,7 +1740,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         // S9 (FX2): the stack's heading names the place the typed look goes on, never "everything" for one place, and
         // says the edit changes in its place.
         const heading = await page.locator('[data-stack] header [data-shrinks]').innerText();
-        assert.match(heading, /^Hearth glow will go on Porch rail, (on top of .+ there|where nothing else is on)\. .+ will change in its place\.$/, `the try-on heading: ${heading}`);
+        // After the count of changes waiting, which is the line's since FX2b's review 1 (M2: not the title's).
+        assert.match(heading, /^2 changes on this screen only · Hearth glow will go on Porch rail, (on top of .+ there|where nothing else is on)\. .+ will change in its place\.$/, `the try-on heading: ${heading}`);
         const atEnter = sent.length;
         await page.keyboard.press('Enter');
         await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
@@ -4706,7 +4707,7 @@ describe('the try-on', { concurrency: 16 }, () => {
   // Travels in the first view; Dimmers holds every dimmer inside itself and the window; the light path brings the step
   // that stops the light into its window; and the first change of an edit moves nothing (S19). The settings' window is
   // measured beside milestone 2's (450 px here, measured once at 5ec79079 on this site with one look on: FX2b's
-  // m2-figures.md) and held at this round's own figure (292 px here; review 1, M7): with the chosen row whole (SB2) and its
+  // m2-figures.md) and held at this round's own figure (284 px here; review 1, M7): with the chosen row whole (SB2) and its
   // first change's room reserved (S19, M2) it is shorter than milestone 2's, which the report says beside it. Holds:
   // one look, chosen with its panel open (so no why line: choice (c)), 1440 at 100% text. Not: twelve looks, 1024.
   d1.test('FX2b section 2: the stack as tall as its parts, the foot as its content, Travels in the first view, every dimmer in view, the stopping step in the light path\'s window', { skip }, async (t) => {
@@ -4744,14 +4745,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(m.gap <= m.row, `no gap under the last row taller than a row: ${at}`);
       assert.ok(m.foot <= m.footInner + 1, `the foot as tall as what is in it: ${at}`);
       assert.ok(m.travels, `a control for Travels in the first view: ${at}`);
-      // The settings' window held at its figure (FX2b, review 1, M7): 292 px measured in this case at this round's tip,
-      // one look chosen at 1440x900 on this server (whose house is measured dark, so the foot carries the dark house's
-      // line and raise: 63 px), the chosen row whole (SB2), its first change's room reserved in the row (M2) and the why
-      // line left to the panel (choice (c)). Milestone 2's was 450 px (5ec79079), which this does not reach, and the
-      // report gives both beside the lit house's. A floor 5 px under the figure: anything more the stack or the foot
+      // The settings' window held at its figure (FX2b, review 1, M7): 284 px measured in this case at this round's tip,
+      // one look chosen at 1440x900 on this server (in practice, so the top bar is taller than the lit dev house's), the
+      // chosen row whole (SB2), its first change's room reserved in the row (M2), the foot's note as tall as the buttons
+      // that replace it (71 px) and the why line left to the panel (choice (c)). Milestone 2's was 450 px (5ec79079),
+      // which this does not reach, and the report gives both beside the dev house's. A floor 5 px under the figure: anything more the stack or the foot
       // takes from the settings fails here, not further on.
-      t.diagnostic(`the settings' window: ${Math.round(m.settings)} px; this round's figure 292 px; milestone 2's: 450 px (5ec79079, one look, 1440x900)`);
-      assert.ok(m.settings >= 287, `the settings' window no shorter than its figure (292 px, floor 287): ${at}`);
+      t.diagnostic(`the settings' window: ${Math.round(m.settings)} px; this round's figure 284 px; milestone 2's: 450 px (5ec79079, one look, 1440x900)`);
+      assert.ok(m.settings >= 279, `the settings' window no shorter than its figure (284 px, floor 279): ${at}`);
       // Travels, a press away: its section at the top of the settings' window.
       await page.locator('[data-travels-row] button').click();
       await within(page, 'Travels in view', page.waitForFunction(() => {
@@ -5018,21 +5019,31 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('[data-stack] [data-row="busy-01"]').click();
       const menu = page.locator('[data-stack] [data-row-line="busy-01"] [data-row-tools] button').first();
       await within(page, "busy-01's menu button", menu.waitFor());
-      const b = await menu.boundingBox();
-      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-      await within(page, 'its tip shown', page.locator('[data-menu-tip]').waitFor());
-      const frames = await page.evaluate(async () => {
+      // Settled first (the stack takes the room the chosen row's first change will need a frame or two after the
+      // choice): its figures unchanged over two frames.
+      await within(page, 'the stack settled', page.waitForFunction(async () => {
+        const at = () => JSON.stringify([document.querySelector('[data-stack-rows]').scrollTop, document.querySelector('[data-studio]').getAttribute('style'), document.querySelector('section[data-stack] > header').getBoundingClientRect().height]);
+        const a = at();
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return a === at();
+      }));
+      const sample = () => page.evaluate(async () => {
         const out = [];
         const rows = document.querySelector('[data-stack-rows]');
         const btn = [...document.querySelectorAll('[data-stack] [data-row-tools] button')][0];
-        const tip = document.querySelector('[data-menu-tip]');
         for (let i = 0; i < 40; i++) {
           await new Promise((r) => requestAnimationFrame(r));
           out.push(JSON.stringify([rows.scrollTop, rows.scrollHeight, Math.round(btn.getBoundingClientRect().top), document.querySelector('[data-studio]').getAttribute('style')]));
         }
-        return { distinct: [...new Set(out)], tipInRows: rows.contains(tip) };
+        return [...new Set(out)];
       });
-      assert.equal(frames.distinct.length, 1, `forty frames under the pointer, one state: ${JSON.stringify(frames.distinct)}`);
+      const before = await sample();
+      const b = await menu.boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await within(page, 'its tip shown', page.locator('[data-menu-tip]').waitFor());
+      const under = await sample();
+      const frames = { distinct: [...new Set([...before, ...under])], tipInRows: await page.evaluate(() => document.querySelector('[data-stack-rows]').contains(document.querySelector('[data-menu-tip]'))) };
+      assert.equal(frames.distinct.length, 1, `forty frames before the pointer and forty under it, one state: ${JSON.stringify({ before, under })}`);
       assert.equal(frames.tipInRows, false, "the tip is not inside the rows' window, whose size the stack reads");
       await menu.click({ timeout: 5000 });
       await within(page, 'the menu open', page.locator('[data-row-menu-open] [data-action]').first().waitFor());
