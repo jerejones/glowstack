@@ -99,6 +99,8 @@ export interface Message {
   /** Where the link goes, relative to the mount ('' is Tonight, or the studio). */
   to: string;
   action: string;
+  /** A desk job's one line on where the phone shows what the page is about, with its link (FX5c, WR22). */
+  also?: { line: string; to: string; action: string };
 }
 
 /** notFound is what a page that is not there says, by what is missing, with the way back for the shell. */
@@ -127,10 +129,23 @@ export function notAtDesk(title: string, route: string): Message {
 }
 
 /**
+ * Where the phone already shows what each Workshop desk page is about (FX5c, WR22): one line and its link, promising
+ * nothing the phone does not have. No read-only copy of the page is made for the phone.
+ */
+export const DESK_JOB_ALSO: Readonly<Record<string, { line: string; to: string; action: string }>> = {
+  'workshop/places': { line: 'A place’s strips and its zone are shown in the Places view.', to: 'workshop/views/places', action: 'Open the Places view' },
+  'workshop/travel': { line: 'A path’s strips and its length are shown in the Travel view.', to: 'workshop/views/travel', action: 'Open the Travel view' },
+  'workshop/schedule': { line: 'A timed look that is on is tagged on Tonight; when one next runs is read at a desk.', to: '', action: 'Open Tonight' },
+};
+
+/**
  * deskJob is what a page the phone does not do says: its name, that it is done at a desk, and the way back: to
  * the Workshop for one of its desk pages (Places, Travel paths, Schedule), which lists them, else to Tonight.
  */
 export function deskJob(title: string, path = ''): Message {
-  if (path.startsWith('workshop/')) return { title, line: WORDS.deskJob, to: 'workshop', action: WORDS.backToWorkshop };
+  if (path.startsWith('workshop/')) {
+    const also = DESK_JOB_ALSO[path.split(/[?#]/)[0]!];
+    return { title, line: WORDS.deskJob, to: 'workshop', action: WORDS.backToWorkshop, ...(also ? { also } : {}) };
+  }
   return { title, line: WORDS.deskJob, to: '', action: WORDS.backToTonight };
 }

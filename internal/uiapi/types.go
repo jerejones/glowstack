@@ -1207,6 +1207,35 @@ type Change struct {
 	Text string `json:"text"`
 }
 
+// Wrote is what one command wrote (CommandReply.Wrote), as the topic or
+// the site document shows it. Gen and Rev say where a screen's list has
+// it; the value fields are set by the command that wrote that value.
+type Wrote struct {
+	// Gen is the site generation that holds a places write (Site.Gen): a
+	// site document of this generation or later is past it.
+	Gen uint64 `json:"gen,omitempty"`
+	// Rev is the timed look's revision it wrote (TimedLook.Rev).
+	Rev string `json:"rev,omitempty"`
+	// Name is a place's name as the site document shows it after a
+	// rename (place.rename).
+	Name string `json:"name,omitempty"`
+	// Also is a place's other names as written (place.also): null for
+	// the other commands, empty for none.
+	Also []string `json:"also"`
+	// Group is a group's name and places as written (place.group).
+	Group *WroteGroup `json:"group,omitempty"`
+	// Location is where the house is, as written (schedule.locate).
+	Location *SiteLocation `json:"location,omitempty"`
+	// places says a places write: Gen is filled in once it is published.
+	places bool
+}
+
+// WroteGroup is a group as place.group wrote it.
+type WroteGroup struct {
+	Name   string   `json:"name"`
+	Places []string `json:"places"`
+}
+
 // Touch is one write, as decision 18's marking point saw it (decision 34):
 // a screen tells its own from another hand's by By.Screen, never by
 // comparing values.
@@ -1805,6 +1834,11 @@ type CommandReply struct {
 	// V is the state version that holds its effect: the screen's change
 	// is pending until its store's v is at least this.
 	V uint64 `json:"v"`
+	// Wrote is what the command wrote, as the screens read it back, for
+	// the commands a draft sends (FX5c review 3): the draft takes it as
+	// the version it is on, and any other version arriving as another
+	// screen's change. Read-only; absent for the other commands.
+	Wrote *Wrote `json:"wrote,omitempty"`
 	// Text says what was done: "Phone 1 set Porch to 40%".
 	Text string `json:"text"`
 	// IDs are the looks or dimmers (zone ids, "" for the whole house) it
@@ -2854,6 +2888,10 @@ type TimedLook struct {
 	// Next is its next run that runs ("First runs Fri at 5:32 pm"), null
 	// when switched off or none in a year.
 	Next *TimedRun `json:"next"`
+	// Inside, when set, is the run whose hours it is now and that does not
+	// run because the look was saved or switched on after its start (a
+	// start before Armed is not made up): the page says why it is not on.
+	Inside *TimedRun `json:"inside,omitempty"`
 }
 
 // TimedLookDraft is a timed look as a person sets it.
