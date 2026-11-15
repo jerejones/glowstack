@@ -2232,6 +2232,12 @@ describe('the controls kit', () => {
     'phone 100%': ["Chase pad 16px 24px gap 20px title 16: length 200, length 228, speed 82, colors 52, length 228, slider 94, color 52, switch 44", "Every look pad 16px 24px gap 20px title 16: travel 52, switch 44, length 200, brightness 86, seeThrough 52, segments 158, switch 44, slider 66, slider 66"],
     'phone 130%': ["Chase pad 16px 24px gap 20px title 20.8: length 212, length 245.4, speed 93.4, colors 52, length 245.4, slider 129.4, color 52, switch 44", "Every look pad 16px 24px gap 20px title 20.8: travel 52, switch 44, length 212, brightness 96.2, seeThrough 52, segments 193.4, switch 44, slider 72.6, slider 72.6"],
   };
+  // A compact length's height at /kit's width (480 px), each section's in order (K-dense review 1, S1: the saving FX2d
+  // counts on). The units line wraps where a caller's column is narrower (review 1, N1), so these are /kit's.
+  const K_DENSE_LENGTHS = {
+    'desk 100%': { Chase: [112, 140, 140], 'Every look': [112] },
+    'desk 130%': { Chase: [124.2, 157.6, 157.6], 'Every look': [124.2] },
+  };
   test('K-dense: the settings column as always is main\'s to the tenth of a pixel; compact at a desk its rows sit closer, no control under 24 px, nothing cut; on a phone, as always', { skip }, async () => {
     const LIST_ROWS = new Set(['color', 'colors', 'bands', 'list', 'palette', 'travel', 'seeThrough', 'choices']);
     for (const [shell, opts] of [['desk', { viewport: { width: 1440, height: 900 } }], ['phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]]) {
@@ -2295,6 +2301,8 @@ describe('the controls kit', () => {
           }
           for (const sec of c) {
             assert.ok(sec.gaps.every((g) => Math.abs(g - 12) <= 0.2), `${at}: compact, ${sec.name}'s rows 12 px apart: ${sec.gaps}`);
+            const lengths = sec.rows.filter((r) => r.kind === 'length').map((r) => r.h);
+            assert.deepEqual(lengths, K_DENSE_LENGTHS[at][sec.name], `${at}: compact, ${sec.name}'s lengths' heights at /kit's width`);
             for (const r of sec.rows) {
               assert.ok(r.least >= 24, `${at}: compact, ${sec.name}'s ${r.kind}: its least control ${r.least} px, under the desk's 24`);
               if (LIST_ROWS.has(r.kind)) assert.ok(scale === 1 ? r.h === 40 : r.h >= 40, `${at}: compact, ${sec.name}'s ${r.kind} row ${r.h} px, not 40`);

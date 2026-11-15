@@ -2120,7 +2120,11 @@ Numbered by slice, so slices built side by side never collide.
   - a list row (`ListRow`'s `density`) is 40 px (`--h-row-sm`), not 52,
     still growing with wrapped words;
   - a length's units and its "Type it in" are on one line (`Length`'s
-    `density`).
+    `density`). The line wraps where the column is narrower than the
+    two together (about 339 px at 130% text). So the saving depends on
+    the caller's width: at 318 px a compact length is the regular
+    height at 130% text, and at 262 px even at 100% (K-dense review 1,
+    N1). A caller measures its own width.
 
   `titles={false}` draws each section without its title, its name kept as
   the section's `aria-label`, for a screen that names its sections itself.
