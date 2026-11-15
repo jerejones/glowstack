@@ -110,19 +110,24 @@ const coverOf = `(fig) => {
 async function overlays(page, at) {
   // Installed by the debugger's own evaluation, as the harness's reads are, never by the page's eval.
   await page.evaluate(`window.__fx4bCoverOf = ${coverOf}`);
-  const read = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => {
+  // One moment: everything is read in the same frame as the covers it is compared with, and the read is taken once
+  // each figure's cover is what the page draws (the key's line may still be growing as the pictures report what they
+  // draw; a cover read a frame apart from its layout would compare two moments).
+  const read = () => page.waitForFunction(() => {
     const cover = window.__fx4bCoverOf;
+    if (!document.querySelector('[data-transport]') || !document.querySelector('[data-key-line]')) return false;
     const r = (e) => e.getBoundingClientRect();
     const tr = document.querySelector('[data-transport]');
     const below = tr.parentElement;
     const line = document.querySelector('[data-key-line]');
     const entry = line.querySelector('[data-key-entry]') ?? line.querySelector('[data-key-more]');
     const covered = [...document.querySelectorAll('[data-rehearsal] figure[data-covered]')].map((f) => [f.dataset.covered, cover(f)]);
+    if (covered.length !== 2 || covered.some(([said, want]) => said !== want)) return false;
     // No control's words broken over two lines: none taller than the transport's own icon buttons.
     const iconH = r(tr.querySelector('button')).height;
     const broken = [...tr.querySelectorAll('button')].filter((b) => r(b).height > iconH + 0.5).length;
     const cut = [...below.querySelectorAll('button, [data-key-more], [data-key-entry]')].filter((b) => b.scrollWidth > b.clientWidth + 1 || r(b).right > r(below).right + 0.5 || r(b).left < r(below).left - 0.5).length;
-    ok({
+    return {
       oneRow: r(tr).height < 2 * r(tr.querySelector('button')).height,
       oneLine: r(line).height < 1.8 * r(entry).height,
       shown: Number(line.dataset.keyShown),
@@ -134,14 +139,9 @@ async function overlays(page, at) {
       cut,
       broken,
       height: Math.round(r(below).height),
-    });
-  }))));
-  await within(page, `${at}: what the editor draws over each picture, said`, page.waitForFunction(() => {
-    const cover = window.__fx4bCoverOf;
-    const figs = [...document.querySelectorAll('[data-rehearsal] figure[data-covered]')];
-    return !!document.querySelector('[data-transport]') && figs.length === 2 && figs.every((f) => f.dataset.covered === cover(f));
-  }, null, { timeout: 0 }));
-  const o = await read();
+    };
+  }, null, { timeout: 0 }).then((h) => h.jsonValue());
+  const o = await within(page, `${at}: what the editor draws over each picture, said, and the overlays read with it`, read());
   assert.ok(o.oneRow, `${at}: the transport on one row`);
   assert.ok(o.oneLine, `${at}: the key on one line`);
   assert.equal(o.cut, 0, `${at}: nothing of the transport or the key cut`);
