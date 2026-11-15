@@ -12,6 +12,8 @@
   flex-direction: column;
   flex: 1;
   padding-bottom: var(--space-8);
+  /* The page's end held where the window ends while scrolled (app/firstScreen.ts, holdEnd; T-frame). */
+  min-height: var(--held-room, 0px);
 }
 
 .head {
