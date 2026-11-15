@@ -49,7 +49,7 @@ export interface MenuAction extends MenuWords {
   icon?: IconName | undefined;
 }
 
-export function Menu({ label, title, actions, onAction, trigger = 'more', words, within, ...gate }: Gated & { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; trigger?: IconName; /** A word on the trigger, where two menus on one screen must be told apart (FX1, D22). */ words?: string | undefined; /** The panel it opens in, and its width: it stays inside it, as narrow as it (FX2, S66). */ within?: { el: Element; width: number } | null | undefined }) {
+export function Menu({ label, title, mark, actions, onAction, trigger = 'more', words, within, ...gate }: Gated & { label: string; title?: string; /** A mark of what it acts on, before its title in its heading (a look's colors on a card: PT17, the phone's FX1c). */ mark?: ReactNode; actions: readonly MenuAction[]; onAction: (id: string) => void; trigger?: IconName; /** A word on the trigger, where two menus on one screen must be told apart (FX1, D22). */ words?: string | undefined; /** The panel it opens in, and its width: it stays inside it, as narrow as it (FX2, S66). */ within?: { el: Element; width: number } | null | undefined }) {
   const m = menuOf(actions);
   // An action goes through the menu's guard: it needs the permit of the press or key that chose it (control.tsx).
   const { report, keyed: keyAct, guard } = useGated(gate);
@@ -94,13 +94,24 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', words,
       <Popover
         className={cx(styles.popover, within && styles.within)}
         placement="bottom end"
-        offset={6}
+        // Against the control that opened it, its box touching the opener's (PT17: opened from one of several stacked
+        // cards, a gap left it over the next card with nothing tying it to its own); above it when there is no room below.
+        offset={0}
         // No wider than the panel it opens in, its right end on the trigger's: so inside the panel across, and inside the
         // window (its boundary) every way.
         {...(within ? { style: vars({ '--within': `${Math.round(within.width) - 16}px` }) } : {})}
       >
         <GateRegion>
-          {title && <p className={cx(styles.menuTitle)}>{title}</p>}
+          {(title || mark) && (
+            <p className={cx(styles.menuTitle)} data-menu-heading>
+              {mark && (
+                <span className={cx(styles.menuMark)} aria-hidden="true">
+                  {mark}
+                </span>
+              )}
+              {title}
+            </p>
+          )}
           <div onKeyDownCapture={keyed} className={cx(styles.lines)}>
           <AriaMenu className={cx(styles.menu)} aria-label={label} {...m.menu} onAction={(k) => action(String(k))}>
             {m.items.map(({ action: a, line }) => (
