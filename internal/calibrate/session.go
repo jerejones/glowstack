@@ -121,6 +121,9 @@ type Manager struct {
 	// walkEnded is set by a call whose step ended the walk (advance): run
 	// ends the light after it, as every ending does (FX5b, WR8).
 	walkEnded bool
+	// callLit is the lighting the running call was accepted in (litSteps.id;
+	// 0 when it was not lit), for the step it makes (FX5b review 1, S2).
+	callLit   uint64
 	afterStop session
 	lighting  bool
 	target    *Target
@@ -438,6 +441,11 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	m.refresh()
 	was, print := m.save(), m.fingerprint()
 	m.checked, m.wrote, m.keep, m.revoked, m.walkEnded = false, false, false, false, false
+	// The lighting this call was accepted in: its step is that lighting's whenever its write finishes (S2).
+	m.callLit = 0
+	if m.lighting || m.photo != nil {
+		m.callLit = m.lit.id
+	}
 	defer func() {
 		if p := recover(); p != nil {
 			m.restore(was)
@@ -1110,7 +1118,7 @@ func screenID(by journal.By) string {
 // again and the last stop is let go (mu held).
 func (m *Manager) lightUp() {
 	if !m.lighting {
-		m.lit, m.stopped = litSteps{from: m.stepN, doneFrom: m.doneN}, nil
+		m.lit, m.stopped = litSteps{id: m.lit.id + 1, doneFrom: m.doneN}, nil
 	}
 	m.lighting = true
 }
@@ -1140,7 +1148,6 @@ func (m *Manager) lightEnds(by journal.By, how string) {
 // held of it is worked out from the steps whenever it is read (kept).
 func (m *Manager) ended(was bool, by journal.By, how string) {
 	if was {
-		m.lit.to = m.stepN
 		m.stopped = &Stopped{At: m.now(), By: by.Name(), Lease: how == endLease, Walk: how == endWalk}
 	}
 }
@@ -1149,9 +1156,12 @@ func (m *Manager) ended(was bool, by journal.By, how string) {
 // after from, up to to once it ended (0 while it lights); how many saved
 // something, and how many of those were undone; and the measurements of
 // its steps that fell off the end of Undo (maxSteps), which are held for
-// good.
+// good. A step belongs to the lighting its call was accepted in, whenever
+// its write finishes: a save held at the disk across a Stop or the lease
+// is that lighting's, first step or not (FX5b review 1, S2). The lighting
+// is named by its id, never by a step count that zero could mean twice.
 type litSteps struct {
-	from, to     uint64
+	id           uint64 // the lighting's own number: one more at every lighting from idle; 0 never lit
 	doneFrom     uint64 // the line's Seq when it was lit: a newer line is this lighting's
 	made, undone int
 	dropped      map[string]bool
@@ -1162,9 +1172,10 @@ func (l litSteps) clone() litSteps {
 	return l
 }
 
-// of reports whether step s was made during this lighting.
+// of reports whether step s belongs to this lighting: its call was
+// accepted while it lit.
 func (l litSteps) of(s *step) bool {
-	return s.id > l.from && (l.to == 0 || s.id <= l.to)
+	return l.id != 0 && s.lit == l.id
 }
 
 // kept is how many measurements the light's last lighting made that are
@@ -1177,7 +1188,7 @@ func (m *Manager) kept() int {
 	}
 	for _, s := range m.steps {
 		if s.saved && m.lit.of(s) {
-			for _, k := range s.keys {
+			for _, k := range s.held {
 				keys[k] = true
 			}
 		}
@@ -1626,15 +1637,61 @@ func (m *Manager) advance(t Target, along bool) {
 		// FX5b, WR8).
 		m.target, m.plan = nil, nil
 		m.walkEnded = true
+		// The line says what is so (FX5b review 1, S1): everything measured
+		// only when it is; a walk ended by its second skips says what is
+		// left, as the start screen does.
+		left := m.leftWords()
 		m.message = "every point left is measured; nothing is lit"
+		if left != "" {
+			m.message = "the walk is done; " + left + "; nothing is lit"
+		}
 		if m.done != nil {
 			d := *m.done
-			d.Text += ". Everything left to do is measured"
+			if left == "" {
+				d.Text += ". Everything left to do is measured"
+			} else {
+				d.Text += ". The walk is done: " + left
+			}
 			m.done = &d
 		}
 	default:
 		m.reselect()
 	}
+}
+
+// leftWords is what is left to measure on what can light, "2 corners and
+// 1 gap left to measure", or "" when nothing is (mu held): the start
+// screen's words (cal.ts, leftLine).
+func (m *Manager) leftWords() string {
+	corners, gaps := 0, 0
+	for _, p := range m.stripProgress() {
+		if p.Lights {
+			corners += p.Total - p.Measured
+		}
+	}
+	for _, g := range m.gapProgress() {
+		if g.Lights && g.Source != config.SourceMeasured {
+			gaps++
+		}
+	}
+	var parts []string
+	if corners > 0 {
+		parts = append(parts, plural(corners, "corner", "corners"))
+	}
+	if gaps > 0 {
+		parts = append(parts, plural(gaps, "gap", "gaps"))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, " and ") + " left to measure"
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }
 
 // anchorMeasured reports whether corner t is measured now (mu held).

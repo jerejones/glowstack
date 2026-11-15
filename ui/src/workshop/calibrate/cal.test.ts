@@ -379,12 +379,19 @@ test('what the stopped screen says was kept is what is still held, from one func
     ['two saved, one undone', st(1, 2, 1), '1 measurement kept; 1 step was undone.'],
     ['three saved, two undone', st(1, 3, 2), '1 measurement kept; 2 steps were undone.'],
     ['nothing saved (a skip, an answer that records nothing)', st(0, 0, 0), 'Nothing was measured while it was lit.'],
+    // Confirmed as it was, alone in its lighting (review 1, M1): the server counts the measurement it holds as kept.
+    ['a corner or a gap confirmed unchanged', st(1, 1, 0), '1 measurement kept; nothing measured is lost.'],
+    ['a whole pass confirmed unchanged', st(4, 1, 0), '4 measurements kept; nothing measured is lost.'],
+    // Every count read, nothing inferred from a zero.
+    ['two made, one undone, nothing held', st(0, 2, 1), 'Nothing was kept: 1 of the 2 steps made was undone.'],
+    ['a step that changed nothing and held nothing', st(0, 1, 0), 'The one step made changed nothing.'],
   ];
   for (const [what, stopped, want] of table) {
     const rest = idleLine(session({ stopped })).rest;
     assert.ok(rest.startsWith(want + ' '), `${what}: ${rest}`);
     // "Nothing measured is lost" only when it is the whole truth: never beside a count with an undone step.
     if (stopped.undone > 0) assert.ok(!/nothing measured is lost/i.test(rest), what);
+    if (stopped.undone === 0) assert.ok(!/undone/.test(rest), `${what}: nothing undone is never said undone`);
     assert.ok(!/steps? saved while it was lit/.test(rest), what);
   }
 });

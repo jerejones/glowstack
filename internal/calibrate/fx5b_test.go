@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // What the stopped session counts (FX5b, WR5): the measurements made while
@@ -221,6 +222,14 @@ func TestTheWalksEndIsARecordedStop(t *testing.T) {
 			if gen(f) == before {
 				t.Error("the light's generation did not move")
 			}
+			// The line says what is so (review 1, S1): everything measured only when it is.
+			if d := st.Done; d == nil {
+				t.Error("no line at the walk's end")
+			} else if way == "confirmed to its end" && !strings.HasSuffix(d.Text, ". Everything left to do is measured") {
+				t.Errorf("confirmed to its end, the line: %q", d.Text)
+			} else if way == "ended by a second skip" && (strings.Contains(d.Text, "Everything left to do is measured") || !strings.Contains(d.Text, "left to measure")) {
+				t.Errorf("ended by skips, the line says: %q, want what is left", d.Text)
+			}
 			if !slices.Contains(last.Things, ThingLight) || !slices.Contains(last.Things, ThingSession) || last.By != screenA.By {
 				t.Errorf("listed as %+v, want the light and the session by the screen", last)
 			}
@@ -229,6 +238,152 @@ func TestTheWalksEndIsARecordedStop(t *testing.T) {
 				if a := f.m.State().Stopped; a == nil || a.Saved != s.Saved-1 || a.Undone != 1 || !a.Walk {
 					t.Fatalf("an Undo after the walk's end: %+v, want one fewer kept", a)
 				}
+			}
+		})
+	}
+}
+
+// largeAnchor is a corner of the large site's strip with two corners still
+// estimated, for a walk along it.
+func largeAnchor(t *testing.T, f *fixture) (Target, StripProgress) {
+	t.Helper()
+	for _, p := range f.m.State().Strips {
+		if !p.Lights || p.Group == "waiting" {
+			continue
+		}
+		n := 0
+		for _, c := range p.Corners {
+			if c.Source != "measured" {
+				n++
+			}
+		}
+		if n >= 2 {
+			for _, c := range p.Corners {
+				if c.Source != "measured" {
+					return Target{Kind: KindAnchor, Run: p.Run, Node: c.Node}, p
+				}
+			}
+		}
+	}
+	t.Fatal("the large site has no strip with two corners estimated")
+	return Target{}, StripProgress{}
+}
+
+// A measurement confirmed as it was is kept (FX5b review 1, M1): a corner,
+// a gap and a whole pass, each measured in one lighting and confirmed
+// unchanged alone in the next, count as kept in that next one, with
+// nothing undone. A save that changes nothing holds its point's
+// measurement as it was.
+func TestAMeasurementConfirmedAsItWasIsKept(t *testing.T) {
+	t.Parallel()
+	type counts struct{ saved, made, undone int }
+	cases := []struct {
+		name string
+		do   func(t *testing.T, f *fixture, op Op) int // the second lighting; returns how many it should keep
+	}{
+		{"a corner", func(t *testing.T, f *fixture, op Op) int {
+			a, _ := largeAnchor(t, f)
+			f.ok(op.StartFrom(&a, "progress"))
+			f.ok(op.Confirm(ConfirmOptions{}))
+			f.ok(op.Stop())
+			f.ok(op.StartFrom(&a, "progress"))
+			f.ok(op.Confirm(ConfirmOptions{}))
+			return 1
+		}},
+		{"a gap", func(t *testing.T, f *fixture, op Op) int {
+			g := f.m.State().Gaps[0].Target
+			f.ok(op.StartFrom(&g, "progress"))
+			f.ok(op.Confirm(ConfirmOptions{Length: "1.5 m"}))
+			f.ok(op.Stop())
+			f.ok(op.StartFrom(&g, "progress"))
+			f.ok(op.Confirm(ConfirmOptions{Length: "1.5 m"}))
+			return 1
+		}},
+		{"a whole pass", func(t *testing.T, f *fixture, op Op) int {
+			a, p := largeAnchor(t, f)
+			pass := func() {
+				f.ok(op.StartFrom(&a, "progress"))
+				f.ok(op.Pass(p.Run))
+				for i := 0; f.m.State().Pass != nil && i < 50; i++ {
+					f.ok(op.Confirm(ConfirmOptions{}))
+				}
+			}
+			pass()
+			f.ok(op.Stop())
+			pass()
+			return len(p.Corners)
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newLarge(t)
+			op := f.m.As(screenA)
+			want := c.do(t, f, op)
+			f.ok(op.Stop())
+			s := f.m.State().Stopped
+			if s == nil || (counts{s.Saved, s.Made, s.Undone}) != (counts{want, 1, 0}) {
+				t.Fatalf("confirmed as it was, alone in its lighting: %+v, want %d kept, 1 made, 0 undone", s, want)
+			}
+		})
+	}
+}
+
+// A save belongs to the lighting its call was accepted in, whenever its
+// write finishes (FX5b review 1, S2): held at the disk across a Stop, or
+// across the lease's end, the first save and the second alike are counted
+// in what that lighting kept. Not parallel: the write hook is the
+// package's.
+func TestASaveFinishingAfterTheLightEndedIsItsLightings(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		first bool // the held save is the lighting's first
+		lease bool // the light ends by the lease, not a Stop
+	}{
+		{"the first save, across a Stop", true, false},
+		{"the second save, across a Stop", false, false},
+		{"the first save, across the lease", true, true},
+		{"the second save, across the lease", false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newLarge(t)
+			op := f.m.As(screenA)
+			a, _ := largeAnchor(t, f)
+			f.ok(op.StartFrom(&a, "progress"))
+			want := 1
+			if !c.first {
+				f.ok(op.Confirm(ConfirmOptions{}))
+				want = 2
+			}
+			at, release := make(chan struct{}), make(chan struct{})
+			hook := func() {
+				close(at)
+				<-release
+			}
+			writeHook.Store(&hook)
+			t.Cleanup(func() { writeHook.Store(nil) })
+			saved := make(chan error, 1)
+			go func() {
+				_, err := op.Confirm(ConfirmOptions{})
+				saved <- err
+			}()
+			<-at
+			writeHook.Store(nil)
+			if c.lease {
+				f.clock.Advance(Lease + time.Second)
+				if err := f.m.Keep(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				f.ok(f.m.As(screenB).Stop())
+			}
+			close(release)
+			if err := <-saved; err != nil {
+				t.Fatal(err)
+			}
+			s := f.m.State()
+			if s.Lighting || s.Stopped == nil || s.Stopped.Saved != want || s.Stopped.Made != want || s.Stopped.Lease != c.lease {
+				t.Fatalf("after the held save: lighting %v, stopped %+v, want %d kept and made", s.Lighting, s.Stopped, want)
 			}
 		})
 	}

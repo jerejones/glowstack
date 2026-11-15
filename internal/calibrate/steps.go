@@ -36,7 +36,13 @@ type step struct {
 	// flat); a key missing from one is a measurement that was not there.
 	before, after map[string]any
 	keys          []string
-	saved         bool
+	// held are the measurements the step holds as it left them: those it
+	// changed, or, for a save that changed nothing (a corner, a gap or a
+	// pass confirmed as it was), its point's as they were. What a stop says
+	// was kept counts them (FX5b review 1, M1).
+	held  []string
+	saved bool
+	lit   uint64 // the lighting its call was accepted in (litSteps.id; 0 none)
 	// Where the session was before the step.
 	target *Target
 	origin string
@@ -136,6 +142,7 @@ func (m *Manager) mark(o Op, text, undoText string) *step {
 func (m *Manager) push(o Op, s *step) {
 	m.stepN++
 	s.id = m.stepN
+	s.lit = m.callLit
 	m.steps = append(m.steps, s)
 	if len(m.steps) > maxSteps {
 		for _, d := range m.steps[:len(m.steps)-maxSteps] {
@@ -144,7 +151,7 @@ func (m *Manager) push(o Op, s *step) {
 				if m.lit.dropped == nil {
 					m.lit.dropped = map[string]bool{}
 				}
-				for _, k := range d.keys {
+				for _, k := range d.held {
 					m.lit.dropped[k] = true
 				}
 			}
@@ -211,11 +218,43 @@ func (m *Manager) saveStep(o Op, text string, fn func(*measurements) error) erro
 			s.after[k] = v
 		}
 	}
+	s.held = s.keys
+	if len(s.keys) == 0 {
+		// Confirmed as it was: the step holds its point's measurement unchanged (M1).
+		for _, k := range pointKeys(s.target, s.pass) {
+			if _, ok := after[k]; ok {
+				s.held = append(s.held, k)
+			}
+		}
+	}
 	s.saved = true
 	s.undoText = "Take back: " + lowerFirst(text)
 	m.push(o, s)
 	m.app.Journal.Record(journal.Entry{By: o.c.By, What: journal.Calibrate, Text: o.c.By.Name() + ": " + lowerFirst(text)})
 	return nil
+}
+
+// pointKeys are the measurement keys of the point a step was on (see
+// flat): a corner's, an end's, a gap's, and a pass's corners.
+func pointKeys(t *Target, p *pass) []string {
+	var out []string
+	if p != nil {
+		for _, c := range p.corners {
+			out = append(out, "anchor\x00"+p.run+"\x00"+c.node)
+		}
+	}
+	if t == nil {
+		return out
+	}
+	switch t.Kind {
+	case KindAnchor:
+		out = append(out, "anchor\x00"+t.Run+"\x00"+t.Node)
+	case KindEnd:
+		out = append(out, "end\x00"+t.Run)
+	case KindGap:
+		out = append(out, "gap\x00"+min(t.From, t.To)+"\x00"+max(t.From, t.To))
+	}
+	return out
 }
 
 // sessionStep is a step that saves nothing: a skip, a strip left for

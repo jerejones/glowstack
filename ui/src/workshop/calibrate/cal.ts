@@ -252,15 +252,18 @@ export function idleLine(s: Session, { here = true, aimed = false }: { here?: bo
 }
 
 /**
- * keptLine says what a lighting that has ended kept (FX5b, WR5), from what the session holds now (Stopped.saved is
- * worked out from its steps, so an Undo made after the stop counts): the measurements kept; that every step made was
- * undone; or that nothing was measured. "Nothing measured is lost" only when it is the whole truth.
+ * keptLine says what a lighting that has ended kept (FX5b, WR5), from what the session holds now: saved is worked out
+ * from its steps (an Undo made after the stop counts, and a measurement confirmed as it was is held, so kept: review
+ * 1, M1), made and undone are counted at the steps. It reads all three and infers nothing from a zero: "undone" only
+ * when undone says so, and "Nothing measured is lost" only when nothing was undone.
  */
 export function keptLine(st: Pick<NonNullable<Session['stopped']>, 'saved' | 'made' | 'undone'>): string {
   const kept = plural(st.saved, 'measurement', 'measurements');
   if (st.saved > 0) return st.undone > 0 ? `${kept} kept; ${plural(st.undone, 'step was', 'steps were')} undone.` : `${kept} kept; nothing measured is lost.`;
   if (st.made === 0) return 'Nothing was measured while it was lit.';
-  return st.made === 1 ? 'Nothing was kept: the one step made was undone.' : `Nothing was kept: the ${st.made} steps made were undone.`;
+  if (st.undone === 0) return st.made === 1 ? 'The one step made changed nothing.' : `The ${st.made} steps made changed nothing.`;
+  if (st.undone >= st.made) return st.made === 1 ? 'Nothing was kept: the one step made was undone.' : `Nothing was kept: the ${st.made} steps made were undone.`;
+  return `Nothing was kept: ${st.undone} of the ${st.made} steps made ${st.undone === 1 ? 'was' : 'were'} undone.`;
 }
 
 function lowerGap(name: string): string {

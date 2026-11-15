@@ -2091,6 +2091,68 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // O2, a corner confirmed again where it was (FX5b review 1, M1): measured in one lighting, chosen again from progress
+  // in the next and confirmed without moving the mark, then Stop. Nothing was undone and the measurement is held: the
+  // phone's start screen and the desk's say it was kept, never that a step was undone.
+  test('O2: a corner confirmed again where it was is kept, and nothing says it was undone, on the phone and at a desk', { skip }, async () => {
+    const cal = async () => (await fetch(`${gs.url}/api/v1/calibration`, { signal: AbortSignal.timeout(5000) })).json();
+    await fetch(`${gs.url}/api/v1/calibration/end`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(5000) });
+    const st = await cal();
+    const strip = st.strips.find((p) => p.lights && p.group !== 'waiting' && (p.corners ?? []).length > 0);
+    assert.ok(strip, 'a strip that lights, with a corner');
+    const corner = strip.corners[0];
+    const phone = await open(PHONE, 'workshop/calibrate');
+    try {
+      const lightConfirmStop = async (what) => {
+        await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(strip.run)}&corner=${encodeURIComponent(corner.node)}&from=progress`);
+        const start = phone.page.getByRole('button', { name: /lights the real house$/ });
+        await within(phone.page, `${what}: the Start`, start.waitFor());
+        await start.click();
+        const confirm = phone.page.getByRole('button', { name: /^It’s on the corner/ });
+        await within(phone.page, `${what}: the corner lit`, confirm.waitFor());
+        const n = (await cal()).done?.seq ?? 0;
+        await confirm.click();
+        await within(phone.page, `${what}: confirmed`, (async () => {
+          for (;;) {
+            if (((await cal()).done?.seq ?? 0) > n) return;
+            await new Promise((ok) => setTimeout(ok, 100));
+          }
+        })());
+        const stop = phone.page.locator('[data-x="stop"], [data-lit-stop] button').first();
+        await within(phone.page, `${what}: a Stop`, stop.waitFor());
+        await stop.click();
+        await within(phone.page, `${what}: stopped`, (async () => {
+          for (;;) {
+            if (!(await cal()).lighting) return;
+            await new Promise((ok) => setTimeout(ok, 100));
+          }
+        })());
+      };
+      await lightConfirmStop('measured');
+      const light = (await cal()).strips.find((p) => p.run === strip.run).corners.find((c) => c.node === corner.node).light;
+      await lightConfirmStop('confirmed again where it was');
+      assert.equal((await cal()).strips.find((p) => p.run === strip.run).corners.find((c) => c.node === corner.node).light, light, 'the corner is where it was');
+      const s2 = (await cal()).stopped;
+      assert.deepEqual([s2.saved, s2.made, s2.undone], [1, 1, 0], `kept, made, undone: ${JSON.stringify(s2)}`);
+      if (/\/strips/.test(phone.page.url())) await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+      const line = phone.page.locator('[data-idle-line]');
+      await within(phone.page, 'the phone\'s start screen says it was kept', line.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
+      assert.ok(!/undone/.test(await line.innerText()), `nothing says undone: ${await line.innerText()}`);
+      const desk = await open(DESK, 'workshop/calibrate');
+      try {
+        const deskLine = desk.page.locator('[data-idle-line]');
+        await within(desk.page, 'the desk\'s start screen says it was kept', deskLine.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
+        assert.ok(!/undone/.test(await deskLine.innerText()), `nothing says undone at the desk: ${await deskLine.innerText()}`);
+        assert.deepEqual(desk.errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
+      assert.deepEqual(phone.errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+  });
+
   // O2, the walk's end (FX5b, WR8; the decision on the light's lifetime, its fourth way): a walk with one point left,
   // the rest measured through the server, is confirmed to its end on the phone. The light ends, the session records a
   // stop of the walk's own, and the start screen says what the design's last screen does: nothing is lit, what is left
