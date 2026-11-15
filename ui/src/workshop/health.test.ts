@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from '../api/types.gen.ts';
-import { keyWords, NOT_LATELY, STRIP_LIST_PLAIN, stripList, setupLine, slowWords, overWords, SLOW_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
+import { keyWords, NOT_LATELY, rowWords, STRIP_LIST_PLAIN, stripList, setupLine, slowWords, overWords, SLOW_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
 
 const NOW = Date.parse('2026-11-14T21:41:00Z');
 const at = (minAgo: number) => new Date(NOW - minAgo * 60000).toISOString();
@@ -275,4 +275,11 @@ test('FX3a review 2, M4: not measured lately, in words on the line, the tile and
   assert.equal(keyWords('idle', true), 'Answering, idle, or what it is sent hasn’t been measured lately');
   assert.equal(keyWords('idle', false), 'Answering, idle');
   assert.equal(controllersTile({ ...HEALTH, controllers: [dark] }).line, '1 idle', 'none unknown: as before');
+});
+
+// FX5a, WR15: a narrow row's words, placed: one short value on the right, the value's other parts on the line.
+test('FX5a, WR15: one short value on the right, the rest of it on the line, the words kept', () => {
+  assert.deepEqual(rowWords('Answering, nothing lit', '20 a second · no slow sends'), { line: ['Answering, nothing lit', 'no slow sends'], value: '20 a second' });
+  assert.deepEqual(rowWords('Lighting 4 strips · rebooted', '3.0 of 4.5 A'), { line: ['Lighting 4 strips', 'rebooted'], value: '3.0 of 4.5 A' });
+  assert.deepEqual(rowWords('Powered off', null), { line: ['Powered off'], value: null });
 });

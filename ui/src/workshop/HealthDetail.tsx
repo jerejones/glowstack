@@ -23,7 +23,8 @@ import { Shape } from '../app/Shape.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
 import type { Site } from '../api/types.gen.ts';
-import { detail, notLately, openRow, TILE_NAMES, type Detail, type Line, type Row, type Tile } from './health.ts';
+import { detail, notLately, openRow, rowWords, TILE_NAMES, type Detail, type Line, type Row, type Tile } from './health.ts';
+import { Phrases } from './Phrases.tsx';
 import { MarkSwitch } from './MarkSwitch.tsx';
 import { LightsOut } from './calibrate/LightsOut.tsx';
 import { StateKey, StateMark } from './Marks.tsx';
@@ -122,18 +123,20 @@ function RowView({ row, open, onToggle, site }: { row: Row; open: boolean; onTog
   // A strip's name opens its card in the Wiring view; "and N more" opens the view on the controller.
   const stripLinks = stripIds.length > 0 ? (i: number) => wiringFor({ strip: stripIds[i] ?? '' }) : undefined;
   const id = `row-${row.id}`;
+  // One short value on the right; the value's other parts join the line, each part kept whole (FX5a, WR15).
+  const words = rowWords(row.line, row.value?.text ?? null);
   return (
     <li className={cx(styles.row, open && styles.open)} data-row={row.id} data-open={open || undefined}>
       <Button className={cx(styles.rowHead)} aria-expanded={open} aria-controls={id} onPress={onToggle}>
         {row.state ? <StateMark state={row.state} /> : <span className={styles.noMark} />}
         <span className={styles.rowWords}>
           <span className={cx(text.h, styles.rowName)}>{row.name}</span>
-          <span className={cx(text.b, styles.rowLine, row.state === 'not_answering' && styles.warn)}>{row.line}</span>
+          <span className={cx(text.b, styles.rowLine, row.state === 'not_answering' && styles.warn)}><Phrases parts={words.line} /></span>
         </span>
         {row.value && (
           <span className={cx(text.b, styles.rowValue)}>
             {row.value.held && <Icon name="bolt" size={18} className={styles.bolt} />}
-            {row.value.text}
+            {words.value}
           </span>
         )}
         <Icon name={open ? 'up' : 'down'} size={18} className={styles.chevron} />

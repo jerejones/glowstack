@@ -26,7 +26,7 @@ import { POWER_SETTING, type Health } from '../health.ts';
 import type { CardLead } from './wiring.ts';
 import { stripName } from './wiring.ts';
 import {
-  decode, HOW, keepApart, ramp, TOP, marks, mostSqueezed, mostStretched, oneIs, paintLevels, paintSteps, pathMeters, rangeWords, runsWords, scaleWords, STEP_WORDS, stepMeters,
+  decode, HOW, keepApart, ramp, TOP, marks, mostSqueezed, mostStretched, oneIs, paintLevels, paintSteps, pathMeters, rangeWords, runsWords, scaleShort, scaleWords, STEP_WORDS, stepMeters,
   stretchRows, travelRows, twoLengths, noneShowsFrom, type RGB,
 } from './path.ts';
 import { cornerCount, cornerPips, cornersOf, measuredCounts, measuredInk, measuredTitle, straightLine } from './measured.ts';
@@ -80,6 +80,8 @@ export interface PhoneRow {
   strip?: number;
   name: string;
   sub?: string;
+  /** A second line under sub (a controller's own facts under its state, FX5a WR15). */
+  more?: string;
   value?: ReactNode;
   mark?: ReactNode;
   rows?: PhoneRow[];
@@ -170,13 +172,21 @@ export function ZoneMark({ color, shape }: { color: string; shape: Shape }) {
 }
 
 /** The key: what the view's marks mean, in words, naming only what is on the picture. */
-export function KeyList({ items }: { items: readonly { mark: ReactNode; text: string; id: string }[] }) {
+export function KeyList({ items }: { items: readonly { mark: ReactNode; text: string; id: string; short?: string }[] }) {
   return (
     <ul className={cx(text.m, styles.key)} aria-label="Key">
       {items.map((i) => (
         <li key={i.id} data-key={i.id}>
           {i.mark}
-          {i.text}
+          {/* On the phone, the desktop's marks in fewer words (FX5a, WR13); the shell shows one of the two. */}
+          {i.short ? (
+            <>
+              <span className={styles.keyLong}>{i.text}</span>
+              <span className={styles.keyShort}>{i.short}</span>
+            </>
+          ) : (
+            i.text
+          )}
         </li>
       ))}
     </ul>
@@ -266,12 +276,12 @@ export function travelParts(input: ViewInput): ViewParts {
   const dashedOff = unreached.some((k) => strips[k]?.condition === 'not_wired');
   const key = pv ? (
     <KeyList items={[
-      { id: 'scale', mark: <KeyMark kind="ramp" />, text: scaleWords(pv) },
-      { id: 'arrow', mark: <KeyMark kind="arrow" />, text: 'The way a pattern travels' },
+      { id: 'scale', mark: <KeyMark kind="ramp" />, text: scaleWords(pv), short: scaleShort(pv) },
+      { id: 'arrow', mark: <KeyMark kind="arrow" />, text: 'The way a pattern travels', short: 'Its way' },
       ...(together ? [{ id: 'together', mark: <KeyMark kind="line" color={css(colors.seq[1])} />, text: 'No arrow: lit together' }] : []),
-      ...(pv.start ? [{ id: 'pin', mark: <KeyMark kind="pin" />, text: pv.kind === 'angular' ? 'The middle the path goes around, and where a lap starts' : 'Where the path starts' }] : []),
-      ...((pv.gaps ?? []).length ? [{ id: 'gap', mark: <KeyMark kind="gap" />, text: `A gap the pattern crosses in step, with its length when it is ${pathMeters(1)} or more` }] : []),
-      ...((pv.joins ?? []).length ? [{ id: 'join', mark: <KeyMark kind="join" />, text: 'Two strips joined: the same distance on both' }] : []),
+      ...(pv.start ? [{ id: 'pin', mark: <KeyMark kind="pin" />, text: pv.kind === 'angular' ? 'The middle the path goes around, and where a lap starts' : 'Where the path starts', short: pv.kind === 'angular' ? 'The middle, and a lap’s start' : 'Its start' }] : []),
+      ...((pv.gaps ?? []).length ? [{ id: 'gap', mark: <KeyMark kind="gap" />, text: `A gap the pattern crosses in step, with its length when it is ${pathMeters(1)} or more`, short: 'A gap crossed in step' }] : []),
+      ...((pv.joins ?? []).length ? [{ id: 'join', mark: <KeyMark kind="join" />, text: 'Two strips joined: the same distance on both', short: 'Joined: one distance' }] : []),
       ...(wiredOff ? [{ id: 'off', mark: <KeyMark kind="hair" />, text: 'Not on this path' }] : []),
       ...(dashedOff || strips.some((s, k) => s.condition === 'not_wired' && reached.has(k)) ? [{ id: 'dash', mark: <KeyMark kind="dash" />, text: 'Not wired yet' }] : []),
     ]} />
@@ -600,10 +610,10 @@ export function measuredParts(input: ViewInput): ViewParts {
   const key = (
     <KeyList items={[
       ...(corners.some((c) => c.measured) ? [{ id: 'measured', mark: <KeyMark kind="dot" />, text: 'A measured corner' }] : []),
-      ...(anyEst ? [{ id: 'estimated', mark: <KeyMark kind="ring" />, text: 'An estimated corner, from the plan' }] : []),
-      { id: 'part', mark: <KeyMark kind="line" color={css(colors.seq[1])} />, text: 'Measured: between two measured corners' },
-      ...(anyEst ? [{ id: 'est', mark: <KeyMark kind="hair" />, text: 'Estimated: next to an estimated corner' }] : []),
-      ...(strips.some((s) => s.condition === 'not_wired') ? [{ id: 'dash', mark: <KeyMark kind="dash" />, text: 'Not wired yet, so all of it is estimated' }] : []),
+      ...(anyEst ? [{ id: 'estimated', mark: <KeyMark kind="ring" />, text: 'An estimated corner, from the plan', short: 'An estimated corner' }] : []),
+      { id: 'part', mark: <KeyMark kind="line" color={css(colors.seq[1])} />, text: 'Measured: between two measured corners', short: 'Between measured corners' },
+      ...(anyEst ? [{ id: 'est', mark: <KeyMark kind="hair" />, text: 'Estimated: next to an estimated corner', short: 'Next to an estimated one' }] : []),
+      ...(strips.some((s) => s.condition === 'not_wired') ? [{ id: 'dash', mark: <KeyMark kind="dash" />, text: 'Not wired yet, so all of it is estimated', short: 'Not wired yet' }] : []),
     ]} />
   );
   const overlay = (a: OverlayArgs) => {
@@ -674,8 +684,8 @@ export function placesParts(input: ViewInput): ViewParts {
   const key = (
     <KeyList items={[
       ...zones.map((z) => ({ id: `z${z.id}`, mark: <KeyMark kind="zone" color={css(colors.zones[z.color - 1]!)} shape={z.shape} />, text: z.name })),
-      { id: 'pill', mark: <KeyMark kind="pill" />, text: 'A place, named once, with its zone’s mark' },
-      ...((site.strips ?? []).some((s) => s.condition === 'not_wired') ? [{ id: 'dash', mark: <KeyMark kind="dash" />, text: 'Dashes: not wired yet, in its zone’s color' }] : []),
+      { id: 'pill', mark: <KeyMark kind="pill" />, text: 'A place, named once, with its zone’s mark', short: 'A place, named once' },
+      ...((site.strips ?? []).some((s) => s.condition === 'not_wired') ? [{ id: 'dash', mark: <KeyMark kind="dash" />, text: 'Dashes: not wired yet, in its zone’s color', short: 'Not wired yet' }] : []),
       ...(none.length ? [{ id: 'none', mark: <KeyMark kind="hair" />, text: 'In no place' }] : []),
     ]} />
   );
@@ -801,10 +811,10 @@ export function powerParts(input: ViewInput): ViewParts {
   const then = lit.some((c) => drawOf(c)!.then);
   const key = (
     <KeyList items={[
-      ...(top !== null ? [{ id: 'scale', mark: <KeyMark kind="ramp" />, text: `Current on the output that feeds it, from 0 A (darker) to ${amps(top)} (lighter)` }] : []),
-      ...(top !== null ? [{ id: 'figure', mark: <KeyMark kind="pill" />, text: 'Where an output begins, and what it is drawing' }] : []),
+      ...(top !== null ? [{ id: 'scale', mark: <KeyMark kind="ramp" />, text: `Current on the output that feeds it, from 0 A (darker) to ${amps(top)} (lighter)`, short: `Its output’s current, 0 to ${amps(top)}: darker to lighter` }] : []),
+      ...(top !== null ? [{ id: 'figure', mark: <KeyMark kind="pill" />, text: 'Where an output begins, and what it is drawing', short: 'An output, and its draw' }] : []),
       ...(held ? [{ id: 'held', mark: <KeyMark kind="bolt" />, text: 'Held back by a power limit' }] : []),
-      ...(then ? [{ id: 'then', mark: <KeyMark kind="pill" />, text: 'Then: a last figure, from before its controller stopped answering' }] : []),
+      ...(then ? [{ id: 'then', mark: <KeyMark kind="pill" />, text: 'Then: a last figure, from before its controller stopped answering', short: 'Then: a last figure' }] : []),
       ...(quiet.length || top === null ? [{ id: 'none', mark: <KeyMark kind="hair" />, text: 'No figures for its controller' }] : []),
       ...(notWired ? [{ id: 'dash', mark: <KeyMark kind="dash" />, text: 'No output yet: not wired' }] : []),
     ]} />

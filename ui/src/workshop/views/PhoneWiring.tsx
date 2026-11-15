@@ -33,9 +33,12 @@ import { cx } from '../../styles/cx.ts';
 
 export const WIRING = {
   question: 'Which controller and output feed each strip, and where the controllers are.',
-  list: 'Controllers · tap one to see what it feeds',
+  // Both ways in (FX5a, WR12): a strip on the house, or a controller here (and the field above finds a strip by name).
+  list: 'Controllers · tap a strip on the house, or a controller here',
   unassigned: 'Not assigned to a controller',
   sides: ['From the front', 'From the back'] as const,
+  /** The switch's words on the phone's picture, where it sits on its top edge (WR13); its full words are its name. */
+  sideShort: ['Front', 'Back'] as const,
   noPositions: 'Where the controllers are is not recorded in the scene, so they are listed, not drawn.',
 };
 

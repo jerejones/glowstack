@@ -20,7 +20,7 @@
 // The phone leaves out three things and no others: the second house, the
 // words written on the house (they are in the list), and pointing.
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { HouseStage, type StageAPI } from '../../app/HouseStage.tsx';
 import { Link } from '../../app/Link.tsx';
@@ -29,6 +29,10 @@ import { Heading } from '../../app/Screens.tsx';
 import { Shape } from '../../app/Shape.tsx';
 import type { Site } from '../../api/types.gen.ts';
 import { Icon } from '../../kit/Icon.tsx';
+import { moreOf } from '../../kit/chipRow.ts';
+import { vars } from '../../styles/vars.ts';
+import { FindStrip } from './FindStrip.tsx';
+import { Phrases } from '../Phrases.tsx';
 import { notLately, stateLineFor } from '../health.ts';
 import { Badge } from './Badge.tsx';
 import { halo, pathTo, startOpen, toggle, type Open } from './list.ts';
@@ -53,8 +57,10 @@ export function wiringRows(site: Site, controllers: readonly WireController[], h
   const rows: PhoneRow[] = controllers.map((c) => {
     const meta = site.controllers?.find((x) => x.id === c.id);
     return {
-      id: `c:${c.id}`, strips: c.strips, name: c.name, sub: `Controller ${c.number} · ${count(meta?.outputs?.length ?? 0)} outputs · ${count(c.strips.length)} strips`,
-      value: stateLineFor(health, c.id, now), mark: <Badge number={c.number} color={c.color} state={c.state} />, rows: c.strips.map(strip),
+      // Its state, one phrase, under its name; then what it is, each part whole (FX5a, WR15): no value on the right.
+      id: `c:${c.id}`, strips: c.strips, name: c.name, sub: stateLineFor(health, c.id, now),
+      more: `Controller ${c.number} · ${count(meta?.outputs?.length ?? 0)} outputs · ${count(c.strips.length)} strips`,
+      mark: <Badge number={c.number} color={c.color} state={c.state} />, rows: c.strips.map(strip),
     };
   });
   const un = unassignedOf(site);
@@ -107,6 +113,23 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
   }, [pathAsk?.path]);
 
   const geometry = stage?.geometry() ?? null;
+  // The chips' row fades at an edge that has more chips past it (FX5a, WR33), as the kit's chip row does.
+  const chipRow = useRef<HTMLElement>(null);
+  const [more, setMore] = useState({ left: false, right: false });
+  const measure = useCallback(() => {
+    const el = chipRow.current;
+    if (!el) return;
+    const m = moreOf({ at: el.scrollLeft, shown: el.clientWidth, whole: el.scrollWidth });
+    setMore((x) => (x.left === m.left && x.right === m.right ? x : m));
+  }, []);
+  useEffect(() => {
+    const el = chipRow.current;
+    if (!el) return;
+    measure();
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(el);
+    return () => sizes.disconnect();
+  }, [measure, drawn]);
   const input: ViewInput | null = site ? { site, health, progress: (progress as ViewInput['progress']) ?? null, colors, geometry, path, pv, pathError, pathRetry } : null;
   const parts = input && view !== 'wiring' ? partsFor(view, input) : null;
   const rows: PhoneRow[] = site ? (view === 'wiring' ? wiringRows(site, controllers, health, clock) : parts?.rows ?? []) : [];
@@ -139,6 +162,15 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
     return parts?.lead(k) ?? { move: 'Fed by' };
   };
   const placed = controllers.some((c) => c.at);
+  // A strip tapped on the house, or found by its name (WR12): every row above its own opens, its row opens, and the list
+  // scrolls to it.
+  const openStripRow = (k: number) => {
+    const to = pathTo(rows, k);
+    if (!to) return;
+    setOpen(to);
+    const id = site.strips?.[k]?.id ?? '';
+    requestAnimationFrame(() => document.querySelector(`[data-strip="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' }));
+  };
   const hasPath = view === 'travel' || view === 'stretch';
   const saved = (site.travels ?? []).filter((t) => t.path && !t.fallback);
   const total = wiring ? WIRING.list : parts?.total ?? '';
@@ -155,7 +187,8 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
             {r.mark}
             <span className={styles.words}>
               <span className={cx(text.h)}>{r.name}</span>
-              {r.sub && <span className={cx(text.m, styles.sub)}>{r.sub}</span>}
+              {r.sub && <span className={cx(text.m, styles.sub)}><Phrases parts={r.sub} /></span>}
+              {r.more && <span className={cx(text.m, styles.sub)}><Phrases parts={r.more} /></span>}
             </span>
             {r.value !== undefined && <span className={cx(text.b, styles.value)}>{r.value}</span>}
             <Icon name={isOpen ? 'up' : 'down'} size={18} className={styles.chevron} />
@@ -182,11 +215,12 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
           <Icon name="left" />
         </Link>
         <div className={styles.titles}>
-          <span className={text.cap}>View</span>
+          {/* The view's name, with no eyebrow (as at a desk since WS52): its row is what the list needs (FX5a, WR13). */}
           <Heading className={cx(text.d2, styles.title)}>{viewName(view)}</Heading>
         </div>
       </header>
-      <nav className={styles.chipRow} aria-label="Views">
+      <nav ref={chipRow} className={styles.chipRow} aria-label="Views" onScroll={measure}
+        style={vars({ '--fade-l': more.left ? '44px' : '0px', '--fade-r': more.right ? '44px' : '0px' })}>
         {VIEWS.map((v) => (
           <Link
             key={v}
@@ -201,6 +235,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
         ))}
       </nav>
       <p className={cx(text.m, styles.question)}>{VIEW_QUESTIONS[view]}</p>
+      <div className={styles.stageWrap}>
       <HouseStage
         shell="phone"
         show="view"
@@ -212,24 +247,21 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
         legend={wiring ? <WiringLegend unassigned={unassignedOf(site).length > 0} states={controllers.map((c) => c.state)} notLately={!!health?.controllers.some(notLately)} /> : parts?.key}
         onReady={setStage}
         onPick={(e) => {
-          if (e.strip === null) return;
-          const to = pathTo(rows, e.strip);
-          if (!to) return;
-          setOpen(to);
-          const id = site.strips?.[e.strip]?.id ?? '';
-          requestAnimationFrame(() => document.querySelector(`[data-strip="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' }));
+          if (e.strip !== null) openStripRow(e.strip);
         }}
         // Always an overlay, empty outside Wiring: the house keeps one shape of tree whatever the view, so a change of view
         // never remounts its stage. HouseStage wraps the stage only when it has an overlay, and Wiring (an overlay) to
         // Travel (none) left a fresh canvas the renderer was not bound to: blank (FX3a, WS32).
         overlay={(project) => (wiring ? <WiringOverlay site={site} controllers={controllers} chosen={openController} project={project} position={stage?.position ?? null} /> : null)}
       />
-      <div className={styles.sides} role="group" aria-label="Which side">
+      {/* The switch on the picture's own top edge, at its top left, as Travel paths' picture has it (WR13): no row of its own. */}
+      <div className={styles.sides} role="group" aria-label="Which side of the house">
         {(['front', 'back'] as const).map((s, i) => (
-          <Button key={s} className={cx(text.b, styles.side)} aria-pressed={side === s} onPress={() => setSide(s)}>
-            {WIRING.sides[i]}
+          <Button key={s} className={cx(text.m, styles.side)} aria-pressed={side === s} aria-label={WIRING.sides[i]!} onPress={() => setSide(s)}>
+            {WIRING.sideShort[i]}
           </Button>
         ))}
+      </div>
       </div>
       {wiring && !placed && <p className={cx(text.m, styles.none)}>{WIRING.noPositions}</p>}
       {hasPath && (
@@ -258,6 +290,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
           )}
         </div>
       )}
+      <FindStrip site={site} onChoose={openStripRow} />
       <h2 className={cx(text.cap, styles.label)}>{total}</h2>
       {!wiring && parts?.notes?.map((n) => <p key={n} className={cx(text.m, styles.note)} data-view-note>{n}</p>)}
       {wiring && controllers.length === 0 && <p className={cx(text.b, styles.none)}>No controllers yet. They are set in the config files.</p>}

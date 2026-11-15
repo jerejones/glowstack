@@ -506,6 +506,19 @@ export const POWER_SETTING = 'A controller’s figures come from its power setti
  */
 export const SLOW_MEANS = 'A slow send is a frame that took Glowstack longer to send than this controller’s frame time: the gap its max_fps asks for or, with no cap, the time between the frames it is given. Only the sending is timed. A frame waiting to be sent, a frame drawn late, or a controller slow to show what it gets is not counted here, so none does not mean the lights never stuttered.';
 
+/** PART is what a row's words are joined with: a phrase's parts, each kept whole, a line breaking only between them. */
+export const PART = ' · ';
+
+/**
+ * rowWords sets a row's words for a narrow row (FX5a, WR15): the right side holds one short value, its first part; the
+ * value's other parts join the line under the name, after its own. Words are kept, only placed: "Answering, nothing lit"
+ * and "20 a second · no slow sends" become the line "Answering, nothing lit · no slow sends" and the value "20 a second".
+ */
+export function rowWords(line: string, value: string | null): { line: string[]; value: string | null } {
+  const parts = value ? value.split(PART) : [];
+  return { line: [...line.split(PART), ...parts.slice(1)].filter(Boolean), value: parts[0] ?? null };
+}
+
 /** shareWords is a part of a whole in words: "0.4%", "under 0.1%", "12%". */
 export function shareWords(part: number, whole: number): string {
   if (whole <= 0) return '0%';

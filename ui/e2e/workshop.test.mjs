@@ -1104,6 +1104,96 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX5a, section 2: the phone's views at 390 x 844. In each of the six as it opens, the list's heading and its first row
+  // end above the tab bar (WR13). On Wiring, a strip found by part of its name and a strip tapped on the house each open
+  // its controller's row and its own, in view, with its card naming that controller (WR12). On Wiring and Frames, no
+  // part of a row's words breaks in its middle while the row has room for it (WR15). How much of the card's width the
+  // drawn house takes is reported, not held: framing it is the shared stage's (WR14).
+  test('FX5a, section 2: the phone views put the list on the first screen, find a strip by name or on the house, and keep each phrase whole', { skip }, async (t) => {
+    const phone = await open(PHONE, 'workshop/views/wiring');
+    try {
+      const { page, errors } = phone;
+      const site = await within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+      for (const v of ['wiring', 'travel', 'stretch', 'measured', 'places', 'power']) {
+        await goto(page, `${gs.url}/v2/workshop/views/${v}`);
+        const list = page.locator('main ul[aria-label$=": the list"]');
+        await within(page, `${v}: the list's first row`, list.locator(':scope > li').first().waitFor());
+        await within(page, `${v}: the house drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+        const at = await within(page, `${v}: where the list starts`, page.evaluate(() => {
+          const tab = document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top ?? innerHeight;
+          const ul = document.querySelector('main ul[aria-label$=": the list"]');
+          const heading = ul?.previousElementSibling?.closest('h2') ?? [...document.querySelectorAll('main h2')].at(-1);
+          return { tab, heading: heading?.getBoundingClientRect().bottom ?? Infinity, first: ul?.querySelector(':scope > li')?.getBoundingClientRect().bottom ?? Infinity };
+        }));
+        assert.ok(at.heading <= at.tab && at.first <= at.tab, `${v}: the list's heading and first row end above the tab bar (${JSON.stringify(at)})`);
+        // The drawn house's share of the card's width, from the picture's own pixels: reported only.
+        const share = await within(page, `${v}: the house's width`, page.locator('main canvas').first().screenshot().then((png) => page.evaluate(async (b64) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${b64}`;
+          await img.decode();
+          const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+          c.drawImage(img, 0, 0);
+          const d = c.getImageData(0, 0, img.width, img.height).data;
+          let lo = img.width, hi = -1;
+          for (let x = 0; x < img.width; x++) for (let y = 0; y < img.height; y++) {
+            const i = (y * img.width + x) * 4;
+            if (d[i] + d[i + 1] + d[i + 2] > 120) { lo = Math.min(lo, x); hi = Math.max(hi, x); break; }
+          }
+          return hi < 0 ? 0 : (hi - lo + 1) / img.width;
+        }, png.toString('base64'))));
+        t.diagnostic(`${v}: the drawn house is ${Math.round(share * 100)}% of the card's width`);
+      }
+      // WR12, by name: part of a working strip's name, chosen from the field's matches.
+      await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+      const wanted = site.strips.findIndex((x) => x.condition === 'working' && site.controllers[x.controller] && !site.controllers[x.controller].unassigned);
+      const s = site.strips[wanted];
+      const ctl = site.controllers[s.controller];
+      const opened = async (how) => {
+        await within(page, `${how}: its controller's row open`, page.locator(`li[data-controller="${ctl.id}"] > button[aria-expanded="true"]`).waitFor());
+        const row = page.locator(`li[data-strip="${s.id}"]`);
+        await within(page, `${how}: its own row open`, row.locator(':scope > button[aria-expanded="true"]').waitFor());
+        await within(page, `${how}: its card names its controller`, row.getByText(new RegExp(`^${ctl.name}, output`)).first().waitFor());
+        const box = await within(page, `${how}: its row measured`, row.locator(':scope > button').boundingBox());
+        assert.ok(box && box.y >= 0 && box.y + box.height <= 844, `${how}: its row in view (${JSON.stringify(box)})`);
+      };
+      const field = page.getByRole('textbox', { name: 'Find a strip' });
+      await within(page, 'the field', field.fill(s.name.split(' ').slice(0, 2).join(' ').toLowerCase()));
+      await within(page, 'its match chosen', page.locator(`[data-found="${s.id}"]`).click());
+      await opened('found by name');
+      // WR12, on the house: a tap on a strip of the picture opens its row the same way.
+      await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+      await within(page, 'the house drawn again', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      const spot = await within(page, 'a strip on the picture', page.evaluate(() => {
+        const c = document.querySelector('main canvas').getBoundingClientRect();
+        const h = window.glowstack.house();
+        for (let y = 8; y < c.height; y += 4) for (let x = 8; x < c.width; x += 4) {
+          const p = h.pick(x, y);
+          if (p && p.strip !== null) return { x: c.left + x, y: c.top + y, strip: p.strip };
+        }
+        return null;
+      }));
+      assert.ok(spot, 'a strip to tap on the picture');
+      await within(page, 'the strip tapped', page.touchscreen.tap(spot.x, spot.y));
+      const tapped = site.strips[spot.strip];
+      await within(page, "the tapped strip's row open", page.locator(`li[data-strip="${tapped.id}"] > button[aria-expanded="true"]`).waitFor());
+      await within(page, "the tapped strip's card names its controller", page.locator(`li[data-strip="${tapped.id}"]`).getByText(new RegExp(`^${site.controllers[tapped.controller].name}, output`)).first().waitFor());
+      // WR15: on Wiring and on Frames, no part of a row's words is taller than one line while its row has room for it.
+      for (const [path, what] of [['workshop/views/wiring', 'Wiring'], ['workshop/health/frames', 'Frames']]) {
+        await goto(page, `${gs.url}/v2/${path}`);
+        await within(page, `${what}: its rows`, page.locator('main [data-phrase]').first().waitFor());
+        const broken = await within(page, `${what}: its phrases measured`, page.locator('main [data-phrase]').evaluateAll((els) => els.filter((e) => {
+          const line = parseFloat(getComputedStyle(e).lineHeight);
+          const room = e.parentElement.getBoundingClientRect().width;
+          return e.getBoundingClientRect().height > line * 1.5 && e.scrollWidth < room - 1;
+        }).map((e) => e.textContent)));
+        assert.deepEqual(broken, [], `${what}: no phrase breaks in its middle`);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+  });
+
   // Review 2, R2-M1: a move already on its way when another screen deletes the path. Its request is held in the
   // browser across the delete and let go after it, so the server refuses it (not_found). A's Gone panel waits for its
   // answer before Save as a new path, then says which move was not kept and that only the last accepted one can be
