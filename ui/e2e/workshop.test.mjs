@@ -1302,6 +1302,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
               const p = part.getBoundingClientRect();
               if (p.width === 0) continue;
               if (p.left < r.left - 0.5 || p.right > r.right + 0.5) out.push(`${name(part)} runs out of the line's row (${Math.round(p.left)} to ${Math.round(p.right)}, the row ${Math.round(r.left)} to ${Math.round(r.right)})`);
+              if (part.tagName === 'BUTTON' && part.scrollWidth > part.clientWidth + 1) out.push(`${name(part)}: its label is cut inside its box (${part.scrollWidth} of ${part.clientWidth} px)`);
             }
           }
           // The header's name is one line, never a column a few characters wide (FX5b, WR10).
@@ -1803,6 +1804,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
                 await phone.page.getByRole('button', { name: /^Undo calibration’s last step/ }).click();
                 await until(phone.page, `${what}: undo ${i + 1} made`, async () => ((await cal()).done?.seq ?? 0) > n);
               }
+              // After an undo the line ("Undone: …") and what Undo would take back are two different steps (FX5b, WR9).
+              if (undos > 0 && confirms === 1) await fits(phone.page, `${what}: a corner after an undo`, ['[data-ruler]', '[data-instruction]'], { readout: true });
               await within(phone.page, `${what}: the X says Stop`, phone.page.locator('[data-x="stop"]').waitFor());
               await phone.page.locator('[data-x="stop"]').click();
               await until(phone.page, `${what}: stopped`, async () => !(await cal()).lighting);

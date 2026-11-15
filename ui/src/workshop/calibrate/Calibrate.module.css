@@ -568,7 +568,10 @@
   border-radius: var(--radius-14);
 }
 
-.done > :not(.doneText) {
+.done > :not(.doneText),
+.done button {
+  /* The Undo's own box (its kit wrapper is display: contents, so the button is the row's flex item): it never shrinks,
+     and "Undo" is always whole beside the line, which gives way instead (FX5b, WR9). */
   flex: none;
   white-space: nowrap; /* "Undo" never breaks beside a long line */
   max-width: 100%;
