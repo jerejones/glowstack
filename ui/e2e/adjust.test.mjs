@@ -407,3 +407,58 @@ describe('one adjustment is one visit (K2e, decision 36)', () => {
     });
   }
 });
+
+// FX1c, PT1 (the council's one blocks): the Dimmers screen says a look is showing on a zone only where it shows on a
+// light that can light. Its own server, whose fake controllers answer, so a zone with working strips can rightly say
+// "showing". A look on the whole house; at 390 px each zone's line is read against what the site says of the zone's
+// strips: a zone none of whose strips can light never says "showing" and says why in the key's words, which its own
+// place screen says too; a zone with working strips says the look is showing. The zones are worked out from the site,
+// never named here. Holds: a whole-house look, every zone either all unable or with working strips that answer. Does
+// not hold: a zone some of whose strips cannot light (the table in dimmers.test.ts holds it).
+describe('Dimmers: a zone none of whose lights can light never says a look is showing there (FX1c, PT1)', () => {
+  const pw = playwright();
+  const skip = pw ? false : 'PLAYWRIGHT is not set';
+  let gs;
+  let browser;
+  before(async () => {
+    if (skip) return;
+    gs = await startGlowstack(undefined, { fakes: true });
+    browser = await chrome(pw);
+  });
+  after(async () => {
+    await browser?.close();
+    await gs?.stop();
+  });
+
+  test('each zone\'s line against its strips, a look on the whole house, at 390 px', { skip }, async () => {
+    const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
+    const site = await get('/api/ui/v1/site');
+    const everything = site.places.find((p) => p.everything);
+    const made = await within(null, 'a look on the whole house', fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: everything.id, params: { color: '#f0a040' } }) }).then((r) => r.json()));
+    const { name: _phone, ...phone } = VIEWPORTS.find((v) => v.name === 'phone');
+    const ctx = await browser.newContext(phone);
+    try {
+      const unable = site.zones.filter((z) => (z.strips ?? []).length > 0 && z.strips.every((i) => site.strips[i].condition !== 'working'));
+      const able = site.zones.filter((z) => (z.strips ?? []).some((i) => site.strips[i].condition === 'working'));
+      assert.ok(unable.length > 0 && able.length > 0, `the site has a zone none of whose strips can light (${unable.length}) and one with working strips (${able.length})`);
+      const page = await ctx.newPage();
+      await goto(page, `${gs.url}/v2/dimmers`);
+      const line = (z) => page.locator(`li[data-zone="${z.id}"]`);
+      await within(page, 'the Dimmers rows', line(able[0]).waitFor());
+      // Each zone's line once the house topic has measured the look (a zone with working strips says it shows there).
+      await within(page, 'a zone with working strips says the look shows there', page.waitForFunction((id) => /showing/.test(document.querySelector(`li[data-zone="${id}"]`)?.innerText ?? ''), able[0].id, { timeout: 0 }));
+      for (const z of unable) {
+        const said = await line(z).innerText();
+        assert.doesNotMatch(said, /showing/i, `${z.id}: none of its strips can light, so no look shows there: "${said}"`);
+        assert.match(said, /Not wired yet|Needs repair|To be replaced|Can't light yet/, `${z.id}: says why, in the key's words: "${said}"`);
+      }
+      for (const z of able) assert.match(await line(z).innerText(), /showing/, `${z.id}: working strips, the look shows there`);
+      // The first such zone's own place screen says the same of it.
+      await goto(page, `${gs.url}/v2/place/${encodeURIComponent(unable[0].place)}`);
+      await within(page, "that zone's place screen says why it is dark", page.getByText(/Not wired yet|Needs repair|To be replaced|Can't light yet/).first().waitFor());
+    } finally {
+      await ctx.close();
+      await fetch(gs.url + `/api/v1/layers/${made.id}`, { method: 'DELETE' });
+    }
+  });
+});
