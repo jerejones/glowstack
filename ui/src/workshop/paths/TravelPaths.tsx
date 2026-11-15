@@ -99,7 +99,7 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
   const house = useTopic('house');
   const library = useTopic('looks');
   const mine = useTopic('mine');
-  if (!site) return <Shape kind="workshop" />;
+  if (!site) return <Shape kind="workshop" site />;
   const paths = listed(site);
   const chosen = chosenOf(paths, query.path);
   const path = chosen && 'travel' in chosen ? chosen.travel : null;

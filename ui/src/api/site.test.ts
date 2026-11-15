@@ -8,7 +8,7 @@
 // again). What house.test.mjs's walk saw as a late answer drawn on the
 // wrong generation, the rule here; the walk keeps one reload and one
 // restart for the picture's wiring.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from './types.gen.ts';
 
@@ -24,7 +24,7 @@ const asked: { url: string; answer: (status: number, body?: unknown) => void }[]
     });
   });
 
-const { GenChanged, loadGeometry, loadSite } = await import('./site.ts');
+const { GenChanged, loadGeometry, loadSite, forgetSite, onSiteStatus, retrySite, siteStatus, SITE_BOUND_MS } = await import('./site.ts');
 
 /** refused waits for p to fail, and checks how: an error class, or words in its message. */
 async function refused(p: Promise<unknown>, how: (new (...a: never[]) => Error) | RegExp, msg = '') {
@@ -121,4 +121,96 @@ test('the light table: a failure other than a reload is the caller\'s, and forgo
   void loadGeometry(site(6, 'v2'));
   assert.equal(asked.length, m + 1, 'v2 was dropped when v3 came: asked again');
   last().answer(200, 'v2 again');
+});
+
+test("every screen's status (HS review 1, M1, M2): failed; Try again once, not again while it is on its way; the bound; and a replaced request's late answer never taken", async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  forgetSite();
+  const phases: string[] = [];
+  const off = onSiteStatus(() => phases.push(siteStatus().phase));
+  const a = loadSite(70, 'B70');
+  assert.equal(siteStatus().phase, 'loading');
+  last().answer(500);
+  await refused(a, /500/, 'a failure');
+  assert.equal(siteStatus().phase, 'failed');
+  assert.match(siteStatus().failed ?? '', /500/);
+  const n = asked.length;
+  retrySite();
+  assert.equal(asked.length, n + 1, 'Try again asks again');
+  assert.equal(last().url, 'site?gen=70', 'for what was asked for');
+  assert.deepEqual([siteStatus().phase, siteStatus().retrying], ['loading', true]);
+  retrySite();
+  assert.equal(asked.length, n + 1, 'a Try again on its way is not asked again');
+  mock.timers.tick(SITE_BOUND_MS);
+  assert.deepEqual([siteStatus().phase, siteStatus().retrying], ['slow', false], 'its bound reached: slow, and Try again can be pressed');
+  const replaced = asked[n]!;
+  retrySite();
+  assert.equal(asked.length, n + 2);
+  last().answer(200, site(70, 'newer'));
+  await tick();
+  assert.deepEqual([siteStatus().phase, siteStatus().site?.geometry_version], ['ready', 'newer']);
+  replaced.answer(200, site(70, 'replaced'));
+  await tick();
+  assert.equal(siteStatus().site?.geometry_version, 'newer', "the replaced request's late answer is not taken");
+  mock.timers.tick(SITE_BOUND_MS);
+  assert.equal(siteStatus().phase, 'ready', 'an answered request is never slow');
+  assert.deepEqual(phases, ['loading', 'failed', 'loading', 'slow', 'loading', 'ready']);
+  off();
+  mock.timers.reset();
+});
+
+test('a slow request still answered is taken: the bound offers Try again, and ends nothing', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  forgetSite();
+  const a = loadSite(71, 'B71');
+  mock.timers.tick(SITE_BOUND_MS);
+  assert.equal(siteStatus().phase, 'slow');
+  last().answer(200, site(71, 'late'));
+  await a;
+  assert.deepEqual([siteStatus().phase, siteStatus().site?.geometry_version], ['ready', 'late']);
+  mock.timers.reset();
+});
+
+test('a 409 keeps the bound (HS review 2, R2-M1): a first load and a Try again each answered 409, the newer generation never told: slow at the bound, Try again accepted again', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  forgetSite();
+  const a = loadSite(80, 'B80');
+  last().answer(409);
+  await refused(a, GenChanged, 'the first load: a 409');
+  assert.equal(siteStatus().phase, 'loading', 'a 409 is no failure: waiting for the newer generation');
+  mock.timers.tick(SITE_BOUND_MS);
+  assert.deepEqual([siteStatus().phase, siteStatus().retrying], ['slow', false], 'the newer generation never told: slow at the bound');
+  const n = asked.length;
+  retrySite();
+  assert.equal(asked.length, n + 1, 'Try again is accepted');
+  assert.deepEqual([siteStatus().phase, siteStatus().retrying], ['loading', true]);
+  const b = last();
+  b.answer(409);
+  await tick();
+  retrySite();
+  assert.equal(asked.length, n + 1, 'its 409 leaves it trying: a second press asks nothing before the bound');
+  assert.deepEqual([siteStatus().phase, siteStatus().retrying], ['loading', true]);
+  mock.timers.tick(SITE_BOUND_MS);
+  assert.deepEqual([siteStatus().phase, siteStatus().retrying], ['slow', false], "the retry's 409: slow at its bound, never trying for ever");
+  retrySite();
+  assert.equal(asked.length, n + 2, 'Try again accepted again');
+  // The newer generation told at last: its request answers, and the screens have it.
+  loadSite(81, 'B80');
+  last().answer(200, site(81, 'g81'));
+  await tick();
+  assert.deepEqual([siteStatus().phase, siteStatus().site?.gen], ['ready', 81]);
+  asked.at(-2)!.answer(409);
+  await tick();
+  mock.timers.tick(SITE_BOUND_MS);
+  assert.equal(siteStatus().phase, 'ready', "a replaced request's 409 and its bound change nothing");
+  mock.timers.reset();
+});
+
+test('a body that is not a site document is a failure, never ready without one (HS review 2, R2-N2)', async () => {
+  forgetSite();
+  const a = loadSite(90, 'B90');
+  last().answer(200, null);
+  await refused(a, /not a site document/, 'a 200 with null');
+  assert.equal(siteStatus().phase, 'failed');
+  assert.match(siteStatus().failed ?? '', /not a site document/);
 });
