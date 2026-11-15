@@ -96,12 +96,11 @@ export function cardForm(l: { showing: string; not_showing: { step: string; caus
   return { kind: 'amber', text: ns.text };
 }
 
-/** The words of houseDark's line, by the strips' one condition (the key's), or mixed. */
-const UNABLE: Record<'not_wired' | 'repair' | 'replace' | 'mixed', (n: number) => string> = {
-  not_wired: (n) => `${count(n)} ${n === 1 ? "strip isn't" : "strips aren't"} wired yet`,
-  repair: (n) => `${count(n)} ${n === 1 ? 'strip needs' : 'strips need'} repair`,
-  replace: (n) => `${count(n)} ${n === 1 ? 'strip is' : 'strips are'} to be replaced`,
-  mixed: (n) => `${count(n)} ${n === 1 ? "strip can't light" : "strips can't light"} yet`,
+/** The words of houseDark's line for one condition (the key's): the first group whole, the others after "and". */
+const UNABLE: Record<'not_wired' | 'repair' | 'replace', { first: (n: number) => string; then: (n: number) => string }> = {
+  not_wired: { first: (n) => `${count(n)} ${n === 1 ? "strip isn't wired yet" : "strips aren't wired yet"}`, then: (n) => `${count(n)} ${n === 1 ? "isn't wired yet" : "aren't wired yet"}` },
+  repair: { first: (n) => `${count(n)} ${n === 1 ? 'strip needs repair' : 'strips need repair'}`, then: (n) => `${count(n)} ${n === 1 ? 'needs repair' : 'need repair'}` },
+  replace: { first: (n) => `${count(n)} ${n === 1 ? 'strip is to be replaced' : 'strips are to be replaced'}`, then: (n) => `${count(n)} ${n === 1 ? 'is to be replaced' : 'are to be replaced'}` },
 };
 
 /**
@@ -123,10 +122,11 @@ export function houseDark(
   const under = (strips ?? []).filter((st) => spans.some(([lo, hi]) => lo <= st.last && hi >= st.first));
   const unable = under.filter((st) => st.condition !== 'working');
   if (unable.length) {
-    const first = unable[0]!.condition as 'not_wired' | 'repair' | 'replace';
-    const one = unable.every((st) => st.condition === first);
-    const kind = one ? first : 'mixed';
-    return { says: `${UNABLE[kind](unable.length)}, so part of what's on stays dark.`, mark: kind === 'mixed' ? 'not_wired' : kind, to: everything };
+    // By condition, the largest group first, as the light path names its commonest cause first (FX1c, PT14).
+    const groups = (['not_wired', 'repair', 'replace'] as const).map((c) => ({ c, n: unable.filter((st) => st.condition === c).length })).filter((g) => g.n > 0).sort((a, b) => b.n - a.n);
+    const [top, ...rest] = groups;
+    const words = [UNABLE[top!.c].first(top!.n), ...rest.map((g) => UNABLE[g.c].then(g.n))].join(' and ');
+    return { says: `${words}, so part of what's on stays dark.`, mark: top!.c, to: everything };
   }
   const silent = new Set((answers ?? []).filter((a) => a.answers === false).map((a) => a.id));
   const quiet = under.filter((st) => silent.has(st.id));

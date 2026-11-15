@@ -77,7 +77,7 @@ function Step({ step, at, first, body }: { step: WhyStep; at: number; first: num
     });
   };
   return (
-    <li className={cx(styles.step, fault && styles.blocking, blocking && !fault && styles.chosen, lit && styles.lit, at === first && styles.break)} data-step={step.step} data-status={step.status} data-fault={fault || undefined}>
+    <li className={cx(styles.step, fault && styles.blocking, blocking && !fault && styles.chosen, lit && styles.lit, at === first && styles.break)} data-step={step.step} data-status={step.status} data-fault={fault || undefined} data-break={at === first || undefined}>
       <span className={cx(styles.node)} aria-hidden="true">
         <Icon name={ICONS[step.step]} size={22} />
       </span>

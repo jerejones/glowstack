@@ -461,4 +461,45 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
       await fetch(gs.url + `/api/v1/layers/${made.id}`, { method: 'DELETE' });
     }
   });
+
+  // FX1c, section 2 (job E9): asking why a place none of whose strips can light is dark. A look on the whole house; at
+  // 390 px the light path of such a zone's place: its heading never says "not known", its opening sentence names the
+  // strips that cannot light as the reason, and its stopping step is reached by the sentence's one tap ("See where it
+  // stops") and is then inside the window. Then Tonight's line under the house and the light path it leads to name the
+  // same cause. Holds: a zone all of whose strips are not working. Does not hold: a place partly unable (the Go and
+  // whyHeading tables hold it).
+  test('why a place that cannot light is dark: said first, its stopping step one tap away; Tonight and its path agree', { skip }, async () => {
+    const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
+    const site = await get('/api/ui/v1/site');
+    const everything = site.places.find((p) => p.everything);
+    const made = await within(null, 'a look on the whole house', fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: everything.id, params: { color: '#f0a040' } }) }).then((r) => r.json()));
+    const { name: _phone, ...phone } = VIEWPORTS.find((v) => v.name === 'phone');
+    const ctx = await browser.newContext(phone);
+    try {
+      const zone = site.zones.find((z) => (z.strips ?? []).length > 0 && z.strips.every((i) => site.strips[i].condition !== 'working'));
+      const page = await ctx.newPage();
+      await goto(page, `${gs.url}/v2/why/place/${encodeURIComponent(zone.place)}`);
+      const says = page.locator('[data-claim]');
+      await within(page, 'the light path, measured', page.waitForFunction(() => { const c = document.querySelector('[data-claim]'); return c && c.getAttribute('data-claim') !== 'checking'; }, null, { timeout: 0 }));
+      const heading = await page.locator('main h1, main h2').first().innerText();
+      assert.doesNotMatch(heading, /not known/, `the heading: ${heading}`);
+      assert.match(await says.innerText(), /stays? dark|aren't wired yet|aren't connected yet/, 'the opening sentence names the strips that cannot light');
+      await within(page, 'the way to the stopping step', page.getByRole('button', { name: /^See where it stops/ }).click());
+      await within(page, 'the stopping step in view', page.waitForFunction(() => { const b = document.querySelector('[data-break]')?.getBoundingClientRect(); return !!b && b.top >= 0 && b.bottom <= innerHeight; }, null, { timeout: 0 }));
+      // Tonight's line and the path it leads to.
+      await goto(page, `${gs.url}/v2/`);
+      const line = page.locator('[data-part-dark]');
+      await within(page, "Tonight's line under the house", line.waitFor());
+      const tonight = await line.innerText();
+      await within(page, 'its light path', line.click());
+      await within(page, 'that path, measured', page.waitForFunction(() => { const c = document.querySelector('[data-claim]'); return c && c.getAttribute('data-claim') !== 'checking'; }, null, { timeout: 0 }));
+      const opening = await page.locator('[data-claim]').innerText();
+      // The first cause Tonight names (its largest group) is the one the path's opening sentence names.
+      const cause = /^[\d,]+ strips? (aren't wired yet|isn't wired yet|needs? repair|(are|is) to be replaced)/.exec(tonight)?.[1];
+      assert.ok(cause && opening.includes(cause.replace(/^isn't/, "aren't").replace(/^needs/, 'need')), `Tonight ("${tonight}") and its path ("${opening}") give the same cause first`);
+    } finally {
+      await ctx.close();
+      await fetch(gs.url + `/api/v1/layers/${made.id}`, { method: 'DELETE' });
+    }
+  });
 });
