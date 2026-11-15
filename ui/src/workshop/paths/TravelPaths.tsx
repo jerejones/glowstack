@@ -61,7 +61,7 @@ import { changedOnAnother, checkName, chosenOf, deleteQuestion, listed, moves, n
 import { usePathSender } from './usePathSender.ts';
 import { PageHeader } from '../PageHeader.tsx';
 import { goneWords, pathMoves } from './moves.ts';
-import { deleted, deletedWords, goneSays } from './deleted.ts';
+import { afterDelete, deleted, deletedWords, goneSays } from './deleted.ts';
 import type { Values } from '../../api/sender.ts';
 import type { Phase } from '../../kit/setting.ts';
 import styles from './TravelPaths.module.css';
@@ -110,8 +110,6 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
     deleted.saw((site.travels ?? []).map((t) => t.id));
     const was = deleted.last();
     if (!was) return;
-    // Until the delete shows in the list, it is not settled.
-    if (was.after === null && list.split('\n').some((row) => row.split(' ')[0] === was.id)) return;
     // An Undo of the delete brings the path back under its address: the page is the path's again.
     if (deleted.settle(list) === 'back' && query.path === (was.to ?? undefined)) navigate(`workshop/travel?path=${encodeURIComponent(was.id)}`);
   }, [list, noted]); // the list and the noted delete are what it reads; site and the address are read as they stand
@@ -131,6 +129,8 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
         <PageHeader title={title} says="The saved ways a pattern travels across the house, and the looks that use each." />
         {paths.length === 0 && !gone && lost.length === 0 ? (
           <div className={styles.empty}>
+            {/* The only path deleted here: the empty list, with what was deleted and where Undo is above it (review 1, M1). */}
+            {noted && <p className={cx(text.b, styles.deletedHere)} role="status" data-deleted-here>{deletedWords(noted.name)}</p>}
             <p className={cx(text.b)}>No saved paths yet. A path is a way a pattern travels across the house: along the roofline, out from a point, around it.</p>
             <Button tone="gray" onPress={() => navigate('')}>Open the studio</Button>
           </div>
@@ -223,7 +223,7 @@ function Gone({ site, draft }: { site: Site; draft: PathDraft | undefined }) {
   // Which of the three is true, from what this screen did and saw (WR6): deleted here, elsewhere, or never saved here.
   useSyncExternalStore(deleted.subscribe, deleted.last);
   const why = deleted.why(open.id);
-  const says = goneSays(why, draft?.name ?? deleted.name(open.id), !!draft || m.out > 0 || !!m.lost);
+  const says = goneSays(why, draft?.name ?? deleted.name(open.id), !!draft || m.out > 0 || !!m.lost, deleted.sent(open.id));
   return (
     <section className={styles.panel} aria-label="The path" data-gone={why}>
       <div className={styles.panelHead}>
@@ -476,10 +476,10 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
   const other = changedOnAnother(draft, t);
   const held = saveTravelHeld({ pending: false }, idle, lockedFor());
   const end = (name: string, sent: { outcome: Promise<Outcome> }) => {
-    // A delete moves the page to the path beside it in the list, chosen now, before the list changes (WR6).
-    const list = listed(site);
-    const at = list.findIndex((x) => x.id === t.id);
-    const next = name === 'delete' ? (list[at + 1] ?? list[at - 1] ?? null) : null;
+    // A delete moves the page to the path beside it in the list, chosen now, before the list changes (WR6); with none,
+    // to the empty list. It is this screen's from the press, whatever comes first: its answer or the list without it.
+    const after = afterDelete(listed(site).map((x) => x.id), t.id);
+    if (name === 'delete') deleted.press(t.id, t.name);
     setBusy(name);
     void ending(sent.outcome).then((out) => {
       setBusy(null);
@@ -489,9 +489,9 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
         setAsking(null);
         setNewName(null);
       }
-      if (!why && name === 'delete') {
-        deleted.note(t.id, t.name, next?.id ?? null);
-        if (next) navigate(`workshop/travel?path=${encodeURIComponent(next.id)}`);
+      if (name === 'delete') {
+        deleted.answer(t.id, !why, after.to);
+        if (!why) navigate(after.address);
       }
     });
   };

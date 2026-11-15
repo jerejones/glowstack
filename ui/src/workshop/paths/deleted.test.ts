@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deleted, deletedWords, goneSays, goneWhy, UNDO_WHERE } from './deleted.ts';
+import { afterDelete, deleted, deletedWords, goneSays, goneWhy, UNDO_WAITS, UNDO_WHERE } from './deleted.ts';
 
 // FX5a, WR6: which sentence the panel of a path that is not saved shows is decided once, from what this screen did.
 test('FX5a, WR6: deleted here, deleted elsewhere, never saved, and deleted here with a move not saved, each in its own words', () => {
@@ -21,19 +21,44 @@ test('FX5a, WR6: deleted here, deleted elsewhere, never saved, and deleted here 
   assert.equal(deletedWords('Spare sweep'), 'Spare sweep deleted. Undo, at the top of the page, brings it back.');
 });
 
-test('FX5a, WR6: the store keeps what this screen deleted and saw; the line ends at the next change, or the path comes back', () => {
+// FX5a review 1, M1: the store over the orders a delete's answer, a refusal and the list's publication can come in.
+test('FX5a review 1, M1: a delete is this screen\'s from its press, whatever comes first; a path seen saved again has no provenance', () => {
+  const both = 'a 1\nb 1';
+  const onlyB = 'b 1';
+  type Step = ['press'] | ['answer', boolean] | ['list', string];
+  for (const [name, steps, want] of [
+    ['answer first, then the list', [['list', both], ['press'], ['answer', true], ['list', onlyB]], { why: 'here', last: true }],
+    ['the list first, then the answer', [['list', both], ['press'], ['list', onlyB]], { why: 'here', last: false, sent: true }],
+    ['the list first, answered after', [['list', both], ['press'], ['list', onlyB], ['answer', true]], { why: 'here', last: true }],
+    ['refused', [['list', both], ['press'], ['answer', false]], { why: 'elsewhere', last: false }],
+    ['refused after the list showed it gone (another screen deleted it)', [['list', both], ['press'], ['list', onlyB], ['answer', false]], { why: 'elsewhere', last: false }],
+    ['an unrelated change between, then restored, then deleted elsewhere', [['list', both], ['press'], ['answer', true], ['list', onlyB], ['list', 'b 2'], ['list', 'a 2\nb 2'], ['list', 'b 2']], { why: 'elsewhere', last: false }],
+    ['restored by an Undo while the line stands', [['list', both], ['press'], ['answer', true], ['list', onlyB], ['list', 'a 2\nb 1']], { why: 'elsewhere', last: false }],
+    ['never seen saved here', [['list', onlyB]], { why: 'never', last: false }],
+  ] as [string, Step[], { why: string; last: boolean; sent?: boolean }][]) {
+    deleted.reset();
+    for (const st of steps) {
+      if (st[0] === 'press') deleted.press('a', 'Path A');
+      else if (st[0] === 'answer') deleted.answer('a', st[1], 'b');
+      else {
+        // As the page reads a published list: what it sees saved, then whether the line stands.
+        const list = st[1];
+        deleted.saw(list.split('\n').map((r) => r.split(' ')[0]!));
+        deleted.settle(list);
+      }
+    }
+    assert.equal(deleted.why('a'), want.why, `${name}: why`);
+    assert.equal(deleted.last() !== null, want.last, `${name}: the line above the panel`);
+    assert.equal(deleted.sent('a'), !!want.sent, `${name}: still unanswered`);
+  }
+  // While a delete made here is unanswered, the panel says this screen deleted it, and that Undo comes with the answer.
+  assert.deepEqual(goneSays('here', 'Path A', false, true), { title: 'Path A', line: 'You deleted Path A on this screen.', undo: UNDO_WAITS });
   deleted.reset();
-  deleted.saw(['a', 'b']);
-  assert.deepEqual([deleted.why('a'), deleted.why('z')], ['elsewhere', 'never']);
-  deleted.note('a', 'Path A', 'b');
-  assert.equal(deleted.why('a'), 'here');
-  assert.equal(deleted.settle('b 1'), 'kept', 'the list once the delete shows');
-  assert.equal(deleted.settle('b 1'), 'kept', 'the same list: the line stays');
-  assert.equal(deleted.settle('a 1\nb 1'), 'back', 'an Undo brings it back');
-  assert.equal(deleted.last(), null);
-  assert.equal(deleted.why('a'), 'elsewhere', 'back: no longer this screen\'s delete');
-  deleted.note('b', 'Path B', null);
-  deleted.settle('');
-  assert.equal(deleted.settle('c 1'), 'ended', 'another change: the line ends');
-  deleted.reset();
+});
+
+// FX5a review 1, M1: where the page goes after a delete made here: never the deleted address.
+test('FX5a review 1, M1: after a delete, the next path, else the one before, else the empty list', () => {
+  assert.deepEqual(afterDelete(['a', 'b', 'c'], 'b'), { to: 'c', address: 'workshop/travel?path=c' });
+  assert.deepEqual(afterDelete(['a', 'b', 'c'], 'c'), { to: 'b', address: 'workshop/travel?path=b' });
+  assert.deepEqual(afterDelete(['a'], 'a'), { to: null, address: 'workshop/travel' }, 'the only path: the empty list');
 });
