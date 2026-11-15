@@ -319,6 +319,16 @@
   margin-top: calc(-1 * var(--space-4));
 }
 
+.whereLine {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.whereHead {
+  color: var(--t2);
+}
+
 .helpLabel {
   position: absolute;
   width: 1px;

@@ -29,6 +29,7 @@ import { MarkSwitch } from './MarkSwitch.tsx';
 import { LightsOut } from './calibrate/LightsOut.tsx';
 import { StateKey, StateMark } from './Marks.tsx';
 import { useHealth } from './useHealth.ts';
+import { WhereSet } from './WhereSet.tsx';
 import styles from './Health.module.css';
 import text from '../styles/type.module.css';
 import read from './Read.module.css';
@@ -95,6 +96,12 @@ export function Lines({ lines, stripLinks, moreTo }: { lines: readonly Line[]; s
               </div>
             ))}
           </dd>
+        </div>
+      ) : l.where ? (
+        // Where a setting is made, under the steps (FX6a, WT7): quieter, headed, with the files' names.
+        <div key={l.label} className={cx(styles.line, styles.whereLine)} data-where>
+          <dt className={cx(text.cap, styles.whereHead)}>{l.label}</dt>
+          <dd className={cx(text.m, styles.help)}>{l.value}</dd>
         </div>
       ) : l.help ? (
         // Help text (WS25): under the line it explains, ordinary weight, left-aligned; its label is for assistive technology.
@@ -188,6 +195,7 @@ export function DetailList({ d, site, row }: { d: Detail; site: Site | null; row
               <p className={cx(text.b, styles.lastText)}>{d.last.text}</p>
             )}
             {d.last.help && <p className={cx(text.m, read.read, styles.help, styles.lastHelp)} data-help>{d.last.help}</p>}
+            {d.last.where && <WhereSet className={styles.lastHelp}>{d.last.where}</WhereSet>}
           </li>
         )}
       </ul>

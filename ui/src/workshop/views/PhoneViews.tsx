@@ -32,6 +32,7 @@ import { Icon } from '../../kit/Icon.tsx';
 import { moreOf, startFor } from '../../kit/chipRow.ts';
 import { vars } from '../../styles/vars.ts';
 import { FindStrip } from './FindStrip.tsx';
+import { WhereSet } from '../WhereSet.tsx';
 import { Phrases } from '../Phrases.tsx';
 import { notLately, stateLineFor } from '../health.ts';
 import { Badge } from './Badge.tsx';
@@ -344,6 +345,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
       <FindStrip site={site} onChoose={openStripRow} />
       <h2 className={cx(text.cap, styles.label)}>{total}</h2>
       {!wiring && parts?.notes?.map((n) => <p key={n} className={cx(text.m, styles.note)} data-view-note>{n}</p>)}
+      {!wiring && parts?.where && <WhereSet className={styles.note}>{parts.where}</WhereSet>}
       {wiring && controllers.length === 0 && <p className={cx(text.b, styles.none)}>No controllers yet. They are set in the config files.</p>}
       {pathError && <div className={styles.none}><ReadFailed text={pathError} retry={pathRetry} /></div>}
       <ul className={styles.rows} aria-label={`${viewName(view)}: the list`}>{renderRows(rows, 0)}</ul>

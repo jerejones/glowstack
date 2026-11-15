@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from '../api/types.gen.ts';
-import { keyWords, LEAVES, NOT_LATELY, rowWords, STRIP_LIST_PLAIN, stripList, setupLine, slowWords, overWords, SLOW_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
+import { CONDITION_WHERE, POWER_SETTING, POWER_WHERE, WHERE_SET, keyWords, LEAVES, NOT_LATELY, rowWords, STRIP_LIST_PLAIN, stripList, setupLine, slowWords, overWords, SLOW_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
 
 const NOW = Date.parse('2026-11-14T21:41:00Z');
 const at = (minAgo: number) => new Date(NOW - minAgo * 60000).toISOString();
@@ -289,12 +289,27 @@ test('FX5a, WR27: a condition\'s list says what brings a strip out of it; a work
   const h = { ...HEALTH, strips: [{ condition: 'not_wired' as const, strips: [4, 5], lights: 200 }, { condition: 'working' as const, strips: [0], lights: 900 }] };
   const d = detail('strips', h, SITE, NOW);
   const nw = d.rows.find((r) => r.id === 'not_wired')!;
-  assert.deepEqual(nw.lines.map((l) => [l.label, !!l.help]), [['What brings a strip out', true], ['Its strips', false]]);
+  assert.deepEqual(nw.lines.map((l) => [l.label, !!l.help, !!l.where]), [['What brings a strip out', true, false], [WHERE_SET, false, true], ['Its strips', false, false]]);
   assert.equal(nw.lines[0]!.value, LEAVES.not_wired);
+  assert.equal(nw.lines[1]!.value, CONDITION_WHERE);
   // Review 1, M3: what takes a strip out is its condition marked working where it is recorded, and the three lines say
   // it alike; a controller, an output or its corners are named as jobs of their own, never as what takes it out.
-  for (const c of ['not_wired', 'repair', 'replace'] as const) assert.match(LEAVES[c]!, /^A strip leaves this list once it is [a-z]+ and marked working in the scene model, the site’s \.glb that layout\.yaml names, where each strip’s condition is its run’s status\. That file is changed outside the Workshop, and Glowstack reads it again when it is reloaded\./);
-  assert.ok(!/leaves this list once[^.]*(controller|output|Calibrate)/.test(LEAVES.not_wired!), 'a controller, an output or Calibrate never take it out');
+  // FX6a, WT7: the steps come first, in order, in the owner's words, one to a sentence, and name no file; where it is
+  // set is the quieter line under them, and it names the files.
+  const FILE = /\.(?:glb|ya?ml|json)\b|layout|controllers\.|led_ma|scene file|run’s status/;
+  for (const [c, first] of [['not_wired', 'Wire the strip.'], ['repair', 'Mend the strip.'], ['replace', 'Replace the strip.']] as const) {
+    const steps = LEAVES[c]!.split(/(?<=\.) /);
+    assert.equal(steps[0], first, `${c}: what is done to the strip itself, first`);
+    assert.equal(steps[1], 'Then mark it working in the house’s model, which is changed outside Glowstack.', `${c}: where its condition is recorded, and that this is outside Glowstack`);
+    assert.equal(steps[2], 'The list changes when Glowstack reads its setup again: when it is reloaded or restarted.', `${c}: when the list changes`);
+    assert.doesNotMatch(LEAVES[c]!, FILE, `${c}: no file or field named in the steps`);
+  }
+  assert.match(CONDITION_WHERE, /\.glb/);
+  assert.match(CONDITION_WHERE, /layout\.yaml/);
+  assert.doesNotMatch(POWER_SETTING, FILE, 'Power: what is missing and what it would give, with no file');
+  assert.match(POWER_WHERE, /led_ma[\s\S]*controllers\.yaml|controllers\.yaml[\s\S]*led_ma/, 'Power: where it is set names the file and the field');
+  assert.ok(!/leaves this list once|Wire the strip\.[^.]*(controller|output|Calibrate)/.test(LEAVES.not_wired!.split(/(?<=\.) /).slice(0, 3).join(' ')), 'a controller, an output or Calibrate never take it out');
+  assert.match(LEAVES.not_wired!, /Giving it a controller and an output, if it has none, and measuring its corners in Calibrate are jobs of their own\.$/);
   assert.deepEqual(d.rows.find((r) => r.id === 'working')!.lines.map((l) => l.label), ['Its strips']);
 });
 
@@ -308,5 +323,5 @@ test('FX5a review 1, M3: a strip with a controller and an output, still not wire
   const row = detail('strips', h, fed, NOW).rows.find((r) => r.id === 'not_wired')!;
   assert.deepEqual(row.lines.find((l) => l.list)!.list!.flatMap((g) => g.items.map((i) => i.name)), ['Gate arch']);
   assert.equal(row.lines[0]!.value, LEAVES.not_wired);
-  assert.ok(!/leaves this list once[^.]*(controller|output)/.test(String(row.lines[0]!.value)), 'the line does not promise a controller or an output takes it out');
+  assert.ok(!/(controller|output)/.test(String(row.lines[0]!.value).split(/(?<=\.) /).slice(0, 3).join(' ')), 'the steps do not promise a controller or an output takes it out');
 });

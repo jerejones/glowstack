@@ -862,8 +862,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.equal(await times(page), 1, `${what}: said once`);
         const words = await within(page, `${what}: its words`, page.locator('main').innerText());
         assert.doesNotMatch(words, /circled number/, `${what}: no mark that is not drawn`);
-        // The setting that supplies them, named on every screen, Health's Power included (review 1, S1).
-        assert.match(words, /led_ma[\s\S]*controllers\.yaml|controllers\.yaml[\s\S]*led_ma/, `${what}: the setting named`);
+        // The setting that supplies them, named on every screen, Health's Power included (review 1, S1), in the quieter
+        // line headed where it is set, and only there (FX6a, WT7).
+        const where = await within(page, `${what}: where it is set`, page.locator('main [data-where]').innerText());
+        assert.match(where, /^Where this is set\n/i, `${what}: the line is headed`);
+        assert.match(where, /led_ma[\s\S]*controllers\.yaml|controllers\.yaml[\s\S]*led_ma/, `${what}: the setting named there`);
+        assert.equal(words.split('led_ma').length - 1, 1, `${what}: the field named once`);
         await page.close();
       }
       assert.deepEqual(errors, []);

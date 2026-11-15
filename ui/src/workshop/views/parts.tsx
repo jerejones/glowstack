@@ -22,7 +22,8 @@ import { Button } from '../../kit/Button.tsx';
 import { Icon, type IconName } from '../../kit/Icon.tsx';
 import { HOME_UNIT, homeWhole } from '../../kit/units.ts';
 import { count } from '../../words.ts';
-import { POWER_SETTING, type Health } from '../health.ts';
+import { POWER_SETTING, POWER_WHERE, type Health } from '../health.ts';
+import { WhereSet } from '../WhereSet.tsx';
 import type { CardLead } from './wiring.ts';
 import { stripName } from './wiring.ts';
 import {
@@ -115,6 +116,8 @@ export interface ViewParts {
   total: string;
   /** Words under it on the phone: what the figures are, and what is left out of the total (Power; review 1, M5). */
   notes?: readonly string[];
+  /** Where the setting the notes name is made, said under them (FX6a, WT7). */
+  where?: string;
   rows: PhoneRow[];
   lead: (strip: number) => CardLead;
   /** Whether a side shows nothing the view is about (said at its foot), from the strips it answers for. */
@@ -862,6 +865,7 @@ export function powerParts(input: ViewInput): ViewParts {
         <div className={styles.empty} data-power-none>
           <p className={cx(text.b)}>{POWER_NONE}</p>
           <p className={cx(text.m)}>{POWER_SETTING}</p>
+          <WhereSet>{POWER_WHERE}</WhereSet>
         </div>
       ) : (
         <ul className={styles.powerCards}>
@@ -943,6 +947,7 @@ export function powerParts(input: ViewInput): ViewParts {
     ink, lightInk, key, overlay, panel, rows: phoneRows,
     total: total.now,
     notes: [...(total.then ? [`${total.then}.`] : []), ...(top === null ? [POWER_SETTING] : []), POWER_SAYS],
+    ...(top === null ? { where: POWER_WHERE } : {}),
     lead: () => ({ move: 'Power' }),
     answered: (site.strips ?? []).map((s, k) => (s.condition !== 'not_wired' && known.has(site.controllers?.[s.controller]?.id ?? '') ? k : -1)).filter((k) => k >= 0),
   };
