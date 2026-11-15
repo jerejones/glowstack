@@ -295,13 +295,10 @@ func (c *conn) read(ctx context.Context, cancel context.CancelFunc) {
 			if json.Unmarshal(data, &w) != nil {
 				continue
 			}
-			q := queuedWatch{w: w}
+			q := queuedWatch{w: w, topics: w.Topics}
 			select {
 			case old := <-c.watch: // a newer one replaces it, but what the older let go stays let go (T-corner)
-				q.without = old.without
-				if old.w.Topics != nil {
-					q.without = append(q.without, old.w.Topics)
-				}
+				q.replace(old)
 			default:
 			}
 			c.watch <- q
@@ -437,8 +434,8 @@ func (c *conn) write(ctx context.Context) error {
 		if q := pending; q != nil {
 			pending = nil
 			w := q.w
-			if w.Topics != nil {
-				topics = slices.DeleteFunc(slices.Clone(w.Topics), func(t string) bool { return !slices.Contains(watchable, t) && !slices.Contains(knownTopics, t) })
+			if q.topics != nil { // the newest explicit list, kept across a newer null (T-corner review 1, S1)
+				topics = slices.DeleteFunc(slices.Clone(q.topics), func(t string) bool { return !slices.Contains(watchable, t) && !slices.Contains(knownTopics, t) })
 				switch now := slices.Contains(topics, topicHealth); {
 				case now && !watchesHealth:
 					u.hub.healthWatchers.Add(1)
@@ -455,12 +452,12 @@ func (c *conn) write(ctx context.Context) error {
 					u.hub.scheduleWatchers.Add(-1)
 				}
 				watchesSchedule = slices.Contains(topics, topicSchedule)
-				for t := range st.topics {
-					if !slices.Contains(topics, t) || q.letGo(t) {
-						// Sent whole again if watched again: also a topic a replaced watch let go,
-						// which the page forgot when it sent that watch (T-corner).
-						delete(st.topics, t)
-					}
+			}
+			for t := range st.topics {
+				if !slices.Contains(topics, t) || q.letGo[t] {
+					// Sent whole again if watched again: also a topic a replaced watch let go, which the
+					// page forgot when it sent that watch, whatever the newest says (T-corner; review 1, S1).
+					delete(st.topics, t)
 				}
 			}
 			c.subscribe(&sub, w.Frames)
@@ -567,25 +564,39 @@ func (c *conn) write(ctx context.Context) error {
 	}
 }
 
-// queuedWatch is a watch waiting for the writer, and the topic lists of
-// the watches it replaced before the writer took them (T-corner). The page
-// forgets a Workshop topic when it sends a watch without it (store.drop),
-// so a topic missing from any of them is sent whole again, even when the
-// newest watch names it again: a route change that lets a topic go and
-// asks for it again sends the two together.
+// queuedWatch is a watch waiting for the writer, with what the watches it
+// replaced before the writer took them said (T-corner). The page forgets a
+// Workshop topic when it sends a watch without it (store.drop), so a topic
+// one of them left out is sent whole again even when the newest names it
+// again: a route change that lets a topic go and asks for it again sends
+// the two together. What is kept is bounded by the topics there are
+// (review 1, S2): the newest explicit list (topics: a newer null keeps the
+// one before it, as a null means "keep them"; review 1, S1), and the known
+// topics left out at least once (letGo), never the lists themselves.
 type queuedWatch struct {
-	w       WatchMessage
-	without [][]string
+	w      WatchMessage
+	topics []string
+	letGo  map[string]bool
 }
 
-// letGo reports whether a replaced watch left topic t out.
-func (q *queuedWatch) letGo(t string) bool {
-	for _, ts := range q.without {
-		if !slices.Contains(ts, t) {
-			return true
+// replace takes over what an older queued watch, replaced before the
+// writer took it, said: the topics its list left out are let go, and its
+// list stands while the newest is null.
+func (q *queuedWatch) replace(old queuedWatch) {
+	q.letGo = old.letGo
+	if old.topics != nil {
+		for _, t := range slices.Concat(knownTopics, watchable) { // every topic a socket can be sent
+			if !slices.Contains(old.topics, t) {
+				if q.letGo == nil {
+					q.letGo = map[string]bool{}
+				}
+				q.letGo[t] = true
+			}
 		}
 	}
-	return false
+	if q.topics == nil {
+		q.topics = old.topics
+	}
 }
 
 // dueTimer is a timer on timers that closes wake at the moment due, on
