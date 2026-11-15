@@ -5918,7 +5918,10 @@ sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
   restart of Glowstack (the site generation and the state version count
   afresh in the new process, so a draft's position for its own write is
   dropped and its next list is read from its own version), and retired
-  when the form leaves. A retired book takes no answer, so a save still on
+  when the form leaves. Its setup opens what its cleanup retires (a layout
+  effect, before the form's own effects), so a development build's replayed
+  mount under `StrictMode` finds the book live with its drafts
+  (`useDraftBook.test.ts` mounts it so; FX5c review 5). A retired book takes no answer, so a save still on
   the way never closes, moves or lands a form opened since; while the book
   lives, a completion acts on the page only for the draft the form shows
   (`show`, `showing`). All five forms (a timed look, the location, a

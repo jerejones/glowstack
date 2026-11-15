@@ -5,7 +5,7 @@
 // A draft's save followed (FX5c review 3): what is known of it (api/known.ts) as the draft unit's events (draft.ts),
 // on the draft that sent it. The one place a form's draft learns of its save; nothing here decides anything.
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { followSave, onRestart } from '../api/client.ts';
 import { store } from '../api/store.ts';
 import type { Sent } from '../api/commands.ts';
@@ -81,12 +81,16 @@ export const stateNow = (): At => store.getSnapshot().v;
  * closed), the book is retired: its drafts end, and a save still on the way is still followed for its outcome, but
  * changes nothing here, and nothing it was to do on the page (close a panel, move to a new thing, a landing) is done.
  * While it lives, such a thing is done only when its form still shows the draft that sent it (showing). A restart of
- * Glowstack reaches every draft in it (draft.ts, restart).
+ * Glowstack reaches every draft in it (draft.ts, restart). The book is opened by the setup that retires it in its
+ * cleanup (useDraftBook; FX5c review 5): React, in a development build under StrictMode, mounts a form, unmounts it
+ * and mounts it again, and that second mount must find the book live, with its drafts.
  */
 export class DraftBook<V, B> {
   private drafts: ReadonlyMap<string, Draft<V, B>> = new Map();
   private readonly told = new Set<() => void>();
   private retired = false;
+  /** The drafts set aside when retired, given back by open (a mount replayed); a real unmount never opens again. */
+  private kept: ReadonlyMap<string, Draft<V, B>> | null = null;
   private shown: string | null = null;
   get(key: string): Draft<V, B> | null {
     return this.drafts.get(key) ?? null;
@@ -147,11 +151,20 @@ export class DraftBook<V, B> {
     }
     if (changed) this.set(m);
   }
+  /** open: the form is mounted (again: a development build's replayed mount gives back the drafts retire set aside). */
+  open(): void {
+    if (!this.retired) return;
+    this.retired = false;
+    const kept = this.kept ?? new Map();
+    this.kept = null;
+    this.set(kept);
+  }
   /** retire: the form left. Its drafts end; nothing is taken or done from here (a save still on the way included). */
   retire(): void {
     if (this.retired) return;
     this.retired = true;
     this.shown = null;
+    this.kept = this.drafts;
     this.set(new Map());
   }
   get live(): boolean {
@@ -170,10 +183,13 @@ export class DraftBook<V, B> {
 /**
  * useDraftBook is a form's book for its life (review 4, M1): made with the form, retired when it leaves (its page
  * left, its panel closed), told of every restart of Glowstack (review 4, M2). The one place a form's drafts are kept.
+ * Its setup opens what its cleanup retires (review 5: a development build replays a mount), and it is a layout effect,
+ * called before the form's own effects, so a form's first draft put in a layout effect finds the book open.
  */
 export function useDraftBook<V, B>(): DraftBook<V, B> {
   const [book] = useState(() => new DraftBook<V, B>());
-  useEffect(() => {
+  useLayoutEffect(() => {
+    book.open();
     const off = onRestart(() => book.restart());
     return () => {
       off();
