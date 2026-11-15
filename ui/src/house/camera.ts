@@ -96,6 +96,100 @@ export function framePose(cam: SiteCamera | null, box: Box, aspect: number): Pos
 }
 
 /**
+ * A screen's own view of the house (HS2): the picture starts there, is not moved until a person moves it, and Reset
+ * view returns to it. A box of the site (meters, Z up) is framed; 'lights' frames the lights themselves, their extent
+ * as the camera sees it, centered (the site's box takes in the yard, so the house filled about half its picture).
+ */
+export type Home = Box | 'lights';
+
+/** homeAlong is the way from the target to the eye that a home is seen from: the site's camera's, else the default. */
+export function homeAlong(cam: SiteCamera | null): Vec {
+  const from = vec(cam?.from);
+  const to = vec(cam?.to);
+  const along = vec(cam?.direction) ?? (from && to ? sub(from, to) : null);
+  return norm(along && along.some((x) => x !== 0) ? along : DEFAULT_DIRECTION);
+}
+
+/** turned is the same way seen from the other side of the house: half round about the vertical (as behind turns it). */
+export function turned(along: Vec): Vec {
+  return [-along[0], -along[1], along[2]];
+}
+
+/** corners lists a box's eight corners. */
+export function corners(b: Box): Vec[] {
+  return Array.from({ length: 8 }, (_, i): Vec => [b[i & 1 ? 3 : 0], b[i & 2 ? 4 : 1], b[i & 4 ? 5 : 2]]);
+}
+
+/**
+ * fitPoints is a pose looking at points along along (from the target to the eye), standing back so every point is on
+ * the screen with FILL of it used, as fitDistance does for a box's corners, and with their extent centered on the
+ * screen: the target moves across the view until the extent's middle is the screen's (eight passes settle it), and
+ * the eye stands back once more for where it ended.
+ */
+export function fitPoints(points: readonly Vec[], along: Vec, fov: number, aspect: number): Pose {
+  const back = norm(along);
+  const f: Vec = [-back[0], -back[1], -back[2]];
+  const worldUp: Vec = Math.abs(f[2]) > 0.999 ? [0, 1, 0] : [0, 0, 1];
+  const r = norm(cross(f, worldUp));
+  const u = cross(r, f);
+  const ty = Math.tan(((fov * Math.PI) / 180) / 2) * FILL;
+  const tx = ty * aspect;
+  let lo: Vec = [Infinity, Infinity, Infinity];
+  let hi: Vec = [-Infinity, -Infinity, -Infinity];
+  for (const p of points) {
+    lo = [Math.min(lo[0], p[0]), Math.min(lo[1], p[1]), Math.min(lo[2], p[2])];
+    hi = [Math.max(hi[0], p[0]), Math.max(hi[1], p[1]), Math.max(hi[2], p[2])];
+  }
+  if (!points.length) return { from: [back[0] * 10, back[1] * 10, back[2] * 10], to: [0, 0, 0], fov };
+  let to: Vec = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+  const stand = () => {
+    let d = 0;
+    for (const c of points) {
+      const p = sub(c, to);
+      const z = dot(p, f);
+      d = Math.max(d, Math.abs(dot(p, r)) / tx - z, Math.abs(dot(p, u)) / ty - z);
+    }
+    return Math.max(d, 0.5);
+  };
+  let d = 0.5;
+  for (let pass = 0; pass < 8; pass++) {
+    d = stand();
+    // Where each point falls on the screen (its offset over its depth), and the depths of the extreme ones: the target
+    // moves across by the extent's middle at the mean depth of the two points that bound it, on each axis.
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    let dx0 = d, dx1 = d, dy0 = d, dy1 = d;
+    for (const c of points) {
+      const p = sub(c, to);
+      const depth = dot(p, f) + d;
+      if (depth <= 0) continue;
+      const x = dot(p, r) / depth, y = dot(p, u) / depth;
+      if (x < x0) [x0, dx0] = [x, depth];
+      if (x > x1) [x1, dx1] = [x, depth];
+      if (y < y0) [y0, dy0] = [y, depth];
+      if (y > y1) [y1, dy1] = [y, depth];
+    }
+    if (!Number.isFinite(x0)) break;
+    const sx = ((x0 + x1) / 2) * ((dx0 + dx1) / 2);
+    const sy = ((y0 + y1) / 2) * ((dy0 + dy1) / 2);
+    to = [to[0] + r[0] * sx + u[0] * sy, to[1] + r[1] * sx + u[1] * sy, to[2] + r[2] * sx + u[2] * sy];
+  }
+  // Standing back again for the target the last pass centered.
+  d = stand();
+  return { from: [to[0] + back[0] * d, to[1] + back[1] * d, to[2] + back[2] * d], to, fov };
+}
+
+/** boxAround is the box around points (lo, hi), or null for none. */
+export function boxAround(points: readonly Vec[]): Box | null {
+  if (!points.length) return null;
+  const b: Box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const p of points) for (let k = 0; k < 3; k++) {
+    b[k] = Math.min(b[k]!, p[k]!);
+    b[k + 3] = Math.max(b[k + 3]!, p[k]!);
+  }
+  return b;
+}
+
+/**
  * planView is the flat plan's view: the box's x and y on the screen (y
  * down, as the drawing is), with FILL of it used. It gives the center and
  * the height of the view in meters.

@@ -34,6 +34,15 @@ export interface HouseDiag {
   /** Where lights are on the canvas, in CSS pixels from its top left. */
   project(points: readonly [number, number, number][]): { x: number; y: number; visible: boolean }[];
   pick(x: number, y: number): { strip: number | null; pixel: number } | null;
+  /**
+   * Gives the picture a home view as a screen's `home` prop would (HS2), through the same effect, for the reads of it:
+   * no screen gives one yet. undefined: the prop's own again.
+   */
+  home(home: [number, number, number, number, number, number] | 'lights' | null | undefined): void;
+  /** Whether a person has moved the view from its start (Reset view shows then). */
+  moved(): boolean;
+  /** Where the placed lights are, meters with Z up: every one, or an even sample of at most `most`. */
+  lights(most?: number): [number, number, number][];
 }
 
 // Every picture of the house mounted now, oldest first: a desk's view draws two (review 1, S4).

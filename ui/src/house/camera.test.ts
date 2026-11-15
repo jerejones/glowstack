@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Box } from './geometry.ts';
-import { center, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, framePose, merge, planView, poseFor, thinning, type Vec } from './camera.ts';
+import { center, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, fitPoints, framePose, homeAlong, merge, planView, poseFor, thinning, turned, type Vec } from './camera.ts';
 
 const box: Box = [-10, -2, 0, 10, 2, 6];
 
@@ -102,4 +102,36 @@ test('framePose frames a box along the site camera\'s direction, or from its fro
   assert.deepEqual(p.to, [1, 1, 1]);
   // No camera: the default direction.
   assert.deepEqual(along(framePose(null, box, 1.5)), unit(DEFAULT_DIRECTION));
+});
+
+test('a home view (HS2) frames its points: every one on screen, fitted to the share it may fill, and their extent centered; from either side', () => {
+  // A long low house off to one side of the yard (a home of 'lights', where the site's box would be the yard).
+  const pts: Vec[] = [];
+  for (let x = 2; x <= 18; x += 0.5) {
+    pts.push([x, 4, 3]);
+    pts.push([x, 4, 0.5]);
+  }
+  pts.push([2, 9, 5], [18, 9, 5]);
+  for (const aspect of [390 / 260, 513 / 114, 0.8]) {
+    for (const along of [homeAlong({ direction: [-0.3, -0.75, 0.55], fov: 35 }), turned(homeAlong(null))]) {
+      const p = fitPoints(pts, along, 35, aspect);
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const c of pts) {
+        const [x, y] = onScreen(c, p.from, p.to, p.fov, aspect);
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+      const what = `aspect ${aspect.toFixed(2)}, along ${along.map((v) => v.toFixed(2))}`;
+      assert.ok(Math.max(-x0, x1, -y0, y1) <= FILL + 0.01, `${what}: every point on screen (${x0.toFixed(3)}..${x1.toFixed(3)}, ${y0.toFixed(3)}..${y1.toFixed(3)})`);
+      assert.ok(Math.max(x1 - x0, y1 - y0) / 2 > FILL - 0.03, `${what}: fitted, not just inside`);
+      assert.ok(Math.abs(x0 + x1) < 0.02 && Math.abs(y0 + y1) < 0.02, `${what}: centered (${((x0 + x1) / 2).toFixed(3)}, ${((y0 + y1) / 2).toFixed(3)})`);
+    }
+  }
+});
+
+test('a home is seen along the site camera: its direction, or from its from toward its to, else the default; the back turned half round', () => {
+  const n = (v: Vec) => v.map((x) => x.toFixed(3));
+  assert.deepEqual(n(homeAlong({ direction: [0, -2, 0], fov: 35 })), n([0, -1, 0]));
+  assert.deepEqual(n(homeAlong({ from: [0, -10, 10], to: [0, 0, 0], fov: 35 })), n(norm([0, -10, 10])));
+  assert.deepEqual(n(homeAlong(null)), n(norm(DEFAULT_DIRECTION)));
+  assert.deepEqual(n(turned([0.3, -0.7, 0.5])), n([-0.3, 0.7, 0.5]));
 });

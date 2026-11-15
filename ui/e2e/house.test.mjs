@@ -1077,6 +1077,96 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
+  // HS2: a screen's own view of the house, a box of the site or the lights' own extent, through HouseStage's `home`
+  // (given here through the diagnostics' home, which stands in for the prop through the same effect: no screen gives
+  // one yet). The picture goes there, fitted (the points' extent at FILL of the canvas on one axis, none past it) and
+  // centered, and is not moved (no Reset view); a person's move is, and Reset view returns to it, to the pixel; a resize
+  // while unmoved keeps it; and with nothing given again, the site's own view, to the pixel of where it began.
+  test("HS2: a screen's own view, a box or the lights' extent, is where the picture starts, is not moved, and Reset view and a resize return to it; none given, the site's view to the pixel", { skip }, async () => {
+    const ctx = await browser.newContext(DESK);
+    const page = await ctx.newPage();
+    try {
+      await goto(page, `${lit.url}/v2/`);
+      await within(page, 'the studio drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      await settled(page);
+      const reset = page.getByRole('button', { name: 'Reset view', exact: true });
+      const lights = await diag(page, (d) => d.lights(400));
+      assert.ok(lights.length > 50, `lights to frame: ${lights.length}`);
+      const proj = (pts) => diag(page, (d, a) => d.project(a), pts);
+      const canvas = () => page.evaluate(() => { const c = document.querySelector('canvas[role="img"]'); return [c.clientWidth, c.clientHeight]; });
+      // How a set of points sits on the canvas: their extent as a share of the half-width and half-height from the
+      // middle (1 is the edge), and that extent's middle.
+      const fit = async (pts) => {
+        const [w, h] = await canvas();
+        const ps = await proj(pts);
+        const xs = ps.map((p) => (p.x - w / 2) / (w / 2)), ys = ps.map((p) => (p.y - h / 2) / (h / 2));
+        const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+        return { most: Math.max(-x0, x1, -y0, y1), fills: Math.max((x1 - x0) / 2, (y1 - y0) / 2), mid: [(x0 + x1) / 2, (y0 + y1) / 2], at: ps.map((p) => [p.x, p.y]) };
+      };
+      const framed = (f, what) => {
+        assert.ok(f.most <= 0.92 + 0.02, `${what}: every point on the picture (${f.most.toFixed(3)} of the half-size)`);
+        assert.ok(f.fills >= 0.92 - 0.05, `${what}: fitted to it, not just inside (${f.fills.toFixed(3)})`);
+        assert.ok(Math.abs(f.mid[0]) < 0.03 && Math.abs(f.mid[1]) < 0.03, `${what}: centered (${f.mid.map((v) => v.toFixed(3))})`);
+      };
+      const same = (a, b, what, px = 1) => {
+        const off = Math.max(...a.at.map((p, i) => Math.hypot(p[0] - b.at[i][0], p[1] - b.at[i][1])));
+        assert.ok(off <= px, `${what}: ${off.toFixed(2)} px from where it was`);
+      };
+      const unmoved = async (what) => {
+        await within(page, `${what}: not moved`, page.waitForFunction(() => window.glowstack.house().moved() === false));
+        await settled(page);
+        assert.equal(await reset.count(), 0, `${what}: no Reset view`);
+      };
+      const moveAndReset = async (pts, before, what) => {
+        const box = await page.locator('canvas[role="img"]').boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 + 30, { steps: 8 });
+        await page.mouse.up();
+        await within(page, `${what}: moved, Reset view`, reset.waitFor({ timeout: 0 }));
+        assert.equal(await diag(page, (d) => d.moved()), true, `${what}: a person's move is moved`);
+        await within(page, `${what}: Reset view`, reset.click());
+        await unmoved(`${what}, Reset view`);
+        same(await fit(pts), before, `${what}: Reset view returns to it`);
+      };
+      const site0 = await fit(lights);
+
+      // A box of the site: the lights of the left half of the house.
+      const xs = lights.map((p) => p[0]).sort((a, b) => a - b);
+      const half = lights.filter((p) => p[0] <= xs[Math.floor(xs.length / 2)]);
+      const b = [0, 1, 2].map((k) => Math.min(...half.map((p) => p[k]))).concat([0, 1, 2].map((k) => Math.max(...half.map((p) => p[k]))));
+      const corners = Array.from({ length: 8 }, (_, i) => [b[i & 1 ? 3 : 0], b[i & 2 ? 4 : 1], b[i & 4 ? 5 : 2]]);
+      await diag(page, (d, a) => d.home(a), b);
+      await unmoved('a box');
+      const boxed = await fit(corners);
+      framed(boxed, 'a box');
+      await moveAndReset(corners, boxed, 'a box');
+
+      // The lights' own extent; then a resize while unmoved keeps it.
+      await diag(page, (d) => d.home('lights'));
+      await unmoved("the lights' extent");
+      const lit0 = await fit(lights);
+      framed(lit0, "the lights' extent");
+      await moveAndReset(lights, lit0, "the lights' extent");
+      const [w0] = await canvas();
+      await page.setViewportSize({ width: 1200, height: 860 });
+      await within(page, 'resized', page.waitForFunction((w) => document.querySelector('canvas[role="img"]').clientWidth !== w, w0));
+      await settled(page);
+      framed(await fit(lights), "the lights' extent, resized while unmoved");
+      assert.equal(await diag(page, (d) => d.moved()), false, 'a resize is not a move');
+      await page.setViewportSize(DESK.viewport);
+      await within(page, 'resized back', page.waitForFunction((w) => document.querySelector('canvas[role="img"]').clientWidth === w, w0));
+      await settled(page);
+
+      // None given again: the site's own view, to the pixel of where the picture began.
+      await diag(page, (d) => d.home(undefined));
+      await unmoved('the prop again (none)');
+      same(await fit(lights), site0, "none given: the site's own view", 0.5);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // HS, 2: the phone's Tonight canvas, with a look on, at its stage's size in every frame of its first second (FX3a's
   // first fix held it at 122 px of 260 for over a second and a half).
   test("HS: Tonight's canvas on a phone, and its drawing buffer, are its stage's size from its first frame, a look on", { skip }, async () => {

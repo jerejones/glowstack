@@ -43,7 +43,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseColor } from '../styles/color.ts';
-import { behind, merge, planView, poseFor, thinning, type Pose, type SiteCamera, type Vec } from './camera.ts';
+import { behind, boxAround, corners, DEFAULT_FOV, fitPoints, homeAlong, merge, planView, poseFor, thinning, turned, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
 import { applyFrame, inkColors, inkOf, litStrips, type Ink, type Range } from './frame.ts';
 import { bounds, nextDead, NO_STRIP, placed, spacing, stripIndex, type Box, type Geometry } from './geometry.ts';
 import { nearest } from './pick.ts';
@@ -201,6 +201,13 @@ export interface House {
   setLightInk(rgb: Uint8Array | null): void;
   /** setSide starts the view from the site's camera (front) or from the other side of the house (back), and resets to it (W2a). */
   setSide(side: 'front' | 'back'): void;
+  /**
+   * setHome gives the picture a screen's own view (HS2): a box of the site to frame, or 'lights' to frame the lights'
+   * own extent, centered; on either side (setSide), from the site's camera's direction. It is where the picture starts
+   * and what Reset view and a resize while unmoved return to, and it is not "moved". Given while the view is unmoved,
+   * the picture goes there at once; moved, it stays, and Reset view goes there. null: the site's own view, as before.
+   */
+  setHome(home: Home | null): void;
   setChosen(place: string | null): void;
   setHighlight(place: string | null): void;
   /** Choose exact lights rather than a place (the light path outlines the strips in question); null clears. */
@@ -314,6 +321,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let looks: StripLook[] = [];
   let key: KeyEntry[] = [];
   let startPose: Pose | null = null;
+  // A screen's own view (setHome), or null for the site's own (startView as it always was).
+  let home: Home | null = null;
   let moved = false;
   let disposed = false;
   let lost = false;
@@ -819,18 +828,19 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     placing = false;
   }
 
-  function fitPlan() {
-    if (!box) return;
+  function fitPlan(to: Box | null = box) {
+    if (!to) return;
     const cam = camera as OrthographicCamera;
-    const v = planView(box, aspect());
+    const v = planView(to, aspect());
     const a = aspect();
     cam.left = (-v.height * a) / 2;
     cam.right = (v.height * a) / 2;
     cam.top = v.height / 2;
     cam.bottom = -v.height / 2;
     cam.zoom = 1;
-    cam.position.set(v.x, v.y, box[5] + 100);
-    controls.target.set(v.x, v.y, box[5]);
+    const top = (box ?? to)[5];
+    cam.position.set(v.x, v.y, top + 100);
+    controls.target.set(v.x, v.y, top);
     cam.near = 1;
     cam.far = 400;
     controls.minZoom = 0.5;
@@ -841,8 +851,32 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     placing = false;
   }
 
+  /** homePoints is what a home frames: its box's corners, or every placed light. */
+  function homePoints(h: Home): Vec[] {
+    if (h !== 'lights') return corners(h);
+    const g = geo;
+    const out: Vec[] = [];
+    if (!g) return out;
+    for (let i = 0; i < g.count; i++) if (placed(g, i)) out.push([g.positions[i * 3]!, g.positions[i * 3 + 1]!, g.positions[i * 3 + 2]!]);
+    return out;
+  }
+
   function startView() {
     if (!box) return;
+    if (home !== null) {
+      // A screen's own view (HS2): its box or the lights, from the site camera's direction, on the side shown.
+      const pts = homePoints(home);
+      if (pts.length) {
+        if (flat) fitPlan(boxAround(pts));
+        else {
+          const cam = site?.cameras[0] ?? null;
+          const along = homeAlong(cam);
+          startPose = fitPoints(pts, side === 'back' ? turned(along) : along, cam && cam.fov > 0 ? cam.fov : DEFAULT_FOV, aspect());
+          applyPose(startPose);
+        }
+        return;
+      }
+    }
     if (flat) fitPlan();
     else {
       const front = poseFor(site?.cameras[0] ?? null, box, aspect());
@@ -1159,6 +1193,11 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       if (next === side) return;
       side = next;
       api.resetView();
+    },
+    setHome(next) {
+      if (JSON.stringify(next) === JSON.stringify(home)) return;
+      home = next;
+      if (!moved) api.resetView();
     },
     setInk(next) {
       inks = next;

@@ -106,7 +106,7 @@ Object.defineProperty(window, 'glowstack', {
     v: () => store.getSnapshot().v,
     session: () => store.getSnapshot().session,
     epoch: () => store.getSnapshot().epoch,
-    /** The picture of the house on screen, read only (app/houseDiag.ts), or null. */
+    /** The picture of the house on screen (app/houseDiag.ts), or null: read only, but for its `home`, which HS2's reads give it. */
     house: () => houseDiag(),
     /** Whether the screen is its route's own, settled: the sweep's and the shots' one signal (app/ready.ts). */
     ready: () => whyNotReady(document, houseDiags()) === null,

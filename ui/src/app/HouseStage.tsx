@@ -38,7 +38,7 @@ import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import type { House, LinkState, PickEvent, Picked, Prepared, SceneInput, ScreenPoint, SiteInfo } from '../house/house.ts';
 import type { Ink } from '../house/frame.ts';
-import { framePose, type SiteCamera, type Vec } from '../house/camera.ts';
+import { framePose, type Home, type SiteCamera, type Vec } from '../house/camera.ts';
 import type { Box, Geometry } from '../house/geometry.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
@@ -249,6 +249,14 @@ export interface HouseStageProps {
   lightInk?: Uint8Array | null | undefined;
   /** Which side the picture starts from: the site's camera, or the other side of the house (a view's back yard). */
   side?: 'front' | 'back' | undefined;
+  /**
+   * The picture's own view, where a screen gives one (HS2): a box of the site to frame, [x0, y0, z0, x1, y1, z1] in
+   * meters with Z up, or 'lights' to frame the lights' own extent, centered. On the side given, from the site camera's
+   * direction. The picture starts there and is not "moved" (no Reset view); a person's move is, and Reset view and a
+   * resize while unmoved return to it. Given as a new value later, the picture goes there if it is not moved. Not
+   * given: the site's own view, exactly as before.
+   */
+  home?: Home | null | undefined;
   /** Drawn over the picture, again whenever the camera moves: given where points of the house are on the canvas now. */
   overlay?: ((project: (points: readonly Vec[]) => ScreenPoint[]) => ReactNode) | undefined;
   /** In place of the house's own key of strip states (a view's key says what its colors mean). */
@@ -301,7 +309,7 @@ export interface HouseStageProps {
   cornerReset?: boolean;
 }
 
-export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay, onKey, cornerReset = false, place }: HouseStageProps) {
+export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', home = null, overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay, onKey, cornerReset = false, place }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -454,6 +462,19 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
       colorAt: (i) => house?.colorAt(i) ?? null,
       project: (pts) => house?.project(pts) ?? [],
       pick: (x, y) => house?.pick(x, y) ?? null,
+      home: (h) => setDiagHome(h),
+      moved: () => house?.moved ?? false,
+      lights: (most = 400) => {
+        const g = geometry.current;
+        if (!g) return [];
+        const placedAt: [number, number, number][] = [];
+        for (let i = 0; i < g.count; i++) {
+          const p: [number, number, number] = [g.positions[i * 3] as number, g.positions[i * 3 + 1] as number, g.positions[i * 3 + 2] as number];
+          if (!p.some(Number.isNaN)) placedAt.push(p);
+        }
+        const step = Math.max(1, Math.ceil(placedAt.length / most));
+        return placedAt.filter((_, i) => i % step === 0 || i === placedAt.length - 1);
+      },
     });
     offs.push(offDiag);
     (async () => {
@@ -765,6 +786,14 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   useEffect(() => {
     houseRef.current?.setSide(side);
   }, [side, renderer, view]);
+  // The screen's own view (HS2), kept by value, so a new array with the same box changes nothing. The diagnostics'
+  // home (houseDiag.ts) stands in for the prop, through this same effect, for the reads of it.
+  const [diagHome, setDiagHome] = useState<Home | null | undefined>(undefined);
+  const shownHome = diagHome !== undefined ? diagHome : home;
+  const homeKey = shownHome === null ? '' : JSON.stringify(shownHome);
+  useEffect(() => {
+    houseRef.current?.setHome(shownHome);
+  }, [homeKey, renderer, view]);
 
   // Checking freezes the picture; Lost freezes it and turns it gray. Live
   // again, it draws the newest frame at once.
