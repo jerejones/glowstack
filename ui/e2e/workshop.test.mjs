@@ -2832,7 +2832,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
 
       // A Stop at a set instant; a later arrival says its time.
       await start('a Stop at a set time');
-      const stoppedAt = minute(20, 14);
+      const stoppedAt = minute(20, 4); // inside the lease's ten minutes from the Start (20:00): a move past them would end the light first
       await set(stoppedAt, 'the Stop');
       await stop('a Stop at a set time');
       await laterArrival();
