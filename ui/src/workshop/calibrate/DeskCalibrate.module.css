@@ -105,6 +105,11 @@
   overflow-y: auto;
 }
 
+/* The body scrolls; what is in it keeps its own height and is never squeezed to fit (FX6b). */
+.panelBody > * {
+  flex-shrink: 0;
+}
+
 .foot {
   flex: none;
   display: flex;

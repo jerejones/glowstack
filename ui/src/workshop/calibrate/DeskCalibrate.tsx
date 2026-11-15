@@ -108,11 +108,6 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
           <p className={cx(text.cap, desk.kicker)}>Not lit</p>
           <h2 className={cx(text.d2, desk.panelTitle)}>{aim.what ?? SAY.title}</h2>
           <DoneLine s={s} now={now} shell="desktop" where="start" />
-          {problem && (
-            <p className={cx(text.b, styles.says)} data-no-corner>
-              There is no corner to answer for: Calibrate is not measuring one now.
-            </p>
-          )}
           <p className={cx(text.b, styles.stand)} data-idle-line>
             <strong className={styles.standLead}>{idle.lead}</strong> <span>{idle.rest}</span>
           </p>
@@ -207,6 +202,11 @@ export default function DeskCalibrate({ title, match }: { title: string; match: 
     if (lastTarget.current !== key) setLight(null);
     lastTarget.current = key;
   }, [key]);
+  // While Calibrate is idle, Can't see it's address is the Calibrate page itself (FX6b, WT11): no corner to answer for.
+  const idleProblem = match.route.name === 'calibrate-problem' && !!s && !s.lighting && !s.photo;
+  useEffect(() => {
+    if (idleProblem) navigate('workshop/calibrate', { replace: true });
+  }, [idleProblem]);
   return (
     <div className={cx(shell.frame, desk.frame)}>
       <SideList current="calibrate" />

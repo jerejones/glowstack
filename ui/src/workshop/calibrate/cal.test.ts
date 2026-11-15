@@ -114,14 +114,20 @@ test('the line that says what was done: Undo is always the word Undo, and its sp
   assert.equal(doneLine(session())?.undoWords ?? null, null);
 });
 
-test('a gap’s length: the first press goes to the next whole step; feet and inches, or meters', () => {
+test('a gap’s length: every press moves what is shown by one step; feet and inches, or meters', () => {
   const m = 1.58; // the config's: 5 ft 2 in to the nearest inch
   assert.equal(feet(m), '5 ft 2 in');
   const one = gapStep(m, 'ft', 1, false);
   assert.equal(feet(one), '5 ft 3 in');
   assert.equal(feet(gapStep(one, 'ft', 1, false)), '5 ft 4 in');
   assert.equal(feet(gapStep(one, 'ft', 1, true)), '6 ft 3 in', 'a foot');
-  assert.equal(gapStep(1.624, 'm', -1, false), 1.62);
+  // From a length shown rounded up (2.00 m is 78.74 in, shown 6 ft 7 in), a press is still a step on the screen (FX6b).
+  assert.equal(feet(2), '6 ft 7 in');
+  assert.equal(feet(gapStep(2, 'ft', 1, false)), '6 ft 8 in', 'one inch longer than shown');
+  assert.equal(feet(gapStep(2, 'ft', -1, false)), '6 ft 6 in', 'one inch shorter than shown');
+  assert.equal(feet(gapStep(1.58, 'ft', -1, false)), '5 ft 1 in', 'shown rounded down, one inch shorter than shown');
+  assert.equal(gapStep(1.624, 'm', -1, false), 1.61, 'one centimeter shorter than the 1.62 m shown');
+  assert.equal(gapStep(1.626, 'm', 1, false), 1.64, 'one centimeter longer than the 1.63 m shown');
   assert.equal(gapStep(0.01, 'm', -1, false), 0.01, 'never nothing');
   assert.deepEqual(readLength('5 ft 4 in', 'ft'), { value: 5 * 0.3048 + 4 * 0.0254 });
   assert.deepEqual(readLength('1.62 m', 'ft'), { value: 1.62 });
@@ -351,6 +357,16 @@ test('the line that says what was done is the design\'s while the walk is live, 
   assert.equal(idle.step, 3, 'its Undo stays');
   const photo = doneLine(session({ lighting: true, photo: { scope: 'strip' } as never, done }))!;
   assert.equal(photo.quiet, true, 'in wall photo mode it stays quiet');
+  // Lit, the quiet row is drawn with its strip and corner first and its time last, so a cut takes only the time; its
+  // whole words stay its text, the spoken name (FX6b, WT1). Idle and live, it is drawn as its text.
+  assert.deepEqual(photo.drawn, { lead: 'Corner 2 of Shed eave at light 140', tail: ` · ${clockTime(done.at)}` });
+  assert.match(photo.text, /^Earlier, at .+: Corner 2 of Shed eave measured at light 140$/);
+  const earlierLit = doneLine(session({ lighting: true, target: { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-b' }, done: { ...done, lit: false } }))!;
+  assert.equal(earlierLit.drawn?.lead, 'Corner 2 of Shed eave at light 140', 'a step of the lighting before, on a lit corner');
+  const undone = doneLine(session({ lighting: true, done: { ...done, text: 'Undone: corner 2 measured at light 140', lit: false } }))!;
+  assert.equal(undone.drawn?.lead, 'Undone: corner 2 of Shed eave at light 140');
+  assert.equal(idle.drawn, null);
+  assert.equal(live.drawn, null);
   assert.equal(clockTime(undefined), '');
 });
 
@@ -437,16 +453,23 @@ test('the idle sentence about the last stop is this arrival\'s, or carries its t
   assert.ok(lease.rest.includes(`Stopped by itself at ${time}, 10 minutes after the last touch.`), lease.rest);
 });
 
-test('along a strip, the header says which corner comes next, or that the list follows (FX5b, WR18)', () => {
+test('along a strip, the header says which corner the light is on, and the line about the step just made says what is next (FX6b, WT8)', () => {
   const corners = [
     { node: 'shed-eave-a', number: 1, light: 120, index: 119, source: 'estimated' },
     { node: 'shed-eave-b', number: 2, light: 300, index: 299, source: 'measured' },
     { node: 'shed-eave-c', number: 3, light: 400, index: 399, source: 'estimated' },
   ];
   const along = (node: string) => session({ lighting: true, origin: 'strip', target: { kind: 'anchor', run: 'shed-eave', node }, strip: { run: 'shed-eave', name: 'Shed eave', corners } as never });
-  assert.equal(header(along('shed-eave-a'), site).sub, 'Corner 1 of 3 · corner 3 is next', 'past a corner measured, to the next not measured');
-  assert.equal(header(along('shed-eave-c'), site).sub, 'Corner 3 of 3 · the strip’s last, then the list');
-  for (const node of ['shed-eave-a', 'shed-eave-c']) assert.ok(!/this strip’s next/.test(header(along(node), site).sub));
+  assert.equal(header(along('shed-eave-a'), site).sub, 'Corner 1 of 3', 'the header: which corner, and only that');
+  assert.equal(header(along('shed-eave-c'), site).sub, 'Corner 3 of 3', 'on the strip\'s last too');
+  // The line about the step just made says what comes next, after its own words: past a corner measured.
+  const stepped = { ...along('shed-eave-a'), done: { seq: 3, text: 'Corner 1 measured at light 40', by: 'Phone', at: '', saved: true, strip: 'shed-eave', lit: true } } as Session;
+  assert.equal(doneLine(stepped, 'ft', 'point')!.text, 'Corner 1 measured at light 40 · corner 3 is next');
+  assert.equal(doneLine(stepped, 'ft', 'point')!.next, ' · corner 3 is next', 'what is next, drawn unbroken');
+  assert.equal(doneLine(stepped, 'ft', 'list')!.next, '');
+  // Not on the list, not quiet, and not when the session is not going along the strip.
+  assert.equal(doneLine(stepped, 'ft', 'list')!.text, 'Corner 1 of Shed eave measured at light 40');
+  assert.equal(doneLine({ ...stepped, origin: 'walk' } as Session, 'ft', 'point')!.text, 'Corner 1 measured at light 40');
 });
 
 test('a gap\'s long description is said once, on its own step, where to stand (FX5b, WR17)', () => {

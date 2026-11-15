@@ -19,6 +19,7 @@
 //   - Every press that acts on the session names what its screen showed
 //     (expect, decision 19), so a press on an old view does nothing.
 
+import { MARKS, type MarkIcon } from '../../kit/marks.ts';
 import type { Outcome } from '../../api/commands.ts';
 import type { CalibrationTopic, CornerInfo, Cursor, Expect, GapProgress, ScreenOn, Site, State, StripProgress, Target, WalkStep } from '../../api/types.gen.ts';
 
@@ -53,8 +54,8 @@ export const SAY = {
   photoIdle: 'Start first: wall photo mode lights the real house.',
   turnOff: 'Turn the blocks off',
   blocksStop: 'They go off by themselves 10 minutes after the last touch.',
-  takePhoto: 'Take the photo with your camera,',
-  thenBack: 'then come back.',
+  // One sentence, in one element: the room rule never hides part of a sentence (FX6b, WT16).
+  takePhoto: 'Take the photo with your camera, then come back.',
   lightUp: 'Light up',
   brightness: 'Brightness for the photo',
   everything: 'Everything',
@@ -401,7 +402,9 @@ export function header(s: Session, site: Site | null, short = false): { title: s
   if (!c) return { title, sub: '' };
   // Which of the two the owner is in (FX3b, WS5): along a strip from progress by strip, or a corner measured again
   // alone; "again" only for a corner measured before this arrival at it (the walk moves on from one just confirmed).
-  const pass = s.pass && s.pass.run === t.run ? ' · measuring all again' : c.source === 'measured' ? ' · again' : s.origin === 'strip' ? ` · ${alongNext(s, c.number)}` : '';
+  // The header says which corner the light is on, and only that (FX6b, WT8, choice a; it takes back WR18's suffix):
+  // what comes next is said in the line about the step just made (doneLine).
+  const pass = s.pass && s.pass.run === t.run ? ' · measuring all again' : c.source === 'measured' ? ' · again' : '';
   return { title, sub: `Corner ${c.number} of ${total}${pass}` };
 }
 
@@ -527,7 +530,7 @@ export interface Answer {
   id: 'way' | 'out' | 'works' | 'dark';
   title: string;
   says: string;
-  icon: 'hand' | 'stripgap' | 'strip';
+  icon: 'hand' | MarkIcon | 'strip';
 }
 
 export function answers(s: Session): Answer[] {
@@ -543,8 +546,8 @@ export function answers(s: Session): Answer[] {
       : 'Skips this corner. It stays estimated and comes round again.';
   const light = n(m?.light ?? 0);
   const out: Answer = m?.dead
-    ? { id: 'works', title: 'That light works after all', says: `Takes back the record that light ${light} is out.`, icon: 'stripgap' }
-    : { id: 'out', title: 'That light is out', says: `Records light ${light} as out. Then put the dark spot between the colors on the corner.`, icon: 'stripgap' };
+    ? { id: 'works', title: 'That light works after all', says: `Takes back the record that light ${light} is out.`, icon: MARKS.lightOut.icon }
+    : { id: 'out', title: 'That light is out', says: `Records light ${light} as out. Then put the dark spot between the colors on the corner.`, icon: MARKS.lightOut.icon };
   return [
     { id: 'way', title: 'Something is in the way', says: way, icon: 'hand' },
     out,
@@ -603,12 +606,15 @@ export function lengthText(m: number, unit: LengthUnit): string {
   return unit === 'ft' ? feet(m) : metersText(m);
 }
 
-/** gapStep moves a length by one small step (an inch, a centimeter) or a big one (a foot, 10 cm); the first press goes to the next whole small step. */
+/**
+ * gapStep moves a length by one small step (an inch, a centimeter) or a big one (a foot, 10 cm), from the length as it
+ * is shown (to the nearest small step): every press changes what is shown. From 2.00 m in feet (shown 6 ft 7 in, which
+ * is 78.74 in), one inch longer is 6 ft 8 in; it was the next whole inch, 6 ft 7 in again, which looked like nothing
+ * (FX6b: seen in the states' pictures, where a refused save's length typed and the one set then read the same).
+ */
 export function gapStep(m: number, unit: LengthUnit, dir: 1 | -1, big: boolean): number {
   const q = unit === 'ft' ? IN : 0.01;
-  const k = m / q;
-  const whole = Math.abs(k - Math.round(k)) < 1e-6;
-  const to = !whole ? (dir > 0 ? Math.ceil(k) : Math.floor(k)) : Math.round(k) + dir * (big ? (unit === 'ft' ? 12 : 10) : 1);
+  const to = Math.round(m / q) + dir * (big ? (unit === 'ft' ? 12 : 10) : 1);
   return Math.max(q, Math.round(to * q * 1e6) / 1e6);
 }
 
@@ -725,17 +731,24 @@ export function inUnit(words: string, unit: LengthUnit): string {
  * strip, and live once the session is on another strip. The time is the step's own (Done.at), never the wall clock.
  * The Undo's visible word is always "Undo"; what it takes back is its spoken name (undo).
  */
-export function doneLine(s: Session, unit: LengthUnit = 'ft', where: 'point' | 'list' | 'start' = 'point'): { text: string; quiet: boolean; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
+export function doneLine(s: Session, unit: LengthUnit = 'ft', where: 'point' | 'list' | 'start' = 'point'): { text: string; quiet: boolean; drawn: { lead: string; tail: string } | null; next: string; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
   const d = s.done;
   if (!d) return null;
   const quiet = !s.lighting || !!s.photo || !d.lit;
   const inPass = !!s.pass;
   const strip = d.strip ? (s.strips?.find((p) => p.run === d.strip)?.name ?? null) : null;
   const named = !!strip && (quiet || where !== 'point' || s.target?.run !== d.strip);
-  const words = inUnit(named ? withStrip(d.text, strip!) : d.text, unit);
+  // Along a strip, the line about a corner just measured says what comes next (FX6b, WT8): alongNext is its source.
+  const measured = /^Corner (\d+) measured\b/.exec(d.text);
+  const next = !quiet && where === 'point' && s.origin === 'strip' && d.strip === s.target?.run && measured ? ` · ${alongNext(s, Number(measured[1]))}` : '';
+  const words = inUnit(named ? withStrip(d.text, strip!) : d.text, unit) + next;
   return {
     text: quiet ? earlier(clockTime(d.at), words) : words,
     quiet,
+    // Lit, the quiet row is drawn shortened and reordered: what was done, with its strip and corner first, then its time
+    // last, so a cut can take only the time (FX6b, WT1). Its whole words (text) stay its spoken name.
+    drawn: quiet && (s.lighting || !!s.photo) ? { lead: words.replace(' measured at light ', ' at light '), tail: ` · ${clockTime(d.at)}` } : null,
+    next, // what comes next along the strip, the end of text: drawn unbroken (WT8)
     undo: s.undo ? inUnit(s.undo, unit) : null,
     undoWords: s.undo ? 'Undo' : null,
     step: s.undo_step ?? null,

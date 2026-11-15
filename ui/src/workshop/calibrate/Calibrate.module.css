@@ -493,6 +493,9 @@
 
 .main {
   margin-top: var(--space-4);
+  /* Never squeezed by a column with no room (the desk panel's scroller): its min-height is set, so a column could take
+     it down to that while three lines of words spill out of the pill (FX6b: the desk's Start at 1024 px, 130%). */
+  flex-shrink: 0;
 }
 
 /* Every button on Calibrate's phone screens is 56 px or more. */
@@ -564,6 +567,53 @@
   text-overflow: ellipsis;
 }
 
+/* While Calibrate is idle the quiet row is whole, so what Undo would take back can be read by eye (FX6b, WT1, choice
+ * a): the start screen has the room, its picture giving way first. Three lines on a phone at 390 px at 130% text; at a
+ * 1024 px desk at 130% the panel's column needs a fourth, so nothing cuts it. Lit, it stays one line (WT1's lit form
+ * waits for the orchestrator's look at the pictures). */
+.doneQuiet.doneIdle .doneText {
+  display: block;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* Lit, the quiet row is one line: what was done, its strip and corner first, then its time (FX6b, WT1, as decided). The
+ * time gives way first, to nothing; where the rest cannot fit on one line it takes a second, and it is never cut (at
+ * 390 px beside Undo, "Corner 1 of Shed eave south at light 364" takes two at 100% and at 130% text). Its whole words are its spoken name (.spoken). */
+.doneQuiet .doneSplit {
+  position: relative; /* holds .spoken */
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.doneLead {
+  flex: none; /* never shrunk beside the time; wider than the row, it wraps within it */
+  max-width: 100%;
+  white-space: normal;
+}
+
+.doneTail {
+  flex: 0 1 auto; /* what is left of the row after the lead, down to nothing */
+  min-width: 0;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .deskDone {
   border-radius: var(--radius-14);
 }
@@ -583,13 +633,14 @@
   min-width: 0;
   margin: 0;
   color: var(--t1);
-  /* The live line wraps to two lines at most, then is cut at the second's end with an ellipsis; the whole sentence
-     stays in the page, and the Undo beside it is never pushed out of the row (FX5b, WR9). */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
+  /* The live line is whole, on as many lines as it takes beside its Undo, which is never pushed out of the row (FX5b,
+     WR9). It was cut at its second line's end: at 390 px with 130% text that took the light ("Corner 1 of Shed eave north
+     measured…") and cut "· corner 3 is next" mid-phrase (FX6b, seen in the states' pictures). */
+}
+
+/* What comes next along the strip is never broken across lines: it is read whole or starts the next line (FX6b, WT8). */
+.doneNext {
+  white-space: nowrap;
 }
 
 
@@ -905,4 +956,10 @@
 
 .outWords {
   color: var(--t1);
+}
+
+/* A mark in a row, said by the kit's name for it (data-mark): the icon's own box, nothing more. */
+.markWrap {
+  display: inline-flex;
+  flex: none;
 }

@@ -47,6 +47,7 @@ import { addDays, drawnStretches, mustDraw, sameStretches } from './stretches.mj
 import { REORDER } from '../src/workshop/places.ts';
 import { parseGeometry } from '../src/house/geometry.ts';
 import { clockTime, doneLine, inUnit, lengthText, readLength, screenOf } from '../src/workshop/calibrate/cal.ts';
+import { MARKS } from '../src/kit/marks.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -66,6 +67,28 @@ describe('the Workshop', { concurrency: 1 }, () => {
   after(async () => {
     await browser?.close();
     await gs?.stop();
+  });
+
+  /**
+   * drawnOf reads what of a paragraph is drawn: the characters whose boxes are inside its own (not the page's text,
+   * which keeps a cut line whole), its lines and whether it is cut (FX6b, WT1).
+   */
+  const drawnOf = (loc) => loc.evaluate((p) => {
+    const box = p.getBoundingClientRect();
+    const lh = parseFloat(getComputedStyle(p).lineHeight);
+    let text = '';
+    const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      for (let i = 0; i < n.data.length; i++) {
+        const r = document.createRange();
+        r.setStart(n, i);
+        r.setEnd(n, i + 1);
+        const c = r.getBoundingClientRect();
+        if (c.width === 0 && c.height === 0) continue;
+        if (c.right <= box.right + 0.5 && c.bottom <= box.bottom + 0.5 && c.left >= box.left - 0.5 && c.top >= box.top - 0.5) text += n.data[i];
+      }
+    }
+    return { text, lines: Math.round(box.height / lh), cut: p.scrollWidth > p.clientWidth + 1 || p.scrollHeight > p.clientHeight + 1 };
   });
 
   async function open(opts, path, { clock = false, server = gs } = {}) {
@@ -2409,6 +2432,31 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await page.evaluate(() => { document.documentElement.style.fontSize = ''; window.scrollTo(0, 0); });
     };
     /** hittable: the control is shown, and a tap at its center reaches it (nothing over it, no backdrop). */
+    /**
+     * pillClear reads that no mark drawn over the picture (a corner's tick, the mark's ring) meets the warm pill's box,
+     * and that the pill's words are whole, at 100% and 130% text (FX6b, WT15). It waits for the picture's fit to settle
+     * (the marks still for three frames). Holds the screen it is called on; not a picture a person has turned by hand.
+     */
+    const pillClear = async (page, what) => {
+      for (const size of ['', '130%']) {
+        await page.evaluate((f) => { document.documentElement.style.fontSize = f; }, size);
+        await within(page, `${what}: the picture's marks still (${size || '100%'})`, page.waitForFunction(() => new Promise((ok) => {
+          const key = () => [...document.querySelectorAll('[data-locator] svg > *')].map((e) => { const b = e.getBoundingClientRect(); return `${Math.round(b.top)}:${Math.round(b.left)}`; }).join('|');
+          let last = key(), still = 0, frames = 0;
+          const f = () => { const k = key(); still = k === last ? still + 1 : 0; last = k; if (still >= 3) ok(true); else if (++frames > 240) ok(false); else requestAnimationFrame(f); };
+          requestAnimationFrame(f);
+        }), null, { timeout: 0 }));
+        const r = await page.evaluate(() => {
+          const pill = document.querySelector('[data-locator] [data-warm]');
+          if (!pill) return { pill: false };
+          const p = pill.getBoundingClientRect();
+          const over = [...document.querySelectorAll('[data-locator] svg > *')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.left < p.right && b.right > p.left && b.top < p.bottom && b.bottom > p.top; }).length;
+          return { pill: true, over, whole: pill.scrollWidth <= pill.clientWidth + 1 };
+        });
+        assert.ok(r.pill && r.over === 0 && r.whole, `${what} at ${size || '100%'}: no mark meets the pill, whose words are whole: ${JSON.stringify(r)}`);
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+    };
     const hittable = async (page, what, control) => {
       await within(page, what, control.waitFor());
       await control.scrollIntoViewIfNeeded();
@@ -2625,8 +2673,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await within(phone.page, 'progress by strip, for a gap', phone.page.locator('[data-calibrate="strips"]').waitFor());
         const gapRow = phone.page.locator('[data-gap-row]').first();
         await within(phone.page, 'a gap in progress by strip', gapRow.waitFor());
+        // A gap's row has the kit's mark for a gap, by the kit's name for it (FX6b, WT21; WR24): never the light-out mark.
+        assert.equal(await gapRow.locator('[data-mark]').first().getAttribute('data-mark'), MARKS.gap.icon, 'the gap row\'s mark is the kit\'s for a gap');
         await gapRow.click();
         await within(phone.page, 'the gap step', phone.page.locator('[data-calibrate="gap"]').waitFor());
+        await pillClear(phone.page, 'the gap step');
         await within(phone.page, 'the gap step with a line above it', phone.page.locator('[data-done]').waitFor());
         await fits(phone.page, 'a gap after a step', ['[data-gap-number]', '[data-gap-unit]']);
         const setBefore = (await cal()).gap?.length;
@@ -2651,6 +2702,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
           }
         }, { live: true });
         const alert = await phone.page.getByRole('alert').filter({ hasText: /^The gap at/ }).innerText();
+        // The refusal's words are in view as they are said (FX6b): the screen grew under the press (Not saved, Set now),
+        // and the line under Try again was below the fold at 390x844.
+        const seen = await phone.page.getByRole('alert').filter({ hasText: /^The gap at/ }).evaluate((e) => { const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), room: innerHeight }; });
+        assert.ok(seen.top >= 0 && seen.bottom <= seen.room, `the refusal's words in view as they are said: ${JSON.stringify(seen)}`);
         assert.match(alert, new RegExp(`^The gap at ${typed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} was not saved: .+\\. It is set at .+\\.$`), 'the alert names the length typed, says it was not saved and what is set');
         assert.doesNotMatch(alert, /shows what is set now/, 'not the app\'s generic line');
         await within(phone.page, 'the length typed, labeled not saved', phone.page.locator('[data-gap-entered]').waitFor());
@@ -2723,6 +2778,31 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await phone.page.getByRole('button', { name: /^Wall photo mode/ }).click();
         await within(phone.page, 'wall photo mode', phone.page.locator('[data-calibrate="photo"]').waitFor());
         await bothSizes(phone.page, 'wall photo mode');
+        // No state of wall photo mode shows part of a sentence (FX6b, WT16): for each choice of what to light, at 100% and
+        // 130% text, the instruction is whole and its drawn text ends with a period. Holds wall photo mode's choices; not
+        // every other screen's room rule (cal.ts and the CSS keep its hideable texts whole sentences).
+        {
+          const choices = phone.page.locator('[data-calibrate="photo"] [role="radiogroup"]').first().locator('[role="radio"], button');
+          await within(phone.page, 'wall photo mode\'s choices', choices.first().waitFor());
+          const n = await choices.count();
+          for (let i = 0; i < n; i++) {
+            const was = (await cal()).photo?.scope;
+            const pressed = (await choices.nth(i).getAttribute('aria-checked')) === 'true' || (await choices.nth(i).getAttribute('aria-pressed')) === 'true';
+            if (!pressed) {
+              await choices.nth(i).click();
+              await until(phone.page, `wall photo mode's choice ${i + 1} taken`, async () => (await cal()).photo?.scope !== was);
+            }
+            for (const size of ['', '130%']) {
+              await phone.page.evaluate((f) => { document.documentElement.style.fontSize = f; }, size);
+              const says = phone.page.locator('[data-photo-says]');
+              await within(phone.page, 'wall photo mode\'s instruction', says.waitFor());
+              const r = await says.evaluate((p) => ({ text: p.innerText.trim(), shown: [...p.querySelectorAll('*')].every((e) => getComputedStyle(e).display !== 'none') }));
+              assert.ok(r.shown && /\.$/.test(r.text), `wall photo mode, choice ${i + 1} at ${size || '100%'}: the instruction whole, ending with a period: ${JSON.stringify(r)}`);
+            }
+            await phone.page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+            await pillClear(phone.page, `wall photo mode, choice ${i + 1}`);
+          }
+        }
         await hittable(phone.page, 'Stop calibrating in wall photo mode', phone.page.locator('[data-lit-stop]').getByRole('button', { name: /^Stop calibrating/ }));
         await phone.page.getByRole('button', { name: 'Turn the blocks off' }).first().click();
         await within(phone.page, `back on the ${pointKind} after the blocks`, phone.page.locator(`[data-calibrate="${pointKind}"]`).waitFor());
@@ -2789,7 +2869,31 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await until(phone.page, 'the walk gone on along the strip', async () => { const c = await cal(); return c.target?.node === est[1].node && c.origin === 'strip'; });
           await within(phone.page, 'still on a corner, not the list', phone.page.locator('[data-calibrate="corner"]').waitFor());
           assert.equal(await phone.page.locator('[data-calibrate="strips"]').count(), 0, 'the list is not back after an estimated corner');
-          await within(phone.page, 'the header saying which corner comes next', phone.page.getByText(new RegExp(`Corner ${est[1].number} of \\d+ · (corner \\d+ is next|the strip’s last, then the list)`)).first().waitFor());
+          // The header says which corner the light is on, and only that; what comes next is in the line about the step
+          // just made (FX6b, WT8). Holds a corner along a strip after a step; not the strip's last, where the list is back.
+          const sub = phone.page.locator('[data-calibrate="corner"] header p').first();
+          await within(phone.page, 'the header names the corner lit', sub.filter({ hasText: new RegExp(`^Corner ${est[1].number} of \\d+$`) }).waitFor());
+          await within(phone.page, 'the line about the step just made says what is next', phone.page.locator('[data-calibrate="corner"] [data-done]', { hasText: new RegExp(`^Corner ${est[0].number} measured at light\\s[\\d,]+ · corner ${est[1].number} is next`) }).waitFor());
+          // The line is drawn whole, at 100% and 130% text: what was measured, its light, and what is next, never broken
+          // mid-phrase (FX6b, WT8; it was cut at its second line, which took "is next" at 130%).
+          for (const size of ['', '130%']) {
+            await phone.page.evaluate((f) => { document.documentElement.style.fontSize = f; }, size);
+            await within(phone.page, `the line laid out at ${size || '100%'}`, phone.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+            const d = await drawnOf(phone.page.locator('[data-calibrate="corner"] [data-done] p').first());
+            const bare = d.text.replace(/\s/g, '');
+            assert.ok(!d.cut && bare.includes(`Corner${est[0].number}measuredatlight`) && bare.endsWith(`corner${est[1].number}isnext`), `at ${size || '100%'}, the line drawn whole: ${JSON.stringify(d)}`);
+            const next = await phone.page.locator('[data-calibrate="corner"] [data-done] p span').first().evaluate((e) => e.getClientRects().length);
+            assert.equal(next, 1, `at ${size || '100%'}, what is next on one line`);
+            assert.ok(/light[\d,]+·/.test(bare) && !/light·/.test(bare), `at ${size || '100%'}, the light's number with its word: ${JSON.stringify(d)}`);
+            const apart = await phone.page.locator('[data-calibrate="corner"] [data-done] p').first().evaluate((p) => {
+              const t = p.firstChild;
+              const at = t.data.lastIndexOf('light ') + 'light '.length;
+              const top = (i) => { const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1); return Math.round(r.getBoundingClientRect().top); };
+              return { word: top(at - 2), number: top(at) };
+            });
+            assert.equal(apart.word, apart.number, `at ${size || '100%'}, "light" and its number on one line: ${JSON.stringify(apart)}`);
+          }
+          await phone.page.evaluate(() => { document.documentElement.style.fontSize = ''; });
           // The list is one press away: "Back to the list", or, where it gives way to the mark's light (FX5b, WR2, WR38), the
           // count's menu, whose first row is progress by strip. It is never drawn cut by the screen's edge.
           const backList = phone.page.getByRole('button', { name: 'Back to the list' });
@@ -2891,8 +2995,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
               assert.equal(await line.getAttribute('data-quiet'), 'true', 'the old step is in the quiet form');
               const words = await line.locator('p').innerText();
               assert.ok(words.includes(other.name), `it names its strip (${other.name}): ${words}`);
-              const tall = await line.locator('p').evaluate((p) => ({ h: p.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(p).lineHeight) }));
-              assert.ok(tall.h <= tall.lh * 1.5, `the quiet row is one line tall: ${JSON.stringify(tall)}`);
+              // Lit, the quiet row is one line where it fits and two where its strip and corner need them, never cut: its
+              // time gives way first (FX6b, WT1, as decided; it was one line cut at its end, FX5b).
+              const tall = await drawnOf(line.locator('[data-done-lead]'));
+              assert.ok(!tall.cut && tall.lines <= 2 && tall.text.includes(other.name), `the quiet row's strip and corner whole, on two lines at most: ${JSON.stringify(tall)}`);
               const head = await phone.page.locator('[data-calibrate="corner"] header').innerText();
               assert.ok(head.includes(second.name), `the header names the second strip: ${head}`);
               const n = (await cal()).done?.seq ?? 0;
@@ -2918,7 +3024,18 @@ describe('the Workshop', { concurrency: 1 }, () => {
           assert.equal(await desk.page.locator('main h1').first().innerText(), 'Calibrate', `the heading at /${sub}`);
           assert.match(await desk.page.title(), /^Calibrate\b/, `the title at /${sub}`);
         }
-        await within(desk.page, 'no corner to answer for', desk.page.locator('[data-no-corner]').waitFor());
+        // "Can't see the white light?" is never a dead end (FX6b, WT11): while Calibrate is idle its address is the start
+        // screen, with no sheet, on the phone and at a desk; the start button is in view and the page says how the light
+        // ended. Holds the address reached while idle; not a sheet open at the moment the light ends (the same effect).
+        for (const [who, page] of [['the phone', phone.page], ['the desk', desk.page]]) {
+          await goto(page, `${gs.url}/v2/workshop/calibrate/problem`);
+          await within(page, `${who}: Can't see it's address while idle is the start screen`, page.waitForURL(/\/v2\/workshop\/calibrate$/));
+          await within(page, `${who}: the start button`, page.getByRole('button', { name: /lights the real house$/ }).waitFor());
+          assert.equal(await page.locator('dialog[open]').count(), 0, `${who}: no sheet open`);
+          const b = await page.getByRole('button', { name: /lights the real house$/ }).boundingBox();
+          assert.ok(b && b.y >= 0 && b.y + b.height <= (who === 'the phone' ? 844 : 900), `${who}: the start button in view: ${JSON.stringify(b)}`);
+          assert.match(await page.locator('[data-idle-line]').innerText(), /Stopped|Nothing is lit/, `${who}: the page says how the light ended`);
+        }
         // The Workshop's one page header at a desk (FX3a, WS52), at each of Calibrate's desk addresses, read on the page
         // loaded: the name with no eyebrow over it, then its one line under it, as Health's.
         for (const [sub, name] of [['', 'Calibrate'], ['/menu', 'Calibrate'], ['/problem', 'Calibrate'], ['/strips', 'Progress by strip']]) {
@@ -3195,16 +3312,91 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const line = phone.page.locator('[data-idle-line]');
       await within(phone.page, 'the phone\'s start screen says it was kept', line.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
       assert.ok(!/undone/.test(await line.innerText()), `nothing says undone: ${await line.innerText()}`);
+      // What Undo would take back can be read by eye while Calibrate is idle (FX6b, WT1): the line beside Undo is whole,
+      // on three lines at most, and its drawn text (the characters inside its box, not the page's text) has the strip's
+      // whole name and the light's number; the start button and "Progress by strip" stay in view, at 390x844, 100% text.
+      // Holds the start screen after a stop on this arrival; not the lit forms (a corner, a gap, wall photo mode).
+      {
+        const row = phone.page.locator('[data-calibrate="idle"] [data-done]').first();
+        await within(phone.page, 'the line beside Undo on the start screen', row.waitFor());
+        const drawn = await drawnOf(row.locator('p').first());
+        assert.ok(drawn.text.includes(strip.name), `the strip's whole name drawn beside Undo (${strip.name}): ${JSON.stringify(drawn)}`);
+        assert.ok(drawn.text.includes(`light ${light.toLocaleString('en-US')}`), `the light's number drawn beside Undo: ${JSON.stringify(drawn)}`);
+        assert.ok(!drawn.cut && drawn.lines <= 3, `the line whole, on three lines at most: ${JSON.stringify(drawn)}`);
+        for (const [what, el] of [['the start button', phone.page.getByRole('button', { name: /lights the real house$/ })], ['Progress by strip', phone.page.getByRole('button', { name: /^Progress by strip/ })]]) {
+          const b = await el.first().boundingBox();
+          assert.ok(b && b.y >= 0 && b.y + b.height <= 844, `${what} in view with the whole line: ${JSON.stringify(b)}`);
+        }
+      }
       const desk = await open(DESK, 'workshop/calibrate');
       try {
         const deskLine = desk.page.locator('[data-idle-line]');
         await within(desk.page, 'the desk\'s start screen says it was kept', deskLine.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
         assert.ok(!/undone/.test(await deskLine.innerText()), `nothing says undone at the desk: ${await deskLine.innerText()}`);
+        // At a 1024 px desk at 130% text the panel's column is narrowest: the line beside Undo is still whole (it takes a
+        // fourth line there), and the Start's words are inside its pill, which the panel's scroller never squeezes (FX6b).
+        await desk.page.setViewportSize({ width: 1024, height: 768 });
+        await desk.page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+        await within(desk.page, 'the desk laid out at 1024 px, 130%', desk.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+        const deskDrawn = await drawnOf(desk.page.locator('[data-panel="idle"] [data-done] p').first());
+        assert.ok(deskDrawn.text.includes(strip.name) && deskDrawn.text.includes(`light ${light.toLocaleString('en-US')}`) && !deskDrawn.cut, `at 1024 px, 130%, the line beside Undo whole: ${JSON.stringify(deskDrawn)}`);
+        // The panel's body scrolls when it has no room; it never squeezes the Start: at 768 px tall, and in a short window
+        // (480 px), where the body is always fuller than its room. Aimed at the lightable strip with the longest name, so
+        // the Start's words take three lines, more than its least height holds.
+        const named = (await cal()).strips.filter((p) => p.lights && p.group !== 'waiting' && (p.corners ?? []).some((c) => c.source !== 'measured')).sort((a, b) => b.name.length - a.name.length)[0];
+        await goto(desk.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(named.run)}`);
+        await desk.page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+        await within(desk.page, 'the desk\'s Start aimed at the longest name', desk.page.locator('[data-panel="idle"]').getByRole('button', { name: /lights the real house$/ }).filter({ hasText: named.name }).waitFor());
+        for (const height of [768, 480]) {
+          await desk.page.setViewportSize({ width: 1024, height });
+          await within(desk.page, `the desk laid out at 1024x${height}, 130%`, desk.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+          const startFits = await desk.page.locator('[data-panel="idle"]').getByRole('button', { name: /lights the real house$/ }).evaluate((b) => {
+            const r = b.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(b);
+            const t = range.getBoundingClientRect();
+            return { button: [Math.round(r.top), Math.round(r.bottom)], words: [Math.round(t.top), Math.round(t.bottom)], inside: t.top >= r.top - 0.5 && t.bottom <= r.bottom + 0.5 };
+          });
+          assert.ok(startFits.words[1] - startFits.words[0] > 60, `the Start's words on three lines or more, so a squeeze would show: ${JSON.stringify(startFits)}`);
+          assert.ok(startFits.inside, `at 1024x${height}, 130%, the Start's words inside its pill: ${JSON.stringify(startFits)}`);
+        }
+        await desk.page.evaluate(() => { document.documentElement.style.fontSize = ''; });
         assert.deepEqual(desk.errors, []);
         const s2 = (await cal()).stopped;
         assert.deepEqual([s2.saved, s2.made, s2.undone], [1, 1, 0], `kept, made, undone: ${JSON.stringify(s2)}`);
       } finally {
         await desk.ctx.close();
+      }
+      // Lit, the row about a step of the lighting before is one line: its strip and corner first, its time last, so a cut
+      // takes only the time; where one line cannot hold the rest it takes a second, never cut (at 390 px beside Undo a strip
+      // name of 15 letters already takes two, at 100% and 130% text). Its
+      // whole words are its spoken name (FX6b, WT1). Holds a lit corner after a stop; a gap and wall photo mode draw the
+      // same row (DoneLine).
+      {
+        await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+        const start = phone.page.getByRole('button', { name: /lights the real house$/ });
+        await within(phone.page, 'lit again: the Start', start.waitFor());
+        await start.click();
+        const row = phone.page.locator('[data-calibrate="corner"] [data-done-drawn]');
+        await within(phone.page, 'lit again: the row about the step before', row.waitFor());
+        const want = `Corner ${corner.number} of ${strip.name} at light ${light.toLocaleString('en-US')}`;
+        for (const size of ['', '130%']) {
+          await phone.page.evaluate((f) => { document.documentElement.style.fontSize = f; }, size);
+          await within(phone.page, `lit again at ${size || '100%'}: laid out`, phone.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+          const d = await drawnOf(row.locator('[data-done-lead]'));
+          assert.equal(d.text.replace(/\s+/g, ' ').trim(), want, `at ${size || '100%'}, the strip, the corner and the light drawn whole: ${JSON.stringify(d)}`);
+          assert.ok(!d.cut && d.lines <= 2, `at ${size || '100%'}, on two lines at most: ${JSON.stringify(d)}`);
+        }
+        await phone.page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+        const spoken = (await row.locator('span').first().textContent()) ?? '';
+        assert.ok(spoken.startsWith('Earlier, at ') && spoken.endsWith(`: Corner ${corner.number} of ${strip.name} measured at light ${light.toLocaleString('en-US')}`), `its whole words spoken: ${spoken}`);
+        await phone.page.locator('[data-x="stop"]').click();
+        await within(phone.page, 'lit again: stopped', (async () => {
+          for (;;) {
+            if (!(await cal()).lighting) return;
+            await new Promise((ok) => setTimeout(ok, 100));
+          }
+        })());
       }
       assert.deepEqual(phone.errors, []);
     } finally {
