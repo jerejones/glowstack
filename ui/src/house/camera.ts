@@ -169,7 +169,7 @@ const NEAREST = 0.5;
  * (where it stops at the bracket's middle, within that bracket's width of exact). A point, or points at the nearest
  * distance, cannot fill FILL of the screen: they are centered, as near as allowed.
  */
-export function fitPoints(points: readonly Vec[], along: Vec, fov: number, aspect: number): Pose {
+export function fitPoints(points: readonly Vec[], along: Vec, fov: number, aspect: number, win: Clear | null = null): Pose {
   const back = keptAlong(along);
   const f: Vec = [-back[0], -back[1], -back[2]];
   const worldUp: Vec = Math.abs(f[2]) > 0.999 ? [0, 1, 0] : [0, 0, 1];
@@ -177,23 +177,35 @@ export function fitPoints(points: readonly Vec[], along: Vec, fov: number, aspec
   const u = cross(r, f);
   const ty = Math.tan(((fov * Math.PI) / 180) / 2) * FILL;
   const tx = ty * aspect;
+  // Each axis's two edges as slopes from the eye's axis (HS3): the upper edge's and the lower edge's (as a positive
+  // number to the other side). With no window both are FILL of the screen's half (tx, ty: as always); with a window,
+  // FILL of the window's half about the window's middle.
+  const edges = (lo: number, hi: number, full: number): [number, number] => {
+    const m = (lo + hi) / 2, h = ((hi - lo) / 2) * FILL;
+    return [(m + h) * full, (h - m) * full];
+  };
+  const tanY = Math.tan(((fov * Math.PI) / 180) / 2);
+  const [xHi, xLo] = win ? edges(win.x0, win.x1, tanY * aspect) : [tx, tx];
+  const [yHi, yLo] = win ? edges(win.y0, win.y1, tanY) : [ty, ty];
   if (!points.length) return { from: [back[0] * 10, back[1] * 10, back[2] * 10], to: [0, 0, 0], fov };
   const xs = points.map((p) => dot(p, r));
   const ys = points.map((p) => dot(p, u));
   const zs = points.map((p) => dot(p, f));
   // The nearest depth on one axis: the frustum's two edges through that axis's extreme points meet there.
-  const depthFor = (vs: readonly number[], t: number) => {
+  const depthFor = (vs: readonly number[], tHi: number, tLo: number) => {
     let hi = -Infinity, lo = -Infinity;
     for (let i = 0; i < vs.length; i++) {
-      hi = Math.max(hi, vs[i]! - t * zs[i]!);
-      lo = Math.max(lo, -vs[i]! - t * zs[i]!);
+      hi = Math.max(hi, vs[i]! - tHi * zs[i]!);
+      lo = Math.max(lo, -vs[i]! - tLo * zs[i]!);
     }
-    return -(hi + lo) / (2 * t);
+    return -(hi + lo) / (tHi + tLo);
   };
   const zNear = Math.min(...zs);
-  const cf = Math.min(depthFor(xs, tx), depthFor(ys, ty), zNear - NEAREST);
-  // The offset on one axis whose projected extent is centered, at depth cf.
-  const centered = (vs: readonly number[]) => {
+  const cf = Math.min(depthFor(xs, xHi, xLo), depthFor(ys, yHi, yLo), zNear - NEAREST);
+  // The offset on one axis whose projected extent is centered between its edges (on the window's middle; with no
+  // window, the screen's), at depth cf.
+  const centered = (vs: readonly number[], tHi: number, tLo: number) => {
+    const target = tHi - tLo;
     const middle = (c: number) => {
       let a = Infinity, b = -Infinity;
       for (let i = 0; i < vs.length; i++) {
@@ -201,9 +213,14 @@ export function fitPoints(points: readonly Vec[], along: Vec, fov: number, aspec
         if (x < a) a = x;
         if (x > b) b = x;
       }
-      return a + b;
+      return a + b - target;
     };
     let lo = Math.min(...vs), hi = Math.max(...vs);
+    // With a window off the screen's middle the offset may lie outside the points' own: the bracket widens until it
+    // holds it (with none, it already does: the middle is 0 or more at the least, 0 or less at the greatest).
+    const span = Math.max(hi - lo, 1);
+    for (let k = 0; k < 64 && middle(lo) < 0; k++) lo -= span * 2 ** k;
+    for (let k = 0; k < 64 && middle(hi) > 0; k++) hi += span * 2 ** k;
     for (let k = 0; k < 200 && hi - lo > 1e-9; k++) {
       const mid = (lo + hi) / 2;
       if (middle(mid) > 0) lo = mid;
@@ -211,8 +228,8 @@ export function fitPoints(points: readonly Vec[], along: Vec, fov: number, aspec
     }
     return (lo + hi) / 2;
   };
-  const cr = centered(xs);
-  const cu = centered(ys);
+  const cr = centered(xs, xHi, xLo);
+  const cu = centered(ys, yHi, yLo);
   const from: Vec = [r[0] * cr + u[0] * cu + f[0] * cf, r[1] * cr + u[1] * cu + f[1] * cf, r[2] * cr + u[2] * cu + f[2] * cf];
   // The target on the eye's axis, at the middle of the points' depths (what a person's orbit turns about).
   const zFar = Math.max(...zs);
@@ -224,6 +241,69 @@ export function fitPoints(points: readonly Vec[], along: Vec, fov: number, aspec
   const near = Math.min(plain.near, (zNear - cf) / 2);
   const far = Math.max(plain.far, (zFar - cf) * 1.5);
   return { from, to: [from[0] + f[0] * toDepth, from[1] + f[1] * toDepth, from[2] + f[2] * toDepth], fov, near, far };
+}
+
+/**
+ * A part of the screen, as the screen's own coordinates from -1 to 1 (x right, y up): what is left clear of what a
+ * screen draws over its picture (HS3).
+ */
+export interface Clear {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+/** Covered: how much of the picture's box, at each edge, a screen draws over, in CSS px (HS3). */
+export interface Covered {
+  top?: number | undefined;
+  right?: number | undefined;
+  bottom?: number | undefined;
+  left?: number | undefined;
+}
+
+/** The least clear part a fit is made for, in CSS px (HS3 review 1, M1): a cover that leaves less is fitted into this. */
+export const LEAST_CLEAR = 1;
+
+/** coveredEdges is a cover's four edges, top, right, bottom, left, each 0 or more, or null when none is covered. */
+export function coveredEdges(covered: Covered | null | undefined): [number, number, number, number] | null {
+  if (!covered) return null;
+  const c = (v: number | undefined) => (typeof v === 'number' && v > 0 ? v : 0);
+  const e: [number, number, number, number] = [c(covered.top), c(covered.right), c(covered.bottom), c(covered.left)];
+  return e.every((x) => x === 0) ? null : e;
+}
+
+/**
+ * coveredKey is a cover as one value (HS3 review 1, M3): its four edges in one order, a missing edge 0, '' for none, so
+ * the same cover written in another order, or with its zeros written out, is the same value and refits nothing.
+ */
+export function coveredKey(covered: Covered | null | undefined): string {
+  const e = coveredEdges(covered);
+  return e ? JSON.stringify(e) : '';
+}
+
+/**
+ * clearWindow is what is left clear of covered on a canvas w by h, as a Clear; null with nothing covered (the whole
+ * screen, as always). The clear part is the one really there, however small (HS3 review 1, M1: a part under a tenth
+ * of a side was once taken for the whole canvas, and a one-pixel growth of a cover put the subject under it): where
+ * less than LEAST_CLEAR is left, the fit is made for LEAST_CLEAR about the clear part's middle, within the canvas, so a
+ * cover that grows only ever makes the subject smaller, never larger under it.
+ */
+export function clearWindow(covered: Covered | null | undefined, w: number, h: number): Clear | null {
+  const e = coveredEdges(covered);
+  if (!e || w <= 0 || h <= 0) return null;
+  const [t, r, b, l] = e;
+  // The clear span along one side, in px from its start: at least LEAST_CLEAR (or the side, if shorter), about its middle.
+  const span = (lo: number, hi: number, size: number): [number, number] => {
+    const a = lo, z = size - hi;
+    const least = Math.min(LEAST_CLEAR, size);
+    if (z - a >= least) return [a, z];
+    const m = Math.min(size - least / 2, Math.max(least / 2, (a + z) / 2));
+    return [m - least / 2, m + least / 2];
+  };
+  const [x0, x1] = span(l, r, w);
+  const [y0, y1] = span(t, b, h); // from the top
+  return { x0: -1 + (2 * x0) / w, x1: -1 + (2 * x1) / w, y0: 1 - (2 * y1) / h, y1: 1 - (2 * y0) / h };
 }
 
 /** boxAround is the box around points (lo, hi), or null for none. */
@@ -242,10 +322,11 @@ export function boxAround(points: readonly Vec[]): Box | null {
  * down, as the drawing is), with FILL of it used. It gives the center and
  * the height of the view in meters.
  */
-export function planView(box: Box, aspect: number): { x: number; y: number; height: number } {
+export function planView(box: Box, aspect: number, share = 1): { x: number; y: number; height: number } {
   const w = Math.max(box[3] - box[0], 0.5);
   const h = Math.max(box[4] - box[1], 0.5);
-  return { x: (box[0] + box[3]) / 2, y: (box[1] + box[4]) / 2, height: Math.max(h, w / aspect) / FILL };
+  // share (HS3): the part of the screen's height the plan is fitted into (its aspect then that part's); 1, the whole.
+  return { x: (box[0] + box[3]) / 2, y: (box[1] + box[4]) / 2, height: share === 1 ? Math.max(h, w / aspect) / FILL : Math.max(h, w / aspect) / FILL / share };
 }
 
 /** merge is the box around two boxes, either of which may be missing. */
