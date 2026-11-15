@@ -41,6 +41,8 @@ export interface HouseDiag {
   home(home: [number, number, number, number, number, number] | 'lights' | null | undefined): void;
   /** Whether a person has moved the view from its start (Reset view shows then). */
   moved(): boolean;
+  /** The start view as fitted (house.ts's view()): its home as JSON, its revision, the revision drawn, the size fitted at. */
+  fitted(): { home: string; rev: number; drawn: number; size: [number, number] } | null;
   /** Where the placed lights are, meters with Z up: every one, or an even sample of at most `most`. */
   lights(most?: number): [number, number, number][];
 }

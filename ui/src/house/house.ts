@@ -43,7 +43,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseColor } from '../styles/color.ts';
-import { behind, boxAround, corners, DEFAULT_FOV, fitPoints, homeAlong, merge, planView, poseFor, thinning, turned, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
+import { behind, boxAround, corners, DEFAULT_FOV, fitPoints, homeAlong, POLAR_MAX, POLAR_MIN, merge, planView, poseFor, thinning, turned, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
 import { applyFrame, inkColors, inkOf, litStrips, type Ink, type Range } from './frame.ts';
 import { bounds, nextDead, NO_STRIP, placed, spacing, stripIndex, type Box, type Geometry } from './geometry.ts';
 import { nearest } from './pick.ts';
@@ -208,6 +208,12 @@ export interface House {
    * the picture goes there at once; moved, it stays, and Reset view goes there. null: the site's own view, as before.
    */
   setHome(home: Home | null): void;
+  /**
+   * The start view as fitted (HS2): the home it was fitted for (as JSON; '' for none), its revision (one more each time
+   * it is fitted: a home given, Reset view, a resize while unmoved), the revision the newest render drew, and the
+   * canvas size it was fitted at. A read waits for the view it asked for to be fitted and drawn.
+   */
+  view(): { home: string; rev: number; drawn: number; size: [number, number] };
   setChosen(place: string | null): void;
   setHighlight(place: string | null): void;
   /** Choose exact lights rather than a place (the light path outlines the strips in question); null clears. */
@@ -323,6 +329,11 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let startPose: Pose | null = null;
   // A screen's own view (setHome), or null for the site's own (startView as it always was).
   let home: Home | null = null;
+  // The start view's revision: one more each time it is fitted (a home given, Reset view, a resize while unmoved), and
+  // the revision the newest render drew (HS2 review, M2: a read waits for the view it asked for to be drawn).
+  let viewRev = 0;
+  let viewDrawn = -1;
+  let viewSize: [number, number] = [0, 0];
   let moved = false;
   let disposed = false;
   let lost = false;
@@ -498,6 +509,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     for (const t of [ticks, ticksBehind]) (t.material as ShaderMaterial).uniforms.uSize!.value = 16 * pr;
     renderer.render(scene, camera);
     stats.renders++;
+    viewDrawn = viewRev;
     stats.framesDrawn = stats.framesApplied;
     stats.drawCalls = renderer.info.render.calls;
     stats.drawCallsTotal += stats.drawCalls;
@@ -789,8 +801,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     if (flat) {
       controls.enableRotate = false;
     } else {
-      controls.minPolarAngle = 0.05;
-      controls.maxPolarAngle = Math.PI * 0.49;
+      controls.minPolarAngle = POLAR_MIN;
+      controls.maxPolarAngle = POLAR_MAX;
     }
     controls.addEventListener('change', onControls);
   }
@@ -863,6 +875,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   function startView() {
     if (!box) return;
+    viewRev++;
+    viewSize = [canvas.clientWidth, canvas.clientHeight];
     if (home !== null) {
       // A screen's own view (HS2): its box or the lights, from the site camera's direction, on the side shown.
       const pts = homePoints(home);
@@ -1193,6 +1207,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       if (next === side) return;
       side = next;
       api.resetView();
+    },
+    view() {
+      return { home: home === null ? '' : JSON.stringify(home), rev: viewRev, drawn: viewDrawn, size: viewSize };
     },
     setHome(next) {
       if (JSON.stringify(next) === JSON.stringify(home)) return;

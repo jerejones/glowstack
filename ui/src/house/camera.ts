@@ -120,62 +120,91 @@ export function corners(b: Box): Vec[] {
   return Array.from({ length: 8 }, (_, i): Vec => [b[i & 1 ? 3 : 0], b[i & 2 ? 4 : 1], b[i & 4 ? 5 : 2]]);
 }
 
+/** The polar angles (from straight up) the picture's controls keep a perspective eye within: house.ts's makeControls. */
+export const POLAR_MIN = 0.05;
+export const POLAR_MAX = Math.PI * 0.49;
+
 /**
- * fitPoints is a pose looking at points along along (from the target to the eye), standing back so every point is on
- * the screen with FILL of it used, as fitDistance does for a box's corners, and with their extent centered on the
- * screen: the target moves across the view until the extent's middle is the screen's (eight passes settle it), and
- * the eye stands back once more for where it ended.
+ * keptAlong is along as the renderer keeps it: its angle from straight up held within POLAR_MIN and POLAR_MAX, its
+ * heading kept (HS2 review, M1: the controls clamp the eye after a pose is applied, so a fit for a direction outside
+ * those limits came out clipped; the fit is made for the direction that is kept).
+ */
+export function keptAlong(along: Vec): Vec {
+  const a = norm(along);
+  const polar = Math.acos(Math.max(-1, Math.min(1, a[2])));
+  const kept = Math.min(POLAR_MAX, Math.max(POLAR_MIN, polar));
+  if (kept === polar) return a;
+  const h = Math.hypot(a[0], a[1]);
+  const [hx, hy] = h > 1e-9 ? [a[0] / h, a[1] / h] : [0, -1];
+  return [hx * Math.sin(kept), hy * Math.sin(kept), Math.cos(kept)];
+}
+
+/** How near the eye may stand to the nearest point it frames, in meters (as fitDistance's least distance). */
+const NEAREST = 0.5;
+
+/**
+ * fitPoints is a pose looking at points along along (from the target to the eye; as the renderer keeps it, keptAlong),
+ * standing as near as it can with every point on the screen within FILL of it, and the points' extent centered on the
+ * screen (HS2 review, M1: an iterated correction overshot for long, deep, lopsided extents; this is solved directly).
+ *
+ * The eye's axes are fixed by the direction: f the way it looks, r and u the screen's right and up. On each axis, the
+ * nearest eye that keeps every point within that axis's half-angle has the extreme points on both edges: two lines of
+ * the frustum, each through its extreme point, solved for where they meet (the eye's depth along f and its offset on
+ * the axis). The eye stands at the deeper of the two axes' depths (and at least NEAREST before the nearest point), so
+ * that axis is exactly fitted: both its edges touched, centered, FILL of the screen. On the other axis, at that depth,
+ * the offset is the one whose projected extent is centered: its middle falls monotonically as the offset grows, so it
+ * is bisected between the points' least and greatest offsets to a millionth of a millimeter, or 200 halvings at most
+ * (where it stops at the bracket's middle, within that bracket's width of exact). A point, or points at the nearest
+ * distance, cannot fill FILL of the screen: they are centered, as near as allowed.
  */
 export function fitPoints(points: readonly Vec[], along: Vec, fov: number, aspect: number): Pose {
-  const back = norm(along);
+  const back = keptAlong(along);
   const f: Vec = [-back[0], -back[1], -back[2]];
   const worldUp: Vec = Math.abs(f[2]) > 0.999 ? [0, 1, 0] : [0, 0, 1];
   const r = norm(cross(f, worldUp));
   const u = cross(r, f);
   const ty = Math.tan(((fov * Math.PI) / 180) / 2) * FILL;
   const tx = ty * aspect;
-  let lo: Vec = [Infinity, Infinity, Infinity];
-  let hi: Vec = [-Infinity, -Infinity, -Infinity];
-  for (const p of points) {
-    lo = [Math.min(lo[0], p[0]), Math.min(lo[1], p[1]), Math.min(lo[2], p[2])];
-    hi = [Math.max(hi[0], p[0]), Math.max(hi[1], p[1]), Math.max(hi[2], p[2])];
-  }
   if (!points.length) return { from: [back[0] * 10, back[1] * 10, back[2] * 10], to: [0, 0, 0], fov };
-  let to: Vec = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
-  const stand = () => {
-    let d = 0;
-    for (const c of points) {
-      const p = sub(c, to);
-      const z = dot(p, f);
-      d = Math.max(d, Math.abs(dot(p, r)) / tx - z, Math.abs(dot(p, u)) / ty - z);
+  const xs = points.map((p) => dot(p, r));
+  const ys = points.map((p) => dot(p, u));
+  const zs = points.map((p) => dot(p, f));
+  // The nearest depth on one axis: the frustum's two edges through that axis's extreme points meet there.
+  const depthFor = (vs: readonly number[], t: number) => {
+    let hi = -Infinity, lo = -Infinity;
+    for (let i = 0; i < vs.length; i++) {
+      hi = Math.max(hi, vs[i]! - t * zs[i]!);
+      lo = Math.max(lo, -vs[i]! - t * zs[i]!);
     }
-    return Math.max(d, 0.5);
+    return -(hi + lo) / (2 * t);
   };
-  let d = 0.5;
-  for (let pass = 0; pass < 8; pass++) {
-    d = stand();
-    // Where each point falls on the screen (its offset over its depth), and the depths of the extreme ones: the target
-    // moves across by the extent's middle at the mean depth of the two points that bound it, on each axis.
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    let dx0 = d, dx1 = d, dy0 = d, dy1 = d;
-    for (const c of points) {
-      const p = sub(c, to);
-      const depth = dot(p, f) + d;
-      if (depth <= 0) continue;
-      const x = dot(p, r) / depth, y = dot(p, u) / depth;
-      if (x < x0) [x0, dx0] = [x, depth];
-      if (x > x1) [x1, dx1] = [x, depth];
-      if (y < y0) [y0, dy0] = [y, depth];
-      if (y > y1) [y1, dy1] = [y, depth];
+  const zNear = Math.min(...zs);
+  const cf = Math.min(depthFor(xs, tx), depthFor(ys, ty), zNear - NEAREST);
+  // The offset on one axis whose projected extent is centered, at depth cf.
+  const centered = (vs: readonly number[]) => {
+    const middle = (c: number) => {
+      let a = Infinity, b = -Infinity;
+      for (let i = 0; i < vs.length; i++) {
+        const x = (vs[i]! - c) / (zs[i]! - cf);
+        if (x < a) a = x;
+        if (x > b) b = x;
+      }
+      return a + b;
+    };
+    let lo = Math.min(...vs), hi = Math.max(...vs);
+    for (let k = 0; k < 200 && hi - lo > 1e-9; k++) {
+      const mid = (lo + hi) / 2;
+      if (middle(mid) > 0) lo = mid;
+      else hi = mid;
     }
-    if (!Number.isFinite(x0)) break;
-    const sx = ((x0 + x1) / 2) * ((dx0 + dx1) / 2);
-    const sy = ((y0 + y1) / 2) * ((dy0 + dy1) / 2);
-    to = [to[0] + r[0] * sx + u[0] * sy, to[1] + r[1] * sx + u[1] * sy, to[2] + r[2] * sx + u[2] * sy];
-  }
-  // Standing back again for the target the last pass centered.
-  d = stand();
-  return { from: [to[0] + back[0] * d, to[1] + back[1] * d, to[2] + back[2] * d], to, fov };
+    return (lo + hi) / 2;
+  };
+  const cr = centered(xs);
+  const cu = centered(ys);
+  const from: Vec = [r[0] * cr + u[0] * cu + f[0] * cf, r[1] * cr + u[1] * cu + f[1] * cf, r[2] * cr + u[2] * cu + f[2] * cf];
+  // The target on the eye's axis, at the middle of the points' depths (what a person's orbit turns about).
+  const toDepth = (zNear + Math.max(...zs)) / 2 - cf;
+  return { from, to: [from[0] + f[0] * toDepth, from[1] + f[1] * toDepth, from[2] + f[2] * toDepth], fov };
 }
 
 /** boxAround is the box around points (lo, hi), or null for none. */

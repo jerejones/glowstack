@@ -5,7 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Box } from './geometry.ts';
-import { center, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, fitPoints, framePose, homeAlong, merge, planView, poseFor, thinning, turned, type Vec } from './camera.ts';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { center, corners as boxCorners, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, fitPoints, framePose, homeAlong, keptAlong, merge, planView, POLAR_MAX, POLAR_MIN, poseFor, thinning, turned, type Vec } from './camera.ts';
 
 const box: Box = [-10, -2, 0, 10, 2, 6];
 
@@ -134,4 +135,56 @@ test('a home is seen along the site camera: its direction, or from its from towa
   assert.deepEqual(n(homeAlong({ from: [0, -10, 10], to: [0, 0, 0], fov: 35 })), n(norm([0, -10, 10])));
   assert.deepEqual(n(homeAlong(null)), n(norm(DEFAULT_DIRECTION)));
   assert.deepEqual(n(turned([0.3, -0.7, 0.5])), n([-0.3, 0.7, 0.5]));
+});
+
+/**
+ * asRendered is where points fall under a pose as the renderer draws it: three's own perspective camera, Z up, looking
+ * from the pose's eye at its target, the screen from -1 to 1. And the pose's angle from straight up.
+ */
+function asRendered(pose: { from: Vec; to: Vec; fov: number }, aspect: number, pts: readonly Vec[]) {
+  const c = new PerspectiveCamera(pose.fov, aspect, 0.001, 1e8);
+  c.up.set(0, 0, 1);
+  c.position.set(...pose.from);
+  c.lookAt(...pose.to);
+  c.updateMatrixWorld();
+  const ps = pts.map((p) => new Vector3(...p).project(c));
+  const xs = ps.map((p) => p.x), ys = ps.map((p) => p.y);
+  const lo = [Math.min(...xs), Math.min(...ys)], hi = [Math.max(...xs), Math.max(...ys)];
+  const back = [pose.from[0] - pose.to[0], pose.from[1] - pose.to[1], pose.from[2] - pose.to[2]];
+  return { lo, hi, mid: [(lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2], fills: Math.max((hi[0]! - lo[0]!) / 2, (hi[1]! - lo[1]!) / 2), most: Math.max(-lo[0]!, -lo[1]!, hi[0]!, hi[1]!), polar: Math.acos(back[2]! / Math.hypot(...back)) };
+}
+
+test('HS2 review, M1: long, deep and lopsided extents are fitted and centered as the renderer draws them, the review\'s counterexample among them', () => {
+  const longThin: [number, number, number, number, number, number] = [1000, -500, 0, 1100, -499, 1];
+  const cases: { what: string; pts: Vec[]; along: Vec; aspect: number }[] = [
+    { what: "the review's long thin box, along [3, -1, 0.2], 800 by 400", pts: boxCorners(longThin), along: [3, -1, 0.2], aspect: 2 },
+    { what: 'the same, end on, along [1, 0, 0.3]', pts: boxCorners(longThin), along: [1, 0, 0.3], aspect: 2 },
+    { what: 'the same, a tall narrow picture', pts: boxCorners(longThin), along: [3, -1, 0.2], aspect: 180 / 600 },
+    { what: 'a deep yard, near and far ends 200 m apart, along the default', pts: boxCorners([-5, -200, 0, 5, 0, 3]), along: DEFAULT_DIRECTION, aspect: 390 / 260 },
+    { what: 'lopsided: a cluster and one far light', pts: [...boxCorners([0, 0, 0, 1, 1, 1]), [60, 40, 8]], along: [-0.3, -0.75, 0.55], aspect: 513 / 114 },
+  ];
+  for (const c of cases) {
+    const pose = fitPoints(c.pts, c.along, 35, c.aspect);
+    const v = asRendered(pose, c.aspect, c.pts);
+    assert.ok(v.most <= FILL + 1e-6, `${c.what}: every point inside FILL (${v.most.toFixed(6)})`);
+    assert.ok(v.fills >= FILL - 1e-6, `${c.what}: FILL of the screen on one axis (${v.fills.toFixed(6)})`);
+    assert.ok(Math.abs(v.mid[0]!) < 1e-6 && Math.abs(v.mid[1]!) < 1e-6, `${c.what}: centered (${v.mid.map((x) => x.toFixed(9))})`);
+  }
+});
+
+test('HS2 review, M1: a direction outside the controls\' polar range is fitted for the direction they keep, so nothing is clipped once applied', () => {
+  for (const along of [[3, -1, 0.01], [0, 0, 1], [0.2, 0.1, -0.5]] as Vec[]) {
+    const kept = keptAlong(along);
+    const polar = Math.acos(kept[2]);
+    assert.ok(polar >= POLAR_MIN - 1e-9 && polar <= POLAR_MAX + 1e-9, `${along}: kept within the controls' limits (${polar.toFixed(4)})`);
+    const pts = boxCorners([1000, -500, 0, 1100, -499, 1]);
+    const pose = fitPoints(pts, along, 35, 2);
+    const v = asRendered(pose, 2, pts);
+    assert.ok(Math.abs(v.polar - polar) < 1e-9, `${along}: the pose looks along the kept direction (${v.polar.toFixed(6)} against ${polar.toFixed(6)})`);
+    assert.ok(v.most <= FILL + 1e-6 && Math.abs(v.mid[0]!) < 1e-6 && Math.abs(v.mid[1]!) < 1e-6, `${along}: inside and centered (${v.most.toFixed(6)}, ${v.mid.map((x) => x.toFixed(9))})`);
+  }
+  // Within the limits, the direction is kept as given.
+  const inside = keptAlong([-0.3, -0.75, 0.55]);
+  const given = Math.hypot(-0.3, -0.75, 0.55);
+  assert.deepEqual(inside.map((x) => x.toFixed(9)), [-0.3 / given, -0.75 / given, 0.55 / given].map((x) => x.toFixed(9)));
 });

@@ -1088,7 +1088,8 @@ describe('the house', { concurrency: 1 }, () => {
     try {
       await goto(page, `${lit.url}/v2/`);
       await within(page, 'the studio drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
-      await settled(page);
+      // Its start view, the site's own, fitted and drawn.
+      await within(page, "the site's view drawn", page.waitForFunction(() => { const v = window.glowstack.house().fitted(); return !!v && v.home === '' && v.rev > 0 && v.drawn === v.rev; }));
       const reset = page.getByRole('button', { name: 'Reset view', exact: true });
       const lights = await diag(page, (d) => d.lights(400));
       assert.ok(lights.length > 50, `lights to frame: ${lights.length}`);
@@ -1112,12 +1113,18 @@ describe('the house', { concurrency: 1 }, () => {
         const off = Math.max(...a.at.map((p, i) => Math.hypot(p[0] - b.at[i][0], p[1] - b.at[i][1])));
         assert.ok(off <= px, `${what}: ${off.toFixed(2)} px from where it was`);
       };
-      const unmoved = async (what) => {
-        await within(page, `${what}: not moved`, page.waitForFunction(() => window.glowstack.house().moved() === false));
-        await settled(page);
+      // The view asked for, fitted and drawn (HS2 review, M2): the renderer's start view fitted for that home (by value),
+      // a revision newer than the one before the asking, and that revision drawn; then not moved, and no Reset view.
+      const fitted = () => diag(page, (d) => d.fitted());
+      const unmoved = async (what, home, before, size) => {
+        await within(page, `${what}: fitted and drawn`, page.waitForFunction(([h, r, w]) => {
+          const v = window.glowstack.house().fitted();
+          return !!v && v.home === h && v.rev > r && v.drawn === v.rev && (w === null || v.size[0] === w);
+        }, [home === undefined ? '' : JSON.stringify(home), before.rev, size ?? null]));
+        assert.equal(await diag(page, (d) => d.moved()), false, `${what}: not moved`);
         assert.equal(await reset.count(), 0, `${what}: no Reset view`);
       };
-      const moveAndReset = async (pts, before, what) => {
+      const moveAndReset = async (pts, before, what, home) => {
         const box = await page.locator('canvas[role="img"]').boundingBox();
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.down();
@@ -1125,8 +1132,9 @@ describe('the house', { concurrency: 1 }, () => {
         await page.mouse.up();
         await within(page, `${what}: moved, Reset view`, reset.waitFor({ timeout: 0 }));
         assert.equal(await diag(page, (d) => d.moved()), true, `${what}: a person's move is moved`);
+        const rev = await fitted();
         await within(page, `${what}: Reset view`, reset.click());
-        await unmoved(`${what}, Reset view`);
+        await unmoved(`${what}, Reset view`, home, rev);
         same(await fit(pts), before, `${what}: Reset view returns to it`);
       };
       const site0 = await fit(lights);
@@ -1136,34 +1144,95 @@ describe('the house', { concurrency: 1 }, () => {
       const half = lights.filter((p) => p[0] <= xs[Math.floor(xs.length / 2)]);
       const b = [0, 1, 2].map((k) => Math.min(...half.map((p) => p[k]))).concat([0, 1, 2].map((k) => Math.max(...half.map((p) => p[k]))));
       const corners = Array.from({ length: 8 }, (_, i) => [b[i & 1 ? 3 : 0], b[i & 2 ? 4 : 1], b[i & 4 ? 5 : 2]]);
+      let rev = await fitted();
       await diag(page, (d, a) => d.home(a), b);
-      await unmoved('a box');
+      await unmoved('a box', b, rev);
       const boxed = await fit(corners);
       framed(boxed, 'a box');
-      await moveAndReset(corners, boxed, 'a box');
+      await moveAndReset(corners, boxed, 'a box', b);
+
+      // A long thin box (HS2 review, M1): the house's whole width, a meter deep and a meter tall, at its front.
+      const ys = lights.map((p) => p[1]);
+      const thin = [xs[0], Math.min(...ys), 0, xs.at(-1), Math.min(...ys) + 1, 1];
+      const thinCorners = Array.from({ length: 8 }, (_, i) => [thin[i & 1 ? 3 : 0], thin[i & 2 ? 4 : 1], thin[i & 4 ? 5 : 2]]);
+      rev = await fitted();
+      await diag(page, (d, a) => d.home(a), thin);
+      await unmoved('a long thin box', thin, rev);
+      framed(await fit(thinCorners), 'a long thin box');
 
       // The lights' own extent; then a resize while unmoved keeps it.
+      rev = await fitted();
       await diag(page, (d) => d.home('lights'));
-      await unmoved("the lights' extent");
+      await unmoved("the lights' extent", 'lights', rev);
       const lit0 = await fit(lights);
       framed(lit0, "the lights' extent");
-      await moveAndReset(lights, lit0, "the lights' extent");
+      await moveAndReset(lights, lit0, "the lights' extent", 'lights');
+      // Resized while unmoved: fitted again at the new size (the renderer's, not only the canvas's CSS width).
       const [w0] = await canvas();
+      rev = await fitted();
       await page.setViewportSize({ width: 1200, height: 860 });
       await within(page, 'resized', page.waitForFunction((w) => document.querySelector('canvas[role="img"]').clientWidth !== w, w0));
-      await settled(page);
+      await unmoved("the lights' extent, resized", 'lights', rev, (await canvas())[0]);
       framed(await fit(lights), "the lights' extent, resized while unmoved");
-      assert.equal(await diag(page, (d) => d.moved()), false, 'a resize is not a move');
+      rev = await fitted();
       await page.setViewportSize(DESK.viewport);
       await within(page, 'resized back', page.waitForFunction((w) => document.querySelector('canvas[role="img"]').clientWidth === w, w0));
-      await settled(page);
+      await unmoved("the lights' extent, resized back", 'lights', rev, w0);
 
       // None given again: the site's own view, to the pixel of where the picture began.
+      rev = await fitted();
       await diag(page, (d) => d.home(undefined));
-      await unmoved('the prop again (none)');
+      await unmoved('the prop again (none)', undefined, rev);
       same(await fit(lights), site0, "none given: the site's own view", 0.5);
     } finally {
       await ctx.close();
+    }
+  });
+
+  // HS2 review, M1, as drawn: under a low site camera (the site's document served with its camera's direction replaced:
+  // the review's [3, -1, 0.2], then [3, -1, 0.01], below the controls' least polar angle), the review's long thin box
+  // [1000, -500, 0, 1100, -499, 1] is framed on the picture as the renderer keeps its camera: every corner inside FILL
+  // of the canvas, FILL of it on one axis, the extent centered. The iterated fit drew it off center and at 44% of the
+  // height; a fit for the unclamped direction drew corners off the picture.
+  test("HS2 review, M1: under a low site camera, the review's long thin box is drawn framed and centered, a camera below the controls' limit included", { skip }, async () => {
+    for (const direction of [[3, -1, 0.2], [3, -1, 0.01]]) {
+      const ctx = await browser.newContext(DESK);
+      const page = await ctx.newPage();
+      try {
+        const r = await routed(page, /\/api\/ui\/v1\/site\b/, async (route) => {
+          const res = await route.fetch();
+          const doc = await res.json();
+          doc.cameras = [{ ...(doc.cameras?.[0] ?? { id: 'home', name: 'Home' }), direction, from: undefined, to: undefined, fov: 35 }];
+          return route.fulfill({ response: res, json: doc });
+        });
+        await goto(page, `${lit.url}/v2/`);
+        await within(page, `${direction}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+        const b = [1000, -500, 0, 1100, -499, 1];
+        const before = await diag(page, (d) => d.fitted());
+        await diag(page, (d, a) => d.home(a), b);
+        await within(page, `${direction}: the box fitted and drawn`, page.waitForFunction(([h, rev]) => {
+          const v = window.glowstack.house().fitted();
+          return !!v && v.home === h && v.rev > rev && v.drawn === v.rev;
+        }, [JSON.stringify(b), before?.rev ?? -1]));
+        const read = await page.evaluate((bx) => {
+          const c = document.querySelector('canvas[role="img"]');
+          const [w, h] = [c.clientWidth, c.clientHeight];
+          const pts = Array.from({ length: 8 }, (_, i) => [bx[i & 1 ? 3 : 0], bx[i & 2 ? 4 : 1], bx[i & 4 ? 5 : 2]]);
+          const ps = window.glowstack.house().project(pts);
+          const xs = ps.map((p) => (p.x - w / 2) / (w / 2)), ys = ps.map((p) => (p.y - h / 2) / (h / 2));
+          const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+          return { size: [w, h], most: Math.max(-x0, x1, -y0, y1), fills: Math.max((x1 - x0) / 2, (y1 - y0) / 2), mid: [(x0 + x1) / 2, (y0 + y1) / 2], visible: ps.every((p) => p.visible), moved: window.glowstack.house().moved() };
+        }, b);
+        const what = `${direction} at ${read.size.join(' by ')}`;
+        console.error(`HS2, M1 as drawn, ${what}: ${JSON.stringify(read)}`);
+        assert.ok(read.visible && read.most <= 0.92 + 0.005, `${what}: every corner on the picture (${read.most.toFixed(4)})`);
+        assert.ok(read.fills >= 0.92 - 0.005, `${what}: FILL of the picture on one axis (${read.fills.toFixed(4)})`);
+        assert.ok(Math.abs(read.mid[0]) < 0.005 && Math.abs(read.mid[1]) < 0.005, `${what}: centered (${read.mid.map((v) => v.toFixed(4))})`);
+        assert.equal(read.moved, false, `${what}: not moved`);
+        await within(page, 'the route let go', r.stop());
+      } finally {
+        await ctx.close();
+      }
     }
   });
 

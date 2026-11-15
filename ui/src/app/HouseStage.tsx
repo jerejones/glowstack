@@ -464,6 +464,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
       pick: (x, y) => house?.pick(x, y) ?? null,
       home: (h) => setDiagHome(h),
       moved: () => house?.moved ?? false,
+      fitted: () => house?.view() ?? null,
       lights: (most = 400) => {
         const g = geometry.current;
         if (!g) return [];
