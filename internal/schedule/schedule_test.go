@@ -233,8 +233,7 @@ func TestSkipsAndNext(t *testing.T) {
 	late := entry("sunset", "20:00")
 	skips := late.Skips(Date{2026, time.January, 1}, 365, s)
 	if len(skips) != 1 || skips[0].Kind != KindAfterEnd || !skips[0].From.Before(Date{2026, time.June, 21}) ||
-		!(Date{2026, time.June, 21}).Before(skips[0].To) || !strings.HasPrefix(skips[0].Why, "From ") ||
-		!strings.HasSuffix(skips[0].Why, "sunset is not before 8:00 pm, so it does not run then") {
+		!(Date{2026, time.June, 21}).Before(skips[0].To) || skips[0].Why != "sunset is not before 8:00 pm" {
 		t.Errorf("skips: %+v", skips)
 	}
 	fri := entry("22:00", "02:00")

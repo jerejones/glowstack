@@ -319,6 +319,12 @@ export interface Status {
   warn: boolean;
   /** The panel's longer line: who took it off, why it was missed, what hides it. */
   detail: string | null;
+  /**
+   * The start its words name ("Starts at …", "First runs …", "Next: …"), or null: the run a reader of the list takes
+   * for its next one, which the panel's own first run is compared with (review 2, R2-M2: the words differ by
+   * status, the moment does not).
+   */
+  at: string | null;
 }
 
 /**
@@ -327,14 +333,16 @@ export interface Status {
  * run; Switched off; Missed; Waiting: no location. From its run on the page (the record for what ran) and the
  * house topic's look for one that is on.
  */
-export function statusOf(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone): Status {
-  const s = statusWords(t, run, house, night, now, zone);
-  return { heading: t.on && run?.status === 'on' ? 'On now' : 'What it is doing', ...s };
+export function statusOf(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone, located = true): Status {
+  const s = statusWords(t, run, house, night, now, zone, located);
+  const at = s.words.startsWith('Starts at ') ? (run?.start ?? null) : /^(First runs|Next:) /.test(s.words) ? (t.next?.start ?? null) : null;
+  return { heading: t.on && run?.status === 'on' ? 'On now' : 'What it is doing', ...s, at };
 }
 
-function statusWords(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone): Omit<Status, 'heading'> {
+function statusWords(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone, located: boolean): Omit<Status, 'heading' | 'at'> {
   if (!t.on) return { words: 'Switched off', warn: false, detail: 'Off keeps it here and stops it starting.' };
-  if (run?.status === 'waiting' || (!run && t.problem && t.start.sunset !== undefined && !t.next)) return { words: 'Waiting: no location', warn: true, detail: t.problem ?? null };
+  // Tied to sunset with no location (WS42, runWords's rule): it waits, and nothing is said of when it runs.
+  if (waitsForLocation(t.start, located) || run?.status === 'waiting' || (!run && t.problem && t.start.sunset !== undefined && !t.next)) return { words: WAITING, warn: true, detail: t.problem ?? null };
   if (run) {
     switch (run.status) {
       case 'on': {
@@ -458,9 +466,13 @@ export interface Form {
 
 export const ALL_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
-/** A new timed look's form: "Choose a look" where the look goes. */
-export function newForm(place: string): Form {
-  return { look: '', place, startKind: 'sunset', startAt: '18:00', offset: 0, endKind: 'at', endAt: '23:00', length: 60, days: [...ALL_DAYS], brightness: null };
+/**
+ * A new timed look's form: "Choose a look" where the look goes. Its start is sunset once the house's location is
+ * set, and a time of day while it is not (FX3c, WS16, choice a): the form never opens in a state its own page marks
+ * as a problem ("Waiting: no location").
+ */
+export function newForm(place: string, located = true): Form {
+  return { look: '', place, startKind: located ? 'sunset' : 'at', startAt: '18:00', offset: 0, endKind: 'at', endAt: '23:00', length: 60, days: [...ALL_DAYS], brightness: null };
 }
 
 /** formOf is a timed look's form. */
@@ -517,14 +529,79 @@ export function formProblem(f: Form): string | null {
   return null;
 }
 
-/** skipWords is Save's line for the stretches a timed look does not run: "From Apr 27 to Aug 24 …, so it does not run then." */
-export function skipWords(skips: readonly { from: string; to: string; why: string }[]): string | null {
-  if (skips.length === 0) return null;
-  const d = (s: string) => {
-    const w = dateWords(s);
-    return `${w.month} ${w.day}`;
-  };
-  return skips.map((k) => (k.from === k.to ? `On ${d(k.from)}` : `From ${d(k.from)} to ${d(k.to)}`) + ` ${k.why}`).join('. ') + ', so it does not run then.';
+/**
+ * waitsForLocation says whether a timed look's start is tied to sunset at a house whose location is not set (FX3c,
+ * WS42): it waits, and nothing is said about when it runs, on any day.
+ */
+export function waitsForLocation(start: { sunset?: number | null | undefined }, located: boolean): boolean {
+  return start.sunset !== undefined && start.sunset !== null && !located;
+}
+
+/** WAITING is what a timed look tied to sunset says while the house's location is not set (the design's words). */
+export const WAITING = 'Waiting: no location';
+
+/** A stretch of days a timed look does not run, as the server's check gives it: its first and last date, and why. */
+export interface Skip {
+  from: string;
+  to: string;
+  /** The reason alone ("sunset is not before 8:00 pm"), no dates. */
+  why: string;
+}
+
+/** What is known of when a timed look runs: its start, whether the house's location is set, and the server's check. */
+export interface RunFacts {
+  start: { sunset?: number | null | undefined; at?: string | null | undefined };
+  located: boolean;
+  /** Its first run's start, or none. */
+  first: string | null | undefined;
+  skips: readonly Skip[];
+  /** The house's date the check looked ahead from, and how many days it looked (a year). */
+  from: string;
+  days: number;
+}
+
+/** What the page says of when a timed look runs: waiting, its first run, and the dates it does not run. */
+export interface RunWords {
+  /** Tied to sunset with no location: the only thing said (WAITING). */
+  waiting: boolean;
+  first: string | null;
+  skips: string | null;
+}
+
+/** A date as the page writes it ("Apr 27"), with its year where a sentence's dates are in two years. */
+const dayWords = (date: string, year: boolean) => {
+  const w = dateWords(date);
+  return year ? `${w.month} ${w.day}, ${date.slice(0, 4)}` : `${w.month} ${w.day}`;
+};
+
+/**
+ * runWords is every sentence the timed look's panel and Save say about when it runs (FX3c, WS42). The list's words
+ * are statusOf's, from the server's own run and next; the two share what decides waiting (waitsForLocation) and how
+ * a time is written (whenOf), and the browser reads that a saved row and an equal open draft agree: with a start tied to sunset and no location, it waits and nothing else is said (no date, no time). A
+ * stretch it does not run is written only when it is one: its first date not after its last, within the days the
+ * check looked at; a stretch across a new year, or in a later year than the day looked from, gives its years. One that runs on every day it is set for, and one
+ * that never runs in the year ahead, each have a sentence of their own.
+ */
+export function runWords(f: RunFacts, now: number, zone: Zone): RunWords {
+  if (waitsForLocation(f.start, f.located)) return { waiting: true, first: null, skips: null };
+  const first = f.first ? `First runs ${whenOf(Date.parse(f.first), now, zone)}` : null;
+  const last = addDays(f.from, f.days - 1);
+  const real = f.skips.filter((k) => k.from <= k.to && k.from >= f.from && k.to <= last);
+  if (!f.first) {
+    const why = real[0]?.why ?? f.skips[0]?.why;
+    return { waiting: false, first: null, skips: why ? `It does not run on any of its days in the year ahead: ${why}.` : 'It does not run on any of its days in the year ahead.' };
+  }
+  // A stretch that is not one (backward, or outside the year looked at) is evidence of nothing: no claim is made of
+  // the days it does not run (review 1's note on WS42), rather than "every day".
+  if (real.length !== f.skips.length) return { waiting: false, first, skips: null };
+  if (real.length === 0) return { waiting: false, first, skips: 'It runs on every day it is set for.' };
+  const said = real.map((k) => {
+    // Its years when it crosses a new year, or lies in a later year than the day looked from.
+    const years = k.from.slice(0, 4) !== k.to.slice(0, 4) || k.from.slice(0, 4) !== f.from.slice(0, 4);
+    const span = k.from === k.to ? `On ${dayWords(k.from, years)}` : `From ${dayWords(k.from, years)} to ${dayWords(k.to, years)}`;
+    return `${span} ${k.why}, so it does not run then.`;
+  });
+  return { waiting: false, first, skips: said.join(' ') };
 }
 
 export const SCHEDULE = {
@@ -559,6 +636,8 @@ export interface FlagOut {
   key: string;
   side: 'right' | 'left';
   row: number;
+  /** A fixed flag moved along its row (WS67): where its left edge goes, px; else it is at its own place. */
+  at?: number;
 }
 
 /** The room kept between two flags, px. */
@@ -574,7 +653,10 @@ export const FLAG_GAP = 6;
 export function layFlags(flags: readonly FlagIn[], page: number): FlagOut[] {
   const placed: { row: number; from: number; to: number }[] = [];
   const out: FlagOut[] = [];
-  const order = flags.map((f, i) => ({ f, i })).sort((a, b) => a.f.x - b.f.x || a.i - b.i);
+  // The flags of a line first (Now, Sunset), in their lines' order; a fixed one (the offer to set where the house is,
+  // which belongs to no moment) after them, taking the first room on the first row: so Now keeps its place on the
+  // line beside it and never hangs under it (FX3c, WS67).
+  const order = flags.map((f, i) => ({ f, i })).sort((a, b) => Number(!!a.f.fixed) - Number(!!b.f.fixed) || a.f.x - b.f.x || a.i - b.i);
   const free = (row: number, from: number, to: number) => placed.every((p) => p.row !== row || to + FLAG_GAP <= p.from || from >= p.to + FLAG_GAP);
   for (const { f } of order) {
     const right = { from: f.x - f.lead, to: f.x - f.lead + f.width };
@@ -582,10 +664,12 @@ export function layFlags(flags: readonly FlagIn[], page: number): FlagOut[] {
     const fits = (s: { from: number; to: number }) => s.from >= 0 && s.to <= page;
     let spot: FlagOut | null = null;
     for (let row = 0; !spot; row++) {
-      const tries: ['right' | 'left', { from: number; to: number }][] = f.fixed ? [['right', right]] : [['right', right], ['left', left]];
+      // A fixed one may go along its row: from its own place, then just after each flag already there.
+      const along = f.fixed ? placed.filter((p) => p.row === row).map((p) => ({ from: p.to + FLAG_GAP, to: p.to + FLAG_GAP + f.width })).sort((a, b) => a.from - b.from) : [];
+      const tries: ['right' | 'left', { from: number; to: number }][] = f.fixed ? [['right', right], ...along.map((s): ['right', { from: number; to: number }] => ['right', s])] : [['right', right], ['left', left]];
       for (const [side, s] of tries) {
-        if ((fits(s) || (f.fixed && row === 0)) && free(row, s.from, s.to)) {
-          spot = { key: f.key, side, row };
+        if ((fits(s) || (f.fixed && row === 0 && s === right)) && free(row, s.from, s.to)) {
+          spot = { key: f.key, side, row, ...(s !== right && s !== left ? { at: s.from } : {}) };
           placed.push({ row, ...s });
           break;
         }
@@ -625,4 +709,71 @@ export function pinOf(raw: unknown): Pin | null {
 export function pinnedNow(pin: Pin, night: Pick<ScheduleNight, 'from' | 'sunset'>): number | null {
   const base = pin.from === 'from' ? Date.parse(night.from) : night.sunset ? Date.parse(night.sunset) : NaN;
   return Number.isNaN(base) ? null : base + pin.minutes * MINUTE;
+}
+
+/**
+ * readClock reads a time of day as a person writes it (FX3c, WS65): "6:30 pm", "6pm", "6.30 p.m.", "18:30", "1830",
+ * "6", "noon", "midnight". It gives the time as the server takes it ("18:30"), or null for what is not a time. A bare
+ * hour, or one without am or pm, is the 24-hour clock's.
+ */
+export function readClock(text: string): string | null {
+  const t = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (t === 'noon') return '12:00';
+  if (t === 'midnight') return '00:00';
+  const m = /^(\d{1,2})(?:[:.h]?(\d{2}))? ?(am|pm|a\.m\.|p\.m\.|a|p)?$/.exec(t);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = m[2] === undefined ? 0 : Number(m[2]);
+  if (min > 59) return null;
+  const half = m[3]?.[0];
+  if (half) {
+    if (h < 1 || h > 12) return null;
+    h = (h % 12) + (half === 'p' ? 12 : 0);
+  } else if (h > 23) return null;
+  return asClock(h, min);
+}
+
+/** clockWords is a time the server keeps ("18:30") as every time on the page is written ("6:30 pm"). */
+export const clockWords = (at: string): string => clockOf(at);
+
+/**
+ * readPair reads a house's location pasted as one pair (FX3c, WS44), latitude then longitude, in the common written
+ * forms a map gives: "12.5, -34.25", "+12.5 -34.25", "(12.5, -34.25)", "12.5° N, 34.25° W", "N 12.5 W 34.25",
+ * "12°30'00\"N 34°15'00\"W". North and east are positive; hemisphere letters may also say which figure is which.
+ * Each figure keeps the sign it is written with, minus zero included (review 1, M5). Minutes and seconds are whole
+ * parts under 60 of a whole degree; a figure with both a sign and a letter, or anything else malformed, is no pair.
+ * It gives {latitude, longitude}, or null. Nothing is looked up.
+ */
+export function readPair(text: string): { latitude: number; longitude: number } | null {
+  let t = text.trim().replace(/[′’']/g, "'").replace(/[″”"]/g, '"').replace(/\s+/g, ' ');
+  const inParens = /^\((.*)\)$/.exec(t);
+  if (inParens) t = inParens[1]!.trim();
+  if (!t) return null;
+  // A pair whose first letter comes first ("N 12.5 W 34.25") has a letter before each figure; otherwise after, if any.
+  const lettersFirst = /^[NSEW]/i.test(t);
+  const num = String.raw`([+-])?(\d+(?:\.\d+)?)\s*°?\s*(?:(\d+(?:\.\d+)?)\s*'\s*(?:(\d+(?:\.\d+)?)\s*"\s*)?)?`;
+  const one = lettersFirst ? String.raw`([NSEW])\s*${num}()` : String.raw`()${num}\s*([NSEW])?`;
+  const m = new RegExp(String.raw`^${one}(?:\s*[,;]\s*|\s+)${one}$`, 'i').exec(t);
+  if (!m) return null;
+  const figure = (before: string | undefined, sign: string | undefined, deg: string, min: string | undefined, sec: string | undefined, after: string | undefined) => {
+    const letter = (before || after || '').toUpperCase() || undefined;
+    if (sign && letter) return null; // "-12.5 N": which is meant is not ours to guess
+    if (min !== undefined && (deg.includes('.') || Number(min) >= 60)) return null;
+    if (sec !== undefined && (min === undefined || min.includes('.') || Number(sec) >= 60)) return null;
+    const size = Number(deg) + Number(min ?? 0) / 60 + Number(sec ?? 0) / 3600;
+    const south = sign === '-' || letter === 'S' || letter === 'W';
+    return { v: south ? -size : size, letter };
+  };
+  const a = figure(m[1], m[2], m[3]!, m[4], m[5], m[6]);
+  const b = figure(m[7], m[8], m[9]!, m[10], m[11], m[12]);
+  if (!a || !b) return null;
+  // Letters say which is which ("E 5, N 52" is fine); without them, latitude comes first.
+  const isLon = (l: string | undefined) => l === 'E' || l === 'W';
+  const [lat, lon] = isLon(a.letter) && !isLon(b.letter) ? [b, a] : [a, b];
+  if (isLon(lat.letter) || (lon.letter && !isLon(lon.letter))) return null;
+  const round = (v: number) => Math.round(v * 1e6) / 1e6 || 0; // 1e6 is a tenth of a metre; no minus on zero
+  const latitude = round(lat.v);
+  const longitude = round(lon.v);
+  if (Math.abs(lat.v) > 90 || Math.abs(lon.v) > 180) return null;
+  return { latitude, longitude };
 }

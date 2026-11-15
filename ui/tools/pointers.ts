@@ -120,6 +120,7 @@ export const VIEWS: Record<string, string> = {
  */
 export const KEYS: Record<string, string> = {
   'src/studio/useKeys.ts': "the studio's key dispatcher: the window's blur ends a held Space (rule 4 of its keys), a key, never a pointer",
+  'src/kit/useAdjustment.ts': "a stepped control's adjustment (decision 36): the window losing focus ends the visit's undo identity, a value of the control's own, never a pointer's",
 };
 
 /**
@@ -152,6 +153,7 @@ export const COMPUTED: Record<string, string> = {
  */
 export const OUTSIDE: Record<string, string> = {
   'src/studio/CommandBar.tsx': 'a press outside the bar and its panel closes it (WP10, D4): a completed action at the press, keeping nothing of the pointer',
+  'src/kit/useAdjustment.ts': "a press outside a stepped control ends its adjustment (decision 36): a completed action at the press, keeping nothing of the pointer, and only while one is open",
 };
 
 /** The hooks whose handler claims, by the names of the handlers they give. */

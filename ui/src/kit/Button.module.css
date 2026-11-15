@@ -306,7 +306,12 @@
   padding-inline: var(--space-12);
 }
 
-/* A button with a line under it stretches over its line too. */
-.row > * > .btn {
+/* A button with a line under it stretches over its line too: only a button
+ * with its line beside it in its Reasoned (a column there, so stretch is
+ * its width). A button with no line of its own is its Reasoned's only child,
+ * and that Reasoned is display: contents, so the button is the row's own
+ * item, where stretch would be its height: the height of a sibling and its
+ * line (WS35's remainder: a Cancel drawn 58 px tall beside a disabled Save). */
+.row > * > .btn:not(:only-child) {
   align-self: stretch;
 }
