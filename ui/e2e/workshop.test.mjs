@@ -1247,25 +1247,33 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.deepEqual(locates, [], 'Enter sends nothing either');
       await form.getByLabel('Degrees north').fill('52.5'); // a figure that differs, so it is a change
       assert.equal(await form.getByLabel('Both, pasted').inputValue(), '', 'the paste retired by typing a figure');
-      // A location set meanwhile on another screen is replaced: theirs taken into the fields, then a paste that
-      // cannot be read holds Save back, and a good one replaces it; Save sends what the fields show, naming theirs.
+      // A location set meanwhile on another screen, taken with Use theirs: their figures and no paste left looking
+      // live, read or not (review 2, R2-M1); the form's validity is theirs. Twice: after a good paste, and after one
+      // that cannot be read (the location moved again on the other screen).
+      const free = () => form.locator('button[type="submit"]').evaluate((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true');
       const theirs = { latitude: 50, longitude: 5, time_zone: 'Europe/Amsterdam' };
+      await form.getByLabel('Both, pasted').fill('52.0° N, 5.0° E');
       const set = await sendFrom(other.page, 'the house located on the other screen', 'schedule.locate', { location: theirs, expect: { location: null } });
       assert.equal(set.kind, 'done', JSON.stringify(set));
       await within(page, 'the form says it changed', form.locator('[data-locate-conflict]').waitFor());
       await form.getByRole('button', { name: 'Use theirs' }).click();
-      assert.equal(await form.getByLabel('Degrees north').inputValue(), '50');
+      assert.deepEqual([await form.getByLabel('Both, pasted').inputValue(), await form.getByLabel('Degrees north').inputValue(), await free()], ['', '50', true], 'after a good paste: theirs, no paste, Save free');
       await form.getByLabel('Both, pasted').fill('52°75\'N 5°0\'E');
       await within(page, 'Save held back by the paste again', form.getByText('Paste two figures, latitude then longitude, like 12.5, -34.25').first().waitFor());
-      await save.click({ trial: true }).catch(() => {});
-      assert.deepEqual(locates, [], 'nothing sent while the paste cannot be read');
+      const moved = await sendFrom(other.page, 'the house moved on the other screen', 'schedule.locate', { location: { ...theirs, latitude: 51 }, expect: { location: theirs } });
+      assert.equal(moved.kind, 'done', JSON.stringify(moved));
+      await within(page, 'the form says it changed again', form.locator('[data-locate-conflict]').waitFor());
+      await form.getByRole('button', { name: 'Use theirs' }).click();
+      assert.deepEqual([await form.getByLabel('Both, pasted').inputValue(), await form.getByLabel('Degrees north').inputValue(), await free()], ['', '51', true], 'after a paste that could not be read: theirs, no dead paste holding Save back');
+      assert.deepEqual(locates, [], 'nothing sent meanwhile');
+      // A good paste then replaces theirs: Save sends what the fields show, naming the location it replaces.
       await form.getByLabel('Both, pasted').fill('52.0° N, 5.0° E');
       assert.equal(await form.getByLabel('Degrees north').inputValue(), '52');
       await form.getByLabel('Time zone').fill('Europe/Amsterdam');
       await save.click();
       await within(page, 'the sunset flag, once the house is located', page.locator('[data-sunset]').waitFor());
       assert.equal(await offer.count(), 0, 'the offer is gone');
-      assert.deepEqual(locates.map((l) => [l.location.latitude, l.location.longitude, l.expect.location?.latitude ?? null]), [[52, 5, 50]], 'Save sent what the fields showed, naming the location it replaced');
+      assert.deepEqual(locates.map((l) => [l.location.latitude, l.location.longitude, l.expect.location?.latitude ?? null]), [[52, 5, 51]], 'Save sent what the fields showed, naming the location it replaced');
 
       // Review 1, M2: the location set on another screen under an open draft. A sunset draft equal to the saved
       // timed look on the yard is open; every check it asks is held by one route of the test's (none with times), so

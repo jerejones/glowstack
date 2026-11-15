@@ -446,6 +446,13 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
   const [pasted, setPasted] = useState('');
   // A paste that cannot be read is the form's problem: Save never sends the pair from before it (review 1, M4).
   const pasteBad = pasted.trim() !== '' && !readPair(pasted);
+  // Taking theirs takes the whole draft: their figures, and no paste, read or not, left looking live (review 2,
+  // R2-M1): what the form shows is one location, and its validity is that location's.
+  const useTheirs = () => {
+    setBase(topic.location);
+    setFields(fill(topic.location));
+    setPasted('');
+  };
   const paste = (v: string) => {
     setPasted(v);
     const p = readPair(v);
@@ -478,7 +485,7 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
         <div className={cx(text.m, styles.conflict)} role="status" data-locate-conflict>
           <p>{topic.location ? `Set on another screen while this was open: now ${topic.location.latitude}° north, ${topic.location.longitude}° east.` : 'Forgotten on another screen while this was open.'}</p>
           <ButtonRow>
-            <Button tone="quiet" size="sm" onPress={() => { setBase(topic.location); setFields(fill(topic.location)); }}>Use theirs</Button>
+            <Button tone="quiet" size="sm" onPress={useTheirs}>Use theirs</Button>
             <Button tone="quiet" size="sm" onPress={() => setBase(topic.location)}>Keep mine</Button>
           </ButtonRow>
         </div>
