@@ -122,6 +122,8 @@ Object.defineProperty(window, 'glowstack', {
     travelDeletes: () => deleting.decided(),
     /** The library's shows as published (the shows topic, while a screen watches it), read only. */
     shows: () => store.getSnapshot().topics.shows ?? null,
+    /** The power topic as the store holds it (the cards' bolt and "the house shows"), read only, or null until it has come. */
+    power: () => store.getSnapshot().topics.power ?? null,
     /** The ids of the looks on the house, sorted. */
     looksOn: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
     /** The looks on the house with their names and the travels they move along (WP16's Travel paths read). */

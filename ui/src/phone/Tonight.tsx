@@ -54,6 +54,7 @@ import { clock, WORDS } from '../words.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from '../app/useSite.ts';
+import { askFit, fitDrawn, holdEnd, watchFirstScreen } from '../app/firstScreen.ts';
 import { barTopAtFirst, cardForm, fitStage, partDark, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
 import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
@@ -506,17 +507,22 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
  */
 function useFitStage(): { ref: (e: HTMLDivElement | null) => void; height: number | undefined } {
   const [el, setEl] = useState<HTMLDivElement | null>(null);
-  const [height, setHeight] = useState<number | undefined>(undefined);
+  const [fit, setFit] = useState<{ height: number | undefined; rev: number; screen: number }>({ height: undefined, rev: 0, screen: 0 });
   useEffect(() => {
     if (!el || typeof ResizeObserver === 'undefined') return;
+    // T-frame (app/firstScreen.ts): what the bar's place depends on, the page's end held, the fit numbered for a test.
+    const first = watchFirstScreen(() => measure());
+    const unhold = holdEnd(el);
     const measure = () => {
+      const rev = askFit(el);
+      const screen = first.height();
       const stage = el.querySelector('section[data-house]');
       // The newest card: what must end above the tab bar. With nothing on, the picture keeps its own height (the way
       // to the looks heads the favorites' row, FX1b, P9).
       const card = el.querySelector('ol li[data-look]');
       const bar = document.querySelector('nav[data-tabs]');
       if (!stage || !card) {
-        setHeight(undefined);
+        setFit({ height: undefined, rev, screen });
         return;
       }
       const y = window.scrollY;
@@ -526,8 +532,8 @@ function useFitStage(): { ref: (e: HTMLDivElement | null) => void; height: numbe
       const c = card.getBoundingClientRect();
       // On the first screen, however far the page is scrolled as it is measured (T-frame: never the sticky bar's top + y).
       const b = bar?.getBoundingClientRect();
-      const barTop = barTopAtFirst(b ? { top: b.top, height: b.height } : null, y, window.innerHeight);
-      setHeight(fitStage({ stageTop: s.top + y, below: c.bottom - s.top - now, barTop }));
+      const barTop = barTopAtFirst(b ? { top: b.top, height: b.height } : null, y, screen);
+      setFit({ height: fitStage({ stageTop: s.top + y, below: c.bottom - s.top - now, barTop }), rev, screen });
     };
     // The screen fills the window, so its own box rarely resizes: what changes is its parts (the Undo row arriving,
     // a card added, the text size). Each part is watched, and the list of parts as it changes.
@@ -544,9 +550,15 @@ function useFitStage(): { ref: (e: HTMLDivElement | null) => void; height: numbe
     return () => {
       parts.disconnect();
       o.disconnect();
+      first.stop();
+      unhold();
     };
   }, [el]);
-  return { ref: setEl, height };
+  // The fit drawn: marked once the picture has its height (a layout effect runs after the commit that gives it).
+  useLayoutEffect(() => {
+    if (el && fit.rev > 0) fitDrawn(el, fit.rev, fit.screen);
+  }, [el, fit]);
+  return { ref: setEl, height: fit.height };
 }
 
 export function Tonight() {

@@ -3943,39 +3943,109 @@ describe('the try-on', { concurrency: 16 }, () => {
       await goto(page, `${gs.url}/v2/`);
       const card = page.getByRole('slider', { name: /^Brightness of/ }).first();
       await card.waitFor();
-      // T-frame: Tonight measured while scrolled keeps the picture's height, so the newest card stays under the thumb.
-      // The picture's height is fitted to the newest card (useFitStage), and was read from the sticky tab bar's top plus
-      // the scroll: any part that resized while the page was scrolled (an older card turning "Hidden under", which
-      // comes about a second after the cards) gave the picture its full height and moved the cards down 78 px, under
-      // this read's finger, which then sent nothing. Forced here: the newest card's strip read at the top, at rest (the
-      // picture drawn with a frame; a later re-fit at the top measures the same), the page scrolled, then another
-      // hand takes an older look off, so the cards' section resizes while it is scrolled; read once the fit has heard
-      // it (its ResizeObserver runs before this one's, and its render is done a task later).
-      const strip = () => card.evaluate((e) => {
+      // T-frame: nothing on Tonight moves under the thumb when the page is scrolled and a change the person did not
+      // make resizes it. The picture's height is fitted to the newest card (useFitStage): read from the sticky tab bar's
+      // top plus the scroll, a re-fit while scrolled gave the picture its full height and moved the cards down 78 px
+      // (review 1's schedule: a brightness touch sent look.take_off); a window made shorter re-fitted only at the next
+      // card's change (M2); and at the page's end a look taken off by another hand shortened the page, the browser
+      // pulled the scroll back, and the strip came down under the finger (M3). Three schedules, each forced by another
+      // hand's change or the window's height, each read once the fit made from that change is drawn: the screen's
+      // data-fit-asked numbers each fit as it is measured, data-fit the one the picture has (set after its commit), and
+      // the test's own observer runs after the screen's (created later), so the number it reads is the change's fit.
+      // What else moves on Tonight at that moment is waited for by name first: the older looks' forms ("Hidden
+      // under", about a second after the cards), the house drawn with a frame and every lazy part in (ready), Undo's
+      // row, the power topic (the strip's bolt), and the fit of all that drawn.
+      const fitNow = () => page.evaluate(() => { const el = document.querySelector('[data-fit-asked]'); return { asked: Number(el.dataset.fitAsked), drawn: Number(el.dataset.fit ?? 0), screen: Number(el.dataset.fitScreen ?? 0) }; });
+      const fitDrawn = (what, rev) => within(page, what, page.waitForFunction((r) => { const el = document.querySelector('[data-fit-asked]'); return Number(el?.dataset.fit ?? 0) >= (r ?? Number(el?.dataset.fitAsked)); }, rev));
+      // Where the strip is, in the page and on screen, and the scroll (the picture's height beside it, said, not compared:
+      // the fit may rightly change it when a part above it changes, so long as the strip stays).
+      const where = ({ doc, view, scrollY }) => ({ doc, view, scrollY });
+      const geo = () => card.evaluate((e) => {
         const r = e.getBoundingClientRect();
-        return { top: Math.round(r.top + scrollY), scrollY: Math.round(scrollY), stage: Math.round(document.querySelector('section[data-house]').getBoundingClientRect().height) };
+        return { doc: Math.round(r.top + scrollY), view: Math.round(r.top), scrollY: Math.round(scrollY), picture: Math.round(document.querySelector('section[data-house]').firstElementChild.getBoundingClientRect().height) };
       });
-      await within(page, 'Tonight at rest at the top', page.waitForFunction(() => window.glowstack.ready() && scrollY === 0));
-      const atTop = await strip();
-      await card.evaluate((e) => e.scrollIntoView({ block: 'center' }));
-      await page.evaluate(() => {
-        const stack = document.querySelector('ol li[data-look]').closest('section');
-        const was = stack.getBoundingClientRect().height;
-        window.__refit = new Promise((ok) => {
+      /** watchResize arms: once sel's box has resized (with the look gone, when gone is given), the fit asked for then. */
+      const watchResize = (sel, gone = null) => page.evaluate(([sel, gone]) => {
+        const el = document.querySelector(sel);
+        const was = Math.round(el.getBoundingClientRect().height);
+        window.__resized = new Promise((ok) => {
           const o = new ResizeObserver(([e]) => {
-            if (Math.round(e.contentRect.height) === Math.round(was)) return;
+            if (Math.round(e.contentRect.height) === was || (gone && document.querySelector(`li[data-look="${gone}"]`))) return;
             o.disconnect();
-            const tick = () => new Promise((t) => { const c = new MessageChannel(); c.port1.onmessage = t; c.port2.postMessage(0); });
-            void tick().then(tick).then(ok);
+            ok(Number(document.querySelector('[data-fit-asked]').dataset.fitAsked));
           });
-          o.observe(stack);
+          o.observe(el);
         });
-      });
+      }, [sel, gone]);
+      const resized = (what) => within(page, what, page.evaluate(() => window.__resized));
+      const holdAt = () => within(page, 'the page held for the scroll it is at', page.waitForFunction(() => document.querySelector('[data-hold-for]')?.dataset.holdFor === String(Math.round(scrollY))));
+      await within(page, "the older looks' forms in: each hidden under the newest", page.waitForFunction(() => { const older = [...document.querySelectorAll('ol li[data-look]')].slice(1); return older.length === 4 && older.every((l) => /Hidden under/.test(l.innerText)); }));
+      await page.getByRole('button', { name: /^Undo: / }).waitFor();
+      await within(page, 'the power topic in', page.waitForFunction(() => window.glowstack.power() !== null));
+      await within(page, 'Tonight at rest at the top', page.waitForFunction(() => window.glowstack.ready() && scrollY === 0));
+      await fitDrawn('the fit of all that drawn');
+      const atTop = await geo();
+      assert.ok(atTop.picture < 260, `the picture under its cap at the top, so a wrong fit has room to grow (${atTop.picture} px)`);
+
+      // 1. Scrolled 100 px, another hand takes an older look off: the cards' section resizes, and the picture keeps
+      // its height (review 1, M1: the fit read once it is drawn, never a count of tasks).
+      await page.evaluate(() => scrollTo(0, 100));
+      await holdAt();
+      const at100 = await geo();
+      await page.evaluate(() => { document.querySelector('ol li[data-look]').closest('section').dataset.cardsSection = ''; });
+      await watchResize('[data-cards-section]', sparkle);
       await api('DELETE', `/api/v1/layers/${sparkle}`);
-      await within(page, "the cards' section resized while scrolled, and the fit run", page.evaluate(() => window.__refit));
-      const scrolled = await strip();
-      assert.ok(scrolled.scrollY > 0, `the read is of a scrolled page (${JSON.stringify(scrolled)})`);
-      assert.equal(scrolled.top, atTop.top, `the newest card's strip where it was at the top: the picture ${atTop.stage} px at the top, ${scrolled.stage} px scrolled ${scrolled.scrollY} px`);
+      const removedAt = await resized("the cards' section resized without the look taken off");
+      await fitDrawn('the fit made from that drawn', removedAt);
+      const after100 = await geo();
+      assert.deepEqual(where(after100), where(at100), `the picture ${at100.picture} px then ${after100.picture} px; scrolled 100 px, a look taken off by another hand: the strip where it was, in the page and on screen (the picture ${atTop.picture} px at the top)`);
+
+      // 2. Only the window's height changes, on a page that overflows (review 1, M2): the fit is made again for it at
+      // once, never left for the next card's change to apply under the hand. The test's own box 100svh tall resizes
+      // with the screen's (watchFirstScreen's, created first).
+      await page.evaluate(() => { const p = document.createElement('div'); p.dataset.testFirstScreen = ''; p.style.cssText = 'position:fixed;top:0;left:0;width:0;height:100svh;visibility:hidden'; document.body.append(p); });
+      for (const height of [667, 844]) {
+        await watchResize('[data-test-first-screen]');
+        await page.setViewportSize({ width: 390, height });
+        const asked = await resized(`the first screen ${height} px tall`);
+        await fitDrawn(`the fit after the window's change drawn`, asked);
+        assert.equal((await fitNow()).screen, height, `the window ${height} px tall: the picture's fit is made for it at once`);
+      }
+      await page.evaluate(() => document.querySelector('[data-test-first-screen]').remove());
+      await holdAt();
+
+      // 3. At the page's end, another hand takes the oldest look off (review 1, M3): the page keeps its length, so the
+      // browser keeps its scroll, the strip stays on screen where it was, a touch there is on the strip, and its drag
+      // left sends a brightness change, not a take-off.
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      await holdAt();
+      await fitDrawn('the fit at the end drawn');
+      const atEnd = await geo();
+      assert.ok(atEnd.scrollY > 0, `the end is scrolled (${JSON.stringify(atEnd)})`);
+      // Where the person aims: the strip as it was before the change.
+      const endBox = await card.boundingBox();
+      const touchAt = { x: endBox.x + endBox.width * 0.85, y: endBox.y + endBox.height / 2 };
+      await watchResize('[data-cards-section]', id);
+      await api('DELETE', `/api/v1/layers/${id}`);
+      const goneAt = await resized("the cards' section resized without the oldest look");
+      await fitDrawn('the fit made from that drawn', goneAt);
+      const shown = await geo();
+      // On the strip: the part of the card that owns its touches and holds this slider (a swipe starts anywhere else).
+      const hit = await card.evaluate((s, { x, y }) => document.elementFromPoint(x, y)?.closest('[data-own-touch]')?.contains(s) ?? false, touchAt);
+      const [sentBefore, answeredBefore] = await page.evaluate(() => [window.__sent.posts.length, window.__sent.answered]);
+      const endCdp = await ctx.newCDPSession(page);
+      const endTouch = (type, x) => endCdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: touchAt.y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] });
+      await endTouch('touchStart', touchAt.x);
+      for (let i = 1; i <= 8; i++) await endTouch('touchMove', touchAt.x - i * 20);
+      await endTouch('touchEnd');
+      await endCdp.detach();
+      await within(page, "the touch's command sent and answered", page.waitForFunction(([n, a]) => window.__sent.posts.length > n && window.__sent.answered > a, [sentBefore, answeredBefore]));
+      const commands = await page.evaluate((n) => window.__sent.posts.slice(n).map((p) => p.split(' ')[0]), sentBefore);
+      assert.deepEqual({ shown: where(shown), hit, commands: [...new Set(commands)] }, { shown: where(atEnd), hit: true, commands: ['look.change'] }, `the picture ${atEnd.picture} px then ${shown.picture} px; at the page's end, the oldest look taken off by another hand: the strip where it was on screen, a touch there on it, its drag a brightness change (the page ${JSON.stringify(atEnd)})`);
+      await within(page, 'every step of that drag answered', page.waitForFunction(([n, a]) => window.__sent.answered - a >= window.__sent.posts.length - n, [sentBefore, answeredBefore]));
+      // The mid-drag read below counts this page's sends from none: this drag's, all answered, are forgotten.
+      await page.evaluate(() => { window.__sent.posts.length = 0; window.__sent.answered = 0; });
+      await card.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       await live(page);
       const cb = await card.boundingBox();
       const cdp = await ctx.newCDPSession(page);
