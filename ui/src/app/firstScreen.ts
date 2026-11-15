@@ -14,10 +14,12 @@
 //   askFit, fitDrawn  mark the screen with the fit asked for and the fit drawn, for a test to wait on the fit itself.
 //
 // The coordinate model: the window scrolls (scrollY), the tab bar is sticky at its foot, and the first screen is the
-// small viewport (CSS 100svh: a phone's browser bars shown, no keyboard). A keyboard that changes only the visual
-// viewport, and bars that come and go as the page scrolls, change neither 100svh nor the layout's boxes, so they change
-// no fit: the picture does not move as the bars do. Desktop Chrome (the tests' browser, also emulating a phone) has no
-// such bars: there 100svh is the window's height, and only a change of the window's height is read.
+// small viewport (CSS 100svh: a phone's browser bars shown, no keyboard). That is the fit's reference height, and it
+// stays put while a keyboard changes only the visual viewport or the browser's bars come and go as the page scrolls:
+// what the fit is made for does not follow them. Not every box stays put: the bars can change innerHeight and 100dvh
+// (the phone's column is min-height: 100dvh), and holdEnd reads innerHeight, so a box can resize and the fit measure
+// again, against the same reference. Desktop Chrome (the tests' browser, also emulating a phone) has no such bars:
+// there 100svh is the window's height, and only a change of the window's height is read; a phone's browser is untested.
 
 import { heldRoom } from './tonight.ts';
 import styles from './firstScreen.module.css';
