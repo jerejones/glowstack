@@ -871,3 +871,51 @@ test("a place's strips open by a chevron, sideways then down, unlike Close (FX1c
     await ctx.close();
   }
 });
+
+// FX1c, PT21: a place is reached without reading the whole list, at 390 px. On a look's list as it opens (scrolled
+// to the look's place): Search is in view in the pinned head, and one tap puts the keyboard's focus in the field, the
+// field in view under the head; the line under the title says "or tap the house". On Tonight's list: a tap on a strip
+// of the picture above it opens that strip's place, as Tonight's picture does. Holds: these two lists. Does not hold:
+// the try-on's list (the same head and picture, PlacePicker.tsx), a search by another name (places.test.ts, D19).
+test("a place by search in view, or by a tap on the house above the list (FX1c, PT21), at 390 px", { skip, timeout: 2 * 60_000 }, async () => {
+  const layers = (await within(null, 'GET the looks on', fetch(gs.url + '/api/v1/layers').then((r) => r.json()))).layers ?? [];
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    const open = async (path) => {
+      await goto(page, gs.url + path, { waitUntil: 'load' });
+      await within(page, `${path} at rest`, page.waitForFunction(() => window.glowstack?.session() && window.glowstack.ready() && !document.querySelector('[data-opening]'), null, { timeout: 0 }));
+    };
+    await open(`/v2/look/${encodeURIComponent(layers[0].id)}/place`);
+    const search = page.getByRole('button', { name: 'Search places' });
+    const before = await search.evaluate((b) => { const r = b.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, scrolled: scrollY }; });
+    assert.ok(before.top >= 0 && before.bottom <= 844 && before.scrolled > 0, `Search is in view as the list opens, scrolled to the look's place: ${JSON.stringify(before)}`);
+    assert.match(await page.locator('[data-sheet] > div').first().innerText(), /or tap the house/, 'the screen says the house can be tapped');
+    await search.tap();
+    const field = await within(page, 'the field focused', page.waitForFunction(() => {
+      const input = document.activeElement;
+      if (!(input instanceof HTMLInputElement) || !/Search places/.test(input.getAttribute('aria-label') ?? input.labels?.[0]?.textContent ?? '')) return null;
+      const head = document.querySelector('[data-sheet] > div').getBoundingClientRect().bottom;
+      const r = input.getBoundingClientRect();
+      return r.top >= head - 1 && r.bottom <= innerHeight ? { top: Math.round(r.top), head: Math.round(head) } : null;
+    }, null, { timeout: 0 }).then((h) => h.jsonValue()));
+    console.error(`PT21: the field after one tap: ${JSON.stringify(field)}`);
+    // Tonight's list: a strip on the picture, tapped.
+    await open('/v2/places');
+    await within(page, 'the picture drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 0 }));
+    const canvas = page.locator('[data-house] canvas');
+    const box = await canvas.boundingBox();
+    const at = await page.evaluate(([w, h]) => {
+      for (let y = 8; y < h; y += 6) for (let x = 8; x < w; x += 6) {
+        const p = window.glowstack.house().pick(x, y);
+        if (p && p.strip !== null) return { x, y };
+      }
+      return null;
+    }, [box.width, box.height]);
+    assert.ok(at, 'a strip on the picture');
+    await page.touchscreen.tap(box.x + at.x, box.y + at.y);
+    await within(page, "the strip's place opened", page.waitForURL(/\/v2\/place\//, { timeout: 0 }));
+  } finally {
+    await ctx.close();
+  }
+});

@@ -35,6 +35,8 @@ import { useLights } from '../app/LightsGate.tsx';
 import { closeTo, navigate } from '../app/router.ts';
 import { act } from '../api/client.ts';
 import { pathTo } from '../app/routes.ts';
+import type { PickEvent } from '../house/house.ts';
+import { tapped } from './place.ts';
 import { Heading, useTitle } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { LookRibbon } from '../app/Thumb.tsx';
@@ -116,6 +118,7 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
   const listRef = useRef<HTMLUListElement | null>(null);
   const headRef = useRef<HTMLDivElement | null>(null);
   const tailRef = useRef<HTMLDivElement | null>(null);
+  const searchRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (opened.current || !subject || rows.length === 0) return;
     opened.current = true;
@@ -164,6 +167,21 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
         if (out.kind === 'done' && here.current) close();
       });
     }
+  };
+  // The house above the list is tapped as Tonight's is (FX1c, PT21: "or tap the house", and the screen says so): a
+  // strip's place, then a tap on it again the next rung out; from Tonight that place opens, here it is chosen as its
+  // row would be.
+  const lastPicked = useRef<{ strip: string; place: string } | null>(null);
+  const pick = (e: PickEvent) => {
+    if (!site || e.hold) return;
+    const t = tapped(site.strips ?? [], e.strip, lastPicked.current ?? { strip: null, place: null });
+    if (!t) return;
+    lastPicked.current = t;
+    if (form === 'tonight') {
+      navigate(pathTo('place', { place: t.place }, { strip: t.strip }));
+      return;
+    }
+    choose((site.places ?? []).some((p) => p.id === t.place) ? t.place : `run:${t.strip}`);
   };
   const heading: string = form === 'tonight' ? WORDS.places : form === 'look' ? (onHouse ? lookIsOn(onHouse.name) : WORDS.choosePlace) : look ? WORDS.putLookOn(look.name) : WORDS.choosePlace;
 
@@ -238,7 +256,16 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
           <Heading className={cx(text.h, styles.heading)}>{heading}</Heading>
           {form !== 'tonight' && <p className={cx(text.m, styles.sub)}>{WORDS.choosePlaceSub}</p>}
         </div>
-        <span />
+        {/* Search, in view wherever the list is (FX1c, PT21): one tap brings the field into view with the keyboard in it. */}
+        <IconButton
+          icon="search"
+          label={WORDS.searchPlaces}
+          onPress={() => {
+            const field = searchRef.current;
+            field?.scrollIntoView({ block: 'center' });
+            field?.querySelector('input')?.focus({ preventScroll: true });
+          }}
+        />
         {/* Which form this is, kept in view with the title and Close wherever the list is scrolled (FX1b, P7): the
             cool line where a tap changes only this screen's try-on, the warm one where a tap moves real light. */}
         {form !== 'tonight' && (
@@ -256,15 +283,15 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
       </div>
       {look && (
         <div className={cx(tryStyles.frame, styles.frame)}>
-          <HouseStage shell="phone" show="mine" />
+          <HouseStage shell="phone" show="mine" onPick={pick} />
         </div>
       )}
       {form !== 'try' && (
         <div className={styles.frame}>
-          <HouseStage shell="phone" chosen={onHouse?.place.spans ?? null} />
+          <HouseStage shell="phone" chosen={onHouse?.place.spans ?? null} onPick={pick} />
         </div>
       )}
-      <div className={styles.search} hidden={form === 'try' && mine !== undefined && !look}>
+      <div className={styles.search} hidden={form === 'try' && mine !== undefined && !look} ref={searchRef}>
         <TextField label={WORDS.searchPlaces} placeholder={WORDS.searchPlaces} icon="search" value={query} onChange={setQuery} />
       </div>
       {error && (
