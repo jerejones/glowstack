@@ -585,14 +585,18 @@ test('a quick light pressed, then the page touched before its row arrives: the p
 // menu opened: its heading is the menu's first line, says the look's name, and its mark's colors are the card's. Holds: the newest card, its menu opened by a tap. Does not hold: where the menu opens against its button,
 // and whether it covers another card's name (the kit's, read in kit.test.mjs).
 test("a card's menu names the look it acts on, with that look's own dots, as its first line (FX1c, PT17), at 390 px", { skip, timeout: 2 * 60_000 }, async () => {
+  // A look of its own on top, from a preset the site's own looks use (a look made by an earlier case, from a preset with
+  // no picture, has no colors for a card or a menu to draw): its card is the newest, read whatever came before.
+  const layers = (await within(null, 'GET the looks on', fetch(gs.url + '/api/v1/layers').then((r) => r.json()))).layers ?? [];
+  const from = layers.find((l) => /^busy-/.test(l.id)) ?? layers[0];
+  const mine = await within(null, 'a look of its own', fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ preset: from.preset, target: from.target }) }).then((r) => r.json()));
   const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
   try {
     const page = await ctx.newPage();
     await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
     await within(page, 'Tonight at rest', page.waitForFunction(() => window.glowstack?.ready() && window.glowstack.looksOn().length > 1, null, { timeout: 0 }));
-    // A full card (one whose colors are drawn in its strip): an earlier case may leave a look as one line first.
-    // A full card: its slider, and its colors drawn in its strip (an earlier case may leave a look as one line first).
-    const card = page.locator('ol li[data-look]').filter({ has: page.getByRole('slider') }).filter({ has: page.locator('[style*="--look"]') }).first();
+    const card = page.locator(`ol li[data-look="${mine.id}"]`);
+    await within(page, 'its card, with its colors', card.locator('[style*="--look"]').first().waitFor({ timeout: 0 }));
     const opener = card.getByRole('button', { name: /^More for / });
     const name = (await opener.getAttribute('aria-label')).replace(/^More for /, '');
     await within(page, 'the menu opened', opener.tap());
@@ -614,6 +618,7 @@ test("a card's menu names the look it acts on, with that look's own dots, as its
     await within(page, 'Escape', page.keyboard.press('Escape'));
   } finally {
     await ctx.close();
+    await within(null, 'its look taken off', fetch(gs.url + `/api/v1/layers/${mine.id}`, { method: 'DELETE' }));
   }
 });
 
