@@ -456,6 +456,44 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
       // The first such zone's own place screen says the same of it.
       await goto(page, `${gs.url}/v2/place/${encodeURIComponent(unable[0].place)}`);
       await within(page, "that zone's place screen says why it is dark", page.getByText(/Not wired yet|Needs repair|To be replaced|Can't light yet/).first().waitFor());
+      // FX1c, review 1, M1: the line is the server's claim about the zone (house.zones), never where a look is. With
+      // the look on the whole house taken off, a look only on a strip that cannot light, in a zone whose other strips
+      // work (the review's mixed column): that zone says nothing is showing. Then the whole house at 0%: no zone
+      // says a look is showing. Then Dark on a working strip's place: its zone says nothing is showing. Each read once
+      // the server's claim for the zone has the look on it (house.zones, on 1).
+      await within(null, 'the whole house look off', fetch(gs.url + `/api/v1/layers/${made.id}`, { method: 'DELETE' }));
+      const mixed = site.strips.find((st) => st.condition !== 'working' && st.zone && site.strips.some((o) => o.zone === st.zone && o.condition === 'working'));
+      assert.ok(mixed, 'a strip that cannot light in a zone with working strips');
+      const send = (body) => within(null, 'a look put on', fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json()));
+      // The zone's line once the server's claim for it is measured: the look on it, nothing not known.
+      const claimed = (zone) => within(page, `the server's claim for ${zone}, measured`, page.waitForFunction((z) => { const c = window.glowstack.zones()?.find((x) => x.zone === z); const li = document.querySelector(`li[data-zone="${z}"]`); return c && c.on > 0 && c.not_known === 0 && li ? li.innerText : null; }, zone, { timeout: 0 }).then((h) => h.jsonValue()));
+      const onMixed = await send({ effect: 'solid', target: mixed.place, params: { color: '#ffffff' } });
+      try {
+        await goto(page, `${gs.url}/v2/dimmers`);
+        const said = await claimed(mixed.zone);
+        assert.doesNotMatch(said, /\d+ looks? showing/, `${mixed.zone}: a look only on a strip that cannot light shows nothing there: "${said}"`);
+      } finally {
+        await within(null, 'that look off', fetch(gs.url + `/api/v1/layers/${onMixed.id}`, { method: 'DELETE' }));
+      }
+      const workingStrip = site.strips.find((st) => st.condition === 'working' && st.zone);
+      const lit = await send({ effect: 'solid', target: workingStrip.place, params: { color: '#ffffff' } });
+      try {
+        await within(null, 'the whole house at 0%', fetch(gs.url + '/api/ui/v1/do/dimmer.set', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ zone: '', level: 0 }) }));
+        await goto(page, `${gs.url}/v2/dimmers`);
+        const atZero = await claimed(workingStrip.zone);
+        assert.doesNotMatch(atZero, /\d+ looks? showing/, `the whole house at 0%: ${workingStrip.zone} shows nothing: "${atZero}"`);
+      } finally {
+        await within(null, 'the whole house back to 100%', fetch(gs.url + '/api/ui/v1/do/dimmer.set', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ zone: '', level: 1 }) }));
+        await within(null, 'that look off', fetch(gs.url + `/api/v1/layers/${lit.id}`, { method: 'DELETE' }));
+      }
+      const dark = await send({ effect: 'solid', target: workingStrip.place, params: { color: '#000000' } });
+      try {
+        await goto(page, `${gs.url}/v2/dimmers`);
+        const darkSaid = await claimed(workingStrip.zone);
+        assert.doesNotMatch(darkSaid, /\d+ looks? showing/, `Dark on ${workingStrip.place}: its zone shows nothing: "${darkSaid}"`);
+      } finally {
+        await within(null, 'that look off', fetch(gs.url + `/api/v1/layers/${dark.id}`, { method: 'DELETE' }));
+      }
     } finally {
       await ctx.close();
       await fetch(gs.url + `/api/v1/layers/${made.id}`, { method: 'DELETE' });

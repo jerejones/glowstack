@@ -76,7 +76,7 @@ export function Dimmers({ dense = false }: { /** At a desk, in a popover: the pa
   const strips = useTopic('strips');
   const site = useSite();
   if (!dimmers) return <Shape kind="list" />;
-  const rows = dimmerRows(dimmers, site, house?.looks, strips?.strips, clock);
+  const rows = dimmerRows(dimmers, site, house?.zones, strips?.strips, clock);
   return (
     <div className={cx(styles.sheet)}>
       <p className={cx(dense ? text.m : text.b, styles.lead)}>{SAY.lead}</p>

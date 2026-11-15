@@ -8,7 +8,7 @@
 // it is not known (never a guess). Pure, so node --test runs it
 // (dimmers.test.ts).
 
-import type { Dimmer, Dimmers, HouseLook, Site, Strip, StripState, Zone, ZoneDimmer } from '../api/types.gen.ts';
+import type { Dimmer, Dimmers, HouseZone, Site, Strip, StripState, Zone, ZoneDimmer } from '../api/types.gen.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { CONDITION_WORDS, conditionOf } from './places.ts';
 
@@ -39,49 +39,43 @@ export function showingLine(n: number): string {
   return `${n} ${n === 1 ? 'look' : 'looks'} showing`;
 }
 
-/** A look as the zone's line reads it: where it is per column of the site, and how much of it is covered there. */
-export type ZoneLook = Pick<HouseLook, 'cells' | 'covered'>;
-
-/** The site as the zone's line reads it. */
-export type ZoneSite = Pick<Site, 'zones' | 'strips' | 'columns'>;
+/** The site as the zone's line reads it: the zone's strips and their conditions. */
+export type ZoneSite = Pick<Site, 'zones' | 'strips'>;
 
 /**
- * zoneLine is a zone's second line on Dimmers (FX1c, PT1; decision 20): what the server measured for that zone, never
- * an overlap of places. A look is said as showing there only when it shows on a light of the zone that can light: it
- * is in a column (the site's) holding one of the zone's strips that can light and answers, and is not wholly covered
- * there. A zone none of whose strips can light says so in the key's words, with its mark, and a look laid on it is said
- * as on it ("Not wired yet · 1 look on it"), never as showing. A zone whose strips that could light do not answer is
- * "Not known". A zone some of whose strips cannot light says so beside its count. At 0%: the off line (offLine).
+ * zoneLine is a zone's second line on Dimmers (FX1c, PT1; review 1, M1; decision 20): the server's claim about that zone
+ * (house.zones: the light path's counting of the looks' lights there), worded, never a count made here from where a
+ * look is. A zone none of whose strips can light says so in the key's words, with its mark, and a look laid on it is
+ * said as on it ("Not wired yet · 1 look on it"), never as showing. Looks showing: how many ("2 looks showing"), with
+ * how many of its strips cannot light beside, when some cannot. Looks none of whose lights there are known: "Not known"
+ * (with "not answering" when its strips that could light do not answer), with the mark. Else "Nothing showing". With
+ * no claim yet, nothing is said.
  */
-export function zoneLine(z: Pick<Zone, 'strips'>, site: ZoneSite, looks: readonly ZoneLook[], states: readonly Pick<StripState, 'id' | 'answers'>[] | null | undefined): { sub: string; mark?: KeyEntry } {
-  const own = (z.strips ?? []).map((i) => ({ i, strip: site.strips?.[i] })).filter((x) => x.strip !== undefined) as { i: number; strip: Strip }[];
-  const answers = new Map((states ?? []).map((s) => [s.id, s.answers]));
-  const columns = site.columns ?? [];
-  const columnOf = new Map<number, number>();
-  columns.forEach((c, k) => (c.strips ?? []).forEach((i) => columnOf.set(i, k)));
-  // The columns where a look on this zone would be: those holding any of its strips; and those holding one that can light and answers.
-  const where = new Set(own.map((x) => columnOf.get(x.i)).filter((k): k is number => k !== undefined));
-  const on = (l: ZoneLook, cols: Set<number>) => [...cols].some((k) => (l.cells?.[k] ?? 'off') !== 'off');
-  const cannot = conditionOf(own.map((x) => x.strip));
+export function zoneLine(z: Pick<Zone, 'strips'>, site: ZoneSite, claim: HouseZone | null | undefined, states: readonly Pick<StripState, 'id' | 'answers'>[] | null | undefined): { sub: string; mark?: KeyEntry } {
+  const own = (z.strips ?? []).map((i) => site.strips?.[i]).filter((s): s is Strip => s !== undefined);
+  const cannot = conditionOf(own);
   if (cannot) {
-    const n = looks.filter((l) => on(l, where)).length;
     const mark: KeyEntry = cannot === 'mixed' ? 'not_wired' : cannot;
+    const n = claim?.on ?? 0;
     return { sub: n ? `${CONDITION_WORDS[cannot]} · ${n} ${n === 1 ? 'look' : 'looks'} on it` : CONDITION_WORDS[cannot], mark };
   }
-  const working = own.filter((x) => x.strip.condition === 'working');
-  const lighting = working.filter((x) => answers.get(x.strip.id) === true);
-  if (lighting.length === 0) return { sub: 'Not known · not answering', mark: 'unanswered' };
-  const can = new Set(lighting.map((x) => columnOf.get(x.i)).filter((k): k is number => k !== undefined));
-  const shown = looks.filter((l) => [...can].some((k) => (l.cells?.[k] ?? 'off') !== 'off' && l.covered?.[k] !== 'all')).length;
-  const unable = own.length - working.length;
-  return { sub: unable ? `${showingLine(shown)} · ${unable} ${unable === 1 ? 'strip' : 'strips'} can't light` : showingLine(shown) };
+  if (!claim) return { sub: '' };
+  const unable = own.filter((s) => s.condition !== 'working').length;
+  const beside = unable ? ` · ${unable} ${unable === 1 ? 'strip' : 'strips'} can't light` : '';
+  if (claim.showing > 0) return { sub: `${showingLine(claim.showing)}${claim.not_known ? ` · ${claim.not_known} not known` : ''}${beside}` };
+  if (claim.not_known > 0) {
+    const answers = new Map((states ?? []).map((s) => [s.id, s.answers]));
+    const silent = own.filter((s) => s.condition === 'working').every((s) => answers.get(s.id) === false);
+    return { sub: silent ? 'Not known · not answering' : 'Not known yet', mark: 'unanswered' };
+  }
+  return { sub: `${showingLine(0)}${beside}` };
 }
 
 /** dimmerRows are the sheet's rows, whole house first. */
 export function dimmerRows(
   dimmers: { house: Dimmer; zones: readonly ZoneDimmer[] | null },
   site: ZoneSite | null,
-  looks: readonly ZoneLook[] | null | undefined,
+  claims: readonly HouseZone[] | null | undefined,
   states: readonly Pick<StripState, 'id' | 'answers'>[] | null | undefined,
   clock: (ms: number) => string,
 ): DimmerRow[] {
@@ -96,7 +90,7 @@ export function dimmerRows(
     const zone = site?.zones?.find((x) => x.id === z.zone);
     if (z.level === 0) return { zone: z.zone, name: z.name, level: z.level, off: true, sub: offLine(z, clock) };
     if (!zone || !site) return { zone: z.zone, name: z.name, level: z.level, off: false, sub: '' };
-    const line = zoneLine(zone, site, looks ?? [], states);
+    const line = zoneLine(zone, site, claims?.find((c) => c.zone === z.zone), states);
     return { zone: z.zone, name: z.name, level: z.level, off: false, sub: line.sub, ...(line.mark ? { mark: line.mark } : {}) };
   });
   return [house, ...zones];

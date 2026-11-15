@@ -119,6 +119,8 @@ Object.defineProperty(window, 'glowstack', {
     mine: () => store.getSnapshot().topics.mine ?? null,
     /** The library's shows as published (the shows topic, while a screen watches it), read only. */
     shows: () => store.getSnapshot().topics.shows ?? null,
+    /** Each zone's claim as published (house.zones; FX1c, review 1, M1), read only. */
+    zones: () => store.getSnapshot().topics.house?.zones ?? null,
     /** The ids of the looks on the house, sorted. */
     looksOn: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
     /** The looks on the house with their names and the travels they move along (WP16's Travel paths read). */
