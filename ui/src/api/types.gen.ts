@@ -1127,6 +1127,7 @@ export interface House {
   looks: HouseLook[] | null;
   version: string;
   places: HousePlace[] | null;
+  under_put_on: LookName[] | null;
 }
 
 export interface Strips {
@@ -1478,6 +1479,11 @@ export interface HousePlace {
   whole: boolean;
 }
 
+export interface LookName {
+  id: string;
+  name: string;
+}
+
 export interface StripState {
   id: string;
   condition: 'working' | 'not_wired' | 'repair' | 'replace';
@@ -1773,11 +1779,6 @@ export interface SeeThrough {
   mode: 'off' | 'mixes' | 'adds' | 'brighter' | 'tints';
   amount: number;
   gaps: boolean;
-}
-
-export interface LookName {
-  id: string;
-  name: string;
 }
 
 export interface NotShowing {
