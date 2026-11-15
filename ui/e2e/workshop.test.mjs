@@ -979,6 +979,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const row = page.locator('[data-feed-strip]').first();
       assert.match(await within(page, "the first strip row's words", row.innerText()), /outputs? \d|No output yet|no output/);
       const sid = await within(page, "the first strip row's strip", row.getAttribute('data-feed-strip'));
+      // Pointed at once the page is still: the cards' state lines and the house in (the rows move up as they come, and
+      // a row that moves from under the pointer is no longer pointed at).
+      await within(page, "the cards' state lines in, the house drawn", page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && document.querySelectorAll('[data-controller]').length > 0 && ![...document.querySelectorAll('[data-controller]')].some((c) => c.textContent.includes('Not known yet'))));
       await within(page, 'the strip row pointed at', row.locator('[data-point-strip]').hover());
       await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
       assert.deepEqual(errors, []);
@@ -1138,7 +1141,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
         const c = document.querySelector('main canvas');
         return !!f && !!c && f.home === '"lights"' && f.rev > a && f.drawn === f.rev && f.size[0] === c.clientWidth && f.size[1] === c.clientHeight && f.rev;
       }, after))).jsonValue();
-      // FX6a, WT27: the switch's words at the size the view's chips use.
+      // FX6a, WT27: the switch's words at the size the view's chips use, once both are on the page.
+      await within(page, 'the switch and the chips drawn', page.locator('[aria-label="From the back"]').and(page.locator('button')).waitFor());
+      await within(page, 'the chips drawn', page.locator('[data-view-chip]').first().waitFor());
       const sizes = await within(page, 'the switch and the chips', page.evaluate(() => [document.querySelector('[aria-label="From the back"]'), document.querySelector('[data-view-chip]')].map((e) => getComputedStyle(e).fontSize)));
       assert.equal(sizes[0], sizes[1], `the switch's words at the chips' size: ${sizes.join(' and ')}`);
       for (const v of ['measured', 'travel', 'stretch', 'places', 'power']) {

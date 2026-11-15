@@ -1908,9 +1908,10 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
-  // HS, 2: a change of view that drops an overlay (the Workshop's Wiring, which draws one, to Travel, which does not)
+  // HS, 2: a change of view that changes the overlay (the Workshop's Wiring, which draws controllers' badges over the
+  // house, to Travel, which draws its path's marks instead: on the phone every view draws its own since FX6a's WT5)
   // leaves the house drawn: the same canvas, the renderer's, drawing on.
-  test('HS: a view with an overlay to one without leaves the house drawn on the same canvas', { skip }, async () => {
+  test('HS: a view\'s overlay changed for another\'s leaves the house drawn on the same canvas', { skip }, async () => {
     const ctx = await browser.newContext(PHONE);
     const page = await ctx.newPage();
     try {
@@ -1920,7 +1921,8 @@ describe('the house', { concurrency: 1 }, () => {
       const before = await stats(page);
       await within(page, 'to Travel', page.locator('[data-view-chip="travel"]').click());
       await within(page, 'Travel shown', page.waitForFunction(() => location.pathname.endsWith('/views/travel')));
-      assert.equal(await page.locator('[class*="_overlay_"]').count(), 0, 'Travel draws no overlay');
+      await within(page, "Travel's marks over the house", page.locator('[class*="_overlay_"] [data-path-arrow], [class*="_overlay_"] [data-pin]').first().waitFor());
+      assert.equal(await page.locator('[class*="_overlay_"] [data-badge]').count(), 0, "Wiring's badges gone with its overlay");
       assert.equal(await canvas.evaluate((c) => c.isConnected), true, 'the same canvas: the stage was not remounted');
       await within(page, 'drawing on', page.waitForFunction((n) => (window.glowstack.house()?.stats()?.renders ?? 0) > n, before.renders));
       assert.equal(await diag(page, (d) => d.state), 'drawn');
