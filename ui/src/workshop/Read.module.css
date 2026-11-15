@@ -1,0 +1,11 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A line a person has to read on a Workshop page at a desk (FX5a, WR25, WR26): one that carries state or explains
+   something is one step up the type scale from the smallest, the body step (15 px), where the room is. A caption or a
+   unit stays at its own size; the phone keeps the secondary step. */
+:global(html[data-shell='desktop']) .read {
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+}

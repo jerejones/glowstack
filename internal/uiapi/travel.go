@@ -763,7 +763,7 @@ func travelDelete(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad := x.askFirst(t.ID, "Delete it", "They will travel each strip by itself."); bad != nil {
 		return CommandReply{}, bad
 	}
-	x.change("travel/"+t.ID, travelDef{Gone: true}, "Bring back the travel "+t.Name)
+	x.change("travel/"+t.ID, travelDef{Gone: true}, bringBackTravel+t.Name)
 	x.change("tname/"+t.ID, "", "")
 	if order := x.valueOf("order/travel").([]string); slices.Contains(order, t.ID) {
 		x.change("order/travel", slices.DeleteFunc(slices.Clone(order), func(id string) bool { return id == t.ID }), "")
@@ -772,6 +772,10 @@ func travelDelete(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.travelsText = fmt.Sprintf("%s deleted the travel %s", x.by.Name(), t.Name)
 	return CommandReply{IDs: []string{t.ID}, Text: x.travelsText}, nil
 }
+
+// bringBackTravel is how a delete's undo item says itself, before the
+// travel's name as it was; undoOf reads the exact name from it.
+const bringBackTravel = "Bring back the travel "
 
 // travelRestore is travel.restore: a config travel changed here goes back
 // to the config's.

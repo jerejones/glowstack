@@ -77,17 +77,25 @@ export function heardSince(at: number): boolean {
  * was pending. A command whose answer was lost is resolved this way, by
  * the state, as Put on's own "Checking…" is.
  */
-export function whenCurrent(since: number): Promise<void> {
+export function whenCurrent(since: number, opts: { signal?: AbortSignal; within?: number } = {}): Promise<boolean> {
+  // Resolves true once current; false when the signal ends it, or past within ms (a wait that must not outlive what
+  // it was for: FX5a review 3). With neither, it waits as long as it takes.
   return new Promise((resolve) => {
     const ready = () => store.getSnapshot().status.kind === 'open' && heardSince(since);
     if (ready()) {
-      resolve();
+      resolve(true);
       return;
     }
+    const until = opts.within === undefined ? null : Date.now() + opts.within;
     const t = setInterval(() => {
+      if (opts.signal?.aborted || (until !== null && Date.now() > until)) {
+        clearInterval(t);
+        resolve(false);
+        return;
+      }
       if (!ready()) return;
       clearInterval(t);
-      resolve();
+      resolve(true);
     }, 200);
   });
 }
