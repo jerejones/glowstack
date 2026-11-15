@@ -51,12 +51,12 @@ test('a label fitted to its room cuts a name in its middle, never the verb, what
     ['it fits: whole', l({}), 40, 'Undo: Owl flock moved'],
     ['the thing cut in its middle', l({ thing: long }), 30, 'Undo: The lante…rd fence moved'],
     ['another show\'s name cut first', l({ lead: 'Undo in ', show: long, sep: ': ' }), 40, 'Undo in The lan…d fence: Owl flock moved'],
-    ['then the thing\'s', l({ lead: 'Undo in ', show: long, sep: ': ', thing: long }), 40, 'Undo in Th…ce: The lante…ard fence moved'],
+    ['then the thing\'s, each name first to six characters', l({ lead: 'Undo in ', show: long, sep: ': ', thing: long }), 40, 'Undo in The…nce: The lant…rd fence moved'],
     ['the mark survives the cut', l({ thing: long, past: ' · before save' }), 36, 'Undo: The l…ence moved · before save'],
-    ['no room: names at their least, the rest whole', l({ lead: 'Undo in ', show: long, sep: ': ', thing: long }), 10, 'Undo in Th…ce: Th…ce moved'],
+    ['no room: names at their least, the rest whole', l({ lead: 'Undo in ', show: long, sep: ': ', thing: long }), 10, 'Undo in T…e: T…e moved'],
     ['nothing to undo: never cut', { lead: 'Nothing to undo', show: '', sep: '', thing: '', action: '', now: '', past: '' }, 5, 'Nothing to undo'],
     ['a rename: the old name cut first, the new one after it', l({ thing: long, action: ' renamed ', now: 'Kites' }), 34, 'Undo: The lan… fence renamed Kites'],
-    ['a rename of forty to forty: both cut, the verb whole', l({ thing: long, action: ' renamed ', now: long }), 34, 'Undo: Th…ce renamed The lan… fence'],
+    ['a rename of forty to forty: both cut, the verb whole', l({ thing: long, action: ' renamed ', now: long }), 34, 'Undo: The…nce renamed The la…fence'],
   ] as const) {
     const got = fitLabel(label, room, chars);
     assert.equal(got, want, name);

@@ -339,8 +339,10 @@
   white-space: nowrap;
 }
 
+/* Whole or not drawn (FX4b): it never shrinks, so a bar too short for it makes the trail tight, which leaves it out
+   (Trail), never "Sa…". */
 .saved {
-  flex: 0 100 auto;
+  flex: none;
   min-width: 0;
   color: var(--t2);
   white-space: nowrap;
@@ -361,6 +363,8 @@
   gap: var(--space-6);
   min-width: var(--least, 0); /* its labels with their names at their least (FX4b, TB3) */
   width: 100%;
+  /* Its words never size it: the bar asks it for its least width, never for its words' whole width. */
+  contain: inline-size;
 }
 
 .undo button {
@@ -524,12 +528,13 @@
   color: var(--t2);
 }
 
-/* The fit's sample (FX4b, TB3): drawn in the words' font, off the page, never seen. Its words are the same class's. */
-.undoProbe {
+
+/* The fit's measure (FX4b, TB3): a line in the first button's font, off its box, never seen. */
+.undoMeasure {
   position: absolute;
-  left: -10000px;
+  left: 0;
   top: 0;
   visibility: hidden;
-  overflow: visible;
+  white-space: pre;
   pointer-events: none;
 }

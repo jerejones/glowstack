@@ -5127,14 +5127,20 @@ describe('the try-on', { concurrency: 16 }, () => {
       // FX4, T2: inside the show, that step of the show around says which show it changes, and pressing it says so
       // once done, with a way to open it; the view does not change.
       const undoBtn = page.locator('[data-editor-undo] button').first();
-      await within(page, 'the Undo naming the show around', page.waitForFunction(() => /^Undo in Night market: /.test(document.querySelector('[data-editor-undo] button')?.textContent ?? ''), null, { timeout: 0 }));
+      // Its words fitted to the bar (FX4b, TB3: a name may be cut in its middle), its spoken name whole.
+      await within(page, 'the Undo naming the show around', page.waitForFunction(() => /^Undo in Night market, not the show in view: /.test(document.querySelector('[data-editor-undo] button')?.getAttribute('aria-label') ?? ''), null, { timeout: 0 }));
+      assert.match(await page.locator('[data-editor-undo] [data-undo-words]').first().innerText(), /^Undo in N.*: /, 'led by its verb, then the show around');
       assert.match(await undoBtn.getAttribute('aria-label'), /^Undo in Night market, not the show in view: /, 'its spoken name in full');
       // FX4, T32; FX4b, TB3: that longer offer is one line in the bar, which keeps its height; fitted, its words are
       // whole in their box, led by its verb, and only a name is cut; its tip says it whole (at 1440 px and at 1024 px).
       for (const width of [1440, 1024]) {
         await page.setViewportSize({ width, height: 900 });
         await within(page, `the bar at ${width} px as it was`, page.waitForFunction((h) => document.querySelector('header')?.getBoundingClientRect().height === h, barAt, { timeout: 0 }));
-        await within(page, `${width} px: the words fitted`, page.waitForFunction(() => { const e = document.querySelector('[data-editor-undo] [data-undo-words]'); return !!e && e.scrollWidth <= e.clientWidth + 0.5; }, null, { timeout: 0 }));
+        await within(page, `${width} px: the words fitted`, page.waitForFunction(() => { const e = document.querySelector('[data-editor-undo] [data-undo-words]'); return !!e && e.scrollWidth <= e.clientWidth + 0.5; }, null, { timeout: 0 })).catch(async (e) => {
+          // What the bar held when they did not fit (FX4b): every part's width, the words and their room.
+          const bar = await page.evaluate(() => JSON.stringify({ parts: [...document.querySelectorAll('header > *, header [class*=_end] > *, [data-undo-one]')].map((x) => [(x.getAttribute('class') ?? '').slice(0, 14), Math.round(x.getBoundingClientRect().width), (x.textContent ?? '').slice(0, 40)]), words: [...document.querySelectorAll('[data-undo-words]')].map((x) => [x.textContent, x.scrollWidth, x.clientWidth]), least: getComputedStyle(document.querySelector('[data-editor-undo]')).minWidth }));
+          throw new Error(`${e.message}; the bar: ${bar}`);
+        });
         const cut = await page.evaluate(() => ({ words: document.querySelector('[data-editor-undo] [data-undo-words]')?.textContent ?? '', tip: document.querySelector('[data-editor-undo] [data-undo-full]')?.textContent ?? '' }));
         assert.match(cut.words, /^Undo in /, `${width} px: led by its verb: ${cut.words}`);
         assert.match(cut.tip, /^Undo in Night market, not the show in view: /, `${width} px: its tip says it whole`);
@@ -5619,7 +5625,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'B\'s own step offered', page.waitForFunction(() => /^Undo: /.test(document.querySelector('[data-editor-undo] button')?.textContent ?? '') && !document.querySelector('[data-editor-undo] button')?.disabled, null, { timeout: 0 }));
         await goto(page, `${gs.url}/v2/shows/new`);
         await within(page, 'A drawn', page.waitForSelector('[data-show-editor][data-show="new"] [data-cue-box]', { timeout: 0 }));
-        await within(page, 'A\'s step offered again', page.waitForFunction(() => /^Undo: .*from before its last save$/.test(document.querySelector('[data-editor-undo] button')?.textContent ?? ''), null, { timeout: 0 }));
+        // FX4b, TB3: seen as its short mark, spoken whole.
+        await within(page, 'A\'s step offered again', page.waitForFunction(() => /^Undo: .*from before its last save$/.test(document.querySelector('[data-editor-undo] button')?.getAttribute('aria-label') ?? '') && /^Undo: .* · before save$/.test(document.querySelector('[data-editor-undo] [data-undo-words]')?.textContent ?? ''), null, { timeout: 0 }));
 
         // The loop: in A, B added as a cue and taken out again; in B, A added (B now holds A). Back in A, putting B back
         // would put B inside itself: offered, disabled, with the server's reason and a way to open B.
@@ -5741,9 +5748,11 @@ describe('the try-on', { concurrency: 16 }, () => {
           const box = () => page.locator('[data-panel=show] [data-typed-field]').filter({ has: page.getByRole('textbox', { name: f.label, exact: true }) });
           await f.choose();
           await within(page, `${what}: the field`, field().waitFor({ timeout: 0 }));
-          // A held answer: on its way, said, until the draft has it (held inside a live hold, as every held answer is).
+          // On its way, said, until the draft has it (held inside a live hold, as every held answer is). The request
+          // itself waits (late), so nothing reaches the draft before release: a held answer alone lets the server's
+          // change arrive by the socket first, and the field could settle before it is read (FX4b: seen twice).
           await paused(page, async () => {
-            const held = await commandAnswer(page, f.cmd, { hold: true });
+            const held = await commandAnswer(page, f.cmd, { late: true });
             await field().fill(f.typed[0]);
             assert.equal(await box().getAttribute('data-state'), 'typing', `${what}: typing, marked`);
             assert.match(await box().innerText(), /Not applied yet/, `${what}: typing, said`);
@@ -6031,7 +6040,10 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.getByRole('button', { name: /^Undo/ }).first().click();
           await within(page, 'the rename undone', changedFrom(v));
           await within(page, 'Redo offered', page.locator('[data-undo-words]').nth(1).waitFor({ timeout: 0 }));
-          await within(page, 'fitted', page.waitForFunction(() => [...document.querySelectorAll('[data-undo-words]')].every((e) => e.scrollWidth <= e.clientWidth + 0.5), null, { timeout: 0 }));
+          await within(page, 'fitted', page.waitForFunction(() => [...document.querySelectorAll('[data-undo-words]')].every((e) => e.scrollWidth <= e.clientWidth + 0.5), null, { timeout: 0 })).catch(async (e) => {
+            const bar = await page.evaluate(() => JSON.stringify({ parts: [...document.querySelectorAll('header > *, header [class*=_end] > *, [data-undo-one], nav[aria-label] > *')].map((x) => [(x.getAttribute('class') ?? '').slice(0, 14), Math.round(x.getBoundingClientRect().width), (x.textContent ?? '').slice(0, 40)]), words: [...document.querySelectorAll('[data-undo-words]')].map((x) => [x.textContent, x.scrollWidth, x.clientWidth]), least: getComputedStyle(document.querySelector('[data-editor-undo]')).minWidth }));
+            throw new Error(`${e.message}; the bar: ${bar}`);
+          });
           const got = await labels();
           assert.equal(got.length, 2, `${w}: Undo and Redo`);
           for (const [i, verb] of [[0, /^(Undo|Nothing to undo)/], [1, /^Redo/]]) {

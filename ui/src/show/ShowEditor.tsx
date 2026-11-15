@@ -259,46 +259,64 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef }
   }, [pressRef]);
   // A Redo with nothing to redo is not drawn (the studio's rule); Undo always is.
   const controls = (['undo', 'redo'] as const).map((kind) => ({ kind, c: undoControl(kind, offers?.[kind], inView, rootName, nameOf) })).filter(({ kind }) => kind === 'undo' || offers?.redo);
-  // The words' room (FX4b, TB3): the box less every control's own parts (its mark, padding, an Open beside it) and
-  // the gaps, read after layout and when the box changes size, with the words' font.
+  // The words fitted to their room (FX4b, TB3), worked out after layout: the room is the box less every control's own
+  // parts (its mark, padding, an Open beside it) and the gaps; words are measured by a hidden line inside the first
+  // control, in its own font. Done again when the box or a control changes size (the text's size) and when fonts load.
+  // The fitted words never size the box (contain: inline-size), so the fit cannot follow itself.
   const box = useRef<HTMLSpanElement>(null);
-  const [room, setRoom] = useState<{ text: number; chrome: number; font: string; spacing: string; scale: number } | null>(null);
+  const [fit, setFit] = useState<{ fitted: string[]; least: number; of: string } | null>(null);
+  const of = controls.map(({ c }) => c.words).join('\n');
+  // What the drawn words still overflowed by, per control, for these words: taken off its share at the next fit (the
+  // measure and the drawing can differ by a few px). Only grows, at most a few times, so the fit cannot swing.
+  const slack = useRef<{ of: string; px: number[]; rounds: number }>({ of: '', px: [], rounds: 0 });
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    const labels = controls.map(({ c }) => c);
     const read = () => {
       const ones = [...el.querySelectorAll<HTMLElement>('[data-undo-one]')];
       const words = ones.map((one) => one.querySelector<HTMLElement>('[data-undo-words]'));
+      const probe = el.querySelector<HTMLElement>('[data-undo-measure]');
+      if (!probe || ones.length !== labels.length) return;
       const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
       const chrome = ones.reduce((n, one, i) => n + one.offsetWidth - (words[i]?.offsetWidth ?? 0), 0) + gap * Math.max(ones.length - 1, 0);
-      const cs = words[0] ? getComputedStyle(words[0]) : null;
-      const font = cs?.font ?? '';
-      const spacing = cs?.letterSpacing ?? 'normal';
-      const text = Math.max(Math.floor(el.clientWidth - chrome), 0);
-      // The canvas against the same words as drawn, a fixed sample in the words' font (never the fitted words: those
-      // change with the fit, and the fit would then follow itself).
-      const probe = el.querySelector<HTMLElement>('[data-undo-probe]');
-      const pcs = probe ? getComputedStyle(probe) : null;
-      const est = probe && pcs ? measurer(pcs.font, pcs.letterSpacing)(probe.textContent ?? '') : 0;
-      const scale = probe && est > 0 ? Math.max(1, probe.getBoundingClientRect().width / est) : 1;
-      setRoom((r) => (r && Math.abs(r.text - text) < 2 && Math.abs(r.chrome - chrome) < 2 && r.font === font && r.spacing === spacing && Math.abs(r.scale - scale) < 0.02 ? r : { text, chrome, font, spacing, scale }));
+      const room = Math.max(Math.floor(el.clientWidth - chrome), 0);
+      const sizes = new Map<string, number>();
+      const measure = (t: string) => {
+        let w = sizes.get(t);
+        if (w === undefined) {
+          probe.textContent = t;
+          w = probe.getBoundingClientRect().width;
+          sizes.set(t, w);
+        }
+        return w;
+      };
+      if (slack.current.of !== of) slack.current = { of, px: labels.map(() => 0), rounds: 0 };
+      // The words as drawn now: any of them fitted and still overflowing its box tells the next fit by how much.
+      const over = words.map((w) => (w && w.scrollWidth > w.clientWidth + 0.5 ? w.scrollWidth - w.clientWidth : 0));
+      if (over.some((x) => x > 0) && slack.current.rounds < 4 && fit?.of === of) {
+        slack.current.px = slack.current.px.map((p, i) => p + Math.ceil(over[i] ?? 0));
+        slack.current.rounds++;
+      }
+      const each = shares(labels.map((c) => measure(c.words)), room);
+      // MARGIN: a measure of fractional width against a box of whole pixels (each side rounds its own way).
+      const fitted = labels.map((c, i) => fitLabel(c.label, (each[i] ?? room) - MARGIN - (slack.current.px[i] ?? 0), measure));
+      const least = Math.ceil(labels.reduce((n, c, i) => n + Math.ceil(measure(fitLabel(c.label, 0, measure))) + MARGIN + (slack.current.px[i] ?? 0), 0) + chrome);
+      probe.textContent = '';
+      setFit((f) => (f && f.of === of && f.least === least && f.fitted.join('\n') === fitted.join('\n') ? f : { fitted, least, of }));
     };
     read();
     const ro = new ResizeObserver(read);
     ro.observe(el);
-    return () => ro.disconnect();
+    for (const one of el.querySelectorAll('[data-undo-one]')) ro.observe(one);
+    document.fonts?.addEventListener('loadingdone', read);
+    return () => {
+      ro.disconnect();
+      document.fonts?.removeEventListener('loadingdone', read);
+    };
   });
-  // Each label fitted to its share; and the pair's least width (each label with its names at their least), which the
-  // bar keeps for it, taking the room from the trail before a verb or an action would be cut.
-  const { fitted, least } = useMemo(() => {
-    if (!room) return { fitted: controls.map(({ c }) => c.words), least: 0 };
-    const base = measurer(room.font, room.spacing);
-    const measure = (t: string) => base(t) * room.scale;
-    const each = shares(controls.map(({ c }) => measure(c.words)), room.text);
-    const leastText = controls.reduce((n, { c }) => n + Math.ceil(measure(fitLabel(c.label, 0, measure))) + 1, 0);
-    return { fitted: controls.map(({ c }, i) => fitLabel(c.label, (each[i] ?? room.text) - 1, measure)), least: Math.ceil(leastText + room.chrome) };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room, controls.map(({ c }) => c.words).join('\n')]);
+  const fitted = fit && fit.of === of ? fit.fitted : controls.map(({ c }) => c.words);
+  const least = fit && fit.of === of ? fit.least : 0;
   const said = elsewhere && elsewhere.at >= sentNow ? elsewhere : null;
   const refused = !said && refusal && refusal.at >= sentNow ? refusal : null;
   return (
@@ -323,6 +341,8 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef }
               <span className={styles.undoWords} data-undo-words>
                 {fitted[i]}
               </span>
+              {/* The fit's measure, in this button's own font: never seen or heard. */}
+              {i === 0 && <span className={styles.undoMeasure} aria-hidden="true" data-undo-measure />}
             </Button>
           </ShareReason>
           <span id={`${tipId}-${kind}`} className={styles.undoFull} aria-hidden="true" data-undo-full>
@@ -336,10 +356,6 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef }
           )}
         </span>
       ))}
-      {/* The fit's sample, in the words' font, never seen or heard (FX4b, TB3). */}
-      <span className={cx(styles.undoWords, styles.undoProbe)} aria-hidden="true" data-undo-probe>
-        {UNDO_PROBE}
-      </span>
       {/* What a press did to another show, or why it was refused: under the bar, never in it (T32), until the next change. */}
       {(said || refused) && (
         <span className={cx(text.m, styles.undoSaid)} role="status" data-undo-said>
@@ -356,22 +372,8 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef }
   );
 }
 
-/** The fit's fixed sample: the words a label is made of. */
-const UNDO_PROBE = 'Undo in Redo: renamed changed taken out moved added 0123456789';
-
-/** measurer measures words in a font, on one canvas kept for it (the editor's Undo, FX4b, TB3). */
-let measuring: CanvasRenderingContext2D | null = null;
-function measurer(font: string, spacing: string): (s: string) => number {
-  measuring ??= document.createElement('canvas').getContext('2d');
-  const ctx = measuring;
-  if (!ctx) return (s) => s.length * 8;
-  return (s) => {
-    ctx.font = font;
-    // The words' own tracking, which a canvas does not take from the font.
-    ctx.letterSpacing = spacing === 'normal' ? '0px' : spacing;
-    return ctx.measureText(s).width;
-  };
-}
+/** The px each fitted label keeps in hand (EditorUndo): the measure is fractional, the boxes whole pixels. */
+const MARGIN = 3;
 
 /** What the editor's Undo and Redo keys press: the top bar's own buttons (EditorUndo). */
 interface UndoPresses {

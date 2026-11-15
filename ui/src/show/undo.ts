@@ -64,8 +64,9 @@ export function splitWords(text: string): { thing: string; action: string; now: 
   return m ? { thing: m[1] as string, action: m[2] as string, now: '' } : { thing: '', action: text, now: '' };
 }
 
-/** The fewest characters a cut name keeps, its ellipsis apart. */
-const KEEP = 4;
+/** The characters a cut name keeps, its ellipsis apart: first every name down to SOME, then, if it must, to KEEP. */
+const SOME = 6;
+const KEEP = 2;
 
 /** middle is name cut in its middle to keep characters and an ellipsis; whole when it fits in keep. */
 export function middle(name: string, keep: number): string {
@@ -73,11 +74,11 @@ export function middle(name: string, keep: number): string {
   return name.slice(0, Math.ceil(keep / 2)) + '…' + name.slice(name.length - Math.floor(keep / 2));
 }
 
-/** cutTo is name cut in its middle as little as fits, down to KEEP characters. */
-function cutTo(name: string, fits: (n: string) => boolean): string {
-  if (name.length <= KEEP || fits(name)) return name;
-  for (let keep = name.length - 1; keep > KEEP; keep--) if (fits(middle(name, keep))) return middle(name, keep);
-  return middle(name, KEEP);
+/** cutTo is name cut in its middle as little as fits, down to floor characters. */
+function cutTo(name: string, fits: (n: string) => boolean, floor: number): string {
+  if (name.length <= floor || fits(name)) return name;
+  for (let keep = name.length - 1; keep > floor; keep--) if (fits(middle(name, keep))) return middle(name, keep);
+  return middle(name, floor);
 }
 
 /**
@@ -87,10 +88,17 @@ function cutTo(name: string, fits: (n: string) => boolean): string {
  */
 export function fitLabel(l: UndoLabel, room: number, measure: (s: string) => number): string {
   const fits = (show: string, thing: string, now: string) => measure(labelText(l, show, thing, now)) <= room;
-  if (fits(l.show, l.thing, l.now)) return labelText(l);
-  const show = cutTo(l.show, (s) => fits(s, l.thing, l.now));
-  const thing = fits(show, l.thing, l.now) ? l.thing : cutTo(l.thing, (t) => fits(show, t, l.now));
-  const now = fits(show, thing, l.now) ? l.now : cutTo(l.now, (n) => fits(show, thing, n));
+  let show = l.show;
+  let thing = l.thing;
+  let now = l.now;
+  // Two rounds: every name down to SOME characters in order (the other show's, the thing's, a rename's new name),
+  // then, only if that does not fit, each further down to KEEP, in the same order.
+  for (const floor of [SOME, KEEP]) {
+    if (fits(show, thing, now)) break;
+    show = cutTo(show, (s) => fits(s, thing, now), floor);
+    if (!fits(show, thing, now)) thing = cutTo(thing, (t) => fits(show, t, now), floor);
+    if (!fits(show, thing, now)) now = cutTo(now, (n) => fits(show, thing, n), floor);
+  }
   return labelText(l, show, thing, now);
 }
 
