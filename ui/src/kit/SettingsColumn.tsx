@@ -74,7 +74,19 @@ export interface SettingsColumnProps extends Gated {
   onOpen?: (row: Row) => void;
   /** A change that did not take, by the settings it was for ("blend+opacity"): said under the row that made it. */
   errors?: Readonly<Record<string, string>>;
+  /**
+   * How closely its rows sit (K-dense, for the studio's panel at a desk, FX2d): 'regular', as always; 'compact', at a
+   * desk only (html[data-shell='desktop']; a phone draws 'regular' to the pixel whatever is passed), the rows 12 px
+   * apart (20), a list row 40 px (--h-row-sm, not 52), a length's units and its "Type it in" on one line. Every control
+   * keeps the desk's 24 px least, its name, its focus ring and its keys.
+   */
+  density?: Density | undefined;
+  /** Each section's title drawn (true, as always) or not (false: a screen that names the section itself), its name kept for assistive technology. */
+  titles?: boolean | undefined;
 }
+
+/** How closely a settings column's rows sit (K-dense): 'compact' at a desk only. */
+export type Density = 'regular' | 'compact';
 
 /** errorFor finds the line for a row: the error whose settings include one of the row's. */
 export function errorFor(errors: Readonly<Record<string, string>> | undefined, row: Row): string | null {
@@ -84,12 +96,12 @@ export function errorFor(errors: Readonly<Record<string, string>> | undefined, r
 
 const DIRECTIONS: readonly [string, string] = ['backward', 'forward'];
 
-export function SettingsColumn({ sections, errors, ...rest }: SettingsColumnProps) {
+export function SettingsColumn({ sections, errors, titles = true, ...rest }: SettingsColumnProps) {
   return (
-    <div className={styles.column}>
+    <div className={cx(styles.column, rest.density === 'compact' && styles.compact)} data-density={rest.density === 'compact' ? 'compact' : undefined}>
       {sections.map((s) => (
         <section key={s.title + s.prefix} className={styles.section} aria-label={s.title}>
-          <h2 className={cx(text.cap, styles.title)}>{s.title}</h2>
+          {titles && <h2 className={cx(text.cap, styles.title)}>{s.title}</h2>}
           {s.rows.map((row) => (
             <div key={row.key} className={styles.row} data-setting={row.key} data-kind={row.kind}>
               <SettingRow row={row} {...rest} />
@@ -129,7 +141,8 @@ function colorsOf(raw: readonly unknown[], perMeter: number): RGB[] {
 }
 
 /** SettingRow draws one row's control. */
-export function SettingRow({ row, values, schema, perMeter, palettes, travels, reading, underneath = null, zero, onSet, onOpen, ...gate }: Omit<SettingsColumnProps, 'sections' | 'errors'> & { row: Row }) {
+export function SettingRow({ row, values, schema, perMeter, palettes, travels, reading, underneath = null, zero, onSet, onOpen, density, ...gate }: Omit<SettingsColumnProps, 'sections' | 'errors' | 'titles'> & { row: Row }) {
+  const d = { density };
   const v = read(row, values, schema, perMeter);
   const set = (value: unknown, end: Phase, meta?: SendMeta) => onSet?.({ [row.key]: value }, end, meta);
   const open = () => onOpen?.(row);
@@ -150,7 +163,7 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
   switch (row.kind) {
     case 'color': {
       const c = v.kind === 'text' ? parseLed(v.value) : null;
-      return <ListRow name={row.label} picture={<ColorDot color={v.kind === 'text' ? v.value : DARK} />} value={c ? bandName(v.kind === 'text' ? v.value : '') : 'A color'} onPress={open} {...g} />;
+      return <ListRow name={row.label} picture={<ColorDot color={v.kind === 'text' ? v.value : DARK} />} value={c ? bandName(v.kind === 'text' ? v.value : '') : 'A color'} onPress={open} {...d} {...g} />;
     }
     case 'colors':
     case 'bands':
@@ -160,15 +173,15 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
       const noun = row.kind === 'bands' ? 'band' : row.kind === 'colors' ? 'color' : 'entry';
       const words = `${n} ${n === 1 ? noun : noun === 'entry' ? 'entries' : noun + 's'}`;
       const picture = row.kind === 'list' ? undefined : <Ribbon colors={colorsOf(list, perMeter)} width={56} height={28} round />;
-      return <ListRow name={row.label} picture={picture} value={words} onPress={open} {...g} />;
+      return <ListRow name={row.label} picture={picture} value={words} onPress={open} {...d} {...g} />;
     }
     case 'palette': {
       // The look's own palette, as its stops: its strip, and a plain name (review 4, N1).
-      if (v.kind === 'stops') return <ListRow name={row.label} picture={<Ribbon colors={paletteColors({ stops: v.stops })} width={56} height={28} round />} value={OWN_PALETTE} onPress={open} {...g} />;
+      if (v.kind === 'stops') return <ListRow name={row.label} picture={<Ribbon colors={paletteColors({ stops: v.stops })} width={56} height={28} round />} value={OWN_PALETTE} onPress={open} {...d} {...g} />;
       const name = v.kind === 'text' ? v.value : '';
       const p = palettes.find((x) => isPalette(x, name));
       const shown = p ? paletteShown(p, lookColorsAt(values, row.key)) : null;
-      return <ListRow name={row.label} picture={shown && <Ribbon colors={shown.colors} width={56} height={28} round />} value={shown?.name ?? name} onPress={open} {...g} />;
+      return <ListRow name={row.label} picture={shown && <Ribbon colors={shown.colors} width={56} height={28} round />} value={shown?.name ?? name} onPress={open} {...d} {...g} />;
     }
     case 'travel': {
       const id = v.kind === 'text' ? v.value : '';
@@ -176,18 +189,18 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
       // A travel moved by hand is the look's own (an inline mapping), never the place's (S41).
       const raw = values[row.key];
       const own = raw !== null && typeof raw === 'object' && !Array.isArray(raw);
-      return <ListRow name={row.label} value={own ? 'Moved by hand' : (t?.name ?? (id ? id : "The place's own"))} onPress={open} {...g} />;
+      return <ListRow name={row.label} value={own ? 'Moved by hand' : (t?.name ?? (id ? id : "The place's own"))} onPress={open} {...d} {...g} />;
     }
     case 'seeThrough': {
       if (v.kind !== 'seeThrough') return null;
       const prefix = row.key.slice(0, -'see-through'.length);
       const r = rowOf(v.blend, v.opacity, reading?.(prefix) ?? { leavesGaps: null });
       const w = rowWords(r, prefix === '' ? underneath : 'What is under it');
-      return <ListRow name={row.label} sub={w.sub ?? undefined} value={w.value} onPress={open} {...g} />;
+      return <ListRow name={row.label} sub={w.sub ?? undefined} value={w.value} onPress={open} {...d} {...g} />;
     }
     case 'choices': {
       const id = v.kind === 'text' ? v.value : '';
-      return <ListRow name={row.label} value={row.options?.find((o) => o.id === id)?.label ?? id} onPress={open} {...g} />;
+      return <ListRow name={row.label} value={row.options?.find((o) => o.id === id)?.label ?? id} onPress={open} {...d} {...g} />;
     }
     case 'segments': {
       const id = v.kind === 'text' ? v.value : '';
@@ -209,7 +222,7 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
     case 'brightness':
       return <BrightnessRow row={row} v={v} set={set} g={g} />;
     case 'length':
-      return <LengthRow row={row} v={v} perMeter={perMeter} set={set} release={releaseOnly(row, schema)} g={g} />;
+      return <LengthRow row={row} v={v} perMeter={perMeter} set={set} release={releaseOnly(row, schema)} g={g} density={density} />;
     case 'speed':
       return <SpeedRow row={row} v={v} set={set} release={releaseOnly(row, schema)} g={g} />;
     case 'slider':
@@ -255,7 +268,7 @@ function BrightnessRow({ row, v, set, g }: Omit<RowProps, 'release'>) {
   return <BrightnessStrip label={row.label} heading={row.label} size="big" value={gesture.value} setting={gesture.setting} {...g} />;
 }
 
-function LengthRow({ row, v, perMeter, set, release, g }: RowProps & { perMeter: number }) {
+function LengthRow({ row, v, perMeter, set, release, g, density }: RowProps & { perMeter: number; density?: Density | undefined }) {
   const [unit, setUnit] = useState<Unit>(HOME_UNIT);
   const l = v.kind === 'length' ? v.value : { meters: 0, px: false, measure: '' as const };
   const gesture = useGesture(lengthScale(row, l.meters), l.meters, release, (m, end, meta) => set(writeLength(m, perMeter, l), end, meta), !!g.disabled, row.key);
@@ -270,6 +283,7 @@ function LengthRow({ row, v, perMeter, set, release, g }: RowProps & { perMeter:
         unit={unit}
         onUnit={setUnit}
         setting={gesture.setting}
+        density={density}
         {...g}
       />
       {row.says && <p className={cx(text.m, styles.says)}>{row.says}</p>}

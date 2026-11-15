@@ -1157,6 +1157,11 @@ type hooks struct {
 	// either there (the frame barrier, K2b review 1, N1).
 	drawerStarting atomic.Pointer[func()]
 	pacing         atomic.Pointer[func()]
+	// waiting is told when a socket's writer is about to wait for its next
+	// wake (the select), and watchQueued when its reader has queued a watch
+	// for it: a test holds the writer there while watches queue (T-corner).
+	waiting     atomic.Pointer[func()]
+	watchQueued atomic.Pointer[func()]
 	// building is told when a reader of a rehearsal (a drawer, a topic)
 	// is building its layer again, before it has its result.
 	building atomic.Pointer[func()]
