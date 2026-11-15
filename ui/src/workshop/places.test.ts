@@ -320,3 +320,26 @@ test('WS45: every row that cannot be added to the group being made says why, in 
   assert.equal(joinReason(site, { kind: 'place', id: 'col-1' }, ['zone-1', 'col-1']), null, 'in itself: In the group');
   assert.equal(joinReason(site, { kind: 'zone', id: 'zone-1' }, []), null, 'a zone can be added');
 });
+
+// FX3c, WS50: Places says a strip's own condition in the Workshop's words for it ("Not wired yet", FX3a's
+// CONDITION_WORDS), and nothing about which controller feeds it ("no controller yet" is Health's, where controllers are
+// the subject; "Not assigned to a controller" the Wiring view's).
+test('WS50: Places says a strip not wired as its condition, in the one phrase, and nothing of controllers', async () => {
+  const { CONDITION_WORDS } = await import('./health.ts');
+  assert.equal(PLACES.notWired, CONDITION_WORDS.not_wired);
+  assert.equal(PLACES.notWired, 'Not wired yet');
+  const site = {
+    zones: [{ id: 'z1', name: 'Yard', place: 'yard', strips: [0, 1], columns: [{ place: 'yard-a', name: 'Yard A', strips: [0] }, { place: 'yard-b', name: 'Yard B', strips: [1] }] }],
+    places: [{ id: 'yard', name: 'Yard', zones: ['z1'], strips: [0, 1] }, { id: 'yard-a', name: 'Yard A', zones: ['z1'], strips: [0] }, { id: 'yard-b', name: 'Yard B', zones: ['z1'], strips: [1] }],
+    strips: [
+      { id: 's0', name: 'Yard A', place: 'yard-a', zone: 'z1', first: 0, last: 9, lights: 10, condition: 'not_wired' },
+      { id: 'unassigned-s1', name: 'Yard B', place: 'yard-b', zone: 'z1', first: 10, last: 19, lights: 10, condition: 'working', unassigned: true },
+    ],
+    groups: [],
+  } as unknown as Site;
+  const rows = treeOf(site).zones.flatMap((z) => [z, ...z.children]);
+  const by = (id: string) => rows.find((r) => r.id === id)!;
+  assert.equal(by('yard-a').notWired, true, 'its condition: not wired');
+  assert.equal(by('yard-b').notWired, false, 'a strip no controller feeds, working: no condition to say');
+  for (const [k, v] of Object.entries(PLACES)) if (typeof v === 'string') assert.doesNotMatch(v, /controller|assigned/i, `PLACES.${k}`);
+});

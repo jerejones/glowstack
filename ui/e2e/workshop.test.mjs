@@ -2968,6 +2968,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const { page } = places;
       const markOf = (p, sel) => p.locator(sel).first().evaluate((e) => ({ shape: e.getAttribute('data-shape'), ink: getComputedStyle(e).getPropertyValue('--ink').trim() }));
       await within(page, 'the Places key', page.locator('ul[aria-label="Zones on the house"] [data-shape]').first().waitFor());
+      // WS50: a strip's condition in the one phrase ("Not wired yet"), and nothing on the page about controllers.
+      const tags = await page.locator('[data-tree] [class*="notWired"]').allInnerTexts();
+      assert.ok(tags.length > 0 && tags.every((t) => t === 'Not wired yet'), `the condition's words: ${[...new Set(tags)]}`);
+      assert.doesNotMatch(await page.locator('main').innerText(), /controller/i, 'Places says a strip’s condition, never its controller');
       await within(view.page, 'the Places view’s cards', view.page.locator('[data-zone] [data-shape]').first().waitFor());
       const keys = await page.locator('ul[aria-label="Zones on the house"] li').evaluateAll((els) => els.map((li) => { const m = li.querySelector('[data-shape]'); return { name: li.textContent?.trim(), shape: m?.getAttribute('data-shape'), ink: m ? getComputedStyle(m).getPropertyValue('--ink').trim() : null }; }));
       const cards = await view.page.locator('[data-zone]').evaluateAll((els) => els.map((c) => { const m = c.querySelector('[data-shape]'); return { name: c.querySelector('h2')?.firstChild?.parentElement?.textContent?.replace(/\s*\d[\d,]* strips?.*$/, '').trim(), shape: m?.getAttribute('data-shape'), ink: m ? getComputedStyle(m).getPropertyValue('--ink').trim() : null }; }));
