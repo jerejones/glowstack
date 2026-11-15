@@ -1683,6 +1683,29 @@ Numbered by slice, so slices built side by side never collide.
   choose a place
   (Tonight, a place, the studio), a row does what a tap on that place
   would. Each state is said politely, without moving focus.
+- **F4b.8b. A screen's own view, and what it draws over the picture**
+  (HS2, HS3). `HouseStage`'s `home` is the picture's own view: a box of
+  the site, or `'lights'`. `covered` is how much of the picture's box,
+  at each edge, the screen draws over, in CSS px: `{ top, right, bottom,
+  left }`. The fit keeps its subject (the home, else the site's box) in
+  what is left, centered there, at the same 92% of it
+  (`camera.ts`'s `fitPoints` with a `Clear`, `clearWindow`; a plan
+  drawing's `planView` with the clear part's share). It applies to the
+  first pose, Reset view, a resize while unmoved, and either kind of home.
+  A new value, by value, refits a picture not moved. A moved one stays,
+  and Reset view fits the current value. Not given, the picture is fitted
+  as it always was.
+  - *By value* is the four edges in one order, a missing edge 0
+    (`coveredKey`): a cover written in another order, or with its zeros,
+    refits nothing.
+  - *The clear part is the one really there,* however small. Under 1 px
+    (`LEAST_CLEAR`), the fit is made for 1 px about its middle, so a
+    growing cover only ever makes the subject smaller.
+  - *No automatic refit moves the picture under a person's press.* A new
+    cover or home, or a resize while unmoved, waits for the controls'
+    `end` from their `start`. Then it is made if the person did not
+    move the picture.
+  - *A resize at the size already applied* changes nothing.
 - **F4b.11. One place decides what the picture shows** (reviews 1 to 4).
   Loading the picture waits on the site document, the light table, the
   scene and its drawing, and the model parsed from it, and a reload or a
