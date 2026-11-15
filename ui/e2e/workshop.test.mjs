@@ -4217,7 +4217,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const said = goes[1].toLowerCase();
       if (said === 'first among the groups') assert.equal(at, 0, `said first; the groups are ${order}`);
       else if (said === 'last among the groups') assert.equal(at, order.length - 1, `said last; the groups are ${order}`);
-      else assert.equal(order[at - 1], goes[2], `said after ${goes[2]}; the groups are ${order}`);
+      // The dock's line is drawn in capitals (innerText gives them so): the name is compared without case.
+      else assert.equal(order[at - 1]?.toLowerCase(), goes[2].toLowerCase(), `said after ${goes[2]}; the groups are ${order}`);
       await made.getByRole('button', { name: 'What to do with Side lane', exact: true }).first().click();
       await page.getByRole('menuitem', { name: /^Delete/ }).click();
       await page.getByRole('group', { name: 'Delete Side lane' }).getByRole('button', { name: 'Delete group' }).click();
