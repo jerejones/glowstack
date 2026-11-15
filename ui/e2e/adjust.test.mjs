@@ -22,7 +22,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { ROOT, VIEWPORTS, chrome, commandAnswer, goto, holdAnswer, playwright, startGlowstack, until, within } from './harness.mjs';
+import { ROOT, VIEWPORTS, chrome, commandAnswer, goto, holdAnswer, leave, playwright, startGlowstack, until, within } from './harness.mjs';
 
 describe('one adjustment is one visit (K2e, decision 36)', () => {
   const pw = playwright();
@@ -1443,7 +1443,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           await page.mouse.up();
           await within(page, 'Places opened by the lift', page.waitForURL(/\/v2\/places$/, { timeout: 0 }));
           // Places is a page of its own: back on Tonight, the row that arrived at the lift, and the fit made for it.
-          await page.goBack();
+          await leave(page, () => page.goBack());
           await within(page, 'the Undo row on Tonight, with the new step', page.waitForFunction((was) => { const t = document.querySelector('[data-undo]') ? [...document.querySelectorAll('[data-undo] button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()).join(' / ') : null; return t !== null && t !== was; }, rowBefore, { timeout: 0 }));
           await within(page, 'the fit made for it', page.waitForFunction(() => window.__fitDone() && document.querySelector('[data-undo]'), null, { timeout: 0 }));
           void fitBefore;
