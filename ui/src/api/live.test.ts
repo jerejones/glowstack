@@ -95,6 +95,8 @@ function held(opts: () => SettingOptions<number>) {
       b = null;
     },
     down: () => {},
+    /** A stepped value (a key's step) in its adjustment (decision 36): complete with its identity. */
+    key: (v: number, group: string) => s.complete(v, { group }),
   };
 }
 
@@ -220,4 +222,26 @@ test("another hand's write drops the released value at once; the sending goes on
   setV(15);
   live.check();
   assert.equal(live.value(), null, 'the answer later shows nothing of the old value');
+});
+
+// Decision 36 (K2e): a stepped value carries its control's adjustment, so a visit's keys are one undo step; a drag
+// keeps a group of its own; and each value keeps the group it had when it entered the queue, whenever it is fired.
+test("a visit's keys carry their adjustment's group; a drag between them is its own; a key with none is its own", async () => {
+  const { g, sent, done, advance } = rig();
+  g.key(11, 'adj1');
+  await done(0, 11);
+  advance(40);
+  g.key(12, 'adj1');
+  await done(1, 12);
+  advance(40);
+  g.move(30); // a drag: its own group
+  g.end(30);
+  await done(2, 13);
+  advance(40);
+  g.key(31, 'adj2'); // the keys after the drag: a new adjustment
+  await done(3, 14);
+  advance(40);
+  g.end(32); // a completed change with no adjustment: a group of its own
+  await done(4, 15);
+  assert.deepEqual(sent.map((x) => x.group), ['adj1', 'adj1', 'g1', 'adj2', 'g2']);
 });

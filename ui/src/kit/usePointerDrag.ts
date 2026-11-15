@@ -37,6 +37,8 @@ export interface PointerDragOptions<D> {
   view?: ((v: unknown) => void) | undefined;
   /** Told when the press has ended (to draw it ended). */
   ended?: (() => void) | undefined;
+  /** Told once, before the press's first value: it changes the control (press.ts, ClaimSpec.gives). */
+  gives?: (() => void) | undefined;
 }
 
 export function usePointerDrag<D = undefined>(o: PointerDragOptions<D>) {
@@ -66,6 +68,7 @@ export function usePointerDrag<D = undefined>(o: PointerDragOptions<D>) {
         settings: opts.current.settings,
         view: (v) => opts.current.view?.(v),
         ended: () => opts.current.ended?.(),
+        gives: () => opts.current.gives?.(),
       }),
   };
 }

@@ -212,6 +212,33 @@ function MenuKeys() {
   );
 }
 
+/**
+ * K2e: a stepper whose every change records the adjustment it came with (window.__k2eSteps: [value, group]), for
+ * kit.test.mjs: one visit's taps and holds are one group, and what ends a visit (focus leaving, another command) makes
+ * the next a new one. No app stepper today sends an undo step outside the phone's visit group, so the kit reads it.
+ */
+function StepperVisits() {
+  const [n, setN] = useState(5);
+  return (
+    <div data-k2e-stepper>
+      <Stepper
+        label="Lanterns in the row"
+        value={n}
+        min={0}
+        max={99}
+        words={(x) => `${x} lanterns`}
+        onChange={(x, meta) => {
+          setN(x);
+          ((window as unknown as { __k2eSteps?: [number, string | null][] }).__k2eSteps ??= []).push([x, meta?.group ?? null]);
+        }}
+      />
+      <Button size="md" tone="quiet" onPress={() => {}}>
+        Somewhere else
+      </Button>
+    </div>
+  );
+}
+
 export function SubjectKinds() {
   const [which, setWhich] = useState('a');
   return (
@@ -227,6 +254,7 @@ export function SubjectKinds() {
       <BandsHarness />
       <AbandonedRender />
       <MenuKeys />
+      <StepperVisits />
     </Section>
   );
 }

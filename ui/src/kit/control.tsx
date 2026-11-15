@@ -206,7 +206,10 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
       // button takes no click to undo that (and a busy one's is the guard's to stop), so the first fresh press once the
       // control could act again was taken as the end of that old one and did nothing (FX2 review 3, R3-B2). Once here,
       // for every wrapper, so a new one needs nothing of its own (FX2 review 4, R4-N1: Button alone had it, by an
-      // opt-in). A part that stays live inside it (data-stays-live) is its own.
+      // opt-in). Only the Button's swallowed first press is shown (its kit cell fails with this stop off); the IconButton,
+      // Chip and Switch cells pass with it on and off, so they are regression checks, not evidence that this stop fixed
+      // their first press (FX2 review 4, R4-N1; K2e review 1, N2). A part that stays live inside it (data-stays-live) is
+      // its own.
       const t = e.target instanceof Element ? e.target : null;
       const own = e.currentTarget instanceof Element ? e.currentTarget : null;
       const button = t?.closest('button');

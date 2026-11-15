@@ -58,6 +58,7 @@ import type { Claim, Report } from './control.tsx';
 import { valueAt } from './range.ts';
 import { rangeAdapter, type RangeView } from './rangeGesture.ts';
 import type { Setting } from './setting.ts';
+import { useAdjustment } from './useAdjustment.ts';
 
 export interface RangeInputOptions {
   min: number;
@@ -83,6 +84,8 @@ export function useRangeInput({ min, max, step, claim, touched, report, setting 
     geometry.current = { min, max, step };
   });
   const [dragging, setDragging] = useState(false);
+  // One visit's keys are one undo step (decision 36): the grip, which holds the input, is the control's root.
+  const adjust = useAdjustment(setting?.things ?? []);
 
   // The value under a point, read when the press asks.
   const at = (x: number) => {
@@ -108,7 +111,12 @@ export function useRangeInput({ min, max, step, claim, touched, report, setting 
   }, []);
 
   const gripProps = {
-    ref: gripRef,
+    ref: (el: HTMLSpanElement | null) => {
+      gripRef.current = el;
+      adjust.root.ref(el);
+    },
+    onBlur: adjust.root.onBlur,
+    onKeyDownCapture: adjust.root.onKeyDownCapture,
     onPointerDown: (e: PointerEvent<HTMLElement>) =>
       claim(e, {
         adapter: rangeAdapter,
@@ -117,9 +125,12 @@ export function useRangeInput({ min, max, step, claim, touched, report, setting 
         focus: () => inputRef.current?.focus({ preventScroll: true }),
         view: (v) => setDragging((v as RangeView).dragging),
         ended: () => setDragging(false),
+        // A drag or a tap that changes it ends its adjustment (it keeps its own group, and the keys after it are a new
+        // one), told just before its first value; a touch the browser took for its scroll, or a refused claim, is not.
+        gives: adjust.drag,
       }),
   };
-  /** The input's change: a key's step (the input takes no pointer of its own), a completed change. */
-  const onInput = report('complete', (v: number) => setting?.complete(v));
+  /** The input's change: a key's step (the input takes no pointer of its own), a completed change in its adjustment. */
+  const onInput = report('complete', (v: number) => setting?.complete(v, adjust.step()));
   return { inputRef, gripProps, dragging, onInput };
 }

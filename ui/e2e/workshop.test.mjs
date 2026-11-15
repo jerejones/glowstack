@@ -37,6 +37,7 @@ import { ROUTES } from '../src/app/routes.ts';
 import { rangeWords, scaleWords } from '../src/workshop/views/path.ts';
 import { boxGap, LABEL_GAP, segGap } from '../src/workshop/views/places.ts';
 import { fixedNowOf } from './sweep/sweep.mjs';
+import { addDays, drawnStretches, mustDraw, sameStretches } from './stretches.mjs';
 import { REORDER } from '../src/workshop/places.ts';
 import { parseGeometry } from '../src/house/geometry.ts';
 import { inUnit, lengthText, readLength, screenOf } from '../src/workshop/calibrate/cal.ts';
@@ -1602,6 +1603,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
   test('W7: with no location the Schedule offers to set one, and sets it; its times are the server’s clock; a waiting look is not on', { skip }, async () => {
     const small = await startGlowstack(join(ROOT, 'examples/fictional'));
     const desk = await open({ ...DESK, timezoneId: 'Pacific/Honolulu' }, 'workshop/schedule', { server: small });
+    const other = await open(DESK, 'workshop/schedule', { server: small });
     try {
       const { page } = desk;
       const note = page.locator('[data-zone-note]');
@@ -1624,25 +1626,231 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, 'when it first runs, in the server’s clock', ed.locator('[data-first-runs]').filter({ hasText: /^First runs (\w{3}(, \w{3} \d+)? at )?6:00 pm$/ }).waitFor());
       await ed.getByRole('button', { name: 'Save' }).click();
       const sunset = await add('aurora-drift', 'yard', async (e) => e.getByLabel('Starts').selectOption('sunset:0'));
+      // FX3c, WS42: with no location, nothing on the page states or implies a time of sunset. The panel's foot, once
+      // the server's check has answered: "Waiting: no location", no first run, no dates; and the way to set it.
+      await within(page, 'the check answered', page.locator('[data-timed-editor=":new"][data-checked="yes"]').waitFor());
+      assert.match(await sunset.locator('[data-run-words="waiting"]').innerText(), /^Waiting: no location/);
+      assert.equal(await sunset.locator('[data-first-runs], [data-run-words="skips"]').count(), 0, 'no first run and no dates');
+      assert.doesNotMatch(await sunset.innerText(), /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d+\b/, 'no date anywhere in the panel');
+      assert.equal(await sunset.locator('[data-waiting]').getByRole('button', { name: 'Set where the house is' }).count(), 1);
       await sunset.getByRole('button', { name: 'Save' }).click();
+      const waits = page.locator('[data-timed]').filter({ has: page.locator('[data-status]', { hasText: 'Waiting: no location' }) });
+      await within(page, 'the list says it waits', waits.first().waitFor());
+      const waiting = await waits.first().getAttribute('data-timed');
+      assert.equal(await page.locator(`[data-bar="${waiting}"]`).count(), 0, 'no bar at a guessed time');
       const facts = page.locator('[data-panel-status]');
       await within(page, 'the waiting timed look’s panel', facts.filter({ hasText: 'Waiting: no location' }).waitFor());
       assert.match(await facts.innerText(), /^What it is doing\nWaiting: no location/);
       const offer = page.locator('[data-no-location]');
       await within(page, 'the offer to set where the house is', offer.waitFor());
+      // FX3c, WS67: the offer is in the flags' line and Now keeps its place beside it, on the same row (the page's now
+      // is fixed an hour after its noon, near the offer); the Now line runs behind the last row's words, on their
+      // plate: what is drawn at the line's x over "Nothing from …" is the words', never the line.
+      const nowFlag = page.locator('[data-now]');
+      await within(page, 'the Now flag laid out', page.waitForFunction(() => document.querySelector('[data-flag-rows]') !== null));
+      const [offerBox, nowBox] = [await offer.boundingBox(), await nowFlag.boundingBox()];
+      assert.ok(Math.abs(offerBox.y - nowBox.y) < 2, `Now on the offer's row: offer at ${offerBox.y}, Now at ${nowBox.y}`);
+      const crossing = await page.evaluate(() => {
+        const line = document.querySelector('[class*="nowLine"]')?.getBoundingClientRect();
+        const words = [...document.querySelectorAll('[class*="markNone"]')].map((e) => e.getBoundingClientRect()).find((r) => line && r.left <= line.left && r.right >= line.left);
+        if (!line || !words) return null;
+        const at = document.elementFromPoint(line.left + 1, words.top + words.height / 2);
+        return at?.className?.toString() ?? '';
+      });
+      if (crossing !== null) assert.doesNotMatch(crossing, /nowLine/, 'the Now line is behind the words, not through them');
       assert.match(await offer.innerText(), /^Set where the house is, to use sunset\n?Set where the house is$/);
       assert.equal(await page.locator('[data-sunset]').count(), 0, 'no sunset line without a location');
       await offer.getByRole('button', { name: 'Set where the house is' }).click();
       const form = page.locator('[data-locate]');
-      await form.getByLabel('Degrees north').fill('52');
-      await form.getByLabel('Degrees east').fill('5');
+      // FX3c, WS44: the two figures in one paste, as a map copies them; read here, filling both fields.
+      await form.getByLabel('Both, pasted').fill('52.0° N, 5.0° E');
+      assert.equal(await form.getByLabel('Degrees north').inputValue(), '52');
+      assert.equal(await form.getByLabel('Degrees east').inputValue(), '5');
+      assert.match(await form.locator('[data-locate-help]').innerText(), /latitude, then longitude\. North and east are positive/);
+      assert.match(await form.innerText(), /nothing is sent anywhere/);
+      // WS69 (review 1, S5): the form's field names are the one field-label style: the page's text size, semibold.
+      const label = await form.locator('[class*="fieldName"]').first().evaluate((e) => {
+        const c = getComputedStyle(e);
+        // The token as the page computes it (it is written in rem): a probe of that size.
+        const probe = document.createElement('span');
+        probe.style.fontSize = 'var(--type-m-size)';
+        document.body.append(probe);
+        const want = getComputedStyle(probe).fontSize;
+        probe.remove();
+        return { size: c.fontSize, want, weight: c.fontWeight };
+      });
+      assert.deepEqual({ size: label.size, weight: label.weight }, { size: label.want, weight: '600' }, 'the field-label style');
+      // Review 1, M4: one validity for the form. A paste that cannot be read after a good one holds Save back with
+      // its reason (never the pair from before it); typing a figure retires the paste, in view.
+      const locates = [];
+      page.on('request', (r) => r.url().endsWith('/do/schedule.locate') && locates.push(JSON.parse(r.postData())));
+      const save = form.getByRole('button', { name: 'Save' });
+      await form.getByLabel('Both, pasted').fill('(52.0, nonsense');
+      await within(page, 'Save held back by the paste', page.waitForFunction(() => document.querySelector('[data-locate] button[type="submit"]')?.getAttribute('aria-disabled') === 'true' || document.querySelector('[data-locate] button[type="submit"]')?.disabled === true));
+      assert.match(await form.innerText(), /Paste two figures, latitude then longitude, like 12\.5, -34\.25/);
+      await form.getByLabel('Both, pasted').press('Enter');
+      assert.deepEqual(locates, [], 'Enter sends nothing either');
+      await form.getByLabel('Degrees north').fill('52.5'); // a figure that differs, so it is a change
+      assert.equal(await form.getByLabel('Both, pasted').inputValue(), '', 'the paste retired by typing a figure');
+      // A location set meanwhile on another screen, taken with Use theirs: their figures and no paste left looking
+      // live, read or not (review 2, R2-M1); the form's validity is theirs. Twice: after a good paste, and after one
+      // that cannot be read (the location moved again on the other screen).
+      const free = () => form.locator('button[type="submit"]').evaluate((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+      const theirs = { latitude: 50, longitude: 5, time_zone: 'Europe/Amsterdam' };
+      await form.getByLabel('Both, pasted').fill('52.0° N, 5.0° E');
+      const set = await sendFrom(other.page, 'the house located on the other screen', 'schedule.locate', { location: theirs, expect: { location: null } });
+      assert.equal(set.kind, 'done', JSON.stringify(set));
+      await within(page, 'the form says it changed', form.locator('[data-locate-conflict]').waitFor());
+      await form.getByRole('button', { name: 'Use theirs' }).click();
+      assert.deepEqual([await form.getByLabel('Both, pasted').inputValue(), await form.getByLabel('Degrees north').inputValue(), await free()], ['', '50', true], 'after a good paste: theirs, no paste, Save free');
+      await form.getByLabel('Both, pasted').fill('52°75\'N 5°0\'E');
+      await within(page, 'Save held back by the paste again', form.getByText('Paste two figures, latitude then longitude, like 12.5, -34.25').first().waitFor());
+      const moved = await sendFrom(other.page, 'the house moved on the other screen', 'schedule.locate', { location: { ...theirs, latitude: 51 }, expect: { location: theirs } });
+      assert.equal(moved.kind, 'done', JSON.stringify(moved));
+      await within(page, 'the form says it changed again', form.locator('[data-locate-conflict]').waitFor());
+      await form.getByRole('button', { name: 'Use theirs' }).click();
+      assert.deepEqual([await form.getByLabel('Both, pasted').inputValue(), await form.getByLabel('Degrees north').inputValue(), await free()], ['', '51', true], 'after a paste that could not be read: theirs, no dead paste holding Save back');
+      assert.deepEqual(locates, [], 'nothing sent meanwhile');
+      // A good paste then replaces theirs: Save sends what the fields show, naming the location it replaces.
+      await form.getByLabel('Both, pasted').fill('52.0° N, 5.0° E');
+      assert.equal(await form.getByLabel('Degrees north').inputValue(), '52');
       await form.getByLabel('Time zone').fill('Europe/Amsterdam');
-      await form.getByRole('button', { name: 'Save' }).click();
+      await save.click();
       await within(page, 'the sunset flag, once the house is located', page.locator('[data-sunset]').waitFor());
       assert.equal(await offer.count(), 0, 'the offer is gone');
+      assert.deepEqual(locates.map((l) => [l.location.latitude, l.location.longitude, l.expect.location?.latitude ?? null]), [[52, 5, 51]], 'Save sent what the fields showed, naming the location it replaced');
+
+      // Review 1, M2: the location set on another screen under an open draft. A sunset draft equal to the saved
+      // timed look on the yard is open; every check it asks is held by one route of the test's (none with times), so
+      // each answer is released when the case says. The location then moves on another screen; old and new answers
+      // are released in both orders: nothing of an old answer is shown, nothing at all while the new one is asked,
+      // and once answered the draft's first run is the saved row's.
+      {
+        const draft = await add('aurora-drift', 'yard', async (e) => e.getByLabel('Starts').selectOption('sunset:0'));
+        const first = draft.locator('[data-first-runs]');
+        await within(page, 'the draft’s first run', first.waitFor());
+        const held = [];
+        let came = null;
+        const hold = async (route) => {
+          const answer = await route.fetch();
+          const body = await answer.body();
+          held.push(() => route.fulfill({ status: answer.status(), headers: answer.headers(), body }));
+          came?.();
+        };
+        const heldNow = (n) => within(page, `${n} checks held`, new Promise((ok) => { const look = () => (held.length >= n ? ok() : (came = look)); look(); }));
+        const CHECK = /\/api\/ui\/v1\/schedule\/check$/;
+        const checksHeld = await routed(page, CHECK, hold); // T-unroute: never left running or holding across its removal
+        const shown = () => draft.locator('[data-first-runs], [data-run-words="skips"]').count();
+        const settled = (what) => within(page, what, page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+        const saturday = draft.getByRole('button', { name: 'Saturday' });
+        // Review 2, R2-M2: forced before sunset. Each location is set in a zone where the house's clock now reads
+        // mid-afternoon (2 pm to 3 pm), its longitude the zone's (solar time near the clock's), so tonight's sunset run is
+        // still ahead and the list says "Starts at": the status whose words differ most from the draft's "First runs".
+        // The wall clock picks the zone only; what is asserted holds in any zone.
+        const off = ((14 - new Date().getUTCHours() + 36) % 24) - 12;
+        const zone = off === 0 ? 'Etc/UTC' : `Etc/GMT${off > 0 ? '-' : '+'}${Math.abs(off)}`;
+        const where = (latitude) => ({ latitude, longitude: off * 15, time_zone: zone });
+        const moveTo = async (latitude, from) => {
+          const done = await sendFrom(other.page, `the house moved to ${latitude}° on the other screen`, 'schedule.locate', { location: where(latitude), expect: { location: from } });
+          assert.equal(done.kind, 'done', JSON.stringify(done));
+        };
+        // New, then old.
+        let base = held.length;
+        await saturday.click();
+        await saturday.click();
+        await heldNow(base + 2);
+        await moveTo(46, { latitude: 52, longitude: 5, time_zone: 'Europe/Amsterdam' });
+        await heldNow(base + 3);
+        assert.equal(await shown(), 0, 'nothing of the old answer while the new one is asked');
+        await held[base + 2]();
+        await within(page, 'the new answer drawn', first.waitFor());
+        const answered = await first.innerText();
+        await held[base + 1]();
+        await held[base]();
+        await settled('the old answers taken');
+        assert.equal(await first.innerText(), answered, 'old answers change nothing');
+        assert.equal(await draft.locator('[data-run-words="skips"]').filter({ hasText: 'any of its days' }).count(), 0);
+        // Old, then new.
+        base = held.length;
+        await saturday.click();
+        await saturday.click();
+        await heldNow(base + 2);
+        await moveTo(48, where(46));
+        await heldNow(base + 3);
+        await held[base]();
+        await held[base + 1]();
+        await settled('the old answers taken');
+        assert.equal(await shown(), 0, 'old answers draw nothing while the new one is asked');
+        await held[base + 2]();
+        await within(page, 'the newest answer drawn', first.waitFor());
+        await checksHeld.stop();
+        // The saved row and the equal draft agree on the moment: the row's words name tonight's run ("Starts at"),
+        // the draft's its first run from now; both are the same start (data-at), whatever words each status takes.
+        const row = page.locator(`[data-timed="${waiting}"] [data-status]`);
+        await within(page, 'the saved row says when it starts', page.waitForFunction((id) => !!document.querySelector(`[data-timed="${id}"] [data-status][data-at]`), waiting));
+        assert.match(await row.innerText(), /^Starts at /, 'forced before sunset: tonight’s run is ahead');
+        assert.match(await first.innerText(), /^First runs /);
+        const [rowAt, draftAt] = [await row.getAttribute('data-at'), await first.getAttribute('data-at')];
+        assert.ok(rowAt && draftAt, `both name a moment: ${rowAt}, ${draftAt}`);
+        assert.equal(Date.parse(draftAt), Date.parse(rowAt), 'the draft and the saved row name one start');
+        await draft.getByRole('button', { name: 'Discard' }).click();
+        assert.deepEqual(other.errors, []);
+      }
+      // WS42, located, and review 2, R2-M3: a start at sunset ending at 8:00 pm. What the panel draws of the days it
+      // does not run is held against the check's own reply, over the year the page looks ahead from its own day
+      // (data-check-from): every returned stretch drawn as returned, or, where one does not lie in that year (the page
+      // looking from the night before, before noon), nothing claimed. stretches.mjs says what must be drawn, apart
+      // from the page's code; its unit tests hold the controls (a stretch left out, shifted dates, before noon).
+      const replies = [];
+      const heard = async (r) => {
+        if (!/\/api\/ui\/v1\/schedule\/check$/.test(r.url())) return;
+        try {
+          replies.push({ asked: JSON.parse(r.request().postData() ?? '{}'), reply: await r.json() });
+        } catch {
+          // an answer that is not a reply is no reply to hold against
+        }
+      };
+      page.on('response', heard);
+      const summer = await add('aurora-drift', 'porch', async (e) => {
+        await e.getByLabel('Starts').selectOption('sunset:0');
+        await e.getByLabel('Ends').selectOption('at');
+        await e.getByRole('textbox', { name: 'Until' }).fill('20:00');
+      });
+      await within(page, 'its first run', summer.locator('[data-first-runs]').waitFor());
+      const basis = await summer.getAttribute('data-check-from');
+      const skipsSaid = summer.locator('[data-run-words="skips"]');
+      const replyFor = () => replies.filter((x) => x.asked.draft?.end?.at === '20:00' && x.asked.draft?.days?.length === 7).at(-1)?.reply;
+      const holds = async (reply, what) => {
+        const must = mustDraw(reply.skips, basis);
+        if (must === null) assert.equal(await skipsSaid.count(), 0, `${what}: nothing claimed from stretches outside the year from ${basis}`);
+        else if (must.length === 0) assert.equal(await skipsSaid.innerText(), 'It runs on every day it is set for.', what);
+        else assert.equal(sameStretches(drawnStretches(await skipsSaid.innerText(), basis), must), null, what);
+      };
+      await holds(replyFor(), 'the server’s reply');
+      // The matched split, replayed relative to the page's own day so it holds on any date: the rest of a season
+      // from that day, and another ending on the last day of its year, across a year's turn.
+      const real = replyFor();
+      const split = { ...real, skips: [{ from: basis, to: addDays(basis, 88), why: 'sunset is not before 8:00 pm' }, { from: addDays(basis, 287), to: addDays(basis, 364), why: 'sunset is not before 8:00 pm' }] };
+      let replayed = 0;
+      let answered = null;
+      const replay = async (route) => {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(split) });
+        replayed += 1;
+        answered?.();
+      };
+      const replaying = await routed(page, /\/api\/ui\/v1\/schedule\/check$/, replay);
+      const saturday = summer.getByRole('button', { name: 'Saturday' });
+      await saturday.click();
+      await saturday.click();
+      await within(page, 'both checks answered with the split', new Promise((ok) => { const look = () => (replayed >= 2 ? ok() : (answered = look)); look(); }));
+      await within(page, 'the split drawn', page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+      await holds(split, 'the split replayed');
+      await replaying.stop();
+      page.off('response', heard);
       assert.deepEqual(desk.errors, []);
     } finally {
       await desk.ctx.close();
+      await other.ctx.close();
       await small.stop();
     }
   });
@@ -2160,8 +2368,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
         }, true);
       }));
       const path = () => page.evaluate(() => window.__focusPath.splice(0));
-      const onlyOn = (got, want, what) => {
-        assert.ok(got.length >= 1, `${what}: focus given back`);
+      const onlyOn = (got, want, what, { kept = false } = {}) => {
+        // kept: the control is never remounted (the group's editor, docked outside every list since FX3c, WS45), so
+        // focus does not move at all.
+        if (!kept) assert.ok(got.length >= 1, `${what}: focus given back`);
         assert.deepEqual(got.filter((g) => JSON.stringify(g) !== JSON.stringify(want)), [], `${what}: by no other control`);
       };
       const after = async (what, fn) => {
@@ -2205,7 +2415,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await name.evaluate((e) => e.setSelectionRange(3, 3));
       await path();
       await move('a zone moved back elsewhere', { place: zones[0], before: zones[1] });
-      onlyOn((await path()).map(({ editor, tag }) => ({ editor, tag })), { editor: group.id, tag: 'INPUT' }, 'the Name field');
+      onlyOn((await path()).map(({ editor, tag }) => ({ editor, tag })), { editor: group.id, tag: 'INPUT' }, 'the Name field', { kept: true });
       assert.deepEqual(await focused().then(({ editor, tag, value, caret }) => ({ editor, tag, value, caret })), { editor: group.id, tag: 'INPUT', value: 'Way in, typed', caret: [3, 3] }, 'the Name field keeps the keyboard, its text and its caret');
       await editor.getByRole('button', { name: 'Cancel' }).click();
 
@@ -2281,6 +2491,176 @@ describe('the Workshop', { concurrency: 1 }, () => {
     } finally {
       await places.ctx.close();
       await other.ctx.close();
+    }
+  });
+  // FX3c on the large fictional site. WS4 and WS46: a zone's mark (its color and its shape) on the Places page is the
+  // Places view's, read from both pages' drawn marks. WS45: while a group is made its editor stays in view with the
+  // tree scrolled under it, and every row that cannot be added says why in its own line. WS68: the light counts keep
+  // one right edge while places are added. One page of each; the reads are the elements' boxes and styles.
+  test('FX3c: one zone mark on Places and in the Places view; the group editor stays in view and every row says why', { skip }, async () => {
+    const places = await open(DESK, 'workshop/places');
+    const view = await open(DESK, 'workshop/views/places');
+    try {
+      const { page } = places;
+      const markOf = (p, sel) => p.locator(sel).first().evaluate((e) => ({ shape: e.getAttribute('data-shape'), ink: getComputedStyle(e).getPropertyValue('--ink').trim() }));
+      await within(page, 'the Places key', page.locator('ul[aria-label="Zones on the house"] [data-shape]').first().waitFor());
+      await within(view.page, 'the Places view’s cards', view.page.locator('[data-zone] [data-shape]').first().waitFor());
+      const keys = await page.locator('ul[aria-label="Zones on the house"] li').evaluateAll((els) => els.map((li) => { const m = li.querySelector('[data-shape]'); return { name: li.textContent?.trim(), shape: m?.getAttribute('data-shape'), ink: m ? getComputedStyle(m).getPropertyValue('--ink').trim() : null }; }));
+      const cards = await view.page.locator('[data-zone]').evaluateAll((els) => els.map((c) => { const m = c.querySelector('[data-shape]'); return { name: c.querySelector('h2')?.firstChild?.parentElement?.textContent?.replace(/\s*\d[\d,]* strips?.*$/, '').trim(), shape: m?.getAttribute('data-shape'), ink: m ? getComputedStyle(m).getPropertyValue('--ink').trim() : null }; }));
+      assert.ok(keys.length >= 2 && keys.length === cards.length, `as many zones on both: ${keys.length}, ${cards.length}`);
+      for (let i = 0; i < keys.length; i++) assert.deepEqual({ shape: keys[i].shape, ink: keys[i].ink }, { shape: cards[i].shape, ink: cards[i].ink }, `zone ${i + 1}: one mark on both screens`);
+      // The tree's zone rows carry the same mark.
+      assert.deepEqual(await markOf(page, '[data-kind="zone"] [data-shape]'), { shape: keys[0].shape, ink: keys[0].ink });
+
+      // WS45 and WS68: a new group, the tree scrolled to its end under the editor.
+      await page.getByRole('button', { name: 'New group' }).click();
+      const dock = page.locator('[data-editor-dock]');
+      await within(page, 'the docked editor', dock.waitFor());
+      const tree = page.locator('[data-tree]');
+      await tree.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+      await within(page, 'the tree scrolled to its end', page.waitForFunction(() => { const t = document.querySelector('[data-tree]'); return !!t && t.scrollTop > 0 && t.scrollTop + t.clientHeight >= t.scrollHeight - 2; }));
+      const [tb, eb] = [await tree.boundingBox(), await dock.locator('[data-group-editor]').boundingBox()];
+      assert.ok(eb.y >= tb.y - 1 && eb.y + eb.height <= tb.y + tb.height, `the editor in view with the tree scrolled: tree ${JSON.stringify(tb)}, editor ${JSON.stringify(eb)}`);
+      assert.equal(await dock.getByRole('textbox', { name: 'Name' }).isVisible(), true);
+      // Every row says what it is in the group: Add, In the group, or why it cannot be added.
+      const silent = await page.locator('[data-move-row], [data-row]').evaluateAll((rows) => rows.filter((r) => r.querySelector(':scope > div') && !r.querySelector(':scope > div [class*="end"] button') && !r.querySelector(':scope > p [data-join-why]')).map((r) => r.getAttribute('data-row')));
+      assert.deepEqual(silent, [], 'no row simply lacks Add');
+      assert.ok(await page.locator('[data-join-why]').filter({ hasText: 'A group is not added to a group' }).count() > 0);
+      // Lights keep one right edge, whatever the row's end says.
+      const rights = await page.locator('[data-kind="zone"] > div [class*="lights"]').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().right)))]);
+      assert.equal(rights.length, 1, `the zones' light counts at one right edge: ${rights}`);
+      // Review 1, S2: the dock says what it is editing and where a new group goes; at 1024 px, six places chosen, it
+      // keeps most of the tree for the tree; changing a group, it names the group as it was.
+      assert.match(await dock.locator('[data-dock-says]').innerText(), /^New group · it goes last among the groups/i);
+      assert.equal(await page.locator('[data-new-spot]').count(), 1, 'where the new group will sit');
+      await page.setViewportSize({ width: 1024, height: 900 });
+      for (let i = 0; i < 6; i++) await page.getByRole('button', { name: /^Add .* to the group$/ }).first().click();
+      const [d6, t6] = [await dock.boundingBox(), await tree.boundingBox()];
+      assert.ok(d6.height < 0.6 * t6.height, `six places in the dock at 1024 px: ${Math.round(d6.height)} of ${Math.round(t6.height)} px`);
+      await page.setViewportSize(DESK.viewport);
+      await dock.getByRole('button', { name: 'Cancel' }).click();
+      const changed = page.locator('[data-move-list] > [data-move-row="groups"]').first();
+      const was = await changed.getAttribute('data-place');
+      const wasName = (await changed.locator('[aria-label^="What to do with "]').first().getAttribute('aria-label')).slice('What to do with '.length);
+      await changed.getByRole('button', { name: `What to do with ${wasName}`, exact: true }).first().click();
+      const change = page.getByRole('menuitem', { name: 'Change its places' });
+      if (await change.count()) {
+        await change.click();
+        await within(page, 'the docked editor for a group', dock.waitFor());
+        await dock.getByRole('textbox', { name: 'Name' }).fill('Something else');
+        assert.match(await dock.locator('[data-dock-says]').innerText(), new RegExp(`^Changing ${wasName}`, 'i'), `the dock names ${was} as it was`);
+        await dock.getByRole('button', { name: 'Cancel' }).click();
+      } else await page.keyboard.press('Escape');
+      assert.deepEqual(places.errors, []);
+      assert.deepEqual(view.errors, []);
+    } finally {
+      await places.ctx.close();
+      await view.ctx.close();
+    }
+  });
+
+  // FX3c on the Schedule at a desk (the large site, its location set). WS16: a new timed look opens at sunset here,
+  // where the house is located. WS43: it can be backed out of: Discard from the start, and Escape does the same;
+  // nothing is sent. WS7: its seven day chips are all inside the panel, at 1440 and 1024 px. WS65: its time fields
+  // write a time as the page does and read one as a person types it. Then WS66, the phone: the three desk jobs mark
+  // the Workshop tab.
+  test('FX3c: a new timed look backs out, shows its seven days, and writes times as the page does; desk jobs keep the Workshop tab', { skip }, async () => {
+    const desk = await open(DESK, 'workshop/schedule');
+    try {
+      const { page } = desk;
+      const saves = [];
+      page.on('request', (r) => r.url().includes('/do/schedule.') && saves.push(r.url()));
+      const fresh = async () => {
+        await page.getByRole('button', { name: 'Add a timed look' }).first().click();
+        const ed = page.locator('[data-timed-editor=":new"]');
+        await within(page, 'a new timed look', ed.waitFor());
+        return ed;
+      };
+      let ed = await fresh();
+      assert.equal(await ed.getByLabel('Starts').inputValue(), 'sunset:0', 'located: a new one starts at sunset');
+      assert.equal(await ed.getByRole('button', { name: 'Discard' }).count(), 1, 'Discard from the start');
+      for (const width of [1440, 1024]) {
+        await page.setViewportSize({ width, height: 900 });
+        const panel = await page.locator('aside[aria-label="The timed look"]').boundingBox();
+        const chips = await ed.locator('[data-days] button').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height, name: e.getAttribute('aria-label') }; }));
+        assert.equal(chips.length, 7);
+        for (const c of chips) {
+          assert.ok(c.l >= panel.x && c.r <= panel.x + panel.width, `${c.name} inside the panel at ${width} px`);
+          assert.ok(c.w >= 24 && c.h >= 24, `${c.name} 24 px or more`);
+        }
+        assert.equal(await ed.locator('[data-days]').evaluate((e) => e.scrollWidth <= e.clientWidth), true, `no scroller at ${width} px`);
+      }
+      await page.setViewportSize(DESK.viewport);
+      // WS65: a time of day as the page writes it, and read as typed.
+      await ed.getByLabel('Starts').selectOption('at');
+      const start = ed.getByLabel('Start time');
+      assert.equal(await start.inputValue(), '6:00 pm');
+      await start.fill('7.30pm');
+      await within(page, 'what it read, said back', ed.locator('[data-clock-reads]').filter({ hasText: '7:30 pm' }).waitFor());
+      // Review 1, S1, and review 2, R2-S1: while typing, what the words are read as is tied to the field (its
+      // aria-describedby), the rule for no am or pm said; Enter reads the field as leaving it does, before anything is
+      // sent: the page's form, and a polite status that says so. Leaving the field does the same.
+      await start.fill('730');
+      const reads = ed.locator('[data-clock-field="Start time"] [data-clock-reads]');
+      assert.equal(await reads.innerText(), '7:30 am: with no am or pm, the 24-hour clock');
+      assert.equal(await start.getAttribute('aria-describedby'), await reads.getAttribute('id'), 'the reading tied to the field');
+      await start.press('Enter');
+      assert.equal(await start.inputValue(), '7:30 am');
+      const said = ed.locator('[data-clock-field="Start time"] [data-clock-said][role="status"][aria-live="polite"]');
+      assert.equal(await said.innerText(), 'Read “730” as 7:30 am.');
+      assert.deepEqual(saves, [], 'Enter read the field, and sent nothing');
+      await start.fill('1930');
+      await start.press('Tab');
+      assert.equal(await start.inputValue(), '7:30 pm');
+      assert.equal(await said.innerText(), 'Read “1930” as 7:30 pm.');
+      // Review 1, M6: what each time field shows is part of what Save checks. A look chosen, the start and then the
+      // end each go valid → unreadable → cleared: Save is held back with the field's reason, by pointer and by
+      // Enter, and nothing is sent; never the last time that read.
+      const looks = await ed.getByLabel('Look').locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
+      await ed.getByLabel('Look').selectOption(looks[0]);
+      await ed.getByLabel('Ends').selectOption('at');
+      const until = ed.getByRole('textbox', { name: 'Until' });
+      const saveBtn = ed.getByRole('button', { name: 'Save' });
+      const held = async (field, text, reason) => {
+        await field.fill(text);
+        await within(page, `Save held back: ${reason}`, ed.getByText(reason, { exact: true }).first().waitFor());
+        await saveBtn.click({ force: true }).catch(() => {});
+        await field.press('Enter');
+        assert.deepEqual(saves, [], `nothing sent: ${text || 'cleared'}`);
+      };
+      await start.fill('7:30 pm');
+      await held(start, '7:75', 'Write the start time as a time, like 6:30 pm');
+      await held(start, '', 'Write the start time as a time, like 6:30 pm');
+      await start.fill('7:30 pm');
+      await held(until, 'nonsense', 'Write the end time as a time, like 6:30 pm');
+      await held(until, '', 'Write the end time as a time, like 6:30 pm');
+      await until.fill('11 pm');
+      await within(page, 'Save free again', page.waitForFunction(() => { const b = [...document.querySelectorAll('[data-timed-editor=":new"] button')].find((x) => x.textContent?.trim() === 'Save'); return !!b && b.getAttribute('aria-disabled') !== 'true' && !b.disabled; }));
+      // WS43: Discard closes it; Escape does the same; nothing is sent.
+      await ed.getByRole('button', { name: 'Discard' }).click();
+      await within(page, 'discarded', ed.waitFor({ state: 'detached' }));
+      ed = await fresh();
+      await ed.getByRole('button', { name: 'Discard' }).focus();
+      await page.keyboard.press('Escape');
+      await within(page, 'Escape discards', ed.waitFor({ state: 'detached' }));
+      // Review 1, S3: Escape from a closed list discards too (an open list takes its own Escape).
+      ed = await fresh();
+      await ed.getByLabel('Starts').focus();
+      await page.keyboard.press('Escape');
+      await within(page, 'Escape from a closed list discards', ed.waitFor({ state: 'detached' }));
+      assert.deepEqual(saves, [], 'nothing sent');
+      assert.deepEqual(desk.errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+    for (const path of ['workshop/places', 'workshop/travel', 'workshop/schedule']) {
+      const phone = await open(PHONE, path);
+      try {
+        await within(phone.page, `${path}: the desk job`, phone.page.getByText('This is done at a desk.').waitFor());
+        assert.equal(await phone.page.locator('a[aria-current]').filter({ hasText: 'Workshop' }).count(), 1, `${path}: the Workshop tab is marked`);
+      } finally {
+        await phone.ctx.close();
+      }
     }
   });
 });

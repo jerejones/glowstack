@@ -96,7 +96,7 @@ export const SUBJECTS: Record<string, string> = {
   'src/workshop/paths/TravelPaths.tsx travel path.id': "Travel paths' chosen path: the one the address names, or the first when it names none (resolved before the boundary; review 1, M4): its handle, its panel and their presses",
   'src/workshop/PlaceTree.tsx place row.id': "a row of the Places tree: its place, group, zone or strip's own place (its rename, move, group and delete)",
   'src/workshop/DeskPlaces.tsx group ":new"': "the group editor for a new group (place.group with no group)",
-  'src/workshop/DeskPlaces.tsx group row.id': "the group editor in a group's row: the group it changes",
+  'src/workshop/DeskPlaces.tsx group editing.group': "the group editor docked at the head of the tree (FX3c, WS45): the group it changes",
   'src/workshop/DeskSchedule.tsx timed t.id': "a row of the Schedule's list: its timed look (its switch)",
   'src/workshop/TimedPanel.tsx timed ":new"': "the Schedule's panel for a new timed look (schedule.save with no timed look)",
   'src/workshop/TimedPanel.tsx timed t.id': "the Schedule's panel: the timed look chosen (its Save, switch and Remove)",

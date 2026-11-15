@@ -1509,6 +1509,110 @@ export function renderWriteProblems(file: string, t: Tree, methods: ReadonlySet<
   return out;
 }
 
+/**
+ * The kit's stepped-value code, which alone makes an adjustment (decision 36, item 5: a chip, a choice, a switch, a
+ * color, a palette, a travel, Raise, put on and take off never do): each file that calls useAdjustment, with why.
+ */
+export const ADJUSTERS: Record<string, string> = {
+  'src/kit/rangeInput.ts': "a slider's and a strip's keys: arrows, Page, Home and End, each a stepped value",
+  'src/kit/Dial.tsx': "a dial's keys: arrows, Page and Home, each a stepped value",
+  'src/kit/Settings.tsx': "a stepper's minus and plus, tapped or held, and its typed number",
+};
+
+/**
+ * adjustmentProblems (decision 36, K2e; review 1, M3): only the kit's stepped-value code makes an adjustment identity,
+ * read by capability, not by a call's spelling. The three capabilities are kit/adjustment.ts's createAdjustment and
+ * noteCommand, and kit/useAdjustment.ts's useAdjustment. Each may be imported only where it belongs: createAdjustment
+ * in useAdjustment.ts, useAdjustment in ADJUSTERS, noteCommand in api/commands.ts. That covers an import under any name
+ * (an alias), a namespace import of their module (`import * as`), a re-export of them (`export … from`, `export
+ * *`), and a dynamic import() of their modules, which no file needs (K2e review 2, M3r: `const { createAdjustment } =
+ * await import(…)` passed). Where one is imported it is only called, never handed on (passed, stored, returned or
+ * exported). Their own modules may declare them.
+ *
+ * What it does not hold: that a stepped value forwards the identity it is given. A control calls step() and hands its
+ * meta to its setting or its onChange; that the consumer sends it as the command's group (api/live.ts does, and the
+ * phone's visit group deliberately does not) is the consumer's to do.
+ */
+export function adjustmentProblems(trees: ReadonlyMap<string, Tree>, adjusters: Record<string, string> = ADJUSTERS): string[] {
+  const K = SyntaxKind;
+  const out: string[] = [];
+  const used = new Set<string>();
+  const HOMES: Record<string, string> = { 'src/kit/adjustment.ts': 'adjustment.ts', 'src/kit/useAdjustment.ts': 'useAdjustment.ts' };
+  const CAPS: Record<string, { home: string; may: (file: string) => boolean; where: string }> = {
+    createAdjustment: { home: 'src/kit/adjustment.ts', may: (f) => f === 'src/kit/useAdjustment.ts', where: 'useAdjustment.ts alone (its binding)' },
+    noteCommand: { home: 'src/kit/adjustment.ts', may: (f) => f === 'src/api/commands.ts', where: "api/commands.ts alone (a command's press)" },
+    useAdjustment: { home: 'src/kit/useAdjustment.ts', may: (f) => adjusters[f] !== undefined, where: 'ADJUSTERS (tools/style.ts), each listed with the stepped values it gives' },
+  };
+  const resolveFrom = (file: string, spec: string) => {
+    if (!spec.startsWith('.')) return spec;
+    const parts = file.split('/').slice(0, -1);
+    for (const seg of spec.split('/')) {
+      if (seg === '..') parts.pop();
+      else if (seg !== '.') parts.push(seg);
+    }
+    const p = parts.join('/');
+    return /\.tsx?$/.test(p) ? p : `${p}.ts`;
+  };
+  const typeOnly = (n: Node) => !!(n as unknown as { isTypeOnly?: boolean }).isTypeOnly;
+  for (const t of trees.values()) {
+    if (!t.file.startsWith('src/') || /\.test\.tsx?$/.test(t.file)) continue;
+    if (HOMES[t.file] !== undefined) continue; // their own modules declare them
+    const at = (n: Node, text: string) => out.push(`${t.file}:${t.line(n)}: ${text}`);
+    for (const st of list(t.sf, 'statements')) {
+      const from = st.kind === K.ImportDeclaration || st.kind === K.ExportDeclaration ? field(st, 'moduleSpecifier') : undefined;
+      const mod = from ? resolveFrom(t.file, str(from) ?? '') : '';
+      if (HOMES[mod] === undefined || typeOnly(st)) continue;
+      if (st.kind === K.ExportDeclaration) {
+        // A re-export hands the capability on, whatever is named.
+        const clause = field(st, 'exportClause');
+        const names = clause && clause.kind !== K.NamespaceExport ? list(clause, 'elements').filter((e) => !typeOnly(e)).map((e) => idText(field(e, 'propertyName') ?? field(e, 'name'))) : ['*'];
+        for (const nm of names) if (nm === '*' || (nm && CAPS[nm])) at(st, `${nm === '*' ? 'export *' : nm}: re-exported from ${HOMES[mod]}: an adjustment's capability is not handed on (decision 36)`);
+        continue;
+      }
+      const clause = field(st, 'importClause');
+      if (!clause || typeOnly(clause)) continue;
+      const bindings = field(clause, 'namedBindings');
+      if (bindings?.kind === K.NamespaceImport) {
+        at(st, `import * from ${HOMES[mod]}: name what is used, so the rule reads where each capability goes (decision 36)`);
+        continue;
+      }
+      for (const spec of list(bindings, 'elements')) {
+        if (typeOnly(spec)) continue;
+        const imported = idText(field(spec, 'propertyName') ?? field(spec, 'name')) ?? '';
+        const cap = CAPS[imported];
+        if (!cap || cap.home !== mod) continue;
+        if (!cap.may(t.file)) {
+          at(spec, `${imported}: only the kit's stepped-value code makes an adjustment (decision 36, item 5): it is imported in ${cap.where}`);
+          continue;
+        }
+        if (imported === 'useAdjustment') used.add(t.file);
+        // Imported where it belongs: only called, never handed on.
+        const local = field(spec, 'name');
+        for (const n of t.all) {
+          if (n.kind !== K.Identifier || n === local || t.decl(n) !== spec) continue;
+          const call = n.parent;
+          const called = call?.kind === K.CallExpression && unwrap(field(call, 'expression')) === n;
+          if (!called) at(n, `${imported}: handed on (passed, stored, returned or exported): an adjustment's capability is only called where it is imported (decision 36)`);
+        }
+      }
+    }
+    // A dynamic import() of their modules, whatever is taken from it (destructured, by property, kept whole).
+    for (const n of t.all) {
+      if (n.kind !== K.CallExpression || unwrap(field(n, 'expression'))?.kind !== K.ImportKeyword) continue;
+      const arg = list(n, 'arguments')[0];
+      const spec = arg ? str(arg) : null;
+      if (spec === null || spec === undefined) {
+        at(n, 'import() with a module named by an expression: this rule cannot read whether it takes an adjustment; name it as a literal (decision 36)');
+        continue;
+      }
+      const mod = resolveFrom(t.file, spec);
+      if (HOMES[mod] !== undefined) at(n, `import() of ${HOMES[mod]}: an adjustment's capabilities are imported statically, only where they belong (decision 36)`);
+    }
+  }
+  for (const f of Object.keys(adjusters)) if (!used.has(f)) out.push(`tools/style.ts: ADJUSTERS lists ${f}, which imports no useAdjustment: take it out`);
+  return out;
+}
+
 export function guardProblems(file: string, source: string, gated?: ReadonlySet<string>, own?: ReadonlySet<string>, tree?: Tree): string[] {
   const t = tree ?? parseTree(file, source);
   gated ??= gatedComponents(source, t);
@@ -1811,6 +1915,8 @@ function main(ui: string): number {
   // The methods of the kit's own objects, by name: a render calls only those listed in RENDER_READS (K2e).
   const methods = new Set([...trees.values()].flatMap((t) => factoryMethods(t).map((m) => m.name)));
   problems.push(...renderReadProblems(trees));
+  // Only the kit's stepped-value code makes an adjustment identity (decision 36).
+  problems.push(...adjustmentProblems(trees));
   for (const [f, text] of texts) {
     if (!f.endsWith('.css')) {
       problems.push(...tsProblems(f, text, trees.get(f)), ...guardProblems(f, text, gated, own, trees.get(f)), ...renderWriteProblems(f, trees.get(f) ?? parseTree(f, text), methods));
