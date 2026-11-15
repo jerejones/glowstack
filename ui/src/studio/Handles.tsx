@@ -311,6 +311,8 @@ type Sized = Lens & { w: number; h: number; back: () => void };
 
 /** How far inside the picture's edge a mark's point must be for the mark to be drawn whole: half the largest mark. */
 const EDGE = 20;
+/** OFF_BAND is how far in from the picture's edges an off-picture handle's marker reaches (OffPicture: its middle EDGE + 8 in, its 16 px radius and 2 px ring): words a page draws over the picture keep out of it (FX6a). */
+export const OFF_BAND = EDGE + 8 + 16 + 2;
 
 /** fits says a canvas point is far enough inside the picture for a mark there to be drawn whole. */
 function fits(s: { x: number; y: number }, box: { w: number; h: number }): boolean {

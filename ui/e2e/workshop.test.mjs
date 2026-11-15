@@ -1656,11 +1656,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
   // FX6a, WT5 (the joint run's sweep): a pill drawn over the picture, and the line that says none of a path shows from a
   // side, are on top of anything put into the same overlay after them (Travel paths' handles portal their route line and
   // grips there: a pixel of that line was the ground of "Start · 0 ft" at 900 px). A positioned mark is put after them
-  // over each, as the handles are; at points across each one, what is on top is the pill's own. Travel paths at 900 and
-  // the Places view at 1440; not the phone (no handles there).
+  // over each, as the handles are; at points across each one, what is on top is the pill's own. And on Travel paths, whose
+  // handles' layer (the off-picture marker) is drawn above the whole overlay, no pill meets that marker. Travel paths at
+  // 900x700 (the sweep's size, where the marker shows) and the Places view at 1440; not the phone (no handles there).
   test('FX6a, WT5: a pill\'s words are on its own ground above anything put over the picture after it', { skip }, async () => {
-    for (const [path, width, what] of [['workshop/travel', 900, 'Start'], ['workshop/views/places', 1440, null]]) {
-      const desk = await open({ viewport: { width, height: 900 } }, path);
+    for (const [path, width, height, what] of [['workshop/travel', 900, 700, 'Start'], ['workshop/views/places', 1440, 900, null]]) {
+      const desk = await open({ viewport: { width, height } }, path);
       try {
         const { page, errors } = desk;
         await within(page, `${path}: the house drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
@@ -1694,6 +1695,19 @@ describe('the Workshop', { concurrency: 1 }, () => {
         }));
         assert.ok(covered.marks > 0, `${path}: pills over the picture`);
         assert.deepEqual(covered.out, [], `${path} at ${width}: each pill on top`);
+        // Travel paths' off-picture marker is a control drawn above the whole overlay (the handles' layer): no pill may
+        // sit under it (the joint run's finding: its ring was under "Start · 0 ft"'s words at 900 px).
+        if (path === 'workshop/travel') {
+          await within(page, `${path}: the off-picture marker`, page.locator('[data-handle-off]').first().waitFor());
+          const met = await within(page, `${path}: the pills against the marker`, page.evaluate(() => {
+            const offs = [...document.querySelectorAll('[data-handle-off]')].map((e) => e.getBoundingClientRect());
+            return [...document.querySelectorAll('[class*="_pill_"]')].flatMap((p) => {
+              const r = p.getBoundingClientRect();
+              return offs.filter((o) => r.left < o.right && o.left < r.right && r.top < o.bottom && o.top < r.bottom).map((o) => `${p.textContent} meets the marker at ${Math.round(o.left)},${Math.round(o.top)}`);
+            });
+          }));
+          assert.deepEqual(met, [], `${path} at ${width}: no pill under the off-picture marker`);
+        }
         assert.deepEqual(errors, []);
       } finally {
         await desk.ctx.close();

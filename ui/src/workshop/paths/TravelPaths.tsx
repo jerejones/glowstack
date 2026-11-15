@@ -52,7 +52,7 @@ import { Menu } from '../../kit/Overlays.tsx';
 import { Subject, useSubjectOf } from '../../kit/subject.ts';
 import { useWholeList } from '../../kit/members.ts';
 import { TextField } from '../../kit/TextField.tsx';
-import { Handles } from '../../studio/Handles.tsx';
+import { Handles, OFF_BAND } from '../../studio/Handles.tsx';
 import type { Def } from '../../studio/handles.ts';
 import { SideList } from '../WorkshopPage.tsx';
 import { KeyList, KeyMark, PATH_ICON, ReadFailed, travelParts, viewColors, type OverlayArgs } from '../views/parts.tsx';
@@ -476,7 +476,7 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
           onOverlay={setOverlay}
           overlay={(project) => {
             const el = box.current?.querySelector('canvas');
-            const a: OverlayArgs = { project, position: stage?.position ?? null, box: { w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 }, pointed: null, fewWords: true, side };
+            const a: OverlayArgs = { project, position: stage?.position ?? null, box: { w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 }, pointed: null, fewWords: true, side, edge: OFF_BAND };
             const saved = moved && savedAt ? project([[savedAt.x, savedAt.y, savedAt.z]])[0] : null;
             return (
               <>
