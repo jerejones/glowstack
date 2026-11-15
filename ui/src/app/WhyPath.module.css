@@ -113,8 +113,20 @@
   color: var(--t2);
 }
 
-/* A step that stops the light by choice (no look on it): its node filled in the text tone, not amber (FX1b, P30). */
+/* A step that stops the light by choice (no look on it): not amber (FX1b, P30), yet marked as the break by form
+ * (FX1c, PT24): its ring heavier and in the words' own tone, its title in that tone, and its word, "The light stops
+ * here", where a fine step says "Fine". The fault's filled amber stays for something wrong. */
 .chosen .node {
   background: var(--s3);
-  border-color: var(--t2);
+  border: 3px solid var(--t1); /* not text: the break's ring */
+}
+
+.chosen .stepTitle {
+  color: var(--t1);
+}
+
+.stops {
+  flex: none;
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
 }

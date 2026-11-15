@@ -43,6 +43,8 @@ const SAY = {
   /** A dimmer over these lights under 100% and above 0 (FX1c, PT15): not the break, not a fault, and not "Fine". */
   lowered: 'Dimmed',
   notApplicable: "Doesn't apply",
+  /** The break on a place with no look on it (FX1c, PT24): marked as the break by form, never the amber of a fault. */
+  stopsHere: 'The light stops here',
   unconfirmed: "We couldn't confirm the dimmer went up. The path shows what is set now.",
   steps: 'The light path, from the look to the house',
 };
@@ -98,6 +100,11 @@ function Step({ step, at, first, body }: { step: WhyStep; at: number; first: num
             </span>
           )}
           {step.status === 'not_applicable' && <span className={cx(text.m, styles.na)}>{SAY.notApplicable}</span>}
+          {blocking && !fault && (
+            <span className={cx(text.m, styles.stops)} data-mark="stops">
+              {SAY.stopsHere}
+            </span>
+          )}
         </div>
         {step.text && <p className={cx(body, styles.text)}>{step.text}</p>}
         {fix &&

@@ -506,6 +506,42 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
     }
   });
 
+  // FX1c, PT24 (contested; choice (a)): on a strip with no look on it, its light path's break is the first step, marked
+  // as the break by form and not as a fault. At 390 px, nothing on the house, a working strip's path: the break has no
+  // fault mark and no amber, its ring is heavier than the other steps', and it says "The light stops here". Holds: a
+  // strip with no look on it. Does not hold: a place's path the same way (the same step, WhyPath.tsx), the desk's panel.
+  test("the break on a strip with no look is marked by form, never as a fault (FX1c, PT24), at 390 px", { skip }, async () => {
+    const site = await within(null, 'GET the site', fetch(gs.url + '/api/ui/v1/site').then((r) => r.json()));
+    const strip = site.strips.find((st) => st.condition === 'working');
+    const { name: _phone, ...phone } = VIEWPORTS.find((v) => v.name === 'phone');
+    const ctx = await browser.newContext(phone);
+    try {
+      const page = await ctx.newPage();
+      await goto(page, `${gs.url}/v2/why/strip/${encodeURIComponent(strip.id)}`);
+      const br = page.locator('[data-break]');
+      await within(page, 'the path and its break', br.waitFor());
+      await within(page, 'the path, measured', page.waitForFunction(() => { const c = document.querySelector('[data-claim]'); return c && c.getAttribute('data-claim') !== 'checking' && document.querySelector('[data-break]')?.getAttribute('data-status') === 'blocking'; }, null, { timeout: 0 }));
+      const at = await page.evaluate(() => {
+        const ring = (li) => { const n = li.querySelector('span[aria-hidden="true"]'); const c = getComputedStyle(n); return { width: parseFloat(c.borderTopWidth), color: c.borderTopColor, fill: c.backgroundColor }; };
+        const b = document.querySelector('[data-break]');
+        const warn = getComputedStyle(document.documentElement).getPropertyValue('--warn').trim();
+        const probe = document.createElement('span');
+        probe.style.color = warn;
+        document.body.append(probe);
+        const amber = getComputedStyle(probe).color;
+        probe.remove();
+        const others = [...document.querySelectorAll('[data-step]')].filter((li) => li !== b).map(ring);
+        return { status: b.getAttribute('data-status'), step: b.getAttribute('data-step'), fault: b.hasAttribute('data-fault'), ring: ring(b), others: Math.max(...others.map((o) => o.width)), amber, word: b.querySelector('[data-mark="stops"]')?.textContent ?? null };
+      });
+      console.error(`PT24: ${JSON.stringify(at)}`);
+      assert.ok(!at.fault && at.ring.color !== at.amber && at.ring.fill !== at.amber, `the break is not drawn as a fault: ${JSON.stringify(at)}`);
+      assert.ok(at.ring.width > at.others, `its ring is heavier than the other steps': ${JSON.stringify(at)}`);
+      assert.equal(at.word, 'The light stops here');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // FX1c, PT18 and PT37: a change made from Adjust is said, and can be taken back, on Adjust. One look on; at 390 px:
   // Adjust before any change shows no Undo; a key on its brightness, and the Undo row is directly under its top row,
   // saying what it will undo. Then (a page of its own, a new visit) the look's list of places: a tap on another place
