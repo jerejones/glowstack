@@ -16,7 +16,7 @@
 // timed look open here, its subject (decision 31), and the version shown
 // (decision 19). Nothing here puts light on the house when it is pressed.
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Outcome } from '../api/commands.ts';
@@ -118,16 +118,34 @@ function ClockField({ label, what, value, onSet, onBad, disabled }: { label: str
     setTyped({ text, at: at ?? value });
     if (at && at !== value) onSet(at);
   };
+  // While typing, what the words are read as, tied to the field (review 2, R2-S1); with no am or pm, the rule said.
+  const reading = mine && read && mine.text.trim() !== clockWords(read) ? (/[ap]\.?m\.?|noon|midnight/i.test(mine.text) ? clockWords(read) : `${clockWords(read)}: with no am or pm, the 24-hour clock`) : null;
+  const input = useRef<HTMLInputElement>(null);
+  const readId = useId();
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    if (reading) el.setAttribute('aria-describedby', readId);
+    else if (el.getAttribute('aria-describedby') === readId) el.removeAttribute('aria-describedby');
+  });
   const leave = () => {
     if (!mine || !read) return;
     if (mine.text.trim() !== clockWords(read)) setSaid(`Read “${mine.text.trim()}” as ${clockWords(read)}.`);
     setTyped(null);
   };
+  // Enter reads the field as leaving it does, before anything is sent; with nothing to read, it saves as ever.
+  const enter = () => {
+    if (mine && read) leave();
+    else input.current?.form?.requestSubmit();
+  };
   return (
     <span className={styles.clockField} data-clock-field={label} onBlur={leave}>
-      <TextField label={label} value={mine ? mine.text : clockWords(value)} onChange={change} disabled={disabled} error={bad ? clockReason(what) : null} />
-      {mine && read && mine.text.trim() !== clockWords(read) && <span className={cx(text.m, styles.note)} aria-hidden="true" data-clock-reads>{clockWords(read)}</span>}
-      <span className={cx(text.m, styles.note)} role="status" aria-live="polite" data-clock-said>{said ?? ''}</span>
+      <TextField label={label} value={mine ? mine.text : clockWords(value)} onChange={change} disabled={disabled} error={bad ? clockReason(what) : null} inputRef={input} onEnter={enter} enterOffer />
+      {/* One place for what the words are read as: while typing, the reading, tied to the field; leaving it, what it
+          was read as. One slot, so leaving the field moves nothing under the pointer (a press on a day chip lands). */}
+      <span id={readId} className={cx(text.m, styles.note, styles.clockSlot)} role="status" aria-live="polite" {...(reading ? { 'data-clock-reads': '' } : said ? { 'data-clock-said': '' } : {})}>
+        {reading ?? said ?? ''}
+      </span>
     </span>
   );
 }

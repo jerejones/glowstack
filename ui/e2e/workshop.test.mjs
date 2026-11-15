@@ -2131,11 +2131,22 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.equal(await start.inputValue(), '6:00 pm');
       await start.fill('7.30pm');
       await within(page, 'what it read, said back', ed.locator('[data-clock-reads]').filter({ hasText: '7:30 pm' }).waitFor());
-      // Review 1, S1: leaving the field, what was read takes the page's form and a polite status says so.
+      // Review 1, S1, and review 2, R2-S1: while typing, what the words are read as is tied to the field (its
+      // aria-describedby), the rule for no am or pm said; Enter reads the field as leaving it does, before anything is
+      // sent: the page's form, and a polite status that says so. Leaving the field does the same.
       await start.fill('730');
-      await start.press('Tab');
+      const reads = ed.locator('[data-clock-field="Start time"] [data-clock-reads]');
+      assert.equal(await reads.innerText(), '7:30 am: with no am or pm, the 24-hour clock');
+      assert.equal(await start.getAttribute('aria-describedby'), await reads.getAttribute('id'), 'the reading tied to the field');
+      await start.press('Enter');
       assert.equal(await start.inputValue(), '7:30 am');
-      assert.equal(await ed.locator('[data-clock-field="Start time"] [data-clock-said][role="status"][aria-live="polite"]').innerText(), 'Read “730” as 7:30 am.');
+      const said = ed.locator('[data-clock-field="Start time"] [data-clock-said][role="status"][aria-live="polite"]');
+      assert.equal(await said.innerText(), 'Read “730” as 7:30 am.');
+      assert.deepEqual(saves, [], 'Enter read the field, and sent nothing');
+      await start.fill('1930');
+      await start.press('Tab');
+      assert.equal(await start.inputValue(), '7:30 pm');
+      assert.equal(await said.innerText(), 'Read “1930” as 7:30 pm.');
       // Review 1, M6: what each time field shows is part of what Save checks. A look chosen, the start and then the
       // end each go valid → unreadable → cleared: Save is held back with the field's reason, by pointer and by
       // Enter, and nothing is sent; never the last time that read.

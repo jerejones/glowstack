@@ -566,6 +566,14 @@
   gap: var(--space-6);
 }
 
+/* What the field's words are read as, in a slot of its own size whatever it says (review 2): leaving the field
+   changes its words, never the sentence's wrapping, so nothing moves under a press that also leaves the field. */
+.clockSlot {
+  flex: none;
+  width: 15em;
+  min-height: calc(2 * var(--type-m-line));
+}
+
 /* The seven days, all in view (FX3c, WS7): a wrapping row, a second row at the panel's narrowest. */
 .days {
   display: flex;
