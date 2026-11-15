@@ -149,11 +149,16 @@ type healthModel struct {
 }
 
 // DefaultLateNeed is the share of a controller's frames over the window
-// that, when late, the Workshop says needs the owner (FX3a, WS2): a
-// fiftieth. On a healthy system the sender now counts none (a send rarely
+// that, when slow sends, the Workshop says needs the owner (FX3a, WS2): a
+// fiftieth. On a healthy system the sender counts none (a send rarely
 // outlasts a controller's frame period: measured on the fictional site at
 // 30 and 40 a second, 1,200 to 4,680 lights, none in ten seconds of each),
-// so a fiftieth is a controller fed persistently slower than it can show.
+// so a fiftieth is a controller persistently fed slower than its period.
+// It is a provisional budget, not one measured against what a person
+// sees, and a rule about the window's history, not a detector of stutter
+// now: in a full window about 72 seconds of every send slow passes it,
+// and a controller that has recovered keeps the need until the slow
+// minutes leave the window (review 1, N1; docs/architecture.md, W5b.4).
 const DefaultLateNeed = 0.02
 
 // litStale is how long the newest sample of what is sent may stay the
