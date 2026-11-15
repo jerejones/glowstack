@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from '../api/types.gen.ts';
-import { deleteQuestion, dropAt, listThings, footLines, groupFigure, groupProblem, lightsLine, menuOf, moveTo, nameProblem, PLACES, treeOf, type Row } from './places.ts';
+import { deleteQuestion, dropAt, listThings, footLines, groupFigure, groupProblem, lightsLine, menuOf, moveTo, newGroupWhere, nameProblem, PLACES, treeOf, type Row } from './places.ts';
 
 // A small made-up site in the large fictional site's words: two zones (Shed, Porch), a strip in no place, a
 // place of whole strips that is no column, a part of a strip, a place across both zones, a group made here and
@@ -397,4 +397,12 @@ test('M4: a save with no answer says it is checking, then what is known', async 
   const all = ['timed.add', 'timed.change', 'timed.on', 'timed.off', 'timed.remove', 'locate', 'group.make', 'group.change', 'group.join', 'group.delete', 'rename', 'rename.config', 'also', 'move'] as const;
   assert.deepEqual(all.filter(makes), ['timed.add', 'group.make'], 'the two that make a new thing; the twelve others set one');
   assert.equal(saveWords('move', { kind: 'checking' }), 'We couldn’t confirm it moved. Checking…');
+});
+
+test('where a new group goes is what the server says, in the list’s words (FX6c, WT2)', () => {
+  const site = (after: string, ids: string[]) => ({ groups: ids.map((id) => ({ id, name: id.toUpperCase(), places: [] })), new_group_after: after }) as unknown as Parameters<typeof newGroupWhere>[0];
+  assert.deepEqual(newGroupWhere(site('', ['a', 'b'])), { after: null, words: 'first among the groups' });
+  assert.deepEqual(newGroupWhere(site('a', ['a', 'b'])), { after: 'a', words: 'after A' });
+  assert.deepEqual(newGroupWhere(site('b', ['a', 'b'])), { after: 'b', words: 'last among the groups' });
+  assert.deepEqual(newGroupWhere(site('', [])), { after: null, words: 'first among the groups' });
 });

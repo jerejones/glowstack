@@ -52,7 +52,7 @@ export function createMoves(): MovesStore {
         (o) => {
           const was = get(path);
           // A later move kept after one refused replaces it: the draft then holds the later one.
-          const lost = o.kind === 'done' ? (o.reply.skipped ? was.lost : null) : o.kind === 'refused' ? { why: [o.text, o.fix].filter(Boolean).join(' '), refused: true } : { why: o.kind === 'restarted' ? 'Glowstack restarted.' : "We couldn't confirm it.", refused: false };
+          const lost = o.kind === 'done' ? (o.reply.skipped ? was.lost : null) : o.kind === 'refused' ? { why: [o.text, o.fix].filter(Boolean).join(' '), refused: true } : { why: o.kind === 'restarted' ? 'Glowstack restarted.' : 'We couldn’t confirm it reached Glowstack.', refused: false };
           set(path, { out: Math.max(0, was.out - 1), lost });
         },
         () => set(path, { ...get(path), out: Math.max(0, get(path).out - 1) }),

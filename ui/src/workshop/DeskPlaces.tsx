@@ -37,10 +37,12 @@ import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { TextField } from '../kit/TextField.tsx';
 import type { Ink } from '../house/frame.ts';
 import { cssColor } from '../styles/color.ts';
-import { FENCE_FAILED, FENCED, fenceAt, footLines, noticeIn, type Fence, groupFigure, treeThings, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type ShownGroup, type Tree, markOfPlace, zoneMarksOf, type ZoneMarkOf } from './places.ts';
+import { FENCE_FAILED, FENCED, fenceAt, footLines, noticeIn, type Fence, groupFigure, treeThings, groupProblem, nameOf, newGroupWhere, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type ShownGroup, type Tree, markOfPlace, zoneMarksOf, type ZoneMarkOf } from './places.ts';
 import { PageHeader } from './PageHeader.tsx';
-import { Choose, RowList, THEIRS_UNSURE, useTreeFocus, type GroupEdit, type GroupValue, type RenameValue, type TreeContext } from './PlaceTree.tsx';
+import { Choose, RowList, rowNamed, THEIRS_UNSURE, useTreeFocus, type GroupEdit, type GroupValue, type RenameValue, type TreeContext } from './PlaceTree.tsx';
 import { newDraft } from './answerSave.ts';
+import { FormFocus } from './FormFocus.tsx';
+import { buttonNamed } from './formFocus.ts';
 import { begin, keepMine, list, remake, see, send as sendDraft, typed, useTheirs } from './draft.ts';
 import { answerDraft, useDraftBook, useDrafts, type Apply, type DraftBook } from './draftSave.ts';
 import { saveWords, type SaveAction } from './saveWords.ts';
@@ -460,6 +462,8 @@ export default function DeskPlaces({ title }: { title: string }) {
   // The group being made (no id yet), or being changed and gone (the unit's: a list past its own write without it).
   const editingNew = !!editing && editing.thing === null;
   const editingGone = !!editing && see(editing).says === 'gone';
+  // Where a group made now will be (FX6c, WT2): the server's word, said in the dock and shown in the list.
+  const where = newGroupWhere(site);
   return (
     <div className={cx(desk.frame)}>
       <SideList current="places" />
@@ -488,10 +492,13 @@ export default function DeskPlaces({ title }: { title: string }) {
                 <div className={styles.editorDock} data-editor-dock>
                   {/* What it is editing, in view whatever is typed or scrolled (review 1, S2). */}
                   <p className={cx(text.cap, styles.dockSays)} data-dock-says>
-                    {editingNew || editingGone ? 'New group · it goes last among the groups' : `Changing ${editing.base?.name ?? nameOf(site, editing.thing ?? '')}`} · {PLACES.editorSays}
+                    {editingNew || editingGone ? `New group · it goes ${where.words}` : `Changing ${editing.base?.name ?? nameOf(site, editing.thing ?? '')}`} · {PLACES.editorSays}
                   </p>
                   <Subject kind="group" id={editingNew || editingGone ? ':new' : editing.thing!}>
-                    <GroupEditor site={site} edit={editing} edits={edits} onSaved={landOnGroup} atNow={serverGen} />
+                    {/* It takes the keyboard as it opens; closed, back to New group, or to the group's row (FX6c, WT9). */}
+                    <FormFocus k={`group:${editing.token}`} back={() => (editing.thing ? rowNamed(editing.thing) : buttonNamed(treeBox.current, 'New group'))} onEscape={() => edits.put('group', null)}>
+                      <GroupEditor site={site} edit={editing} edits={edits} onSaved={landOnGroup} atNow={serverGen} />
+                    </FormFocus>
                   </Subject>
                 </div>
               )}
@@ -501,7 +508,7 @@ export default function DeskPlaces({ title }: { title: string }) {
                   <Button tone="quiet" size="sm" onPress={() => renameBook.put(id, null)}>Dismiss</Button>
                 </div>
               ))}
-              {tree.everything && <RowList rows={[tree.everything]} ctx={ctx} depth={0} />}
+              {tree.everything && !editing && <RowList rows={[tree.everything]} ctx={ctx} depth={0} />}
               <div className={styles.heading}>
                 <h2 className={cx(text.cap)}>{PLACES.groups}</h2>
                 {!editing && (
@@ -510,13 +517,14 @@ export default function DeskPlaces({ title }: { title: string }) {
                   </Button>
                 )}
               </div>
-              {tree.groups.length === 0 && !editingNew && <p className={cx(text.b, styles.empty)}>{PLACES.noGroups}</p>}
-              <RowList rows={tree.groups} ctx={ctx} depth={0} label="Groups" />
-              {/* Where a new group will sit: last among the groups (review 1, S2). */}
-              {editingNew && (
-                <p className={cx(text.m, styles.newSpot)} data-new-spot>
-                  {editing.value.name.trim() || 'The new group'} goes here, last among the groups.
-                </p>
+              {tree.groups.length === 0 && !editing && <p className={cx(text.b, styles.empty)}>{PLACES.noGroups}</p>}
+              {/* While a group is made or changed, the rows that cannot be added (Everything, the groups) are left out, so the
+                  places that can come first under the editor; one line says why (FX6c, WT3). Where a new group goes is
+                  the dock's to say. */}
+              {editing ? (
+                <p className={cx(text.m, styles.newSpot)} data-groups-left-out>{PLACES.leftOut}</p>
+              ) : (
+                <RowList rows={tree.groups} ctx={ctx} depth={0} label="Groups" />
               )}
               <h2 className={cx(text.cap, styles.heading)}>{PLACES.zones}</h2>
               {tree.zones.length === 0 && <p className={cx(text.b, styles.empty)}>{PLACES.noPlaces}</p>}

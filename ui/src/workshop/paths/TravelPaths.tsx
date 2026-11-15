@@ -31,11 +31,12 @@
 // original, travel.restore {ends}. Only Save, Delete and Restore of a path
 // a look that is on the house uses change light, and they ask first.
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Link } from '../../app/Link.tsx';
 import { act, whenCurrent } from '../../api/client.ts';
-import type { Outcome } from '../../api/commands.ts';
+import type { Outcome, Sent } from '../../api/commands.ts';
+import type { Known } from '../../api/known.ts';
 import type { PathDraft, Site, Travel } from '../../api/types.gen.ts';
 import { useTopic } from '../../api/useTopic.ts';
 import { saveTravelHeld } from '../../app/edits.ts';
@@ -63,6 +64,9 @@ import { PageHeader } from '../PageHeader.tsx';
 import { goneWords, pathMoves } from './moves.ts';
 import { afterDelete, deletedNotice, goneSays } from './deleted.ts';
 import { deleting } from './deleting.ts';
+import { buttonNamed, formKey, useFormFocus } from '../formFocus.ts';
+import { pathLines } from './pathLines.ts';
+import { pathWords, settled, tryAgain, type PathAction } from './pathWords.ts';
 import { currentLocation, onLocation } from '../../app/router.ts';
 import { CONFIRM_MS } from '../../api/commands.ts';
 import { loadSite } from '../../api/site.ts';
@@ -75,25 +79,61 @@ import text from '../../styles/type.module.css';
 import read from '../Read.module.css';
 import { cx } from '../../styles/cx.ts';
 import { count } from '../../words.ts';
+import { PART } from '../health.ts';
+
+/**
+ * RowParts is a row's line in its parts (FX6c, WT19), as FX5a's Phrases sets them (each part kept whole), with the
+ * separator held to the part before it, so a line breaks only after "·", never before it.
+ */
+function RowParts({ line }: { line: string }) {
+  const parts = line.split(PART);
+  return (
+    <>
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          <span className={styles.part}>
+            {p}
+            {i < parts.length - 1 && '\u00a0·'}
+          </span>
+          {i < parts.length - 1 && ' '}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/** madeId is the path a done save made: from its answer, or from the write the server listed ("travel:<id>"). */
+function madeId(k: Known): string | undefined {
+  if (k.kind === 'done') return k.reply.ids?.[0];
+  if (k.kind === 'saved') return k.things.find((x) => /^travel:[^/]+$/.test(x))?.slice('travel:'.length);
+  return undefined;
+}
 
 /** chooseCopy opens the new copy a Duplicate made, as the page's chosen path (FX3a, WS56). */
-function chooseCopy(out: Outcome) {
-  const id = out.kind === 'done' ? out.reply.ids?.[0] : undefined;
+function chooseCopy(k: Known) {
+  const id = madeId(k);
   if (id) navigate(`workshop/travel?path=${encodeURIComponent(id)}`);
 }
 
-/** said is an outcome in words for the line under what was pressed, or null when it was done. */
-function said(out: Outcome): string | null {
-  switch (out.kind) {
-    case 'done':
-      return null;
-    case 'refused':
-      return [out.text, out.fix].filter(Boolean).join(' ');
-    case 'unconfirmed':
-      return "We couldn't confirm it. This shows what is saved now.";
-    case 'restarted':
-      return 'Glowstack restarted, so that was not done.';
-  }
+/**
+ * SaveLine is the line under a press (pathLines, FX6c WT4 and WT31): pathWords' words, with the path's name as Glowstack
+ * has it as it is drawn, and Try again for a press with no form. Being checked, it is said quietly; not done, as an error.
+ */
+function SaveLine({ place, site, listed: inList }: { place: string; site: Site; listed?: boolean }) {
+  const l = useSyncExternalStore(pathLines.subscribe, () => pathLines.get(place));
+  if (!l) return null;
+  const saved = (site.travels ?? []).find((x) => x.id === l.path)?.name ?? l.name;
+  const words = pathWords(l.action, l.known, { saved, typed: l.typed });
+  if (!words) return null;
+  const done = settled(l.known);
+  // Delete again only while the path is still in the list (WT31).
+  const again = done && l.retry && tryAgain(l.action) && (l.action !== 'delete' || inList !== false);
+  return (
+    <div className={styles.saveLine} data-save-line={l.action}>
+      <p className={cx(text.m, read.read, done && styles.error)} role={done ? 'alert' : 'status'}>{words}</p>
+      {again && l.retry && <Button tone="gray" size="sm" onPress={l.retry}>Try again</Button>}
+    </div>
+  );
 }
 
 /** The shows' patterns, for "A show" beside a look that is one. */
@@ -210,27 +250,26 @@ function Gone({ site, draft }: { site: Site; draft: PathDraft | undefined }) {
   // for every answer, and the words say which move is kept.
   const m = useSyncExternalStore(pathMoves.subscribe, () => pathMoves.get(open.id));
   const [newName, setNewName] = useState<string | null>(null);
-  const [line, setLine] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const taken = (site.travels ?? []).map((x) => x.name);
   const nameBad = newName === null ? null : checkName(newName, '', site.travels ?? []);
   const held = saveTravelHeld({ pending: false }, m.out === 0, lockedFor());
-  const finish = (name: string, sent: { outcome: Promise<Outcome> }) => {
+  useEffect(() => pathLines.shown(open.id), [open.id]);
+  const finish = (name: 'new' | 'discard', sent: Sent, typed?: string) => {
     setBusy(name);
-    void ending(sent.outcome).then((out) => {
+    void ending(sent.outcome);
+    pathLines.follow(`gone:${open.id}`, { path: open.id, name: draft?.name ?? open.id, action: name === 'new' ? 'save.new' : 'discard', typed }, sent, (k, done) => {
       setBusy(null);
-      const why = said(out);
-      setLine(why);
-      if (!why) {
-        setNewName(null);
-        pathMoves.forget(open.id);
-      }
-      if (!why && out.kind === 'done' && name === 'new' && out.reply.ids?.[0]) navigate(`workshop/travel?path=${encodeURIComponent(out.reply.ids[0])}`);
+      if (!done) return;
+      setNewName(null);
+      pathMoves.forget(open.id);
+      const id = name === 'new' ? madeId(k) : undefined;
+      if (id) navigate(`workshop/travel?path=${encodeURIComponent(id)}`);
     });
   };
   const keepLost = () => {
     if (!draft || newName === null || held) return;
-    finish('new', act('travel.save', { name: newName.trim(), def: draft.def ?? {}, ends: open.id }));
+    finish('new', act('travel.save', { name: newName.trim(), def: draft.def ?? {}, ends: open.id }), newName.trim());
   };
   const first = listed(site)[0];
   // Which of the three is true, from what this screen did and saw (WR6): deleted here, elsewhere, or never saved here.
@@ -265,7 +304,7 @@ function Gone({ site, draft }: { site: Site; draft: PathDraft | undefined }) {
         says.undo && <p className={cx(text.m, read.read)}>{says.undo}</p>
       )}
       {first && <Link to={`workshop/travel?path=${encodeURIComponent(first.id)}`}>Show {first.name}</Link>}
-      {line && <p className={cx(text.m, read.read, styles.error)} role="alert">{line}</p>}
+      <SaveLine place={`gone:${open.id}`} site={site} />
     </section>
   );
 }
@@ -273,11 +312,17 @@ function Gone({ site, draft }: { site: Site; draft: PathDraft | undefined }) {
 /** A row of the list: the path's pictogram, name, how it travels, its length and how many looks use it, its tags, its menu. */
 function PathRow({ travel: t, chosen, moved, uses, order, site }: { travel: Travel; chosen: boolean; moved: boolean; uses: number; order: readonly string[]; site: Site }) {
   const open = useSubjectOf(['travel'], 'PathRow');
-  const [line, setLine] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const m = moves(order, open.id);
   const [how, more] = rowLines(t, uses);
-  const run = (sent: { outcome: Promise<Outcome> }) => void sent.outcome.then((out) => setLine(said(out)));
+  const place = `row:${open.id}`;
+  // Each press's line is at the row (pathLines); not answered, Try again is the same press (WT31).
+  const moveIt = (action: PathAction, before: string): void =>
+    pathLines.follow(place, { path: open.id, name: t.name, action, retry: () => moveIt(action, before) }, act('travel.move', { travel: open.id, before }));
+  const copyRow = (): void =>
+    pathLines.follow(place, { path: open.id, name: t.name, action: 'duplicate', retry: copyRow }, act('travel.duplicate', { travel: open.id }), (k, done) => {
+      if (done) chooseCopy(k);
+    });
   return (
     <li className={styles.row} data-path={t.id} data-chosen={chosen || undefined}>
       <div className={styles.rowMain}>
@@ -285,7 +330,8 @@ function PathRow({ travel: t, chosen, moved, uses, order, site }: { travel: Trav
         <Link className={cx(styles.rowLink)} to={`workshop/travel?path=${encodeURIComponent(open.id)}`} current={chosen}>
           <span className={cx(text.b, styles.rowName)}>{t.name}</span>
           <span className={cx(text.m, read.read, styles.rowSub)}>{how}</span>
-          <span className={cx(text.m, read.read, styles.rowSub)}>{more}</span>
+          {/* Its parts whole, breaking only after a separator (FX6c, WT19): never "look" or "· in 1" alone. */}
+          <span className={cx(text.m, read.read, styles.rowSub)}><RowParts line={more} /></span>
           {(moved || t.changed_here || t.fallback) && (
             <span className={styles.tags}>
               {moved && <span className={cx(text.m, styles.tag, styles.cool)} data-tag="moved">Moved, not saved</span>}
@@ -303,37 +349,52 @@ function PathRow({ travel: t, chosen, moved, uses, order, site }: { travel: Trav
             { id: 'duplicate', label: 'Duplicate', says: 'A copy no look uses' },
           ]}
           onAction={(a) => {
-            if (a === 'up' && m.up !== null) run(act('travel.move', { travel: open.id, before: m.up }));
-            if (a === 'down' && m.down !== null) run(act('travel.move', { travel: open.id, before: m.down }));
+            if (a === 'up' && m.up !== null) moveIt('order.up', m.up);
+            if (a === 'down' && m.down !== null) moveIt('order.down', m.down);
             if (a === 'rename') setRenaming(true);
-            if (a === 'duplicate') {
-              const sent = act('travel.duplicate', { travel: open.id });
-              run(sent);
-              void sent.outcome.then(chooseCopy);
-            }
+            if (a === 'duplicate') copyRow();
           }}
         />
       </div>
-      {renaming && <Rename travel={t} site={site} onDone={() => setRenaming(false)} />}
-      {line && <p className={cx(text.m, read.read, styles.error)} role="alert">{line}</p>}
+      {renaming && <Rename travel={t} site={site} where="row" onDone={() => setRenaming(false)} />}
+      <SaveLine place={place} site={site} />
     </li>
   );
 }
 
-/** Rename: the name as a field in place, with Save and Cancel. A path's name is 1 to 40 characters and no other path's. */
-function Rename({ travel: t, site, onDone }: { travel: Travel; site: Site; onDone: () => void }) {
+/**
+ * Rename: the name as a field in place, with Save and Cancel. A path's name is 1 to 40 characters and no other path's.
+ * It takes the keyboard as it opens, the name selected; closed, the keyboard goes back to its row (opened from the row's
+ * menu, which is gone) or to the panel's Rename (FX6c, WT9).
+ */
+function Rename({ travel: t, site, where, onDone }: { travel: Travel; site: Site; where: 'row' | 'panel'; onDone: () => void }) {
   const open = useSubjectOf(['travel'], 'Rename');
+  const formRef = useRef<HTMLFormElement>(null);
+  const key = `travel-rename:${where}:${open.id}`;
+  useFormFocus(formRef, key, () =>
+    where === 'row'
+      ? document.querySelector<HTMLElement>(`li[data-path="${CSS.escape(open.id)}"] a`)
+      : buttonNamed(document.querySelector('section[aria-label="The path"]'), 'Rename'), { select: true });
   const [name, setName] = useState(t.name);
-  const [line, setLine] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const bad = checkName(name, t.id, site.travels ?? []);
+  const place = `rename:${open.id}`;
+  // The name Glowstack has now, for a save not answered (FX6c, WT4): read when it is settled, never at the press.
+  const nameNow = useRef(t.name);
+  useLayoutEffect(() => {
+    nameNow.current = t.name;
+  }, [t.name]);
+  const close = () => {
+    pathLines.clear(place);
+    onDone();
+  };
   const save = () => {
     setBusy(true);
-    void act('travel.rename', { travel: open.id, name: name.trim() }).outcome.then((out) => {
+    const typed = name.trim();
+    pathLines.follow(place, { path: open.id, name: t.name, action: 'rename', typed }, act('travel.rename', { travel: open.id, name: typed }), (k, done) => {
       setBusy(false);
-      const why = said(out);
-      if (why) setLine(why);
-      else onDone();
+      // Done, or not known with the typed name the one Glowstack has now: renamed, by whichever hand. Nothing to send.
+      if (done || (k.kind !== 'refused' && nameNow.current === typed)) close();
     });
   };
   // While its save is answered, the path may already carry the new name (by the topic): no reason is said then, only the
@@ -347,17 +408,17 @@ function Rename({ travel: t, site, onDone }: { travel: Travel; site: Site; onDon
   const escape = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
     e.preventDefault();
-    onDone();
+    close();
   };
   return (
-    <form className={styles.rename} onSubmit={submit} onKeyDown={escape} data-rename-path={t.id}>
+    <form ref={formRef} className={styles.rename} onSubmit={submit} onKeyDown={escape} data-rename-path={t.id} data-form-key={key}>
       <TextField label={`${t.name}: its new name`} value={name} onChange={setName} error={name === t.name ? null : bad} />
       <ButtonRow>
         <Button tone="gray" size="sm" submit disabled={unchanged} busy={busy}>Save</Button>
-        <Button tone="quiet" size="sm" onPress={onDone}>Cancel</Button>
+        <Button tone="quiet" size="sm" onPress={close}>Cancel</Button>
       </ButtonRow>
       <p className={cx(text.m, read.read, styles.note)}>No look changes. Undo puts the old name back.</p>
-      {line && <p className={cx(text.m, read.read, styles.error)} role="alert">{line}</p>}
+      <SaveLine place={place} site={site} />
     </form>
   );
 }
@@ -382,6 +443,8 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
   const whole = useWholeList([`travel:${t.id}`, `travel:${t.id}/def`], box);
   // Shown again (brought back by Undo, say): what was lost while it was gone is no longer this page's to say.
   useEffect(() => pathMoves.forget(t.id), [t.id]);
+  // Another path shown: a line about the one before goes (WT31).
+  useEffect(() => pathLines.shown(t.id), [t.id]);
   return (
     <>
       <section className={styles.house} aria-label="The path on the house" ref={box}>
@@ -408,7 +471,7 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
           lightInk={parts.lightInk}
           side={side}
           keyLine={false}
-          keysLabel="Ctrl and an arrow turn the picture. The path's handle takes the arrow keys."
+          keysLabel="Ctrl and an arrow turn the picture. The path’s handle takes the arrow keys."
           onReady={setStage}
           onOverlay={setOverlay}
           overlay={(project) => {
@@ -452,9 +515,13 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
 
 /** Save as a new path: its name, offered as Duplicate's would be, and its button, held while this screen's moves are unanswered (review 1, M3). */
 function SaveAsNew({ name, setName, bad, held, busy, onSave, onCancel }: { name: string; setName: (n: string | null) => void; bad: string | null; held: string | null; busy: boolean; onSave: () => void; onCancel?: () => void }) {
+  // It takes the keyboard, the offered name selected; closed, back to the question's first answer (FX6c, WT9).
+  const box = useRef<HTMLDivElement>(null);
+  const [key] = useState(() => `save-as-new:${formKey()}`);
+  useFormFocus(box, key, () => document.querySelector<HTMLElement>('[data-question] button'), { select: true });
   return (
-    <div className={styles.rename} data-save-as-new>
-      <TextField label="The new path's name" showLabel value={name} onChange={setName} error={bad} />
+    <div ref={box} className={styles.rename} data-save-as-new data-form-key={key}>
+      <TextField label="The new path’s name" showLabel value={name} onChange={setName} error={bad} />
       <ButtonRow>
         <Button tone="gray" size="sm" disabled={held ?? bad} busy={busy} onPress={onSave}>Save as a new path</Button>
         <Button tone="quiet" size="sm" onPress={onCancel ?? (() => setName(null))}>Cancel</Button>
@@ -486,28 +553,30 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
   const [renaming, setRenaming] = useState(false);
   const [asking, setAsking] = useState<'save' | 'mine' | 'delete' | 'restore' | null>(null);
   const [newName, setNewName] = useState<string | null>(null);
-  const [line, setLine] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   // Another path, or the draft gone: no question stands.
   useEffect(() => setAsking(null), [draft?.base, t.version]);
   const moved = !!draft;
   const other = changedOnAnother(draft, t);
   const held = saveTravelHeld({ pending: false }, idle, lockedFor());
-  const end = (name: string, sent: { outcome: Promise<Outcome> }) => {
+  const end = (name: 'save' | 'new' | 'discard' | 'delete' | 'restore', sent: Sent) => {
     // A delete is this screen's ask from its sending until it settles (deleting.ts); done, the page goes to a neighbor
     // only if it is still at this path's address then, chosen from the list as it is then (FX5a review 2, rule 5).
     const pressed = listed(site).map((x) => x.id);
-    const outcome = name === 'delete' ? deleting.sent(t.id, t.name, ending(sent.outcome), said) : ending(sent.outcome);
+    const outcome = name === 'delete' ? deleting.sent(t.id, t.name, ending(sent.outcome), (out) => pathWords('delete', out, { saved: t.name })) : ending(sent.outcome);
     setBusy(name);
-    void outcome.then(async (out) => {
+    // Its line (FX6c, WT4): Delete and Restore under the foot's buttons, with Try again; the move's saves by the question.
+    const action: PathAction = name === 'new' ? 'save.new' : name;
+    const foot = name === 'delete' || name === 'restore';
+    pathLines.follow(foot ? `foot:${t.id}` : `panel:${t.id}`, { path: t.id, name: t.name, action, typed: name === 'new' ? newName?.trim() : undefined, retry: foot ? () => ask(name) : undefined }, sent, (_k, done) => {
       setBusy(null);
-      const why = said(out);
-      setLine(why);
-      if (!why) {
+      if (done) {
         setAsking(null);
         setNewName(null);
       }
-      if (name === 'delete' && !why) {
+    });
+    void outcome.then(async (out) => {
+      if (name === 'delete' && out.kind === 'done') {
         // What the server says now, not as of this answer: an Undo, a second delete or a move since are in it. The wait
         // ends if the page leaves this path's address, and at CONFIRM_MS, a command's own bound; then nothing moves.
         const left = new AbortController();
@@ -539,8 +608,14 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
     end('new', act('travel.save', { name: newName.trim(), def: draft.def ?? {}, ends: open.id }));
   };
   const q: Question | null = asking === 'save' || asking === 'mine' ? saveQuestion(t.kind, uses) : asking === 'delete' ? deleteQuestion(uses) : asking === 'restore' ? restoreQuestion(uses) : null;
+  // Duplicate's line is under the foot's buttons; not answered, Try again is the same press (WT31).
+  const copyPanel = (): void =>
+    pathLines.follow(`foot:${open.id}`, { path: open.id, name: t.name, action: 'duplicate', retry: copyPanel }, act('travel.duplicate', { travel: open.id }), (k, done) => {
+      if (done) chooseCopy(k);
+    });
   const ask = (what: 'save' | 'mine' | 'delete' | 'restore') => {
-    setLine(null);
+    pathLines.clear(`panel:${t.id}`);
+    pathLines.clear(`foot:${t.id}`);
     const question = what === 'save' || what === 'mine' ? saveQuestion(t.kind, uses) : what === 'delete' ? deleteQuestion(uses) : restoreQuestion(uses);
     if (question) return setAsking(what);
     if (what === 'save' && draft) save(false, draft.base);
@@ -567,7 +642,7 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
           <h2 className={cx(text.d2, styles.pathName)}>{t.name}</h2>
           {!renaming && <Button tone="gray" size="sm" onPress={() => setRenaming(true)}>Rename</Button>}
         </div>
-        {renaming && <Rename travel={t} site={site} onDone={() => setRenaming(false)} />}
+        {renaming && <Rename travel={t} site={site} where="panel" onDone={() => setRenaming(false)} />}
       </div>
       <dl className={cx(text.m, styles.facts)}>
         <div><dt>Travels</dt><dd><Icon name={PATH_ICON[t.kind] ?? 'travel-route'} size={18} />{(HOW as Record<string, string>)[t.kind] ?? t.kind}</dd></div>
@@ -639,13 +714,14 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
           </div>
         </div>
       )}
-      {line && <p className={cx(text.m, styles.error)} role="alert">{line}</p>}
+      <SaveLine place={`panel:${t.id}`} site={site} />
       <div className={styles.panelFoot}>
         <ButtonRow>
-          <Button tone="gray" onPress={() => void act('travel.duplicate', { travel: open.id }).outcome.then((out) => { setLine(said(out)); chooseCopy(out); })}>Duplicate</Button>
+          <Button tone="gray" onPress={copyPanel}>Duplicate</Button>
           {t.source === 'saved' && <Button tone="gray" busy={busy === 'delete'} onPress={() => ask('delete')}>Delete</Button>}
           {t.changed_here && <Button tone="gray" busy={busy === 'restore'} onPress={() => ask('restore')}>Restore original</Button>}
         </ButtonRow>
+        <SaveLine place={`foot:${t.id}`} site={site} listed />
         {t.source !== 'saved' && <p className={cx(text.m, styles.note)}>It comes from the config files, so it can’t be deleted here.</p>}
       </div>
     </section>

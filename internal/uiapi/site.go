@@ -61,6 +61,7 @@ func buildSite(v app.View, effects *render.Registry) *Site {
 	s.Zones = g.zones(s.Columns)
 	s.Strips = g.strips(s.Columns)
 	s.Groups = g.groups(s.Columns)
+	s.NewGroupAfter = g.newGroupAfter(s.Groups)
 	for i, c := range l.Controllers {
 		cj := Controller{ID: c.ID, Name: names.Run(c.ID), Unassigned: names.Unassigned(c.ID), First: c.Base, Lights: c.Pixels, Strips: []int{}, Outputs: []ControllerOutput{}}
 		if v.Config != nil {
