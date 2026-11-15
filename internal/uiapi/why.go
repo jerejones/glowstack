@@ -112,7 +112,7 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	default:
 		step.Status, step.Cause = "blocking", "covered"
 		over := joinAnd(lp.hiddenBy)
-		step.Title = "The look: " + claim.CoveredShort(lp.rec, over)
+		step.Title = "The look: " + claim.CoveredShort(lp.rec, lp.under())
 		step.Text += " " + claim.Covers(lp.rec, over, len(lp.hiddenBy))
 		step.Fix = &WhyFix{Text: "Take " + over + " off there, or put " + hl.Name + " on again on top.", AlsoLooks: []LookRef{}}
 	}

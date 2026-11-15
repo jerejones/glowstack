@@ -407,6 +407,7 @@ type lookPath struct {
 	rec        claim.LookRecord
 	ver        app.HouseVersion
 	hiddenBy   []string // names of the looks above that hide it, top first
+	hidLights  []int    // how many of its lights each of hiddenBy hid
 	brightness float64
 	strength   float64 // its See-through amount (the engine's opacity)
 }
@@ -419,7 +420,7 @@ func (h *pathHouse) at(paths []lookPath) []lookPath {
 	out := slices.Clone(paths)
 	for i := range out {
 		if out[i].ver != h.ver {
-			out[i].rec, out[i].hiddenBy, out[i].ver = claim.LookRecord{}, nil, h.ver
+			out[i].rec, out[i].hiddenBy, out[i].hidLights, out[i].ver = claim.LookRecord{}, nil, nil, h.ver
 		}
 	}
 	return out
@@ -469,7 +470,7 @@ func (h *pathHouse) notShowing(l lookPath) *NotShowing {
 		// (none cannot light, every controller answers): the look's own step
 		// is the first cause. Otherwise the walk says, and a strip that
 		// cannot light comes before any look over it (FX1, D6).
-		return &NotShowing{Step: stepLook, Cause: "covered", Text: claim.CoveredShort(l.rec, joinAnd(l.hiddenBy))}
+		return &NotShowing{Step: stepLook, Cause: "covered", Text: claim.CoveredShort(l.rec, l.under())}
 	}
 	// Until a sample of the house as it is, nothing is said (never that
 	// it is dark).
@@ -521,7 +522,7 @@ func (h *pathHouse) cantLight(l lookPath) *NotShowing {
 func (h *pathHouse) shortText(l lookPath, r pathResult, step, cause string, lights []int32) string {
 	switch cause {
 	case "covered":
-		return claim.CoveredShort(l.rec, joinAnd(l.hiddenBy))
+		return claim.CoveredShort(l.rec, l.under())
 	case "no_light":
 		return l.name + " " + l.noLight()
 	case "house_dimmer":
@@ -1001,4 +1002,33 @@ func dimmerFactors(look string, zones []zoneFactor, house string) string {
 		parts[i] = "On " + zones[i].name + ": " + chain(&zones[i]) + "."
 	}
 	return strings.Join(parts, " ")
+}
+
+// inPlaces is the share of a look's lights under which a look above it is
+// named only "in places": less than a tenth (FX1c, PT27).
+const inPlaces = 10
+
+// underWords names the looks above that hide a look (names, top first;
+// lights, how many of its `of` lights each hid): those that hide a tenth
+// of it or more as what it is under, and the rest after them "in places"
+// (FX1c, PT27: a look over a small part of it is not named as hiding it).
+// With none at a tenth, every one is named.
+func underWords(names []string, lights []int, of int) string {
+	var most, few []string
+	for i, n := range names {
+		if i < len(lights) && of > 0 && lights[i]*inPlaces < of {
+			few = append(few, n)
+		} else {
+			most = append(most, n)
+		}
+	}
+	if len(most) == 0 || len(few) == 0 {
+		return joinAnd(names)
+	}
+	return joinAnd(most) + ", and in places under " + joinAnd(few)
+}
+
+// under is underWords for the look's own lights.
+func (l lookPath) under() string {
+	return underWords(l.hiddenBy, l.hidLights, len(l.lights))
 }

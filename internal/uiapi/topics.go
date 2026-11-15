@@ -184,6 +184,7 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		// The looks that hide it, top first, from the record: on the
 		// house, or still fading out after being taken off.
 		hl.HiddenBy = []LookName{}
+		paths[i].hidLights = lm.HiddenCounts()
 		for _, hider := range lm.HiddenBy() {
 			name := u.app.LookName(hider)
 			if j := slices.IndexFunc(cover, func(c coverLook) bool { return c.id == hider.ID }); j >= 0 {
