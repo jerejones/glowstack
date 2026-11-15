@@ -1298,8 +1298,15 @@ describe('the Workshop', { concurrency: 1 }, () => {
         const shown = () => draft.locator('[data-first-runs], [data-run-words="skips"]').count();
         const settled = (what) => within(page, what, page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
         const saturday = draft.getByRole('button', { name: 'Saturday' });
+        // Review 2, R2-M2: forced before sunset. Each location is set in a zone where the house's clock now reads
+        // mid-afternoon (2 pm to 3 pm), its longitude the zone's (solar time near the clock's), so tonight's sunset run is
+        // still ahead and the list says "Starts at": the status whose words differ most from the draft's "First runs".
+        // The wall clock picks the zone only; what is asserted holds in any zone.
+        const off = ((14 - new Date().getUTCHours() + 36) % 24) - 12;
+        const zone = off === 0 ? 'Etc/UTC' : `Etc/GMT${off > 0 ? '-' : '+'}${Math.abs(off)}`;
+        const where = (latitude) => ({ latitude, longitude: off * 15, time_zone: zone });
         const moveTo = async (latitude, from) => {
-          const done = await sendFrom(other.page, `the house moved to ${latitude}° on the other screen`, 'schedule.locate', { location: { latitude, longitude: 5, time_zone: 'Europe/Amsterdam' }, expect: { location: from } });
+          const done = await sendFrom(other.page, `the house moved to ${latitude}° on the other screen`, 'schedule.locate', { location: where(latitude), expect: { location: from } });
           assert.equal(done.kind, 'done', JSON.stringify(done));
         };
         // New, then old.
@@ -1323,7 +1330,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await saturday.click();
         await saturday.click();
         await heldNow(base + 2);
-        await moveTo(48, { latitude: 46, longitude: 5, time_zone: 'Europe/Amsterdam' });
+        await moveTo(48, where(46));
         await heldNow(base + 3);
         await held[base]();
         await held[base + 1]();
@@ -1332,11 +1339,15 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await held[base + 2]();
         await within(page, 'the newest answer drawn', first.waitFor());
         await page.unroute(CHECK, hold);
-        // The saved row and the equal draft agree.
+        // The saved row and the equal draft agree on the moment: the row's words name tonight's run ("Starts at"),
+        // the draft's its first run from now; both are the same start (data-at), whatever words each status takes.
         const row = page.locator(`[data-timed="${waiting}"] [data-status]`);
-        await within(page, 'the saved row located', page.waitForFunction((id) => !/Waiting/.test(document.querySelector(`[data-timed="${id}"] [data-status]`)?.textContent ?? 'Waiting'), waiting));
-        const at = (t) => t.replace(/^(First runs|Next:) /, '');
-        assert.equal(at(await first.innerText()), at(await row.innerText()), 'the draft and the saved row say one first run');
+        await within(page, 'the saved row says when it starts', page.waitForFunction((id) => !!document.querySelector(`[data-timed="${id}"] [data-status][data-at]`), waiting));
+        assert.match(await row.innerText(), /^Starts at /, 'forced before sunset: tonight’s run is ahead');
+        assert.match(await first.innerText(), /^First runs /);
+        const [rowAt, draftAt] = [await row.getAttribute('data-at'), await first.getAttribute('data-at')];
+        assert.ok(rowAt && draftAt, `both name a moment: ${rowAt}, ${draftAt}`);
+        assert.equal(Date.parse(draftAt), Date.parse(rowAt), 'the draft and the saved row name one start');
         await draft.getByRole('button', { name: 'Discard' }).click();
         assert.deepEqual(other.errors, []);
       }

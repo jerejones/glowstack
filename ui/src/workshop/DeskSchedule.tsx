@@ -130,7 +130,7 @@ function ListRow({ t, status, chosen, onChoose, library }: { t: TimedLook; statu
         </span>
         <span className={cx(text.m, styles.itemTimes)}>{timesOf(t)}</span>
         <span className={cx(text.m, styles.itemDays)}>{daysOf(t.days)}</span>
-        <span className={cx(text.m, styles.itemStatus, status.warn && styles.warn)} data-status>
+        <span className={cx(text.m, styles.itemStatus, status.warn && styles.warn)} data-status {...(status.at ? { 'data-at': status.at } : {})}>
           {status.warn && <Icon name="alert" size={18} />}
           {status.words}
         </span>

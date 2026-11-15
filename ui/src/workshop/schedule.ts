@@ -319,6 +319,12 @@ export interface Status {
   warn: boolean;
   /** The panel's longer line: who took it off, why it was missed, what hides it. */
   detail: string | null;
+  /**
+   * The start its words name ("Starts at …", "First runs …", "Next: …"), or null: the run a reader of the list takes
+   * for its next one, which the panel's own first run is compared with (review 2, R2-M2: the words differ by
+   * status, the moment does not).
+   */
+  at: string | null;
 }
 
 /**
@@ -329,10 +335,11 @@ export interface Status {
  */
 export function statusOf(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone, located = true): Status {
   const s = statusWords(t, run, house, night, now, zone, located);
-  return { heading: t.on && run?.status === 'on' ? 'On now' : 'What it is doing', ...s };
+  const at = s.words.startsWith('Starts at ') ? (run?.start ?? null) : /^(First runs|Next:) /.test(s.words) ? (t.next?.start ?? null) : null;
+  return { heading: t.on && run?.status === 'on' ? 'On now' : 'What it is doing', ...s, at };
 }
 
-function statusWords(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone, located: boolean): Omit<Status, 'heading'> {
+function statusWords(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone, located: boolean): Omit<Status, 'heading' | 'at'> {
   if (!t.on) return { words: 'Switched off', warn: false, detail: 'Off keeps it here and stops it starting.' };
   // Tied to sunset with no location (WS42, runWords's rule): it waits, and nothing is said of when it runs.
   if (waitsForLocation(t.start, located) || run?.status === 'waiting' || (!run && t.problem && t.start.sunset !== undefined && !t.next)) return { words: WAITING, warn: true, detail: t.problem ?? null };

@@ -383,7 +383,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
               </Button>
             </ButtonRow>
             {!problem && words.waiting && <p className={cx(text.m, styles.note)} data-run-words="waiting">{WAITING}: it starts once the house’s location is set, as sunset is worked out from it.</p>}
-            {!problem && check && words.first && <p className={cx(text.m, styles.note)} data-first-runs>{words.first}</p>}
+            {!problem && check && words.first && <p className={cx(text.m, styles.note)} data-first-runs data-at={check.first?.start ?? undefined}>{words.first}</p>}
             {!problem && check && words.skips && <p className={cx(text.m, styles.note)} data-run-words="skips">{words.skips}</p>}
             {t && onNow && <p className={cx(text.m, styles.note)}>{SCHEDULE.stays(timeOf(Date.parse(run!.end!), z))}</p>}
           </>

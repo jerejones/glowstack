@@ -383,3 +383,21 @@ test('WS67: with no location, the offer to set it takes the room beside Now on t
   // Now far along the line: the offer keeps its own place at the start.
   assert.deepEqual(layFlags([{ key: 'offer', x: 0, width: 300, lead: 0, fixed: true }, { key: 'now', x: 600, width: 90, lead: 0 }], 1000), [{ key: 'offer', side: 'right', row: 0 }, { key: 'now', side: 'right', row: 0 }]);
 });
+
+// Review 2, R2-M2: the list's words differ by status ("Starts at" tonight, "First runs", "Next:"); the moment they
+// name is the status's at, the one the panel's own first run is compared with. A status naming no next run has none.
+test('R2-M2: the moment each of the list’s statuses names', () => {
+  const next = '2026-11-12T17:31:00+01:00';
+  const t = { id: 't1', on: true, start: { sunset: 0 }, end: { at: '23:00' }, problem: null, next: { start: next }, armed: '2026-11-01T12:00:00+01:00' } as unknown as TimedLook;
+  const upcoming = run('t1', '2026-11-10T17:33:00+01:00', '2026-11-10T23:00:00+01:00', 'upcoming');
+  const s = statusOf(t, upcoming, [], NIGHT, NOW, Z);
+  assert.match(s.words, /^Starts at /);
+  assert.equal(s.at, upcoming.start, 'tonight’s run: its start');
+  const armedLater = { ...t, armed: '2026-11-11T12:00:00+01:00' } as TimedLook;
+  assert.match(statusOf(armedLater, undefined, [], NIGHT, NOW, Z).words, /^First runs /);
+  assert.equal(statusOf(armedLater, undefined, [], NIGHT, NOW, Z).at, next);
+  assert.match(statusOf(t, undefined, [], NIGHT, NOW, Z).words, /^Next: /);
+  assert.equal(statusOf(t, undefined, [], NIGHT, NOW, Z).at, next);
+  for (const st of ['off', 'missed', 'does_not_run'] as const) assert.equal(statusOf(t, run('t1', '2026-11-10T17:33:00+01:00', '2026-11-10T23:00:00+01:00', st), [], NIGHT, NOW, Z).at, null, st);
+  assert.equal(statusOf(t, undefined, [], NIGHT, NOW, Z, false).at, null, 'waiting: no moment');
+});
