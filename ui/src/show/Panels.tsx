@@ -31,6 +31,7 @@ import text from '../styles/type.module.css';
 import { baseOf, editsSettled, useActPresses, useCueBrightnessSender, useCuePresses, useCueSettingsSender, useRootPresses, useShowPresses } from './send.ts';
 import { joinNames, type PutOnGate, type PutOnWhy } from './closure.ts';
 import { footOf, ON_HOUSE_WORDS } from './onhouse.ts';
+import { NAME_WORDS, type NameSays } from './name.ts';
 import { useTopic } from '../api/useTopic.ts';
 import type { Outcome } from '../api/commands.ts';
 import type { SendMeta } from '../kit/setting.ts';
@@ -515,7 +516,7 @@ export interface SaveProps {
 }
 
 /** The show's own settings, with nothing chosen: its name, what it does at its end, its speed, Save, and throwing its changes away. */
-export function ShowPanel({ draft, reason, save, discard, savedName = null, lengthSays }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome>; savedName?: string | null; /** How long the show is and what decides it (FX4b, TB12; cue.ts, lengthLine). */ lengthSays: string }) {
+export function ShowPanel({ draft, reason, save, discard, savedName = null, lengthSays, nameSaid }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome>; savedName?: string | null; /** How long the show is and what decides it (FX4b, TB12; cue.ts, lengthLine). */ lengthSays: string; /** What the Name field says (FX4b, TB20, TB15; name.ts). */ nameSaid: NameSays }) {
   const [asNew, setAsNew] = useState('');
   const [asking, setAsking] = useState(false);
   // Save as a new show pressed with no name: said under it, until a name is typed.
@@ -593,10 +594,22 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null, leng
         )}
         {/* A line like a cue's: its label left, the field right (FX4, T6, T16). */}
         <Line name={W.name}>
-          <span className={styles.nameField}>
+          <span className={styles.nameField} data-name-field>
             <TypedField label={W.name} value={draft.name} format={(v) => v} parse={readName} apply={(v) => sp.setShow({ name: v })} disabled={reason} badWords={W.nameBlank} />
           </span>
         </Line>
+        {/* What the name is, said at it (FX4b, TB20, TB15): to name it, once asked; or a name already in use, with the
+            next free one in one press. Saving is never refused for it. */}
+        {nameSaid.line && (
+          <p className={cx(text.m, styles.nameSays)} data-name-says>
+            {nameSaid.line}{' '}
+            {nameSaid.offer && (
+              <Button tone="quiet" size="sm" disabled={reason} onPress={() => void sp.setShow({ name: nameSaid.offer as string })}>
+                {NAME_WORDS.useOffer(nameSaid.offer)}
+              </Button>
+            )}
+          </p>
+        )}
         {/* Its length, and what decides it, in the engine's rule (FX4b, TB12). */}
         <p className={cx(text.m, styles.lengthLine)} data-length-line>
           {lengthSays}
@@ -680,7 +693,7 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null, leng
  * why: which shows to save first. A refusal that comes anyway (changed,
  * unsaved, not_found) is said under it.
  */
-export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, live, save, fresh, saveRef }: {
+export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, live, save, fresh, saveRef, askName }: {
   gate: PutOnGate;
   rootId: string;
   rootName: string;
@@ -694,6 +707,8 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
   fresh: boolean;
   /** Ctrl S presses this Save (T21). */
   saveRef: RefObject<(() => void) | null>;
+  /** Before the first save of a show never named: asks for a name, once, and says whether it did (FX4b, TB20). */
+  askName?: () => boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -742,6 +757,11 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
     // Save took the keyboard from.
     const inField = document.activeElement?.closest('[data-typed-field]');
     const first = (inField ? typedCommits.get(inField) : undefined) ?? carrying;
+    // A show never named is asked for a name, once, before its first save; a name being typed is that name (TB20).
+    if (!first && askName?.()) {
+      setSaving(false);
+      return;
+    }
     noteLeftForSave(null);
     // The typed value first: applied and arrived, or the field says why and nothing is saved.
     const ready = first ? first().then((ok) => (ok ? editsSettled().then(() => true) : false)) : Promise.resolve(true);

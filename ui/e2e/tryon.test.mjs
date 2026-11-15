@@ -6207,6 +6207,43 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'the note: the whole show in view', page.locator('[data-zoom-why]', { hasText: 'The whole show is in view' }).waitFor({ timeout: 0 }));
         assert.equal(await page.locator('[data-fit-show]').count(), 0, 'and no fit control once it is');
       }
+      // FX4b, TB20, TB15 (choices 4 and 5): a show never named is asked for a name by its first Save, once: nothing is
+      // sent, the keyboard is in Name with its words chosen, a line says to name it; the next Save saves under what is
+      // there. A name another show or look has is said at the field, with one press for the next free name.
+      {
+        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await within(page, 'a new show', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
+        if (!(await view(':new'))?.cues?.length) {
+          if (!(await page.locator('[data-panel=looks]').count())) await page.getByRole('button', { name: 'Looks', exact: true }).click();
+          await within(page, 'Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+          const v0 = await versions();
+          await page.locator('[data-panel=looks] [data-look]').first().locator('button, [role=button]').first().press('Enter');
+          await within(page, 'a cue', changedFrom(v0));
+        }
+        assert.equal((await view(':new')).name, 'New show', 'never named');
+        from = sent.length;
+        await page.locator('[data-save] button').first().click();
+        await within(page, 'asked to name it', page.locator('[data-name-says]', { hasText: /^Give it a name, then press Save again\./ }).waitFor({ timeout: 0 }));
+        assert.deepEqual(names(from).filter((n) => n.startsWith('show.')), [], 'the first Save sends nothing');
+        assert.deepEqual(await page.evaluate(() => { const f = document.activeElement; return [f?.closest('[data-name-field]') !== null, f?.selectionStart, f?.selectionEnd, f?.value?.length]; }), [true, 0, 'New show'.length, 'New show'.length], 'the keyboard in Name, its words chosen');
+        // A name already in use, said, with the next free one in one press.
+        const nameBox = page.locator('[data-panel=show]').getByRole('textbox', { name: 'Name', exact: true });
+        let v = await versions();
+        await nameBox.fill('Almanac');
+        await nameBox.press('Enter');
+        await within(page, 'named', changedFrom(v));
+        await within(page, 'said in use', page.locator('[data-name-says]', { hasText: /^Another show or look is already called Almanac\./ }).waitFor({ timeout: 0 }));
+        v = await versions();
+        await page.locator('[data-name-says]').getByRole('button', { name: /^Call it Almanac \d+$/ }).click();
+        await within(page, 'the next free name taken', changedFrom(v));
+        assert.match((await view(':new')).name, /^Almanac \d+$/, 'named with a number');
+        assert.equal(await page.locator('[data-name-says]').count(), 0, 'and nothing more said');
+        // The next Save saves under what is there.
+        from = sent.length;
+        await page.locator('[data-save] button').first().click();
+        await within(page, 'saved', page.waitForURL(/\/shows\/almanac-\d+$/, { timeout: 0 }));
+        assert.deepEqual(names(from).filter((n) => n === 'show.save'), ['show.save'], 'the next press saved');
+      }
     } finally {
       await ctx.close();
     }

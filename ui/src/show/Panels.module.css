@@ -370,3 +370,11 @@
   color: var(--t2);
   font-weight: var(--weight-regular);
 }
+
+/* What the name is, said at it (FX4b, TB20, TB15). */
+.nameSays {
+  margin: 0;
+  padding: var(--space-4) 18px var(--space-6);
+  border-bottom: 1px solid var(--line); /* not text: between lines */
+  color: var(--t1);
+}

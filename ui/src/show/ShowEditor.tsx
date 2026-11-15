@@ -78,6 +78,7 @@ import { NEW_SHOW, SHOWS, showOfRoute, showPath } from './route.ts';
 import { doneElsewhere, fitLabel, shares, undoControl, UNDO_WORDS, type UndoKind } from './undo.ts';
 import { useShowKeys } from './useShowKeys.ts';
 import { changesOf, saidOf, type CueSpot } from './said.ts';
+import { nameSays, unnamed, type NameSays } from './name.ts';
 import { formatTrail, inside, opened, outOf, parseTrail, type Step } from './trail.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './ShowEditor.module.css';
@@ -714,6 +715,27 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
     },
   };
   const gate: PutOnGate = root ? putOnGate(root, closureOf) : { ok: false, why: { kind: 'gone', show: names(rootId) } };
+  // FX4b, TB20, TB15 (name.ts): what the Name field says, and the first Save of a show never named asking once.
+  const [askedName, setAskedName] = useState<string | null>(null);
+  const asked = askedName === draft.show;
+  const taken = useMemo(() => (library?.looks ?? []).filter((l) => l.id !== draft.show && l.id !== (draft.source === 'new' ? '' : draft.show)).map((l) => l.name), [library, draft.show, draft.source]);
+  const nameSaid = nameSays({ name: draft.name, source: draft.source, asked, taken });
+  const [focusName, setFocusName] = useState(0);
+  useLayoutEffect(() => {
+    if (!focusName) return;
+    const field = editorRef.current?.querySelector<HTMLInputElement>('[data-panel=show] [data-name-field] input');
+    field?.focus();
+    field?.select();
+  }, [focusName]);
+  // Asked once, before the first save of a show still under the placeholder: the keyboard to Name, its words chosen.
+  const askName = (): boolean => {
+    if (asked || !unnamed(draft)) return false;
+    setAskedName(draft.show);
+    setChosen(null);
+    setLooksOpen(false);
+    setFocusName((n) => n + 1);
+    return true;
+  };
   // The show directly around, as this screen draws it, and the step that opened this one from it.
   const outerStep = steps.at(-1) ?? null;
   const outerShow = outerStep ? viewOf(outerStep.show) : null;
@@ -875,11 +897,11 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                     <ActPanel draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} onBack={() => setChosen(null)} />
                   </Subject>
                 ) : (
-                  <ShowPanel draft={draft} reason={reason} save={save} discard={() => presses.discard(draft.version)} savedName={library?.shows?.find((x) => x.id === draft.show)?.name ?? null} lengthSays={lengthLine(draft, (c) => playsFor(c as ShowViewCue))} />
+                  <ShowPanel draft={draft} reason={reason} save={save} discard={() => presses.discard(draft.version)} savedName={library?.shows?.find((x) => x.id === draft.show)?.name ?? null} lengthSays={lengthLine(draft, (c) => playsFor(c as ShowViewCue))} nameSaid={nameSaid} />
                 )}
               </>
             )}
-            <Foot gate={gate} rootId={rootId} rootName={root?.name ?? names(rootId)} saved={root?.saved?.version ?? null} unsaved={root?.unsaved ?? false} inside={steps.length > 0} live={live} save={save} fresh={root?.source === 'new'} saveRef={saveKey} />
+            <Foot gate={gate} rootId={rootId} rootName={root?.name ?? names(rootId)} saved={root?.saved?.version ?? null} unsaved={root?.unsaved ?? false} inside={steps.length > 0} live={live} save={save} fresh={root?.source === 'new'} saveRef={saveKey} askName={askName} />
           </div>
         </aside>
       </div>
