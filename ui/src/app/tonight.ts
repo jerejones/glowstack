@@ -134,6 +134,22 @@ export function houseDark(
   return null;
 }
 
+/** How many looks the picture's spoken name names one by one; past that, it counts the rest. */
+const NAMED = 4;
+
+/**
+ * pictureSays is Tonight's picture's spoken name (FX1c, PT28): what is on and where, as the cards name them, then what
+ * stays dark in the words of the line under the picture (houseDark's), before how to turn it (the stage adds that).
+ * It says nothing of what shows beyond that line: the line is all that is known to be dark.
+ */
+export function pictureSays(on: readonly { name: string; where: string }[] | null | undefined, dark: string | null | undefined): string {
+  if (!on?.length) return 'The house, drawn from its lights: nothing is on.';
+  const named = on.slice(0, NAMED).map((l) => `${l.name} on ${l.where}`);
+  const more = on.length - named.length;
+  const list = more > 0 ? `${named.join('; ')}; and ${count(more)} more ${more === 1 ? 'look' : 'looks'}` : named.join('; ');
+  return [`The house, drawn from its lights. On it: ${list}.`, dark ?? ''].filter(Boolean).join(' ');
+}
+
 /** spansMeet says whether two places, as their spans, share any light. */
 export function spansMeet(a: readonly (readonly [number, number])[] | null | undefined, b: readonly (readonly [number, number])[] | null | undefined): boolean {
   return (a ?? []).some(([lo, hi]) => (b ?? []).some(([p, q]) => lo <= q && hi >= p));

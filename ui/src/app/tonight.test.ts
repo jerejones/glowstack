@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardForm, fitStage, houseDark, spansMeet, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
+import { cardForm, fitStage, houseDark, pictureSays, spansMeet, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 
 test('up to three looks are full cards; beyond that the newest two, and the rest fold', () => {
@@ -91,4 +91,17 @@ test('the picture on Tonight gives up height so the newest card is whole above t
   assert.equal(fitStage({ stageTop: 100, below: 200, barTop: 760 }), 260, 'room enough: its full height');
   assert.equal(fitStage({ stageTop: 100, below: 450, barTop: 760 }), 202, 'less room: the newest card ends 8 px above the bar');
   assert.equal(fitStage({ stageTop: 100, below: 700, barTop: 760 }), 120, 'never under its floor');
+});
+
+test('the picture is named by what is on and what stays dark, in the line\'s words (FX1c, PT28)', () => {
+  assert.equal(pictureSays([], null), 'The house, drawn from its lights: nothing is on.');
+  assert.equal(pictureSays([{ name: 'Ember', where: 'Porch' }], null), 'The house, drawn from its lights. On it: Ember on Porch.');
+  const dark = "2 strips aren't wired yet, so part of what's on stays dark.";
+  assert.equal(
+    pictureSays([{ name: 'Ember', where: 'Porch' }, { name: 'Drift', where: 'Fence' }], dark),
+    `The house, drawn from its lights. On it: Ember on Porch; Drift on Fence. ${dark}`,
+  );
+  const six = ['A', 'B', 'C', 'D', 'E', 'F'].map((name) => ({ name, where: 'Yard' }));
+  assert.equal(pictureSays(six, null), 'The house, drawn from its lights. On it: A on Yard; B on Yard; C on Yard; D on Yard; and 2 more looks.');
+  assert.match(pictureSays(six.slice(0, 5), null), /and 1 more look\.$/);
 });

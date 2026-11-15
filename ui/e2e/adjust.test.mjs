@@ -491,6 +491,10 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
       const line = page.locator('[data-part-dark]');
       await within(page, "Tonight's line under the house", line.waitFor());
       const tonight = await line.innerText();
+      // FX1c, PT28: the picture's spoken name says what is on, then what stays dark in the line's own words, then how to turn it.
+      const named = await page.locator('canvas[role="img"]').getAttribute('aria-label');
+      const said = tonight.replace(/\s*Why\?\s*$/, '').trim();
+      assert.ok(/^The house, drawn from its lights\. On it: .+ on .+\./.test(named ?? '') && (named ?? '').includes(said) && (named ?? '').indexOf(said) < (named ?? '').indexOf('Arrow keys'), `the picture's name ("${named}") says what is on and the line's words ("${said}") before its keys`);
       await within(page, 'its light path', line.click());
       await within(page, 'that path, measured', page.waitForFunction(() => { const c = document.querySelector('[data-claim]'); return c && c.getAttribute('data-claim') !== 'checking'; }, null, { timeout: 0 }));
       const opening = await page.locator('[data-claim]').innerText();

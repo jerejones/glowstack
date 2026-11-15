@@ -53,7 +53,7 @@ import { clock, WORDS } from '../words.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from '../app/useSite.ts';
-import { cardForm, fitStage, houseDark, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
+import { cardForm, fitStage, houseDark, pictureSays, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
 import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
@@ -645,6 +645,7 @@ export function Tonight() {
       <HouseStage
         shell="phone"
         stageHeight={stageHeight}
+        label={house ? pictureSays(looks?.map((l) => ({ name: l.name, where: where(l) })), dark?.says) : undefined}
         onPick={(e) => {
           if (e.hold) {
             navigate(pathTo('light', { pixel: String(e.pixel) }));
