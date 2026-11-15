@@ -25,7 +25,7 @@
 // closes it and loses nothing.
 
 import { useSubjectIn } from '../kit/subject.ts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { useMine } from '../api/mine.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -185,17 +185,46 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
   };
   const heading: string = form === 'tonight' ? WORDS.places : form === 'look' ? (onHouse ? lookIsOn(onHouse.name) : WORDS.choosePlace) : look ? WORDS.putLookOn(look.name) : WORDS.choosePlace;
 
+  // One Tab stop for the whole list (FX1c, PT38): the row last focused, at first the chosen one, else the first; the
+  // arrow keys move among the rows shown (a place's strips too, once opened), right opens a place's strips, left
+  // closes them or goes from a strip back to its place.
+  const [focusAt, setFocusAt] = useState<string | null>(null);
+  const shown = rows.flatMap((r) => [r.id, ...(open === r.id ? r.strips.map((st) => `run:${st.id}`) : [])]);
+  const stop = [focusAt, chosen].find((id): id is string => id !== null && shown.includes(id)) ?? shown[0] ?? null;
+  const arrows = (e: KeyboardEvent<HTMLUListElement>) => {
+    const buttons = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-row]')];
+    const at = buttons.findIndex((b) => b === document.activeElement);
+    if (at < 0) return;
+    const id = buttons[at]?.dataset.row ?? '';
+    const r = rows.find((x) => x.id === id);
+    const go = (i: number) => buttons[Math.max(0, Math.min(buttons.length - 1, i))]?.focus();
+    if (e.key === 'ArrowDown') go(at + 1);
+    else if (e.key === 'ArrowUp') go(at - 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(buttons.length - 1);
+    else if (e.key === 'ArrowRight' && r && r.strips.length > 0) setOpen(r.id);
+    else if (e.key === 'ArrowLeft' && r && open === r.id) setOpen(null);
+    else if (e.key === 'ArrowLeft' && id.startsWith('run:') && open) buttons.find((b) => b.dataset.row === open)?.focus();
+    else return;
+    e.preventDefault();
+  };
+
   const row = (id: string, name: string, sub: string, depth: number, extra?: { r: PlaceRow }) => {
     const on = id === chosen;
     const waiting = busy && asked === id;
     const r = extra?.r;
-    // One look's picture only for a place that one look shows on all of; several, or one on part, a swatch of its own (FX1, D2).
-    const pic = r?.showing?.kind === 'one' && !r.condition ? thumbFor({ look: r.showing.look }, library?.looks) : null;
-    const mixed = r?.showing && r.showing.kind !== 'one' && !r.condition;
+    // Every swatch is a look's dots, what the row names (FX1c, PT32): the look on all of it or on part of it, or with
+    // several, the top one's (its second line counts them). Never a hatch the key does not name.
+    const shown = r?.showing && !r.condition ? (r.showing.kind === 'mixed' ? r.showing.top : r.showing.look) : null;
+    const pic = shown ? thumbFor({ look: shown }, library?.looks) : null;
     return (
       <div className={styles.rowLine} data-row-line>
         <AriaButton
           className={cx(styles.row, on && styles.chosen)}
+          // The list is one Tab stop; the arrow keys move among its rows (FX1c, PT38).
+          excludeFromTabOrder={id !== stop}
+          onFocus={() => setFocusAt(id)}
+          data-row={id}
           data-depth={depth}
           data-everything={id === site?.everything || undefined}
           isDisabled={why !== null}
@@ -212,7 +241,6 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
             </span>
           </span>
           {pic && <LookRibbon of={pic} width={40} height={22} round />}
-          {mixed && <span className={styles.mixed} aria-hidden="true" data-mixed />}
         </AriaButton>
         {r && r.strips.length > 0 && (
           <IconButton
@@ -221,6 +249,8 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
             icon={open === r.id ? 'down' : 'right'}
             label={open === r.id ? WORDS.hideStrips(r.name) : WORDS.showStrips(r.name)}
             onPress={() => setOpen(open === r.id ? null : r.id)}
+            // Not a Tab stop of its own: the arrow keys open and close a place's strips from its row (FX1c, PT38).
+            tabStop={false}
           />
         )}
       </div>
@@ -315,7 +345,7 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
           <p className={cx(text.b, styles.sub)}>{SAY.noLookWhy}</p>
         </div>
       ) : (
-        <ul className={styles.list} aria-label={WORDS.places} ref={listRef}>
+        <ul className={styles.list} aria-label={WORDS.places} ref={listRef} onKeyDown={arrows}>
           {rows.map((r) => (
             <li key={r.id} ref={r.id === chosen ? chosenRow : undefined}>
               {row(r.id, r.name, placeSub(r, query.trim() !== ''), r.depth, { r })}

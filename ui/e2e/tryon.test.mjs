@@ -817,7 +817,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await shows('Shows here.');
       ctl4('edit', id, 'color="#000000"');
       const black = await shows('Dark here.', '');
-      await page.getByText(black.says, { exact: true }).waitFor();
+      // The place's line says the server's sentence, its Why link at its end (FX1c, PT3).
+      await until(async () => ((await page.locator('[data-place-actions] p[data-claim]').first().innerText()) ?? '').startsWith(black.says), `the place's line says "${black.says}"`);
       // Its Why answers for the shed, not one strip (FX1, D18): its strips counted by state and each named, under a
       // heading true of it (D11). The counting is why.test.ts's; this is the link and the screen wiring it.
       await page.getByRole('link', { name: /^Why is (part of )?this dark\?$/ }).click();

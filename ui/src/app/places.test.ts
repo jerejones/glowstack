@@ -57,6 +57,10 @@ test('a row names one look only when it shows on all of the place: else on part,
     upper: ['Not wired yet · 40 lights', null],
     yard: ["Can't light yet · 40 lights", 'one'],
   });
+  // FX1c, PT32: each row's swatch is a look's dots: the one look's, on all or on part, or with several the top one's.
+  const rows = Object.fromEntries(placeRows(SITE, house).map((r) => [r.id, r.showing]));
+  assert.equal(rows.all?.kind === 'mixed' ? rows.all.top : null, 'white', 'several: the top one\'s look');
+  assert.equal(rows.fence?.kind === 'part' ? rows.fence.look : null, 'white', 'one on part: that look');
 });
 
 test('a search is flat, with the zone in the second line', () => {

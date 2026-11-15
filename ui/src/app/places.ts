@@ -40,14 +40,15 @@ export interface PlaceRow {
 export type Showing =
   | { kind: 'one'; id: string; name: string; look: string }
   | { kind: 'part'; id: string; name: string; look: string }
-  | { kind: 'mixed'; count: number };
+  | { kind: 'mixed'; count: number; top: string | null };
 
 /** showingOf reads what shows on a place from the house topic's places and looks. */
 export function showingOf(house: Pick<House, 'looks' | 'places'> | null | undefined, place: string): Showing | null {
   const hp = (house?.places ?? []).find((x) => x.id === place);
   const ids = hp?.looks ?? [];
   if (!hp || ids.length === 0) return null;
-  if (ids.length > 1) return { kind: 'mixed', count: ids.length };
+  // Several: the top one's look too, whose dots the row shows (FX1c, PT32).
+  if (ids.length > 1) return { kind: 'mixed', count: ids.length, top: (house?.looks ?? []).find((x) => x.id === ids[0])?.look ?? null };
   const l = (house?.looks ?? []).find((x) => x.id === ids[0]);
   if (!l) return null;
   return { kind: hp.whole ? 'one' : 'part', id: l.id, name: l.name, look: l.look };

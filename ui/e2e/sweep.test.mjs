@@ -919,3 +919,48 @@ test("a place by search in view, or by a tap on the house above the list (FX1c, 
     await ctx.close();
   }
 });
+
+// FX1c, PT38: a keyboard or switch user is not made to step through every row. On Tonight's list of places and a
+// look's, at 390 px: the Tab stops inside the list, counted (every element in its Tab order: a tabIndex of 0 or more,
+// not disabled, drawn), are one; then on Tonight's, the arrow keys: Down to the next row, Right on a place with strips
+// opens them, Down reaches its first strip. The council's facts counted 44 Tab stops on such a list. Holds: these
+// two lists on the large fictional site. Does not hold: the try-on's list (the same rows, PlacePicker.tsx).
+test("a list of places is one Tab stop, its rows reached by the arrow keys (FX1c, PT38), at 390 px", { skip, timeout: 2 * 60_000 }, async () => {
+  const layers = (await within(null, 'GET the looks on', fetch(gs.url + '/api/v1/layers').then((r) => r.json()))).layers ?? [];
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    const stops = () => page.evaluate(() => [...document.querySelectorAll('ul[aria-label="Places"] *')].filter((e) => e instanceof HTMLElement && e.tabIndex >= 0 && !e.hasAttribute('disabled') && e.getClientRects().length > 0 && (e.matches('button, a[href], input, select, textarea, [tabindex]'))).length);
+    const counts = {};
+    for (const path of ['/v2/places', `/v2/look/${encodeURIComponent(layers[0].id)}/place`]) {
+      await goto(page, gs.url + path, { waitUntil: 'load' });
+      await within(page, `${path}: its rows`, page.locator('ul[aria-label="Places"] [data-row]').first().waitFor());
+      counts[path] = await stops();
+    }
+    console.error(`PT38: Tab stops in each list: ${JSON.stringify(counts)}`);
+    for (const [path, n] of Object.entries(counts)) assert.equal(n, 1, `${path}: the list is one Tab stop (${n})`);
+    // The arrow keys, on Tonight's list.
+    await goto(page, gs.url + '/v2/places', { waitUntil: 'load' });
+    const rows = page.locator('ul[aria-label="Places"] [data-row]');
+    await within(page, 'its rows', rows.first().waitFor());
+    await rows.first().focus();
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute('data-row') ?? null);
+    const first = await focused();
+    await page.keyboard.press('ArrowDown');
+    const second = await focused();
+    assert.ok(first && second && first !== second, `Down moves to the next row: ${first} then ${second}`);
+    // A place with strips: focus it by the arrows, Right opens it, Down reaches its first strip.
+    const withStrips = await page.evaluate(() => [...document.querySelectorAll('ul[aria-label="Places"] [data-row-line]')].find((l) => l.querySelector('button[aria-label^="Show the strips of"]'))?.querySelector('[data-row]')?.getAttribute('data-row') ?? null);
+    assert.ok(withStrips, 'a place with strips');
+    await page.keyboard.press('Home');
+    assert.equal(await focused(), first, 'Home goes back to the first row');
+    for (let i = 0; i < 60 && (await focused()) !== withStrips; i++) await page.keyboard.press('ArrowDown');
+    assert.equal(await focused(), withStrips, 'the arrows reach the place with strips');
+    await page.keyboard.press('ArrowRight');
+    await within(page, 'its strips opened', page.locator('ul[aria-label="Places"] [data-row^="run:"]').first().waitFor());
+    await page.keyboard.press('ArrowDown');
+    assert.match((await focused()) ?? '', /^run:/, 'Down reaches its first strip');
+  } finally {
+    await ctx.close();
+  }
+});

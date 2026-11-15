@@ -261,16 +261,6 @@
   padding: 0 var(--space-20) var(--space-6);
 }
 
-/* Several looks, or one on part of the place: a swatch that is no one look's (FX1, D2), stripes of the text tones. */
-.mixed {
-  flex: none;
-  width: 40px;
-  height: 22px;
-  border-radius: 6px;
-  background: repeating-linear-gradient(135deg, var(--t2) 0 4px, transparent 4px 8px);
-  opacity: 0.6; /* not text: the stripes of a swatch that is no one look's */
-}
-
 /* Room under the list, only as much as lets the chosen row's place start at the head's edge (FX1c, PT10; listOpen.ts). */
 .tail {
   height: var(--tail, 0);
