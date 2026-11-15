@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/jerejones/glowstack/internal/app"
 	lookdesc "github.com/jerejones/glowstack/internal/describe"
@@ -31,6 +32,8 @@ type undoView struct {
 	// (E-words, rule 1).
 	undoLabel, undoFull, redoLabel, redoFull *string
 	looks                                    []undoLook
+	// of is what the newest step is about, when it is one saved path.
+	of *UndoOf
 }
 
 // undoLook is a look the newest step changed, as the step left it, and
@@ -52,6 +55,7 @@ func (u *ui) publishUndo(s *session) {
 	v.undoLabel, v.undoFull = u.labelsOf(s.steps, sideDone)
 	v.redoLabel, v.redoFull = u.labelsOf(s.redos, sideToRedo)
 	if step := s.lastStep(); step != nil {
+		v.of = undoOf(step)
 		for _, it := range step.items {
 			if it.dimmer == nil && it.after != nil && it.mark != nil {
 				v.looks = append(v.looks, undoLook{id: it.look, after: *it.after, mark: it.mark, version: conflictVersion(step.id, it)})
@@ -59,6 +63,32 @@ func (u *ui) publishUndo(s *session) {
 		}
 	}
 	s.undo.Store(v)
+}
+
+// undoOf is the saved path a step's undo would bring back, when the step
+// deleted exactly one (its travel item went from saved to gone): its id and
+// the exact name it had, as the delete's own undo item says it (FX5a
+// review 3). nil for any other step: one that made or changed a path, or
+// touched several.
+func undoOf(step *undoStep) *UndoOf {
+	var of *UndoOf
+	paths := 0
+	for _, it := range step.items {
+		v := it.value
+		if v == nil || !strings.HasPrefix(v.key, "travel/") {
+			continue
+		}
+		paths++
+		before, _ := v.before.(travelDef)
+		after, _ := v.after.(travelDef)
+		if after.Gone && !before.Gone && strings.HasPrefix(v.text, bringBackTravel) {
+			of = &UndoOf{Kind: "travel", ID: strings.TrimPrefix(v.key, "travel/"), Name: strings.TrimPrefix(v.text, bringBackTravel)}
+		}
+	}
+	if paths != 1 {
+		return nil
+	}
+	return of
 }
 
 // mine is a screen's own topic now.
@@ -74,6 +104,7 @@ func (u *ui) mine(s *session) Mine {
 		m.Redo, m.RedoStep = v.redo, v.redoStep
 		m.UndoLabel, m.UndoFull, m.RedoLabel, m.RedoFull = v.undoLabel, v.undoFull, v.redoLabel, v.redoFull
 		m.Conflict = u.conflict(v, house)
+		m.UndoOf = v.of
 	}
 	m.Editing = u.editingTopic(s)
 	m.Rehearsal = u.rehearsalTopic(s)

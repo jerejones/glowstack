@@ -960,7 +960,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.equal(await page.getByText('View', { exact: true }).count(), 0, 'no "View" eyebrow');
       // WS17: a card's strips as rows with their outputs; pointing at one shows its card.
       const row = page.locator('[data-feed-strip]').first();
-      assert.match(await within(page, "the first strip row's words", row.innerText()), /output \d|No output yet|no output/);
+      assert.match(await within(page, "the first strip row's words", row.innerText()), /outputs? \d|No output yet|no output/);
       const sid = await within(page, "the first strip row's strip", row.getAttribute('data-feed-strip'));
       await within(page, 'the strip row pointed at', row.locator('[data-point-strip]').hover());
       await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
@@ -1071,6 +1071,447 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.deepEqual(errors, []);
     } finally {
       await desk.ctx.close();
+    }
+  });
+
+  // FX5a, WR6 (review 2): what Travel paths says of a path that is not saved is what the server says now: this screen's
+  // Undo offer (mine.undo_of), whether this screen's delete of it is unanswered, and the list. Each of the reviewer's
+  // orders, read before it settles and after: the other screen wins while this screen's request is out, then its 404;
+  // the success answer before the new site document; the answer lost; Undo before the answer; two deletes with the
+  // first unanswered; Schedule opened before the answer. On copies, so no other case's path changes. Not held here: a
+  // reconnect of the socket (the offer comes again with mine, as on any socket), and a reload (a new screen: no offer).
+  test('FX5a, WR6: a path not saved is said from the server now, in every order of its delete, answer, list and Undo', { skip }, async () => {
+    const desk = await open(DESK, 'workshop/travel?path=yard-sweep', { clock: true });
+    try {
+      const { page, errors } = desk;
+      const panel = page.locator('section[aria-label="The path"]');
+      const site = async () => within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+      const words = (what) => within(page, `${what}: the page's words`, page.locator('main').innerText());
+      const at = () => new URL(page.url()).searchParams.get('path');
+      const copy = async (what) => {
+        await goto(page, `${gs.url}/v2/workshop/travel?path=yard-sweep`);
+        await within(page, `${what}: Duplicate`, panel.getByRole('button', { name: 'Duplicate', exact: true }).click());
+        await within(page, `${what}: the copy chosen`, page.waitForURL((u) => !!u.searchParams.get('path') && u.searchParams.get('path') !== 'yard-sweep'));
+        const id = at();
+        await within(page, `${what}: the copy's panel`, page.locator(`[data-path="${id}"][data-chosen]`).waitFor());
+        return { id, name: await within(page, `${what}: its name`, panel.locator('h2').first().innerText()) };
+      };
+      const del = (what) => within(page, `${what}: Delete pressed`, panel.getByRole('button', { name: 'Delete', exact: true }).click());
+      const goneFromList = (what, id) => within(page, `${what}: gone from the list`, page.locator(`li[data-path="${id}"]`).waitFor({ state: 'detached' }));
+      const never = (said, what) => assert.ok(!/another screen|never saved/i.test(said), `${what}: nothing says another screen or never saved: ${said}`);
+      // What each step is about (review 3, N1): that delete's own offer subject, and that completion's decision.
+      const offerOf = (what, id) => within(page, `${what}: this screen's offer is that deletion`, page.waitForFunction((x) => window.glowstack.mine()?.undo_of?.id === x, id));
+      const decided = () => page.evaluate(() => window.glowstack.travelDeletes());
+      const decidedPast = (what, n) => within(page, `${what}: that completion decided`, page.waitForFunction((k) => window.glowstack.travelDeletes() > k, n));
+      // Inside paused the page's clock is stopped: a completion's own wait runs as the clock is moved on.
+      const runUntil = (what, done) => within(page, what, (async () => {
+        while (!(await done())) await page.clock.runFor(250);
+      })());
+
+      // 1. Another screen wins while this screen's request is out; then its 404.
+      {
+        const x = await copy('1');
+        const late = await commandAnswer(page, 'travel.delete', { late: true });
+        const other = await open(DESK, `workshop/travel?path=${x.id}`);
+        try {
+          await paused(page, async () => {
+            await del('1');
+            await late.arrived;
+            await within(other.page, "1: the other screen's Delete", other.page.locator('section[aria-label="The path"]').getByRole('button', { name: 'Delete', exact: true }).click());
+            await goneFromList('1', x.id);
+            await within(page, '1: this screen says it asked', page.getByText(`This screen asked to delete ${x.name}, and Glowstack has not answered yet.`).waitFor());
+            const before = await words('1, out');
+            never(before, '1, out');
+            assert.ok(!/You deleted/.test(before), '1, out: not "you deleted"');
+            await late.release();
+          }, { live: true });
+        } finally {
+          await other.ctx.close();
+        }
+        await within(page, '1: the refusal said', page.locator('[data-refused]').waitFor());
+        await within(page, '1: no saved path here', page.getByText('No saved path is at this address.').waitFor());
+        const after = await words('1, settled');
+        never(after, '1, settled');
+        assert.ok(!/You deleted|has not answered/.test(after), `1, settled: nothing says this screen deleted it: ${after}`);
+      }
+
+      // 2. The success answer before the new site document.
+      {
+        const x = await copy('2');
+        let open2;
+        const gate = new Promise((ok) => (open2 = ok));
+        const held = await routed(page, /\/api\/ui\/v1\/site(\?|$)/, async (route) => {
+          await gate;
+          await route.fallback();
+        });
+        try {
+          await del('2');
+          // Answered, the document still old: the list still shows the copy, and nothing says who deleted it.
+          await offerOf('2', x.id);
+          never(await words('2, the document held'), '2, the document held');
+          open2();
+        } finally {
+          await held.stop();
+        }
+        await within(page, '2: a neighbor', page.waitForURL((u) => !!u.searchParams.get('path') && u.searchParams.get('path') !== x.id));
+        await within(page, '2: the notice', page.locator('[data-deleted-here]').filter({ hasText: `${x.name} deleted.` }).waitFor());
+        assert.ok((await site()).travels.some((t) => t.id === at()), '2: the neighbor is saved');
+        never(await words('2, settled'), '2, settled');
+      }
+
+      // 3. The answer lost: the server deletes it, the page never hears. The offer says what happened.
+      {
+        const x = await copy('3');
+        const lost = await commandAnswer(page, 'travel.delete', { lost: true });
+        await del('3');
+        await lost.arrived;
+        await within(page, '3: the offer speaks', page.getByText(`You deleted ${x.name} on this screen.`).waitFor());
+        await lost.stop();
+        const after = await words('3, settled');
+        never(after, '3, settled');
+        assert.equal(await page.locator('[data-refused]').count(), 0, '3: a lost answer is not a refusal');
+      }
+
+      // 4. Undo before the answer: the answer, when it comes, moves nothing and says nothing.
+      {
+        const x = await copy('4');
+        const before4 = await decided();
+        await paused(page, async () => {
+          const held = await commandAnswer(page, 'travel.delete', { hold: true });
+          await del('4');
+          await held.arrived;
+          await goneFromList('4', x.id);
+          await within(page, '4: the offer speaks', page.getByText(`You deleted ${x.name} on this screen.`).waitFor());
+          never(await words('4, before Undo'), '4, before Undo');
+          await within(page, '4: Undo pressed', page.locator('header').getByRole('button', { name: /^Undo/ }).first().click());
+          await within(page, '4: the copy back', panel.locator('h2', { hasText: x.name }).waitFor());
+          await held.release();
+        }, { live: true });
+        await decidedPast('4', before4);
+        assert.equal(at(), x.id, '4: still at the copy, never moved by the late answer');
+        assert.equal(await page.locator('[data-deleted-here]').count(), 0, '4: no notice of a deletion undone');
+        assert.ok(!/You deleted/.test(await words('4, settled')), '4, settled: nothing says it is deleted');
+      }
+
+      // 5. Two deletes, the first unanswered: the second's neighbor stands; the first's answer moves nothing.
+      {
+        const x = await copy('5a');
+        const y = await copy('5b');
+        await goto(page, `${gs.url}/v2/workshop/travel?path=${x.id}`);
+        await within(page, "5: the first's panel", page.locator(`[data-path="${x.id}"][data-chosen]`).waitFor());
+        const before5 = await decided();
+        let landed;
+        await paused(page, async () => {
+          const held = await commandAnswer(page, 'travel.delete', { hold: true });
+          await del('5, first');
+          await held.arrived;
+          await within(page, '5: the second chosen', page.locator(`li[data-path="${y.id}"] a`).first().click());
+          await within(page, "5: the second's panel", page.locator(`[data-path="${y.id}"][data-chosen]`).waitFor());
+          await del('5, second');
+          // The second's completion first: it decides and moves the page to its neighbor while the first is held.
+          await runUntil("5: the second's completion first", async () => (await decided()) > before5);
+          await within(page, "5: the second's neighbor", page.waitForURL((u) => ![null, x.id, y.id].includes(u.searchParams.get('path'))));
+          landed = at();
+          await held.release();
+        }, { live: true });
+        await decidedPast("5: the first's completion", before5 + 1);
+        await within(page, '5: the page settled', page.locator(`[data-path="${landed}"][data-chosen]`).waitFor());
+        assert.equal(at(), landed, '5: the first\'s late answer did not move the page');
+        assert.ok(![x.id, y.id].includes(landed), '5: never a deleted path');
+        assert.ok((await site()).travels.some((t) => t.id === landed), '5: the page is on a saved path');
+      }
+
+      // 6. Schedule opened before the answer: the answer never brings the person back.
+      {
+        const x = await copy('6');
+        const before6 = await decided();
+        await paused(page, async () => {
+          const held = await commandAnswer(page, 'travel.delete', { hold: true });
+          await del('6');
+          await held.arrived;
+          await within(page, '6: Schedule', page.locator('nav[aria-label="The Workshop’s pages"]').getByRole('link', { name: 'Schedule' }).click());
+          await within(page, '6: on Schedule', page.waitForURL(/workshop\/schedule/));
+          await held.release();
+        }, { live: true });
+        await decidedPast('6', before6);
+        assert.ok(!(await site()).travels.some((t) => t.id === x.id), '6: the copy is deleted');
+        await within(page, '6: still on Schedule', page.locator('main h1', { hasText: 'Schedule' }).waitFor());
+        assert.match(page.url(), /workshop\/schedule/, '6: the late answer did not bring the page back');
+      }
+      // 7. The same path deleted, restored by Undo, and deleted again, both answers held; then this screen's offer moves
+      // on (a dimmer): the second is said unanswered; once both settle, only what is so (review 3, M1).
+      {
+        const x = await copy('7');
+        const zone = (await site()).zones[0].id;
+        const before7 = await decided();
+        await paused(page, async () => {
+          const h1 = await commandAnswer(page, 'travel.delete', { hold: true });
+          await del('7, first');
+          await h1.arrived;
+          await goneFromList('7, first', x.id);
+          await offerOf('7, first', x.id);
+          await within(page, '7: Undo pressed', page.locator('header').getByRole('button', { name: /^Undo/ }).first().click());
+          await within(page, '7: the copy back', panel.locator('h2', { hasText: x.name }).waitFor());
+          const h2 = await commandAnswer(page, 'travel.delete', { hold: true });
+          await del('7, second');
+          await h2.arrived;
+          await goneFromList('7, second', x.id);
+          const moved = await within(page, '7: a dimmer moves the offer on', page.evaluate((z) => window.glowstack.send('dimmer.set', { zone: z, level: 0.9 }).then((o) => o.kind), zone));
+          assert.equal(moved, 'done');
+          await within(page, '7: the offer no longer the deletion', page.waitForFunction(() => window.glowstack.mine()?.undo_of == null));
+          await within(page, '7: the second said unanswered', page.getByText(`This screen asked to delete ${x.name}, and Glowstack has not answered yet.`).waitFor());
+          await h1.release();
+          await runUntil("7: the first's completion", async () => (await decided()) > before7);
+          // The client settles a command from the published state once the ones before it have settled, so the second
+          // (its effect already published) is answered with the first, not by its held HTTP answer. What the page says
+          // then is only what is so: never this screen's deletion (the offer moved on), never a refusal or another
+          // screen. That the first's completion settles only its own request is deleting.test.ts's.
+          const settled1 = await words('7, the first settled');
+          never(settled1, '7, the first settled');
+          assert.ok(!/You deleted/.test(settled1), `7: after the first settles, no "you deleted" while the offer is not a deletion: ${settled1}`);
+          assert.equal(await page.locator('[data-refused]').count(), 0, '7: no refusal after the first settles');
+          // The second's held answer has nothing left to answer (the page settled it from the state): its route goes.
+          await h2.stop();
+        }, { live: true });
+        await decidedPast("7: the second's completion", before7 + 1);
+        await within(page, '7: no saved path here', page.getByText('No saved path is at this address.').waitFor());
+        const after = await words('7, settled');
+        never(after, '7, settled');
+        assert.ok(!/You deleted|has not answered/.test(after), `7, settled: ${after}`);
+        assert.equal(await page.locator('[data-refused]').count(), 0, '7: no refusal');
+        await within(page, '7: the dimmer back', page.evaluate((z) => window.glowstack.send('dimmer.set', { zone: z, level: 1 }).then((o) => o.kind), zone));
+      }
+
+      // 8. An older refused delete settles after a newer delete of the same path, restored meanwhile by another screen,
+      // succeeded: the refusal is the old attempt's and is not said beside "You deleted …" (review 3, M1).
+      {
+        const x = await copy('8');
+        const other = await open(DESK, `workshop/travel?path=${x.id}`);
+        const before8 = await decided();
+        try {
+          const op = other.page.locator('section[aria-label="The path"]');
+          await paused(page, async () => {
+            const r1 = await commandAnswer(page, 'travel.delete', { refuse: { code: 'changed', text: 'The path changed before this press arrived; nothing was done.' }, hold: true });
+            await del('8, first');
+            await r1.arrived;
+            await within(other.page, '8: the other screen deletes it', op.getByRole('button', { name: 'Delete', exact: true }).click());
+            await goneFromList('8, the other screen deleted it', x.id);
+            await within(other.page, "8: the other screen's Undo", other.page.locator('header').getByRole('button', { name: /^Undo/ }).first().click());
+            await within(page, '8: saved again', page.locator(`[data-path="${x.id}"][data-chosen]`).waitFor());
+            await del('8, second');
+            await goneFromList('8, second', x.id);
+            await offerOf('8, second', x.id);
+            await r1.release();
+          }, { live: true });
+        } finally {
+          await other.ctx.close();
+        }
+        await decidedPast("8: the second's completion", before8);
+        // Back at the deleted path's address, in the app (the page's own state kept): this screen's deletion, and not
+        // the old attempt's refusal beside it.
+        await within(page, "8: back to the deleted path's address", page.evaluate((id) => {
+          history.pushState(null, '', `/v2/workshop/travel?path=${encodeURIComponent(id)}`);
+          dispatchEvent(new PopStateEvent('popstate'));
+        }, x.id));
+        await within(page, "8: this screen's deletion said", page.getByText(`You deleted ${x.name} on this screen.`).waitFor());
+        const after = await words('8, settled');
+        never(after, '8, settled');
+        assert.equal(await page.locator('[data-refused]').count(), 0, `8: the old attempt's refusal is not said: ${after}`);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
+  // FX5a review 1, M2 (WR16): a strip's card taller than its room at 1024 x 768 (a working strip on two outputs, whose card
+  // has the most lines): its lines scroll inside it, and "Calibrate it" is whole in the window before the card is
+  // scrolled and after it is scrolled to its end. It holds the card as it opens and scrolled; not a card whose
+  // "Calibrate it" is disabled, whose reason is in the same foot.
+  test('FX5a review 1, M2: a tall strip card keeps Calibrate it in view at its foot, before and after its lines scroll', { skip }, async () => {
+    const site = await within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+    const two = site.strips.find((x) => {
+      const c = site.controllers[x.controller];
+      if (!c || c.unassigned || x.condition !== 'working') return false;
+      const from = x.first - c.first, to = x.last - c.first;
+      return (c.outputs ?? []).filter((o) => o.start <= to && o.start + o.count - 1 >= from).length > 1;
+    });
+    assert.ok(two, 'a working strip on two outputs');
+    const desk = await open({ viewport: { width: 1024, height: 768 } }, `workshop/views/wiring?strip=${two.id}`);
+    try {
+      const { page, errors } = desk;
+      const card = page.locator(`[data-card="${two.id}"]`);
+      const button = card.locator('[data-card-foot]').getByRole('button', { name: /^Calibrate it/ });
+      await within(page, "the strip's card and its Calibrate it", button.waitFor());
+      const read = (when) => within(page, `${when}: measured`, page.evaluate((id) => {
+        const c = document.querySelector(`[data-card="${id}"]`);
+        const body = c.querySelector('[data-card-body]');
+        const b = c.querySelector('[data-card-foot] button, [data-card-foot] [role="button"]').getBoundingClientRect();
+        return { top: b.top, bottom: b.bottom, height: innerHeight, scroll: body.scrollHeight - body.clientHeight, at: body.scrollTop };
+      }, two.id));
+      const first = await read('as it opens');
+      assert.ok(first.scroll > 0, `the card is taller than its room: its lines scroll (${JSON.stringify(first)})`);
+      assert.ok(first.top >= 0 && first.bottom <= first.height, `as it opens: Calibrate it whole in the window (${JSON.stringify(first)})`);
+      await within(page, 'the card scrolled to its end', page.evaluate((id) => {
+        const body = document.querySelector(`[data-card="${id}"] [data-card-body]`);
+        body.scrollTop = body.scrollHeight;
+      }, two.id));
+      const last = await read('scrolled');
+      assert.ok(last.at > 0 && last.top >= 0 && last.bottom <= last.height, `scrolled: Calibrate it whole in the window (${JSON.stringify(last)})`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
+  // FX5a, section 2: the phone's views at 390 x 844. In each of the six as it opens, the list's heading and its first row
+  // end above the tab bar (WR13). On Wiring, a strip found by part of its name and a strip tapped on the house each open
+  // its controller's row and its own, in view, with its card naming that controller (WR12). On Wiring and Frames, no
+  // part of a row's words breaks in its middle while the row has room for it (WR15). How much of the card's width the
+  // drawn house takes is reported, not held: framing it is the shared stage's (WR14).
+  test('FX5a, section 2: the phone views put the list on the first screen, find a strip by name or on the house, and keep each phrase whole', { skip }, async (t) => {
+    const phone = await open(PHONE, 'workshop/views/wiring');
+    try {
+      const { page, errors } = phone;
+      const site = await within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+      for (const v of ['wiring', 'travel', 'stretch', 'measured', 'places', 'power']) {
+        await goto(page, `${gs.url}/v2/workshop/views/${v}`);
+        const list = page.locator('main ul[aria-label$=": the list"]');
+        await within(page, `${v}: the list's first row`, list.locator(':scope > li').first().waitFor());
+        await within(page, `${v}: the house drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+        const at = await within(page, `${v}: where the list starts`, page.evaluate(() => {
+          const tab = document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top ?? innerHeight;
+          const ul = document.querySelector('main ul[aria-label$=": the list"]');
+          const heading = ul?.previousElementSibling?.closest('h2') ?? [...document.querySelectorAll('main h2')].at(-1);
+          return { tab, heading: heading?.getBoundingClientRect().bottom ?? Infinity, first: ul?.querySelector(':scope > li')?.getBoundingClientRect().bottom ?? Infinity };
+        }));
+        assert.ok(at.heading <= at.tab && at.first <= at.tab, `${v}: the list's heading and first row end above the tab bar (${JSON.stringify(at)})`);
+        // The drawn house's share of the card's width, from the picture's own pixels: reported only.
+        const share = await within(page, `${v}: the house's width`, page.locator('main canvas').first().screenshot().then((png) => page.evaluate(async (b64) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${b64}`;
+          await img.decode();
+          const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+          c.drawImage(img, 0, 0);
+          const d = c.getImageData(0, 0, img.width, img.height).data;
+          let lo = img.width, hi = -1;
+          for (let x = 0; x < img.width; x++) for (let y = 0; y < img.height; y++) {
+            const i = (y * img.width + x) * 4;
+            if (d[i] + d[i + 1] + d[i + 2] > 120) { lo = Math.min(lo, x); hi = Math.max(hi, x); break; }
+          }
+          return hi < 0 ? 0 : (hi - lo + 1) / img.width;
+        }, png.toString('base64'))));
+        t.diagnostic(`${v}: the drawn house is ${Math.round(share * 100)}% of the card's width`);
+      }
+      // WR12, by name: part of a working strip's name, chosen from the field's matches.
+      await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+      const wanted = site.strips.findIndex((x) => x.condition === 'working' && site.controllers[x.controller] && !site.controllers[x.controller].unassigned);
+      const s = site.strips[wanted];
+      const ctl = site.controllers[s.controller];
+      const opened = async (how) => {
+        await within(page, `${how}: its controller's row open`, page.locator(`li[data-controller="${ctl.id}"] > button[aria-expanded="true"]`).waitFor());
+        const row = page.locator(`li[data-strip="${s.id}"]`);
+        await within(page, `${how}: its own row open`, row.locator(':scope > button[aria-expanded="true"]').waitFor());
+        await within(page, `${how}: its card names its controller`, row.getByText(new RegExp(`^${ctl.name}, output`)).first().waitFor());
+        const box = await within(page, `${how}: its row measured`, row.locator(':scope > button').boundingBox());
+        assert.ok(box && box.y >= 0 && box.y + box.height <= 844, `${how}: its row in view (${JSON.stringify(box)})`);
+      };
+      const field = page.getByRole('textbox', { name: 'Find a strip' });
+      await within(page, 'the field', field.fill(s.name.split(' ').slice(0, 2).join(' ').toLowerCase()));
+      await within(page, 'its match chosen', page.locator(`[data-found="${s.id}"]`).click());
+      await opened('found by name');
+      // WR12, on the house: a tap on a strip of the picture opens its row the same way.
+      await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+      await within(page, 'the house drawn again', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      const spot = await within(page, 'a strip on the picture', page.evaluate(() => {
+        const c = document.querySelector('main canvas').getBoundingClientRect();
+        const h = window.glowstack.house();
+        for (let y = 8; y < c.height; y += 4) for (let x = 8; x < c.width; x += 4) {
+          const p = h.pick(x, y);
+          if (p && p.strip !== null) return { x: c.left + x, y: c.top + y, strip: p.strip };
+        }
+        return null;
+      }));
+      assert.ok(spot, 'a strip to tap on the picture');
+      await within(page, 'the strip tapped', page.touchscreen.tap(spot.x, spot.y));
+      const tapped = site.strips[spot.strip];
+      await within(page, "the tapped strip's row open", page.locator(`li[data-strip="${tapped.id}"] > button[aria-expanded="true"]`).waitFor());
+      await within(page, "the tapped strip's card names its controller", page.locator(`li[data-strip="${tapped.id}"]`).getByText(new RegExp(`^${site.controllers[tapped.controller].name}, output`)).first().waitFor());
+      // WR15: on Wiring and on Frames, no part of a row's words is taller than one line while its row has room for it.
+      for (const [path, what] of [['workshop/views/wiring', 'Wiring'], ['workshop/health/frames', 'Frames']]) {
+        await goto(page, `${gs.url}/v2/${path}`);
+        await within(page, `${what}: its rows`, page.locator('main [data-phrase]').first().waitFor());
+        const broken = await within(page, `${what}: its phrases measured`, page.locator('main [data-phrase]').evaluateAll((els) => els.filter((e) => {
+          const line = parseFloat(getComputedStyle(e).lineHeight);
+          const room = e.parentElement.getBoundingClientRect().width;
+          return e.getBoundingClientRect().height > line * 1.5 && e.scrollWidth < room - 1;
+        }).map((e) => e.textContent)));
+        assert.deepEqual(broken, [], `${what}: no phrase breaks in its middle`);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+  });
+
+  // FX5a, section 3, the Workshop's shell at a desk. WR4: the side list ends at one x on every page, at 1440 and 1024 px,
+  // and each page's heading starts at one x. WR16: on Views, a strip chosen from a row below the fold and the page
+  // scrolled to its foot, the side list's first row and the card's heading are inside the window and below the top bar.
+  // WR28: Health's four pages each have the way among them, the current one marked. It holds the pages as they open and
+  // one scrolled page; it does not hold a page whose own panel is taller than the window at 1024 (Schedule's, FX5c's).
+  test('FX5a, section 3: one side column on every Workshop page, held while the page scrolls; Health\'s four pages one set', { skip }, async () => {
+    for (const width of [1440, 1024]) {
+      const desk = await open({ viewport: { width, height: 900 } }, 'workshop');
+      try {
+        const { page, errors } = desk;
+        const side = page.locator('nav[aria-label="The Workshop’s pages"]');
+        const edges = new Set();
+        const heads = new Set();
+        for (const p of ['workshop', 'workshop/calibrate', 'workshop/views/wiring', 'workshop/places', 'workshop/travel', 'workshop/schedule', 'workshop/health/frames']) {
+          await goto(page, `${gs.url}/v2/${p}`);
+          await within(page, `${width}, ${p}: the page's heading`, page.locator('main h1').first().waitFor());
+          const at = await within(page, `${width}, ${p}: measured`, page.evaluate(() => ({
+            side: Math.round(document.querySelector('nav[aria-label="The Workshop’s pages"]').getBoundingClientRect().right),
+            head: Math.round(document.querySelector('main h1').getBoundingClientRect().left),
+          })));
+          edges.add(at.side);
+          heads.add(at.head);
+        }
+        assert.equal(edges.size, 1, `${width}: the side list's right edge is one x on every page: ${[...edges]}`);
+        assert.equal(heads.size, 1, `${width}: every page's heading starts at one x: ${[...heads]}`);
+        if (width === 1440) {
+          // WR28: the way among Health's four pages on all four, the current one marked.
+          for (const [p, current] of [['workshop', 'Health'], ['workshop/health/frames', 'Frames'], ['workshop/health/power', 'Power'], ['workshop/health/strips', 'Strips']]) {
+            await goto(page, `${gs.url}/v2/${p}`);
+            const nav = page.locator('nav[aria-label="Health’s pages"]');
+            await within(page, `${p}: Health's pages`, nav.waitFor());
+            assert.deepEqual(await within(page, `${p}: its links`, nav.locator('a').allInnerTexts()), ['Health', 'Frames', 'Power', 'Strips']);
+            assert.equal(await within(page, `${p}: the current one`, nav.locator('a[aria-current="page"]').innerText()), current);
+          }
+        }
+        // WR16: Views, a strip chosen from a row below the fold, the page scrolled to its foot.
+        await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+        const last = page.locator('[data-feed-strip] [data-point-strip]').last();
+        await within(page, `${width}: Wiring's last strip row`, last.waitFor());
+        await within(page, `${width}: brought into view`, last.scrollIntoViewIfNeeded());
+        await within(page, `${width}: chosen`, last.click());
+        const card = page.locator('[data-card] h2');
+        await within(page, `${width}: its card`, card.waitFor());
+        await within(page, `${width}: the page scrolled to its foot`, page.evaluate(() => document.querySelector('main').scrollTo(0, document.querySelector('main').scrollHeight)));
+        const held = await within(page, `${width}: where they are`, page.evaluate(() => {
+          const bar = document.querySelector('header').getBoundingClientRect().bottom;
+          const first = document.querySelector('nav[aria-label="The Workshop’s pages"] li').getBoundingClientRect();
+          const head = document.querySelector('[data-card] h2').getBoundingClientRect();
+          return { bar, first: [first.top, first.bottom], head: [head.top, head.bottom], height: innerHeight, scrolled: document.querySelector('main').scrollTop };
+        }));
+        assert.ok(held.scrolled > 0, `${width}: the page scrolled (${held.scrolled})`);
+        for (const [what, [top, bottom]] of [['the side list\'s first row', held.first], ['the card\'s heading', held.head]]) {
+          assert.ok(top >= held.bar && bottom <= held.height, `${width}: ${what} below the top bar and in the window (${JSON.stringify(held)})`);
+        }
+        assert.deepEqual(errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
     }
   });
 

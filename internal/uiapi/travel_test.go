@@ -891,3 +891,64 @@ func TestARooflinesPathIsSolvedAndDrawnOnOneLayout(t *testing.T) {
 		t.Errorf("a definition of %d bytes: %d, want 413", len(long), code)
 	}
 }
+
+// FX5a reviews 2 and 3: a screen's mine topic says, read-only, the saved
+// path its Undo would bring back (UndoOf), only when that Undo would bring
+// back one deleted path, with the exact name it had; otherwise null. Only
+// on the screen that deleted it; an Undo of it, or a later step, ends it.
+// Never a name made from the path's id.
+func TestTheUndoOfferSaysWhichPathItDeleted(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{manual: true})
+	sc, other := r.screen("Desk"), r.screen("Hall phone")
+	u := r.uiOf()
+	of := func(sc *screen) *UndoOf { return u.mine(sc.sess()).UndoOf }
+	del := func(id, req string) {
+		t.Helper()
+		sc.do("travel.delete", req, map[string]any{"travel": id, "version": r.site().travel(t, id).Version}).must(t)
+	}
+	made := sc.do("travel.save", "m", map[string]any{"name": "LED arc", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t).IDs[0]
+	if o := of(sc); o != nil {
+		t.Fatalf("after making it: %+v, want null (Undo would not bring back a deleted path)", o)
+	}
+	del(made, "d")
+	if o := of(sc); o == nil || *o != (UndoOf{Kind: "travel", ID: made, Name: "LED arc"}) {
+		t.Fatalf("after deleting it: %+v, want LED arc, its name exactly", o)
+	}
+	if o := of(other); o != nil {
+		t.Errorf("another screen's offer: %+v, want null", o)
+	}
+	sc.do("undo", "u", map[string]any{"step": *u.mine(sc.sess()).UndoStep}).must(t)
+	if o := of(sc); o != nil {
+		t.Errorf("after its Undo: %+v, want null", o)
+	}
+	// A renamed path's own name, exactly; then a change of it: null.
+	sc.do("travel.rename", "n", map[string]any{"travel": made, "name": "Slow LED arc"}).must(t)
+	if o := of(sc); o != nil {
+		t.Errorf("after a rename: %+v, want null", o)
+	}
+	del(made, "d2")
+	if o := of(sc); o == nil || o.Name != "Slow LED arc" {
+		t.Errorf("a renamed path deleted: %+v, want Slow LED arc", o)
+	}
+	// A reused id: a new path saved under the name the deleted one had, deleted in turn, says its own name.
+	again := sc.do("travel.save", "m2", map[string]any{"name": "Slow LED arc", "def": map[string]any{"kind": "radial", "center": "gate-w"}}).must(t).IDs[0]
+	del(again, "d3")
+	if o := of(sc); o == nil || o.ID != again || o.Name != "Slow LED arc" {
+		t.Errorf("a path saved again under that name, deleted: %+v, want %s, Slow LED arc", o, again)
+	}
+	// A later step of this screen's, about something else: null.
+	sc.do("travel.save", "m3", map[string]any{"name": "Fan", "def": map[string]any{"kind": "radial", "center": "gate-w"}}).must(t)
+	if o := of(sc); o != nil {
+		t.Errorf("after a later step: %+v, want null", o)
+	}
+	// A step that touches more than one saved path: null, whatever it did to each.
+	gone, kept := travelDef{Gone: true}, travelDef{Fields: map[string]any{"kind": "radial"}}
+	two := &undoStep{items: []undoItem{
+		{value: &valueItem{key: "travel/a", before: kept, after: gone, text: bringBackTravel + "A"}},
+		{value: &valueItem{key: "travel/b", before: kept, after: gone, text: bringBackTravel + "B"}},
+	}}
+	if o := undoOf(two); o != nil {
+		t.Errorf("a step deleting two paths: %+v, want null", o)
+	}
+}
