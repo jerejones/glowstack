@@ -21,7 +21,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { rowOf, spanOf } from '../src/show/timeline.ts';
 import { movesOnOf } from '../src/show/around.ts';
-import { livePage, paused, ROOT, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave, until, within } from './harness.mjs';
+import { livePage, paused, routed, ROOT, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave, until, within } from './harness.mjs';
 import { chooseShell, DESKTOP_MIN } from '../src/app/shell.ts';
 import { ROUTES } from '../src/app/routes.ts';
 
@@ -3607,7 +3607,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Its light path, with the server's own answer but for the controllers step, marked not checked as it is
       // before any controller is heard from (FX1, D4; practice mode never is): that step draws its own mark and
       // words, never the tick. The rule is the Go test's (TestAFactAboutTheHouseComesBeforeAChoice). One page load.
-      await page.route('**/api/ui/v1/why?*', async (r) => {
+      // Routed (harness.mjs): a refetch of why still in this handler when it is removed is finished first, never
+      // answered after its removal (T-unroute).
+      const notChecked = await routed(page, '**/api/ui/v1/why?*', async (r) => {
         const w = await (await r.fetch()).json();
         w.steps[3] = { ...w.steps[3], status: 'not_checked', text: 'Shed high: not checked yet.' };
         await r.fulfill({ json: w });
@@ -3616,7 +3618,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const ctl = page.locator('[data-step="controllers"]');
       await ctl.waitFor();
       const marks = await ctl.evaluate((e) => ({ tick: e.innerText.includes('Fine'), mark: e.querySelector('[data-mark="not-checked"]')?.textContent ?? null }));
-      await page.unroute('**/api/ui/v1/why?*');
+      await notChecked.stop();
       assert.deepEqual(marks, { tick: false, mark: 'Not checked yet' }, 'a step not checked has its own mark, never a tick');
       await api('DELETE', `/api/v1/layers/${crawl}`);
 
