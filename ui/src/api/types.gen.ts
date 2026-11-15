@@ -1419,13 +1419,18 @@ export interface Done {
   by: string;
   at: string;
   saved: boolean;
+  strip?: string;
+  lit?: boolean;
 }
 
 export interface Stopped {
   at: string;
   by: string;
   saved: number;
+  made: number;
+  undone: number;
   lease?: boolean;
+  walk?: boolean;
 }
 
 export interface ScreenOn {

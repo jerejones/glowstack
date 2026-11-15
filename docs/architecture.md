@@ -2298,6 +2298,58 @@ Numbered by slice, so slices built side by side never collide.
   opening its place's light path; the desk routes `look-time`,
   `try-more`, `try-setting` and `why-place` opening the studio in the
   state that covers them (`studio/subRoute.ts`). None adds a command.
+- **FX2.5. The chosen row holds still, and the settings get their room**
+  (FX2b; FX2b-room, the council's arrangement). With its settings panel
+  open the chosen row has no line of tools: its brightness is the panel's
+  Brightness (the row's strip and its twin code are gone), its Take off the
+  panel's (`Take off {look}`, sending `look.take_off` alone), and its menu
+  button (`Stack.tsx ChosenMenu`) sits at the end of its last line, which
+  keeps the button's room. Choosing a row gives it one values line
+  (`studio/rowWords.ts`: the house's value, and beside it the room of the
+  value waiting, a box as wide as "100% waiting", held unseen until one
+  waits), so nothing a first change brings takes height: no heading is held
+  or brought over an edited row (the try-on's headings, title and line come
+  with a new look), the cool note is the panel's foot's, and the stack
+  (`onNeed`) counts what it draws and a few pixels under the last row;
+  with a row chosen the chosen row's need stands for the stack's least
+  (`--stack-least` 0). The key's marks a first change can bring are held
+  unseen (`data-key-reserved`); under 1280 px the key stays beside the
+  title and wraps in its own column. The settings' foot before a first
+  change holds the buttons' height, and its list, given all its room to
+  the control just used, is not drawn. The panel's lead: the why line,
+  the full line where it and the way to Travels beside it fit two lines,
+  else its count (`app/tryon.ts conditionShort`) with the full line as its
+  tip and "Why?"; the sentence at the panel's body size, its tokens 28 px;
+  in Travels the tiles come before the travel's name, so a tile pressed
+  changes only words under it. A chosen row's bar is level with its last
+  line, beside its menu; a place waiting on the chosen row is said by its
+  bar, the panel's sentence and its spoken name, not by a line of its own
+  (no room can be held for a name of any length). The place names' keys
+  line comes with keyboard focus only (a click focusing a name under
+  1280 px took the title a line taller and moved the name under the
+  pointer).
+  While the row's handles or menu hold focus or a press, `bring()` does not
+  scroll, and a layout effect puts the row back if anything above it
+  moved. A row taller than the rows' window (the house at its floor) is
+  brought with its bottom at the window's bottom: its last line, menu and
+  bar whole. `bring()` works in whole pixels (review 1, M3), and the
+  menu's tip is a portal, fixed beside it, so hovering it changes no size
+  the stack reads. With the settings panel open the row draws no amber
+  line (choice (c)): the panel's lead has it. The handles' lock reason is
+  their tip and a description that takes no height. `stack.ts`'s `mostOf`
+  names a look only where it shows (showing "all" or "part"), lit on more
+  than half of the house's places that have lights and not dark at 0%,
+  with no tie.
+- **FX2.6. Darkness is said only of the lights known dark** (FX2b,
+  review 1, M6; FX1c's PT5 rule). `claim.Lights` counts the lights not
+  known that are on strips recorded as not working (`Unwired`) apart from
+  those that could light and are not measured (`Unmeasured`); `Why()` is
+  `StripNotWorking` only when every light not known is unwired.
+  `LookHere`, `Summary` and `House` say each group once with its own
+  reason ("It stays dark" only when all of them cannot light); `House`
+  takes the lights' reasons, not the path's aggregate. The desk's
+  `whyHeading` heads a look dark for strips only when no controller step
+  stops lights too.
 - **WP5.12. A mouse click is a click.** `arbiter.ts`: a mouse press
   starts a drag only once it has moved more than `SLACK` (4 px); a release
   before that is a tap. A band's drag carries its own middle by how far
@@ -5541,11 +5593,19 @@ button and sends nothing), `workshop/calibrate/strips`,
   real house" (or "Start at {strip}, corner {n} · …"), sends `cal.start`
   naming the point it shows and that it showed the session idle.
 - **WP17.2. How the light ends** (the orchestrator's correction of the
-  launch, after review 1; the design's "It stops by itself"). In three
-  ways only: the X, or Stop calibrating at a desk, at once; ten minutes
-  after the last touch on any screen of the session, by the server's clock
-  (in the last minute the screens say "Calibrate stops in N s" with Keep
-  going); and a server restart (the overlays are not persisted). A closed
+  launch, after review 1; the design's "It stops by itself" and "How the
+  walk ends"; the walk's end added in FX5b). Three recorded endings: the
+  X, or Stop calibrating at a desk (and the old API's End), at once; ten
+  minutes after the last touch on any screen of the session, by the
+  server's clock (in the last minute the screens say "Calibrate stops in N
+  s" with Keep going); and the walk's end, when a step on the walk leaves
+  nothing on it to light. All three go through one path
+  (`Manager.lightEnds`): a `stopped` is recorded, the light's generation
+  (`litGen`) moves, and the change is listed as touching `cal:light` (the
+  walk's end with `cal:session`, by the screen whose step ended it). A
+  server restart ends the light too, but as a new start: the overlays are
+  not persisted, and the new process has no `stopped`, so its start screen
+  is a first arrival's. A closed
   tab, a reload or a lost link ends nothing: the session goes on, and the
   next screen to arrive finds it lighting and says so in its warm line.
   Ending the light never waits on a disk or on another call (WP17.9).
@@ -5599,6 +5659,24 @@ button and sends nothing), `workshop/calibrate/strips`,
   keeps a saved measurement but ends as the stop left the session: on
   success it is idle (no ruler, no flash), on a refusal it goes back to the
   stopped session, never to the lit one it began on.
+- **WP17.11. How a lighting ended, and what it kept** (FX5b). While idle,
+  the calibration topic's `stopped` says how the light last ended: `at`,
+  `by`, `lease` (the ten minutes) or `walk` (the walk's end), and three
+  counts. `saved` is the measurements that lighting made that the session
+  still holds, worked out from its steps whenever it is read: a step undone
+  (before or after the stop) is not in it; a skip or an answer that records
+  nothing is not either; a measurement confirmed as it was (a corner, a gap
+  or a pass confirmed unchanged) is, being held. `made` is the steps that
+  saved something, `undone` how many of them were undone. A step belongs
+  to the lighting its call was accepted in, whenever its write finishes
+  (each lighting has its own id). `done` gains `strip` (the step's strip)
+  and `lit` (made during the lighting on now): only such a step is drawn
+  live; any other is the quiet "Earlier, at …" row, naming its strip.
+- **WP17.12. When a corner's screen is too tall** (FX5b, WR2; the design's
+  room rule). The locator gives way first, to 104 px; then the second
+  sentence of where to stand; then "Back to the list" (the list is the
+  count's menu's first row). The line that says which light the mark is
+  on is never dropped. At large text the page scrolls as a whole.
 - **WP17.10. The session's revision** (review 1, M4). `State.Rev` goes up
   with every call that changes what a screen shows (but Keep going), with
   the light ending and with a reload. Every press that changes a

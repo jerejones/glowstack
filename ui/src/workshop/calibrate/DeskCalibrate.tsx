@@ -33,11 +33,44 @@ import { useSessionActs } from './acts.ts';
 import { useCal, useNow } from './useCal.ts';
 import { SideList } from '../WorkshopPage.tsx';
 import desk from './DeskCalibrate.module.css';
+import { aimedSince, stoppedHere } from './visit.ts';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
 
 /** The panel's foot while lighting: wall photo mode and "Stop calibrating" (the phone's X). */
+/**
+ * usePanelRoom keeps the sticky panel inside the room its page's scroller shows (FX5b review 1, S4), as the page opens
+ * and scrolled: it measures, in an effect, the scroller's height less where the panel's own cell starts in it (the page's
+ * header above it until the page is scrolled), and sets --panel-room on the panel, whose body then scrolls inside it
+ * while its foot (Stop calibrating) stays in view. With no scroller, the window. Nothing is written in a render.
+ */
+function usePanelRoom(): (el: HTMLElement | null) => void {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!el) return;
+    let scroller = el.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const cell = el.parentElement;
+    const fit = () => {
+      const height = scroller ? scroller.clientHeight : window.innerHeight;
+      // Where the panel's cell starts in the scroller's content (its place before any scrolling, sticky or not).
+      const top = cell ? cell.getBoundingClientRect().top - (scroller ? scroller.getBoundingClientRect().top - scroller.scrollTop : -window.scrollY) : 0;
+      el.style.setProperty('--panel-room', `${Math.max(240, height - Math.max(0, top))}px`);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    if (scroller) ro.observe(scroller);
+    if (cell) ro.observe(cell);
+    window.addEventListener('resize', fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', fit);
+    };
+  }, [el]);
+  return setEl;
+}
+
 function PanelFoot({ s }: { s: Session }) {
   const acts = useSessionActs();
   const stop = useOutcome();
@@ -61,23 +94,26 @@ function PanelFoot({ s }: { s: Session }) {
 
 /** The panel at the right: the start screen while idle; else the point, its answers, a gap, an end or wall photo mode. */
 function Panel({ s, practice, problem, query, now, onLight }: { s: Session; practice: boolean; problem: boolean; query: Readonly<Record<string, string>>; now: number; onLight: (light: number) => void }) {
+  const room = usePanelRoom(); // the panel within its scroller's room, Stop in view (S4)
   const site = useSite();
   const screen = screenOf(s);
   if (screen === 'idle' || screen === 'finished') {
     const aim = startAim(s, site, askedOf(query));
+    // A stop seen on this arrival, with nothing new aimed at, is told as now; else it carries its time (FX5b, WR3).
+    const idle = idleLine(s, { here: stoppedHere(), aimed: aimedSince(query) });
     return (
-      <aside className={desk.panel} aria-label="Calibrate" data-panel="idle">
+      <aside ref={room} className={desk.panel} aria-label="Calibrate" data-panel="idle">
         <div className={desk.panelBody}>
           <p className={cx(text.cap, desk.kicker)}>Not lit</p>
           <h2 className={cx(text.d2, desk.panelTitle)}>{aim.what ?? SAY.title}</h2>
-          <DoneLine s={s} now={now} shell="desktop" />
+          <DoneLine s={s} now={now} shell="desktop" where="start" />
           {problem && (
             <p className={cx(text.b, styles.says)} data-no-corner>
               There is no corner to answer for: Calibrate is not measuring one now.
             </p>
           )}
           <p className={cx(text.b, styles.stand)} data-idle-line>
-            <strong className={styles.standLead}>{idleLine(s).lead}</strong> <span>{idleLine(s).rest}</span>
+            <strong className={styles.standLead}>{idle.lead}</strong> <span>{idle.rest}</span>
           </p>
           {aim.note && aim.list && (
             <p className={cx(text.b, styles.says)} data-all-measured>
@@ -101,7 +137,7 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
   const h = header(s, site);
   const back = fromOf(s.origin);
   return (
-    <aside className={desk.panel} aria-label="Calibrate" data-panel={screen}>
+    <aside ref={room} className={desk.panel} aria-label="Calibrate" data-panel={screen}>
       <Subject kind="cal" id={pointKey(s.target, back)}>
         <div className={desk.panelBody}>
           <p className={cx(text.cap, desk.kicker)}>{screen === 'photo' ? 'Wall photo' : h.sub.includes('again') ? 'Measuring again' : 'Measuring'}</p>

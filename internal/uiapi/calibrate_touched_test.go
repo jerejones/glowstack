@@ -227,3 +227,68 @@ func TestTheChipsScreensArePublishedByIDAndExpire(t *testing.T) {
 		t.Fatalf("ten minutes after the press, the published chip still lists %+v", got.Screens)
 	}
 }
+
+// The walk's end is listed on the wire as the other endings are (FX5b,
+// WR8): the first publication that shows the session idle after a walk
+// ended by its skips lists a write of the light by the screen whose step
+// ended it, with its seq.
+func TestTheWalksEndIsListedWithItsValue(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{quiet: true, live: true})
+	h := r.uiOf().hub
+	phone := r.screen("Phone")
+	ps := phone.session.Screen
+	type pub struct {
+		cal     *calibrate.State
+		touched []Touch
+	}
+	var mu sync.Mutex
+	var pubs []pub
+	record := func(v uint64, topics map[string]json.RawMessage) {
+		p := pub{}
+		if raw, ok := topics[topicCalibration]; ok {
+			var c CalibrationTopic
+			if err := json.Unmarshal(raw, &c); err == nil {
+				p.cal = &c.Session
+			}
+		}
+		for _, w := range h.touched {
+			if w.V == v {
+				p.touched = append(p.touched, w)
+			}
+		}
+		mu.Lock()
+		pubs = append(pubs, p)
+		mu.Unlock()
+	}
+	h.published.Store(&record)
+	t.Cleanup(func() { h.published.Store(nil) })
+	h.mark(topicCalibration)
+	h.update()
+	phone.do("cal.start", "", map[string]any{}).must(t)
+	mu.Lock()
+	from := len(pubs)
+	mu.Unlock()
+	for i := 0; i < 200 && r.cal().State().Lighting; i++ {
+		phone.do("cal.skip", "", map[string]any{}).must(t)
+	}
+	if st := r.cal().State(); st.Lighting || st.Stopped == nil || !st.Stopped.Walk {
+		t.Fatalf("the walk did not end with a stopped of its own: lighting %v, %+v", st.Lighting, st.Stopped)
+	}
+	h.update()
+	mu.Lock()
+	since := slices.Clone(pubs[from:])
+	mu.Unlock()
+	for _, p := range since {
+		if p.cal == nil || p.cal.Lighting {
+			continue
+		}
+		if !slices.ContainsFunc(p.touched, func(w Touch) bool {
+			return slices.Contains(w.Things, calibrate.ThingLight) && w.By.Screen == ps && w.By.Kind == "screen" && w.Seq == phone.seq
+		}) {
+			t.Fatalf("the first message showing the walk's end lists %+v, no write of the light by the phone", p.touched)
+		}
+		return
+	}
+	t.Fatalf("no message showed the walk's end (%d published)", len(since))
+}

@@ -76,9 +76,9 @@ import { DimmersPopover } from './DimmersPopover.tsx';
 import { WhyPanel } from './WhyPanel.tsx';
 import { useClaim } from '../app/claim.ts';
 import { outlineOf } from '../app/WhyPath.tsx';
-import type { RowWork } from './Stack.tsx';
+import type { RowWork, StackNeed } from './Stack.tsx';
 import { WORDS } from './words.ts';
-import { sendsInView } from './sendsSeen.ts';
+import { afterFootRoom, sendsInView } from './sendsSeen.ts';
 import { SendsAsk } from './SendsAsk.tsx';
 import { afterTakeOff } from './tookOff.ts';
 import { LightCard } from './LightCard.tsx';
@@ -86,6 +86,7 @@ import { Sends } from './Sends.tsx';
 import styles from './Studio.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+import { vars } from '../styles/vars.ts';
 
 /** The routes that choose a look's row: its settings open in the panel. */
 // A look's own addresses choose its row, so they show its panel and never another look's (S6).
@@ -118,6 +119,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const [hot, setHot] = useState<number | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
+  const [stackNeed, setStackNeed] = useState<StackNeed | null>(null);
+  // The strip under the pointer on the picture: the place a click there chooses, its name, and where to say it (SB30).
+  const houseArea = useRef<HTMLDivElement>(null);
+  const [pointing, setPointing] = useState<{ place: string; name: string; x: number | null; y: number | null } | null>(null);
   const [lit, setLit] = useState<string | null>(null);
   // The strips the last frame of the house showed lit (S1's place line); none while a try-on is drawn instead.
   const [litIds, setLitIds] = useState<ReadonlySet<string> | null>(null);
@@ -248,7 +253,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const context = { waiting: waiting || edits.pending, canPutOn, pending: edits.pending, sub: st.sub !== null || st.adding, chosen: chosenID !== null, walking, place: forPlace !== null };
   // Put on by a key: everything waiting goes (decision 30), seen first, whole (M2): with no list of it wholly in view,
   // its question shows the list, and only its own Put on sends.
-  const sendOrAsk = (t: TryOn) => (sendsInView() ? putOn(t, false) : studio.setAskSends(true));
+  const sendOrAsk = (t: TryOn) => afterFootRoom(() => (sendsInView() ? putOn(t, false) : studio.setAskSends(true)));
   // The question closes when nothing waits any more (put on from elsewhere, discarded).
   useEffect(() => {
     if (st.askSends && !waiting) studio.setAskSends(false);
@@ -374,6 +379,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   }
   const barDark = reading?.act === 'put' && names ? darkFor(reading.place, dimmers, names.places) : [];
   useEffect(() => setBarError(null), [bar.text]);
+  // A tie's mark (SB16) lasts until the reading changes: what is typed, not a clock.
+  useEffect(() => setTieNudge(0), [bar.text]);
   // A Put on pressed from the bar: the bar closes on its own outcome, or stays open with why.
   // The opening a Put on was pressed in, or 0: its outcome finishes only that opening, and sends nothing (review 2, M1).
   const barPut = useRef(0);
@@ -505,6 +512,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
   };
   // Where the studio goes when nothing is chosen but the place: /looks?for= keeps it in the address.
   const home = (place: string | null) => (place ? pathTo('looks', {}, { for: place }) : '');
+  // The address names the chosen place whenever the studio is at its root with no row chosen (FX2b, SB38): after a
+  // look has gone on the place (the try-on's ending goes to the root, app/putting.ts), the place stays chosen, as the
+  // design's "where I am", and the address says so, so the screen and the address never disagree about where the next
+  // look will go. One Escape widens it, as ever.
+  useEffect(() => {
+    if (routeName === 'tonight' && forPlace && !chosenID) navigate(home(forPlace), { replace: true });
+  }, [routeName, forPlace, chosenID]);
   const choosePlace = (place: string | null) => {
     studio.setPlace(place);
     // With a row chosen the address is the row's; without, it follows the place.
@@ -727,7 +741,15 @@ export default function Studio({ match, title }: { match: Match; title: string }
   }
 
   return (
-    <div className={styles.studio} data-studio data-trying={waiting || undefined} data-side={sideOpen && !bar.open ? (adding ? 'both' : 'settings') : 'looks'} data-bar={bar.open || undefined}>
+    <div
+      className={styles.studio}
+      data-studio
+      data-trying={waiting || undefined}
+      data-side={sideOpen && !bar.open ? (adding ? 'both' : 'settings') : 'looks'}
+      data-bar={bar.open || undefined}
+      // What the stack needs (FX2b, SB5, SB2): the band above it has the rest, down to the house's floor.
+      style={vars(stackNeed ? { '--stack-content': `${stackNeed.content}px`, '--stack-row': `${stackNeed.row ?? 0}px`, ...(stackNeed.row !== null ? { '--stack-least': '0px' } : {}) } : {})}
+    >
       <div className={styles.upper}>
         <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>
         {bar.open && cmd ? (
@@ -759,7 +781,12 @@ export default function Studio({ match, title }: { match: Match; title: string }
             </div>
           )
         )}
-        <div className={styles.houseArea} data-try-frame={waiting || undefined} onDrop={onDrop} onDragOver={onDragOver}>
+        <div ref={houseArea} className={styles.houseArea} data-try-frame={waiting || undefined} data-pointing={pointing ? '' : undefined} onDrop={onDrop} onDragOver={onDragOver}>
+          {pointing && pointing.x !== null && pointing.y !== null && (
+            <span className={cx(text.m, styles.pointTag)} style={vars({ '--x': `${pointing.x}px`, '--y': `${pointing.y}px` })} role="status" data-point-tag>
+              {WORDS.clickChooses(pointing.name)}
+            </span>
+          )}
           {waiting && (
             <p className={cx(text.m, holding ? styles.nowLabel : styles.coolLabel)} data-house-label>
               <Icon name={holding ? 'home' : 'eye'} size={18} />
@@ -805,7 +832,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
                 </span>
               ) : null
             }
-            highlight={walkStrip?.place ?? highlight}
+            highlight={walkStrip?.place ?? highlight ?? pointing?.place ?? null}
             // While the keyboard walks the strips, the strip it is on is outlined as a chosen place is (S63).
             chosen={whyQuery ? (outline.length > 0 ? outline : null) : walkStrip ? walkStrip.place : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : forPlace}
             keysLabel={WORDS.houseKeysDesk}
@@ -820,7 +847,17 @@ export default function Studio({ match, title }: { match: Match; title: string }
             }}
             // With no picture, a row of the places listed in its stead chooses that place, as a click on it would (S1).
             place={{ press: (id) => choosePlace(id) }}
-            onHoverStrip={(s) => setHot(s === null || !model ? null : columnOfStrip(model.cols, s))}
+            onHoverStrip={(s) => {
+              setHot(s === null || !model ? null : columnOfStrip(model.cols, s));
+              // The place a click would choose (FX2b, SB30): outlined on the picture and named by the pointer.
+              const p = site && s !== null ? placeFor(site, s) : null;
+              const at = s !== null ? stage.current?.stripPoints().points.find((q) => q.strip === s) : undefined;
+              // The strip's middle, from the canvas's pixels to the house area's, where the name is said.
+              const area = houseArea.current?.getBoundingClientRect();
+              const canvas = houseArea.current?.querySelector('canvas')?.getBoundingClientRect();
+              const off = area && canvas ? { x: canvas.left - area.left, y: canvas.top - area.top } : null;
+              setPointing(p && lookup ? { place: p, name: lookup.name(p), x: at && off ? at.x + off.x : null, y: at && off ? at.y + off.y : null } : null);
+            }}
             onReady={(api) => {
               stage.current = api;
               setStageApi(api);
@@ -915,6 +952,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
           onWhy={stable.onWhy}
           work={work}
           dimmersButton={dimmersButton}
+          onNeed={setStackNeed}
         />
       )}
     </div>
