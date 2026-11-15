@@ -248,6 +248,10 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   const sceneKind = useRef<'model' | 'plan' | 'none' | null>(null);
   const [renderer, setRenderer] = useState<Renderer>({ kind: 'pending' });
   const [view, setView] = useState<View<Site>>({ kind: 'loading' });
+  // Try again (HS): each press is a newer load, asking afresh for what the last one waited on. asked is the attempt the
+  // last load was started for, written by the load's effect.
+  const [attempt, setAttempt] = useState(0);
+  const asked = useRef(0);
   const viewRef = useRef(view);
   // What is on screen: the view once React has shown it and the renderer
   // has been sized and asked to draw it. The diagnostics read this, so a
@@ -294,10 +298,6 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
     },
   );
   const [moved, setMoved] = useState(false);
-  // Try again (HS): each press is a newer load, asking afresh for what the last one waited on. asked is the attempt the
-  // last load was started for, written by the load's effect.
-  const [attempt, setAttempt] = useState(0);
-  const asked = useRef(0);
   // The overlay is drawn again when the camera moves (a count, so React redraws it).
   const [cameraTick, setCameraTick] = useState(0);
   const [key, setKey] = useState<readonly KeyEntry[]>([]);
