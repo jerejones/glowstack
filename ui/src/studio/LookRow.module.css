@@ -81,3 +81,8 @@
   display: flex;
   padding: var(--space-2) 0;
 }
+
+/* A line's place held empty (the chosen row's waiting value, before one waits: FX2b review 1, M2). */
+.held {
+  visibility: hidden;
+}

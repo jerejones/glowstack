@@ -263,11 +263,16 @@ test('FX2b, SB28: a covered cell and a dimmed one are told by their form: covere
   for (const [mark, pct, want] of rows) assert.deepEqual(cellForm(mark, pct), want, `${mark} at ${pct}%`);
 });
 
-test('FX2b, SB23: the look that shows on most of the house, by the result row; the newer on a tie; none when nothing shows', () => {
-  const rows = [{ key: 'b', name: 'Newer' }, { key: 'a', name: 'Older' }];
-  assert.equal(mostOf(rows, [{ row: 'a' }, { row: 'a' }, { row: 'b' }]), 'Older');
-  assert.equal(mostOf(rows, [{ row: 'a' }, { row: 'b' }, { row: null }]), 'Newer', 'a tie: the newer');
-  assert.equal(mostOf(rows, [{ row: null }]), null);
+test('FX2b, SB23 (review 1, M5): a look said to show on most of the house only where it is known to show there', () => {
+  const rows = [{ key: 'b', name: 'Newer', showing: 'all' }, { key: 'a', name: 'Older', showing: 'part' }];
+  const lit = (row: string, dark = false) => ({ row, mark: 'lit' as const, dark });
+  assert.equal(mostOf(rows, [lit('a'), lit('a'), lit('b')]), 'Older', 'more than half, lit, known to show');
+  assert.equal(mostOf(rows, [lit('a'), lit('b'), { row: null, mark: 'empty' as const }]), null, 'a tie: none');
+  assert.equal(mostOf(rows, [lit('a'), lit('a'), lit('b'), lit('b'), { row: 'a', mark: 'hatched' as const }]), null, 'the largest under half: none');
+  assert.equal(mostOf(rows, [{ row: 'a', mark: 'hatched' as const }, { row: 'a', mark: 'hatched' as const }, lit('b')]), null, 'not wired yet does not show');
+  assert.equal(mostOf(rows, [lit('a', true), lit('a', true), lit('b')]), null, 'a dimmer at 0%: dark, not shown');
+  assert.equal(mostOf([{ key: 'a', name: 'Older', showing: 'unknown' }], [lit('a'), lit('a')]), null, 'not known: nothing claimed');
+  assert.equal(mostOf(rows, []), null, 'nothing on');
 });
 
 // FX2b, SB10: a name that would fit at the header's height is read whole: a one-word name is broken with a hyphen into

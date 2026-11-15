@@ -21,6 +21,8 @@
 // the panel's sentence holds still.
 
 import { Twin } from './Twin.tsx';
+import { abandonEverywhere } from '../kit/press.ts';
+import { act } from '../api/client.ts';
 import { vars } from '../styles/vars.ts';
 import { ownColors } from './stack.ts';
 import { Ribbon } from '../kit/Ribbon.tsx';
@@ -304,6 +306,20 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
     t.querySelector<HTMLElement>('button:not(:disabled), [role="radio"]')?.focus({ preventScroll: true });
   };
   useEffect(() => studio.onTravels(toTravels));
+  // The panel's Take off (M1): the look named at the press's down (its offer), the house's answer said here.
+  const [offBusy, setOffBusy] = useState(false);
+  const [offError, setOffError] = useState<string | null>(null);
+  const takeOff = (look: string) => {
+    setOffBusy(true);
+    setOffError(null);
+    // A press that removes a member of the stack ends every press at its source first (decision 31).
+    abandonEverywhere();
+    void act('look.take_off', { look }).outcome.then((out) => {
+      setOffBusy(false);
+      if (out.kind === 'done') onClose();
+      else setOffError(out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : WORDS.barUnconfirmed);
+    });
+  };
   const was = useRef(sub);
   useLayoutEffect(() => {
     const before = was.current;
@@ -432,6 +448,24 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         </div>
       )}
       <div ref={scrollRef} className={styles.scroll} onScroll={measureMore} data-panel-scroll>
+        {/* What a decision needs, first in the panel's window (FX2b review 1, M4): the look's why (its row leaves it to
+            this panel, choice (c)) and the way to its Travels, above the sentence, in the opening view at every size,
+            the sentence's wrapped height under them. */}
+        {!body && (cannot || perMeter !== null) && (
+          <div className={styles.lead} data-panel-lead>
+              {/* The look's why, the one its row leaves to this panel while it is open (FX2b, choice (c)). */}
+              {cannot && <p className={cx(text.m, styles.line, styles.cannot)} data-panel-why>{cannot}</p>}
+              {/* Where it is aimed, a press away (FX2b, SB8): its Travels comes into view and takes the keyboard; the look's
+                  own settings stay first below the sentence (S20). */}
+              {perMeter !== null && (
+                <div className={styles.toTravels} data-travels-row>
+                  <Button tone="quiet" size="sm" icon="travel-sweep" trail="right" onPress={toTravels}>
+                    {WORDS.toTravels}
+                  </Button>
+                </div>
+              )}
+          </div>
+        )}
         {/* The lock's reason, under the sentence, for its place and time tokens (K2b, item 8: they say it elsewhere). */}
         <Reasoned reason={controlsWait} block lineId={lockLine}>
           {() => (
@@ -479,18 +513,6 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         )}
         {body ?? (
           <>
-            {/* Where it is aimed, a press away from the first view (FX2b, SB8): its Travels comes into view and takes
-                the keyboard; the look's own settings stay first below (S20). The first line under the sentence, before any line about it, so it
-                is in the first view however short the window is. */}
-            {perMeter !== null && (
-              <div className={styles.toTravels} data-travels-row>
-                <Button tone="quiet" size="sm" icon="travel-sweep" trail="right" onPress={toTravels}>
-                  {WORDS.toTravels}
-                </Button>
-              </div>
-            )}
-            {/* The look's why, the one its row leaves to this panel while it is open (FX2b, choice (c)). */}
-            {cannot && <p className={cx(text.m, styles.line, styles.cannot)} data-panel-why>{cannot}</p>}
             {/* Someone else changed it after this screen did: Keep theirs or Put mine back (D3c). */}
             {onHouse && (
               <div className={styles.amber}>
@@ -589,6 +611,17 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 onSet={set}
                 onOpen={(row) => studio.open({ kind: 'setting', key: row.key, band: null })}
               />
+              </div>
+            )}
+            {/* Take this look off the house (FX2b, SB2, SB26, SB20; review 1, M1): a gray action apart from Put on, named
+                for the look it was pressed on, which acts at once and says so; it sends the take-off alone, never what is
+                tried on. */}
+            {onHouse && (
+              <div className={cx(styles.group, styles.takeOff)} data-take-off>
+                <Button tone="gray" size="sm" changesLights busy={offBusy} error={offError} offer={onHouse.id} onPress={(pressed) => typeof pressed === 'string' && pressed && takeOff(pressed)}>
+                  {WORDS.takeOffLook(onHouse.name)}
+                </Button>
+                <p className={cx(text.m, styles.line, styles.takeOffSays)}>{WORDS.takeOffNow}</p>
               </div>
             )}
           </>

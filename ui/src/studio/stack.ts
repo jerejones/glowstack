@@ -618,17 +618,23 @@ export function onWords(on: readonly Pick<HouseLook, 'showing' | 'hidden_by'>[],
 }
 
 /**
- * mostOf is the look that shows on the most places of the house (FX2b, SB23): by the result row's columns, the row
- * shown in most of them; null when nothing shows. A tie goes to the newer look (higher in the stack).
+ * mostOf is the look that shows on more than half of the house's places, or null (FX2b, SB23; review 1, M5): of the
+ * result row's places with any light (not empty), those where the look drawn on top is lit there (not "not wired yet",
+ * not a ghost), its place's dimmers above 0 (`dark` false), and the look itself known to show (its showing "all" or
+ * "part", the server's word). A look counts only with strictly more than half of those places and no tie; nothing is
+ * claimed of a look whose showing is not known, or that shows nowhere.
  */
-export function mostOf(rows: readonly Pick<Row, 'key' | 'name'>[], result: readonly Pick<ResultCell, 'row'>[]): string | null {
+export function mostOf(
+  rows: readonly (Pick<Row, 'key' | 'name'> & { showing?: string | null })[],
+  result: readonly (Pick<ResultCell, 'row' | 'mark'> & { dark?: boolean })[],
+): string | null {
+  const places = result.filter((c) => c.mark !== 'empty').length;
+  if (places === 0) return null;
+  const shows = new Map(rows.map((r) => [r.key, r.showing === 'all' || r.showing === 'part']));
   const n = new Map<string, number>();
-  for (const c of result) if (c.row !== null) n.set(c.row, (n.get(c.row) ?? 0) + 1);
-  let best: string | null = null;
-  let most = 0;
-  for (const r of rows) {
-    const k = n.get(r.key) ?? 0;
-    if (k > most) [best, most] = [r.name, k];
-  }
-  return best;
+  for (const c of result) if (c.row !== null && c.mark === 'lit' && !c.dark && shows.get(c.row)) n.set(c.row, (n.get(c.row) ?? 0) + 1);
+  const sorted = [...n.entries()].sort((a, b) => b[1] - a[1]);
+  const [top, next] = sorted;
+  if (!top || top[1] * 2 <= places || (next && next[1] === top[1])) return null;
+  return rows.find((r) => r.key === top[0])?.name ?? null;
 }

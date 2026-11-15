@@ -78,6 +78,7 @@ export const COMPLETED_ACTIONS: Record<string, string> = {
   'studio/useBarTry.ts tryon.bar dropBarTry': "a close of the command bar (Escape, a click outside, the studio going): one completed none, sent at once; the bar's unsent steps are cancelled in the same task (decision 30)",
   'studio/LooksPanel.tsx looks.duplicate manageLook': "a press: a look's manage menu's Duplicate copies it in Looks, and changes no light (D3c)",
   'studio/LooksPanel.tsx looks.favorite manageLook': "a press: a look's manage menu's Favorite, and changes no light (D3c)",
+  'studio/Panel.tsx look.take_off takeOff': "a press: the panel's Take off {look}, naming the look its button was pressed on (FX2b review 1, M1)",
   'studio/Stack.tsx look.take_off pick': "a press: the chosen row's menu's Take off, Take off here or Take off on a zone, naming the look of the row's subject (D3a)",
   'studio/actions.ts look.take_off takeOff': "a press: Delete on a look's own chosen row, or its menu's Take off, Take off here or Take off on a zone (D3a)",
   'studio/actions.ts look.take_off runCommand': "the command bar's Enter on Take off, shown in full before it",

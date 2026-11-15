@@ -33,15 +33,19 @@
   white-space: nowrap;
 }
 
-.waitingCount {
-  color: var(--screen);
-  font-weight: var(--weight-semibold);
+.keyReserved {
+  visibility: hidden;
 }
 
 .explain {
   flex: 1 1 220px;
   margin: 0;
   min-width: 0;
+  /* One line, its whole words its tip: the stack's title keeps one height whatever it says, so a try-on beginning never
+     moves the rows under the hand (FX2b review 1, M2). */
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--t2);
 }
 
@@ -370,6 +374,12 @@
   scrollbar-width: thin;
 }
 
+/* A chosen row: the stack places the rows itself (whole, its heading with it, still under the hand: review 1, M2), and
+   the window's snap to a row's start would move them against it. */
+.body[data-holding] {
+  scroll-snap-type: none;
+}
+
 .rows {
   display: flex;
   flex-direction: column;
@@ -457,27 +467,25 @@
   min-width: 0;
 }
 
-/* The row's menu button and its tip (FX2b, SB26): the tip beside it, to its left over the strip, within the row's own
-   height, so it never lengthens what the rows' window scrolls (under the last row it did, and the row moved under the
-   pointer that showed it). */
+/* The row's menu button and its tip (FX2b, SB26). The tip is on the page's top layer, fixed, to the left of the button
+   (Stack.tsx: never inside the rows' window, whose measurements it changed; review 1, M3). */
 .tipped {
-  position: relative;
   display: inline-flex;
 }
 
 .menuTip {
-  position: absolute;
-  top: 50%;
-  right: calc(100% + var(--space-6));
-  transform: translateY(-50%);
-  z-index: 5;
+  position: fixed;
+  left: var(--tx);
+  top: var(--ty);
+  z-index: 40;
+  transform: translate(calc(-100% - var(--space-6)), -50%);
   padding: var(--space-2) var(--space-8);
   border-radius: var(--radius-8);
   background: var(--s3);
   border: 1px solid var(--line2); /* not text: the tip's edge */
   color: var(--t1);
   width: max-content;
-  max-width: 180px; /* inside the names' column: a long name wraps, two lines at most in the button's height */
+  max-width: 220px;
   pointer-events: none;
 }
 

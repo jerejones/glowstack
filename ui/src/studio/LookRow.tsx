@@ -80,7 +80,8 @@ export function LookRow({ name, words, until = null, sheer = false, chosen = fal
             </span>
           )}
           {words.lines.map((l, li) => (
-            <span key={li} className={cx(text.m, styles.place)} data-row-words-line={li}>
+            <span key={li} className={cx(text.m, styles.place, l.held && styles.held)} data-row-words-line={li} {...(l.held ? { 'aria-hidden': 'true' as const } : {})}>
+              {l.held && '\u00A0'}
               {l.parts.map((p, pi) => (
                 <span key={pi} className={cx(p.tone === 'cool' && styles.cool)} {...(p.tone === 'cool' ? { 'data-waiting': '' } : {})}>
                   {p.text}

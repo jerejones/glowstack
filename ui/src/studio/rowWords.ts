@@ -19,6 +19,11 @@ export interface RowValues {
   waiting: { percent: number; place: string } | null;
   /** Seen through: said last in its spoken name. */
   sheer?: boolean;
+  /**
+   * The chosen row (its controls under the hand): its brightness is always its own line ("100% on the house"), so a
+   * value waiting adds no line above its strip, which stays where the hand is (FX2b review 1, M2).
+   */
+  chosen?: boolean;
 }
 
 export type Tone = 'plain' | 'cool';
@@ -27,7 +32,7 @@ export interface RowWords {
   /** The percent at the right of the first line: the house's, or none where it is said in full below. */
   percent: string | null;
   /** The lines under the name, in order: each a run of parts in its tone. */
-  lines: { parts: { text: string; tone: Tone }[] }[];
+  lines: { parts: { text: string; tone: Tone }[]; /** A line's place held empty (the chosen row's waiting value, before one waits). */ held?: true }[];
   /** Whether the row is marked as a try-on (an edit waits). */
   trying: boolean;
   /** The row's spoken name. */
@@ -46,7 +51,12 @@ export function rowWords(name: string, v: RowValues): RowWords {
   const pctChanged = w !== null && w.percent !== v.percent;
   const placeChanged = w !== null && w.place !== v.place;
   const lines: RowWords['lines'] = [];
-  if (pctChanged) {
+  if (v.chosen) {
+    // The chosen row: the value on the house on its own line, and under it the value waiting, or that line's place
+    // held empty, so a first change adds no line and wraps none above the strip at any text size (review 1, M2).
+    lines.push({ parts: [{ text: ROW_WORDS.onHouse(`${v.percent}%`), tone: 'plain' }] });
+    lines.push(pctChanged ? { parts: [{ text: ROW_WORDS.waiting(`${w.percent}%`), tone: 'cool' }] } : { parts: [], held: true });
+  } else if (pctChanged) {
     lines.push({ parts: [{ text: ROW_WORDS.onHouse(`${v.percent}%`), tone: 'plain' }, { text: ' · ', tone: 'plain' }, { text: ROW_WORDS.waiting(`${w.percent}%`), tone: 'cool' }] });
   }
   lines.push({ parts: [{ text: v.place, tone: 'plain' }] });
@@ -54,7 +64,7 @@ export function rowWords(name: string, v: RowValues): RowWords {
   const spokenPct = pctChanged ? `${ROW_WORDS.onHouse(`${v.percent}%`)}, ${ROW_WORDS.waiting(`${w.percent}%`)}` : `${v.percent}%`;
   const spokenPlace = placeChanged ? `on ${v.place}, ${ROW_WORDS.placeWaiting(w.place)}` : `on ${v.place}`;
   return {
-    percent: pctChanged ? null : `${v.percent}%`,
+    percent: pctChanged || v.chosen ? null : `${v.percent}%`,
     lines,
     trying: w !== null,
     label: `${name}, ${spokenPct}, ${spokenPlace}${v.sheer ? ', see-through' : ''}`,

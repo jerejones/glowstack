@@ -30,7 +30,7 @@ export const WORDS = {
   onTheHouseCount: (n: number) => `On the house · ${n} ${n === 1 ? 'look' : 'looks'}`,
   /** The stack's title and its line (FX2b, SB23): what is on, how many, and which shows on most of the house. */
   onTheHouse: 'On the house',
-  onHouseLine: (n: number, most: string | null) => `${n} ${n === 1 ? 'look' : 'looks'} on${most ? ` · ${most} shows on most of the house` : ''}. Newest on top; each column is one place.`,
+  onHouseLine: (n: number, most: string | null) => `${n} ${n === 1 ? 'look' : 'looks'} on${most ? ` · ${most} shows on more than half of the house's places` : ''}. Newest on top; each column is one place.`,
   namesKeys: '← → along the places · Enter chooses one · ↓ to the looks’ rows, then ↑ ↓ between them',
   stackLine: 'Newest on top. Each column is one place. A place shows the top look that covers it.',
   /** The stack's title while something waits (FX2b, SB4): how many changes wait on this screen only. */
@@ -56,6 +56,9 @@ export const WORDS = {
   waitingWord: 'Waiting',
   /** The row under Brightness that brings the panel's Travels into view (SB8). */
   toTravels: 'Travels: aim it on the house',
+  /** The panel's Take off (FX2b review 1, M1): named for the look, and that it acts at once. */
+  takeOffLook: (name: string) => `Take off ${name}`,
+  takeOffNow: 'The house changes now: it is not tried on first.',
   /** On a tie in the bar (SB16): what Tab takes. */
   tabTakes: (name: string) => (name ? `takes ${name}` : 'takes the highlighted one'),
   /** By the pointer over a strip of the picture (SB30): what a click there chooses. */
