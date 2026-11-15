@@ -1285,6 +1285,31 @@ type House struct {
 	// leaving out the show's own look. Worked out with the looks' places,
 	// as each look's HiddenBy is; read-only.
 	UnderPutOn []LookName `json:"under_put_on"`
+	// Zones are each zone's own claim (FX1c, review 1, M1), in the site
+	// document's order: of the looks on the house, how many are on its
+	// lights, how many light some of them, and how many are known to light
+	// none of them only because what its lights show is not known. Counted
+	// as the light path counts (claim.Measured over the look's lights in
+	// the zone: lit in the frames sent, after every dimmer; dark; on strips
+	// that cannot light; not measured), never from where a look is. Read
+	// only.
+	Zones []HouseZone `json:"zones"`
+}
+
+// HouseZone is one zone's claim: the looks on it and what the record has
+// them do to its lights.
+type HouseZone struct {
+	// Zone is the zone's id in the site document.
+	Zone string `json:"zone"`
+	// On is how many looks have any light in the zone.
+	On int `json:"on"`
+	// Showing is how many of them lit some light of the zone in the newest
+	// samples.
+	Showing int `json:"showing"`
+	// NotKnown is how many lit none of its lights while some of those
+	// lights could light and are not measured (a controller not
+	// answering), or the look is not measured yet.
+	NotKnown int `json:"not_known"`
 }
 
 // HousePlace is what shows on one place: by coverage from place sets, as
@@ -2575,7 +2600,8 @@ type WhyStep struct {
 	// brightness or strength is 0), no_look (a strip with nothing on it),
 	// house_dimmer, zone_dimmer, power, not_answering, not_sent,
 	// not_wired, repair, replace, dark (the house step, when a step above
-	// stops every light).
+	// stops every light). On a fine dimmers step, lowered: a dimmer over
+	// these lights is under 100% and above 0 (FX1c, PT15).
 	Cause string `json:"cause"`
 	// Title is the step's heading: "The look", "Dimmers: Porch is at 0%".
 	Title string `json:"title"`

@@ -152,6 +152,9 @@ export const WORDS = {
   siteBack: 'This screen has loaded.',
   resetView: 'Reset view',
   key: 'Key',
+  /** The one-line key's control for what does not fit (FX1c, M4), and its spoken name. */
+  keyMore: (n: number) => `${count(n)} more`,
+  keyAll: (n: number) => `The whole key: ${count(n)} more marks`,
   lights: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'light' : 'lights'}`,
   /** The key under the house: one line per state a strip shows. */
   keys: {

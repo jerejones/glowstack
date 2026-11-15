@@ -230,6 +230,9 @@ type ui struct {
 	timers   clock.Timers
 	files    fs.FS
 	practice bool
+	// zoneMemo is the zones' claims (house.zones) last worked out, and what they were worked out from: every
+	// reader of the same measurement (the house topic, the light path) shares one (FX1c, review 2, R2-S1).
+	zoneMemo zoneMemo
 	boot     string
 	started  time.Time
 	version  string

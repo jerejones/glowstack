@@ -742,6 +742,28 @@ func (r LookRecord) HiddenBy() []stack.Layer {
 	return out
 }
 
+// HiddenCounts is, for each look HiddenBy names (in its order), how many
+// of this look's lights it hid in the newest sample used (FX1c, PT27: a
+// look over a small part of it is not named as hiding it).
+func (r LookRecord) HiddenCounts() []int {
+	if !r.ok {
+		return nil
+	}
+	per := make([]int, len(r.hiders))
+	for k, at := range r.at {
+		if at == AtCovered && r.hider[k] >= 0 && int(r.hider[k]) < len(per) {
+			per[r.hider[k]]++
+		}
+	}
+	var out []int
+	for _, n := range per {
+		if n > 0 {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // All is a selection of every light of the look.
 func (r LookRecord) All() []int {
 	out := make([]int, len(r.lights))

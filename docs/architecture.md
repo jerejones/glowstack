@@ -5242,6 +5242,82 @@ and on the house: `About` in `house` and `looks`, built by
     site (median of five, `BenchmarkWhy`). The frame loop pays for a
     sample's copies only in its frame.
 
+### The phone's first screens and what they say (FX1c)
+
+- **A dimmer that lowers is said, not called fine.** On the light path
+  the Dimmers step over lights whose zone dimmer, or the whole house's,
+  is under 100% and above 0 keeps `status: "fine"`, takes
+  `cause: "lowered"` and says which and to what ("Dimmers: Porch at 40%
+  and the whole house at 80%"). It is drawn in a tone that is neither the
+  break nor a fault. A dimmer at 0% is still `house_dimmer` or
+  `zone_dimmer`, blocking.
+- **A zone's line on Dimmers is the server's claim**
+  (`house.zones`: `zone`, `on`, `showing`, `not_known`): of the looks
+  with lights in the zone, how many are on, how many show there (some
+  light lit, measured over the zone's own lights), and how many the
+  house cannot say (a look not measured lately, or some of its lights in
+  the zone not known). The screen words it (`app/dimmers.ts`, `zoneLine`)
+  and never counts from columns. A zone whose strips cannot light says
+  so, never "showing".
+- **A look's list of places chooses live.** Its ladder and its picture
+  send the same `look.change` (place) a row sends, in the visit's group,
+  so one Undo takes back the visit. On a try-on's list they make the
+  try-on's own change, on the screen only.
+- **A failure is said once, in the surface the person is using**
+  (`app/Failed.tsx`). The phone's screen and each sheet over it are
+  surfaces (`FailSurface`). A control's `Failed` line publishes to its
+  surface's dock, which is drawn in view, announced (`role="alert"`) and
+  stands above what is pinned at the foot (the tab bar's height
+  `--tabs-h` and a screen's pinned band's `--pinned-h`, measured as they
+  resize: `phone/pinned.ts`). A sheet's own failure is said in the sheet,
+  over everything under it. At a desk there is no surface, and the line is
+  the announcement where it is.
+- **The picture's fit** (`phone/useFitStage.ts`). A phone screen gives its
+  picture the height that ends what it promises (`data-fit-end`) above
+  the tab bar less what is pinned there, between the picture's floor and
+  260. A control the pinned band's edge would cut at its middle is first
+  pushed wholly under the band by room above it, where the screen allows
+  that (`data-fit-push`: "Choose a look" with looks on, a place's line).
+  Otherwise the picture gives up that much more, to the floor. Otherwise
+  it takes that much more, to its cap, where what is promised whole
+  (`data-fit-keep`) stays so. A part whose words come with a claim holds
+  its room (`data-fit-unit`), and the fit reads that room, never the
+  words, so a claim arriving changes no height. On a place (`drop`), where
+  even the floor would leave what is promised (`data-fit-keep`) short of
+  whole above everything pinned (the dock and, while it shows, the
+  screen's dock for failures, `cover`), the picture and its key line are
+  not drawn: one decision from an anchor where the picture starts
+  (`data-fit-anchor`) and from what is promised measured below the
+  picture's section, so it is the same whether the picture is drawn or not
+  (`data-fit-drop`). The bar's place, the page's
+  held end and the witness are T-frame's units (`app/firstScreen.ts`),
+  taken whole. The screen marks what a test waits on:
+  - `data-fit-asked` and `data-fit` (T-frame's witness: each measure asks a
+    fit; `data-fit` is the one the picture has, set after its commit);
+  - `data-fit-at` (where the page stood then: a reader takes the fit as
+    done only while the page still stands there);
+  - `data-fits` (how many times it changed the picture);
+  - `data-fit-cut` (what the cut step did).
+- **Undo and Redo on a phone** (`app/UndoButton.tsx`, layout `row`) are two
+  fixed halves. Each half's text is one sentence ("Undo: Brightness 40%").
+  The word's line break and the colon's absence are drawn, not written.
+  On a screen that cannot scroll (Eyes up, `look`), a step about the
+  screen's own look leaves its name out. Another look's name is cut in its
+  middle to two lines, and the halves stack where that is not enough.
+  On Eyes up the row is gated for each change (`UndoButton`'s `veiled`,
+  `useLookEdit`'s `answers`): from a change until its answer the row keeps
+  its room and offers nothing; a done answer comes with its state, so the
+  row then says that change.
+- **Nothing moves under a held press** (`app/pressHold.ts`, a view in
+  `tools/pointers.ts`). While a pointer is down, the parts whose arrival
+  would change a height read their value through `useHeld` (the Undo row,
+  Tonight's looks and its line under the house, a place's looks and its
+  claim, a failure's dock and line), and `useFitStage` does not measure.
+  The release is posted as a task of its own at the lift (a
+  `MessageChannel` message: no delay, no clock), so every event of that
+  lift, its click included, is dispatched first: the press is delivered
+  to the control it began on before anything moves.
+
 ### Calibration as a walk (slice E6)
 
 The session (`calibrate.Manager`, one per Glowstack, from `calibrate.For`)

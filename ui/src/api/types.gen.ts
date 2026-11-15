@@ -1138,6 +1138,7 @@ export interface House {
   version: string;
   places: HousePlace[] | null;
   under_put_on: LookName[] | null;
+  zones: HouseZone[] | null;
 }
 
 export interface Strips {
@@ -1504,6 +1505,13 @@ export interface HousePlace {
 export interface LookName {
   id: string;
   name: string;
+}
+
+export interface HouseZone {
+  zone: string;
+  on: number;
+  showing: number;
+  not_known: number;
 }
 
 export interface StripState {

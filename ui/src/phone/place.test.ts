@@ -62,13 +62,24 @@ test('a light by its number along a strip, either way round', () => {
 test('the line under a place', () => {
   assert.equal(aboutPlace({ lights: 1290, strips: ['Arch', 'Window loop'], zone: 'Porch' }), 'Arch and Window loop · 1,290 lights · part of Porch');
   assert.equal(aboutPlace({ lights: 5, strips: ['a', 'b', 'c'], zone: null }), '3 strips · 5 lights');
+  // FX1c, PT35: one strip of the place's own name is not said again under the title.
+  assert.equal(aboutPlace({ lights: 640, strips: ['Den'], zone: null, name: 'Den' }), '640 lights');
+  assert.equal(aboutPlace({ lights: 640, strips: ['Den'], zone: 'Porch', name: 'Den' }), '640 lights · part of Porch');
+  assert.equal(aboutPlace({ lights: 640, strips: ['Den rail'], zone: null, name: 'Den' }), 'Den rail · 640 lights', 'a strip of another name is said');
 });
 
 test('a look\'s line on a place: underneath only when hidden there, and the counts said once (FX1, D28, D29)', () => {
   const part = { shows: 'part', text: 'Shows on 1,250 of its 2,040 lights here.' };
-  assert.equal(hereWords(1, 'hidden', { shows: 'none', text: 'Hidden here under the looks above.' }, false), 'Underneath · Hidden here under the looks above.');
+  assert.equal(hereWords(1, 'hidden', { shows: 'none', text: 'Hidden here under the looks above.' }, false), 'Underneath, hidden for now.');
+  assert.equal(hereWords(1, 'hidden', { shows: 'none', text: 'Hidden here under the looks above. 4 of them are not known: x.' }, false), 'Underneath, hidden for now. 4 of them are not known: x.');
   assert.equal(hereWords(1, 'through', { shows: 'all', text: 'Shows here.' }, false), 'Shows here.', 'a look shown through one above is not "underneath"');
-  assert.equal(hereWords(0, 'showing', part, true), 'Shows on part of it here.', 'the place says the counts: the look does not again');
+  assert.equal(hereWords(0, 'showing', part, true), '', "the place's line under it speaks for its one look: nothing said twice (FX1c, PT3, PT6)");
   assert.equal(hereWords(0, 'showing', part, false), 'Shows on 1,250 of its 2,040 lights here.');
   assert.equal(hereWords(0, 'showing', null, false), 'Checking…');
+});
+
+test("a look on a place none of whose strips can light stays dark there, never \"not known\" (FX1c, PT5)", () => {
+  const stays = { shows: 'unknown', text: "It stays dark: it is on strips that aren't connected yet." };
+  assert.equal(hereWords(0, 'showing', stays, true), '', "the place's own line says it");
+  assert.equal(hereWords(0, 'showing', stays, false), "It stays dark: it is on strips that aren't connected yet.");
 });

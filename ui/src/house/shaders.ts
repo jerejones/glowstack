@@ -91,9 +91,8 @@ void main() {
 `;
 
 /**
- * A mark around each marked light: the one under the pointer a soft disc;
- * the chosen place a thin ring (uRing), told from light by its form, never
- * a glow light could be mistaken for (FX1b, P10).
+ * A mark around each marked light: the one under the pointer a soft disc. (The chosen place is a band beside its
+ * lights: CHOSEN_BAND_FRAGMENT, FX1c, PT4. uRing, a thin ring, is FX1b's P10 form, kept for a mark that wants it.)
  */
 export const HALO_FRAGMENT = /* glsl */ `
 uniform vec3 uColor;
@@ -108,6 +107,31 @@ void main() {
   float a = mix(disc, ring, uRing) * uStrength * vAlpha * (1.0 - uGray);
   if (a < 0.005) discard;
   gl_FragColor = vec4(uColor, a);
+}
+`;
+
+/**
+ * The chosen place (FX1c, PT4; the design's picture of a place): a pale translucent band along its strips, the lights
+ * inside it whole, never covered. Two passes over the chosen lights: CHOSEN_CLEAR_FRAGMENT marks each light's own
+ * sprite in the stencil and draws nothing; CHOSEN_BAND_FRAGMENT draws a wider disc around each light, only where the
+ * stencil is still clear and once per pixel, so the discs join into one even band beside the lights and none of it
+ * lies over a light. Told from light by its form (a band, not a dot) and its color (a neutral no light is drawn in).
+ */
+export const CHOSEN_CLEAR_FRAGMENT = /* glsl */ `
+void main() {
+  if (length(gl_PointCoord - 0.5) * 2.0 > 1.0) discard;
+  gl_FragColor = vec4(0.0);
+}
+`;
+
+export const CHOSEN_BAND_FRAGMENT = /* glsl */ `
+uniform vec3 uColor;
+uniform float uStrength;
+uniform float uGray;
+varying float vAlpha;
+void main() {
+  if (length(gl_PointCoord - 0.5) * 2.0 > 1.0) discard;
+  gl_FragColor = vec4(uColor, uStrength * vAlpha * (1.0 - uGray));
 }
 `;
 

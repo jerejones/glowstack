@@ -272,6 +272,16 @@ func LooksOn(names []string, place string, l Lights) string {
 // its own; the lights on strips that cannot light are told from the claim
 // itself, never from why, which speaks for the whole path (FX2b, review 1,
 // M6: a path with strips not working and a controller not answering).
+// unconnected is the one phrase for lights on strips that cannot light (FX1, D11; FX1c, PT5): they stay dark, and why.
+// "1,200 stay dark, on strips that aren't connected yet", or with of, "1,200 of 3,400 stay dark, ...".
+func unconnected(n, of int) string {
+	stay := map[bool]string{true: "stays", false: "stay"}[n == 1]
+	if of > 0 {
+		return fmt.Sprintf("%s of %s %s dark, on strips that aren't connected yet", Count(n), Count(of), stay)
+	}
+	return fmt.Sprintf("%s %s dark, on strips that aren't connected yet", Count(n), stay)
+}
+
 func House(l Lights, strips, dark int, why Reason) string {
 	these := func(n int) string { return map[bool]string{true: "this", false: "these"}[n == 1] }
 	lit, unknown, unwired, unmeasured := l.Lit(), l.NotKnown(), l.Unwired(), l.Unmeasured()
@@ -296,7 +306,7 @@ func House(l Lights, strips, dark int, why Reason) string {
 	}
 	var parts []string
 	if n := l.Dark(); n > 0 {
-		d := fmt.Sprintf("%s of %s lights are dark", Count(n), Count(l.n))
+		d := fmt.Sprintf("%s of %s lights %s dark", Count(n), Count(l.n), map[bool]string{true: "is", false: "are"}[n == 1])
 		if dark > 0 {
 			// The strips outlined are the dark lights' (FX2b, SB17): said with them, so the count is never read as the
 			// strips step's count of strips not wired or not answering.
@@ -308,10 +318,10 @@ func House(l Lights, strips, dark int, why Reason) string {
 	// lights that could light and are not measured are not known.
 	if unwired > 0 {
 		// One phrase for one state (FX1, D11): on strips that cannot light, never "not known".
-		parts = append(parts, fmt.Sprintf("%s of %s are on strips that aren't connected yet", Count(unwired), Count(l.n)))
+		parts = append(parts, unconnected(unwired, l.n))
 	}
 	if unmeasured > 0 {
-		parts = append(parts, fmt.Sprintf("%s of %s are not known", Count(unmeasured), Count(l.n)))
+		parts = append(parts, fmt.Sprintf("%s of %s %s not known", Count(unmeasured), Count(l.n), map[bool]string{true: "is", false: "are"}[unmeasured == 1]))
 	}
 	return capFirst(strings.Join(parts, "; ")) + "."
 }
@@ -520,7 +530,7 @@ func Checking(r Reason) string {
 func checkingOf(l Lights) string {
 	s := Checking(l.Why())
 	if n := l.Unwired(); l.known && n > 0 && l.Unmeasured() > 0 {
-		s += fmt.Sprintf(" %s of its %s lights %s on strips that aren't connected yet.", Count(n), Count(l.n), map[bool]string{true: "is", false: "are"}[n == 1])
+		s += " " + capFirst(unconnected(n, l.n)) + "."
 	}
 	return s
 }
@@ -537,7 +547,7 @@ func LookHere(l Lights, covered int) string {
 	tail := ""
 	if l.known && unwired > 0 {
 		// One phrase for one state (FX1, D11): lights on strips that cannot light are said so, never "not known".
-		tail += fmt.Sprintf(" %s of them %s on strips that aren't connected yet.", Count(unwired), isAre(unwired))
+		tail += " " + capFirst(unconnected(unwired, 0)) + "."
 	}
 	if l.known && unmeasured > 0 {
 		tail += fmt.Sprintf(" %s of them %s not known: %s", Count(unmeasured), isAre(unmeasured), l.Why().Text())
@@ -595,18 +605,27 @@ func Summary(l Lights, blocking int, first string, look, confirmed bool) string 
 	case "all":
 		return "It isn't dark: all of its lights are lit."
 	case "part":
-		s := fmt.Sprintf("%s of its %s lights are lit", Count(lit), Count(l.n))
-		// Each group once with its own reason (FX2b, review 1, M6): never the reason of the light that comes earliest, said for them all.
-		if n := l.Unwired(); n > 0 {
-			s += fmt.Sprintf("; %s are on strips that aren't connected yet", Count(n))
+		// Each group of lights once, with its count and its reason; a group of none is not said, and one cause is never
+		// given twice (FX1c, PT6: "the rest are dark because ..." was said of a rest that was nothing).
+		s := fmt.Sprintf("%s of its %s lights %s lit", Count(lit), Count(l.n), map[bool]string{true: "is", false: "are"}[lit == 1]) // each counted clause agrees with its count (review 1, S1)
+		// Each group once with its own reason (FX2b, review 1, M6; FX1c, PT5's phrase): never the reason of the light that
+		// comes earliest, said for them all.
+		unwired := l.Unwired()
+		if unwired > 0 {
+			s += "; " + unconnected(unwired, 0)
 		}
 		if n := l.Unmeasured(); n > 0 {
-			s += fmt.Sprintf("; what %s show is not known", Count(n))
+			s += fmt.Sprintf("; what %s %s is not known", Count(n), map[bool]string{true: "shows", false: "show"}[n == 1])
 		}
-		// The rest are dark only where some are (FX2b, review 2, R2-S1): with every light lit, on a strip that cannot
-		// light, or not known, there is no rest to give a cause for.
-		if why != "" && l.Dark() > 0 {
-			s += "; the rest are dark" + because
+		// The rest are dark only where some are (FX2b, review 2, R2-S1), with their own cause, unless it is the strips
+		// that cannot light, already said of the group above (FX1c, PT6).
+		if d := l.Dark(); d > 0 {
+			isAre := map[bool]string{true: "is", false: "are"}[d == 1]
+			if why != "" && !(unwired > 0 && strings.HasPrefix(first, "Strips: ")) {
+				s += fmt.Sprintf("; %s %s dark%s", Count(d), isAre, because)
+			} else {
+				s += fmt.Sprintf("; %s %s dark", Count(d), isAre)
+			}
 		}
 		return s + "."
 	}

@@ -22,9 +22,11 @@ import { dimmerRows, type DimmerRow } from './dimmers.ts';
 import { tagText } from './others.ts';
 import { useMark } from './useOthers.ts';
 import { useSite } from './useSite.ts';
+import { KeyMark } from './KeyMark.tsx';
 import styles from './Dimmers.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+import { Failed } from './Failed.tsx';
 
 const SAY = {
   lead: "These turn whole parts of the house up and down, on top of each look's own brightness.",
@@ -42,7 +44,12 @@ function Row({ row }: { row: DimmerRow }) {
           {row.sub && (
             <>
               {' '}
-              <span className={cx(text.m, row.off ? styles.off : styles.sub)}>{row.sub}</span>
+              {/* A line that carries state, one size up from the smallest (FX1c, PT23). */}
+              <span className={cx(text.b, row.off ? styles.off : styles.sub)}>
+                {/* The key's mark for a zone that cannot light, or is not known (FX1c, PT1). */}
+                {row.mark && <KeyMark entry={row.mark} />}
+                {row.sub}
+              </span>
             </>
           )}
           {mark.tag && (
@@ -57,11 +64,8 @@ function Row({ row }: { row: DimmerRow }) {
         </span>
       </div>
       <BrightnessStrip label={SAY.label(row.name)} value={live.value} noSun noNumber changesLights reasonElsewhere setting={live.setting} />
-      {live.error && (
-        <p className={cx(text.m, styles.error)} role="alert">
-          {live.error}
-        </p>
-      )}
+      {/* Said here and in the phone's dock, in view and announced (FX1c, PT20). */}
+      <Failed className={styles.error}>{live.error}</Failed>
     </li>
   );
 }
@@ -69,9 +73,10 @@ function Row({ row }: { row: DimmerRow }) {
 export function Dimmers({ dense = false }: { /** At a desk, in a popover: the panels' body size (S59). */ dense?: boolean } = {}) {
   const dimmers = useTopic('dimmers');
   const house = useTopic('house');
+  const strips = useTopic('strips');
   const site = useSite();
   if (!dimmers) return <Shape kind="list" />;
-  const rows = dimmerRows(dimmers, site, house?.looks, clock);
+  const rows = dimmerRows(dimmers, site, house?.zones, strips?.strips, clock);
   return (
     <div className={cx(styles.sheet)}>
       <p className={cx(dense ? text.m : text.b, styles.lead)}>{SAY.lead}</p>

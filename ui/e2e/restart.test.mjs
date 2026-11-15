@@ -151,6 +151,8 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     const column = () => page.locator('[data-column]').evaluate((c) => { const r = c.getBoundingClientRect(); return { width: Math.round(r.width), left: Math.round(r.left) }; });
     const gap = () => within(page, 'the gap above Favorites settling (a frame drawn, at most 600)', page.evaluate(async () => {
       const read = () => {
+        // At the page's end, where the favorites (pinned above the tab bar, FX1c, PT8) meet the last card.
+        window.scrollTo(0, document.scrollingElement.scrollHeight);
         const looks = [...document.querySelectorAll('main [data-look]')];
         const favs = document.querySelector('main section[aria-label="Favorites"] [role="group"], main section[aria-label="Looks"] [role="group"]');
         return looks.length && favs ? favs.getBoundingClientRect().top - looks.at(-1).getBoundingClientRect().bottom : null;

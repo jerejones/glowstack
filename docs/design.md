@@ -2564,6 +2564,146 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
   or until taken off, then White or Dark; and **Choose a look for
   {place}**. A strip's screen has a "Light" number field, and, when the
   strip is dark, **Why is this dark?**.
+- **A place's first screen** (FX1c, after the council on the phone's
+  first screens). Above: the picture, its key, the ladder, the place's
+  name, the looks on it, **Choose a look for {place}**, and then the
+  place's line. The line is last, after Choose a look, because its words
+  arrive with the claim: nothing whose place is promised stands under them,
+  so their arrival moves nothing that is promised (a departure from the
+  design, which says the line beside the name). Its cost: it does not make
+  every claim row fixed-height, and it often puts the place's explanation
+  and its Why below the first screen, behind the dock's fade; the action
+  stays on the first screen, the explanation needs a scroll. Below, **the quick light is docked above the tab bar**: its
+  times with the word "For" before them (no caption row), then White and
+  Dark, pinned to the sheet's foot on the sheet's ground, with what scrolls
+  behind it faded at its top edge. It is the same rectangle in every state
+  of one text size, never in the scrolling flow, so nothing above it moves
+  it. A departure from the design, which has the quick light in the flow
+  under the looks; in the design's own picture (one short look, no Redo, no
+  key) it sits where the design drew it. The times are "10 minutes",
+  "1 hour" and "Until I take it off", whole, the last on a line of its own
+  where they do not fit one. A quick light that did not take is said in the
+  screen's dock for failures, which stands above this one without covering
+  it, never in it.
+  - **The looks on a place:** the newest two whole, each with Take off
+    here; with three or more, the rest behind one row, "{n} more
+    underneath", that opens in place and shows each with its own Take off
+    here. A departure, while folded, from Take off here on every row: each
+    is one press away. A look's row holds its words' line while its claim
+    is checked, so it does not grow when the claim arrives. A look hidden
+    whole under the looks above says the design's "Underneath, hidden for
+    now."
+  - **The key on a phone is one line:** on a place only the kinds of mark
+    its own strips draw; on Tonight the house's, the commonest first. What
+    does not fit is one 44 px control at the line's end that opens the whole
+    key in a sheet, never in place. What the key shows depends on the house
+    and the width, never on the picture's height. The desk, the show editor
+    and the Workshop keep theirs.
+  - **The picture takes what is left** between the top and the dock once
+    the newest two looks (or Choose a look) are whole, between 72 and
+    260 px; a control the dock's top edge would cut gives up that much more
+    of the picture to be whole, where the floor allows. Where even the floor
+    would leave the newest look's name or its Take off here (or, with
+    nothing on, Choose a look) short of whole above everything pinned (the
+    dock, and a failure's words while they show), the picture and its key
+    line are not drawn at all, and the ladder, the name, the history row and
+    the looks take the room: one decision from the content's own height, so
+    it cannot swing (the orchestrator's, after review 2). Where even that
+    does not fit, the part above the dock scrolls; the dock does not move.
+    The fit runs when a sheet comes to rest, a look is put on or taken off,
+    a row arrives, or the text size or the window changes. The house
+    finishing its drawing and a claim arriving change no height.
+- **Nothing moves under a held press** (every phone screen, the
+  orchestrator's rule after review 2). While a pointer is down, nothing
+  arrives that changes a height or covers what is under it, and the
+  picture's fit does not run: a row coming or going (the Undo row, a look,
+  the fold's row), a claim's words changing their line count, a failure
+  surface appearing all wait. At the lift they arrive together, once the
+  press has gone to the control it began on (its lift and the click after
+  it). Values inside what is already drawn (a dimmer's number, a strip
+  following the finger) and a pinned band that keeps its rectangle are not
+  held. A long hold shows the house as it was at the press, structurally,
+  until the lift. A press on a look another hand took off meanwhile still
+  sends at the lift, and its answer ("That look isn't on any more.") is said
+  where failures are.
+  - **The promise.** In every state, at both widths and both text sizes:
+    the times, White and Dark are whole above the tab bar, the dock's
+    rectangle the same in every state of one text size, hit-tested at their
+    centers. At 100% text: the newest look and its "Take off here" are
+    whole above the dock, at 390 and 320 px wide; at 390 the second look is
+    too. With nothing on, "Choose a look" is. At 130% text: the newest
+    look's name and its "Take off here" are whole above the dock; the second
+    look is reached by scrolling. Where the Undo row is showing at 320 px
+    wide, the newest look's words may run under the dock's fade; its name
+    and its button do not. Narrowed further (the orchestrator's, after
+    review 2): on the crowded place (a long place name, a long look name
+    newest, Undo and Redo) at 320x844 and at 390x664 with 130% text, even
+    with no picture, the newest look's Take off here is on the first screen
+    with its center uncovered and pressable, its name is begun there and
+    read whole by scrolling, and with nothing on Choose a look is reached by
+    scrolling; while a failure shows at 390x664 with 130% text the button
+    may be under its words, and scrolling brings it out. At 390x844 with
+    130% text and at 390x664 with 100%, the crowded place keeps the whole
+    promise, the failure's words showing or not. Nothing is cut by the dock
+    without the fade over it. No control is cut at its middle by the dock
+    with the page at its top at 844 px tall; in a 664 px window (a phone's
+    browser with its bars) a look's button can be.
+    "Nothing is ever half under the tab bar" now reads "nothing promised is
+    ever cut": a list that scrolls under a pinned band is always cut
+    somewhere.
+- **Undo and Redo on a phone** are one row of two fixed halves under the
+  screen's top row: Undo always the left half, Redo always the right, each
+  its own bordered button of 44 px or more, its word on the first line and
+  what it takes back whole under it, never cut, shortened or in smaller
+  type. Neither changes width or place when the other comes or goes; with
+  nothing to redo the right half is empty. A longer description takes
+  another line, and the row is as tall as its taller half. Only where a
+  word cannot fit a half (320 px wide at 130% text with a long name) do the
+  two stack, Undo over Redo. A departure from FX1b's "never beside another
+  control": no words are cut here, and Redo's arrival moves nothing.
+- **Tonight's first screen** (FX1c, after the same council). The key is
+  one line with **Places** at its end, in a slot that is the same before
+  the key's marks arrive and after; "On the house · N looks" and
+  **Dimmers** share a line, the caption shortening to "N looks" where both
+  do not fit; at 320 px wide **This phone** is its icon (its name still
+  spoken), so "Tonight" is whole. The favorites are pinned above the tab
+  bar on the page's ground, what scrolls behind them faded at their top
+  edge. The line under the house gives one count: with one reason it says
+  it ("45 strips aren't wired yet, so part of what's on stays dark.
+  Why?"); with more than one, the one count of strips that cannot light
+  ("47 strips can't light, so part of what's on stays dark. Why?"), the
+  reasons being in the key's marks above it and, each counted, in the path
+  "Why?" opens.
+  - **The promise.** At 390 px wide with 100% text, the newest two cards
+    are whole 8 px or more above the favorites, and the favorites are whole
+    above the tab bar, with Undo and Redo both showing. At 130% text, at
+    both widths, the newest card's name and its top row of controls are
+    whole above the favorites, and its brightness strip is too at 390 px;
+    the second card is reached by scrolling. At 320 px the newest card's
+    strip may be under the favorites, whole or not at all. No control is
+    cut at its middle by the favorites with the page at its top, and
+    nothing is behind them without their fade. In a 664 px window (a phone's
+    browser with its bars) at 390 px, the newest card's name, its top row
+    and the favorites are whole above the tab bar; the newest card's lower
+    words and its strip may run under the favorites' fade, and the second
+    card is reached by scrolling.
+- **Eyes up's Undo row** is the same row of two halves, each its word and
+  at most two lines, since Eyes up cannot scroll and Done must stay whole.
+  A step about the look on the screen leaves the look's name out (the
+  screen's title says it): "Undo" / "Brightness 65%". A step about another
+  look keeps that name, cut in its middle to hold two lines, and where even
+  that does not fit a half, the two stack, Undo over Redo, at full width.
+  This is the one place the phone's row has an ellipsis, because this screen
+  cannot scroll to make room. The spoken names stay whole. Both are
+  departures, the orchestrator's. Every change made there is gated, not
+  only the first: while a change is on its way the row keeps its room and
+  shows nothing, never the step before it nor a Redo the change will
+  discard; once its answer has come (a done answer comes with its state)
+  the row says what the server says now: this change's Undo and no Redo,
+  or, after a refusal or an answer that cannot be confirmed, the history as
+  it stands (no row if none was shown yet), with the failure said where
+  failures are. With Undo and Redo both there, Done is whole inside the
+  window at 130% text.
 - **The list of places** is the house in words: from Tonight a row opens
   that place; from a card's "Change where it is" a row moves the look on
   the house at once, under the warm line.

@@ -24,7 +24,11 @@ type lightIndex struct {
 	column     []int32 // per strip: index in Site.Columns, -1 for none
 	columnSize []int   // per column: its lights
 	zoneLights map[string][]int32
-	lights     int
+	// zoneOf is, per light, the zones (by index in Site.Zones) whose place holds it: the zones' claims
+	// (house.zones) read each look's lights against it once, never a zone's lights again per read (FX1c, review
+	// 2, R2-S1).
+	zoneOf [][]uint16
+	lights int
 }
 
 func newLightIndex(v app.View, site *Site) *lightIndex {
@@ -56,6 +60,25 @@ func newLightIndex(v app.View, site *Site) *lightIndex {
 	for _, z := range v.Config.Zones {
 		if a, ok := v.Layout.Area(z.Area); ok {
 			x.zoneLights[z.ID] = a.Pixels
+		}
+	}
+	x.zoneOf = make([][]uint16, x.lights)
+	for zi, z := range site.Zones {
+		for _, pl := range site.Places {
+			if pl.ID != z.Place {
+				continue
+			}
+			for _, sp := range pl.Spans {
+				for q := sp[0]; q <= sp[1]; q++ {
+					if q < 0 || int(q) >= x.lights {
+						continue
+					}
+					if in := x.zoneOf[q]; len(in) > 0 && in[len(in)-1] == uint16(zi) {
+						continue // the same light twice in the zone's place: once
+					}
+					x.zoneOf[q] = append(x.zoneOf[q], uint16(zi))
+				}
+			}
 		}
 	}
 	return x
