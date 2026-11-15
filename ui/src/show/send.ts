@@ -41,6 +41,8 @@ import { useSubjectOf } from '../kit/subject.ts';
 import { act, pressAct } from '../api/client.ts';
 import type { Outcome, Pressed } from '../api/commands.ts';
 import { createSender, type Sender, type Values } from '../api/sender.ts';
+import type { Phase } from '../kit/setting.ts';
+import type { SendMeta } from '../kit/setting.ts';
 import type { Rehearse, ShowActAdd, ShowCueAdd, ShowCueChange, ShowSaveShown, ShowSet, ShowView } from '../api/types.gen.ts';
 import { ending, lockedFor } from '../app/lock.ts';
 import { abandonEverywhere } from '../kit/press.ts';
@@ -379,22 +381,50 @@ export function useCueSender(base: string): Sender {
   );
 }
 
+/**
+ * GroupedSender is a sender whose values may carry their adjustment (decision 36; kit/adjustment.ts): a stepped
+ * control's visit, its keys and taps, is one group, and the value's command carries it, so the show's undo joins them
+ * into one step (FX4 review 1, N1). A value keeps the group it was given when it entered the queue.
+ */
+export interface GroupedSender extends Sender {
+  set(values: Values, phase: Phase, meta?: SendMeta): void;
+}
+
+function grouped(make: (groupOf: WeakMap<Values, string>) => Sender): GroupedSender {
+  const groupOf = new WeakMap<Values, string>();
+  const s = make(groupOf);
+  return {
+    set(values, phase, meta) {
+      if (meta) groupOf.set(values, meta.group);
+      s.set(values, phase);
+    },
+    leave: () => s.leave(),
+    idle: () => s.idle(),
+  };
+}
+
+/** The options of a value's command: its adjustment's group, when it has one. */
+const groupOpts = (groupOf: WeakMap<Values, string>, v: Values) => {
+  const group = groupOf.get(v);
+  return group ? { group } : undefined;
+};
+
 /** useCueSettingsSender: a cue's pattern settings from its panel's controls, each gesture's end one show.cue.change. */
-export function useCueSettingsSender(base: string): Sender {
+export function useCueSettingsSender(base: string): GroupedSender {
   const subject = useSubjectOf(['show'], 'useCueSettingsSender');
   const part = useSubjectOf(['cue'], 'useCueSettingsSender');
   const show = subject.id;
   const cue = part.id;
-  return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, settings: v }), { outcome: heardOf })));
+  return useOwn(() => grouped((g) => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, settings: v }, groupOpts(g, v)), { outcome: heardOf }))));
 }
 
-/** useCueBrightnessSender: a cue's own brightness from its panel's strip (WP20b), each gesture's end one show.cue.change, for the cue of its subject. */
-export function useCueBrightnessSender(base: string): Sender {
+/** useCueBrightnessSender: a cue's own brightness from its panel's strip (WP20b), each gesture's end one show.cue.change, for the cue of its subject; a visit's keys and taps one group (N1). */
+export function useCueBrightnessSender(base: string): GroupedSender {
   const subject = useSubjectOf(['show'], 'useCueBrightnessSender');
   const part = useSubjectOf(['cue'], 'useCueBrightnessSender');
   const show = subject.id;
   const cue = part.id;
-  return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, brightness: v.brightness as number }), { outcome: heardOf })));
+  return useOwn(() => grouped((g) => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, brightness: v.brightness as number }, groupOpts(g, v)), { outcome: heardOf }))));
 }
 
 /** useActSender: an act's times as a drag's end, for the act of its subject. */

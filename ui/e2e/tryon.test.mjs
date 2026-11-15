@@ -4768,6 +4768,33 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'the draft holds the step from 95', until(async () => (await view('almanac')).cues.find((x) => x.key === k0).brightness === 0.94, 'the cue at 94%'));
         assert.equal(sent.filter((c) => c.name === 'show.cue.change').at(-1)?.body.brightness, 0.94, 'the last change sent is 94%');
         await fetch(`${gs.url}/api/ui/v1/do/dimmer.set`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ zone: 'shed', level: 1 }) });
+        // FX4, review 1, N1 (decision 36): one adjustment, one step. The arrow held for three steps, the keyboard away and
+        // back, held for two more: every change carries its adjustment's group, and one Ctrl Z takes back the second whole.
+        {
+          from = sent.length;
+          const bri = async () => (await view('almanac')).cues.find((x) => x.key === k0).brightness;
+          await paused(page, async () => {
+            await strip.focus();
+            await page.keyboard.down('ArrowLeft');
+            await page.keyboard.down('ArrowLeft');
+            await page.keyboard.down('ArrowLeft');
+            await page.keyboard.up('ArrowLeft');
+            await within(page, 'three steps', until(async () => Math.abs((await bri()) - 0.91) < 1e-6, 'the cue at 91%'));
+            await page.locator('[data-show-part=cue]').nth(1).focus();
+            await strip.focus();
+            await page.keyboard.down('ArrowLeft');
+            await page.keyboard.down('ArrowLeft');
+            await page.keyboard.up('ArrowLeft');
+            await within(page, 'two more', until(async () => Math.abs((await bri()) - 0.89) < 1e-6, 'the cue at 89%'));
+          }, { live: true });
+          const groups = sent.slice(from).filter((c) => c.name === 'show.cue.change').map((c) => c.body.group ?? null);
+          assert.equal(groups.length, 5, `five changes: ${JSON.stringify(groups)}`);
+          assert.ok(groups.every(Boolean) && new Set(groups.slice(0, 3)).size === 1 && new Set(groups.slice(3)).size === 1 && groups[0] !== groups[3], `two adjustments, each its own group: ${JSON.stringify(groups)}`);
+          v = await versions();
+          await page.keyboard.press('Control+z');
+          await within(page, 'one undo', changedFrom(v));
+          assert.ok(Math.abs((await bri()) - 0.91) < 1e-6, `one Undo takes back the second adjustment whole: ${await bri()}`);
+        }
         await page.keyboard.press('Escape');
       }
       // FX4, T3: a typed time is applied by any way of leaving its field. A new length typed and Tab: one change of that
