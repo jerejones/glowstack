@@ -603,7 +603,9 @@ func Summary(l Lights, blocking int, first string, look, confirmed bool) string 
 		if n := l.Unmeasured(); n > 0 {
 			s += fmt.Sprintf("; what %s show is not known", Count(n))
 		}
-		if why != "" {
+		// The rest are dark only where some are (FX2b, review 2, R2-S1): with every light lit, on a strip that cannot
+		// light, or not known, there is no rest to give a cause for.
+		if why != "" && l.Dark() > 0 {
 			s += "; the rest are dark" + because
 		}
 		return s + "."
