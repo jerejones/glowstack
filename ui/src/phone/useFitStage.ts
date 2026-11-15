@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { askFit, fitDrawn, holdEnd, watchFirstScreen } from '../app/firstScreen.ts';
 import { barTopAtFirst, fitStage } from '../app/tonight.ts';
 import { isPressed, onPressChange } from '../app/pressHold.ts';
@@ -36,17 +36,26 @@ export function useFitStage(
    * everything pinned, the picture and its key line are not drawn at all (a place, FX1c, review 2, R2-M1, the
    * orchestrator's rule): one decision from the content's own height, measured from an anchor where the picture
    * starts (data-fit-anchor), so it cannot swing. cover: what else is pinned while it shows, found in the page (the
-   * screen's dock for failures), whose height the bar gives up too.
+   * screen's dock for failures), whose height the bar gives up too. set: what is on the screen, by id (Tonight's
+   * cards as drawn). Given, the fit runs when it changes, the window's size or the text size changes, a sheet comes
+   * to rest, or a press that held a fit lifts; a change of a part's height alone (a card's words wrapping to another
+   * line when the server says more) does not run it, so the picture, and what is above the part that grew, stay
+   * where they are and what is under it moves down (T-house). Not given, every change of a part runs it.
    */
-  opts?: { drop?: boolean; cover?: string },
+  opts?: { drop?: boolean; cover?: string; set?: string },
 ): { ref: (e: HTMLDivElement | null) => void; height: number | undefined; drop: boolean } {
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   const [fit, setFit] = useState<{ height: number | undefined; rev: number; screen: number; drop: boolean }>({ height: undefined, rev: 0, screen: 0, drop: false });
   const dropping = opts?.drop ?? false;
   const cover = opts?.cover;
+  const set = opts?.set;
+  // The set as it is now, for the effect's measures; and the effect's measure, for a change of the set.
+  const setNow = useRef(set);
+  setNow.current = set;
+  const measureNow = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const first = watchFirstScreen(() => measure());
+    const first = watchFirstScreen(() => measure(true));
     let unhold = holdEnd(el);
     // How many times the fit has changed the picture's height (data-fits), so a read can say none did during a press.
     // While a pointer is down the fit does not run (FX1c, review 2, R2-M2): what would change a height waits for the
@@ -74,12 +83,24 @@ export function useFitStage(
       const over = (pin?.getBoundingClientRect().height ?? 0) + (cover ? (document.querySelector(cover)?.getBoundingClientRect().height ?? 0) : 0);
       return barTopAtFirst(bar ? { top: bar.top, height: bar.height } : null, y, screen) - over;
     };
-    const measure = () => {
+    // What the fit last ran for (with a set given): the set, the window's size and the text size (T-house).
+    let ran: string | null = null;
+    const runsFor = () => `${setNow.current}|${window.innerWidth}x${window.innerHeight}|${getComputedStyle(document.documentElement).fontSize}`;
+    const measure = (force = false) => {
+      if (setNow.current !== undefined && !force && ran === runsFor()) {
+        // The same set, window and text size: a part's height alone changed. The fit holds as it is for the page as it
+        // stands now (data-fit-at, for a reader), and nothing moves above the part that grew.
+        const stage = el.querySelector('section[data-house]');
+        const last = el.querySelector(end);
+        if (stage && last && el.dataset.fitAt) el.dataset.fitAt = `${Math.round(stage.getBoundingClientRect().top + window.scrollY)}|${Math.round(last.getBoundingClientRect().bottom + window.scrollY)}`;
+        return;
+      }
       if (isPressed()) {
         waiting = true;
         return;
       }
       waiting = false;
+      ran = runsFor();
       const stage = el.querySelector('section[data-house]');
       const last = el.querySelector(end);
       const rev = askFit(el);
@@ -198,7 +219,7 @@ export function useFitStage(
     // The screen fills the window, so its own box rarely resizes: what changes is its parts (the Undo row arriving,
     // a card added, the text size). Each part is watched, and the list of parts as it changes.
     // A part with no box of its own (display: contents, as a place's actions are) is never resized: its parts are watched.
-    const o = new ResizeObserver(measure);
+    const o = new ResizeObserver(() => measure());
     const parts = new MutationObserver(() => watch());
     const watch = () => {
       o.disconnect();
@@ -230,12 +251,13 @@ export function useFitStage(
       if (e.target !== el) return;
       unhold();
       unhold = holdEnd(el);
-      measure();
+      measure(true);
     };
     el.addEventListener('transitionend', rested);
     const lifted = onPressChange(() => {
-      if (!isPressed() && waiting) measure();
+      if (!isPressed() && waiting) measure(true);
     });
+    measureNow.current = () => measure();
     el.dataset.fits = '0';
     watch();
     return () => {
@@ -245,8 +267,13 @@ export function useFitStage(
       o.disconnect();
       el.removeEventListener('transitionend', rested);
       lifted();
+      measureNow.current = null;
     };
   }, [el, end, least, pinned, dropping, cover]);
+  // The set changed (a card added or gone): the fit runs for the page as it now stands.
+  useEffect(() => {
+    measureNow.current?.();
+  }, [set]);
   // The fit drawn: marked once the picture has its height (a layout effect runs after the commit that gives it).
   useLayoutEffect(() => {
     if (el && fit.rev > 0) fitDrawn(el, fit.rev, fit.screen);

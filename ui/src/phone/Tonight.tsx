@@ -606,7 +606,11 @@ export function Tonight() {
   const dark = useHeld(houseDark(looks, site?.strips, stripStates?.strips, site?.places?.find((p) => p.everything)?.id));
   // The newest two cards whole above the favorites, pinned above the tab bar (FX1c, PT8): the second card (or the only
   // one) is what must end above them.
-  const { ref: screenRef, height: stageHeight } = useFitStage('[data-fit-end]', undefined, '[data-favs]');
+  // The cards as drawn, by id (those still collapsing too): the fit runs when they change, never for a card's words
+  // alone (T-house: the card under the newest growing a line when the server says why it is not showing moved the
+  // picture under the thumb).
+  const drawn = looks ? withLeaving(looks, leaving).map((l) => l.id).join(' ') : '';
+  const { ref: screenRef, height: stageHeight } = useFitStage('[data-fit-end]', undefined, '[data-favs]', { set: drawn });
 
   let body;
   if (!house) {
