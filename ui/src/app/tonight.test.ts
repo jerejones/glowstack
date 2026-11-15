@@ -76,7 +76,7 @@ test("Tonight's one line under the house speaks for all that is on, in decision 
   assert.equal(houseDark([], strips, [], 'all'), null, 'nothing on');
   assert.equal(houseDark([on([0, 19])], strips, [], 'all'), null, 'all it covers can light: nothing to say');
   assert.deepEqual(houseDark([on([0, 9]), on([20, 39])], strips, [], 'all'), { says: "2 strips aren't wired yet, so part of what's on stays dark.", mark: 'not_wired', to: 'all' }, 'counted across every look on, not the top one alone');
-  assert.equal(houseDark([on([20, 59])], strips, [], 'all')?.says, "2 strips aren't wired yet and 1 needs repair and 1 is to be replaced, so part of what's on stays dark.", 'by condition, the largest first');
+  assert.deepEqual(houseDark([on([20, 59])], strips, [], 'all'), { says: "4 strips can't light, so part of what's on stays dark.", mark: 'not_wired', to: 'all' }, 'more than one reason: one count, no list; the mark the commonest reason\'s');
   assert.deepEqual(houseDark([on([0, 19])], strips, [{ id: 'b', answers: false }], 'all'), { says: "1 strip isn't answering, so what part of what's on shows is not known.", mark: 'unanswered', to: 'all' }, 'not known is never said dark');
   assert.equal(houseDark([on([20, 29])], strips, [], null), null, 'no whole-house place to lead to');
 });

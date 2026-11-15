@@ -22,9 +22,10 @@
   color: var(--t1);
 }
 
-/* With the tab bar shown (the phone's shell marks its column), the dock sits above it: the bar's 80 px. */
+/* With the tab bar shown (the phone's shell marks its column), the dock sits above it and above a band the screen
+   pins over it (a place's quick light, Tonight's favorites), by their measured heights (phone/pinned.ts; FX1c, M4). */
 :global([data-column][data-tabs]) .dock {
-  bottom: 80px;
+  bottom: calc(var(--tabs-h, 80px) + var(--pinned-h, 0px));
 }
 
 /* In a sheet: at the foot of its panel, inside the sheet (FX1c, review 1, M3). */

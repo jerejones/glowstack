@@ -30,6 +30,9 @@ export function ClearRows({ children }: { children: ReactNode }) {
       const shown = [...document.querySelectorAll('[data-undo]')].filter((r) => !panel.contains(r)).map((r) => r.getBoundingClientRect()).filter((r) => r.height > 0);
       const rows = shown.length ? { top: Math.min(...shown.map((r) => r.top)), bottom: Math.max(...shown.map((r) => r.bottom)) } : null;
       const found = sheetEdge({ top: window.innerHeight - height, growable: most - height, rows });
+      // What this measure was made against (data-edge-at): a reader takes "settled" only while these still stand, so a
+      // window resized but not yet measured is never read as done.
+      el.dataset.edgeAt = `${window.innerHeight}|${rows ? `${Math.round(rows.top)}|${Math.round(rows.bottom)}` : '-'}`;
       // Held short: what it holds at its own height (scrollHeight, whatever it is held to), less the shrink.
       const next: Edge = found && 'shrink' in found ? { ...found, content: el.scrollHeight } : found;
       const was = applied.current;

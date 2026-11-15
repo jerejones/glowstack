@@ -4449,7 +4449,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry(\?|$)/, { times: 0 });
         const undoChunk = await holdAnswer(page, /\/UndoButton-[^/]*\.js$/, { times: 0 });
         await goto(page, `${gs.url}/v2/`);
-        await partLine.filter({ hasText: /wired yet\b.*, so part of .+ stays dark\. Why\?$/ }).waitFor();
+        await partLine.filter({ hasText: /(wired yet\b.*|can't light), so part of .+ stays dark\. Why\?$/ }).waitFor();
         await within(page, 'Places, the Undo row not yet come', places.waitFor({ timeout: 0 }));
         assert.equal(await page.locator('[data-undo]').count(), 0, 'the Undo row not yet there at the press');
         assert.equal(await page.locator('section[data-house]').getAttribute('data-house'), 'loading', 'the house still loading at the press');
@@ -4470,7 +4470,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry(\?|$)/, { times: 0 });
       await goto(page, `${gs.url}/v2/`);
       // Its groups by condition, the largest first (FX1c, E9): what follows "wired yet" may be another cause.
-      await partLine.filter({ hasText: /wired yet\b.*, so part of .+ stays dark\. Why\?$/ }).waitFor();
+      await partLine.filter({ hasText: /(wired yet\b.*|can't light), so part of .+ stays dark\. Why\?$/ }).waitFor();
       assert.match(await partLine.getAttribute('href'), /\/v2\/why\/place\/[^/]+$/, "the line leads to the whole house's light path (FX1c, PT13)");
       await within(page, 'Places, the Undo row there', page.locator('[data-undo]').waitFor({ timeout: 0 }));
       await within(page, 'Places', places.waitFor({ timeout: 0 }));

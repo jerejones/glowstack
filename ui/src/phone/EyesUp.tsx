@@ -41,6 +41,7 @@ import { Gone } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
 import { thumbFor } from './Tonight.tsx';
 import { UndoButton } from '../app/UndoButton.tsx';
+import { useMine } from '../api/mine.ts';
 import styles from './EyesUp.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -87,13 +88,24 @@ function Screen({ d, look }: { d: LookScreen; look: HouseLook }) {
   // Undo is offered here once a change has been made here, and says in full what it takes back (FX1, D5): it is
   // the visit's one step (settings/visit.ts), which a change on Adjust before may share, so its words say all of
   // it. Before a change here it is not offered: the eyes are on the house, and a bare "Undo" took the look off.
-  const [changed, setChanged] = useState(false);
+  //
+  // It appears when the state holding this screen's change is in, never before (FX1c, M4, with T-corner's finding):
+  // until then the session's Undo is the step before it and its Redo one the change is about to discard, so the row
+  // would say a stale step and grow. At the first change the session's Undo as it stood is noted (its step and its
+  // words); the row shows once a published state carries another, which is this change's (a step joined to the visit
+  // changes its words). A change refused or never answered brings none: the row stays away, and the refusal is said
+  // where failures are.
+  const mine = useMine();
+  const now = `${mine?.undo_step ?? ''}|${mine?.undo_label ?? ''}`;
+  const [before, setBefore] = useState<string | null>(null);
+  const [shown, setShown] = useState(false);
+  if (before !== null && !shown && now !== before) setShown(true);
   return (
     <div className={styles.screen}>
       <div className={styles.frame}>
-        <Dimmer d={d} look={look} asking={asking} markChanged={() => setChanged(true)} />
+        <Dimmer d={d} look={look} asking={asking} markChanged={() => setBefore((b) => b ?? now)} />
         {/* Undo its own row above Done, which keeps its full width and place (FX1b, P2). */}
-        {changed && <UndoButton layout="row" className={styles.undo} onAsking={setAsking} armAfter={ARM_MS} />}
+        {shown && <UndoButton layout="row" className={styles.undo} onAsking={setAsking} armAfter={ARM_MS} look={look.name} />}
         <div className={styles.buttons}>
           <Done onPress={() => closeTo(pathTo('look', { look: look.id }))} />
         </div>

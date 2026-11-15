@@ -126,6 +126,10 @@ export function aboutPlace(p: { lights: number; strips: readonly string[]; zone:
 }
 
 
+// The server's sentence for a look hidden whole under the looks above (claim.go), and the design's words for it.
+const HIDDEN = 'Hidden here under the looks above.';
+const UNDER_HIDDEN = 'Underneath, hidden for now.';
+
 /** Each look's line on a place, when its claim is in: the server's words, and how much of it shows. */
 type LookClaim = { shows: string; text: string } | null;
 
@@ -140,5 +144,8 @@ export function hereWords(index: number, here: Here, claim: LookClaim, placeSays
   if (!claim) return 'Checking…';
   if (placeSays) return '';
   const text = claim.text;
+  // Hidden whole under the looks above: the design's one line (FX1c, M4), "Underneath, hidden for now", with what the
+  // server adds after its sentence (lights that cannot light, or are not known) kept whole.
+  if (index > 0 && here === 'hidden' && text.startsWith(HIDDEN)) return `${UNDER_HIDDEN}${text.slice(HIDDEN.length)}`;
   return index > 0 && (here === 'hidden' || here === 'part') ? `Underneath · ${text}` : text;
 }

@@ -31,35 +31,79 @@
   max-width: 100%;
 }
 
-/* The phone's row (FX1b): a block of its own, full width, each button's words wrapped and never cut, in at least
-   two lines' height (the look's name shortens first, so the longest of today's labels takes three only at large
-   text); with nothing to say there is no row. */
+/* The phone's row: one row of two fixed halves (FX1c, M4): Undo the left, Redo the right, each its own bordered button; the row as
+   tall as its taller button, and a half held empty when it has nothing. */
 .row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-8);
   width: 100%;
   padding: var(--space-4) var(--space-16);
 }
 
-/* With nothing to say (both buttons draw nothing) the row takes no room. */
-.row:empty {
+/* With nothing to say (neither half draws a button) the row takes no room. */
+.row:not(:has(button)) {
   display: none;
 }
 
-.rowButton {
+.half {
+  display: flex;
+  min-width: 0;
+}
+
+/* Stacked, Undo over Redo, only where a word is wider than a half (UndoButton's useStacked). An empty half then
+   takes no room. */
+.row[data-stacked] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.row[data-stacked] .half:empty {
+  display: none;
+}
+
+/* Its word, then what it takes back, at least two lines' height (its word and one line of what): a description that
+   needs more takes more, and the row is as tall as its taller half. */
+.row .rowButton {
+  flex: 1;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-14);
   justify-content: flex-start;
+  align-items: flex-start;
   min-height: calc(var(--type-b-line) * 2 + var(--space-8) * 2);
   text-align: left;
 }
 
-.rowButton span {
-  white-space: normal;
+.rowWords {
+  display: block;
+  min-width: 0;
 }
 
-.fit {
-  display: block;
-  overflow-wrap: anywhere;
+.rowHead {
+  font-weight: var(--weight-semibold);
+}
+
+/* The colon between a half's word and what it takes back: in its text, not drawn (its spoken name is its label). */
+.joint {
+  display: inline-block;
+  width: 0;
+  overflow: hidden;
+  font-style: normal;
+  vertical-align: top;
+}
+
+/* The word takes its line whole (an inline block a line wide), so what it takes back starts under it and the text
+   stays one sentence. */
+.rowHeadBreak {
+  display: inline-block;
+  width: 100%;
+}
+
+.rowWhat {
+  overflow-wrap: normal; /* never broken inside a word: where one cannot fit a half, the halves stack */
+}
+
+.rowButton span {
+  white-space: normal;
 }
 
 /* Its words in full, under it, on hover (where there is a pointer that hovers) and on keyboard focus (FX2, S11). */

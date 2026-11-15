@@ -450,9 +450,10 @@ test('P7, P40 and P39 as drawn: a list keeps its top, a pressed quick light stay
       // P40: White pressed at the foot of the screen; the list above it grows; White still on screen.
       const white = page.getByRole('button', { name: new RegExp(`^White on `) }).first();
       await white.evaluate((e) => e.scrollIntoView({ block: 'end' }));
-      const rowsBefore = await page.locator('[data-look]').count();
+      // The looks on the place (folded past the newest two: FX1c, M4), as its list says how many.
+      const rowsBefore = await page.evaluate(() => Number(document.querySelector('[data-looks]')?.dataset.looks ?? document.querySelectorAll('[data-look]').length));
       await white.click();
-      await within(page, 'the list has the look White put on', page.waitForFunction((n) => document.querySelectorAll('[data-look]').length > n, rowsBefore, { timeout: 0 }));
+      await within(page, 'the list has the look White put on', page.waitForFunction((n) => Number(document.querySelector('[data-looks]')?.dataset.looks ?? document.querySelectorAll('[data-look]').length) > n, rowsBefore, { timeout: 0 }));
       // The keeping's own end (app/keepInView.ts marks the button while it keeps it in view, a second after the row
       // arrives): read before it, a correction still to come would be read as a failure (review 2, R2-M1).
       await within(page, "White's keeping ended", page.waitForFunction(() => { const w = [...document.querySelectorAll('button')].find((b) => /^White on /.test(b.getAttribute('aria-label') ?? '')); return !!w && !w.hasAttribute('data-keeping'); }, null, { timeout: 0 }));
@@ -535,7 +536,7 @@ test('a quick light pressed, then the page touched before its row arrives: the p
     await within(page, 'the place, live', page.waitForFunction(() => window.glowstack?.ready() && window.glowstack.stamp() !== null, null, { timeout: 0 }));
     const white = page.getByRole('button', { name: /^White on / }).first();
     await white.evaluate((e) => e.scrollIntoView({ block: 'end' }));
-    const rows = await page.locator('[data-look]').count();
+    const rows = await page.evaluate(() => Number(document.querySelector('[data-looks]')?.dataset.looks ?? document.querySelectorAll('[data-look]').length)); // folded past two (FX1c, M4): the list's count
     const answered = page.waitForResponse((r) => r.url().endsWith('/do/quick_light'), { timeout: 0 });
     px.hold(); // what the server sends the page waits from here: the new row with it
     await white.tap();
@@ -555,7 +556,7 @@ test('a quick light pressed, then the page touched before its row arrives: the p
       return Math.round(w.getBoundingClientRect().top);
     });
     px.unhold(); // the row arrives
-    await within(page, 'the row arrived', page.waitForFunction((n) => document.querySelectorAll('[data-look]').length > n, rows, { timeout: 0 }));
+    await within(page, 'the row arrived', page.waitForFunction((n) => Number(document.querySelector('[data-looks]')?.dataset.looks ?? document.querySelectorAll('[data-look]').length) > n, rows, { timeout: 0 }));
     // As long as a keeping would have kept it: the settle a keeping waits (its mark gone, then frames held still).
     await within(page, 'no keeping, and the page held still', page.waitForFunction(() => new Promise((ok) => {
       const w = [...document.querySelectorAll('button')].find((b) => /^White on /.test(b.getAttribute('aria-label') ?? ''));
@@ -895,6 +896,8 @@ test('Undo directly under the top row (PT34); a sheet covers the Undo and Redo r
       if (!panel || !rows.length || getComputedStyle(panel).transform !== 'none' && getComputedStyle(panel).transform !== 'matrix(1, 0, 0, 1, 0, 0)') return null;
       const own = panel.querySelector('[data-clear-rows]');
       if (own?.getAttribute('data-edge') !== 'settled') return null;
+      // Measured against the window and the rows as they stand now (data-edge-at), not before a resize.
+      if (own.getAttribute('data-edge-at') !== `${innerHeight}|${Math.round(Math.min(...rows.map((r) => r.top)))}|${Math.round(Math.max(...rows.map((r) => r.bottom)))}`) return null;
       const v = { top: Math.round(panel.getBoundingClientRect().top), rowsTop: Math.round(Math.min(...rows.map((r) => r.top))), rowsBottom: Math.round(Math.max(...rows.map((r) => r.bottom))), natural: Math.round(panel.scrollHeight - (own ? parseFloat(getComputedStyle(own).paddingBottom) || 0 : 0)) };
       return v;
     }, null, { timeout: 0 }).then((h) => h.jsonValue()));

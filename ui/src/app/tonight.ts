@@ -57,6 +57,11 @@ export function onTheHouse(n: number): string {
   return n > ALL_FULL ? `On the house · ${count(n)} looks` : 'On the house';
 }
 
+/** onTheHouseShort is the caption where its whole words do not fit beside Dimmers (FX1c, M4): the count alone. */
+export function onTheHouseShort(n: number): string {
+  return n > ALL_FULL ? `${count(n)} looks` : 'On the house';
+}
+
 /** percent writes a fraction (0 to 1) as a whole percent. */
 export function percent(x: number): string {
   return `${Math.round(Math.max(0, Math.min(1, x)) * 100)}%`;
@@ -96,11 +101,11 @@ export function cardForm(l: { showing: string; not_showing: { step: string; caus
   return { kind: 'amber', text: ns.text };
 }
 
-/** The words of houseDark's line for one condition (the key's): the first group whole, the others after "and". */
-const UNABLE: Record<'not_wired' | 'repair' | 'replace', { first: (n: number) => string; then: (n: number) => string }> = {
-  not_wired: { first: (n) => `${count(n)} ${n === 1 ? "strip isn't wired yet" : "strips aren't wired yet"}`, then: (n) => `${count(n)} ${n === 1 ? "isn't wired yet" : "aren't wired yet"}` },
-  repair: { first: (n) => `${count(n)} ${n === 1 ? 'strip needs repair' : 'strips need repair'}`, then: (n) => `${count(n)} ${n === 1 ? 'needs repair' : 'need repair'}` },
-  replace: { first: (n) => `${count(n)} ${n === 1 ? 'strip is to be replaced' : 'strips are to be replaced'}`, then: (n) => `${count(n)} ${n === 1 ? 'is to be replaced' : 'are to be replaced'}` },
+/** The words of houseDark's line for one condition (the key's), when it is the only one. */
+const UNABLE: Record<'not_wired' | 'repair' | 'replace', (n: number) => string> = {
+  not_wired: (n) => `${count(n)} ${n === 1 ? "strip isn't wired yet" : "strips aren't wired yet"}`,
+  repair: (n) => `${count(n)} ${n === 1 ? 'strip needs repair' : 'strips need repair'}`,
+  replace: (n) => `${count(n)} ${n === 1 ? 'strip is to be replaced' : 'strips are to be replaced'}`,
 };
 
 /**
@@ -124,9 +129,11 @@ export function houseDark(
   if (unable.length) {
     // By condition, the largest group first, as the light path names its commonest cause first (FX1c, PT14).
     const groups = (['not_wired', 'repair', 'replace'] as const).map((c) => ({ c, n: unable.filter((st) => st.condition === c).length })).filter((g) => g.n > 0).sort((a, b) => b.n - a.n);
-    const [top, ...rest] = groups;
-    const words = [UNABLE[top!.c].first(top!.n), ...rest.map((g) => UNABLE[g.c].then(g.n))].join(' and ');
-    return { says: `${words}, so part of what's on stays dark.`, mark: top!.c, to: everything };
+    // One reason: said with its count. More than one: one count of the strips that cannot light, no list (FX1c, M4,
+    // the orchestrator's answer): the reasons are in the key's marks above and, each counted, in the path "Why?" opens.
+    const top = groups[0]!;
+    const words = groups.length === 1 ? UNABLE[top.c](top.n) : `${count(unable.length)} ${unable.length === 1 ? "strip can't light" : "strips can't light"}`;
+    return { says: `${words}, so part of what's on stays dark.`, mark: top.c, to: everything };
   }
   const silent = new Set((answers ?? []).filter((a) => a.answers === false).map((a) => a.id));
   const quiet = under.filter((st) => silent.has(st.id));

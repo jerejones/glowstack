@@ -161,17 +161,65 @@
   flex: 0 1 auto;
 }
 
-/* On a phone the key has a line of its own under Reset view and the control at the line's end (Tonight's Places).
-   Its rows come and go with what the house shows (house/states.ts, keyOf: none while it loads, a row more when a
-   strip needs repair), so a control after them moved under a finger as they did: a press on Places held across the
-   house's first drawing came up on the key and was lost (T-search). */
+/* On a phone the key is one line that never wraps (FX1c, M4, the council's arrangement): as many whole entries as fit,
+   then one 44 px control for the rest. Reset view at its start and Places at its end keep their slots: the line is
+   44 px whatever the key holds, before its marks arrive and after, so nothing beside or under it moves when the house
+   draws (T-search's cause, removed rather than worked around). */
+.house[data-shell='phone']:not([data-fill]):not([data-key-below]) .keyline {
+  position: relative; /* the key's measured copy (.keyMeasure) is laid out here, inside the house's own box */
+  flex-wrap: nowrap;
+}
+
+.house[data-shell='phone']:not([data-fill]):not([data-key-below]) .keyline > .start,
+.house[data-shell='phone']:not([data-fill]):not([data-key-below]) .keyline > .end {
+  flex: none;
+}
+
 .house[data-shell='phone']:not([data-fill]):not([data-key-below]) .keyline > .key {
-  order: 1;
-  flex-basis: 100%;
-  /* Two of its rows' room from the first frame (FX1c, with T-search): kept, empty, while the house loads, and kept
-     when the key is one row, so neither its arrival nor its rows move what is above or under it (Tonight's picture
-     fits the room the key leaves). A key of three rows still grows it. */
-  min-height: calc(var(--type-m-line) * 2 + var(--space-4) * 2);
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.keyOneLine {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+
+/* The copy every entry is measured on: laid out in one row as the line is (each entry keeps its own width), seen by
+   nobody, and off the page to its left, so it never widens it and its boxes meet nothing. */
+.keyMeasure {
+  position: absolute;
+  top: 0;
+  left: -10000px; /* off the page to its left, where it overlaps nothing and makes no scroll */
+  width: max-content;
+  flex-wrap: nowrap;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.moreSlot {
+  display: flex;
+  flex: none;
+}
+
+.more {
+  min-height: 44px;
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-pill);
+  color: var(--t1);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.keyAll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  margin: 0;
+  padding: var(--space-8) var(--space-20) var(--space-16);
+  list-style: none;
 }
 
 .key[data-hold] {

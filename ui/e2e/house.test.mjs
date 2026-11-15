@@ -632,7 +632,8 @@ describe('the house', { concurrency: 1 }, () => {
           gap: last && favs ? favs.getBoundingClientRect().top - last.bottom : null,
           wide: document.documentElement.scrollWidth > innerWidth,
           over: [...document.querySelectorAll('main ol p')].map((p) => p.textContent).filter((t) => t?.startsWith('on top of')),
-          heading: document.querySelector('#tonight-on')?.textContent ?? null,
+          // Its spoken name: the words shown shorten to "12 looks" where they do not fit beside Dimmers (FX1c, M4).
+          heading: document.querySelector('#tonight-on')?.getAttribute('aria-label') ?? document.querySelector('#tonight-on')?.textContent ?? null,
           dark: document.querySelector('main h2')?.textContent === 'The house is dark',
           text: document.querySelector('main')?.textContent ?? '',
         };

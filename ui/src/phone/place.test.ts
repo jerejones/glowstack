@@ -70,7 +70,8 @@ test('the line under a place', () => {
 
 test('a look\'s line on a place: underneath only when hidden there, and the counts said once (FX1, D28, D29)', () => {
   const part = { shows: 'part', text: 'Shows on 1,250 of its 2,040 lights here.' };
-  assert.equal(hereWords(1, 'hidden', { shows: 'none', text: 'Hidden here under the looks above.' }, false), 'Underneath · Hidden here under the looks above.');
+  assert.equal(hereWords(1, 'hidden', { shows: 'none', text: 'Hidden here under the looks above.' }, false), 'Underneath, hidden for now.');
+  assert.equal(hereWords(1, 'hidden', { shows: 'none', text: 'Hidden here under the looks above. 4 of them are not known: x.' }, false), 'Underneath, hidden for now. 4 of them are not known: x.');
   assert.equal(hereWords(1, 'through', { shows: 'all', text: 'Shows here.' }, false), 'Shows here.', 'a look shown through one above is not "underneath"');
   assert.equal(hereWords(0, 'showing', part, true), '', "the place's line under it speaks for its one look: nothing said twice (FX1c, PT3, PT6)");
   assert.equal(hereWords(0, 'showing', part, false), 'Shows on 1,250 of its 2,040 lights here.');

@@ -19,6 +19,12 @@
   transition: transform var(--dur-sheet) var(--ease-out);
 }
 
+/* With the quick light's dock at its foot, the sheet ends at the tab bar: the dock rests on the same line whether
+   what is above it is short or long (FX1c, M4). */
+.screen:has([data-quick-dock]) {
+  padding-bottom: 0;
+}
+
 @starting-style {
   .screen {
     transform: translateY(24px);
@@ -52,6 +58,7 @@
 
 .body {
   display: flex;
+  flex: 1; /* to the sheet's foot, where the quick light's dock waits when the rest is short (FX1c, M4) */
   flex-direction: column;
   gap: var(--space-8);
   padding: var(--space-8) var(--space-20) 0; /* tight under the ladder: the actions on the first screen (FX1c, PT3) */
@@ -97,7 +104,7 @@
 
 .sampleRow {
   display: flex;
-  align-items: center;
+  align-items: flex-start; /* Take off here beside the look's name, however long its words run (FX1c, M4) */
   gap: var(--space-12);
 }
 
@@ -133,12 +140,6 @@
 }
 
 /* A folded look (FX1c, PT3): its name on one line, cut with an ellipsis (said whole by its Take off here's name). */
-.lined .sampleName {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .sampleHere {
   color: var(--t1); /* a line that carries state reads in the primary tone, outdoors at night (FX1b, P19) */
 }
@@ -296,4 +297,76 @@
 .sampleLeft {
   color: var(--t2);
   font-weight: var(--weight-regular);
+}
+
+/* The quick light's dock (FX1c, M4): pinned to the sheet's foot above the tab bar, as Tonight's favorites are, by
+ * the tab bar's measured height (phone/pinned.ts). On the sheet's ground across its whole width, with what scrolls
+ * behind it faded at its top edge. Last in the flow and pushed to the foot, so with little above it it sits where
+ * the design draws the quick light. */
+.dock {
+  position: sticky;
+  bottom: var(--tabs-h, 80px);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  margin: auto calc(var(--space-20) * -1) 0;
+  padding: var(--space-12) var(--space-20) var(--space-8);
+  background: var(--s1);
+}
+
+.dock::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: var(--space-16);
+  background: linear-gradient(to bottom, transparent, var(--s1)); /* not text: the fade over what scrolls behind the dock */
+  pointer-events: none;
+}
+
+/* The times with their word before them, in place of a caption row: the segments wrap whole to a second row where
+ * one does not hold them (130% text at 320 px). */
+.forLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+}
+
+.forLine > :last-child {
+  flex: 1;
+}
+
+.forWord {
+  flex: none;
+  color: var(--t2);
+}
+
+/* The looks past the newest two, one row that opens in place (FX1c, M4). */
+.moreRow {
+  display: flex;
+  padding-left: var(--space-32);
+}
+
+/* A look's Take off here, in its own box: what the fit keeps whole on the first screen for the newest look. */
+.takeOff {
+  display: flex;
+  flex: none;
+}
+
+/* The place's line: two lines' room held from the first frame, before its claim's words arrive (FX1c, M4); the fit
+   judges it by this room, and longer words run on under the dock's fade. */
+.lineHeld {
+  min-height: calc(var(--type-b-line) * 2 + (var(--hit-phone) - var(--type-b-line)) / 2); /* two lines, and its link's 44 px target */
+}
+
+/* The one look's words' line, held blank while the place's line speaks for it (FX1c, M4). */
+.heldLine {
+  visibility: hidden;
+}
+
+/* Room above a part the fit puts wholly under the dock rather than cut at its edge (useFitStage, data-fit-push). */
+.pushed {
+  margin-top: var(--fit-push, 0px);
 }
