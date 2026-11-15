@@ -122,6 +122,10 @@ Object.defineProperty(window, 'glowstack', {
     travelDeletes: () => deleting.decided(),
     /** The library's shows as published (the shows topic, while a screen watches it), read only. */
     shows: () => store.getSnapshot().topics.shows ?? null,
+    /** The house's version now (house.version): a claim drawn at it is current (FX1c, review 1, M2), read only. */
+    version: () => store.getSnapshot().topics.house?.version ?? null,
+    /** Each zone's claim as published (house.zones; FX1c, review 1, M1), read only. */
+    zones: () => store.getSnapshot().topics.house?.zones ?? null,
     /** The power topic as the store holds it (the cards' bolt and "the house shows"), read only, or null until it has come. */
     power: () => store.getSnapshot().topics.power ?? null,
     /** The ids of the looks on the house, sorted. */

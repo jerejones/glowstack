@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chosenPlace, parentOfChosen, placeRows, placeSub } from './places.ts';
+import { chosenPlace, holders, parentOfChosen, placeRows, placeSub } from './places.ts';
 
 const place = (id: string, name: string, lights: number, spans: [number, number][], more: object = {}) => ({
   id, name, lights, spans, strips: [] as number[], partial: null, zones: null, ...more,
@@ -57,6 +57,10 @@ test('a row names one look only when it shows on all of the place: else on part,
     upper: ['Not wired yet · 40 lights', null],
     yard: ["Can't light yet · 40 lights", 'one'],
   });
+  // FX1c, PT32: each row's swatch is a look's dots: the one look's, on all or on part, or with several the top one's.
+  const rows = Object.fromEntries(placeRows(SITE, house).map((r) => [r.id, r.showing]));
+  assert.equal(rows.all?.kind === 'mixed' ? rows.all.top : null, 'white', 'several: the top one\'s look');
+  assert.equal(rows.fence?.kind === 'part' ? rows.fence.look : null, 'white', 'one on part: that look');
 });
 
 test('a search is flat, with the zone in the second line', () => {
@@ -129,4 +133,12 @@ test('a search finds a place by its name, by its other names, and by the places 
     ['Fence', 'Has Shed eave · 2 places · 60 lights'],
   ], 'its other name first, then the zone that holds it; never Everything for holding it');
   assert.deepEqual(found('loft'), [['Loft eave', 'Fence · Not wired yet · 40 lights'], ['Fence', 'Has Loft eave · 2 places · 60 lights']]);
+});
+
+test('the places that hold the chosen one, nearest first, Everything last (FX1c, PT12)', () => {
+  assert.deepEqual(holders(SITE, 'eave').map((p) => p.id), ['fence', 'all']);
+  assert.deepEqual(holders(SITE, 'run:gate').map((p) => p.id), ['yard', 'all'], 'a strip: the place it is in, then Everything');
+  assert.deepEqual(holders(SITE, 'fence').map((p) => p.id), ['all']);
+  assert.deepEqual(holders(SITE, 'all'), [], 'Everything is held by nothing');
+  assert.deepEqual(holders(SITE, null), []);
 });

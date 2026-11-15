@@ -1,0 +1,255 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { askFit, fitDrawn, holdEnd, watchFirstScreen } from '../app/firstScreen.ts';
+import { barTopAtFirst, fitStage } from '../app/tonight.ts';
+import { isPressed, onPressChange } from '../app/pressHold.ts';
+
+/** The room left between a control made whole and the pinned band's top edge (fitStage's gap). */
+const GAP = 8;
+/** The picture's most (fitStage's). */
+const MOST = 260;
+
+/**
+ * useFitStage measures a phone screen as the cascade lays it out (a ResizeObserver on the screen and each of its
+ * parts: its content, the text size, the window) and gives its picture fitStage's height, so what must be on the
+ * first screen ends whole above the tab bar: on Tonight the newest card (FX1b, P8, P38), on a place its quick lights,
+ * or "Choose a look" when nothing is on it (FX1c, PT3). `end` is a selector for that, the first match within the
+ * screen; with none, the picture keeps its own height. `least` is the picture's floor (fitStage's, 120 px, unless
+ * given); `pinned`, a selector for what is pinned above the tab bar, whose height the bar gives up too. A sheet that
+ * slides up is measured again once it has arrived, and the page's end it holds worked out again there.
+ *
+ * T-frame's units (app/firstScreen.ts), taken whole: the bar's place on the first screen however far the page is
+ * scrolled (barTopAtFirst, at the first screen's height), watched as that height and the bar change
+ * (watchFirstScreen); the page's end held where the window ends while scrolled (holdEnd, the screen's
+ * min-height: var(--held-room)); and the witness, one meaning for data-fit: each measure asks a fit (data-fit-asked),
+ * and data-fit is the one the picture has, set in the layout effect after the commit that gives it.
+ */
+export function useFitStage(
+  end: string,
+  least?: number,
+  pinned?: string,
+  /**
+   * drop: where the picture at its floor still leaves what the screen promises (data-fit-keep) short of whole above
+   * everything pinned, the picture and its key line are not drawn at all (a place, FX1c, review 2, R2-M1, the
+   * orchestrator's rule): one decision from the content's own height, measured from an anchor where the picture
+   * starts (data-fit-anchor), so it cannot swing. cover: what else is pinned while it shows, found in the page (the
+   * screen's dock for failures), whose height the bar gives up too.
+   */
+  opts?: { drop?: boolean; cover?: string },
+): { ref: (e: HTMLDivElement | null) => void; height: number | undefined; drop: boolean } {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const [fit, setFit] = useState<{ height: number | undefined; rev: number; screen: number; drop: boolean }>({ height: undefined, rev: 0, screen: 0, drop: false });
+  const dropping = opts?.drop ?? false;
+  const cover = opts?.cover;
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const first = watchFirstScreen(() => measure());
+    let unhold = holdEnd(el);
+    // How many times the fit has changed the picture's height (data-fits), so a read can say none did during a press.
+    // While a pointer is down the fit does not run (FX1c, review 2, R2-M2): what would change a height waits for the
+    // lift too (app/pressHold.ts), and at the lift both happen together, the fit measured once the press is
+    // delivered. A measure asked meanwhile is kept for then.
+    let waiting = false;
+    let applied: number | undefined = undefined;
+    let fits = 0;
+    // What the cut step gave or took at the last measure with the page at its top.
+    let shift = 0;
+    const apply = (next: number | undefined, rev: number, screen: number, drop = false) => {
+      if (next !== applied) el.dataset.fits = String(++fits);
+      applied = next;
+      el.dataset.fitDrop = String(drop);
+      setFit({ height: next, rev, screen, drop });
+    };
+    // The key line's height under the picture, as last drawn (the drop decision counts it while the picture is gone).
+    let keyLine = 44;
+    // The edge what must be whole ends above: the tab bar on the first screen, however far the page is scrolled as it
+    // is measured (T-frame), less what is pinned over it (a place's dock, Tonight's favorites; FX1c, PT8) and what
+    // else is pinned while it shows (cover: the screen's dock for failures).
+    const edgeAt = (y: number, screen: number) => {
+      const bar = document.querySelector('nav[data-tabs]')?.getBoundingClientRect();
+      const pin = pinned ? el.querySelector(pinned) : null;
+      const over = (pin?.getBoundingClientRect().height ?? 0) + (cover ? (document.querySelector(cover)?.getBoundingClientRect().height ?? 0) : 0);
+      return barTopAtFirst(bar ? { top: bar.top, height: bar.height } : null, y, screen) - over;
+    };
+    const measure = () => {
+      if (isPressed()) {
+        waiting = true;
+        return;
+      }
+      waiting = false;
+      const stage = el.querySelector('section[data-house]');
+      const last = el.querySelector(end);
+      const rev = askFit(el);
+      const screen = first.height();
+      const y = window.scrollY;
+      // Whether the picture is drawn at all (drop): from the anchor where it starts, what the screen promises measured
+      // under the picture's section (so the same whether the picture is drawn or not), the floor, and the key line.
+      if (dropping) {
+        const anchor = el.querySelector('[data-fit-anchor]');
+        const keeps = [...el.querySelectorAll<HTMLElement>('[data-fit-keep]')].map((x) => (getComputedStyle(x).display === 'contents' ? (x.firstElementChild ?? x) : x));
+        if (anchor && keeps.length > 0) {
+          const from = anchor.getBoundingClientRect().bottom + y;
+          const sec = stage?.getBoundingClientRect();
+          const shown = stage?.firstElementChild?.getBoundingClientRect().height ?? 0;
+          if (sec) keyLine = Math.max(0, sec.height - shown);
+          const secEnd = sec ? sec.bottom + y : from;
+          const under = Math.max(...keeps.map((k) => k.getBoundingClientRect().bottom + y)) - secEnd;
+          const edge = edgeAt(y, screen) - GAP;
+          const drop = from + (least ?? 120) + keyLine + under > edge + 0.5;
+          if (drop) {
+            delete el.dataset.fitAt;
+            el.dataset.fitCut = 'none';
+            apply(undefined, rev, screen, true);
+            return;
+          }
+        }
+      }
+      if (!stage || !last) {
+        delete el.dataset.fitAt;
+        apply(undefined, rev, screen);
+        return;
+      }
+      // What is cut is the first screen's question, with the page at its top: scrolled, the last answer stands, so a
+      // change below the end (another hand's) moves nothing under the thumb (T-frame).
+      const atTop = y < 1;
+      // A push given at the last measure is taken off first: the layout is read as it stands without one (uncut).
+      if (atTop) for (const x of el.querySelectorAll<HTMLElement>('[data-fit-push]')) x.style.removeProperty('--fit-push');
+      const s = stage.getBoundingClientRect();
+      const inner = stage.firstElementChild?.getBoundingClientRect();
+      const now = inner?.height ?? s.height;
+      const c = last.getBoundingClientRect();
+      const pin = pinned ? el.querySelector(pinned) : null;
+      const barTop = edgeAt(y, screen);
+      // Where the layout stood at this measure (data-fit-at): the picture's top and the end's bottom, in the page. A reader takes the fit as done only while the page still stands there, so a change laid out but not
+      // yet measured (the key's marks arriving, say) is never read as fitted.
+      el.dataset.fitAt = `${Math.round(s.top + y)}|${Math.round(c.bottom + y)}`;
+      const fitted = fitStage({ stageTop: s.top + y, below: c.bottom - s.top - now, barTop }, least);
+      // What the picture gives or takes so nothing is cut (uncut) reads only parts whose boxes a claim does not change:
+      // the looks' rows hold their lines, and a line whose words come with a claim holds its room (data-fit-unit).
+      if (atTop) shift = uncut(fitted, s.top + y, now, s.bottom, barTop, pin) - fitted;
+      apply(Math.max(least ?? 120, Math.min(MOST, fitted + shift)), rev, screen);
+    };
+
+    // No control under the picture is cut at its middle by what is pinned (FX1c, M4): one the pinned band's top edge would
+    // cross, with the picture as fitted, is made whole by the picture giving up that much more, where the floor allows,
+    // or else put wholly under the band by the picture taking that much more, where what the screen promises
+    // (data-fit-keep) stays whole.
+    // From places measured apart from the picture's own height (each part's distance under the stage, less the
+    // picture), so the answer is the same however tall the picture is as it is measured, and a refit never swings.
+    const uncut = (h: number, stageTop: number, now: number, stageBottom: number, barTop: number, pin: Element | null) => {
+      const y = window.scrollY;
+      // Each control, or the part it is in that the screen marks as one (data-fit-unit: whole or wholly under, together).
+      // A unit counts by its held box whether or not its control has come (a line's link arrives with its claim inside
+      // it), so a claim never changes what the picture gives.
+      const after = [...new Set([...el.querySelectorAll<HTMLElement>('button, a, input[type=range], [role="slider"], [data-fit-unit]')].filter((x) => !pin?.contains(x) && !x.closest('section[data-house]')).map((x) => x.closest<HTMLElement>('[data-fit-unit]') ?? x))]
+        // A unit by the room it holds (its min-height), never by the words it has now: what a claim brings into it
+        // changes nothing here, and its words past that room run on under the band's fade.
+        .map((x) => {
+          const r = x.getBoundingClientRect();
+          const box = x.hasAttribute('data-fit-unit') ? { top: r.top, bottom: r.top + (parseFloat(getComputedStyle(x).minHeight) || r.height), height: 1 } : r;
+          // A part that may be pushed wholly under the band by space above it (data-fit-push: "Choose a look" with looks
+          // on, the place's line), or the part that holds it.
+          return { ...{ top: box.top, bottom: box.bottom, height: box.height }, push: x.closest<HTMLElement>('[data-fit-push]') };
+        })
+        .filter((r) => r.height > 0 && r.top >= stageBottom - 0.5)
+        .map((r) => ({ top: r.top + y - stageTop - now, bottom: r.bottom + y - stageTop - now, push: r.push }))
+        .sort((a, b) => a.top - b.top);
+      // What the screen promises whole (data-fit-keep), however the picture gives way.
+      // One marked "wide" is kept where the screen is 360 px wide or more (Tonight's newest strip: at 320 px it may go
+      // under the favorites, whole).
+      const keep = [...el.querySelectorAll<HTMLElement>('[data-fit-keep]')].filter((x) => x.dataset.fitKeep !== 'wide' || window.innerWidth >= 360).map((x) => (getComputedStyle(x).display === 'contents' ? (x.firstElementChild ?? x) : x)).map((x) => x.getBoundingClientRect().bottom + y - stageTop - now);
+      let at = h;
+      // What it did, for a reader (data-fit-cut): each control it met crossing the band's edge, and its answer.
+      const said: string[] = [];
+      for (const r of after) {
+        const top = stageTop + at + r.top;
+        const bottom = stageTop + at + r.bottom;
+        if (top >= barTop) break;
+        if (bottom <= barTop) continue;
+        // Under the band by the room above it, where the part allows: only the scrolling space grows, nothing above it
+        // moves, and the picture keeps its height.
+        if (r.push) {
+          const room = Math.ceil(barTop - top);
+          r.push.style.setProperty('--fit-push', `${room}px`);
+          said.push(`push:+${room}`);
+          break;
+        }
+        // Whole above the band, by the picture giving up the rest, where its floor allows; else wholly under the band,
+        // by the picture taking the rest, where its cap allows and what is promised stays whole above the band.
+        const less = Math.ceil(bottom - barTop + GAP);
+        if (at - less >= (least ?? 120)) {
+          at -= less;
+          said.push(`whole:-${less}`);
+          continue;
+        }
+        const more = Math.ceil(barTop - top);
+        if (keep.length > 0 && at + more <= MOST && keep.every((k) => stageTop + at + more + k <= barTop)) {
+          at += more;
+          said.push(`under:+${more}`);
+        } else said.push(`cut:${Math.round(top)}-${Math.round(bottom)}/${Math.round(barTop)} keep ${keep.length}`);
+        break;
+      }
+      el.dataset.fitCut = said.join(' ') || 'none';
+      return at;
+    };
+    // The screen fills the window, so its own box rarely resizes: what changes is its parts (the Undo row arriving,
+    // a card added, the text size). Each part is watched, and the list of parts as it changes.
+    // A part with no box of its own (display: contents, as a place's actions are) is never resized: its parts are watched.
+    const o = new ResizeObserver(measure);
+    const parts = new MutationObserver(() => watch());
+    const watch = () => {
+      o.disconnect();
+      parts.disconnect();
+      const walk = (e: Element) => {
+        parts.observe(e, { childList: true });
+        for (const c of e.children) {
+          if (getComputedStyle(c).display === 'contents') walk(c);
+          else {
+            o.observe(c);
+            // A part that fills the screen (a place's body, stretched to the sheet's foot) never resizes: its parts do.
+            if (c.hasAttribute('data-fit-parts')) walk(c);
+            // A unit holds its room: what arrives inside it (a link) is heard as it comes.
+            if (c.hasAttribute('data-fit-unit')) parts.observe(c, { childList: true, subtree: true });
+          }
+        }
+      };
+      o.observe(el);
+      walk(el);
+      // What else is pinned while it shows (cover) lives outside the screen: watched as it comes and goes.
+      const covering = cover ? document.querySelector(cover) : null;
+      if (covering) o.observe(covering);
+      measure();
+    };
+    // A sheet's slide moves it without resizing it: measured where it comes to rest.
+    // The sheet's own slide only: a control's transition inside it (a press, a hover) moves nothing.
+    // At rest the page's end it holds is worked out again: room set during the slide was read from a moving screen.
+    const rested = (e: TransitionEvent) => {
+      if (e.target !== el) return;
+      unhold();
+      unhold = holdEnd(el);
+      measure();
+    };
+    el.addEventListener('transitionend', rested);
+    const lifted = onPressChange(() => {
+      if (!isPressed() && waiting) measure();
+    });
+    el.dataset.fits = '0';
+    watch();
+    return () => {
+      parts.disconnect();
+      first.stop();
+      unhold();
+      o.disconnect();
+      el.removeEventListener('transitionend', rested);
+      lifted();
+    };
+  }, [el, end, least, pinned, dropping, cover]);
+  // The fit drawn: marked once the picture has its height (a layout effect runs after the commit that gives it).
+  useLayoutEffect(() => {
+    if (el && fit.rev > 0) fitDrawn(el, fit.rev, fit.screen);
+  }, [el, fit]);
+  return { ref: setEl, height: fit.height, drop: fit.drop };
+}

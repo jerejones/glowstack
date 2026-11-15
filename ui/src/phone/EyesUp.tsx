@@ -41,6 +41,8 @@ import { Gone } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
 import { thumbFor } from './Tonight.tsx';
 import { UndoButton } from '../app/UndoButton.tsx';
+import { useMine } from '../api/mine.ts';
+import { useHeld } from '../app/pressHold.ts';
 import styles from './EyesUp.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -87,13 +89,35 @@ function Screen({ d, look }: { d: LookScreen; look: HouseLook }) {
   // Undo is offered here once a change has been made here, and says in full what it takes back (FX1, D5): it is
   // the visit's one step (settings/visit.ts), which a change on Adjust before may share, so its words say all of
   // it. Before a change here it is not offered: the eyes are on the house, and a bare "Undo" took the look off.
-  const [changed, setChanged] = useState(false);
+  //
+  // For each change made here, the row waits for that change's answer (FX1c, review 2, R2-M3): until then the
+  // session's Undo is the step before it and its Redo one the change is about to discard. So each new change (a
+  // gesture, or a key) notes the session's Undo as it stood and the answers so far, and the row is veiled (its room
+  // kept, nothing said, nothing to press) until an answer comes. A done answer comes once its state is in (the client
+  // settles from state): the row then says this change's step, with no Redo. A refusal, or an answer that cannot be
+  // confirmed, brings no new step: the row goes back to what the server says now (absent if it was not shown yet),
+  // and the failure is said where it is said. The row's arrival, like any, waits for a lift (app/pressHold.ts).
+  const mine = useMine();
+  const now = `${mine?.undo_step ?? ''}|${mine?.undo_label ?? ''}`;
+  const [pending, setPending] = useState<{ answers: number; was: string } | null>(null);
+  const [gesture, setGesture] = useState(false);
+  const [shown, setShown] = useState(false);
+  if (pending !== null && d.answers > pending.answers) {
+    setPending(null);
+    if (!shown && now !== pending.was) setShown(true);
+  }
+  const markChanged = (end: unknown) => {
+    // A gesture's later steps are the same change: only its first notes it.
+    if (!gesture) setPending((p) => p ?? { answers: d.answers, was: now });
+    setGesture(end === false);
+  };
+  const row = useHeld(shown);
   return (
     <div className={styles.screen}>
       <div className={styles.frame}>
-        <Dimmer d={d} look={look} asking={asking} markChanged={() => setChanged(true)} />
+        <Dimmer d={d} look={look} asking={asking} markChanged={markChanged} />
         {/* Undo its own row above Done, which keeps its full width and place (FX1b, P2). */}
-        {changed && <UndoButton layout="row" className={styles.undo} onAsking={setAsking} armAfter={ARM_MS} />}
+        {row && <UndoButton layout="row" className={styles.undo} onAsking={setAsking} armAfter={ARM_MS} look={look.name} veiled={pending !== null} />}
         <div className={styles.buttons}>
           <Done onPress={() => closeTo(pathTo('look', { look: look.id }))} />
         </div>
@@ -102,7 +126,7 @@ function Screen({ d, look }: { d: LookScreen; look: HouseLook }) {
   );
 }
 
-function Dimmer({ d, look, asking, markChanged }: { d: LookScreen; look: HouseLook; asking: boolean; markChanged: () => void }) {
+function Dimmer({ d, look, asking, markChanged }: { d: LookScreen; look: HouseLook; asking: boolean; markChanged: (end: unknown) => void }) {
   // The whole surface is one control through the kit's guard: a gesture's right to act is decided when it
   // starts, and none acts while the surface is inert (the link not live), the one predicate for it.
   // While Undo's question is open the surface is inert, by the same predicate: the question owns the screen.
@@ -118,7 +142,7 @@ function Dimmer({ d, look, asking, markChanged }: { d: LookScreen; look: HouseLo
   const brightnessThings = useValueThings('brightness');
   const hb = useSetting(Math.round(Number(d.values.brightness ?? look.brightness) * 100), {
     send: (pct: number, end) => {
-      markChanged();
+      markChanged(end);
       d.set({ brightness: pct / 100 }, end);
     },
     inert: asking,
@@ -129,7 +153,7 @@ function Dimmer({ d, look, asking, markChanged }: { d: LookScreen; look: HouseLo
     things: rateThings,
     send: (x, end) => {
       if (rate && x !== null) {
-        markChanged();
+        markChanged(end);
         d.set({ [rate.key]: writeRateValue(rate, x) }, end);
       }
     },

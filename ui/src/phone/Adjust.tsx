@@ -24,7 +24,7 @@
 // the house the same way.
 
 import { useValueThings } from '../kit/members.ts';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { act } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import type { HouseLook, Setting } from '../api/types.gen.ts';
@@ -61,12 +61,14 @@ import { mainSettings, moreWords, shownOnAdjust, stayWords, TRAVEL_ICON, travelT
 import { SaveDialog } from './CardControls.tsx';
 import { Gone, Waiting } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
-import { visitGroup } from './settings/visit.ts';
+import { changedIn, onVisit, visitChanged, visitGroup } from './settings/visit.ts';
+import { UndoButton } from '../app/UndoButton.tsx';
 import { Conflict } from '../app/Conflict.tsx';
 import { thumbFor } from './Tonight.tsx';
 import styles from './Adjust.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+import { Failed } from '../app/Failed.tsx';
 
 const SAY = {
   on: (place: string) => `on ${place}`,
@@ -108,6 +110,7 @@ export function Adjust() {
 
 function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
   const id = look.id;
+  const changed = useSyncExternalStore(onVisit, () => visitChanged(id));
   const close = () => closeTo('');
   return (
     <div className={styles.screen}>
@@ -118,6 +121,9 @@ function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
         sub={<PlaceButton look={look} />}
         end={<AdjustMenu look={look} />}
       />
+      {/* After a change made here or from a screen over it (a setting, the list of places), the visit's one Undo step,
+          directly under the top row (FX1c, PT18, PT34), as Eyes up offers it after a change there (FX1's D5). */}
+      {changed && <UndoButton layout="row" />}
       <div className={styles.context}>
         <ContextLine />
       </div>
@@ -197,11 +203,7 @@ function AdjustMenu({ look }: { look: HouseLook }) {
           }
         }}
       />
-      {error && (
-        <p className={cx(text.m, styles.menuError)} role="alert">
-          {error}
-        </p>
-      )}
+      <Failed className={styles.menuError}>{error}</Failed>
     </>
   );
 }
@@ -242,11 +244,8 @@ function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
           </Button>
         }
       />
-      {error && (
-        <p className={cx(text.m, styles.error)} role="alert">
-          {error}
-        </p>
-      )}
+      {/* Said here and in the phone's dock, in view and announced (FX1c, PT20). */}
+      <Failed className={styles.error}>{error}</Failed>
       {/* A sample up to half a second old (E3b): said as what the house shows, never as a number that moves with the thumb. */}
       {mine?.held && (
         <div className={styles.limit}>
@@ -283,11 +282,7 @@ function Main({ d, look }: { d: LookScreen; look: HouseLook }) {
               onOpen={(r) => navigate(pathTo('look-setting', { look: look.id }, { name: r.key }))}
             />
           )}
-          {errorFor(d.errors, row) && (
-            <p className={cx(text.m, styles.error)} role="alert">
-              {errorFor(d.errors, row)}
-            </p>
-          )}
+          <Failed className={styles.error}>{errorFor(d.errors, row)}</Failed>
         </section>
       ))}
     </>
@@ -467,16 +462,14 @@ export function StaysOnRows() {
           setError(null);
           void act('look.change', { look: id, lifetime: t.lifetime ?? {} }, { group: visitGroup(id) }).outcome.then((out) => {
             setAsked(null);
+            if (out.kind === 'done') changedIn(id);
             if (out.kind === 'done') closeTo(pathTo('look', { look: id }));
             else setError(outcomeWords(out));
           });
         }}
       />
-      {error && (
-        <p className={cx(text.m, styles.error)} role="alert">
-          {error}
-        </p>
-      )}
+      {/* Said here and in the phone's dock, in view and announced (FX1c, PT20). */}
+      <Failed className={styles.error}>{error}</Failed>
     </div>
   );
 }

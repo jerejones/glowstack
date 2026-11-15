@@ -9,6 +9,8 @@
   display: flex;
   flex-direction: column;
   flex: 1;
+  /* The page's end held where the window ends while scrolled (app/firstScreen.ts, holdEnd; T-frame). */
+  min-height: var(--held-room, 0px);
   padding-bottom: var(--space-24);
   /* A sheet in the design (FX1b, P39): it arrives sliding up, with a sheet's top edge and handle, so its down chevron
      closes something that reads as a sheet (off under reduced motion: --dur-sheet is 0s). */
@@ -17,6 +19,12 @@
   background: var(--s1);
   border-top: 1px solid var(--line2); /* not text: the sheet's top edge */
   transition: transform var(--dur-sheet) var(--ease-out);
+}
+
+/* With the quick light's dock at its foot, the sheet ends at the tab bar: the dock rests on the same line whether
+   what is above it is short or long (FX1c, M4). */
+.screen:has([data-quick-dock]) {
+  padding-bottom: 0;
 }
 
 @starting-style {
@@ -42,30 +50,48 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-12);
-  min-height: calc(var(--hit-phone) + var(--space-16)); /* Undo's one line comes and goes without moving anything (FX1, D9) */
-  padding: var(--space-12) var(--space-16) var(--space-4);
+  min-height: calc(var(--hit-phone) + var(--space-12)); /* Undo is a row of its own under it (FX1b, P29): this row holds Close */
+  padding: var(--space-8) var(--space-16) var(--space-4);
 }
 
 .ladder {
-  padding: var(--space-4) var(--space-16) 0;
+  padding: 0 var(--space-16);
 }
 
 .body {
   display: flex;
+  flex: 1; /* to the sheet's foot, where the quick light's dock waits when the rest is short (FX1c, M4) */
   flex-direction: column;
-  gap: var(--space-10);
-  padding: var(--space-16) var(--space-20) 0;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-20) 0; /* tight under the ladder: the actions on the first screen (FX1c, PT3) */
 }
 
 .title {
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
+}
+
+/* The place's name, and what it is beside it where the line has room, else under it. */
+.named {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-12);
+}
+
+.aboutBeside {
+  margin: 0;
+  color: var(--t2);
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 .about {
   margin: calc(var(--space-8) * -1) 0 0;
   color: var(--t2);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 /* The core sample: the look showing here, and hanging from it what is underneath. */
@@ -73,14 +99,14 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-10);
-  margin: var(--space-4) 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .sampleRow {
   display: flex;
-  align-items: center;
+  align-items: flex-start; /* Take off here beside the look's name, however long its words run (FX1c, M4) */
   gap: var(--space-12);
 }
 
@@ -106,7 +132,8 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 .sampleName {
@@ -114,15 +141,17 @@
   font-weight: var(--weight-semibold);
 }
 
+/* A folded look (FX1c, PT3): its name on one line, cut with an ellipsis (said whole by its Take off here's name). */
 .sampleHere {
   color: var(--t1); /* a line that carries state reads in the primary tone, outdoors at night (FX1b, P19) */
 }
 
+/* At the end of the place's sentence (FX1c, PT3): its words a link in the line, the icon set in the text. Its target
+   is still a phone's 44 px: an inline box's padding above and below reaches past its line without moving it. */
 .why {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: var(--hit-phone);
+  display: inline;
+  padding: calc((var(--hit-phone) - 1em) / 2) 0; /* the box is the font's height, a little over 1em: 44 px or more */
+  white-space: nowrap;
   color: var(--t1);
   text-decoration: underline; /* a link, never the look of a warning (FX1, D34) */
   text-underline-offset: 3px;
@@ -130,6 +159,12 @@
 
 .why[data-hovered] {
   text-decoration-thickness: 2px;
+}
+
+.why svg {
+  display: inline;
+  margin-right: var(--space-4);
+  vertical-align: -3px;
 }
 
 .why[data-focus-visible] {
@@ -150,7 +185,7 @@
 }
 
 .cap {
-  margin: var(--space-12) 0 0;
+  margin: 0;
   color: var(--t3);
 }
 
@@ -211,7 +246,8 @@
 .dd {
   margin: 0;
   color: var(--t1);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 /* One light: the step to its strip, where the actions are. */
@@ -250,7 +286,8 @@
 .darkLine {
   margin: 0;
   color: var(--warn);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 /* The part of a place's screen that owns its actions (decision 31's addendum): its own subject, no box of its own. */
@@ -262,4 +299,76 @@
 .sampleLeft {
   color: var(--t2);
   font-weight: var(--weight-regular);
+}
+
+/* The quick light's dock (FX1c, M4): pinned to the sheet's foot above the tab bar, as Tonight's favorites are, by
+ * the tab bar's measured height (phone/pinned.ts). On the sheet's ground across its whole width, with what scrolls
+ * behind it faded at its top edge. Last in the flow and pushed to the foot, so with little above it it sits where
+ * the design draws the quick light. */
+.dock {
+  position: sticky;
+  bottom: var(--tabs-h, 80px);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  margin: auto calc(var(--space-20) * -1) 0;
+  padding: var(--space-12) var(--space-20) var(--space-8);
+  background: var(--s1);
+}
+
+.dock::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: var(--space-16);
+  background: linear-gradient(to bottom, transparent, var(--s1)); /* not text: the fade over what scrolls behind the dock */
+  pointer-events: none;
+}
+
+/* The times with their word before them, in place of a caption row: the segments wrap whole to a second row where
+ * one does not hold them (130% text at 320 px). */
+.forLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+}
+
+.forLine > :last-child {
+  flex: 1;
+}
+
+.forWord {
+  flex: none;
+  color: var(--t2);
+}
+
+/* The looks past the newest two, one row that opens in place (FX1c, M4). */
+.moreRow {
+  display: flex;
+  padding-left: var(--space-32);
+}
+
+/* A look's Take off here, in its own box: what the fit keeps whole on the first screen for the newest look. */
+.takeOff {
+  display: flex;
+  flex: none;
+}
+
+/* The place's line: two lines' room held from the first frame, before its claim's words arrive (FX1c, M4); the fit
+   judges it by this room, and longer words run on under the dock's fade. */
+.lineHeld {
+  min-height: calc(var(--type-b-line) * 2 + (var(--hit-phone) - var(--type-b-line)) / 2); /* two lines, and its link's 44 px target */
+}
+
+/* The one look's words' line, held blank while the place's line speaks for it (FX1c, M4). */
+.heldLine {
+  visibility: hidden;
+}
+
+/* Room above a part the fit puts wholly under the dock rather than cut at its edge (useFitStage, data-fit-push). */
+.pushed {
+  margin-top: var(--fit-push, 0px);
 }

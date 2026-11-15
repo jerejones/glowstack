@@ -27,7 +27,8 @@ import type { HouseLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { hrefFor, navigate } from '../app/router.ts';
 import { pathTo } from '../app/routes.ts';
-import { useSprite } from '../app/Thumb.tsx';
+import { LookRibbon, useSprite } from '../app/Thumb.tsx';
+import { Ribbon } from '../kit/Ribbon.tsx';
 import { useLive } from '../app/useLive.ts';
 import { restColors, type ThumbOf } from '../api/thumbs.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
@@ -40,6 +41,7 @@ import { WORDS } from '../app/tryWords.ts';
 import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+import { Failed } from '../app/Failed.tsx';
 
 const SAY = {
   more: (name: string) => `More for ${name}`,
@@ -92,16 +94,19 @@ export function CardStrip({ look, of, quiet = false }: { look: HouseLook; of: Th
           {lowered}
         </p>
       )}
-      {live.error && !quiet && (
-        <p className={cx(text.m, styles.error)} role="alert">
-          {live.error}
-        </p>
-      )}
+      {/* Said here and in the phone's dock, in view and announced (FX1c, PT20). */}
+      <Failed className={styles.error}>{!quiet && live.error}</Failed>
     </div>
   );
 }
 
-export function CardMenu({ look, onTakeOff, inCard = false }: { look: HouseLook; onTakeOff: () => void; inCard?: boolean }) {
+/** MenuMark is a card's menu's mark of its look (FX1c, PT17): the colors the card's strip shows, as a ribbon. */
+function MenuMark({ of }: { of: ThumbOf | null }) {
+  const sprite = useSprite(of);
+  return sprite ? <Ribbon colors={restColors(sprite, 8)} width={22} height={16} /> : <LookRibbon of={of} width={22} height={16} round={false} />;
+}
+
+export function CardMenu({ look, of = null, onTakeOff, inCard = false }: { look: HouseLook; of?: ThumbOf | null; onTakeOff: () => void; inCard?: boolean }) {
   const [saving, setSaving] = useState(false);
   // In the dashboard card only Take off works in place; the rest is Glowstack's, opened in its own window.
   const actions: MenuAction[] = inCard
@@ -119,7 +124,10 @@ export function CardMenu({ look, onTakeOff, inCard = false }: { look: HouseLook;
     <>
       <Menu
         label={SAY.more(look.name)}
+        // Which look it acts on, as its first line: the look's own dots and its name (FX1c, PT17), so a menu that opens
+        // beside another card cannot be read as that card's.
         title={look.name}
+        mark={<MenuMark of={of} />}
         actions={actions}
         onAction={(id) => {
           if (id === 'open') window.open(hrefFor(pathTo('look', { look: look.id })), '_blank', 'noopener');

@@ -221,3 +221,10 @@ video {
     scroll-behavior: auto;
   }
 }
+
+/* While a list of places is held where it opens (FX1c, PT10; app/listOpen.ts), the hold places the page, not the
+ * browser's scroll anchoring as the picture arrives above the rows. */
+html[data-holding],
+html[data-holding] body {
+  overflow-anchor: none; /* on the body too: none of the page is then an anchor */
+}
