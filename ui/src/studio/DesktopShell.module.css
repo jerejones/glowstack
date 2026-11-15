@@ -90,15 +90,20 @@
 
 /* Undo, who else is here, and the last button, from the right. */
 .end {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-12);
 }
 
-/* Only Undo and Redo give way in it (FX2d, SC4): who else is here and the last button keep their width. */
-.end > * {
+/* Where it holds Undo and Redo's box (the studio's top bar, not the show editor's), only that box gives way in it
+   (FX2d, SC4): who else is here and the last button keep their width. */
+.end:has(> .steps) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.end:has(> .steps) > * {
   flex-shrink: 0;
 }
 
