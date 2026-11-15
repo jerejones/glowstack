@@ -1654,6 +1654,25 @@ Numbered by slice, so slices built side by side never collide.
   could not be loaded. The canvas is a named image (`role="img"`) whose
   name says how to move it and, while the link is lost, when the picture
   is from.
+- **F4b.8a. A load that never comes, and asking again** (HS and its
+  review 1). The site document is one shared request (`api/site.ts`),
+  and its fate is every screen's: on its way, slow once it is not
+  answered within 20 s (`SITE_BOUND_MS`), failed, or answered
+  (`siteStatus`, `useSiteStatus`). A screen that waits for it (its gray
+  shape, `<Shape site>`) says when it is slow or failed, with Try again
+  (`retrySite`), which asks again for every screen at once. The picture's
+  own load (`HouseStage`) has the same bound (`LOAD_MS`) and its own Try
+  again, which asks afresh for the site, the light table and the scene.
+  Either Try again is busy while its request is on its way, and asks
+  nothing more until that is answered or reaches the bound. A request
+  that a newer one replaced is not cancelled. The browser lets it finish,
+  and its answer is never taken: the shared request takes only the
+  newest one's, and the picture only its newest load's (`loads.ts`). A
+  slow request that is still the newest is taken when it comes. The list
+  of places that stands in for the picture is drawn in the picture's own
+  room and scrolls there. Where the screen's job is to choose a place
+  (Tonight, a place, the studio), a row does what a tap on that place
+  would. Each state is said politely, without moving focus.
 - **F4b.11. One place decides what the picture shows** (reviews 1 to 4).
   Loading the picture waits on the site document, the light table, the
   scene and its drawing, and the model parsed from it, and a reload or a

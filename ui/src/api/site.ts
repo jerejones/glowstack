@@ -62,12 +62,81 @@ export function loadSite(gen?: number, boot?: string, fresh = false): Promise<Si
   const fits = !fresh && c !== null && (gen === undefined || c.gen === gen) && (boot === undefined || c.boot === boot);
   if (c && fits) return c.promise;
   const req: Request = { gen, boot, promise: Promise.resolve(null as unknown as Site) };
-  req.promise = fetchSite(gen).catch((err: unknown) => {
-    if (current === req) current = null;
-    throw err;
-  });
+  // The newest request's fate is every screen's (HS review 1, M1): on the way, not answered within SITE_BOUND_MS
+  // (slow, and still taken if it answers later), failed, or answered. A request a newer one replaced is not cancelled:
+  // the browser lets it finish, and its answer or failure changes nothing here, though a caller holding its promise
+  // still has it (HouseStage's loads, whose own tokens keep it out of the picture).
+  set({ phase: 'loading', failed: null, retrying: fresh && status.phase !== 'ready' });
+  const slow = setTimeout(() => {
+    if (current === req) set({ phase: 'slow', retrying: false });
+  }, SITE_BOUND_MS);
+  // Under Node (the unit tests), a request never answered does not keep the process alive for the bound.
+  (slow as unknown as { unref?: () => void }).unref?.();
+  req.promise = fetchSite(gen).then(
+    (site) => {
+      clearTimeout(slow);
+      if (current === req) set({ site, phase: 'ready', failed: null, retrying: false });
+      return site;
+    },
+    (err: unknown) => {
+      clearTimeout(slow);
+      if (current === req) {
+        current = null;
+        // A 409 is no failure: the server's newer generation asks again (useSite, on its topic).
+        if (!(err instanceof GenChanged)) set({ phase: 'failed', failed: err instanceof Error ? err.message : String(err), retrying: false });
+      }
+      throw err;
+    },
+  );
   current = req;
+  asked = { gen, boot };
   return req.promise;
+}
+
+/** How long the site document may take before the screens waiting for it say so and offer to ask again (HS review 1, M1). */
+export const SITE_BOUND_MS = 20_000;
+
+/**
+ * What every screen knows of the site document (HS review 1, M1): the newest one answered, and the newest request's
+ * fate. loading: on the way (retrying: asked again by a person, from slow or failed); slow: not answered within
+ * SITE_BOUND_MS; failed: answered with an error (failed says it); ready: answered.
+ */
+export interface SiteStatus {
+  site: Site | null;
+  phase: 'loading' | 'slow' | 'failed' | 'ready';
+  failed: string | null;
+  retrying: boolean;
+}
+
+let status: SiteStatus = { site: null, phase: 'loading', failed: null, retrying: false };
+let asked: { gen: number | undefined; boot: string | undefined } = { gen: undefined, boot: undefined };
+const listeners = new Set<() => void>();
+
+function set(next: Partial<SiteStatus>): void {
+  status = { ...status, ...next };
+  for (const l of listeners) l();
+}
+
+/** siteStatus is the site document's status now (for useSyncExternalStore). */
+export function siteStatus(): SiteStatus {
+  return status;
+}
+
+/** onSiteStatus calls back at every change of the status; it returns the way to stop. */
+export function onSiteStatus(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/**
+ * retrySite asks again for what the newest request asked for, as a new request, only while that one is slow or failed:
+ * a retry on the way is not asked again until it is answered or reaches the bound (HS review 1, M2).
+ */
+export function retrySite(): void {
+  if (status.phase !== 'slow' && status.phase !== 'failed') return;
+  loadSite(asked.gen, asked.boot, true).catch(() => undefined);
 }
 
 /** GenChanged says the server reloaded past the generation asked for: fetch the site again. */

@@ -222,12 +222,41 @@
 
 
 
-/* No picture: the places, listed, with why. */
+/* No picture: the places, listed, with why, in the picture's own room (HS review 1, M3): over the canvas, which keeps
+   its size (hidden), so the screen's other controls stay where they were. Why and Try again stay in view; the list
+   scrolls under them. */
 .fallback {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
   padding: var(--space-12) var(--space-20);
+  overflow: hidden;
+}
+
+.stage[data-fallback] > .picture {
+  visibility: hidden;
+}
+
+.fallbackTop {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+/* The picture's state, said and not shown (M2). */
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .why {
@@ -236,14 +265,24 @@
 
 .places {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
+  min-height: 0;
   margin: 0;
   padding: 0;
   list-style: none;
+  overflow-y: auto;
+}
+
+/* A row that chooses its place (S1): the kit's row, the row's whole width. */
+.place:has(> :is(a, button, span > :is(a, button))) {
+  display: block;
+  padding: 0;
 }
 
 .place {
   display: flex;
+  flex: none;
   justify-content: space-between;
   align-items: baseline;
   gap: var(--space-12);

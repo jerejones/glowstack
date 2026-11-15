@@ -129,7 +129,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
   const setOpen = (next: Open) => setOwn({ addr, open: next });
   const openStrip = innermostStrip(rows, open);
 
-  if (!site || !input) return <Shape kind="picture" />;
+  if (!site || !input) return <Shape kind="picture" site={!site} />;
   const wiring = view === 'wiring';
   const openController = wiring && open[0]?.startsWith('c:') ? open[0].slice(2) || null : null;
   const ink = wiring ? inks(site, controllers, wireColors, openController) : parts?.ink ?? null;

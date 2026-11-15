@@ -28,6 +28,7 @@ import { keyBreaks } from './keyRows.ts';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { Button as KitButton } from '../kit/Button.tsx';
+import { ListRow } from '../kit/ListRow.tsx';
 import { useLink } from '../api/connection.ts';
 import { Link } from './Link.tsx';
 import { feed, takes, type FeedShow } from '../api/feed.ts';
@@ -102,24 +103,36 @@ async function sceneInput(site: Site, fresh = false): Promise<SceneInput> {
 /** The mark beside each word of the key: the shape the house draws for it. */
 
 /**
- * Fallback stands in for the picture: why, the places as far as they are known, and, where asking again may mend it (a
- * load that failed or was not answered in time: HS), Try again, which asks again, replacing what is on the way.
+ * Fallback stands in for the picture, in the picture's own room (HS review 1, M3: drawn inside the stage, which keeps
+ * its size, so the screen's other controls stay where they were): why, the places as far as they are known, and, where
+ * asking again may mend it (a load that failed or was not answered in time: HS), Try again, which asks again,
+ * replacing what is on the way. While that is on its way the button is busy, so a second press asks nothing (M2). The
+ * words and the button stay in view; the list scrolls under them. A row does what a tap on that place in the picture
+ * does where the screen's job is to choose a place (S1: `to` or `press`); elsewhere it is the place's name and size.
  */
-function Fallback({ why, site, retry }: { why: Why; site: Site | null; retry: () => void }) {
+function Fallback({ why, site, retry, retrying, place }: { why: Why; site: Site | null; retry: () => void; retrying: boolean; place: PlaceAction | undefined }) {
   return (
-    <div className={styles.fallback} data-house-fallback data-why={why}>
-      <p className={cx(text.b, styles.why)}>{site ? WHY_WORDS[why] : WHY_BARE[why]}</p>
-      {retryable(why) && (
-        <KitButton tone="gray" size="sm" onPress={retry}>
-          {WORDS.houseTryAgain}
-        </KitButton>
-      )}
+    <div className={styles.fallback} data-house-fallback data-why={why} data-retrying={retrying || undefined}>
+      <div className={styles.fallbackTop}>
+        <p className={cx(text.b, styles.why)}>{retrying ? WORDS.houseTrying : site ? WHY_WORDS[why] : WHY_BARE[why]}</p>
+        {retryable(why) && (
+          <KitButton tone="gray" size="sm" busy={retrying} onPress={retry}>
+            {WORDS.houseTryAgain}
+          </KitButton>
+        )}
+      </div>
       {site && (
         <ul className={styles.places} aria-label="Places">
           {(site.places ?? []).map((p) => (
             <li key={p.id} className={styles.place}>
-              <span className={text.b}>{p.name}</span>
-              <span className={cx(text.m, styles.count)}>{WORDS.lights(p.lights)}</span>
+              {place ? (
+                <ListRow name={p.name} value={WORDS.lights(p.lights)} {...('to' in place ? { to: place.to(p.id) } : { onPress: () => place.press(p.id) })} />
+              ) : (
+                <>
+                  <span className={text.b}>{p.name}</span>
+                  <span className={cx(text.m, styles.count)}>{WORDS.lights(p.lights)}</span>
+                </>
+              )}
             </li>
           ))}
         </ul>
@@ -127,6 +140,9 @@ function Fallback({ why, site, retry }: { why: Why; site: Site | null; retry: ()
     </div>
   );
 }
+
+/** What a row of the list that stands in for the picture does (S1): leads to a page, or does what the screen says. */
+export type PlaceAction = { to: (place: string) => string } | { press: (place: string) => void };
 
 /** What a screen may ask of the picture besides drawing it (the studio's drop). */
 export interface StageAPI {
@@ -234,9 +250,14 @@ export interface HouseStageProps {
   label?: string | undefined;
   /** Given the element over the drawn picture, its box the canvas's, for what a screen draws on the house (the studio's travel handles, D6); null when it goes. */
   onOverlay?: ((el: HTMLElement | null) => void) | undefined;
+  /**
+   * What a row of the places listed in the picture's stead does (HS review 1, S1), on a screen whose job is to choose
+   * a place: what a tap on that place in the picture would have. Without it a row is only the place's name and size.
+   */
+  place?: PlaceAction | undefined;
 }
 
-export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay }: HouseStageProps) {
+export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay, place }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -252,6 +273,12 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   // last load was started for, written by the load's effect.
   const [attempt, setAttempt] = useState(0);
   const asked = useRef(0);
+  // A Try again on its way (HS review 1, M2): until the newer load's outcome is shown (drawn, or a fallback again, at
+  // its bound at the latest), the button is busy and a second press asks nothing.
+  const [retrying, setRetrying] = useState(false);
+  // What the picture's state last said to a screen reader (M2), politely, never moving focus.
+  const [said, setSaid] = useState('');
+  const troubled = useRef(false);
   const viewRef = useRef(view);
   // What is on screen: the view once React has shown it and the renderer
   // has been sized and asked to draw it. The diagnostics read this, so a
@@ -587,6 +614,32 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
     }
   }
 
+  // The canvas is on screen only once a picture is drawn (it is hidden while it loads, so the renderer's resize found
+  // no size): its drawing buffer is sized to it here, before the page is painted, so the first frame drawn is never
+  // the canvas's default 300 by 150 stretched (HS review 1, N1).
+  useLayoutEffect(() => {
+    if (view.kind === 'drawn') houseRef.current?.resize();
+  }, [view]);
+
+  // The outcome of a Try again is shown: the button is pressable again. And what is shown now is said (M2): the
+  // picture's trouble and Try again's words, and that it has loaded once it is drawn after trouble.
+  useEffect(() => {
+    setRetrying(false);
+    if (view.kind === 'fallback' && retryable(view.why)) {
+      troubled.current = true;
+      setSaid(view.site ? WHY_WORDS[view.why] : WHY_BARE[view.why]);
+    } else if (view.kind === 'drawn' && troubled.current) {
+      troubled.current = false;
+      setSaid(WORDS.houseBack);
+    }
+  }, [view]);
+  const tryAgain = () => {
+    if (retrying) return;
+    setRetrying(true);
+    setSaid(WORDS.houseTrying);
+    setAttempt((a) => a + 1);
+  };
+
   // What is shown just became the newest load's picture: its strips, and
   // the newest frame, at once.
   useEffect(() => {
@@ -595,8 +648,6 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
       onScreen.current = view;
       return;
     }
-    // The canvas may only now be on screen (it was hidden under the list): size it to what it is shown at.
-    h.resize();
     h.setStrips(store.getSnapshot().topics.strips?.strips ?? null);
     const last = feed.last();
     if (last && takes(asks.current, last.watching) && linkRef.current === 'live' && drawFrame(h, last.frame.rgb, last.watching.ranges ?? [], last.watching.gen)) {
@@ -661,7 +712,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   const label = [named ?? WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
 
   const stage = (
-    <div className={styles.stage} hidden={view.kind === 'fallback'} style={vars({ '--stage-h': stageHeight ? `${stageHeight}px` : '260px' })}>
+    <div className={styles.stage} data-fallback={view.kind === 'fallback' || undefined} style={vars({ '--stage-h': stageHeight ? `${stageHeight}px` : '260px' })}>
       {/* A view's overlay (its marks over the picture, never a control's siblings) is drawn inside the stage, raised
           over the canvas: the stage keeps one place in the page whether a screen gives an overlay or not, so a change of
           view that adds or drops one never remounts the stage and its canvas (HS; FX3a's WS32). */}
@@ -682,16 +733,19 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
           <HouseOutline />
         </div>
       )}
+      {view.kind === 'fallback' && <Fallback why={view.why} site={view.site} retry={tryAgain} retrying={retrying} place={place} />}
     </div>
   );
 
   return (
     <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-fill={fill || undefined} data-key-below={keyBelow || undefined} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
-      {view.kind === 'fallback' && <Fallback why={view.why} site={view.site} retry={() => setAttempt((a) => a + 1)} />}
-      {/* The stage stays in the page under the list, so the renderer keeps
-          its canvas and draws there again once a later site loads; and it is
-          always this one element here, with its overlay inside it. */}
+      {/* The stage is always this one element here, with its overlay inside it, and the list that stands in for the
+          picture inside it too, over the canvas, which keeps its size: the renderer draws there again once a later
+          site loads. */}
       {stage}
+      <p className={styles.said} role="status">
+        {said}
+      </p>
       {/* The key line holds its place while the house loads, so the screen under it does not jump when it draws. */}
       {keyLine && (drawn || view.kind === 'loading' || (end && view.kind === 'fallback')) && (
         <div className={styles.keyline} data-house-keyline>

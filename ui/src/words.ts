@@ -140,6 +140,14 @@ export const WORDS = {
   houseSlowBare: 'The picture of the house is taking too long to load.',
   houseFailedBare: 'The picture of the house couldn’t be loaded.',
   houseTryAgain: 'Try again',
+  /** A Try again on its way (HS review 1, M2): the button busy, these words said. */
+  houseTrying: 'Trying again…',
+  /** The picture drawn after it was slow, failed or asked again (HS review 1, M2): said, not shown. */
+  houseBack: 'The picture of the house has loaded.',
+  /** A screen waiting for the site document (HS review 1, M1): not answered in time, or failed, with Try again. */
+  siteSlow: 'This screen is taking too long to load.',
+  siteFailed: 'This screen couldn’t be loaded.',
+  siteBack: 'This screen has loaded.',
   resetView: 'Reset view',
   key: 'Key',
   lights: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'light' : 'lights'}`,

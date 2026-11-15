@@ -675,10 +675,41 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
+  /**
+   * takes counts the requests a route's handler takes, and gives a promise for the nth: resolved by the handler as it
+   * takes it, never by polling (HS review 1, M5), so nothing is left running when a bound around it is reached.
+   */
+  function takes() {
+    let n = 0;
+    const waits = [];
+    return {
+      took() {
+        n += 1;
+        const due = waits.filter((w) => n >= w.k);
+        for (const w of due) {
+          waits.splice(waits.indexOf(w), 1);
+          w.ok();
+        }
+      },
+      get count() {
+        return n;
+      },
+      reach(k) {
+        return n >= k ? Promise.resolve() : new Promise((ok) => waits.push({ k, ok }));
+      },
+    };
+  }
+
+  /** said is what the house's own polite status says now (HS review 1, M2). */
+  const said = (page) => page.evaluate(() => document.querySelector('[data-house] > [role="status"]')?.textContent ?? null);
+
   // HS, 1: a house that cannot load says so in its own place, with a way to ask again that works; a load not answered
-  // in time says so too (LOAD_MS, on the page's own clock), and Try again asks afresh, replacing what is on the way; the
-  // late answer to the old request, when it comes, changes nothing. On the lit house's phone Tonight.
-  test('HS: a house that fails to load, or is not answered in time, says so with Try again, which draws it', { skip }, async () => {
+  // in time says so too (LOAD_MS, on the page's own clock). Try again asks afresh, replacing what is on the way, and
+  // while its load is on the way it is busy and says "Trying again…": a second press, by the pointer or the keyboard,
+  // asks nothing (review 1, M2), until that load reaches its own bound. Each state is said politely, and that the
+  // picture has loaded; the late answer to an old request, when it comes, changes nothing. On the lit house's phone
+  // Tonight.
+  test('HS: a house that fails to load, or is not answered in time, says so with Try again, which is busy until its load is shown, and draws it', { skip }, async () => {
     const ctx = await browser.newContext(PHONE);
     await ctx.clock.install();
     const page = await ctx.newPage();
@@ -690,41 +721,221 @@ describe('the house', { concurrency: 1 }, () => {
       await within(page, 'the picture failed', page.waitForFunction(() => window.glowstack.house()?.state === 'fallback'));
       const fallback = page.locator('[data-house-fallback]');
       assert.match(await within(page, 'its words', fallback.innerText()), /The picture of the house couldn’t be loaded/);
+      assert.match(await said(page), /couldn’t be loaded/, 'the failure is said');
       fail = false;
       await within(page, 'Try again', fallback.getByRole('button', { name: 'Try again' }).click());
       await within(page, 'drawn after Try again', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      assert.equal(await said(page), 'The picture of the house has loaded.', 'its coming back is said');
       await within(page, 'the route let go', broken.stop());
 
-      // A light table never answered: after LOAD_MS on the page's clock, said, with Try again, which asks again (a
-      // new request, never the stuck one) and draws; then the stuck request's answer comes, and changes nothing.
+      // Every light table held, until let go: the page's own first load, then each Try again's.
+      const asked = takes();
       const held = [];
+      let holding = true;
       const stuck = await routed(page, /\/api\/ui\/v1\/geometry/, (route) => {
-        if (held.length === 0) {
-          held.push(route); // taken and not answered while the case runs (routed keeps it held)
-          return undefined;
-        }
-        return route.fallback();
+        asked.took();
+        if (!holding) return route.fallback();
+        held.push(route); // taken and not answered until let go (routed keeps it held)
+        return undefined;
       });
-      await within(page, 'a reload of the page', page.reload());
-      await within(page, 'its light table asked for and held', page.waitForFunction(() => window.glowstack?.house?.()?.state === 'loading'));
-      await within(page, 'the held request', (async () => { while (held.length === 0) await new Promise((ok) => setTimeout(ok, 50)); })());
+      await goto(page, `${lit.url}/v2/`);
+      await within(page, 'its light table asked for and held', asked.reach(1));
       await within(page, 'the clock past the bound', page.clock.runFor(20_000 + 100));
       await within(page, 'not answered in time: said', page.waitForFunction(() => document.querySelector('[data-house-fallback]')?.getAttribute('data-why') === 'slow'));
       assert.match(await within(page, 'its words', fallback.innerText()), /taking too long to load/);
-      await within(page, 'Try again', fallback.getByRole('button', { name: 'Try again' }).click());
+      assert.match(await said(page), /taking too long to load/, 'the bound is said');
+      const again = fallback.getByRole('button', { name: 'Try again' });
+      await within(page, 'Try again', again.click());
+      await within(page, "Try again's request", asked.reach(2));
+      await within(page, 'Trying again: shown', page.waitForFunction(() => document.querySelector('[data-house-fallback]')?.hasAttribute('data-retrying')));
+      assert.match(await within(page, 'its words, trying', fallback.innerText()), /Trying again…/);
+      assert.equal(await said(page), 'Trying again…', 'trying again is said');
+      // Pressed again while its load is on the way, by the pointer and by the keyboard: nothing more is asked.
+      await within(page, 'a second press', again.click({ force: true }));
+      await within(page, 'the keyboard on it', again.focus());
+      await within(page, 'Space', page.keyboard.press('Space'));
+      await within(page, 'a moment on', page.clock.runFor(1000));
+      assert.equal(asked.count, 2, `one request for one Try again, its second press and Space asking nothing (${asked.count} asked)`);
+      // Its own load reaches its bound: said again, and Try again can be pressed.
+      await within(page, "the retry's bound", page.clock.runFor(20_000));
+      await within(page, 'slow again, Try again pressable', page.waitForFunction(() => { const f = document.querySelector('[data-house-fallback]'); return f?.getAttribute('data-why') === 'slow' && !f.hasAttribute('data-retrying'); }));
+      holding = false;
+      await within(page, 'Try again, let through', again.click());
       await within(page, 'drawn after Try again', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
-      await within(page, 'the old request answered late', held[0].fulfill({ status: 503, body: 'late' }));
+      assert.equal(await said(page), 'The picture of the house has loaded.');
+      // The held requests answered late: nothing changes.
+      for (const r of held) await within(page, 'an old request answered late', r.fulfill({ status: 503, body: 'late' }));
       await within(page, 'the stuck route let go', stuck.stop());
       await within(page, 'a moment after', page.clock.runFor(500));
-      assert.equal(await within(page, 'still drawn', page.evaluate(() => window.glowstack.house()?.state)), 'drawn', "the old request's late answer changes nothing");
+      assert.equal(await within(page, 'still drawn', page.evaluate(() => window.glowstack.house()?.state)), 'drawn', "the old requests' late answers change nothing");
     } finally {
       await ctx.close();
     }
   });
 
+  // HS review 1, M1: the site document, which every screen waits for, failed or not answered in time. A screen gated on
+  // it (the desk's studio, a place on the phone) says so above its gray shape with Try again, which reaches it; Tonight,
+  // whose picture is mounted, says so in the picture's place, and its Try again reaches the rest of Tonight. A late
+  // answer from a request a newer one replaced is never taken.
+  test('HS review 1, M1: a site document failed or not answered in time: the studio, a place and Tonight say so, and Try again reaches each', { skip }, async () => {
+    const run = async (opts, path, check) => {
+      const ctx = await browser.newContext(opts);
+      await ctx.clock.install();
+      const page = await ctx.newPage();
+      try {
+        await check(page, path);
+      } finally {
+        await ctx.close();
+      }
+    };
+    // The studio, the site answered 500: said with Try again; let through, the studio draws, and that is said.
+    await run(DESK, '', async (page, path) => {
+      let fail = true;
+      const r = await routed(page, /\/api\/ui\/v1\/site\b/, (route) => (fail ? route.fulfill({ status: 500, body: 'down for the test' }) : route.fallback()));
+      await goto(page, `${lit.url}/v2/${path}`);
+      await within(page, 'the studio says it failed', page.waitForFunction(() => document.querySelector('[data-site-wait="failed"]') && document.querySelector('[data-studio][data-loading]')));
+      const wait = page.locator('[data-site-wait]');
+      assert.match(await within(page, 'its words', wait.innerText()), /This screen couldn’t be loaded/);
+      assert.equal(await page.locator('[data-house]').count(), 0, 'the studio waits for the site before its picture');
+      fail = false;
+      await within(page, 'Try again', wait.getByRole('button', { name: 'Try again' }).click());
+      await within(page, 'the studio drawn', page.waitForFunction(() => document.querySelector('[data-studio]:not([data-loading])') && window.glowstack.house()?.state === 'drawn'));
+      await within(page, 'its coming back said', page.waitForFunction(() => [...document.querySelectorAll('[role="status"]')].some((e) => e.textContent === 'This screen has loaded.')));
+      await within(page, 'the route let go', r.stop());
+    });
+    // A place on the phone, the site held: after the bound, said; Try again is busy while its request is held, a
+    // second press asks nothing; let through, the place is shown; the first request answered late changes nothing.
+    const place = site.places.find((p) => !p.everything && p.lights > 0);
+    await run(PHONE, `place/${encodeURIComponent(place.id)}`, async (page, path) => {
+      const asked = takes();
+      const held = [];
+      let holding = true;
+      const r = await routed(page, /\/api\/ui\/v1\/site\b/, (route) => {
+        asked.took();
+        if (!holding) return route.fallback();
+        held.push(route);
+        return undefined;
+      });
+      await goto(page, `${lit.url}/v2/${path}`);
+      await within(page, 'its site document asked for and held', asked.reach(1));
+      await within(page, 'the clock past the bound', page.clock.runFor(20_000 + 100));
+      await within(page, 'the place says it is slow', page.waitForFunction(() => !!document.querySelector('[data-site-wait="slow"]')));
+      const wait = page.locator('[data-site-wait]');
+      assert.match(await within(page, 'its words', wait.innerText()), /This screen is taking too long to load/);
+      const n = asked.count;
+      await within(page, 'Try again', wait.getByRole('button', { name: 'Try again' }).click());
+      await within(page, "Try again's request", asked.reach(n + 1));
+      await within(page, 'trying again', page.waitForFunction(() => !!document.querySelector('[data-site-wait="retrying"]')));
+      assert.match(await within(page, 'its words, trying', wait.innerText()), /Trying again…/);
+      await within(page, 'a second press', wait.getByRole('button', { name: 'Try again' }).click({ force: true }));
+      await within(page, 'a moment on', page.clock.runFor(1000));
+      assert.equal(asked.count, n + 1, 'a second press while trying again asks nothing');
+      // The retry's request let through: the place.
+      holding = false;
+      await within(page, "the retry's request let through", held.pop().fallback());
+      await within(page, 'the place shown', page.waitForFunction(() => !document.querySelector('[data-site-wait]') && window.glowstack.house()?.state === 'drawn'));
+      // The first request answered late, with another document: not taken.
+      for (const h of held) await within(page, 'the first request answered late', h.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...site, places: [] }) }));
+      await within(page, 'a moment after', page.clock.runFor(500));
+      assert.ok(await page.getByText(place.name).first().isVisible(), "the place is still shown: the replaced request's answer was not taken");
+      await within(page, 'the route let go', r.stop());
+    });
+    // Tonight, the site answered 500: its picture's place says so (no list: no document), with Try again; let through,
+    // the house draws.
+    await run(PHONE, '', async (page, path) => {
+      let fail = true;
+      const r = await routed(page, /\/api\/ui\/v1\/site\b/, (route) => (fail ? route.fulfill({ status: 500, body: 'down for the test' }) : route.fallback()));
+      await goto(page, `${lit.url}/v2/${path}`);
+      await within(page, "Tonight's picture says it failed", page.waitForFunction(() => document.querySelector('[data-house-fallback]')?.getAttribute('data-why') === 'failed'));
+      const fallback = page.locator('[data-house-fallback]');
+      assert.match(await within(page, 'its words', fallback.innerText()), /The picture of the house couldn’t be loaded\./);
+      fail = false;
+      await within(page, 'Try again', fallback.getByRole('button', { name: 'Try again' }).click());
+      await within(page, 'drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      await within(page, 'the route let go', r.stop());
+    });
+  });
+
+  // HS review 1, M3 and S1: the list in the picture's stead is in the picture's own room: in the studio the stage keeps
+  // the size it is drawn at, the list scrolls inside it, and nothing else on the screen moves; in the show editor its
+  // transport stays where it is and can be pressed. On the phone's Tonight a row opens its place, as a tap on it would.
+  test('HS review 1, M3 and S1: the list in the picture\'s place keeps to its room, and on Tonight a row opens its place', { skip }, async () => {
+    const boxes = (page) => page.evaluate(() => {
+      const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
+      const f = document.querySelector('[data-house-fallback]');
+      const list = f?.querySelector('ul');
+      return { stage: r(document.querySelector('[data-house] [class*="_stage_"]')), fallback: r(f), list: list ? [list.scrollHeight, list.clientHeight] : null, scroll: [document.scrollingElement.scrollHeight, innerHeight] };
+    });
+    // The studio: the stage drawn, then the light table failing (a reload of the config starts a load): the same box.
+    {
+      const ctx = await browser.newContext(DESK);
+      const page = await ctx.newPage();
+      try {
+        await goto(page, `${lit.url}/v2/`);
+        await within(page, 'the studio drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+        const drawn = await boxes(page);
+        const r2 = await routed(page, /\/api\/ui\/v1\/geometry/, (route) => route.fulfill({ status: 500, body: 'down for the test' }));
+        await goto(page, `${lit.url}/v2/`);
+        await within(page, 'the studio failed', page.waitForFunction(() => window.glowstack.house()?.state === 'fallback'));
+        const failed = await boxes(page);
+        assert.deepEqual(failed.stage, drawn.stage, `the stage keeps its box: ${JSON.stringify({ drawn, failed })}`);
+        assert.deepEqual(failed.fallback, failed.stage, 'the list is in the picture\'s room exactly');
+        assert.deepEqual(failed.scroll, drawn.scroll, 'the page is no longer for it');
+        const rows = await page.locator('[data-house-fallback] li').count();
+        assert.equal(await page.locator('[data-house-fallback] li button').count(), rows, "each of the studio's rows chooses its place (S1)");
+        await within(page, 'the route let go', r2.stop());
+      } finally {
+        await ctx.close();
+      }
+    }
+    // The show editor, both pictures failed: the transport is where it is drawn with them, and Play can be pressed.
+    {
+      const ctx = await browser.newContext(DESK);
+      const page = await ctx.newPage();
+      try {
+        await goto(page, `${lit.url}/v2/shows/%3Anew`);
+        await within(page, 'the editor drawn', page.waitForFunction(() => document.querySelectorAll('[data-house="drawn"]').length === 2));
+        const play = page.getByRole('button', { name: 'Play', exact: true });
+        const at = await within(page, 'Play, drawn', play.boundingBox());
+        const r = await routed(page, /\/api\/ui\/v1\/geometry/, (route) => route.fulfill({ status: 500, body: 'down for the test' }));
+        await goto(page, `${lit.url}/v2/shows/%3Anew`);
+        await within(page, 'the editor failed', page.waitForFunction(() => document.querySelectorAll('[data-house="fallback"]').length === 2));
+        assert.deepEqual(await within(page, 'Play, failed', play.boundingBox()), at, 'the transport stays where it is');
+        const top = await within(page, 'what is at Play', play.evaluate((b) => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b === e || b.contains(e); }));
+        assert.ok(top, 'Play is not covered');
+        assert.equal(await page.locator('[data-house-fallback] li :is(a, button)').count(), 0, "the editor's rows lead nowhere: leaving would lose the rehearsal");
+        await within(page, 'the route let go', r.stop());
+      } finally {
+        await ctx.close();
+      }
+    }
+    // Tonight on a phone, the light table failing: a row opens its place.
+    {
+      const ctx = await browser.newContext(PHONE);
+      const page = await ctx.newPage();
+      try {
+        const r = await routed(page, /\/api\/ui\/v1\/geometry/, (route) => route.fulfill({ status: 500, body: 'down for the test' }));
+        await goto(page, `${lit.url}/v2/`);
+        await within(page, 'the picture failed', page.waitForFunction(() => window.glowstack.house()?.state === 'fallback'));
+        const b = await boxes(page);
+        assert.deepEqual(b.fallback, b.stage, "the list is in the picture's room");
+        assert.equal(b.stage[3], 260, "Tonight's picture's height");
+        const row = page.locator('[data-house-fallback] li a').first();
+        const name = (await within(page, 'a row', row.innerText())).split('\n')[0];
+        const id = site.places.find((p) => p.name === name)?.id;
+        assert.ok(id, `the row "${name}" is a place`);
+        await within(page, 'a row pressed', row.click());
+        await within(page, 'its place open', page.waitForFunction((id) => decodeURIComponent(location.pathname).endsWith(`/place/${id}`), id));
+        await within(page, 'the route let go', r.stop());
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
   // HS, 2: the phone's Tonight canvas, with a look on, at its stage's size in every frame of its first second (FX3a's
   // first fix held it at 122 px of 260 for over a second and a half).
-  test("HS: Tonight's canvas on a phone is its stage's size from its first frame, a look on", { skip }, async () => {
+  test("HS: Tonight's canvas on a phone, and its drawing buffer, are its stage's size from its first frame, a look on", { skip }, async () => {
     const ctx = await browser.newContext(PHONE);
     await ctx.addInitScript(() => {
       window.__hsSizes = [];
@@ -732,8 +943,10 @@ describe('the house', { concurrency: 1 }, () => {
       const read = () => {
         const c = document.querySelector('canvas[role="img"]');
         const st = c?.closest('[class*="_stage_"]');
-        // [ms, the canvas's height, the height the stage is given (--stage-h), the canvas's width]
-        if (c && st && document.querySelector('[data-house="drawn"]')) window.__hsSizes.push([Math.round(performance.now() - t0), c.clientHeight, parseFloat(getComputedStyle(st).getPropertyValue('--stage-h')), c.clientWidth]);
+        // [ms, the canvas's height, the height the stage is given (--stage-h), the canvas's width, and its drawing
+        // buffer's width and height, and what they are for that size (the renderer's pixel ratio, at most 2: N1)]
+        const pr = Math.min(2, devicePixelRatio);
+        if (c && st && document.querySelector('[data-house="drawn"]')) window.__hsSizes.push([Math.round(performance.now() - t0), c.clientHeight, parseFloat(getComputedStyle(st).getPropertyValue('--stage-h')), c.clientWidth, c.width, c.height, Math.floor(c.clientWidth * pr), Math.floor(c.clientHeight * pr)]);
         if (window.__hsSizes.length === 0 || performance.now() - t0 - window.__hsSizes[0][0] < 1000) requestAnimationFrame(read);
       };
       requestAnimationFrame(read);
@@ -743,7 +956,9 @@ describe('the house', { concurrency: 1 }, () => {
       await goto(page, `${lit.url}/v2/`);
       await within(page, 'its first second drawn', page.waitForFunction(() => window.__hsSizes.length > 0 && window.__hsSizes.at(-1)[0] - window.__hsSizes[0][0] >= 1000, null, { timeout: 30_000 }));
       const sizes = await page.evaluate(() => window.__hsSizes);
-      const off = sizes.filter(([, ch, given, cw]) => ch !== given || cw === 0);
+      // The drawing buffer too (review 1, N1: the first drawn frame had the canvas's default 300 by 150): within a pixel
+      // of the size it is shown at, from the first frame drawn.
+      const off = sizes.filter(([, ch, given, cw, bw, bh, ww, wh]) => ch !== given || cw === 0 || Math.abs(bw - ww) > 1 || Math.abs(bh - wh) > 1);
       assert.equal(off.length, 0, `the canvas at the height its stage is given in every frame: ${JSON.stringify(off.slice(0, 5))} of ${sizes.length}`);
       assert.equal(sizes[0][2], 260, "Tonight's stage is given 260 px");
     } finally {
