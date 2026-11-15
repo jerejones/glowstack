@@ -409,7 +409,8 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
               In the same minute {AUTOMATION}: {sameMinute.words.split(' · ').slice(1).join(', ')}. The house lists whichever went on last on top.
             </dd>
           )}
-          {t.next?.start && run?.status !== 'upcoming' && (
+          {/* Its next start, unless its words already name it (review 1, N2: said once). */}
+          {t.next?.start && run?.status !== 'upcoming' && status.at !== t.next.start && (
             <>
               <dt>Next</dt>
               <dd>{whenOf(Date.parse(t.next.start), now, z)}</dd>

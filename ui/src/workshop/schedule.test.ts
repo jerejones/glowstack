@@ -5,10 +5,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import type { AutomationChange, HouseLook, Site, TimedLook, TimedRun } from '../api/types.gen.ts';
+import type { AutomationChange, HouseLook, ScheduleNight, Site, TimedLook, TimedRun } from '../api/types.gen.ts';
 import {
   addDays, axisOf, barsOf, daysOf, draftOf, formOf, formProblem, headOf, lengthWords, marksOf, nameSpot, newForm, nightNote, timeOf,
-  layFlags, rowFor, readClock, readPair, runWords, saveOf, statusOf, clockWords, timesOf, wall, whenOf,
+  layFlags, nightDateOf, rowFor, readClock, readPair, runWords, saveOf, statusOf, clockWords, timesOf, wall, whenOf,
 } from './schedule.ts';
 
 // A made-up site's clock: the large fictional site's zone (52° N, 5° E).
@@ -133,24 +133,52 @@ test('what a timed look is doing, in Tonight’s words, from its run and the hou
   assert.deepEqual(s(timedLook({ next })), ['Next: Fri at 9:30 pm', false, null]);
   // Added after this page's start: it was not missed, and says when it first runs.
   assert.deepEqual(s(timedLook({ next, armed: '2026-11-10T22:20:00+01:00' })), ['First runs Fri at 9:30 pm', false, null]);
-  // FX5c, WR21: added inside its own hours, now still inside them: the line says why it is not on, once, in the
-  // clock's words; the step goes to the page of its first run; the panel says where a look is put on now. Once its
-  // hours are over, or when it was armed before this page, the reason is not said.
+  // FX5c, WR21: added inside its own hours, now still inside them: the list says when it first runs; the panel says
+  // why it is not on, once, in the clock's words (detail; review 1, N2), and where a look is put on now (inside). It
+  // is decided by the clock, whichever page is shown (review 1, M3): read after noon on the next page, and on the
+  // page that holds its first run, upcoming; never on a run that is on. Once its hours are over it is not said.
   const inside = run('t1', '2026-11-10T21:30:00+01:00', '2026-11-10T23:00:00+01:00', 'does_not_run');
   const addedInside = timedLook({ next, armed: '2026-11-10T22:20:00+01:00', inside });
-  const rows: [string, TimedLook, number, Partial<ReturnType<typeof statusOf>>][] = [
-    ['added inside its own hours', addedInside, NOW, { words: 'First runs Fri at 9:30 pm, as it was saved or switched on after its 9:30 pm start', inside: true, day: '2026-11-13', at: next.start }],
-    ['its hours over since', addedInside, at('2026-11-10T23:05:00+01:00'), { words: 'First runs Fri at 9:30 pm', inside: false, day: '2026-11-13' }],
-    ['added before its start', timedLook({ next, armed: '2026-11-10T20:00:00+01:00' }), NOW, { words: 'First runs Fri at 9:30 pm', inside: false }],
-    ['armed before the page', timedLook({ next, inside }), NOW, { words: 'Next: Fri at 9:30 pm', inside: false, day: '2026-11-13' }],
-    ['a start after midnight is the page before', timedLook({ next: run('t1', '2026-11-14T00:30:00+01:00', '2026-11-14T01:00:00+01:00') }), NOW, { words: 'Next: Sat at 12:30 am', day: '2026-11-13' }],
-    ['on tonight: no step', timedLook(), NOW, { day: null, inside: false }],
+  const why = 'Saved or switched on after its 9:30 pm start, so it first runs at the next one.';
+  // An 11 am to 1 pm look saved at 11:30 am: at 12:15 pm the page that holds now begins at noon, after it was saved.
+  const noonNext = run('t1', '2026-11-11T11:00:00+01:00', '2026-11-11T13:00:00+01:00');
+  const savedBeforeNoon = timedLook({ start: { at: '11:00' }, end: { at: '13:00' }, next: noonNext, armed: '2026-11-10T11:30:00+01:00', inside: run('t1', '2026-11-10T11:00:00+01:00', '2026-11-10T13:00:00+01:00', 'does_not_run') });
+  const afterNoon = { from: '2026-11-10T12:00:00+01:00' };
+  const onNow = run('t1', '2026-11-10T21:30:00+01:00', '2026-11-10T23:00:00+01:00', 'on');
+  const rows: [string, TimedLook, TimedRun | undefined, Pick<ScheduleNight, 'from'>, number, Partial<ReturnType<typeof statusOf>>][] = [
+    ['added inside its own hours', addedInside, undefined, NIGHT, NOW, { words: 'First runs Fri at 9:30 pm', detail: why, inside: true, day: '2026-11-13', at: next.start }],
+    ['on the page of its first run, upcoming', addedInside, { ...next, date: '2026-11-13' }, { from: '2026-11-13T12:00:00+01:00' }, NOW, { words: 'First runs Fri at 9:30 pm', detail: why, inside: true, day: '2026-11-13' }],
+    ['read after noon, saved before it', savedBeforeNoon, undefined, afterNoon, at('2026-11-10T12:15:00+01:00'), { words: 'First runs Wed at 11:00 am', detail: 'Saved or switched on after its 11:00 am start, so it first runs at the next one.', inside: true, day: '2026-11-10' }],
+    ['a run on now is not given the reason', addedInside, onNow, NIGHT, NOW, { words: 'On now', detail: null, inside: false }],
+    ['its hours over since', addedInside, undefined, NIGHT, at('2026-11-10T23:05:00+01:00'), { words: 'First runs Fri at 9:30 pm', detail: null, inside: false, day: '2026-11-13' }],
+    ['added before its start', timedLook({ next, armed: '2026-11-10T20:00:00+01:00' }), undefined, NIGHT, NOW, { words: 'First runs Fri at 9:30 pm', detail: null, inside: false }],
+    ['armed before the page', timedLook({ next }), undefined, NIGHT, NOW, { words: 'Next: Fri at 9:30 pm', inside: false, day: '2026-11-13' }],
+    ['a start after midnight is the page before', timedLook({ next: run('t1', '2026-11-14T00:30:00+01:00', '2026-11-14T01:00:00+01:00') }), undefined, NIGHT, NOW, { words: 'Next: Sat at 12:30 am', day: '2026-11-13' }],
+    ['on tonight: no step', timedLook(), undefined, NIGHT, NOW, { day: null, inside: false }],
   ];
-  for (const [name, t, now, want] of rows) {
-    const got = statusOf(t, undefined, [], NIGHT, now, Z);
+  for (const [name, t, r, night, now, want] of rows) {
+    const got = statusOf(t, r, [], night, now, Z);
     for (const [k, v] of Object.entries(want)) assert.deepEqual(got[k as keyof typeof got], v, `${name}: ${k}`);
   }
   assert.deepEqual(s(timedLook({ start: { sunset: 0 }, problem: 'Set where the house is, to use sunset' })), ['Waiting: no location', true, 'Set where the house is, to use sunset']);
+});
+
+// FX5c review 1, M2: the page that holds a moment is its local date, or the date before when the house clock reads
+// before noon (schedule.NightOf's rule), never twelve elapsed hours back: across both of 2026's clock changes in the
+// test's zone. (Plant: twelve hours subtracted fails at "12:30 pm on the day the clock goes forward".)
+test('the page that holds a moment, by the house clock’s date and hour', () => {
+  const rows: [string, string, string][] = [
+    ['an evening', '2026-11-10T21:30:00+01:00', '2026-11-10'],
+    ['after midnight', '2026-11-11T00:30:00+01:00', '2026-11-10'],
+    ['noon', '2026-11-11T12:00:00+01:00', '2026-11-11'],
+    ['11:59 am', '2026-11-11T11:59:00+01:00', '2026-11-10'],
+    ['12:30 pm on the day the clock goes forward', '2026-03-29T10:30:00Z', '2026-03-29'],
+    ['11:30 am on the day the clock goes forward', '2026-03-29T09:30:00Z', '2026-03-28'],
+    ['11:30 am on the day the clock goes back', '2026-10-25T10:30:00Z', '2026-10-24'],
+    ['12:30 pm on the day the clock goes back', '2026-10-25T11:30:00Z', '2026-10-25'],
+    ['in the hour said twice', '2026-10-25T00:30:00Z', '2026-10-24'],
+  ];
+  for (const [name, moment, page] of rows) assert.equal(nightDateOf(at(moment), Z), page, name);
 });
 
 test('a timed look’s times and days in the list, and the line beside Days', () => {

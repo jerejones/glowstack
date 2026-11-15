@@ -3381,89 +3381,101 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
-  // FX5c, WR21: a timed look saved inside its own hours. The server runs on the wall clock, so the read's window is
-  // set around now, and the page's now is pinned to the same moment (from+N on the night that holds it). After Save:
-  // its row is the chosen one and in view; its status names the next start and says why it is not on now, once, in
-  // the clock's words; the panel says where a look is put on now; one press steps the page to its first run's day,
-  // where its bar has the chosen ring; no control on the page is warm. (States held: saved inside its hours, a new
-  // look, the page at the top; not held: one switched back on inside its hours, which the status table holds, or
-  // a window across midnight or a clock change, which depend on when the test runs.)
+  // FX5c, WR21, on a clock the test sets (review 1, M1): the server's one clock (startGlowstack's clock, --clock-at,
+  // only with --loopback) on the large site (Europe/Amsterdam), and the page not pinned (#now=server is no pin): it
+  // reads the server's time from its pongs, so what it says is the server's real inside. Nothing depends on when the
+  // test runs. An 11 am to 1 pm look saved at 11:30 am on Nov 10: its row is chosen and in view; the list says when it
+  // first runs; the panel says why it is not on, once, and where a look is put on now; Go to steps to the page of its
+  // first run (Nov 10's, from Nov 9's: the local calendar's rule); no control on the page is warm. Then the clock moves
+  // to 12:15 pm (review 1, M3): the page that holds now is the first run's, where its bar is ringed, and the reason is
+  // still said; at 1:05 pm, past its hours, it is not. Then, across the clock change (review 1, M2), a 12:30 pm start
+  // saved at 12:45 pm on Mar 28: Go to steps to Sun, Mar 29, where its bar is. (States held: those; not held: a look
+  // switched back on inside its hours, which the status table holds; 1024 px.)
   test('FX5c, WR21: a timed look saved inside its own hours says why it is not on and steps to its first run', { skip }, async () => {
-    const now = Date.now();
-    const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
-    let night = null;
-    for (const d of [iso(now - 86_400_000), iso(now)]) {
-      const n = await (await fetch(`${gs.url}/api/ui/v1/schedule/night?date=${d}`)).json();
-      if (Date.parse(n.from) <= now && now < Date.parse(n.to)) night = n;
-    }
-    assert.ok(night, 'the night that holds now');
-    // The house's wall clock: its night starts at noon there (the server writes the moment in UTC).
-    const f = new Date(night.from);
-    let offset = (12 * 60 - (f.getUTCHours() * 60 + f.getUTCMinutes())) * 60_000;
-    if (offset > 14 * 3600_000) offset -= 86_400_000;
-    if (offset < -12 * 3600_000) offset += 86_400_000;
-    const clock = (ms) => { const w = new Date(ms + offset); return `${String(w.getUTCHours()).padStart(2, '0')}:${String(w.getUTCMinutes()).padStart(2, '0')}`; };
-    // Its start a quarter of an hour back, on the five minutes; it lasts two hours.
-    const start = Math.floor((now - 15 * 60_000) / 300_000) * 300_000;
-    const startClock = clock(start);
-    const minutes = Math.floor((Date.now() - Date.parse(night.from)) / 60_000);
-    const desk = await open(DESK, `workshop/schedule#now=from+${minutes}`);
-    let id = null;
-    try {
-      const { page } = desk;
+    const saveInside = async (page, from, until) => {
       await within(page, 'the Schedule', page.getByRole('button', { name: 'Add a timed look' }).first().waitFor());
-      assert.equal(await page.locator('[data-page]').getAttribute('data-page'), night.date, 'the page that holds now');
       await page.getByRole('button', { name: 'Add a timed look' }).first().click();
       const ed = page.locator('[data-timed-editor=":new"]');
       await within(page, 'a new timed look', ed.waitFor());
-      const looks = await ed.getByLabel('Look').locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
-      await ed.getByLabel('Look').selectOption(looks[0]);
+      const looks = await within(page, 'the looks offered', ed.getByRole('combobox', { name: /^Look/ }).locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean)));
+      await ed.getByRole('combobox', { name: /^Look/ }).selectOption(looks[0]);
       await ed.getByLabel('Starts').selectOption('at');
-      await ed.getByRole('textbox', { name: 'Start time' }).fill(startClock);
+      await ed.getByRole('textbox', { name: 'Start time' }).fill(from);
       await ed.getByRole('textbox', { name: 'Start time' }).press('Tab');
       await ed.getByLabel('Ends').selectOption('at');
-      await ed.getByRole('textbox', { name: 'Until' }).fill(clock(start + 2 * 3600_000));
+      await ed.getByRole('textbox', { name: 'Until' }).fill(until);
       await ed.getByRole('textbox', { name: 'Until' }).press('Tab');
+      await within(page, 'its check answered', page.locator('[data-timed-editor=":new"][data-checked="yes"]').waitFor());
       await page.evaluate(() => window.scrollTo(0, 0));
-      await within(page, 'Save offered', page.waitForFunction(() => { const b = [...document.querySelectorAll('[data-timed-editor=":new"] button')].find((x) => x.textContent === 'Save'); return !!b && !b.disabled; }));
       await ed.getByRole('button', { name: 'Save' }).click();
       const saved = page.locator('[data-timed-editor]:not([data-timed-editor=":new"])');
       await within(page, 'the saved look’s panel', saved.getByRole('button', { name: 'Remove' }).waitFor());
-      id = await saved.getAttribute('data-timed-editor');
-      const row = page.locator(`[data-timed="${id}"]`);
-      await within(page, 'its row', row.waitFor());
-      // Chosen, and in view.
-      assert.equal(await row.locator('[aria-pressed]').first().getAttribute('aria-pressed'), 'true', 'its row is the chosen one');
-      await within(page, 'its row in view', page.waitForFunction((sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= window.innerHeight; }, `[data-timed="${id}"]`));
-      // Its status: the next start, and why it is not on now, once.
-      const status = row.locator('[data-status]');
-      const words = await status.innerText();
-      const at = await status.getAttribute('data-at');
-      const startWords = await page.evaluate(([ms, off]) => { const w = new Date(ms + off); const h = w.getUTCHours(); return `${h % 12 || 12}:${String(w.getUTCMinutes()).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; }, [start, offset]);
-      assert.match(words, /^First runs /, words);
-      assert.ok(words.endsWith(`, as it was saved or switched on after its ${startWords} start`), `why it is not on now: ${words}`);
-      assert.equal(words.split('saved or switched on').length, 2, 'said once');
-      assert.equal(Date.parse(at) - start, 86_400_000, `its first run is the next day's start: ${at}`);
-      assert.equal(await saved.locator('[data-panel-words]').innerText(), words, 'the panel says it as the list does');
-      assert.equal(await saved.locator('[data-put-on-now]').innerText(), 'A look is put on now, for a time, from the studio or the phone.');
-      assert.equal(await page.locator('main button[class*="_primary_"]').count(), 0, 'no control on the page is warm');
-      // One press to the page of its first run: its bar there, ringed.
-      const next = await page.evaluate((n) => { const [y, mo, d] = n.split('-').map(Number); return new Date(Date.UTC(y, mo - 1, d + 1)).toISOString().slice(0, 10); }, night.date);
-      await saved.getByRole('button', { name: /^Go to / }).click();
-      await within(page, 'the page of its first run', page.locator(`[data-page="${next}"]`).waitFor());
-      const bar = page.locator(`[data-bar="${id}"]`);
-      await within(page, 'its bar there', bar.waitFor());
-      assert.equal(await bar.getAttribute('aria-pressed'), 'true', 'its bar is the chosen one');
-      assert.notEqual(await bar.evaluate((e) => getComputedStyle(e).boxShadow), 'none', 'its bar has the ring');
-      assert.equal(await saved.getByRole('button', { name: /^Go to / }).count(), 0, 'on its page, no step');
-      assert.deepEqual(desk.errors, []);
-    } finally {
-      if (id) {
-        const ed = desk.page.locator(`[data-timed-editor="${id}"]`);
-        if (await ed.count()) await ed.getByRole('button', { name: 'Remove' }).click();
-        await desk.page.waitForFunction((x) => !document.querySelector(`[data-timed="${x}"]`), id, { timeout: 10_000 }).catch(() => {});
+      return { saved, id: await saved.getAttribute('data-timed-editor') };
+    };
+    const why = 'Saved or switched on after its 11:00 am start, so it first runs at the next one.';
+    const gs = await startGlowstack(undefined, { fakes: true, clock: '2026-11-10T10:30:00Z' }); // 11:30 am in the site's zone
+    try {
+      const desk = await open(DESK, 'workshop/schedule#now=server', { server: gs });
+      try {
+        const { page } = desk;
+        await within(page, 'the page that holds 11:30 am on Nov 10', page.locator('[data-page="2026-11-09"]').waitFor());
+        const { saved, id } = await saveInside(page, '11:00', '13:00');
+        const row = page.locator(`[data-timed="${id}"]`);
+        await within(page, 'its row', row.waitFor());
+        assert.equal(await row.locator('[aria-pressed]').first().getAttribute('aria-pressed'), 'true', 'its row is the chosen one');
+        await within(page, 'its row in view', page.waitForFunction((sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= window.innerHeight; }, `[data-timed="${id}"]`));
+        // The list: when it first runs, short. The panel: the same, and why, once; where a look is put on now.
+        const status = row.locator('[data-status]');
+        assert.equal(await status.innerText(), 'First runs Wed at 11:00 am');
+        assert.equal(await status.getAttribute('data-at'), '2026-11-11T10:00:00Z', 'its first run is the next day’s start');
+        assert.equal(await saved.locator('[data-panel-words]').innerText(), 'First runs Wed at 11:00 am');
+        assert.equal(await saved.locator('[data-panel-status]').getByText(why).count(), 1, 'why, once, in the panel');
+        assert.equal((await saved.innerText()).split('Saved or switched on').length, 2, 'said once');
+        assert.equal(await saved.locator('[data-put-on-now]').innerText(), 'A look is put on now, for a time, from the studio or the phone.');
+        assert.equal(await page.locator('main button[class*="_primary_"]').count(), 0, 'no control on the page is warm');
+        // Go to: Nov 10's page (its 11 am is before noon), where its bar is the chosen one, with its ring.
+        await saved.getByRole('button', { name: 'Go to Tue, Nov 10' }).click();
+        await within(page, 'the page of its first run', page.locator('[data-page="2026-11-10"]').waitFor());
+        const bar = page.locator(`[data-bar="${id}"]`);
+        await within(page, 'its bar there', bar.waitFor());
+        assert.equal(await bar.getAttribute('aria-pressed'), 'true', 'its bar is the chosen one');
+        assert.notEqual(await bar.evaluate((e) => getComputedStyle(e).boxShadow), 'none', 'its bar has the ring');
+        assert.equal(await saved.getByRole('button', { name: /^Go to / }).count(), 0, 'on its page, no step');
+        // 12:15 pm: still inside its hours, on the page that holds now (begun at noon, after the save): still said.
+        await within(page, 'the clock at 12:15 pm', gs.setClock('2026-11-10T11:15:00Z'));
+        await within(page, 'the page’s time at 12:15 pm', page.waitForFunction(() => /^Now 12:1\d pm$/.test(document.querySelector('[data-now]')?.textContent ?? '')));
+        assert.equal(await saved.locator('[data-panel-status]').getByText(why).count(), 1, 'after noon, why is still said');
+        assert.equal(await saved.locator('[data-put-on-now]').count(), 1);
+        assert.equal(await status.innerText(), 'First runs Wed at 11:00 am');
+        // 1:05 pm: past its hours, nothing to explain.
+        await within(page, 'the clock at 1:05 pm', gs.setClock('2026-11-10T12:05:00Z'));
+        await within(page, 'the reason gone past its hours', page.waitForFunction((w) => !document.querySelector('[data-panel-status]')?.textContent?.includes(w), why));
+        assert.equal(await saved.locator('[data-put-on-now]').count(), 0);
+        assert.deepEqual(desk.errors, []);
+      } finally {
+        await desk.ctx.close();
       }
-      await desk.ctx.close();
+    } finally {
+      await gs.stop();
+    }
+    // Across the clock change: 12:45 pm on Mar 28 (CET); its next start, 12:30 pm on Mar 29 (CEST), is Mar 29's page.
+    const spring = await startGlowstack(undefined, { fakes: true, clock: '2026-03-28T11:45:00Z' });
+    try {
+      const desk = await open(DESK, 'workshop/schedule#now=server', { server: spring });
+      try {
+        const { page } = desk;
+        await within(page, 'the page that holds 12:45 pm on Mar 28', page.locator('[data-page="2026-03-28"]').waitFor());
+        const { saved, id } = await saveInside(page, '12:30', '14:00');
+        assert.equal(await page.locator(`[data-timed="${id}"] [data-status]`).getAttribute('data-at'), '2026-03-29T10:30:00Z', 'its next start, 23 hours on');
+        await saved.getByRole('button', { name: 'Go to Sun, Mar 29' }).click();
+        await within(page, 'Mar 29’s page', page.locator('[data-page="2026-03-29"]').waitFor());
+        await within(page, 'its bar there', page.locator(`[data-bar="${id}"][aria-pressed="true"]`).waitFor());
+        assert.deepEqual(desk.errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
+    } finally {
+      await spring.stop();
     }
   });
 });
