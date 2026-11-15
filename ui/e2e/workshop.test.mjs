@@ -36,6 +36,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chrome, commandAnswer, failAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, routed, socketSwitch, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
+import { CONFIRM_MS } from '../src/api/commands.ts';
+
+/** Past a command's confirm timer, on a stopped page clock (paused's runFor): no answer by then is unconfirmed. */
+const CONFIRM = CONFIRM_MS + 100;
 import { rangeWords, scaleWords } from '../src/workshop/views/path.ts';
 import { boxGap, LABEL_GAP, segGap } from '../src/workshop/views/places.ts';
 import { fixedNowOf } from './sweep/sweep.mjs';
@@ -3867,6 +3871,40 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.match(await dock.locator('[data-dock-says]').innerText(), new RegExp(`^Changing ${wasName}`, 'i'), `the dock names ${was} as it was`);
         await dock.getByRole('button', { name: 'Cancel' }).click();
       } else await page.keyboard.press('Escape');
+
+      // FX5c, WR11: a group made with the tree scrolled to its end. After Save group its row is inside the tree's box,
+      // chosen, and has the keyboard. Deleted, and brought back by the top bar's Undo: its row is in view again.
+      const inTree = async (row) => {
+        const [t, r] = [await tree.boundingBox(), await row.boundingBox()];
+        return !!r && r.y >= t.y - 1 && r.y + r.height <= t.y + t.height + 1;
+      };
+      await page.getByRole('button', { name: 'New group' }).click();
+      await within(page, 'the docked editor', dock.waitFor());
+      await dock.getByRole('textbox', { name: 'Name' }).fill('Side lane');
+      const saveGroup = dock.getByRole('button', { name: 'Save group' });
+      // Places added until the group is one Save takes (two or more, and not all of a place already named).
+      for (let i = 0; i < 6 && (i < 2 || await saveGroup.isDisabled()); i++) await page.getByRole('button', { name: /^Add .* to the group$/ }).first().click();
+      await tree.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+      await saveGroup.click();
+      await within(page, 'out of editing', page.getByRole('button', { name: 'New group' }).waitFor());
+      const made = page.locator('[data-tree] [data-row^="group:"]').filter({ has: page.locator('[data-name]', { hasText: /^Side lane$/ }) });
+      await within(page, 'the new group’s row', made.waitFor());
+      const name = made.locator('[data-name]').first();
+      await within(page, 'the new group chosen', page.waitForFunction((n) => [...document.querySelectorAll('[data-tree] [data-name]')].some((b) => b.textContent === n && b.getAttribute('aria-pressed') === 'true'), 'Side lane'));
+      assert.ok(await inTree(made.locator(':scope > div').first()), `the new group's row inside the tree's box: tree ${JSON.stringify(await tree.boundingBox())}, row ${JSON.stringify(await made.boundingBox())}`);
+      assert.equal(await name.evaluate((b) => b === document.activeElement), true, 'the keyboard on the new group');
+      await made.getByRole('button', { name: 'What to do with Side lane', exact: true }).first().click();
+      await page.getByRole('menuitem', { name: /^Delete/ }).click();
+      await page.getByRole('group', { name: 'Delete Side lane' }).getByRole('button', { name: 'Delete group' }).click();
+      await within(page, 'the group gone', made.waitFor({ state: 'detached' }));
+      await tree.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+      await page.locator('button', { hasText: /^Undo: / }).first().click();
+      await within(page, 'the group back', made.waitFor());
+      await within(page, 'its row in view', page.waitForFunction(() => {
+        const t = document.querySelector('[data-tree]')?.getBoundingClientRect();
+        const r = [...document.querySelectorAll('[data-tree] [data-row^="group:"]')].find((e) => e.querySelector('[data-name]')?.textContent === 'Side lane')?.querySelector(':scope > div')?.getBoundingClientRect();
+        return !!t && !!r && r.top >= t.top - 1 && r.bottom <= t.bottom + 1;
+      }));
       assert.deepEqual(places.errors, []);
       assert.deepEqual(view.errors, []);
     } finally {
@@ -3881,7 +3919,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
   // write a time as the page does and read one as a person types it. Then WS66, the phone: the three desk jobs mark
   // the Workshop tab.
   test('FX3c: a new timed look backs out, shows its seven days, and writes times as the page does; desk jobs keep the Workshop tab', { skip }, async () => {
-    const desk = await open(DESK, 'workshop/schedule');
+    const desk = await open(DESK, 'workshop/schedule', { clock: true }); // the page's clock, for WR7's live pause
     try {
       const { page } = desk;
       const saves = [];
@@ -3956,6 +3994,44 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await held(until, '', 'Write the end time as a time, like 6:30 pm');
       await until.fill('11 pm');
       await within(page, 'Save free again', page.waitForFunction(() => { const b = [...document.querySelectorAll('[data-timed-editor=":new"] button')].find((x) => x.textContent?.trim() === 'Save'); return !!b && b.getAttribute('aria-disabled') !== 'true' && !b.disabled; }));
+      // FX5c, WR1: each time field shows the whole of its time. With the start and the end at the longest times the
+      // page writes, at 1440 and 1024 px and at 100% and 130% text, the time's width in the field's own font (measured)
+      // with room for the caret fits inside the field's padding (an input's scroll width does not grow with its text,
+      // so it cannot be the measure); then a time typed in a short form, with the reading said back.
+      // (States held: a time set, a time typed and read back; not held: a field with the keyboard's selection moved
+      // to its end by the arrow keys.)
+      const fits = async (what) => {
+        for (const [name, f] of [['Start time', start], ['Until', until]]) {
+          const m = await f.evaluate((e) => {
+            const c = getComputedStyle(e);
+            const ctx = document.createElement('canvas').getContext('2d');
+            ctx.font = `${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
+            return { text: ctx.measureText(e.value).width, room: e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight), value: e.value };
+          });
+          assert.ok(m.text + 2 <= m.room, `${what}: ${name} shows "${m.value}" whole (${m.text.toFixed(1)} px of text, ${m.room.toFixed(1)} px of room)`);
+        }
+      };
+      await start.fill('12:45 pm');
+      await start.press('Tab');
+      await until.fill('10:55 pm');
+      await until.press('Tab');
+      for (const width of [1440, 1024]) {
+        for (const size of ['100%', '130%']) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.evaluate((z) => { document.documentElement.style.fontSize = z; }, size);
+          await within(page, `laid out at ${width} px, ${size}`, page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+          await fits(`${width} px, ${size}`);
+          await start.focus();
+          await fits(`${width} px, ${size}, the keyboard in the start`);
+        }
+      }
+      await start.fill('730');
+      const readBack = ed.locator('[data-clock-field="Start time"] [data-clock-reads]');
+      const r = await readBack.evaluate((e) => ({ scroll: e.scrollWidth, client: e.clientWidth, height: e.scrollHeight, box: e.clientHeight }));
+      assert.ok(r.scroll <= r.client && r.height <= r.box, `the reading said back is whole: ${JSON.stringify(r)}`);
+      await start.press('Tab');
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      await page.setViewportSize(DESK.viewport);
       // WS43: Discard closes it; Escape does the same; nothing is sent.
       await ed.getByRole('button', { name: 'Discard' }).click();
       await within(page, 'discarded', ed.waitFor({ state: 'detached' }));
@@ -3969,18 +4045,1223 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await page.keyboard.press('Escape');
       await within(page, 'Escape from a closed list discards', ed.waitFor({ state: 'detached' }));
       assert.deepEqual(saves, [], 'nothing sent');
+      // FX5c, WR7: a new timed look whose save is not done says what was being done, adding a timed look, and what is
+      // so now; never "moved". Not answered: not known, checked, and still not known (review 2, B3: its form offers only
+      // to close; a fresh form has none of its words). Refused: not added, the
+      // server's reason, what was entered still here, and Save sends it again. The list has no new row either way.
+      // Then the save let through: its row. (States held: an add not answered, refused and done; not held: an add
+      // whose answer comes after Glowstack restarted, which the sentences' table in schedule.test.ts holds.)
+      ed = await fresh();
+      const looks2 = await ed.getByLabel('Look').locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
+      await ed.getByLabel('Look').selectOption(looks2[0]);
+      await ed.getByLabel('Starts').selectOption('at');
+      await ed.getByRole('textbox', { name: 'Start time' }).fill('5:15 pm');
+      await ed.getByLabel('Ends').selectOption('at');
+      await ed.getByRole('textbox', { name: 'Until' }).fill('9:45 pm');
+      const rowsBefore = await page.locator('[data-timed]').count();
+      // Not answered (the reviewer's case: the save's request fails before Glowstack has it): not known, and checked
+      // (review 1, M4); then, the screen current and no write of it listed, not added, with what is still here; never
+      // "moved".
+      await paused(page, async () => {
+        await commandAnswer(page, 'schedule.save', { unsent: true });
+        await ed.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the save not answered, said', ed.getByText('We couldn’t confirm the timed look was added. Checking…').waitFor());
+      }, { live: true });
+      // Not known (review 2, B3): a new timed look offers only to close, since Save again could add it twice.
+      const lost = ed.getByText('We couldn’t confirm the timed look was added. The list shows it if it was: if it is not there, close this and add it again.');
+      await within(page, 'not known', lost.waitFor());
+      const lostWords = await lost.innerText();
+      assert.doesNotMatch(lostWords, /\bmoved\b/i, `a save not answered says what was being done: ${lostWords}`);
+      assert.equal(await page.locator('[data-timed]').count(), rowsBefore, 'no new row');
+      await ed.getByRole('button', { name: 'Close' }).click();
+      ed = await fresh();
+      await ed.getByLabel('Look').selectOption(looks2[0]);
+      await ed.getByLabel('Starts').selectOption('at');
+      await ed.getByRole('textbox', { name: 'Start time' }).fill('5:15 pm');
+      await ed.getByLabel('Ends').selectOption('at');
+      await ed.getByRole('textbox', { name: 'Until' }).fill('9:45 pm');
+      assert.equal(await ed.getByRole('alert').count(), 0, 'a fresh form has no words of the last one’s save');
+      // Refused: not added, the server's reason, what is still here.
+      await paused(page, async () => {
+        await commandAnswer(page, 'schedule.save', { refuse: { code: 'not_saved', text: 'The schedule could not be saved.', fix: 'Try again.' } });
+        await ed.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the refusal said', ed.getByRole('alert').first().waitFor());
+      }, { live: true });
+      const refusedWords = await ed.getByRole('alert').first().innerText();
+      assert.doesNotMatch(refusedWords, /\bmoved\b/i, `the refusal says what was done: ${refusedWords}`);
+      assert.match(refusedWords, /^The timed look was not added/, refusedWords);
+      assert.match(refusedWords, /What you entered is still here, and Save sends it again\./, refusedWords);
+      assert.equal(await ed.getByRole('textbox', { name: 'Start time' }).inputValue(), '5:15 pm', 'what was entered is still here');
+      assert.equal(await ed.getByRole('textbox', { name: 'Until' }).inputValue(), '9:45 pm');
+      assert.equal(await ed.getByLabel('Look').inputValue(), looks2[0]);
+      assert.equal(await page.locator('[data-timed]').count(), rowsBefore, 'no new row');
+      await ed.getByRole('button', { name: 'Save' }).click();
+      await within(page, 'the timed look added, its row', page.waitForFunction((n) => document.querySelectorAll('[data-timed]').length === n + 1, rowsBefore));
+      const added = page.locator('[data-timed-editor]').first();
+      await within(page, 'its panel', added.getByRole('button', { name: 'Remove' }).waitFor());
+      await added.getByRole('button', { name: 'Remove' }).click();
+      await within(page, 'removed again', page.waitForFunction((n) => document.querySelectorAll('[data-timed]').length === n, rowsBefore));
       assert.deepEqual(desk.errors, []);
     } finally {
       await desk.ctx.close();
     }
+    // FX5c, WR22: under "This is done at a desk.", each says in one line where the phone shows what the page is
+    // about, and its link goes there; the way back is kept. (Plant: no line for Travel paths fails there.)
+    const also = {
+      'workshop/places': ['A place’s strips and its zone are shown in the Places view. Open the Places view', 'Open the Places view', '/v2/workshop/views/places'],
+      'workshop/travel': ['A path’s strips and its length are shown in the Travel view. Open the Travel view', 'Open the Travel view', '/v2/workshop/views/travel'],
+      'workshop/schedule': ['A timed look that is on is tagged on Tonight; when one next runs is read at a desk. Open Tonight', 'Open Tonight', '/v2/'],
+    };
     for (const path of ['workshop/places', 'workshop/travel', 'workshop/schedule']) {
       const phone = await open(PHONE, path);
       try {
         await within(phone.page, `${path}: the desk job`, phone.page.getByText('This is done at a desk.').waitFor());
         assert.equal(await phone.page.locator('a[aria-current]').filter({ hasText: 'Workshop' }).count(), 1, `${path}: the Workshop tab is marked`);
+        const [line, action, to] = also[path];
+        const said = phone.page.locator('[data-desk-job-also]');
+        assert.equal(await said.count(), 1, `${path}: one line on where the phone shows it`);
+        assert.equal((await said.innerText()).replace(/\s+/g, ' ').trim(), line, `${path}: where the phone shows it`);
+        assert.equal(await phone.page.getByRole('link', { name: 'Back to the Workshop' }).count(), 1, `${path}: the way back kept`);
+        const link = said.getByRole('link', { name: action });
+        const box = await link.boundingBox();
+        assert.ok(box && box.x >= 0 && box.x + box.width <= PHONE.viewport.width, `${path}: the link inside the screen: ${JSON.stringify(box)}`);
+        await link.click();
+        await within(phone.page, `${path}: the link goes to ${to}`, phone.page.waitForFunction((want) => location.pathname === want, to));
       } finally {
         await phone.ctx.close();
       }
+    }
+  });
+
+  // FX5c review 1, S2: the Schedule's name and its days hold while the page scrolls, at 1024x768 (the page taller than
+  // the window), and at 1440x900 with a new timed look open the panel holds under them. Read: the page's scroller at
+  // its end, the header at its top and its day controls in view; the panel's top below the header's bottom. (States
+  // held: those two, this tip's shell; not held: FX5a's shell, which lands separately.)
+  test('FX5c review 1, S2: the Schedule’s header and days hold while the page scrolls', { skip }, async () => {
+    const desk = await open({ viewport: { width: 1024, height: 768 } }, 'workshop/schedule');
+    try {
+      const { page } = desk;
+      const head = page.locator('[data-schedule-head]');
+      await within(page, 'the Schedule', head.getByRole('button', { name: 'The day after' }).waitFor());
+      await within(page, 'the list drawn', page.locator('[data-timed]').first().waitFor());
+      const scrolled = () => within(page, 'the page scrolled to its end', page.evaluate(() => {
+        const h = document.querySelector('[data-schedule-head]');
+        let el = h?.parentElement ?? null;
+        while (el && !(el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+        const box = el ?? document.scrollingElement;
+        const room = box.scrollHeight - box.clientHeight;
+        box.scrollTop = box.scrollHeight;
+        const top = el ? el.getBoundingClientRect().top : 0;
+        const hb = h.getBoundingClientRect();
+        const day = h.querySelector('button[aria-label="The day after"]')?.getBoundingClientRect();
+        return { room, scrolled: box.scrollTop, top: Math.round(top), head: [Math.round(hb.top), Math.round(hb.bottom)], day: day ? [Math.round(day.top), Math.round(day.bottom)] : null, height: innerHeight };
+      }));
+      const read = await scrolled();
+      assert.ok(read.room > 200 && read.scrolled > 200, `the page scrolls at 1024x768: ${JSON.stringify(read)}`);
+      assert.ok(Math.abs(read.head[0] - read.top) <= 1, `the header at the scroller's top: ${JSON.stringify(read)}`);
+      assert.ok(read.day && read.day[0] >= read.top && read.day[1] <= read.height, `the day controls in view: ${JSON.stringify(read)}`);
+      await head.getByRole('button', { name: 'The day after' }).click();
+      await within(page, 'the next page, from the held header', page.locator('[data-page]').filter({ hasNotText: '' }).first().waitFor());
+      // 1440x900, a new timed look open: the panel holds under the header.
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await head.getByRole('button', { name: 'Add a timed look' }).click();
+      await within(page, 'a new timed look', page.locator('[data-timed-editor=":new"]').waitFor());
+      const wide = await scrolled();
+      const panel = await page.locator('aside[aria-label="The timed look"]').boundingBox();
+      assert.ok(Math.abs(wide.head[0] - wide.top) <= 1, `the header held at 1440: ${JSON.stringify(wide)}`);
+      assert.ok(panel.y >= wide.head[1] - 1, `the panel under the header: panel ${panel.y}, header ${wide.head}`);
+      await page.locator('[data-timed-editor=":new"]').getByRole('button', { name: 'Discard' }).click();
+      assert.deepEqual(desk.errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
+  // FX5c review 1, M4: a save with no answer is checked against the server's own account (api/known.ts: the write
+  // listed with this screen and the save's seq, once the screen is current), never by values, and never sent again by
+  // itself. Three saves, each two ways: its answer held after the server did it, past the unconfirmed outcome, and let
+  // go late (the form finishes once it is known, and the late answer changes nothing); and its answer never coming,
+  // the link lost meanwhile and back (it says it is checking, its press held busy, until the link is back; then that
+  // it was not done, with what is still here, and Save sends it once). A new timed look ends with one row each way.
+  // (States held: those six; not held: a restart while checking, which the unit table holds and N1's read below.)
+  test('FX5c review 1, M4: a save with no answer is known once the screen is current, and a new add is never doubled', { skip }, async () => {
+    const pageWith = async (path) => {
+      const ctx = await browser.newContext(DESK);
+      await ctx.clock.install(); // the page's clock, stopped (paused) to read a save with no answer yet
+      const fixed = fixedNowOf(`/v2/${path}`);
+      if (fixed.now) await ctx.addInitScript((n) => { window.__glowstackNow = n; }, fixed.now);
+      const link = await socketSwitch(ctx);
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await goto(page, `${gs.url}/v2/${path}`);
+      return { ctx, page, link, errors };
+    };
+    const sched = await pageWith('workshop/schedule');
+    try {
+      const { page, link } = sched;
+      const rows = () => page.locator('[data-timed]').count();
+      const fresh = async () => {
+        await page.getByRole('button', { name: 'Add a timed look' }).first().click();
+        const ed = page.locator('[data-timed-editor=":new"]');
+        await within(page, 'a new timed look', ed.waitFor());
+        const looks = await within(page, 'the looks offered', ed.getByRole('combobox', { name: /^Look/ }).locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean)));
+        await ed.getByRole('combobox', { name: /^Look/ }).selectOption(looks[0]);
+        await ed.getByLabel('Starts').selectOption('at');
+        await ed.getByRole('textbox', { name: 'Start time' }).fill('5:15 pm');
+        await ed.getByLabel('Ends').selectOption('at');
+        await ed.getByRole('textbox', { name: 'Until' }).fill('9:45 pm');
+        await ed.getByRole('textbox', { name: 'Until' }).press('Tab');
+        await within(page, 'its check answered', page.locator('[data-timed-editor=":new"][data-checked="yes"]').waitFor());
+        return ed;
+      };
+      const savedPanel = page.locator('[data-timed-editor]:not([data-timed-editor=":new"])');
+      const remove = async () => {
+        const n = await rows();
+        await savedPanel.getByRole('button', { name: 'Remove' }).click();
+        await within(page, 'removed', page.waitForFunction((m) => document.querySelectorAll('[data-timed]').length === m - 1, n));
+      };
+      await within(page, 'the Schedule', page.getByRole('button', { name: 'Add a timed look' }).first().waitFor());
+      const before = await rows();
+
+      // A new timed look, its answer held after the server added it, and let go late.
+      let ed = await fresh();
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'schedule.save', { hold: true });
+        await ed.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the save at the server, its answer held', h.arrived);
+        await page.clock.runFor(CONFIRM); // past its confirm timer: no answer
+        await within(page, 'the late answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'known: the form finishes on its saved look', savedPanel.getByRole('button', { name: 'Remove' }).waitFor());
+      assert.equal(await page.locator('[data-timed-editor=":new"]').count(), 0, 'no new form left to add it again');
+      assert.equal(await rows(), before + 1, 'one row: the late answer adds nothing');
+      assert.equal(await savedPanel.getByRole('alert').count(), 0, 'nothing uncertain said once known');
+
+      // The same look changed, its answer held late: the change is known, the form is the look as it is now.
+      await savedPanel.getByRole('textbox', { name: 'Until' }).fill('10:15 pm');
+      await savedPanel.getByRole('textbox', { name: 'Until' }).press('Tab');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'schedule.save', { hold: true });
+        await savedPanel.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the change at the server, its answer held', h.arrived);
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'the late answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'known: the change finishes (nothing left to save)', savedPanel.getByRole('button', { name: 'Save' }).waitFor({ state: 'detached' }));
+      assert.equal(await savedPanel.getByRole('textbox', { name: 'Until' }).inputValue(), '10:15 pm');
+      assert.equal(await savedPanel.getByRole('alert').count(), 0, 'nothing uncertain said once known');
+
+      // The change again, its answer never coming, the link lost and back: not done, what was typed still here.
+      await savedPanel.getByRole('textbox', { name: 'Until' }).fill('10:45 pm');
+      await savedPanel.getByRole('textbox', { name: 'Until' }).press('Tab');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'schedule.save', { unsent: true, hold: true });
+        await savedPanel.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the change held, unsent', h.arrived);
+        await link.down();
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'checking', savedPanel.getByText('We couldn’t confirm the timed look was changed. Checking…').waitFor());
+        assert.match(await savedPanel.getByRole('button', { name: 'Save' }).getAttribute('class'), /_busy_/, 'Save held busy while it is checked');
+        link.up();
+        await within(page, 'the request let go: it fails', h.release());
+        await h.stop();
+      }, { live: true });
+      // Not known (review 2, B3: no write found proves nothing): what was typed is kept, and Save offered, since it
+      // sets the same timed look again.
+      await within(page, 'once the link is back: not known', savedPanel.getByText('We couldn’t confirm the timed look was changed. The list shows it as it is kept. What you entered is still here, and Save sends it again.').waitFor());
+      assert.equal(await savedPanel.getByRole('button', { name: 'Save' }).count(), 1, 'Save is offered: it sets the same thing again');
+      assert.equal(await savedPanel.getByRole('textbox', { name: 'Until' }).inputValue(), '10:45 pm', 'what was typed is still here');
+      await savedPanel.getByRole('button', { name: 'Discard' }).click();
+      await remove();
+
+      // A new timed look, its answer never coming, the link lost and back: not known, and (review 2, B3) its form
+      // offers only to close: Save again could add it twice. Then (S1) the page left and come back to: a fresh form
+      // has no words of that save, and adds its look once.
+      ed = await fresh();
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'schedule.save', { unsent: true, hold: true });
+        await ed.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the add held, unsent', h.arrived);
+        await link.down();
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'checking', ed.getByText('We couldn’t confirm the timed look was added. Checking…').waitFor());
+        assert.match(await ed.getByRole('button', { name: 'Save' }).getAttribute('class'), /_busy_/, 'Save held busy while it is checked: never a second add');
+        link.up();
+        await within(page, 'the request let go: it fails', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'once the link is back: not known', ed.getByText('We couldn’t confirm the timed look was added. The list shows it if it was: if it is not there, close this and add it again.').waitFor());
+      assert.equal(await ed.getByRole('button', { name: 'Save' }).count(), 0, 'no Save: it could add it twice');
+      assert.equal(await ed.getByRole('button', { name: 'Close' }).count(), 1, 'only Close');
+      assert.equal(await rows(), before, 'no row');
+      // The page left with that form open (the reviewer's case), and come back to.
+      await page.locator('nav a', { hasText: 'Places' }).first().click();
+      await within(page, 'Places', page.locator('[data-tree]').waitFor());
+      await page.locator('nav a', { hasText: 'Schedule' }).first().click();
+      await within(page, 'the Schedule again', page.getByRole('button', { name: 'Add a timed look' }).first().waitFor());
+      ed = await fresh();
+      assert.equal(await ed.getByRole('alert').count(), 0, 'a fresh form has no words of another draft’s save');
+      await ed.getByRole('button', { name: 'Save' }).click();
+      await within(page, 'added once', savedPanel.getByRole('button', { name: 'Remove' }).waitFor());
+      assert.equal(await rows(), before + 1, 'one row');
+      await remove();
+      assert.deepEqual(sched.errors, []);
+    } finally {
+      await sched.ctx.close();
+    }
+
+    const places = await pageWith('workshop/places');
+    try {
+      const { page, link } = places;
+      const row = page.locator('[data-row="zone:shed/shed-ridge"]');
+      await within(page, 'the Shed ridge row', row.waitFor());
+      const rename = async (from, to) => {
+        await row.getByRole('button', { name: `What to do with ${from}` }).click();
+        await page.getByRole('menuitem', { name: 'Rename' }).focus();
+        await page.keyboard.press('Enter');
+        await row.getByLabel(`New name for ${from}`).fill(to);
+      };
+      // Its answer held after the server renamed it, let go late: the field closes once it is known.
+      await rename('Shed ridge', 'Ridge line');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'place.rename', { hold: true });
+        await row.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the rename at the server, its answer held', h.arrived);
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'the late answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'known: the field closes', page.locator('[data-rename="shed-ridge"]').waitFor({ state: 'detached' }));
+      assert.equal(await row.getByRole('alert').count(), 0, 'nothing uncertain said once known');
+      // Its answer never coming, the link lost and back: not renamed, what was typed still here.
+      await rename('Ridge line', 'Ridge top');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'place.rename', { unsent: true, hold: true });
+        await row.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the rename held, unsent', h.arrived);
+        await link.down();
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'checking', row.getByText('We couldn’t confirm it was renamed. Checking…').waitFor());
+        link.up();
+        await within(page, 'the request let go: it fails', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'once the link is back: not known', row.getByText('We couldn’t confirm it was renamed. The list shows the name that is kept. What you typed is still here, and Save sends it again.').waitFor());
+      assert.equal(await row.getByLabel('New name for Ridge line').inputValue(), 'Ridge top', 'what was typed is still here');
+      // Back to its name.
+      await row.getByLabel('New name for Ridge line').fill('Shed ridge');
+      await row.getByRole('button', { name: 'Save' }).click();
+      await within(page, 'its name back', page.locator('[data-rename="shed-ridge"]').waitFor({ state: 'detached' }));
+      assert.deepEqual(places.errors, []);
+    } finally {
+      await places.ctx.close();
+    }
+  });
+
+  // FX5c review 3: the reviewer's four reproductions, each a read on its own server (the clock set; the page reading the
+  // server's time), each planted against c0506104. The forms' drafts are the one unit's (draft.ts); what these hold is
+  // that the unit governs every route. A schedule page, a places page, with the link under the test's hand.
+  const review3 = async (path, clock = '2026-11-10T10:30:00Z', viewport = DESK.viewport, site = undefined) => {
+    const server = await startGlowstack(site, { fakes: true, clock });
+    const ctx = await browser.newContext({ viewport });
+    await ctx.clock.install(); // the page's clock, stopped (paused) to hold a save unanswered
+    const link = await socketSwitch(ctx);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await goto(page, `${server.url}/v2/${path}`);
+    const other = async () => {
+      const c = await browser.newContext({ viewport });
+      const pg = await c.newPage();
+      await goto(pg, `${server.url}/v2/${path}`);
+      return { ctx: c, page: pg };
+    };
+    const close = async () => {
+      await ctx.close();
+      await server.stop();
+    };
+    return { server, ctx, page, link, errors, other, close };
+  };
+  const freshAt = async (page, from, until) => {
+    await within(page, 'the Schedule', page.getByRole('button', { name: 'Add a timed look' }).first().waitFor());
+    await page.getByRole('button', { name: 'Add a timed look' }).first().click();
+    const ed = page.locator('[data-timed-editor=":new"]');
+    await within(page, 'a new timed look', ed.waitFor());
+    const looks = await within(page, 'the looks offered', ed.getByRole('combobox', { name: /^Look/ }).locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean)));
+    await ed.getByRole('combobox', { name: /^Look/ }).selectOption(looks[0]);
+    await ed.getByLabel('Starts').selectOption('at');
+    await ed.getByRole('textbox', { name: 'Start time' }).fill(from);
+    await ed.getByRole('textbox', { name: 'Start time' }).press('Tab');
+    await ed.getByLabel('Ends').selectOption('at');
+    await ed.getByRole('textbox', { name: 'Until' }).fill(until);
+    await ed.getByRole('textbox', { name: 'Until' }).press('Tab');
+    await within(page, 'its check answered', page.locator('[data-timed-editor=":new"][data-checked="yes"]').waitFor());
+    return ed;
+  };
+  const sends = (page, name) => {
+    const out = [];
+    page.on('request', (r) => r.url().endsWith(`/do/${name}`) && out.push(r.postDataJSON()));
+    return out;
+  };
+
+  // Review 3, M1: a make that is not known sends nothing by any route: Enter in a time field (its own requestSubmit),
+  // in Start time, and in a new group's one Name field (the form's implicit submit). (Plant: c0506104's forms sent a
+  // second schedule.save and a second place.group.)
+  test('FX5c review 3, M1: a new timed look or group not known sends nothing on Enter', { skip }, async () => {
+    const s = await review3('workshop/schedule#now=server');
+    try {
+      const { page, link } = s;
+      const posts = sends(page, 'schedule.save');
+      const ed = await freshAt(page, '11:00', '13:00');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'schedule.save', { unsent: true, hold: true });
+        await ed.getByRole('button', { name: 'Save', exact: true }).click();
+        await within(page, 'the add held, unsent', h.arrived);
+        await link.down();
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'checking', ed.getByText(/Checking…/).waitFor());
+        link.up();
+        await within(page, 'the request let go: it fails', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'not known: only Close', ed.getByRole('button', { name: 'Close', exact: true }).waitFor());
+      const before = posts.length;
+      await ed.getByRole('textbox', { name: 'Until' }).press('Enter');
+      await ed.getByRole('textbox', { name: 'Start time' }).press('Enter');
+      await within(page, 'a pong after the presses', page.evaluate(() => new Promise((r) => setTimeout(r, 0))));
+      assert.equal(posts.length, before, 'Enter in a time field sends nothing');
+      assert.equal(await ed.getByRole('button', { name: 'Save', exact: true }).count(), 0, 'still only Close');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+    const g = await review3('workshop/places', undefined, { width: 1024, height: 768 });
+    try {
+      const { page, link } = g;
+      const posts = sends(page, 'place.group');
+      const row = page.locator('[data-row="zone:shed/shed-ridge"]');
+      await within(page, 'the Shed ridge row', row.waitFor());
+      await row.getByRole('button', { name: 'What to do with Shed ridge' }).click();
+      await page.getByRole('menuitem', { name: 'New group with this', exact: true }).click();
+      await page.getByRole('button', { name: 'Add Porch rail to the group', exact: true }).click();
+      const ed = page.locator('[data-group-editor=":new"]');
+      await ed.getByRole('textbox', { name: 'Name', exact: true }).fill('Unknown group');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'place.group', { unsent: true, hold: true });
+        await ed.getByRole('button', { name: 'Save group', exact: true }).click();
+        await within(page, 'the group held, unsent', h.arrived);
+        await link.down();
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'checking', ed.getByText(/Checking…/).waitFor());
+        link.up();
+        await within(page, 'the request let go: it fails', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'not known: only Close', ed.getByRole('button', { name: 'Close', exact: true }).waitFor());
+      const before = posts.length;
+      await ed.getByRole('textbox', { name: 'Name', exact: true }).press('Enter');
+      await within(page, 'a turn after the press', page.evaluate(() => new Promise((r) => setTimeout(r, 0))));
+      assert.equal(posts.length, before, 'Enter in Name sends nothing');
+      assert.equal(await ed.getByRole('button', { name: 'Save group', exact: true }).count(), 0, 'still only Close');
+      assert.deepEqual(g.errors, []);
+    } finally {
+      await g.close();
+    }
+  });
+
+  // Review 3, M2: an existing look's save completed together with another screen's change of it: the draft's version is
+  // its own write (the answer's), so the other one is said, and Save waits for the choice; it never replaces it.
+  // (Plant: c0506104 took the other screen's 4 pm as its own and Save replaced it.)
+  test('FX5c review 3, M2: a carried draft never takes another screen’s version as its own', { skip }, async () => {
+    const s = await review3('workshop/schedule#now=server');
+    const b = await s.other();
+    try {
+      const { page, link } = s;
+      let ed = await freshAt(page, '11:00', '13:00');
+      await ed.getByRole('button', { name: 'Save', exact: true }).click();
+      ed = page.locator('[data-timed-editor]:not([data-timed-editor=":new"])');
+      await within(page, 'its panel', ed.getByRole('button', { name: 'Remove' }).waitFor());
+      const id = await ed.getAttribute('data-timed-editor');
+      await ed.getByRole('textbox', { name: 'Until' }).fill('14:00');
+      await ed.getByRole('textbox', { name: 'Until' }).press('Tab');
+      await paused(page, async () => {
+        link.holdState();
+        const h = await commandAnswer(page, 'schedule.save', { hold: true });
+        await ed.getByRole('button', { name: 'Save', exact: true }).click();
+        await within(page, 'the save at the server, its answer held', h.arrived);
+        await ed.getByRole('textbox', { name: 'Until' }).fill('15:00');
+        await ed.getByRole('textbox', { name: 'Until' }).press('Tab');
+        await within(b.page, 'its row there', b.page.locator(`[data-timed="${id}"]`).waitFor());
+        await b.page.locator(`[data-timed="${id}"]`).getByRole('button').first().click();
+        const be = b.page.locator(`[data-timed-editor="${id}"]`);
+        await within(b.page, 'its panel there', be.waitFor());
+        await be.getByRole('textbox', { name: 'Until' }).fill('16:00');
+        await be.getByRole('textbox', { name: 'Until' }).press('Tab');
+        await be.getByRole('button', { name: 'Save', exact: true }).click();
+        await within(b.page, 'saved there', be.getByRole('button', { name: 'Save', exact: true }).waitFor({ state: 'detached' }));
+        link.releaseState();
+        await within(page, 'the answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'another screen’s version said', ed.locator('[data-timed-conflict]').filter({ hasText: 'on another screen' }).waitFor());
+      assert.equal(await ed.getByRole('textbox', { name: 'Until' }).inputValue(), '3:00 pm', 'what was typed is kept');
+      assert.equal(await ed.getByRole('button', { name: 'Save', exact: true }).isDisabled(), true, 'Save waits for the choice');
+      await ed.getByRole('button', { name: 'Use theirs' }).click();
+      assert.equal(await ed.getByRole('textbox', { name: 'Until' }).inputValue(), '4:00 pm', 'theirs shown');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await b.ctx.close();
+      await s.close();
+    }
+  });
+
+  // Review 3, M3: a new group saved, typed on, its site document held: the group it made is waiting for the list, never
+  // gone, never offered to be made again; its Save changes that group (place named), and only one group is made.
+  // (Plant: c0506104 said deleted on another screen and Make it again made a second group.)
+  test('FX5c review 3, M3: a saved new group waiting for its list is never gone, never made twice', { skip }, async () => {
+    const g = await review3('workshop/places', undefined, { width: 1024, height: 768 });
+    try {
+      const { page } = g;
+      const posts = sends(page, 'place.group');
+      const row = page.locator('[data-row="zone:shed/shed-ridge"]');
+      await within(page, 'the Shed ridge row', row.waitFor());
+      await row.getByRole('button', { name: 'What to do with Shed ridge' }).click();
+      await page.getByRole('menuitem', { name: 'New group with this', exact: true }).click();
+      await page.getByRole('button', { name: 'Add Porch rail to the group', exact: true }).click();
+      const ed = page.locator('[data-group-editor]');
+      await ed.getByRole('textbox', { name: 'Name', exact: true }).fill('Group saved');
+      const site = await holdAnswer(page, /\/api\/ui\/v1\/site\?gen=/, { times: 0 });
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'place.group', { hold: true });
+        await ed.getByRole('button', { name: 'Save group', exact: true }).click();
+        await within(page, 'the group made, its answer held', h.arrived);
+        await within(page, 'its document held', site.arrived);
+        await ed.getByRole('textbox', { name: 'Name', exact: true }).fill('Group typed');
+        await page.getByRole('button', { name: 'Add Awning east to the group', exact: true }).click();
+        await within(page, 'the answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'saved, waiting for the list', ed.locator('[data-group-waiting]').waitFor());
+      assert.equal(await ed.locator('[data-group-gone]').count(), 0, 'never gone before its list');
+      assert.equal(await ed.getByRole('button', { name: 'Make it again', exact: true }).count(), 0, 'never offered to make it again');
+      assert.equal(await ed.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Group typed', 'what was typed is kept');
+      await ed.getByRole('textbox', { name: 'Name', exact: true }).fill('Group after answer');
+      const sent = page.waitForRequest((r) => r.url().endsWith('/do/place.group'));
+      await ed.getByRole('button', { name: 'Save group', exact: true }).click();
+      await within(page, 'the change sent', sent);
+      await within(page, 'the document let go', site.release());
+      await site.stop();
+      await within(page, 'the group saved as typed', page.locator('[data-tree] [data-name]', { hasText: /^Group after answer$/ }).waitFor());
+      assert.equal(posts.length, 2, `two sends: ${JSON.stringify(posts)}`);
+      assert.ok(posts[1].place?.startsWith('group:'), `the second is a change of the group it made, never a make: ${JSON.stringify(posts[1])}`);
+      assert.equal(await page.locator('[data-tree] [data-name]', { hasText: /^Group (saved|typed)$/ }).count(), 0, 'one group, not two');
+      assert.deepEqual(g.errors, []);
+    } finally {
+      await g.close();
+    }
+  });
+
+  // Review 3, M4: typing that does not read as a time is the draft too: kept through the save's completion, with
+  // Save. (Plant: c0506104's completion closed the time field's words, Until back to the saved time, no Save.)
+  test('FX5c review 3, M4: words typed in a time field that are not a time are kept through the save', { skip }, async () => {
+    const s = await review3('workshop/schedule#now=server');
+    try {
+      const { page, link } = s;
+      const ed = await freshAt(page, '11:00', '13:00');
+      await paused(page, async () => {
+        link.holdState();
+        const h = await commandAnswer(page, 'schedule.save', { hold: true });
+        await ed.getByRole('button', { name: 'Save', exact: true }).click();
+        await within(page, 'the add at the server, its answer held', h.arrived);
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'checking', ed.getByText('We couldn’t confirm the timed look was added. Checking…').waitFor());
+        await ed.getByRole('textbox', { name: 'Until' }).fill('still typing');
+        await ed.getByRole('textbox', { name: 'Until' }).press('Tab');
+        link.releaseState();
+        await within(page, 'the answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      const saved = page.locator('[data-timed-editor]:not([data-timed-editor=":new"])');
+      await within(page, 'the saved look', saved.getByRole('button', { name: 'Remove' }).waitFor());
+      assert.equal(await saved.getByRole('textbox', { name: 'Until' }).inputValue(), 'still typing', 'what was typed is kept');
+      assert.equal(await saved.getByRole('button', { name: 'Save', exact: true }).count(), 1, 'Save offered (held back by its reason)');
+      assert.equal(await saved.getByRole('button', { name: 'Discard', exact: true }).count(), 1, 'and Discard');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  // Review 3, M4 on the location form: a paste not yet read is the draft too: the form stays open over it. (Plant:
+  // c0506104 closed the form.)
+  test('FX5c review 3, M4: a paste not yet read keeps the location form open through its save', { skip }, async () => {
+    // The small site has no location: its Schedule offers to set one.
+    const s = await review3('workshop/schedule#now=server', undefined, { width: 1024, height: 768 }, join(ROOT, 'examples/fictional'));
+    try {
+      const { page } = s;
+      await within(page, 'the Schedule', page.getByRole('button', { name: 'Add a timed look' }).first().waitFor());
+      await page.getByRole('button', { name: 'Set where the house is', exact: true }).first().click();
+      const ed = page.locator('[data-locate]');
+      await within(page, 'the location form', ed.waitFor());
+      await ed.getByLabel('Degrees north').fill('12');
+      await ed.getByLabel('Degrees east').fill('34');
+      await ed.getByLabel('Time zone').fill('UTC');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'schedule.locate', { hold: true });
+        await ed.getByRole('button', { name: 'Save', exact: true }).click();
+        await within(page, 'the save at the server, its answer held', h.arrived);
+        await ed.getByLabel('Both, pasted').fill('still typing');
+        await within(page, 'the answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'the answer taken', page.waitForFunction(() => !document.querySelector('[data-locate] button[class*="_busy_"]')));
+      assert.equal(await ed.count(), 1, 'the form is open');
+      assert.equal(await ed.getByLabel('Both, pasted').inputValue(), 'still typing', 'the paste is kept');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  // FX5c review 4, M1: a form's drafts live as the form does (useDraftBook): a save still on the way when its form left
+  // is followed for its outcome, but closes, clears or moves nothing that opened since. The reviewer's order on the
+  // location form (its save held; the panel changed; a new location form opened and typed in; the old answer let
+  // go: the new form stays, with its text), and its like on the timed look (a new look's save held; another look
+  // opened and typed in; the answer let go: the panel stays on that look, with its typing). (Plant: c0506104's and
+  // 184e4f19's forms: the old answer closed the new form; ended moved the panel.)
+  test('FX5c review 4, M1: a save still on the way never closes or moves a form opened since', { skip }, async () => {
+    const s = await review3('workshop/schedule#now=server', undefined, { width: 1024, height: 768 }, join(ROOT, 'examples/fictional'));
+    try {
+      const { page, link } = s;
+      await within(page, 'the Schedule', page.getByRole('button', { name: 'Add a timed look' }).first().waitFor());
+      await page.getByRole('button', { name: 'Set where the house is', exact: true }).first().click();
+      const ed = page.locator('[data-locate]');
+      await within(page, 'the location form', ed.waitFor());
+      await ed.getByLabel('Degrees north').fill('12');
+      await ed.getByLabel('Degrees east').fill('34');
+      await ed.getByLabel('Time zone').fill('UTC');
+      await paused(page, async () => {
+        link.holdState();
+        const h = await commandAnswer(page, 'schedule.locate', { hold: true });
+        await ed.getByRole('button', { name: 'Save', exact: true }).click();
+        await within(page, 'the old save at the server, its answer held', h.arrived);
+        await page.getByRole('button', { name: 'Add a timed look' }).first().click();
+        await within(page, 'another panel', page.locator('[data-timed-editor]').waitFor());
+        await page.getByRole('button', { name: 'Set where the house is', exact: true }).first().click();
+        await within(page, 'a new location form', ed.waitFor());
+        await ed.getByLabel('Both, pasted').fill('new visit unfinished text');
+        link.releaseState();
+        await within(page, 'the old answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'the old save’s outcome taken', page.waitForFunction(() => !document.querySelector('[data-locate] button[class*="_busy_"]')));
+      assert.equal(await ed.count(), 1, 'the old save does not close the new form');
+      assert.equal(await ed.getByLabel('Both, pasted').inputValue(), 'new visit unfinished text', 'its text is kept');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+    const t = await review3('workshop/schedule#now=server');
+    try {
+      const { page } = t;
+      const other = await freshAt(page, '9:00', '10:00');
+      await other.getByRole('button', { name: 'Save', exact: true }).click();
+      const otherPanel = page.locator('[data-timed-editor]:not([data-timed-editor=":new"])');
+      await within(page, 'one look saved', otherPanel.getByRole('button', { name: 'Remove' }).waitFor());
+      const otherId = await otherPanel.getAttribute('data-timed-editor');
+      const before = await page.locator('[data-timed]').count();
+      const ed = await freshAt(page, '11:00', '13:00');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'schedule.save', { hold: true });
+        await ed.getByRole('button', { name: 'Save', exact: true }).click();
+        await within(page, 'the new look at the server, its answer held', h.arrived);
+        await ed.getByRole('textbox', { name: 'Until' }).fill('2:00 pm');
+        await ed.getByRole('textbox', { name: 'Until' }).press('Tab');
+        await page.locator(`[data-timed="${otherId}"]`).getByRole('button').first().click();
+        const op = page.locator(`[data-timed-editor="${otherId}"]`);
+        await within(page, 'the other look open', op.waitFor());
+        await op.getByRole('textbox', { name: 'Until' }).fill('10:30 am');
+        await op.getByRole('textbox', { name: 'Until' }).press('Tab');
+        await within(page, 'the answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'the new look in the list', page.waitForFunction((n) => document.querySelectorAll('[data-timed]').length === n + 1, before));
+      const op = page.locator(`[data-timed-editor="${otherId}"]`);
+      assert.equal(await op.count(), 1, 'the panel stays on the look opened since');
+      assert.equal(await op.getByRole('textbox', { name: 'Until' }).inputValue(), '10:30 am', 'its typing is kept');
+      assert.deepEqual(t.errors, []);
+    } finally {
+      await t.close();
+    }
+  });
+
+  // FX5c review 4, M2: a list from a restarted Glowstack counts afresh: the draft is put against it (draft.ts, restart)
+  // and another screen's name in it is said, never ignored because the old process's count was higher. The reviewer's
+  // two orders: a carried rename (saved, typed on) across a restart, another screen then renaming it; and the same with
+  // a second save of it in flight across the restart (not known, its typing kept). (Plant: 184e4f19's unit ignored the
+  // new list.)
+  test('FX5c review 4, M2: after a restart, another screen’s change is said to a carried draft', { skip }, async () => {
+    for (const inflight of [false, true]) {
+      const first = await startGlowstack(undefined, { fakes: true, clock: '2026-11-10T10:30:00Z' });
+      let second = null;
+      const ctx = await browser.newContext(DESK);
+      await ctx.clock.install(); // the page's clock, stopped (paused) to hold a save unanswered
+      const link = await socketSwitch(ctx);
+      let b = null;
+      try {
+        const page = await ctx.newPage();
+        await goto(page, `${first.url}/v2/workshop/places`);
+        const row = page.locator('[data-row="zone:shed/shed-ridge"]');
+        await within(page, 'the Shed ridge row', row.waitFor());
+        const rename = async (pg, r, name) => {
+          await r.getByRole('button', { name: /^What to do with / }).first().click();
+          await pg.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+          const f = r.locator('[data-rename]');
+          await f.locator('input').fill(name);
+          await f.getByRole('button', { name: 'Save', exact: true }).click();
+          await within(pg, `renamed ${name}`, f.waitFor({ state: 'detached' }));
+        };
+        // Renames enough that the old process's count is above the new one's.
+        for (const name of ['Ridge one', 'Ridge two', 'Ridge three']) await rename(page, row, name);
+        await row.getByRole('button', { name: /^What to do with / }).first().click();
+        await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+        const ed = row.locator('[data-rename]');
+        await ed.locator('input').fill('Own saved');
+        await paused(page, async () => {
+          const h = await commandAnswer(page, 'place.rename', { hold: true });
+          await ed.getByRole('button', { name: 'Save', exact: true }).click();
+          await within(page, 'its save at the server', h.arrived);
+          await ed.locator('input').fill('Typed after save');
+          await within(page, 'the answer let go', h.release());
+          await h.stop();
+        }, { live: true });
+        await within(page, 'carried: saved as Own saved', ed.getByLabel('New name for Own saved').waitFor());
+        if (inflight) {
+          await paused(page, async () => {
+            const h = await commandAnswer(page, 'place.rename', { unsent: true, hold: true });
+            await ed.getByRole('button', { name: 'Save', exact: true }).click();
+            await within(page, 'a second save held, unsent', h.arrived);
+            await ed.locator('input').fill('Typed during restart');
+            await link.down();
+            await first.kill();
+            second = await startGlowstack(undefined, { fakes: true, clock: '2026-11-10T10:30:00Z', data: first.data, addr: new URL(first.url).host });
+            link.up();
+            await within(page, 'the request let go: it fails', h.release());
+            await h.stop();
+          }, { live: true });
+        } else {
+          await first.kill();
+          second = await startGlowstack(undefined, { fakes: true, clock: '2026-11-10T10:30:00Z', data: first.data, addr: new URL(first.url).host });
+        }
+        b = await browser.newContext(DESK);
+        const bp = await b.newPage();
+        await goto(bp, `${second.url}/v2/workshop/places`);
+        const brow = bp.locator('[data-row="zone:shed/shed-ridge"]');
+        await within(bp, 'the row there', brow.waitFor());
+        await rename(bp, brow, 'Other after restart');
+        const what = inflight ? 'a save in flight across the restart' : 'a carried draft across the restart';
+        await within(page, `${what}: another screen’s name said`, ed.locator('[data-rename-says]').filter({ hasText: 'Renamed to Other after restart on another screen' }).waitFor());
+        assert.equal(await ed.locator('input').inputValue(), inflight ? 'Typed during restart' : 'Typed after save', `${what}: what was typed is kept`);
+      } finally {
+        await b?.close();
+        await ctx.close();
+        if (second) await second.stop();
+        await first.stop();
+      }
+    }
+  });
+
+  // FX5c review 2, B4 and S1: a completion is the completion of the draft that was sent: it clears that, and typing
+  // made after the save stays as typing, on the saved thing (a new look's moves to the look it made: never a second
+  // add), with Save and Discard. A new timed look, its answer held while a new end is typed and then let go (the
+  // delayed-answer form); the same with its write held past its confirm timer, so it says Checking while the end is
+  // typed (found done with no answer, it has no version of its own: it asks which to keep, review 3's rule 2); and a
+  // Places rename typed on while its answer is held, in both forms. (States held: those four; not held:
+  // a change of an existing look typed on, the same code path as the new look's once it has its id; a group's editor,
+  // the same rule through finishEdit.)
+  test('FX5c review 2, B4: a save’s completion keeps what was typed after it, as typing on the thing saved', { skip }, async () => {
+    const pageWith = async (path) => {
+      const ctx = await browser.newContext(DESK);
+      await ctx.clock.install(); // the page's clock, stopped (paused) to hold a save unanswered
+      const fixed = fixedNowOf(`/v2/${path}`);
+      if (fixed.now) await ctx.addInitScript((n) => { window.__glowstackNow = n; }, fixed.now);
+      const link = await socketSwitch(ctx);
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await goto(page, `${gs.url}/v2/${path}`);
+      return { ctx, page, link, errors };
+    };
+    const sched = await pageWith('workshop/schedule');
+    try {
+      const { page, link } = sched;
+      const rows = () => page.locator('[data-timed]').count();
+      const savedPanel = page.locator('[data-timed-editor]:not([data-timed-editor=":new"])');
+      const fresh = async () => {
+        await page.getByRole('button', { name: 'Add a timed look' }).first().click();
+        const ed = page.locator('[data-timed-editor=":new"]');
+        await within(page, 'a new timed look', ed.waitFor());
+        const looks = await within(page, 'the looks offered', ed.getByRole('combobox', { name: /^Look/ }).locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean)));
+        await ed.getByRole('combobox', { name: /^Look/ }).selectOption(looks[0]);
+        await ed.getByLabel('Starts').selectOption('at');
+        await ed.getByRole('textbox', { name: 'Start time' }).fill('5:15 pm');
+        await ed.getByLabel('Ends').selectOption('at');
+        await ed.getByRole('textbox', { name: 'Until' }).fill('9:45 pm');
+        await ed.getByRole('textbox', { name: 'Until' }).press('Tab');
+        await within(page, 'its check answered', page.locator('[data-timed-editor=":new"][data-checked="yes"]').waitFor());
+        return ed;
+      };
+      // unsure: found done with no answer, so no version of its own (draft.ts, rule 2): it asks, and Keep mine is pressed.
+      const typedOn = async (until, what, unsure = false) => {
+        await within(page, `${what}: the saved look, open`, savedPanel.getByRole('button', { name: 'Remove' }).waitFor());
+        if (unsure) {
+          await within(page, `${what}: it asks which to keep`, savedPanel.locator('[data-timed-conflict]').filter({ hasText: 'can’t tell' }).waitFor());
+          await savedPanel.locator('[data-timed-conflict]').getByRole('button', { name: 'Keep mine' }).click();
+        }
+        const field = await within(page, `${what}: its Until field`, savedPanel.getByRole('textbox', { name: 'Until' }).elementHandle());
+        await within(page, `${what}: what was typed after the save, kept`, page.waitForFunction(([e, u]) => e.value === u, [field, until]));
+        assert.equal(await savedPanel.getByRole('button', { name: 'Save' }).count(), 1, `${what}: Save offered`);
+        assert.equal(await savedPanel.getByRole('button', { name: 'Discard' }).count(), 1, `${what}: Discard offered`);
+        assert.equal(await page.locator('[data-timed-editor=":new"]').count(), 0, `${what}: no new form left`);
+        assert.equal(await savedPanel.getByRole('alert').count(), 0, `${what}: nothing said on it`);
+      };
+      const done = async (until) => {
+        const why = await within(page, 'why Save waits, if it does', savedPanel.getByRole('button', { name: 'Save' }).evaluate((b) => (b.disabled ? document.getElementById(b.getAttribute('aria-describedby') ?? '')?.textContent ?? 'no reason' : null)));
+        assert.equal(why, null, `Save offered on the saved look: ${why}`);
+        await savedPanel.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the typing saved: nothing left to save', savedPanel.getByRole('button', { name: 'Save' }).waitFor({ state: 'detached' }));
+        assert.equal(await savedPanel.getByRole('textbox', { name: 'Until' }).inputValue(), until);
+        const n = await rows();
+        await savedPanel.getByRole('button', { name: 'Remove' }).click();
+        await within(page, 'removed', page.waitForFunction((m) => document.querySelectorAll('[data-timed]').length === m - 1, n));
+      };
+      await within(page, 'the Schedule', page.getByRole('button', { name: 'Add a timed look' }).first().waitFor());
+      const before = await rows();
+
+      // The delayed-answer form.
+      let ed = await fresh();
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'schedule.save', { hold: true });
+        await ed.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the add at the server, its answer held', h.arrived);
+        await ed.getByRole('textbox', { name: 'Until' }).fill('11:30 pm');
+        await ed.getByRole('textbox', { name: 'Until' }).press('Tab');
+        await within(page, 'the answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await typedOn('11:30 pm', 'answer late');
+      assert.equal(await rows(), before + 1, 'one row');
+      await done('11:30 pm');
+
+      // The Checking form: its write held past its confirm timer.
+      ed = await fresh();
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'schedule.save', { hold: true });
+        link.holdState();
+        await ed.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the add at the server, its answer held', h.arrived);
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'checking', ed.getByText('We couldn’t confirm the timed look was added. Checking…').waitFor());
+        await ed.getByRole('textbox', { name: 'Until' }).fill('11:45 pm');
+        await ed.getByRole('textbox', { name: 'Until' }).press('Tab');
+        link.releaseState();
+        await within(page, 'the answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await typedOn('11:45 pm', 'checking', true);
+      assert.equal(await rows(), before + 1, 'one row');
+      await done('11:45 pm');
+      assert.deepEqual(sched.errors, []);
+    } finally {
+      await sched.ctx.close();
+    }
+
+    const places = await pageWith('workshop/places');
+    try {
+      const { page, link } = places;
+      const row = page.locator('[data-row="zone:shed/shed-ridge"]');
+      await within(page, 'the Shed ridge row', row.waitFor());
+      const field = () => row.locator('[data-rename="shed-ridge"] input');
+      const renameTo = async (from, to) => {
+        await row.getByRole('button', { name: `What to do with ${from}` }).click();
+        await page.getByRole('menuitem', { name: 'Rename' }).focus();
+        await page.keyboard.press('Enter');
+        await field().fill(to);
+      };
+      const kept = async (name, typed, what, unsure = false) => {
+        await within(page, `${what}: saved as ${name}`, row.getByLabel(`New name for ${name}`).waitFor());
+        if (unsure) {
+          await within(page, `${what}: it asks which to keep`, row.getByText(/can’t tell/).waitFor());
+          await row.getByRole('button', { name: 'Keep mine' }).click();
+        }
+        // The save completed: its press no longer busy, nothing checking (the name can arrive before that).
+        await within(page, `${what}: the save completed`, page.waitForFunction(() => {
+          const r = document.querySelector('[data-row="zone:shed/shed-ridge"]');
+          const save = [...(r?.querySelectorAll('button') ?? [])].find((b) => b.textContent === 'Save');
+          return !!save && !/_busy_/.test(save.className) && !r.textContent.includes('Checking…');
+        }));
+        assert.equal(await field().inputValue(), typed, `${what}: what was typed after the save, kept`);
+        assert.equal(await row.getByText(/on another screen/).count(), 0, `${what}: its own save is not another screen's`);
+        assert.equal(await row.getByRole('button', { name: 'Save' }).count(), 1, `${what}: Save offered`);
+      };
+      await renameTo('Shed ridge', 'Ridge one');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'place.rename', { hold: true });
+        await row.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the rename at the server, its answer held', h.arrived);
+        await field().fill('Ridge two');
+        await within(page, 'the answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await kept('Ridge one', 'Ridge two', 'answer late');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'place.rename', { hold: true });
+        link.holdState();
+        await row.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the rename at the server, its answer held', h.arrived);
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'checking', row.getByText('We couldn’t confirm it was renamed. Checking…').waitFor());
+        await field().fill('Ridge three');
+        link.releaseState();
+        await within(page, 'the answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await kept('Ridge two', 'Ridge three', 'checking', true);
+      await field().fill('Shed ridge');
+      await row.getByRole('button', { name: 'Save' }).click();
+      await within(page, 'its name back', page.locator('[data-rename="shed-ridge"]').waitFor({ state: 'detached' }));
+      assert.deepEqual(places.errors, []);
+    } finally {
+      await places.ctx.close();
+    }
+  });
+
+  // FX5c review 1, N1: a restart is one more way an answer never comes. A Places rename, its answer held, Glowstack
+  // restarted while it is checked, before the page can finish its check on the old one (review 2, B5: the restart is
+  // made with the page's clock stopped): once the page has its new link, the row says it is not known (the restart's
+  // words, kept by the place across the rows remounted on the new server), what was typed is still there, and nothing
+  // says it was saved or not. (States held: a restart while it is checked; not held: one before the confirm timer,
+  // which commands.ts settles as restarted and the unit tables hold.)
+  test('FX5c review 1, N1: a save whose answer a restart ends says it is not known, what was typed kept', { skip }, async () => {
+    const first = await startGlowstack(undefined);
+    let gs2 = null;
+    const ctx = await browser.newContext(DESK);
+    await ctx.clock.install(); // the page's clock, stopped (paused) to read the save with no answer
+    try {
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await goto(page, `${first.url}/v2/workshop/places`);
+      const row = page.locator('[data-row="zone:shed/shed-ridge"]');
+      await within(page, 'the Shed ridge row', row.waitFor());
+      await row.getByRole('button', { name: 'What to do with Shed ridge' }).click();
+      await page.getByRole('menuitem', { name: 'Rename' }).focus();
+      await page.keyboard.press('Enter');
+      await row.getByLabel('New name for Shed ridge').fill('Ridge after');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'place.rename', { unsent: true, hold: true });
+        await row.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the rename held, unsent', h.arrived);
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'checking', row.getByText('We couldn’t confirm it was renamed. Checking…').waitFor());
+        await within(page, 'the request let go: it fails', h.release());
+        await h.stop();
+        // Restarted while the page's clock is stopped (FX5c review 2, B5): the page cannot finish its check on the old
+        // server, whose process is gone before the clock runs again; its next link is to the new one. paused returns
+        // once the page has a pong after its clock runs: from the new server.
+        await first.kill();
+        gs2 = await startGlowstack(undefined, { data: first.data, addr: new URL(first.url).host });
+      }, { live: true });
+      const said = 'Glowstack restarted before it answered, so it isn’t known. The list shows the name that is kept. What you typed is still here, and Save sends it again.';
+      await within(page, 'the restart said at the row', row.getByText(said).waitFor(), 30_000);
+      assert.equal(await row.getByLabel('New name for Shed ridge').inputValue(), 'Ridge after', 'what was typed is still there');
+      assert.ok(!/was (not )?renamed\b/.test(await row.innerText()), 'nothing says saved or not saved');
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+      if (gs2) await gs2.stop();
+      await first.stop();
+    }
+  });
+
+  // FX5c review 1, M5: a group landing belongs to its save and to the task still current. Saved with the site read
+  // after it held; another screen deletes the group before its row arrives; a new draft is begun and typed into; the
+  // other screen's Undo brings the group back: the keyboard stays in the new draft's Name field and the old group is
+  // not chosen. Then the person starts something else before a held save's row arrives: the row arriving takes
+  // nothing. (States held: those two; not held: the document's generation between the save and a write by another
+  // screen, which retires a landing whose row had not yet come, a benign miss.)
+  test('FX5c review 1, M5: a group landing ends with its group, or when the person starts something else', { skip }, async () => {
+    const first = await open(DESK, 'workshop/places');
+    const other = await open(DESK, 'workshop/places');
+    let held = null;
+    try {
+      const p = first.page;
+      for (const page of [p, other.page]) await within(page, 'the tree', page.locator('[data-tree] [data-name]').first().waitFor());
+      const draft = async (name) => {
+        await p.getByRole('button', { name: 'New group', exact: true }).click();
+        const dock = p.locator('[data-editor-dock]');
+        await within(p, 'the docked editor', dock.waitFor());
+        await dock.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+        const save = dock.getByRole('button', { name: 'Save group', exact: true });
+        for (let i = 0; i < 6 && (i < 2 || await save.isDisabled()); i++) await p.getByRole('button', { name: /^Add .* to the group$/ }).first().click();
+        return save;
+      };
+      const where = () => within(p, 'where the keyboard is', p.evaluate(() => ({ value: document.activeElement instanceof HTMLInputElement ? document.activeElement.value : null, name: document.activeElement?.getAttribute('data-name') ? document.activeElement.textContent : null })));
+      const chosen = () => p.locator('[data-tree] [data-name][aria-pressed="true"]').allInnerTexts();
+      // The reviewer's interleaving.
+      let save = await draft('Race lane');
+      held = await holdAnswer(p, /\/api\/ui\/v1\/site\?/, { times: 1 });
+      await save.click();
+      await within(p, 'the site read after the save, held', held.arrived);
+      await other.page.getByRole('button', { name: 'What to do with Race lane', exact: true }).click();
+      await other.page.getByRole('menuitem', { name: /^Delete/ }).click();
+      await other.page.getByRole('group', { name: 'Delete Race lane', exact: true }).getByRole('button', { name: 'Delete group', exact: true }).click();
+      await within(other.page, 'deleted there', other.page.getByRole('button', { name: 'Race lane', exact: true }).waitFor({ state: 'detached' }));
+      await within(p, 'the held read let go', held.release());
+      await held.stop();
+      held = null;
+      await within(p, 'out of editing', p.getByRole('button', { name: 'New group', exact: true }).waitFor());
+      await within(p, 'no Race lane here', p.locator('[data-tree] [data-name]', { hasText: /^Race lane$/ }).waitFor({ state: 'detached' }));
+      await p.getByRole('button', { name: 'New group', exact: true }).click();
+      await within(p, 'a new draft', p.locator('[data-editor-dock]').waitFor());
+      await p.locator('[data-editor-dock]').getByRole('textbox', { name: 'Name', exact: true }).fill('Another task');
+      await other.page.locator('button', { hasText: /^Undo: / }).first().click();
+      await within(p, 'Race lane back here', p.locator('[data-tree] [data-name]', { hasText: /^Race lane$/ }).waitFor());
+      await within(p, 'no landing pending', p.locator('[data-tree][data-landing=""]').waitFor());
+      assert.deepEqual(await where(), { value: 'Another task', name: null }, 'the keyboard stays in the new draft');
+      assert.ok(!(await chosen()).includes('Race lane'), 'the old group is not chosen');
+      await p.locator('[data-editor-dock]').getByRole('button', { name: 'Cancel' }).click();
+      // The person starts something else before a held save's row arrives.
+      save = await draft('Lane two');
+      held = await holdAnswer(p, /\/api\/ui\/v1\/site\?/, { times: 1 });
+      await save.click();
+      await within(p, 'the site read after the save, held', held.arrived);
+      await within(p, 'out of editing', p.getByRole('button', { name: 'New group', exact: true }).waitFor());
+      await p.getByRole('button', { name: 'New group', exact: true }).click();
+      await p.locator('[data-editor-dock]').getByRole('textbox', { name: 'Name', exact: true }).fill('Third');
+      await within(p, 'the held read let go', held.release());
+      await held.stop();
+      held = null;
+      await within(p, 'Lane two here', p.locator('[data-tree] [data-name]', { hasText: /^Lane two$/ }).waitFor());
+      await within(p, 'no landing pending', p.locator('[data-tree][data-landing=""]').waitFor());
+      assert.deepEqual(await where(), { value: 'Third', name: null }, 'the keyboard stays in the draft begun meanwhile');
+      assert.ok(!(await chosen()).includes('Lane two'), 'the saved group is not chosen over it');
+      await p.locator('[data-editor-dock]').getByRole('button', { name: 'Cancel' }).click();
+      // Tidy: the two groups go, so later tests read the groups as they were.
+      for (const name of ['Race lane', 'Lane two']) {
+        await other.page.getByRole('button', { name: `What to do with ${name}`, exact: true }).click();
+        await other.page.getByRole('menuitem', { name: /^Delete/ }).click();
+        await other.page.getByRole('group', { name: `Delete ${name}`, exact: true }).getByRole('button', { name: 'Delete group', exact: true }).click();
+        await within(other.page, `${name} deleted`, other.page.getByRole('button', { name, exact: true }).waitFor({ state: 'detached' }));
+      }
+      assert.deepEqual(first.errors, []);
+      assert.deepEqual(other.errors, []);
+    } finally {
+      if (held) await held.stop();
+      await first.ctx.close();
+      await other.ctx.close();
+    }
+  });
+
+  // FX5c, WR40: with no location, the Now line never crosses a control or a word that is not on a plate: in the flags'
+  // line it is behind the offer, which stands on its plate, and the Now flag is never drawn over the offer. Read at an
+  // hour that puts the Now line under the offer's button and at one that does not, each at 100% text and again with
+  // the text made 130% on the page already drawn (the state the reviewer's crossing is in: a layout kept from the old
+  // sizes drew the Now flag over the offer): down the line's x across the flags' line, wherever the line is drawn on
+  // top nothing of the offer is under it; across the button's box what is drawn is the button; the Now flag's box
+  // and the offer's do not meet; the offer is inside the flags' line. (States held: no location, the page's now
+  // pinned at those two hours, 1440 px, 100% and 130% text; not held: a location set, where the offer is gone; other
+  // widths and every other hour, which the sweep under slices/WP18/fx5c read once, by hand.)
+  test('FX5c, WR40: the Now line never crosses the offer to set where the house is', { skip }, async () => {
+    const small = await startGlowstack(join(ROOT, 'examples/fictional'));
+    try {
+      // Where the offer's button is, as a fraction of the day's line, and the night's length: read at 6 pm, when the
+      // offer has no room beside Now's flag and goes down a row at its own place (layFlags), where it stays later on.
+      const probe = await open(DESK, 'workshop/schedule#now=from+360', { server: small });
+      let under;
+      try {
+        const { page } = probe;
+        const offer = page.locator('[data-no-location]');
+        await within(page, 'the offer', offer.getByRole('button', { name: 'Set where the house is' }).waitFor());
+        const date = await page.locator('[data-page]').getAttribute('data-page');
+        const night = await within(page, 'the night read', fetch(`${small.url}/api/ui/v1/schedule/night?date=${date}`).then((r) => r.json()));
+        const length = (Date.parse(night.to) - Date.parse(night.from)) / 60_000;
+        // The line's place on its grid: past the names' column, by the fraction of the night (DeskSchedule.module.css).
+        const at = await within(page, 'where the button is', page.evaluate(() => {
+          const line = document.querySelector('[class*="nowLine"]');
+          const grid = line.parentElement.getBoundingClientRect();
+          const names = parseFloat(getComputedStyle(line.parentElement).getPropertyValue('--names'));
+          const b = document.querySelector('[data-no-location] button').getBoundingClientRect();
+          return (b.left + b.width / 2 - grid.left - names) / (grid.width - names);
+        }));
+        under = Math.round(at * length);
+      } finally {
+        await probe.ctx.close();
+      }
+      const crossings = (page, what) => within(page, what, page.evaluate(() => {
+        const line = document.querySelector('[class*="nowLine"]');
+        const offer = document.querySelector('[data-no-location]');
+        const button = offer?.querySelector('button');
+        const now = document.querySelector('[data-now]');
+        const flagsBox = document.querySelector('[data-flag-rows]');
+        if (!line || !offer || !button || !now || !flagsBox) return { missing: true };
+        const flags = flagsBox.getBoundingClientRect();
+        const x = line.getBoundingClientRect().left + 1;
+        const [b, o, n] = [button, offer, now].map((e) => e.getBoundingClientRect());
+        const across = [];
+        for (let y = Math.ceil(flags.top); y < flags.bottom; y += 2) {
+          const stack = document.elementsFromPoint(x, y);
+          if (stack[0] === line && stack.slice(1).some((e) => offer.contains(e))) across.push(Math.round(y - flags.top));
+        }
+        const onButton = [];
+        if (x >= b.left && x <= b.right) {
+          for (let y = Math.ceil(b.top) + 1; y < b.bottom - 1; y += 2) {
+            const top = document.elementFromPoint(x, y);
+            if (!top || !button.contains(top)) onButton.push(`${(top?.getAttribute('class') ?? top?.tagName ?? '').slice(0, 40)} at ${Math.round(y - b.top)} px`);
+          }
+        }
+        return {
+          inButton: x >= b.left && x <= b.right,
+          across, onButton: [...new Set(onButton.map((w) => w.replace(/ at \d+ px$/, '')))],
+          nowOverOffer: n.left < o.right && n.right > o.left && n.top < o.bottom && n.bottom > o.top,
+          offerOut: o.top < flags.top - 0.5 || o.bottom > flags.bottom + 0.5,
+        };
+      }));
+      // Laid out from the flags' sizes as they are now: each flag's width is the one its layout was made with
+      // (data-laid, DeskSchedule's Flags), so what is read is the layout of these sizes, never an earlier one.
+      const laid = (page, what) => within(page, what, page.waitForFunction(() => {
+        const box = document.querySelector('[data-flag-rows]');
+        const used = box?.getAttribute('data-laid');
+        if (!box || !used) return false;
+        const widths = new Map(JSON.parse(used));
+        return [...box.querySelectorAll('[data-flag]')].every((f) => widths.get(f.getAttribute('data-flag')) === f.offsetWidth);
+      }));
+      for (const [name, minutes] of [['under the offer', under], ['clear of the offer', 60]]) {
+        const desk = await open(DESK, `workshop/schedule#now=from+${minutes}`, { server: small });
+        try {
+          const { page } = desk;
+          await within(page, `${name}: the Now flag`, page.locator('[data-now]').waitFor());
+          await within(page, `${name}: the offer`, page.locator('[data-no-location] button').waitFor());
+          for (const size of ['100%', '130%']) {
+            if (size !== '100%') await within(page, `the text made ${size}`, page.evaluate((z) => (document.documentElement.style.fontSize = z), size));
+            await laid(page, `${name}, ${size} text: the flags laid out at their sizes`);
+            const read = await crossings(page, `${name}, ${size} text: what is drawn down the line`);
+            const what = `${name} (from+${minutes}), ${size} text: ${JSON.stringify(read)}`;
+            assert.ok(!read.missing, what);
+            if (name === 'under the offer' && size === '100%') assert.ok(read.inButton, `the Now line's x is in the button's box: ${what}`);
+            assert.deepEqual(read.across, [], `the line drawn over the offer: ${what}`);
+            assert.deepEqual(read.onButton, [], `what is drawn across the button at the line's x is the button: ${what}`);
+            assert.equal(read.nowOverOffer, false, `the Now flag over the offer: ${what}`);
+            assert.equal(read.offerOut, false, `the offer inside the flags' line: ${what}`);
+          }
+          assert.deepEqual(desk.errors, []);
+        } finally {
+          await desk.ctx.close();
+        }
+      }
+    } finally {
+      await small.stop();
+    }
+  });
+
+  // FX5c, WR21, on a clock the test sets (review 1, M1): the server's one clock (startGlowstack's clock, --clock-at,
+  // only with --loopback) on the large site (Europe/Amsterdam), and the page not pinned (#now=server is no pin): it
+  // reads the server's time from its pongs, so what it says is the server's real inside. Nothing depends on when the
+  // test runs. An 11 am to 1 pm look saved at 11:30 am on Nov 10: its row is chosen and in view; the list says when it
+  // first runs; the panel says why it is not on, once, and where a look is put on now; Go to steps to the page of its
+  // first run (Nov 10's, from Nov 9's: the local calendar's rule); no control on the page is warm. Then the clock moves
+  // to 12:15 pm (review 1, M3): the page that holds now is the first run's, where its bar is ringed, and the reason is
+  // still said; at 1:05 pm, past its hours, it is not. Then, across the clock change (review 1, M2), a 12:30 pm start
+  // saved at 12:45 pm on Mar 28: Go to steps to Sun, Mar 29, where its bar is. (States held: those; not held: a look
+  // switched back on inside its hours, which the status table holds; 1024 px.)
+  test('FX5c, WR21: a timed look saved inside its own hours says why it is not on and steps to its first run', { skip }, async () => {
+    const saveInside = async (page, from, until) => {
+      await within(page, 'the Schedule', page.getByRole('button', { name: 'Add a timed look' }).first().waitFor());
+      await page.getByRole('button', { name: 'Add a timed look' }).first().click();
+      const ed = page.locator('[data-timed-editor=":new"]');
+      await within(page, 'a new timed look', ed.waitFor());
+      const looks = await within(page, 'the looks offered', ed.getByRole('combobox', { name: /^Look/ }).locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean)));
+      await ed.getByRole('combobox', { name: /^Look/ }).selectOption(looks[0]);
+      await ed.getByLabel('Starts').selectOption('at');
+      await ed.getByRole('textbox', { name: 'Start time' }).fill(from);
+      await ed.getByRole('textbox', { name: 'Start time' }).press('Tab');
+      await ed.getByLabel('Ends').selectOption('at');
+      await ed.getByRole('textbox', { name: 'Until' }).fill(until);
+      await ed.getByRole('textbox', { name: 'Until' }).press('Tab');
+      await within(page, 'its check answered', page.locator('[data-timed-editor=":new"][data-checked="yes"]').waitFor());
+      await within(page, 'the page at its top', page.evaluate(() => window.scrollTo(0, 0)));
+      await ed.getByRole('button', { name: 'Save' }).click();
+      const saved = page.locator('[data-timed-editor]:not([data-timed-editor=":new"])');
+      await within(page, 'the saved look’s panel', saved.getByRole('button', { name: 'Remove' }).waitFor());
+      return { saved, id: await saved.getAttribute('data-timed-editor') };
+    };
+    const why = 'Saved or switched on after its 11:00 am start, so it first runs at the next one.';
+    const gs = await startGlowstack(undefined, { fakes: true, clock: '2026-11-10T10:30:00Z' }); // 11:30 am in the site's zone
+    try {
+      const desk = await open(DESK, 'workshop/schedule#now=server', { server: gs });
+      try {
+        const { page } = desk;
+        await within(page, 'the page that holds 11:30 am on Nov 10', page.locator('[data-page="2026-11-09"]').waitFor());
+        const { saved, id } = await saveInside(page, '11:00', '13:00');
+        const row = page.locator(`[data-timed="${id}"]`);
+        await within(page, 'its row', row.waitFor());
+        assert.equal(await row.locator('[aria-pressed]').first().getAttribute('aria-pressed'), 'true', 'its row is the chosen one');
+        await within(page, 'its row in view', page.waitForFunction((sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= window.innerHeight; }, `[data-timed="${id}"]`));
+        // The list: when it first runs, short. The panel: the same, and why, once; where a look is put on now.
+        const status = row.locator('[data-status]');
+        assert.equal(await status.innerText(), 'First runs Wed at 11:00 am');
+        assert.equal(await status.getAttribute('data-at'), '2026-11-11T10:00:00Z', 'its first run is the next day’s start');
+        assert.equal(await saved.locator('[data-panel-words]').innerText(), 'First runs Wed at 11:00 am');
+        assert.equal(await saved.locator('[data-panel-status]').getByText(why).count(), 1, 'why, once, in the panel');
+        assert.equal((await saved.innerText()).split('Saved or switched on').length, 2, 'said once');
+        assert.equal(await saved.locator('[data-put-on-now]').innerText(), 'A look is put on now, for a time, from the studio or the phone.');
+        assert.equal(await page.locator('main button[class*="_primary_"]').count(), 0, 'no control on the page is warm');
+        // Go to: Nov 10's page (its 11 am is before noon), where its bar is the chosen one, with its ring.
+        await saved.getByRole('button', { name: 'Go to Tue, Nov 10' }).click();
+        await within(page, 'the page of its first run', page.locator('[data-page="2026-11-10"]').waitFor());
+        const bar = page.locator(`[data-bar="${id}"]`);
+        await within(page, 'its bar there', bar.waitFor());
+        assert.equal(await bar.getAttribute('aria-pressed'), 'true', 'its bar is the chosen one');
+        assert.notEqual(await within(page, 'its bar’s ring read', bar.evaluate((e) => getComputedStyle(e).boxShadow)), 'none', 'its bar has the ring');
+        assert.equal(await saved.getByRole('button', { name: /^Go to / }).count(), 0, 'on its page, no step');
+        // 12:15 pm: still inside its hours, on the page that holds now (begun at noon, after the save): still said.
+        await within(page, 'the clock at 12:15 pm', gs.setClock('2026-11-10T11:15:00Z'));
+        await within(page, 'the page’s time at 12:15 pm', page.waitForFunction(() => /^Now 12:1\d pm$/.test(document.querySelector('[data-now]')?.textContent ?? '')));
+        assert.equal(await saved.locator('[data-panel-status]').getByText(why).count(), 1, 'after noon, why is still said');
+        assert.equal(await saved.locator('[data-put-on-now]').count(), 1);
+        assert.equal(await status.innerText(), 'First runs Wed at 11:00 am');
+        // 1:05 pm: past its hours, nothing to explain.
+        await within(page, 'the clock at 1:05 pm', gs.setClock('2026-11-10T12:05:00Z'));
+        await within(page, 'the reason gone past its hours', page.waitForFunction((w) => !document.querySelector('[data-panel-status]')?.textContent?.includes(w), why));
+        assert.equal(await saved.locator('[data-put-on-now]').count(), 0);
+        assert.deepEqual(desk.errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
+    } finally {
+      await gs.stop();
+    }
+    // Across the clock change: 12:45 pm on Mar 28 (CET); its next start, 12:30 pm on Mar 29 (CEST), is Mar 29's page.
+    const spring = await startGlowstack(undefined, { fakes: true, clock: '2026-03-28T11:45:00Z' });
+    try {
+      const desk = await open(DESK, 'workshop/schedule#now=server', { server: spring });
+      try {
+        const { page } = desk;
+        await within(page, 'the page that holds 12:45 pm on Mar 28', page.locator('[data-page="2026-03-28"]').waitFor());
+        const { saved, id } = await saveInside(page, '12:30', '14:00');
+        assert.equal(await page.locator(`[data-timed="${id}"] [data-status]`).getAttribute('data-at'), '2026-03-29T10:30:00Z', 'its next start, 23 hours on');
+        await saved.getByRole('button', { name: 'Go to Sun, Mar 29' }).click();
+        await within(page, 'Mar 29’s page', page.locator('[data-page="2026-03-29"]').waitFor());
+        await within(page, 'its bar there', page.locator(`[data-bar="${id}"][aria-pressed="true"]`).waitFor());
+        assert.deepEqual(desk.errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
+    } finally {
+      await spring.stop();
     }
   });
 });

@@ -1683,6 +1683,29 @@ Numbered by slice, so slices built side by side never collide.
   choose a place
   (Tonight, a place, the studio), a row does what a tap on that place
   would. Each state is said politely, without moving focus.
+- **F4b.8b. A screen's own view, and what it draws over the picture**
+  (HS2, HS3). `HouseStage`'s `home` is the picture's own view: a box of
+  the site, or `'lights'`. `covered` is how much of the picture's box,
+  at each edge, the screen draws over, in CSS px: `{ top, right, bottom,
+  left }`. The fit keeps its subject (the home, else the site's box) in
+  what is left, centered there, at the same 92% of it
+  (`camera.ts`'s `fitPoints` with a `Clear`, `clearWindow`; a plan
+  drawing's `planView` with the clear part's share). It applies to the
+  first pose, Reset view, a resize while unmoved, and either kind of home.
+  A new value, by value, refits a picture not moved. A moved one stays,
+  and Reset view fits the current value. Not given, the picture is fitted
+  as it always was.
+  - *By value* is the four edges in one order, a missing edge 0
+    (`coveredKey`): a cover written in another order, or with its zeros,
+    refits nothing.
+  - *The clear part is the one really there,* however small. Under 1 px
+    (`LEAST_CLEAR`), the fit is made for 1 px about its middle, so a
+    growing cover only ever makes the subject smaller.
+  - *No automatic refit moves the picture under a person's press.* A new
+    cover or home, or a resize while unmoved, waits for the controls'
+    `end` from their `start`. Then it is made if the person did not
+    move the picture.
+  - *A resize at the size already applied* changes nothing.
 - **F4b.11. One place decides what the picture shows** (reviews 1 to 4).
   Loading the picture waits on the site document, the light table, the
   scene and its drawing, and the model parsed from it, and a reload or a
@@ -2111,6 +2134,33 @@ Numbered by slice, so slices built side by side never collide.
   pattern is covered by exactly one row, and every saved look's every
   value reads. `kit.test.mjs` reads `/kit` drawing a control for each row
   of one pattern (Chase).
+- **WP5.1a. A compact column at a desk** (K-dense, for the studio's
+  panel, FX2d). `SettingsColumn` takes `density`: `'regular'` (the
+  default, as always) or `'compact'`. Compact is a desk's only (its
+  styles are under `html[data-shell='desktop']`), so a phone draws
+  the regular column to the pixel whatever a caller passes. At a desk:
+  - the rows are 12 px apart, not 20;
+  - a list row (`ListRow`'s `density`) is 40 px (`--h-row-sm`), not 52,
+    still growing with wrapped words;
+  - a length's units and its "Type it in" are on one line (`Length`'s
+    `density`). The line wraps where the column is narrower than the
+    two together (about 339 px at 130% text). So the saving depends on
+    the caller's width: at 318 px a compact length is the regular
+    height at 130% text, and at 262 px even at 100% (K-dense review 1,
+    N1). A caller measures its own width.
+
+  `titles={false}` draws each section without its title, its name kept as
+  the section's `aria-label`, for a screen that names its sections itself.
+  Every control keeps the desk's 24 px least, its name, its focus ring and
+  its keys. `kit.test.mjs` draws the Chase column both ways on `/kit` at
+  a desk and on a phone, at 100% and 130% text. It holds the regular one
+  to `main`'s figures as measured before the option was built (each
+  section's padding, gap and title, each row's height). It holds the
+  compact one to:
+  - its rows 12 px apart and its list rows 40 px;
+  - a length's units and button on one line;
+  - nothing under 24 px and nothing cut;
+  - the rows as always on a phone.
 - **WP5.2. A row that opens something opens a screen with an address.**
   `look/{id}/setting?name=…` (`&band=N` for a band's color) is Color,
   Bands, the palette list, a long choice, the travels, See-through or a
@@ -5895,6 +5945,34 @@ sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
   look) is held to `internal/uiapi/testdata/schedule-page-save.json`, which
   `TestATimedLookMadeOnTheSchedulePageFires` sends and fires on the fake
   clock.
+- **WP18.13. A draft is one unit; its book lives with its form** (FX5c
+  reviews 3 and 4). `ui/src/workshop/draft.ts` is pure: a draft (what is
+  typed, its revision, the version of its thing it is on, the revision in
+  flight, where its own write is listed) and the events it meets: typed,
+  send (the one place a form sends, refused while in flight, for a make
+  not known, before a choice or for a thing gone), saved (with the version
+  the answer wrote, `CommandReply.wrote`), refused, not known, restart,
+  list, Use theirs, Keep mine, remake, end. A list is compared only once it
+  is past the draft's own write; an ended draft stays ended at every later
+  event. `draftSave.ts` turns what is known of a save (`api/known.ts`)
+  into those events (`answerDraft`) and keeps a form's drafts in a
+  `DraftBook` for the form's life (`useDraftBook`): it is told of every
+  restart of Glowstack (the site generation and the state version count
+  afresh in the new process, so a draft's position for its own write is
+  dropped and its next list is read from its own version), and retired
+  when the form leaves. Its setup opens what its cleanup retires (a layout
+  effect, before the form's own effects), so a development build's replayed
+  mount under `StrictMode` finds the book live with its drafts
+  (`useDraftBook.test.ts` mounts it so; FX5c review 5). A retired book takes no answer, so a save still on
+  the way never closes, moves or lands a form opened since; while the book
+  lives, a completion acts on the page only for the draft the form shows
+  (`show`, `showing`). All five forms (a timed look, the location, a
+  group, a rename, other names) use it; `answerSave.ts` is left for
+  presses with no draft. `draft.test.ts` is the unit's table: every order
+  of its events to a fixed depth against a model of the server (commit,
+  list and answer delivered separately, a request refused as the server
+  refuses it, restart), checked at every step against what the model says
+  the draft is entitled to; `draftSave.test.ts` covers the book.
 
 ### Places kept by the app (slice E7)
 

@@ -1306,6 +1306,243 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
+  // HS3: a screen says how much of the picture it draws over (`covered`, given here through the diagnostics' stand-in,
+  // through the prop's own effect), and the fit keeps the subject in what is left. Without it, the studio's pose is
+  // main's (455d33fd's own build, on this file's lit server, measured before HS3: slices/HS3/default-main-lit.json). With it, at two canvas sizes and two margins,
+  // once the fit for that margin is acknowledged by value, at the canvas's size, and drawn: every placed light's center
+  // is inside the clear box, the lights centered there. Unmoved, a new margin refits; moved, it does not, and Reset view
+  // fits the current margin.
+  /** hs3Key is a cover as the stage keeps it (camera.ts's coveredKey): its four edges in one order, '' for none. */
+  const hs3Key = (c) => {
+    if (!c) return '';
+    const e = [c.top, c.right, c.bottom, c.left].map((v) => (typeof v === 'number' && v > 0 ? v : 0));
+    return e.every((v) => v === 0) ? '' : JSON.stringify(e);
+  };
+  const HS3_MAIN = { canvas: [1032, 529], at: [[399.8, 342.84], [503.15, 317.54], [373.14, 283.08], [394.37, 289.01], [303.16, 422.31]] };
+  test('HS3: a picture partly covered by its screen keeps its subject in what is left, refits for a new margin unless moved, and without the option is main\'s', { skip }, async () => {
+    const ctx = await browser.newContext(DESK);
+    const page = await ctx.newPage();
+    try {
+      await goto(page, `${lit.url}/v2/`);
+      await within(page, 'the studio drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      await within(page, "the site's view drawn", page.waitForFunction(() => { const v = window.glowstack.house().fitted(); return !!v && v.rev > 0 && v.drawn === v.rev; }));
+      const grid = [[0, 0, 0], [10, 0, 0], [0, 10, 0], [0, 0, 6], [-10, -10, 3]];
+      const pose = () => page.evaluate((g) => {
+        const c = document.querySelector('canvas[role="img"]');
+        return { canvas: [c.clientWidth, c.clientHeight], at: window.glowstack.house().project(g).map((p) => [p.x, p.y]) };
+      }, grid);
+      const asMain = (now, what) => {
+        assert.deepEqual(now.canvas, HS3_MAIN.canvas, `${what}: the canvas main draws`);
+        const off = Math.max(...now.at.map((p, i) => Math.hypot(p[0] - HS3_MAIN.at[i][0], p[1] - HS3_MAIN.at[i][1])));
+        assert.ok(off <= 0.05, `${what}: main's pose (${off.toFixed(3)} px from it)`);
+      };
+      asMain(await pose(), 'without the option');
+      const lights = await diag(page, (d) => d.lights(100000));
+      const reset = page.getByRole('button', { name: 'Reset view', exact: true });
+      // The fit for a margin, by value (its four edges in one order: camera.ts's coveredKey), at the canvas's size, drawn:
+      // a revision newer than r.
+      const fittedFor = (covered, r) => within(page, `fitted for ${JSON.stringify(covered)}`, page.waitForFunction(([c, r]) => {
+        const v = window.glowstack.house().fitted();
+        const cv = document.querySelector('canvas[role="img"]');
+        return !!v && v.covered === c && v.rev > r && v.drawn === v.rev && v.size[0] === cv.clientWidth && v.size[1] === cv.clientHeight;
+      }, [hs3Key(covered), r]));
+      const inside = async (covered, what) => {
+        const read = await page.evaluate(([pts, cov]) => {
+          const c = document.querySelector('canvas[role="img"]');
+          const [w, h] = [c.clientWidth, c.clientHeight];
+          const box = [cov.left ?? 0, cov.top ?? 0, w - (cov.right ?? 0), h - (cov.bottom ?? 0)];
+          const ps = window.glowstack.house().project(pts);
+          // Inside the clear box and visible (inside the camera's clipping planes too: HS3 review 1, S1).
+          const out = ps.filter((p) => !(p.visible && p.x >= box[0] && p.x <= box[2] && p.y >= box[1] && p.y <= box[3]));
+          const xs = ps.map((p) => p.x), ys = ps.map((p) => p.y);
+          const mid = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+          return { size: [w, h], box, outside: out.length, of: ps.length, mid, boxMid: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], halves: [(box[2] - box[0]) / 2, (box[3] - box[1]) / 2] };
+        }, [lights, covered]);
+        assert.equal(read.outside, 0, `${what}: every placed light inside the clear box ${JSON.stringify(read.box)} of ${read.size.join(' by ')} (${read.outside} of ${read.of} outside)`);
+        // The subject (the site's box) is centered in the clear box; the lights within it, near its middle.
+        assert.ok(Math.abs(read.mid[0] - read.boxMid[0]) <= read.halves[0] * 0.35 && Math.abs(read.mid[1] - read.boxMid[1]) <= read.halves[1] * 0.35, `${what}: the lights about the clear box's middle (${read.mid.map((v) => v.toFixed(1))} against ${read.boxMid.map((v) => v.toFixed(1))})`);
+        return read;
+      };
+      const margins = [{ bottom: 120 }, { top: 40, right: 300 }];
+      for (const size of [DESK.viewport, { width: 1200, height: 860 }]) {
+        await page.setViewportSize(size);
+        for (const covered of margins) {
+          const r = (await diag(page, (d) => d.fitted())).rev;
+          await diag(page, (d, c) => d.covered(c), covered);
+          await fittedFor(covered, r);
+          await inside(covered, `${size.width} by ${size.height}, ${JSON.stringify(covered)}`);
+        }
+      }
+      // Unmoved, a new margin refits (above); moved, a new one does not; Reset view fits the current one.
+      const box = await page.locator('canvas[role="img"]').boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 + 30, { steps: 8 });
+      await page.mouse.up();
+      await within(page, 'moved, Reset view', reset.waitFor({ timeout: 0 }));
+      const movedAt = await pose();
+      const rMoved = (await diag(page, (d) => d.fitted())).rev;
+      await diag(page, (d, c) => d.covered(c), margins[0]);
+      await within(page, 'the new margin taken', page.waitForFunction((c) => window.glowstack.house().fitted().covered === c, hs3Key(margins[0])));
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      assert.equal((await diag(page, (d) => d.fitted())).rev, rMoved, 'moved: a new margin does not refit');
+      const still = await pose();
+      assert.ok(Math.max(...still.at.map((p, i) => Math.hypot(p[0] - movedAt.at[i][0], p[1] - movedAt.at[i][1]))) <= 0.01, 'moved: the picture stays where the person put it');
+      await within(page, 'Reset view', reset.click());
+      await fittedFor(margins[0], rMoved);
+      await inside(margins[0], 'Reset view after a new margin, moved');
+      // HS3 review 1, S1: the lights as the home under a cover: their extent centered on the clear box, filling FILL of it
+      // on one axis, every one visible.
+      await page.setViewportSize(DESK.viewport);
+      {
+        const covered = { bottom: 140, left: 90 };
+        const r0 = (await diag(page, (d) => d.fitted())).rev;
+        await diag(page, (d) => d.home('lights'));
+        await diag(page, (d, c) => d.covered(c), covered);
+        await within(page, "the lights' home fitted for the cover", page.waitForFunction(([c, r]) => {
+          const v = window.glowstack.house().fitted();
+          return !!v && v.home === '"lights"' && v.covered === c && v.rev > r && v.drawn === v.rev;
+        }, [hs3Key(covered), r0]));
+        const read = await inside(covered, "the lights' home under a cover");
+        const ext = await page.evaluate((pts) => {
+          const ps = window.glowstack.house().project(pts);
+          return [Math.min(...ps.map((p) => p.x)), Math.max(...ps.map((p) => p.x)), Math.min(...ps.map((p) => p.y)), Math.max(...ps.map((p) => p.y))];
+        }, lights);
+        const fills = Math.max((ext[1] - ext[0]) / 2 / read.halves[0], (ext[3] - ext[2]) / 2 / read.halves[1]);
+        assert.ok(Math.abs(read.mid[0] - read.boxMid[0]) <= 0.5 && Math.abs(read.mid[1] - read.boxMid[1]) <= 0.5, `the lights' home: centered on the clear box (${read.mid.map((v) => v.toFixed(2))} against ${read.boxMid.map((v) => v.toFixed(2))})`);
+        assert.ok(Math.abs(fills - 0.92) <= 0.005, `the lights' home: FILL of the clear box on one axis (${fills.toFixed(4)})`);
+        await diag(page, (d) => d.home(undefined));
+      }
+      // None again: main's pose.
+      const r = (await diag(page, (d) => d.fitted())).rev;
+      await diag(page, (d) => d.covered(undefined));
+      await fittedFor(null, r);
+      asMain(await pose(), 'the option taken away');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // HS3 review 1, M1, M2 and M3, on the studio.
+  // M1: a cover that leaves less than a tenth of a side keeps the subject in what is left; one pixel more on either side
+  // of that tenth, on both axes, with no home and with the lights' home, every light inside the clear part and visible.
+  // M2: under a held press, a new cover or home moves nothing (its fit revision unchanged, the picture where it was);
+  // released unmoved, it fits; after a drag, it does not, and Reset view does. M3 (on the quiet house, where nothing but
+  // a fit draws): a cover written in another order, or with its zeros, is the same value: no fit, no render.
+  test('HS3 review 1: a cover past a tenth keeps the subject in the clear part; nothing refits under a held press; a cover is one value whatever its order', { skip }, async () => {
+    const fitted = (page) => diag(page, (d) => d.fitted());
+    const fittedFor = (page, covered, home, r) => within(page, `fitted for ${JSON.stringify(covered)}`, page.waitForFunction(([c, h, r]) => {
+      const v = window.glowstack.house().fitted();
+      const cv = document.querySelector('canvas[role="img"]');
+      return !!v && v.covered === c && v.home === h && v.rev > r && v.drawn === v.rev && v.size[0] === cv.clientWidth && v.size[1] === cv.clientHeight;
+    }, [hs3Key(covered), home === undefined ? '' : JSON.stringify(home), r]));
+    const outside = (page, pts, cov) => page.evaluate(([pts, cov]) => {
+      const c = document.querySelector('canvas[role="img"]');
+      const [w, h] = [c.clientWidth, c.clientHeight];
+      const box = [cov.left ?? 0, cov.top ?? 0, w - (cov.right ?? 0), h - (cov.bottom ?? 0)];
+      return window.glowstack.house().project(pts).filter((p) => !(p.visible && p.x >= box[0] - 0.01 && p.x <= box[2] + 0.01 && p.y >= box[1] - 0.01 && p.y <= box[3] + 0.01)).length;
+    }, [pts, cov]);
+    const probes = [[0, 0, 0], [10, 0, 0], [0, 10, 0], [0, 0, 6], [-10, -10, 3]];
+    const at = (page) => diag(page, (d, g) => d.project(g).map((p) => [p.x, p.y]), probes);
+    const off = (a, b) => Math.max(...a.map((p, i) => Math.hypot(p[0] - b[i][0], p[1] - b[i][1])));
+    {
+      const ctx = await browser.newContext(DESK);
+      const page = await ctx.newPage();
+      try {
+        await goto(page, `${lit.url}/v2/`);
+        await within(page, 'the studio drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+        await within(page, "the site's view drawn", page.waitForFunction(() => { const v = window.glowstack.house().fitted(); return !!v && v.rev > 0 && v.drawn === v.rev; }));
+        const lights = await diag(page, (d) => d.lights(100000));
+        const [w, h] = await page.evaluate(() => { const c = document.querySelector('canvas[role="img"]'); return [c.clientWidth, c.clientHeight]; });
+        // M1: each side of a tenth of each side.
+        const tenthH = Math.floor(h / 10), tenthW = Math.floor(w / 10);
+        for (const home of [undefined, 'lights']) {
+          for (const covered of [{ bottom: h - tenthH - 1 }, { bottom: h - tenthH + 1 }, { right: w - tenthW - 1 }, { right: w - tenthW + 1 }]) {
+            const r = (await fitted(page)).rev;
+            await diag(page, (d, a) => d.home(a), home);
+            await diag(page, (d, c) => d.covered(c), covered);
+            await fittedFor(page, covered, home, r);
+            assert.equal(await outside(page, lights, covered), 0, `M1: ${home ?? 'no home'}, ${JSON.stringify(covered)} of ${w} by ${h}: every light inside the clear part, visible`);
+          }
+        }
+        await diag(page, (d) => d.home(undefined));
+        // M2: a press held, not moved: a new cover moves nothing until it is released, then fits.
+        const box = await page.locator('canvas[role="img"]').boundingBox();
+        const mid = [box.x + box.width / 2, box.y + box.height / 2];
+        let r = (await fitted(page)).rev;
+        await diag(page, (d, c) => d.covered(c), { bottom: 80 });
+        await fittedFor(page, { bottom: 80 }, undefined, r);
+        for (const [what, change, want] of [
+          ['a new cover', (d) => d.covered({ bottom: 160 }), { covered: { bottom: 160 }, home: undefined }],
+          ["the lights' home", (d) => d.home('lights'), { covered: { bottom: 160 }, home: 'lights' }],
+        ]) {
+          const before = await at(page);
+          r = (await fitted(page)).rev;
+          await page.mouse.move(...mid);
+          await page.mouse.down();
+          await diag(page, change);
+          await within(page, `M2, ${what}: taken`, page.waitForFunction(([c, h]) => { const v = window.glowstack.house().fitted(); return v.covered === c && v.home === h; }, [hs3Key(want.covered), want.home === undefined ? '' : JSON.stringify(want.home)]));
+          await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+          assert.equal((await fitted(page)).rev, r, `M2, ${what} under a held press: no fit`);
+          assert.ok(off(await at(page), before) <= 0.01, `M2, ${what} under a held press: the picture where it was`);
+          await page.mouse.up();
+          await fittedFor(page, want.covered, want.home, r);
+          assert.equal(await diag(page, (d) => d.moved()), false, `M2, ${what}: released unmoved, not moved`);
+          assert.equal(await outside(page, lights, want.covered), 0, `M2, ${what}: released, fitted for it`);
+        }
+        await diag(page, (d) => d.home(undefined));
+        // M2: a drag: a new cover during it and after it moves nothing; Reset view fits it.
+        r = (await fitted(page)).rev;
+        await page.mouse.move(...mid);
+        await page.mouse.down();
+        await page.mouse.move(mid[0] + 120, mid[1] + 30, { steps: 8 });
+        const dragged = await at(page);
+        await diag(page, (d) => d.covered({ bottom: 60 }));
+        await within(page, 'M2, the drag: the cover taken', page.waitForFunction((c) => window.glowstack.house().fitted().covered === c, hs3Key({ bottom: 60 })));
+        assert.ok(off(await at(page), dragged) <= 0.01, 'M2, during a drag: the picture where the drag put it');
+        await page.mouse.up();
+        await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+        assert.equal(await diag(page, (d) => d.moved()), true, 'M2, the drag moved it');
+        assert.ok(off(await at(page), dragged) <= 0.01, 'M2, after the drag: no fit');
+        const reset = page.getByRole('button', { name: 'Reset view', exact: true });
+        r = (await fitted(page)).rev;
+        await within(page, 'Reset view', reset.click());
+        await fittedFor(page, { bottom: 60 }, undefined, r);
+        assert.equal(await outside(page, lights, { bottom: 60 }), 0, 'M2, Reset view: fitted for the cover');
+      } finally {
+        await ctx.close();
+      }
+    }
+    // M3, on the quiet house.
+    {
+      const ctx = await browser.newContext(DESK);
+      const page = await ctx.newPage();
+      try {
+        await goto(page, `${quiet.url}/v2/`);
+        await within(page, 'the quiet studio drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+        let r = (await fitted(page)).rev;
+        await diag(page, (d) => d.covered({ bottom: 90, top: 30 }));
+        await fittedFor(page, { top: 30, bottom: 90 }, undefined, r);
+        await settled(page);
+        for (const same of [{ top: 30, bottom: 90 }, { top: 30, bottom: 90, left: 0, right: 0 }, { left: 0, bottom: 90, right: 0, top: 30 }]) {
+          const before = { rev: (await fitted(page)).rev, renders: (await stats(page)).renders };
+          await diag(page, (d, c) => d.covered(c), same);
+          await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(ok)))));
+          const now = { rev: (await fitted(page)).rev, renders: (await stats(page)).renders };
+          assert.deepEqual(now, before, `M3: ${JSON.stringify(same)} is the same cover: no fit, no render`);
+        }
+        // A different value refits and draws.
+        r = (await fitted(page)).rev;
+        const renders = (await stats(page)).renders;
+        await diag(page, (d) => d.covered({ top: 30, bottom: 91 }));
+        await fittedFor(page, { top: 30, bottom: 91 }, undefined, r);
+        assert.ok((await stats(page)).renders > renders, 'M3: a different cover refits and draws');
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
   // HS, 2: the phone's Tonight canvas, with a look on, at its stage's size in every frame of its first second (FX3a's
   // first fix held it at 122 px of 260 for over a second and a half).
   test("HS: Tonight's canvas on a phone, and its drawing buffer, are its stage's size from its first frame, a look on", { skip }, async () => {

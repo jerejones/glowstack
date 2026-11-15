@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deskJob, notAtDesk, notFound, pageOf, pageTitle } from './page.ts';
+import { DESK_JOB_ALSO, deskJob, notAtDesk, notFound, pageOf, pageTitle } from './page.ts';
 import { documentTitle, match, ROUTES } from './routes.ts';
 
 const SITE = { places: [{ id: 'porch', name: 'Porch' }], strips: [{ id: 'porch-rail', name: 'Porch rail' }] };
@@ -48,7 +48,24 @@ test('not found says what is missing, by what the path named, and leads back for
 test('a desk job on the phone says so and leads back to Tonight', () => {
   assert.deepEqual(deskJob('Show editor'), { title: 'Show editor', line: 'This is done at a desk.', to: '', action: 'Back to Tonight' });
   // A Workshop desk page leads back to the Workshop, which lists it (W6a, W7).
-  assert.deepEqual(deskJob('Schedule', 'workshop/schedule'), { title: 'Schedule', line: 'This is done at a desk.', to: 'workshop', action: 'Back to the Workshop' });
+  assert.deepEqual(deskJob('Schedule', 'workshop/schedule'), { title: 'Schedule', line: 'This is done at a desk.', to: 'workshop', action: 'Back to the Workshop', also: DESK_JOB_ALSO['workshop/schedule'] });
+});
+
+// FX5c, WR22: each Workshop desk job says, in one line with its link, where the phone shows what the page is about;
+// the Show editor, no Workshop page, says nothing more. (Plant: no line for Travel paths fails there.)
+test('a Workshop desk job says where the phone shows the same thing', () => {
+  const rows: [string, string, string, string][] = [
+    ['Places', 'workshop/places', 'A place’s strips and its zone are shown in the Places view.', 'workshop/views/places'],
+    ['Travel paths', 'workshop/travel?path=p1', 'A path’s strips and its length are shown in the Travel view.', 'workshop/views/travel'],
+    ['Schedule', 'workshop/schedule?date=2026-11-10', 'A timed look that is on is tagged on Tonight; when one next runs is read at a desk.', ''],
+  ];
+  for (const [title, path, line, to] of rows) {
+    const m = deskJob(title, path);
+    assert.equal(m.line, 'This is done at a desk.', title);
+    assert.equal(m.also?.line, line, title);
+    assert.equal(m.also?.to, to, title);
+  }
+  assert.equal(deskJob('Show editor', 'shows/s1').also, undefined);
 });
 
 // Every path in plan 3.4's table with the name each shell gives it, written out (the deleted shells

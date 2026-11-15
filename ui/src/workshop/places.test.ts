@@ -61,7 +61,7 @@ test('the tree: Everything, the groups, each zone with its columns first, then t
   // A place of several strips opens to them; a strip not wired says so.
   assert.deepEqual(find(shed.children, 'shed-eave').children.map((r) => [r.name, r.notWired]), [['Eave west', false], ['Eave east', true]]);
   assert.deepEqual(t.across.map((r) => [r.name, r.line]), [['Both steps', 'Not a column']]);
-  assert.equal(t.mixed, true);
+  assert.deepEqual(t.notColumn, { whole: true, part: true });
   // A config group is listed under Groups only, never again as a zone's place.
   assert.ok(!t.zones[1]!.children.some((r) => r.id === 'rail-and-steps'));
   assert.equal(lightsLine(shed), '4 places · 300 lights');
@@ -142,10 +142,25 @@ test('Save group is disabled with the reason: the name, two places or more count
   assert.equal(groupFigure(SITE, ['loft', 'porch-rail']), '2 places, 200 lights');
 });
 
-test('the foot’s lines: what the config decides, and an order line that is true of the rows shown', () => {
-  assert.deepEqual(footLines({ mixed: false }), [PLACES.configLine, PLACES.orderLine]);
-  assert.deepEqual(footLines({ mixed: true }), [PLACES.configLine, PLACES.mixedLine]);
-  assert.equal(treeOf({ ...SITE, places: (SITE.places ?? []).filter((p) => p.id !== 'loft' && p.id !== 'door-top') } as Site).mixed, false);
+// FX5c, WR41: the design's second line, as the design writes it; the clause about a row that is no column only while
+// such a row is in the tree, in the words that row says of itself. (Plant: the clause always said fails "none".)
+test('the foot’s lines: what the config decides, the design’s order line, and a clause only for a row that is no column', () => {
+  const without = (...ids: string[]) => treeOf({ ...SITE, places: (SITE.places ?? []).filter((p) => !ids.includes(p.id)) } as Site);
+  const order = 'The places under a zone are the stack’s columns, in this order.';
+  const rows: [string, ReturnType<typeof treeOf>, string, string | null][] = [
+    ['a whole place and a part that are no column', treeOf(SITE), `${order} A row marked “Not a column” adds no column.`, 'Not a column'],
+    ['a part only', without('loft'), `${order} A row marked “not a column” adds no column.`, 'Part of Door · not a column'],
+    ['none', without('loft', 'door-top'), order, null],
+  ];
+  for (const [name, tree, line, says] of rows) {
+    const [config, second] = footLines(tree);
+    assert.equal(config, PLACES.configLine, name);
+    assert.equal(second, line, name);
+    // The clause's words are on a row in the tree, as that row says them.
+    const lines = tree.zones.flatMap((z) => z.children.map((r) => r.line)).filter((l): l is string => !!l && /not a column/i.test(l));
+    if (says) assert.ok(lines.includes(says), `${name}: a row says “${says}”: ${lines}`);
+    else assert.deepEqual(lines, [], name);
+  }
 });
 
 test('Delete group asks first and names what names it', () => {
@@ -342,4 +357,44 @@ test('WS50: Places says a strip not wired as its condition, in the one phrase, a
   assert.equal(by('yard-a').notWired, true, 'its condition: not wired');
   assert.equal(by('yard-b').notWired, false, 'a strip no controller feeds, working: no condition to say');
   for (const [k, v] of Object.entries(PLACES)) if (typeof v === 'string') assert.ok(!/controller|assigned/i.test(v), `PLACES.${k}: ${v}`);
+});
+
+// FX5c, WR7: every save on Places, when it is not done, says what was being done: only a move says "moved".
+test('WR7: a Places save not done says what was being done; only a move says it moved', async () => {
+  const { saveWords } = await import('./saveWords.ts');
+  const refused = { kind: 'refused', code: 'changed', text: 'It changed on another screen.' } as const;
+  const lost = { kind: 'unconfirmed' } as const;
+  const table: [Parameters<typeof saveWords>[0], string, string][] = [
+    ['group.make', 'The group was not made: It changed on another screen. Its name and places are still here, and Save group sends them again.', 'We couldn’t confirm the group was made. The groups show it if it was: if it is not there, close this and make it again.'],
+    ['group.change', 'The group was not changed: It changed on another screen. Its name and places are still here, and Save group sends them again.', 'We couldn’t confirm the group was changed. The groups show it as it is kept. Its name and places are still here, and Save group sends them again.'],
+    ['group.join', 'It was not added to the group: It changed on another screen.', 'We couldn’t confirm it was added to the group. The groups show what is kept.'],
+    ['group.delete', 'The group was not deleted: It changed on another screen.', 'We couldn’t confirm the group was deleted. The groups show what is kept.'],
+    ['rename', 'It was not renamed: It changed on another screen. What you typed is still here, and Save sends it again.', 'We couldn’t confirm it was renamed. The list shows the name that is kept. What you typed is still here, and Save sends it again.'],
+    ['rename.config', 'Its name was not put back to the config’s: It changed on another screen.', 'We couldn’t confirm its name was put back to the config’s. The list shows the name that is kept.'],
+    ['also', 'Its other names were not changed: It changed on another screen. What you typed is still here, and Save sends it again.', 'We couldn’t confirm its other names were changed. The list shows the names that are kept. What you typed is still here, and Save sends it again.'],
+    ['move', 'It was not moved: It changed on another screen.', 'We couldn’t confirm it moved. The list shows what is kept now.'],
+  ];
+  for (const [action, no, unknown] of table) {
+    assert.equal(saveWords(action, refused), no, `${action} refused`);
+    assert.equal(saveWords(action, lost), unknown, `${action} not answered`);
+    assert.equal(saveWords(action, { kind: 'done', reply: {} as never }), null, `${action} done`);
+    if (action !== 'move') for (const out of [refused, lost, { kind: 'restarted' } as const]) assert.ok(!/\bmoved\b/.test(saveWords(action, out)!), `${action}: never "moved"`);
+  }
+});
+
+// FX5c review 1, M4: no answer is first being checked, then known (api/known.ts): found saved says nothing (the
+// editor finishes). Review 2, B3: not found is not known: a save that sets a thing keeps what was typed and Save; one
+// that makes a new thing says where it shows if it was, and its form offers only to close.
+test('M4: a save with no answer says it is checking, then what is known', async () => {
+  const { saveWords } = await import('./saveWords.ts');
+  assert.equal(saveWords('rename', { kind: 'checking' }), 'We couldn’t confirm it was renamed. Checking…');
+  assert.equal(saveWords('rename', { kind: 'saved', things: [] }), null);
+  assert.equal(saveWords('rename', { kind: 'not_known' }), 'We couldn’t confirm it was renamed. The list shows the name that is kept. What you typed is still here, and Save sends it again.');
+  assert.equal(saveWords('group.delete', { kind: 'not_known' }), 'We couldn’t confirm the group was deleted. The groups show what is kept.');
+  assert.equal(saveWords('timed.add', { kind: 'not_known' }), 'We couldn’t confirm the timed look was added. The list shows it if it was: if it is not there, close this and add it again.');
+  assert.equal(saveWords('group.make', { kind: 'restarted' }), 'Glowstack restarted before it answered, so it isn’t known. The groups show it if it was: if it is not there, close this and make it again.');
+  const { makes } = await import('./saveWords.ts');
+  const all = ['timed.add', 'timed.change', 'timed.on', 'timed.off', 'timed.remove', 'locate', 'group.make', 'group.change', 'group.join', 'group.delete', 'rename', 'rename.config', 'also', 'move'] as const;
+  assert.deepEqual(all.filter(makes), ['timed.add', 'group.make'], 'the two that make a new thing; the twelve others set one');
+  assert.equal(saveWords('move', { kind: 'checking' }), 'We couldn’t confirm it moved. Checking…');
 });

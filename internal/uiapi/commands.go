@@ -1014,6 +1014,10 @@ func (u *ui) finalize(rec commandRecord) (commandRecord, bool) {
 			panic("the change was not published")
 		}
 		rec.out.V = v
+		// A places write's generation, once published: a site document of it or later holds the write.
+		if w := rec.out.Wrote; w != nil && w.places {
+			w.Gen = u.app.Current().Gen
+		}
 		rec.reply, _ = json.Marshal(rec.out)
 		rec.final = true
 	})
@@ -1153,6 +1157,11 @@ type hooks struct {
 	// either there (the frame barrier, K2b review 1, N1).
 	drawerStarting atomic.Pointer[func()]
 	pacing         atomic.Pointer[func()]
+	// waiting is told when a socket's writer is about to wait for its next
+	// wake (the select), and watchQueued when its reader has queued a watch
+	// for it: a test holds the writer there while watches queue (T-corner).
+	waiting     atomic.Pointer[func()]
+	watchQueued atomic.Pointer[func()]
 	// building is told when a reader of a rehearsal (a drawer, a topic)
 	// is building its layer again, before it has its result.
 	building atomic.Pointer[func()]

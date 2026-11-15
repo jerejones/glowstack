@@ -28,6 +28,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -36,8 +37,10 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
@@ -72,6 +75,7 @@ func main() {
 	wledBind := flag.String("wled-bind", "", `listen address for the zones' WLED devices instead of their configured ones: HOST:PORT puts the first on PORT, the next on PORT+1 (PORT 0: free ports); "off" for none`)
 	mdnsOn := flag.Bool("mdns", false, "advertise the zones' WLED devices over mDNS (_wled._tcp), for Home Assistant's discovery")
 	loopback := flag.Int("loopback", 0, "send controller i to 127.0.0.1:PORT+i (DDP and health checks), for cmd/fakewled")
+	clockAt := flag.String("clock-at", "", "a test server's clock, only with --loopback: it starts at this RFC 3339 instant and runs; a line \"clock <RFC 3339>\" on stdin moves it")
 	flag.Parse()
 	// Sending to real controllers takes over their lights, so it must be asked
 	// for explicitly. --loopback only reaches local fakes, so it defaults to all.
@@ -101,6 +105,24 @@ func main() {
 	// noSampling is the page's sampling seam (SIGUSR2 below, --loopback only).
 	var noSampling atomic.Bool
 	opts := app.Options{ConfigDir: *configDir, DataDir: *dataDir, FPS: *fps, Log: log}
+	// A test server's one clock (FX5c review 1, M1): what the app reads its
+	// time from (the schedule, Calibrate, the frames, the pong's wall), set
+	// by the test, only with --loopback; a deployed Glowstack never runs
+	// with --loopback, so never on the system's clock but its own.
+	var testClock *clock.Settable
+	if *clockAt != "" {
+		if *loopback <= 0 {
+			fmt.Fprintln(os.Stderr, "--clock-at is a test server's, only with --loopback")
+			exit(2)
+		}
+		at, err := time.Parse(time.RFC3339, *clockAt)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "--clock-at:", err)
+			exit(2)
+		}
+		testClock = clock.NewSettable(at)
+		opts.Clock = testClock
+	}
 	opts.Effects = func(r *render.Registry) error {
 		return errors.Join(effects.Register(r), calibrate.Register(r))
 	}
@@ -192,6 +214,24 @@ func main() {
 				off := !noSampling.Load()
 				noSampling.Store(off)
 				log.Info("sampling stopped or started, asked by a signal", "stopped", off)
+			}
+		}()
+	}
+	// The test's clock is moved by a line on stdin, "clock <RFC 3339>"
+	// (--clock-at, with --loopback only): its pending timers are armed again
+	// for the new time, and the line logged once it is.
+	if testClock != nil {
+		go func() {
+			in := bufio.NewScanner(os.Stdin)
+			for in.Scan() {
+				arg, ok := strings.CutPrefix(strings.TrimSpace(in.Text()), "clock ")
+				at, err := time.Parse(time.RFC3339, strings.TrimSpace(arg))
+				if !ok || err != nil {
+					log.Warn("the test clock's line was not read", "line", in.Text())
+					continue
+				}
+				testClock.Set(at)
+				log.Info("clock set", "at", at.Format(time.RFC3339))
 			}
 		}()
 	}

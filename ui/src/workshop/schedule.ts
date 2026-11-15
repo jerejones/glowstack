@@ -325,6 +325,30 @@ export interface Status {
    * status, the moment does not).
    */
   at: string | null;
+  /** The page that holds the run its words name ("First runs …", "Next: …"); the panel steps there from another. */
+  day: string | null;
+  /**
+   * Saved (or switched on) inside its own hours, now still inside them (FX5c, WR21): the panel says why it is not on
+   * (detail) and where a look is put on now. Decided by the clock, whichever page is shown (review 1, M3).
+   */
+  inside: boolean;
+}
+
+/**
+ * The page (a noon-to-noon night, named by its first date) that holds a moment: the house clock's date then, or the
+ * date before when its clock reads before noon (schedule.NightOf's rule; review 1, M2: never elapsed hours, which a
+ * clock change makes 11 or 13 of).
+ */
+export function nightDateOf(ms: number, zone: Zone): string {
+  const w = wall(ms, zone);
+  const date = `${w.year}-${pad(w.month)}-${pad(w.day)}`;
+  return w.hour < 12 ? addDays(date, -1) : date;
+}
+
+/** A page's date in short: "Fri, Nov 13". */
+export function dayOf(date: string): string {
+  const a = dateWords(date);
+  return `${a.weekday}, ${a.month} ${a.day}`;
 }
 
 /**
@@ -334,15 +358,33 @@ export interface Status {
  * house topic's look for one that is on.
  */
 export function statusOf(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone, located = true): Status {
-  const s = statusWords(t, run, house, night, now, zone, located);
-  const at = s.words.startsWith('Starts at ') ? (run?.start ?? null) : /^(First runs|Next:) /.test(s.words) ? (t.next?.start ?? null) : null;
-  return { heading: t.on && run?.status === 'on' ? 'On now' : 'What it is doing', ...s, at };
+  const { inside = false, ...s } = statusWords(t, run, house, night, now, zone, located);
+  const ahead = /^(First runs|Next:) /.test(s.words);
+  const at = s.words.startsWith('Starts at ') ? (run?.start ?? null) : ahead ? (t.next?.start ?? null) : null;
+  return { heading: t.on && run?.status === 'on' ? 'On now' : 'What it is doing', ...s, at, day: ahead && at ? nightDateOf(Date.parse(at), zone) : null, inside };
 }
 
-function statusWords(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone, located: boolean): Omit<Status, 'heading' | 'at'> {
+/** Why a look saved inside its own hours is not on (FX5c, WR21), said once, in the panel: its start in the clock's words. */
+export const insideWhy = (start: string) => `Saved or switched on after its ${start} start, so it first runs at the next one.`;
+
+/** The start of the run whose hours hold now, when it was saved or switched on after that start (the server's inside). */
+function insideStart(t: TimedLook, now: number): number | null {
+  const r = t.inside;
+  if (!r?.start || !r.end) return null;
+  const [a, b] = [Date.parse(r.start), Date.parse(r.end)];
+  return now >= a && now < b ? a : null;
+}
+
+function statusWords(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone, located: boolean): Omit<Status, 'heading' | 'at' | 'day' | 'inside'> & { inside?: boolean } {
   if (!t.on) return { words: 'Switched off', warn: false, detail: 'Off keeps it here and stops it starting.' };
   // Tied to sunset with no location (WS42, runWords's rule): it waits, and nothing is said of when it runs.
   if (waitsForLocation(t.start, located) || run?.status === 'waiting' || (!run && t.problem && t.start.sunset !== undefined && !t.next)) return { words: WAITING, warn: true, detail: t.problem ?? null };
+  // Saved inside its own hours, which hold now (FX5c, WR21): the start that had passed is not made up. Whichever page
+  // is shown (review 1, M3), unless that page's run is on or is a record of what was: its next start, and why.
+  const inside = insideStart(t, now);
+  if (inside !== null && t.next?.start && !t.problem && (!run || run.status === 'upcoming' || run.status === 'does_not_run')) {
+    return { words: `First runs ${whenOf(Date.parse(t.next.start), now, zone)}`, warn: false, detail: insideWhy(timeOf(inside, zone)), inside: true };
+  }
   if (run) {
     switch (run.status) {
       case 'on': {
@@ -374,7 +416,8 @@ function statusWords(t: TimedLook, run: TimedRun | undefined, house: readonly Ho
   if (t.problem) return { words: 'Does not run', warn: true, detail: t.problem };
   if (t.next?.start) {
     const at = whenOf(Date.parse(t.next.start), now, zone);
-    return Date.parse(t.armed) > Date.parse(night.from) ? { words: `First runs ${at}`, warn: false, detail: null } : { words: `Next: ${at}`, warn: false, detail: null };
+    if (Date.parse(t.armed) <= Date.parse(night.from)) return { words: `Next: ${at}`, warn: false, detail: null };
+    return { words: `First runs ${at}`, warn: false, detail: null };
   }
   return { words: 'Does not run', warn: false, detail: null };
 }
@@ -616,6 +659,10 @@ export const SCHEDULE = {
   switchSays: 'Off keeps it here and stops it starting.',
   list: (n: number) => `Every timed look · ${n} · in the order they start`,
   today: 'Today',
+  /** Where a look is put on now (FX5c, WR21): said, not done; this page puts no light on the house. */
+  putOnNow: 'A look is put on now, for a time, from the studio or the phone.',
+  /** The control beside "First runs …" that steps the page to that day. */
+  goTo: (date: string) => `Go to ${dayOf(date)}`,
 };
 
 /** pad2 for times typed into a native time field. */
