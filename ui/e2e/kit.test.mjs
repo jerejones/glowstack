@@ -2101,6 +2101,46 @@ describe('the controls kit', () => {
     }
   });
 
+  // PT22 (the council's third scoring of the phone): a sheet's title mark sits on the title's first line, before its
+  // words, at 100% and 130% text, with a title that wraps; on /kit's sheets and on the Dimmers sheet itself.
+  test("PT22: a sheet's title mark sits on its title's first line, before its words", { skip }, async () => {
+    const { ctx, page } = await open(PHONE);
+    try {
+      // The mark's box against the title's first line of words (a Range over its words: its first rect).
+      const read = (sel) => page.evaluate((sel) => [...document.querySelectorAll(sel)].map((h) => {
+        const icon = h.querySelector('svg');
+        const words = [...h.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+        const r = document.createRange();
+        r.selectNodeContents(words);
+        const lines = [...r.getClientRects()].filter((x) => x.width > 0);
+        const first = lines[0];
+        const i = icon.getBoundingClientRect();
+        return { title: words.textContent.trim(), lines: new Set(lines.map((x) => Math.round(x.top))).size, sharesLine: (i.top + i.bottom) / 2 >= first.top && (i.top + i.bottom) / 2 <= first.bottom, before: i.right <= first.left + 0.5 };
+      }), sel);
+      const check = async (what, sel, n) => {
+        for (const size of [1, 1.3]) {
+          await page.evaluate((t) => { document.documentElement.style.fontSize = t === 1 ? '' : `${t * 100}%`; }, size);
+          const got = await read(sel);
+          assert.equal(got.length, n, `${what}: ${n} titles with a mark`);
+          for (const g of got) {
+            assert.ok(g.sharesLine, `${what} at ${size * 100}%: "${g.title}"'s mark on its first line: ${JSON.stringify(g)}`);
+            assert.ok(g.before, `${what} at ${size * 100}%: "${g.title}"'s mark before its words: ${JSON.stringify(g)}`);
+          }
+          if (size === 1.3 && what === '/kit') assert.ok(got.some((g) => g.lines > 1), `a title that wraps is among them: ${JSON.stringify(got)}`);
+        }
+        await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      };
+      await page.locator('[data-kit-long-sheet]').scrollIntoViewIfNeeded();
+      await check('/kit', 'section[aria-labelledby="kit-sheets"] section h3', 2);
+      // The Dimmers sheet itself, opened at its route.
+      await goto(page, gs.url + '/v2/dimmers', { waitUntil: 'load' });
+      await within(page, 'the Dimmers sheet', page.locator('dialog[open] h2 svg').waitFor());
+      await check('the Dimmers sheet', 'dialog[open] h2', 1);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // K2c, after K2b review 1, M3 (reviewer-hands.ts, in the integration): the bands list's record of what it sent
   // (kit/members.ts) begins each interaction on its event (a press claimed inside it) and counts only what left. With
   // the harness's server holding its echoes (window.__k2Quiet), a tap on One more sends a list that never comes

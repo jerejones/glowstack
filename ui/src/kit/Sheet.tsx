@@ -83,11 +83,14 @@ export function Sheet({ title, icon, onClose, children, big = false }: { title: 
 }
 
 /** SheetFrame is the sheet's panel drawn in place, not as a dialog: /kit shows it this way. */
-export function SheetFrame({ title, children }: { title: string; children: ReactNode }) {
+export function SheetFrame({ title, icon, children }: { title: string; icon?: IconName | undefined; children: ReactNode }) {
   return (
     <section className={cx(styles.panel, styles.inPlace)} aria-label={title}>
       <div className={styles.top}>
-        <h3 className={cx(text.d2, styles.title)}>{title}</h3>
+        <h3 className={cx(text.d2, styles.title)}>
+          {icon && <Icon name={icon} size={26} className={styles.titleIcon} />}
+          {title}
+        </h3>
         <span className={styles.closeMark} aria-hidden="true">
           <Icon name="down" />
         </span>

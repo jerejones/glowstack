@@ -113,7 +113,10 @@
 }
 
 /* A mark before the title, the chip's that opened it (FX1b, P25). */
+/* The title's mark sits on the title's first line, before its words (PT22): base.css draws every svg as a block,
+   which put it on a line of its own above the title. */
 .titleIcon {
+  display: inline-block;
   margin-right: var(--space-8);
   vertical-align: -3px;
   color: var(--t2);
