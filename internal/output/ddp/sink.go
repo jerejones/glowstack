@@ -42,6 +42,9 @@ type Options struct {
 	// and its timers. The system's when nil; a test's manual clock lets
 	// it check the gap without waiting.
 	Clock clock.Source
+	// Dial opens a controller's connection; net.Dial when nil. A test
+	// gives a connection whose writes it decides.
+	Dial func(network, addr string) (net.Conn, error)
 }
 
 // Stats counts one controller's traffic.
@@ -89,11 +92,15 @@ type Sink struct {
 	// the controller's id after it has taken a frame and before it sends
 	// it, so a test can hand it the next frame while one is going out.
 	Sending atomic.Pointer[func(id string)]
-	// Sent, when set (tests), is called by a controller's sender with the
-	// controller's id once a frame's send is over and counted (Stats), so
-	// a test that moves the sender's clock knows the send's time is read
-	// (FX3a review 1, M1).
-	Sent atomic.Pointer[func(id string)]
+	// Sent, when set (tests), is called by a controller's sender after
+	// each frame it took, with the controller's id and whether every
+	// packet of it was written. A frame that was not (a write past its
+	// deadline, a failed dial) is gone: the sender does not try it again,
+	// and only a later frame reaches the controller.
+	// It is called once the frame's send is also counted (Stats.Late
+	// included), so a test that moves the sender's clock there knows the
+	// send's time is read (FX3a review 1, M1).
+	Sent atomic.Pointer[func(id string, ok bool)]
 }
 
 // New starts a sender per target.
@@ -193,7 +200,7 @@ type worker struct {
 	timers  clock.Timers
 	taking  *atomic.Pointer[func(id string)]
 	sending *atomic.Pointer[func(id string)]
-	sent    *atomic.Pointer[func(id string)]
+	sent    *atomic.Pointer[func(id string, ok bool)]
 
 	mu         sync.Mutex
 	next       []byte // waiting frame
@@ -248,7 +255,7 @@ func (w *worker) run() {
 		if f := w.sending.Load(); f != nil {
 			(*f)(w.t.ID)
 		}
-		w.send(w.cur, ch)
+		ok := w.send(w.cur, ch)
 		// Late when the send outlasted the controller's frame period (Stats.Late); counted only, nothing sent changes.
 		took := w.now().Sub(last)
 		w.mu.Lock()
@@ -260,22 +267,29 @@ func (w *worker) run() {
 			w.stats.Late++
 		}
 		w.mu.Unlock()
+		// After the count (FX3a review 1, M1): a test held here has the send's time read.
 		if f := w.sent.Load(); f != nil {
-			(*f)(w.t.ID)
+			(*f)(w.t.ID, ok)
 		}
 	}
 }
 
-func (w *worker) send(frame []byte, channels int) {
+// send writes one frame's packets, and reports whether all of them were
+// written.
+func (w *worker) send(frame []byte, channels int) bool {
 	if w.conn == nil {
 		if time.Since(w.lastDial) < redialEvery && !w.lastDial.IsZero() {
-			return
+			return false
 		}
 		w.lastDial = time.Now()
-		c, err := net.Dial("udp", w.t.Addr)
+		dial := w.opts.Dial
+		if dial == nil {
+			dial = net.Dial
+		}
+		c, err := dial("udp", w.t.Addr)
 		if err != nil {
 			w.fail(err)
-			return
+			return false
 		}
 		w.conn = c
 	}
@@ -306,6 +320,7 @@ func (w *worker) send(frame []byte, channels int) {
 	if err != nil {
 		w.fail(err)
 	}
+	return err == nil
 }
 
 func (w *worker) fail(err error) {

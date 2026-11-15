@@ -168,9 +168,17 @@ func TestATryOnIsThisScreensOwn(t *testing.T) {
 
 // Put on puts the try-on's looks on in order, a change in place, and
 // clears the try-on; one undo takes exactly them off and back.
+//
+// On the test's clock, with frames drawn only when it draws them: a look
+// taken off is dropped from the house at the first frame drawn once its
+// fade has ended, and that raises the house's version, which a try-on's
+// version holds (decision 19). With the app's own frame loop, a frame
+// drawn between withTry and the Put on that names it got the Put on
+// refused as changed (T-hang: it was, on a loaded machine).
 func TestPutOnInOrderAndOneUndo(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{})
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
 	under := r.push("shed", "#00ff00")
 	other := r.push("yard", "#0000ff")
 	sc := r.screen("")
