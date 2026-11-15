@@ -1295,7 +1295,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         };
         const heldNow = (n) => within(page, `${n} checks held`, new Promise((ok) => { const look = () => (held.length >= n ? ok() : (came = look)); look(); }));
         const CHECK = /\/api\/ui\/v1\/schedule\/check$/;
-        await page.route(CHECK, hold);
+        const checksHeld = await routed(page, CHECK, hold); // T-unroute: never left running or holding across its removal
         const shown = () => draft.locator('[data-first-runs], [data-run-words="skips"]').count();
         const settled = (what) => within(page, what, page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
         const saturday = draft.getByRole('button', { name: 'Saturday' });
@@ -1339,7 +1339,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.equal(await shown(), 0, 'old answers draw nothing while the new one is asked');
         await held[base + 2]();
         await within(page, 'the newest answer drawn', first.waitFor());
-        await page.unroute(CHECK, hold);
+        await checksHeld.stop();
         // The saved row and the equal draft agree on the moment: the row's words name tonight's run ("Starts at"),
         // the draft's its first run from now; both are the same start (data-at), whatever words each status takes.
         const row = page.locator(`[data-timed="${waiting}"] [data-status]`);
@@ -1394,14 +1394,14 @@ describe('the Workshop', { concurrency: 1 }, () => {
         replayed += 1;
         answered?.();
       };
-      await page.route(/\/api\/ui\/v1\/schedule\/check$/, replay);
+      const replaying = await routed(page, /\/api\/ui\/v1\/schedule\/check$/, replay);
       const saturday = summer.getByRole('button', { name: 'Saturday' });
       await saturday.click();
       await saturday.click();
       await within(page, 'both checks answered with the split', new Promise((ok) => { const look = () => (replayed >= 2 ? ok() : (answered = look)); look(); }));
       await within(page, 'the split drawn', page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
       await holds(split, 'the split replayed');
-      await page.unroute(/\/api\/ui\/v1\/schedule\/check$/, replay);
+      await replaying.stop();
       page.off('response', heard);
       assert.deepEqual(desk.errors, []);
     } finally {
