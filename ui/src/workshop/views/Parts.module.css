@@ -322,18 +322,28 @@
 }
 
 /* Travel: the path laid straight */
+/* One grid for the axis and every row (each a subgrid of it), so the name column is as wide as the longest name it
+   holds, whole on one line, up to 46% of the chart; a longer name wraps between its words (FX6a, WT18). The bars
+   keep their scale: the same track in every row. */
 .laid {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+  display: grid;
+  grid-template-columns: fit-content(46%) minmax(0, 1fr) auto auto;
+  column-gap: var(--space-12);
+  row-gap: var(--space-4);
 }
 
 .axis,
+.lsRows,
+.lsGroup,
 .lsRow {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr) minmax(110px, auto) minmax(110px, auto);
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--space-12);
+}
+
+.axis {
+  padding: 0 var(--space-8);
 }
 
 .axis {
@@ -353,8 +363,7 @@
 }
 
 .lsRows {
-  display: flex;
-  flex-direction: column;
+  row-gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -367,7 +376,7 @@
 }
 
 .lsName {
-  overflow-wrap: anywhere;
+  min-width: 0;
   color: var(--t1);
 }
 
@@ -400,6 +409,18 @@
 
 .lsPlace {
   color: var(--t1);
+}
+
+/* A place's row: its name whole on one line, its count of strips under it (FX6a, WT18). */
+.lsPlaceWords {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: start;
+}
+
+.lsCount {
+  color: var(--t2);
 }
 
 /* A place's strips, under it. */

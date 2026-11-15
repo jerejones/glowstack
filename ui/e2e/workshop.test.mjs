@@ -1253,6 +1253,29 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX6a, WT18: in the Travel view's chart at a desk, every name in the name column is one line and none is cut, at 1440
+  // and 1024 px; a place's count of strips is under its name. It holds the chart as it opens on the first saved path,
+  // its places closed; not a place opened to its strips, nor a name longer than the column's 46%.
+  test('FX6a, WT18: the Travel chart\'s names one line each and whole, at 1440 and 1024', { skip }, async () => {
+    for (const width of [1440, 1024]) {
+      const desk = await open({ viewport: { width, height: 900 } }, 'workshop/views/travel');
+      try {
+        const { page, errors } = desk;
+        await within(page, `${width}: the chart`, page.locator('[class*="lsName"]').first().waitFor());
+        const names = await within(page, `${width}: its names read`, page.evaluate(() => [...document.querySelectorAll('[class*="lsName"]')].map((e) => {
+          const t = e.querySelector('[class*="lsPlaceWords"] > span:first-child') ?? e;
+          const lh = parseFloat(getComputedStyle(t).lineHeight);
+          return { name: t.textContent, lines: Math.round(t.getBoundingClientRect().height / lh), cut: t.scrollWidth > t.clientWidth + 1 };
+        })));
+        assert.ok(names.length > 0, `${width}: names in the chart`);
+        for (const n of names) assert.ok(n.lines === 1 && !n.cut, `${width}: "${n.name}" on one line, whole: ${JSON.stringify(n)}`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
+    }
+  });
+
   // FX3a review 1, S4: small reads at a desk, on pages the shared server already serves. WS19: a condition's long list
   // is ordinary links grouped by place, each group in the house's order. WS27: Stretch and Travel name their two lengths
   // apart. WS28: the picture none of the path shows from says so at its foot and draws no arrow or start. WS58: a zone
