@@ -204,6 +204,17 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
   // The page shown: the day the address asks for (?date=), else the one that holds now.
   const [date, setDate] = useState<string | null>(asked && DATE.test(asked) ? asked : null);
   const [panel, setPanel] = useState<Panel | null>(null);
+  // A timed look just saved (FX5c, WR21): its row in the list, once the topic has it, is brought into view (it is
+  // the chosen one: the panel shows it).
+  const [landOn, setLandOn] = useState<string | null>(null);
+  const listBox = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (!landOn) return;
+    const row = listBox.current?.querySelector<HTMLElement>(`[data-timed="${CSS.escape(landOn)}"]`);
+    if (!row) return;
+    row.scrollIntoView({ block: 'nearest' });
+    setLandOn(null);
+  });
   const { night, failed: nightFailed } = useNight(topic, date);
   const track = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
@@ -368,7 +379,7 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
                   </Button>
                 </div>
               ) : (
-                <ul className={styles.items}>
+                <ul ref={listBox} className={styles.items}>
                   {ordered.map((t) => (
                     <Subject key={t.id} kind="timed" id={t.id}>
                       <ListRow t={t} status={statusFor(t)} chosen={chosenId === t.id} onChoose={() => choose(t.id)} library={library} />
@@ -387,6 +398,8 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
             night={night}
             now={now}
             house={looks}
+            showDay={(d) => setDate(d === today ? null : d)}
+            onSaved={setLandOn}
           />
         </div>
       </div>

@@ -72,6 +72,52 @@ func TestATimedLookMadeOnTheSchedulePageFires(t *testing.T) {
 	}
 }
 
+// FX5c, WR21: a timed look saved inside its own hours names that run as
+// inside, so the page can say why it is not on: the start before it was
+// saved is not made up, the night has no run for it, and it first runs at
+// the next start. Saved before its start, or once its hours are over, it
+// has none. (Plant: insideRun returning false fails at "inside".)
+func TestATimedLookSavedInsideItsHoursSaysSo(t *testing.T) {
+	z := siteZone(t)
+	at := func(day, hh, mm int) time.Time { return time.Date(2026, 11, day, hh, mm, 0, 0, z) }
+	raw, err := os.ReadFile("testdata/schedule-page-save.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var args map[string]any
+	if err := json.Unmarshal(raw, &args); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name         string
+		saved, after time.Time
+		inside       bool
+	}{
+		{"inside its hours", at(11, 18, 30), at(11, 18, 45), true},
+		{"before its start", at(11, 17, 30), at(11, 17, 45), false},
+		{"after its hours", at(11, 18, 30), at(11, 19, 0), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newSchedRig(t, c.saved, docOf(&fictionalSite), rigOptions{})
+			rep := s.screen("Desk").do("schedule.save", "", args).must(t)
+			id := rep.IDs[0]
+			s.tick(c.after)
+			tl := s.timedLook(id)
+			if got := tl.Inside != nil; got != c.inside {
+				t.Fatalf("inside: %v, want %v (%+v)", got, c.inside, tl.Inside)
+			}
+			if c.inside {
+				if !tl.Inside.Start.Equal(at(11, 18, 0)) || !tl.Inside.End.Equal(at(11, 19, 0)) || tl.Next == nil || !tl.Next.Start.Equal(at(12, 18, 0)) {
+					t.Fatalf("inside %+v, next %+v", tl.Inside, tl.Next)
+				}
+				if r := s.runs("2026-11-11")[id]; len(r) != 0 {
+					t.Fatalf("a run on the night it was saved inside: %+v", r)
+				}
+			}
+		})
+	}
+}
+
 // The night's last row is what the home-automation system did, from the
 // record: its put-ons, edits and dimmers through a WLED device, in the
 // order recorded, with the looks' names as they were and the dimmer's

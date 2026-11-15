@@ -1249,6 +1249,7 @@ export interface TimedLook {
   text: string;
   problem?: string;
   next: TimedRun | null;
+  inside?: TimedRun;
 }
 
 export interface ShowView {

@@ -133,6 +133,23 @@ test('what a timed look is doing, in Tonight’s words, from its run and the hou
   assert.deepEqual(s(timedLook({ next })), ['Next: Fri at 9:30 pm', false, null]);
   // Added after this page's start: it was not missed, and says when it first runs.
   assert.deepEqual(s(timedLook({ next, armed: '2026-11-10T22:20:00+01:00' })), ['First runs Fri at 9:30 pm', false, null]);
+  // FX5c, WR21: added inside its own hours, now still inside them: the line says why it is not on, once, in the
+  // clock's words; the step goes to the page of its first run; the panel says where a look is put on now. Once its
+  // hours are over, or when it was armed before this page, the reason is not said.
+  const inside = run('t1', '2026-11-10T21:30:00+01:00', '2026-11-10T23:00:00+01:00', 'does_not_run');
+  const addedInside = timedLook({ next, armed: '2026-11-10T22:20:00+01:00', inside });
+  const rows: [string, TimedLook, number, Partial<ReturnType<typeof statusOf>>][] = [
+    ['added inside its own hours', addedInside, NOW, { words: 'First runs Fri at 9:30 pm, as it was saved or switched on after its 9:30 pm start', inside: true, day: '2026-11-13', at: next.start }],
+    ['its hours over since', addedInside, at('2026-11-10T23:05:00+01:00'), { words: 'First runs Fri at 9:30 pm', inside: false, day: '2026-11-13' }],
+    ['added before its start', timedLook({ next, armed: '2026-11-10T20:00:00+01:00' }), NOW, { words: 'First runs Fri at 9:30 pm', inside: false }],
+    ['armed before the page', timedLook({ next, inside }), NOW, { words: 'Next: Fri at 9:30 pm', inside: false, day: '2026-11-13' }],
+    ['a start after midnight is the page before', timedLook({ next: run('t1', '2026-11-14T00:30:00+01:00', '2026-11-14T01:00:00+01:00') }), NOW, { words: 'Next: Sat at 12:30 am', day: '2026-11-13' }],
+    ['on tonight: no step', timedLook(), NOW, { day: null, inside: false }],
+  ];
+  for (const [name, t, now, want] of rows) {
+    const got = statusOf(t, undefined, [], NIGHT, now, Z);
+    for (const [k, v] of Object.entries(want)) assert.deepEqual(got[k as keyof typeof got], v, `${name}: ${k}`);
+  }
   assert.deepEqual(s(timedLook({ start: { sunset: 0 }, problem: 'Set where the house is, to use sunset' })), ['Waiting: no location', true, 'Set where the house is, to use sunset']);
 });
 

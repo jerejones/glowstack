@@ -53,6 +53,10 @@ interface PanelProps {
   night: ScheduleNight | null;
   now: number;
   house: readonly HouseLook[];
+  /** Steps the page to a day, as the arrows do (FX5c, WR21). */
+  showDay: (date: string) => void;
+  /** A timed look saved, by id: the page brings its row into view (FX5c, WR21). */
+  onSaved: (id: string) => void;
 }
 
 /** The days as the chips show them, Sunday first (d-schedule): a letter, with the day's name spoken. */
@@ -207,7 +211,7 @@ type EditorProps = Omit<PanelProps, 'panel'> & {
   gone?: TimedLook | undefined;
 };
 
-function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typed, setTyped, gone }: EditorProps) {
+function TimedEditor({ t, topic, site, library, night, now, house, setPanel, showDay, onSaved, typed, setTyped, gone }: EditorProps) {
   const { id } = useSubjectOf(['timed'], 'TimedEditor');
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
@@ -259,7 +263,9 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
     answered('save', t ? 'timed.change' : 'timed.add', act('schedule.save', saveOf(form, t ? { id, rev } : null)).outcome, (out) => {
       if (out.kind !== 'done') return;
       setTyped(null);
-      if (!t && out.reply.ids?.[0]) setPanel({ kind: 'timed', id: out.reply.ids[0] });
+      const saved = t ? id : out.reply.ids?.[0];
+      if (!t && saved) setPanel({ kind: 'timed', id: saved });
+      if (saved) onSaved(saved);
     });
   };
   // Discard (FX3c, WS43): what is typed goes; a new timed look, or one removed elsewhere, closes, and nothing changes.
@@ -377,7 +383,16 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
       {t && status && (
         <dl className={cx(text.m, styles.facts)} data-panel-status>
           <dt>{status.heading}</dt>
-          <dd>{onNow ? `Since ${timeOf(Date.parse(run!.start!), z)}, until ${timeOf(Date.parse(run!.end!), z)}` : status.words}</dd>
+          <dd className={styles.statusWords}>
+            <span data-panel-words {...(status.at ? { 'data-at': status.at } : {})}>{onNow ? `Since ${timeOf(Date.parse(run!.start!), z)}, until ${timeOf(Date.parse(run!.end!), z)}` : status.words}</span>
+            {/* One press to the page of the run its words name, as the arrows step (FX5c, WR21). */}
+            {status.day && night && status.day !== night.date && (
+              <Button tone="quiet" size="sm" onPress={() => showDay(status.day!)}>
+                {SCHEDULE.goTo(status.day)}
+              </Button>
+            )}
+          </dd>
+          {status.inside && <dd className={styles.detail} data-put-on-now>{SCHEDULE.putOnNow}</dd>}
           {status.detail && (
             <dd className={cx(status.warn && styles.warn, styles.detail)}>
               {status.warn && <Icon name="alert" size={18} />}

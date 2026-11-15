@@ -2812,6 +2812,10 @@ type TimedLook struct {
 	// Next is its next run that runs ("First runs Fri at 5:32 pm"), null
 	// when switched off or none in a year.
 	Next *TimedRun `json:"next"`
+	// Inside, when set, is the run whose hours it is now and that does not
+	// run because the look was saved or switched on after its start (a
+	// start before Armed is not made up): the page says why it is not on.
+	Inside *TimedRun `json:"inside,omitempty"`
 }
 
 // TimedLookDraft is a timed look as a person sets it.

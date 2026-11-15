@@ -639,6 +639,15 @@
   color: var(--t2);
 }
 
+/* Its words, and beside them the step to the page of the run they name (FX5c, WR21). */
+.facts dd.statusWords {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: var(--space-6) var(--space-12);
+}
+
 .facts dd.detail {
   text-align: start;
 }

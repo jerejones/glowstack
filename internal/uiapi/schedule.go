@@ -1160,6 +1160,10 @@ func (u *ui) scheduleTopic() ScheduleTopic {
 				run := runOf(e, r, "upcoming", site)
 				tl.Next = &run
 			}
+			if r, ok := insideRun(e, site, now); ok {
+				run := runOf(e, r, "does_not_run", site)
+				tl.Inside = &run
+			}
 		}
 		out.Timed = append(out.Timed, tl)
 	}
@@ -1170,6 +1174,21 @@ func (u *ui) scheduleTopic() ScheduleTopic {
 	}
 	out.Night = u.night(schedule.NightOf(now, site.Zone).Date, doc, site, now, entries)
 	return out
+}
+
+// insideRun is the entry's run whose hours hold now and that does not run
+// because the entry was armed after its start (runStatus leaves it out of
+// the night): saved or switched on inside its own hours. A run starts on
+// the day of its start or the day before at most (a length is under a day).
+func insideRun(e schedule.Entry, site schedule.Site, now time.Time) (schedule.Run, bool) {
+	d := schedule.DateOf(now.In(site.Zone))
+	for _, day := range []schedule.Date{d.AddDays(-1), d} {
+		r, ok := e.RunOn(day, site)
+		if ok && r.Runs && r.Start.Before(e.Armed) && !now.Before(r.Start) && now.Before(r.End) {
+			return r, true
+		}
+	}
+	return schedule.Run{}, false
 }
 
 // runOf is a run on the wire.
