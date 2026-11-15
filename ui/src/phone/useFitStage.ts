@@ -27,9 +27,23 @@ const MOST = 260;
  * min-height: var(--held-room)); and the witness, one meaning for data-fit: each measure asks a fit (data-fit-asked),
  * and data-fit is the one the picture has, set in the layout effect after the commit that gives it.
  */
-export function useFitStage(end: string, least?: number, pinned?: string): { ref: (e: HTMLDivElement | null) => void; height: number | undefined } {
+export function useFitStage(
+  end: string,
+  least?: number,
+  pinned?: string,
+  /**
+   * drop: where the picture at its floor still leaves what the screen promises (data-fit-keep) short of whole above
+   * everything pinned, the picture and its key line are not drawn at all (a place, FX1c, review 2, R2-M1, the
+   * orchestrator's rule): one decision from the content's own height, measured from an anchor where the picture
+   * starts (data-fit-anchor), so it cannot swing. cover: what else is pinned while it shows, found in the page (the
+   * screen's dock for failures), whose height the bar gives up too.
+   */
+  opts?: { drop?: boolean; cover?: string },
+): { ref: (e: HTMLDivElement | null) => void; height: number | undefined; drop: boolean } {
   const [el, setEl] = useState<HTMLDivElement | null>(null);
-  const [fit, setFit] = useState<{ height: number | undefined; rev: number; screen: number }>({ height: undefined, rev: 0, screen: 0 });
+  const [fit, setFit] = useState<{ height: number | undefined; rev: number; screen: number; drop: boolean }>({ height: undefined, rev: 0, screen: 0, drop: false });
+  const dropping = opts?.drop ?? false;
+  const cover = opts?.cover;
   useEffect(() => {
     if (!el || typeof ResizeObserver === 'undefined') return;
     const first = watchFirstScreen(() => measure());
@@ -43,10 +57,22 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
     let fits = 0;
     // What the cut step gave or took at the last measure with the page at its top.
     let shift = 0;
-    const apply = (next: number | undefined, rev: number, screen: number) => {
+    const apply = (next: number | undefined, rev: number, screen: number, drop = false) => {
       if (next !== applied) el.dataset.fits = String(++fits);
       applied = next;
-      setFit({ height: next, rev, screen });
+      el.dataset.fitDrop = String(drop);
+      setFit({ height: next, rev, screen, drop });
+    };
+    // The key line's height under the picture, as last drawn (the drop decision counts it while the picture is gone).
+    let keyLine = 44;
+    // The edge what must be whole ends above: the tab bar on the first screen, however far the page is scrolled as it
+    // is measured (T-frame), less what is pinned over it (a place's dock, Tonight's favorites; FX1c, PT8) and what
+    // else is pinned while it shows (cover: the screen's dock for failures).
+    const edgeAt = (y: number, screen: number) => {
+      const bar = document.querySelector('nav[data-tabs]')?.getBoundingClientRect();
+      const pin = pinned ? el.querySelector(pinned) : null;
+      const over = (pin?.getBoundingClientRect().height ?? 0) + (cover ? (document.querySelector(cover)?.getBoundingClientRect().height ?? 0) : 0);
+      return barTopAtFirst(bar ? { top: bar.top, height: bar.height } : null, y, screen) - over;
     };
     const measure = () => {
       if (isPressed()) {
@@ -56,15 +82,36 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
       waiting = false;
       const stage = el.querySelector('section[data-house]');
       const last = el.querySelector(end);
-      const bar = document.querySelector('nav[data-tabs]');
       const rev = askFit(el);
       const screen = first.height();
+      const y = window.scrollY;
+      // Whether the picture is drawn at all (drop): from the anchor where it starts, what the screen promises measured
+      // under the picture's section (so the same whether the picture is drawn or not), the floor, and the key line.
+      if (dropping) {
+        const anchor = el.querySelector('[data-fit-anchor]');
+        const keeps = [...el.querySelectorAll<HTMLElement>('[data-fit-keep]')].map((x) => (getComputedStyle(x).display === 'contents' ? (x.firstElementChild ?? x) : x));
+        if (anchor && keeps.length > 0) {
+          const from = anchor.getBoundingClientRect().bottom + y;
+          const sec = stage?.getBoundingClientRect();
+          const shown = stage?.firstElementChild?.getBoundingClientRect().height ?? 0;
+          if (sec) keyLine = Math.max(0, sec.height - shown);
+          const secEnd = sec ? sec.bottom + y : from;
+          const under = Math.max(...keeps.map((k) => k.getBoundingClientRect().bottom + y)) - secEnd;
+          const edge = edgeAt(y, screen) - GAP;
+          const drop = from + (least ?? 120) + keyLine + under > edge + 0.5;
+          if (drop) {
+            delete el.dataset.fitAt;
+            el.dataset.fitCut = 'none';
+            apply(undefined, rev, screen, true);
+            return;
+          }
+        }
+      }
       if (!stage || !last) {
         delete el.dataset.fitAt;
         apply(undefined, rev, screen);
         return;
       }
-      const y = window.scrollY;
       // What is cut is the first screen's question, with the page at its top: scrolled, the last answer stands, so a
       // change below the end (another hand's) moves nothing under the thumb (T-frame).
       const atTop = y < 1;
@@ -74,12 +121,8 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
       const inner = stage.firstElementChild?.getBoundingClientRect();
       const now = inner?.height ?? s.height;
       const c = last.getBoundingClientRect();
-      // What is pinned above the tab bar (Tonight's favorites, FX1c, PT8) is the bar's top for what must be whole.
       const pin = pinned ? el.querySelector(pinned) : null;
-      const over = pin?.getBoundingClientRect().height ?? 0;
-      const b = bar?.getBoundingClientRect();
-      // On the first screen, however far the page is scrolled as it is measured (T-frame), less what is pinned there.
-      const barTop = barTopAtFirst(b ? { top: b.top, height: b.height } : null, y, screen) - over;
+      const barTop = edgeAt(y, screen);
       // Where the layout stood at this measure (data-fit-at): the picture's top and the end's bottom, in the page. A reader takes the fit as done only while the page still stands there, so a change laid out but not
       // yet measured (the key's marks arriving, say) is never read as fitted.
       el.dataset.fitAt = `${Math.round(s.top + y)}|${Math.round(c.bottom + y)}`;
@@ -175,6 +218,9 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
       };
       o.observe(el);
       walk(el);
+      // What else is pinned while it shows (cover) lives outside the screen: watched as it comes and goes.
+      const covering = cover ? document.querySelector(cover) : null;
+      if (covering) o.observe(covering);
       measure();
     };
     // A sheet's slide moves it without resizing it: measured where it comes to rest.
@@ -200,10 +246,10 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
       el.removeEventListener('transitionend', rested);
       lifted();
     };
-  }, [el, end, least, pinned]);
+  }, [el, end, least, pinned, dropping, cover]);
   // The fit drawn: marked once the picture has its height (a layout effect runs after the commit that gives it).
   useLayoutEffect(() => {
     if (el && fit.rev > 0) fitDrawn(el, fit.rev, fit.screen);
   }, [el, fit]);
-  return { ref: setEl, height: fit.height };
+  return { ref: setEl, height: fit.height, drop: fit.drop };
 }

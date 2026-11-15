@@ -5240,7 +5240,14 @@ and on the house: `About` in `house` and `looks`, built by
   it takes that much more, to its cap, where what is promised whole
   (`data-fit-keep`) stays so. A part whose words come with a claim holds
   its room (`data-fit-unit`), and the fit reads that room, never the
-  words, so a claim arriving changes no height. The bar's place, the page's
+  words, so a claim arriving changes no height. On a place (`drop`), where
+  even the floor would leave what is promised (`data-fit-keep`) short of
+  whole above everything pinned (the dock and, while it shows, the
+  screen's dock for failures, `cover`), the picture and its key line are
+  not drawn: one decision from an anchor where the picture starts
+  (`data-fit-anchor`) and from what is promised measured below the
+  picture's section, so it is the same whether the picture is drawn or not
+  (`data-fit-drop`). The bar's place, the page's
   held end and the witness are T-frame's units (`app/firstScreen.ts`),
   taken whole. The screen marks what a test waits on:
   - `data-fit-asked` and `data-fit` (T-frame's witness: each measure asks a

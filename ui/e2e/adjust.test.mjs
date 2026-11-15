@@ -952,51 +952,106 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
   // control's outside the picture the same before the house draws and after; job E2 from a place's opening.
   // Holds: those, on the large fictional site. Does not hold: 320 px (the halves stack where a word cannot fit one); a
   // row arriving while a finger is down is paid by the picture then and there (T-search's read), not held off.
-  // Read 5, a place: the crowded state once, at 390 px with 130% text: the library's longest look name, the longest
-  // place name among places with a strip that cannot light, a look there that cannot show all of itself, and a quick
-  // light refused, its words in the screen's dock for failures. Asserts the promise (the times, White and Dark whole
-  // and hit, the dock where it was, the newest look's name and Take off here whole) and that the failure's dock stands
-  // above the quick light's without covering it; prints the rest.
-  test('a place, crowded (read 5), at 390 px and 130%', { skip, timeout: 5 * 60_000 }, async () => {
+  // Read 5, a place: the crowded place (the longest place name among places with a strip that cannot light, a look
+  // there that cannot show all of itself, the library's longest look newest over it, Undo and Redo), calm, with a
+  // refused quick light's words in the screen's dock, and with nothing on; at 390x844 and 320x844 with 130% text and
+  // at 390x664 with 100% and 130%. Where even its floor would leave what is promised short, the picture is not drawn
+  // (R2-M1). Asserts, in every state: the times, White and Dark whole above the tab bar and hit at their centers; the
+  // dock resting on the tab bar, its rectangle the same calm and with the failure (to a pixel); the failure's words
+  // above the dock, covering none of it.
+  // At 390x844/130% and 390x664/100%: the newest look's name and its Take off here whole above everything pinned
+  // (the failure's words too), each the top layer at its center; with nothing on, Choose a look whole and hit.
+  // At 320x844/130% and 390x664/130% (the orchestrator's narrowing): the newest look's Take off here on the first
+  // screen with its center uncovered and pressable (the top layer there), calm; with the failure, the same at
+  // 320x844/130% only (at 390x664/130% it may be under the failure's words). No claim of a whole name there, and
+  // Choose a look with nothing on is reached by scrolling: both printed.
+  const NARROWED = ['320x844 130%', '390x664 130%'];
+  test('a place, crowded (read 5), at 390 and 320 px', { skip, timeout: 10 * 60_000 }, async () => {
     const site = await get('/api/ui/v1/site');
     const presets = (await get('/api/v1/presets')).presets ?? [];
     const longest = [...presets].sort((a, b) => (b.name ?? '').length - (a.name ?? '').length)[0];
     const unable = (p) => (p.strips ?? []).some((i) => site.strips[i]?.condition !== 'working') && (p.strips ?? []).some((i) => site.strips[i]?.condition === 'working');
     const place = site.places.filter((p) => !p.everything && unable(p)).sort((a, b) => b.name.length - a.name.length)[0];
     assert.ok(longest && place, 'a long look and a place with a strip that cannot light');
-    const ctx = await phoneAt(390, 844, '130%');
+    // What the promise reads: the newest look's name and button (or Choose a look), each the top layer at its center.
+    const promised = (page) => page.evaluate(() => {
+      const box = (e) => (e ? (({ top, bottom, left, right }) => ({ t: top, b: bottom, cx: (left + right) / 2, cy: (top + bottom) / 2 }))(e.getBoundingClientRect()) : null);
+      const top = (e) => { const r = box(e); if (!r) return null; const t = document.elementFromPoint(r.cx, r.cy); return !!t && (e === t || e.contains(t)); };
+      const first = document.querySelector('[data-place-actions] li[data-look]');
+      const name = first?.querySelector('span > span');
+      const button = first?.querySelector('button');
+      const choose = document.querySelector('[data-choose] button');
+      const fail = document.querySelector('[data-fail-dock="screen"] [role="alert"]');
+      const tabs = document.querySelector('nav[data-tabs]').getBoundingClientRect().top;
+      const dock = document.querySelector('[data-quick-dock]').getBoundingClientRect();
+      return { name: box(name), nameTop: top(name), button: box(button), buttonTop: top(button), choose: box(choose), chooseTop: top(choose), fail: box(fail), dock: { t: dock.top, b: dock.bottom }, tabs, picture: !!document.querySelector('section[data-house]'), scroll: scrollY };
+    });
+    // The dock resting on the tab bar (a state, waited for by name), and the page at its top.
+    const resting = (page, what) => within(page, `${what}: the dock resting on the tab bar`, page.waitForFunction(() => {
+      const d = document.querySelector('[data-quick-dock]')?.getBoundingClientRect();
+      const t = document.querySelector('nav[data-tabs]')?.getBoundingClientRect();
+      return !!d && !!t && Math.abs(d.bottom - t.top) < 0.5 && scrollY === 0;
+    }, null, { timeout: 0 }));
     try {
-      await takeAllOff();
-      await putOn(place.id);
-      await putOn(place.id, longest.id);
-      const page = await ctx.newPage();
-      await open(page, '/v2/');
-      await history(page, 'redo', site.zones[0].id);
-      await open(page, `/v2/place/${encodeURIComponent(place.id)}`);
-      const calm = await placeAt(page, 'crowded');
-      const refused = await commandAnswer(page, 'quick_light', { refuse: { code: 'busy', text: 'Glowstack could not put the quick light on: a test refusal.' } });
-      try {
-        await page.locator('[data-quick-dock] button[aria-label^="White on"]').click();
-        await refused.arrived;
-        await within(page, 'the failure in the screen\'s dock', page.waitForFunction(() => document.querySelector('[data-fail-dock="screen"] [role="alert"]'), null, { timeout: 0 }));
-      } finally {
-        await refused.stop();
+      for (const [w, h, scale] of [[390, 844, '130%'], [320, 844, '130%'], [390, 664, '100%'], [390, 664, '130%']]) {
+        const size = `${w}x${h} ${scale}`;
+        const narrowed = NARROWED.includes(size);
+        const ctx = await phoneAt(w, h, scale);
+        try {
+          await takeAllOff();
+          await putOn(place.id);
+          await putOn(place.id, longest.id);
+          const page = await ctx.newPage();
+          await open(page, '/v2/');
+          await history(page, 'redo', site.zones[0].id);
+          await open(page, `/v2/place/${encodeURIComponent(place.id)}`);
+          const calm = await placeAt(page, `${size}: crowded`);
+          await resting(page, `${size}: crowded`);
+          const calmP = await promised(page);
+          // A quick light refused, pressed where a thumb presses it (a locator's click would scroll first).
+          const refused = await commandAnswer(page, 'quick_light', { refuse: { code: 'busy', text: 'Glowstack could not put the quick light on: a test refusal.' } });
+          try {
+            const wb = await page.evaluate(() => { const r = document.querySelector('[data-quick-dock] button[aria-label^="White on"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+            await page.mouse.click(wb.x, wb.y);
+            await refused.arrived;
+            await within(page, `${size}: the failure in the screen's dock`, page.waitForFunction(() => document.querySelector('[data-fail-dock="screen"] [role="alert"]'), null, { timeout: 0 }));
+          } finally {
+            await refused.stop();
+          }
+          const failed = await placeAt(page, `${size}: crowded, failed`);
+          await resting(page, `${size}: crowded, failed`);
+          const failP = await promised(page);
+          console.error(`M4 read 5, a place, ${size}: ${JSON.stringify({ calm: calmP, failed: failP })}`);
+          if (process.env.M4_SHOTS) await page.screenshot({ path: `${process.env.M4_SHOTS}/read5-place-${w}x${h}-${scale.replace('%', '')}.png` });
+          for (const [state, at] of [['calm', calm], ['with the failure', failed]]) {
+            assert.ok(at.white.b <= at.tabs.t && at.dark.b <= at.tabs.t && at.hits.every(Boolean), `${size}, ${state}: the times, White and Dark whole and the top layer at their centers: ${JSON.stringify(at)}`);
+          }
+          assert.ok(Math.abs(calmP.dock.t - failP.dock.t) < 1 && Math.abs(calmP.dock.b - failP.dock.b) < 1, `${size}: the dock where it was, a failure said: ${JSON.stringify({ calm: calmP.dock, failed: failP.dock })}`);
+          assert.ok(failP.fail.b <= failP.dock.t + 0.5, `${size}: the failure's words above the dock, covering none of it: ${JSON.stringify(failP)}`);
+          if (!narrowed) {
+            for (const [state, p] of [['calm', calmP], ['with the failure', failP]]) {
+              const edge = Math.min(p.dock.t, p.fail?.t ?? Infinity);
+              assert.ok(p.name.b <= edge + 0.5 && p.button.b <= edge + 0.5 && p.nameTop && p.buttonTop, `${size}, ${state}: the newest look's name and Take off here whole above everything pinned, each the top layer: ${JSON.stringify(p)}`);
+            }
+          } else {
+            // Narrowed: Take off here on the first screen, its center uncovered and pressable; its name read by scrolling.
+            assert.ok(calmP.button.cy < calmP.dock.t && calmP.buttonTop, `${size}, calm: Take off here's center on the first screen, the top layer there: ${JSON.stringify(calmP)}`);
+            if (size === '320x844 130%') assert.ok(failP.button.cy < failP.fail.t && failP.buttonTop, `${size}, with the failure: Take off here's center uncovered: ${JSON.stringify(failP)}`);
+          }
+          // Nothing on: Choose a look, whole and hit where the promise is whole; printed where it is narrowed.
+          await takeAllOff();
+          await open(page, `/v2/place/${encodeURIComponent(place.id)}`);
+          await within(page, `${size}: nothing listed`, page.waitForFunction(() => document.querySelectorAll('[data-place-actions] li[data-look]').length === 0, null, { timeout: 0 }));
+          await placeAt(page, `${size}: nothing on, at rest`);
+          await resting(page, `${size}: nothing on`);
+          const none = await promised(page);
+          console.error(`M4 read 5, a place, ${size}, nothing on: ${JSON.stringify(none)}`);
+          if (!narrowed) assert.ok(none.choose.b <= none.dock.t + 0.5 && none.chooseTop, `${size}: with nothing on, Choose a look whole above the dock and the top layer: ${JSON.stringify(none)}`);
+        } finally {
+          await ctx.close();
+        }
       }
-      const at = await placeAt(page, 'crowded, failed');
-      const fail = await page.evaluate(() => {
-        const q = document.querySelector('[data-fail-dock="screen"] [role="alert"]').getBoundingClientRect();
-        return { t: Math.round(q.top), b: Math.round(q.bottom) };
-      });
-      console.error(`M4 read 5, a place: ${JSON.stringify({ look: longest.name, place: place.name, calm, at, fail })}`);
-      if (process.env.M4_SHOTS) await page.screenshot({ path: `${process.env.M4_SHOTS}/read5-place.png` });
-      assert.deepEqual(at.dock, calm.dock, 'the dock where it was, a failure said');
-      assert.ok(fail.b <= at.dock.t, `the failure's dock stands above the quick light's, covering none of it: ${JSON.stringify({ fail, dock: at.dock })}`);
-      assert.ok(at.white.b <= at.tabs.t && at.hits.every(Boolean), `the times, White and Dark whole and what a hit test finds: ${JSON.stringify(at)}`);
-      // Not held here, and printed (the report says so): the newest look's name and Take off here, under a place name
-      // of three lines in its ladder and two in its title, with Undo and Redo and the failure showing.
-      console.error(`M4 read 5, a place: the newest look's name and Take off here end at ${at.looks[0]?.name.b} and ${at.looks[0]?.button.b}, the dock's top ${at.dock.t}`);
     } finally {
-      await ctx.close();
       await takeAllOff();
     }
   });

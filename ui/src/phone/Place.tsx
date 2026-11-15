@@ -190,7 +190,9 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   // What must be whole above the tab bar as the sheet opens (FX1c, PT3), marked data-fit-end by PlaceActions: White
   // and Dark with a look on the place, "Choose a look" with none; one light's screen marks neither, and its picture
   // keeps its height. The picture's floor here is lower than Tonight's (PLACE_FLOOR).
-  const { ref: fitRef, height: stageHeight } = useFitStage('[data-fit-end]', PLACE_FLOOR, '[data-quick-dock]');
+  // Where even the floor leaves the newest look's name or its Take off here (or, with nothing on, Choose a look) short
+  // of whole above the dock and a failure showing, the picture and its key line are not drawn (FX1c, review 2, R2-M1).
+  const { ref: fitRef, height: stageHeight, drop } = useFitStage('[data-fit-end]', PLACE_FLOOR, '[data-quick-dock]', { drop: true, cover: '[data-fail-dock="screen"]' });
   if (!site) return <Shape kind="list" site />;
   // A light's details are on their way: the house stays (it was just pressed), the rest is its shape in gray.
   if (pixel !== null && light === null) {
@@ -200,6 +202,9 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
           <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
         </div>
         <UndoButton layout="row" />
+        {/* The anchor in the same place as the screen's own (below), so the house keeps its place among the children
+            and stays mounted as the light's details arrive. */}
+        <div data-fit-anchor />
         <HouseStage shell="phone" chosen={[[pixel, pixel]]} />
         <div aria-busy="true">
           <Shape kind="list" />
@@ -271,7 +276,9 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
       {/* Undo's own row under the top bar, never beside Close (FX1b, P29). */}
       <UndoButton layout="row" />
       {/* The picture gives up height to a floor, so the place's own actions are on its first screen (FX1c, PT3). */}
-      <HouseStage shell="phone" stageHeight={stageHeight} keyKinds={keyKinds} chosen={spans.length > 0 ? spans : null} onPick={onPick} place={{ press: (id) => go(pathTo('place', { place: id })) }} />
+      {/* Where the picture starts: the fit's anchor, drawn whether the picture is or not (useFitStage, drop). */}
+      <div data-fit-anchor />
+      {!drop && <HouseStage shell="phone" stageHeight={stageHeight} keyKinds={keyKinds} chosen={spans.length > 0 ? spans : null} onPick={onPick} place={{ press: (id) => go(pathTo('place', { place: id })) }} />}
       {/* The place's actions are its subject's (decision 31's addendum, item 1): another place is another instance of
           them, with its own presses and lines, while the house's picture above stays (P5). */}
       <Subject kind="place" id={place}>

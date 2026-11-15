@@ -2561,7 +2561,10 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
   place's line. The line is last, after Choose a look, because its words
   arrive with the claim: nothing whose place is promised stands under them,
   so their arrival moves nothing that is promised (a departure from the
-  design, which says the line beside the name). Below, **the quick light is docked above the tab bar**: its
+  design, which says the line beside the name). Its cost: it does not make
+  every claim row fixed-height, and it often puts the place's explanation
+  and its Why below the first screen, behind the dock's fade; the action
+  stays on the first screen, the explanation needs a scroll. Below, **the quick light is docked above the tab bar**: its
   times with the word "For" before them (no caption row), then White and
   Dark, pinned to the sheet's foot on the sheet's ground, with what scrolls
   behind it faded at its top edge. It is the same rectangle in every state
@@ -2591,6 +2594,12 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
     the newest two looks (or Choose a look) are whole, between 72 and
     260 px; a control the dock's top edge would cut gives up that much more
     of the picture to be whole, where the floor allows. Where even the floor
+    would leave the newest look's name or its Take off here (or, with
+    nothing on, Choose a look) short of whole above everything pinned (the
+    dock, and a failure's words while they show), the picture and its key
+    line are not drawn at all, and the ladder, the name, the history row and
+    the looks take the room: one decision from the content's own height, so
+    it cannot swing (the orchestrator's, after review 2). Where even that
     does not fit, the part above the dock scrolls; the dock does not move.
     The fit runs when a sheet comes to rest, a look is put on or taken off,
     a row arrives, or the text size or the window changes. The house
@@ -2617,8 +2626,19 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
     look's name and its "Take off here" are whole above the dock; the second
     look is reached by scrolling. Where the Undo row is showing at 320 px
     wide, the newest look's words may run under the dock's fade; its name
-    and its button never do. Nothing is cut by the dock without the fade
-    over it, and no control is cut at its middle with the page at its top.
+    and its button do not. Narrowed further (the orchestrator's, after
+    review 2): on the crowded place (a long place name, a long look name
+    newest, Undo and Redo) at 320x844 and at 390x664 with 130% text, even
+    with no picture, the newest look's Take off here is on the first screen
+    with its center uncovered and pressable, its name is begun there and
+    read whole by scrolling, and with nothing on Choose a look is reached by
+    scrolling; while a failure shows at 390x664 with 130% text the button
+    may be under its words, and scrolling brings it out. At 390x844 with
+    130% text and at 390x664 with 100%, the crowded place keeps the whole
+    promise, the failure's words showing or not. Nothing is cut by the dock
+    without the fade over it. No control is cut at its middle by the dock
+    with the page at its top at 844 px tall; in a 664 px window (a phone's
+    browser with its bars) a look's button can be.
     "Nothing is ever half under the tab bar" now reads "nothing promised is
     ever cut": a list that scrolls under a pinned band is always cut
     somewhere.
@@ -2653,7 +2673,11 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
     the second card is reached by scrolling. At 320 px the newest card's
     strip may be under the favorites, whole or not at all. No control is
     cut at its middle by the favorites with the page at its top, and
-    nothing is behind them without their fade.
+    nothing is behind them without their fade. In a 664 px window (a phone's
+    browser with its bars) at 390 px, the newest card's name, its top row
+    and the favorites are whole above the tab bar; the newest card's lower
+    words and its strip may run under the favorites' fade, and the second
+    card is reached by scrolling.
 - **Eyes up's Undo row** is the same row of two halves, each its word and
   at most two lines, since Eyes up cannot scroll and Done must stay whole.
   A step about the look on the screen leaves the look's name out (the
