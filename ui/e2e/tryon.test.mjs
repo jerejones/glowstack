@@ -5422,6 +5422,79 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
+  // FX2c, item 1 (the show editor's TB9 and TB16): the studio's own Looks panel is unchanged to the pixel by the options
+  // the editor takes (no title, no foot sentence): its title, its chips, its list's top, its foot and its sentence, as
+  // boxes and words, at 1440x900 and 1024x768 with nothing chosen. The figures were measured at FX2c's tip and are the
+  // same at main (54caaf39), where the options did not exist (the report: the read run against main's LooksPanel.tsx).
+  const LOOKS_FIGURES = {
+    1440: { panel: [121, 374], title: [134, 28], titleWords: 'Looks', chips: [172, 52], list: [224, 203], foot: [427, 67], sentence: 'Click a look to try it on' },
+    1024: { panel: [121, 308], title: [134, 28], titleWords: 'Looks', chips: [172, 52], list: [224, 137], foot: [361, 67], sentence: 'Click a look to try it on' },
+  };
+  d1.test('FX2c, item 1: the studio\'s own Looks panel unchanged by the editor\'s options', { skip }, async (t) => {
+    for (const [w, h] of [[1440, 900], [1024, 768]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+      try {
+        const page = await ctx.newPage();
+        await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+        await live(page);
+        await within(page, 'Looks', page.locator('[data-panel="looks"] [data-look]').first().waitFor());
+        await roomSettled(page);
+        const got = await page.evaluate(() => {
+          const p = document.querySelector('[data-panel="looks"]');
+          const b = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; };
+          return { panel: b(p), title: b(p.querySelector('#looks-title')), titleWords: p.querySelector('#looks-title')?.textContent ?? null, chips: b(p.querySelector('[role="group"], [class*="_chips_"]')), list: b(p.querySelector('ul')), foot: b(p.querySelector('[data-looks-foot]')), sentence: p.querySelector('[data-looks-foot] span')?.textContent ?? null };
+        });
+        t.diagnostic(`${w}: ${JSON.stringify(got)}`);
+        assert.equal(got.titleWords, 'Looks', `its title, ${w}`);
+        assert.equal(got.sentence, 'Click a look to try it on', `its foot's sentence, ${w}`);
+        if (LOOKS_FIGURES[w]) assert.deepEqual(got, LOOKS_FIGURES[w], `the panel as it was, ${w}`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  // FX2c, item 2 (the show editor's TB10 and TB17): a try-on begun from Looks on the shows comes back to them. From
+  // /looks?only=shows the Shows chip is chosen and in view in its row; a show's row pressed tries it on at
+  // /try?from=shows; Discard comes back to /looks?only=shows, the Shows chip chosen and in view. Then the same by Escape.
+  // At 1440x900. Not: Put on (it goes to Tonight, as every try-on's Put on does), a try begun from the "All" list.
+  d1.test('FX2c, item 2: a try-on begun from Looks on the shows comes back to the shows by Discard and by Escape', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const page = await ctx.newPage();
+      const onShows = async (what) => {
+        await within(page, `${what}: Looks on the shows`, page.waitForFunction(() => location.pathname.endsWith('/looks') && new URLSearchParams(location.search).get('only') === 'shows'));
+        await within(page, `${what}: a show's row in the list`, page.locator('[data-panel="looks"] [data-look]').first().waitFor());
+        await roomSettled(page);
+        const chip = await page.evaluate(() => {
+          const c = [...document.querySelectorAll('[data-panel="looks"] [aria-pressed="true"]')].find((e) => e.textContent.trim() === 'Shows');
+          if (!c) return null;
+          // Its row: the ancestor that scrolls sideways.
+          let s = c.parentElement;
+          while (s && !(s.scrollWidth > s.clientWidth + 1 && getComputedStyle(s).overflowX !== 'visible')) s = s.parentElement;
+          const row = (s ?? c.parentElement).getBoundingClientRect();
+          const r = c.getBoundingClientRect();
+          return { inView: r.left >= row.left - 0.5 && r.right <= row.right + 0.5, chip: [Math.round(r.left), Math.round(r.right)], row: [Math.round(row.left), Math.round(row.right)], scroll: s?.scrollLeft ?? null };
+        });
+        assert.equal(chip?.inView, true, `${what}: the Shows chip chosen and in view in its row: ${JSON.stringify(chip)}`);
+      };
+      for (const how of ['Discard', 'Escape']) {
+        await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'load' });
+        await live(page);
+        await onShows(`arriving (${how})`);
+        await page.locator('[data-panel="looks"] [data-look] [data-try] button').first().click();
+        await within(page, 'the show tried on, at /try?from=shows', page.waitForFunction(() => location.pathname.endsWith('/try') && new URLSearchParams(location.search).get('from') === 'shows'));
+        await within(page, 'its panel', page.locator('[data-panel="settings"] [data-panel-scroll]').waitFor());
+        if (how === 'Discard') await page.locator('[data-panel="settings"] button', { hasText: /^Discard$/ }).click();
+        else await page.keyboard.press('Escape');
+        await within(page, 'nothing waiting', page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => !l.gone)));
+        await onShows(`after ${how}`);
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // FX2b, SB33: after a look is taken off, no row is left partly under the place names: three looks on, the top one
   // chosen and taken off by its menu, the next row's box inside the rows' window. At 1440x900 and 1024x768 at 130% text.
   d1.test('FX2b SB33: a look taken off leaves the next row whole in the rows\' window', { skip }, async () => {

@@ -15,6 +15,7 @@ import type { Send } from './bar.ts';
 import { ending, leave, lockedFor } from '../app/lock.ts';
 import { currentLocation, navigate } from '../app/router.ts';
 import { openPanel } from './openPanel.ts';
+import { backFromTry } from './tryFrom.ts';
 import { studio } from './state.ts';
 
 /** startTryOn starts trying a look on: a look in Looks pressed (or its Enter), or dropped on the house at a place. */
@@ -28,17 +29,19 @@ export function startTryOn(look: { look: string } | { pattern: string }, place: 
 
 /**
  * discardTryOn drops everything waiting (app/lock.ts's leave: tryon.clear): Discard's press, or Escape (keys.ts); off
- * /try it goes back to the studio. The open panel's unsent steps are retired first; a change on its way, pressed
- * before the clear, makes nothing when it lands (the clear's mark, decision 28).
+ * /try it goes back to the studio, or to where the try-on was begun when its address says (FX2c, TB10: from=shows,
+ * Looks on the shows). The open panel's unsent steps are retired first; a change on its way, pressed before the clear,
+ * makes nothing when it lands (the clear's mark, decision 28).
  */
 export function discardTryOn(): void {
   studio.setHolding(false);
   openPanel.leave();
   leave(() => {
-    const at = currentLocation().parts;
-    if (at.length === 1 && at[0] === 'try') navigate('', { replace: true });
+    const at = currentLocation();
+    if (at.parts.length === 1 && at.parts[0] === 'try') navigate(backFromTry(at.search), { replace: true });
   });
 }
+
 
 /**
  * runCommand is the command bar's Enter, or a press of its button, for an
