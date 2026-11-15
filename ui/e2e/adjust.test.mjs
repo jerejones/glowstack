@@ -462,6 +462,50 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
     }
   });
 
+  // FX1c, PT8: Tonight with several looks on, at 390x844. Five looks put on (each a place of its own), then three taken
+  // off. Read, at rest: the favorites are on the first screen, above the tab bar; the newest two looks end above the
+  // favorites (whole: a card and its slider, or a look's one line); every look on has its row. Holds: two and five
+  // looks. Does not hold: three (all full cards: the third may be under the favorites), 130% text.
+  test('Tonight with two looks on and with five: the newest two whole, the favorites on the first screen (FX1c, PT8), at 390 px', { skip }, async () => {
+    const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
+    const site = await get('/api/ui/v1/site');
+    const places = site.places.filter((p) => !p.everything && p.lights > 0).slice(0, 5);
+    const made = [];
+    const { name: _phone, ...phone } = VIEWPORTS.find((v) => v.name === 'phone');
+    const ctx = await browser.newContext(phone);
+    try {
+      for (const [i, p] of places.entries()) {
+        made.push((await within(null, `a look on ${p.id}`, fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: p.id, params: { color: ['#f0a040', '#40a0f0', '#60d080', '#e060a0', '#f0e060'][i] } }) }).then((r) => r.json()))).id);
+      }
+      const page = await ctx.newPage();
+      const read = async (n) => {
+        await goto(page, `${gs.url}/v2/`);
+        return within(page, `Tonight at rest with ${n} looks`, page.waitForFunction((n) => {
+          const rows = [...document.querySelectorAll('ol li[data-look]')];
+          const favs = document.querySelector('[data-favs]');
+          const tabs = document.querySelector('nav[data-tabs]');
+          if (rows.length !== n || !favs || !tabs || !document.querySelector('canvas[role="img"]')) return null;
+          const v = { rows: rows.length, newest: rows.slice(0, 2).map((r) => Math.round(r.getBoundingClientRect().bottom)), favs: [Math.round(favs.getBoundingClientRect().top), Math.round(favs.getBoundingClientRect().bottom)], tabs: Math.round(tabs.getBoundingClientRect().top), picture: Math.round(document.querySelector('canvas[role="img"]').getBoundingClientRect().height) };
+          const k = JSON.stringify(v);
+          window.__pt8Run = window.__pt8At === k ? (window.__pt8Run ?? 0) + 1 : 0;
+          window.__pt8At = k;
+          return window.__pt8Run >= 10 ? v : null;
+        }, n, { timeout: 0 }).then((h) => h.jsonValue()));
+      };
+      for (const n of [5, 2]) {
+        while (made.length > n) await within(null, 'a look taken off', fetch(gs.url + `/api/v1/layers/${made.pop()}`, { method: 'DELETE' }));
+        const at = await read(n);
+        console.error(`PT8, ${n} looks on: ${JSON.stringify(at)}`);
+        assert.ok(at.favs[0] >= 0 && at.favs[1] <= at.tabs, `${n} looks: the favorites on the first screen, above the tab bar: ${JSON.stringify(at)}`);
+        assert.ok(at.newest.every((b) => b <= at.favs[0]), `${n} looks: the newest two end above the favorites: ${JSON.stringify(at)}`);
+        assert.equal(at.rows, n, `${n} looks: every look has its row`);
+      }
+    } finally {
+      await ctx.close();
+      for (const id of made) await fetch(gs.url + `/api/v1/layers/${id}`, { method: 'DELETE' });
+    }
+  });
+
   // FX1c, section 2 (job E9): asking why a place none of whose strips can light is dark. A look on the whole house; at
   // 390 px the light path of such a zone's place: its heading never says "not known", its opening sentence names the
   // strips that cannot light as the reason, and its stopping step is reached by the sentence's one tap ("See where it

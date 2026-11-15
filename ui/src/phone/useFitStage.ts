@@ -11,9 +11,9 @@ import { fitStage } from '../app/tonight.ts';
  * first screen ends whole above the tab bar: on Tonight the newest card (FX1b, P8, P38), on a place its quick lights,
  * or "Choose a look" when nothing is on it (FX1c, PT3). `end` is a selector for that, the first match within the
  * screen; with none, the picture keeps its own height. `least` is the picture's floor (fitStage's, 120 px, unless
- * given). A sheet that slides up is measured again once it has arrived.
+ * given); `pinned`, a selector for what is pinned above the tab bar, whose height the bar gives up too. A sheet that slides up is measured again once it has arrived.
  */
-export function useFitStage(end: string, least?: number): { ref: (e: HTMLDivElement | null) => void; height: number | undefined } {
+export function useFitStage(end: string, least?: number, pinned?: string): { ref: (e: HTMLDivElement | null) => void; height: number | undefined } {
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   const [height, setHeight] = useState<number | undefined>(undefined);
   useEffect(() => {
@@ -31,7 +31,9 @@ export function useFitStage(end: string, least?: number): { ref: (e: HTMLDivElem
       const inner = stage.firstElementChild?.getBoundingClientRect();
       const now = inner?.height ?? s.height;
       const c = last.getBoundingClientRect();
-      const barTop = (bar?.getBoundingClientRect().top ?? window.innerHeight) + y;
+      // What is pinned above the tab bar (Tonight's favorites, FX1c, PT8) is the bar's top for what must be whole.
+      const over = pinned ? (el.querySelector(pinned)?.getBoundingClientRect().height ?? 0) : 0;
+      const barTop = (bar?.getBoundingClientRect().top ?? window.innerHeight) + y - over;
       setHeight(fitStage({ stageTop: s.top + y, below: c.bottom - s.top - now, barTop }, least));
     };
     // The screen fills the window, so its own box rarely resizes: what changes is its parts (the Undo row arriving,
@@ -61,6 +63,6 @@ export function useFitStage(end: string, least?: number): { ref: (e: HTMLDivElem
       o.disconnect();
       el.removeEventListener('transitionend', measure);
     };
-  }, [el, end, least]);
+  }, [el, end, least, pinned]);
   return { ref: setEl, height };
 }

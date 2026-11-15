@@ -20,7 +20,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8) var(--space-12);
-  padding: var(--space-16) var(--space-16) var(--space-8) var(--space-20);
+  padding: var(--space-12) var(--space-16) var(--space-8) var(--space-20);
 }
 
 
@@ -200,9 +200,15 @@
 }
 
 /* The favorites at the end: in thumb reach on a short screen, after the last card on a long one. */
+/* Pinned above the tab bar, so the favorites are on the first screen whatever is on (FX1c, PT8): on the page's own
+ * ground, so nothing shows through them; at the screen's end they stand where they are. */
 .favs {
+  position: sticky;
+  bottom: 80px; /* the tab bar's height (Failed.module.css's dock stands on the same line) */
+  z-index: 1;
   margin-top: auto;
-  padding: var(--space-24) 0 var(--space-8) var(--space-16);
+  padding: var(--space-8) 0 var(--space-8) var(--space-16);
+  background: var(--bg);
 }
 
 /* The row scrolls sideways and fades at its right edge, where there are

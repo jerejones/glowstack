@@ -53,7 +53,7 @@ import { clock, WORDS } from '../words.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from '../app/useSite.ts';
-import { cardForm, houseDark, pictureSays, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
+import { FULL, cardForm, houseDark, pictureSays, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
 import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
@@ -389,7 +389,7 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
     );
   }
   return (
-    <section className={cx(styles.favs)} aria-label={row.title}>
+    <section className={cx(styles.favs)} aria-label={row.title} data-favs>
       <div className={styles.favRow} role="group" aria-label={row.title}>
         <Link to={pathTo('looks')} className={cx(text.m, styles.fv, styles.fvAll)}>
           <Icon name="plus" size={18} />
@@ -522,7 +522,9 @@ export function Tonight() {
   const stripStates = useTopic('strips');
   // The one line under the house speaks for all that is on (FX1c, PT13), leading to the light path of the whole house.
   const dark = houseDark(looks, site?.strips, stripStates?.strips, site?.places?.find((p) => p.everything)?.id);
-  const { ref: screenRef, height: stageHeight } = useFitStage('ol li[data-look]');
+  // The newest two cards whole above the favorites, pinned above the tab bar (FX1c, PT8): the second card (or the only
+  // one) is what must end above them.
+  const { ref: screenRef, height: stageHeight } = useFitStage('[data-fit-end]', undefined, '[data-favs]');
 
   let body;
   if (!house) {
@@ -550,8 +552,8 @@ export function Tonight() {
           <DimmersButton />
         </div>
         <ol className={cx(styles.cards)} aria-label={WORDS.topFirst}>
-          {stack(withLeaving(looks, leaving), (a, b) => spansMeet(a.place.spans, b.place.spans)).map(({ look: l, kind, over }) => (
-            <li key={l.id} data-look={l.id}>
+          {stack(withLeaving(looks, leaving), (a, b) => spansMeet(a.place.spans, b.place.spans)).map(({ look: l, kind, over }, i, all) => (
+            <li key={l.id} data-look={l.id} data-fit-end={i === Math.min(FULL, all.length) - 1 || undefined}>
               {over && <Over words={over} />}
               {/* The card's look is its subject (decision 31): its strip, its swipe and its controls send to it. */}
               <Subject kind="look" id={l.id}>
