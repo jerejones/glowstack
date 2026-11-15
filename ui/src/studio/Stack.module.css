@@ -890,31 +890,32 @@
   flex: none;
 }
 
-/* Under 1280 px with the settings column open (FX2d's column, point 5): the looks' names column is 200 px, and the pills
-   lie over the ends of the place-names line instead of holding a room of their own, so more place columns are whole. */
+/* Under 1280 px (FX2d's column, point 5): the looks' names column is 200 px, and the pills lie over the ends of the
+   place-names line instead of holding a room of their own, so more place columns are whole beside the column. With the
+   column open or not, the bar open or not: opening it then moves no cell left of its edge (point 2). */
 @media (max-width: 1279.98px) {
-  :global([data-studio][data-column]:not([data-bar])) .frame {
+  :global([data-studio]) .frame {
     --names: 200px;
     --pill-room: 0px;
   }
 
-  :global([data-studio][data-column]:not([data-bar])) .pill {
+  :global([data-studio]) .pill {
     position: relative;
     z-index: 2;
     overflow: visible;
     padding: 0;
   }
 
-  :global([data-studio][data-column]:not([data-bar])) .pill button {
+  :global([data-studio]) .pill button {
     position: absolute;
     bottom: var(--space-6);
   }
 
-  :global([data-studio][data-column]:not([data-bar])) .win + .pill button {
+  :global([data-studio]) .win + .pill button {
     right: var(--space-4);
   }
 
-  :global([data-studio][data-column]:not([data-bar])) :not(.win) + .pill button {
+  :global([data-studio]) :not(.win) + .pill button {
     left: var(--space-4);
   }
 }
