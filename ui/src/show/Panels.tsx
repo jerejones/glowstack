@@ -74,20 +74,26 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
   const [typed, setTyped] = useState<string | null>(null);
   const [state, setState] = useState<FieldState>('idle');
   const [said, setSaid] = useState<string | null>(null);
-  // Who waits for this field to settle (Ctrl S): told true once the subject has the value, false when it cannot.
-  const waiters = useRef<((ok: boolean) => void)[]>([]);
-  const settle = (ok: boolean) => {
+  // Who waits for this field to settle (Ctrl S), each for the edit it committed (the text sent): told true once the
+  // subject has that edit's value, false when it cannot be applied.
+  const waiters = useRef<{ text: string | null; done: (ok: boolean) => void }[]>([]);
+  const settle = (ok: boolean, text?: string | null) => {
     const w = waiters.current;
-    waiters.current = [];
-    for (const f of w) f(ok);
+    waiters.current = text === undefined ? [] : w.filter((x) => x.text !== text);
+    for (const x of w) if (text === undefined || x.text === text) x.done(ok);
   };
-  // The subject's value arriving (or changing elsewhere): it is what is shown, and what was applied has arrived.
+  // The subject's value arriving (or changing elsewhere). What was sent has arrived: its text goes, unless the person
+  // has typed since, which stays, as typing (review 2, R2-M2: text typed while an earlier edit was arriving is kept).
   useEffect(() => {
-    setTyped(null);
+    const was = sent.current;
+    const now = shown().typed;
+    sent.current = null;
     setSaid(null);
     setState('idle');
-    sent.current = null;
-    settle(true);
+    if (now === null || now === was) setTyped(null);
+    settle(true, was);
+    // Only on a value arriving: what is typed is read as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   // What the committed render holds: read by the keyboard's leaving (focusout), Ctrl S and the panel going.
   const shown = useCommitted({ typed, value, parse, apply, check, state });
@@ -138,7 +144,8 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
       const r = left('enter');
       if (r === 'none') return Promise.resolve(shown().state !== 'refused');
       if (r === 'bad') return Promise.resolve(false);
-      return new Promise<boolean>((done) => waiters.current.push(done));
+      const text = sent.current;
+      return new Promise<boolean>((done) => waiters.current.push({ text, done }));
     });
     return () => {
       el.removeEventListener('focusout', away);

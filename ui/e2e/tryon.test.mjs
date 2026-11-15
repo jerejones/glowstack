@@ -5718,6 +5718,30 @@ describe('the try-on', { concurrency: 16 }, () => {
             await field().press('Escape');
           }
         }
+        // Review 2, R2-M2: text typed while an earlier edit is arriving is kept. Lasts 0:10 and Enter, its command held
+        // unsent (late: the value arrives after), 0:11 typed and not applied, then the first let go: the draft has 0:10,
+        // the field still shows 0:11, as typing. Ctrl S then applies 0:11, waits for it, and saves.
+        {
+          await chooseCue();
+          const lasts = () => page.locator('[data-panel=show]').getByRole('textbox', { name: 'Lasts', exact: true });
+          const lastsBox = () => page.locator('[data-panel=show] [data-typed-field]').filter({ has: page.getByRole('textbox', { name: 'Lasts', exact: true }) });
+          const len = async () => (await cueOf()).end - (await cueOf()).at;
+          await paused(page, async () => {
+            const held = await commandAnswer(page, 'show.cue.change', { late: true });
+            await lasts().fill('0:10');
+            await lasts().press('Enter');
+            await within(page, 'the first length on its way', held.arrived);
+            await lasts().fill('0:11');
+            await within(page, 'the first length let go', held.release());
+          }, { live: true });
+          await until(async () => Math.abs((await len()) - 10) < 0.05, 'the draft has the first length');
+          assert.deepEqual([await lasts().inputValue(), await lastsBox().getAttribute('data-state')], ['0:11', 'typing'], 'the newer typing kept, as typing');
+          from = sent.length;
+          await lasts().press('Control+s');
+          await until(async () => names(from).includes('show.save'), 'Ctrl S on the newer typing saved');
+          assert.deepEqual(names(from).filter((n) => n === 'show.cue.change' || n === 'show.save'), ['show.cue.change', 'show.save'], 'its change, then the save');
+          await until(async () => Math.abs((await len()) - 11) < 0.05, 'the newer length kept');
+        }
         // The save-as name: held (on its way, said), refused and sent again, and Ctrl S in it presses Save as a new show.
         await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
