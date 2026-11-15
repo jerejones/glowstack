@@ -65,8 +65,8 @@ type conn struct {
 	epoch uint64
 	floor uint64 // the session's seq floor at attach (sessions.attach)
 
-	watch chan WatchMessage // the newest watch not yet acted on
-	acked atomic.Uint32     // the last frame the client acknowledged
+	watch chan queuedWatch // the newest watch not yet acted on, with what those it replaced let go
+	acked atomic.Uint32    // the last frame the client acknowledged
 	ackCh chan struct{}
 	// acks is told of each acknowledgment, for a takeover waiting for
 	// the frame on its way (answers); ackCh is the writer's.
@@ -157,7 +157,7 @@ func (u *ui) socket(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(1 << 16)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	c := &conn{ws: ws, ui: u, watch: make(chan WatchMessage, 1), ackCh: make(chan struct{}, 1), acks: make(chan struct{}, 1)}
+	c := &conn{ws: ws, ui: u, watch: make(chan queuedWatch, 1), ackCh: make(chan struct{}, 1), acks: make(chan struct{}, 1)}
 	// Read from the start, so a ping to this socket is answered while it
 	// waits for its session.
 	go c.read(ctx, cancel)
@@ -295,11 +295,19 @@ func (c *conn) read(ctx context.Context, cancel context.CancelFunc) {
 			if json.Unmarshal(data, &w) != nil {
 				continue
 			}
+			q := queuedWatch{w: w}
 			select {
-			case <-c.watch: // a newer one replaces it
+			case old := <-c.watch: // a newer one replaces it, but what the older let go stays let go (T-corner)
+				q.without = old.without
+				if old.w.Topics != nil {
+					q.without = append(q.without, old.w.Topics)
+				}
 			default:
 			}
-			c.watch <- w
+			c.watch <- q
+			if hook := c.ui.hooks.watchQueued.Load(); hook != nil {
+				(*hook)()
+			}
 		case "ping":
 			var p PingMessage
 			if json.Unmarshal(data, &p) != nil {
@@ -405,7 +413,7 @@ func (c *conn) write(ctx context.Context) error {
 		pace    frames.Pacer
 		buf     []byte
 		last    []byte // the last frame sent, without its number and time
-		pending *WatchMessage
+		pending *queuedWatch
 	)
 	defer func() { u.feed.wantChange(sub.fps, 0) }()
 	watching := func() error {
@@ -426,8 +434,9 @@ func (c *conn) write(ctx context.Context) error {
 			default:
 			}
 		}
-		if w := pending; w != nil {
+		if q := pending; q != nil {
 			pending = nil
+			w := q.w
 			if w.Topics != nil {
 				topics = slices.DeleteFunc(slices.Clone(w.Topics), func(t string) bool { return !slices.Contains(watchable, t) && !slices.Contains(knownTopics, t) })
 				switch now := slices.Contains(topics, topicHealth); {
@@ -447,8 +456,10 @@ func (c *conn) write(ctx context.Context) error {
 				}
 				watchesSchedule = slices.Contains(topics, topicSchedule)
 				for t := range st.topics {
-					if !slices.Contains(topics, t) {
-						delete(st.topics, t) // sent whole again if watched again
+					if !slices.Contains(topics, t) || q.letGo(t) {
+						// Sent whole again if watched again: also a topic a replaced watch let go,
+						// which the page forgot when it sent that watch (T-corner).
+						delete(st.topics, t)
 					}
 				}
 			}
@@ -533,6 +544,9 @@ func (c *conn) write(ctx context.Context) error {
 			}
 			wake, timer = dueTimer(u.timers, u.app.Clock, asOf.Add(wait))
 		}
+		if hook := u.hooks.waiting.Load(); hook != nil {
+			(*hook)()
+		}
 		var done error
 		select {
 		case <-ctx.Done():
@@ -551,6 +565,27 @@ func (c *conn) write(ctx context.Context) error {
 			return done
 		}
 	}
+}
+
+// queuedWatch is a watch waiting for the writer, and the topic lists of
+// the watches it replaced before the writer took them (T-corner). The page
+// forgets a Workshop topic when it sends a watch without it (store.drop),
+// so a topic missing from any of them is sent whole again, even when the
+// newest watch names it again: a route change that lets a topic go and
+// asks for it again sends the two together.
+type queuedWatch struct {
+	w       WatchMessage
+	without [][]string
+}
+
+// letGo reports whether a replaced watch left topic t out.
+func (q *queuedWatch) letGo(t string) bool {
+	for _, ts := range q.without {
+		if !slices.Contains(ts, t) {
+			return true
+		}
+	}
+	return false
 }
 
 // dueTimer is a timer on timers that closes wake at the moment due, on
