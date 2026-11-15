@@ -4247,30 +4247,61 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Tonight, for all that is on (FX1c, PT13), and the line leads to the whole house's light path. The words are tonight.test.ts's and the Go test's. One page load.
       ctl('rm', '--all');
       ctl('push', 'everything', 'solid', 'color="#40ff80"');
-      // The house's light table held, so the picture is still loading when Places is pressed (T-search, below).
+      // T-search: a press on Places held across the house's first drawing opens the list. Nothing above Places or in its
+      // line may move it as the house draws: the key, none while the house loads, keeps its room on the phone, and the
+      // picture is fitted once (HouseStage.module.css; FX1c's de79b36c). Held in both orders of the Undo row (64 px,
+      // above the picture; app/UndoButton.tsx, a lazy part): arriving during the press (main's order, where the read
+      // first passed by a coincidence, +64 px from the row against -54 px from the picture's refit, HS review 2's
+      // merge) and there before the press (where the refit alone moved Places 54 px). The house's light table is held,
+      // so the picture is still loading at each press.
+      const center = (b) => [b.x + b.width / 2, b.y + b.height / 2];
+      const stillUnder = async (what, xy) => {
+        await within(page, `${what}: the house drawn under a held press on Places`, page.locator('section[data-house="drawn"]').waitFor({ timeout: 0 }));
+        await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+        return page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.textContent.trim() ?? null, xy);
+      };
+      const partLine = page.locator('[data-part-dark]');
+      const places = page.getByRole('button', { name: 'Places', exact: true });
+      {
+        // The Undo row arriving during the press: its chunk held until the press is down. The press then moves away
+        // before it lifts, so it acts on nothing.
+        const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry(\?|$)/, { times: 0 });
+        const undoChunk = await holdAnswer(page, /\/UndoButton-[^/]*\.js$/, { times: 0 });
+        await goto(page, `${gs.url}/v2/`);
+        await partLine.filter({ hasText: /wired yet\b.*, so part of .+ stays dark\. Why\?$/ }).waitFor();
+        await within(page, 'Places, the Undo row not yet come', places.waitFor({ timeout: 0 }));
+        assert.equal(await page.locator('[data-undo]').count(), 0, 'the Undo row not yet there at the press');
+        assert.equal(await page.locator('section[data-house]').getAttribute('data-house'), 'loading', 'the house still loading at the press');
+        const at = center(await places.boundingBox());
+        await page.mouse.move(...at);
+        await page.mouse.down();
+        await undoChunk.release();
+        await undoChunk.stop();
+        await within(page, 'the Undo row come during the press', page.locator('[data-undo]').waitFor({ timeout: 0 }));
+        await geometry.release();
+        await geometry.stop();
+        const under = await stillUnder('the Undo row come during the press', at);
+        await page.mouse.move(2, 2);
+        await page.mouse.up();
+        assert.equal(under, 'Places', 'Places still under the press once the house is drawn, the Undo row come during the press');
+      }
+      // The Undo row there before the press: the press lifts on Places, and the list opens.
       const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry(\?|$)/, { times: 0 });
       await goto(page, `${gs.url}/v2/`);
-      const partLine = page.locator('[data-part-dark]');
       // Its groups by condition, the largest first (FX1c, E9): what follows "wired yet" may be another cause.
       await partLine.filter({ hasText: /wired yet\b.*, so part of .+ stays dark\. Why\?$/ }).waitFor();
       assert.match(await partLine.getAttribute('href'), /\/v2\/why\/place\/[^/]+$/, "the line leads to the whole house's light path (FX1c, PT13)");
-      // T-search: a press on Places held across the house's first drawing opens the list. The key, none while the
-      // house loads, came in above Places and moved it 84 px down under the finger, so the press came up on the key
-      // and was lost: twice a chance failure here, since the line above does not wait for the picture. Forced: down
-      // while loading, the picture drawn, up at the same point. Places keeps its place (HouseStage.module.css).
-      const places = page.getByRole('button', { name: 'Places', exact: true });
-      await places.waitFor();
+      await within(page, 'Places, the Undo row there', page.locator('[data-undo]').waitFor({ timeout: 0 }));
+      await within(page, 'Places', places.waitFor({ timeout: 0 }));
       assert.equal(await page.locator('section[data-house]').getAttribute('data-house'), 'loading', 'the house still loading at the press');
-      const at = await places.boundingBox();
-      await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+      const at = center(await places.boundingBox());
+      await page.mouse.move(...at);
       await page.mouse.down();
       await geometry.release();
       await geometry.stop();
-      await within(page, 'the house drawn under a held press on Places', page.locator('section[data-house="drawn"]').waitFor());
-      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
-      const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.textContent.trim() ?? null, [at.x + at.width / 2, at.y + at.height / 2]);
+      const under = await stillUnder('the Undo row there before the press', at);
       await page.mouse.up();
-      assert.equal(under, 'Places', 'Places still under the press once the house is drawn');
+      assert.equal(under, 'Places', 'Places still under the press once the house is drawn, the Undo row there before the press');
       // D19 (FX1): the list of places finds the porch by another name it is given, and says so. The rule is places.test.ts's.
       // Bounded and said (FX2b, review 1, M7): two runs waited out Playwright's 30 s here with nothing said of the page.
       await within(page, 'the list of places, with its search', page.getByRole('textbox', { name: 'Search places' }).waitFor());

@@ -398,7 +398,7 @@ export default function ShowEditor({ title, match }: { title: string; match: Mat
     return (
       <div className={styles.editor} data-show-editor data-loading>
         <Heading className={styles.hide}>{title}</Heading>
-        <Shape kind="editor" />
+        <Shape kind="editor" site={site === null} />
       </div>
     );
   }

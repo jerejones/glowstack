@@ -721,7 +721,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
     return (
       <div className={styles.studio} data-studio data-loading>
         <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>
-        <Shape kind="studio" />
+        <Shape kind="studio" site={site === null} />
       </div>
     );
   }
@@ -818,6 +818,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
               const p = site && e.strip !== null ? placeFor(site, e.strip) : null;
               if (p) choosePlace(p);
             }}
+            // With no picture, a row of the places listed in its stead chooses that place, as a click on it would (S1).
+            place={{ press: (id) => choosePlace(id) }}
             onHoverStrip={(s) => setHot(s === null || !model ? null : columnOfStrip(model.cols, s))}
             onReady={(api) => {
               stage.current = api;

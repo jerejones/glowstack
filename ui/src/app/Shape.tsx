@@ -14,6 +14,7 @@
 
 import { useLayoutEffect, type ReactNode } from 'react';
 import { shapeShown } from './ready.ts';
+import { SiteWait } from './SiteWait.tsx';
 import type { Shape as Kind } from './routes.ts';
 import styles from './Shape.module.css';
 import { cx } from '../styles/cx.ts';
@@ -96,7 +97,20 @@ function Tiles({ n }: { n: number }) {
  * house's place: the live picture of the house on a screen that has one,
  * with the rest of the screen still in gray around it.
  */
-export function Shape({ kind, picture, still = false }: { kind: Kind; picture?: ReactNode; still?: boolean }) {
+/**
+ * Shape is a screen's gray shape while it loads. With site, the screen waits for the site document: its trouble (not
+ * answered in time, failed) is said above the shape with Try again (SiteWait, HS review 1, M1).
+ */
+export function Shape({ kind, picture, still = false, site = false }: { kind: Kind; picture?: ReactNode; still?: boolean; site?: boolean }) {
+  return (
+    <>
+      {site && <SiteWait />}
+      <Gray kind={kind} picture={picture} still={still} />
+    </>
+  );
+}
+
+function Gray({ kind, picture, still }: { kind: Kind; picture: ReactNode; still: boolean }) {
   // A loading shape counts itself while on screen, so nothing takes the screen for ready (ready.ts); a still one
   // is a screen's own picture (Placeholder's), and does not.
   useLayoutEffect(() => (still ? undefined : shapeShown()), [still]);

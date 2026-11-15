@@ -345,8 +345,11 @@
   white-space: nowrap;
 }
 
+/* The words are one line on purpose, cut by their own parts below: said here, on the words themselves, since the kit's
+   Button wraps a label whatever its container sets (WR9). */
 .undo button > span {
   min-width: 0;
+  white-space: nowrap;
 }
 
 /* The words in three parts: the show's name gives way first, then what follows, never what leads ("In", "Undo:"). */

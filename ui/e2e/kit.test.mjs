@@ -116,6 +116,10 @@ describe('the controls kit', () => {
    *     a switch with keyboard focus when there is one, as the deleted kit cases pressed them);
    *   - a disabled token and a disabled chip are the disabled fill (a chosen chip its own), with no
    *     ring, border or shadow (S3, S8);
+   *   - a disabled Button's label and icons, in every tone, at 4.5 to 1 against its own fill as drawn,
+   *     with the opacity round them (WR43);
+   *   - one meaning, one mark (WR24): a light that is out (the dot-cross-dot), a gap between strips and
+   *     no controller yet are three drawings in the family's stroke, and no two icons are one drawing;
    *   - chosen is a fill and focus a ring, in the chips and the segments: a focused one keeps the
    *     fill it has unfocused, which is not the chosen fill; a chosen one has no ring; a chosen
    *     focused one is both; a chosen chip has its check and a focused one none;
@@ -242,6 +246,59 @@ describe('the controls kit', () => {
         for (const c of layers.reverse()) o = over(c, o);
         return o;
       };
+      // WR43: a disabled kit Button's label, and its icons, at 4.5 to 1 against its own fill as drawn: a filled tone's
+      // --dis-fill, an outlined or quiet one's surface under it. Each color carries the opacity of the button and of
+      // everything round it, so faded words are read as drawn. Every tone is read: /kit draws each one disabled.
+      const faded = (e) => { let a = 1; for (let x = e; x; x = x.parentElement) a *= parseFloat(cs(x).opacity); return a; };
+      const tones = ['primary', 'gray', 'cool', 'warn', 'pill', 'quiet'];
+      const tone = (e) => tones.find((t) => new RegExp(`(^|\\s)_${t}_`).test(e.className));
+      const read = new Set();
+      for (const b of document.querySelectorAll('main button[data-disabled]')) {
+        if (!/(^|\s)_btn_/.test(b.className)) continue;
+        const t = tone(b);
+        if (!t) { out.push(`the disabled button "${name(b)}": no tone in its classes (${b.className})`); continue; }
+        read.add(t);
+        const bg = behind(b);
+        const words = b.querySelector(':scope > [class*="_words_"]');
+        for (const part of [words, ...b.querySelectorAll('svg')]) {
+          if (!part) { out.push(`the disabled ${t} button "${name(b)}": no words`); continue; }
+          const c = parse(cs(part).color);
+          const shown = over({ ...c, a: c.a * faded(part) }, bg);
+          const r = ratio(shown, bg);
+          if (r < 4.5) out.push(`the disabled ${t} button "${name(b)}": its ${part === words ? 'label' : 'icon'} ${r.toFixed(2)} to 1 against its fill, not 4.5`);
+        }
+      }
+      for (const t of tones) if (!read.has(t)) out.push(`no disabled ${t} button to read`);
+
+      // WR24: one meaning, one mark. The three meanings' marks are three drawings, the first the dot-cross-dot, each in
+      // the family's stroke (no fill, round ends, the width every other icon of the grid is drawn at); and no two icons
+      // in the family are one drawing under two names.
+      const drawing = (svg) => svg.innerHTML.replace(/\s+/g, ' ').trim();
+      const marks = [...document.querySelectorAll('[data-marks] [data-mark]')].map((li) => ({ meaning: li.dataset.mark, svg: li.querySelector('svg') }));
+      if (marks.length !== 3 || marks.some((m) => !m.svg)) out.push(`${marks.length} marks to read, wanted three, each with its icon`);
+      const stroke = (svg) => { const s = cs(svg); return `fill ${s.fill}, ends ${s.strokeLinecap}, width ${s.strokeWidth}`; };
+      const cells = [...document.querySelectorAll('[data-icons] li')];
+      const family = new Map(cells.map((li) => [li.textContent.trim(), li.querySelector('svg')]).filter(([, svg]) => svg));
+      const theStroke = stroke(family.get('x') ?? document.createElementNS('http://www.w3.org/2000/svg', 'svg'));
+      if (!/^fill none, ends round, width /.test(theStroke)) out.push(`the family's stroke: ${theStroke}`);
+      const seen = new Map();
+      for (const m of marks) {
+        if (!m.svg) continue;
+        if (stroke(m.svg) !== theStroke) out.push(`the mark for "${m.meaning}": ${stroke(m.svg)}, not the family's ${theStroke}`);
+        const d = drawing(m.svg);
+        if (seen.has(d)) out.push(`the marks for "${seen.get(d)}" and "${m.meaning}" are one drawing`);
+        seen.set(d, m.meaning);
+      }
+      const lightOut = marks.find((m) => m.meaning === 'lightOut')?.svg;
+      if (!lightOut || !family.get('stripgap') || drawing(lightOut) !== drawing(family.get('stripgap'))) out.push("a light that is out is not the dot-cross-dot (the family's stripgap)");
+      const named = new Map();
+      for (const [n, svg] of family) {
+        const d = drawing(svg);
+        if (named.has(d)) out.push(`the icons "${named.get(d)}" and "${n}" are one drawing`);
+        named.set(d, n);
+      }
+      if (family.size < 40) out.push(`only ${family.size} icons in the family to read`);
+
       const edges = [];
       // every enabled control known by its outline: an opaque border (a translucent one is a filled control's hairline)
       for (const e of document.querySelectorAll('main button:not([disabled]), main input:not([disabled]), main [role=switch]')) {
@@ -281,7 +338,7 @@ describe('the controls kit', () => {
    *   - S8, a menu line's ring 3 px outside it: a menu opened from the keyboard, a line arrowed to;
    *   - the menu's Escape giving focus back to its button, a tip shown on keyboard focus with its
    *     words, and a question opened from the keyboard, dismissed with Escape, focus back on its opener;
-   *   - the type scale at 100% and 130% (typeScale);
+   *   - the type scale at 100% and 130% (typeScale), and at each a label longer than its room (labels, WR9);
    *   - motion with and without reduced motion, the card's pulse, and the sheet's slide and title
    *     with the link up and lost (reduced, with card).
    * Returns the problems found.
@@ -381,6 +438,59 @@ describe('the controls kit', () => {
    * and line times the scale, as computed, and the page's readout following the size (the deleted
    * styles case, which read it at both widths). Returns the problems found, each with the width.
    */
+  /**
+   * labels holds the kit's rule for a label longer than its room (WR9), at the text size the page is at now: every
+   * kit Button on /kit is inside its container and its label inside it, never drawn past either; and in the cell of
+   * a 60-character label in a 240 px box laid out as Calibrate's line (white-space: nowrap), the label that wraps is
+   * whole, and each cut one keeps its lines (one, two), is cut in its middle with one "…", its start and end the
+   * whole label's, and has the whole label as its spoken name and as its tip, which the pointer over it shows.
+   */
+  async function labels(page, scale) {
+    const problems = await page.evaluate(() => {
+      const out = [];
+      const box = (e) => { let c = e.parentElement; while (c && getComputedStyle(c).display === 'contents') c = c.parentElement; return c; };
+      const name = (b) => b.getAttribute('aria-label') || b.textContent.trim().slice(0, 40);
+      for (const b of document.querySelectorAll('main button')) {
+        if (!/(^|\s)_btn_/.test(b.className) || !b.getClientRects().length) continue;
+        const r = b.getBoundingClientRect();
+        const c = box(b).getBoundingClientRect();
+        if (r.left < c.left - 0.5 || r.right > c.right + 0.5) out.push(`the button "${name(b)}": ${Math.round(r.left)} to ${Math.round(r.right)} px, outside its container's ${Math.round(c.left)} to ${Math.round(c.right)}`);
+        const w = b.querySelector(':scope > [class*="_words_"]');
+        if (!w) continue;
+        const wr = w.getBoundingClientRect();
+        if (w.scrollWidth > w.clientWidth + 1 && getComputedStyle(w).overflowX !== 'hidden') out.push(`the button "${name(b)}": its label is ${w.scrollWidth} px wide in ${w.clientWidth}, drawn past its box`);
+        if (wr.left < r.left - 0.5 || wr.right > r.right + 0.5 || wr.bottom > r.bottom + 0.5) out.push(`the button "${name(b)}": its label (${Math.round(wr.left)} to ${Math.round(wr.right)} px) outside the button (${Math.round(r.left)} to ${Math.round(r.right)})`);
+      }
+      const cell = [...document.querySelectorAll('[data-long-labels] button')];
+      if (cell.length !== 3) { out.push(`${cell.length} buttons in the long labels' cell, not 3`); return out; }
+      const [wrap, two, one] = cell;
+      const words = (b) => b.querySelector(':scope > [class*="_words_"]');
+      const whole = words(wrap).textContent;
+      if (whole.length !== 60 || whole.includes('…') || wrap.hasAttribute('aria-label')) out.push(`the wrapping label: ${JSON.stringify(whole)} (${whole.length} characters), named ${wrap.getAttribute('aria-label')}: not the whole 60, unnamed beyond its words`);
+      for (const [b, lines] of [[two, 2], [one, 1]]) {
+        const w = words(b);
+        const shown = w.textContent;
+        const line = parseFloat(getComputedStyle(w).lineHeight);
+        const [head, tail, more] = shown.split('…');
+        if (more !== undefined || tail === undefined || !whole.startsWith(head) || !whole.endsWith(tail) || shown.length >= whole.length) out.push(`the label cut to ${lines}: ${JSON.stringify(shown)}, not the whole label cut once in its middle`);
+        if (w.scrollHeight > line * lines + 1 || (lines === 1 && w.scrollWidth > w.clientWidth + 1)) out.push(`the label cut to ${lines}: ${w.scrollWidth}x${w.scrollHeight} px in ${w.clientWidth}, more than ${lines} line(s) of ${line} px`);
+        if (b.getAttribute('aria-label') !== whole) out.push(`the label cut to ${lines}: named ${JSON.stringify(b.getAttribute('aria-label'))}, not its whole words`);
+        if (b.querySelector('[data-cut-tip]')?.textContent !== whole) out.push(`the label cut to ${lines}: its tip says ${JSON.stringify(b.querySelector('[data-cut-tip]')?.textContent)}`);
+      }
+      return out;
+    });
+    if (scale === 1 && !(await page.locator('[data-long-labels] button').nth(2).locator('[data-cut-tip]').count())) problems.push('the label cut to 1 has no tip to show');
+    else if (scale === 1) {
+      const one = page.locator('[data-long-labels] button').nth(2);
+      const shown = () => one.locator('[data-cut-tip]').evaluate((e) => getComputedStyle(e).visibility);
+      if ((await shown()) !== 'hidden') problems.push('the cut label\'s tip is shown with no pointer over it');
+      await one.hover();
+      await within(page, "the cut label's tip, the pointer over it", page.waitForFunction((e) => getComputedStyle(e).visibility === 'visible', await one.locator('[data-cut-tip]').elementHandle({ timeout: 5000 })));
+      await page.mouse.move(2, 2);
+    }
+    return problems;
+  }
+
   async function typeScale(page) {
     const problems = [];
     const width = await page.evaluate(() => innerWidth);
@@ -394,6 +504,7 @@ describe('the controls kit', () => {
           const [s, l] = got[name] ?? [];
           if (tenth(s) !== tenth(size * scale) || tenth(l) !== tenth(line * scale)) problems.push(`at ${width} px: the type style ${name} at ${scale * 100}%: ${s}/${l} px, not ${tenth(size * scale)}/${tenth(line * scale)}`);
         }
+        problems.push(...(await labels(page, scale)).map((p) => `at ${width} px, ${scale * 100}% text: ${p}`));
       }
     } finally {
       await page.evaluate(() => { document.documentElement.style.fontSize = ''; });

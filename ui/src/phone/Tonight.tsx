@@ -611,6 +611,8 @@ export function Tonight() {
           const t = tapped(site.strips ?? [], e.strip, { strip: null, place: null });
           if (t) navigate(pathTo('place', { place: t.place }, { strip: t.strip }));
         }}
+        // With no picture, a row of the places listed in its stead opens that place, as a tap on it would (HS review 1, S1).
+        place={{ to: (id) => pathTo('place', { place: id }) }}
         end={
           <Button tone="quiet" size="sm" icon="places" onPress={() => navigate(pathTo('house-places'))}>
             {WORDS.places}

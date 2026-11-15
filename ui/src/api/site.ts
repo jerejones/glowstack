@@ -42,7 +42,17 @@ async function fetchSite(gen?: number): Promise<Site> {
   const res = await fetch(apiURL(base(), gen === undefined ? 'site' : `site?gen=${gen}`));
   if (res.status === 409) throw new GenChanged('The config was reloaded.');
   if (!res.ok) throw new Error(`The server answered ${res.status}.`);
-  return (await res.json()) as Site;
+  const body: unknown = await res.json();
+  // A body that is not a site document is a failure, so a document answered is always one (HS review 2, R2-N2).
+  if (!isSite(body)) throw new Error('The server’s answer was not a site document.');
+  return body;
+}
+
+/** isSite says whether a body is a site document, as far as the screens first read it: its generation and its scene. */
+function isSite(body: unknown): body is Site {
+  if (typeof body !== 'object' || body === null) return false;
+  const b = body as { gen?: unknown; scene?: unknown };
+  return typeof b.gen === 'number' && typeof b.scene === 'object' && b.scene !== null;
 }
 
 /**
@@ -62,12 +72,93 @@ export function loadSite(gen?: number, boot?: string, fresh = false): Promise<Si
   const fits = !fresh && c !== null && (gen === undefined || c.gen === gen) && (boot === undefined || c.boot === boot);
   if (c && fits) return c.promise;
   const req: Request = { gen, boot, promise: Promise.resolve(null as unknown as Site) };
-  req.promise = fetchSite(gen).catch((err: unknown) => {
-    if (current === req) current = null;
-    throw err;
-  });
+  // The newest request's fate is every screen's of this page (HS review 1, M1; a browser tab has its own, R2-N1): on the way, not answered within SITE_BOUND_MS
+  // (slow, and still taken if it answers later), failed, or answered. A request a newer one replaced is not cancelled:
+  // the browser lets it finish, and its answer or failure changes nothing here, though a caller holding its promise
+  // still has it (HouseStage's loads, whose own tokens keep it out of the picture).
+  set({ phase: 'loading', failed: null, retrying: fresh && status.phase !== 'ready' });
+  // The bound is the newest request's (bounded), and outlives a 409 (HS review 2, R2-M1): the server has reloaded past
+  // what was asked for, and the screens wait for the newer generation, which the socket brings and useSite then asks
+  // for. If it comes late or never, the bound still says slow and offers Try again, so nothing waits for ever.
+  bounded = req;
+  const slow = setTimeout(() => {
+    if (bounded === req) set({ phase: 'slow', retrying: false });
+  }, SITE_BOUND_MS);
+  // Under Node (the unit tests), a request never answered does not keep the process alive for the bound.
+  (slow as unknown as { unref?: () => void }).unref?.();
+  req.promise = fetchSite(gen).then(
+    (site) => {
+      clearTimeout(slow);
+      if (current === req) {
+        bounded = null;
+        set({ site, phase: 'ready', failed: null, retrying: false });
+      }
+      return site;
+    },
+    (err: unknown) => {
+      if (current === req) {
+        current = null;
+        // A 409 is no failure: the server's newer generation asks again (useSite, on its topic). Its bound runs on.
+        if (!(err instanceof GenChanged)) {
+          clearTimeout(slow);
+          bounded = null;
+          set({ phase: 'failed', failed: err instanceof Error ? err.message : String(err), retrying: false });
+        }
+      } else clearTimeout(slow);
+      throw err;
+    },
+  );
   current = req;
+  asked = { gen, boot };
   return req.promise;
+}
+
+/** How long the site document may take before the screens waiting for it say so and offer to ask again (HS review 1, M1). */
+export const SITE_BOUND_MS = 20_000;
+
+/**
+ * What every screen of this page knows of the site document (HS review 1, M1; another tab has its own: R2-N1): the newest one answered, and the newest request's
+ * fate. loading: on the way (retrying: asked again by a person, from slow or failed); slow: not answered within
+ * SITE_BOUND_MS; failed: answered with an error (failed says it); ready: answered.
+ */
+export interface SiteStatus {
+  site: Site | null;
+  phase: 'loading' | 'slow' | 'failed' | 'ready';
+  failed: string | null;
+  retrying: boolean;
+}
+
+let status: SiteStatus = { site: null, phase: 'loading', failed: null, retrying: false };
+let asked: { gen: number | undefined; boot: string | undefined } = { gen: undefined, boot: undefined };
+/** The request whose bound runs: the newest, until it is answered or fails (a 409 keeps it: R2-M1). */
+let bounded: Request | null = null;
+const listeners = new Set<() => void>();
+
+function set(next: Partial<SiteStatus>): void {
+  status = { ...status, ...next };
+  for (const l of listeners) l();
+}
+
+/** siteStatus is the site document's status now (for useSyncExternalStore). */
+export function siteStatus(): SiteStatus {
+  return status;
+}
+
+/** onSiteStatus calls back at every change of the status; it returns the way to stop. */
+export function onSiteStatus(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/**
+ * retrySite asks again for what the newest request asked for, as a new request, only while that one is slow or failed:
+ * a retry on the way is not asked again until it is answered or reaches the bound (HS review 1, M2).
+ */
+export function retrySite(): void {
+  if (status.phase !== 'slow' && status.phase !== 'failed') return;
+  loadSite(asked.gen, asked.boot, true).catch(() => undefined);
 }
 
 /** GenChanged says the server reloaded past the generation asked for: fetch the site again. */
@@ -89,7 +180,9 @@ async function fetchBytes(path: string): Promise<ArrayBuffer> {
  */
 const kept = new Map<string, { gen: number; promise: Promise<ArrayBuffer> }>();
 
-function keep(key: string, gen: number, path: string): Promise<ArrayBuffer> {
+function keep(key: string, gen: number, path: string, fresh = false): Promise<ArrayBuffer> {
+  // fresh (the house's Try again, HS): a new request whatever is kept or on the way, which then is the one kept.
+  if (fresh) kept.delete(key);
   const k = kept.get(key);
   if (k) {
     if (k.gen === gen) return k.promise;
@@ -109,15 +202,15 @@ function keep(key: string, gen: number, path: string): Promise<ArrayBuffer> {
   return entry.promise;
 }
 
-/** loadGeometry is the site's light table, kept while geometry_version is the same. */
-export function loadGeometry(site: Site): Promise<ArrayBuffer> {
-  return keep(`geometry:${site.geometry_version || site.gen}`, site.gen, `geometry?gen=${site.gen}`);
+/** loadGeometry is the site's light table, kept while geometry_version is the same; fresh asks again. */
+export function loadGeometry(site: Site, fresh = false): Promise<ArrayBuffer> {
+  return keep(`geometry:${site.geometry_version || site.gen}`, site.gen, `geometry?gen=${site.gen}`, fresh);
 }
 
-/** loadScene is the scene model (.glb) or the first plan drawing (SVG), kept while scene.version is the same; null for none. */
-export function loadScene(site: Site): Promise<ArrayBuffer> | null {
+/** loadScene is the scene model (.glb) or the first plan drawing (SVG), kept while scene.version is the same; null for none; fresh asks again. */
+export function loadScene(site: Site, fresh = false): Promise<ArrayBuffer> | null {
   if (site.scene.kind === 'none' || !site.scene.url) return null;
-  return keep(`scene:${site.scene.version || site.gen}`, site.gen, site.scene.url);
+  return keep(`scene:${site.scene.version || site.gen}`, site.gen, site.scene.url, fresh);
 }
 
 /** forgetSite drops the document held, so the next loadSite fetches it again (the config was reloaded). */

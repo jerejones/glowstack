@@ -179,7 +179,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   // and Dark with a look on the place, "Choose a look" with none; one light's screen marks neither, and its picture
   // keeps its height. The picture's floor here is lower than Tonight's (PLACE_FLOOR).
   const { ref: fitRef, height: stageHeight } = useFitStage('[data-fit-end]', PLACE_FLOOR);
-  if (!site) return <Shape kind="list" />;
+  if (!site) return <Shape kind="list" site />;
   // A light's details are on their way: the house stays (it was just pressed), the rest is its shape in gray.
   if (pixel !== null && light === null) {
     return (
@@ -253,7 +253,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
       {/* Undo's own row under the top bar, never beside Close (FX1b, P29). */}
       <UndoButton layout="row" />
       {/* The picture gives up height to a floor, so the place's own actions are on its first screen (FX1c, PT3). */}
-      <HouseStage shell="phone" stageHeight={stageHeight} chosen={spans.length > 0 ? spans : null} onPick={onPick} />
+      <HouseStage shell="phone" stageHeight={stageHeight} chosen={spans.length > 0 ? spans : null} onPick={onPick} place={{ press: (id) => go(pathTo('place', { place: id })) }} />
       {/* The place's actions are its subject's (decision 31's addendum, item 1): another place is another instance of
           them, with its own presses and lines, while the house's picture above stays (P5). */}
       <Subject kind="place" id={place}>
