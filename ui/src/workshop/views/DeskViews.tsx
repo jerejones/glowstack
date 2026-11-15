@@ -246,7 +246,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
           {house('back')}
         </div>
         <div className={styles.legend}>
-          {wiring ? <WiringLegend unassigned={unassigned.length > 0} states={controllers.map((c) => c.state)} notLately={!!health?.controllers.some(notLately)} /> : parts?.key}
+          {wiring ? <WiringLegend unassigned={unassigned.length > 0} controllers={controllers} notLately={!!health?.controllers.some(notLately)} /> : parts?.key}
         </div>
         {wiring ? (
           <StripPointing.Provider value={{ point: setPointed, pick, shown }}>

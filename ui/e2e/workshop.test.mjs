@@ -293,6 +293,15 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const keyed = await page.locator('[data-key-state]').evaluateAll((els) => els.map((e) => e.dataset.keyState));
       const shown = await page.locator('[data-controller][data-state]').evaluateAll((els) => [...new Set(els.map((e) => e.dataset.state))]);
       assert.deepEqual([...keyed].sort(), [...shown].sort());
+      // FX6a, WT25: each state's mark in the key is a badge the house draws in that state, a controller's own number
+      // (not a "#"): a number that a controller in that state has in the list. It holds the view as it opens with a
+      // strip open; not a state that no controller is in (keyed with "1", which this house never shows).
+      const samples = await page.evaluate(() => [...document.querySelectorAll('[data-key-state]')].map((e) => ({
+        state: e.dataset.keyState,
+        n: e.querySelector('[data-badge]')?.textContent?.trim(),
+        theirs: [...document.querySelectorAll(`li[data-controller][data-state="${e.dataset.keyState}"] > button [data-badge]`)].map((b) => b.textContent.trim()),
+      })));
+      for (const x of samples) assert.ok(x.theirs.includes(x.n), `the key's ${x.state}: a badge numbered as a controller in that state: ${JSON.stringify(x)}`);
     } finally {
       await phone.ctx.close();
     }
@@ -1129,6 +1138,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
         const c = document.querySelector('main canvas');
         return !!f && !!c && f.home === '"lights"' && f.rev > a && f.drawn === f.rev && f.size[0] === c.clientWidth && f.size[1] === c.clientHeight && f.rev;
       }, after))).jsonValue();
+      // FX6a, WT27: the switch's words at the size the view's chips use.
+      const sizes = await within(page, 'the switch and the chips', page.evaluate(() => [document.querySelector('[aria-label="From the back"]'), document.querySelector('[data-view-chip]')].map((e) => getComputedStyle(e).fontSize)));
+      assert.equal(sizes[0], sizes[1], `the switch's words at the chips' size: ${sizes.join(' and ')}`);
       for (const v of ['measured', 'travel', 'stretch', 'places', 'power']) {
         await goto(page, `${gs.url}/v2/workshop/views/${v}`);
         let rev = -1;

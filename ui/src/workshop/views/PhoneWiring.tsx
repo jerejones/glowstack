@@ -59,7 +59,10 @@ export function CardLines({ lines }: { lines: readonly CardLine[] }) {
 }
 
 /** The legend: what the view's marks mean, in words, wrapping; it names only the controllers' states on the screen (W2a). */
-export function WiringLegend({ unassigned, states, notLately = false }: { unassigned: boolean; states: readonly (State | null)[]; notLately?: boolean }) {
+export function WiringLegend({ unassigned, controllers, notLately = false }: { unassigned: boolean; controllers: readonly Pick<WireController, 'number' | 'color' | 'state' | 'at'>[]; notLately?: boolean }) {
+  const states = controllers.map((c) => c.state);
+  // The first controller of a state the house draws a badge for (its place recorded), else the first of it at all.
+  const firstOf = (s: State) => controllers.find((c) => c.state === s && c.at) ?? controllers.find((c) => c.state === s);
   return (
     <ul className={cx(text.m, styles.legend)} aria-label="Key">
       <li>
@@ -73,7 +76,7 @@ export function WiringLegend({ unassigned, states, notLately = false }: { unassi
       )}
       {STATE_ORDER.filter((s) => states.includes(s)).map((s) => (
         <li key={s} data-key-state={s}>
-          <StateSample state={s} />
+          <StateSample state={s} of={firstOf(s)} />
           {keyWords(s, notLately)}
         </li>
       ))}

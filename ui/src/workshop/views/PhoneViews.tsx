@@ -260,7 +260,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
             edge (FX5a2 review 1, M1), and no row of its own while the row has room for it (WR13). */}
         <div className={styles.sides} role="group" aria-label="Which side of the house">
           {(['front', 'back'] as const).map((s, i) => (
-            <Button key={s} className={cx(text.m, styles.side)} aria-pressed={side === s} aria-label={WIRING.sides[i]!} onPress={() => setSide(s)}>
+            <Button key={s} className={cx(text.b, styles.side)} aria-pressed={side === s} aria-label={WIRING.sides[i]!} onPress={() => setSide(s)}>
               {WIRING.sideShort[i]}
             </Button>
           ))}
@@ -295,7 +295,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
           home="lights"
           chosen={chosenSpans}
           keysLabel="Arrows turn the picture. A tap on a strip opens its row in the list."
-          legend={wiring ? <WiringLegend unassigned={unassignedOf(site).length > 0} states={controllers.map((c) => c.state)} notLately={!!health?.controllers.some(notLately)} /> : parts?.key}
+          legend={wiring ? <WiringLegend unassigned={unassignedOf(site).length > 0} controllers={controllers} notLately={!!health?.controllers.some(notLately)} /> : parts?.key}
           onReady={setStage}
           onPick={(e) => {
             if (e.strip !== null) openStripRow(e.strip);
