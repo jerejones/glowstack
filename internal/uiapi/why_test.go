@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"fmt"
 	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"net/http"
 	"slices"
@@ -597,5 +598,44 @@ func TestCoveredWhereItCanLight(t *testing.T) {
 	want := "It's on the house, but it's hidden under " + over + " wherever it could show; the rest is on strips not wired yet."
 	if w.First < 0 || w.Steps[w.First].Step != "look" || w.Says != want {
 		t.Errorf("the light path: first %d (%+v), says %q, want the look first and %q", w.First, w.Steps, w.Says, want)
+	}
+	// The house step counts its lights where the looks above it show as that, never as dark (WP21, F2): the rest
+	// stay dark, on strips not wired.
+	house := w.Steps[len(w.Steps)-1]
+	shown := len(pathOf(porch.ID).lights) - w.Unknown - w.Lit // its lights on strips that can light
+	wantHouse := fmt.Sprintf("%s of %s lights show the looks above it; ", claim.Count(shown), claim.Count(len(pathOf(porch.ID).lights)))
+	if house.Step != "house" || house.Lights != 0 || !strings.HasPrefix(house.Text, wantHouse) || strings.Contains(house.Text, " are dark") ||
+		!strings.Contains(house.Text, "on strips that aren't connected yet") {
+		t.Errorf("the house step: %+v, want 0 dark and %q, then the lights not wired", house, wantHouse)
+	}
+}
+
+// TestTheSameLookTwice: the older of the same look put on twice is under
+// the newer, which lights every light it has (WP21, F2): its light path
+// says so, and its house step says what the house shows there, never dark.
+func TestTheSameLookTwice(t *testing.T) {
+	t.Parallel()
+	a := newSiteApp(t, "fictional-large")
+	u := mountedUI(t, a)
+	l := stack.Layer{Target: "porch-rail", Effect: "solid", Params: map[string]any{"color": "#ff8000"}}
+	older, err := a.Stack.Push(journal.API, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Stack.Push(journal.API, l); err != nil {
+		t.Fatal(err)
+	}
+	measureNow(t, a, u)
+	g := u.gens.get(a)
+	hd, ps := u.houseDetail()
+	w, ok := u.whyLookIn(g, hd, ps, older.ID)
+	if !ok {
+		t.Fatal("no light path")
+	}
+	house := w.Steps[len(w.Steps)-1]
+	want := "The looks above it show on "
+	if w.Lit != 0 || w.First < 0 || w.Steps[w.First].Step != "look" || !strings.HasPrefix(w.Says, "It's on the house, but it's hidden under ") ||
+		house.Status != "fine" || house.Lights != 0 || !strings.HasPrefix(house.Text, want) {
+		t.Errorf("the older: lit %d, first %d, says %q, house %+v; want the look first, hidden, and the house %q", w.Lit, w.First, w.Says, house, want)
 	}
 }

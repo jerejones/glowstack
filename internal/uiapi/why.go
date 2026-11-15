@@ -120,6 +120,17 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	lit := path.lit(lp)
 	out := Why{Gen: g.view.Gen, Version: path.ver.String(), Kind: "look", ID: hl.ID, Name: hl.Name, Lights: len(lp.lights), Lit: lit.Lit(), Looks: []WhyLook{}}
 	out.Steps = path.steps(res, lp.lights, lit, step, hl.ID, hl.Name, lp.brightness, lp.lights)
+	// Its lights under the looks above it that the house shows lit, lit by those looks (WP21, F2): the house step
+	// does not count them as dark. Under a look that lights nothing there they stay dark.
+	var covered []bool
+	if lp.measured() && lp.rec.Covered() > 0 && u.health.Sampling() {
+		house := u.measured.Window(g.view.Gen).Strip(path.ver, lp.lights)
+		covered = make([]bool, len(lp.lights))
+		for k := range covered {
+			covered[k] = lp.rec.At(k) == atCovered && house.OK() && house.LitPre(k)
+		}
+		out.Steps[len(out.Steps)-1] = path.houseStep(res, lp.lights, lit, covered)
+	}
 	out.First = firstBlocking(out.Steps)
 	out.DarkStrips, out.UnknownStrips = path.stripsOf(lp.lights, lit)
 	out.Unknown = lit.NotKnown()

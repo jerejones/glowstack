@@ -282,7 +282,12 @@ func unconnected(n, of int) string {
 	return fmt.Sprintf("%s %s dark, on strips that aren't connected yet", Count(n), stay)
 }
 
-func House(l Lights, strips, dark int, why Reason) string {
+func House(l Lights, strips, dark int, why Reason) string { return HouseUnder(l, strips, dark, 0, why) }
+
+// HouseUnder is House for a look with covered of its dark lights under the
+// looks above it (WP21, F2): the house shows those looks there, so those
+// lights are said as that, never as dark.
+func HouseUnder(l Lights, strips, dark, covered int, why Reason) string {
 	these := func(n int) string { return map[bool]string{true: "this", false: "these"}[n == 1] }
 	lit, unknown, unwired, unmeasured := l.Lit(), l.NotKnown(), l.Unwired(), l.Unmeasured()
 	if r := l.Why(); r != 0 && r != StripNotWorking {
@@ -297,15 +302,20 @@ func House(l Lights, strips, dark int, why Reason) string {
 		return "What it shows is not known: " + l.Reason().Text()
 	case lit == l.n:
 		return "Lit on " + plural(strips, "strip", "strips") + "."
+	case covered == l.n:
+		return "The looks above it show on " + these(strips) + " " + plural(strips, "strip", "strips") + "."
 	case unwired == l.n:
 		return Checking(StripNotWorking) // it stays dark (FX2b, SB18)
 	case lit+unknown == l.n && lit == 0 && unwired == 0:
 		return "What it shows is not known: " + why.Text()
-	case lit == 0 && unknown == 0:
+	case lit == 0 && unknown == 0 && covered == 0:
 		return "Dark on " + these(dark) + " " + plural(dark, "strip", "strips") + ", outlined above."
 	}
 	var parts []string
-	if n := l.Dark(); n > 0 {
+	if covered > 0 {
+		parts = append(parts, fmt.Sprintf("%s of %s lights show the looks above it", Count(covered), Count(l.n)))
+	}
+	if n := l.Dark() - covered; n > 0 {
 		d := fmt.Sprintf("%s of %s lights %s dark", Count(n), Count(l.n), map[bool]string{true: "is", false: "are"}[n == 1])
 		if dark > 0 {
 			// The strips outlined are the dark lights' (FX2b, SB17): said with them, so the count is never read as the

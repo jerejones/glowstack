@@ -689,7 +689,6 @@ func capFirst(s string) string {
 // the dimmers for ("" for none) and lookStep the look step as the caller
 // words it.
 func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookStep WhyStep, lookID, lookName string, brightness float64, raiseLights []int32) []WhyStep {
-	lights := len(walked)
 	if lookStep.Lights == 0 {
 		lookStep.Lights = r.stopped[stepLook] // how many lights the look step stops, as each step says (FX1c, PT14)
 	}
@@ -856,8 +855,29 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 	// What the measurement and the strips' state say: lit, dark, or not
 	// known (a controller that does not answer, or is not sent to, keeps
 	// whatever it last showed; a look not measured yet).
-	hs := WhyStep{Step: stepHouse, Status: "fine", Title: "The house", Lights: lit.Dark()}
+	out = append(out, h.houseStep(r, walked, lit, nil))
+	return out
+}
+
+// houseStep is the light path's last step: what the house shows at the
+// walked lights. covered, when not nil, marks the lights a look's record has
+// under the looks above it that the house shows lit (WP21, F2): the house
+// shows those looks there, so they are not counted as dark.
+func (h *pathHouse) houseStep(r pathResult, walked []int32, lit claim.Lights, covered []bool) WhyStep {
+	lights := len(walked)
+	n := 0
+	for k, c := range covered {
+		if c && lit.DarkAt(k) {
+			n++
+		}
+	}
+	hs := WhyStep{Step: stepHouse, Status: "fine", Title: "The house", Lights: lit.Dark() - n}
 	dark, _ := h.stripsOf(walked, lit)
+	if n > 0 {
+		// The strips outlined are where the look lights nothing, some of them showing the looks above it: the
+		// house's line names no strips then, so it never calls them dark.
+		dark = nil
+	}
 	why := claim.NoSample
 	switch {
 	case r.stopped[stepControllers] > 0:
@@ -868,11 +888,11 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 	case r.stopped[stepStrips] > 0:
 		why = claim.StripNotWorking
 	}
-	hs.Text = claim.House(lit, len(r.stripSeen), len(dark), why)
+	hs.Text = claim.HouseUnder(lit, len(r.stripSeen), len(dark), n, why)
 	switch {
 	case lights == 0:
 		hs.Status = "not_applicable"
-	case lit.Known() && lit.Lit() == lights:
+	case lit.Known() && lit.Lit()+n == lights:
 	case !lit.Known() || lit.Lit() == 0 && lit.NotKnown() == lights:
 		hs.Status, hs.Cause = "blocking", "unknown"
 	default:
@@ -881,8 +901,7 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 			hs.Cause = "unknown"
 		}
 	}
-	out = append(out, hs)
-	return out
+	return hs
 }
 
 func plural(n int, one, many string) string {
