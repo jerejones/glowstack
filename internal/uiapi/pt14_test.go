@@ -59,3 +59,27 @@ func TestALoweredDimmerIsNotFine(t *testing.T) {
 		t.Errorf("at 0%%: %s/%s %q", d.Status, d.Cause, d.Title)
 	}
 }
+
+// FX1c, PT14 with FX1's D11: the first cause is the confirmed one that explains most of the dark; controllers that do
+// not answer leave their lights not known, so they lead only when nothing confirmed stops a light (the Workshop's
+// O3: a strip with no look on it, its controller not answering, says first that no look is on it).
+func TestAConfirmedCauseLeadsAControllerNotAnswering(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		stopped     map[string]int
+		causes      map[string]map[string]int
+		step, cause string
+	}{
+		{"no look, controller not answering", map[string]int{stepControllers: 373, stepLook: 373},
+			map[string]map[string]int{stepControllers: {"not_answering": 373}, stepLook: {"no_look": 373}}, stepLook, "no_look"},
+		{"controller only", map[string]int{stepControllers: 40},
+			map[string]map[string]int{stepControllers: {"not_answering": 40}}, stepControllers, "not_answering"},
+		{"fewer lights confirmed still lead", map[string]int{stepControllers: 300, stepStrips: 20},
+			map[string]map[string]int{stepControllers: {"not_answering": 300}, stepStrips: {"not_wired": 20}}, stepStrips, "not_wired"},
+	} {
+		step, cause := pathResult{stopped: c.stopped, causes: c.causes}.firstCause()
+		if step != c.step || cause != c.cause {
+			t.Errorf("%s: first cause %s/%s, want %s/%s", c.name, step, cause, c.step, c.cause)
+		}
+	}
+}

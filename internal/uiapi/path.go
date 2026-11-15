@@ -371,19 +371,24 @@ func (h *pathHouse) reasonOf(p int32) claim.Reason {
 	return 0
 }
 
-// factFirst orders the steps for the first cause: a fact about the house (strips not working, controllers not
-// answering, the power limit) before a choice (the look, the dimmers), so a tie goes to the fact (FX1, D6).
-var factFirst = []string{stepStrips, stepControllers, stepPower, stepLook, stepDimmers}
+// factFirst orders the confirmed causes for the first cause: a fact about the house (strips not working, the power
+// limit) before a choice (the look, the dimmers), so a tie goes to the fact (FX1, D6). Controllers that do not answer
+// are not among them: what their lights show is not known, and a confirmed cause leads what is not known (FX1, D11).
+var factFirst = []string{stepStrips, stepPower, stepLook, stepDimmers}
 
-// firstCause is the step that stops the most lights, a fact before a choice on a tie (FX1c, PT14: a small covered part
-// led over strips not wired that explain most of the dark), and its commonest cause. The light path keeps its six steps
-// in their order; this is what is said first, and which step is marked as the break.
+// firstCause is the confirmed step that stops the most lights, a fact before a choice on a tie (FX1c, PT14: a small
+// covered part led over strips not wired that explain most of the dark), and its commonest cause; with none, the
+// controllers that do not answer. The light path keeps its six steps in their order; this is what is said first, and
+// which step is marked as the break.
 func (r pathResult) firstCause() (step, cause string) {
 	most := 0
 	for _, s := range factFirst {
 		if r.stopped[s] > most {
 			most, step = r.stopped[s], s
 		}
+	}
+	if step == "" && r.stopped[stepControllers] > 0 {
+		step = stepControllers
 	}
 	if step == "" {
 		return "", ""
