@@ -5355,11 +5355,16 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(p, 'a new draft', p.locator('[data-editor-dock]').waitFor());
       await p.locator('[data-editor-dock]').getByRole('textbox', { name: 'Name', exact: true }).fill('Another task');
       await other.page.locator('button', { hasText: /^Undo: / }).first().click();
-      await within(p, 'Race lane back here', p.locator('[data-tree] [data-name]', { hasText: /^Race lane$/ }).waitFor());
+      // While a group is made the tree leaves the groups out (FX6c, WT3): Race lane is back on the other screen, and
+      // here once the draft is cancelled, not chosen.
+      await within(other.page, 'Race lane back there', other.page.locator('[data-tree] [data-name]', { hasText: /^Race lane$/ }).waitFor());
+      const back = await other.page.evaluate(() => window.glowstack.v());
+      await within(p, 'this screen holds the state with Race lane back', p.waitForFunction((v) => window.glowstack.v() >= v, back));
       await within(p, 'no landing pending', p.locator('[data-tree][data-landing=""]').waitFor());
       assert.deepEqual(await where(), { value: 'Another task', name: null }, 'the keyboard stays in the new draft');
-      assert.ok(!(await chosen()).includes('Race lane'), 'the old group is not chosen');
       await p.locator('[data-editor-dock]').getByRole('button', { name: 'Cancel' }).click();
+      await within(p, 'Race lane back here', p.locator('[data-tree] [data-name]', { hasText: /^Race lane$/ }).waitFor());
+      assert.ok(!(await chosen()).includes('Race lane'), 'the old group is not chosen');
       // The person starts something else before a held save's row arrives.
       save = await draft('Lane two');
       held = await holdAnswer(p, /\/api\/ui\/v1\/site\?/, { times: 1 });
@@ -5371,11 +5376,15 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(p, 'the held read let go', held.release());
       await held.stop();
       held = null;
-      await within(p, 'Lane two here', p.locator('[data-tree] [data-name]', { hasText: /^Lane two$/ }).waitFor());
+      // The groups are left out while Third is made (WT3): Lane two is on the other screen, and here after Cancel.
+      await within(other.page, 'Lane two there', other.page.locator('[data-tree] [data-name]', { hasText: /^Lane two$/ }).waitFor());
+      const two = await other.page.evaluate(() => window.glowstack.v());
+      await within(p, 'this screen holds the state with Lane two', p.waitForFunction((v) => window.glowstack.v() >= v, two));
       await within(p, 'no landing pending', p.locator('[data-tree][data-landing=""]').waitFor());
       assert.deepEqual(await where(), { value: 'Third', name: null }, 'the keyboard stays in the draft begun meanwhile');
-      assert.ok(!(await chosen()).includes('Lane two'), 'the saved group is not chosen over it');
       await p.locator('[data-editor-dock]').getByRole('button', { name: 'Cancel' }).click();
+      await within(p, 'Lane two here', p.locator('[data-tree] [data-name]', { hasText: /^Lane two$/ }).waitFor());
+      assert.ok(!(await chosen()).includes('Lane two'), 'the saved group is not chosen over it');
       // Tidy: the two groups go, so later tests read the groups as they were.
       for (const name of ['Race lane', 'Lane two']) {
         await other.page.getByRole('button', { name: `What to do with ${name}`, exact: true }).click();
