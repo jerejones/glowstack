@@ -907,6 +907,17 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                 {zoom >= zoomLimits[1] ? W.zoomedIn : W.zoomedOut}
               </span>
             ) : null}
+            {/* Where the whole show is not in view, the place that says it is holds the press that fits it (TB21). */}
+            {!wholeInView || zoom > zoomLimits[0] ? (
+              <span data-fit-show>
+                <Button tone="quiet" size="sm" onPress={() => {
+                  setScale(showSpan);
+                  setZoom(1);
+                }}>
+                  {W.fitShow}
+                </Button>
+              </span>
+            ) : null}
             <ShareReason id={zoomWhyId}>
               <IconButton icon="minus" label={W.zoomOut} disabled={zoom <= zoomLimits[0] && wholeInView ? W.zoomedOut : null} reasonElsewhere onPress={zoomOut} />
               <IconButton icon="plus" label={W.zoomIn} disabled={zoom >= zoomLimits[1] ? W.zoomedIn : null} reasonElsewhere onPress={() => setZoom((z) => zoomStep(room, scale, z, 1))} />

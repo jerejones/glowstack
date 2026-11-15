@@ -31,6 +31,8 @@ export const SHOW_WORDS = {
   zoomOut: 'Zoom the timeline out',
   zoomedIn: 'Zoomed in as far as it goes',
   zoomedOut: 'The whole show is in view',
+  /** Where the whole show is not in view, the one press that fits it (FX4b, TB21). */
+  fitShow: 'Fit the whole show',
   panelSwitch: 'The side panel',
   noCuesYet: 'No cues yet',
   /** A cue's end, set directly (FX4, T25). */

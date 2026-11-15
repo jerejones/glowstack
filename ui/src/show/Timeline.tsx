@@ -40,7 +40,7 @@ import text from '../styles/type.module.css';
 import { actAdapter, actTimes, cueAdapter, cueTimes, momentAt, nudge, scrubAdapter, type CueDragValue, type ActCtx, type ActEdge, type ActTimes, type CueCtx, type CueEdge, type CueTimes, type ScrubCtx } from './drags.ts';
 import { baseOf, useActSender, useCuePresses, useCueSender, useScrubSender } from './send.ts';
 import { Subject } from '../kit/subject.ts';
-import { clockText, CUE_H, fit, LANE, layout, PLATE_PAD, reachOf, rowOf, type Layout, type RowDef, type SitePart } from './timeline.ts';
+import { clockText, scrollToStart, CUE_H, fit, LANE, layout, PLATE_PAD, reachOf, rowOf, type Layout, type RowDef, type SitePart } from './timeline.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './Timeline.module.css';
 
@@ -530,10 +530,9 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
     const headH = head.current?.offsetHeight ?? 0;
     const left = sc.scrollLeft;
     const top = sc.scrollTop;
-    const x0 = chosenBox.x;
-    const x1 = chosenBox.x + Math.min(chosenBox.w, sc.clientWidth - NAMES_W - 32);
-    if (x0 < left + 16) sc.scrollLeft = Math.max(0, x0 - 16);
-    else if (NAMES_W + x1 > left + sc.clientWidth - 16) sc.scrollLeft = NAMES_W + x1 - sc.clientWidth + 16;
+    // Its start in view, what comes before it kept in sight; a cue longer than the view runs off the right (TB21).
+    const to = scrollToStart(chosenBox.x, left, sc.clientWidth - NAMES_W);
+    if (to !== null) sc.scrollLeft = to;
     const y0 = headH + chosenBox.y;
     const y1 = y0 + chosenBox.h;
     if (y0 < top + headH + 8) sc.scrollTop = Math.max(0, y0 - headH - 8);

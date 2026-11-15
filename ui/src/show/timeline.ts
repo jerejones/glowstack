@@ -390,3 +390,14 @@ export function cueNameFor(look: string, taken: readonly string[]): string {
   if (!have.has(base)) return base;
   for (let n = 2; ; n++) if (!have.has(`${base} ${n}`)) return `${base} ${n}`;
 }
+
+/**
+ * scrollToStart is where the rows are scrolled sideways to bring a cue just added or moved into view (FX4b, TB21), or
+ * null to leave them: its start in view leaves them (a cue longer than the view runs off its right edge, as a longer
+ * show does); else its start comes to a quarter of the way in, so what comes before it stays in sight. x0 is the cue's
+ * start and left the scroll, in the rows' px; view is the rows' visible width; margin the edge kept clear.
+ */
+export function scrollToStart(x0: number, left: number, view: number, margin = 16): number | null {
+  if (x0 >= left + margin && x0 <= left + view - margin) return null;
+  return Math.max(0, Math.round(x0 - view / 4));
+}

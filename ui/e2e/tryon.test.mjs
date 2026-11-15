@@ -6161,6 +6161,52 @@ describe('the try-on', { concurrency: 16 }, () => {
         await saysNow(/ added at \d+:\d\d(\.\d)?, on .+\.$/, 'said: added from Looks');
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
       }
+      // FX4b, TB21: adding a cue never takes the start of the work off the screen. A new show with one short cue; the
+      // playhead at 0:08; a show several times longer than the view added there: the first cue and the playhead stay in
+      // the rows' visible box, the scale is the one before (the first cue as wide), and the fit control is there;
+      // pressed, the note says the whole show is in view.
+      {
+        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await within(page, 'a new show', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
+        for (const k of ((await view(':new'))?.cues ?? []).map((c) => c.key)) {
+          const v0 = await versions();
+          await page.locator(`[data-show-part=cue][data-cue="${k}"]`).focus();
+          await page.keyboard.press('Delete');
+          await within(page, 'an earlier cue taken out', changedFrom(v0));
+        }
+        if (!(await page.locator('[data-panel=looks]').count())) await page.getByRole('button', { name: 'Looks', exact: true }).click();
+        await within(page, 'Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+        let v = await versions();
+        await page.locator('[data-panel=looks] [data-look]').first().locator('button, [role=button]').first().press('Enter');
+        await within(page, 'the short cue', changedFrom(v));
+        const firstKey = (await view(':new')).cues[0].key;
+        const boxOf = () => page.evaluate((k) => {
+          const sc = document.querySelector('[data-scroller]').getBoundingClientRect();
+          const names = document.querySelector('[data-row-name]')?.getBoundingClientRect().right ?? sc.left;
+          const c = document.querySelector(`[data-cue-box="${k}"]`)?.getBoundingClientRect();
+          const p = document.querySelector('[data-playhead]')?.getBoundingClientRect();
+          const inside = (r) => !!r && r.left >= names - 0.5 && r.left <= sc.right + 0.5;
+          return { w: c ? Math.round(c.width) : null, cue: inside(c), playhead: inside(p) };
+        }, firstKey);
+        const before = await boxOf();
+        await page.evaluate(() => window.glowstack.send('rehearse', { show: ':new', at: 8 }));
+        await within(page, 'the playhead at 0:08', page.waitForFunction(() => Math.abs((window.glowstack.mine()?.rehearsal?.clock?.at ?? 0) - 8) < 0.5, null, { timeout: 0 }));
+        const chips = page.locator('[data-panel=looks] [role=group]').last().getByRole('button');
+        await chips.filter({ hasText: /^Shows/ }).first().click();
+        await within(page, 'the shows in Looks', page.locator('[data-panel=looks] [data-look="almanac"]').waitFor({ timeout: 0 }));
+        v = await versions();
+        await page.locator('[data-panel=looks] [data-look="almanac"]').locator('button, [role=button]').first().press('Enter');
+        await within(page, 'the long show added', changedFrom(v));
+        await within(page, 'drawn', page.waitForFunction((n) => document.querySelectorAll('[data-cue-box]').length === n, 2, { timeout: 0 }));
+        const after = await boxOf();
+        assert.ok(after.cue, `the first cue in view: ${JSON.stringify(after)}`);
+        assert.ok(after.playhead, `the playhead in view: ${JSON.stringify(after)}`);
+        assert.equal(after.w, before.w, 'the scale as before');
+        await within(page, 'the fit control', page.locator('[data-fit-show] button').waitFor({ timeout: 0 }));
+        await page.locator('[data-fit-show] button').click();
+        await within(page, 'the note: the whole show in view', page.locator('[data-zoom-why]', { hasText: 'The whole show is in view' }).waitFor({ timeout: 0 }));
+        assert.equal(await page.locator('[data-fit-show]').count(), 0, 'and no fit control once it is');
+      }
     } finally {
       await ctx.close();
     }

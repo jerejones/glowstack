@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clockText, EVERYTHING, fit, fitPps, GAP, HIT_W, layout, MIN_CHARS, MIN_W, overlaps, ROW_MIN, rowOf, rowsOf, spanOf, stepOf, timeAt, zooms, zoomStep, type SitePart, type TimelineAct, type TimelineCue } from './timeline.ts';
+import { clockText, EVERYTHING, fit, fitPps, GAP, HIT_W, layout, MIN_CHARS, MIN_W, overlaps, ROW_MIN, rowOf, rowsOf, spanOf, stepOf, timeAt, zooms, zoomStep, type SitePart, type TimelineAct, type TimelineCue, scrollToStart } from './timeline.ts';
 
 // A fictional site: two zones (shed, porch), a place in the shed (loft),
 // one across both (gate), and Everything.
@@ -221,4 +221,14 @@ test('a show is drawn at least as wide as the scale it opened with, its length o
   const first = layout({ rows, site, length: 10, pps: 10, measure, cues: [cue('a', 0, 10)], acts: [], minSpan: 60 });
   assert.deepEqual([first.span, first.width], [60, 600], 'a first cue of ten seconds: the scale, so the room after it takes a drop');
   assert.equal(layout({ rows, site, length: 90, pps: 10, measure, cues: [], acts: [], minSpan: 60 }).span, 90, 'longer than the scale: its length');
+});
+
+test('a cue added or moved comes into view by its start, what is before it kept in sight (FX4b, TB21)', () => {
+  for (const [name, x0, left, view, want] of [
+    ['its start in view: nothing moves, though it runs off the right', 300, 0, 800, null],
+    ['its start past the right: brought to a quarter in', 1200, 0, 800, 1000],
+    ['its start before the left: brought to a quarter in', 100, 600, 800, 0],
+    ['at the very start: the rows at their start', 0, 400, 800, 0],
+    ['at the right edge, inside the margin: brought in', 795, 0, 800, 595],
+  ] as const) assert.equal(scrollToStart(x0, left, view), want, name);
 });
