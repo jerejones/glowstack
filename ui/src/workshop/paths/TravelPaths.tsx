@@ -113,7 +113,7 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
     if (was.after === null && list.split('\n').some((row) => row.split(' ')[0] === was.id)) return;
     // An Undo of the delete brings the path back under its address: the page is the path's again.
     if (deleted.settle(list) === 'back' && query.path === (was.to ?? undefined)) navigate(`workshop/travel?path=${encodeURIComponent(was.id)}`);
-  }, [list, noted]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [list, noted]); // the list and the noted delete are what it reads; site and the address are read as they stand
   if (!site) return <Shape kind="workshop" />;
   const paths = listed(site);
   const chosen = chosenOf(paths, query.path);
