@@ -89,6 +89,11 @@ const ZONE_GAP = 7;
 const NOTE_ROOM = 48;
 const NOTE_HALF = 210;
 /** pressedIn: a live press claimed inside el (the chosen row's controls), which may give it no focus (the strip claims its press): the stack holds the row still while it lasts (FX2b review 1, M2). */
+// A window hidden from assistive technology is out of the Tab order too (WP21): a window that scrolls and holds nothing
+// focusable is a Tab stop of its own in Chrome, and there it would be a stop with no name inside hidden content. The
+// pills and the names' arrows move the columns from the keyboard.
+const HIDDEN_WIN = { 'aria-hidden': 'true', tabIndex: -1 } as const;
+
 const pressedIn = (el: Element | null | undefined): boolean => !!el && pressesWithin(el);
 /** A row's own controls held: the keyboard on its handles or its menu, or a press within its line, not on its button. */
 const heldIn = (line: Element): boolean => {
@@ -1385,7 +1390,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                         </div>
                       </div>
                       <div className={styles.pill} />
-                      <div className={styles.win} data-win {...(w ? {} : { 'aria-hidden': 'true' as const })}>
+                      <div className={styles.win} data-win {...(w ? {} : HIDDEN_WIN)}>
                         <div className={styles.cols}>
                           {r.cells.map((cell, ci) => {
                             const added = preview !== null && w !== null && preview[ci] && !w.on[ci];
@@ -1439,7 +1444,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
             <div className={cx(styles.line, styles.filler)} aria-hidden="true">
               <div className={styles.names} />
               <div className={styles.pill} />
-              <div className={styles.win} data-win>
+              <div className={styles.win} data-win tabIndex={-1}>
                 <div className={styles.cols}>
                   {placeCols.map((ci) => (
                     <div key={ci} className={cx(styles.slot, styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} data-band={ci} />
@@ -1455,7 +1460,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
             <span className={styles.resWords}>{trying ? WORDS.afterPutOn : WORDS.houseShows}</span>
           </div>
           <div className={styles.pill} />
-          <div className={styles.win} data-win aria-hidden="true">
+          <div className={styles.win} data-win {...HIDDEN_WIN}>
             <div className={styles.cols}>
               {result.map((cell, ci) => {
                 const out = outOf(ci, cell.row);

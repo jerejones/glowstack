@@ -2925,6 +2925,26 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => !l.gone));
       };
 
+      // WP21: Tab through the stack from a row stops only on what has a name and is not hidden from assistive technology
+      // (a window onto the columns that scrolls and holds nothing focusable was a stop of its own, nameless, inside
+      // aria-hidden).
+      await row('busy-12').focus();
+      const stops = [];
+      for (let i = 0; i < 60; i++) {
+        await page.keyboard.press('Tab');
+        const stop = await page.evaluate(() => {
+          const e = document.activeElement;
+          if (!e?.closest('[data-stack]')) return null;
+          const named = !!(e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.textContent?.trim());
+          return { what: `${e.tagName} ${e.className}`, hidden: !!e.closest('[aria-hidden="true"]'), named };
+        });
+        if (!stop) break;
+        stops.push(stop);
+      }
+      assert.ok(stops.length > 0, 'Tab from a row stays in the stack for a while');
+      assert.deepEqual(stops.filter((s) => s.hidden || !s.named), [], 'no Tab stop in the stack is hidden or nameless');
+      await page.evaluate(() => document.activeElement?.blur());
+
       // E7. Delete takes a look off only from its own chosen row: not from the command bar, not from another row.
       await choose('busy-12');
       await page.keyboard.press('Control+k');
