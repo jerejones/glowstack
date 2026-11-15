@@ -1719,7 +1719,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         }
         // The Workshop's one page header at a desk (FX3a, WS52), at each of Calibrate's desk addresses, read on the page
         // loaded: the name with no eyebrow over it, then its one line under it, as Health's.
-        for (const sub of ['', '/menu', '/problem', '/strips']) {
+        for (const [sub, name] of [['', 'Calibrate'], ['/menu', 'Calibrate'], ['/problem', 'Calibrate'], ['/strips', 'Progress by strip']]) {
           await goto(desk.page, `${gs.url}/v2/workshop/calibrate${sub}`);
           const head = desk.page.locator('main [data-page-header]');
           await within(desk.page, `the page header at /calibrate${sub}`, head.waitFor());
@@ -1728,7 +1728,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
             const says = h.querySelector('p:last-child');
             return { name: name?.textContent, says: says?.textContent, under: !!name && !!says && says.getBoundingClientRect().top >= name.getBoundingClientRect().bottom, before: h.previousElementSibling?.textContent ?? null };
           });
-          assert.deepEqual(read, { name: 'Calibrate', says: 'Move the mark onto the real corner while someone watches the house.', under: true, before: null }, `the page header at /calibrate${sub}`);
+          assert.deepEqual(read, { name, says: 'Move the mark onto the real corner while someone watches the house.', under: true, before: null }, `the page header at /calibrate${sub}`);
           assert.equal(await desk.page.locator('main').getByText('Workshop', { exact: true }).count(), 0, `no eyebrow at /calibrate${sub}`);
         }
         await within(desk.page, 'no corner to answer for', desk.page.locator('[data-no-corner]').waitFor());
