@@ -3895,7 +3895,27 @@ describe('the try-on', { concurrency: 16 }, () => {
       const marks = await ctl.evaluate((e) => ({ tick: e.innerText.includes('Fine'), mark: e.querySelector('[data-mark="not-checked"]')?.textContent ?? null }));
       await notChecked.stop();
       assert.deepEqual(marks, { tick: false, mark: 'Not checked yet' }, 'a step not checked has its own mark, never a tick');
+      // A look taken off while its light path is being asked for (WP21; a landing run under load met it by chance):
+      // the question reaches the server after the look has gone, and its answer is a 404. The screen says the look is
+      // no longer on, which is so; that 404 is the one allowed below. The order is forced: the page's why is held
+      // until the look is off. One page load.
+      let letWhyGo;
+      const whyHeld = new Promise((ok) => (letWhyGo = ok));
+      let whyAsked;
+      const whyArrived = new Promise((ok) => (whyAsked = ok));
+      const lateWhy = await routed(page, '**/api/ui/v1/why?*', async (r) => {
+        whyAsked();
+        await whyHeld;
+        await r.fallback();
+      });
+      await goto(page, `${gs.url}/v2/why/look/${crawl}`);
+      await within(page, 'the light path asked for, held', whyArrived);
       await api('DELETE', `/api/v1/layers/${crawl}`);
+      letWhyGo();
+      await page.locator('main h1', { hasText: 'That look is no longer on' }).waitFor();
+      await lateWhy.stop();
+      const goneWhy = `http 404: ${gs.url}/api/ui/v1/why?look=${crawl}`;
+      assert.ok(seen.errors.includes(goneWhy), `the light path of a look taken off is answered 404: ${seen.errors}`);
 
       // Eyes up: computed values, a drag, a refusal said, and Undo's question.
       const { id: eyes } = await api('POST', '/api/v1/layers', { effect: 'chase', target: 'porch', params: { speed: '0.6 m/s', brightness: 0.5 } });
@@ -4267,7 +4287,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       await answered(() => page.getByRole('menuitem', { name: /^Try it on this screen first/ }).click(), 'tryon.start');
       await page.waitForURL(/\/v2\/try$/);
       assert.equal(await page.evaluate(() => window.glowstack.mine()?.tryon?.looks?.[0]?.edit), solid, 'the try-on edits the look on the house');
-      // the answers staged above, each reported once as an error and once as a response
+      // the answers staged above, each reported once as an error and once as a response; and the 404s of the light
+      // path asked for as its look was taken off (each question held then), each with the browser's own line for it
+      for (let i; (i = seen.errors.indexOf(goneWhy)) >= 0;) {
+        seen.errors.splice(i, 1);
+        const c = seen.errors.indexOf('console: Failed to load resource: the server responded with a status of 404 (Not Found)');
+        if (c >= 0) seen.errors.splice(c, 1);
+      }
       assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/(look\.change|undo)|http 503: .*\/api\/ui\/v1\/site|console: Failed to load resource: the server responded with a status of (409 \(Conflict\)|503 \(Service Unavailable\)))$/.test(e)), []);
     } finally {
       await ctx.close();
