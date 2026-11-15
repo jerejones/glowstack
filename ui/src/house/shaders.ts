@@ -123,12 +123,16 @@ void main() {
 export const DASH_VERTEX = /* glsl */ `
 attribute float aDist;
 attribute vec3 aColor;
+uniform vec2 uShift;
 varying float vDistW;
 varying float vW;
 varying vec3 vColor;
 void main() {
   vColor = aColor;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  // A copy of the line moved by whole device pixels (uShift, in clip space per w; 0 for the line itself): the copies
+  // together give the line its least width, which a GL line, one device pixel wide, cannot have (HS4).
+  gl_Position.xy += uShift * gl_Position.w;
   vDistW = aDist * gl_Position.w;
   vW = gl_Position.w;
 }
@@ -136,6 +140,7 @@ void main() {
 
 export const DASH_FRAGMENT = /* glsl */ `
 uniform float uDash;
+uniform float uOn;
 uniform float uGray;
 uniform float uFaint;
 uniform float uAlpha;
@@ -143,7 +148,9 @@ varying float vDistW;
 varying float vW;
 varying vec3 vColor;
 void main() {
-  if (fract(vDistW / vW / uDash) > 0.55) discard;
+  // uOn: the share of the pattern a dash takes (0.55); less where the line's copies lengthen each dash (HS4), so the gap
+  // keeps its length and the dashes stay dashes.
+  if (fract(vDistW / vW / uDash) > uOn) discard;
   float lum = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
   gl_FragColor = vec4(mix(vColor, vec3(lum * 0.55), uGray), uAlpha * uFaint);
 }
@@ -204,9 +211,11 @@ export const FACE_FRAGMENT = /* glsl */ `
 uniform vec3 uTop;
 uniform vec3 uSide;
 uniform float uGray;
+uniform float uFace;
 varying float vUp;
 void main() {
-  vec3 col = mix(uSide, uTop, smoothstep(0.3, 0.8, vUp));
+  // uFace: 1 as always; under a view, lower, so the dark end of the view's scale clears the house (HS4).
+  vec3 col = mix(uSide, uTop, smoothstep(0.3, 0.8, vUp)) * uFace;
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
   gl_FragColor = vec4(mix(col, vec3(lum), uGray), 1.0);
 }
