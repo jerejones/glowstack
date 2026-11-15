@@ -20,7 +20,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Sent } from '../api/commands.ts';
-import type { HouseLook, LibraryLook, ScheduleCheckReply, ScheduleNight, ScheduleTopic, Site, TimedLook } from '../api/types.gen.ts';
+import type { HouseLook, LibraryLook, ScheduleCheckReply, ScheduleNight, ScheduleTopic, Site, SiteLocation, TimedLook } from '../api/types.gen.ts';
 import { Link } from '../app/Link.tsx';
 import { useLights } from '../app/LightsGate.tsx';
 import { Button, ButtonRow } from '../kit/Button.tsx';
@@ -38,8 +38,11 @@ import {
   timeOf, whenOf, zoneOf, type Form,
 } from './schedule.ts';
 import type { SaveAction } from './saveWords.ts';
-import { answerSave, newDraft, savedId, useSaveAnswer, type Done } from './answerSave.ts';
-import { useCommitted } from '../kit/committed.ts';
+import { answerSave, newDraft, useSaveAnswer, type Done } from './answerSave.ts';
+import { begin, keepMine, list, remake, see, send as sendDraft, typed, useTheirs, type Draft } from './draft.ts';
+import { answerDraft, DraftBook, stateNow, useDrafts, type Apply } from './draftSave.ts';
+import { saveWords } from './saveWords.ts';
+import { THEIRS_UNSURE } from './PlaceTree.tsx';
 import styles from './DeskSchedule.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -110,9 +113,7 @@ const clockReason = (what: string) => `Write the ${what} as a time, like 6:30 pm
  * words are the form's problem (onBad), never the last time that read. Leaving the field (review 1, S1), a time
  * typed some other way takes the page's form, and a polite status says what it was read as.
  */
-function ClockField({ label, what, value, onSet, onBad, disabled }: { label: string; /** What it is, in Save's reason ("start time"). */ what: string; value: string; onSet: (at: string) => void; onBad: (bad: boolean) => void; disabled: string | null }) {
-  // What is being typed, while it is not the time shown; dropped when the time changes elsewhere.
-  const [typed, setTyped] = useState<{ text: string; at: string } | null>(null);
+function ClockField({ label, what, value, typed, onTyped, onBad, disabled }: { label: string; /** What it is, in Save's reason ("start time"). */ what: string; value: string; /** What is being typed, while it is not the time shown: part of the draft (draft.ts, rule 1), kept by its form. */ typed: ClockText | null; /** Every change of what the field shows, with the time it now reads as when that is new. */ onTyped: (typed: ClockText | null, at?: string) => void; onBad: (bad: boolean) => void; disabled: string | null }) {
   // What leaving the field read the words as, said once (a live region), until typing starts again.
   const [said, setSaid] = useState<string | null>(null);
   const mine = typed && (readClock(typed.text) ?? typed.at) === value ? typed : null;
@@ -126,8 +127,7 @@ function ClockField({ label, what, value, onSet, onBad, disabled }: { label: str
   const change = (text: string) => {
     setSaid(null);
     const at = readClock(text);
-    setTyped({ text, at: at ?? value });
-    if (at && at !== value) onSet(at);
+    onTyped({ text, at: at ?? value }, at && at !== value ? at : undefined);
   };
   // While typing, what the words are read as, tied to the field (review 2, R2-S1); with no am or pm, the rule said.
   const reading = mine && read && mine.text.trim() !== clockWords(read) ? (/[ap]\.?m\.?|noon|midnight/i.test(mine.text) ? clockWords(read) : `${clockWords(read)}: with no am or pm, the 24-hour clock`) : null;
@@ -142,7 +142,7 @@ function ClockField({ label, what, value, onSet, onBad, disabled }: { label: str
   const leave = () => {
     if (!mine || !read) return;
     if (mine.text.trim() !== clockWords(read)) setSaid(`Read “${mine.text.trim()}” as ${clockWords(read)}.`);
-    setTyped(null);
+    onTyped(null);
   };
   // Enter reads the field as leaving it does, before anything is sent; with nothing to read, it saves as ever.
   const enter = () => {
@@ -198,116 +198,116 @@ function useCheck(timed: string | null, form: Form, basis: unknown): ScheduleChe
 }
 
 /** The timed look open in the panel (its subject), or a new one (':new'). */
-/** What has been typed into a timed look's form, and the timed look as it was when the typing began (the version Save names). */
-export interface Typed {
-  form: Form;
-  base: TimedLook | null;
-  /** The draft's token (answerSave.ts): kept across its edits, new for each draft begun. */
-  id: string;
-  /**
-   * Typed on after a save of this draft, which then completed (FX5c review 2, B4): it is the person's typing on the
-   * saved timed look, whose version it takes as its base once the page has it (the rev it had before that save; ''
-   * for a new one).
-   */
-  rebase?: string;
+/** What is typed into a time field while it is not the time shown: its words, and the time they last read as. */
+export interface ClockText {
+  text: string;
+  at: string;
 }
 
-type SetTyped = (next: Typed | null | ((cur: Typed | null) => Typed | null)) => void;
+/**
+ * A timed look's draft (draft.ts): everything its form shows, the half-typed words of its time fields with it (rule
+ * 1), on the look's revision as the list showed it (its base: a revision, TimedLook.rev).
+ */
+export interface TimedValue {
+  form: Form;
+  clock: { start: ClockText | null; end: ClockText | null };
+}
+export type TimedDraft = Draft<TimedValue, string>;
 
 type EditorProps = Omit<PanelProps, 'panel'> & {
   t: TimedLook | null;
-  /** Puts a draft on a timed look by id: what was typed on after a new one's save goes on the look it made. */
-  carry: (id: string, typed: Typed | null) => void;
-  /** The typing, kept by the panel by timed look, outside this form's life (review 2, R2-M1). */
-  typed: Typed | null;
-  setTyped: SetTyped;
-  /** The timed look this typing was for, removed on another screen since: the form keeps it, as a new one. */
-  gone?: TimedLook | undefined;
+  /** Its draft, if one is begun, kept by the panel's book under bookKey (':new', or the look's id). */
+  draft: TimedDraft | null;
+  book: DraftBook<TimedValue, string>;
+  bookKey: string;
 };
 
-function TimedEditor({ t, topic, site, library, night, now, house, setPanel, showDay, onSaved, visit, carry, typed, setTyped, gone }: EditorProps) {
+function TimedEditor({ t, topic, site, library, night, now, house, setPanel, showDay, onSaved, visit, draft, book, bookKey }: EditorProps) {
   const { id } = useSubjectOf(['timed'], 'TimedEditor');
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
   const z = zoneOf(topic.time_zone);
   const everything = site.places?.find((p) => p.everything)?.id ?? 'everything';
   const [fresh] = useState<Form>(() => newForm(everything, !!topic.location));
-  const state = formAgainst(t, typed && typed.base ? { form: typed.form, base: typed.base } : null);
-  // Nothing typed that differs from what it was read from: it shows the timed look as it is now.
-  const form = typed && (state !== 'shown' || !t) ? typed.form : t ? formOf(t) : fresh;
-  // What its saves are and say, kept by the look (answerSave.ts): a panel drawn again reads it again.
-  const answer = useSaveAnswer(`timed:${id}`, [typed?.id, visit]);
-  // The draft as it is now, for a completion that comes later: it finishes the revision it sent, never one typed
-  // after it (FX5c review 2, B4).
-  const typedNow = useCommitted(typed);
-  // Typed on after a completed save: once the page has the saved version, it is this draft's base.
-  useEffect(() => {
-    if (t && typed?.rebase !== undefined && t.rev !== typed.rebase) setTyped({ form: typed.form, base: t, id: typed.id });
-  }, [t, typed, setTyped]);
-  const busy = answer.busy as 'save' | 'switch' | 'remove' | null;
+  // What it shows: its draft, or the timed look as the list has it, or a new one's first form.
+  const v = draft ? see(draft) : null;
+  const form = draft ? draft.value.form : t ? formOf(t) : fresh;
+  const clock = draft?.value.clock ?? { start: null, end: null };
+  const gone = v?.says === 'gone';
+  // The answer of its presses with no draft (the switch, Remove), kept by the look (answerSave.ts).
+  const answer = useSaveAnswer(`timed:${id}`, [visit]);
+  const busy = v?.busy ? 'save' : (answer.busy as 'switch' | 'remove' | null);
   // Whether each time field shows words that are not a time (ClockField's onBad).
   const [badClock, setBadClock] = useState({ start: false, end: false });
   const badStart = useCallback((b: boolean) => setBadClock((c) => (c.start === b ? c : { ...c, start: b })), []);
   const badEnd = useCallback((b: boolean) => setBadClock((c) => (c.end === b ? c : { ...c, end: b })), []);
-  const error = answer.words;
+  const action: SaveAction = draft ? (draft.makes ? 'timed.add' : 'timed.change') : t ? 'timed.change' : 'timed.add';
+  const error = draft?.checking ? saveWords(action, { kind: 'checking' }) : draft?.outcome ? saveWords(action, draft.outcome) : answer.words;
   // The house's date, as its clock reads now: the check looks a year ahead from it.
   const today = wall(now, z);
   const todayDate = `${today.year}-${String(today.month).padStart(2, '0')}-${String(today.day).padStart(2, '0')}`;
   const check = useCheck(t ? id : null, form, [topic.location ?? null, topic.time_zone, todayDate]);
-  const dirty = !t || state !== 'shown';
-  // While this draft's own save is in flight, the version it brings is not another screen's (FX5c review 2, B4).
-  const moved = state === 'moved' && busy !== 'save';
-  // A change goes on what is typed; with nothing typed that differs (or nothing typed), it starts from what is shown
-  // now, on that version.
-  // A draft keeps its token from its first edit until it is cleared (saved, discarded): every edit is the same draft.
-  const set = (p: Partial<Form>) => setTyped((cur) => (cur && state !== 'shown' ? { ...cur, form: { ...cur.form, ...p } } : { form: { ...form, ...p }, base: t, id: cur?.id ?? newDraft() }));
+  const dirty = !t || !!draft;
+  // Every change of what the form shows is a change of its draft (draft.ts, rule 1): the first begins it, on the
+  // look as the list shows it.
+  const change = (p: Partial<Form>, words?: Partial<TimedValue['clock']>) => {
+    const d = book.get(bookKey);
+    const next = (cur: TimedValue): TimedValue => ({ form: { ...cur.form, ...p }, clock: { ...cur.clock, ...words } });
+    if (!d) book.put(bookKey, begin(newDraft(), next({ form, clock }), t?.id ?? null, t?.rev ?? null));
+    else book.apply(bookKey, d.token)((x) => typed(x, next(x.value)));
+  };
+  const set = (p: Partial<Form>) => change(p);
   const own = useSetting<number>(Math.round((form.brightness ?? 1) * 100), {
     things: [], // the form before it is saved: this screen's own
     send: (v, phase) => {
       if (typeof phase === 'boolean') set({ brightness: v / 100 });
     },
   });
-  // What the press was doing, for the words if it is not done (FX5c, WR7), and what is known of it (review 1, M4):
-  // checking keeps it busy.
-  const answered = (what: 'save' | 'switch' | 'remove', action: SaveAction, sent: Sent, token: string, done?: (k: Done) => void) => answerSave(`timed:${id}`, action, sent, token, done, what);
+  // What a press with no draft was doing, for the words if it is not done (FX5c, WR7).
+  const answered = (what: 'switch' | 'remove', said: SaveAction, sent: Sent, done?: (k: Done) => void) => answerSave(`timed:${id}`, said, sent, visit, done, what);
   // A time field showing words that are not a time holds Save back, with its reason (review 1, M6).
   const clockProblem = form.startKind === 'at' && badClock.start ? clockReason('start time') : form.endKind === 'at' && badClock.end ? clockReason('end time') : null;
-  const problem = moved ? 'It changed on another screen: choose which to keep' : (formProblem(form) ?? clockProblem ?? check?.problems?.[0] ?? null);
-  const save = () => {
+  const problem = v?.says === 'theirs' ? (draft?.base === null ? 'Choose which to keep first' : 'It changed on another screen: choose which to keep') : (formProblem(form) ?? clockProblem ?? check?.problems?.[0] ?? null);
+  // The one place it sends (draft.ts, rule 4): Save, Keep it as a new timed look, Enter in any field (a time field's
+  // own Enter submits its form), the form's implicit submit. The unit says whether it may.
+  const save = (again = false) => {
     if (problem) return;
-    // The version the fields were read from, never a later one (decision 19).
-    const rev = typed?.base?.rev ?? t?.rev ?? '';
-    // The draft this save sends: its revision now. A form with nothing typed is a draft from here on.
-    const sent: Typed = typed ?? { form, base: t, id: newDraft() };
-    if (!typed) setTyped(sent);
-    answered('save', t ? 'timed.change' : 'timed.add', act('schedule.save', saveOf(form, t ? { id, rev } : null)), sent.id, (k) => {
-      // It completes the revision it sent (FX5c review 2, B4): that goes. What was typed on since stays, as typing on
-      // the saved timed look (a new one's moves to the look it made: never a second add), with Save and Discard.
-      const cur = typedNow();
-      const later = cur && cur !== sent && cur.id === sent.id ? { form: cur.form, base: null, id: cur.id, rebase: t ? t.rev : '' } : null;
-      const saved = t ? id : savedId(k, 'timed');
-      if (t) {
-        if (cur === sent) setTyped(null);
-        else if (later) setTyped(later);
-      } else {
-        if (cur?.id === sent.id) setTyped(null);
-        if (saved) carry(saved, later);
+    let d = book.get(bookKey) ?? begin(newDraft(), { form, clock }, t?.id ?? null, t?.rev ?? null);
+    if (again) d = remake(d);
+    const s = sendDraft(d);
+    if (!s.send) return;
+    book.put(bookKey, s.draft);
+    const token = s.draft.token;
+    // Its events reach it by its token, wherever it is kept: a new look's moves to the id it made, and the panel with it.
+    const apply: Apply<TimedValue, string> = (fn) => {
+      const key = book.keyOf(token);
+      if (key === null) return null;
+      const next = book.apply(key, token)(fn);
+      // A look it made (a new one, or one kept as new after it was removed elsewhere): the draft and the panel go to it.
+      if (next && !next.over && next.thing && key !== next.thing) {
+        book.move(key, next.thing);
+        setPanel({ kind: 'timed', id: next.thing });
       }
-      if (!t && saved) setPanel({ kind: 'timed', id: saved });
-      if (saved && !later) onSaved(saved);
+      return next;
+    };
+    answerDraft(act('schedule.save', saveOf(s.draft.value.form, id === ':new' ? null : { id, rev: s.draft.base ?? '' })), {
+      apply, kind: 'timed', wrote: (r) => r.wrote?.rev || null, at: (r) => r.v, atNow: stateNow,
+      ended: (thing) => {
+        if (thing !== bookKey) setPanel({ kind: 'timed', id: thing });
+        onSaved(thing);
+      },
     });
   };
   // Discard (FX3c, WS43): what is typed goes; a new timed look, or one removed elsewhere, closes, and nothing changes.
   const discard = () => {
-    setTyped(null);
-    answer.clear();
+    book.put(bookKey, null);
     if (!t || gone) setPanel(null);
   };
   // Escape does what Discard does, while Discard is offered.
   const escape = (e: KeyboardEvent<HTMLFormElement>) => {
     // A list that is open takes its own Escape (the browser closes it, and the page does not hear it); from a closed
     // one, as from any field, it discards (review 1, S3).
-    if (e.key !== 'Escape' || e.defaultPrevented || !(!t || state !== 'shown')) return;
+    if (e.key !== 'Escape' || e.defaultPrevented || !dirty) return;
     e.preventDefault();
     discard();
   };
@@ -325,8 +325,13 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
       <h2 className={cx(text.cap, styles.panelHead)}>{t ? 'Timed look' : 'A new timed look'}</h2>
       {gone && (
         <div className={cx(text.m, styles.conflict)} role="status" data-timed-gone>
-          <p>“{gone.text}” was removed on another screen while you were changing it. What you typed is still here: keep it as a new timed look, or discard it.</p>
+          <p>It was removed on another screen while you were changing it. What you typed is still here: keep it as a new timed look, or discard it.</p>
         </div>
+      )}
+      {v?.says === 'waiting' && (
+        <p className={cx(text.m, styles.note)} role="status" data-timed-waiting>
+          Saved. The list shows it once Glowstack has it; what you typed since is still here.
+        </p>
       )}
       <div className={cx(text.m, styles.sentence)}>
         <span>Put</span>
@@ -353,21 +358,21 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
             <option key={o} value={`sunset:${o}`}>{offsetWords(o, false)}</option>
           ))}
         </Pick>
-        {!sunset && <ClockField label="Start time" what="start time" value={form.startAt} onSet={(startAt) => set({ startAt })} onBad={badStart} disabled={off} />}
+        {!sunset && <ClockField label="Start time" what="start time" value={form.startAt} typed={clock.start} onTyped={(w, at) => change(at ? { startAt: at } : {}, { start: w })} onBad={badStart} disabled={off} />}
         <Pick label="Ends" value={form.endKind === 'at' ? 'at' : `for:${form.length}`} onChange={(v) => (v === 'at' ? set({ endKind: 'at' }) : set({ endKind: 'for', length: Number(v.slice(4)) }))} disabled={!!off}>
           <option value="at">until a time of day</option>
           {[...new Set([...LENGTHS, form.length])].sort((a, b) => a - b).map((m) => (
             <option key={m} value={`for:${m}`}>for {lengthWords(m)}</option>
           ))}
         </Pick>
-        {form.endKind === 'at' && <ClockField label="Until" what="end time" value={form.endAt} onSet={(endAt) => set({ endAt })} onBad={badEnd} disabled={off} />}
+        {form.endKind === 'at' && <ClockField label="Until" what="end time" value={form.endAt} typed={clock.end} onTyped={(w, at) => change(at ? { endAt: at } : {}, { end: w })} onBad={badEnd} disabled={off} />}
       </div>
-      {moved && t && (
+      {v?.says === 'theirs' && draft && (
         <div className={cx(text.m, styles.conflict)} role="status" data-timed-conflict>
-          <p>Changed on another screen while you were changing it: now “{t.text}”, {daysOf(t.days).toLowerCase()}.</p>
+          <p>{draft.base === null || !t ? THEIRS_UNSURE : `Changed on another screen while you were changing it: now “${t.text}”, ${daysOf(t.days).toLowerCase()}.`}</p>
           <ButtonRow>
-            <Button tone="quiet" size="sm" onPress={() => setTyped(null)}>Use theirs</Button>
-            <Button tone="quiet" size="sm" onPress={() => setTyped(typed ? { form: typed.form, base: t, id: typed.id } : null)}>Keep mine</Button>
+            <Button tone="quiet" size="sm" onPress={() => book.apply(bookKey, draft.token)((x) => (t ? useTheirs(x, { form: formOf(t), clock: { start: null, end: null } }) : x))}>Use theirs</Button>
+            <Button tone="quiet" size="sm" onPress={() => book.apply(bookKey, draft.token)(keepMine)}>Keep mine</Button>
           </ButtonRow>
         </div>
       )}
@@ -406,7 +411,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
       </div>
       {t && (
         <div className={styles.switchField}>
-          <Switch label="Switched on" on={t.on} busy={busy === 'switch'} disabled={off} onChange={(on) => answered('switch', on ? 'timed.on' : 'timed.off', act('schedule.switch', { timed: id, on, expect: t.rev }), visit)} />
+          <Switch label="Switched on" on={t.on} busy={busy === 'switch'} disabled={off} onChange={(on) => answered('switch', on ? 'timed.on' : 'timed.off', act('schedule.switch', { timed: id, on, expect: t.rev }))} />
           <p className={cx(text.m, styles.note)}>{SCHEDULE.switchSays}</p>
         </div>
       )}
@@ -453,7 +458,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
           <>
             {/* A new timed look whose save is not known offers only to close: the list shows it if it was added, and Save
                 again could add it twice (FX5c review 2, B3). */}
-            {answer.closeOnly && !t ? (
+            {v?.closeOnly ? (
               <>
                 <p className={cx(text.m, styles.error)} role="alert">
                   {error}
@@ -466,9 +471,15 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
               </>
             ) : (
               <ButtonRow>
-                <Button tone="gray" size="sm" submit busy={busy === 'save'} disabled={problem ?? off} error={error}>
-                  {gone ? 'Keep it as a new timed look' : 'Save'}
-                </Button>
+                {gone ? (
+                  <Button tone="gray" size="sm" busy={busy === 'save'} disabled={problem ?? off} error={error} onPress={() => save(true)}>
+                    Keep it as a new timed look
+                  </Button>
+                ) : (
+                  <Button tone="gray" size="sm" submit busy={busy === 'save'} disabled={problem ?? off} error={error}>
+                    Save
+                  </Button>
+                )}
                 <Button tone="quiet" size="sm" onPress={discard}>
                   Discard
                 </Button>
@@ -481,7 +492,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
           </>
         )}
         {t && (
-          <Button tone="quiet" size="sm" busy={busy === 'remove'} disabled={off} onPress={() => answered('remove', 'timed.remove', act('schedule.remove', { timed: id, expect: t.rev }), visit, () => setPanel(null))}>
+          <Button tone="quiet" size="sm" busy={busy === 'remove'} disabled={off} onPress={() => answered('remove', 'timed.remove', act('schedule.remove', { timed: id, expect: t.rev }), () => setPanel(null))}>
             Remove
           </Button>
         )}
@@ -515,59 +526,75 @@ function LocateField({ name, children }: { name: string; children: ReactNode }) 
   );
 }
 
+/** Where the house is, as a draft's version of it (draft.ts): one string per location, the same for the same place. */
+const locationKey = (l: SiteLocation | null | undefined): string => JSON.stringify(l ? { latitude: l.latitude, longitude: l.longitude, time_zone: l.time_zone ?? '' } : null);
+
+/** The location form's draft (draft.ts): all it shows, the paste with it (rule 1), on the location as the list had it. */
+interface LocateValue {
+  lat: string;
+  lon: string;
+  zone: string;
+  pasted: string;
+}
+
 function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
-  // Where the house was as the form was filled from it: what Save names (decision 19; review 1, M2). The zone
-  // offered is the server's own, never this screen's (review 1, M5).
-  const [base, setBase] = useState(topic.location);
-  const fill = (l: typeof base) => ({ lat: l ? String(l.latitude) : '', lon: l ? String(l.longitude) : '', zone: l?.time_zone || topic.time_zone });
-  const [fields, setFields] = useState(() => fill(topic.location));
-  const { lat, lon, zone } = fields;
+  // The form is one draft, from when it opens to when it closes, on where the house was as it was filled from it:
+  // what Save names (decision 19; review 1, M2). The zone offered is the server's own (review 1, M5).
+  const fill = (l: SiteLocation | null | undefined, pasted = '') => ({ lat: l ? String(l.latitude) : '', lon: l ? String(l.longitude) : '', zone: l?.time_zone || topic.time_zone, pasted });
+  const [book] = useState(() => {
+    const b = new DraftBook<LocateValue, string>();
+    b.put('locate', begin(newDraft(), fill(topic.location), 'where', locationKey(topic.location)));
+    return b;
+  });
+  const d = useDrafts(book).get('locate') ?? null;
+  // The schedule drawn, told to the draft (draft.ts, rule 3).
+  useEffect(() => {
+    const cur = book.get('locate');
+    if (cur) book.apply('locate', cur.token)((x) => list(x, stateNow(), locationKey(topic.location), (a, b) => a === b));
+  }, [topic, d, book]);
+  const value = d?.value ?? fill(topic.location);
+  const { lat, lon, zone, pasted } = value;
+  const change = (next: (v: LocateValue) => LocateValue) => {
+    const cur = book.get('locate');
+    if (cur) book.apply('locate', cur.token)((x) => typed(x, next(x.value)));
+  };
   // Typing a figure retires a paste, in view: the fields are then what Save sends (review 1, M4).
-  const setLat = (v: string) => {
-    setPasted('');
-    setFields((f) => ({ ...f, lat: v }));
+  const setLat = (v: string) => change((f) => ({ ...f, lat: v, pasted: '' }));
+  const setLon = (v: string) => change((f) => ({ ...f, lon: v, pasted: '' }));
+  const setZone = (v: string) => change((f) => ({ ...f, zone: v }));
+  // A pair pasted at once: read, it fills the two fields; what is pasted stays to say what was read. Every change of
+  // it, read or not, is a change of the draft (rule 1).
+  const paste = (v: string) => {
+    const p = readPair(v);
+    change((f) => (p ? { ...f, pasted: v, lat: String(p.latitude), lon: String(p.longitude) } : { ...f, pasted: v }));
   };
-  const setLon = (v: string) => {
-    setPasted('');
-    setFields((f) => ({ ...f, lon: v }));
-  };
-  const setZone = (v: string) => setFields((f) => ({ ...f, zone: v }));
-  // A pair pasted at once: read, it fills the two fields; what is pasted stays to say what was read.
-  const [pasted, setPasted] = useState('');
   // A paste that cannot be read is the form's problem: Save never sends the pair from before it (review 1, M4).
   const pasteBad = pasted.trim() !== '' && !readPair(pasted);
-  // Taking theirs takes the whole draft: their figures, and no paste, read or not, left looking live (review 2,
-  // R2-M1): what the form shows is one location, and its validity is that location's.
-  const useTheirs = () => {
-    setBase(topic.location);
-    setFields(fill(topic.location));
-    setPasted('');
-  };
-  const paste = (v: string) => {
-    setPasted(v);
-    const p = readPair(v);
-    if (p) setFields((f) => ({ ...f, lat: String(p.latitude), lon: String(p.longitude) }));
-  };
-  const moved = JSON.stringify(base ?? null) !== JSON.stringify(topic.location ?? null);
-  // This form is one draft (its token), from when it opens to when it closes.
-  const [draft] = useState(newDraft);
-  const answer = useSaveAnswer('locate', [draft]);
-  const fieldsNow = useCommitted(fields);
-  const busy = answer.busy !== null;
-  const error = answer.words;
+  const v = d ? see(d) : null;
+  const theirs = v?.says === 'theirs';
+  // Taking theirs takes the whole draft: their figures, and no paste (review 2, R2-M1).
+  const takeTheirs = () => d && book.apply('locate', d.token)((x) => useTheirs(x, fill(topic.location)));
+  const error = d?.checking ? saveWords('locate', { kind: 'checking' }) : d?.outcome ? saveWords('locate', d.outcome) : null;
+  const busy = v?.busy ?? false;
   const la = Number(lat);
   const lo = Number(lon);
-  const problem = moved ? 'It changed on another screen: choose which to keep' : pasteBad ? PASTE_PROBLEM : lat.trim() === '' || !Number.isFinite(la) || la < -90 || la > 90 ? 'Type degrees north, from -90 to 90' : lon.trim() === '' || !Number.isFinite(lo) || lo < -180 || lo > 180 ? 'Type degrees east, from -180 to 180' : null;
+  const problem = theirs ? 'It changed on another screen: choose which to keep' : pasteBad ? PASTE_PROBLEM : lat.trim() === '' || !Number.isFinite(la) || la < -90 || la > 90 ? 'Type degrees north, from -90 to 90' : lon.trim() === '' || !Number.isFinite(lo) || lo < -180 || lo > 180 ? 'Type degrees east, from -180 to 180' : null;
+  // The one place it sends (draft.ts, rule 4): Save, Enter in a field, the form's own submit.
   const save = () => {
-    if (problem) return;
+    const cur = book.get('locate');
+    if (problem || !cur) return;
+    const s = sendDraft(cur);
+    if (!s.send) return;
+    book.put('locate', s.draft);
     const location = { latitude: la, longitude: lo, time_zone: zone.trim() };
-    const sent = fields;
+    const base = s.draft.base === null ? null : (JSON.parse(s.draft.base) as SiteLocation | null);
     // Done: the form closes, unless it was typed in since (FX5c review 2, B4): then it stays, on the location saved.
-    answerSave('locate', 'locate', act('schedule.locate', { location, expect: { location: base ?? null } }), draft, () => {
-      if (fieldsNow() === sent) setPanel(null);
-      else setBase(location);
+    answerDraft<LocateValue, string>(act('schedule.locate', { location, expect: { location: base } }), {
+      apply: (fn) => book.apply('locate', s.draft.token)(fn), kind: null, at: (r) => r.v, atNow: stateNow,
+      wrote: (r) => (r.wrote ? locationKey(r.wrote.location) : null),
+      ended: () => setPanel(null),
     });
   };
   return (
@@ -576,14 +603,19 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
       <p className={cx(text.m, styles.note)}>
         It is used to work out sunset at the house, on its clock ({zone.trim() || topic.time_zone}). It is kept in Glowstack’s data folder; nothing is sent anywhere.
       </p>
-      {moved && (
+      {theirs && d && (
         <div className={cx(text.m, styles.conflict)} role="status" data-locate-conflict>
-          <p>{topic.location ? `Set on another screen while this was open: now ${topic.location.latitude}° north, ${topic.location.longitude}° east.` : 'Forgotten on another screen while this was open.'}</p>
+          <p>{d.base === null ? THEIRS_UNSURE : topic.location ? `Set on another screen while this was open: now ${topic.location.latitude}° north, ${topic.location.longitude}° east.` : 'Forgotten on another screen while this was open.'}</p>
           <ButtonRow>
-            <Button tone="quiet" size="sm" onPress={useTheirs}>Use theirs</Button>
-            <Button tone="quiet" size="sm" onPress={() => setBase(topic.location)}>Keep mine</Button>
+            <Button tone="quiet" size="sm" onPress={takeTheirs}>Use theirs</Button>
+            <Button tone="quiet" size="sm" onPress={() => book.apply('locate', d.token)((x) => keepMine(x))}>Keep mine</Button>
           </ButtonRow>
         </div>
+      )}
+      {v?.says === 'waiting' && (
+        <p className={cx(text.m, styles.note)} role="status" data-locate-waiting>
+          Saved. The day shows sunset once Glowstack has it; what you typed since is still here.
+        </p>
       )}
       {/* One paste of both figures, as a map copies them (FX3c, WS44); read here, never looked up. */}
       <LocateField name="Both, pasted">
@@ -605,7 +637,7 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
         <Button tone="gray" size="sm" submit busy={busy} disabled={problem ?? off} error={error}>
           Save
         </Button>
-        <Button tone="quiet" size="sm" onPress={() => { answer.clear(); setPanel(null); }}>
+        <Button tone="quiet" size="sm" onPress={() => { book.put('locate', null); setPanel(null); }}>
           Cancel
         </Button>
       </ButtonRow>
@@ -616,43 +648,41 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
 export function TimedPanel(props: PanelProps) {
   const { panel, topic } = props;
   const t = panel?.kind === 'timed' ? (topic.timed ?? []).find((x) => x.id === panel.id) ?? null : null;
-  // What has been typed, by timed look (':new' for a new one), kept here so that nothing another screen does (a
-  // removal included) drops it (review 2, R2-M1).
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, Typed>>(new Map());
-  const setFor = (key: string): SetTyped => (next) =>
-    setDrafts((m) => {
-      const cur = m.get(key) ?? null;
-      const value = typeof next === 'function' ? next(cur) : next;
-      const out = new Map(m);
-      if (value) out.set(key, value);
-      else out.delete(key);
-      return out;
-    });
-  const carry = (id: string, d: Typed | null) => setFor(id)(d);
+  // Its drafts (draft.ts), by timed look (':new' for a new one), kept here so that nothing another screen does (a
+  // removal included) drops what was typed (review 2, R2-M1).
+  const [book] = useState(() => new DraftBook<TimedValue, string>());
+  const drafts = useDrafts(book);
+  // What the schedule drawn shows of each draft's look, told to the draft (draft.ts): compared only once it is past
+  // the draft's own write (rule 3), at the state version the screen holds.
+  useEffect(() => {
+    for (const [key, d] of book.all()) {
+      if (d.thing) book.apply(key, d.token)((x) => list(x, stateNow(), (topic.timed ?? []).find((l) => l.id === x.thing)?.rev ?? null, (a, b) => a === b));
+    }
+  }, [topic, drafts, book]);
   // Under 1280 px the panel follows the list: what was just chosen is brought into view.
   const box = useRef<HTMLElement>(null);
   const shown = panel ? (panel.kind === 'timed' ? panel.id : panel.kind) : '';
   useEffect(() => {
     if (shown) box.current?.scrollIntoView({ block: 'nearest' });
   }, [shown]);
-  // The timed look open here was removed on another screen: what was typed for it stays, as a new timed look.
-  const goneDraft = panel?.kind === 'timed' && !t ? drafts.get(panel.id) ?? null : null;
-  const typedFor = (d: Typed | null, base: TimedLook) => !!d && JSON.stringify(draftOf(d.form)) !== JSON.stringify(draftOf(formOf(d.base ?? base)));
+  // A look's draft without the look in the list: removed on another screen (gone), or saved and waiting for the list.
+  const lone = panel?.kind === 'timed' && !t ? drafts.get(panel.id) ?? null : null;
+  const loneSubject = lone && (lone.makes || see(lone).says === 'gone' || !lone.thing) ? ':new' : lone?.thing ?? ':new';
   return (
     <aside ref={box} className={styles.panel} aria-label="The timed look">
       {panel?.kind === 'locate' ? (
         <Locate topic={topic} setPanel={props.setPanel} />
       ) : panel?.kind === 'new' ? (
         <Subject kind="timed" id=":new">
-          <TimedEditor t={null} {...props} carry={carry} typed={drafts.get(':new') ?? null} setTyped={setFor(':new')} />
+          <TimedEditor t={null} {...props} draft={drafts.get(':new') ?? null} book={book} bookKey=":new" />
         </Subject>
       ) : t ? (
         <Subject kind="timed" id={t.id}>
-          <TimedEditor t={t} {...props} carry={carry} typed={drafts.get(t.id) ?? null} setTyped={setFor(t.id)} />
+          <TimedEditor t={t} {...props} draft={drafts.get(t.id) ?? null} book={book} bookKey={t.id} />
         </Subject>
-      ) : goneDraft?.base && typedFor(goneDraft, goneDraft.base) ? (
-        <Subject kind="timed" id=":new">
-          <TimedEditor t={null} {...props} carry={carry} typed={{ form: goneDraft.form, base: null, id: goneDraft.id }} setTyped={setFor(panel?.kind === 'timed' ? panel.id : ':new')} gone={goneDraft.base} />
+      ) : lone && panel?.kind === 'timed' ? (
+        <Subject kind="timed" id={loneSubject}>
+          <TimedEditor t={null} {...props} draft={lone} book={book} bookKey={panel.id} />
         </Subject>
       ) : (
         <p className={cx(text.m, styles.panelIdle)}>

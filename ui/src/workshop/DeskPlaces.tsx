@@ -22,7 +22,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { act } from '../api/client.ts';
 import type { Site } from '../api/types.gen.ts';
-import { useWorkshopTopic } from '../api/useTopic.ts';
+import { useTopic, useWorkshopTopic } from '../api/useTopic.ts';
 import { useCommitted } from '../kit/committed.ts';
 import { foreign, storeAttribution } from '../kit/members.ts';
 import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
@@ -37,10 +37,13 @@ import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { TextField } from '../kit/TextField.tsx';
 import type { Ink } from '../house/frame.ts';
 import { cssColor } from '../styles/color.ts';
-import { FENCE_FAILED, FENCED, fenceAt, footLines, noticeIn, type Fence, groupFigure, treeThings, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type Tree, markOfPlace, zoneMarksOf, type ZoneMarkOf } from './places.ts';
+import { FENCE_FAILED, FENCED, fenceAt, footLines, noticeIn, type Fence, groupFigure, treeThings, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type ShownGroup, type Tree, markOfPlace, zoneMarksOf, type ZoneMarkOf } from './places.ts';
 import { PageHeader } from './PageHeader.tsx';
-import { RowList, useTreeFocus, type AlsoDraft, type GroupEdit, type RenameDraft, type TreeContext } from './PlaceTree.tsx';
-import { answerSave, newDraft, savedId, useSaveAnswer } from './answerSave.ts';
+import { Choose, RowList, THEIRS_UNSURE, useTreeFocus, type GroupEdit, type GroupValue, type RenameValue, type TreeContext } from './PlaceTree.tsx';
+import { newDraft } from './answerSave.ts';
+import { begin, keepMine, list, remake, see, send as sendDraft, typed, useTheirs } from './draft.ts';
+import { answerDraft, DraftBook, useDrafts, type Apply } from './draftSave.ts';
+import { saveWords, type SaveAction } from './saveWords.ts';
 import { viewColors, ZoneMark } from './views/parts.tsx';
 import { zoneColors as viewZoneColors, zonesOf, type Shape as MarkShape } from './views/places.ts';
 import { SideList } from './WorkshopPage.tsx';
@@ -127,87 +130,94 @@ function NameOn({ id, name, x, y, mark }: { id: string; name: string; x: number;
   );
 }
 
-/** The group being made or changed: its name, its places as chips, Save group and Cancel, under its own subject. */
 /**
- * The group being made or changed. gone: the group it was changing was deleted on another screen since; the editor
- * stays, with what was typed and chosen, under a new group's subject, and offers to make it again or to leave (review
- * 2, R2-M2): never hidden with its row, never a page stuck editing.
+ * The group being made or changed: its name, its places as chips, Save group and Cancel, under its own subject. Its
+ * draft is the one unit's (draft.ts): what it says, and whether it may send, are the unit's; this draws them. Its
+ * group deleted on another screen (in a list past its own write): it says so, keeps what was typed and chosen, and
+ * offers to make it again or to leave (review 2, R2-M2). A new group whose save is not known: only Close.
  */
-function GroupEditor({ site, edit, setEditing, finishEdit, onSaved, gone = false }: { site: Site; edit: GroupEdit; setEditing: (e: GroupEdit | null) => void; /** Its save completed: the editing ends, unless typed on since (TreeContext.finishEdit). */ finishEdit: TreeContext['finishEdit']; /** The group saved, by id: the page brings its row into view (FX5c, WR11). */ onSaved: (id: string) => void; gone?: boolean }) {
+function GroupEditor({ site, edit, edits, onSaved, atNow }: { site: Site; edit: GroupEdit; edits: DraftBook<GroupValue, ShownGroup>; /** The group saved, by id, its editing ended: the page brings its row into view (FX5c, WR11). */ onSaved: (id: string) => void; atNow: () => number }) {
   const { id } = useSubjectOf(['group'], 'GroupEditor');
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
-  // Its save's answer, kept by the group (answerSave.ts).
-  const answer = useSaveAnswer(`group-editor:${id}`, [edit.id]);
-  const busy = answer.busy !== null;
-  const error = answer.words;
-  // Changed on another screen since the editing began: said, with both ways on, and Save waits for the choice
-  // (decision 19: Save names the group as it was shown; a silent mix of the two is never sent).
-  const now = edit.group ? shownGroup(site, edit.group) : null;
-  const moved = !gone && !!edit.base && !sameGroup(edit.base, now);
-  const problem = moved ? 'It changed on another screen: choose which to keep' : groupProblem(site, gone ? '' : edit.group, edit.name, edit.places);
-  const save = () => {
-    if (problem) return;
-    const name = edit.name.trim();
-    const sent = edit;
-    answerSave(`group-editor:${id}`, id === ':new' ? 'group.make' : 'group.change', act('place.group', id === ':new' ? { name, places: edit.places } : { place: id, name, places: edit.places, expect: edit.base ?? { name: '', places: [] } }), sent.id, (k) => {
-      // The group made (its id is the answer's, or the write's) or changed. The editing it sent ends, and its row is
-      // where the eye and the keyboard go (WR11); typed on since, it stays, on the group saved (FX5c review 2, B4).
-      const saved = id === ':new' ? savedId(k, 'group') : id;
-      if (finishEdit(sent, saved, { name, places: [...sent.places] }) && saved) onSaved(saved);
+  // An event on its draft (from a press, never the render): the draft's book applies it if the draft is still this one.
+  const apply: Apply<GroupValue, ShownGroup> = (fn) => edits.apply('group', edit.token)(fn);
+  const v = see(edit);
+  const action: SaveAction = edit.makes ? 'group.make' : 'group.change';
+  const words = edit.checking ? saveWords(action, { kind: 'checking' }) : edit.outcome ? saveWords(action, edit.outcome) : null;
+  const problem = groupProblem(site, edit.makes ? '' : (edit.thing ?? ''), edit.value.name, edit.value.places);
+  // The one place it sends (draft.ts, rule 4): Save group, Make it again, Enter in the name, the form's own submit.
+  const save = (again = false) => {
+    const d = again ? remake(edit) : edit;
+    if (problem && !again) return;
+    const s = sendDraft(d);
+    if (!s.send) return;
+    apply(() => s.draft);
+    const name = d.value.name.trim();
+    const places = d.value.places;
+    // The group it names is its subject's (':new' for one being made): the dock opens the subject from its draft.
+    answerDraft(act('place.group', id === ':new' ? { name, places } : { place: id, name, places, expect: s.draft.base ?? { name: '', places: [] } }), {
+      apply, kind: 'group', at: (r) => r.wrote?.gen ?? 0, atNow,
+      wrote: (r) => (r.wrote?.group ? { name: r.wrote.group.name, places: [...(r.wrote.group.places ?? [])] } : null),
+      ended: (thing) => onSaved(thing),
     });
   };
+  const theirs = edit.theirs;
   return (
-    <form className={styles.editor} aria-label={gone ? 'A deleted group, kept here' : edit.group ? `Change ${nameOf(site, edit.group)}` : 'A new group'} onSubmit={(e) => { e.preventDefault(); save(); }} data-group-editor={id}>
+    <form className={styles.editor} aria-label={v.says === 'gone' ? 'A deleted group, kept here' : edit.thing ? `Change ${nameOf(site, edit.thing)}` : 'A new group'} onSubmit={(e) => { e.preventDefault(); save(); }} data-group-editor={id} data-says={v.says ?? ''} data-own-at={edit.ownAt ?? ''}>
       <div className={styles.editorName}>
         {/* Its name beside its field (the field-label style), so the docked editor keeps its height down (S2). */}
         <span className={cx(text.m, styles.editorField)} aria-hidden="true">Name</span>
-        <TextField label="Name" value={edit.name} onChange={(name) => setEditing({ ...edit, name })} disabled={off} />
+        <TextField label="Name" value={edit.value.name} onChange={(name) => apply((d) => typed(d, { ...d.value, name }))} disabled={off} />
       </div>
       <div className={styles.editorPlaces}>
         <span className={cx(text.m, styles.editorLabel)}>
-          Its places · <span className={text.num}>{groupFigure(site, edit.places)}</span>
+          Its places · <span className={text.num}>{groupFigure(site, edit.value.places)}</span>
         </span>
         <ul className={styles.chips} aria-label="Its places">
-          {edit.places.map((p) => (
+          {edit.value.places.map((p) => (
             <li key={p} className={cx(text.m, styles.chip)}>
               {nameOf(site, p)}
-              <IconButton icon="x" label={`Take ${nameOf(site, p)} out`} disabled={off} onPress={() => setEditing({ ...edit, places: edit.places.filter((x) => x !== p) })} />
+              <IconButton icon="x" label={`Take ${nameOf(site, p)} out`} disabled={off} onPress={() => apply((d) => typed(d, { ...d.value, places: d.value.places.filter((x) => x !== p) }))} />
             </li>
           ))}
         </ul>
       </div>
-      {gone && (
+      {v.says === 'gone' && (
         <div className={cx(text.m, styles.conflict)} role="status" data-group-gone>
           <p>The group was deleted on another screen while you were changing it. What you typed and chose is still here: make it again, or cancel.</p>
         </div>
       )}
-      {moved && now && (
+      {v.says === 'waiting' && (
+        <p className={cx(text.m, styles.waiting)} role="status" data-group-waiting>
+          Saved. The groups show it once Glowstack has it; what you typed since is still here.
+        </p>
+      )}
+      {v.says === 'theirs' && (
         <div className={cx(text.m, styles.conflict)} role="status" data-group-conflict>
           <p>
-            Changed on another screen while you were changing it: now {now.name}, {now.places.map((p) => nameOf(site, p)).join(', ')}.
+            {edit.base === null || !theirs ? THEIRS_UNSURE : `Changed on another screen while you were changing it: now ${theirs.name}, ${theirs.places.map((p) => nameOf(site, p)).join(', ')}.`}
           </p>
-          <ButtonRow>
-            <Button tone="quiet" size="sm" onPress={() => setEditing({ ...edit, name: now.name, places: [...now.places], base: now })}>Use theirs</Button>
-            <Button tone="quiet" size="sm" onPress={() => setEditing({ ...edit, base: now })}>Keep mine</Button>
-          </ButtonRow>
+          <Choose onTheirs={() => apply((d) => (d.theirs ? useTheirs(d, { name: d.theirs.name, places: [...d.theirs.places] }) : d))} onMine={() => apply(keepMine)} />
         </div>
       )}
-      {/* A new group whose save is not known offers only to close: the groups show it if it was made, and Save group
-          again could make it twice (FX5c review 2, B3). */}
-      {answer.closeOnly ? (
+      {v.closeOnly ? (
         <>
           <p className={cx(text.m, styles.error)} role="alert">
-            {error}
+            {words}
           </p>
           <ButtonRow className={styles.editorButtons}>
-            <Button tone="quiet" size="sm" onPress={() => { answer.clear(); setEditing(null); }}>Close</Button>
+            <Button tone="quiet" size="sm" onPress={() => edits.put('group', null)}>Close</Button>
           </ButtonRow>
         </>
       ) : (
         <ButtonRow className={styles.editorButtons}>
-          <Button tone="gray" size="sm" submit disabled={problem ?? off} busy={busy} error={error}>{gone ? 'Make it again' : 'Save group'}</Button>
-          <Button tone="quiet" size="sm" onPress={() => { answer.clear(); setEditing(null); }}>Cancel</Button>
+          {v.says === 'gone' ? (
+            <Button tone="gray" size="sm" disabled={problem ?? off} busy={v.busy} error={words} onPress={() => save(true)}>Make it again</Button>
+          ) : (
+            <Button tone="gray" size="sm" submit disabled={problem ?? off ?? (v.says === 'theirs' ? 'Choose which to keep first' : null)} busy={v.busy} error={words}>Save group</Button>
+          )}
+          <Button tone="quiet" size="sm" onPress={() => edits.put('group', null)}>Cancel</Button>
         </ButtonRow>
       )}
       <p className={cx(text.m, styles.says)}>{PLACES.editorSays}</p>
@@ -255,16 +265,32 @@ export default function DeskPlaces({ title }: { title: string }) {
   const marks = useMemo(() => (site ? zoneMarksOf(site) : new Map<string, ZoneMarkOf>()), [site]);
   const [chosen, setChosen] = useState<{ key: string; id: string } | null>(null);
   const [open, setOpen] = useState<Set<string> | null>(null);
-  const [editing, setEditing] = useState<GroupEdit | null>(null);
-  const editingNow = useCommitted(editing);
-  // Names being typed, by place: kept here, outside every list's remount (review 1, M3).
-  const [renames, setRenames] = useState<ReadonlyMap<string, RenameDraft>>(new Map());
+  // The page's drafts (draft.ts), each kept in its book for this visit, outside every list's remount (review 1, M3):
+  // the group being made or changed, names being typed, other names being typed, by place.
+  const [edits] = useState(() => new DraftBook<GroupValue, ShownGroup>());
+  const editing = useDrafts(edits).get('group') ?? null;
+  const [renameBook] = useState(() => new DraftBook<RenameValue, string>());
+  const renames = useDrafts(renameBook);
+  const [otherBook] = useState(() => new DraftBook<string, string[]>());
+  const others = useDrafts(otherBook);
   // This visit of the page: what a press with no draft said is said only on it (answerSave.ts; review 2, S1).
   const [visit] = useState(newDraft);
-  const renamesNow = useCommitted(renames);
   const renameFocus = useRef<string | null>(null);
-  const [others, setOthers] = useState<ReadonlyMap<string, AlsoDraft>>(new Map());
-  const othersNow = useCommitted(others);
+  // Where the page's list is now, for a save found done with no answer (the screen is current then).
+  const serverGen = useCommitted(useTopic('server')?.gen ?? 0);
+  // What each list drawn shows of a draft's thing, told to the draft (draft.ts): it compares only once the list is
+  // past its own write (rule 3), and says another screen's version, or its thing gone, only then.
+  useEffect(() => {
+    if (!site || !tree) return;
+    const rows = new Map<string, Row>();
+    const walk = (rs: readonly Row[]) => rs.forEach((r) => (rows.set(r.id, r), walk(r.children)));
+    walk([...(tree.everything ? [tree.everything] : []), ...tree.groups, ...tree.zones, ...tree.across]);
+    const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((n, i) => n === b[i]);
+    for (const [id, d] of renameBook.all()) renameBook.apply(id, d.token)((x) => list(x, site.gen, rows.get(id)?.name ?? null, (a, b) => a === b));
+    for (const [id, d] of otherBook.all()) otherBook.apply(id, d.token)((x) => list(x, site.gen, rows.has(id) ? [...rows.get(id)!.also] : null, sameList));
+    const e = edits.get('group');
+    if (e?.thing) edits.apply('group', e.token)((x) => list(x, site.gen, x.thing ? shownGroup(site, x.thing) : null, (a, b) => sameGroup(a, b)));
+  }, [site, tree, renames, others, editing, renameBook, otherBook, edits]);
   // The fence (WP18c): another screen's write of an order shown here, noticed at the site document's generation then;
   // until a document read after it is drawn a reorder waits, and when it is drawn every list remounts on it.
   const shownGen = useCommitted(site?.gen ?? 0);
@@ -348,7 +374,7 @@ export default function DeskPlaces({ title }: { title: string }) {
   }
   // Every zone open at first; a place of several strips closed.
   const opened = open ?? new Set(tree.zones.map((z) => z.key));
-  const shown = editing ? union(editing.places.map((p) => spansOf(site, p))) : chosen ? spansOf(site, chosen.id) : null;
+  const shown = editing ? union(editing.value.places.map((p) => spansOf(site, p))) : chosen ? spansOf(site, chosen.id) : null;
   const ink = inksFor(site, colors, shown && shown.length > 0 ? shown : null);
   // A zone's mark, its color and shape (WS46: color never tells zones apart alone), by the zone's place id.
   const mark = (id: string) => {
@@ -373,8 +399,9 @@ export default function DeskPlaces({ title }: { title: string }) {
       setOpen(next);
     },
     editing,
-    setEditing: (e) => {
-      setEditing(e);
+    edits,
+    startEditing: (e) => {
+      edits.put('group', e);
       if (e) {
         setChosen(null);
         deleted.current.clear();
@@ -383,54 +410,14 @@ export default function DeskPlaces({ title }: { title: string }) {
     deletedHere: (id) => deleted.current.add(id),
     mark,
     renames,
-    setRename: (id, d) =>
-      setRenames((m) => {
-        const next = new Map(m);
-        if (d) next.set(id, d);
-        else next.delete(id);
-        return next;
-      }),
+    renameBook,
     focus: renameFocus,
     restoreFocus,
     fenced: fenced ? (load.failed ? FENCE_FAILED : FENCED) : null,
     epoch,
     others,
-    setOther: (id, d) =>
-      setOthers((m) => {
-        const next = new Map(m);
-        if (d) next.set(id, d);
-        else next.delete(id);
-        return next;
-      }),
-    // A save completed (FX5c review 2, B4): the draft as it is now goes if it is the revision sent; typed on since, it
-    // stays, on what was saved.
-    finishRename: (id, sent, saved) => {
-      const cur = renamesNow().get(id);
-      if (cur === sent) {
-        ctx.setRename(id, null);
-        return true;
-      }
-      if (cur?.id === sent.id) ctx.setRename(id, { ...cur, was: saved });
-      return false;
-    },
-    finishOther: (id, sent, saved) => {
-      const cur = othersNow().get(id);
-      if (cur === sent) {
-        ctx.setOther(id, null);
-        return true;
-      }
-      if (cur?.id === sent.id) ctx.setOther(id, { ...cur, was: saved });
-      return false;
-    },
-    finishEdit: (sent, group, saved) => {
-      const cur = editingNow();
-      if (cur === sent) {
-        setEditing(null);
-        return true;
-      }
-      if (cur?.id === sent.id) setEditing({ ...cur, group: group ?? cur.group, base: saved });
-      return false;
-    },
+    otherBook,
+    atNow: serverGen,
     visit,
   };
   // A name typed for a place that is gone (another screen's reload or rename of the config): said, never dropped.
@@ -442,8 +429,8 @@ export default function DeskPlaces({ title }: { title: string }) {
     const row = strip === null ? null : columnOf(tree, site, strip);
     if (editing) {
       if (!row || !site.places?.some((p) => p.id === row.id)) return;
-      const has = editing.places.includes(row.id);
-      setEditing({ ...editing, places: has ? editing.places.filter((p) => p !== row.id) : [...editing.places, row.id] });
+      const has = editing.value.places.includes(row.id);
+      edits.apply('group', editing.token)((d) => typed(d, { ...d.value, places: has ? d.value.places.filter((p) => p !== row.id) : [...d.value.places, row.id] }));
       return;
     }
     if (!row) {
@@ -456,7 +443,7 @@ export default function DeskPlaces({ title }: { title: string }) {
     setScrollTo(row.key);
   };
   const [configLine, orderLine] = footLines(tree);
-  const named = editing ? editing.places : chosen ? [chosen.id] : [];
+  const named = editing ? editing.value.places : chosen ? [chosen.id] : [];
   const house = (side: 'front' | 'back') => (
     <figure className={styles.side} data-side={side}>
       <figcaption className={cx(text.cap, styles.sideName)}>{side === 'front' ? 'From the front' : 'From the back'}</figcaption>
@@ -466,9 +453,9 @@ export default function DeskPlaces({ title }: { title: string }) {
         overlay={(project) => <Names site={site} ids={named} project={project} position={stages[side]?.position ?? null} mark={(id) => { const m = markOfPlace(site, marks, id); const c = m ? colors[m.color - 1] : undefined; return m && c ? { color: cssColor(c[0], c[1], c[2]), shape: m.shape } : null; }} />} />
     </figure>
   );
-  const editingNew = editing && editing.group === '';
-  // The group being changed was deleted on another screen: its editor is drawn on its own, at the head of the groups.
-  const editingGone = editing && editing.group !== '' && !tree.groups.some((g) => g.id === editing.group);
+  // The group being made (no id yet), or being changed and gone (the unit's: a list past its own write without it).
+  const editingNew = !!editing && editing.thing === null;
+  const editingGone = !!editing && see(editing).says === 'gone';
   return (
     <div className={cx(desk.frame)}>
       <SideList current="places" />
@@ -497,34 +484,24 @@ export default function DeskPlaces({ title }: { title: string }) {
                 <div className={styles.editorDock} data-editor-dock>
                   {/* What it is editing, in view whatever is typed or scrolled (review 1, S2). */}
                   <p className={cx(text.cap, styles.dockSays)} data-dock-says>
-                    {editingNew || editingGone ? 'New group · it goes last among the groups' : `Changing ${editing.base?.name ?? nameOf(site, editing.group)}`} · {PLACES.editorSays}
+                    {editingNew || editingGone ? 'New group · it goes last among the groups' : `Changing ${editing.base?.name ?? nameOf(site, editing.thing ?? '')}`} · {PLACES.editorSays}
                   </p>
-                  {editingGone ? (
-                    <Subject kind="group" id=":new">
-                      <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} finishEdit={ctx.finishEdit} onSaved={landOnGroup} gone />
-                    </Subject>
-                  ) : editingNew ? (
-                    <Subject kind="group" id=":new">
-                      <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} finishEdit={ctx.finishEdit} onSaved={landOnGroup} />
-                    </Subject>
-                  ) : (
-                    <Subject kind="group" id={editing.group}>
-                      <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} finishEdit={ctx.finishEdit} onSaved={landOnGroup} />
-                    </Subject>
-                  )}
+                  <Subject kind="group" id={editingNew || editingGone ? ':new' : editing.thing!}>
+                    <GroupEditor site={site} edit={editing} edits={edits} onSaved={landOnGroup} atNow={serverGen} />
+                  </Subject>
                 </div>
               )}
               {orphans.map(([id, d]) => (
                 <div key={id} className={cx(text.m, styles.conflict)} role="status" data-rename-orphan={id}>
-                  <p>“{d.value}” was typed as a new name for {d.was}, which is no longer a place here.</p>
-                  <Button tone="quiet" size="sm" onPress={() => ctx.setRename(id, null)}>Dismiss</Button>
+                  <p>“{d.value.text}” was typed as a new name for {d.base ?? id}, which is no longer a place here.</p>
+                  <Button tone="quiet" size="sm" onPress={() => renameBook.put(id, null)}>Dismiss</Button>
                 </div>
               ))}
               {tree.everything && <RowList rows={[tree.everything]} ctx={ctx} depth={0} />}
               <div className={styles.heading}>
                 <h2 className={cx(text.cap)}>{PLACES.groups}</h2>
                 {!editing && (
-                  <Button tone="quiet" size="sm" icon="plus" disabled={off} onPress={() => ctx.setEditing({ group: '', name: '', places: [], base: null, id: newDraft() })}>
+                  <Button tone="quiet" size="sm" icon="plus" disabled={off} onPress={() => ctx.startEditing(begin<GroupValue, ShownGroup>(newDraft(), { name: '', places: [] }, null, null))}>
                     New group
                   </Button>
                 )}
@@ -534,7 +511,7 @@ export default function DeskPlaces({ title }: { title: string }) {
               {/* Where a new group will sit: last among the groups (review 1, S2). */}
               {editingNew && (
                 <p className={cx(text.m, styles.newSpot)} data-new-spot>
-                  {editing.name.trim() || 'The new group'} goes here, last among the groups.
+                  {editing.value.name.trim() || 'The new group'} goes here, last among the groups.
                 </p>
               )}
               <h2 className={cx(text.cap, styles.heading)}>{PLACES.zones}</h2>
