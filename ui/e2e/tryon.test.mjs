@@ -3418,11 +3418,26 @@ describe('the try-on', { concurrency: 16 }, () => {
               for (const id of ids.slice(1)) await window.glowstack.send('tryon.add', { look: id });
             }, five);
             await within(page, 'five waiting again', page.locator('[data-panel="settings"] [data-sends="5"]').waitFor());
+            // T-bar: what Put on sends is read where it is when the key goes down, not where it was when its rows last
+            // changed. The bar's list is read with the house at 100% (no 0% line above it in the foot: all six in view);
+            // then another hand sets the house to 0%, and the 0% line, drawn above the list, moves it out of the panel
+            // with nothing it lists changed and no box resized. Enter then asks, as it does for any list partly out of view.
+            const barSends = '[data-command-panel] [data-sends] [data-sends-item], [data-command-panel] [data-sends] [data-sends-head]';
+            const barSettled = () => page.waitForFunction(() => { const b = document.querySelector('[data-command-panel] [data-bar-button] button'); return b && !b.disabled && !b.hasAttribute('data-pending'); });
+            assert.equal((await api('dimmer.set', { zone: '', level: 1 })).status, 200, 'the house at 100% while the bar is read');
             await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
             await page.keyboard.press('Control+k');
             await page.keyboard.type('white porch rail for 10 min');
             await within(page, "the bar's look the sixth, listed in its panel", page.locator('[data-command-panel] [data-sends="6"]').waitFor());
-            await within(page, 'the bar settled: its button pressable', page.waitForFunction(() => { const b = document.querySelector('[data-command-panel] [data-bar-button] button'); return b && !b.disabled && !b.hasAttribute('data-pending'); }));
+            await within(page, 'the bar settled: its button pressable', barSettled());
+            assert.equal(await page.locator('[data-command-panel] [data-dark]').count(), 0, 'no 0% line in the bar at 100%');
+            const fits = await inView(barSends);
+            assert.ok(fits.n === 7 && fits.cut.length === 0, `the six and the head in view with no 0% line above them (the read this case moves): ${JSON.stringify(fits)}`);
+            assert.equal((await api('dimmer.set', { zone: '', level: 0 })).status, 200, 'the house at 0% from another hand');
+            await within(page, "the 0% line in the bar's foot", page.locator('[data-command-panel] [data-dark]').waitFor());
+            await within(page, 'the bar settled at 0%', barSettled());
+            const moved = await inView(barSends);
+            assert.ok(moved.cut.length > 0, `the 0% line moves part of the list out of view: ${JSON.stringify(moved)}`);
             const atBar = putOns();
             const nones = () => bodies.filter((x) => x.name === 'tryon.bar' && x.body.none === true).length;
             const nonesBefore = nones();
