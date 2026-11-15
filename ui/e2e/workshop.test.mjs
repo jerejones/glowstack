@@ -1272,7 +1272,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
   // saved, the gap's typed length is labeled as sent, there is no Try again, and the controls that would act on the
   // session as it was wait. Then a gap saved that the server never saw: not known while it could still arrive (the
   // page's clock stopped), and not saved once it no longer can, with Try again.
-  test('O2: a save whose answer did not come is not known until the topic, the read or the link says, on one screen', { skip }, async () => {
+  // After the link comes back, what settles it is the new socket's first state that carries the calibration topic: a
+  // new socket's first packet does not (it comes in the next, once the page asks for it; FX3b review 3, N2). Every
+  // settled read waits for the step and the line the server holds, so an empty page never passes it.
+  test('O2: a save whose answer did not come is not known until the topic’s next calibration state, the read, or the link back says; one screen', { skip }, async () => {
     const get = (url) => fetch(url, { signal: AbortSignal.timeout(5000) });
     const cal = async () => (await get(`${gs.url}/api/v1/calibration`)).json();
     const api = async (path, body) => {
@@ -1289,6 +1292,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    // Every command the page sends, with what it sent: what is shown as sent is compared with it.
+    const sends = [];
+    page.on('request', (r) => {
+      if (r.url().includes('/api/ui/v1/do/')) sends.push({ name: r.url().split('/do/')[1], body: JSON.parse(r.postData() ?? '{}') });
+    });
     try {
       let s = await cal();
       const strip = s.strips.find((p) => p.lights && p.group !== 'waiting' && (p.corners ?? []).length > 0 && p.end);
@@ -1301,14 +1309,42 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await goto(page, `${gs.url}/v2/workshop/calibrate`);
 
       const alert = page.getByRole('alert');
-      /** notKnown reads the screen while the outcome is not known: its words, and nothing that says saved or not saved. */
-      const notKnown = async (what, words, main) => {
+      /**
+       * notKnown reads the screen while the outcome is not known: its words, and nothing that says saved or not saved.
+       * at says what was pressed: the command, the sends before it, and for a gap the number shown when it was pressed.
+       * The gap's number shown is what was sent, and nothing edits it; a point's pad waits; a press of either sends
+       * nothing (FX3b review 3, M1).
+       */
+      const notKnown = async (what, words, main, at) => {
         await within(page, `${what}: not known (${words})`, alert.filter({ hasText: words }).waitFor());
         const said = await alert.allInnerTexts();
         for (const t of said) assert.doesNotMatch(t, /(?<!whether it )was (not )?(saved|done)\b|It is set at/, `${what}: nothing says saved or not saved: ${t}`);
         assert.equal(await page.getByRole('button', { name: /^Try again/ }).count(), 0, `${what}: no Try again while not known`);
         assert.equal(await page.getByText('Not saved', { exact: true }).count(), 0, `${what}: no "Not saved" while not known`);
         assert.ok(await main().evaluate((b) => b.hasAttribute('data-pending')), `${what}: the control that acts on the session as it was waits`);
+        const went = sends.slice(at.from);
+        assert.deepEqual(went.map((x) => x.name), [at.command], `${what}: one ${at.command} went`);
+        if (at.gap !== undefined) {
+          const number = page.locator('[data-gap-number]');
+          assert.equal((await number.innerText()).trim(), at.gap, `${what}: the number shown as sent is the one shown at the press`);
+          assert.equal(at.gap, lengthText(parseFloat(went[0].body.length), 'm'), `${what}: and the one the request sent (${went[0].body.length})`);
+          const editors = page.locator('[aria-label="Change the length"] button');
+          assert.ok((await editors.count()) === 4 && (await editors.evaluateAll((bs) => bs.every((b) => b.disabled))), `${what}: the length buttons wait`);
+          assert.ok(await number.evaluate((b) => b.disabled), `${what}: the number's editor waits`);
+          await page.getByRole('button', { name: /^One (inch|centimeter) longer$/ }).click({ force: true });
+          await number.click({ force: true });
+          assert.equal((await number.innerText()).trim(), at.gap, `${what}: a press of the length buttons or the number changes nothing`);
+          assert.equal(await page.locator('[data-calibrate="gap"] input').count(), 0, `${what}: no editor opened`);
+        } else {
+          const pad = page.locator('[data-pad]');
+          assert.ok((await pad.count()) === 4 && (await pad.evaluateAll((bs) => bs.every((b) => b.disabled))), `${what}: the pad waits`);
+          // Pressed where it is in view; behind Can't see it's sheet a press would land on the sheet, so it is read only.
+          if (!(await page.locator('dialog[open]').count())) {
+            await page.locator('[data-pad="-10"]').click({ force: true });
+            await page.locator('[data-pad="+1"]').click({ force: true });
+          }
+        }
+        assert.deepEqual(sends.slice(at.from).map((x) => x.name), [at.command], `${what}: a press of what waits sends nothing`);
       };
       /** settled reads the screen once the save is found done: no alert, the step and the line as the server holds them. */
       const settled = async (what, { held = false } = {}) => {
@@ -1329,6 +1365,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         const read = way === ways[0] ? null : way === ways[2] ? await failAnswer(page, READ) : await holdAnswer(page, READ, { times: 0 });
         if (topicHeld) link.holdState();
         const answer = await commandAnswer(page, command, { lost: true });
+        const at = { command, from: sends.length, gap: sentLabel ? (await page.locator('[data-gap-number]').innerText()).trim() : undefined };
         try {
           await press();
           await within(page, `${what}: sent, its answer lost`, answer.arrived);
@@ -1339,7 +1376,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         if (way === ways[0]) {
           await settled(name, { held: true });
         } else if (way === ways[1] || way === ways[2]) {
-          await notKnown(name, /has not answered a read of what it holds, so it is not known whether it was (saved|done)\. Nothing is sent again until it is\.$/, main);
+          await notKnown(name, /has not answered a read of what it holds, so it is not known whether it was (saved|done)\. Nothing is sent again until it is\.$/, main, at);
           if (sentLabel) assert.equal(await page.locator('[data-gap-entered]').getAttribute('data-gap-entered'), 'sent', `${name}: the typed length labeled as sent`);
           if (way === ways[1]) {
             link.releaseState();
@@ -1396,18 +1433,35 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, 'the gap step, for a save never seen', page.locator('[data-calibrate="gap"]').waitFor());
       await paused(page, async () => {
         const unsent = await commandAnswer(page, 'cal.confirm', { unsent: true });
+        const at = { command: 'cal.confirm', from: sends.length, gap: (await page.locator('[data-gap-number]').innerText()).trim() };
         try {
           await gapMain().click();
           await within(page, 'the save sent, never seen', unsent.arrived);
         } finally {
           await unsent.stop();
         }
-        await notKnown('a save never seen, while it could still arrive', /^No answer came for the gap at .+, so it is not known yet whether it was saved\. Reading what Glowstack holds now…$/, gapMain);
+        await notKnown('a save never seen, while it could still arrive', /^No answer came for the gap at .+, so it is not known yet whether it was saved\. Reading what Glowstack holds now…$/, gapMain, at);
         assert.equal(await page.locator('[data-gap-entered]').getAttribute('data-gap-entered'), 'sent', 'the typed length labeled as sent');
       }, { live: true });
       await within(page, 'not saved once it can no longer arrive', alert.filter({ hasText: /^No answer came, and the gap at .+ was not saved: Glowstack holds no such change\. It is set at .+\.$/ }).waitFor());
       await within(page, 'Try again, once it is known', page.getByRole('button', { name: /^Try again/ }).waitFor());
       assert.equal(await page.locator('[data-gap-entered]').getAttribute('data-gap-entered'), 'not-saved', 'the typed length labeled not saved');
+      // A refusal's retry is the same on every save (FX3b review 3, S1): an end's, refused, says Try again.
+      await api('target', endT);
+      await goto(page, `${gs.url}/v2/workshop/calibrate`);
+      await within(page, 'the end step, for a refusal', page.locator('[data-calibrate="end"]').waitFor());
+      await paused(page, async () => {
+        const refused = await commandAnswer(page, 'cal.confirm', { refuse: { code: 'changed', text: 'Calibrate moved on before this press arrived; nothing was done.' } });
+        try {
+          await endMain().click();
+          await within(page, 'the end\'s save refused', refused.arrived);
+          await within(page, 'the end\'s own words', alert.filter({ hasText: /^The end at light [\d,]+ was not saved/ }).waitFor());
+        } finally {
+          await refused.stop();
+        }
+      }, { live: true });
+      await within(page, 'the end\'s Try again', page.getByRole('button', { name: /^Try again/ }).waitFor());
+      assert.equal(await endMain().count(), 0, 'the end\'s button says Try again in place of its own words');
       assert.deepEqual(errors, []);
     } finally {
       link.releaseState();

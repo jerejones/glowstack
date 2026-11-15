@@ -79,6 +79,15 @@ export const SAY = {
   link: 'Calibrate',
 };
 
+/**
+ * retryWords is a save's button after a refusal (FX3b review 3, S1): one rule for every save, the gap's. Refused, it
+ * says Try again, and pressing it sends the save again; otherwise its own words. Not known is not refused: there is
+ * no Try again until it is known.
+ */
+export function retryWords(refused: boolean, words: string): string {
+  return refused ? SAY.tryAgain : words;
+}
+
 /** stripName is a strip's name as the site document gives it, else its id. */
 export function stripName(site: Site | null, run: string | undefined): string {
   if (!run) return '';

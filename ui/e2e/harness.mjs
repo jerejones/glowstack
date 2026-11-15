@@ -744,7 +744,8 @@ export async function socketSwitch(ctx) {
     up: () => { isUp = true; },
     /**
      * holdState holds the state messages the open sockets bring after it (a new socket's first goes on, so a link
-     * that comes back is live): the page's topics stay as they were while its pongs keep the link live. heldStates is
+     * that comes back is live; but a Workshop topic such as calibration comes in a later message, which is held): the
+     * page's topics stay as they were while its pongs keep the link live. heldStates is
      * how many wait; releaseState sends them on, in order, to the sockets still open, and holds no more.
      */
     holdState: () => {

@@ -9,7 +9,7 @@ import {
   answers, boxOf, calibrateIt, clockTime, savedNow, type SaveRef, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
-import { CAL_THINGS } from './cal.ts';
+import { CAL_THINGS, retryWords } from './cal.ts';
 import { foreign } from '../../kit/members.ts';
 import type { Touch } from '../../api/types.gen.ts';
 
@@ -352,4 +352,9 @@ test('the line that says what was done is the design\'s while the walk is live, 
   const photo = doneLine(session({ lighting: true, photo: { scope: 'strip' } as never, done }))!;
   assert.equal(photo.quiet, true, 'in wall photo mode it stays quiet');
   assert.equal(clockTime(undefined), '');
+});
+
+test('a refused save says Try again, every kind alike; not known is not refused (FX3b review 3, S1)', () => {
+  assert.equal(retryWords(true, 'It’s the last light'), 'Try again');
+  assert.equal(retryWords(false, 'It’s the last light'), 'It’s the last light');
 });

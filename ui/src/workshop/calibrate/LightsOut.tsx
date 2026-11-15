@@ -13,7 +13,7 @@
 import { act } from '../../api/client.ts';
 import { Button } from '../../kit/Button.tsx';
 import { Subject, useSubjectOf } from '../../kit/subject.ts';
-import { lightsOut, outsMore } from './cal.ts';
+import { lightsOut, outsMore, retryWords } from './cal.ts';
 import { useOutcome } from './Parts.tsx';
 import { useWaiting } from './readback.ts';
 import { useCal } from './useCal.ts';
@@ -24,7 +24,7 @@ import { cx } from '../../styles/cx.ts';
 /** One light recorded as out: its words and its button. Under its subject, "controller:index". */
 function WorksAfterAll({ says, rev, shell }: { says: string; rev: number; shell: 'phone' | 'desktop' }) {
   const { id } = useSubjectOf(['callight'], 'WorksAfterAll');
-  const { busy, error, run } = useOutcome();
+  const { busy, error, refused, run } = useOutcome();
   const waiting = useWaiting(); // a save's outcome not known: what acts on the session as it was waits (FX3b review 2, M1)
   const works = () => act('cal.restore', { out: id, expect: { rev } });
   return (
@@ -32,7 +32,7 @@ function WorksAfterAll({ says, rev, shell }: { says: string; rev: number; shell:
       <p className={cx(text.b, styles.outWords)}>{says}</p>
       {/* Calibrate's own button: on the phone, 56 px at every text size, as all of Calibrate's are (W3a; review 5, S4). */}
       <Button tone="quiet" size="md" className={cx(shell === 'phone' && styles.big)} busy={busy || waiting} error={error} onPress={() => run(works(), undefined, { kind: 'works', entered: says.toLowerCase(), ref: { kind: 'works', controller: id.split(':')[0] ?? '', index: Number(id.split(':')[1]) } })}>
-        That light works after all
+        {retryWords(refused, 'That light works after all')}
       </Button>
     </div>
   );
