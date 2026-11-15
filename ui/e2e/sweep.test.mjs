@@ -839,3 +839,35 @@ test('Undo directly under the top row (PT34); a sheet covers the Undo and Redo r
     await ctx.close();
   }
 });
+
+// FX1c, PT7: the mark that opens a place's strips, on Tonight's list of places at 390 px: a chevron to the side while
+// closed and down while open (its spoken name says which), never "add", and drawn unlike the sheet's Close, a down
+// arrow in a filled disc. Holds: the first place with strips. Does not hold: the look's and the try-on's lists (the
+// same row, PlacePicker.tsx).
+test("a place's strips open by a chevron, sideways then down, unlike Close (FX1c, PT7), at 390 px", { skip, timeout: 2 * 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await goto(page, gs.url + '/v2/places', { waitUntil: 'load' });
+    const toggle = page.getByRole('button', { name: /^Show the strips of / }).first();
+    await within(page, 'a place with strips', toggle.waitFor());
+    const name = (await toggle.getAttribute('aria-label')).replace(/^Show the strips of /, '');
+    const look = (el) => el.evaluate((b) => ({ d: b.querySelector('svg path')?.getAttribute('d') ?? null, disc: getComputedStyle(b).backgroundColor, state: [...b.attributes].map((a) => a.name).filter((n) => n.startsWith('data-') || n.startsWith('aria-')).join(' ') }));
+    const close = await look(page.getByRole('button', { name: 'Close' }).first());
+    const closed = await look(toggle);
+    await toggle.click();
+    const opened = page.getByRole('button', { name: `Hide the strips of ${name}` });
+    await within(page, 'the place opened', opened.waitFor());
+    // At rest: the pointer away and no focus, so neither its hover nor its focus is read as its look.
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.activeElement?.blur());
+    await within(page, 'its hover faded', page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity), null, { timeout: 0 }));
+    const open = await look(opened);
+    console.error(`PT7: closed ${JSON.stringify(closed)}, open ${JSON.stringify(open)}, Close ${JSON.stringify(close)}`);
+    assert.equal(closed.d, 'M9 18l6-6-6-6', `closed: a chevron to the side: ${JSON.stringify(closed)}`);
+    assert.equal(open.d, 'M6 9l6 6 6-6', `open: a chevron down: ${JSON.stringify(open)}`);
+    assert.notEqual(open.disc, close.disc, `open, it is not drawn as the sheet's Close (a filled disc): ${JSON.stringify({ open, close })}`);
+  } finally {
+    await ctx.close();
+  }
+});

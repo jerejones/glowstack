@@ -198,10 +198,10 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
         </AriaButton>
         {r && r.strips.length > 0 && (
           <IconButton
-            // Its own glyph, never the sheet's Close chevron (FX1b, P39).
-            icon={open === r.id ? 'minus' : 'plus'}
+            // A chevron to the side while closed, down while open (FX1c, PT7): not "add", and not the sheet's Close,
+            // which is a down arrow in a filled disc (FX1b, P39): no disc when open either; its name says which.
+            icon={open === r.id ? 'down' : 'right'}
             label={open === r.id ? WORDS.hideStrips(r.name) : WORDS.showStrips(r.name)}
-            on={open === r.id}
             onPress={() => setOpen(open === r.id ? null : r.id)}
           />
         )}
