@@ -2793,7 +2793,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
         const deskDrawn = await drawnOf(desk.page.locator('[data-panel="idle"] [data-done] p').first());
         assert.ok(deskDrawn.text.includes(strip.name) && deskDrawn.text.includes(`light ${light.toLocaleString('en-US')}`) && !deskDrawn.cut, `at 1024 px, 130%, the line beside Undo whole: ${JSON.stringify(deskDrawn)}`);
         // The panel's body scrolls when it has no room; it never squeezes the Start: at 768 px tall, and in a short window
-        // (480 px), where the body is always fuller than its room.
+        // (480 px), where the body is always fuller than its room. Aimed at the lightable strip with the longest name, so
+        // the Start's words take three lines, more than its least height holds.
+        const named = (await cal()).strips.filter((p) => p.lights && p.group !== 'waiting' && (p.corners ?? []).some((c) => c.source !== 'measured')).sort((a, b) => b.name.length - a.name.length)[0];
+        await goto(desk.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(named.run)}`);
+        await desk.page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+        await within(desk.page, 'the desk\'s Start aimed at the longest name', desk.page.locator('[data-panel="idle"]').getByRole('button', { name: /lights the real house$/ }).filter({ hasText: named.name }).waitFor());
         for (const height of [768, 480]) {
           await desk.page.setViewportSize({ width: 1024, height });
           await within(desk.page, `the desk laid out at 1024x${height}, 130%`, desk.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
@@ -2804,6 +2809,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
             const t = range.getBoundingClientRect();
             return { button: [Math.round(r.top), Math.round(r.bottom)], words: [Math.round(t.top), Math.round(t.bottom)], inside: t.top >= r.top - 0.5 && t.bottom <= r.bottom + 0.5 };
           });
+          assert.ok(startFits.words[1] - startFits.words[0] > 60, `the Start's words on three lines or more, so a squeeze would show: ${JSON.stringify(startFits)}`);
           assert.ok(startFits.inside, `at 1024x${height}, 130%, the Start's words inside its pill: ${JSON.stringify(startFits)}`);
         }
         await desk.page.evaluate(() => { document.documentElement.style.fontSize = ''; });
