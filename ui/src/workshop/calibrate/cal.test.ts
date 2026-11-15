@@ -106,11 +106,11 @@ test('Can’t see it: each answer’s second line says what happens to this corn
   assert.equal(answers(dead)[2]!.says, 'Leaves Shed eave. Its 2 corners stay as they are.');
 });
 
-test('the line that says what was done: Undo is plain beside its own step, else it says what it takes back', () => {
+test('the line that says what was done: Undo is always the word Undo, and its spoken name says what it takes back (FX5b, WR9)', () => {
   const own = doneLine(session({ done: { seq: 3, text: 'Light 352 recorded as out', by: 'Phone', at: '', saved: true }, undo: 'Take back: light 352 recorded as out', undo_step: 3 }))!;
-  assert.deepEqual([own.undoWords, own.step], ['Undo', 3]);
+  assert.deepEqual([own.undoWords, own.step, own.undo], ['Undo', 3, 'Take back: light 352 recorded as out']);
   const other = doneLine(session({ done: { seq: 4, text: 'Calibrate stopped by itself; nothing measured was lost', by: 'Calibration', at: '', saved: false }, undo: 'Take back: light 352 recorded as out', undo_step: 3 }))!;
-  assert.equal(other.undoWords, 'Undo: light 352 recorded as out');
+  assert.deepEqual([other.undoWords, other.undo], ['Undo', 'Take back: light 352 recorded as out']);
   assert.equal(doneLine(session())?.undoWords ?? null, null);
 });
 
@@ -335,18 +335,18 @@ test('what the start screen aims at and says, from the session as it is now (FX3
 test('a gap\'s length in the line is said in this device\'s unit, to the step its buttons move in (WS37)', () => {
   assert.equal(inUnit('The gap at the gate saved as 3 ft 10 in (1.17 m)', 'ft'), 'The gap at the gate saved as 3 ft 10 in');
   assert.equal(inUnit('The gap at the gate saved as 3 ft 10 in (1.17 m)', 'm'), 'The gap at the gate saved as 1.17 m');
-  assert.equal(inUnit('Undid: the gap at the gate saved as 7 in (0.18 m)', 'm'), 'Undid: the gap at the gate saved as 0.18 m');
+  assert.equal(inUnit('Undone: the gap at the gate saved as 7 in (0.18 m)', 'm'), 'Undone: the gap at the gate saved as 0.18 m');
   assert.equal(inUnit('Corner 2 measured at light 140', 'm'), 'Corner 2 measured at light 140');
 });
 
 test('the line that says what was done is the design\'s while the walk is live, and a quiet row that says when once idle (WS14)', () => {
-  const done = { seq: 3, text: 'Corner 2 measured at light 140', by: 'Phone', at: '2026-01-02T03:04:00Z', saved: true };
-  const live = doneLine(session({ lighting: true, done, undo: 'Take back: Corner 2 measured at light 140', undo_step: 3 }))!;
+  const done = { seq: 3, text: 'Corner 2 measured at light 140', by: 'Phone', at: '2026-01-02T03:04:00Z', saved: true, strip: 'shed-eave', lit: true };
+  const live = doneLine(session({ lighting: true, target: { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-b' }, done, undo: 'Take back: Corner 2 measured at light 140', undo_step: 3 }))!;
   assert.equal(live.text, 'Corner 2 measured at light 140');
   assert.equal(live.quiet, false);
   assert.equal(live.undoWords, 'Undo');
   const idle = doneLine(session({ lighting: false, done, undo: 'Take back: Corner 2 measured at light 140', undo_step: 3 }))!;
-  assert.match(idle.text, /^Earlier, at \d{1,2}:\d{2} (am|pm): Corner 2 measured at light 140$/);
+  assert.match(idle.text, /^Earlier, at \d{1,2}:\d{2} (am|pm): Corner 2 of Shed eave measured at light 140$/);
   assert.equal(idle.quiet, true);
   assert.equal(idle.step, 3, 'its Undo stays');
   const photo = doneLine(session({ lighting: true, photo: { scope: 'strip' } as never, done }))!;
@@ -377,4 +377,45 @@ test('what the stopped screen says was kept is what is still held, from one func
     if (stopped.undone > 0) assert.ok(!/nothing measured is lost/i.test(rest), what);
     assert.ok(!/steps? saved while it was lit/.test(rest), what);
   }
+});
+
+test('the line\'s form is this lighting\'s step live, and any other step quiet with its time and its strip (FX5b, WR3, WR37)', () => {
+  const at = '2026-01-02T03:04:00Z';
+  const onB = { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-b' };
+  const onFence = { kind: 'anchor', run: 'fence-w7', node: 'fence-w7-b' };
+  const corner = (over: Record<string, unknown> = {}) => ({ seq: 3, text: 'Corner 1 measured at light 40', by: 'Phone', at, saved: true, strip: 'shed-eave', ...over });
+  const time = '\\d{1,2}:\\d{2} (am|pm)';
+  type Row = [string, Session, 'point' | 'list' | 'start', string | RegExp, boolean];
+  const rows: Row[] = [
+    ['live, this lighting\'s, on its strip', session({ lighting: true, target: onB, done: corner({ lit: true }) }), 'point', 'Corner 1 measured at light 40', false],
+    ['live, this lighting\'s, the session moved to another strip', session({ lighting: true, target: onFence, done: corner({ lit: true }) }), 'point', 'Corner 1 of Shed eave measured at light 40', false],
+    ['live, this lighting\'s, on progress by strip', session({ lighting: true, target: onB, done: corner({ lit: true }) }), 'list', 'Corner 1 of Shed eave measured at light 40', false],
+    ['lit again, a step of an earlier lighting, on another strip', session({ lighting: true, target: onFence, done: corner({ lit: false }) }), 'point', new RegExp(`^Earlier, at ${time}: Corner 1 of Shed eave measured at light 40$`), true],
+    ['lit again, an earlier lighting\'s undo', session({ lighting: true, target: onFence, done: corner({ lit: false, text: 'Undone: corner 1 measured at light 40' }) }), 'point', new RegExp(`^Earlier, at ${time}, undone: corner 1 of Shed eave measured at light 40$`), true],
+    ['idle', session({ lighting: false, target: onB, done: corner() }), 'start', new RegExp(`^Earlier, at ${time}: Corner 1 of Shed eave measured at light 40$`), true],
+    ['wall photo mode', session({ lighting: true, target: onB, photo: { scope: 'strip' } as never, done: corner({ lit: true }) }), 'point', new RegExp(`^Earlier, at ${time}: Corner 1 of Shed eave measured at light 40$`), true],
+    ['a light recorded as out, idle', session({ done: corner({ text: 'Light 41 recorded as out' }) }), 'start', new RegExp(`^Earlier, at ${time}: Light 41 on Shed eave recorded as out$`), true],
+    ['a gap\'s step: no strip to name', session({ lighting: true, target: onB, done: corner({ lit: true, strip: undefined, text: 'The gap at the gate saved as 1.30 m' }) }), 'point', 'The gap at the gate saved as 1.30 m', false],
+  ];
+  for (const [what, ss, where, text, quiet] of rows) {
+    const d = doneLine(ss, 'm', where)!;
+    if (typeof text === 'string') assert.equal(d.text, text, what);
+    else assert.match(d.text, text, what);
+    assert.equal(d.quiet, quiet, what);
+  }
+});
+
+test('the idle sentence about the last stop is this arrival\'s, or carries its time after what is left (FX5b, WR3)', () => {
+  const at = '2026-01-02T03:04:00Z';
+  const stopped = { at, by: 'Phone', saved: 1, made: 1, undone: 0 };
+  const time = clockTime(at);
+  const here = idleLine(session({ stopped }), { here: true });
+  assert.equal(here.lead, 'Stopped. Nothing is lit.');
+  const later = idleLine(session({ stopped }), { here: false });
+  assert.equal(later.lead, 'Nothing is lit.');
+  assert.equal(later.rest, `2 corners and 1 gap left to measure. 2 more corners wait for wiring. Stopped at ${time}. 1 measurement kept; nothing measured is lost.`);
+  const aimed = idleLine(session({ stopped }), { here: true, aimed: true });
+  assert.equal(aimed.lead, 'Nothing is lit.', 'a new aim from progress by strip: the stop carries its time');
+  const lease = idleLine(session({ stopped: { ...stopped, by: 'Calibration', lease: true } }), { here: false });
+  assert.ok(lease.rest.includes(`Stopped by itself at ${time}, 10 minutes after the last touch.`), lease.rest);
 });

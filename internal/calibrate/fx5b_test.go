@@ -88,3 +88,48 @@ func TestTheStoppedSessionCountsWhatIsStillHeld(t *testing.T) {
 		}
 	})
 }
+
+// The line about what was done says which lighting made it and on which
+// strip (FX5b, WR3): a step from before this lighting is not this
+// lighting's (Lit false) once the house is lit again, until this
+// lighting's first step takes its place; a corner's line names its strip.
+func TestTheLineSaysWhichLightingMadeItAndOnWhichStrip(t *testing.T) {
+	t.Parallel()
+	f := newLarge(t)
+	op := f.m.As(screenA)
+	st := f.ok(op.Start(nil))
+	first := *st.Target
+	f.ok(op.Confirm(ConfirmOptions{}))
+	st = f.ok(op.Undo(UndoOptions{}))
+	if d := st.Done; d == nil || !d.Lit || d.Strip != first.Run || d.Text[:8] != "Undone: " {
+		t.Fatalf("the undo, while lit: %+v", d)
+	}
+	f.ok(op.Stop())
+	if d := f.m.State().Done; d == nil || d.Lit {
+		t.Fatalf("idle, the line is not this lighting's: %+v", d)
+	}
+	// Another strip's corner, from progress, lit.
+	var other *Target
+	for _, p := range f.m.State().Strips {
+		if p.Run != first.Run && p.Lights && p.Group != "waiting" {
+			for _, c := range p.Corners {
+				other = &Target{Kind: KindAnchor, Run: p.Run, Node: c.Node}
+				break
+			}
+		}
+		if other != nil {
+			break
+		}
+	}
+	if other == nil {
+		t.Fatal("the large site has no other strip that lights")
+	}
+	st = f.ok(op.StartFrom(other, "progress"))
+	if d := st.Done; d == nil || d.Lit || d.Strip != first.Run {
+		t.Fatalf("lit again on another strip, the old step: %+v (want not this lighting's, on %s)", d, first.Run)
+	}
+	st = f.ok(op.Confirm(ConfirmOptions{}))
+	if d := st.Done; d == nil || !d.Lit || d.Strip != other.Run {
+		t.Fatalf("this lighting's first step: %+v (want this lighting's, on %s)", d, other.Run)
+	}
+}

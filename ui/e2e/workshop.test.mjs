@@ -42,7 +42,7 @@ import { fixedNowOf } from './sweep/sweep.mjs';
 import { addDays, drawnStretches, mustDraw, sameStretches } from './stretches.mjs';
 import { REORDER } from '../src/workshop/places.ts';
 import { parseGeometry } from '../src/house/geometry.ts';
-import { inUnit, lengthText, readLength, screenOf } from '../src/workshop/calibrate/cal.ts';
+import { doneLine, inUnit, lengthText, readLength, screenOf } from '../src/workshop/calibrate/cal.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -1447,7 +1447,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
         st = await cal();
         assert.match(st.done.text, /measured at light/);
         assert.equal(st.target?.kind, 'anchor', 'the large site\'s walk goes on to another corner');
-        await within(desk.page, 'the desk shows the phone\'s step', desk.page.locator('[data-done]', { hasText: st.done.text }).waitFor());
+        // The line as the screen says it (doneLine: it names its strip once the walk is on another; FX5b, WR3).
+        await within(desk.page, 'the desk shows the phone\'s step', desk.page.locator('[data-done]', { hasText: doneLine(st, 'ft', 'point').text }).waitFor());
         m = st.cursors[0];
         await until(phone.page, 'the ruler on the next corner on the fake', async () => white(await px(m.controller, m.index)));
         // A corner with the line of a step above it: the ruler, its key and the mark's light in view with the pad.
@@ -1459,7 +1460,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await desk.page.getByRole('button', { name: /^It’s on the corner/ }).click();
         await until(desk.page, 'the desk\'s confirm moved the session on', async () => JSON.stringify((await cal()).target) !== JSON.stringify(second));
         st = await cal();
-        await within(phone.page, 'the phone shows the desk\'s step', phone.page.locator('[data-done]', { hasText: st.done.text }).waitFor());
+        await within(phone.page, 'the phone shows the desk\'s step', phone.page.locator('[data-done]', { hasText: doneLine(st, 'ft', 'point').text }).waitFor());
         assert.equal(st.target?.kind, 'anchor');
 
         // A problem flow ends back on the walk and says what it did: Can't see it, Something is in the way.
@@ -1699,7 +1700,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await within(phone.page, 'the Workshop in one press', phone.page.waitForURL(/\/v2\/workshop$/));
           await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(s3.run)}`);
           const idleRead = async (where) => {
-            await within(phone.page, `the idle line says it stopped (${where})`, phone.page.locator('[data-idle-line]', { hasText: /^Stopped\. Nothing is lit\. 2 measurements kept; nothing measured is lost\./ }).waitFor());
+            // A later arrival (by way of the Workshop), aimed at the strip: the stop carries its time, after what is left (FX5b, WR3).
+            await within(phone.page, `the idle line says it stopped, with its time (${where})`, phone.page.locator('[data-idle-line]', { hasText: /^Nothing is lit\. .* Stopped at \d{1,2}:\d{2} (am|pm)\. 2 measurements kept; nothing measured is lost\./ }).waitFor());
             await within(phone.page, `the Start names the strip's third corner (${where})`, phone.page.getByRole('button', { name: /lights the real house$/ }).filter({ hasText: `corner ${est[2].number} ` }).waitFor());
             const measured = (await cal()).strips.find((p) => p.run === s3.run).corners.filter((c) => c.source === 'measured').length;
             await until(phone.page, `a tick for each corner measured (${where})`, async () => (await phone.page.locator('[data-locator] [data-tick]').count()) === measured);
@@ -1722,6 +1724,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
             const count = phone.page.locator('[data-progress-button]');
             const lightAndDo = async (what, confirms, undos) => {
               await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(other.run)}`);
+              await within(phone.page, `${what}: the Start`, phone.page.getByRole('button', { name: /lights the real house$/ }).waitFor());
               const before = await count.getAttribute('aria-label');
               await phone.page.getByRole('button', { name: /lights the real house$/ }).click();
               await within(phone.page, `${what}: a corner lit`, phone.page.locator('[data-calibrate="corner"]').waitFor());
@@ -1733,6 +1736,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
               }
               for (let i = 0; i < undos; i++) {
                 const n = (await cal()).done?.seq ?? 0;
+                await within(phone.page, `${what}: Undo ${i + 1}`, phone.page.getByRole('button', { name: /^Undo calibration’s last step/ }).waitFor());
                 await phone.page.getByRole('button', { name: /^Undo calibration’s last step/ }).click();
                 await until(phone.page, `${what}: undo ${i + 1} made`, async () => ((await cal()).done?.seq ?? 0) > n);
               }
@@ -1747,6 +1751,36 @@ describe('the Workshop', { concurrency: 1 }, () => {
             assert.doesNotMatch(one.line, /1 (step|measurement)s? (saved|kept)|nothing measured is lost/i, `nothing undone is counted as kept: ${one.line}`);
             assert.match(one.line, /Nothing was kept: the one step made was undone\./, one.line);
             assert.equal(one.after, one.before, 'the header\'s count is what it was before Start');
+            // An earlier lighting's step, once the house is lit again on another strip, is the quiet row with its strip and
+            // its time, one line tall, until this lighting's first step takes its place (FX5b, WR3).
+            {
+              const second = (await cal()).strips.find((p) => p.run !== s3.run && p.lights && p.group !== 'waiting' && (p.corners ?? []).length > 0);
+              assert.ok(second, 'the large site has a second strip that lights, with a corner');
+              const c2 = second.corners.find((c) => c.source !== 'measured') ?? second.corners[0];
+              await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(second.run)}&corner=${encodeURIComponent(c2.node)}&from=progress`);
+              await within(phone.page, 'the second strip\'s Start', phone.page.getByRole('button', { name: /lights the real house$/ }).waitFor());
+              await phone.page.getByRole('button', { name: /lights the real house$/ }).click();
+              await within(phone.page, 'the second strip\'s corner lit', phone.page.locator('[data-calibrate="corner"]').waitFor());
+              const line = phone.page.locator('[data-done]').first();
+              await within(phone.page, 'the earlier lighting\'s undo, quiet', line.filter({ hasText: /^Earlier, at \d{1,2}:\d{2} (am|pm), undone: / }).waitFor());
+              assert.equal(await line.getAttribute('data-quiet'), 'true', 'the old step is in the quiet form');
+              const words = await line.locator('p').innerText();
+              assert.ok(words.includes(other.name), `it names its strip (${other.name}): ${words}`);
+              const tall = await line.locator('p').evaluate((p) => ({ h: p.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(p).lineHeight) }));
+              assert.ok(tall.h <= tall.lh * 1.5, `the quiet row is one line tall: ${JSON.stringify(tall)}`);
+              const head = await phone.page.locator('[data-calibrate="corner"] header').innerText();
+              assert.ok(head.includes(second.name), `the header names the second strip: ${head}`);
+              const n = (await cal()).done?.seq ?? 0;
+              await phone.page.getByRole('button', { name: /^It’s on the corner/ }).click();
+              await until(phone.page, 'the second strip\'s corner saved', async () => ((await cal()).done?.seq ?? 0) > n);
+              await within(phone.page, 'this lighting\'s step, live', phone.page.locator('[data-done]:not([data-quiet])', { hasText: new RegExp(`^Corner ${c2.number}( of .+)? measured`) }).waitFor());
+              assert.equal(await phone.page.locator('[data-done]', { hasText: /Earlier, at/ }).count(), 0, 'the old step is gone');
+              // Stopped from where the step left it: the corner's X, or progress by strip's warm line (a corner measured again).
+              const stop = phone.page.locator('[data-x="stop"], [data-lit-stop] button').first();
+              await within(phone.page, 'a Stop after the second strip\'s step', stop.waitFor());
+              await stop.click();
+              await until(phone.page, 'stopped after the second strip', async () => !(await cal()).lighting);
+            }
             const two = await lightAndDo('two confirmed, one undone', 2, 1);
             assert.match(two.line, /1 measurement kept; 1 step was undone\./, two.line);
           }
@@ -1876,7 +1910,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         // The step the server holds, or progress by strip when the save, done, returns there (backFrom).
         const step = /\/calibrate\/strips/.test(page.url()) ? 'strips' : screenOf(now);
         await within(page, `${what}: the screen on the server's step (${step})`, page.locator(`[data-calibrate="${step}"]`).waitFor());
-        await within(page, `${what}: the line as the server holds it`, page.locator('[data-done]', { hasText: inUnit(now.done.text, 'm') }).first().waitFor());
+        await within(page, `${what}: the line as the server holds it`, page.locator('[data-done]', { hasText: doneLine(now, 'm', step === 'strips' ? 'list' : 'point').text }).first().waitFor());
         await within(page, `${what}: nothing waits once it is known`, page.waitForFunction(() => document.querySelectorAll('[data-calibrate] button[data-pending]').length === 0));
       };
       const ways = ['the topic held, the read answering', 'the topic held, the read held', 'the topic held, the read failing', 'the read held, the topic flowing'];

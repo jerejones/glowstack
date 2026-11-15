@@ -160,7 +160,17 @@ func (m *Manager) push(o Op, s *step) {
 // setDone sets the line every screen shows.
 func (m *Manager) setDone(o Op, text string, saved bool) {
 	m.doneN++
-	m.done = &Done{Seq: m.doneN, Text: text, By: o.c.By.Name(), At: m.now(), Saved: saved}
+	m.done = &Done{Seq: m.doneN, Text: text, By: o.c.By.Name(), At: m.now(), Saved: saved, Strip: m.doneStrip()}
+}
+
+// doneStrip is the strip of the point the session is on as a step's line
+// is set (mu held): every step sets its line before the walk moves on, and
+// an Undo after it is back on the step's point (FX5b, WR3).
+func (m *Manager) doneStrip() string {
+	if m.target == nil || m.target.Kind == KindGap {
+		return ""
+	}
+	return m.target.Run
 }
 
 // lastStep is the session's newest step, or nil.
@@ -283,8 +293,8 @@ func (o Op) Undo(opts UndoOptions) (State, error) {
 			}
 		}
 		m.flash = nil
-		m.message = "undid: " + s.text
-		m.setDone(o, "Undid: "+lowerFirst(s.text), s.saved)
+		m.message = "undone: " + s.text
+		m.setDone(o, "Undone: "+lowerFirst(s.text), s.saved)
 		return nil
 	})
 }

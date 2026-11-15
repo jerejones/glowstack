@@ -35,6 +35,7 @@ import { askedOf, counts, header, idleLine, inSentence, leftLine, mark, pathFor,
 import { Answers, DoneLine, Foot, FootSlot, LitStop, ProgressPill, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
 import { useWaiting } from './readback.ts';
 import { useCal, useNow } from './useCal.ts';
+import { aimedSince, stoppedHere } from './visit.ts';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
@@ -167,10 +168,11 @@ function Frame({ head, children, kind }: { head: ReactNode; children: ReactNode;
  */
 function StartScreen({ s, site, practice, query, now }: { s: Session; site: Site | null; practice: boolean; query: Readonly<Record<string, string>>; now: number }) {
   const aim = startAim(s, site, askedOf(query));
-  const idle = idleLine(s);
+  // A stop seen on this arrival, with nothing new aimed at, is told as now; else it carries its time (FX5b, WR3).
+  const idle = idleLine(s, { here: stoppedHere(), aimed: aimedSince(query) });
   return (
     <Frame kind="idle" head={<Head s={s} site={site} title={SAY.title} sub="" />}>
-      <DoneLine s={s} now={now} shell="phone" />
+      <DoneLine s={s} now={now} shell="phone" where="start" />
       <Locator s={aimed(s, aim.target)} practice={practice} site={site} shell="phone" light={null} />
       <div className={styles.body}>
         <p className={cx(text.b, styles.stand)} data-idle-line>
@@ -340,7 +342,7 @@ function CalibrateStripsInner({ open }: { open?: string | undefined }) {
       </header>
       <LitStop s={s} practice={practice} site={site} where="list" />
       {/* The line and its Undo, as on every screen of the session (FX3b, WS38): after a gap saved from here, or a corner measured again. */}
-      <DoneLine s={s} now={now} shell="phone" noBack />
+      <DoneLine s={s} now={now} shell="phone" noBack where="list" />
       <Progress
         opened={open}
         s={s}

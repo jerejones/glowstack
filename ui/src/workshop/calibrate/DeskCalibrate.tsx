@@ -33,6 +33,7 @@ import { useSessionActs } from './acts.ts';
 import { useCal, useNow } from './useCal.ts';
 import { SideList } from '../WorkshopPage.tsx';
 import desk from './DeskCalibrate.module.css';
+import { aimedSince, stoppedHere } from './visit.ts';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
@@ -65,19 +66,21 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
   const screen = screenOf(s);
   if (screen === 'idle' || screen === 'finished') {
     const aim = startAim(s, site, askedOf(query));
+    // A stop seen on this arrival, with nothing new aimed at, is told as now; else it carries its time (FX5b, WR3).
+    const idle = idleLine(s, { here: stoppedHere(), aimed: aimedSince(query) });
     return (
       <aside className={desk.panel} aria-label="Calibrate" data-panel="idle">
         <div className={desk.panelBody}>
           <p className={cx(text.cap, desk.kicker)}>Not lit</p>
           <h2 className={cx(text.d2, desk.panelTitle)}>{aim.what ?? SAY.title}</h2>
-          <DoneLine s={s} now={now} shell="desktop" />
+          <DoneLine s={s} now={now} shell="desktop" where="start" />
           {problem && (
             <p className={cx(text.b, styles.says)} data-no-corner>
               There is no corner to answer for: Calibrate is not measuring one now.
             </p>
           )}
           <p className={cx(text.b, styles.stand)} data-idle-line>
-            <strong className={styles.standLead}>{idleLine(s).lead}</strong> <span>{idleLine(s).rest}</span>
+            <strong className={styles.standLead}>{idle.lead}</strong> <span>{idle.rest}</span>
           </p>
           {aim.note && aim.list && (
             <p className={cx(text.b, styles.says)} data-all-measured>

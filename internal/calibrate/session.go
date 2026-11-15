@@ -793,6 +793,15 @@ type Done struct {
 	// Saved is set when the step wrote a measurement; a pending
 	// confirmation inside a pass is not saved, and gets no flash.
 	Saved bool `json:"saved"`
+	// Strip is the strip of the point the step was on (its run; "" for a
+	// gap, whose line names it, and for a line about the light), so a
+	// screen can name it where the strip is not the one it shows (FX5b,
+	// WR3).
+	Strip string `json:"strip,omitempty"`
+	// Lit is set when the step was made during the lighting that is on
+	// now: only such a step is drawn as just done; one from before this
+	// lighting stays the quiet "Earlier, at …" row (FX5b, WR3).
+	Lit bool `json:"lit,omitempty"`
 }
 
 // DoneSeq is the Seq of the session's line now (0 for none).
@@ -877,6 +886,7 @@ func (m *Manager) state() State {
 	st.Photo = m.photoState()
 	if m.done != nil {
 		d := *m.done
+		d.Lit = m.lighting && d.Seq > m.lit.doneFrom
 		st.Done = &d
 	}
 	if !m.lighting && m.stopped != nil {
@@ -1090,7 +1100,7 @@ func screenID(by journal.By) string {
 // again and the last stop is let go (mu held).
 func (m *Manager) lightUp() {
 	if !m.lighting {
-		m.lit, m.stopped = litSteps{from: m.stepN}, nil
+		m.lit, m.stopped = litSteps{from: m.stepN, doneFrom: m.doneN}, nil
 	}
 	m.lighting = true
 }
@@ -1111,6 +1121,7 @@ func (m *Manager) ended(was bool, by journal.By, lease bool) {
 // good.
 type litSteps struct {
 	from, to     uint64
+	doneFrom     uint64 // the line's Seq when it was lit: a newer line is this lighting's
 	made, undone int
 	dropped      map[string]bool
 }

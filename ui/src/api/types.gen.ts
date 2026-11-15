@@ -1418,6 +1418,8 @@ export interface Done {
   by: string;
   at: string;
   saved: boolean;
+  strip?: string;
+  lit?: boolean;
 }
 
 export interface Stopped {

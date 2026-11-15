@@ -228,14 +228,24 @@ export function startAim(s: Session, site: Site | null, asked: Asked): StartAim 
 }
 
 /** idleLine is the start screen's first words (FX3b, WS10): after a stop, that it stopped and what was kept; else that nothing is lit yet. */
-export function idleLine(s: Session): { lead: string; rest: string } {
+/**
+ * here: the stop was seen on this arrival at Calibrate; aimed: the address aims the start screen at a point (a tap in
+ * progress by strip). A stop seen here, with nothing new aimed at, is told as now; any other carries its time and
+ * comes after what is left, so the aim below it is first (FX5b, WR3).
+ */
+export function idleLine(s: Session, { here = true, aimed = false }: { here?: boolean; aimed?: boolean } = {}): { lead: string; rest: string } {
   // What is left today, and how many more wait for wiring, so the header's count of all corners adds up here (WS36).
   const waiting = counts(s).waiting;
   const left = `${leftLine(s)}.${waiting > 0 ? ` ${plural(waiting, 'more corner waits', 'more corners wait')} for wiring.` : ''}`;
   const st = s.stopped;
   if (!st) return { lead: SAY.nothingLit, rest: left };
-  const lead = st.lease ? 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.' : 'Stopped. Nothing is lit.';
-  return { lead, rest: `${keptLine(st)} ${left}` };
+  if (here && !aimed) {
+    const lead = st.lease ? 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.' : 'Stopped. Nothing is lit.';
+    return { lead, rest: `${keptLine(st)} ${left}` };
+  }
+  const at = clockTime(st.at);
+  const when = st.lease ? `Stopped by itself at ${at}, 10 minutes after the last touch.` : `Stopped at ${at}.`;
+  return { lead: 'Nothing is lit.', rest: `${left} ${when} ${keptLine(st)}` };
 }
 
 /**
@@ -676,27 +686,46 @@ export function inUnit(words: string, unit: LengthUnit): string {
 }
 
 /**
- * doneLine is the line that says what was done, with its Undo. While the walk is live it is the design's line; once
- * Calibrate is idle, and in wall photo mode, it is a quiet row that says when the step was made, "Earlier, at 9:41 pm:
- * …" (FX3b, WS14, choice a), so it never reads as something just done. The time is the step's own (Done.at, the
- * server's), never the wall clock.
+ * doneLine is the line that says what was done, with its Undo (FX5b, WR3, WR9, WR37). It is the design's line, live,
+ * only for a step made during the lighting that is on now (Done.lit, the server's); any other step, while idle, in
+ * wall photo mode, or from an earlier lighting once the house is lit again, is a quiet row that says when it was made,
+ * "Earlier, at 9:41 pm: …" (FX3b, WS14), until this lighting's first step takes its place. A corner's line names its
+ * strip wherever the strip is not the one on the screen: in the quiet row always, on the start screen and progress by
+ * strip, and live once the session is on another strip. The time is the step's own (Done.at), never the wall clock.
+ * The Undo's visible word is always "Undo"; what it takes back is its spoken name (undo).
  */
-export function doneLine(s: Session, unit: LengthUnit = 'ft'): { text: string; quiet: boolean; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
+export function doneLine(s: Session, unit: LengthUnit = 'ft', where: 'point' | 'list' | 'start' = 'point'): { text: string; quiet: boolean; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
   const d = s.done;
   if (!d) return null;
-  const quiet = !s.lighting || !!s.photo;
+  const quiet = !s.lighting || !!s.photo || !d.lit;
   const inPass = !!s.pass;
-  // Undo says what it takes back: just "Undo" beside the step's own line, else its own words (the line may be another
-  // thing, "Calibrate stopped by itself", while Undo would take back the step before it).
-  const own = !!s.undo && s.undo.toLowerCase() === `take back: ${d.text}`.toLowerCase();
+  const strip = d.strip ? (s.strips?.find((p) => p.run === d.strip)?.name ?? null) : null;
+  const named = !!strip && (quiet || where !== 'point' || s.target?.run !== d.strip);
+  const words = inUnit(named ? withStrip(d.text, strip!) : d.text, unit);
   return {
-    text: quiet ? `Earlier, at ${clockTime(d.at)}: ${lowerStart(inUnit(d.text, unit))}` : inUnit(d.text, unit),
+    text: quiet ? earlier(clockTime(d.at), words) : words,
     quiet,
     undo: s.undo ? inUnit(s.undo, unit) : null,
-    undoWords: s.undo ? (own ? 'Undo' : inUnit(s.undo.replace(/^Take back: /, 'Undo: '), unit)) : null,
+    undoWords: s.undo ? 'Undo' : null,
     step: s.undo_step ?? null,
     back: inPass && s.pass?.back ? s.pass.back : null,
   };
+}
+
+/** withStrip names a line's strip: "Corner 1 of Shed eave measured …", "Light 41 on Shed eave recorded as out". */
+export function withStrip(text: string, strip: string): string {
+  if (text.includes(strip)) return text;
+  const corner = /^((?:Undone: )?[Cc]orner \d+)/.exec(text);
+  if (corner) return `${corner[1]} of ${strip}${text.slice(corner[1]!.length)}`;
+  const light = /^((?:Undone: )?[Ll]ight [\d,]+) (recorded as out|works after all)/.exec(text);
+  if (light) return `${light[1]} on ${strip}${text.slice(light[1]!.length)}`;
+  return text;
+}
+
+/** earlier is the quiet row: "Earlier, at 9:41 pm: Corner 1 …", or for an Undo "Earlier, at 9:41 pm, undone: corner 1 …" (WR37). */
+function earlier(time: string, words: string): string {
+  const undone = /^Undone: (.*)$/.exec(words);
+  return undone ? `Earlier, at ${time}, undone: ${undone[1]}` : `Earlier, at ${time}: ${words}`;
 }
 
 /** topicPractice: whether the server is in practice mode (a confirm saves nothing). */
@@ -790,11 +819,6 @@ export function clockTime(iso: string | undefined): string {
   const t = iso ? new Date(iso) : null;
   if (!t || Number.isNaN(t.getTime())) return '';
   return t.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s?AM$/, ' am').replace(/\s?PM$/, ' pm');
-}
-
-/** lowerStart writes a line's first word for the middle of a sentence, unless it is a name (a light, a strip, a corner). */
-function lowerStart(t: string): string {
-  return /^(Undid|Used|Took|Recorded)\b/.test(t) ? t[0]!.toLowerCase() + t.slice(1) : t;
 }
 
 /** A save on Calibrate's screens (acts.ts): what is being saved, for what a save that was not done says. */

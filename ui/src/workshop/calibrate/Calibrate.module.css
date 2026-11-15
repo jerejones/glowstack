@@ -533,14 +533,20 @@
   border-radius: var(--radius-20);
 }
 
-/* Once Calibrate is idle (and in wall photo mode), the line is one quiet row that says when (FX3b, WS14). */
+/* Once Calibrate is idle, in wall photo mode, and for a step of an earlier lighting, the line is one quiet row that
+ * says when (FX3b, WS14; FX5b, WR3): one line at any width, cut at its end with an ellipsis; the whole sentence stays
+ * in the page, so it is what is spoken. */
 .doneQuiet {
   border-color: transparent;
   padding-left: var(--space-4);
 }
 
 .doneQuiet .doneText {
+  display: block;
   color: var(--t2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .deskDone {
@@ -557,8 +563,17 @@
 .doneText {
   flex: 1 1 auto;
   min-width: 0;
+  margin: 0;
   color: var(--t1);
+  /* The live line wraps to two lines at most, then is cut at the second's end with an ellipsis; the whole sentence
+     stays in the page, and the Undo beside it is never pushed out of the row (FX5b, WR9). */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
+
 
 .stops {
   border-color: var(--warn-line);

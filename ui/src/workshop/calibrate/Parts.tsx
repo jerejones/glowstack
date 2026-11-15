@@ -634,10 +634,11 @@ export function AnswerButton({ a, shell, busy = false, error, onPress, demo, dis
 
 /** The line that says what was just done, with its Undo (the session's last step, whoever made it), and the last minute's line. */
 /** noBack: the line is drawn outside a point's subject (wall photo mode), so a pass's Back is not offered there. */
-export function DoneLine({ s, now, shell, noBack = false }: { s: Session; now: number; shell: Shell; noBack?: boolean }) {
+/** where: the screen it is on, for whether a corner's line names its strip (FX5b, WR3): a point's, the start screen, the list. */
+export function DoneLine({ s, now, shell, noBack = false, where = 'point' }: { s: Session; now: number; shell: Shell; noBack?: boolean; where?: 'point' | 'list' | 'start' }) {
   const acts = useSessionActs();
   const unit = useUnit(); // a gap's length in this device's unit, followed (WS37; FX3b review 1, S2)
-  const d = doneLine(s, unit);
+  const d = doneLine(s, unit, where);
   const undo = useOutcome();
   const keep = useOutcome();
   const waiting = useWaiting(); // a save's outcome not known: what acts on the session as it was waits (FX3b review 2, M1)
