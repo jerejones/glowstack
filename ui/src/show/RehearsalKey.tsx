@@ -13,6 +13,7 @@ import { Key } from '../app/HouseStage.tsx';
 import { KeyMark } from '../app/KeyMark.tsx';
 import type { KeyEntry } from '../house/states.ts';
 import { cx } from '../styles/cx.ts';
+import { vars } from '../styles/vars.ts';
 import text from '../styles/type.module.css';
 import { WORDS } from '../words.ts';
 import { keyFit, wholeKey, type KeyFit } from './keyfit.ts';
@@ -53,7 +54,7 @@ export function RehearsalKey({ entries, words }: { entries: readonly KeyEntry[];
   const shown = entries.slice(0, fit.shown);
   const rest = entries.slice(fit.shown);
   return (
-    <div ref={line} className={styles.keyLine} style={{ flexBasis: fit.basis ? `${fit.basis}px` : undefined }} data-key-line data-key-shown={fit.shown} data-key-rest={rest.length}>
+    <div ref={line} className={styles.keyLine} style={vars({ '--key-basis': fit.basis ? `${fit.basis}px` : '280px' })} data-key-line data-key-shown={fit.shown} data-key-rest={rest.length}>
       <Key entries={shown} shell="desktop" words={words} className={styles.key} hidden={shown.length === 0} />
       {fit.note && <p className={cx(text.m, styles.note)}>{W.about20}</p>}
       {fit.more && (

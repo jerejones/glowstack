@@ -61,8 +61,8 @@ test('the foot holds each thing once, in every state (FX4b, TB8; review 1, M1, M
     ['saved, looks on the house: Put on, and what it goes on top of', { ...f, under: [ww, sp] }, { ...none, over: over(W.willCover, ['Warm white', 'Sparks']) }],
     ['changes waiting: Save, the quiet line', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', under: [ww] }, { ...none, save: 'Save Lamp parade', put: why(W.putAfterSave) }],
     ['a save refused: its words under Save, no other sentence', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', saveSaid: 'Refused.', under: [ww] }, { ...none, save: 'Save Lamp parade', saveSaid: 'Refused.', put: why(W.putAfterSave) }],
-    ['a Put on unanswered: busy, nothing more', { ...f, pending: true, under: [ww] }, { ...none, put: { kind: 'button', busy: true } }],
-    ['a Put on refused: its words in place of what it goes over', { ...f, putSaid: 'Refused.', under: [ww] }, { ...none, putSaid: 'Refused.' }],
+    ['a Put on unanswered: busy, and still what it goes on top of (nothing in the foot moves under the press)', { ...f, pending: true, under: [ww] }, { ...none, put: { kind: 'button', busy: true }, over: over(W.willCover, ['Warm white']) }],
+    ['a Put on refused, a retry offered: its words once, and what the retry goes on top of', { ...f, putSaid: 'Refused.', under: [ww] }, { ...none, putSaid: 'Refused.', over: over(W.willCover, ['Warm white']) }],
     // On the house as saved.
     ['on as saved, coverage not yet arrived: the statement, Take it off', { ...f, looks: [ours] }, { ...none, statement: stated(W.on('Lamp parade', 'Everything')), put: null }],
     ['on as saved, coverage arrived: and what it covers, once', { ...f, looks: [ours, hid(ww), hid(sp)], under: [{ id: 'l1', name: 'Lamp parade' }, ww, sp] }, { ...none, statement: stated(W.onShort('Lamp parade', 'Everything')), put: null, over: over(W.covers, ['Warm white', 'Sparks']) }],
@@ -76,7 +76,7 @@ test('the foot holds each thing once, in every state (FX4b, TB8; review 1, M1, M
     ['a different version on, compact', { ...f, compact: true, looks: [older], under: [{ id: 'l1', name: 'Lamp parade' }, ww] }, { ...none, statement: stated(W.differentCompact('Everything')), over: over(W.overOwnAndCompact, ['Warm white']) }],
     ['a different version on, changes waiting: Save, the quiet line', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', looks: [older], under: [{ id: 'l1', name: 'Lamp parade' }] }, { ...none, save: 'Save Lamp parade', statement: stated(W.differentCompact('Everything')), put: why(W.putAfterSave) }],
     ['a different version on, a save refused', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', saveSaid: 'Refused.', looks: [older], under: [{ id: 'l1', name: 'Lamp parade' }] }, { ...none, save: 'Save Lamp parade', saveSaid: 'Refused.', statement: stated(W.differentCompact('Everything')), put: why(W.putAfterSave) }],
-    ['a different version on, a Put on refused: its words in place of what it goes over', { ...f, putSaid: 'Refused.', looks: [older], under: [{ id: 'l1', name: 'Lamp parade' }, ww] }, { ...none, putSaid: 'Refused.', statement: stated(W.differentCompact('Everything')) }],
+    ['a different version on, a Put on refused: the retry still says it goes on top of it (review 2, R2-M4)', { ...f, putSaid: 'Refused.', looks: [older], under: [{ id: 'l1', name: 'Lamp parade' }, ww] }, { ...none, putSaid: 'Refused.', statement: stated(W.differentCompact('Everything')), over: over(W.overOwnAnd, ['Warm white']) }],
     // The rest.
     ['inside a show inside a show: the root named beside Put on', { ...f, inside: true }, { ...none, putsOnRoot: true }],
     ['inside, Put on waiting: the quiet line names what to save', { ...f, inside: true, gate: unsaved }, { ...none, put: why(unsaved.text) }],

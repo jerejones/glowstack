@@ -165,9 +165,11 @@ export function footOf(f: FootOf, w = ON_HOUSE_WORDS): Foot {
   else if (f.gate === null) put = { kind: 'button', busy: false };
   else if (waitsForSave) put = same ? null : { kind: 'why', text: w.putAfterSave };
   else put = { kind: 'why', text: f.gate.text };
-  // The looks under it, said once; a refusal's words take the place of this sentence (M1).
+  // The looks under it, said once. Whenever Put on can be pressed (a press on its way, or a retry after a refusal,
+  // included) what it goes on top of is said, beside a refusal's words (review 2, R2-M4); what the show covers when it
+  // is on as saved gives way to a refusal's words (M1).
   let over: Foot['over'] = null;
-  if (!refused && !words.busy) {
+  {
     const mineIds = new Set(mine.map((l) => l.id));
     if (put?.kind === 'button') {
       // Before the press: what Put on goes on top of, its own different version said first (M4). Its own comes from
@@ -176,7 +178,7 @@ export function footOf(f: FootOf, w = ON_HOUSE_WORDS): Foot {
       const own = mine.length > 0;
       if (own) over = others.length ? { text: f.compact ? w.overOwnAndCompact : w.overOwnAnd, names: others } : { text: f.compact ? w.overOwnCompact : w.overOwn, names: [] };
       else if (others.length) over = { text: w.willCover, names: others };
-    } else if (same && on && put === null && !waitsForSave) {
+    } else if (!refused && !words.busy && same && on && put === null && !waitsForSave) {
       // On as saved: what it covers, from the house's own measure (each look's hidden_by).
       const under = f.looks.filter((l) => l.id !== on && (l.hidden_by ?? []).some((h) => h.id === on)).map((l) => l.name ?? '').filter(Boolean);
       if (under.length) over = { text: w.covers, names: under };

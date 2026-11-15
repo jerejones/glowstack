@@ -388,7 +388,7 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onB
     <>
       <div className={styles.head}>
         <div className={styles.eyebrowLine}>
-          <p className={cx(text.cap, styles.eyebrow)}>{act ? W.cueIn(act) : W.cue}</p>
+          <p className={cx(text.cap, styles.eyebrow)} title={act ? W.cueIn(act) : W.cue}>{act ? W.cueIn(act) : W.cue}</p>
           <span className={styles.backNarrow}>
             <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
               {W.backToShow}
@@ -861,6 +861,18 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
       // (FX4b review 1, M3); absent while nothing of it is on the house.
       data-measured={measured || undefined}
     >
+      {/* What a press of Put on says of itself comes first, at the foot's top: the foot is held to the panel's foot, so
+          it grows upward and what is added above them never moves Save, Take it off or Put on from under the hand,
+          from before the press through its answer (FX4b review 2, decision 3). Its status, and its refusal, whole and
+          said once, with what a retry goes on top of still said under the buttons (R2-M4). */}
+      <p className={cx(text.m, styles.putSaid, foot.statement && styles.said)} role="status" data-put-said>
+        {put && onPlace ? ON_HOUSE_WORDS.put(rootName, onPlace) : busy ? ON_HOUSE_WORDS.putting : ''}
+      </p>
+      {foot.put?.kind === 'button' && foot.putSaid && (
+        <p className={cx(text.m, styles.putRefused)} role="alert" data-put-refused>
+          {foot.putSaid}
+        </p>
+      )}
       {foot.save && (
         <div
           className={styles.saveRow}
@@ -943,12 +955,6 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
             )}
             {foot.putsOnRoot && <p className={cx(text.m, styles.putsOn)}>{W.putsOn(rootName)}</p>}
             {!foot.statement && putButton}
-            {/* A Put on refused: its words whole, the foot's full width, under the press (FX4b review 1, M1). */}
-            {foot.put?.kind === 'button' && foot.putSaid && (
-              <p className={cx(text.m, styles.putRefused)} role="alert" data-put-refused>
-                {foot.putSaid}
-              </p>
-            )}
             {/* The looks under the show, said once: what it covers, or what Put on goes on top of (FX4b review 1, M1, M4). */}
             {foot.over && <OverLine text={foot.over.text} names={foot.over.names} />}
           </>
@@ -965,11 +971,6 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
           {foot.putSaid}
         </p>
       )}
-      {/* The editor's status region for what reaches the house: the press answered, announced (T1); drawn only while
-          the statement from the house is not there to say it (review 1, M4). */}
-      <p className={cx(text.m, styles.putSaid, foot.statement && styles.said)} role="status" data-put-said>
-        {put && onPlace ? ON_HOUSE_WORDS.put(rootName, onPlace) : busy ? ON_HOUSE_WORDS.putting : ''}
-      </p>
     </div>
   );
 }

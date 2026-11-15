@@ -6034,6 +6034,61 @@ describe('the try-on', { concurrency: 16 }, () => {
       const names = (from = 0) => sent.slice(from).map((c) => c.name);
       const HOUSE = ['show.put_on', 'undo', 'tryon.put_on', 'look.change', 'look.take_off', 'quick_light', 'dimmer.set'];
       const before = (await layers()).length;
+      // FX4b review 2, R2-S3: the foot's measured mark is honest, read with its source held. In a context of its own, the
+      // house topic's coverage is held as unknown (each look's showing 'unknown', no hidden_by) by its content, never by
+      // time: the mark must be absent and the walk's read of it unfinished; let go, the real publication completes it.
+      {
+        const held = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+        try {
+          let hold = true;
+          let latest = null;
+          let socket = null;
+          await held.routeWebSocket(/\/api\/ui\/v1\/ws\?/, (ws) => {
+            socket = ws;
+            const server = ws.connectToServer();
+            server.onMessage((message) => {
+              if (typeof message === 'string' && hold) {
+                let m = null;
+                try {
+                  m = JSON.parse(message);
+                } catch {
+                  m = null;
+                }
+                if (m?.topics?.house) {
+                  latest = structuredClone(m);
+                  m.topics.house.looks = (m.topics.house.looks ?? []).map((l) => ({ ...l, showing: 'unknown', hidden_by: null }));
+                  ws.send(JSON.stringify(m));
+                  return;
+                }
+              }
+              ws.send(message);
+            });
+          });
+          const hp = await held.newPage();
+          await goto(hp, `${gs.url}/v2/shows/night-market`);
+          await hp.getByRole('button', { name: 'Put the show on the house', exact: true }).click();
+          await within(hp, 'R2-S3: the show on, its coverage held', hp.locator('[data-on-house]').waitFor({ timeout: 0 }));
+          let readDone = false;
+          const read = within(hp, "R2-S3: the house's measure of it", hp.locator('[data-put-show][data-measured]').waitFor({ timeout: 0 })).then(() => {
+            readDone = true;
+          });
+          // Held: the statement is drawn from the held message itself, so the page has the held coverage now.
+          assert.equal(await hp.locator('[data-put-show]').getAttribute('data-measured'), null, 'R2-S3: coverage held as unknown: the measured mark absent');
+          assert.equal(readDone, false, "R2-S3: coverage held: the walk's read of the mark not finished");
+          hold = false;
+          assert.ok(latest && socket, 'R2-S3: the real publication kept, to let go');
+          socket.send(JSON.stringify(latest));
+          await read;
+          assert.equal(await hp.locator('[data-put-show]').getAttribute('data-measured'), 'true', 'R2-S3: let go: the mark there, from the real coverage');
+          const on = await hp.evaluate(() => window.glowstack.looksOn().length);
+          await hp.locator('[data-on-house]').getByRole('button', { name: 'Take it off', exact: true }).click();
+          await within(hp, 'R2-S3: taken off again', hp.waitForFunction((n) => window.glowstack.looksOn().length < n, on, { timeout: 0 }));
+        } finally {
+          await held.close();
+        }
+        // The take-off fades: the case goes on once the house has as many layers as before the held read.
+        await until(async () => (await layers()).length === before, 'R2-S3: the house as it was before the held read');
+      }
       // A show as this screen draws it: its changes here, else the library's view.
       const view = (show) => page.evaluate((s) => window.glowstack.mine()?.editing?.shows?.find((v) => v.show === s) ?? window.glowstack.shows()?.shows?.find((v) => v.show === s) ?? null, show);
       const editing = () => page.evaluate(() => window.glowstack.mine()?.editing ?? null);
@@ -7482,12 +7537,20 @@ describe('the try-on', { concurrency: 16 }, () => {
         // FX4b review 1, M1: what holds at each size, measured with the house's coverage arrived. The cue's lines whole
         // without a refusal and with one; the looks whole with Looks open without a refusal and with one; the foot's
         // bound. At 100% text the text's own figures; at 130% what this build holds, said in the report.
+        // FX4b review 2, R2-S1: the Looks floor here is what is built, not TB9's figure. TB9 asks, in every state of the
+        // foot, for at least three looks whole at 1440 x 900 and at least one at 1024 x 768. Built: three at 1440 at 100%,
+        // two there with a refusal; at 1024 none whole with the house's line in the foot (a different version on, changes
+        // waiting). Accepted for this landing by the orchestrator as a known cost of the bounded foot, and owed: the kit's
+        // compact settings column is its first candidate, in the next round.
+        // The foot's bound at 1440 at 100% is 170: a Put on refused with a different version on says the refusal and,
+        // for the retry, what it goes on top of (review 2, R2-M4), 163 px measured.
         const SIZES = [
-          { w: 1440, h: 900, t: 1, lines: 6, linesRefused: 5, looks: 3, looksRefused: 2, foot: 160 },
+          { w: 1440, h: 900, t: 1, lines: 6, linesRefused: 5, looks: 3, looksRefused: 2, foot: 170 },
           { w: 1440, h: 900, t: 1.3, lines: 3, linesRefused: 3, looks: 1, looksRefused: 0, foot: 190 },
           { w: 1024, h: 768, t: 1, lines: 3, linesRefused: 3, looks: 0, looksRefused: 0, foot: 160 },
           { w: 1024, h: 768, t: 1.3, lines: 3, linesRefused: 1, looks: 0, looksRefused: 0, foot: 210 },
         ];
+        const pressRects = [];
         for (const { w, h, t, lines: minLines, linesRefused, looks: minLooks, looksRefused, foot: footBound } of SIZES) {
           const textSize = () => page.evaluate((x) => { document.documentElement.style.fontSize = x === 1 ? '' : `${x * 100}%`; }, t);
           await page.setViewportSize({ width: w, height: h });
@@ -7601,10 +7664,58 @@ describe('the try-on', { concurrency: 16 }, () => {
           await within(page, 'Put on beside the different version', page.getByRole('button', { name: 'Put the show on the house' }).waitFor({ timeout: 0 }));
           await at('saved, a different version on');
           assert.match(await page.locator('[data-put-show] [data-over]').innerText(), /^(Goes on top of it and \d+ looks?; taking this one off shows it again|Over it and \d+ looks?; taken off, it shows again)\.$/, `${w}: Put on says it goes on top of the version on, and that it shows again`);
+          // FX4b review 2, R2-M1: the count's names, opened by focus and by hover, are all within what clips them: every
+          // ancestor that clips and the window. The list's visible rectangle is read, not that a tip exists.
+          for (const how of ['focus', 'hover']) {
+            const count = page.locator('[data-put-show] [data-over-count]');
+            if (how === 'focus') await count.focus();
+            else await count.hover();
+            const tip = await page.evaluate(() => {
+              const t = document.querySelector('[data-put-show] [data-over-count] [role=tooltip]');
+              const r = t.getBoundingClientRect();
+              const clip = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+              for (let a = t.parentElement; a; a = a.parentElement) {
+                const cs = getComputedStyle(a);
+                if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible' || cs.contain.includes('paint')) {
+                  const ar = a.getBoundingClientRect();
+                  clip.left = Math.max(clip.left, ar.left); clip.top = Math.max(clip.top, ar.top);
+                  clip.right = Math.min(clip.right, ar.right); clip.bottom = Math.min(clip.bottom, ar.bottom);
+                }
+              }
+              const n = Number(/\d+/.exec(document.querySelector('[data-put-show] [data-over-count]').firstChild.textContent)?.[0] ?? NaN);
+              return { shown: getComputedStyle(t).display !== 'none' && r.width > 0, rect: [r.left, r.top, r.right, r.bottom], clip: [clip.left, clip.top, clip.right, clip.bottom], inside: r.left >= clip.left - 0.5 && r.top >= clip.top - 0.5 && r.right <= clip.right + 0.5 && r.bottom <= clip.bottom + 0.5, scrolls: t.scrollHeight > t.clientHeight + 1 || t.scrollWidth > t.clientWidth + 1, names: t.innerText.split(', ').filter(Boolean).length, n };
+            });
+            const where = `${w}×${h} at ${Math.round(t * 100)}%, the count's names by ${how}`;
+            assert.ok(tip.shown, `${where}: shown`);
+            assert.ok(tip.inside, `${where}: whole inside what clips it ${JSON.stringify(tip)}`);
+            assert.equal(tip.scrolls, false, `${where}: nothing of it hidden inside it`);
+            assert.equal(tip.names, tip.n, `${where}: every name the count counts`);
+            console.log(`FX4b R2-M1, ${where}: ${JSON.stringify(tip)}`);
+            if (how === 'focus') await count.blur();
+            else await page.mouse.move(0, 0);
+          }
           await withLooks(looksWhole, 'saved, a different version on');
+          // FX4b review 2, decision 3: Save, Take it off and Put on keep their rectangles from before the press through its
+          // refusal; the foot grows away from them. Read before the press and after the refusal; a second press at the
+          // same point lands on Put on.
+          const buttons = () => page.evaluate(() => [...document.querySelectorAll('[data-put-show] button')].filter((b) => b.getClientRects().length).map((b) => {
+            const r = b.getBoundingClientRect();
+            return { name: b.getAttribute('aria-label') ?? b.textContent.trim(), rect: [r.left, r.top, r.width, r.height].map((x) => Math.round(x * 10) / 10) };
+          }));
+          const beforePress = await buttons();
           await commandAnswer(page, 'show.put_on', { refuse: { code: 'bad_request', text: 'Refused for this read.' } });
           await page.getByRole('button', { name: 'Put the show on the house' }).click();
           await within(page, 'Put on refused, said', page.locator('[data-put-show] [data-put-refused]').waitFor({ timeout: 0 }));
+          const afterRefusal = await buttons();
+          pressRects.push({ size: `${w}×${h} at ${Math.round(t * 100)}%`, before: beforePress, after: afterRefusal });
+          console.log(`FX4b decision 3, the foot's buttons at ${w}×${h} at ${Math.round(t * 100)}% [before the press | after its refusal]: ${JSON.stringify(beforePress)} | ${JSON.stringify(afterRefusal)}`);
+          assert.deepEqual(afterRefusal, beforePress, `${w}×${h} at ${Math.round(t * 100)}%: the foot's buttons where they were before the press, after its refusal`);
+          const putAt = afterRefusal.find((b) => /Put the show on the house/.test(b.name));
+          assert.ok(putAt, 'Put on there for a retry');
+          assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label') ?? null, [putAt.rect[0] + putAt.rect[2] / 2, putAt.rect[1] + putAt.rect[3] / 2]), 'Put the show on the house', 'a second press at the same point lands on Put on');
+          // R2-M4: the retry still says what it goes on top of, under the buttons, and the refusal is said once.
+          assert.match(await page.locator('[data-put-show] [data-over]').innerText(), /^(Goes on top of it and \d+ looks?; taking this one off shows it again|Over it and \d+ looks?; taken off, it shows again)\.$/, `${w}: after a refusal, Put on still says it goes on top of the version on`);
+          assert.equal((await page.locator('[data-put-show]').innerText()).split('Refused for this read.').length - 1, 1, 'the refusal said once');
           await at('Put on refused, a different version on');
           await withLooks(looksWhole, 'Put on refused, a different version on');
           // Put on, then both versions taken off.
@@ -7665,8 +7776,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       {
         const long = 'The lanterns along the far orchard fence';
         const labels = () => page.evaluate(() => [...document.querySelectorAll('[data-undo-words]')].map((e) => ({ text: e.textContent, whole: e.scrollWidth <= e.clientWidth + 0.5 })));
-        // FX4b review 1, S5: at 1024 x 768 at 130% text too, and the pair against its neighbor, the trail.
-        for (const [w, h, t] of [[1440, 900, 1], [1024, 768, 1], [1024, 768, 1.3]]) {
+        // FX4b review 1, S5: at 1024 x 768 at 130% text too, and the pair against its neighbor, the trail. Review 2,
+        // R2-S5: at the four sizes, with the long name in the trail (renamed twice, the second undone), the trail keeps
+        // "Shows" and the start of the name in view; where the bar cannot hold both, the pair says its words alone.
+        const sizes = [[1440, 900, 1, '.'], [1440, 900, 1.3, ','], [1024, 768, 1, ';'], [1024, 768, 1.3, '!']];
+        for (const [w, h, t, mark] of sizes) {
           const textSize = () => page.evaluate((x) => { document.documentElement.style.fontSize = x === 1 ? '' : `${x * 100}%`; }, t);
           await page.setViewportSize({ width: w, height: h });
           await goto(page, `${gs.url}/v2/shows/:new`);
@@ -7681,9 +7795,14 @@ describe('the try-on', { concurrency: 16 }, () => {
           // FX4b, TB12: the show's panel says how long the show is and what decides it (the words: cue.test.ts).
           if (w === 1440) assert.match(await page.locator('[data-panel=show] [data-length-line]').innerText(), /^\d+:\d\d(\.\d)? long: (it ends when its last cue, .+, ends\.|its own length)/, 'the length, and what decides it');
           let v = await versions();
-          await name.fill(w === 1440 ? long : t === 1 ? `${long}.` : `${long}!`);
+          const longer = `${long}${mark}`;
+          await name.fill(longer);
           await name.press('Enter');
           await within(page, 'renamed', changedFrom(v));
+          v = await versions();
+          await name.fill(`${longer} again`);
+          await name.press('Enter');
+          await within(page, 'renamed again', changedFrom(v));
           v = await versions();
           await page.getByRole('button', { name: /^Undo/ }).first().click();
           await within(page, 'the rename undone', changedFrom(v));
@@ -7693,12 +7812,32 @@ describe('the try-on', { concurrency: 16 }, () => {
             throw new Error(`${e.message}; the bar: ${bar}`);
           });
           const got = await labels();
-          assert.equal(got.length, 2, `${w}: Undo and Redo`);
+          const at = `${w} at ${t * 100}%`;
+          assert.equal(got.length, 2, `${at}: Undo and Redo`);
           for (const [i, verb] of [[0, /^(Undo|Nothing to undo)/], [1, /^Redo/]]) {
-            assert.ok(got[i].whole, `${w}: ${got[i].text} whole in its box`);
-            assert.match(got[i].text, verb, `${w}: ${got[i].text} begins with its verb`);
+            assert.ok(got[i].whole, `${at}: ${got[i].text} whole in its box`);
+            assert.match(got[i].text, verb, `${at}: ${got[i].text} begins with its verb`);
           }
-          assert.match(got[1].text, / renamed /, `${w}: Redo's action kept: ${got[1].text}`);
+          // Its own word alone where the bar cannot hold the pair's names and the trail; what it takes back is then in its
+          // spoken name and its tip, whole.
+          const alone = got[0].text === 'Undo' && got[1].text === 'Redo';
+          const spoken = await page.evaluate(() => [...document.querySelectorAll('[data-undo-one] button[aria-label]')].filter((b) => b.querySelector('[data-undo-words]')).map((b) => b.getAttribute('aria-label')));
+          assert.match(alone ? spoken[1] : got[1].text, / renamed /, `${at}: Redo's action kept${alone ? ', in its spoken name' : ''}: ${alone ? spoken[1] : got[1].text}`);
+          const tips = await page.locator('[data-undo-full]').allTextContents();
+          assert.ok(tips[1]?.includes(' renamed '), `${at}: Redo's tip says what it does: ${tips[1]}`);
+          // R2-S5: the trail's own width holds "Shows" and the start of the show's name, both in view.
+          const trail = await page.evaluate((whole) => {
+            const nav = document.querySelector('header nav');
+            const r = (e) => e.getBoundingClientRect();
+            const home = nav.querySelector('a');
+            const cur = nav.querySelector('[aria-current=page]');
+            const n = r(nav), hr = r(home), cr = r(cur);
+            const text = cur.textContent ?? '';
+            return { width: Math.round(n.width), home: hr.right <= n.right + 0.5 && hr.width > 0 && home.textContent === 'Shows', current: text, currentInView: cr.width > 0 && cr.left < n.right && cr.right <= n.right + 0.5, start: whole.startsWith(text.replace(/…$/, '').trimEnd()) && text.replace(/…$/, '').trim().length >= 3 };
+          }, `${longer}`);
+          assert.ok(trail.home, `${at}: "Shows" whole in the trail ${JSON.stringify(trail)}`);
+          assert.ok(trail.currentInView && trail.start, `${at}: the show's name, at least its start, in view ${JSON.stringify(trail)}`);
+          console.log(`FX4b R2-S5 at ${at}: the trail ${JSON.stringify(trail)}, the pair ${JSON.stringify(got.map((x) => x.text))}${alone ? ' (its words alone)' : ''}`);
           // S5: the trail is never drawn under the pair: its visible part ends before the pair begins.
           const apart = await page.evaluate(() => {
             const trail = document.querySelector('header nav')?.getBoundingClientRect();
@@ -7708,6 +7847,11 @@ describe('the try-on', { concurrency: 16 }, () => {
           });
           assert.ok(apart.trailRight <= apart.pairLeft + 0.5, `${w} at ${t * 100}%: the trail clear of Undo and Redo: ${JSON.stringify(apart)}`);
           console.log(`FX4b TB3 at ${w} at ${t * 100}%: ${JSON.stringify(got.map((x) => x.text))}`);
+          // The first rename taken back too: the show is Almanac again for what follows.
+          v = await versions();
+          await page.getByRole('button', { name: /^Undo/ }).first().click();
+          await within(page, 'the first rename undone', changedFrom(v));
+          await within(page, 'Almanac again', page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.name === 'Almanac', null, { timeout: 0 }));
         }
         await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
         await page.setViewportSize({ width: 1440, height: 900 });

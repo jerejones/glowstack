@@ -232,7 +232,7 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
  * went down (the kit runs the handler committed at the down). An undo or redo that changed a show other than the one
  * in view is said here, announced, with a way to open it, until this screen's next change.
  */
-function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef }: { offers: ShowEditOffers | null; root: string; rootName: string; inView: string; reason: string | null; nameOf: (show: string) => string; pressRef: RefObject<UndoPresses | null> }) {
+function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef, trailSlot }: { offers: ShowEditOffers | null; root: string; rootName: string; inView: string; reason: string | null; nameOf: (show: string) => string; pressRef: RefObject<UndoPresses | null>; trailSlot: HTMLElement | null }) {
   const [busy, setBusy] = useState<UndoKind | null>(null);
   const tipId = useId();
   // What a press said, and how many edits this screen had sent then: the next one ends it (it stays until the next
@@ -307,14 +307,28 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef }
       }
       const each = shares(labels.map((c) => measure(c.words)), room);
       // MARGIN: a measure of fractional width against a box of whole pixels (each side rounds its own way).
-      const fitted = labels.map((c, i) => fitLabel(c.label, (each[i] ?? room) - MARGIN - (slack.current.px[i] ?? 0), measure));
-      const least = Math.ceil(labels.reduce((n, c, i) => n + Math.ceil(measure(fitLabel(c.label, 0, measure))) + MARGIN + (slack.current.px[i] ?? 0), 0) + chrome);
+      const named = Math.ceil(labels.reduce((n, c, i) => n + Math.ceil(measure(fitLabel(c.label, 0, measure))) + MARGIN + (slack.current.px[i] ?? 0), 0) + chrome);
+      const wordOf = (i: number) => (controls[i]?.kind === 'redo' ? UNDO_WORDS.redo : UNDO_WORDS.undo);
+      const alone = Math.ceil(labels.reduce((n, _c, i) => n + Math.ceil(measure(wordOf(i))) + MARGIN, 0) + chrome);
+      // The pair gives way before the trail does (FX4b review 2, R2-S5): the trail keeps at least "Shows" and the start
+      // of the show's name. Where the room the trail and the pair share cannot hold that and the pair's labels at their
+      // least, each button says its own word alone, what it takes back on its tip and in its spoken name. The shared
+      // room is the two slots' widths together, which the choice made here does not change, so it cannot swing.
+      const home = trailSlot?.querySelector<HTMLElement>('nav a');
+      const em = trailSlot ? parseFloat(getComputedStyle(trailSlot).fontSize) || 16 : 16;
+      const trailLeast = (home?.offsetWidth ?? 0) + TRAIL_NAME_EM * em;
+      const shared = (trailSlot?.getBoundingClientRect().width ?? Infinity) + (el.parentElement?.getBoundingClientRect().width ?? el.clientWidth);
+      const withNames = shared >= trailLeast + named + BAR_GAP;
+      const fitted = withNames ? labels.map((c, i) => fitLabel(c.label, (each[i] ?? room) - MARGIN - (slack.current.px[i] ?? 0), measure)) : labels.map((_c, i) => wordOf(i));
+      const least = withNames ? named : alone;
       probe.textContent = '';
       setFit((f) => (f && f.of === of && f.least === least && f.fitted.join('\n') === fitted.join('\n') ? f : { fitted, least, of }));
     };
     read();
     const ro = new ResizeObserver(read);
     ro.observe(el);
+    if (el.parentElement) ro.observe(el.parentElement);
+    if (trailSlot) ro.observe(trailSlot);
     for (const one of el.querySelectorAll('[data-undo-one]')) ro.observe(one);
     document.fonts?.addEventListener('loadingdone', read);
     return () => {
@@ -384,6 +398,12 @@ const CARRIED = new Map<string, { scale: number; zoom: number; left: number; top
 
 /** The px each fitted label keeps in hand (EditorUndo): the measure is fractional, the boxes whole pixels. */
 const MARGIN = 3;
+
+/** The trail's least beyond its "Shows": a separator and the show's name's first characters and "…", in em (R2-S5). */
+const TRAIL_NAME_EM = 4.5;
+
+/** The bar's gap between the trail's slot and the pair's (studio/DesktopShell.module.css, .top's gap). */
+const BAR_GAP = 12;
 
 /** What the editor's Undo and Redo keys press: the top bar's own buttons (EditorUndo). */
 interface UndoPresses {
@@ -838,7 +858,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
         {keySaid}
       </p>
       {slots.trail && createPortal(<Trail steps={steps} names={names} name={draft.name} status={status} />, slots.trail)}
-      {slots.undo && createPortal(<EditorUndo offers={editing?.offers?.[rootId] ?? null} root={rootId} rootName={names(rootId)} inView={draft.show} reason={reason} nameOf={names} pressRef={undoPress} />, slots.undo)}
+      {slots.undo && createPortal(<EditorUndo offers={editing?.offers?.[rootId] ?? null} root={rootId} rootName={names(rootId)} inView={draft.show} reason={reason} nameOf={names} pressRef={undoPress} trailSlot={slots.trail} />, slots.undo)}
       <div className={styles.upper}>
         <div className={styles.houses} data-rehearsal>
           <p className={cx(text.m, styles.coolLabel)} data-rehearsing>

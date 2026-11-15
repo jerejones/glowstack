@@ -29,6 +29,16 @@
   color: var(--t2);
 }
 
+/* Under 1280 px, beside Back, the eyebrow is one line, cut with "…" and whole on its tip: the head gives its line to
+   the foot before the foot's buttons move (FX4b review 2, decision 3). */
+@media (max-width: 1279.98px) {
+  .eyebrowLine .eyebrow {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
 .eyebrowLine .status {
   margin: 0;
   min-width: 0;
@@ -202,6 +212,7 @@
 }
 
 .foot {
+  position: relative; /* the names' tip opens above it, across its width (review 2, R2-M1) */
   flex: none;
   display: flex;
   flex-direction: column;
@@ -381,8 +392,9 @@
 
 /* The count of the looks under the show, its names a tip away (FX4b review 1, M1): shown on hover and keyboard focus,
    drawn over what is around it, never taking room in the foot. */
+/* The count is not the tip's box: the foot is, so the whole list opens across the foot's width, inside the panel
+   (FX4b review 2, R2-M1). */
 .overCount {
-  position: relative;
   color: var(--t1);
   text-decoration: underline dotted;
   text-underline-offset: 3px;
@@ -398,9 +410,8 @@
   position: absolute;
   z-index: 30;
   bottom: calc(100% + var(--space-6));
-  left: 0;
-  width: max-content;
-  max-width: min(320px, calc(100vw - 32px));
+  left: var(--space-14);
+  right: var(--space-14);
   padding: var(--space-6) var(--space-10);
   border-radius: var(--radius-10);
   background: var(--s3);
