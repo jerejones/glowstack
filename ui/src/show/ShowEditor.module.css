@@ -369,8 +369,11 @@
   white-space: nowrap;
 }
 
+/* The words are one line on purpose, cut by their own parts below: said here, on the words themselves, since the kit's
+   Button wraps a label whatever its container sets (WR9). */
 .undo button > span {
   min-width: 0;
+  white-space: nowrap;
 }
 
 /* The words, fitted to their share (FX4b, TB3: undo.ts, fitLabel); the button's own cut is the last resort only. */
