@@ -60,4 +60,18 @@ func TestTheAnswerSaysWhatItWrote(t *testing.T) {
 	if w := rep.Wrote; w == nil || w.Location == nil || w.Location.Latitude != 40.5 || w.Location.Longitude != -3.25 || w.Location.TimeZone != "Europe/Madrid" {
 		t.Fatalf("schedule.locate: wrote %+v", rep.Wrote)
 	}
+
+	// Review 4, S1: the location as the topic shows it, not as the override is stored: cleared on a site whose config
+	// has one, the answer says the config's; and so does the same clear again, a no-op. (Plant: the stored override
+	// answered fails at "cleared".)
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional-large/data", data)
+	large := newSchedRig(t, time.Date(2026, 11, 11, 17, 0, 0, 0, z), docOf(&fictionalSite), rigOptions{site: "fictional-large", data: data})
+	for _, when := range []string{"cleared", "cleared again"} {
+		rep = large.screen("Desk").do("schedule.locate", "", map[string]any{"location": nil}).must(t)
+		shown := large.u.scheduleTopic().Location
+		if rep.Wrote == nil || rep.Wrote.Location == nil || shown == nil || *rep.Wrote.Location != *shown {
+			t.Fatalf("%s: wrote %+v, the topic shows %+v", when, rep.Wrote, shown)
+		}
+	}
 }

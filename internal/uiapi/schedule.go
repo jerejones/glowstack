@@ -999,7 +999,7 @@ func scheduleLocate(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 	}
 	if (doc.Location == nil && next == nil) || (doc.Location != nil && next != nil && *doc.Location == *next) {
-		return CommandReply{IDs: []string{}, Text: "That is already where the house is", Wrote: &Wrote{Location: siteLocation(next)}}, nil
+		return CommandReply{IDs: []string{}, Text: "That is already where the house is", Wrote: &Wrote{Location: x.u.shownLocation(doc)}}, nil
 	}
 	was := doc.Location
 	doc.Location = next
@@ -1013,11 +1013,15 @@ func scheduleLocate(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad := x.schedChange(doc, []timedItem{{key: "location", before: was, after: next, text: undo}}, what, []string{}); bad != nil {
 		return CommandReply{}, bad
 	}
-	return CommandReply{IDs: []string{}, Text: what, Wrote: &Wrote{Location: siteLocation(next)}}, nil
+	return CommandReply{IDs: []string{}, Text: what, Wrote: &Wrote{Location: x.u.shownLocation(doc)}}, nil
 }
 
-// siteLocation is where the house is, as the schedule's topic shows it; nil for nowhere.
-func siteLocation(w *schedule.Location) *SiteLocation {
+// shownLocation is where the house is with the schedule document doc, as
+// the schedule's topic shows it: its own location, else the config's
+// (FX5c review 4, S1); nil for nowhere.
+func (u *ui) shownLocation(doc schedule.Doc) *SiteLocation {
+	site, _ := u.siteOf(doc)
+	w := site.Where
 	if w == nil {
 		return nil
 	}
