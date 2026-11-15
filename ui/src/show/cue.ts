@@ -68,3 +68,33 @@ export const firstLength = (showLength: number | null | undefined, otherwise: nu
  * with what is underneath; More settings has no second one"). A part's own See-through, inside the look, stays.
  */
 export const CUE_OWN: ReadonlySet<string> = new Set(['brightness', 'blend', 'opacity']);
+
+export const LENGTH_WORDS = {
+  none: 'No length yet: a show is as long as its cues, and it has none.',
+  set: (len: string) => `${len} long: its own length, set with the show.`,
+  last: (len: string, name: string) => `${len} long: it ends when its last cue, ${name}, ends. Change that cue’s end to change it.`,
+  cut: (name: string, plays: string) => ` ${name} is cut there: it ${plays}.`,
+  never: 'It never ends: none of its cues has an end of its own.',
+};
+
+/**
+ * lengthLine is the show's panel's line on how long the show is and what decides it (FX4b, TB12), in the engine's
+ * own rule (effects/show.go, showClock): the show's own length when it has one; else the end of its last cue (one
+ * with no length of its own counts at its start), which is the way to change it; with no such end, it never ends.
+ * A show placed last that is cut by its cue says so (plays: cue.ts, playsOf). A table in cue.test.ts.
+ */
+export function lengthLine(
+  v: { length: number; length_set: number; cues: readonly { name: string; at: number; for: number; end: number; is_show: boolean }[] | null },
+  plays: (cue: { name: string; at: number; for: number; end: number; is_show: boolean }) => string | null = () => null,
+  w = LENGTH_WORDS,
+): string {
+  const cues = v.cues ?? [];
+  if (cues.length === 0) return w.none;
+  const text = (t: number) => clockText(t, t % 1 !== 0);
+  if (v.length_set > 0) return w.set(text(v.length_set));
+  if (v.length <= 0) return w.never;
+  const endOf = (c: (typeof cues)[number]) => (c.for > 0 ? c.at + c.for : c.at);
+  const last = cues.reduce((a, c) => (endOf(c) > endOf(a) ? c : a));
+  const cut = last.is_show ? plays(last) : null;
+  return w.last(text(v.length), last.name) + (cut ? w.cut(last.name, cut) : '');
+}

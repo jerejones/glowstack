@@ -489,7 +489,7 @@ export interface SaveProps {
 }
 
 /** The show's own settings, with nothing chosen: its name, what it does at its end, its speed, Save, and throwing its changes away. */
-export function ShowPanel({ draft, reason, save, discard, savedName = null }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome>; savedName?: string | null }) {
+export function ShowPanel({ draft, reason, save, discard, savedName = null, lengthSays }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome>; savedName?: string | null; /** How long the show is and what decides it (FX4b, TB12; cue.ts, lengthLine). */ lengthSays: string }) {
   const [asNew, setAsNew] = useState('');
   const [asking, setAsking] = useState(false);
   // Save as a new show pressed with no name: said under it, until a name is typed.
@@ -571,6 +571,10 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null }: { 
             <TypedField label={W.name} value={draft.name} format={(v) => v} parse={readName} apply={(v) => sp.setShow({ name: v })} disabled={reason} badWords={W.nameBlank} />
           </span>
         </Line>
+        {/* Its length, and what decides it, in the engine's rule (FX4b, TB12). */}
+        <p className={cx(text.m, styles.lengthLine)} data-length-line>
+          {lengthSays}
+        </p>
         <div className={styles.block}>
           <p className={cx(text.m, styles.blockName)} aria-hidden="true">
             {W.loopsAtEnd}

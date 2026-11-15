@@ -356,3 +356,11 @@
   padding-top: var(--space-4);
   padding-bottom: var(--space-6);
 }
+
+/* The show's length and what decides it, under its name (FX4b, TB12). */
+.lengthLine {
+  margin: 0;
+  padding: var(--space-6) 18px var(--space-8);
+  border-bottom: 1px solid var(--line); /* not text: between lines */
+  color: var(--t2);
+}

@@ -359,7 +359,7 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-6);
-  min-width: 0;
+  min-width: var(--least, 0); /* its labels with their names at their least (FX4b, TB3) */
   width: 100%;
 }
 
@@ -373,30 +373,12 @@
   min-width: 0;
 }
 
-/* The words in three parts: the show's name gives way first, then what follows, never what leads ("In", "Undo:"). */
+/* The words, fitted to their share (FX4b, TB3: undo.ts, fitLabel); the button's own cut is the last resort only. */
 .undoWords {
-  display: flex;
+  display: block;
   min-width: 0;
   overflow: hidden;
-}
-
-.undoLead {
-  flex: none;
   white-space: pre;
-}
-
-.undoName {
-  flex: 0 1000 auto;
-  min-width: 3ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.undoTail {
-  flex: 0 1 auto;
-  white-space: pre;
-  min-width: 0;
-  overflow: hidden;
   text-overflow: ellipsis;
 }
 
@@ -478,10 +460,6 @@
   min-width: 0;
 }
 
-.undoFirst {
-  flex-grow: 2;
-  justify-content: flex-end;
-}
 
 /* Looks and Settings, side by side (FX4, T49). */
 .panelSwitch {
@@ -541,4 +519,14 @@
 .rowForName {
   flex: none;
   color: var(--t2);
+}
+
+/* The fit's sample (FX4b, TB3): drawn in the words' font, off the page, never seen. Its words are the same class's. */
+.undoProbe {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  visibility: hidden;
+  overflow: visible;
+  pointer-events: none;
 }

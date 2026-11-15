@@ -5096,20 +5096,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       // FX4, T2: inside the show, that step of the show around says which show it changes, and pressing it says so
       // once done, with a way to open it; the view does not change.
       const undoBtn = page.locator('[data-editor-undo] button').first();
-      await within(page, 'the Undo naming the show around', page.waitForFunction(() => /^In Night market: /.test(document.querySelector('[data-editor-undo] button')?.textContent ?? ''), null, { timeout: 0 }));
+      await within(page, 'the Undo naming the show around', page.waitForFunction(() => /^Undo in Night market: /.test(document.querySelector('[data-editor-undo] button')?.textContent ?? ''), null, { timeout: 0 }));
       assert.match(await undoBtn.getAttribute('aria-label'), /^Undo in Night market, not the show in view: /, 'its spoken name in full');
-      // FX4, T32: that longer offer is one line in the bar, which keeps its height; cut, it gives up the show's name
-      // first, never "In" or what will happen, and its tip says it whole (at 1440 px and at 1024 px).
+      // FX4, T32; FX4b, TB3: that longer offer is one line in the bar, which keeps its height; fitted, its words are
+      // whole in their box, led by its verb, and only a name is cut; its tip says it whole (at 1440 px and at 1024 px).
       for (const width of [1440, 1024]) {
         await page.setViewportSize({ width, height: 900 });
         await within(page, `the bar at ${width} px as it was`, page.waitForFunction((h) => document.querySelector('header')?.getBoundingClientRect().height === h, barAt, { timeout: 0 }));
-        const cut = await page.evaluate(() => {
-          const b = document.querySelector('[data-editor-undo] button');
-          const part = (sel) => { const e = b?.querySelector(sel); return e ? e.scrollWidth - e.clientWidth : 0; };
-          return { lead: part('[class*=undoLead]'), tail: part('[class*=undoTail]'), name: part('[class*=undoName]'), tip: document.querySelector('[data-editor-undo] [data-undo-full]')?.textContent ?? '' };
-        });
-        assert.equal(cut.lead, 0, `${width} px: what leads is whole`);
-        assert.ok(cut.tail === 0 || cut.name > 0, `${width} px: what will happen is cut only once the name is: ${JSON.stringify(cut)}`);
+        await within(page, `${width} px: the words fitted`, page.waitForFunction(() => { const e = document.querySelector('[data-editor-undo] [data-undo-words]'); return !!e && e.scrollWidth <= e.clientWidth + 0.5; }, null, { timeout: 0 }));
+        const cut = await page.evaluate(() => ({ words: document.querySelector('[data-editor-undo] [data-undo-words]')?.textContent ?? '', tip: document.querySelector('[data-editor-undo] [data-undo-full]')?.textContent ?? '' }));
+        assert.match(cut.words, /^Undo in /, `${width} px: led by its verb: ${cut.words}`);
         assert.match(cut.tip, /^Undo in Night market, not the show in view: /, `${width} px: its tip says it whole`);
       }
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -5840,6 +5836,8 @@ describe('the try-on', { concurrency: 16 }, () => {
           return { lines, bright: !!bright && isWhole(bright), looks: [...panel.querySelectorAll('[data-look]')].filter(isWhole).length, foot: foot && Math.round(foot.height), message: said ? isWhole(said) : null, onHouseSaid: (footText.match(/is on the house/g) ?? []).length };
         });
         const unsaved = async () => !!(await view('almanac'))?.unsaved;
+        // Every alert drawn outside the panel's foot, by its words (TB11: a failed save says so once, at Save).
+        const otherAlerts = () => page.evaluate(() => [...document.querySelectorAll('[role=alert]')].filter((e) => !e.closest('[data-put-show]') && e.getBoundingClientRect().height > 0 && (e.textContent ?? '').trim()).map((e) => e.textContent.trim()));
         const lastsField = () => page.locator('[data-panel=show]').getByRole('textbox', { name: 'Lasts', exact: true });
         const lengthen = async () => {
           const v = await versions();
@@ -5932,6 +5930,8 @@ describe('the try-on', { concurrency: 16 }, () => {
             await held.release();
           }, { live: true });
           await within(page, 'the save refused, said', page.locator('[data-put-show]', { hasText: 'Refused for this read.' }).waitFor({ timeout: 0 }));
+          // FX4b, TB11: said once, at Save; no other alert on the page.
+          assert.deepEqual(await otherAlerts(), [], `${w}: a save refused, said at Save and nowhere else`);
           await at('a save refused');
           await withLooks(looksWhole);
           await page.locator('[data-save] button').first().click();
@@ -5944,6 +5944,16 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.locator('[data-on-house]').getByRole('button', { name: 'Take it off' }).click();
           await within(page, 'taken off', page.locator('[data-on-house]').waitFor({ state: 'detached', timeout: 0 }));
           await at('taken off');
+          // FX4b, TB11: a save that is never answered is said once too, at Save; Save again saves.
+          if (w === 1440) {
+            await lengthen();
+            await commandAnswer(page, 'show.save', { unsent: true });
+            await page.locator('[data-save] button').first().click();
+            await within(page, 'the unanswered save, said at Save', page.locator('[data-save]', { hasText: 'The save didn’t go through' }).waitFor({ timeout: 0 }));
+            assert.deepEqual(await otherAlerts(), [], `${w}: a save not answered, said at Save and nowhere else`);
+            await page.locator('[data-save] button').first().click();
+            await within(page, 'saved by Save again', page.waitForFunction(() => !window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.unsaved, null, { timeout: 0 }));
+          }
           await page.keyboard.press('Escape');
           await page.keyboard.press('Escape');
           await at('nothing chosen', { cue: false });
@@ -5962,6 +5972,43 @@ describe('the try-on', { concurrency: 16 }, () => {
           if (w === 1440) for (const s of steps) assert.ok(s.foot <= 130, `${size}, ${s.what}: the foot ${s.foot} px, within 130`);
           assert.equal(steps.find((x) => x.what === 'put on').onHouseSaid, 1, `${size}: on the house, said once in the foot`);
           for (const n of looksWhole) assert.ok(n >= minLooks, `${size}: ${n} looks whole with Looks open (at least ${minLooks}): ${JSON.stringify(looksWhole)}`);
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+      }
+      // FX4b, TB3: Undo and Redo can be read. With a show's name of forty characters renamed and the rename undone, both
+      // controls show: each one's words are whole in their box (nothing cut by it), begin with their verb and keep
+      // what the step did; a name is what is cut, in its middle. "Nothing to undo" is whole. At 1440 and 1024.
+      {
+        const long = 'The lanterns along the far orchard fence';
+        const labels = () => page.evaluate(() => [...document.querySelectorAll('[data-undo-words]')].map((e) => ({ text: e.textContent, whole: e.scrollWidth <= e.clientWidth + 0.5 })));
+        for (const [w, h] of [[1440, 900], [1024, 768]]) {
+          await page.setViewportSize({ width: w, height: h });
+          await goto(page, `${gs.url}/v2/shows/:new`);
+          await within(page, 'a new show', page.locator('[data-undo-words]').first().waitFor({ timeout: 0 }));
+          assert.deepEqual(await labels(), [{ text: 'Nothing to undo', whole: true }], `${w}: "Nothing to undo", whole`);
+          await goto(page, `${gs.url}/v2/shows/almanac`);
+          await within(page, 'almanac', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
+          const name = page.locator('[data-panel=show]').getByRole('textbox', { name: 'Name', exact: true });
+          await within(page, 'the show\'s panel', name.waitFor({ timeout: 0 }));
+          // FX4b, TB12: the show's panel says how long the show is and what decides it (the words: cue.test.ts).
+          if (w === 1440) assert.match(await page.locator('[data-panel=show] [data-length-line]').innerText(), /^\d+:\d\d(\.\d)? long: (it ends when its last cue, .+, ends\.|its own length)/, 'the length, and what decides it');
+          let v = await versions();
+          await name.fill(w === 1440 ? long : `${long}.`);
+          await name.press('Enter');
+          await within(page, 'renamed', changedFrom(v));
+          v = await versions();
+          await page.getByRole('button', { name: /^Undo/ }).first().click();
+          await within(page, 'the rename undone', changedFrom(v));
+          await within(page, 'Redo offered', page.locator('[data-undo-words]').nth(1).waitFor({ timeout: 0 }));
+          await within(page, 'fitted', page.waitForFunction(() => [...document.querySelectorAll('[data-undo-words]')].every((e) => e.scrollWidth <= e.clientWidth + 0.5), null, { timeout: 0 }));
+          const got = await labels();
+          assert.equal(got.length, 2, `${w}: Undo and Redo`);
+          for (const [i, verb] of [[0, /^(Undo|Nothing to undo)/], [1, /^Redo/]]) {
+            assert.ok(got[i].whole, `${w}: ${got[i].text} whole in its box`);
+            assert.match(got[i].text, verb, `${w}: ${got[i].text} begins with its verb`);
+          }
+          assert.match(got[1].text, / renamed /, `${w}: Redo's action kept: ${got[1].text}`);
+          console.log(`FX4b TB3 at ${w}: ${JSON.stringify(got.map((x) => x.text))}`);
         }
         await page.setViewportSize({ width: 1440, height: 900 });
       }

@@ -62,6 +62,7 @@ import { Menu } from '../kit/Overlays.tsx';
 import { EditorSlot } from '../studio/editorSlot.ts';
 import { LooksPanel } from '../studio/LooksPanel.tsx';
 import { cx } from '../styles/cx.ts';
+import { vars } from '../styles/vars.ts';
 import text from '../styles/type.module.css';
 import { ActPanel, CuePanel, Foot, ShowPanel, typedCommits } from './Panels.tsx';
 import { actAt, msToEnd, showTime } from './playhead.ts';
@@ -69,12 +70,12 @@ import { baseOf, editsSettled, editsUnsettled, redoStep, undoStep, useEditsSent,
 import { Subject } from '../kit/subject.ts';
 import { changedIn, joinNames, openedOf, putOnGate, saveExpect, saveHeld, type ClosureView, type PutOnGate } from './closure.ts';
 import { AroundRow } from './AroundRow.tsx';
-import { firstLength, playsOf } from './cue.ts';
+import { firstLength, lengthLine, playsOf } from './cue.ts';
 import { inRowOf, movesOnOf } from './around.ts';
 import { Timeline, type Chosen, type View, type TimelineKeys } from './Timeline.tsx';
 import { clockText, cueNameFor, rowOf, rowsOf, spanOf, zooms, zoomStep, type RowDef } from './timeline.ts';
 import { NEW_SHOW, SHOWS, showOfRoute, showPath } from './route.ts';
-import { doneElsewhere, undoControl, UNDO_WORDS, type UndoKind } from './undo.ts';
+import { doneElsewhere, fitLabel, shares, undoControl, UNDO_WORDS, type UndoKind } from './undo.ts';
 import { useShowKeys } from './useShowKeys.ts';
 import { formatTrail, inside, opened, outOf, parseTrail, type Step } from './trail.ts';
 import { SHOW_WORDS as W } from './words.ts';
@@ -256,17 +257,57 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef }
   useLayoutEffect(() => () => {
     pressRef.current = null;
   }, [pressRef]);
-  // A Redo with nothing to redo is not drawn (the studio's rule); Undo always is, in the box's larger share (T32).
+  // A Redo with nothing to redo is not drawn (the studio's rule); Undo always is.
   const controls = (['undo', 'redo'] as const).map((kind) => ({ kind, c: undoControl(kind, offers?.[kind], inView, rootName, nameOf) })).filter(({ kind }) => kind === 'undo' || offers?.redo);
+  // The words' room (FX4b, TB3): the box less every control's own parts (its mark, padding, an Open beside it) and
+  // the gaps, read after layout and when the box changes size, with the words' font.
+  const box = useRef<HTMLSpanElement>(null);
+  const [room, setRoom] = useState<{ text: number; chrome: number; font: string; spacing: string; scale: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const read = () => {
+      const ones = [...el.querySelectorAll<HTMLElement>('[data-undo-one]')];
+      const words = ones.map((one) => one.querySelector<HTMLElement>('[data-undo-words]'));
+      const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
+      const chrome = ones.reduce((n, one, i) => n + one.offsetWidth - (words[i]?.offsetWidth ?? 0), 0) + gap * Math.max(ones.length - 1, 0);
+      const cs = words[0] ? getComputedStyle(words[0]) : null;
+      const font = cs?.font ?? '';
+      const spacing = cs?.letterSpacing ?? 'normal';
+      const text = Math.max(Math.floor(el.clientWidth - chrome), 0);
+      // The canvas against the same words as drawn, a fixed sample in the words' font (never the fitted words: those
+      // change with the fit, and the fit would then follow itself).
+      const probe = el.querySelector<HTMLElement>('[data-undo-probe]');
+      const pcs = probe ? getComputedStyle(probe) : null;
+      const est = probe && pcs ? measurer(pcs.font, pcs.letterSpacing)(probe.textContent ?? '') : 0;
+      const scale = probe && est > 0 ? Math.max(1, probe.getBoundingClientRect().width / est) : 1;
+      setRoom((r) => (r && Math.abs(r.text - text) < 2 && Math.abs(r.chrome - chrome) < 2 && r.font === font && r.spacing === spacing && Math.abs(r.scale - scale) < 0.02 ? r : { text, chrome, font, spacing, scale }));
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+  // Each label fitted to its share; and the pair's least width (each label with its names at their least), which the
+  // bar keeps for it, taking the room from the trail before a verb or an action would be cut.
+  const { fitted, least } = useMemo(() => {
+    if (!room) return { fitted: controls.map(({ c }) => c.words), least: 0 };
+    const base = measurer(room.font, room.spacing);
+    const measure = (t: string) => base(t) * room.scale;
+    const each = shares(controls.map(({ c }) => measure(c.words)), room.text);
+    const leastText = controls.reduce((n, { c }) => n + Math.ceil(measure(fitLabel(c.label, 0, measure))) + 1, 0);
+    return { fitted: controls.map(({ c }, i) => fitLabel(c.label, (each[i] ?? room.text) - 1, measure)), least: Math.ceil(leastText + room.chrome) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room, controls.map(({ c }) => c.words).join('\n')]);
   const said = elsewhere && elsewhere.at >= sentNow ? elsewhere : null;
   const refused = !said && refusal && refusal.at >= sentNow ? refusal : null;
   return (
-    <span className={styles.undo} data-editor-undo>
-      {controls.map(({ kind, c }) => (
+    <span ref={box} className={styles.undo} style={vars({ '--least': `${least}px` })} data-editor-undo>
+      {controls.map(({ kind, c }, i) => (
         // One line, never wrapping, so the top bar keeps its height (FX4, T32): cut, the show's name first, and said
         // whole on its tip, with why it cannot be pressed, while the pointer is over it or the keyboard is on it. The
         // tip is the disabled button's reason (ShareReason: its description, review 2's sweep).
-        <span key={kind} className={cx(styles.undoOne, kind === 'undo' && styles.undoFirst)}>
+        <span key={kind} className={styles.undoOne} data-undo-one>
           <ShareReason id={`${tipId}-${kind}`}>
             <Button
               tone="quiet"
@@ -278,10 +319,9 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef }
               reasonElsewhere
               onPress={() => press(kind, c.step)}
             >
-              <span className={styles.undoWords}>
-                <span className={styles.undoLead}>{c.parts.lead}</span>
-                {c.parts.name && <span className={styles.undoName}>{c.parts.name}</span>}
-                {c.parts.tail && <span className={styles.undoTail}>{c.parts.tail}</span>}
+              {/* Fitted to its share (undo.ts, fitLabel): a name cut in its middle, never the verb or what was done. */}
+              <span className={styles.undoWords} data-undo-words>
+                {fitted[i]}
               </span>
             </Button>
           </ShareReason>
@@ -296,6 +336,10 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef }
           )}
         </span>
       ))}
+      {/* The fit's sample, in the words' font, never seen or heard (FX4b, TB3). */}
+      <span className={cx(styles.undoWords, styles.undoProbe)} aria-hidden="true" data-undo-probe>
+        {UNDO_PROBE}
+      </span>
       {/* What a press did to another show, or why it was refused: under the bar, never in it (T32), until the next change. */}
       {(said || refused) && (
         <span className={cx(text.m, styles.undoSaid)} role="status" data-undo-said>
@@ -310,6 +354,23 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef }
       )}
     </span>
   );
+}
+
+/** The fit's fixed sample: the words a label is made of. */
+const UNDO_PROBE = 'Undo in Redo: renamed changed taken out moved added 0123456789';
+
+/** measurer measures words in a font, on one canvas kept for it (the editor's Undo, FX4b, TB3). */
+let measuring: CanvasRenderingContext2D | null = null;
+function measurer(font: string, spacing: string): (s: string) => number {
+  measuring ??= document.createElement('canvas').getContext('2d');
+  const ctx = measuring;
+  if (!ctx) return (s) => s.length * 8;
+  return (s) => {
+    ctx.font = font;
+    // The words' own tracking, which a canvas does not take from the font.
+    ctx.letterSpacing = spacing === 'normal' ? '0px' : spacing;
+    return ctx.measureText(s).width;
+  };
 }
 
 /** What the editor's Undo and Redo keys press: the top bar's own buttons (EditorUndo). */
@@ -761,7 +822,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                     <ActPanel draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} onBack={() => setChosen(null)} />
                   </Subject>
                 ) : (
-                  <ShowPanel draft={draft} reason={reason} save={save} discard={() => presses.discard(draft.version)} savedName={library?.shows?.find((x) => x.id === draft.show)?.name ?? null} />
+                  <ShowPanel draft={draft} reason={reason} save={save} discard={() => presses.discard(draft.version)} savedName={library?.shows?.find((x) => x.id === draft.show)?.name ?? null} lengthSays={lengthLine(draft, (c) => playsFor(c as ShowViewCue))} />
                 )}
               </>
             )}
