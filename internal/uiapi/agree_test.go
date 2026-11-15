@@ -335,10 +335,47 @@ type agreeRig struct {
 	u     *ui
 	fakes map[string]*fakewled.Device
 	// received records every packet each fake's port was sent, from
-	// anyone (account).
+	// anyone (account); addrs is each fake's port, by controller, and
+	// senders the rig's own sender's address for each port.
 	received map[string]*packets
-	sink     *stoppable
-	cmd      int // commands run (raise)
+	addrs    map[string]string
+	senders  *senders
+	holds    map[string]*atomic.Pointer[chan struct{}] // recordingConn.hold, by controller
+	// inFrame is the frame being drawn and read (frame's seq), which each
+	// packet received is recorded with; seen is, by controller, how many
+	// packets its sender had written at the last read (frame).
+	inFrame atomic.Uint64
+	seen    map[string]uint64
+	// waiting, when set (tests of the rig), is called each time shown is
+	// about to wait for a fake to show a frame.
+	waiting func()
+	sink    *stoppable
+	cmd     int // commands run (raise)
+}
+
+// senders is the rig's own sender's local address for each controller
+// port it dialed: the source of every packet the rig sent there.
+type senders struct {
+	mu    sync.Mutex
+	local map[string]string // port → the rig's sender's address
+}
+
+// dial is the rig's sink's dial (ddp.Options.Dial): net.Dial, noting the
+// connection's own address before anything is written through it.
+func (s *senders) dial(network, addr string) (net.Conn, error) {
+	c, err := net.Dial(network, addr)
+	if err == nil {
+		s.mu.Lock()
+		s.local[addr] = c.LocalAddr().String()
+		s.mu.Unlock()
+	}
+	return c, err
+}
+
+func (s *senders) of(addr string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.local[addr]
 }
 
 // patience bounds the rig's waits for one frame: a deadline for a stuck
@@ -346,35 +383,113 @@ type agreeRig struct {
 // controller was handed and shown (account); never a measure of speed.
 const patience = time.Minute
 
-// packets records every packet one fake's port received, in order.
+// packets records every packet one fake's port received, in order;
+// checked is how many of them the last read checked (received).
 type packets struct {
-	mu   sync.Mutex
-	recs []packetRec
+	mu      sync.Mutex
+	recs    []packetRec
+	checked int
 }
 
-// packetRec is one packet received: from where, and its DDP header (bad
-// when it was not DDP).
+// packetRec is one packet received: from where, during which of the
+// rig's frames, and its DDP header (bad when it was not DDP); dropped
+// when it was not the rig's sender's, and so never reached the fake.
 type packetRec struct {
-	from string
-	h    ddp.Header
-	bad  bool
+	from    string
+	frame   uint64
+	h       ddp.Header
+	bad     bool
+	dropped bool
 }
 
-// recordingConn is a fake's port that records each packet it reads.
+func (p packetRec) String() string {
+	if p.bad {
+		return fmt.Sprintf("from %s during frame %d: not DDP", p.from, p.frame)
+	}
+	s := fmt.Sprintf("from %s during frame %d: seq %d, offset %d, %d bytes, push %v", p.from, p.frame, p.h.Seq, p.h.Offset, p.h.Len, p.h.Push())
+	if p.dropped {
+		s += ", dropped"
+	}
+	return s
+}
+
+// recordingConn is a fake's port that records each packet it reads, with
+// the rig's frame in flight, and hands the fake only the rig's own
+// sender's packets (own). A loopback port is anyone's: a fixture that
+// streams to a port its own fake has left (the health tests' fleet
+// does, to the controllers it skips or stops) streams to whoever is
+// given that port next, and a fake counting those frames as the rig's
+// is read too early, showing another sender's lights (T-hang, the third
+// failure). hold, when set (tests of the rig), holds each packet the
+// fake is handed until it is closed.
 type recordingConn struct {
 	net.PacketConn
-	p *packets
+	p     *packets
+	frame *atomic.Uint64
+	own   func() string
+	hold  *atomic.Pointer[chan struct{}]
 }
 
 func (c recordingConn) ReadFrom(b []byte) (int, net.Addr, error) {
-	n, from, err := c.PacketConn.ReadFrom(b)
-	if err == nil {
+	for {
+		n, from, err := c.PacketConn.ReadFrom(b)
+		if err != nil {
+			return n, from, err
+		}
 		h, _, perr := ddp.Parse(b[:n])
+		rec := packetRec{from: from.String(), frame: c.frame.Load(), h: h, bad: perr != nil, dropped: from.String() != c.own()}
 		c.p.mu.Lock()
-		c.p.recs = append(c.p.recs, packetRec{from: from.String(), h: h, bad: perr != nil})
+		c.p.recs = append(c.p.recs, rec)
 		c.p.mu.Unlock()
+		if rec.dropped {
+			continue
+		}
+		if ch := c.hold.Load(); ch != nil {
+			<-*ch
+		}
+		return n, from, err
 	}
-	return n, from, err
+}
+
+// received checks what controller id's fake port was sent since the last
+// read: every packet from the rig's own sender, and as many as that
+// sender wrote. A packet from anyone else, or one written that never
+// arrived, makes the frame read untrustworthy, and is said ("" when
+// neither happened). Called once the fake has shown the frame, whose
+// push is its last packet, so every packet the sender wrote for it was
+// read before the frame was shown.
+func (r *agreeRig) checkReceived(id string) string {
+	own := r.senders.of(r.addrs[id])
+	var written uint64
+	for _, st := range r.sink.Sink.Stats() {
+		if st.ID == id {
+			written = st.Packets
+		}
+	}
+	delta := written - r.seen[id]
+	r.seen[id] = written
+	p := r.received[id]
+	p.mu.Lock()
+	recs := slices.Clone(p.recs[p.checked:])
+	p.checked = len(p.recs)
+	p.mu.Unlock()
+	var mine uint64
+	var other []string
+	for _, rec := range recs {
+		switch {
+		case rec.from == own:
+			mine++
+		case !rec.dropped:
+			other = append(other, rec.String())
+		}
+	}
+	switch {
+	case len(other) > 0:
+		return fmt.Sprintf("%s's fake was handed %d packets from a sender other than the rig's (%s) since the last read: %v", id, len(other), own, other)
+	case mine != delta:
+		return fmt.Sprintf("%s's sender (%s) wrote %d packets since the last read; its fake's port received %d", id, own, delta, mine)
+	}
+	return ""
 }
 
 // account says, for each controller, what its sender was handed, took,
@@ -397,12 +512,13 @@ func (r *agreeRig) account() string {
 		st := stats[id]
 		fmt.Fprintf(&b, " sender: frames %d, coalesced %d, errors %d %q;", st.Frames, st.Coalesced, st.Errors, st.LastError)
 		_, fs := r.fakes[id].Frame()
-		fmt.Fprintf(&b, " fake: shown %d (1 the rig's own push), packets %d, rejected %d, last from %s", fs.Frames, fs.Packets, fs.Rejected, fs.Source)
+		fmt.Fprintf(&b, " fake: shown %d (1 the rig's own push), packets %d, rejected %d, last from %s; the rig's sender is %s",
+			fs.Frames, fs.Packets, fs.Rejected, fs.Source, r.senders.of(r.addrs[id]))
 		p := r.received[id]
 		p.mu.Lock()
 		type from struct {
-			packets, pushes, bad int
-			last                 []string
+			packets, pushes, bad, dropped int
+			last                          []string
 		}
 		by := map[string]*from{}
 		for _, rec := range p.recs {
@@ -412,12 +528,15 @@ func (r *agreeRig) account() string {
 				by[rec.from] = f
 			}
 			f.packets++
+			if rec.dropped {
+				f.dropped++
+			}
 			switch {
 			case rec.bad:
 				f.bad++
 			case rec.h.Push():
 				f.pushes++
-				f.last = append(f.last, fmt.Sprintf("seq %d at %d", rec.h.Seq, rec.h.Offset))
+				f.last = append(f.last, fmt.Sprintf("frame %d seq %d at %d", rec.frame, rec.h.Seq, rec.h.Offset))
 				if len(f.last) > 3 {
 					f.last = f.last[1:]
 				}
@@ -426,7 +545,7 @@ func (r *agreeRig) account() string {
 		p.mu.Unlock()
 		for _, src := range slices.Sorted(maps.Keys(by)) {
 			f := by[src]
-			fmt.Fprintf(&b, "\n  from %s: %d packets, %d pushes, %d not DDP; last pushes %v", src, f.packets, f.pushes, f.bad, f.last)
+			fmt.Fprintf(&b, "\n  from %s: %d packets (%d dropped, not the rig's), %d pushes, %d not DDP; last pushes %v", src, f.packets, f.dropped, f.pushes, f.bad, f.last)
 		}
 	}
 	return b.String()
@@ -464,12 +583,18 @@ func newAgreeRigWith(t *testing.T, edits ...configEdit) *agreeRig {
 			t.Fatal(err)
 		}
 	}
-	r := &agreeRig{fakes: map[string]*fakewled.Device{}, received: map[string]*packets{}, clock: clock.NewManual(time.Unix(1_790_000_000, 0))}
+	r := &agreeRig{fakes: map[string]*fakewled.Device{}, received: map[string]*packets{}, addrs: map[string]string{},
+		senders: &senders{local: map[string]string{}}, seen: map[string]uint64{}, holds: map[string]*atomic.Pointer[chan struct{}]{}, clock: clock.NewManual(time.Unix(1_790_000_000, 0))}
 	var targets []ddp.Target
 	for _, c := range []fakewled.Config{{Name: "shed", Pixels: 604, Channels: "rgbw"}, {Name: "yard", Pixels: 480, Channels: "rgb"}} {
 		p := &packets{}
-		d, addr := serveFakeOn(t, c, func(pc net.PacketConn) net.PacketConn { return recordingConn{pc, p} })
-		r.received[c.Name] = p
+		hold := &atomic.Pointer[chan struct{}]{}
+		d, addr := serveFakeOn(t, c, func(pc net.PacketConn) net.PacketConn {
+			port := pc.LocalAddr().String()
+			return recordingConn{pc, p, &r.inFrame, func() string { return r.senders.of(port) }, hold}
+		})
+		r.holds[c.Name] = hold
+		r.received[c.Name], r.addrs[c.Name] = p, addr
 		// A fake shows every packet until it has seen a push; then only on
 		// a push, the frame's last packet. Push one black light first, so
 		// a frame is shown only when all of it has arrived, from the first
@@ -482,7 +607,7 @@ func newAgreeRigWith(t *testing.T, edits ...configEdit) *agreeRig {
 		r.fakes[c.Name] = d
 		targets = append(targets, ddp.Target{ID: c.Name, Addr: addr})
 	}
-	r.sink = newStoppable(ddp.New(targets, ddp.Options{PacketGap: -1}))
+	r.sink = newStoppable(ddp.New(targets, ddp.Options{PacketGap: -1, Dial: r.senders.dial}))
 	a, err := app.New(app.Options{ConfigDir: cfg, DataDir: t.TempDir(), Log: slog.New(slog.DiscardHandler), Clock: r.clock,
 		NewSink: func(*app.App) (output.Sink, error) { return r.sink, nil }})
 	if err != nil {
@@ -503,6 +628,7 @@ func (r *agreeRig) frame(t *testing.T, seq uint64, at time.Time, sample bool) []
 	if s := r.sink.stopped.Load(); s != nil {
 		stopped = *s
 	}
+	r.inFrame.Store(seq)
 	if sample {
 		r.u.power.request()
 	}
@@ -543,6 +669,9 @@ func (r *agreeRig) frame(t *testing.T, seq uint64, at time.Time, sample bool) []
 		if !r.shown(d, 1+whole, stuck) {
 			fail(fmt.Sprintf("%s's fake has not shown the frame", id))
 		}
+		if msg := r.checkReceived(id); msg != "" {
+			t.Fatalf("frame %d: %s%s", seq, msg, r.account())
+		}
 	}
 	l := r.a.Current().Layout
 	out := make([][]byte, len(l.Pixels))
@@ -568,6 +697,9 @@ func (r *agreeRig) shown(d *fakewled.Device, n uint64, stuck <-chan time.Time) b
 		next := d.Shown()
 		if _, st := d.Frame(); st.Frames >= n {
 			return true
+		}
+		if r.waiting != nil {
+			r.waiting()
 		}
 		select {
 		case <-next:
@@ -1240,5 +1372,70 @@ func TestTheRigSendsAgainAFrameTheSinkLost(t *testing.T) {
 		if !bytes.Equal(sent[id], again[id]) {
 			t.Fatalf("light %d is shown %v after a lost frame, %v after one that was not", id, sent[id], again[id])
 		}
+	}
+}
+
+// A loopback port is anyone's: a fixture streaming to a port its own fake
+// left reaches whichever fake is given that port next (T-hang, the third
+// failure: a black frame read as lit). Here another sender's lit frame
+// reaches the yard's fake first, then each packet the fake is handed is
+// held until the rig waits for it, so a frame read as soon as the fake's
+// count allows is read before the rig's own frame lands. The rig's fakes
+// hear only the rig's sender: the read is the rig's black frame, and the
+// other sender's packet is recorded, dropped.
+func TestTheRigReadsOnlyItsOwnSendersFrames(t *testing.T) {
+	t.Parallel()
+	r := newAgreeRigWith(t, noDitherNoLimit...)
+	r.put(t, "everything", "#000000", nil)
+	r.frame(t, 1, r.clock.Now().Add(500*time.Millisecond), false) // the rig's sender has dialed
+	other, err := net.Dial("udp", r.addrs["yard"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Close() })
+	lit := bytes.Repeat([]byte{255}, 480*3)
+	if _, err := other.Write(ddp.AppendPacket(nil, ddp.FlagVer1|ddp.FlagPush, 1, ddp.TypeRGB, 0, lit)); err != nil {
+		t.Fatal(err)
+	}
+	// Wait until the yard's port has read the other sender's packet.
+	stuck := time.After(patience)
+	p := r.received["yard"]
+	for got := false; !got; {
+		p.mu.Lock()
+		got = slices.ContainsFunc(p.recs, func(rec packetRec) bool { return rec.from == other.LocalAddr().String() })
+		p.mu.Unlock()
+		if !got {
+			select {
+			case <-stuck:
+				t.Fatalf("the other sender's packet never arrived%s", r.account())
+			case <-time.After(time.Millisecond): // a recheck, not a deadline
+			}
+		}
+	}
+	held := make(chan struct{})
+	r.holds["yard"].Store(&held)
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(held)
+		}
+	}
+	t.Cleanup(release)
+	r.waiting = release
+	sent := r.frame(t, 2, r.clock.Now().Add(time.Second), false)
+	l := r.a.Current().Layout
+	for _, c := range l.Controllers {
+		for k := range c.Pixels {
+			if px := sent[int(c.Base)+k]; lit8(px) {
+				t.Fatalf("%s light %d is read %v: a frame other than the rig's black one%s", c.ID, k, px, r.account())
+			}
+		}
+	}
+	if !strings.Contains(r.account(), "(1 dropped, not the rig's)") {
+		t.Errorf("the other sender's packet is not recorded as dropped:%s", r.account())
+	}
+	if !released {
+		t.Error("the rig read the frame without waiting for its fake: the schedule was not the one forced")
 	}
 }

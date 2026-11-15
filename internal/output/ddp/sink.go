@@ -56,9 +56,13 @@ type Stats struct {
 	Bytes     uint64 // data bytes, without headers
 	Errors    uint64 // failed lookups and writes
 	Coalesced uint64 // frames replaced by a newer one before they were sent
-	// Late are frames that were still being sent when the next frame was
-	// ready for this controller (WP16): sent, but after their successor
-	// existed, so the controller showed them late.
+	// Late are sends that took longer than this controller's frame period:
+	// the gap its MaxFPS asks between frames, or, with no cap, the time
+	// between the two frames it was last given. The controller was fed
+	// slower than it can take frames (FX3a, WS2). A frame that merely
+	// arrives while another is going out is not late: it is the next one,
+	// sent at the controller's own rate, as on any healthy system (WP16
+	// counted those, a tenth to two fifths of every frame sent).
 	Late      uint64
 	LastError string
 	ErrorAt   time.Time
@@ -93,6 +97,9 @@ type Sink struct {
 	// packet of it was written. A frame that was not (a write past its
 	// deadline, a failed dial) is gone: the sender does not try it again,
 	// and only a later frame reaches the controller.
+	// It is called once the frame's send is also counted (Stats.Late
+	// included), so a test that moves the sender's clock there knows the
+	// send's time is read (FX3a review 1, M1).
 	Sent atomic.Pointer[func(id string, ok bool)]
 }
 
@@ -134,6 +141,12 @@ func (s *Sink) Send(f *output.Frame) error {
 	w.mu.Lock()
 	if w.pending {
 		w.stats.Coalesced++
+	}
+	if now := w.now(); !w.given.IsZero() {
+		w.period = now.Sub(w.given)
+		w.given = now
+	} else {
+		w.given = now
 	}
 	w.next = append(w.next[:0], f.Data...)
 	w.channels = f.Channels
@@ -193,6 +206,8 @@ type worker struct {
 	next       []byte // waiting frame
 	channels   int
 	pending    bool
+	given      time.Time     // when Send last gave a frame
+	period     time.Duration // the time between the last two frames given
 	unreported error
 	stats      Stats
 
@@ -241,15 +256,21 @@ func (w *worker) run() {
 			(*f)(w.t.ID)
 		}
 		ok := w.send(w.cur, ch)
-		if f := w.sent.Load(); f != nil {
-			(*f)(w.t.ID, ok)
-		}
-		// A frame still going out when the next one is ready reached the controller late.
+		// Late when the send outlasted the controller's frame period (Stats.Late); counted only, nothing sent changes.
+		took := w.now().Sub(last)
 		w.mu.Lock()
-		if w.pending {
+		period := w.minGap
+		if period == 0 {
+			period = w.period
+		}
+		if period > 0 && took > period {
 			w.stats.Late++
 		}
 		w.mu.Unlock()
+		// After the count (FX3a review 1, M1): a test held here has the send's time read.
+		if f := w.sent.Load(); f != nil {
+			(*f)(w.t.ID, ok)
+		}
 	}
 }
 

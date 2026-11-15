@@ -1,0 +1,29 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The Workshop's one gate on the phone, with owner tools off (FX3a, WS33). */
+.screen {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-12) var(--space-16) var(--space-32);
+  gap: var(--space-12);
+}
+
+.title {
+  margin: 0;
+  color: var(--t1);
+}
+
+.says {
+  margin: 0;
+  color: var(--t2);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-phone);
+  color: var(--t1);
+  text-decoration: underline;
+}

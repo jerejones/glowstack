@@ -30,7 +30,6 @@ import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
 import type { ScreenPoint } from '../house/house.ts';
 import type { Vec } from '../house/camera.ts';
 import { useLights } from '../app/LightsGate.tsx';
-import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { useSiteLoad } from '../app/useSite.ts';
 import { Button, ButtonRow } from '../kit/Button.tsx';
@@ -40,6 +39,7 @@ import { TextField } from '../kit/TextField.tsx';
 import type { Ink } from '../house/frame.ts';
 import { cssColor } from '../styles/color.ts';
 import { FENCE_FAILED, FENCED, fenceAt, footLines, noticeIn, type Fence, groupFigure, treeThings, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type Tree, markOfPlace, zoneMarksOf, type ZoneMarkOf } from './places.ts';
+import { PageHeader } from './PageHeader.tsx';
 import { RowList, useTreeFocus, type AlsoDraft, type GroupEdit, type RenameDraft, type TreeContext } from './PlaceTree.tsx';
 import { failed } from './useMoveSender.ts';
 import { viewColors, ZoneMark } from './views/parts.tsx';
@@ -371,12 +371,10 @@ export default function DeskPlaces({ title }: { title: string }) {
     <div className={cx(desk.frame)}>
       <SideList current="places" />
       <div className={styles.page} data-places="drawn">
-        <header className={styles.top}>
-          <div className={styles.titleBox}>
-            <span className={text.cap}>Workshop</span>
-            <Heading className={cx(text.d2, styles.title)}>{title}</Heading>
-          </div>
-          <p className={cx(text.b, styles.says)}>{PLACES.says}</p>
+        {/* The Workshop's one header (FX3c, WS52; FX3a's PageHeader): the name, no eyebrow, its line under it; the
+            zones' key beside it. */}
+        <div className={styles.top}>
+          <PageHeader title={title} says={PLACES.says} />
           <ul className={styles.key} aria-label="Zones on the house">
             {(site.zones ?? []).map((z) => (
               <li key={z.id} className={cx(text.m)}>
@@ -385,7 +383,7 @@ export default function DeskPlaces({ title }: { title: string }) {
               </li>
             ))}
           </ul>
-        </header>
+        </div>
         <div className={styles.body}>
           <section className={styles.treePanel} aria-label="The places">
             <div ref={treeBox} className={styles.tree} data-tree data-epoch={epoch} data-fenced={fenced || undefined}>

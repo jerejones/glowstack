@@ -22,12 +22,12 @@ import { Button } from '../../kit/Button.tsx';
 import { Icon, type IconName } from '../../kit/Icon.tsx';
 import { HOME_UNIT, homeWhole } from '../../kit/units.ts';
 import { count } from '../../words.ts';
-import type { Health } from '../health.ts';
+import { POWER_SETTING, type Health } from '../health.ts';
 import type { CardLead } from './wiring.ts';
 import { stripName } from './wiring.ts';
 import {
   decode, HOW, keepApart, ramp, TOP, marks, mostSqueezed, mostStretched, oneIs, paintLevels, paintSteps, pathMeters, rangeWords, runsWords, scaleWords, STEP_WORDS, stepMeters,
-  stretchRows, travelRows, type RGB,
+  stretchRows, travelRows, twoLengths, noneShowsFrom, type RGB,
 } from './path.ts';
 import { cornerCount, cornerPips, cornersOf, measuredCounts, measuredInk, measuredTitle, straightLine } from './measured.ts';
 import { inNoPlace, placeLabels, zoneColors, zonesOf, type Shape } from './places.ts';
@@ -289,7 +289,7 @@ export function travelParts(input: ViewInput): ViewParts {
       ) : (
         <>
           <h2 className={cx(text.cap, styles.panelTitle)}>
-            The path, laid straight · {rows.length === 1 ? '1 strip' : `${count(rows.length)} strips`}, {pv.laps ? `one lap, ${pathMeters(pv.lap)}` : pathMeters(pv.to)}
+            The path, laid straight · {rows.length === 1 ? '1 strip' : `${count(rows.length)} strips`} · {pv.laps ? `one lap, ${pathMeters(pv.lap)}` : `${pathMeters(pv.to)} long`}
             <span className={cx(text.m, styles.panelSays)}>Each strip from where the path reaches it to where it leaves it. Strips that overlap light together.</span>
           </h2>
           <LaidStraight pv={pv} site={site} rows={rows} byPlace={many} colors={colors.seq} />
@@ -361,7 +361,8 @@ function LaidStraight({ pv, site, rows, byPlace, colors }: { pv: PathView; site:
                 <div className={cx(styles.lsRow, styles.lsPlace)} data-place={g.name}>
                   <AriaButton className={cx(text.b, styles.lsName, styles.pointName)} aria-expanded={opened.has(g.name)} onPress={() => toggle(g.name)}>
                     <Icon name={opened.has(g.name) ? 'up' : 'down'} size={14} />
-                    {g.name} · {g.rows.length === 1 ? '1 strip' : `${count(g.rows.length)} strips`}
+                    {/* The count stays with its separator: a row's label never breaks before "· 1 strip" (WS57). */}
+                    {g.name} <span className={styles.keep}>· {g.rows.length === 1 ? '1 strip' : `${count(g.rows.length)} strips`}</span>
                   </AriaButton>
                   <span className={styles.track}>{bar(spanOf(g.rows))}</span>
                   <span className={cx(text.m, styles.lsValue)}>{spanOf(g.rows).value}</span>
@@ -420,7 +421,10 @@ function TravelMarks({ pv, a }: { pv: PathView; a: OverlayArgs }) {
   const behind = (p: { x: number; y: number; z: number }) => !!a.nearer && !a.nearer(v(p));
   const back = ms.map((m) => behind(m.at));
   const boxes = ms.map((m, i) => ({ x: at[i]!.x - pillWidth(m.text) / 2, y: at[i]!.y - PILL_H - 8, w: pillWidth(m.text), h: PILL_H, order: (back[i] ? 1000 : 0) + (m.kind === 'start' ? -1 : i) }));
-  const noneShows = !!a.nearer && pieces.length > 0 && pieces.every((p) => behind(p.mid));
+  // One function decides both (FX3a, WS28): when none of the path shows from this side, the side says so and draws
+  // no start, end, distance or arrow.
+  const noneShows = noneShowsFrom(pieces.map((p) => p.mid), !!a.nearer, behind);
+  if (noneShows) return <p className={cx(text.m, styles.noneShows)} data-none-shows>None of this path shows from the {a.side ?? 'this side'}: it is behind the house here.</p>;
   const keep = keepApart(boxes);
   const start = pv.start && !a.noWords ? a.project([v(pv.start)])[0]! : null;
   const lap = pv.lap_line && pv.lap_line.length === 2 ? a.project(pv.lap_line.map(v)) : null;
@@ -450,7 +454,6 @@ function TravelMarks({ pv, a }: { pv: PathView; a: OverlayArgs }) {
         )}
       </svg>
       {ms.map((m, i) => (keep[i] && at[i]!.visible ? <Pill key={i} x={at[i]!.x} y={at[i]!.y - PILL_H / 2 - 10} kind={m.kind} behind={back[i]!}>{m.text}</Pill> : null))}
-      {noneShows && <p className={cx(text.m, styles.noneShows)} data-none-shows>None of this path shows from the {a.side ?? 'this side'}: it is behind the house here.</p>}
     </>
   );
 }
@@ -495,8 +498,9 @@ export function stretchParts(input: ViewInput): ViewParts {
       ) : (
         <div className={styles.cards3}>
           <div className={styles.card}>
-            <h2 className={cx(text.cap, styles.panelTitle)}>The whole path · {homeWhole(pv.length)} of strip</h2>
+            <h2 className={cx(text.cap, styles.panelTitle)}>The strip this path reaches · {twoLengths(pv).strip}</h2>
             <p className={cx(text.m)}>{oneIs(pv)}</p>
+            <p className={cx(text.m)} data-two-lengths>{twoLengths(pv).line}</p>
             <span className={styles.stack} aria-hidden="true">
               {shares.filter((x) => x.share > 0).map((x) => <span key={x.step} data-step={x.step} style={vars({ '--share': `${x.share * 100}%` })} />)}
             </span>
@@ -681,10 +685,11 @@ export function placesParts(input: ViewInput): ViewParts {
       <ul className={styles.zoneCards}>
         {zones.map((z) => (
           <li key={z.id} className={styles.card} data-zone={z.id}>
-            <h2 className={cx(text.h, styles.zoneName)}>
+            {/* One layout whatever the zone's name (FX3a, WS58): its mark and name, then its figures on their own line. */}
+            <h2 className={cx(text.h, styles.zoneHead)}>
               <ZoneMark color={css(colors.zones[z.color - 1]!)} shape={z.shape} />
-              {z.name}
-              <span className={cx(text.m, styles.num)}>{z.strips.length === 1 ? '1 strip' : `${count(z.strips.length)} strips`} · {count(z.lights)} lights</span>
+              <span className={styles.zoneTitle}>{z.name}</span>
+              <span className={cx(text.m, styles.zoneFigures)}>{z.strips.length === 1 ? '1 strip' : `${count(z.strips.length)} strips`} · {count(z.lights)} lights</span>
             </h2>
             <ul className={styles.stepRows}>
               {z.places.map((p) => (
@@ -769,6 +774,15 @@ export function ReadFailed({ text: why, retry }: { text: string; retry: (() => v
 
 const POWER_SAYS = 'Worked out from what each light is showing, not measured at the supply.';
 
+/** The design's sentence when there is nothing to show, said once per screen, in the panel (FX3a, WS8). */
+export const POWER_NONE = 'No figures: the config files do not say what a light draws.';
+
+// What would supply the figures (WS8): one sentence, Health's and the views' (FX3a review 1, S1).
+export { POWER_SETTING };
+
+/** A controller with no figures, beside others that have them: its own reason, never the panel's sentence again (WS8). */
+export const POWER_NONE_ONE = 'Its config does not say what a light draws';
+
 export function powerParts(input: ViewInput): ViewParts {
   const { site, health, colors, geometry } = input;
   const h = health ?? { controllers: [] };
@@ -801,12 +815,17 @@ export function powerParts(input: ViewInput): ViewParts {
   const panel = (
     <section className={styles.panel} aria-label="Power by controller">
       <h2 className={cx(text.cap, styles.panelTitle)}>
-        Power{lit.some((c) => !drawOf(c)!.then) ? ' now' : ''} · {total.now}
+        {/* With no figures the panel says so once, below; the title does not say it again (WS8). */}
+        {top === null ? 'Power' : <>Power{lit.some((c) => !drawOf(c)!.then) ? ' now' : ''} · {total.now}</>}
         {total.then && <span className={cx(text.m, styles.panelSays)} data-total-then>{total.then}.</span>}
-        <span className={cx(text.m, styles.panelSays)}>{POWER_SAYS} The circled number is the output on its controller.</span>
+        {/* The circled number is said only where output numbers are drawn (WS8). */}
+        <span className={cx(text.m, styles.panelSays)}>{top === null ? POWER_SAYS : `${POWER_SAYS} The circled number is the output on its controller.`}</span>
       </h2>
       {top === null ? (
-        <p className={cx(text.b, styles.empty)}>No figures: the config files do not say what a light draws.</p>
+        <div className={styles.empty} data-power-none>
+          <p className={cx(text.b)}>{POWER_NONE}</p>
+          <p className={cx(text.m)}>{POWER_SETTING}</p>
+        </div>
       ) : (
         <ul className={styles.powerCards}>
           {lit.map((c) => {
@@ -842,7 +861,7 @@ export function powerParts(input: ViewInput): ViewParts {
                 <p key={c.id} className={cx(text.m)}>
                   <span className={text.b}>{c.name}</span>
                   <br />
-                  {c.power && !c.power.known ? 'No figures: the config files do not say what a light draws.' : c.state === 'idle' ? 'Answering, nothing drawn' : 'Not answering, and no figures from before'}
+                  {c.power && !c.power.known ? `${POWER_NONE_ONE}.` : c.state === 'idle' ? 'Answering, nothing drawn' : 'Not answering, and no figures from before'}
                 </p>
               ))}
               {notWired > 0 && (
@@ -875,7 +894,7 @@ export function powerParts(input: ViewInput): ViewParts {
     if (!meta || meta.unassigned) continue;
     const ks = (meta.strips ?? []).filter((k) => site.strips?.[k] && site.strips[k]!.condition !== 'not_wired');
     if (ks.length === 0) continue;
-    const why = c.power && !c.power.known ? 'No figures: the config files do not say what a light draws' : c.state === 'idle' ? 'Answering, nothing drawn' : 'Not answering, and no figures from before';
+    const why = c.power && !c.power.known ? POWER_NONE_ONE : c.state === 'idle' ? 'Answering, nothing drawn' : 'Not answering, and no figures from before';
     phoneRows.push({ id: c.id, strips: ks, name: c.name, sub: why, value: 'No figures', rows: ks.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'No figure' })) });
   }
   const nw = (site.strips ?? []).map((s, k) => (s.condition === 'not_wired' ? k : -1)).filter((k) => k >= 0);
@@ -883,7 +902,7 @@ export function powerParts(input: ViewInput): ViewParts {
   return {
     ink, lightInk, key, overlay, panel, rows: phoneRows,
     total: total.now,
-    notes: [...(total.then ? [`${total.then}.`] : []), POWER_SAYS],
+    notes: [...(total.then ? [`${total.then}.`] : []), ...(top === null ? [POWER_SETTING] : []), POWER_SAYS],
     lead: () => ({ move: 'Power' }),
     answered: (site.strips ?? []).map((s, k) => (s.condition !== 'not_wired' && known.has(site.controllers?.[s.controller]?.id ?? '') ? k : -1)).filter((k) => k >= 0),
   };

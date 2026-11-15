@@ -362,51 +362,105 @@ func TestUnreachableDoesNotBlock(t *testing.T) {
 	}
 }
 
-// TestLateFrames (WP16): a frame still being sent when the next is ready
-// reached its controller late, and is counted so, by controller. The
-// sender is held after it took the first frame and before it sends it
-// (Sink.Sending); the second frame is handed over meanwhile. The second
-// goes out with nothing behind it, so it is not late.
+// TestLateFrames: a controller's late frames (FX3a, WS2) are sends that
+// outlasted its frame period (its MaxFPS gap here, 25 ms). On the sender's
+// manual clock, the first frame's send is where the test acts (Sending):
+// the next frame is given during it, and the clock is moved by how long
+// the send "takes". A frame that arrives during a send that takes 2 ms is
+// the next frame, sent on time: none late (WP16's counter counted it). A
+// send that takes 60 ms overran its period: one late. The sender is held
+// once the first send is counted (Sent, which is called after the count)
+// while the clock is moved past the gap, so nothing the test does lands
+// inside a send it measures (FX3a review 1, M1). Nothing waits on the clock: the test moves it.
 func TestLateFrames(t *testing.T) {
-	ctx := t.Context()
-	d, addr := fake(t, ctx, fakewled.Config{Name: "slow", Pixels: 10})
-	_, other := fake(t, ctx, fakewled.Config{Name: "quick", Pixels: 10})
-	s := ddp.New([]ddp.Target{{ID: "slow", Addr: addr}, {ID: "quick", Addr: other}}, ddp.Options{})
-	t.Cleanup(func() { _ = s.Close() })
-	held, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	f := func(id string) {
-		if id != "slow" {
-			return
-		}
-		once.Do(func() {
-			close(held)
-			<-release
+	for _, tc := range []struct {
+		name string
+		took time.Duration
+		late uint64
+	}{{"a frame arriving during a quick send is on time", 2 * time.Millisecond, 0}, {"a send longer than the frame period is late", 60 * time.Millisecond, 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			d, addr := fake(t, ctx, fakewled.Config{Name: "slow", Pixels: 10})
+			clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+			s := ddp.New([]ddp.Target{{ID: "slow", Addr: addr, MaxFPS: 40}}, ddp.Options{Clock: clk})
+			t.Cleanup(func() { _ = s.Close() })
+			first, second := solid("slow", 10, 1), solid("slow", 10, 2)
+			var once, sentOnce sync.Once
+			f := func(id string) {
+				once.Do(func() {
+					s.Send(&second) // the next frame, given while the first is going out
+					clk.Advance(tc.took)
+				})
+			}
+			counted, moved := make(chan struct{}), make(chan struct{})
+			g := func(id string, ok bool) {
+				sentOnce.Do(func() {
+					close(counted) // the first send's time is read and counted
+					<-moved        // and the sender waits here while the clock moves
+				})
+			}
+			s.Sending.Store(&f)
+			s.Sent.Store(&g)
+			sendAll(t, s, []output.Frame{first})
+			select {
+			case <-counted:
+			case <-ctx.Done():
+				t.Fatal("the first send was never counted")
+			}
+			waitFor(t, d, first.Data)          // sent, and the second not yet: the sender is held
+			clk.Advance(30 * time.Millisecond) // past the controller's gap, so the second frame goes at once
+			close(moved)
+			waitFor(t, d, second.Data)
+			s.Close() // every frame counted once its sender has finished
+			st := s.Stats()[0]
+			if st.Frames != 2 || st.Late != tc.late {
+				t.Errorf("want 2 sent, %d late; got %+v", tc.late, st)
+			}
 		})
 	}
-	s.Sending.Store(&f)
-	t.Cleanup(func() {
-		select {
-		case <-release:
-		default:
-			close(release)
+}
+
+// TestWhatASlowSendDoesNotCount (FX3a review 1, M3): a slow send times
+// the send alone, from its start. A worker held 150 ms after a frame was
+// handed to it and before it takes it (Taking), or frames given 150 ms
+// apart to an uncapped controller (the drawing slowed), are delays the
+// controller sees, and no slow send: what Health says of none (that it
+// does not mean no stutter) rests on this. Nothing waits on the clock.
+func TestWhatASlowSendDoesNotCount(t *testing.T) {
+	t.Run("a worker held before its send", func(t *testing.T) {
+		ctx := t.Context()
+		d, addr := fake(t, ctx, fakewled.Config{Name: "held", Pixels: 10})
+		clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+		s := ddp.New([]ddp.Target{{ID: "held", Addr: addr, MaxFPS: 40}}, ddp.Options{Clock: clk})
+		t.Cleanup(func() { _ = s.Close() })
+		var once sync.Once
+		f := func(id string) { once.Do(func() { clk.Advance(150 * time.Millisecond) }) }
+		s.Taking.Store(&f)
+		fr := solid("held", 10, 1)
+		sendAll(t, s, []output.Frame{fr})
+		waitFor(t, d, fr.Data)
+		s.Close()
+		if st := s.Stats()[0]; st.Frames != 1 || st.Late != 0 {
+			t.Errorf("want 1 sent, none slow; got %+v", st)
 		}
 	})
-	first, second := solid("slow", 10, 1), solid("slow", 10, 2)
-	sendAll(t, s, []output.Frame{first})
-	<-held
-	quick := solid("quick", 10, 3)
-	sendAll(t, s, []output.Frame{second, quick})
-	close(release)
-	waitFor(t, d, second.Data)
-	s.Close() // every frame counted once its sender has finished
-	st := s.Stats()
-	if st[0].Frames != 2 || st[0].Late != 1 || st[0].Coalesced != 0 {
-		t.Errorf("slow: want 2 sent, 1 late, none coalesced, got %+v", st[0])
-	}
-	if st[1].Late != 0 {
-		t.Errorf("quick: nothing behind its frame, want none late, got %+v", st[1])
-	}
+	t.Run("frames given slowly to an uncapped controller", func(t *testing.T) {
+		ctx := t.Context()
+		d, addr := fake(t, ctx, fakewled.Config{Name: "fed", Pixels: 10})
+		clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+		s := ddp.New([]ddp.Target{{ID: "fed", Addr: addr}}, ddp.Options{Clock: clk})
+		t.Cleanup(func() { _ = s.Close() })
+		for i := range 3 {
+			fr := solid("fed", 10, byte(i+1))
+			sendAll(t, s, []output.Frame{fr})
+			waitFor(t, d, fr.Data)
+			clk.Advance(150 * time.Millisecond)
+		}
+		s.Close()
+		if st := s.Stats()[0]; st.Frames != 3 || st.Late != 0 {
+			t.Errorf("want 3 sent, none slow; got %+v", st)
+		}
+	})
 }
 
 // scriptedConn is a controller's connection whose writes the test

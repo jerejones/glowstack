@@ -36,6 +36,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/jerejones/glowstack/internal/api"
@@ -97,6 +98,8 @@ func main() {
 		}
 	}()
 	var out *wire.Outputs
+	// noSampling is the page's sampling seam (SIGUSR2 below, --loopback only).
+	var noSampling atomic.Bool
 	opts := app.Options{ConfigDir: *configDir, DataDir: *dataDir, FPS: *fps, Log: log}
 	opts.Effects = func(r *render.Registry) error {
 		return errors.Join(effects.Register(r), calibrate.Register(r))
@@ -116,7 +119,7 @@ func main() {
 		return out.Run(ctx)
 	})
 	if *httpAddr != "" {
-		page := uiapi.Mount(uiapi.Options{Practice: *outputs == "none"})
+		page := uiapi.Mount(uiapi.Options{Practice: *outputs == "none", NoSampling: &noSampling})
 		opts.Services = append(opts.Services, httpserver.New(*httpAddr, api.Mount, mapview.Mount(mapview.Options{}), calibrate.Mount, page).Service())
 	}
 	if *wledBind != "off" {
@@ -174,6 +177,21 @@ func main() {
 					<-done
 					log.Info("controllers checked now, asked by a signal")
 				}()
+			}
+		}()
+	}
+	// SIGUSR2 stops the page's asks for a sample of what is sent, and starts
+	// them again, only with --loopback: a test server whose harness stops
+	// sampling without changing the house or anything sent (FX3a review 2,
+	// M4). As SIGUSR1, never on a deployed Glowstack.
+	if *loopback > 0 {
+		usr2 := make(chan os.Signal, 1)
+		signal.Notify(usr2, syscall.SIGUSR2)
+		go func() {
+			for range usr2 {
+				off := !noSampling.Load()
+				noSampling.Store(off)
+				log.Info("sampling stopped or started, asked by a signal", "stopped", off)
 			}
 		}()
 	}

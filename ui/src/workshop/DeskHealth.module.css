@@ -311,11 +311,25 @@
   height: 14px;
 }
 
-.tileHead {
+/* Health's pages in a detail's own header: back to Health, and between the details (FX3a, WS18). */
+.tileNav {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-16);
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-16);
+}
+
+.tileLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--t1);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.tileLink[aria-current='page'] {
+  text-decoration: none;
+  font-weight: var(--weight-semibold);
 }
 
 .figure {

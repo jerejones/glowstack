@@ -2779,8 +2779,8 @@ states:
 
 | State | When |
 |---|---|
-| lighting | it answers, and frames go to a working strip of it |
-| idle | it answers, and nothing of Glowstack's lights through it |
+| lighting | it answers, and Glowstack sends at least one light of it lit, after the dimmers and the power limit |
+| idle | it answers, and nothing Glowstack sends it is lit, or what is lit is not known yet |
 | powered off | it does not answer, and no strip of it is recorded as working, or it is marked as expected to be off |
 | not answering | it does not answer, and it has a working strip |
 
@@ -2797,10 +2797,36 @@ a note someone made: it switches nothing, sends nothing, and is offered
 only where it changes the answer (a controller that is not answering, or
 one that carries it).
 
+What is lit is read as a strip's card reads its lights: from the samples
+of the house as it is now, over the same two seconds, so a controller and
+its strips' cards never say two things. It is not known (and the screens
+say so) before the first sample after a change, and when sampling has
+stopped: "Answering; what it is sent hasn't been measured lately", in
+those words on the controller's line, the Controllers tile and the key,
+and an open strip card is asked again and says it hasn't been measured
+lately rather than what it said before.
+
 Needs-you cards are a controller with a working strip that stopped
 answering, a supply holding its lights back, lights calibration recorded
-as out, and a controller whose settings are not what Glowstack needs. With
-nothing wrong there are none.
+as out, a controller whose slow sends over about the last hour are more
+than 2% of the frames sent to it, and a controller whose settings are not
+what Glowstack needs. With nothing wrong there are none.
+
+Frames says what its counters measure and no more. A controller's *slow
+send* is a frame that took Glowstack longer to send than that
+controller's frame time (the gap its `max_fps` asks for, or with no cap
+the time between the frames it is given). Only the sending is timed: a
+frame waiting to be sent, a frame drawn late, or a controller slow to show
+what it gets is not counted, so none does not mean the lights never
+stuttered, and the help under each row says that. The house's own figure
+is how many times its drawing ran over its frame time (a long overrun is
+once), never a total of the controllers'. Every hour's figure is over the
+same window, the last 60 whole minutes and the minute under way. A count
+says its share of what it is part of, and a verdict only where a rule
+makes one: the slow-sends card is the only one. Its 2% (judged once 200
+frames are sent) is a provisional budget: on a healthy system the sender
+counts none. It is the hour's history, not a reading of now, and the card
+says it clears as that hour passes.
 
 The Workshop's screens (slices W1, W4) draw this topic and say no more
 than it does. A controller that stopped answering leads its open row with

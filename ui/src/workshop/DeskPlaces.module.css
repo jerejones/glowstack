@@ -21,23 +21,9 @@
   gap: var(--space-8) var(--space-24);
 }
 
-.titleBox {
-  display: flex;
-  flex-direction: column;
-}
-
-.title {
-  margin: 0;
-}
-
 .says {
   margin: 0;
   color: var(--t2);
-}
-
-.top > .says {
-  flex: 1 1 280px;
-  padding-bottom: var(--space-4);
 }
 
 .key {

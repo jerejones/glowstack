@@ -23,7 +23,7 @@ import { Icon } from '../../kit/Icon.tsx';
 import { Badge, StateSample } from './Badge.tsx';
 import { useClaim } from '../../app/claim.ts';
 import type { Health } from '../health.ts';
-import { STATE_ORDER, STATE_WORDS, stateLineFor, type State } from '../health.ts';
+import { STATE_ORDER, keyWords, stateLineFor, type State } from '../health.ts';
 import { WiringOverlay } from './Overlay.tsx';
 import { useWiring } from './useWiring.ts';
 import { card, fedBy, type CardLead, type Corners, inks, placeOf, stripName, unassignedOf, type CardLine, type WireController } from './wiring.ts';
@@ -55,7 +55,7 @@ export function CardLines({ lines }: { lines: readonly CardLine[] }) {
 }
 
 /** The legend: what the view's marks mean, in words, wrapping; it names only the controllers' states on the screen (W2a). */
-export function WiringLegend({ unassigned, states }: { unassigned: boolean; states: readonly (State | null)[] }) {
+export function WiringLegend({ unassigned, states, notLately = false }: { unassigned: boolean; states: readonly (State | null)[]; notLately?: boolean }) {
   return (
     <ul className={cx(text.m, styles.legend)} aria-label="Key">
       <li>
@@ -64,13 +64,13 @@ export function WiringLegend({ unassigned, states }: { unassigned: boolean; stat
       {unassigned && (
         <li>
           <span className={styles.hair} aria-hidden="true" />
-          Not assigned to a controller yet
+          {WIRING.unassigned}
         </li>
       )}
       {STATE_ORDER.filter((s) => states.includes(s)).map((s) => (
         <li key={s} data-key-state={s}>
           <StateSample state={s} />
-          {STATE_WORDS[s]}
+          {keyWords(s, notLately)}
         </li>
       ))}
     </ul>

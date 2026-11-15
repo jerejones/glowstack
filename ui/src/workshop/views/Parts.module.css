@@ -647,11 +647,36 @@
 }
 
 /* "None of this path shows from the back": over the picture, at its top (review 1, S8). */
+/* At the picture's foot, as the mockup has it (FX3a review 1, the WS28 read). */
 .noneShows {
   position: absolute;
-  top: var(--space-8);
+  bottom: var(--space-8);
   left: var(--space-8);
   right: var(--space-8);
   margin: 0;
+  color: var(--t2);
+}
+
+/* Words kept on one line: a count with its separator (FX3a, WS57). */
+.keep {
+  white-space: nowrap;
+}
+
+/* A zone card's header in Places (FX3a, WS58): mark and name, then the figures under them, whatever the name's length. */
+.zoneHead {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  margin: 0;
+  color: var(--t1);
+}
+
+.zoneTitle {
+  overflow-wrap: anywhere;
+}
+
+.zoneFigures {
+  grid-column: 2;
   color: var(--t2);
 }

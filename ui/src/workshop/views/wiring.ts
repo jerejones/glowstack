@@ -24,7 +24,7 @@
 import type { Site } from '../../api/types.gen.ts';
 import type { Claim } from '../../app/claim.ts';
 import type { Ink } from '../../house/frame.ts';
-import type { ControllerHealth, Health, State } from '../health.ts';
+import { placeRung, type ControllerHealth, type Health, type State } from '../health.ts';
 import { count } from '../../words.ts';
 
 /** How many controller colors there are; past that they repeat, and the number tells them apart. */
@@ -116,6 +116,12 @@ export interface Fed {
 }
 
 /** fedBy is what feeds a strip: its controller, its outputs and its lights as the controller numbers them, or null for none. */
+/** outputWords is the outputs a strip is fed by, in a list's words ("output 2", "output 1, output 2"): the phone's rows and the desk's cards (FX3a, WS17). */
+export function outputWords(site: Site, strip: number): string {
+  const fed = fedBy(site, strip);
+  return fed ? fed.outputs.map((o) => `output ${o.output}`).join(', ') || 'no output' : 'No output yet';
+}
+
 export function fedBy(site: Site, strip: number): Fed | null {
   const s = site.strips?.[strip];
   const c = s ? site.controllers?.[s.controller] : undefined;
@@ -148,9 +154,10 @@ const CONDITION: Readonly<Record<SiteStrip['condition'], string>> = { working: '
 export function placeOf(site: Site, strip: number): string {
   const s = site.strips?.[strip];
   if (!s) return '';
-  const rungs = (s.ladder ?? []).filter((r) => !r.strip && !r.everything);
+  // Its place, never a group (FX3a, WS30), by the rung's identity (review 1, S3): placeRung, the rule Health's lists
+  // group by. A group (made here, or a config place of several columns) is said on the Places view's second line.
   const zone = site.zones?.find((z) => z.id === s.zone)?.name;
-  const place = rungs.find((r) => r.place !== site.zones?.find((z) => z.id === s.zone)?.place)?.name;
+  const place = placeRung(site, strip)?.name;
   return [place, zone].filter((x, i, a) => x && a.indexOf(x) === i).join(' · ') || 'In no place';
 }
 
@@ -173,6 +180,12 @@ export function showingNowLine(s: Pick<SiteStrip, 'condition'>, claim: Claim, ct
   const w = claim.why;
   const says = w.says || undefined;
   if (ctl?.light_unknown || w.shows === 'unknown') return { label, value: 'Light state unknown', ...(says ? { more: says } : {}) };
+  // Nothing covers it: the design's words, not the light path's (FX3a, WS29).
+  if (w.shows === 'none' && (w.looks ?? []).length === 0) {
+    // The server's sentence stays where it says more than that (nothing sent to it, say).
+    const more = says && !/No look covers this|^Nothing is on it\.?$/.test(says) ? says : undefined;
+    return { label, value: 'No look is on this strip', ...(more ? { more } : {}) };
+  }
   if (w.shows === 'none') return { label, value: 'None of its lights is lit', ...(says ? { more: says } : {}) };
   const top = (w.looks ?? []).find((l) => l.shows === 'all' || l.shows === 'part');
   const lit = `${count(w.lit)} of ${count(w.lights)} lights lit`;
@@ -214,7 +227,7 @@ export function cornersLine(strip: Pick<SiteStrip, 'id'>, progress: readonly Cor
  */
 export function powerLines(fed: Fed | null, ctl: ControllerHealth | undefined, strip?: number): CardLine[] {
   if (!fed) return [{ label: 'Power', value: 'No output yet' }];
-  if (!ctl?.power?.known) return [{ label: 'Power', value: ctl && ctl.light_unknown ? 'No figure now: its controller is not answering' : 'No figures: the config files do not say what a light draws' }];
+  if (!ctl?.power?.known) return [{ label: 'Power', value: ctl && ctl.light_unknown ? 'No figure now: its controller is not answering' : 'Not known: its controller’s config does not say what a light draws' }];
   const outs = fed.outputs.map((o) => ({ o, d: ctl.power!.outputs?.find((x) => x.output === o.output) }));
   const amps = (ma: number) => `${(Math.round(ma / 100) / 10).toFixed(1)} A`;
   const outWords = outs.filter((x) => x.d).map((x) => `${amps(x.d!.drawn_ma)} on output ${x.o.output}`).join(', ');
@@ -253,25 +266,25 @@ export function card(site: Site, strip: number, claim: Claim, health: Health | n
   if (!s) return [];
   const fed = fedBy(site, strip);
   const ctl = fed ? health?.controllers.find((c) => c.id === fed.controller.id) : undefined;
-  const lines: CardLine[] = [];
+  // The design's six, in its order: Place first, then Fed by; the view's line is moved first below (FX3a, WS29).
+  const lines: CardLine[] = [{ label: 'Place', value: placeOf(site, strip) }];
   if (!fed) {
     lines.push({ label: 'Fed by', value: 'No controller yet', more: 'No output yet' });
   } else {
+    // As the design writes it: "<controller>, output N · lights a to b", lights counted from 1 as on every screen.
     const outs = fed.outputs.map((o) => `output ${o.output}`).join(' and ');
-    const atIn = s.reversed ? `its light ${n(s.lights)}, the end its numbers end at` : 'its light 1';
     lines.push({
       label: 'Fed by',
-      value: `${fed.controller.name}${outs ? `, ${outs}` : ''}`,
-      more: `The controller’s lights ${n(fed.from)} to ${n(fed.to)} (its own numbers, from 0). Data comes in at ${atIn} (the strip’s numbers, from 1).`,
+      value: `${fed.controller.name}${outs ? `, ${outs}` : ''} · lights ${n(fed.from + 1)} to ${n(fed.to + 1)}`,
+      more: s.reversed ? 'Its data comes in at its far end.' : 'Its data comes in at its start.',
     });
   }
-  lines.push({ label: 'Place', value: placeOf(site, strip) });
   lines.push({ label: 'Lights', value: `${n(s.lights)} · ${CONDITION[s.condition]}` });
   lines.push(cornersLine(s, progress));
   lines.push(...powerLines(fed, ctl, strip));
   lines.push(showingNowLine(s, claim, ctl));
-  // The view's line first (Fed by is first already).
-  if (lead.move && lead.move !== 'Fed by') {
+  // The view's line first.
+  if (lead.move) {
     const i = lines.findIndex((l) => l.label === lead.move);
     if (i > 0) {
       const [l] = lines.splice(i, 1);

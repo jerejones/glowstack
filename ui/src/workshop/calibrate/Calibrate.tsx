@@ -21,7 +21,6 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { closeTo, navigate } from '../../app/router.ts';
-import { useDevice } from '../../app/device.ts';
 import { Link } from '../../app/Link.tsx';
 import type { Outcome } from '../../api/commands.ts';
 import { Heading } from '../../app/Screens.tsx';
@@ -428,39 +427,8 @@ function CalibrateMenuInner({ close }: { close: () => void }) {
   );
 }
 
-/**
- * Owner tools are off on this phone (review 1, S5): a household phone does not reach Calibrate, by its tab or by its
- * address. Nothing under it mounts: no topic is watched and no control can send. This phone's settings bring the tools
- * back, deliberately.
- */
-function ToolsOff({ sheet = false }: { sheet?: boolean }) {
-  return (
-    <div className={cx(sheet ? styles.sheetBody : styles.listScreen)} data-calibrate="tools-off">
-      {!sheet && <Heading className={cx(text.d2, styles.title)}>{SAY.title}</Heading>}
-      <p className={cx(text.b, styles.says)}>Owner tools are off on this phone, so Calibrate is not here. To use it, turn on owner tools in This phone’s settings.</p>
-      <Link to="device" className={cx(text.b, styles.toolsLink)}>
-        This phone
-      </Link>
-    </div>
-  );
-}
-
-/** Calibrate (workshop/calibrate), when owner tools are on here. */
-export function CalibrateScreen(props: { query: Readonly<Record<string, string>> }) {
-  return useDevice().tools ? <CalibrateScreenInner {...props} /> : <ToolsOff />;
-}
-
-/** Progress by strip, when owner tools are on here. */
-export function CalibrateStrips({ open }: { open?: string | undefined }) {
-  return useDevice().tools ? <CalibrateStripsInner open={open} /> : <ToolsOff />;
-}
-
-/** Can't see it, when owner tools are on here. */
-export function CalibrateProblem(props: { close: () => void }) {
-  return useDevice().tools ? <CalibrateProblemInner {...props} /> : <ToolsOff sheet />;
-}
-
-/** The menu, when owner tools are on here. */
-export function CalibrateMenu(props: { close: () => void }) {
-  return useDevice().tools ? <CalibrateMenuInner {...props} /> : <ToolsOff sheet />;
-}
+// Owner tools off is the phone shell's one gate for every Workshop route (FX3a, WS33: lifted from here).
+export const CalibrateScreen = CalibrateScreenInner;
+export const CalibrateStrips = CalibrateStripsInner;
+export const CalibrateProblem = CalibrateProblemInner;
+export const CalibrateMenu = CalibrateMenuInner;

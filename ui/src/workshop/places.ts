@@ -20,6 +20,7 @@
 import type { Group, Place, Site, TimedLook } from '../api/types.gen.ts';
 import { joinNames } from '../app/placeLine.ts';
 import { zonesOf, type Shape } from './views/places.ts';
+import { CONDITION_WORDS } from './health.ts';
 
 /** The longest name a place takes, in characters (the server's maxPlaceName). */
 export const MAX_NAME = 40;
@@ -228,7 +229,9 @@ export const PLACES = {
   configLine: 'Which strips make a place, and its zone, are set in the config files.',
   orderLine: 'The places under a zone are the stack’s columns, in this order.',
   mixedLine: 'Whole-strip columns follow this order; rows marked “not a column” add no column.',
-  notWired: 'Not wired yet',
+  // A strip's own condition, in the words every Workshop page says it with (FX3c, WS50; FX3a's CONDITION_WORDS):
+  // Places says a strip's condition, never which controller feeds it.
+  notWired: CONDITION_WORDS.not_wired,
 };
 
 /** footLines are the two lines at the tree's foot: what the config decides, and what the order is (true of mixed rows, S1). */
