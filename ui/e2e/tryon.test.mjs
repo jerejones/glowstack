@@ -3827,6 +3827,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       await swipeCard.waitFor();
       await swipeCard.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       await live(page);
+      // At rest before the finger goes down, as the drag above (Tonight's picture refits as the house arrives).
+      await within(page, 'the swiped card at rest', page.waitForFunction((id) => {
+        const r = document.querySelector(`li[data-look="${id}"]`)?.getBoundingClientRect();
+        const k = r ? `${Math.round(r.top)},${Math.round(scrollY)}` : null;
+        window.__swipeRun = k && window.__swipeAt === k ? (window.__swipeRun ?? 0) + 1 : 0;
+        window.__swipeAt = k;
+        return window.__swipeRun >= 10;
+      }, swiped, { timeout: 0 }));
       const title = await swipeCard.getByText('Solid', { exact: true }).first().boundingBox();
       const sb = await swipeCard.boundingBox();
       const sy = title.y + title.height / 2;
