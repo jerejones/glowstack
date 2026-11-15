@@ -146,7 +146,7 @@ test('each detail: rows, order, figure, key, last row', () => {
   assert.deepEqual(c.rows.map((r) => r.id), ['awning', 'porch', 'shed-high', 'tower-top', 'hoops']);
   assert.deepEqual([c.figure, c.word], ['1 of 5', 'lighting']);
   assert.deepEqual(c.key, ['not_answering', 'lighting', 'idle', 'powered_off']);
-  assert.deepEqual(c.last, { text: '2 strips have no controller yet', to: 'workshop/health/strips?row=not_wired' });
+  assert.deepEqual(c.last, { text: '2 strips have no controller yet', to: 'workshop/health/strips?row=not_wired', mark: 'noController' }); // the kit's mark for the meaning (FX6a, WT21)
   // The key names only the states on the screen.
   assert.deepEqual(detail('controllers', { ...HEALTH, controllers: [porch, hoops] }, SITE, NOW).key, ['lighting', 'powered_off']);
   assert.equal(detail('controllers', { ...HEALTH, controllers: [], unassigned: { strips: [], lights: 0 } }, SITE, NOW).last?.text, 'No controllers yet. They are set in the config files.');
@@ -302,11 +302,11 @@ test('FX5a, WR27: a condition\'s list says what brings a strip out of it; a work
     assert.equal(steps[0], first, `${c}: what is done to the strip itself, first`);
     assert.equal(steps[1], 'Then mark it working in the house’s model, which is changed outside Glowstack.', `${c}: where its condition is recorded, and that this is outside Glowstack`);
     assert.equal(steps[2], 'The list changes when Glowstack reads its setup again: when it is reloaded or restarted.', `${c}: when the list changes`);
-    assert.doesNotMatch(LEAVES[c]!, FILE, `${c}: no file or field named in the steps`);
+    assert.ok(!FILE.test(LEAVES[c]!), `${c}: no file or field named in the steps`);
   }
   assert.match(CONDITION_WHERE, /\.glb/);
   assert.match(CONDITION_WHERE, /layout\.yaml/);
-  assert.doesNotMatch(POWER_SETTING, FILE, 'Power: what is missing and what it would give, with no file');
+  assert.ok(!FILE.test(POWER_SETTING), 'Power: what is missing and what it would give, with no file');
   assert.match(POWER_WHERE, /led_ma[\s\S]*controllers\.yaml|controllers\.yaml[\s\S]*led_ma/, 'Power: where it is set names the file and the field');
   assert.ok(!/leaves this list once|Wire the strip\.[^.]*(controller|output|Calibrate)/.test(LEAVES.not_wired!.split(/(?<=\.) /).slice(0, 3).join(' ')), 'a controller, an output or Calibrate never take it out');
   assert.match(LEAVES.not_wired!, /Giving it a controller and an output, if it has none, and measuring its corners in Calibrate are jobs of their own\.$/);

@@ -15,13 +15,14 @@
 // says they are dark.
 
 import { Subject } from '../kit/subject.ts';
-import { Fragment, useState } from 'react';
+import { useState } from 'react';
 import { Button } from 'react-aria-components';
 import { Link } from '../app/Link.tsx';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
+import { MARKS } from '../kit/marks.ts';
 import type { Site } from '../api/types.gen.ts';
 import { detail, notLately, openRow, rowWords, TILE_NAMES, type Detail, type Line, type Row, type Tile } from './health.ts';
 import { Phrases } from './Phrases.tsx';
@@ -43,26 +44,26 @@ export function wiringFor(q: { controller?: string; strip?: string }): string {
   return `workshop/views/wiring${p ? `?${p}` : ''}`;
 }
 
-/** Names on a line that wraps between names only, never inside one. */
+/**
+ * Names, one to a line (FX6a, WT17): each strip a link of its own with its whole target, no comma beside it; "and N
+ * more" the last line. On the phone each is tapped, and a wrapped line of links left commas standing alone.
+ */
 function Names({ names, more, links, moreTo }: { names: string[]; more: number; links?: ((i: number) => string) | undefined; moreTo?: string | undefined }) {
   return (
-    <span className={styles.names}>
+    <ul className={styles.names} data-names>
       {names.map((n, i) => (
-        <Fragment key={`${n}:${i}`}>
-          <span className={styles.name}>
-            {links ? (
-              <Link to={links(i)} className={cx(styles.nameLink)}>
-                {n}
-              </Link>
-            ) : (
-              n
-            )}
-            {i < names.length - 1 || more > 0 ? ',' : ''}
-          </span>{' '}
-        </Fragment>
+        <li key={`${n}:${i}`} className={styles.name}>
+          {links ? (
+            <Link to={links(i)} className={cx(styles.nameLink)}>
+              {n}
+            </Link>
+          ) : (
+            n
+          )}
+        </li>
       ))}
       {more > 0 && (
-        <span className={styles.name}>
+        <li className={styles.name}>
           {moreTo ? (
             <Link to={moreTo} className={cx(styles.nameLink)}>
               and {more} more
@@ -70,9 +71,9 @@ function Names({ names, more, links, moreTo }: { names: string[]; more: number; 
           ) : (
             `and ${more} more`
           )}
-        </span>
+        </li>
       )}
-    </span>
+    </ul>
   );
 }
 
@@ -187,7 +188,7 @@ export function DetailList({ d, site, row }: { d: Detail; site: Site | null; row
           <li className={cx(styles.row, styles.lastRow)}>
             {d.last.to ? (
               <Link to={d.last.to} className={cx(text.b, styles.lastLink)}>
-                <Icon name="strip" size={18} />
+                {d.last.mark && <span className={styles.markBox} data-mark-meaning={d.last.mark}><Icon name={MARKS[d.last.mark].icon} size={18} /></span>}
                 <span className={styles.rowWords}>{d.last.text}</span>
                 <Icon name="right" size={18} className={styles.chevron} />
               </Link>

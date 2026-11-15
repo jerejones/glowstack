@@ -956,11 +956,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await goto(page, `${gs.url}/v2/workshop/health/frames`);
       const nav = page.locator('nav[aria-label="Health’s pages"]');
       await within(page, "the detail's own way between Health's pages", nav.waitFor());
-      assert.deepEqual(await nav.locator('a').allInnerTexts(), ['Health', 'Frames', 'Power', 'Strips']);
+      assert.deepEqual(await nav.locator('a').allInnerTexts(), ['Overview', 'Frames', 'Power', 'Strips']);
       assert.match(await within(page, "the detail's header read", header.innerText()), /^Frames\s+\d+ a second/, 'the total with its title');
       await within(page, 'Power pressed', nav.getByRole('link', { name: 'Power', exact: true }).click());
       await within(page, 'to Power', page.waitForURL(/workshop\/health\/power$/));
-      await within(page, 'Health pressed', page.locator('nav[aria-label="Health’s pages"]').getByRole('link', { name: 'Health', exact: true }).click());
+      await within(page, 'Overview pressed', page.locator('nav[aria-label="Health’s pages"]').getByRole('link', { name: 'Overview', exact: true }).click());
       await within(page, 'back to Health', page.waitForURL(/\/v2\/workshop$/));
       // The Views page: no eyebrow either.
       await goto(page, `${gs.url}/v2/workshop/views/wiring`);
@@ -1186,6 +1186,58 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.deepEqual(errors, []);
     } finally {
       await phone.ctx.close();
+    }
+  });
+
+  // FX6a, WT21, WT17, WT34: Health on both devices. WT21: the "no controller yet" row draws the kit's mark for that
+  // meaning, read by the name the kit gives it (kit/marks.ts, noController) against the mark /kit draws for it, the same
+  // on both devices. WT17: on the phone, a controller's open row lists the strips it feeds one to a line, each link at
+  // least 44 px tall, with no text of the list a lone comma. WT34: the key's first mark at the column of the rows' dots,
+  // in the desk's heading row and over the phone's list, within 2 px. It holds Health as it opens and one row opened;
+  // not a controller with no strips, nor the "and N more" of a long list.
+  test('FX6a, WT21, WT17, WT34: Health\'s no-controller mark is the kit\'s on both devices; a row\'s strips one to a line, 44 px each; the key at the dots\' column', { skip }, async () => {
+    // Its own server, on a copy of the large site where one controller is a stand-in ("unassigned-…"), so its strips
+    // have no controller yet.
+    // The site's own generator writes it (examples/fictional-large/gen, -stand-in), its scene file with it.
+    const dir = mkdtempSync(join(tmpdir(), 'glowstack-wt21-'));
+    execFileSync('go', ['run', './examples/fictional-large/gen', '-out', dir, '-stand-in', 'shed-side'], { cwd: ROOT, stdio: 'inherit' });
+    const own = await startGlowstack(dir, { fakes: true });
+    const desk = await open(DESK, 'kit', { server: own });
+    const phone = await open(PHONE, 'workshop/health/controllers', { server: own });
+    try {
+      const kit = await within(desk.page, 'the kit\'s mark for no controller', desk.page.locator('[data-marks] [data-mark="noController"] svg').innerHTML());
+      await goto(desk.page, `${own.url}/v2/workshop`);
+      const deskMark = await within(desk.page, 'the desk\'s no-controller row\'s mark', desk.page.locator('main [data-mark-meaning="noController"] svg').innerHTML());
+      const phoneMark = await within(phone.page, 'the phone\'s no-controller row\'s mark', phone.page.locator('main [data-mark-meaning="noController"] svg').innerHTML());
+      assert.equal(deskMark, kit, 'at a desk: the kit\'s mark for "no controller yet"');
+      assert.equal(phoneMark, kit, 'on the phone: the kit\'s mark for "no controller yet"');
+      // WT34: the key's first mark and the first row's, x of their middles.
+      const dots = (page) => within(page, 'the key\'s and the rows\' dots', page.evaluate(() => {
+        const mid = (e) => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; };
+        const key = document.querySelector('main [aria-label="Key"] svg[data-state]');
+        const row = document.querySelector('main ul[aria-label^="Controllers"] svg[data-state], main [data-detail] svg[data-state]');
+        return { key: key && mid(key), row: row && mid(row), inHeading: !!key?.closest('[class*="columns"]') };
+      }));
+      const d = await dots(desk.page);
+      assert.ok(d.inHeading && Math.abs(d.key - d.row) <= 2, `at a desk: the key in the list's heading row, at the dots' column: ${JSON.stringify(d)}`);
+      const p = await dots(phone.page);
+      assert.ok(Math.abs(p.key - p.row) <= 2, `on the phone: the key over the list at the dots' column: ${JSON.stringify(p)}`);
+      // WT17: a controller's row opened; its strips one to a line.
+      await within(phone.page, 'a controller\'s row opened', phone.page.locator('main li button[aria-expanded="false"]').first().click());
+      const names = await within(phone.page, 'its strips read', phone.page.locator('main [data-names]').first().evaluate((ul) => ({
+        rows: [...ul.querySelectorAll(':scope > li')].map((li) => { const a = li.querySelector('a'); const r = (a ?? li).getBoundingClientRect(); return { h: r.height, top: Math.round(r.top) }; }),
+        texts: [...ul.querySelectorAll('*')].flatMap((e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim())).filter((t) => t !== ''),
+      })));
+      assert.ok(names.rows.length > 1, 'a row with more than one strip');
+      for (const r of names.rows) assert.ok(r.h >= 44, `each strip's link at least 44 px tall: ${JSON.stringify(names.rows)}`);
+      assert.equal(new Set(names.rows.map((r) => r.top)).size, names.rows.length, 'one strip to a line');
+      assert.ok(!names.texts.some((t) => /^[,·]$/.test(t)), `no comma standing alone: ${JSON.stringify(names.texts)}`);
+      assert.deepEqual([...desk.errors, ...phone.errors], []);
+    } finally {
+      await desk.ctx.close();
+      await phone.ctx.close();
+      await own.stop();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -1655,11 +1707,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.equal(heads.size, 1, `${width}: every page's heading starts at one x: ${[...heads]}`);
         if (width === 1440) {
           // WR28: the way among Health's four pages on all four, the current one marked.
-          for (const [p, current] of [['workshop', 'Health'], ['workshop/health/frames', 'Frames'], ['workshop/health/power', 'Power'], ['workshop/health/strips', 'Strips']]) {
+          // FX6a, WT35: the first page's pill is "Overview", under the title "Health", not the title again.
+          for (const [p, current] of [['workshop', 'Overview'], ['workshop/health/frames', 'Frames'], ['workshop/health/power', 'Power'], ['workshop/health/strips', 'Strips']]) {
             await goto(page, `${gs.url}/v2/${p}`);
             const nav = page.locator('nav[aria-label="Health’s pages"]');
             await within(page, `${p}: Health's pages`, nav.waitFor());
-            assert.deepEqual(await within(page, `${p}: its links`, nav.locator('a').allInnerTexts()), ['Health', 'Frames', 'Power', 'Strips']);
+            assert.deepEqual(await within(page, `${p}: its links`, nav.locator('a').allInnerTexts()), ['Overview', 'Frames', 'Power', 'Strips']);
             assert.equal(await within(page, `${p}: the current one`, nav.locator('a[aria-current="page"]').innerText()), current);
           }
         }

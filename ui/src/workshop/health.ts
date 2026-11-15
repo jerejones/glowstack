@@ -48,6 +48,7 @@ export function solid(h: WireHealth): Health {
 
 export type State = ControllerHealth['state'];
 import { TILE_NAMES, tileOf, type Tile } from '../app/routes.ts';
+import type { MARKS } from '../kit/marks.ts';
 
 export { TILE_NAMES, tileOf, type Tile };
 export type Condition = 'working' | 'not_wired' | 'repair' | 'replace';
@@ -496,7 +497,8 @@ export interface Detail {
   key: State[];
   rows: Row[];
   /** The last row: the strips no controller feeds (Controllers), or a line for an empty list. */
-  last: { text: string; to: string | null; help?: string; where?: string } | null;
+  /** mark: the kit's mark for its meaning (kit/marks.ts), drawn beside a last row that is a link (FX6a, WT21). */
+  last: { text: string; to: string | null; help?: string; where?: string; mark?: keyof typeof MARKS } | null;
 }
 
 /** What would supply the power figures, in the owner's terms: the setting's own name and where it is set; the app has no control for it (WS8; review 1, S1: Health says it too). */
@@ -561,7 +563,7 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
       const last = h.controllers.length === 0
         ? { text: 'No controllers yet. They are set in the config files.', to: null }
         : u > 0
-          ? { text: noController(u), to: rowFor('strips', 'not_wired') }
+          ? { text: noController(u), to: rowFor('strips', 'not_wired'), mark: 'noController' as const }
           : null;
       return { tile, figure: `${t.lighting} of ${t.of}`, word: 'lighting', key: STATE_ORDER.filter((s) => t.marks.includes(s)), rows, last };
     }
