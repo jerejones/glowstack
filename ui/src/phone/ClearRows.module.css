@@ -1,0 +1,14 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A sheet grown to cover the Undo and Redo rows behind it (FX1c, PT31): room under what it holds. */
+.clear {
+  padding-bottom: var(--grow, 0);
+}
+
+/* A sheet held short to clear them: what it holds scrolls inside it. */
+.held {
+  max-height: var(--held);
+  overflow-y: auto;
+}

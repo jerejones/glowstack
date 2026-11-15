@@ -630,6 +630,8 @@ describe('the house', { concurrency: 1 }, () => {
     const layout = async (n) => {
       await page.evaluate(() => { window.__foldsWas = null; });
       const h = await page.waitForFunction((k) => {
+        // At the page's end, where the favorites (pinned above the tab bar, FX1c, PT8) meet the last card.
+        window.scrollTo(0, document.scrollingElement.scrollHeight);
         const looks = [...document.querySelectorAll('main [data-look]')];
         const favs = document.querySelector('main section[aria-label="Favorites"] [role="group"], main section[aria-label="Looks"] [role="group"]');
         const last = looks.at(-1)?.getBoundingClientRect();
@@ -638,7 +640,8 @@ describe('the house', { concurrency: 1 }, () => {
           gap: last && favs ? favs.getBoundingClientRect().top - last.bottom : null,
           wide: document.documentElement.scrollWidth > innerWidth,
           over: [...document.querySelectorAll('main ol p')].map((p) => p.textContent).filter((t) => t?.startsWith('on top of')),
-          heading: document.querySelector('#tonight-on')?.textContent ?? null,
+          // Its spoken name: the words shown shorten to "12 looks" where they do not fit beside Dimmers (FX1c, M4).
+          heading: document.querySelector('#tonight-on')?.getAttribute('aria-label') ?? document.querySelector('#tonight-on')?.textContent ?? null,
           dark: document.querySelector('main h2')?.textContent === 'The house is dark',
           text: document.querySelector('main')?.textContent ?? '',
         };
@@ -1955,4 +1958,69 @@ describe('the house', { concurrency: 1 }, () => {
   // passed with every frame, the type (setFrame's check is required). HouseStage's onReducedMotion
   // removed, the check not passed, and the drop on commit removed were red there and in the cases
   // this file had.
+
+  // FX1c, PT4: a chosen place is marked beside its lights, never over them (the design's picture of a place: a band
+  // along the strip). A look on the largest place none of whose strips is out of order; its screen at 390 px. The
+  // canvas positions of its lights come from the picture's own projection (window.glowstack.house().project) of the
+  // geometry the page parses. At each, the pixel is read: a mark's color there (neutral and fairly bright: the band
+  // blends to about 73 of 255, FX1b's cream ring to about 185; the house's surfaces stay under 50, a lit blue light is
+  // saturated) is a mark over a light. A coarse read: a projected position can also fall on another strip's dot or on
+  // a light hidden behind the house, and dense dots add up to white, so a share is allowed. The band, which a stencil
+  // keeps off every light (house.ts), reads 1.5% on the dev site and 6.2% here; FX1b's rings, drawn over the lights,
+  // 61% and 59%. It fails at 20%. Holds: one look on one working place, the camera the place screen gives it. Does not
+  // hold: a mark over a few lights only (under a fifth); the stencil's construction is what keeps the band off each.
+  test('a chosen place is marked beside its lights, never over them (FX1c, PT4), at 390 px', { skip }, async () => {
+    const place = site.places.filter((p) => !p.everything && (p.strips ?? []).length > 0 && p.strips.every((i) => site.strips[i].condition === 'working')).sort((a, b) => b.lights - a.lights)[0];
+    const look = await within(null, 'a look on the place', fetch(lit.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: place.id, params: { color: '#40a0ff' } }) }).then((r) => r.json()));
+    const { parseGeometry } = await import('../src/house/geometry.ts');
+    const g = parseGeometry(await within(null, 'the geometry', fetch(`${lit.url}/api/ui/v1/geometry?gen=${site.gen}`).then((r) => r.arrayBuffer())));
+    const pts = [];
+    for (const [lo, hi] of place.spans) for (let i = lo; i <= hi; i++) { const p = [g.positions[i * 3], g.positions[i * 3 + 1], g.positions[i * 3 + 2]]; if (!p.some(Number.isNaN)) pts.push(p); }
+    const { ctx, page } = await open(lit, PHONE, `place/${encodeURIComponent(place.id)}`);
+    try {
+      await within(page, 'the place drawn, its look on it', settled(page));
+      await within(page, 'the look drawn on the place', page.waitForFunction((n) => (window.glowstack.house()?.looks() ?? []).some((l) => l.state === 'lit'), pts.length, { timeout: 0 }));
+      await within(page, 'the picture at rest', settled(page));
+      const at = await page.evaluate((p) => window.glowstack.house().project(p).filter((x) => x.visible).map(({ x, y }) => [x, y]), pts);
+      const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+      const { n: marked, width } = await page.evaluate(async ([src, at]) => {
+        const img = new Image();
+        await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + src; });
+        const c = new OffscreenCanvas(img.width, img.height);
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        const d = g.getImageData(0, 0, img.width, img.height).data;
+        let n = 0;
+        // FX1c, PT11: each lit light's drawn width along its row, in the look's own blue (blue over 150 and over red by 60).
+        const blue = (x, y) => { if (x < 0 || y < 0 || x >= img.width || y >= img.height) return false; const k = (y * img.width + x) * 4; return d[k + 2] > 150 && d[k + 2] - d[k] > 60; };
+        const widths = [];
+        for (const [x0, y0] of at) {
+          const x = Math.round(x0), y = Math.round(y0);
+          if (!blue(x, y)) continue;
+          let a = x, b = x;
+          while (blue(a - 1, y)) a--;
+          while (blue(b + 1, y)) b++;
+          widths.push(b - a + 1);
+        }
+        widths.sort((p, q) => p - q);
+        for (const [x, y] of at) {
+          const px = Math.round(x), py = Math.round(y);
+          if (px < 0 || py < 0 || px >= img.width || py >= img.height) continue;
+          const k = (py * img.width + px) * 4;
+          const [r, gg, b] = [d[k], d[k + 1], d[k + 2]];
+          if (Math.max(r, gg, b) - Math.min(r, gg, b) < 30 && (r + gg + b) / 3 > 60) n++;
+        }
+        return { n, width: widths[Math.floor(widths.length / 2)] ?? 0 };
+      }, [png, at]);
+      console.error(`house: PT4, ${marked} of ${at.length} of ${place.id}'s lights with a mark's color at their own position; PT11, a lit light's median width ${width} px`);
+      assert.ok(at.length > 50, `the place's lights are on the canvas (${at.length})`);
+      // FX1c, PT11: a lit strip reads as lit at a phone's size: its lights' median drawn width is at least 5 px (the floor
+      // chosen; the dots before were 3).
+      assert.ok(width >= 5, `a lit light's drawn width at 390 px: ${width} px, the floor 5`);
+      assert.ok(marked < at.length * 0.2, `no mark over the chosen place's lights: ${marked} of ${at.length} show a mark's color where a light is`);
+    } finally {
+      await ctx.close();
+      await fetch(lit.url + `/api/v1/layers/${look.id}`, { method: 'DELETE' });
+    }
+  });
 });

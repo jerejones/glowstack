@@ -55,6 +55,16 @@ export function parse(raw: string | null): DeviceSettings {
 }
 
 /** The phone's tabs. */
+/**
+ * tryFirstSays explains This phone's "Try changes on screen first" switch by what each setting does (FX1c, PT25):
+ * what it does as it is, then what the other setting would, so Off also says what turning it on does.
+ */
+export function tryFirstSays(on: boolean): string {
+  const tries = 'a look’s arrow on Tonight tries it on this screen first, and Put on sends it to the house';
+  const shows = 'changes to a look that is on show on the house as you make them';
+  return on ? `On: ${tries}. Off, ${shows}.` : `Off: ${shows}. On, ${tries}.`;
+}
+
 export type TabId = 'tonight' | 'looks' | 'workshop';
 
 /** tabsFor is the phone's tabs for this device's settings: the Workshop's only while owner tools are on (decision O1). */

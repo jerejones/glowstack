@@ -428,7 +428,8 @@ export function TryOnScreen({ query, under = false }: { query: Record<string, st
       <ShareReason id={lock ? lockLine : undefined}>
         <IconButton icon="x" label={WORDS.leaveTryOn} filled disabled={lock} reasonElsewhere onPress={leave} />
       </ShareReason>
-      <Heading className={cx(text.cap, styles.heading)}>{WORDS.notOnYet}</Heading>
+      {/* At the size of a screen's title, never its smallest text (FX1c, PT30): the frame, the label and this heading stay the three signs. */}
+      <Heading className={cx(text.h, styles.heading)}>{WORDS.notOnYet}</Heading>
       <span className={styles.topEnd} />
     </div>
   );

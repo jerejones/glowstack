@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULTS, MAX_NAME, parse, tabsFor, toolsAsked } from './device.ts';
+import { DEFAULTS, MAX_NAME, parse, tabsFor, toolsAsked, tryFirstSays } from './device.ts';
 
 test('stored settings: the defaults for anything missing or wrong', () => {
   assert.deepEqual(parse(null), DEFAULTS);
@@ -27,4 +27,9 @@ test('the Workshop\'s tab is in the bar only while owner tools are on (W1; a new
   assert.deepEqual(tabsFor({ tools: true }), ['tonight', 'looks', 'workshop']);
   assert.deepEqual(tabsFor({ tools: false }), ['tonight', 'looks']);
   assert.deepEqual(tabsFor(DEFAULTS), ['tonight', 'looks', 'workshop']);
+});
+
+test('"Try changes on screen first" says what each setting does, Off as well as On (FX1c, PT25)', () => {
+  assert.equal(tryFirstSays(false), 'Off: changes to a look that is on show on the house as you make them. On, a look’s arrow on Tonight tries it on this screen first, and Put on sends it to the house.');
+  assert.equal(tryFirstSays(true), 'On: a look’s arrow on Tonight tries it on this screen first, and Put on sends it to the house. Off, changes to a look that is on show on the house as you make them.');
 });

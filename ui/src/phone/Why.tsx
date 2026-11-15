@@ -28,6 +28,7 @@ import { closeTo } from '../app/router.ts';
 import { Heading, useTitle } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
+import { Button } from '../kit/Button.tsx';
 import { WORDS } from '../words.ts';
 import { CHECKING, useClaim } from '../app/claim.ts';
 import { outlineOf, WhyPath } from '../app/WhyPath.tsx';
@@ -42,6 +43,8 @@ import { cx } from '../styles/cx.ts';
 
 const SAY = {
   itsStrips: 'Its strips',
+  /** Leads from the opening sentence to the step that stops the light (FX1c, section 2). */
+  toBreak: (title: string) => `See where it stops: ${title}`,
   failed: "The light path couldn't be read. It will be read again when the house changes.",
 };
 
@@ -107,6 +110,13 @@ export function WhyScreen({ look, strip, place }: { look?: string | undefined; s
           <p className={cx(text.b, styles.sub)} data-claim={w.shows} data-version={w.version}>
             {w.says}
           </p>
+          {/* The step that stops the light is where the eye lands (FX1c, section 2): the sentence leads to it by a tap,
+              the path keeping its six steps in the design's order above and below it. */}
+          {w.first >= 0 && w.steps?.[w.first] && (
+            <Button tone="quiet" size="sm" icon="down" className={cx(styles.toBreak)} onPress={() => document.querySelector('[data-break]')?.scrollIntoView({ block: 'center' })}>
+              {SAY.toBreak(w.steps[w.first]!.title)}
+            </Button>
+          )}
           <WhyPath why={w} />
           {/* A place is answered for: its strips counted by state, each named (FX1, D18). */}
           {strips && (

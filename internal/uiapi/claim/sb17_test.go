@@ -17,7 +17,7 @@ func TestTheHouseStepsStripsAreTheDarkOnes(t *testing.T) {
 	// Two dark (measured, not lit), two on strips not working.
 	l := Lights{known: true, n: 4, lit: []bool{false, false, false, false}, why: []Reason{0, 0, StripNotWorking, StripNotWorking}}
 	got := House(l, 3, 1, StripNotWorking)
-	if want := "2 of 4 lights are dark, on this 1 strip, outlined above; 2 of 4 are on strips that aren't connected yet."; got != want {
+	if want := "2 of 4 lights are dark, on this 1 strip, outlined above; 2 of 4 stay dark, on strips that aren't connected yet."; got != want {
 		t.Errorf("house step:\n got %q\nwant %q", got, want)
 	}
 	// Two dark, two not known for a controller that does not answer.

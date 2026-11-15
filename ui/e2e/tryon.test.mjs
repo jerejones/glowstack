@@ -719,6 +719,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(mine.filter((c) => c.name === 'look.take_off'), [], 'a drag took the look off');
       assert.equal(new Set(mine.filter((c) => c.name === 'look.change').map((c) => c.body.group)).size, 1, 'one drag, one undo group');
 
+      // The drag's lift brings what it held back (its Undo row; FX1c, review 2, R2-M2): the card is measured for the
+      // swipe once Tonight is at rest again, the row in and its fit drawn.
+      await within(page, 'Tonight at rest after the drag', page.waitForFunction(() => {
+        const el = document.querySelector('[data-fit-asked]');
+        return !!document.querySelector('[data-undo] button') && !!el && Number(el.dataset.fit ?? 0) >= Number(el.dataset.fitAsked);
+      }, null, { timeout: 0 }));
       // E7: a swipe on the card's title line takes it off; Undo puts it back, and the fake shows it again.
       // It starts on that line left of the card's own controls there (its menu, and its arrow to Adjust),
       // which take their own touches: a swipe never starts on one.
@@ -848,16 +854,19 @@ describe('the try-on', { concurrency: 16 }, () => {
       });
       assert.ok(cut === null || cut <= 1, `the first chip shown is cut by ${cut} px`);
       const here = page.locator(`li[data-look="${id}"] [data-claim]`);
-      const shows = async (text) => {
+      // The row says the server's words, or nothing when the place's own line, said under its one look, speaks for it
+      // (FX1c, PT3, PT6).
+      const shows = async (text, onRow = text) => {
         const w = await measured('place=shed');
         assert.equal(w.looks.find((l) => l.id === id)?.text, text, `the server says ${text}`);
-        await until(async () => (await here.count()) === 1 && (await here.innerText()).trim() === text, `the place says ${text}`);
+        await until(async () => (await here.count()) === 1 && (await here.innerText()).trim() === onRow, `the place says ${onRow || 'nothing more on the row'}`);
         return w;
       };
       await shows('Shows here.');
       ctl4('edit', id, 'color="#000000"');
-      const black = await shows('Dark here.');
-      await page.getByText(black.says, { exact: true }).waitFor();
+      const black = await shows('Dark here.', '');
+      // The place's line says the server's sentence, its Why link at its end (FX1c, PT3).
+      await until(async () => ((await page.locator('[data-place-actions] p[data-claim]').first().innerText()) ?? '').startsWith(black.says), `the place's line says "${black.says}"`);
       // Its Why answers for the shed, not one strip (FX1, D18): its strips counted by state and each named, under a
       // heading true of it (D11). The counting is why.test.ts's; this is the link and the screen wiring it.
       await page.getByRole('link', { name: /^Why is (part of )?this dark\?$/ }).click();
@@ -2628,7 +2637,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       const refusing = await commandAnswer(page, 'look.change', busyChange, { times: 0 });
       await bright.focus();
       await page.keyboard.press('ArrowRight');
-      await page.getByText('Another change to this look is still being made.').waitFor();
+      // Said where the change was made, and in the phone's dock as well (FX1c, PT20): read in the screen's own place.
+      await page.locator('#main').getByText('Another change to this look is still being made.').waitFor();
       await until(async () => /^40 percent/.test(await says()), "refused: the house's value shows");
       await refusing.stop();
       // A drag abandoned while its next step waits behind the command in flight (review 4, M1): its first
@@ -2654,7 +2664,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.up();
         assert.equal(posts.length, 1, 'only the first step was sent');
         await held.release();
-        await page.getByText('Held, then refused.').waitFor();
+        await page.locator('#main').getByText('Held, then refused.').waitFor();
       }, { live: true });
       page.off('request', post);
       await held.stop();
@@ -3223,7 +3233,18 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(gaps.columns > 0 && gaps.gaps.length === 0, `one band per chosen column, unbroken: ${JSON.stringify(gaps)}`);
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'looks'); // the place let go
       await within(page, 'no place chosen', page.waitForFunction(() => !document.querySelector('[data-stack-names] [aria-current="true"]')));
-      await choose('busy-09');
+      // A look on the shed whose light path breaks at the shed's dimmer: the amber line names the cause that explains
+      // most of the dark (FX1c, PT14), and busy-09, moved above onto two shed places most of whose lights are on strips
+      // not wired yet, now leads with those strips (its one line, not the amber one). Found from the server, never
+      // assumed.
+      const dimmed = await within(page, 'a look whose path breaks at the dimmers', page.waitForFunction(async () => {
+        for (const id of window.glowstack.looksOn()) {
+          const w = await (await fetch(`/api/ui/v1/why?look=${encodeURIComponent(id)}`)).json();
+          if (w.steps?.[w.first]?.step === 'dimmers') return id;
+        }
+        return null;
+      }, null, { timeout: 0, polling: 500 }).then((h) => h.jsonValue()));
+      await choose(dimmed);
       await page.waitForSelector('[data-amber]');
       await page.locator('[data-amber] a').click();
       await page.waitForSelector('[data-panel="why"] [data-step="dimmers"][data-status="blocking"]');
@@ -3994,7 +4015,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       }, [sel, gone]);
       const resized = (what) => within(page, what, page.evaluate(() => window.__resized));
       const holdAt = () => within(page, 'the page held for the scroll it is at', page.waitForFunction(() => document.querySelector('[data-hold-for]')?.dataset.holdFor === String(Math.round(scrollY))));
-      await within(page, "the older looks' forms in: each hidden under the newest", page.waitForFunction(() => { const older = [...document.querySelectorAll('ol li[data-look]')].slice(1); return older.length === 4 && older.every((l) => /Hidden under/.test(l.innerText)); }));
+      // Each in a form the server gives it (its answer returned, not necessarily measured: these forms need no measured
+      // light record): hidden under the newest, or, on strips that cannot light,
+      // "not wired yet", which FX1 D11 says first (FX1c's merge: the one change to this read).
+      await within(page, "the older looks' forms in: each hidden under the newest or not wired", page.waitForFunction(() => { const older = [...document.querySelectorAll('ol li[data-look]')].slice(1); return older.length === 4 && older.every((l) => /Hidden under|not wired yet/.test(l.innerText)); }));
       await page.getByRole('button', { name: /^Undo: / }).waitFor();
       await within(page, 'the power topic in', page.waitForFunction(() => window.glowstack.power() !== null));
       await within(page, 'Tonight at rest at the top', page.waitForFunction(() => window.glowstack.ready() && scrollY === 0));
@@ -4062,6 +4086,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.evaluate(() => { window.__sent.posts.length = 0; window.__sent.answered = 0; });
       await card.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       await live(page);
+      // Tonight at rest before the finger goes down (review 1, M2: its state, not frames): then the card scrolled to
+      // the middle and its box read, nothing left to move it.
+      await within(page, "Tonight at rest", page.waitForFunction((() => {
+        // The state read (review 1, M2): the house drawn, the Undo row there when this session has a step to undo, and
+        // Tonight's fit done for the layout as it stands (useFitStage's data-fit).
+        if (!document.querySelector('section[data-house="drawn"]')) return false;
+        if (window.glowstack.mine()?.undo_step && !document.querySelector('[data-undo] button')) return false;
+        return (() => { const el = document.querySelector('[data-fit-asked]'); if (!el || Number(el.dataset.fit ?? 0) < Number(el.dataset.fitAsked)) return false; const end = el.querySelector('[data-fit-end]'); const stage = el.querySelector('section[data-house]'); if (!end || !stage || !el.dataset.fitAt) return true; return el.dataset.fitAt === `${Math.round(stage.getBoundingClientRect().top + scrollY)}|${Math.round(end.getBoundingClientRect().bottom + scrollY)}`; })();
+      }), null, { timeout: 0 }));
+      await card.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       const cb = await card.boundingBox();
       const cdp = await ctx.newCDPSession(page);
       const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] });
@@ -4091,8 +4125,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       await goto(page, `${gs.url}/v2/`);
       const swipeCard = page.locator(`li[data-look="${swiped}"]`);
       await swipeCard.waitFor();
-      await swipeCard.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       await live(page);
+      // At rest before the finger goes down, as the drag above: then the card scrolled to the middle and its boxes read.
+      await within(page, 'Tonight at rest', page.waitForFunction((() => {
+        // The state read (review 1, M2): the house drawn, the Undo row there when this session has a step to undo, and
+        // Tonight's fit done for the layout as it stands (useFitStage's data-fit).
+        if (!document.querySelector('section[data-house="drawn"]')) return false;
+        if (window.glowstack.mine()?.undo_step && !document.querySelector('[data-undo] button')) return false;
+        return (() => { const el = document.querySelector('[data-fit-asked]'); if (!el || Number(el.dataset.fit ?? 0) < Number(el.dataset.fitAsked)) return false; const end = el.querySelector('[data-fit-end]'); const stage = el.querySelector('section[data-house]'); if (!end || !stage || !el.dataset.fitAt) return true; return el.dataset.fitAt === `${Math.round(stage.getBoundingClientRect().top + scrollY)}|${Math.round(end.getBoundingClientRect().bottom + scrollY)}`; })();
+      }), null, { timeout: 0 }));
+      await swipeCard.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       const title = await swipeCard.getByText('Solid', { exact: true }).first().boundingBox();
       const sb = await swipeCard.boundingBox();
       const sy = title.y + title.height / 2;
@@ -4510,7 +4552,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // server's clock (N2; the phone's calendar is 2030, so its own clock would say "ending now"), its Not showing
       // line, and the raise that line leads to.
       // D27 (FX1): a look on the whole house, part of whose strips are not wired, is said once under the house on
-      // Tonight, and the line leads to its light path. The words are tonight.test.ts's and the Go test's. One page load.
+      // Tonight, for all that is on (FX1c, PT13), and the line leads to the whole house's light path. The words are tonight.test.ts's and the Go test's. One page load.
       ctl('rm', '--all');
       ctl('push', 'everything', 'solid', 'color="#40ff80"');
       // T-search: a press on Places held across the house's first drawing opens the list. Nothing above Places or in its
@@ -4534,7 +4576,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry(\?|$)/, { times: 0 });
         const undoChunk = await holdAnswer(page, /\/UndoButton-[^/]*\.js$/, { times: 0 });
         await goto(page, `${gs.url}/v2/`);
-        await partLine.filter({ hasText: /wired yet, so part of .+ stays dark\. Why\?$/ }).waitFor();
+        await partLine.filter({ hasText: /(wired yet\b.*|can't light), so part of .+ stays dark\. Why\?$/ }).waitFor();
         await within(page, 'Places, the Undo row not yet come', places.waitFor({ timeout: 0 }));
         assert.equal(await page.locator('[data-undo]').count(), 0, 'the Undo row not yet there at the press');
         assert.equal(await page.locator('section[data-house]').getAttribute('data-house'), 'loading', 'the house still loading at the press');
@@ -4543,19 +4585,24 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.down();
         await undoChunk.release();
         await undoChunk.stop();
-        await within(page, 'the Undo row come during the press', page.locator('[data-undo]').waitFor({ timeout: 0 }));
+        // The row's code has come during the press; the row itself arrives at the lift (FX1c, review 2, R2-M2: while a
+        // pointer is down nothing arrives that changes a height, app/pressHold.ts).
+        await within(page, "the Undo row's code come during the press", page.locator('[data-undo-ready]').waitFor({ state: 'attached', timeout: 0 }));
         await geometry.release();
         await geometry.stop();
         const under = await stillUnder('the Undo row come during the press', at);
+        assert.equal(await page.locator('[data-undo]').count(), 0, 'the Undo row not drawn under the held press');
         await page.mouse.move(2, 2);
         await page.mouse.up();
         assert.equal(under, 'Places', 'Places still under the press once the house is drawn, the Undo row come during the press');
+        await within(page, 'the Undo row drawn at the lift', page.locator('[data-undo]').waitFor({ timeout: 0 }));
       }
       // The Undo row there before the press: the press lifts on Places, and the list opens.
       const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry(\?|$)/, { times: 0 });
       await goto(page, `${gs.url}/v2/`);
-      await partLine.filter({ hasText: /wired yet, so part of .+ stays dark\. Why\?$/ }).waitFor();
-      assert.match(await partLine.getAttribute('href'), /\/v2\/why\/look\/[^/]+$/, 'the line leads to the light path');
+      // Its groups by condition, the largest first (FX1c, E9): what follows "wired yet" may be another cause.
+      await partLine.filter({ hasText: /(wired yet\b.*|can't light), so part of .+ stays dark\. Why\?$/ }).waitFor();
+      assert.match(await partLine.getAttribute('href'), /\/v2\/why\/place\/[^/]+$/, "the line leads to the whole house's light path (FX1c, PT13)");
       await within(page, 'Places, the Undo row there', page.locator('[data-undo]').waitFor({ timeout: 0 }));
       await within(page, 'Places', places.waitFor({ timeout: 0 }));
       assert.equal(await page.locator('section[data-house]').getAttribute('data-house'), 'loading', 'the house still loading at the press');

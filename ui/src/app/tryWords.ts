@@ -98,7 +98,7 @@ export const WORDS = {
   places: 'Places',
   putLookOn: (name: string) => `Put ${name} on`,
   choosePlace: 'Choose a place',
-  choosePlaceSub: 'Choose a place from the list',
+  choosePlaceSub: 'Choose a place from the list, or tap the house',
   choosing: 'Choosing…',
   showStrips: (place: string) => `Show the strips of ${place}`,
   hideStrips: (place: string) => `Hide the strips of ${place}`,
