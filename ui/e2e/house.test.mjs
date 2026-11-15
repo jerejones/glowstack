@@ -1704,19 +1704,19 @@ describe('the house', { concurrency: 1 }, () => {
               const { stride } = await stats(page);
               const shed = site.strips.filter((s) => s.zone === site.zones.find((z) => z.name === 'Shed')?.id && s.condition === 'working' && s.last - s.first >= 2 * stride)
                 .map((s) => s.first + Math.floor((mid(s) - s.first) / stride) * stride);
-              // The look's colors in, and the studio's page settled round it: a look put on changes the page (what is on
-              // now), so the stage, and the picture fitted to it, change size after the colors may be in (HS4 r1: a read
-              // projected the dots before the picture moved). The canvas's size held for ten frames, its fit drawn.
-              await within(page, 'the still look drawn, the page settled', page.waitForFunction((ps) => {
+              // The look's colors in, and the studio's page settled round it, by name. A look put on changes the studio's
+              // stack under the picture, and the picture, which takes the height the stack leaves, refits: once for the
+              // new look's row, and again when the server, after its next sample of the house, says why the look now
+              // under it is not showing (its row's words wrap to another line). The server says that only once it has
+              // that sample (internal/uiapi path.go, notShowing), so a frame or a time is not a state to wait for (T-house:
+              // under load the second step came after ten still frames). On this site the look under, Northern veil on the
+              // shed, is not showing because the shed's side does not answer (three of the fakes never do).
+              await within(page, 'the still look drawn, the look under it said not showing, the picture fitted again', page.waitForFunction((ps) => {
                 const h = window.glowstack.house();
-                const c = document.querySelector('canvas[role="img"]');
                 const f = h.fitted();
-                const size = `${c.clientWidth}x${c.clientHeight}`;
-                const w = (window.__hs4Still ??= { size, frames: 0 });
-                w.frames = w.size === size ? w.frames + 1 : 0;
-                w.size = size;
-                return ps.length > 0 && ps.every((p) => h.colorAt(p)?.join(',') === '255,176,64') && !!f && f.drawn === f.rev && !h.stats().pending && w.frames >= 10;
-              }, shed, { polling: 'raf' }));
+                const under = document.querySelector('a[aria-label="Why is Northern veil dark?"]')?.parentElement?.textContent ?? '';
+                return ps.length > 0 && ps.every((p) => h.colorAt(p)?.join(',') === '255,176,64') && under.startsWith('Not showing:') && !!f && f.drawn === f.rev && !h.stats().pending;
+              }, shed));
               const where = () => page.evaluate(() => { const c = document.querySelector('canvas[role="img"]'); const f = window.glowstack.house().fitted(); return `${c.clientWidth}x${c.clientHeight}, fit ${f.rev}, moved ${window.glowstack.house().moved}`; });
               const before = await where();
               const cores = await page.evaluate(async ([ps, png]) => {
