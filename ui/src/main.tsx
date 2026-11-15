@@ -26,6 +26,7 @@ import { startRouter } from './app/router.ts';
 import { houseDiag, houseDiags } from './app/houseDiag.ts';
 import { keepTools, storedName } from './app/deviceStore.ts';
 import { followPage } from './app/pageEvents.ts';
+import { deleting } from './workshop/paths/deleting.ts';
 
 startRouter(document);
 // ?tools=off (or on) on the address the app was opened at is kept as this device's setting (This phone).
@@ -117,6 +118,8 @@ Object.defineProperty(window, 'glowstack', {
     restart: () => restart(),
     /** This screen's private topic as the store holds it (its try-on), read only. */
     mine: () => store.getSnapshot().topics.mine ?? null,
+    /** How many of this screen's travel deletes have decided where the page goes after their answer (FX5a review 3). */
+    travelDeletes: () => deleting.decided(),
     /** The library's shows as published (the shows topic, while a screen watches it), read only. */
     shows: () => store.getSnapshot().topics.shows ?? null,
     /** The ids of the looks on the house, sorted. */

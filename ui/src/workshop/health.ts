@@ -506,6 +506,19 @@ export const POWER_SETTING = 'A controller’s figures come from its power setti
  */
 export const SLOW_MEANS = 'A slow send is a frame that took Glowstack longer to send than this controller’s frame time: the gap its max_fps asks for or, with no cap, the time between the frames it is given. Only the sending is timed. A frame waiting to be sent, a frame drawn late, or a controller slow to show what it gets is not counted here, so none does not mean the lights never stuttered.';
 
+/** PART is what a row's words are joined with: a phrase's parts, each kept whole, a line breaking only between them. */
+export const PART = ' · ';
+
+/**
+ * rowWords sets a row's words for a narrow row (FX5a, WR15): the right side holds one short value, its first part; the
+ * value's other parts join the line under the name, after its own. Words are kept, only placed: "Answering, nothing lit"
+ * and "20 a second · no slow sends" become the line "Answering, nothing lit · no slow sends" and the value "20 a second".
+ */
+export function rowWords(line: string, value: string | null): { line: string[]; value: string | null } {
+  const parts = value ? value.split(PART) : [];
+  return { line: [...line.split(PART), ...parts.slice(1)].filter(Boolean), value: parts[0] ?? null };
+}
+
 /** shareWords is a part of a whole in words: "0.4%", "under 0.1%", "12%". */
 export function shareWords(part: number, whole: number): string {
   if (whole <= 0) return '0%';
@@ -599,7 +612,11 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
         return {
           id: s.condition, name: CONDITION_WORDS[s.condition], line: plural(s.strips.length, 'strip', 'strips'),
           value: { text: plural(s.lights, 'light', 'lights'), held: false, then: false },
-          lines: [{ label: 'Its strips', value: names.join(', '), list: stripList(s.strips, site) }],
+          lines: [
+            // What brings a strip out of this list, in the owner's words, above it (FX5a, WR27).
+            ...(LEAVES[s.condition] ? [{ label: 'What brings a strip out', value: LEAVES[s.condition]!, help: true }] : []),
+            { label: 'Its strips', value: names.join(', '), list: stripList(s.strips, site) },
+          ],
           strips: s.strips,
         };
       });
@@ -607,6 +624,21 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
     }
   }
 }
+
+/**
+ * LEAVES is what brings a strip out of a condition's list, said above it (FX5a, WR27): the next step, in the owner's
+ * words. A strip is in a list because of the condition recorded for it in the scene model (its run's status); marking
+ * it working there is what takes it out, and the three say so alike (review 1, M3: a controller and an output, or its
+ * corners measured, do not). A working strip's list has none.
+ */
+/** Where a strip's condition is recorded and how a change reaches Glowstack, said alike by the three lists (review 2, C). */
+export const CONDITION_WHERE = 'in the scene model, the site’s .glb that layout.yaml names, where each strip’s condition is its run’s status. That file is changed outside the Workshop, and Glowstack reads it again when it is reloaded.';
+
+export const LEAVES: Readonly<Partial<Record<Condition, string>>> = {
+  not_wired: `A strip leaves this list once it is wired and marked working ${CONDITION_WHERE} Giving it a controller and an output, if it has none, and measuring its corners in Calibrate are jobs of their own.`,
+  repair: `A strip leaves this list once it is mended and marked working ${CONDITION_WHERE}`,
+  replace: `A strip leaves this list once it is replaced and marked working ${CONDITION_WHERE}`,
+};
 
 /**
  * openRow is the row open when a detail opens: the address's (a needs-you

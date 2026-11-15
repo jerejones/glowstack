@@ -2890,12 +2890,37 @@ shape, and names each place once. Power colors each strip by the current
 its output draws, against one top that real figures can reach, and says
 the figures are worked out from what each light shows. Every figure is
 the engine's; the views draw them. On the phone each view is a list,
-rows inside rows, and switching views keeps the picture's camera.
+rows inside rows, and switching views keeps the picture's camera. The
+switch between the street side and the back yard sits on the picture's
+top edge, the key says the desktop's marks in fewer words, and the list's
+heading and first row are on the first screen. A strip is found two
+ways: tapped on the house, or by its name in "Find a strip" above the
+list, which finds any part of a name ("rail" finds "Porch rail west";
+strips that share a name by their numbers, "Hoop 2"). Choosing one does
+what a tap on the house does: the rows above it open, its own row opens,
+and the list scrolls to it. The field is one Tab stop; the arrows reach
+its matches and Enter takes the first.
+
+At a desk every Workshop page has the same side column, its pages and,
+on Views, the strip's card under them, and it stays where it is while
+the page scrolls. A card taller than the room it has scrolls its lines,
+with "Calibrate it" in its foot, always in view.
 
 Travel paths lists the saved paths in the owner's order. Dragging a
 path's handle changes that screen only until Save or Discard; when a look
 uses the path Save asks first and names every look, and when one is on
 the house it says so: that save changes how its light moves at once.
+What the page says of a path that is not saved comes from what the
+server says now, never from what the screen remembers: "You deleted
+Yard drift on this screen." is said exactly while this screen's Undo is
+that deletion, with "Undo, at the top of the page, brings it back."; while
+this screen's delete is still unanswered, only that it asked; otherwise
+only "No saved path is at this address." Nothing says another screen
+deleted it, which no screen can know. After this screen's delete is
+answered, the page goes to the path beside it (or the empty list when it
+was the only one) only if it is still at that path's address, and the
+line over that panel stays while the Undo is the deletion. A refused
+delete is said on the page.
 
 ### Places and Schedule
 

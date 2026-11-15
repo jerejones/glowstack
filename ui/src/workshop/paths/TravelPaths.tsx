@@ -34,7 +34,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Link } from '../../app/Link.tsx';
-import { act } from '../../api/client.ts';
+import { act, whenCurrent } from '../../api/client.ts';
 import type { Outcome } from '../../api/commands.ts';
 import type { PathDraft, Site, Travel } from '../../api/types.gen.ts';
 import { useTopic } from '../../api/useTopic.ts';
@@ -61,11 +61,18 @@ import { changedOnAnother, checkName, chosenOf, deleteQuestion, listed, moves, n
 import { usePathSender } from './usePathSender.ts';
 import { PageHeader } from '../PageHeader.tsx';
 import { goneWords, pathMoves } from './moves.ts';
+import { afterDelete, deletedNotice, goneSays } from './deleted.ts';
+import { deleting } from './deleting.ts';
+import { currentLocation, onLocation } from '../../app/router.ts';
+import { CONFIRM_MS } from '../../api/commands.ts';
+import { loadSite } from '../../api/site.ts';
+import { store as appStore } from '../../api/store.ts';
 import type { Values } from '../../api/sender.ts';
 import type { Phase } from '../../kit/setting.ts';
 import styles from './TravelPaths.module.css';
 import desk from '../Desk.module.css';
 import text from '../../styles/type.module.css';
+import read from '../Read.module.css';
 import { cx } from '../../styles/cx.ts';
 import { count } from '../../words.ts';
 
@@ -99,6 +106,11 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
   const house = useTopic('house');
   const library = useTopic('looks');
   const mine = useTopic('mine');
+  // The list as published, for this screen's unanswered deletes and a refusal's life (deleting.ts): a read of now.
+  const ids = (site?.travels ?? []).map((t) => t.id).join(' ');
+  useEffect(() => {
+    if (site) deleting.saw(ids ? ids.split(' ') : []);
+  }, [ids]); // site is read as it stands when its list of ids changes
   if (!site) return <Shape kind="workshop" site />;
   const paths = listed(site);
   const chosen = chosenOf(paths, query.path);
@@ -115,6 +127,8 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
         <PageHeader title={title} says="The saved ways a pattern travels across the house, and the looks that use each." />
         {paths.length === 0 && !gone && lost.length === 0 ? (
           <div className={styles.empty}>
+            {/* The only path deleted here: the empty list, with what was deleted and where Undo is above it (review 1, M1). */}
+            <DeletedNotice site={site} shown={null} />
             <p className={cx(text.b)}>No saved paths yet. A path is a way a pattern travels across the house: along the roofline, out from a point, around it.</p>
             <Button tone="gray" onPress={() => navigate('')}>Open the studio</Button>
           </div>
@@ -131,7 +145,7 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
                   <LostRow key={d.travel} draft={d} chosen={d.travel === gone} />
                 ))}
               </ul>
-              <p className={cx(text.m, styles.foot)}>A new path is drawn in the studio: try a look on, aim how it travels on the house, and save it.</p>
+              <p className={cx(text.m, read.read, styles.foot)}>A new path is drawn in the studio: try a look on, aim how it travels on the house, and save it.</p>
             </section>
             {path && (
               <Subject kind="travel" id={path.id}>
@@ -150,6 +164,20 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
   );
 }
 
+/** travelAddress is the path the address names while the app is on Travel paths, or null anywhere else (rule 5). */
+function travelAddress(): string | null {
+  const l = currentLocation();
+  if (l.parts.join('/') !== 'workshop/travel') return null;
+  return new URLSearchParams(l.search).get('path');
+}
+
+/** DeletedNotice is the line over a panel or the empty list while this screen's Undo offer is a deletion (rule 2). */
+function DeletedNotice({ site, shown }: { site: Site; shown: string | null }) {
+  const offer = useTopic('mine')?.undo_of ?? null;
+  const notice = deletedNotice(offer, (site.travels ?? []).map((x) => x.id), shown);
+  return notice ? <p className={cx(text.b, styles.deletedHere)} role="status" data-deleted-here>{notice}</p> : null;
+}
+
 /** A row for this screen's move of a path deleted on another screen (review 1, M4): it opens the move, to save it as a new path or discard it. */
 function LostRow({ draft: d, chosen }: { draft: PathDraft; chosen: boolean }) {
   return (
@@ -158,7 +186,8 @@ function LostRow({ draft: d, chosen }: { draft: PathDraft; chosen: boolean }) {
         <Icon name="travel-route" />
         <Link className={cx(styles.rowLink)} to={`workshop/travel?path=${encodeURIComponent(d.travel)}`} current={chosen}>
           <span className={cx(text.b, styles.rowName)}>{d.name}</span>
-          <span className={cx(text.m, styles.rowSub)}>Deleted on another screen</span>
+          {/* Who deleted it is not this screen's to know (FX5a review 2, rule 4). */}
+          <span className={cx(text.m, styles.rowSub)}>No longer saved</span>
           <span className={styles.tags}>
             <span className={cx(text.m, styles.tag, styles.cool)} data-tag="moved">Moved, not saved</span>
           </span>
@@ -169,8 +198,9 @@ function LostRow({ draft: d, chosen }: { draft: PathDraft; chosen: boolean }) {
 }
 
 /**
- * The path the address names is not saved: deleted on another screen (or
- * never saved). No other path stands in, and it has no handle. This
+ * The path the address names is not saved: deleted on this screen, on
+ * another, or never saved here (deleted.ts, goneWhy: WR6), each said in its
+ * own words. No other path stands in, and it has no handle. This
  * screen's move of it, if any, stays: Save as a new path keeps it, Discard
  * throws it away (review 1, M4).
  */
@@ -203,13 +233,22 @@ function Gone({ site, draft }: { site: Site; draft: PathDraft | undefined }) {
     finish('new', act('travel.save', { name: newName.trim(), def: draft.def ?? {}, ends: open.id }));
   };
   const first = listed(site)[0];
+  // Which of the three is true, from what this screen did and saw (WR6): deleted here, elsewhere, or never saved here.
+  // What is so, from what the server says now (FX5a review 2): this screen's Undo offer, this screen's delete of it if
+  // unanswered, and the list (the path is not in it). Never a history kept here.
+  const offer = useTopic('mine')?.undo_of ?? null;
+  const asked = useSyncExternalStore(deleting.subscribe, deleting.asked);
+  const refusal = useSyncExternalStore(deleting.subscribe, deleting.refusal);
+  const says = goneSays(open.id, offer, asked.get(open.id) ?? null, !!draft || m.out > 0 || !!m.lost);
   return (
-    <section className={styles.panel} aria-label="The path" data-gone>
+    <section className={styles.panel} aria-label="The path" data-gone={says.kind}>
       <div className={styles.panelHead}>
         <span className={text.cap}>Path</span>
-        <h2 className={cx(text.d2, styles.pathName)}>{draft?.name ?? 'Not saved'}</h2>
+        <h2 className={cx(text.d2, styles.pathName)}>{draft?.name ?? says.title}</h2>
       </div>
-      <p className={cx(text.b)} role="status">This path was deleted on another screen{draft || m.out > 0 || m.lost ? '' : ', or was never saved'}.</p>
+      <p className={cx(text.b)} role="status">{says.line}</p>
+      {/* This screen's refused delete of it, said here: the panel it was pressed in may be gone (review 2, rule 4). */}
+      {refusal && refusal.id === open.id && <p className={cx(text.m, read.read, styles.error)} role="alert" data-refused>{refusal.text}</p>}
       {(m.lost || m.out > 0) && !draft && (
         <p className={cx(text.m, m.lost && styles.error)} role={m.lost ? 'alert' : undefined} data-gone-moves>{goneWords(m, false)}</p>
       )}
@@ -223,10 +262,10 @@ function Gone({ site, draft }: { site: Site; draft: PathDraft | undefined }) {
           {newName !== null && <SaveAsNew name={newName} setName={setNewName} bad={nameBad} held={held} busy={busy === 'new'} onSave={keepLost} />}
         </div>
       ) : (
-        <p className={cx(text.m)}>Undo on the screen that deleted it brings it back.</p>
+        says.undo && <p className={cx(text.m, read.read)}>{says.undo}</p>
       )}
       {first && <Link to={`workshop/travel?path=${encodeURIComponent(first.id)}`}>Show {first.name}</Link>}
-      {line && <p className={cx(text.m, styles.error)} role="alert">{line}</p>}
+      {line && <p className={cx(text.m, read.read, styles.error)} role="alert">{line}</p>}
     </section>
   );
 }
@@ -245,8 +284,8 @@ function PathRow({ travel: t, chosen, moved, uses, order, site }: { travel: Trav
         <Icon name={PATH_ICON[t.kind] ?? 'travel-route'} />
         <Link className={cx(styles.rowLink)} to={`workshop/travel?path=${encodeURIComponent(open.id)}`} current={chosen}>
           <span className={cx(text.b, styles.rowName)}>{t.name}</span>
-          <span className={cx(text.m, styles.rowSub)}>{how}</span>
-          <span className={cx(text.m, styles.rowSub)}>{more}</span>
+          <span className={cx(text.m, read.read, styles.rowSub)}>{how}</span>
+          <span className={cx(text.m, read.read, styles.rowSub)}>{more}</span>
           {(moved || t.changed_here || t.fallback) && (
             <span className={styles.tags}>
               {moved && <span className={cx(text.m, styles.tag, styles.cool)} data-tag="moved">Moved, not saved</span>}
@@ -276,7 +315,7 @@ function PathRow({ travel: t, chosen, moved, uses, order, site }: { travel: Trav
         />
       </div>
       {renaming && <Rename travel={t} site={site} onDone={() => setRenaming(false)} />}
-      {line && <p className={cx(text.m, styles.error)} role="alert">{line}</p>}
+      {line && <p className={cx(text.m, read.read, styles.error)} role="alert">{line}</p>}
     </li>
   );
 }
@@ -317,8 +356,8 @@ function Rename({ travel: t, site, onDone }: { travel: Travel; site: Site; onDon
         <Button tone="gray" size="sm" submit disabled={unchanged} busy={busy}>Save</Button>
         <Button tone="quiet" size="sm" onPress={onDone}>Cancel</Button>
       </ButtonRow>
-      <p className={cx(text.m, styles.note)}>No look changes. Undo puts the old name back.</p>
-      {line && <p className={cx(text.m, styles.error)} role="alert">{line}</p>}
+      <p className={cx(text.m, read.read, styles.note)}>No look changes. Undo puts the old name back.</p>
+      {line && <p className={cx(text.m, read.read, styles.error)} role="alert">{line}</p>}
     </form>
   );
 }
@@ -455,14 +494,36 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
   const other = changedOnAnother(draft, t);
   const held = saveTravelHeld({ pending: false }, idle, lockedFor());
   const end = (name: string, sent: { outcome: Promise<Outcome> }) => {
+    // A delete is this screen's ask from its sending until it settles (deleting.ts); done, the page goes to a neighbor
+    // only if it is still at this path's address then, chosen from the list as it is then (FX5a review 2, rule 5).
+    const pressed = listed(site).map((x) => x.id);
+    const outcome = name === 'delete' ? deleting.sent(t.id, t.name, ending(sent.outcome), said) : ending(sent.outcome);
     setBusy(name);
-    void ending(sent.outcome).then((out) => {
+    void outcome.then(async (out) => {
       setBusy(null);
       const why = said(out);
       setLine(why);
       if (!why) {
         setAsking(null);
         setNewName(null);
+      }
+      if (name === 'delete' && !why) {
+        // What the server says now, not as of this answer: an Undo, a second delete or a move since are in it. The wait
+        // ends if the page leaves this path's address, and at CONFIRM_MS, a command's own bound; then nothing moves.
+        const left = new AbortController();
+        const off = onLocation(() => {
+          if (travelAddress() !== t.id) left.abort();
+        });
+        try {
+          const current = await whenCurrent(Date.now(), { signal: left.signal, within: CONFIRM_MS });
+          if (!current || left.signal.aborted) return;
+          const now = await loadSite().then((s) => listed(s).map((x) => x.id), () => null);
+          const to = now && afterDelete(t.id, travelAddress(), appStore.getSnapshot().topics.mine?.undo_of, pressed, now);
+          if (to) navigate(to);
+        } finally {
+          off();
+          deleting.decide();
+        }
       }
     });
   };
@@ -498,6 +559,8 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
   const fact = moving === undefined ? reach(t) : moving === null ? 'Reading…' : moving ? `${moving}, as moved` : null;
   return (
     <section className={styles.panel} aria-label="The path">
+      {/* What this screen deleted and where Undo is, while its Undo offer is that deletion (FX5a review 2, rule 2). */}
+      <DeletedNotice site={site} shown={t.id} />
       <div className={styles.panelHead}>
         <span className={text.cap}>Path</span>
         <div className={styles.nameRow}>
