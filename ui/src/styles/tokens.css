@@ -134,6 +134,9 @@
      - neither (a row in a list): neither. A tab is never disabled: moving between pages changes no lights
      The chosen one inside keeps --dis-chosen-fill and its check. The reason line under it is --t2. */
   --dis-fill: #141210; /* 1.07 to 1 against the page */
+  /* --dis-text, a disabled button's label against its fill (WR43; tools/tokens.test.ts and /kit's computed read hold it):
+     a filled tone (main, gray, cool, warn) on --dis-fill, 5.72 to 1; an outlined (pill) or quiet one has no fill, so on
+     what it sits on: 6.09 on --bg, 5.72 on --s1, 5.36 on --s2, 4.77 on --s3. Never faded: no opacity on a disabled control */
   --dis-text: #968d82; /* 6.09 to 1 on --bg, 5.72 on --dis-fill. One step under the reason line */
   --dis-edge: rgba(255, 236, 214, 0.16); /* the hairline of a control that is an outline when enabled, and of a disabled button of every kind (WS20) */
   --dis-chosen-fill: #27231f;

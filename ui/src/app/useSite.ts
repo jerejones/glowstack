@@ -4,23 +4,32 @@
 
 // The site document for a screen (api/site.ts), fetched again after a reload.
 
-import { useEffect, useRef, useState } from 'react';
-import { GenChanged, loadSite } from '../api/site.ts';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { GenChanged, loadSite, onSiteStatus, siteStatus, type SiteStatus } from '../api/site.ts';
 import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 
-/** useSite is the site document, once it has come; null until then. */
+/** useSiteStatus is the site document's status, shared by every screen of this page (api/site.ts, HS review 1, M1). */
+export function useSiteStatus(): SiteStatus {
+  return useSyncExternalStore(onSiteStatus, siteStatus);
+}
+
+/**
+ * useSite is the site document at the server's generation, once it has come; null until then. Asked for again at a
+ * new generation, it stays the one it was until the new one comes. It is the newest request's answer, shared by every
+ * screen: one asked again (retrySite, a Try again) reaches every screen of this page waiting for it, and an answer to a request a
+ * newer one replaced is never taken (api/site.ts).
+ */
 export function useSite(): Site | null {
   const gen = useTopic('server')?.gen;
-  const [site, setSite] = useState<Site | null>(null);
+  const { site } = useSiteStatus();
+  const [held, setHeld] = useState<Site | null>(null);
   useEffect(() => {
-    let live = true;
-    loadSite(gen).then((s) => live && setSite(s), () => undefined);
-    return () => {
-      live = false;
-    };
+    loadSite(gen).catch(() => undefined);
   }, [gen]);
-  return site;
+  const fits = site !== null && (gen === undefined || site.gen === gen) ? site : null;
+  if (fits !== null && fits !== held) setHeld(fits);
+  return fits ?? held;
 }
 
 /** What a screen that must say so knows of its site document (WP18c review 1, M3): it, and its latest request's fate. */

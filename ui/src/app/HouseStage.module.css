@@ -168,6 +168,15 @@
 .house[data-shell='phone']:not([data-fill]):not([data-key-below]) .keyline > .key {
   order: 1;
   flex-basis: 100%;
+  /* Two of its rows' room from the first frame (FX1c's de79b36c, with T-search, taken early): kept, empty, while the
+     house loads, and kept when the key is one row, so neither its arrival nor its rows move what is above or under it
+     (Tonight's picture fits the room the key leaves). A key of three rows still grows it. Here a row is .keyPhone's:
+     the mark (16 px) over its words, and two rows have the break's two row gaps between them. */
+  min-height: calc((16px + var(--space-2) + var(--type-m-line)) * 2 + var(--space-4) * 2);
+}
+
+.key[data-hold] {
+  visibility: hidden;
 }
 
 .reset {
@@ -231,12 +240,72 @@
 
 
 
-/* No picture: the places, listed, with why. */
+/* No picture: the places, listed, with why, in the picture's own room (HS review 1, M3): over the canvas, which keeps
+   its size (hidden), so the screen's other controls stay where they were. Why and Try again stay in view; the list
+   scrolls under them. */
 .fallback {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
   padding: var(--space-12) var(--space-20);
+  overflow: hidden;
+}
+
+/* Too short a room for a list (R2-S1; the show editor's pictures at 1024 by 768 are 72 px tall on a busy site): why
+   beside Try again on one line, from the top, in the smaller type, closer to the edges; it scrolls if even they do not
+   fit, so Try again is never out of reach. */
+.fallback[data-compact] {
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  overflow-y: auto;
+}
+
+.fallback[data-compact] > .fallbackTop {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-12);
+}
+
+.fallback[data-compact] .why {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+.fallback[data-compact] > .fallbackTop > * {
+  flex-shrink: 0;
+}
+
+.fallback[data-compact] > .fallbackTop > .why {
+  flex-shrink: 1;
+}
+
+.stage[data-fallback] > .picture {
+  visibility: hidden;
+}
+
+.fallbackTop {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+/* The picture's state, said and not shown (M2). */
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .why {
@@ -245,14 +314,24 @@
 
 .places {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
+  min-height: 0;
   margin: 0;
   padding: 0;
   list-style: none;
+  overflow-y: auto;
+}
+
+/* A row that chooses its place (S1): the kit's row, the row's whole width. */
+.place:has(> :is(a, button, span > :is(a, button))) {
+  display: block;
+  padding: 0;
 }
 
 .place {
   display: flex;
+  flex: none;
   justify-content: space-between;
   align-items: baseline;
   gap: var(--space-12);
@@ -268,26 +347,13 @@
 }
 
 /* A view's overlay (W2a): marks and words over the picture, placed by the camera. It takes no pointer, so a
- * tap goes to the house underneath. */
+ * tap goes to the house underneath. It is inside the stage, before the picture, so it is raised over the canvas (HS). */
 .overlay {
   position: absolute;
+  z-index: 1;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-}
-
-.withOverlay {
-  position: relative;
-  min-width: 0;
-}
-
-/* A filled picture with an overlay (the Places page, WP18; Calibrate's locator, WP17): the overlay's wrapper takes the
-   room the stage would. */
-.house[data-fill] .withOverlay {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
 }
 
 /* On the phone each item's mark sits above its words, so three fit a row even in the try-on's frame (FX1 review 1,

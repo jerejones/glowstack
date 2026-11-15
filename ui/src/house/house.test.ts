@@ -37,6 +37,6 @@ test('with no WebGL context, createHouse throws WebGLUnavailable, and the list s
 test('any other failure making the renderer is a failure, said as one', () => {
   assert.equal(whyNoHouse(new Error('The house needs the token --screen.')), 'failed');
   assert.equal(whyNoHouse('thrown'), 'failed');
-  assert.equal(new Set(Object.values(WHY_WORDS)).size, 3, 'each reason has its own line');
+  assert.equal(new Set(Object.values(WHY_WORDS)).size, Object.keys(WHY_WORDS).length, 'each reason has its own line');
   assert.ok(!/WebGL/.test(WHY_WORDS.failed));
 });

@@ -351,7 +351,14 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await page.getByText('Warm white on Porch').waitFor();
     assert.equal(await page.getByRole('link', { name: /^Trying on/ }).count(), 0);
     await page.getByText('Your try-on of Candy stripes was lost', { exact: false }).waitFor({ timeout: 10_000 });
-    await until(async () => (await colored(page)) > 20, 'the house is in color again');
+    // In color again, not gray: gray is 0 colored pixels (asserted while the server was gone). What is lit after the
+    // restart is Warm white on Porch alone (the try-on is lost), one strip, whose dots cover fewer pixels the smaller
+    // Tonight fits its picture (FX1b, P8): 15 at 390 by 210 (the phone's key keeping two rows' room, 7957a22f), 26 at
+    // 390 by 254 (main at af2847b4). HS review 2's landing run failed the fixed 20 here at 15, the house in color.
+    let again = 0;
+    await until(async () => (again = await colored(page)) >= 10, 'the house is in color again').catch((e) => {
+      throw new Error(`${e.message}: ${again} colored pixels, wanted 10`);
+    });
     // On the way back the page asked for its session, said what it watches and pinged; nothing that changes the lights.
     assert.deepEqual(sent.slice(posted).filter((u) => !u.endsWith('/api/ui/v1/sessions')), [], 'nothing posted');
     assert.deepEqual([...new Set(link.sent.slice(said).map((m) => m.type))].filter((t) => !['watch', 'ack', 'ping'].includes(t)), [], 'nothing on the socket either');
