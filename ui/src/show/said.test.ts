@@ -23,3 +23,7 @@ test('a change to the timeline made from the keyboard is said: the cue, its star
     ['nothing changed: nothing said', [a, b], [a, b], 'key', ''],
   ] as const) assert.equal(saidOf(changesOf(before, after), by), want, name);
 });
+
+test('the words themselves: a cue taken out says where it was, its start and its row (FX4b review 1, S4)', () => {
+  assert.equal(W.removed('Moths', '0:10', 'Shed'), 'Moths taken out, from 0:10 on Shed.');
+});
