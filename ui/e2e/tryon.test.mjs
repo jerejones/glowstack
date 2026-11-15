@@ -5713,8 +5713,9 @@ describe('the try-on', { concurrency: 16 }, () => {
   // FX2d's column (launch/FX2d-column.md), the reads that guard what works: the column opens at the right, 356 px wide,
   // 16 px from the window's edge, over the stack's right end. Each read is on the busy site, its own server.
   const colEdge = (w) => w - 16 - 356;
-  const colStudio = async (w, h, size = null) => {
+  const colStudio = async (w, h, size = null, init = null) => {
     const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+    if (init) await ctx.addInitScript(init);
     const page = await ctx.newPage();
     await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
     await live(page);
@@ -5966,10 +5967,22 @@ describe('the try-on', { concurrency: 16 }, () => {
   // T-bar's rule in the column: a press of Put on reads its lists where they are at the press. Looks waiting until the
   // foot's list is whole and within 90 px of the foot's room (the house at 100%, so no 0% line); another hand then sets
   // the house to 0%: the 0% line, drawn above the list in the foot, moves part of the list out of view with no row of it
-  // changed and no box of it resized. Put on then asks, and sends nothing. Plant: sendsInView() answering from the list's
-  // last observed read (T-bar's main) fails at "Put on asks".
+  // changed. The page's resize observers' deliveries are held from just before that until after the press (FX2d
+  // review, M3), so the list's last observed read is still "whole" at the press, as its mark (data-sends-whole) shows.
+  // Put on then asks, and sends nothing. Plant: sendsInView() answering from the last observed read (return whole.size >
+  // 0) fails at "Put on asks".
+  const holdObservers = () => {
+    const RO = window.ResizeObserver;
+    const held = [];
+    window.__ro = { hold: false, release() { this.hold = false; for (const f of held.splice(0)) f(); } };
+    window.ResizeObserver = class extends RO {
+      constructor(cb) {
+        super((entries, o) => (window.__ro.hold ? held.push(() => cb(entries, o)) : cb(entries, o)));
+      }
+    };
+  };
   d1.test('FX2d column: a press of Put on reads the foot\'s list where it is at the press', { skip }, async () => {
-    const { ctx, page } = await colStudio(1440, 900);
+    const { ctx, page } = await colStudio(1440, 900, null, holdObservers);
     const doIt = (name, body) => fetch(`${gs.url}/api/ui/v1/do/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     try {
       assert.equal((await doIt('dimmer.set', { zone: '', level: 1 })).status, 200, 'the house at 100%');
@@ -6005,16 +6018,22 @@ describe('the try-on', { concurrency: 16 }, () => {
         return [...document.querySelectorAll(q)].filter((e) => { const b = e.getBoundingClientRect(); return b.top < f.top - 0.5 || b.bottom > f.bottom + 0.5 || b.bottom > innerHeight; }).map((e) => e.textContent.slice(0, 40));
       }, listed);
       assert.deepEqual(await cut(), [], 'every line of the list in view');
+      const seenWhole = () => page.locator('[data-panel="settings"] [data-sends]').evaluate((e) => e.hasAttribute('data-sends-whole'));
+      assert.equal(await seenWhole(), true, 'the list read whole by its observers');
       const putOns = [];
       page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/do/tryon.put_on')) putOns.push(r.url()); });
+      await page.evaluate(() => { window.__ro.hold = true; });
       assert.equal((await doIt('dimmer.set', { zone: '', level: 0 })).status, 200, 'the house at 0% from another hand');
       await within(page, "the 0% line in the foot", page.locator('[data-panel="settings"] [data-dark]').waitFor());
-      await roomSettled(page);
-      const moved = await cut();
-      assert.ok(moved.length > 0, 'the 0% line moves part of the list out of view');
+      await within(page, 'part of the list out of view', page.waitForFunction((q) => {
+        const f = document.querySelector('[data-panel="settings"] [data-foot-more]').getBoundingClientRect();
+        return [...document.querySelectorAll(q)].some((e) => { const b = e.getBoundingClientRect(); return b.top < f.top - 0.5 || b.bottom > f.bottom + 0.5 || b.bottom > innerHeight; });
+      }, listed, { timeout: 0 }));
+      assert.equal(await seenWhole(), true, 'the last observed read still "whole" at the press');
       await page.locator('[data-panel="settings"] [data-put-on] button').click();
       await within(page, 'Put on asks', page.locator('[data-sends-ask]').waitFor());
       assert.deepEqual(putOns, [], 'nothing put on by the press');
+      await page.evaluate(() => window.__ro.release());
       await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Cancel' }).click();
       await within(page, 'the question closed', page.locator('[data-sends-ask]').waitFor({ state: 'detached' }));
       assert.deepEqual(putOns, [], 'nothing put on by Cancel');
