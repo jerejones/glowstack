@@ -2792,14 +2792,20 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await within(desk.page, 'the desk laid out at 1024 px, 130%', desk.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
         const deskDrawn = await drawnOf(desk.page.locator('[data-panel="idle"] [data-done] p').first());
         assert.ok(deskDrawn.text.includes(strip.name) && deskDrawn.text.includes(`light ${light.toLocaleString('en-US')}`) && !deskDrawn.cut, `at 1024 px, 130%, the line beside Undo whole: ${JSON.stringify(deskDrawn)}`);
-        const startFits = await desk.page.locator('[data-panel="idle"]').getByRole('button', { name: /lights the real house$/ }).evaluate((b) => {
-          const r = b.getBoundingClientRect();
-          const range = document.createRange();
-          range.selectNodeContents(b);
-          const t = range.getBoundingClientRect();
-          return { button: [Math.round(r.top), Math.round(r.bottom)], words: [Math.round(t.top), Math.round(t.bottom)], inside: t.top >= r.top - 0.5 && t.bottom <= r.bottom + 0.5 };
-        });
-        assert.ok(startFits.inside, `at 1024 px, 130%, the Start's words inside its pill: ${JSON.stringify(startFits)}`);
+        // The panel's body scrolls when it has no room; it never squeezes the Start: at 768 px tall, and in a short window
+        // (480 px), where the body is always fuller than its room.
+        for (const height of [768, 480]) {
+          await desk.page.setViewportSize({ width: 1024, height });
+          await within(desk.page, `the desk laid out at 1024x${height}, 130%`, desk.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+          const startFits = await desk.page.locator('[data-panel="idle"]').getByRole('button', { name: /lights the real house$/ }).evaluate((b) => {
+            const r = b.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(b);
+            const t = range.getBoundingClientRect();
+            return { button: [Math.round(r.top), Math.round(r.bottom)], words: [Math.round(t.top), Math.round(t.bottom)], inside: t.top >= r.top - 0.5 && t.bottom <= r.bottom + 0.5 };
+          });
+          assert.ok(startFits.inside, `at 1024x${height}, 130%, the Start's words inside its pill: ${JSON.stringify(startFits)}`);
+        }
         await desk.page.evaluate(() => { document.documentElement.style.fontSize = ''; });
         assert.deepEqual(desk.errors, []);
         const s2 = (await cal()).stopped;
