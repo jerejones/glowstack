@@ -40,9 +40,10 @@ import { cx } from '../../styles/cx.ts';
 
 /** The panel's foot while lighting: wall photo mode and "Stop calibrating" (the phone's X). */
 /**
- * usePanelRoom keeps the sticky panel inside the room its page's scroller shows (FX5b review 1, S4): it measures the
- * nearest scrolling ancestor, in an effect, and sets --panel-room on the panel, whose body then scrolls inside it while
- * its foot (Stop calibrating) stays in view. With no scroller, the window. Nothing is written in a render.
+ * usePanelRoom keeps the sticky panel inside the room its page's scroller shows (FX5b review 1, S4), as the page opens
+ * and scrolled: it measures, in an effect, the scroller's height less where the panel's own cell starts in it (the page's
+ * header above it until the page is scrolled), and sets --panel-room on the panel, whose body then scrolls inside it
+ * while its foot (Stop calibrating) stays in view. With no scroller, the window. Nothing is written in a render.
  */
 function usePanelRoom(): (el: HTMLElement | null) => void {
   const [el, setEl] = useState<HTMLElement | null>(null);
@@ -50,10 +51,17 @@ function usePanelRoom(): (el: HTMLElement | null) => void {
     if (!el) return;
     let scroller = el.parentElement;
     while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
-    const fit = () => el.style.setProperty('--panel-room', `${scroller ? scroller.clientHeight : window.innerHeight}px`);
+    const cell = el.parentElement;
+    const fit = () => {
+      const height = scroller ? scroller.clientHeight : window.innerHeight;
+      // Where the panel's cell starts in the scroller's content (its place before any scrolling, sticky or not).
+      const top = cell ? cell.getBoundingClientRect().top - (scroller ? scroller.getBoundingClientRect().top - scroller.scrollTop : -window.scrollY) : 0;
+      el.style.setProperty('--panel-room', `${Math.max(240, height - Math.max(0, top))}px`);
+    };
     fit();
     const ro = new ResizeObserver(fit);
     if (scroller) ro.observe(scroller);
+    if (cell) ro.observe(cell);
     window.addEventListener('resize', fit);
     return () => {
       ro.disconnect();
