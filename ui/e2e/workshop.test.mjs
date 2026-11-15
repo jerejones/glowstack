@@ -3270,6 +3270,100 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX5c, WR40: with no location, the Now line never crosses a control or a word that is not on a plate: in the flags'
+  // line it is behind the offer, which stands on its plate, and the Now flag is never drawn over the offer. Read at an
+  // hour that puts the Now line under the offer's button and at one that does not, each at 100% text and again with
+  // the text made 130% on the page already drawn (the state the reviewer's crossing is in: a layout kept from the old
+  // sizes drew the Now flag over the offer): down the line's x across the flags' line, wherever the line is drawn on
+  // top nothing of the offer is under it; across the button's box what is drawn is the button; the Now flag's box
+  // and the offer's do not meet; the offer is inside the flags' line. (States held: no location, the page's now
+  // pinned at those two hours, 1440 px, 100% and 130% text; not held: a location set, where the offer is gone; other
+  // widths and every other hour, which the sweep under slices/WP18/fx5c read once, by hand.)
+  test('FX5c, WR40: the Now line never crosses the offer to set where the house is', { skip }, async () => {
+    const small = await startGlowstack(join(ROOT, 'examples/fictional'));
+    try {
+      // Where the offer's button is, as a fraction of the day's line, and the night's length: read at 6 pm, when the
+      // offer has no room beside Now's flag and goes down a row at its own place (layFlags), where it stays later on.
+      const probe = await open(DESK, 'workshop/schedule#now=from+360', { server: small });
+      let under;
+      try {
+        const { page } = probe;
+        const offer = page.locator('[data-no-location]');
+        await within(page, 'the offer', offer.getByRole('button', { name: 'Set where the house is' }).waitFor());
+        const date = await page.locator('[data-page]').getAttribute('data-page');
+        const night = await (await fetch(`${small.url}/api/ui/v1/schedule/night?date=${date}`)).json();
+        const length = (Date.parse(night.to) - Date.parse(night.from)) / 60_000;
+        // The line's place on its grid: past the names' column, by the fraction of the night (DeskSchedule.module.css).
+        const at = await page.evaluate(() => {
+          const line = document.querySelector('[class*="nowLine"]');
+          const grid = line.parentElement.getBoundingClientRect();
+          const names = parseFloat(getComputedStyle(line.parentElement).getPropertyValue('--names'));
+          const b = document.querySelector('[data-no-location] button').getBoundingClientRect();
+          return (b.left + b.width / 2 - grid.left - names) / (grid.width - names);
+        });
+        under = Math.round(at * length);
+      } finally {
+        await probe.ctx.close();
+      }
+      const crossings = (page) => page.evaluate(() => {
+        const line = document.querySelector('[class*="nowLine"]');
+        const offer = document.querySelector('[data-no-location]');
+        const button = offer?.querySelector('button');
+        const now = document.querySelector('[data-now]');
+        const flagsBox = document.querySelector('[data-flag-rows]');
+        if (!line || !offer || !button || !now || !flagsBox) return { missing: true };
+        const flags = flagsBox.getBoundingClientRect();
+        const x = line.getBoundingClientRect().left + 1;
+        const [b, o, n] = [button, offer, now].map((e) => e.getBoundingClientRect());
+        const across = [];
+        for (let y = Math.ceil(flags.top); y < flags.bottom; y += 2) {
+          const stack = document.elementsFromPoint(x, y);
+          if (stack[0] === line && stack.slice(1).some((e) => offer.contains(e))) across.push(Math.round(y - flags.top));
+        }
+        const onButton = [];
+        if (x >= b.left && x <= b.right) {
+          for (let y = Math.ceil(b.top) + 1; y < b.bottom - 1; y += 2) {
+            const top = document.elementFromPoint(x, y);
+            if (!top || !button.contains(top)) onButton.push(`${(top?.getAttribute('class') ?? top?.tagName ?? '').slice(0, 40)} at ${Math.round(y - b.top)} px`);
+          }
+        }
+        return {
+          inButton: x >= b.left && x <= b.right,
+          across, onButton: [...new Set(onButton.map((w) => w.replace(/ at \d+ px$/, '')))],
+          nowOverOffer: n.left < o.right && n.right > o.left && n.top < o.bottom && n.bottom > o.top,
+          offerOut: o.top < flags.top - 0.5 || o.bottom > flags.bottom + 0.5,
+        };
+      });
+      const settled = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); // Flags measures, then lays
+      for (const [name, minutes] of [['under the offer', under], ['clear of the offer', 60]]) {
+        const desk = await open(DESK, `workshop/schedule#now=from+${minutes}`, { server: small });
+        try {
+          const { page } = desk;
+          await within(page, `${name}: the Now flag`, page.locator('[data-now]').waitFor());
+          await within(page, `${name}: the offer`, page.locator('[data-no-location] button').waitFor());
+          for (const size of ['100%', '130%']) {
+            if (size !== '100%') await page.evaluate((z) => (document.documentElement.style.fontSize = z), size);
+            await settled(page);
+            await settled(page);
+            const read = await crossings(page);
+            const what = `${name} (from+${minutes}), ${size} text: ${JSON.stringify(read)}`;
+            assert.ok(!read.missing, what);
+            if (name === 'under the offer' && size === '100%') assert.ok(read.inButton, `the Now line's x is in the button's box: ${what}`);
+            assert.deepEqual(read.across, [], `the line drawn over the offer: ${what}`);
+            assert.deepEqual(read.onButton, [], `what is drawn across the button at the line's x is the button: ${what}`);
+            assert.equal(read.nowOverOffer, false, `the Now flag over the offer: ${what}`);
+            assert.equal(read.offerOut, false, `the offer inside the flags' line: ${what}`);
+          }
+          assert.deepEqual(desk.errors, []);
+        } finally {
+          await desk.ctx.close();
+        }
+      }
+    } finally {
+      await small.stop();
+    }
+  });
+
   // FX5c, WR21: a timed look saved inside its own hours. The server runs on the wall clock, so the read's window is
   // set around now, and the page's now is pinned to the same moment (from+N on the night that holds it). After Save:
   // its row is the chosen one and in view; its status names the next start and says why it is not on now, once, in

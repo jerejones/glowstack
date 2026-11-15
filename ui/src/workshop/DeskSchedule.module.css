@@ -94,7 +94,7 @@
 }
 
 .flags {
-  height: calc(var(--rows, 1) * 32px + 6px);
+  height: calc(var(--rows, 1) * var(--pitch, 32px) + 6px);
 }
 
 .hour {
@@ -112,7 +112,7 @@
 .flag {
   position: absolute;
   z-index: 1;
-  top: calc(6px + var(--row, 0) * 32px);
+  top: calc(6px + var(--row, 0) * var(--pitch, 32px));
   left: calc(var(--at) * 100% - var(--lead, 0px));
   display: inline-flex;
   align-items: center;

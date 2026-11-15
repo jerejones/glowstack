@@ -52,6 +52,10 @@ import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
 
+/** A row of the flags' line, px, at the design's text size; and the room a flag keeps under it. */
+const PITCH = 32;
+const PITCH_GAP = 4;
+
 /** The width of a character of the m style's semibold, for laying names out before they are drawn. */
 const CHAR = 7.6;
 
@@ -165,19 +169,35 @@ interface FlagItem {
  */
 function Flags({ items, page }: { items: readonly FlagItem[]; page: number }) {
   const box = useRef<HTMLDivElement>(null);
-  const [lay, setLay] = useState<readonly FlagOut[]>([]);
+  const [lay, setLay] = useState<{ flags: readonly FlagOut[]; pitch: number }>({ flags: [], pitch: PITCH });
+  // A flag whose size changes (the text made larger or smaller on a page already drawn, a font arriving) is laid out
+  // again: a layout kept from the old sizes draws the Now flag over the offer (FX5c, WR40).
+  const [, setSized] = useState(0);
+  const keys = items.map((f) => f.key).join(' ');
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const widths = new Map([...el.querySelectorAll<HTMLElement>('[data-flag]')].map((f) => [f.dataset.flag ?? '', f.offsetWidth]));
-    const next = layFlags(items.map((f) => ({ key: f.key, x: f.at * page, width: widths.get(f.key) ?? 0, lead: f.lead, ...(f.fixed ? { fixed: true } : {}) })), page);
+    const ro = new ResizeObserver(() => setSized((n) => n + 1));
+    for (const f of el.querySelectorAll('[data-flag]')) ro.observe(f);
+    return () => ro.disconnect();
+  }, [keys]);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const drawn = [...el.querySelectorAll<HTMLElement>('[data-flag]')];
+    const widths = new Map(drawn.map((f) => [f.dataset.flag ?? '', f.offsetWidth]));
+    // A row is as tall as its tallest flag needs, never less than the design's: larger text keeps each row's flags
+    // inside the flags' line, never over the day's first row.
+    const pitch = Math.max(PITCH, ...drawn.map((f) => f.offsetHeight + PITCH_GAP));
+    const flags = layFlags(items.map((f) => ({ key: f.key, x: f.at * page, width: widths.get(f.key) ?? 0, lead: f.lead, ...(f.fixed ? { fixed: true } : {}) })), page);
+    const next = { flags, pitch };
     setLay((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
   });
-  const rows = Math.max(1, ...lay.map((l) => l.row + 1));
+  const rows = Math.max(1, ...lay.flags.map((l) => l.row + 1));
   return (
-    <div ref={box} className={styles.flags} style={vars({ '--rows': rows })} data-flag-rows={rows}>
+    <div ref={box} className={styles.flags} style={vars({ '--rows': rows, '--pitch': `${lay.pitch}px` })} data-flag-rows={rows}>
       {items.map((f) => {
-        const l = lay.find((x) => x.key === f.key);
+        const l = lay.flags.find((x) => x.key === f.key);
         return (
           <span key={f.key} className={cx(text.m, styles.flag, f.className, l?.side === 'left' && styles.flagLeft)}
             style={vars({ '--at': l?.at !== undefined && page > 0 ? l.at / page : f.at, '--lead': `${l?.at !== undefined ? 0 : f.lead}px`, '--row': l?.row ?? 0 })} data-flag={f.key} {...f.data}>
