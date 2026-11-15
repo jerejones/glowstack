@@ -401,3 +401,27 @@ test('R2-M2: the moment each of the list’s statuses names', () => {
   for (const st of ['off', 'missed', 'does_not_run'] as const) assert.equal(statusOf(t, run('t1', '2026-11-10T17:33:00+01:00', '2026-11-10T23:00:00+01:00', st), [], NIGHT, NOW, Z).at, null, st);
   assert.equal(statusOf(t, undefined, [], NIGHT, NOW, Z, false).at, null, 'waiting: no moment');
 });
+
+// FX5c, WR7: every save on the Schedule, when it is not done, says what was being done and what is so now; never
+// "moved" (that is a row moved in a list, on Places). Refused: not done, the server's reason, what is still here.
+// Not answered: not known yet, and where the published schedule will show it.
+test('WR7: a Schedule save not done says what was being done, refused, not answered or restarted; done says nothing', async () => {
+  const { saveWords } = await import('./saveWords.ts');
+  const refused = { kind: 'refused', code: 'not_saved', text: 'The schedule could not be saved.', fix: 'Try again.' } as const;
+  const lost = { kind: 'unconfirmed' } as const;
+  const table: [Parameters<typeof saveWords>[0], string, string][] = [
+    ['timed.add', 'The timed look was not added: The schedule could not be saved. Try again. What you entered is still here, and Save sends it again.', 'We couldn’t confirm the timed look was added. The list shows it once Glowstack has it.'],
+    ['timed.change', 'The timed look was not changed: The schedule could not be saved. Try again. What you entered is still here, and Save sends it again.', 'We couldn’t confirm the timed look was changed. The list shows it as it is kept.'],
+    ['timed.on', 'The timed look was not switched on: The schedule could not be saved. Try again.', 'We couldn’t confirm the timed look was switched on. Its switch shows what is kept.'],
+    ['timed.off', 'The timed look was not switched off: The schedule could not be saved. Try again.', 'We couldn’t confirm the timed look was switched off. Its switch shows what is kept.'],
+    ['timed.remove', 'The timed look was not removed: The schedule could not be saved. Try again.', 'We couldn’t confirm the timed look was removed. The list shows what is kept.'],
+    ['locate', 'Where the house is was not set: The schedule could not be saved. Try again. What you entered is still here, and Save sends it again.', 'We couldn’t confirm where the house is was set. The day shows sunset once Glowstack has it.'],
+  ];
+  for (const [action, no, unknown] of table) {
+    assert.equal(saveWords(action, refused), no, `${action} refused`);
+    assert.equal(saveWords(action, lost), unknown, `${action} not answered`);
+    assert.match(saveWords(action, { kind: 'restarted' })!, /^Glowstack restarted before it answered, so it isn’t known yet\. /, `${action} restarted`);
+    assert.equal(saveWords(action, { kind: 'done', reply: {} as never }), null, `${action} done`);
+    for (const out of [refused, lost, { kind: 'restarted' } as const]) assert.ok(!/\bmoved\b/.test(saveWords(action, out)!), `${action}: never "moved"`);
+  }
+});

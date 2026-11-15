@@ -37,7 +37,7 @@ import {
   AUTOMATION, daysOf, draftOf, formAgainst, formOf, formProblem, lengthWords, marksOf, newForm, nightNote, offsetWords, clockWords, readClock, readPair, runWords, saveOf, SCHEDULE, statusOf, wall,
   timeOf, whenOf, zoneOf, type Form,
 } from './schedule.ts';
-import { failed } from './useMoveSender.ts';
+import { saveWords, type SaveAction } from './saveWords.ts';
 import styles from './DeskSchedule.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -226,12 +226,13 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
       if (typeof phase === 'boolean') set({ brightness: v / 100 });
     },
   });
-  const answered = (what: 'save' | 'switch' | 'remove', p: Promise<Outcome>, done?: (o: Outcome) => void) => {
+  // What the press was doing, for the words if it is not done (FX5c, WR7).
+  const answered = (what: 'save' | 'switch' | 'remove', action: SaveAction, p: Promise<Outcome>, done?: (o: Outcome) => void) => {
     setBusy(what);
     setError(null);
     void p.then((out) => {
       setBusy(null);
-      const words = failed(out);
+      const words = saveWords(action, out);
       if (words) setError(words);
       else done?.(out);
     });
@@ -243,7 +244,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
     if (problem) return;
     // The version the fields were read from, never a later one (decision 19).
     const rev = typed?.base?.rev ?? t?.rev ?? '';
-    answered('save', act('schedule.save', saveOf(form, t ? { id, rev } : null)).outcome, (out) => {
+    answered('save', t ? 'timed.change' : 'timed.add', act('schedule.save', saveOf(form, t ? { id, rev } : null)).outcome, (out) => {
       if (out.kind !== 'done') return;
       setTyped(null);
       if (!t && out.reply.ids?.[0]) setPanel({ kind: 'timed', id: out.reply.ids[0] });
@@ -357,7 +358,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
       </div>
       {t && (
         <div className={styles.switchField}>
-          <Switch label="Switched on" on={t.on} busy={busy === 'switch'} disabled={off} onChange={(on) => answered('switch', act('schedule.switch', { timed: id, on, expect: t.rev }).outcome)} />
+          <Switch label="Switched on" on={t.on} busy={busy === 'switch'} disabled={off} onChange={(on) => answered('switch', on ? 'timed.on' : 'timed.off', act('schedule.switch', { timed: id, on, expect: t.rev }).outcome)} />
           <p className={cx(text.m, styles.note)}>{SCHEDULE.switchSays}</p>
         </div>
       )}
@@ -407,7 +408,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
           </>
         )}
         {t && (
-          <Button tone="quiet" size="sm" busy={busy === 'remove'} disabled={off} onPress={() => answered('remove', act('schedule.remove', { timed: id, expect: t.rev }).outcome, () => setPanel(null))}>
+          <Button tone="quiet" size="sm" busy={busy === 'remove'} disabled={off} onPress={() => answered('remove', 'timed.remove', act('schedule.remove', { timed: id, expect: t.rev }).outcome, () => setPanel(null))}>
             Remove
           </Button>
         )}
@@ -488,7 +489,7 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
     setError(null);
     void act('schedule.locate', { location: { latitude: la, longitude: lo, time_zone: zone.trim() }, expect: { location: base ?? null } }).outcome.then((out: Outcome) => {
       setBusy(false);
-      const words = failed(out);
+      const words = saveWords('locate', out);
       if (words) setError(words);
       else setPanel(null);
     });

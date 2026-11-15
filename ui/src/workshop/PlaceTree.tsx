@@ -34,7 +34,8 @@ import { ZoneMark } from './views/parts.tsx';
 import type { Shape } from './views/places.ts';
 import { useSetting } from '../kit/useSetting.ts';
 import { alsoLine, alsoOf, alsoProblem, deleteQuestion, joinReason, dropAt, lightsLine, listThings, menuOf, moveTo, nameProblem, PLACES, REORDER, shownGroup, siblingsOf, type Action, type Row, type ShownGroup, type Tree } from './places.ts';
-import { failed, useMoveSender, type Move } from './useMoveSender.ts';
+import { useMoveSender, type Move } from './useMoveSender.ts';
+import { saveWords, type SaveAction } from './saveWords.ts';
 import styles from './DeskPlaces.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -178,12 +179,13 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
     if (renaming && ctx.focus.current === id) field.current?.focus();
   }, []);
   const strip = row.kind === 'strip';
-  const answered = (p: Promise<Outcome>, done?: () => void) => {
+  // What the press was doing, for the words if it is not done (FX5c, WR7).
+  const answered = (action: SaveAction, p: Promise<Outcome>, done?: () => void) => {
     setBusy(true);
     setError(null);
     void p.then((out) => {
       setBusy(false);
-      const words = failed(out);
+      const words = saveWords(action, out);
       if (words) setError(words);
       else done?.();
     });
@@ -195,7 +197,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
     else if (a === 'up' || a === 'down') {
       const to = moveTo(tree, row, a);
       if (to) setting.complete({ before: to.before, expect: order });
-    } else if (a === 'config-name') answered(act('place.rename', { place: id, name: '', expect: row.name }).outcome);
+    } else if (a === 'config-name') answered('rename.config', act('place.rename', { place: id, name: '', expect: row.name }).outcome);
     else if (a === 'delete') setAsking(true);
     else if (a === 'change') {
       const g = shownGroup(site, id);
@@ -204,7 +206,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
     else if (a.startsWith('add:')) {
       // The group as its menu item shows it now: "Add to {group}" names it whole.
       const g = shownGroup(site, a.slice(4));
-      if (g) answered(act('place.group', { place: a.slice(4), name: g.name, places: [...g.places.filter((p) => p !== id), id], expect: g }).outcome);
+      if (g) answered('group.join', act('place.group', { place: a.slice(4), name: g.name, places: [...g.places.filter((p) => p !== id), id], expect: g }).outcome);
     }
   };
   const menu = menuOf(row, tree, REORDER, ctx.fenced);
@@ -219,7 +221,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   const reordered = renaming && renaming.order !== null && row.list && renaming.order !== JSON.stringify(tree.lists[row.list] ?? []) ? 'The order of this list changed on another screen. What you typed is kept.' : null;
   const save = () => {
     if (!renaming || problem) return;
-    answered(act('place.rename', { place: id, name: renaming.value.trim(), expect: row.name }).outcome, () => {
+    answered('rename', act('place.rename', { place: id, name: renaming.value.trim(), expect: row.name }).outcome, () => {
       ctx.focus.current = null;
       setRenaming(null);
     });
@@ -233,7 +235,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   const otherElsewhere = other && !sameList(other.was, row.also) ? `Changed on another screen: now ${row.also.length ? row.also.join(', ') : 'none'}. Save gives it yours instead.` : null;
   const saveOthers = () => {
     if (!other || otherProblem) return;
-    answered(act('place.also', { place: id, also: others, expect: row.also }).outcome, () => ctx.setOther(id, null));
+    answered('also', act('place.also', { place: id, also: others, expect: row.also }).outcome, () => ctx.setOther(id, null));
   };
   const chosen = ctx.chosen === row.key;
   const zoneMark = row.kind === 'zone' ? ctx.mark(row.id) : null;
@@ -305,7 +307,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
         <div className={styles.ask} role="group" aria-label={`Delete ${row.name}`} style={vars({ '--depth': depth })}>
           <p className={cx(text.b)}>{deleteQuestion({ id, name: row.name }, ctx.timed)}</p>
           <ButtonRow>
-            <Button tone="warn" size="sm" disabled={off} busy={busy} onPress={() => answered(act('place.ungroup', { place: id, expect: shownGroup(site, id) ?? { name: row.name, places: [] } }).outcome, () => setAsking(false))}>Delete group</Button>
+            <Button tone="warn" size="sm" disabled={off} busy={busy} onPress={() => answered('group.delete', act('place.ungroup', { place: id, expect: shownGroup(site, id) ?? { name: row.name, places: [] } }).outcome, () => setAsking(false))}>Delete group</Button>
             <Button tone="quiet" size="sm" onPress={() => setAsking(false)}>Cancel</Button>
           </ButtonRow>
         </div>

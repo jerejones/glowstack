@@ -17,23 +17,10 @@
 import { useLayoutEffect, useState } from 'react';
 import { pressAct } from '../api/client.ts';
 import { createSender, type Values } from '../api/sender.ts';
-import type { Outcome } from '../api/commands.ts';
+import { saveWords } from './saveWords.ts';
 import type { Phase } from '../kit/setting.ts';
 import { useSubjectOf } from '../kit/subject.ts';
 
-/** The words of an answer that was not done, for the line under the row. */
-export function failed(out: Outcome): string | null {
-  switch (out.kind) {
-    case 'refused':
-      return out.fix ? `${out.text} ${out.fix}` : out.text;
-    case 'unconfirmed':
-      return 'We couldn’t confirm it moved. The list shows what is kept now.';
-    case 'restarted':
-      return 'Glowstack restarted before it answered. The list shows what is kept now.';
-    default:
-      return null;
-  }
-}
 
 /** A move: the row goes before `before` ('' for last), naming the order its kind had as the screen showed it (decision 19). */
 export interface Move {
@@ -48,7 +35,7 @@ export function useMoveSender(said: (words: string | null) => void): MoveSend {
   const open = useSubjectOf(['place'], 'useMoveSender');
   const [sender] = useState(() =>
     createSender((values: Values) => pressAct('place.move', { place: open.id, before: String(values.before ?? ''), expect: (values.expect as string[]) ?? [] }), {
-      outcome: (_key, _values, out) => said(failed(out)),
+      outcome: (_key, _values, out) => said(saveWords('move', out)),
     }),
   );
   // The row goes (another subject is another row): what was not sent is retired; a drop let go of still goes.

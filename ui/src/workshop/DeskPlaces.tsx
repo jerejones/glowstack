@@ -41,7 +41,7 @@ import { cssColor } from '../styles/color.ts';
 import { FENCE_FAILED, FENCED, fenceAt, footLines, noticeIn, type Fence, groupFigure, treeThings, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type Tree, markOfPlace, zoneMarksOf, type ZoneMarkOf } from './places.ts';
 import { PageHeader } from './PageHeader.tsx';
 import { RowList, useTreeFocus, type AlsoDraft, type GroupEdit, type RenameDraft, type TreeContext } from './PlaceTree.tsx';
-import { failed } from './useMoveSender.ts';
+import { saveWords } from './saveWords.ts';
 import { viewColors, ZoneMark } from './views/parts.tsx';
 import { zoneColors as viewZoneColors, zonesOf, type Shape as MarkShape } from './views/places.ts';
 import { SideList } from './WorkshopPage.tsx';
@@ -152,7 +152,7 @@ function GroupEditor({ site, edit, setEditing, gone = false }: { site: Site; edi
     const name = edit.name.trim();
     void act('place.group', id === ':new' ? { name, places: edit.places } : { place: id, name, places: edit.places, expect: edit.base ?? { name: '', places: [] } }).outcome.then((out: Outcome) => {
       setBusy(false);
-      const words = failed(out);
+      const words = saveWords(id === ':new' ? 'group.make' : 'group.change', out);
       if (words) setError(words);
       else setEditing(null);
     });

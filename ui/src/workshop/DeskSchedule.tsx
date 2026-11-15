@@ -43,7 +43,7 @@ import {
   addDays, AUTOMATION, axisOf, barsOf, daysOf, headOf, layFlags, listOrder, marksOf, nameSpot, pinnedNow, pinOf, placeOn, rowsOf, SCHEDULE, statusOf, timeOf, timesOf, zoneNote, zoneOf, type Bar, type FlagOut, type Zone,
 } from './schedule.ts';
 import { TimedPanel, type Panel } from './TimedPanel.tsx';
-import { failed } from './useMoveSender.ts';
+import { saveWords } from './saveWords.ts';
 import { SideList } from './WorkshopPage.tsx';
 import styles from './DeskSchedule.module.css';
 import desk from './Desk.module.css';
@@ -118,7 +118,7 @@ function ListRow({ t, status, chosen, onChoose, library }: { t: TimedLook; statu
     setError(null);
     void act('schedule.switch', { timed: id, on, expect: t.rev }).outcome.then((out: Outcome) => {
       setBusy(false);
-      setError(failed(out));
+      setError(saveWords(on ? 'timed.on' : 'timed.off', out));
     });
   };
   return (

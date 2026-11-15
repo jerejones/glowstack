@@ -343,3 +343,26 @@ test('WS50: Places says a strip not wired as its condition, in the one phrase, a
   assert.equal(by('yard-b').notWired, false, 'a strip no controller feeds, working: no condition to say');
   for (const [k, v] of Object.entries(PLACES)) if (typeof v === 'string') assert.ok(!/controller|assigned/i.test(v), `PLACES.${k}: ${v}`);
 });
+
+// FX5c, WR7: every save on Places, when it is not done, says what was being done: only a move says "moved".
+test('WR7: a Places save not done says what was being done; only a move says it moved', async () => {
+  const { saveWords } = await import('./saveWords.ts');
+  const refused = { kind: 'refused', code: 'changed', text: 'It changed on another screen.' } as const;
+  const lost = { kind: 'unconfirmed' } as const;
+  const table: [Parameters<typeof saveWords>[0], string, string][] = [
+    ['group.make', 'The group was not made: It changed on another screen. Its name and places are still here, and Save group sends them again.', 'We couldn’t confirm the group was made. The groups show it once Glowstack has it.'],
+    ['group.change', 'The group was not changed: It changed on another screen. Its name and places are still here, and Save group sends them again.', 'We couldn’t confirm the group was changed. The groups show it as it is kept.'],
+    ['group.join', 'It was not added to the group: It changed on another screen.', 'We couldn’t confirm it was added to the group. The groups show what is kept.'],
+    ['group.delete', 'The group was not deleted: It changed on another screen.', 'We couldn’t confirm the group was deleted. The groups show what is kept.'],
+    ['rename', 'It was not renamed: It changed on another screen. What you typed is still here, and Save sends it again.', 'We couldn’t confirm it was renamed. The list shows the name that is kept.'],
+    ['rename.config', 'Its name was not put back to the config’s: It changed on another screen.', 'We couldn’t confirm its name was put back to the config’s. The list shows the name that is kept.'],
+    ['also', 'Its other names were not changed: It changed on another screen. What you typed is still here, and Save sends it again.', 'We couldn’t confirm its other names were changed. The list shows the names that are kept.'],
+    ['move', 'It was not moved: It changed on another screen.', 'We couldn’t confirm it moved. The list shows what is kept now.'],
+  ];
+  for (const [action, no, unknown] of table) {
+    assert.equal(saveWords(action, refused), no, `${action} refused`);
+    assert.equal(saveWords(action, lost), unknown, `${action} not answered`);
+    assert.equal(saveWords(action, { kind: 'done', reply: {} as never }), null, `${action} done`);
+    if (action !== 'move') for (const out of [refused, lost, { kind: 'restarted' } as const]) assert.ok(!/\bmoved\b/.test(saveWords(action, out)!), `${action}: never "moved"`);
+  }
+});
