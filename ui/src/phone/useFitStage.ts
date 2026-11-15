@@ -38,6 +38,8 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
     // paid by the picture, so what is under the finger stays (T-search). A press alone changes no layout.
     let applied: number | undefined = undefined;
     let fits = 0;
+    // What the cut step gave or took at the last measure with the page at its top.
+    let shift = 0;
     const apply = (next: number | undefined, rev: number, screen: number) => {
       if (next !== applied) el.dataset.fits = String(++fits);
       applied = next;
@@ -54,9 +56,12 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
         apply(undefined, rev, screen);
         return;
       }
-      // A push given at the last measure is taken off first: the layout is read as it stands without one (uncut).
-      for (const x of el.querySelectorAll<HTMLElement>('[data-fit-push]')) x.style.removeProperty('--fit-push');
       const y = window.scrollY;
+      // What is cut is the first screen's question, with the page at its top: scrolled, the last answer stands, so a
+      // change below the end (another hand's) moves nothing under the thumb (T-frame).
+      const atTop = y < 1;
+      // A push given at the last measure is taken off first: the layout is read as it stands without one (uncut).
+      if (atTop) for (const x of el.querySelectorAll<HTMLElement>('[data-fit-push]')) x.style.removeProperty('--fit-push');
       const s = stage.getBoundingClientRect();
       const inner = stage.firstElementChild?.getBoundingClientRect();
       const now = inner?.height ?? s.height;
@@ -73,7 +78,8 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
       const fitted = fitStage({ stageTop: s.top + y, below: c.bottom - s.top - now, barTop }, least);
       // What the picture gives or takes so nothing is cut (uncut) reads only parts whose boxes a claim does not change:
       // the looks' rows hold their lines, and a line whose words come with a claim holds its room (data-fit-unit).
-      apply(uncut(fitted, s.top + y, now, s.bottom, barTop, pin), rev, screen);
+      if (atTop) shift = uncut(fitted, s.top + y, now, s.bottom, barTop, pin) - fitted;
+      apply(Math.max(least ?? 120, Math.min(MOST, fitted + shift)), rev, screen);
     };
 
     // No control under the picture is cut at its middle by what is pinned (FX1c, M4): one the pinned band's top edge would

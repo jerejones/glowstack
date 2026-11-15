@@ -3994,7 +3994,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       }, [sel, gone]);
       const resized = (what) => within(page, what, page.evaluate(() => window.__resized));
       const holdAt = () => within(page, 'the page held for the scroll it is at', page.waitForFunction(() => document.querySelector('[data-hold-for]')?.dataset.holdFor === String(Math.round(scrollY))));
-      await within(page, "the older looks' forms in: each hidden under the newest", page.waitForFunction(() => { const older = [...document.querySelectorAll('ol li[data-look]')].slice(1); return older.length === 4 && older.every((l) => /Hidden under/.test(l.innerText)); }));
+      // Each in the form the server gives it once measured: hidden under the newest, or, on strips that cannot light,
+      // "not wired yet", which FX1 D11 says first (FX1c's merge: the one change to this read).
+      await within(page, "the older looks' forms in: each hidden under the newest or not wired", page.waitForFunction(() => { const older = [...document.querySelectorAll('ol li[data-look]')].slice(1); return older.length === 4 && older.every((l) => /Hidden under|not wired yet/.test(l.innerText)); }));
       await page.getByRole('button', { name: /^Undo: / }).waitFor();
       await within(page, 'the power topic in', page.waitForFunction(() => window.glowstack.power() !== null));
       await within(page, 'Tonight at rest at the top', page.waitForFunction(() => window.glowstack.ready() && scrollY === 0));

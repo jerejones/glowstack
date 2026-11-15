@@ -1272,10 +1272,11 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           scroll: scrollY,
         };
       });
-    const center = async (page, sel) => {
-      const b = await page.locator(sel).boundingBox();
-      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-    };
+    const center = (page, sel) =>
+      within(page, `${sel} drawn`, page.waitForFunction((sel) => {
+        const r = document.querySelector(sel)?.getBoundingClientRect();
+        return r && r.width > 0 && r.height > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+      }, sel, { timeout: 0 }).then((h) => h.jsonValue()));
     try {
       for (const scale of ['100%', '130%']) {
         await takeAllOff();
@@ -1296,7 +1297,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
             // A half that can take a press now: not saying what it did, not waiting for an answer, not held off.
             const pressable = (half) => within(page, `${tag}: ${half} pressable`, page.waitForFunction((h) => {
               const b = document.querySelector(`[data-undo-half="${h}"] button`);
-              return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !b.hasAttribute('data-pending') && !/^Undone|^Redone/.test(b.textContent ?? '');
+              return !!b && !document.querySelector('dialog[open]') && !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !b.hasAttribute('data-pending') && !/^Undone|^Redone/.test(b.textContent ?? '');
             }, half, { timeout: 0 }));
             for (let i = 0; i < 2; i++) {
               await pressable('undo');
@@ -1309,6 +1310,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
               // Redo arriving (and each later undo) moves nothing.
               assert.deepEqual({ ...now, redo: null, words: null }, { ...before, redo: null, words: null }, `${tag}: after Undo ${i + 1}, nothing has moved: ${JSON.stringify({ before, now })}`);
             }
+            await pressable('redo');
             const r = await center(page, '[data-undo-half="redo"] button');
             for (let i = 0; i < 2; i++) {
               await pressable('redo');
