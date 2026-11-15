@@ -910,6 +910,75 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX6c, WT4 and WT31 (with WT33): a save on Travel paths that is not answered says what Glowstack has. A rename whose
+  // request never reaches the server: its line names the saved name as Glowstack's and the typed one as not confirmed
+  // and still in the field; nothing says the page shows what is saved; pressed again with the link back, the heading is
+  // the new name and the line is gone. A Duplicate not answered offers Try again, which makes the copy, and the line
+  // goes. Every apostrophe the app's. On copies, so no other case's path changes. Holds: a request that never reached
+  // the server (unsent). Not held: an answer lost after the server did it (the write is then found: no line at all).
+  test('FX6c, WT4 and WT31: a save on Travel paths not answered says which name Glowstack has, and Try again', { skip }, async () => {
+    const desk = await open(DESK, 'workshop/travel?path=yard-sweep');
+    try {
+      const { page, errors } = desk;
+      const panel = page.locator('section[aria-label="The path"]');
+      const at = () => new URL(page.url()).searchParams.get('path');
+      const duplicate = async (what) => {
+        const from = at();
+        await within(page, `${what}: Duplicate pressed`, panel.getByRole('button', { name: 'Duplicate', exact: true }).click());
+        await within(page, `${what}: the copy chosen`, page.waitForURL((u) => !!u.searchParams.get('path') && u.searchParams.get('path') !== from));
+        await within(page, `${what}: the copy's panel`, page.locator(`[data-path="${at()}"][data-chosen]`).waitFor());
+        return at();
+      };
+      const copy = await duplicate('the copy');
+      const heading = panel.locator('h2').first();
+      const was = await within(page, "the copy's name", heading.innerText());
+      const form = page.locator(`[data-rename-path="${copy}"]`);
+      // The line under a press, once what is known of it is settled (not while it is being checked).
+      const settledLine = (where, what) => within(page, `${what}: its line, settled`, where.locator('[role="alert"]').filter({ hasNotText: 'Checking' }).first().innerText());
+
+      // The rename, its request failing before the server sees it.
+      const typed = 'Spare sweep 6c';
+      const unsent = await commandAnswer(page, 'travel.rename', { unsent: true });
+      await within(page, 'Rename pressed', panel.getByRole('button', { name: 'Rename', exact: true }).click());
+      await within(page, 'the new name typed', form.locator('input').fill(typed));
+      await within(page, 'Enter pressed', form.locator('input').press('Enter'));
+      await unsent.arrived;
+      const line = await settledLine(form, 'the rename not answered');
+      assert.ok(line.includes(`“${was}”`), `the saved name, named: ${line}`);
+      assert.match(line, new RegExp(`Glowstack has it as “${was}”`), `the saved name is said to be Glowstack's: ${line}`);
+      assert.ok(line.includes(`“${typed}”`) && /not confirmed|couldn’t confirm/.test(line), `the typed name, not confirmed: ${line}`);
+      assert.match(line, /still in the field, and Save sends it again/, `the field and Save: ${line}`);
+      assert.doesNotMatch(line, /'/, `the app's apostrophe (WT33): ${line}`);
+      assert.equal(await within(page, 'the field read', form.locator('input').inputValue()), typed, 'the typed name is still in the field');
+      assert.equal(await within(page, 'the heading read', heading.innerText()), was, 'the heading is the saved name');
+      assert.doesNotMatch(await within(page, "the page's words", page.locator('main').innerText()), /shows what is saved/, 'nothing says the page shows what is saved');
+      await unsent.stop();
+      await within(page, 'Save pressed again', form.getByRole('button', { name: 'Save', exact: true }).click());
+      await within(page, 'the new name is the heading', panel.locator('h2', { hasText: typed }).waitFor());
+      await within(page, 'the form closed on its save', form.waitFor({ state: 'detached' }));
+      assert.equal(await panel.locator('[role="alert"]').count(), 0, 'the line is gone');
+
+      // Duplicate not answered: Try again in its line; then a Duplicate that succeeds, and the line goes.
+      const unsentCopy = await commandAnswer(page, 'travel.duplicate', { unsent: true });
+      await within(page, 'Duplicate pressed, not answered', panel.getByRole('button', { name: 'Duplicate', exact: true }).click());
+      await unsentCopy.arrived;
+      const dupLine = await settledLine(panel, 'the Duplicate not answered');
+      assert.match(dupLine, new RegExp(`couldn’t confirm “${typed}” was copied`), `what is not known, by name: ${dupLine}`);
+      assert.doesNotMatch(dupLine, /'/, `the app's apostrophe (WT33): ${dupLine}`);
+      const again = panel.getByRole('button', { name: 'Try again', exact: true });
+      await within(page, 'its Try again', again.waitFor());
+      await unsentCopy.stop();
+      const from = at();
+      await within(page, 'Try again pressed', again.click());
+      await within(page, 'the copy made and chosen', page.waitForURL((u) => !!u.searchParams.get('path') && u.searchParams.get('path') !== from));
+      await within(page, "the new copy's panel", page.locator(`[data-path="${at()}"][data-chosen]`).waitFor());
+      assert.doesNotMatch(await within(page, "the page's words after", page.locator('main').innerText()), /couldn’t confirm|couldn't confirm/, 'the line is gone once a Duplicate succeeds');
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
   // FX3a, WS33: with owner tools off on a phone, every Workshop address shows the one gate (the shell's), with the way
   // to This phone, and nothing under it mounts; the desk-job pages keep their own screen. The setting is put back on.
   test('FX3a, WS33: with owner tools off, no Workshop address opens on the phone, and a desk-job page keeps its screen', { skip }, async () => {
