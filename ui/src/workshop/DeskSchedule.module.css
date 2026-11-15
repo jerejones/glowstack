@@ -22,20 +22,12 @@
   gap: var(--space-8) var(--space-20);
 }
 
-.titleBox {
+/* The header with whose clock the times are under it (FX3c, WS52). */
+.headBox {
   display: flex;
+  flex: 1 1 320px;
   flex-direction: column;
-}
-
-.title {
-  margin: 0;
-}
-
-.says {
-  flex: 1 1 220px;
-  margin: 0;
-  padding-bottom: var(--space-4);
-  color: var(--t2);
+  gap: var(--space-4);
 }
 
 .days {

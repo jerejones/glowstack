@@ -23,7 +23,7 @@
 
 .top {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: var(--space-8) var(--space-20);
 }
@@ -35,10 +35,6 @@
 .title,
 .panelTitle {
   color: var(--t1);
-}
-
-.lead {
-  color: var(--t2);
 }
 
 /* Who else is on it (d-calibrate's chip at the top right): there only when another screen pressed in the session. */
