@@ -3943,7 +3943,39 @@ describe('the try-on', { concurrency: 16 }, () => {
       await goto(page, `${gs.url}/v2/`);
       const card = page.getByRole('slider', { name: /^Brightness of/ }).first();
       await card.waitFor();
+      // T-frame: Tonight measured while scrolled keeps the picture's height, so the newest card stays under the thumb.
+      // The picture's height is fitted to the newest card (useFitStage), and was read from the sticky tab bar's top plus
+      // the scroll: any part that resized while the page was scrolled (an older card turning "Hidden under", which
+      // comes about a second after the cards) gave the picture its full height and moved the cards down 78 px, under
+      // this read's finger, which then sent nothing. Forced here: the newest card's strip read at the top, at rest (the
+      // picture drawn with a frame; a later re-fit at the top measures the same), the page scrolled, then another
+      // hand takes an older look off, so the cards' section resizes while it is scrolled; read once the fit has heard
+      // it (its ResizeObserver runs before this one's, and its render is done a task later).
+      const strip = () => card.evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        return { top: Math.round(r.top + scrollY), scrollY: Math.round(scrollY), stage: Math.round(document.querySelector('section[data-house]').getBoundingClientRect().height) };
+      });
+      await within(page, 'Tonight at rest at the top', page.waitForFunction(() => window.glowstack.ready() && scrollY === 0));
+      const atTop = await strip();
       await card.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await page.evaluate(() => {
+        const stack = document.querySelector('ol li[data-look]').closest('section');
+        const was = stack.getBoundingClientRect().height;
+        window.__refit = new Promise((ok) => {
+          const o = new ResizeObserver(([e]) => {
+            if (Math.round(e.contentRect.height) === Math.round(was)) return;
+            o.disconnect();
+            const tick = () => new Promise((t) => { const c = new MessageChannel(); c.port1.onmessage = t; c.port2.postMessage(0); });
+            void tick().then(tick).then(ok);
+          });
+          o.observe(stack);
+        });
+      });
+      await api('DELETE', `/api/v1/layers/${sparkle}`);
+      await within(page, "the cards' section resized while scrolled, and the fit run", page.evaluate(() => window.__refit));
+      const scrolled = await strip();
+      assert.ok(scrolled.scrollY > 0, `the read is of a scrolled page (${JSON.stringify(scrolled)})`);
+      assert.equal(scrolled.top, atTop.top, `the newest card's strip where it was at the top: the picture ${atTop.stage} px at the top, ${scrolled.stage} px scrolled ${scrolled.scrollY} px`);
       await live(page);
       const cb = await card.boundingBox();
       const cdp = await ctx.newCDPSession(page);

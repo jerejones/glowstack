@@ -54,7 +54,7 @@ import { clock, WORDS } from '../words.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from '../app/useSite.ts';
-import { cardForm, fitStage, partDark, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
+import { barTopAtFirst, cardForm, fitStage, partDark, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
 import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
@@ -524,7 +524,9 @@ function useFitStage(): { ref: (e: HTMLDivElement | null) => void; height: numbe
       const inner = stage.firstElementChild?.getBoundingClientRect();
       const now = inner?.height ?? s.height;
       const c = card.getBoundingClientRect();
-      const barTop = (bar?.getBoundingClientRect().top ?? window.innerHeight) + y;
+      // On the first screen, however far the page is scrolled as it is measured (T-frame: never the sticky bar's top + y).
+      const b = bar?.getBoundingClientRect();
+      const barTop = barTopAtFirst(b ? { top: b.top, height: b.height } : null, y, window.innerHeight);
       setHeight(fitStage({ stageTop: s.top + y, below: c.bottom - s.top - now, barTop }));
     };
     // The screen fills the window, so its own box rarely resizes: what changes is its parts (the Undo row arriving,

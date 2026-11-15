@@ -128,3 +128,16 @@ export function spansMeet(a: readonly (readonly [number, number])[] | null | und
 export function fitStage(m: { stageTop: number; below: number; barTop: number }, least = 120, most = 260, gap = 8): number {
   return Math.round(Math.max(least, Math.min(most, m.barTop - gap - m.stageTop - m.below)));
 }
+
+/**
+ * barTopAtFirst is where the tab bar starts on the first screen (scrolled to the top), in the page's coordinates,
+ * from the bar's box as it is drawn now, scrolled by scrollY in a window innerHeight tall. The bar is sticky at the
+ * window's foot (TabBar.module.css): scrolled, its box stays there while the page moves, so its top plus scrollY is
+ * not where it starts on the first screen; read so, the picture took its full height whenever Tonight was measured
+ * scrolled, and the cards under a thumb moved down by what it gained (T-frame). On the first screen the bar stands at
+ * the window's foot, or higher where the page ends above it. With no bar, the window's foot.
+ */
+export function barTopAtFirst(bar: { top: number; height: number } | null, scrollY: number, innerHeight: number): number {
+  if (!bar) return innerHeight;
+  return Math.min(innerHeight - bar.height, bar.top + scrollY);
+}

@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardForm, fitStage, partDark, spansMeet, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
+import { barTopAtFirst, cardForm, fitStage, partDark, spansMeet, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 
 test('up to three looks are full cards; beyond that the newest two, and the rest fold', () => {
@@ -90,4 +90,14 @@ test('the picture on Tonight gives up height so the newest card is whole above t
   assert.equal(fitStage({ stageTop: 100, below: 200, barTop: 760 }), 260, 'room enough: its full height');
   assert.equal(fitStage({ stageTop: 100, below: 450, barTop: 760 }), 202, 'less room: the newest card ends 8 px above the bar');
   assert.equal(fitStage({ stageTop: 100, below: 700, barTop: 760 }), 120, 'never under its floor');
+});
+
+test("the tab bar's top on the first screen is the same however far Tonight is scrolled when it is measured (T-frame)", () => {
+  // A window 844 px tall, a bar 84 px tall stuck at its foot: 760 on the first screen, scrolled or not.
+  assert.equal(barTopAtFirst({ top: 760, height: 84 }, 0, 844), 760, 'at the top');
+  assert.equal(barTopAtFirst({ top: 760, height: 84 }, 343, 844), 760, 'scrolled 343 px, the bar still at the foot: never 760 + 343');
+  // A page that ends above the window's foot: the bar stands where the page ends.
+  assert.equal(barTopAtFirst({ top: 600, height: 84 }, 0, 844), 600, 'a short page, at the top');
+  assert.equal(barTopAtFirst({ top: 500, height: 84 }, 100, 844), 600, 'a short page, scrolled to its end');
+  assert.equal(barTopAtFirst(null, 343, 844), 844, 'no bar: the window\'s foot');
 });
