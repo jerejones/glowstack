@@ -264,7 +264,7 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
   const timed = topic?.timed ?? [];
   const bars = useMemo(() => (site && night ? barsOf(site, night, timed, 24 / Math.max(width, 1)) : []), [site, night, timed, width]);
 
-  if (!topic || !site) return <Shape kind="workshop" />;
+  if (!topic || !site) return <Shape kind="workshop" site={!site} />;
   const today = topic.night.date;
   const page = date ?? today;
   // Now: the server's clock, or the test seam's fixed moment on the night shown (WP18b).

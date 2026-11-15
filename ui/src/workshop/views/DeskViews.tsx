@@ -115,7 +115,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
   const input: ViewInput | null = site ? { site, health, progress: (progress as ViewInput['progress']) ?? null, colors, geometry, path, pv, pathError, pathRetry } : null;
   const parts = input ? partsFor(view, input) : null;
 
-  if (!site || !input) return <Shape kind="workshop" />;
+  if (!site || !input) return <Shape kind="workshop" site={!site} />;
   // Pointing (the pointer, or the keyboard on a strip) shows a strip; else the kept one.
   const shown = walk ?? pointed ?? strip;
   const heading = shown === null ? null : walk !== null || pointed !== null ? (shown === strip ? 'You chose' : 'You pointed at') : 'You chose';

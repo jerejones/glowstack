@@ -14,6 +14,7 @@ import { PhoneShell } from '../phone/PhoneShell.tsx';
 import { hrefFor, navigate, useLocation, type Location } from './router.ts';
 import { match, type Shell } from './routes.ts';
 import { GateRegion, LightsGate } from './LightsGate.tsx';
+import { SiteBack } from './SiteWait.tsx';
 import { pageKey, pageTitle, usePage, useScreenChange } from './Screens.tsx';
 import { Shape, Waiting } from './Shape.tsx';
 import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, keepOverride, TOUCH_QUERY, type Device } from './shell.ts';
@@ -118,6 +119,8 @@ export function App() {
     <RouterProvider navigate={(to) => navigate(to)} useHref={hrefFor}>
       {/* Around everything a route draws, so nothing that can change the lights is outside it. */}
       <LightsGate shell={shell}>{body}</LightsGate>
+      {/* The site document come back after a screen said it was slow or failed (HS review 1, M2): said, not shown. */}
+      <SiteBack />
     </RouterProvider>
   );
 }

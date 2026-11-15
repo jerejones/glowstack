@@ -25,6 +25,7 @@
 import { lazy, Suspense, useState, type MouseEvent } from 'react';
 import { BarSlot } from './barSlot.ts';
 import { EditorSlot } from './editorSlot.ts';
+import { cameFrom, SHOWS } from '../show/route.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { RedoButton, UndoButton } from '../app/UndoButton.tsx';
 import { Notice } from '../kit/Notes.tsx';
@@ -150,7 +151,8 @@ export default function DesktopShell({ loc }: { loc: Location }) {
               Workshop
             </Link>
           ) : (
-            <Link to="" className={cx(styles.last)}>
+            // Out of the editor opened from Looks: back to Looks on the shows, where the show just saved is (FX4, T35).
+            <Link to={inEditor && cameFrom.looks ? SHOWS() : ''} className={cx(styles.last)}>
               <Icon name="home" size={18} />
               {WORDS.theHouse}
             </Link>

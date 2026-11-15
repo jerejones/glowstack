@@ -20,7 +20,7 @@ import { SubjectKinds } from './KitSubjects.tsx';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Button, ButtonRow } from './Button.tsx';
 import { IconButton } from './IconButton.tsx';
-import { Icon, ICON_NAMES, TRAVELS } from './Icon.tsx';
+import { Icon, ICON_NAMES, MARKS, TRAVELS } from './Icon.tsx';
 import { Sheet, SheetFrame } from './Sheet.tsx';
 import { Slider } from './Slider.tsx';
 import { BrightnessStrip, type RGB } from './BrightnessStrip.tsx';
@@ -151,9 +151,32 @@ function Buttons() {
           {count === 0 ? 'The warm buttons on this page change nothing: press one to see it count.' : `Pressed ${count === 1 ? 'once' : `${count} times`}. Nothing was sent.`}
         </p>
       </div>
+      <LongLabels />
       <Waiting />
       <HeldThenAble />
     </Section>
+  );
+}
+
+/** A 60-character label, in a box narrower than its words (WR9). /kit's labels read holds it at 100% and 130% text. */
+const LONG_LABEL = 'Undo: the gap from the porch corner to the north fence posts';
+
+/**
+ * LongLabels is the kit's rule for a label longer than its room, in a row like Calibrate's (one line that may not wrap,
+ * its words beside their Undo): the label wraps, whole, and the button grows; or, with cut, it keeps one or two lines,
+ * cut in its middle, its whole words its name and its tip. None draws outside its box.
+ */
+function LongLabels() {
+  return (
+    <div className={s.example}>
+      <h3 className={s.name}>A label longer than its room</h3>
+      <p className={text.m}>A button is never wider than its box. Its label wraps, whole; or it keeps one or two lines, cut in the middle, and says its whole words when pointed at.</p>
+      <div className={s.longLabels} data-long-labels>
+        <Button tone="quiet" size="sm" icon="undo">{LONG_LABEL}</Button>
+        <Button tone="quiet" size="sm" icon="undo" cut={2}>{LONG_LABEL}</Button>
+        <Button tone="quiet" size="sm" icon="undo" cut={1}>{LONG_LABEL}</Button>
+      </div>
+    </div>
   );
 }
 
@@ -815,7 +838,7 @@ function Kinds() {
 
 function Icons() {
   return (
-    <Section id="kit-icons" title="Icons and travel pictograms" intro="One family: a 24 px grid, a 1.75 px stroke, round ends. Each of the six ways a pattern travels has its own pictogram.">
+    <Section id="kit-icons" title="Icons and travel pictograms" intro="One family: a 24 px grid, a 1.75 px stroke, round ends. Each of the six ways a pattern travels has its own pictogram, and each meaning its own mark: a light that is out, a gap between strips, no controller yet.">
       <ul className={s.travels}>
         {TRAVELS.map((t) => (
           <li key={t.icon} className={s.travel}>
@@ -824,7 +847,16 @@ function Icons() {
           </li>
         ))}
       </ul>
-      <ul className={s.icons}>
+      {/* WR24: one meaning, one mark. /kit's computed read holds that these three are drawn differently. */}
+      <ul className={s.travels} data-marks>
+        {Object.entries(MARKS).map(([meaning, m]) => (
+          <li key={meaning} className={s.travel} data-mark={meaning}>
+            <Icon name={m.icon} />
+            <span className={text.m}>{m.word}</span>
+          </li>
+        ))}
+      </ul>
+      <ul className={s.icons} data-icons>
         {ICON_NAMES.filter((n) => !n.startsWith('travel-')).map((n) => (
           <li key={n} className={s.iconCell}>
             <Icon name={n} />

@@ -13,7 +13,7 @@
 // See-through are the list's ("Mixes with it", "Off"), never "On" as
 // d-show draws (M2 review 2, note 4).
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import type { ShowView, ShowViewAct, ShowViewCue, Site } from '../api/types.gen.ts';
 import { Button } from '../kit/Button.tsx';
 import { Choice } from '../kit/Choice.tsx';
@@ -25,38 +25,185 @@ import { useSetting, type Phase } from '../kit/useSetting.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import type { Sender } from '../api/sender.ts';
 import { SettingEditor } from '../app/SettingEditor.tsx';
-import { cueGaps, cueSeeThrough } from './cue.ts';
+import { CUE_OWN, cueGaps, cueSeeThrough } from './cue.ts';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { baseOf, useActPresses, useCueBrightnessSender, useCuePresses, useCueSettingsSender, useRootPresses, useShowPresses } from './send.ts';
 import { joinNames, type PutOnGate, type PutOnWhy } from './closure.ts';
+import { footWords, ON_HOUSE_WORDS } from './onhouse.ts';
+import { useTopic } from '../api/useTopic.ts';
 import type { Outcome } from '../api/commands.ts';
+import type { SendMeta } from '../kit/setting.ts';
 import { clockText, parseClock } from './timeline.ts';
+import { leave, type Leave } from './typed.ts';
+import { useCommitted } from '../kit/committed.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './Panels.module.css';
 
-/** TimeField: a time of the show typed as 1:05.4, set by Enter; it shows the draft's again when that changes. */
-function TimeField({ label, value, disabled, onSet }: { label: string; value: number; disabled: string | null; onSet: (t: number) => void }) {
+/**
+ * What a typed field asks of the editor (review 1, M1): Ctrl S finds the focused one by its element and commits it, then
+ * saves only once it holds (true), or saves nothing (false: the field says why).
+ */
+export const typedCommits = new WeakMap<Element, () => Promise<boolean>>();
+
+/** A typed field's state, seen and heard (review 1, M1): typing, its value applied and on its way, or refused. */
+type FieldState = 'idle' | 'typing' | 'waiting' | 'refused';
+
+/**
+ * TypedField: a typed field of the panels (FX4, T3; show/typed.ts; review 1, M1). Leaving it by any means applies a
+ * value that reads (Enter keeps the keyboard in it; Tab, Shift Tab, a click elsewhere, choosing another cue, the panel
+ * going), Escape puts back the subject's value. A text that does not read, or a value check refuses (an end before its
+ * start), is said at the field and not sent. Its state is shown and spoken under it: typing ("not applied yet"), its
+ * value on its way ("Applying…") until the subject has it, refused (the server's words; the same value may be sent
+ * again). Applied when the panel goes, it goes to the panel's own subject (decision 31). Every value applied is a
+ * command like any other, so Save's gate counts it (send.ts).
+ */
+function TypedField<T>({ label, showLabel = false, value, format, parse, apply, check, disabled, decimal = false, badWords }: {
+  label: string;
+  showLabel?: boolean;
+  value: T;
+  format: (v: T) => string;
+  parse: (text: string) => T | null;
+  apply: (v: T) => Promise<Outcome>;
+  /** Why a value that reads cannot be applied (an end before its start, as it will be), or null. */
+  check?: ((v: T) => string | null) | undefined;
+  disabled: string | null;
+  decimal?: boolean;
+  badWords: string;
+}) {
   const [typed, setTyped] = useState<string | null>(null);
-  const [bad, setBad] = useState(false);
-  useEffect(() => {
-    setTyped(null);
-    setBad(false);
-  }, [value]);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (typed === null) return;
-    const t = parseClock(typed);
-    if (t === null) return setBad(true);
-    setBad(false);
-    if (t !== value) onSet(t);
-    else setTyped(null);
+  const [state, setState] = useState<FieldState>('idle');
+  const [said, setSaid] = useState<string | null>(null);
+  // Who waits for this field to settle (Ctrl S), each for the edit it committed (the text sent): told true once the
+  // subject has that edit's value, false when it cannot be applied.
+  const waiters = useRef<{ text: string | null; done: (ok: boolean) => void }[]>([]);
+  const settle = (ok: boolean, text?: string | null) => {
+    const w = waiters.current;
+    waiters.current = text === undefined ? [] : w.filter((x) => x.text !== text);
+    for (const x of w) if (text === undefined || x.text === text) x.done(ok);
   };
-  return (
-    <form className={styles.time} onSubmit={submit}>
-      <TextField label={label} value={typed ?? clockText(value, true)} onChange={setTyped} decimal disabled={disabled} error={bad ? W.badTime : null} />
-    </form>
+  // The subject's value arriving (or changing elsewhere). What was sent has arrived: its text goes, unless the person
+  // has typed since, which stays, as typing (review 2, R2-M2: text typed while an earlier edit was arriving is kept).
+  useEffect(() => {
+    const was = sent.current;
+    const now = shown().typed;
+    sent.current = null;
+    setSaid(null);
+    setState('idle');
+    if (now === null || now === was) setTyped(null);
+    settle(true, was);
+    // Only on a value arriving: what is typed is read as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  // What the committed render holds: read by the keyboard's leaving (focusout), Ctrl S and the panel going.
+  const shown = useCommitted({ typed, value, parse, apply, check, state });
+  // The text applied last and still on its way: leaving again sends it once only. Cleared by a refusal, so the same
+  // value may be sent again (review 1, M1). Written by the handlers here, never in a render.
+  const sent = useRef<string | null>(null);
+  const left = useCallback(
+    (how: Leave): 'none' | 'sent' | 'bad' => {
+      const now = shown();
+      const l = leave(now.typed, now.value, now.parse, how);
+      const why = l.apply !== null && now.check ? now.check(l.apply) : null;
+      if (how !== 'unmount') {
+        setTyped(l.typed);
+        setSaid(why ?? (l.bad ? badWords : null));
+        if (l.typed === null) setState('idle');
+      }
+      if (why !== null) {
+        if (how !== 'unmount') setState('refused');
+        return 'bad';
+      }
+      if (l.bad) return 'bad';
+      if (l.apply === null) return 'none';
+      if (now.typed === sent.current) return 'sent';
+      sent.current = now.typed;
+      if (how !== 'unmount') setState('waiting');
+      void now.apply(l.apply).then((o) => {
+        if (o.kind === 'done') return; // what was applied shows, marked, until the subject has it (the effect above)
+        sent.current = null;
+        setState('refused');
+        setSaid(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
+        settle(false);
+      });
+      return 'sent';
+    },
+    [shown, badWords],
   );
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    // The keyboard leaving the field, by any means (Tab, Shift Tab, a click elsewhere, another cue chosen).
+    const away = (e: FocusEvent) => {
+      if (!(e.relatedTarget instanceof Node && el.contains(e.relatedTarget))) left('away');
+    };
+    el.addEventListener('focusout', away);
+    // Ctrl S with the keyboard here: apply what is typed and wait for the subject to have it, or say why not.
+    typedCommits.set(el, () => {
+      const r = left('enter');
+      if (r === 'none') return Promise.resolve(shown().state !== 'refused');
+      if (r === 'bad') return Promise.resolve(false);
+      const text = sent.current;
+      return new Promise<boolean>((done) => waiters.current.push({ text, done }));
+    });
+    return () => {
+      el.removeEventListener('focusout', away);
+      typedCommits.delete(el);
+    };
+  }, [left, shown]);
+  // The panel going: what was typed and reads goes to the subject it was typed for.
+  useEffect(
+    () => () => {
+      left('unmount');
+    },
+    [left],
+  );
+  useEffect(
+    () => () => {
+      settle(false);
+    },
+    [],
+  );
+  const shownState: FieldState = state === 'idle' && typed !== null ? 'typing' : state === 'refused' && typed === null ? 'idle' : state;
+  const sayId = useId();
+  const says = shownState === 'typing' ? W.typingNotApplied : shownState === 'waiting' ? W.applying : null;
+  return (
+    <span
+      ref={box}
+      className={styles.typed}
+      data-typed-field
+      data-state={shownState}
+      data-typed={shownState === 'waiting' || undefined}
+      data-typing={typed !== null || undefined}
+      aria-describedby={says ? sayId : undefined}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          left('enter');
+        } else if (e.key === 'Escape' && typed !== null) {
+          // Escape undoes one thing, the innermost first: the typing, and nothing else this press.
+          e.preventDefault();
+          e.stopPropagation();
+          left('escape');
+        }
+      }}
+    >
+      <TextField label={label} showLabel={showLabel} value={typed ?? format(value)} onChange={(t) => { setTyped(t); setSaid(null); if (state === 'refused') setState('idle'); }} decimal={decimal} disabled={disabled} error={said} />
+      {/* What the field holds, seen and heard: typing not applied yet, or its value on its way. */}
+      <span id={sayId} className={cx(text.m, styles.fieldSays)} role="status" data-field-says={shownState}>
+        {says ?? ''}
+      </span>
+    </span>
+  );
+}
+
+/** readName reads a typed name: its words, or null when there are none. */
+const readName = (t: string): string | null => (t.trim() ? t.trim() : null);
+
+/** TimeField: a TypedField of a time, read as the editor's clock (timeline.ts, parseClock). */
+function TimeField({ label, value, disabled, onSet, check }: { label: string; value: number; disabled: string | null; onSet: (t: number) => Promise<Outcome>; check?: (t: number) => string | null }) {
+  return <TypedField label={label} value={value} format={(v) => clockText(v, true)} parse={parseClock} apply={onSet} check={check} disabled={disabled} decimal badWords={W.badTime} />;
 }
 
 function Line({ name, children, id }: { name: string; children: ReactNode; id?: string }) {
@@ -98,15 +245,16 @@ function CueSettings({ draft, cue, site, pattern, reason }: { draft: ShowView; c
   // Its own sender, for the cue of its subject (decision 31): made once, left when it goes.
   const s = useCueSettingsSender(baseOf(draft));
   const [open, setOpen] = useState<{ key: string; band: number | null } | null>(null);
-  const secs = sections(cue.name, pattern.settings ?? [], [], new Set(['brightness']));
+  const secs = sections(cue.name, pattern.settings ?? [], [], CUE_OWN);
   const rows = secs.flatMap((x) => x.rows);
   const schema = pattern.settings ?? [];
   const perMeter = perMeterOf(site, cue.place);
   const values = cue.settings ?? {};
   // A step is drawn by the control and not sent; the end is one change; an abandonment retires what waits.
-  const set = (v: Record<string, unknown>, phase: Phase) => {
+  // A stepped value's adjustment (the column hands it on, decision 36) goes with its command as the group (R2-M4).
+  const set = (v: Record<string, unknown>, phase: Phase, meta?: SendMeta) => {
     if (phase === false) return;
-    s.set(v, phase);
+    s.set(v, phase, meta);
   };
   const reading = (prefix: string): Reading => ({ leavesGaps: prefix === '' ? cueGaps(pattern, values) : null, replaceBelowFull: 'over' });
   const row = open ? rows.find((r) => r.key === open.key) : undefined;
@@ -139,7 +287,8 @@ function CueBrightness({ draft, cue, reason }: { draft: ShowView; cue: ShowViewC
     things: [], // the show's draft is this session's own (decision 32): no other hand writes it (review 2, B1)
     release: true,
     inert: reason !== null,
-    send: (v, phase: Phase) => s.set({ brightness: Math.round(v) / 100 }, phase),
+    // A stepped value carries its adjustment, so a held key's steps are one step of the show's undo (N1).
+    send: (v, phase: Phase, meta) => s.set({ brightness: Math.round(v) / 100 }, phase, meta),
   });
   return (
     <div className={styles.block} data-cue-brightness>
@@ -157,14 +306,32 @@ export interface CuePanelProps {
   act: string | null;
   onOpen: (cue: ShowViewCue) => void;
   onRemoved: () => void;
+  /** Back to the show's own panel (FX4, T24). */
+  onBack: () => void;
+  /** How much of the show this cue places plays, when not all of it (FX4, T17), or null. */
+  plays?: string | null;
 }
 
 /** The chosen cue's settings. */
-export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: CuePanelProps) {
+export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onBack, plays = null }: CuePanelProps) {
   const whereId = useId();
   const seeId = useId();
   const cp = useCuePresses(baseOf(draft));
-  const change = (c: Parameters<typeof cp.change>[0]) => void cp.change(c);
+  const change = (c: Parameters<typeof cp.change>[0]): Promise<Outcome> => cp.change(c);
+  // The start as it will be (review 1, M1): a start applied and still on its way is what an end is checked against and
+  // worked out from, so an end typed meanwhile is never computed from the old start.
+  const startWillBe = useRef<number | null>(null);
+  useEffect(() => {
+    if (startWillBe.current !== null && Math.abs(cue.at - startWillBe.current) < 0.05) startWillBe.current = null;
+  }, [cue.at]);
+  const startNow = () => startWillBe.current ?? cue.at;
+  const setStart = (t: number) => {
+    startWillBe.current = t;
+    return change({ at: t }).then((o) => {
+      if (o.kind !== 'done') startWillBe.current = null;
+      return o;
+    });
+  };
   // The pattern the cue plays (a show inside the show has no settings of its own here: it is opened instead).
   const pattern = cue.is_show ? undefined : site.patterns?.find((p) => p.id === cue.pattern);
   // See-through's reading: the list's rule with the pattern's own gaps and the cue's strength, zero included (review 1, S3).
@@ -177,6 +344,9 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
   return (
     <>
       <div className={styles.head}>
+        <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
+          {W.backToShow}
+        </Button>
         <p className={cx(text.cap, styles.eyebrow)}>{act ? W.cueIn(act) : W.cue}</p>
         <h2 className={cx(text.d2, styles.title)} data-panel-title>
           {cue.name}
@@ -185,7 +355,7 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
       </div>
       <div className={styles.scroll}>
         <Line name={W.where} id={whereId}>
-          <select className={cx(text.m, styles.select)} aria-labelledby={whereId} value={cue.place} disabled={reason !== null} onChange={(e) => change({ place: e.currentTarget.value })}>
+          <select className={cx(text.m, styles.select)} aria-labelledby={whereId} value={cue.place} disabled={reason !== null} onChange={(e) => void change({ place: e.currentTarget.value })}>
             {placeOptions(site).map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -194,10 +364,25 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
           </select>
         </Line>
         <Line name={W.startsAt}>
-          <TimeField label={W.startsAt} value={cue.at} disabled={reason} onSet={(t) => change({ at: t })} />
+          <TimeField label={W.startsAt} value={cue.at} disabled={reason} onSet={setStart} />
         </Line>
         <Line name={W.lasts}>
-          <TimeField label={W.lasts} value={cue.for > 0 ? cue.for : Math.max(cue.end - cue.at, 0)} disabled={reason} onSet={(t) => change({ for: t })} />
+          <TimeField label={W.lasts} value={cue.for > 0 ? cue.for : Math.max(cue.end - cue.at, 0)} disabled={reason} check={(t) => (t > 0 ? null : W.lastsNothing)} onSet={(t) => change({ for: t })} />
+        </Line>
+        {plays && (
+          <p className={cx(text.m, styles.plays)} data-plays>
+            {plays}
+          </p>
+        )}
+        {/* Its end, set directly: changing it changes the length (FX4, T25); one change, one step. */}
+        <Line name={W.endsAt}>
+          <TimeField
+            label={W.endsAt}
+            value={cue.end}
+            disabled={reason}
+            check={(t) => (t > startNow() ? null : W.endBeforeStart(clockText(startNow(), true)))}
+            onSet={(t) => change({ for: Math.round((t - startNow()) * 10) / 10 })}
+          />
         </Line>
         <Line name={W.fades}>
           <span className={styles.pair}>
@@ -214,7 +399,7 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
             data-see-through
             onChange={(e) => {
               const w = choose(row, cue.opacity ?? 1, e.currentTarget.value as Row);
-              change({ blend: w.blend, opacity: w.opacity });
+              void change({ blend: w.blend, opacity: w.opacity });
             }}
           >
             {ROWS.map((r) => (
@@ -250,33 +435,30 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
 }
 
 /** The chosen act's settings: its name, its start and length, and Take the act out. */
-export function ActPanel({ draft, act, reason, onRemoved }: { draft: ShowView; act: ShowViewAct; reason: string | null; onRemoved: () => void }) {
+export function ActPanel({ draft, act, reason, onRemoved, onBack }: { draft: ShowView; act: ShowViewAct; reason: string | null; onRemoved: () => void; onBack: () => void }) {
   const ap = useActPresses(baseOf(draft));
-  const [name, setName] = useState<string | null>(null);
-  useEffect(() => setName(null), [act.name]);
   return (
     <>
       <div className={styles.head}>
+        <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
+          {W.backToShow}
+        </Button>
         <p className={cx(text.cap, styles.eyebrow)}>{W.actTitle}</p>
         <h2 className={cx(text.d2, styles.title)} data-panel-title>
           {act.name}
         </h2>
       </div>
       <div className={styles.scroll}>
-        <form
-          className={styles.block}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (name !== null && name.trim() && name.trim() !== act.name) void ap.change({ name: name.trim() });
-          }}
-        >
-          <TextField label={W.actName} showLabel value={name ?? act.name} onChange={setName} disabled={reason} />
-        </form>
+        <Line name={W.actName}>
+          <span className={styles.nameField}>
+            <TypedField label={W.actName} value={act.name} format={(v) => v} parse={readName} apply={(v) => ap.change({ name: v })} disabled={reason} badWords={W.nameBlank} />
+          </span>
+        </Line>
         <Line name={W.startsAt}>
-          <TimeField label={W.startsAt} value={act.at} disabled={reason} onSet={(t) => void ap.change({ at: t })} />
+          <TimeField label={W.startsAt} value={act.at} disabled={reason} onSet={(t) => ap.change({ at: t })} />
         </Line>
         <Line name={W.lasts}>
-          <TimeField label={W.lasts} value={Math.max(act.end - act.at, 0)} disabled={reason} onSet={(t) => void ap.change({ for: t })} />
+          <TimeField label={W.lasts} value={Math.max(act.end - act.at, 0)} disabled={reason} check={(t) => (t > 0 ? null : W.lastsNothing)} onSet={(t) => ap.change({ for: t })} />
         </Line>
         <div className={styles.actions}>
           <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void ap.remove().then((o) => o.kind === 'done' && onRemoved())}>
@@ -303,33 +485,60 @@ export interface SaveProps {
 }
 
 /** The show's own settings, with nothing chosen: its name, what it does at its end, its speed, Save, and throwing its changes away. */
-export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome> }) {
-  const [name, setName] = useState<string | null>(null);
+export function ShowPanel({ draft, reason, save, discard, savedName = null }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome>; savedName?: string | null }) {
   const [asNew, setAsNew] = useState('');
+  const [asking, setAsking] = useState(false);
   // Save as a new show pressed with no name: said under it, until a name is typed.
   const [nameless, setNameless] = useState(false);
   useEffect(() => {
     if (asNew.trim()) setNameless(false);
   }, [asNew]);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setName(null), [draft.name]);
   const end: End = draft.loop ? 'loop' : draft.hold ? 'hold' : 'stop';
   // A press that found, at its release, an edit still on its way: said under the button pressed, until it settles.
   const [waited, setWaited] = useState<{ on: 'save' | 'new'; text: string } | null>(null);
   useEffect(() => {
     if (!save.held) setWaited(null);
   }, [save.held]);
-  const press = (n?: string) => {
+  // A save as a new show refused for its own reason (a name taken): said at the name, which may be sent again (M1).
+  const [newRefused, setNewRefused] = useState<string | null>(null);
+  const press = (n?: string): Promise<boolean> => {
     setBusy(true);
-    void save.run(n).then((o) => {
+    setNewRefused(null);
+    return save.run(n).then((o) => {
       setBusy(false);
-      if (o.kind === 'done') setAsNew('');
+      if (o.kind === 'done') {
+        setAsNew('');
+        setAsking(false);
+      }
       setWaited(o.kind === 'refused' && o.code === 'wait' ? { on: n ? 'new' : 'save', text: o.text } : null);
+      if (n && o.kind !== 'done' && !(o.kind === 'refused' && o.code === 'wait')) setNewRefused(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
+      return o.kind === 'done';
     });
   };
+  // The save-as name is a typed field like the others (review 1, M1): Ctrl S in it presses Save as a new show with it.
+  const asNewBox = useRef<HTMLSpanElement>(null);
+  const pressNew = useCommitted({ asNew, press, setNameless });
+  useEffect(() => {
+    const el = asNewBox.current;
+    if (!el) return;
+    typedCommits.set(el, () => {
+      const now = pressNew();
+      if (!now.asNew.trim()) {
+        now.setNameless(true);
+        return Promise.resolve(false);
+      }
+      // Pressed here, so Ctrl S saves nothing else after it.
+      return now.press(now.asNew.trim()).then(() => false);
+    });
+    return () => {
+      typedCommits.delete(el);
+    };
+  });
+  const asNewState = busy && asNew.trim() ? 'waiting' : newRefused ? 'refused' : asNew.trim() ? 'typing' : 'idle';
   const saveOff = reason ?? save.held;
   const fresh = draft.source === 'new';
-  const status = fresh && !draft.draft ? W.newShow : draft.gone ? W.gone : draft.moved ? W.changedElsewhere : draft.unsaved ? W.notSaved : W.saved;
+  const status = fresh && !draft.draft ? W.newShow : draft.gone ? W.gone(draft.name) : draft.moved ? W.changedElsewhere : draft.unsaved ? W.notSaved : W.saved;
   const sp = useShowPresses(baseOf(draft));
   return (
     <>
@@ -343,31 +552,37 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
         </p>
       </div>
       <div className={styles.scroll}>
-        <form
-          className={styles.block}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (name !== null && name.trim() && name.trim() !== draft.name) void sp.setShow({ name: name.trim() });
-          }}
-        >
-          <TextField label={W.name} showLabel value={name ?? draft.name} onChange={setName} disabled={reason} />
-        </form>
+        {/* A saved show whose copy here differs from its save (an undo stepped it back, FX4 T2): what it is, and what
+            Throw away returns it to. In the body, so the head stays short and the foot keeps its room (review 1, M4). */}
+        {savedName && draft.draft && draft.unsaved && (
+          <p className={cx(text.m, styles.status, styles.savedAs)} data-saved-as>
+            {W.savedAs(savedName)}
+          </p>
+        )}
+        {/* A line like a cue's: its label left, the field right (FX4, T6, T16). */}
+        <Line name={W.name}>
+          <span className={styles.nameField}>
+            <TypedField label={W.name} value={draft.name} format={(v) => v} parse={readName} apply={(v) => sp.setShow({ name: v })} disabled={reason} badWords={W.nameBlank} />
+          </span>
+        </Line>
         <div className={styles.block}>
           <p className={cx(text.m, styles.blockName)} aria-hidden="true">
             {W.loopsAtEnd}
           </p>
-          <Choice<End>
+          {/* Its three on one line, "Starts again" too (FX4, T40). */}
+          <span className={styles.oneLine}>
+            <Choice<End>
             label={W.loopsAtEnd}
             options={[
               { id: 'loop', label: W.endLoop },
               { id: 'hold', label: W.endHold },
               { id: 'stop', label: W.endStop },
             ]}
-            equal
             value={end}
             disabled={reason}
             onChange={(v) => void sp.setShow({ loop: v === 'loop', hold: v === 'hold' })}
           />
+          </span>
         </div>
         <div className={styles.block}>
           <p className={cx(text.m, styles.blockName)} aria-hidden="true">
@@ -383,27 +598,35 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
           />
         </div>
         <div className={styles.actions}>
-          {/* Save while something of the opened show's closure is changed; else the status says it is saved. */}
-          {!fresh && !draft.gone && save.words && (
-            <Button tone="gray" size="md" icon="save" busy={busy} disabled={saveOff} error={waited?.on === 'save' ? waited.text : null} onPress={() => press()}>
-              {save.words}
+          {/* Save is in the foot, whatever is chosen (FX4, T4). A second name is asked for only to keep a saved show as a
+              new one, when that is chosen (T5); a new show has one name, its own. */}
+          {!fresh && !draft.gone && (asking ? (
+            <form
+              className={styles.saveNew}
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (asNew.trim()) press(asNew.trim());
+              }}
+            >
+              <span ref={asNewBox} className={styles.typed} data-typed-field data-state={asNewState}>
+                <TextField label={W.newName} showLabel value={asNew} onChange={(t) => { setAsNew(t); setNewRefused(null); }} disabled={reason} error={newRefused} />
+                <span className={cx(text.m, styles.fieldSays)} role="status" data-field-says={asNewState}>
+                  {asNewState === 'typing' ? W.newNameNotUsed : asNewState === 'waiting' ? W.applying : ''}
+                </span>
+              </span>
+              <Button tone="gray" size="md" icon="plus" busy={busy} disabled={saveOff} error={nameless ? W.giveName : waited?.on === 'new' ? waited.text : null} onPress={() => (asNew.trim() ? press(asNew.trim()) : setNameless(true))}>
+                {W.saveNew}
+              </Button>
+            </form>
+          ) : (
+            <Button tone="quiet" size="md" icon="plus" disabled={saveOff} reasonElsewhere onPress={() => setAsking(true)}>
+              {W.saveNewAsk}
             </Button>
-          )}
-          <form
-            className={styles.saveNew}
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (asNew.trim()) press(asNew.trim());
-            }}
-          >
-            <TextField label={W.newName} showLabel value={asNew} onChange={setAsNew} disabled={reason} />
-            <Button tone="gray" size="md" icon="plus" busy={busy} disabled={saveOff} reasonElsewhere={!!save.held && (!!save.heldElsewhere || (!fresh && !draft.gone && !!save.words))} error={nameless ? W.giveName : waited?.on === 'new' ? waited.text : null} onPress={() => (asNew.trim() ? press(asNew.trim()) : setNameless(true))}>
-              {W.saveNew}
-            </Button>
-          </form>
-          {draft.draft && (
+          ))}
+          {/* Only when there are changes to throw away (T26). */}
+          {draft.draft && draft.unsaved && (
             <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void discard()}>
-              {W.discard(draft.name)}
+              {W.discard(savedName ?? draft.name)}
             </Button>
           )}
         </div>
@@ -421,35 +644,123 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
  * why: which shows to save first. A refusal that comes anyway (changed,
  * unsaved, not_found) is said under it.
  */
-export function Foot({ gate, rootName, inside, live }: { gate: PutOnGate; rootName: string; inside: boolean; live: string | null }) {
+export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, live, save, fresh, saveRef }: {
+  gate: PutOnGate;
+  rootId: string;
+  rootName: string;
+  saved: string | null;
+  /** The opened show has changes here not saved: what the pictures rehearse (review 1, M3). */
+  unsaved?: boolean;
+  inside: boolean;
+  live: string | null;
+  save: SaveProps;
+  /** The opened show is new: Save keeps it under its one name (T5). */
+  fresh: boolean;
+  /** Ctrl S presses this Save (T21). */
+  saveRef: RefObject<(() => void) | null>;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const why = live ?? (gate.ok ? null : gateWords(gate.why));
+  // A press answered done: said in the status region, with the place the house shows, while it is on.
+  const [put, setPut] = useState(false);
+  const house = useTopic('house');
+  const words = footWords({ show: rootId, name: rootName, saved, unsaved, gate: live ?? (gate.ok ? null : gateWords(gate.why)), looks: house?.looks ?? [], pending: busy });
+  const onPlace = (house?.looks ?? []).find((l) => l.id === words.takeOff)?.place.name ?? null;
+  useEffect(() => {
+    if (!words.takeOff) setPut(false);
+  }, [words.takeOff]);
   // The show the editor was opened for (its subject, `root`): what Put on puts on, at the saved version the gate gives.
   const root = useRootPresses();
+  const [taking, setTaking] = useState(false);
+  // Save, in the fixed foot above Put on whatever is chosen (FX4, T4): the most prominent control while there is
+  // something to keep, never in the warm tone of what reaches the house.
+  const [saving, setSaving] = useState(false);
+  const [saveSaid, setSaveSaid] = useState<string | null>(null);
+  useEffect(() => {
+    if (!save.held) setSaveSaid((w) => (w === W.waitToSave ? null : w));
+  }, [save.held]);
+  const pressSave = () => {
+    if (saving || !save.words) return;
+    setSaving(true);
+    setSaveSaid(null);
+    void save.run(fresh ? rootName : undefined).then((o) => {
+      setSaving(false);
+      if (o.kind === 'done') return;
+      // A press that must still wait says why; a save that did not go through says the changes are still here (T36).
+      setSaveSaid(o.kind === 'refused' && o.code === 'wait' ? o.text : o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.saveFailed);
+    });
+  };
+  useLayoutEffect(() => {
+    saveRef.current = pressSave;
+  });
+  const failed = saveSaid !== null && saveSaid !== W.waitToSave && saveSaid !== save.held;
   return (
     <div className={styles.foot} data-put-show>
+      {save.words && (
+        <div className={styles.saveRow} data-save data-waited={(saveSaid !== null && saveSaid === save.held) || undefined}>
+          <Button tone="gray" size="md" icon="check" block busy={saving} disabled={live ?? save.held} error={saveSaid} onPress={pressSave}>
+            {fresh ? W.saves(rootName) : save.words}
+          </Button>
+          {failed && (
+            <Button tone="quiet" size="sm" onPress={pressSave}>
+              {W.tryAgain}
+            </Button>
+          )}
+        </div>
+      )}
       {inside && <p className={cx(text.m, styles.putsOn)}>{W.putsOn(rootName)}</p>}
+      {words.line && (
+        <div className={styles.onHouse} data-on-house>
+          {/* Take it off at the line's end, its words flowing around it: no row of its own (review 1, M4). */}
+          <span className={styles.takeOff}>
+          <Button
+            tone="gray"
+            size="sm"
+            busy={taking}
+            changesLights
+            disabled={live}
+            onPress={() => {
+              if (!words.takeOff) return;
+              setTaking(true);
+              void root.takeOff(words.takeOff).then((o) => {
+                setTaking(false);
+                if (o.kind !== 'done') setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
+              });
+            }}
+          >
+            {W.takeItOff}
+          </Button>
+          </span>
+          <p className={cx(text.m, styles.onHouseLine)}>{words.line}</p>
+        </div>
+      )}
       <Button
         tone="primary"
         icon="arrowup"
         block
-        busy={busy}
+        busy={words.busy}
         changesLights
-        disabled={why}
+        disabled={words.why}
         error={error}
         onPress={() => {
           if (!gate.ok) return;
           setBusy(true);
           setError(null);
+          setPut(false);
           void root.putOn(gate.expect).then((o) => {
             setBusy(false);
-            if (o.kind !== 'done') setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
+            if (o.kind === 'done') setPut(true);
+            else setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
           });
         }}
       >
         {W.putOn}
       </Button>
+      {/* The editor's status region for what reaches the house: the press answered, announced (T1). */}
+      {/* Announced always; drawn only while the line from the house is not there to say it (review 1, M4). */}
+      <p className={cx(text.m, styles.putSaid, words.line && styles.said)} role="status" data-put-said>
+        {put && onPlace ? ON_HOUSE_WORDS.put(rootName, onPlace) : busy ? ON_HOUSE_WORDS.putting : ''}
+      </p>
     </div>
   );
 }

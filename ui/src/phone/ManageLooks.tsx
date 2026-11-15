@@ -26,6 +26,7 @@ import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { act } from '../api/client.ts';
 import { useUndoRow } from '../app/undoRow.ts';
+import { lookRef } from '../app/lookRef.ts';
 import type { Outcome } from '../api/commands.ts';
 import { useMine } from '../api/mine.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
@@ -196,7 +197,7 @@ export function ManageLooks() {
                 scrollTo.current = copy;
                 setOpen(copy);
               }}
-              onEdit={() => navigate(pathTo('try', {}, { look: l.id, ...(tryingOn ? { swap: '1' } : {}) }))}
+              onEdit={() => navigate(pathTo('try', {}, { ...lookRef(l), ...(tryingOn ? { swap: '1' } : {}) }))}
               onDialog={(kind) => setDialog({ kind, look: l })}
             />
             </Subject>

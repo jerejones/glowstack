@@ -59,11 +59,25 @@ export function fromKey(key: string): { gen: number; boot: string | undefined } 
   return { gen, boot: boot ?? undefined };
 }
 
-/** Why the list of places stands in for the picture. */
-export type Why = 'webgl' | 'positions' | 'failed';
+/**
+ * Why the list of places stands in for the picture. slow: the load was not answered within LOAD_MS (HS): it stands in
+ * until that load's answer comes (it is then drawn) or a newer load, asked again, replaces it.
+ */
+export type Why = 'webgl' | 'positions' | 'failed' | 'slow';
 
 /** The line above the list of places, for each reason it stands in for the picture. */
-export const WHY_WORDS: Record<Why, string> = { webgl: WORDS.needsWebGL, positions: WORDS.noPositions, failed: WORDS.houseFailed };
+export const WHY_WORDS: Record<Why, string> = { webgl: WORDS.needsWebGL, positions: WORDS.noPositions, failed: WORDS.houseFailed, slow: WORDS.houseSlow };
+
+/** The same line when no place is known to list (the site document itself not come). */
+export const WHY_BARE: Record<Why, string> = { webgl: WORDS.needsWebGL, positions: WORDS.noPositions, failed: WORDS.houseFailedBare, slow: WORDS.houseSlowBare };
+
+/** Whether asking again may mend it: a load that failed or was not answered in time; never the browser or the site. */
+export function retryable(why: Why): boolean {
+  return why === 'failed' || why === 'slow';
+}
+
+/** How long a load of the house may take before the picture says so and offers to ask again (HS). */
+export const LOAD_MS = 20_000;
 
 /** What a load can come to. S is the site document, P a site prepared off screen. */
 export type Outcome<S, P> =

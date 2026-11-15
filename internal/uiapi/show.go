@@ -143,7 +143,11 @@ func draftVersion(st *draftState) string { return "s" + strconv.FormatUint(st.ve
 // with is ed with key's draft st (nil: none) and step on its undo list
 // (when given), with a new id, the oldest of its show's forgotten past
 // maxEditUndo. A step is a change that is not an undo or a redo, so it
-// clears the redo list (decision 35, item 8).
+// clears the redo list (decision 35, item 8). A step with a group joins
+// the newest step when that is of the same group, show, kind and part and
+// not marked saved: one adjustment, one step (decision 36, joined by group
+// only, as the house's addStep does), its before the earliest, its fields
+// both's (FX4 review 1, N1).
 func (ed *editing) with(key string, st *draftState, step *editStep) *editing {
 	next := &editing{serial: editSerials.Add(1), drafts: maps.Clone(ed.drafts), steps: ed.steps, redos: ed.redos}
 	if next.drafts == nil {
@@ -156,10 +160,30 @@ func (ed *editing) with(key string, st *draftState, step *editStep) *editing {
 	}
 	if step != nil {
 		s := *step
+		if n := len(ed.steps); s.group != "" && n > 0 {
+			last := ed.steps[n-1]
+			if last.group == s.group && last.show == s.show && !last.saved && last.op.kind == s.op.kind && last.op.part == s.op.part {
+				joined := slices.Clone(ed.steps)
+				joined[n-1].op.fields = unionFields(last.op.fields, s.op.fields)
+				next.steps, next.redos = joined, nil
+				return next
+			}
+		}
 		s.id = stepIDs.Add(1)
 		next.steps, next.redos = withStep(ed.steps, s), nil
 	}
 	return next
+}
+
+// unionFields is a's fields and then b's not in a, in that order.
+func unionFields(a, b []string) []string {
+	out := slices.Clone(a)
+	for _, f := range b {
+		if !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // overlay is every show in effect as ed has them: the library's, each
@@ -308,7 +332,7 @@ var errDraftChanged = ErrorDetail{Code: "changed", Text: "The show changed since
 func (x *run) changeDraft(d *drafting, spec config.Show, cues, acts []string, did editOp) *ErrorDetail {
 	was := d.st
 	next := &draftState{key: was.key, version: draftSerials.Add(1), base: was.base, source: was.source, spec: spec, cues: cues, acts: acts}
-	ed := d.ed.with(was.key, next, &editStep{show: was.key, before: was, made: d.made, op: did})
+	ed := d.ed.with(was.key, next, &editStep{show: was.key, before: was, made: d.made, op: did, group: x.group})
 	if hook := x.u.hooks.privateBuilding.Load(); x.priv && hook != nil {
 		(*hook)()
 	}

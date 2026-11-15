@@ -21,6 +21,7 @@
 import type { UndoButtonProps } from '../app/UndoButton.tsx';
 import { createContext, Suspense, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode, useLayoutEffect } from 'react';
 import { later } from '../app/later.ts';
+import { lookRef } from '../app/lookRef.ts';
 import { useLink } from '../api/connection.ts';
 import { pressAct } from '../api/client.ts';
 import { useUndoRow } from '../app/undoRow.ts';
@@ -350,7 +351,7 @@ function DimmersButton() {
 
 function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | undefined; onHouse: boolean }) {
   const row = favoritesRow(looks);
-  const tryOn = (l: LibraryLook) => pathTo('try', {}, { look: l.id });
+  const tryOn = (l: LibraryLook) => pathTo('try', {}, lookRef(l));
   if (!onHouse) {
     // Nothing on: the favorites large, then every look.
     return (
@@ -652,6 +653,8 @@ export function Tonight() {
           const t = tapped(site.strips ?? [], e.strip, { strip: null, place: null });
           if (t) navigate(pathTo('place', { place: t.place }, { strip: t.strip }));
         }}
+        // With no picture, a row of the places listed in its stead opens that place, as a tap on it would (HS review 1, S1).
+        place={{ to: (id) => pathTo('place', { place: id }) }}
         end={
           <Button tone="quiet" size="sm" icon="places" onPress={() => navigate(pathTo('house-places'))}>
             {WORDS.places}

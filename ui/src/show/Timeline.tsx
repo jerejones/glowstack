@@ -71,14 +71,21 @@ export interface TimelineKeys {
   seek(dt: number): void;
 }
 
-/** plateWords is what a cue's plate says, whole: its name, and "a show" after a show's (measured and drawn the same). */
-const plateWords = (c: Pick<ShowViewCue, 'name' | 'is_show'>) => (c.is_show ? `${c.name} ${W.aShow}` : c.name);
+/**
+ * plateWords is what a cue's plate says, whole: its name, and "a show" after a show's, with how much of it plays when
+ * the cue is shorter than the show (FX4, T17); measured and drawn the same.
+ */
+const plateWords = (c: Pick<ShowViewCue, 'name' | 'is_show'>, plays: string | null) => (c.is_show ? `${c.name} ${W.aShow}${plays ? ` · ${plays}` : ''}` : c.name);
 
 /** A cue's times as its drags and keys hold them. */
 const timesOf = (c: ShowViewCue): CueDragValue => ({ at: c.at, for: c.for, fade_in: c.fade_in, fade_out: c.fade_out, place: c.place });
 const endOf = (t: CueTimes, end: number) => (t.for > 0 ? t.at + t.for : end);
 
 interface CueProps {
+  /** How much of the cue, from its start, is scrolled under the row names (FX4, T44): its name is fitted to the rest. */
+  clip?: number;
+  /** How much of a show placed here plays, when not all of it (FX4, T17; show/cue.ts), or null. */
+  plays: string | null;
   /** After the moment the show around moves on (review 2, S5): its light drawn quiet. */
   quiet?: boolean;
   cue: ShowViewCue;
@@ -112,7 +119,7 @@ interface CueProps {
 }
 
 /** A cue: its block in its own light, its plate, and, chosen, its four handles. */
-function CueBlock({ cue, box, quiet = false, base, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer, nameTip, tipId }: CueProps) {
+function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer, nameTip, tipId }: CueProps) {
   const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
   const server = useMemo(() => timesOf(cue), [cue.at, cue.for, cue.fade_in, cue.fade_out, cue.place]);
   // One subject for this instance's life (decision 31): this cue of this show, keyed by both. Its own sender, made once and left when
@@ -158,10 +165,13 @@ function CueBlock({ cue, box, quiet = false, base, pps, span, chosen, reason, re
     });
     return () => register(cue.key, null);
   }, [cue, span, register, setting, rows, row, layer, presses]);
-  const name = cue.is_show ? `${cue.name}, ${W.aShow}` : cue.name;
+  // Its spoken name says its row too (FX4, T18), so a cue reached by Tab says where on the house it plays.
+  const rowName = rows.find((r) => r.id === row)?.name ?? '';
+  const name = `${cue.is_show ? `${cue.name}, ${W.aShow}${plays ? `, ${plays}` : ''}` : cue.name}${rowName ? `, ${W.onRow(rowName)}` : ''}`;
   // What is drawn is what was measured (review 1, M5): the plate's words, "a show" included, fitted to the cue as
   // drawn now, its width while a drag holds it too.
-  const label = setting.active ? fit(plateWords(cue), w - 2 * PLATE_PAD, measure) : box.label;
+  // Scrolled partly under the row names, the name is fitted to the part in view and drawn from the names' edge (T44).
+  const label = setting.active ? fit(plateWords(cue, plays), w - 2 * PLATE_PAD, measure) : clip > 0 ? fit(plateWords(cue, plays), w - clip - 2 * PLATE_PAD, measure) : box.label;
   const tip = label.cut ? name : undefined;
   const showTip = (e: { currentTarget: Element }) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -175,6 +185,7 @@ function CueBlock({ cue, box, quiet = false, base, pps, span, chosen, reason, re
         className={cx(styles.cue, chosen && styles.chosen, setting.active && styles.moving)}
         style={vars({ '--x': `${x}px`, '--w': `${w}px`, '--y': `${y}px`, '--h': `${box.h}px`, '--fi': `${fi}px`, '--fo': `${fo}px`, '--light': cueLight(cue.light ?? []), '--bx': `${reach.hitX - x}px`, '--bw': `${reach.hitW}px` })}
         data-cue-box={cue.key}
+        data-at-start={x < 6 || undefined}
         data-moving={setting.active || undefined}
         data-quiet={quiet || undefined}
       >
@@ -200,10 +211,11 @@ function CueBlock({ cue, box, quiet = false, base, pps, span, chosen, reason, re
           onDoubleClick={report('open', (c: typeof cue) => c.is_show && onOpen(c), cue)}
         >
           {label.text !== null && (
-            <span className={cx(text.m, styles.plate)} data-plate>
+            <span className={cx(text.m, styles.plate)} style={vars({ '--clip': `${clip > 0 && !setting.active ? clip : 0}px` })} data-plate>
               {cue.is_show && !label.cut ? (
                 <>
                   {cue.name} <span className={styles.aShow}>{W.aShow}</span>
+                  {plays && <span className={styles.aShow} data-plays>{` · ${plays}`}</span>}
                 </>
               ) : (
                 label.text
@@ -333,8 +345,13 @@ export interface TimelineProps {
   draft: View;
   site: SitePart;
   rows: readonly RowDef[];
-  /** The zoom factor over fitting the whole show (view state, timeline.ts's zooms). */
+  /** The zoom factor over fitting `scale` (view state, timeline.ts's zooms). */
   zoom: number;
+  /**
+   * The span, in seconds, the zoom is relative to (FX4, T22): the show's span as it was when the editor opened or was
+   * last fitted, so a cue added past the end makes the timeline longer, never denser.
+   */
+  scale: number;
   /** Told the room the timeline has, for the zoom's steps. */
   onRoom: (px: number) => void;
   chosen: Chosen;
@@ -356,14 +373,17 @@ export interface TimelineProps {
   empty?: ReactNode;
   /** Where the show around moves on, inside a show shorter there than this one (review 2, S5): a line, the cues after it quiet. */
   movesOn?: number | null;
+  /** How much of a show placed as a cue plays, when not all of it (FX4, T17), or null. */
+  playsOf?: (cue: ShowViewCue) => string | null;
 }
 
-export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, row, onRow, reason, timeNow, playing, addDropped, onOpen, keysRef, empty, movesOn = null }: TimelineProps) {
+export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onChoose, row, onRow, reason, timeNow, playing, addDropped, onOpen, keysRef, empty, movesOn = null, playsOf = () => null }: TimelineProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const lanes = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLDivElement>(null);
+  const after = useRef<HTMLSpanElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const measure = useMeasure(probe);
   const tipId = useId();
@@ -381,28 +401,30 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
     return () => ro.disconnect();
   }, [onRoom]);
 
-  const span = useMemo(() => {
-    const length = draft.length;
-    if (length > 0) return length;
-    let last = 0;
-    for (const c of draft.cues) last = Math.max(last, c.at, c.end);
-    for (const a of draft.acts) last = Math.max(last, a.at, a.end);
-    return last + 30;
-  }, [draft]);
-  const pps = (Math.max(room, 1) / Math.max(span, 1)) * zoom;
+  // The scale changes only by Zoom, a fit, or the room the window gives (FX4, T22), never by what the show holds.
+  const pps = (Math.max(room, 1) / Math.max(scale, 1)) * zoom;
+  // Where each cue was as last drawn, so adding or taking out one moves no other (T23): kept from the commit.
+  const lanesRef = useRef<ReadonlyMap<string, { row: string; lane: number }> | undefined>(undefined);
   const lay = useMemo(
     () =>
       layout({
+        prev: lanesRef.current,
+        minSpan: scale,
         rows,
         site,
         length: draft.length,
         pps,
         measure,
-        cues: draft.cues.map((c) => ({ key: c.key, name: plateWords(c), at: c.at, end: c.end, fadeIn: c.fade_in, fadeOut: c.fade_out, place: c.place })),
+        cues: draft.cues.map((c) => ({ key: c.key, name: plateWords(c, playsOf(c)), at: c.at, end: c.end, fadeIn: c.fade_in, fadeOut: c.fade_out, place: c.place })),
         acts: draft.acts.map((a) => ({ key: a.key, name: a.name, at: a.at, end: a.end })),
       }),
-    [rows, site, draft, pps, measure],
+    [rows, site, draft, pps, measure, playsOf, scale],
   );
+  useLayoutEffect(() => {
+    lanesRef.current = new Map(lay.cues.map((c) => [c.key, { row: c.row, lane: c.lane }]));
+  }, [lay]);
+  // The show's span as drawn: its length, or past its last moment for a show that never ends.
+  const span = lay.span;
 
   const base = baseOf(draft);
   // The editor is keyed by its show (ShowEditor's Editing): this is that show's rehearsal for its whole life.
@@ -475,15 +497,99 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
     return () => cancelAnimationFrame(raf);
   }, [pps, timeNow, playing, scrubbing, held]);
 
+  // Zooming keeps the chosen cue, else the playhead, where it was on the screen (FX4, T33): the moment under it is
+  // kept at the same distance from the timeline's left edge as the scale changes.
+  const zoomRef = useRef({ pps, at: 0 });
+  const chosenAt = chosen?.kind === 'cue' ? (lay.cues.find((c) => c.key === chosen.key)?.x ?? null) : null;
+  useLayoutEffect(() => {
+    const sc = scroller.current;
+    const was = zoomRef.current;
+    if (sc && was.pps !== pps && was.pps > 0) {
+      const t = chosenAt !== null ? chosenAt / pps : timeNow();
+      const onScreen = t * was.pps - was.at;
+      sc.scrollLeft = Math.max(0, t * pps - onScreen);
+    }
+    zoomRef.current = { pps, at: sc?.scrollLeft ?? 0 };
+  }, [pps, chosenAt, timeNow]);
+  useEffect(() => {
+    const sc = scroller.current;
+    if (!sc) return;
+    const keep = () => {
+      zoomRef.current = { ...zoomRef.current, at: sc.scrollLeft };
+    };
+    sc.addEventListener('scroll', keep, { passive: true });
+    return () => sc.removeEventListener('scroll', keep);
+  }, []);
+  // A cue just added or moved (the chosen one, where it now is) is brought into view, clear of the ruler at the top and
+  // the row names at the left, which stay over the rows (T33). Nothing moves when it is in view already.
+  const chosenBox = chosen?.kind === 'cue' ? (lay.cues.find((c) => c.key === chosen.key) ?? null) : null;
+  const boxKey = chosenBox ? `${chosenBox.key}:${chosenBox.x}:${chosenBox.y}:${chosenBox.w}` : '';
+  useLayoutEffect(() => {
+    const sc = scroller.current;
+    if (!sc || !chosenBox) return;
+    const headH = head.current?.offsetHeight ?? 0;
+    const left = sc.scrollLeft;
+    const top = sc.scrollTop;
+    const x0 = chosenBox.x;
+    const x1 = chosenBox.x + Math.min(chosenBox.w, sc.clientWidth - NAMES_W - 32);
+    if (x0 < left + 16) sc.scrollLeft = Math.max(0, x0 - 16);
+    else if (NAMES_W + x1 > left + sc.clientWidth - 16) sc.scrollLeft = NAMES_W + x1 - sc.clientWidth + 16;
+    const y0 = headH + chosenBox.y;
+    const y1 = y0 + chosenBox.h;
+    if (y0 < top + headH + 8) sc.scrollTop = Math.max(0, y0 - headH - 8);
+    else if (y1 > top + sc.clientHeight - 8) sc.scrollTop = y1 - sc.clientHeight + 8;
+    // Only when the chosen cue or where it is drawn changes, never as the person scrolls.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boxKey]);
+
+  // How far the rows are scrolled sideways, once a frame at most: a cue crossing the names' edge fits its name to what
+  // is in view (T44). Only those cues draw again.
+  const [scrolled, setScrolled] = useState(0);
+  useEffect(() => {
+    const sc = scroller.current;
+    if (!sc) return;
+    let raf = 0;
+    const read = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => setScrolled(sc.scrollLeft));
+    };
+    sc.addEventListener('scroll', read, { passive: true });
+    return () => {
+      sc.removeEventListener('scroll', read);
+      cancelAnimationFrame(raf);
+    };
+  }, []);
+
+  // A press on the ruler or the line puts the keyboard on the playhead without moving the view (FX4, T7).
+  const focusPlayhead = useCallback(() => line.current?.focus({ preventScroll: true }), []);
+
   // A look dragged from Looks onto a row: a new cue at the moment it is dropped.
+  // While a look is dragged over a row, that row is marked and the moment it would start at is shown; on leaving, both
+  // go (FX4, T15). The drag stays the browser's own (decision 29's addendum): this is only what it is over.
+  const [over, setOver] = useState<{ row: string; at: number } | null>(null);
+  useEffect(() => {
+    const gone = () => setOver(null);
+    window.addEventListener('dragend', gone);
+    window.addEventListener('drop', gone);
+    return () => {
+      window.removeEventListener('dragend', gone);
+      window.removeEventListener('drop', gone);
+    };
+  }, []);
   const dropOn = (r: RowDef) => ({
     onDragOver: (e: DragEvent) => {
       if (reason === null && e.dataTransfer.types.includes(LOOK_DRAG)) {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'copy';
+        const at = Math.round(momentAt(e.clientX, { origin, pps, span }) * 10) / 10;
+        setOver((o) => (o && o.row === r.id && o.at === at ? o : { row: r.id, at }));
       }
     },
+    onDragLeave: (e: DragEvent) => {
+      if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setOver((o) => (o?.row === r.id ? null : o));
+    },
     onDrop: (e: DragEvent) => {
+      setOver(null);
       const id = e.dataTransfer.getData(LOOK_DRAG);
       if (!id || reason !== null) return;
       e.preventDefault();
@@ -504,6 +610,18 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
       <span ref={probe} className={cx(text.m, styles.plate, styles.probe)} aria-hidden="true">
         x
       </span>
+      {/* Each cue is a Tab stop; this goes past them all (FX4, T18). */}
+      <a
+        href="#after-timeline"
+        className={cx(text.m, styles.skip)}
+        data-skip-timeline
+        onClick={(e) => {
+          e.preventDefault();
+          after.current?.focus();
+        }}
+      >
+        {W.skipTimeline}
+      </a>
       <div ref={scroller} className={styles.scroller} tabIndex={0} data-show-part="timeline" aria-label={W.timelineName} data-scroller>
         <div ref={gridRef} className={styles.grid} style={vars({ '--content': `${contentW}px`, '--names': `${NAMES_W}px`, '--rows': `${lay.height}px` })}>
           <div ref={head} className={styles.head}>
@@ -520,7 +638,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
                   ) : null;
                 })}
               </div>
-              <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={() => line.current?.focus()} />
+              <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={focusPlayhead} knobRef={line} span={lay.span} width={lay.width} />
             </div>
           </div>
           <div className={styles.body}>
@@ -533,14 +651,19 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
             </div>
             <div ref={lanes} className={styles.lanes} onClick={unchoose}>
               {lay.rows.map((r) => (
-                <div key={r.id} className={styles.row} style={vars({ '--y': `${r.y}px`, '--h': `${r.height}px` })} data-row={r.id} onClick={unchoose} {...dropOn(r)} />
+                <div key={r.id} className={cx(styles.row, over?.row === r.id && styles.rowOver)} style={vars({ '--y': `${r.y}px`, '--h': `${r.height}px` })} data-row={r.id} data-drop-over={over?.row === r.id || undefined} onClick={unchoose} {...dropOn(r)} />
               ))}
+              {over && lay.rows.find((r) => r.id === over.row) && (
+                <div className={styles.dropAt} style={vars({ '--x': `${Math.round(over.at * pps)}px`, '--y': `${lay.rows.find((r) => r.id === over.row)!.y}px`, '--h': `${lay.rows.find((r) => r.id === over.row)!.height}px` })} data-drop-at={over.at} aria-hidden="true">
+                  <span className={cx(text.m, styles.dropTime)}>{clockText(over.at, true)}</span>
+                </div>
+              )}
               {lay.cues.map((b) => {
                 const c = cueOf.get(b.key);
                 return c ? (
                   // One instance per cue (decision 31): its own subject, sender, setting and handles.
                   <Subject key={b.key} kind="cue" id={b.key}>
-                    <Cue cue={c} box={b} quiet={movesOn !== null && c.at >= movesOn - 1e-9} base={base} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} nameTip={setTip} tipId={tipId} />
+                    <Cue cue={c} plays={playsOf(c)} clip={scrolled > b.x && scrolled < b.x + b.w ? Math.round(scrolled - b.x) : 0} box={b} quiet={movesOn !== null && c.at >= movesOn - 1e-9} base={base} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} nameTip={setTip} tipId={tipId} />
                   </Subject>
                 ) : null;
               })}
@@ -548,9 +671,12 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
               {movesOn !== null && <div className={styles.movesOn} style={vars({ '--x': `${Math.round(movesOn * pps)}px` })} role="img" aria-label={W.movesOnLine} data-moves-on={movesOn} />}
             </div>
           </div>
-          <Playhead lineRef={line} span={lay.span} reason={reason} setting={scrubSetting} ctx={scrubCtx} />
+          <Playhead reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={focusPlayhead} />
         </div>
       </div>
+      <span ref={after} id="after-timeline" tabIndex={-1} className={styles.probe} data-after-timeline>
+        {W.afterTimeline}
+      </span>
       {tip && (
         <div role="tooltip" id={tipId} className={cx(text.m, styles.cueTip)} style={vars({ '--tx': `${tip.x}px`, '--ty': `${tip.y}px` })} data-cue-tip>
           {tip.name}
@@ -611,8 +737,8 @@ function Handle({ part, edge, label, value, span, className, reason, onDown, ctx
 }
 
 /** The ruler: its marks, and a press on it scrubs the playhead (the one press, scrubAdapter). */
-function Ruler({ ticks, reason, setting, ctx, focus }: { ticks: Layout['ticks']; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void }) {
-  const { claim, guard } = useGated({ disabled: reason });
+function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span, width }: { ticks: Layout['ticks']; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void; knobRef: RefObject<HTMLDivElement | null>; span: number; width: number }) {
+  const { claim, guard, isDisabled } = useGated({ disabled: reason });
   return (
     <Guarded guard={guard}>
       <div
@@ -622,9 +748,26 @@ function Ruler({ ticks, reason, setting, ctx, focus }: { ticks: Layout['ticks'];
           claim(e, { adapter: scrubAdapter, ctx, settings: [setting], focus });
         }}
       >
-        <span className={styles.knob} aria-hidden="true" />
-        {ticks.map((t) => (
-          <span key={t.x} className={cx(text.m, styles.tick)} style={vars({ '--x': `${t.x}px` })}>
+        {/* The playhead for the keyboard: a slider in the ruler, which stays at the top while the rows scroll, so focus on
+            it never scrolls the rows (FX4, T7); its arrows seek. */}
+        {/* Its own layer in the ruler: the playhead runs behind every label by design (the labels are drawn over it). */}
+        <span className={styles.knobLayer}>
+        <div
+          ref={knobRef}
+          className={styles.knob}
+          role="slider"
+          tabIndex={0}
+          data-show-part="playhead"
+          data-playhead
+          aria-label={W.playhead}
+          aria-valuemin={0}
+          aria-valuemax={span}
+          aria-disabled={isDisabled || undefined}
+        />
+        </span>
+        {ticks.map((t, i) => (
+          // The last label, at the timeline's end, is drawn to the left of its mark, whole (FX4, T39).
+          <span key={t.x} className={cx(text.m, styles.tick, i === ticks.length - 1 && t.x > width - 56 && styles.tickEnd)} style={vars({ '--x': `${t.x}px` })} data-tick-end={(i === ticks.length - 1 && t.x > width - 56) || undefined}>
             {t.text}
           </span>
         ))}
@@ -633,24 +776,16 @@ function Ruler({ ticks, reason, setting, ctx, focus }: { ticks: Layout['ticks'];
   );
 }
 
-/** The playhead's line, from the ruler down through every row: a slider for the keyboard (its arrows seek), and a press on it scrubs. */
-function Playhead({ lineRef, span, reason, setting, ctx }: { lineRef: RefObject<HTMLDivElement | null>; span: number; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx }) {
-  const { claim, guard, isDisabled } = useGated({ disabled: reason });
+/** The playhead's line, from the ruler down through every row: a press on it scrubs (the keyboard's is the ruler's knob). */
+function Playhead({ reason, setting, ctx, focus }: { reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void }) {
+  const { claim, guard } = useGated({ disabled: reason });
   return (
     <Guarded guard={guard}>
       <div
-        ref={lineRef}
         className={styles.playhead}
-        role="slider"
-        tabIndex={0}
-        data-show-part="playhead"
-        data-playhead
-        aria-label={W.playhead}
-        aria-valuemin={0}
-        aria-valuemax={span}
-        aria-disabled={isDisabled || undefined}
+        aria-hidden="true"
         onPointerDown={(e) => {
-          claim(e, { adapter: scrubAdapter, ctx, settings: [setting], focus: () => lineRef.current?.focus() });
+          claim(e, { adapter: scrubAdapter, ctx, settings: [setting], focus });
         }}
       />
     </Guarded>

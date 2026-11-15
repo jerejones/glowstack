@@ -1654,6 +1654,35 @@ Numbered by slice, so slices built side by side never collide.
   could not be loaded. The canvas is a named image (`role="img"`) whose
   name says how to move it and, while the link is lost, when the picture
   is from.
+- **F4b.8a. A load that never comes, and asking again** (HS and its
+  review 1). The site document is one shared request (`api/site.ts`),
+  and its fate is every screen's of the page: on its way, slow once it is not
+  answered within 20 s (`SITE_BOUND_MS`), failed, or answered
+  (`siteStatus`, `useSiteStatus`). A screen that waits for it (its gray
+  shape, `<Shape site>`) says when it is slow or failed, with Try again
+  (`retrySite`), which asks again for every screen of the page at once.
+  Another browser tab has its own request and its own Try again; nothing
+  is told between tabs. A 409 (the server reloaded past what was asked
+  for) is no failure, and the bound runs on through it: if the newer
+  generation comes late or never, the screen is slow at the bound, with
+  Try again. A body that is not a site document is a failure. When a
+  later load fails after a picture was drawn, the picture gives way to
+  the list. The picture's
+  own load (`HouseStage`) has the same bound (`LOAD_MS`) and its own Try
+  again, which asks afresh for the site, the light table and the scene.
+  Either Try again is busy while its request is on its way, and asks
+  nothing more until that is answered or reaches the bound. A request
+  that a newer one replaced is not cancelled. The browser lets it finish,
+  and its answer is never taken: the shared request takes only the
+  newest one's, and the picture only its newest load's (`loads.ts`). A
+  slow request that is still the newest is taken when it comes. The list
+  of places that stands in for the picture is drawn in the picture's own
+  room and scrolls there; a room under 180 px (the show editor's
+  pictures at 1024 by 768) has no list, only why and Try again, and its
+  words do not say the places are listed. Where the screen's job is to
+  choose a place
+  (Tonight, a place, the studio), a row does what a tap on that place
+  would. Each state is said politely, without moving focus.
 - **F4b.11. One place decides what the picture shows** (reviews 1 to 4).
   Loading the picture waits on the site document, the light table, the
   scene and its drawing, and the model parsed from it, and a reload or a
@@ -3344,7 +3373,8 @@ Numbered by slice, so slices built side by side never collide.
 - **WP20.6. The editor's keys** (`studio/keys.ts`, `SHOW_TABLE`, one
   dispatcher `show/useShowKeys.ts`): Space plays and pauses from the
   timeline, the playhead, a handle, the house or nothing; Ctrl Z is the
-  editor's undo (`show.undo`), never the house's; Delete takes out a cue
+  editor's undo and Ctrl Shift Z or Ctrl Y its redo (`show.undo`,
+  `show.redo`, FX4), never the house's; Delete takes out a cue
   only from that cue; the arrows move the cue, handle, act or playhead
   the keyboard is on (Shift ten seconds, Alt a tenth); Escape lets go,
   then backs out of a show inside a show; Enter opens a chosen show
@@ -3375,6 +3405,36 @@ Numbered by slice, so slices built side by side never collide.
   reaching out evenly around a cue drawn narrower, and a row's lanes are
   laid out by those reaches (S2). The trail is measured again on the
   window's resize and a change of the text's size (S1).
+- **FX4. The house says which saved version of a show it plays**
+  (`uiapi.HouseLook.ShowVersion`, `show_version` on the house topic's
+  looks): the pinned copy's version (`l.Show.Version`), not the
+  library's, so a save or an undone save never relabels a show already
+  on. The editor's foot reads it (`show/onhouse.ts`, `footWords`): the
+  same version as saved now, or "a different saved version", since two
+  versions' ids say they differ, never which is older (review 1, M3).
+- **FX4. The editor's Undo and Redo are decision 35's**
+  (`show/undo.ts`, `ShowEditor.tsx`'s `EditorUndo`): they read
+  `mine.editing.offers[root]` for the show the editor was opened for and
+  send `show.undo` / `show.redo {within: root, step}`; the keys (Ctrl Z;
+  Ctrl Shift Z, Ctrl Y: the table's `Redo`, `SHOW_TABLE`) press the same
+  buttons, so their line said, refusal and Open it are one path, and a
+  text field keeps both keys (review 1, M2).
+- **FX4. The panel's foot** (`show/Panels.tsx`, `Foot`) is fixed below
+  what scrolls, under the settings and under Looks: Save, the line from
+  the house with Take it off (`look.take_off`), Put on and its reason,
+  and the status region of the press. The body keeps at least 100 px
+  (`contain: size`, so its content never sizes the panel) and the
+  pictures' row grows to the panel's need, taking the room from the
+  timeline (review 1, M4).
+- **FX4. What the layout promises, and what it does not** (review 2,
+  R2-S1). The timeline is as tall as its rows, up to 58% of the editor;
+  the rehearsal frame (both pictures with their captions, the transport
+  and the key) keeps at least 300 px, which is the frame's, not a
+  picture's: at 1024 x 768 the first picture is about 327 x 92. Every row
+  is in view at 1440 x 900 only while each zone's cues sit in one lane
+  and the panel's foot is short (Put on, perhaps Save). A longer foot (the
+  house's line with Take it off, a held Put on and its reason) or more
+  lanes take room from the timeline, whose lower rows then scroll.
 - **WP20b. A cue's own brightness** (`config.ShowCue.Brightness`,
   `effects/show.go`): each cue's light is scaled by it before the blend,
   as the compositor scales a layer's; the show declares
