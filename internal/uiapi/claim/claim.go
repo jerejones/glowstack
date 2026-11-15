@@ -611,6 +611,13 @@ func LookHere(l Lights, covered int) string {
 // D11). A controller or strip that is itself why the light is not known
 // follows it, as it always did.
 func Summary(l Lights, blocking int, first string, look, confirmed bool) string {
+	return SummaryUnder(l, 0, blocking, first, look, confirmed)
+}
+
+// SummaryUnder is Summary for a look with shown of its dark lights under the
+// looks above it, which the house shows lit there (WP21, F2): said as that,
+// never counted dark.
+func SummaryUnder(l Lights, shown, blocking int, first string, look, confirmed bool) string {
 	// One plain sentence that says what is dark and why, in a household's words (FX1b, P11): the first step's
 	// own words without its step's name, never a count of steps; the path below is the detail.
 	why := plainCause(first)
@@ -650,9 +657,12 @@ func Summary(l Lights, blocking int, first string, look, confirmed bool) string 
 		if n := l.Unmeasured(); n > 0 {
 			s += fmt.Sprintf("; what %s %s is not known", Count(n), map[bool]string{true: "shows", false: "show"}[n == 1])
 		}
+		if shown > 0 {
+			s += fmt.Sprintf("; %s %s the looks above it", Count(shown), map[bool]string{true: "shows", false: "show"}[shown == 1])
+		}
 		// The rest are dark only where some are (FX2b, review 2, R2-S1), with their own cause, unless it is the strips
 		// that cannot light, already said of the group above (FX1c, PT6).
-		if d := l.Dark(); d > 0 {
+		if d := l.Dark() - shown; d > 0 {
 			isAre := map[bool]string{true: "is", false: "are"}[d == 1]
 			if why != "" && !(unwired > 0 && strings.HasPrefix(first, "Strips: ")) {
 				s += fmt.Sprintf("; %s %s dark%s", Count(d), isAre, because)

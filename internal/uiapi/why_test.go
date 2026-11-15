@@ -649,3 +649,31 @@ func TestTheSameLookTwice(t *testing.T) {
 		t.Errorf("the older: lit %d, first %d, says %q, house %+v; want the look first, hidden, and the house %q", w.Lit, w.First, w.Says, house, want)
 	}
 }
+
+// TestPartlyCovered: a look partly under another that lights those places
+// (WP21, F2): its light path's opening line says those lights show the looks
+// above it, and counts none of them dark.
+func TestPartlyCovered(t *testing.T) {
+	t.Parallel()
+	a := newSiteApp(t, "fictional-large")
+	u := mountedUI(t, a)
+	site := siteOf(t, a)
+	under, err := a.Stack.Push(journal.API, stack.Layer{Target: site.Everything, Effect: "solid", Params: map[string]any{"color": "#00ff00"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Stack.Push(journal.API, stack.Layer{Target: "porch-rail", Effect: "solid", Params: map[string]any{"color": "#0000ff"}}); err != nil {
+		t.Fatal(err)
+	}
+	measureNow(t, a, u)
+	g := u.gens.get(a)
+	hd, ps := u.houseDetail()
+	w, ok := u.whyLookIn(g, hd, ps, under.ID)
+	if !ok {
+		t.Fatal("no light path")
+	}
+	want := "; 1,080 show the looks above it" // the porch rail's lights on strips that can light (TestCoveredWhereItCanLight)
+	if w.Lit == 0 || !strings.Contains(w.Says, want) || strings.Contains(w.Says, " are dark") {
+		t.Errorf("the look under porch-rail's: lit %d, says %q; want %q and nothing dark", w.Lit, w.Says, want)
+	}
+}
