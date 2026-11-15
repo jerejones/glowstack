@@ -27,7 +27,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ROOT, SITE_FPS, busy, chrome, glowctlBin, playwright, startGlowstack, goto, within } from './harness.mjs';
+import { ROOT, SITE_FPS, busy, chrome, glowctlBin, playwright, routed, startGlowstack, goto, within } from './harness.mjs';
 import { BUILT } from './sweep/app.mjs';
 
 // Its tests share the browser and two servers (one lit, one quiet). Only
@@ -670,6 +670,103 @@ describe('the house', { concurrency: 1 }, () => {
       const s = await surfaces(page);
       assert.ok(s.roofs > 500, `the picture is on screen: ${JSON.stringify(s)}`);
       assert.equal(await page.locator('[data-house-fallback]').count(), 0);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // HS, 1: a house that cannot load says so in its own place, with a way to ask again that works; a load not answered
+  // in time says so too (LOAD_MS, on the page's own clock), and Try again asks afresh, replacing what is on the way; the
+  // late answer to the old request, when it comes, changes nothing. On the lit house's phone Tonight.
+  test('HS: a house that fails to load, or is not answered in time, says so with Try again, which draws it', { skip }, async () => {
+    const ctx = await browser.newContext(PHONE);
+    await ctx.clock.install();
+    const page = await ctx.newPage();
+    try {
+      // A light table that fails: the list of places, said, with Try again; pressed, the picture.
+      let fail = true;
+      const broken = await routed(page, /\/api\/ui\/v1\/geometry/, (route) => (fail ? route.fulfill({ status: 503, body: 'down for the test' }) : route.fallback()));
+      await goto(page, `${lit.url}/v2/`);
+      await within(page, 'the picture failed', page.waitForFunction(() => window.glowstack.house()?.state === 'fallback'));
+      const fallback = page.locator('[data-house-fallback]');
+      assert.match(await within(page, 'its words', fallback.innerText()), /The picture of the house couldn’t be loaded/);
+      fail = false;
+      await within(page, 'Try again', fallback.getByRole('button', { name: 'Try again' }).click());
+      await within(page, 'drawn after Try again', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      await within(page, 'the route let go', broken.stop());
+
+      // A light table never answered: after LOAD_MS on the page's clock, said, with Try again, which asks again (a
+      // new request, never the stuck one) and draws; then the stuck request's answer comes, and changes nothing.
+      const held = [];
+      const stuck = await routed(page, /\/api\/ui\/v1\/geometry/, (route) => {
+        if (held.length === 0) {
+          held.push(route); // taken and not answered while the case runs (routed keeps it held)
+          return undefined;
+        }
+        return route.fallback();
+      });
+      await within(page, 'a reload of the page', page.reload());
+      await within(page, 'its light table asked for and held', page.waitForFunction(() => window.glowstack?.house?.()?.state === 'loading'));
+      await within(page, 'the held request', (async () => { while (held.length === 0) await new Promise((ok) => setTimeout(ok, 50)); })());
+      await within(page, 'the clock past the bound', page.clock.runFor(20_000 + 100));
+      await within(page, 'not answered in time: said', page.waitForFunction(() => document.querySelector('[data-house-fallback]')?.getAttribute('data-why') === 'slow'));
+      assert.match(await within(page, 'its words', fallback.innerText()), /taking too long to load/);
+      await within(page, 'Try again', fallback.getByRole('button', { name: 'Try again' }).click());
+      await within(page, 'drawn after Try again', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      await within(page, 'the old request answered late', held[0].fulfill({ status: 503, body: 'late' }));
+      await within(page, 'the stuck route let go', stuck.stop());
+      await within(page, 'a moment after', page.clock.runFor(500));
+      assert.equal(await within(page, 'still drawn', page.evaluate(() => window.glowstack.house()?.state)), 'drawn', "the old request's late answer changes nothing");
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // HS, 2: the phone's Tonight canvas, with a look on, at its stage's size in every frame of its first second (FX3a's
+  // first fix held it at 122 px of 260 for over a second and a half).
+  test("HS: Tonight's canvas on a phone is its stage's size from its first frame, a look on", { skip }, async () => {
+    const ctx = await browser.newContext(PHONE);
+    await ctx.addInitScript(() => {
+      window.__hsSizes = [];
+      const t0 = performance.now();
+      const read = () => {
+        const c = document.querySelector('canvas[role="img"]');
+        const st = c?.closest('[class*="_stage_"]');
+        // [ms, the canvas's height, the height the stage is given (--stage-h), the canvas's width]
+        if (c && st && document.querySelector('[data-house="drawn"]')) window.__hsSizes.push([Math.round(performance.now() - t0), c.clientHeight, parseFloat(getComputedStyle(st).getPropertyValue('--stage-h')), c.clientWidth]);
+        if (window.__hsSizes.length === 0 || performance.now() - t0 - window.__hsSizes[0][0] < 1000) requestAnimationFrame(read);
+      };
+      requestAnimationFrame(read);
+    });
+    const page = await ctx.newPage();
+    try {
+      await goto(page, `${lit.url}/v2/`);
+      await within(page, 'its first second drawn', page.waitForFunction(() => window.__hsSizes.length > 0 && window.__hsSizes.at(-1)[0] - window.__hsSizes[0][0] >= 1000, null, { timeout: 30_000 }));
+      const sizes = await page.evaluate(() => window.__hsSizes);
+      const off = sizes.filter(([, ch, given, cw]) => ch !== given || cw === 0);
+      assert.equal(off.length, 0, `the canvas at the height its stage is given in every frame: ${JSON.stringify(off.slice(0, 5))} of ${sizes.length}`);
+      assert.equal(sizes[0][2], 260, "Tonight's stage is given 260 px");
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // HS, 2: a change of view that drops an overlay (the Workshop's Wiring, which draws one, to Travel, which does not)
+  // leaves the house drawn: the same canvas, the renderer's, drawing on.
+  test('HS: a view with an overlay to one without leaves the house drawn on the same canvas', { skip }, async () => {
+    const ctx = await browser.newContext(PHONE);
+    const page = await ctx.newPage();
+    try {
+      await goto(page, `${lit.url}/v2/workshop/views/wiring`);
+      await within(page, 'Wiring drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && !!document.querySelector('[class*="_overlay_"]')));
+      const canvas = await page.locator('canvas[role="img"]').elementHandle();
+      const before = await stats(page);
+      await within(page, 'to Travel', page.locator('[data-view-chip="travel"]').click());
+      await within(page, 'Travel shown', page.waitForFunction(() => location.pathname.endsWith('/views/travel')));
+      assert.equal(await page.locator('[class*="_overlay_"]').count(), 0, 'Travel draws no overlay');
+      assert.equal(await canvas.evaluate((c) => c.isConnected), true, 'the same canvas: the stage was not remounted');
+      await within(page, 'drawing on', page.waitForFunction((n) => (window.glowstack.house()?.stats()?.renders ?? 0) > n, before.renders));
+      assert.equal(await diag(page, (d) => d.state), 'drawn');
     } finally {
       await ctx.close();
     }

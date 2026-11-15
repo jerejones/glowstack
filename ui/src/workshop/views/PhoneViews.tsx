@@ -219,10 +219,9 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
           const id = site.strips?.[e.strip]?.id ?? '';
           requestAnimationFrame(() => document.querySelector(`[data-strip="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' }));
         }}
-        // Always an overlay, empty outside Wiring: the house keeps one shape of tree whatever the view, so a change of view
-        // never remounts its stage. HouseStage wraps the stage only when it has an overlay, and Wiring (an overlay) to
-        // Travel (none) left a fresh canvas the renderer was not bound to: blank (FX3a, WS32).
-        overlay={(project) => (wiring ? <WiringOverlay site={site} controllers={controllers} chosen={openController} project={project} position={stage?.position ?? null} /> : null)}
+        // Wiring's overlay alone: HouseStage keeps one stage whether a view gives an overlay or not (HS), so a change of
+        // view that drops it leaves the house drawn (FX3a's WS32, whose work-round here, an overlay always, is gone).
+        overlay={wiring ? (project) => <WiringOverlay site={site} controllers={controllers} chosen={openController} project={project} position={stage?.position ?? null} /> : undefined}
       />
       <div className={styles.sides} role="group" aria-label="Which side">
         {(['front', 'back'] as const).map((s, i) => (

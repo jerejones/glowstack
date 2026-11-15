@@ -89,7 +89,9 @@ async function fetchBytes(path: string): Promise<ArrayBuffer> {
  */
 const kept = new Map<string, { gen: number; promise: Promise<ArrayBuffer> }>();
 
-function keep(key: string, gen: number, path: string): Promise<ArrayBuffer> {
+function keep(key: string, gen: number, path: string, fresh = false): Promise<ArrayBuffer> {
+  // fresh (the house's Try again, HS): a new request whatever is kept or on the way, which then is the one kept.
+  if (fresh) kept.delete(key);
   const k = kept.get(key);
   if (k) {
     if (k.gen === gen) return k.promise;
@@ -109,15 +111,15 @@ function keep(key: string, gen: number, path: string): Promise<ArrayBuffer> {
   return entry.promise;
 }
 
-/** loadGeometry is the site's light table, kept while geometry_version is the same. */
-export function loadGeometry(site: Site): Promise<ArrayBuffer> {
-  return keep(`geometry:${site.geometry_version || site.gen}`, site.gen, `geometry?gen=${site.gen}`);
+/** loadGeometry is the site's light table, kept while geometry_version is the same; fresh asks again. */
+export function loadGeometry(site: Site, fresh = false): Promise<ArrayBuffer> {
+  return keep(`geometry:${site.geometry_version || site.gen}`, site.gen, `geometry?gen=${site.gen}`, fresh);
 }
 
-/** loadScene is the scene model (.glb) or the first plan drawing (SVG), kept while scene.version is the same; null for none. */
-export function loadScene(site: Site): Promise<ArrayBuffer> | null {
+/** loadScene is the scene model (.glb) or the first plan drawing (SVG), kept while scene.version is the same; null for none; fresh asks again. */
+export function loadScene(site: Site, fresh = false): Promise<ArrayBuffer> | null {
   if (site.scene.kind === 'none' || !site.scene.url) return null;
-  return keep(`scene:${site.scene.version || site.gen}`, site.gen, site.scene.url);
+  return keep(`scene:${site.scene.version || site.gen}`, site.gen, site.scene.url, fresh);
 }
 
 /** forgetSite drops the document held, so the next loadSite fetches it again (the config was reloaded). */

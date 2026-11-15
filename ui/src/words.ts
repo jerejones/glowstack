@@ -135,6 +135,11 @@ export const WORDS = {
   needsWebGL: 'The picture of the house needs WebGL, which this browser has turned off. Its places are listed here instead.',
   noPositions: 'This site’s lights have no positions, so there’s no picture of the house. Its places are listed here instead.',
   houseFailed: 'The picture of the house couldn’t be loaded. Its places are listed here instead.',
+  /** The house's load not answered in time (HS): said in the house's own place, with Try again. */
+  houseSlow: 'The picture of the house is taking too long to load. Its places are listed here instead.',
+  houseSlowBare: 'The picture of the house is taking too long to load.',
+  houseFailedBare: 'The picture of the house couldn’t be loaded.',
+  houseTryAgain: 'Try again',
   resetView: 'Reset view',
   key: 'Key',
   lights: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'light' : 'lights'}`,
