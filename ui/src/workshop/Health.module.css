@@ -69,8 +69,9 @@
 }
 
 .key {
-  /* The card's own padding on every side: inside the desk's bordered list it no longer sits on the border (FX3a, WS54). */
-  padding: var(--space-16) var(--space-16) var(--space-12);
+  /* The card's own padding on every side: inside the desk's bordered list it no longer sits on the border (FX3a, WS54).
+     Its marks at the column of the rows' dots, as the list's own heading (FX6a, WT34). */
+  padding: var(--space-16) var(--space-16) var(--space-12) var(--space-20);
 }
 
 .rows {
@@ -217,13 +218,19 @@
 
 /* Names wrap between names, never inside one (W1). */
 .names {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   min-width: 0;
+  /* Each name its whole target tall; the first name's words level with the line's label, the last's with its foot. */
+  margin: calc((var(--type-b-line) - var(--hit-phone)) / 2) 0;
+  padding: 0;
+  list-style: none;
   text-align: end;
 }
 
 .name {
-  white-space: nowrap;
+  min-width: 0;
 }
 
 /* A strip's name is a target of its own: 44 px by touch, 24 px at a desk (review 1, M4); the names still wrap between names. */
@@ -308,6 +315,10 @@
   padding: 0 var(--space-20) var(--space-16);
 }
 
+:global(html[data-shell='desktop']) .names {
+  margin: 0;
+}
+
 :global(html[data-shell='desktop']) .nameLink {
   min-height: var(--hit-desk);
   min-width: var(--hit-desk);
@@ -317,6 +328,16 @@
 .helpLine {
   justify-content: flex-start;
   margin-top: calc(-1 * var(--space-4));
+}
+
+.whereLine {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.whereHead {
+  color: var(--t2);
 }
 
 .helpLabel {
@@ -373,4 +394,10 @@
   text-align: start;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+/* The kit's mark for a meaning, named by it for the reads (FX6a, WT21). */
+.markBox {
+  display: inline-flex;
+  flex: none;
 }

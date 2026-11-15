@@ -1,0 +1,17 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Where a setting is made (FX6a, WT7): under the steps, at the secondary step whatever the shell, in the quiet ink. */
+.where {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.head,
+.words {
+  margin: 0;
+  color: var(--t2);
+}

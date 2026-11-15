@@ -28,6 +28,7 @@ import { lastView } from './views/remember.ts';
 import { Shape } from '../app/Shape.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
+import { MARKS } from '../kit/marks.ts';
 import { ListRow } from '../kit/ListRow.tsx';
 import { age, amps, clock, controllersTile, framesTile, needCard, powerTile, rowFor, setupLine, stripsTile, type Health } from './health.ts';
 import type { MinuteFrames } from '../api/types.gen.ts';
@@ -215,7 +216,7 @@ export function NeedCards({ health, now, site }: { health: Health; now: number; 
           <li key={`${nd.kind}:${nd.controller ?? nd.strip ?? i}`}>
             <Link to={c.to} className={cx(styles.need)} data-need={c.kind}>
               <span className={styles.needIcon}>
-                {c.kind === 'not_answering' ? <StateMark state="not_answering" /> : <Icon name={c.kind === 'at_limit' ? 'bolt' : c.kind === 'light_out' ? 'stripgap' : 'alert'} size={22} />}
+                {c.kind === 'not_answering' ? <StateMark state="not_answering" /> : <Icon name={c.kind === 'at_limit' ? 'bolt' : c.kind === 'light_out' ? MARKS.lightOut.icon : 'alert'} size={22} />}
               </span>
               <span className={styles.needWords}>
                 <span className={cx(text.h, styles.needTitle)}>{c.title}</span>

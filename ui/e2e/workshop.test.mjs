@@ -35,7 +35,7 @@ import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chrome, commandAnswer, failAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, routed, socketSwitch, startGlowstack, within } from './harness.mjs';
-import { ROUTES } from '../src/app/routes.ts';
+import { ROUTES, VIEWS } from '../src/app/routes.ts';
 import { CONFIRM_MS } from '../src/api/commands.ts';
 
 /** Past a command's confirm timer, on a stopped page clock (paused's runFor): no answer by then is unconfirmed. */
@@ -293,6 +293,15 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const keyed = await page.locator('[data-key-state]').evaluateAll((els) => els.map((e) => e.dataset.keyState));
       const shown = await page.locator('[data-controller][data-state]').evaluateAll((els) => [...new Set(els.map((e) => e.dataset.state))]);
       assert.deepEqual([...keyed].sort(), [...shown].sort());
+      // FX6a, WT25: each state's mark in the key is a badge the house draws in that state, a controller's own number
+      // (not a "#"): a number that a controller in that state has in the list. It holds the view as it opens with a
+      // strip open; not a state that no controller is in (keyed with "1", which this house never shows).
+      const samples = await page.evaluate(() => [...document.querySelectorAll('[data-key-state]')].map((e) => ({
+        state: e.dataset.keyState,
+        n: e.querySelector('[data-badge]')?.textContent?.trim(),
+        theirs: [...document.querySelectorAll(`li[data-controller][data-state="${e.dataset.keyState}"] > button [data-badge]`)].map((b) => b.textContent.trim()),
+      })));
+      for (const x of samples) assert.ok(x.theirs.includes(x.n), `the key's ${x.state}: a badge numbered as a controller in that state: ${JSON.stringify(x)}`);
     } finally {
       await phone.ctx.close();
     }
@@ -862,8 +871,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.equal(await times(page), 1, `${what}: said once`);
         const words = await within(page, `${what}: its words`, page.locator('main').innerText());
         assert.doesNotMatch(words, /circled number/, `${what}: no mark that is not drawn`);
-        // The setting that supplies them, named on every screen, Health's Power included (review 1, S1).
-        assert.match(words, /led_ma[\s\S]*controllers\.yaml|controllers\.yaml[\s\S]*led_ma/, `${what}: the setting named`);
+        // The setting that supplies them, named on every screen, Health's Power included (review 1, S1), in the quieter
+        // line headed where it is set, and only there (FX6a, WT7).
+        const where = await within(page, `${what}: where it is set`, page.locator('main [data-where]').innerText());
+        assert.match(where, /^Where this is set\n/i, `${what}: the line is headed`);
+        assert.match(where, /led_ma[\s\S]*controllers\.yaml|controllers\.yaml[\s\S]*led_ma/, `${what}: the setting named there`);
+        assert.equal(words.split('led_ma').length - 1, 1, `${what}: the field named once`);
         await page.close();
       }
       assert.deepEqual(errors, []);
@@ -952,11 +965,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await goto(page, `${gs.url}/v2/workshop/health/frames`);
       const nav = page.locator('nav[aria-label="Health’s pages"]');
       await within(page, "the detail's own way between Health's pages", nav.waitFor());
-      assert.deepEqual(await nav.locator('a').allInnerTexts(), ['Health', 'Frames', 'Power', 'Strips']);
+      assert.deepEqual(await nav.locator('a').allInnerTexts(), ['Overview', 'Frames', 'Power', 'Strips']);
       assert.match(await within(page, "the detail's header read", header.innerText()), /^Frames\s+\d+ a second/, 'the total with its title');
       await within(page, 'Power pressed', nav.getByRole('link', { name: 'Power', exact: true }).click());
       await within(page, 'to Power', page.waitForURL(/workshop\/health\/power$/));
-      await within(page, 'Health pressed', page.locator('nav[aria-label="Health’s pages"]').getByRole('link', { name: 'Health', exact: true }).click());
+      await within(page, 'Overview pressed', page.locator('nav[aria-label="Health’s pages"]').getByRole('link', { name: 'Overview', exact: true }).click());
       await within(page, 'back to Health', page.waitForURL(/\/v2\/workshop$/));
       // The Views page: no eyebrow either.
       await goto(page, `${gs.url}/v2/workshop/views/wiring`);
@@ -966,8 +979,18 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const row = page.locator('[data-feed-strip]').first();
       assert.match(await within(page, "the first strip row's words", row.innerText()), /outputs? \d|No output yet|no output/);
       const sid = await within(page, "the first strip row's strip", row.getAttribute('data-feed-strip'));
+      // Pointed at once the page is still: the cards' state lines and the house in (the rows move up as they come, and
+      // a row that moves from under the pointer is no longer pointed at).
+      await within(page, "the cards' state lines in, the house drawn", page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && document.querySelectorAll('[data-controller]').length > 0 && ![...document.querySelectorAll('[data-controller]')].some((c) => c.textContent.includes('Not known yet'))));
+      await page.evaluate(() => { window.__pointer = null; addEventListener('pointermove', (e) => { window.__pointer = [e.clientX, e.clientY]; }, { capture: true }); });
       await within(page, 'the strip row pointed at', row.locator('[data-point-strip]').hover());
-      await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
+      try {
+        await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
+      } catch (e) {
+        // What was under the pointer, and where the row was, when the card did not come (DIAG, FX6a).
+        const at = await page.evaluate((id) => { const b = document.querySelector(`[data-feed-strip="${id}"] [data-point-strip]`).getBoundingClientRect(); const p = window.__pointer; const u = p && document.elementFromPoint(p[0], p[1]); return { row: [b.x, b.y, b.width, b.height], pointer: p, under: u?.outerHTML.slice(0, 120), scrollY, card: document.querySelector('[data-card]')?.dataset.card }; }, sid);
+        throw new Error(`${e.message}; DIAG ${JSON.stringify(at)}`);
+      }
       assert.deepEqual(errors, []);
     } finally {
       await desk.ctx.close();
@@ -1101,6 +1124,307 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.deepEqual(errors, []);
       } finally {
         await phone.ctx.close();
+      }
+    }
+  });
+
+  // FX6a, WT5: on the phone each view draws on the house every mark its key names, as the desk does. At 390x844, front
+  // and back, on the lights' fit: for each key entry drawn over the picture (Measured's dot and ring, Travel's arrow, start,
+  // gap and join, Stretch's middle, Places' names, Power's figures) at least one mark of it is on the picture, inside the
+  // canvas, or the key does not name it. Measured: one mark per corner of each strip, each at least CORNER px across, a
+  // measured corner's filled and an estimated one's not (the fill differs); and a strip's row says the count the house
+  // has for it (its "M of T": T marks, M of them measured). It holds the views as they open and after a side changes;
+  // not a strip chosen (its pill), and not the key's line kinds (a strip's own ink, the renderer's: dash, hair, line,
+  // ramp, a zone's color).
+  const CORNER = 8;
+  const OVER = { measured: '[data-corner="measured"]', estimated: '[data-corner="estimated"]', arrow: '[data-path-arrow]', pin: '[data-pin]', gap: '[data-gap]', join: '[data-join]', pill: '[data-place-name]', figure: '[data-mark="output"]', then: '[data-mark="output"]' };
+  test('FX6a, WT5: each phone view draws every mark its key names on the house; Measured a mark per corner, told apart by fill, a row\'s count the house\'s', { skip }, async () => {
+    const phone = await open(PHONE, 'workshop/views/measured');
+    try {
+      const { page, errors } = phone;
+      const fitted = async (what, after = -1) => (await within(page, what, page.waitForFunction((a) => {
+        const h = window.glowstack.house();
+        const f = h?.state === 'drawn' ? h.fitted() : null;
+        const c = document.querySelector('main canvas');
+        return !!f && !!c && f.home === '"lights"' && f.rev > a && f.drawn === f.rev && f.size[0] === c.clientWidth && f.size[1] === c.clientHeight && f.rev;
+      }, after))).jsonValue();
+      // FX6a, WT27: the switch's words at the size the view's chips use, once both are on the page.
+      await within(page, 'the switch and the chips drawn', page.locator('[aria-label="From the back"]').and(page.locator('button')).waitFor());
+      await within(page, 'the chips drawn', page.locator('[data-view-chip]').first().waitFor());
+      const sizes = await within(page, 'the switch and the chips', page.evaluate(() => [document.querySelector('[aria-label="From the back"]'), document.querySelector('[data-view-chip]')].map((e) => getComputedStyle(e).fontSize)));
+      assert.equal(sizes[0], sizes[1], `the switch's words at the chips' size: ${sizes.join(' and ')}`);
+      for (const v of ['measured', 'travel', 'stretch', 'places', 'power']) {
+        await goto(page, `${gs.url}/v2/workshop/views/${v}`);
+        let rev = -1;
+        for (const side of ['front', 'back']) {
+          if (side === 'back') await within(page, `${v}: the back`, page.getByRole('button', { name: 'From the back' }).click());
+          rev = await fitted(`${v}, ${side}: the lights fitted and drawn`, rev);
+          // The key's entries whose marks are drawn over the picture, and the marks that are, inside the canvas: two frames
+          // after the fit is drawn, the overlay drawn on it and the key told what it drew.
+          await within(page, `${v}, ${side}: the key`, page.locator('main [aria-label="Key"] li[data-key]').first().waitFor());
+          await within(page, `${v}, ${side}: two frames`, page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))));
+          const read = await within(page, `${v}, ${side}: the marks read`, page.evaluate((over) => {
+            const c = document.querySelector('main canvas').getBoundingClientRect();
+            // A mark's box on the page: an SVG mark's own box through its transform (its client rect is not to be relied
+            // on for a path here), placed by its picture's; any other element's client rect.
+            const box = (e) => {
+              if (!(e instanceof SVGGraphicsElement) || e instanceof SVGSVGElement) return e.getBoundingClientRect();
+              const b = e.getBBox();
+              const m = e.getCTM();
+              const o = e.ownerSVGElement.getBoundingClientRect();
+              const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(m));
+              const xs = pts.map((p) => p.x + o.left), ys = pts.map((p) => p.y + o.top);
+              return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+            };
+            const inside = (e) => {
+              const r = box(e);
+              return r.width > 0 && r.left >= c.left - 0.5 && r.right <= c.right + 0.5 && r.top >= c.top - 0.5 && r.bottom <= c.bottom + 0.5;
+            };
+            const keys = [...document.querySelectorAll('main [aria-label="Key"] li[data-key]')].map((e) => e.dataset.key).filter((k) => over[k]);
+            const missing = keys.filter((k) => ![...document.querySelectorAll(`main ${over[k]}`)].some(inside));
+            const corners = [...document.querySelectorAll('main [data-corner]')].map((e) => {
+              const r = box(e);
+              return { strip: e.dataset.cornerStrip, measured: e.dataset.corner === 'measured', inside: inside(e), size: Math.min(r.width, r.height), fill: getComputedStyle(e).fill };
+            });
+            const rows = [...document.querySelectorAll('main li[data-strip]')].map((li) => {
+              const m = /^(\d+) of (\d+)$/.exec(li.querySelector(':scope > button [class*="value"]')?.textContent?.trim() ?? '');
+              return m ? { strip: li.dataset.strip, measured: Number(m[1]), total: Number(m[2]) } : null;
+            }).filter(Boolean);
+            return { keys, missing, corners, rows };
+          }, OVER));
+          assert.deepEqual(read.missing, [], `${v}, ${side}: every key entry drawn over the picture has a mark on it (key: ${read.keys.join(', ')})`);
+          if (v !== 'measured') continue;
+          assert.ok(read.rows.length > 0, 'Measured: strips with corners in the list');
+          for (const r of read.rows) {
+            const on = read.corners.filter((x) => x.strip === r.strip);
+            assert.equal(on.length, r.total, `Measured, ${side}: ${r.strip}'s row says ${r.total} corners; the house draws ${on.length}`);
+            assert.equal(on.filter((x) => x.measured).length, r.measured, `Measured, ${side}: ${r.strip}'s measured corners, the row's and the house's`);
+          }
+          for (const x of read.corners) {
+            assert.ok(x.inside && x.size >= CORNER, `Measured, ${side}: a corner's mark inside the card, at least ${CORNER} px: ${JSON.stringify(x)}`);
+          }
+          const fills = (m) => new Set(read.corners.filter((x) => x.measured === m).map((x) => x.fill));
+          for (const f of fills(true)) assert.ok(!fills(false).has(f), `Measured, ${side}: a measured corner's fill (${f}) is not an estimated one's`);
+        }
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+  });
+
+  // FX6a, WT21, WT17, WT34: Health on both devices. WT21: the "no controller yet" row draws the kit's mark for that
+  // meaning, read by the name the kit gives it (kit/marks.ts, noController) against the mark /kit draws for it, the same
+  // on both devices. WT17: on the phone, a controller's open row lists the strips it feeds one to a line, each link at
+  // least 44 px tall, with no text of the list a lone comma. WT34: the key's first mark at the column of the rows' dots,
+  // in the desk's heading row and over the phone's list, within 2 px. It holds Health as it opens and one row opened;
+  // not a controller with no strips, nor the "and N more" of a long list.
+  test('FX6a, WT21, WT17, WT34: Health\'s no-controller mark is the kit\'s on both devices; a row\'s strips one to a line, 44 px each; the key at the dots\' column', { skip }, async () => {
+    // Its own server, on a copy of the large site where one controller is a stand-in ("unassigned-…"), so its strips
+    // have no controller yet.
+    // The site's own generator writes it (examples/fictional-large/gen, -stand-in), its scene file with it.
+    const dir = mkdtempSync(join(tmpdir(), 'glowstack-wt21-'));
+    execFileSync('go', ['run', './examples/fictional-large/gen', '-out', dir, '-stand-in', 'shed-side'], { cwd: ROOT, stdio: 'inherit' });
+    const own = await startGlowstack(dir, { fakes: true });
+    const desk = await open(DESK, 'kit', { server: own });
+    const phone = await open(PHONE, 'workshop/health/controllers', { server: own });
+    try {
+      const kit = await within(desk.page, 'the kit\'s mark for no controller', desk.page.locator('[data-marks] [data-mark="noController"] svg').innerHTML());
+      await goto(desk.page, `${own.url}/v2/workshop`);
+      const deskMark = await within(desk.page, 'the desk\'s no-controller row\'s mark', desk.page.locator('main [data-mark-meaning="noController"] svg').innerHTML());
+      const phoneMark = await within(phone.page, 'the phone\'s no-controller row\'s mark', phone.page.locator('main [data-mark-meaning="noController"] svg').innerHTML());
+      assert.equal(deskMark, kit, 'at a desk: the kit\'s mark for "no controller yet"');
+      assert.equal(phoneMark, kit, 'on the phone: the kit\'s mark for "no controller yet"');
+      // WT34: the key's first mark and the first row's, x of their middles.
+      const dots = (page) => within(page, 'the key\'s and the rows\' dots', page.evaluate(() => {
+        const mid = (e) => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; };
+        const key = document.querySelector('main [aria-label="Key"] svg[data-state]');
+        const row = document.querySelector('main ul[aria-label^="Controllers"] svg[data-state], main [data-detail] svg[data-state]');
+        return { key: key && mid(key), row: row && mid(row), inHeading: !!key?.closest('[class*="columns"]') };
+      }));
+      const d = await dots(desk.page);
+      assert.ok(d.inHeading && Math.abs(d.key - d.row) <= 2, `at a desk: the key in the list's heading row, at the dots' column: ${JSON.stringify(d)}`);
+      const p = await dots(phone.page);
+      assert.ok(Math.abs(p.key - p.row) <= 2, `on the phone: the key over the list at the dots' column: ${JSON.stringify(p)}`);
+      // WT17: a controller's row opened; its strips one to a line.
+      await within(phone.page, 'a controller\'s row opened', phone.page.locator('main li button[aria-expanded="false"]').first().click());
+      const names = await within(phone.page, 'its strips read', phone.page.locator('main [data-names]').first().evaluate((ul) => ({
+        rows: [...ul.querySelectorAll(':scope > li')].map((li) => { const a = li.querySelector('a'); const r = (a ?? li).getBoundingClientRect(); return { h: r.height, top: Math.round(r.top) }; }),
+        texts: [...ul.querySelectorAll('*')].flatMap((e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim())).filter((t) => t !== ''),
+      })));
+      assert.ok(names.rows.length > 1, 'a row with more than one strip');
+      for (const r of names.rows) assert.ok(r.h >= 44, `each strip's link at least 44 px tall: ${JSON.stringify(names.rows)}`);
+      assert.equal(new Set(names.rows.map((r) => r.top)).size, names.rows.length, 'one strip to a line');
+      assert.ok(!names.texts.some((t) => /^[,·]$/.test(t)), `no comma standing alone: ${JSON.stringify(names.texts)}`);
+      assert.deepEqual([...desk.errors, ...phone.errors], []);
+    } finally {
+      await desk.ctx.close();
+      await phone.ctx.close();
+      await own.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // FX6a, WT18: in the Travel view's chart at a desk, every name in the name column is one line and none is cut, at 1440
+  // and 1024 px; a place's count of strips is under its name. It holds the chart as it opens on the first saved path,
+  // its places closed; not a place opened to its strips, nor a name longer than the column's 46%.
+  test('FX6a, WT18: the Travel chart\'s names one line each and whole, at 1440 and 1024', { skip }, async () => {
+    for (const width of [1440, 1024]) {
+      const desk = await open({ viewport: { width, height: 900 } }, 'workshop/views/travel');
+      try {
+        const { page, errors } = desk;
+        await within(page, `${width}: the chart`, page.locator('[class*="lsName"]').first().waitFor());
+        const names = await within(page, `${width}: its names read`, page.evaluate(() => [...document.querySelectorAll('[class*="lsName"]')].map((e) => {
+          const t = e.querySelector('[class*="lsPlaceWords"] > span:first-child') ?? e;
+          const lh = parseFloat(getComputedStyle(t).lineHeight);
+          return { name: t.textContent, lines: Math.round(t.getBoundingClientRect().height / lh), cut: t.scrollWidth > t.clientWidth + 1 };
+        })));
+        assert.ok(names.length > 0, `${width}: names in the chart`);
+        for (const n of names) assert.ok(n.lines === 1 && !n.cut, `${width}: "${n.name}" on one line, whole: ${JSON.stringify(n)}`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
+    }
+  });
+
+  // FX6a, WT6: the strip's card at a desk, a strip chosen (Power, by the address), at 1440x900 and 1280x720. No line of
+  // it runs past the card's width; "Calibrate it" is whole in the window; while its lines go on below its room the card
+  // says so ("More below"), and pressing it until it goes brings "Showing now" whole into the card's view. It holds the
+  // card as the address opens it; not a strip pointed at and not kept, nor a strip whose lines fit.
+  test('FX6a, WT6: the strip\'s card at a desk: no line past its width, "More below" while there is more, and it brings "Showing now" into view', { skip }, async () => {
+    for (const [width, height] of [[1440, 900], [1280, 720]]) {
+      const desk = await open({ viewport: { width, height } }, 'workshop/views/power?strip=shed-eave-south');
+      try {
+        const { page, errors } = desk;
+        const card = page.locator('[data-card="shed-eave-south"]');
+        await within(page, `${width}: the card`, card.locator('[data-card-body] dt').filter({ hasText: 'Showing now' }).waitFor());
+        const read = () => card.evaluate((c) => {
+          const b = c.querySelector('[data-card-body]');
+          const o = b.getBoundingClientRect();
+          const foot = c.querySelector('[data-card-foot] a, [data-card-foot] button')?.getBoundingClientRect();
+          const wide = [...b.querySelectorAll('dt, dd')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
+          const showing = [...b.querySelectorAll('dt')].find((d) => d.textContent === 'Showing now');
+          const sv = showing.parentElement.getBoundingClientRect();
+          return { more: b.scrollHeight - b.scrollTop - b.clientHeight > 1, wide, footIn: !!foot && foot.top >= 0 && foot.bottom <= innerHeight, showingIn: sv.top >= o.top - 0.5 && sv.bottom <= o.bottom + 0.5 };
+        });
+        let r = await within(page, `${width}: the card read`, read());
+        assert.deepEqual(r.wide, [], `${width}: no line runs past the card's width`);
+        assert.ok(r.footIn, `${width}: "Calibrate it" whole in the window`);
+        const button = card.getByRole('button', { name: 'More below' });
+        assert.equal(await button.count(), r.more ? 1 : 0, `${width}: "More below" exactly while the lines go on below: ${JSON.stringify(r)}`);
+        for (let i = 0; i < 6 && r.more; i++) {
+          // The lines' smooth scroll is done at the body's own scrollend (not a pause between two frames, which comes
+          // partway through it).
+          await card.evaluate((c) => { const b = c.querySelector('[data-card-body]'); window.__cardScrolled = new Promise((res) => b.addEventListener('scrollend', () => res(b.scrollTop), { once: true })); });
+          await within(page, `${width}: More below pressed`, button.click());
+          await within(page, `${width}: the lines scrolled`, page.evaluate(() => window.__cardScrolled));
+          r = await within(page, `${width}: the card read again`, read());
+        }
+        assert.ok(r.showingIn, `${width}: "Showing now" whole in the card's view at the end: ${JSON.stringify(r)}`);
+        assert.equal(await button.count(), 0, `${width}: "More below" gone at the end`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
+    }
+  });
+
+  // FX6a, WT10: at a desk (1440x900), on a copy of the large site where one controller is a stand-in (its strips have no
+  // controller yet). In Wiring, under the controllers, the strips no controller feeds are listed under the key's words,
+  // each once, in the house's order, each with its place, and each row chooses its strip (the card says "You chose" it).
+  // In every view the phone's field is there, one textbox named "Find a strip", and a strip's name typed and Enter
+  // chooses that strip as a click on it does. It holds each view as it opens with nothing chosen; not a strip found
+  // from the matches by the arrows, nor a name that finds nothing.
+  test('FX6a, WT10: at a desk the field finds and chooses a strip in every view; Wiring lists the strips no controller feeds, each row choosing its strip', { skip }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'glowstack-wt10-'));
+    execFileSync('go', ['run', './examples/fictional-large/gen', '-out', dir, '-stand-in', 'shed-side'], { cwd: ROOT, stdio: 'inherit' });
+    const own = await startGlowstack(dir, { fakes: true });
+    const desk = await open(DESK, 'workshop/views/wiring', { server: own });
+    try {
+      const { page, errors } = desk;
+      const site = await within(null, 'GET the site', fetch(`${own.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+      const unwired = site.strips.filter((x) => site.controllers[x.controller]?.unassigned).map((x) => x.id);
+      assert.ok(unwired.length > 1, `strips with no controller on this site: ${unwired.length}`);
+      const list = page.locator('[data-unassigned]');
+      await within(page, 'the list of strips no controller feeds', list.locator('[data-point-strip]').first().waitFor());
+      const listed = await within(page, 'that list read', list.evaluate((l) => ({
+        words: l.querySelector('h1, h2, h3, [class*="cTitle"]').textContent,
+        rows: [...l.querySelectorAll('li')].map((li) => ({ id: li.querySelector('[data-point-strip]')?.dataset.pointStrip, place: li.lastElementChild.textContent })),
+      })));
+      assert.equal(listed.words, 'Not assigned to a controller', "under the key's words for them");
+      assert.deepEqual(listed.rows.map((r) => r.id), unwired, "each once, in the house's order");
+      for (const r of listed.rows) assert.ok(r.place.length > 0 && r.place !== r.id, `${r.id}: its place said (${r.place})`);
+      for (const id of unwired) {
+        await within(page, `${id}'s row pressed`, list.locator(`[data-point-strip="${id}"]`).click());
+        await within(page, `${id}: the card chose it`, page.locator(`[data-card="${id}"]`).filter({ hasText: 'You chose' }).waitFor());
+      }
+      // The field, in every view: a strip that is not chosen, found by its name.
+      const target = site.strips.find((x) => x.id === 'porch-rail-west');
+      for (const view of VIEWS) {
+        await goto(page, `${own.url}/v2/workshop/views/${view}`);
+        const field = page.getByRole('textbox', { name: 'Find a strip' });
+        await within(page, `${view}: the field`, field.waitFor());
+        assert.equal(await field.count(), 1, `${view}: one field`);
+        await within(page, `${view}: the name typed`, field.fill(target.name));
+        await within(page, `${view}: Enter`, field.press('Enter'));
+        await within(page, `${view}: the card chose ${target.id}`, page.locator(`[data-card="${target.id}"]`).filter({ hasText: 'You chose' }).waitFor());
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+      await own.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // FX6a: Wiring's controller cards at a desk hold their place while the controllers' first samples of what they are
+  // sent come in (each card's line goes from "… hasn't been measured lately", three lines, to what it shows, one): the
+  // cards' tops and their strips' rows are where they were in the first frame the cards were drawn, within the list at
+  // 1440 and 1024, and on the page at 1440. At 1024 the key above takes a line and gives it back (said below).
+  // It holds the page as it opens, on a server of its own for each width whose sampling is stopped until the first frame
+  // is read and then started (the page asks for the samples: a second page would find the first's still fresh); not a
+  // line longer than three lines in a card (none on this site).
+  test('FX6a: Wiring\'s cards at a desk stay put while the controllers\' first samples come in', { skip }, async () => {
+    for (const width of [1440, 1024]) {
+      const own = await startGlowstack(undefined, { fakes: true });
+      const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+      try {
+        await within(null, `${width}: sampling stopped`, own.toggleSampling());
+        await ctx.addInitScript(() => {
+          const tick = () => {
+            const cards = [...document.querySelectorAll('[data-controller]')];
+            if (cards.length && document.querySelector('[data-feed-strip]')) {
+              const at = () => ({ lately: cards.filter((c) => /measured lately/.test(c.textContent)).length, tops: cards.map((c) => Math.round(c.getBoundingClientRect().top + scrollY)), rows: [...document.querySelectorAll('[data-feed-strip]')].map((r) => Math.round(r.getBoundingClientRect().top + scrollY)), key: Math.round(document.querySelector('main ul[aria-label="Key"]').getBoundingClientRect().height), keyWords: document.querySelector('main ul[aria-label="Key"]').textContent, list: Math.round(cards[0].closest('ul').getBoundingClientRect().top + scrollY) });
+              window.__cardsFirst = at();
+              window.__cardsNow = at;
+              return;
+            }
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+        const page = await ctx.newPage();
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        await goto(page, `${own.url}/v2/workshop/views/wiring`);
+        await within(page, `${width}: the cards drawn`, page.waitForFunction(() => !!window.__cardsFirst));
+        await within(page, `${width}: the cards say they are not measured`, page.waitForFunction(() => window.__cardsNow().lately > 0));
+        await within(null, `${width}: sampling started`, own.toggleSampling());
+        await within(page, `${width}: every controller's sample in`, page.waitForFunction(() => window.__cardsNow().lately === 0 && window.glowstack.house()?.state === 'drawn'));
+        const [first, now] = await page.evaluate(() => [window.__cardsFirst, window.__cardsNow()]);
+        // Within the list, the cards and their rows hold at both widths.
+        const inList = (r) => ({ tops: r.tops.map((t) => t - r.list), rows: r.rows.map((t) => t - r.list) });
+        assert.deepEqual(inList(now), inList(first), `${width}: the cards' tops and their strips' rows held within the list`);
+        if (width === 1440) assert.deepEqual([now.list, now.key], [first.list, first.key], '1440: the list itself held, the key on one line');
+        // At 1024 the key's idle entry ("…, or what it is sent hasn't been measured lately") takes a second line while
+        // it is so and gives it back after: the list moves by that and by nothing else (a fault left: the key names what
+        // is on the screen, and holding a line for it is not this package's).
+        else assert.equal(first.list - now.list, first.key - now.key, `${width}: the list moved by the key's change only: ${JSON.stringify([first.list, now.list, first.key, now.key])}`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await ctx.close();
+        await own.stop();
       }
     }
   });
@@ -1571,11 +1895,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.equal(heads.size, 1, `${width}: every page's heading starts at one x: ${[...heads]}`);
         if (width === 1440) {
           // WR28: the way among Health's four pages on all four, the current one marked.
-          for (const [p, current] of [['workshop', 'Health'], ['workshop/health/frames', 'Frames'], ['workshop/health/power', 'Power'], ['workshop/health/strips', 'Strips']]) {
+          // FX6a, WT35: the first page's pill is "Overview", under the title "Health", not the title again.
+          for (const [p, current] of [['workshop', 'Overview'], ['workshop/health/frames', 'Frames'], ['workshop/health/power', 'Power'], ['workshop/health/strips', 'Strips']]) {
             await goto(page, `${gs.url}/v2/${p}`);
             const nav = page.locator('nav[aria-label="Health’s pages"]');
             await within(page, `${p}: Health's pages`, nav.waitFor());
-            assert.deepEqual(await within(page, `${p}: its links`, nav.locator('a').allInnerTexts()), ['Health', 'Frames', 'Power', 'Strips']);
+            assert.deepEqual(await within(page, `${p}: its links`, nav.locator('a').allInnerTexts()), ['Overview', 'Frames', 'Power', 'Strips']);
             assert.equal(await within(page, `${p}: the current one`, nav.locator('a[aria-current="page"]').innerText()), current);
           }
         }

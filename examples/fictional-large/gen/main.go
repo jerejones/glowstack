@@ -40,17 +40,22 @@ type options struct {
 	// the expected-to-be-off marks too), and where the house is and its
 	// schedule (slice E8).
 	bare bool
+	// standIn makes the controller with this id a stand-in, as a config
+	// gives strips no controller feeds yet ("unassigned-…"): a fixture for
+	// the screens that list such strips (FX6a, WT21). Empty: none.
+	standIn string
 }
 
 func main() {
 	out := flag.String("out", "", "folder to write the site into (required)")
 	bare := flag.Bool("bare", false, "leave out the optional fields later changes add")
+	standIn := flag.String("stand-in", "", "make the controller with this id a stand-in (unassigned-…), its strips fed by none")
 	flag.Parse()
 	if *out == "" {
 		fmt.Fprintln(os.Stderr, "gen: -out is required")
 		os.Exit(2)
 	}
-	if err := write(*out, generate(options{bare: *bare})); err != nil {
+	if err := write(*out, generate(options{bare: *bare, standIn: *standIn})); err != nil {
 		fmt.Fprintln(os.Stderr, "gen:", err)
 		os.Exit(1)
 	}
@@ -59,6 +64,11 @@ func main() {
 // generate returns every file of the site, by path relative to its folder.
 func generate(o options) map[string][]byte {
 	s := build()
+	for _, c := range s.controllers {
+		if o.standIn != "" && c.id == o.standIn {
+			c.id = "unassigned-" + c.id
+		}
+	}
 	files := map[string][]byte{
 		"config/glowstack.yaml":   settingsYAML(o),
 		"config/controllers.yaml": controllersYAML(s, o),

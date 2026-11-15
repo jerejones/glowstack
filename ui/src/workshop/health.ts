@@ -48,6 +48,7 @@ export function solid(h: WireHealth): Health {
 
 export type State = ControllerHealth['state'];
 import { TILE_NAMES, tileOf, type Tile } from '../app/routes.ts';
+import type { MARKS } from '../kit/marks.ts';
 
 export { TILE_NAMES, tileOf, type Tile };
 export type Condition = 'working' | 'not_wired' | 'repair' | 'replace';
@@ -91,6 +92,8 @@ export const CONDITION_WORDS: Readonly<Record<Condition, string>> = {
 // ---- numbers as a person reads them ----
 
 const n = (x: number) => x.toLocaleString('en-US');
+/** perSecond is a rate of frames in words: "1 frame a second", else "N frames a second". */
+export const perSecond = (x: number) => `${n(x)} ${x === 1 ? 'frame' : 'frames'} a second`;
 
 /** amps writes a current: "2.4 A", "11 A", "0 A"; a tenth of an amp, no ".0". */
 export function amps(ma: number): string {
@@ -376,6 +379,8 @@ export interface Line {
   quiet?: boolean;
   /** Help text: a sentence or two under the row, ordinary weight, left-aligned, not a figure (FX3a, WS25). */
   help?: boolean;
+  /** Where a setting is made: under the help, quieter, headed WHERE_SET, with the files' names (FX6a, WT7). */
+  where?: boolean;
   /** A list of strips, as rows, grouped by place when long (FX3a, WS19); i is the strip's place in the row's strips. */
   list?: StripList;
 }
@@ -440,7 +445,7 @@ export function controllerLines(c: ControllerHealth, site: Site | null, now: num
     if (c.last) {
       const p = c.last.power;
       if (p?.known) out.push({ label: 'Power then', value: p.max_ma > 0 ? ampsOf(p.drawn_ma, p.max_ma) : amps(p.drawn_ma), quiet: true });
-      out.push({ label: 'Sending then', value: `${n(c.last.fps)} frames a second`, quiet: true });
+      out.push({ label: 'Sending then', value: perSecond(c.last.fps), quiet: true });
     }
   } else {
     if (c.power?.known && c.power.held) {
@@ -448,7 +453,7 @@ export function controllerLines(c: ControllerHealth, site: Site | null, now: num
     } else if (c.power?.known && c.power.max_ma > 0) {
       out.push({ label: 'Power', value: ampsOf(c.power.drawn_ma, c.power.max_ma) });
     }
-    out.push({ label: 'Sending', value: !c.sending ? 'Not sent to' : c.frames ? `${n(c.frames.fps)} frames a second` : 'Frames' });
+    out.push({ label: 'Sending', value: !c.sending ? 'Not sent to' : c.frames ? perSecond(c.frames.fps) : 'Frames' });
   }
   out.push({ label: 'Board', value: c.board || 'Not known yet' });
   out.push({ label: 'Reached at', value: c.host || 'No address in the config' });
@@ -494,11 +499,17 @@ export interface Detail {
   key: State[];
   rows: Row[];
   /** The last row: the strips no controller feeds (Controllers), or a line for an empty list. */
-  last: { text: string; to: string | null; help?: string } | null;
+  /** mark: the kit's mark for its meaning (kit/marks.ts), drawn beside a last row that is a link (FX6a, WT21). */
+  last: { text: string; to: string | null; help?: string; where?: string; mark?: keyof typeof MARKS } | null;
 }
 
 /** What would supply the power figures, in the owner's terms: the setting's own name and where it is set; the app has no control for it (WS8; review 1, S1: Health says it too). */
-export const POWER_SETTING = 'A controller’s figures come from its power setting in controllers.yaml: led_ma, the milliamps one light draws on each color and when idle. They are set there, not here.';
+/**
+ * What would give the power figures, in the owner's words (FX3a review 1, S1; FX6a, WT7), and, in a quieter line under
+ * it headed WHERE_SET, where that is set. Health's Power and the Power view say both.
+ */
+export const POWER_SETTING = 'Each controller needs what one of its lights draws, on each color and when idle. With that, every output’s current is worked out from what its lights show.';
+export const POWER_WHERE = 'In controllers.yaml, as led_ma under each controller’s power: the milliamps one light draws on each color and idle. It is set there, not in Glowstack.';
 
 /**
  * What a controller's slow send is (FX3a, WS2, WS25; review 1, M3): help text under its row, in the owner's words, saying
@@ -554,7 +565,7 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
       const last = h.controllers.length === 0
         ? { text: 'No controllers yet. They are set in the config files.', to: null }
         : u > 0
-          ? { text: noController(u), to: rowFor('strips', 'not_wired') }
+          ? { text: noController(u), to: rowFor('strips', 'not_wired'), mark: 'noController' as const }
           : null;
       return { tile, figure: `${t.lighting} of ${t.of}`, word: 'lighting', key: STATE_ORDER.filter((s) => t.marks.includes(s)), rows, last };
     }
@@ -568,7 +579,7 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
         value: { text: `${n(c.frames!.fps)} a second · ${c.frames!.late_hour === 0 ? 'no slow sends' : plural(c.frames!.late_hour, 'slow send', 'slow sends')}`, held: needy.has(c.id), then: false },
         lines: [
           // WS23: what a controller's rate is, against the most it takes.
-          { label: 'Sent', value: `${n(c.frames!.fps)} frames a second${c.frames!.max > 0 ? `, of the ${n(c.frames!.max)} it takes at most` : ''}` },
+          { label: 'Sent', value: `${perSecond(c.frames!.fps)}${c.frames!.max > 0 ? `, of the ${n(c.frames!.max)} it takes at most` : ''}` },
           { label: 'Slow sends, about the last hour', value: slowWords(c.frames!.late_hour, c.frames!.sent_hour, needy.has(c.id)) },
           { label: 'Slow sends mean', value: SLOW_MEANS, help: true },
           { label: 'Replaced by a newer one before sending', value: `${n(c.frames!.dropped)} since Glowstack started` },
@@ -580,7 +591,7 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
         tile, figure: `${n(t.fps)}`, word: 'a second', key: STATE_ORDER.filter((s) => sent.some((c) => c.state === s)), rows,
         // The house's own figures, named apart from the controllers' (WS2, WS23): the frames Glowstack draws a second against
         // the rate asked for, and how often its drawing ran over its frame time (review 1, M3); never a total of the rows.
-        last: rows.length === 0 ? { text: 'No controller is being sent frames.', to: null } : { text: `Glowstack draws ${n(h.frames.fps)} of ${n(h.frames.target)} frames a second for the whole house · ${overWords(h.frames.late_hour)}`, to: null },
+        last: rows.length === 0 ? { text: 'No controller is being sent frames.', to: null } : { text: `Glowstack draws ${n(h.frames.fps)} of ${n(h.frames.target)} ${h.frames.target === 1 ? 'frame' : 'frames'} a second for the whole house · ${overWords(h.frames.late_hour)}`, to: null },
       };
     }
     case 'power': {
@@ -602,7 +613,7 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
       const t = powerTile(h);
       return {
         tile, figure: t.known ? ampsOf(t.drawnMA, t.maxMA).replace(' A', '') : '—', word: t.known ? 'amps' : 'no figures', key: [], rows,
-        last: rows.length === 0 ? (t.known ? { text: 'No controller that answers has a supply limit or a draw.', to: null } : { text: t.line + '.', to: null, help: POWER_SETTING }) : null,
+        last: rows.length === 0 ? (t.known ? { text: 'No controller that answers has a supply limit or a draw.', to: null } : { text: t.line + '.', to: null, help: POWER_SETTING, where: POWER_WHERE }) : null,
       };
     }
     case 'strips': {
@@ -614,7 +625,7 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
           value: { text: plural(s.lights, 'light', 'lights'), held: false, then: false },
           lines: [
             // What brings a strip out of this list, in the owner's words, above it (FX5a, WR27).
-            ...(LEAVES[s.condition] ? [{ label: 'What brings a strip out', value: LEAVES[s.condition]!, help: true }] : []),
+            ...(LEAVES[s.condition] ? [{ label: 'What brings a strip out', value: LEAVES[s.condition]!, help: true }, { label: WHERE_SET, value: CONDITION_WHERE, where: true }] : []),
             { label: 'Its strips', value: names.join(', '), list: stripList(s.strips, site) },
           ],
           strips: s.strips,
@@ -626,19 +637,26 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
 }
 
 /**
- * LEAVES is what brings a strip out of a condition's list, said above it (FX5a, WR27): the next step, in the owner's
- * words. A strip is in a list because of the condition recorded for it in the scene model (its run's status); marking
- * it working there is what takes it out, and the three say so alike (review 1, M3: a controller and an output, or its
- * corners measured, do not). A working strip's list has none.
+ * LEAVES is what brings a strip out of a condition's list, said above it (FX5a, WR27), as the owner's steps in order
+ * (FX6a, WT7): what is done to the strip; that its condition is recorded outside Glowstack, and marked working there;
+ * that the list changes when Glowstack reads its setup again. A strip is in a list because of the condition recorded
+ * for it in the scene model (its run's status), so marking it working is what takes it out, and the three say so alike
+ * (FX5a review 1, M3: a controller and an output, or its corners measured, do not; they are jobs of their own). No file
+ * is named in the steps: CONDITION_WHERE, under them, says where this is set. A working strip's list has none.
  */
-/** Where a strip's condition is recorded and how a change reaches Glowstack, said alike by the three lists (review 2, C). */
-export const CONDITION_WHERE = 'in the scene model, the site’s .glb that layout.yaml names, where each strip’s condition is its run’s status. That file is changed outside the Workshop, and Glowstack reads it again when it is reloaded.';
+const MARKED = 'Then mark it working in the house’s model, which is changed outside Glowstack. The list changes when Glowstack reads its setup again: when it is reloaded or restarted.';
 
 export const LEAVES: Readonly<Partial<Record<Condition, string>>> = {
-  not_wired: `A strip leaves this list once it is wired and marked working ${CONDITION_WHERE} Giving it a controller and an output, if it has none, and measuring its corners in Calibrate are jobs of their own.`,
-  repair: `A strip leaves this list once it is mended and marked working ${CONDITION_WHERE}`,
-  replace: `A strip leaves this list once it is replaced and marked working ${CONDITION_WHERE}`,
+  not_wired: `Wire the strip. ${MARKED} Giving it a controller and an output, if it has none, and measuring its corners in Calibrate are jobs of their own.`,
+  repair: `Mend the strip. ${MARKED}`,
+  replace: `Replace the strip. ${MARKED}`,
 };
+
+/** A quieter line's heading, under the steps: where the setting they name is made, for the person who makes it (WT7). */
+export const WHERE_SET = 'Where this is set';
+
+/** Where a strip's condition is recorded, said alike by the three lists, once, under the steps (FX5a review 2, C; WT7). */
+export const CONDITION_WHERE = 'The house’s model is the scene file, the .glb that layout.yaml names. A strip’s condition is its run’s status there.';
 
 /**
  * openRow is the row open when a detail opens: the address's (a needs-you
