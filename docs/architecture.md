@@ -5926,6 +5926,34 @@ sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
   look) is held to `internal/uiapi/testdata/schedule-page-save.json`, which
   `TestATimedLookMadeOnTheSchedulePageFires` sends and fires on the fake
   clock.
+- **WP18.13. A draft is one unit; its book lives with its form** (FX5c
+  reviews 3 and 4). `ui/src/workshop/draft.ts` is pure: a draft (what is
+  typed, its revision, the version of its thing it is on, the revision in
+  flight, where its own write is listed) and the events it meets: typed,
+  send (the one place a form sends, refused while in flight, for a make
+  not known, before a choice or for a thing gone), saved (with the version
+  the answer wrote, `CommandReply.wrote`), refused, not known, restart,
+  list, Use theirs, Keep mine, remake, end. A list is compared only once it
+  is past the draft's own write; an ended draft stays ended at every later
+  event. `draftSave.ts` turns what is known of a save (`api/known.ts`)
+  into those events (`answerDraft`) and keeps a form's drafts in a
+  `DraftBook` for the form's life (`useDraftBook`): it is told of every
+  restart of Glowstack (the site generation and the state version count
+  afresh in the new process, so a draft's position for its own write is
+  dropped and its next list is read from its own version), and retired
+  when the form leaves. Its setup opens what its cleanup retires (a layout
+  effect, before the form's own effects), so a development build's replayed
+  mount under `StrictMode` finds the book live with its drafts
+  (`useDraftBook.test.ts` mounts it so; FX5c review 5). A retired book takes no answer, so a save still on
+  the way never closes, moves or lands a form opened since; while the book
+  lives, a completion acts on the page only for the draft the form shows
+  (`show`, `showing`). All five forms (a timed look, the location, a
+  group, a rename, other names) use it; `answerSave.ts` is left for
+  presses with no draft. `draft.test.ts` is the unit's table: every order
+  of its events to a fixed depth against a model of the server (commit,
+  list and answer delivered separately, a request refused as the server
+  refuses it, restart), checked at every step against what the model says
+  the draft is entitled to; `draftSave.test.ts` covers the book.
 
 ### Places kept by the app (slice E7)
 

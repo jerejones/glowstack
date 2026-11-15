@@ -20,6 +20,13 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-8) var(--space-20);
+  /* The page's name and its days hold while the page scrolls (FX5c review 1, S2), on the page's own color, over what
+   * scrolls under them. */
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-bottom: var(--space-8);
+  background: var(--bg);
 }
 
 /* The header with whose clock the times are under it (FX3c, WS52). */
@@ -94,7 +101,7 @@
 }
 
 .flags {
-  height: calc(var(--rows, 1) * 32px + 6px);
+  height: calc(var(--rows, 1) * var(--pitch, 32px) + 6px);
 }
 
 .hour {
@@ -112,7 +119,7 @@
 .flag {
   position: absolute;
   z-index: 1;
-  top: calc(6px + var(--row, 0) * 32px);
+  top: calc(6px + var(--row, 0) * var(--pitch, 32px));
   left: calc(var(--at) * 100% - var(--lead, 0px));
   display: inline-flex;
   align-items: center;
@@ -456,7 +463,8 @@
 @media (min-width: 1280px) {
   .panel {
     position: sticky;
-    top: var(--space-16);
+    /* Under the page's held header (--head-h, its height, measured). */
+    top: calc(var(--head-h, 0px) + var(--space-16));
   }
 }
 
@@ -558,6 +566,26 @@
   gap: var(--space-6);
 }
 
+/* A time field's cell (FX5c, WR1): as wide as the widest time it can show, the hidden copies of those times and the
+   field in one grid cell, so the field is never narrower than its time. */
+.clockBox {
+  display: inline-grid;
+  flex: none;
+}
+
+.clockBox > * {
+  grid-area: 1 / 1;
+}
+
+/* A hidden copy of a time, with the field's padding and room for the caret: it gives the cell its width only. */
+.clockSizer {
+  height: 0;
+  padding-inline: calc(var(--space-16) + 1ch);
+  overflow: hidden;
+  visibility: hidden;
+  white-space: nowrap;
+}
+
 /* What the field's words are read as, in a slot of its own size whatever it says (review 2): leaving the field
    changes its words, never the sentence's wrapping, so nothing moves under a press that also leaves the field. */
 .clockSlot {
@@ -617,6 +645,15 @@
   align-items: flex-start;
   gap: var(--space-6);
   color: var(--t2);
+}
+
+/* Its words, and beside them the step to the page of the run they name (FX5c, WR21). */
+.facts dd.statusWords {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: var(--space-6) var(--space-12);
 }
 
 .facts dd.detail {
