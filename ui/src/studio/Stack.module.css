@@ -374,7 +374,6 @@
   display: flex;
   flex-direction: column;
   min-height: 100%;
-  padding-bottom: var(--tail, 0px); /* the room to bring a row near the end to the top (Stack.tsx bring) */
 }
 
 /* The room between rows is inside each row, so the chosen place's band runs on through it (S65, S37). */
@@ -395,7 +394,9 @@
 /* Under the last row, down to the result row: the chosen place's band goes on through the empty room. */
 .filler {
   flex: 1 1 auto;
-  min-height: var(--space-4);
+  /* With the room to bring a row near the end to the top (Stack.tsx bring): in the filler, so the chosen place's band
+     goes on through it (S65; FX2b: as padding it left the band broken). */
+  min-height: calc(var(--space-4) + var(--tail, 0px));
 }
 
 .section {

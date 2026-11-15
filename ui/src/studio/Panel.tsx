@@ -22,6 +22,7 @@
 
 import { Twin } from './Twin.tsx';
 import { vars } from '../styles/vars.ts';
+import { flushSync } from 'react-dom';
 import { ownColors } from './stack.ts';
 import { Ribbon } from '../kit/Ribbon.tsx';
 import { ROW_WORDS } from './rowWords.ts';
@@ -326,6 +327,9 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const wait = !main.busy && !ready && !changeOnItsWay ? lock : null;
   const press = () => {
     if (!tryon) return;
+    // Put on pressed: the foot's list has its room again (SB6 held it back only while the control just used was near
+    // it), drawn at once, so S5's rule reads the list as it is now.
+    if (footRoom !== null) flushSync(() => setFootRoom(null));
     if (put.kind === 'notOn') putOn(put.held, put.only, put.id);
     // Everything waiting goes (decision 30): seen first, whole (M2). With no list wholly in view, Put on's question shows it.
     else if (!sendsInView()) studio.setAskSends(true);
