@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clockText, EVERYTHING, fit, fitPps, GAP, HIT_W, layout, MIN_CHARS, MIN_W, overlaps, ROW_MIN, rowOf, rowsOf, spanOf, stepOf, timeAt, zooms, zoomStep, type SitePart, type TimelineAct, type TimelineCue, scrollToStart } from './timeline.ts';
+import { clockText, EVERYTHING, fit, fitPps, GAP, HIT_W, layout, MIN_CHARS, MIN_W, overlaps, ROW_MIN, rowOf, rowsOf, spanOf, stepOf, timeAt, zooms, zoomStep, type SitePart, type TimelineAct, type TimelineCue, scrollToStart, NAME_GAP, PLATE_PAD } from './timeline.ts';
 
 // A fictional site: two zones (shed, porch), a place in the shed (loft),
 // one across both (gate), and Everything.
@@ -98,14 +98,32 @@ test('names: whole when they fit, cut with … keeping MIN_CHARS, left out below
   assert.deepEqual(fit('Rain from the ridge', 70, measure), { text: 'Rain from…', cut: true });
   assert.equal([...(fit('Rain from the ridge', (MIN_CHARS + 1) * 7, measure).text ?? '')].length, MIN_CHARS + 1);
   assert.deepEqual(fit('Rain from the ridge', 20, measure), { text: null, cut: true });
-  // In the layout: a label never needs more than its cue's room.
+  // In the layout: a label never reaches the next cue in its lane, nor the timeline's end (FX4b, TB28; choice 9).
   const name = 'An evening glow forty characters long xx';
   const l = layout({ rows, site, length: 60, pps: 10, measure, cues: [cue('a', 0, 3, '', name), cue('b', 10, 60, '', name), cue('c', 5, 5.5, '', name)], acts: [] });
   for (const c of l.cues) {
-    if (c.label.text) assert.ok(measure(c.label.text) <= c.w - 16, `${c.key}'s label leaves its cue`);
+    if (c.label.text) assert.ok(c.x + measure(c.label.text) + 2 * PLATE_PAD <= roomOf(l, c) + 0.5, `${c.key}'s label runs over the next cue or the end`);
     assert.equal(c.label.cut, c.label.text !== name, `${c.key} is tipped when cut`);
   }
-  assert.equal(l.cues.find((c) => c.key === 'c')?.label.text, null, 'the narrowest cue draws no name: it is tipped');
+});
+
+/** roomOf is where a cue's name must stop: its own end at least; past it, the next cue's reach in its lane, less the gap, or the timeline's end. */
+function roomOf(l: ReturnType<typeof layout>, c: ReturnType<typeof layout>['cues'][number]): number {
+  const next = l.cues.filter((o) => o.row === c.row && o.lane === c.lane && o.hitX > c.x).map((o) => o.hitX - NAME_GAP);
+  return Math.max(c.x + c.w, Math.min(l.width, ...next));
+}
+
+test('a name that does not fit its cue runs on into empty room in its lane, never over another cue (FX4b, TB28)', () => {
+  const name = 'Lanterns along the fence';
+  for (const [what, cues, key, want] of [
+    ['empty room after it: the whole name', [cue('a', 0, 2, '', name)], 'a', name],
+    ['the next cue close by: cut before it', [cue('a', 0, 2, '', name), cue('b', 6, 20, '', 'Moths')], 'a', fit(name, 60 - NAME_GAP - 2 * PLATE_PAD, measure).text],
+    ['at the timeline\'s end: cut there', [cue('a', 57, 58, '', name)], 'a', fit(name, 600 - 570 - 2 * PLATE_PAD, measure).text],
+    ['fits its own cue: as before', [cue('a', 0, 40, '', name)], 'a', name],
+  ] as const) {
+    const l = layout({ rows, site, length: 60, pps: 10, measure, cues: [...cues], acts: [] });
+    assert.equal(l.cues.find((c) => c.key === key)?.label.text ?? null, want, what);
+  }
 });
 
 test('acts along the top: one after another, their names fitted the same way', () => {
@@ -148,7 +166,7 @@ test('zoom: from the whole show fitted, in steps, to a second MAX_PPS wide; time
   assert.equal(timeAt(5000, 10, 120), 120);
 });
 
-test('the thirty-act show at its worst: every zoom, no cue covers another and no name leaves its cue', () => {
+test('the thirty-act show at its worst: every zoom, no cue covers another and no name runs over another cue', () => {
   // Thirty acts of 12 s, four cues each across the rows, one 1.5 s cue with a long name, as the large site's show has.
   const cues: TimelineCue[] = [];
   const acts: TimelineAct[] = [];
@@ -171,7 +189,7 @@ test('the thirty-act show at its worst: every zoom, no cue covers another and no
       assert.deepEqual(overlaps(l.cues.map((c) => ({ ...c, x: c.hitX, w: c.hitW }))), [], `buttons overlap at ${room} px, zoom ${z}`);
       const flash = l.cues.find((c) => c.key === 'flash');
       assert.equal(flash?.w, Math.max(Math.round(178.5 * l.pps) - Math.round(177 * l.pps), MIN_W), 'the flash cue drawn at its length');
-      for (const c of l.cues) if (c.label.text) assert.ok(measure(c.label.text) <= c.w - 16, `${c.key}'s name leaves its cue at zoom ${z}`);
+      for (const c of l.cues) if (c.label.text) assert.ok(c.x + measure(c.label.text) + 2 * PLATE_PAD <= roomOf(l, c) + 0.5, `${c.key}'s name runs over another cue at zoom ${z}`);
       assert.deepEqual(overlaps(l.acts.map((a) => ({ ...a, y: 0, h: 1 }))), [], 'acts overlap');
     }
   }

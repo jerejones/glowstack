@@ -216,6 +216,17 @@
   height: var(--h);
 }
 
+/* A faint base under the light, the cue's shape with its fades, whatever the look (FX4b, TB29): a dark look's cue still
+   reads as a block between its ends; the bracket under it stays. */
+.cue::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--s2); /* not text: the cue's base */
+  clip-path: polygon(0 100%, var(--fi) 0, calc(100% - var(--fo)) 0, 100% 100%);
+  pointer-events: none;
+}
+
 .light {
   position: absolute;
   inset: 0;

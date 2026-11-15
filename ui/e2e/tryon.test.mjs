@@ -5586,7 +5586,8 @@ describe('the try-on', { concurrency: 16 }, () => {
               const p = cues[a].r, q = cues[b].r;
               if (p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5) over.push(`${cues[a].key}/${cues[b].key}`);
             }
-            const out = cues.filter((c) => c.plate && (c.plate.left < c.r.left - 0.5 || c.plate.right > c.r.right + 0.5)).map((c) => c.key);
+            // FX4b, TB28 (choice 9): a name may run on past its cue into empty room, never over another cue.
+            const out = cues.filter((c) => c.plate && cues.some((o) => o !== c && c.plate.left < o.r.right - 0.5 && o.r.left < c.plate.right - 0.5 && c.plate.top < o.r.bottom - 0.5 && o.r.top < c.plate.bottom - 0.5)).map((c) => c.key);
             // Review 2, S2: each cue's button is a 24 px target, and no two overlap.
             const hits = [...document.querySelectorAll('[data-show-part=cue]')].map((e) => ({ key: e.getAttribute('data-cue'), r: e.getBoundingClientRect() }));
             const small = hits.filter((x) => x.r.width < 24 - 0.5 || x.r.height < 24 - 0.5).map((x) => `${x.key} ${Math.round(x.r.width)}×${Math.round(x.r.height)}`);
@@ -5600,7 +5601,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           const at = `${w}×${h}${deepest ? ', deepest zoom' : ''}`;
           assert.equal(g.n, 121, `${at}: every cue drawn`);
           assert.deepEqual(g.over, [], `${at}: cues overlap`);
-          assert.deepEqual(g.out, [], `${at}: names leave their cues`);
+          assert.deepEqual(g.out, [], `${at}: names over another cue`);
           assert.deepEqual(g.small, [], `${at}: cue buttons under the desk's 24 px`);
           assert.deepEqual(g.hitOver, [], `${at}: cue buttons overlap`);
           assert.equal(g.rows, 1 + site.zones.length, `${at}: Everything and a row per zone`);
@@ -6078,7 +6079,9 @@ describe('the try-on', { concurrency: 16 }, () => {
         const r = e.getBoundingClientRect();
         const p = e.querySelector('[data-plate]');
         const q = p?.getBoundingClientRect();
-        return { key: e.getAttribute('data-cue-box'), text: p?.textContent ?? null, inside: !q || (q.left >= r.left - 0.5 && q.right <= r.right + 0.5) };
+        // FX4b, TB28 (choice 9): its plate starts inside its cue and runs over no other cue.
+        const others = [...document.querySelectorAll('[data-cue-box]')].filter((o) => o !== e).map((o) => o.getBoundingClientRect());
+        return { key: e.getAttribute('data-cue-box'), text: p?.textContent ?? null, inside: !q || (q.left >= r.left - 0.5 && !others.some((o) => q.left < o.right - 0.5 && o.left < q.right - 0.5 && q.top < o.bottom - 0.5 && o.top < q.bottom - 0.5)) };
       }));
       for (const [w, h] of [[1440, 900], [1024, 768]]) {
         await page.setViewportSize({ width: w, height: h });

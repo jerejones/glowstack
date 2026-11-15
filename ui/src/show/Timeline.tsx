@@ -183,6 +183,16 @@ function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, c
   };
   const hideTip = () => nameTip(null);
   useEffect(() => () => nameTip(null), [nameTip]);
+  // While the cue has the keyboard, its tip follows it (FX4b, TB31): moved by keys to another time or row, the tip is
+  // placed again at the cue and says its row now; a name that now fits has no tip.
+  const btn = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const b = btn.current;
+    if (!b || document.activeElement !== b) return;
+    if (tip) showTip({ currentTarget: b });
+    else nameTip(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [x, y, tip]);
   return (
     <Guarded guard={guard}>
       <div
@@ -196,6 +206,7 @@ function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, c
         <span className={styles.light} aria-hidden="true" />
         <button
           type="button"
+          ref={btn}
           className={styles.cueButton}
           data-show-part="cue"
           data-cue={cue.key}

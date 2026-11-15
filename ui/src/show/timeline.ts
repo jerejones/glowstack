@@ -80,6 +80,10 @@ export const GAP = 2;
  * out by these reaches, so no two buttons of a row overlap.
  */
 export const HIT_W = 24;
+/** The gap kept between a name run on past its cue and the next cue in its lane (FX4b, TB28): room for the measure, which
+ * runs a few px short of the drawn plate (seen: 2.5 px over at 4). */
+export const NAME_GAP = 10;
+
 /** A label's plate: its room on each side inside the cue, and the fewest characters drawn before it is left out. */
 export const PLATE_PAD = 8;
 export const MIN_CHARS = 3;
@@ -318,6 +322,21 @@ export function layout(i: LayoutInput): Layout {
   }
   const rowAt = new Map(rows.map((r) => [r.id, r]));
 
+  // The room a cue's name may run on into (FX4b, TB28; choice 9): its own lane, up to the next cue there (its reach)
+  // or the timeline's end; never over another cue.
+  const byLane = new Map<string, { x: number; hitX: number }[]>();
+  for (const p of placed.values()) {
+    const k = `${p.row}\u0000${p.lane}`;
+    const list = byLane.get(k) ?? [];
+    list.push({ x: p.x, hitX: p.hitX });
+    byLane.set(k, list);
+  }
+  const runRoom = (p: { row: string; lane: number; x: number; w: number }) => {
+    const next = (byLane.get(`${p.row}\u0000${p.lane}`) ?? []).map((o) => o.hitX).filter((x) => x > p.x);
+    const end = next.length ? Math.min(...next) - NAME_GAP : width;
+    return Math.max(p.w, end - p.x);
+  };
+
   const cues: CueBox[] = [];
   for (const c of i.cues) {
     const p = placed.get(c.key);
@@ -333,7 +352,7 @@ export function layout(i: LayoutInput): Layout {
       fi = Math.floor(fi * k);
       fo = Math.floor(fo * k);
     }
-    cues.push({ key: c.key, row: p.row, lane: p.lane, x: p.x, w: p.w, hitX: p.hitX, hitW: p.hitW, y: top, h: CUE_H, fadeIn: fi, fadeOut: fo, label: fit(c.name, p.w - 2 * PLATE_PAD, i.measure) });
+    cues.push({ key: c.key, row: p.row, lane: p.lane, x: p.x, w: p.w, hitX: p.hitX, hitW: p.hitW, y: top, h: CUE_H, fadeIn: fi, fadeOut: fo, label: fit(c.name, runRoom(p) - 2 * PLATE_PAD, i.measure) });
   }
 
   const acts: ActBox[] = i.acts.map((a) => {
