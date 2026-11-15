@@ -278,26 +278,47 @@ export default function DeskPlaces({ title }: { title: string }) {
   // After "Save group" (FX5c, WR11): the group's row, once it is in the tree read again, is chosen, scrolled into view
   // inside the tree's box, and has the keyboard. After an Undo brings back a group deleted from this page: its row is
   // brought into view. The dock that was open while places were added left the tree scrolled to them.
-  const [landOn, setLandOn] = useState<{ id: string; choose: boolean } | null>(null);
+  //
+  // A landing belongs to its save and to the task still current (review 1, M5): it ends when a site document read
+  // after the save (a later generation) has no such group (it was deleted on another screen before its row arrived),
+  // or when the person presses or types anything on the page first: they have started something else. So a later
+  // Undo elsewhere that brings the group back never moves the keyboard. gen: the document shown when it was saved.
+  const [landOn, setLandOn] = useState<{ id: string; choose: boolean; gen: number } | null>(null);
   const deleted = useRef(new Set<string>());
-  const landOnGroup = useCallback((id: string) => setLandOn({ id, choose: true }), []);
+  const shownGenNow = site?.gen ?? 0;
+  const landOnGroup = useCallback((id: string) => setLandOn({ id, choose: true, gen: shownGenNow }), [shownGenNow]);
+  useEffect(() => {
+    if (!landOn) return;
+    const retire = () => setLandOn(null);
+    document.addEventListener('pointerdown', retire, true);
+    document.addEventListener('keydown', retire, true);
+    return () => {
+      document.removeEventListener('pointerdown', retire, true);
+      document.removeEventListener('keydown', retire, true);
+    };
+  }, [landOn]);
   useEffect(() => {
     if (!landOn || !tree) return;
     const row = tree.groups.find((g) => g.id === landOn.id);
-    if (!row) return;
+    if (!row) {
+      // A document after the save without it: the group is gone, and so is the landing.
+      if (shownGenNow > landOn.gen) setLandOn(null);
+      return;
+    }
     if (landOn.choose) setChosen({ key: row.key, id: row.id });
     const el = treeBox.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(row.key)}"]`);
     el?.scrollIntoView({ block: 'nearest' });
     if (landOn.choose) el?.querySelector<HTMLElement>('[data-name]')?.focus({ preventScroll: true });
     setLandOn(null);
-  }, [landOn, tree]);
-  // A group deleted here and back again (an Undo): into view.
+  }, [landOn, tree, shownGenNow]);
+  // A group deleted here and back again (an Undo): into view. Only while nothing else was started here: opening an
+  // editor or choosing a row lets it go (review 1, M5).
   useEffect(() => {
     if (!tree) return;
     const back = tree.groups.find((g) => deleted.current.has(g.id));
     if (back) {
       deleted.current.delete(back.id);
-      setLandOn({ id: back.id, choose: false });
+      setLandOn({ id: back.id, choose: false, gen: site?.gen ?? 0 });
     }
   }, [tree]);
   const [stages, setStages] = useState<{ front?: StageAPI | null; back?: StageAPI | null }>({});
@@ -326,7 +347,10 @@ export default function DeskPlaces({ title }: { title: string }) {
     tree,
     timed: schedule?.timed ?? [],
     chosen: chosen?.key ?? null,
-    choose: (row) => setChosen(chosen?.key === row.key ? null : { key: row.key, id: row.id }),
+    choose: (row) => {
+      deleted.current.clear();
+      setChosen(chosen?.key === row.key ? null : { key: row.key, id: row.id });
+    },
     open: opened,
     toggle: (key) => {
       const next = new Set(opened);
@@ -337,7 +361,10 @@ export default function DeskPlaces({ title }: { title: string }) {
     editing,
     setEditing: (e) => {
       setEditing(e);
-      if (e) setChosen(null);
+      if (e) {
+        setChosen(null);
+        deleted.current.clear();
+      }
     },
     deletedHere: (id) => deleted.current.add(id),
     mark,

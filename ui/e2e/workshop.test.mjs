@@ -3287,6 +3287,85 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX5c review 1, M5: a group landing belongs to its save and to the task still current. Saved with the site read
+  // after it held; another screen deletes the group before its row arrives; a new draft is begun and typed into; the
+  // other screen's Undo brings the group back: the keyboard stays in the new draft's Name field and the old group is
+  // not chosen. Then the person starts something else before a held save's row arrives: the row arriving takes
+  // nothing. (States held: those two; not held: the document's generation between the save and a write by another
+  // screen, which retires a landing whose row had not yet come, a benign miss.)
+  test('FX5c review 1, M5: a group landing ends with its group, or when the person starts something else', { skip }, async () => {
+    const first = await open(DESK, 'workshop/places');
+    const other = await open(DESK, 'workshop/places');
+    let held = null;
+    try {
+      const p = first.page;
+      for (const page of [p, other.page]) await within(page, 'the tree', page.locator('[data-tree] [data-name]').first().waitFor());
+      const draft = async (name) => {
+        await p.getByRole('button', { name: 'New group', exact: true }).click();
+        const dock = p.locator('[data-editor-dock]');
+        await within(p, 'the docked editor', dock.waitFor());
+        await dock.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+        const save = dock.getByRole('button', { name: 'Save group', exact: true });
+        for (let i = 0; i < 6 && (i < 2 || await save.isDisabled()); i++) await p.getByRole('button', { name: /^Add .* to the group$/ }).first().click();
+        return save;
+      };
+      const where = () => within(p, 'where the keyboard is', p.evaluate(() => ({ value: document.activeElement instanceof HTMLInputElement ? document.activeElement.value : null, name: document.activeElement?.getAttribute('data-name') ? document.activeElement.textContent : null })));
+      const chosen = () => p.locator('[data-tree] [data-name][aria-pressed="true"]').allInnerTexts();
+      // The reviewer's interleaving.
+      let save = await draft('Race lane');
+      held = await holdAnswer(p, /\/api\/ui\/v1\/site\?/, { times: 1 });
+      await save.click();
+      await within(p, 'the site read after the save, held', held.arrived);
+      await other.page.getByRole('button', { name: 'What to do with Race lane', exact: true }).click();
+      await other.page.getByRole('menuitem', { name: /^Delete/ }).click();
+      await other.page.getByRole('group', { name: 'Delete Race lane', exact: true }).getByRole('button', { name: 'Delete group', exact: true }).click();
+      await within(other.page, 'deleted there', other.page.getByRole('button', { name: 'Race lane', exact: true }).waitFor({ state: 'detached' }));
+      await within(p, 'the held read let go', held.release());
+      await held.stop();
+      held = null;
+      await within(p, 'out of editing', p.getByRole('button', { name: 'New group', exact: true }).waitFor());
+      await within(p, 'no Race lane here', p.locator('[data-tree] [data-name]', { hasText: /^Race lane$/ }).waitFor({ state: 'detached' }));
+      await p.getByRole('button', { name: 'New group', exact: true }).click();
+      await within(p, 'a new draft', p.locator('[data-editor-dock]').waitFor());
+      await p.locator('[data-editor-dock]').getByRole('textbox', { name: 'Name', exact: true }).fill('Another task');
+      await other.page.locator('button', { hasText: /^Undo: / }).first().click();
+      await within(p, 'Race lane back here', p.locator('[data-tree] [data-name]', { hasText: /^Race lane$/ }).waitFor());
+      await within(p, 'one more read', p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))));
+      assert.deepEqual(await where(), { value: 'Another task', name: null }, 'the keyboard stays in the new draft');
+      assert.ok(!(await chosen()).includes('Race lane'), 'the old group is not chosen');
+      await p.locator('[data-editor-dock]').getByRole('button', { name: 'Cancel' }).click();
+      // The person starts something else before a held save's row arrives.
+      save = await draft('Lane two');
+      held = await holdAnswer(p, /\/api\/ui\/v1\/site\?/, { times: 1 });
+      await save.click();
+      await within(p, 'the site read after the save, held', held.arrived);
+      await within(p, 'out of editing', p.getByRole('button', { name: 'New group', exact: true }).waitFor());
+      await p.getByRole('button', { name: 'New group', exact: true }).click();
+      await p.locator('[data-editor-dock]').getByRole('textbox', { name: 'Name', exact: true }).fill('Third');
+      await within(p, 'the held read let go', held.release());
+      await held.stop();
+      held = null;
+      await within(p, 'Lane two here', p.locator('[data-tree] [data-name]', { hasText: /^Lane two$/ }).waitFor());
+      await within(p, 'one more read', p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))));
+      assert.deepEqual(await where(), { value: 'Third', name: null }, 'the keyboard stays in the draft begun meanwhile');
+      assert.ok(!(await chosen()).includes('Lane two'), 'the saved group is not chosen over it');
+      await p.locator('[data-editor-dock]').getByRole('button', { name: 'Cancel' }).click();
+      // Tidy: the two groups go, so later tests read the groups as they were.
+      for (const name of ['Race lane', 'Lane two']) {
+        await other.page.getByRole('button', { name: `What to do with ${name}`, exact: true }).click();
+        await other.page.getByRole('menuitem', { name: /^Delete/ }).click();
+        await other.page.getByRole('group', { name: `Delete ${name}`, exact: true }).getByRole('button', { name: 'Delete group', exact: true }).click();
+        await within(other.page, `${name} deleted`, other.page.getByRole('button', { name, exact: true }).waitFor({ state: 'detached' }));
+      }
+      assert.deepEqual(first.errors, []);
+      assert.deepEqual(other.errors, []);
+    } finally {
+      if (held) await held.stop();
+      await first.ctx.close();
+      await other.ctx.close();
+    }
+  });
+
   // FX5c, WR40: with no location, the Now line never crosses a control or a word that is not on a plate: in the flags'
   // line it is behind the offer, which stands on its plate, and the Now flag is never drawn over the offer. Read at an
   // hour that puts the Now line under the offer's button and at one that does not, each at 100% text and again with
