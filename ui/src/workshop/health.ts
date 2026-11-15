@@ -627,12 +627,14 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
 
 /**
  * LEAVES is what brings a strip out of a condition's list, said above it (FX5a, WR27): the next step, in the owner's
- * words. A working strip's list has none.
+ * words. A strip is in a list because of the condition recorded for it in the scene model (its run's status); marking
+ * it working there is what takes it out, and the three say so alike (review 1, M3: a controller and an output, or its
+ * corners measured, do not). A working strip's list has none.
  */
 export const LEAVES: Readonly<Partial<Record<Condition, string>>> = {
-  not_wired: 'A strip leaves this list once it is wired, and given its controller and output in the config files. Then measure its corners in Calibrate.',
-  repair: 'A strip leaves this list once it is mended and marked working again in the config files.',
-  replace: 'A strip leaves this list once it is replaced and marked working again in the config files.',
+  not_wired: 'A strip leaves this list once it is wired and marked working in the scene model, where each strip’s condition is recorded. Giving it a controller and an output, if it has none, and measuring its corners in Calibrate are jobs of their own.',
+  repair: 'A strip leaves this list once it is mended and marked working in the scene model, where each strip’s condition is recorded.',
+  replace: 'A strip leaves this list once it is replaced and marked working in the scene model, where each strip’s condition is recorded.',
 };
 
 /**

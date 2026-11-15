@@ -291,6 +291,22 @@ test('FX5a, WR27: a condition\'s list says what brings a strip out of it; a work
   const nw = d.rows.find((r) => r.id === 'not_wired')!;
   assert.deepEqual(nw.lines.map((l) => [l.label, !!l.help]), [['What brings a strip out', true], ['Its strips', false]]);
   assert.equal(nw.lines[0]!.value, LEAVES.not_wired);
-  assert.match(LEAVES.not_wired!, /wired, and given its controller and output in the config files\. Then measure its corners in Calibrate\./);
+  // Review 1, M3: what takes a strip out is its condition marked working where it is recorded, and the three lines say
+  // it alike; a controller, an output or its corners are named as jobs of their own, never as what takes it out.
+  for (const c of ['not_wired', 'repair', 'replace'] as const) assert.match(LEAVES[c]!, /^A strip leaves this list once it is [a-z]+ and marked working in the scene model, where each strip’s condition is recorded\./);
+  assert.ok(!/leaves this list once[^.]*(controller|output|Calibrate)/.test(LEAVES.not_wired!), 'a controller, an output or Calibrate never take it out');
   assert.deepEqual(d.rows.find((r) => r.id === 'working')!.lines.map((l) => l.label), ['Its strips']);
+});
+
+// FX5a review 1, M3: a strip that has a controller and an output and is still recorded not wired is in the list, and the
+// line over it does not promise that a controller or an output takes it out.
+test('FX5a review 1, M3: a strip with a controller and an output, still not wired, is in the list under the true line', () => {
+  // A strip on a controller with outputs, its condition recorded as not wired: Health lists it there.
+  const fed = { strips: [{ ...SITE.strips![0]!, id: 'gate-arch', name: 'Gate arch', condition: 'not_wired', controller: 0, first: 0, last: 299, ladder: [] }],
+    controllers: [{ id: 'gate', name: 'Gate', first: 0, outputs: [{ output: 1, start: 0, count: 150 }, { output: 2, start: 150, count: 150 }], strips: [0] }] } as unknown as Site;
+  const h = { ...HEALTH, strips: [{ condition: 'not_wired' as const, strips: [0], lights: 300 }] };
+  const row = detail('strips', h, fed, NOW).rows.find((r) => r.id === 'not_wired')!;
+  assert.deepEqual(row.lines.find((l) => l.list)!.list!.flatMap((g) => g.items.map((i) => i.name)), ['Gate arch']);
+  assert.equal(row.lines[0]!.value, LEAVES.not_wired);
+  assert.ok(!/leaves this list once[^.]*(controller|output)/.test(String(row.lines[0]!.value)), 'the line does not promise a controller or an output takes it out');
 });
