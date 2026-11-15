@@ -241,8 +241,8 @@
   min-width: var(--hit-phone);
   padding: 0 var(--space-2);
   color: var(--t1);
-  text-decoration: underline;
-  text-decoration-color: var(--edge);
+  text-decoration: underline; /* in the words' own color, as every link's is (WP21): an --edge line through the words'
+                                 descenders read as the ground under them, at 4.17 to 1 */
   text-underline-offset: 3px;
 }
 

@@ -180,6 +180,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await goto(page, `${gs.url}${to(other)}`);
       await page.locator(`[data-row="${other}"][data-open]`).waitFor();
       const fresh = await heading();
+      // WP21: an open row's strip names are underlined in their own color, as every link is: a line in the edges' color
+      // through the words' descenders read as the ground under them, under 4.5 to 1 (the sweep on a real house).
+      const lines = await page.locator(`[data-row="${other}"][data-open] a`).evaluateAll((as) => as.map((a) => { const c = getComputedStyle(a); return c.textDecorationLine.includes('underline') && c.textDecorationColor !== c.color ? `${a.textContent}: ${c.textDecorationColor} under ${c.color}` : null; }).filter(Boolean));
+      assert.deepEqual(lines, [], 'the open row\'s links underlined in their words\' color');
       await goto(page, `${gs.url}${to('awning')}`);
       const sw = page.locator('[data-row="awning"] [role="switch"]');
       await sw.waitFor();

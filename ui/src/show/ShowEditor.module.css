@@ -109,8 +109,12 @@
   z-index: 2;
   top: calc(var(--space-6) + 32px + var(--space-6));
   left: var(--space-6);
-  right: var(--space-6);
+  max-width: calc(100% - 2 * var(--space-6));
   margin: 0;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-pill);
+  /* On the page's own ground (WP21): over the picture its words met the house's lit parts and could not be read. */
+  background: var(--bg);
   color: var(--t2);
   pointer-events: none;
 }

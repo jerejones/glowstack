@@ -36,7 +36,7 @@
 // and the travel it shows, so another look or another travel is another
 // instance, and nothing of one handle's press is carried to the next.
 
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Values } from '../api/sender.ts';
@@ -338,12 +338,37 @@ function placed(at: Vec | null, lens: Sized): { x: string; y: string; shown: boo
 /** How far below the picture's top a label's point must be: the label stands above it (18 px and its own height). */
 const LABEL_TOP = 64;
 
+/**
+ * keepInside keeps a label whole in the picture's box and clear of the picture's note ("Trying on · this screen only",
+ * data-house-label or data-rehearsing; WP21): centred on its point it ran past the box's edge, cut, and at 130% text
+ * under the note. Measured as drawn: moved along (--dx) to fit, and hidden, out of the Tab order too, where it would
+ * still meet the note.
+ */
+export function keepInside(el: HTMLElement) {
+  el.style.setProperty('--dx', '0px');
+  el.hidden = false;
+  const box = el.closest('section')?.getBoundingClientRect();
+  if (!box) return;
+  const r = el.getBoundingClientRect();
+  const room = 8;
+  const dx = r.left < box.left + room ? box.left + room - r.left : r.right > box.right - room ? Math.max(box.left + room - r.left, box.right - room - r.right) : 0;
+  el.style.setProperty('--dx', `${dx.toFixed(1)}px`);
+  const note = el.closest('section')?.querySelector('[data-house-label], [data-rehearsing]')?.getBoundingClientRect();
+  const left = r.left + dx;
+  const right = r.right + dx;
+  if (note && note.width > 0 && r.top < note.bottom && r.bottom > note.top && left < note.right && right > note.left) el.hidden = true;
+}
+
 function Label({ show, at, lens, words }: { show: boolean; at: Vec; lens: Sized; words: string }) {
   const p = placed(at, lens);
+  const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current) keepInside(ref.current);
+  });
   if (!show || !p.shown || parseFloat(p.y) < LABEL_TOP) return null;
   // A press on it brings the panel's Travels into view (FX2b, SB8): the travel on the house leads to where it is set.
   return (
-    <button type="button" className={cx(text.m, styles.label)} style={vars({ '--x': p.x, '--y': p.y })} aria-label={WORDS.labelToTravels(words)} onClick={() => studio.toTravels()} data-handle-label>
+    <button ref={ref} type="button" className={cx(text.m, styles.label)} style={vars({ '--x': p.x, '--y': p.y })} aria-label={WORDS.labelToTravels(words)} onClick={() => studio.toTravels()} data-handle-label>
       {words}
     </button>
   );

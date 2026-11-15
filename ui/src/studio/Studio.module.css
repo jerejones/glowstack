@@ -255,6 +255,10 @@
   left: var(--space-14);
   right: var(--space-14);
   bottom: 60px;
+  /* The page's own ground under the notice's see-through fill (WP21): over the picture the house's lit lines showed
+     through behind its words. */
+  border-radius: var(--radius-14);
+  background: var(--bg);
 }
 
 /* The stack: what it needs, up to the room the house leaves; one rule with the settings column open or closed (FX2d's

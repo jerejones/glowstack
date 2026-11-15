@@ -139,6 +139,8 @@ async function overlays(page, at) {
       cut,
       broken,
       height: Math.round(r(below).height),
+      // WP21: each picture's caption on a ground of its own, never the picture's lit parts behind its words.
+      seeThrough: [...document.querySelectorAll('[data-rehearsal] figcaption')].filter((c) => !/^rgb\(/.test(getComputedStyle(c).backgroundColor)).map((c) => `${c.textContent}: ${getComputedStyle(c).backgroundColor}`),
     };
   }, null, { timeout: 0 }).then((h) => h.jsonValue());
   const o = await within(page, `${at}: what the editor draws over each picture, said, and the overlays read with it`, read());
@@ -146,6 +148,7 @@ async function overlays(page, at) {
   assert.ok(o.oneLine, `${at}: the key on one line`);
   assert.equal(o.cut, 0, `${at}: nothing of the transport or the key cut`);
   assert.equal(o.broken, 0, `${at}: no control's words broken over two lines`);
+  assert.deepEqual(o.seeThrough, [], `${at}: each caption over its picture on an opaque ground`);
   assert.equal(o.drawn, o.shown, `${at}: the entries drawn are the ones its line has room for`);
   assert.equal(o.more !== null, o.rest > 0 || !o.note, `${at}: the control there whenever anything is behind it, and only then`);
   if (o.rest > 0) assert.equal(o.more, `${o.rest} more`, `${at}: the control says how many entries are behind it`);
@@ -2934,6 +2937,18 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => !l.gone));
       };
 
+      // WP21: the studio's notice over the picture ("That look is no longer on the house") stands on the page's own
+      // ground: its fill is see-through, and over the picture the house's lit lines showed behind its words. On a page of
+      // its own, so this case's page is untouched.
+      {
+        const gonePage = await ctx.newPage();
+        await goto(gonePage, `${gs.url}/v2/look/no-such-look`, { waitUntil: 'load' });
+        const notice = gonePage.locator('[role=alert], [role=status]').filter({ hasText: 'That look is no longer on the house' }).first();
+        await within(gonePage, 'the studio says the look is no longer on', notice.waitFor());
+        const ground = await notice.evaluate((n) => { for (let e = n.parentElement; e && !e.matches('section, main'); e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (/^rgb\(/.test(c)) return c; } return null; });
+        assert.ok(ground, 'the notice over the picture has an opaque ground behind it');
+        await gonePage.close();
+      }
       // WP21: Tab through the stack from a row stops only on what has a name and is not hidden from assistive technology
       // (a window onto the columns that scrolls and holds nothing focusable was a stop of its own, nameless, inside
       // aria-hidden).
@@ -9106,6 +9121,33 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => document.querySelectorAll('[data-front]').length === 5);
       assert.equal(labelSpeed, (speedRow.split('\n')[1] ?? '').replace(/ (forward|backward)$/, '') || null, 'the label and the speed setting say one speed');
       assert.doesNotMatch(await page.locator('[data-handle-label]').innerText(), /px|lights?\//, 'never in lights');
+      // WP21: the label stays whole inside the picture when the picture moves its point near an edge (centred on its
+      // point it ran past the edge, cut: the sweep on a real house at 900 px with 130% text).
+      {
+        const pic = page.getByRole('img', { name: /^The house, drawn/ }).first();
+        await pic.focus();
+        let near = 0;
+        for (const key of ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowRight']) {
+          for (let i = 0; i < 40; i++) {
+            await page.keyboard.press(key);
+            await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+            const r = await page.evaluate(() => {
+              const l = document.querySelector('[data-handle-label]');
+              if (!l || l.hidden) return null;
+              const b = l.closest('section').getBoundingClientRect();
+              const x = l.getBoundingClientRect();
+              const point = parseFloat(getComputedStyle(l).left) + l.offsetParent.getBoundingClientRect().left;
+              return { inside: x.left >= b.left - 0.5 && x.right <= b.right + 0.5, near: point - b.left < x.width / 2 || b.right - point < x.width / 2, x: [x.left, x.right], b: [b.left, b.right] };
+            });
+            if (!r) break;
+            assert.ok(r.inside, `the travel's label whole inside the picture: ${JSON.stringify(r)}`);
+            if (r.near) near++;
+          }
+        }
+        assert.ok(near > 0, 'the picture was moved until the label\'s point was near an edge');
+        await pic.focus();
+        await page.keyboard.press('0');
+      }
       await page.getByRole('radio', { name: /Around/ }).click();
       await page.locator('[data-arc]').waitFor();
       // Back to the saved ripple, from the list of saved travels (the Ripple tile takes the site's first), then Put on.

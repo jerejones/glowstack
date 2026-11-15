@@ -223,7 +223,7 @@
   position: absolute;
   left: var(--x);
   top: var(--y);
-  transform: translate(-50%, calc(-100% - 18px));
+  transform: translate(calc(-50% + var(--dx, 0px)), calc(-100% - 18px)); /* --dx: kept inside the picture (keepInside) */
   padding: var(--space-4) var(--space-12);
   border: 1px solid var(--screen-line);
   border-radius: var(--radius-pill);
