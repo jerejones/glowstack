@@ -49,8 +49,44 @@ export function playwright() {
 }
 
 /** chrome launches Chromium through launch.mjs, in $GLOWSTACK_GL's mode (default gpu). */
-export function chrome(pw, options) {
-  return launch(pw, options);
+export async function chrome(pw, options) {
+  const browser = await launch(pw, options);
+  // Every context's requests are tracked from its first (T-unroute): a wait that fails says which requests of its
+  // page are still unanswered (within), so a page left waiting on something names it.
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (...args) => {
+    const ctx = await newContext(...args);
+    trackRequests(ctx);
+    return ctx;
+  };
+  return browser;
+}
+
+/** Each page's requests not yet answered: request -> when it was sent (Date.now()). */
+const unanswered = new WeakMap();
+
+function trackRequests(ctx) {
+  const done = (r) => unanswered.get(r.frame?.()?.page?.() ?? null)?.delete(r);
+  ctx.on('request', (r) => {
+    let page = null;
+    try {
+      page = r.frame().page();
+    } catch {
+      return; // a service worker's request: no page
+    }
+    if (!unanswered.has(page)) unanswered.set(page, new Map());
+    unanswered.get(page).set(r, Date.now());
+  });
+  ctx.on('requestfinished', done);
+  ctx.on('requestfailed', done);
+}
+
+/** outstanding is what a page has asked for and not yet been answered, oldest first: "GET /api/ui/v1/site (21.3 s)". */
+export function outstanding(page) {
+  const now = Date.now();
+  return [...(unanswered.get(page)?.entries() ?? [])]
+    .sort((a, b) => a[1] - b[1])
+    .map(([r, at]) => `${r.method()} ${new URL(r.url()).pathname}${new URL(r.url()).search} (${((now - at) / 1000).toFixed(1)} s)`);
 }
 
 let builtBin;
@@ -927,6 +963,8 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
           page.evaluate(() => ({
             at: location.pathname + location.search,
             ready: typeof window.glowstack?.ready === 'function' ? window.glowstack.ready() : null,
+            // What it still waits for, in its own words (app/ready.ts).
+            notReady: typeof window.glowstack?.notReady === 'function' ? window.glowstack.notReady() : null,
             tryon: window.glowstack?.mine?.()?.tryon ?? null,
             main: (document.querySelector('main')?.innerText ?? document.body.innerText).slice(0, 160),
           })),
@@ -935,7 +973,9 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
       const silent = new Promise((ok) => (quiet = setTimeout(() => ok(`(the page did not answer within ${diagnose / 1000} s)`), diagnose)));
       void Promise.race([read, silent]).then((showed) => {
         clearTimeout(quiet);
-        no(new Error(`${what}: not within ${ms / 1000} s; the page then: ${JSON.stringify(showed)}`));
+        // The page's requests still unanswered (chrome tracks every context's): what a page that never became ready waits on.
+        const waiting = outstanding(page);
+        no(new Error(`${what}: not within ${ms / 1000} s; the page then: ${JSON.stringify(showed)}; its requests unanswered: ${waiting.length ? waiting.join(', ') : 'none'}`));
       });
     }, ms);
   });
@@ -980,6 +1020,77 @@ export async function until(fn, what, ms = 15_000) {
     await new Promise((ok) => setTimeout(ok, Math.min(200, Math.max(0, end - Date.now()))));
   }
   throw new Error(`timed out: ${what} (not within ${ms / 1000} s)`);
+}
+
+/**
+ * routed is the one way a test routes a page's requests through a handler of its own, and takes the route away safely
+ * (T-unroute). Playwright's unroute does not wait for a handler still running, and a request the handler has taken
+ * but not yet answered (an answer it holds, or one it is fetching) then goes on without it: its later fulfill is
+ * refused ("Route is already handled!"), and a rejection nobody awaits fails the file after every case passed.
+ *
+ * The handler is given the route as usual. Resolves to { stop }: stop() closes the route (a request arriving now goes
+ * straight on, never into the handler), waits for every handler call still running to end (bounded and named: a
+ * handler waiting on something that never comes fails here, saying so), lets each request still held go on as if
+ * unrouted (its kept fulfill, called later, then does nothing), removes the route (these two even when the bound is
+ * reached, before its failure is thrown), and throws the first error any handler call threw, where the test awaits it. Nothing a handler does is left to reject unawaited.
+ */
+export async function routed(page, pattern, handler, opts) {
+  let closed = false;
+  const running = new Set(); // the handler's calls not yet returned
+  const taken = new Set(); // requests taken by the handler and not yet answered
+  const errors = [];
+  const wrap = (route) => {
+    let done = false;
+    const end = (p) => {
+      taken.delete(route);
+      done = true;
+      return p;
+    };
+    // Answered by stop already (gone on): a later answer does nothing, rather than being refused.
+    const once = (fn) => (...args) => (done ? Promise.resolve() : end(fn(...args)));
+    taken.add(route);
+    return {
+      fetch: (o) => route.fetch(o),
+      request: () => route.request(),
+      fulfill: once((o) => route.fulfill(o)),
+      abort: once((c) => route.abort(c)),
+      fallback: once((o) => route.fallback(o)),
+      goneOn: () => (done ? null : end(route.fallback())),
+    };
+  };
+  const wraps = new Map();
+  const onRoute = (route, request) => {
+    if (closed) return route.fallback();
+    const r = wrap(route);
+    wraps.set(route, r);
+    const call = (async () => {
+      try {
+        await handler(r, request);
+      } catch (e) {
+        errors.push(e);
+      }
+    })();
+    running.add(call);
+    void call.finally(() => running.delete(call));
+    return call;
+  };
+  await page.route(pattern, onRoute, opts);
+  return {
+    async stop() {
+      closed = true;
+      try {
+        await within(null, `the handler of ${pattern} done before it is removed`, (async () => {
+          while (running.size) await Promise.all([...running]);
+        })());
+      } finally {
+        // Even when a handler call outlasts the bound: what it holds goes on and the route is removed, so nothing of
+        // it stays on the page; the bound's failure is then thrown.
+        for (const route of [...taken]) await wraps.get(route)?.goneOn();
+        await page.unroute(pattern, onRoute);
+      }
+      if (errors.length) throw errors[0];
+    },
+  };
 }
 
 async function intercept(page, pattern, form, times) {
@@ -1027,7 +1138,8 @@ async function intercept(page, pattern, form, times) {
     if (releasing) await answer();
     else held.push(answer);
   };
-  await page.route(pattern, handler, times ? { times } : undefined);
+  // Routed (above): stop() leaves nothing of the handler running or held, so no answer is refused after it.
+  const route = await routed(page, pattern, handler, times ? { times } : undefined);
   return {
     arrived,
     async release() {
@@ -1039,6 +1151,6 @@ async function intercept(page, pattern, form, times) {
       if (p) p.barriers.push(barrier);
       else await barrier();
     },
-    stop: () => page.unroute(pattern, handler),
+    stop: () => route.stop(),
   };
 }
