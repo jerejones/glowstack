@@ -17,7 +17,7 @@
 // last change to the house.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Heading } from '../../app/Screens.tsx';
+import { PageHeader } from '../PageHeader.tsx';
 import { navigate } from '../../app/router.ts';
 import { useSite } from '../../app/useSite.ts';
 import type { Match } from '../../app/routes.ts';
@@ -174,19 +174,17 @@ export default function DeskCalibrate({ title, match }: { title: string; match: 
     <div className={desk.frame}>
       <SideList current="calibrate" />
       <div className={desk.page}>
-        <header className={desk.top}>
-          <div>
-            <p className={cx(text.cap, desk.kicker)}>Workshop</p>
-            <Heading className={cx(text.d2, desk.title)}>{title}</Heading>
-          </div>
-          <p className={cx(text.b, desk.lead)}>Move the mark onto the real corner while someone watches the house.</p>
+        {/* The Workshop's one page header at a desk (FX3a, WS52): the name, then one line of what the page is for. Its
+            total is the count over progress by strip, with its ring, so it is not said twice. The chip stays at its right. */}
+        <div className={desk.top}>
+          <PageHeader title={title} says="Move the mark onto the real corner while someone watches the house." />
           {chip && (
             <p className={cx(text.m, desk.chip)} data-others aria-label={`${chip}, pressed in this session in the last ten minutes`}>
               <Icon name="screens" size={18} />
               {chip}
             </p>
           )}
-        </header>
+        </div>
         {!s ? (
           <p className={cx(text.b, styles.says)}>Reading the session…</p>
         ) : (
