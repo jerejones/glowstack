@@ -43,8 +43,9 @@
   display: grid;
   grid-template-columns: 44px 1fr 44px;
   align-items: center;
-  gap: var(--space-8);
-  padding: var(--space-12) var(--space-16) var(--space-8);
+  gap: var(--space-4) var(--space-8);
+  /* As short as it can be while it stays pinned (FX1c, PT10): the rows under it are the list's. */
+  padding: var(--space-8) var(--space-16) var(--space-4);
   border-radius: var(--radius-28) var(--radius-28) 0 0;
   background: var(--s1);
 }
@@ -262,4 +263,9 @@
   border-radius: 6px;
   background: repeating-linear-gradient(135deg, var(--t2) 0 4px, transparent 4px 8px);
   opacity: 0.6; /* not text: the stripes of a swatch that is no one look's */
+}
+
+/* Room under the list, only as much as lets the chosen row's place start at the head's edge (FX1c, PT10; listOpen.ts). */
+.tail {
+  height: var(--tail, 0);
 }

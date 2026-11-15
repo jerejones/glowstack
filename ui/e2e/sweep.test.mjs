@@ -647,3 +647,124 @@ test('a change not confirmed is said in view, above the tab bar, with Undo and R
     await ctx.close();
   }
 });
+
+// FX1c, section 3 (PT2, PT3, PT19, PT31, PT10), with the Undo sweep's state: a change made through the server before
+// each route is read, at 390x844 and 100% text, on the large fictional site with its twelve looks on.
+// Reads: on Tonight, a place, the try-on, one light and both lists of places, each key entry's text is one line, its
+// mark beside its words, and its box inside the key's and clear of every control (the key's rows are keyRows.test.ts's). On a place with one
+// look on and an undo waiting, White's and Dark's boxes end above the tab bar's top; with that undo taken, so Redo
+// shows, still. On a look's list of places as it opens (at rest: data-opening gone), no text's box crosses the pinned
+// head's lower edge, and the whole rows in view under it are at least 12: 14 at ac6705a4 on this screen (measured by
+// FX1c's probe, slices/FX1/fx1c-logs/s3-ac6705a4.log, from its screenshot), which had no pinned head; P7's head, 114
+// px, is two of its 54 px rows, and a whole row at the head's edge leaves under a row empty at the list's end.
+// Holds: these screens at 100% text. Does not hold: 130% text (White is below the fold there, the picture at its
+// floor), a place with more looks than fold leaves room for (five: White at 927 px), the key's rows at other widths.
+test('the key is whole entries; a place\'s quick lights on its first screen with Undo, then Redo; a list opens on a whole row (FX1c, section 3), at 390 px', { skip, timeout: 4 * 60_000 }, async () => {
+  const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
+  const site = await get('/api/ui/v1/site');
+  const layers = (await get('/api/v1/layers')).layers ?? [];
+  const tryRoute = (await listRoutes(gs.url)).find((r) => /\/try\?/.test(r));
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    const open = async (path) => {
+      await goto(page, gs.url + path, { waitUntil: 'load' });
+      await within(page, `${path} at rest`, page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.ready() && !document.querySelector('[data-opening]'), null, { timeout: 0 }));
+    };
+    const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
+    await open('/v2/');
+    let level = 0.4;
+    const change = async (look) => assert.equal((await send('look.change', { look, settings: { brightness: (level += 0.03) } })).kind, 'done');
+    await change(layers[0].id);
+    // The key: each entry one line, inside the key, clear of every control.
+    const key = async (where) => {
+      await within(page, `${where}: the key drawn`, page.locator('ul[aria-label="Key"] li[data-entry]').first().waitFor({ timeout: 0 }));
+      const k = await page.evaluate(() => {
+        const ul = document.querySelector('ul[aria-label="Key"]');
+        const kb = ul.getBoundingClientRect();
+        const controls = [...document.querySelectorAll('button, a, input, [role="slider"]')].filter((c) => !ul.contains(c)).map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+        const meet = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+        return [...ul.querySelectorAll('li[data-entry]')].map((li) => {
+          const r = li.getBoundingClientRect();
+          const words = [...li.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim()) ?? li.querySelector('a')?.firstChild;
+          const range = document.createRange();
+          range.selectNodeContents(words ?? li);
+          const rects = [...range.getClientRects()];
+          const lines = new Set(rects.map((q) => Math.round(q.top))).size;
+          // Its mark beside its words: level with their line, to their left.
+          const m = li.querySelector('svg')?.getBoundingClientRect();
+          const w = rects[0];
+          const beside = !!m && !!w && m.right <= w.left + 1 && (m.top + m.bottom) / 2 >= w.top - 1 && (m.top + m.bottom) / 2 <= w.bottom + 1;
+          return { t: li.textContent, lines, beside, inside: r.left >= kb.left - 1 && r.right <= kb.right + 1 && r.top >= kb.top - 1 && r.bottom <= kb.bottom + 1, clear: !controls.some((c) => meet(c, r)) };
+        });
+      });
+      for (const e of k) assert.ok(e.lines === 1 && e.beside && e.inside && e.clear, `${where}: the key's "${e.t}" is one line, its mark beside its words, inside the key, clear of every control: ${JSON.stringify(k)}`);
+      return k.length;
+    };
+    await key('Tonight');
+    // A place with one look on it, read on the page itself (the place with the fewest lights that lists one look).
+    let one = null;
+    for (const p of site.places.filter((q) => !q.everything && q.lights > 0).sort((a, b) => a.lights - b.lights).slice(0, 12)) {
+      await open(`/v2/place/${encodeURIComponent(p.id)}`);
+      await within(page, `${p.id}: its looks measured`, page.waitForFunction(() => { const c = document.querySelector('[data-place-actions] p[data-claim]'); return c && c.getAttribute('data-claim') !== 'checking'; }, null, { timeout: 0 }));
+      if ((await page.locator('[data-place-actions] li[data-look]').count()) === 1) {
+        one = p;
+        break;
+      }
+    }
+    assert.ok(one, 'a place with one look on it');
+    await key('a place');
+    const lookHere = await page.locator('[data-place-actions] li[data-look]').getAttribute('data-look');
+    const quick = async (state) => {
+      const at = await within(page, `${state}: the quick lights placed`, page.waitForFunction(() => {
+        const b = (re) => [...document.querySelectorAll('button')].find((x) => re.test(x.getAttribute('aria-label') ?? ''))?.getBoundingClientRect();
+        const w = b(/^White on /), d = b(/^Dark on /);
+        const tabs = document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top;
+        if (!w || !d || !tabs) return null;
+        // At rest: the sheet's slide over and the picture fitted (a resize, then the screen's render), the same on ten
+        // frames running.
+        const v = { white: Math.round(w.bottom), dark: Math.round(d.bottom), tabs: Math.round(tabs), picture: Math.round(document.querySelector('canvas[role="img"]')?.getBoundingClientRect().height ?? 0) };
+        const k = JSON.stringify(v);
+        window.__quickRun = window.__quickAt === k ? (window.__quickRun ?? 0) + 1 : 0;
+        window.__quickAt = k;
+        return window.__quickRun >= 10 ? v : null;
+      }, null, { timeout: 0 }).then((h) => h.jsonValue()));
+      console.error(`section 3, ${state}: ${JSON.stringify(at)}`);
+      assert.ok(at.white <= at.tabs && at.dark <= at.tabs, `${state}: White and Dark end above the tab bar: ${JSON.stringify(at)}`);
+    };
+    await change(lookHere);
+    await within(page, 'Undo showing', page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }));
+    await open(`/v2/place/${encodeURIComponent(one.id)}`);
+    await within(page, 'Undo showing as the sheet opens', page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }));
+    await quick('one look on, an undo waiting');
+    assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) }, { confirm: true })).kind, 'done');
+    await within(page, 'Redo showing', page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 }));
+    await quick('one look on, Redo showing');
+    // One light, the try-on, the house's list of places: the key.
+    await open(`/v2/light/${one.spans[0][0]}`);
+    await key('one light');
+    if (tryRoute) {
+      await open(tryRoute);
+      await key('the try-on');
+    }
+    await open('/v2/places');
+    await key("Tonight's list of places");
+    // A look's list of places as it opens.
+    await open(`/v2/look/${encodeURIComponent(layers[0].id)}/place`);
+    const list = await page.evaluate(() => {
+      const head = document.querySelector('[data-sheet] > div');
+      const edge = head.getBoundingClientRect().bottom;
+      const end = document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top ?? innerHeight;
+      const texts = [...document.querySelectorAll('main *')].filter((e) => !head.contains(e) && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()));
+      const crossing = texts.filter((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top < edge - 1 && r.bottom > edge + 1; }).map((e) => e.textContent.trim().slice(0, 40));
+      const rows = [...document.querySelectorAll('[data-row-line]')].filter((l) => { const r = l.getBoundingClientRect(); return r.top >= edge - 1 && r.bottom <= end + 1; }).length;
+      return { edge: Math.round(edge), crossing, rows, scrolled: Math.round(scrollY), opened: document.querySelector('ul[aria-label="Places"]')?.dataset.opened ?? null };
+    });
+    console.error(`section 3, a look's list as it opens: ${JSON.stringify(list)}`);
+    assert.deepEqual(list.crossing, [], `no text crosses the head's lower edge as the list opens: ${JSON.stringify(list)}`);
+    assert.ok(list.scrolled > 0, `it opened at the look's place, scrolled: ${JSON.stringify(list)}`);
+    assert.ok(list.rows >= 12, `whole rows in view under the head: ${list.rows}, at least 12 (14 at ac6705a4, with no pinned head; the head is two rows)`);
+  } finally {
+    await ctx.close();
+  }
+});

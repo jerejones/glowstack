@@ -51,6 +51,7 @@ import { Link } from '../app/Link.tsx';
 import { CONDITION_WORDS, chosenPlace, parentOfChosen, placeRows, placeSub, type PlaceRow } from '../app/places.ts';
 import { useSite } from '../app/useSite.ts';
 import { LOOK_GONE, lookIsOn } from '../app/page.ts';
+import { holdOpen, openScroll } from '../app/listOpen.ts';
 import styles from './PlacePicker.module.css';
 import tryStyles from './TryOn.module.css';
 import text from '../styles/type.module.css';
@@ -104,12 +105,26 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
   // Reopened on a strip: its place opens and the list scrolls to it, once, on arrival (never on a later update).
   // The place that holds it with the fewest strips: the nearest, not Everything (places.ts).
   const parent = parentOfChosen(rows, chosen);
+  // Where it opens (FX1c, PT10, PT12; app/listOpen.ts): a whole row at the pinned head's lower edge, never the picture
+  // half under the head, and the places that hold the chosen one above it, in view.
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const headRef = useRef<HTMLDivElement | null>(null);
+  const tailRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (opened.current || !subject || rows.length === 0) return;
     opened.current = true;
     if (parent) setOpen(parent);
-    requestAnimationFrame(() => chosenRow.current?.scrollIntoView({ block: 'center' }));
+    requestAnimationFrame(() => {
+      const list = listRef.current;
+      const head = headRef.current;
+      const screen = list?.closest<HTMLElement>('[data-sheet]');
+      if (!list || !head || !screen || !here.current) return;
+      holding.current = holdOpen(() => opening(list, head, screen, tailRef.current), [screen, head, document.body], list);
+    });
   }, [subject, rows.length, parent]);
+  // The hold ends with the screen (a later update of the house leaves it be).
+  const holding = useRef<(() => void) | null>(null);
+  useEffect(() => () => holding.current?.(), []);
   const busy = form === 'try' ? edits.busy(partOf('place', look?.item ?? '')) : moving.busy;
   // The try-on's lock (app/lock.ts) for its form. From Tonight a row only
   // opens a screen: it changes no lights, so it stays live.
@@ -152,7 +167,7 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
     const pic = r?.showing?.kind === 'one' && !r.condition ? thumbFor({ look: r.showing.look }, library?.looks) : null;
     const mixed = r?.showing && r.showing.kind !== 'one' && !r.condition;
     return (
-      <div className={styles.rowLine}>
+      <div className={styles.rowLine} data-row-line>
         <AriaButton
           className={cx(styles.row, on && styles.chosen)}
           data-depth={depth}
@@ -208,8 +223,8 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
     );
 
   return (
-    <div className={styles.screen}>
-      <div className={styles.top}>
+    <div className={styles.screen} data-sheet>
+      <div className={styles.top} ref={headRef}>
         <IconButton icon="down" label={WORDS.close} filled onPress={close} />
         <div className={styles.title}>
           <Heading className={cx(text.h, styles.heading)}>{heading}</Heading>
@@ -258,7 +273,7 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
           <p className={cx(text.b, styles.sub)}>{SAY.noLookWhy}</p>
         </div>
       ) : (
-        <ul className={styles.list} aria-label={WORDS.places}>
+        <ul className={styles.list} aria-label={WORDS.places} ref={listRef}>
           {rows.map((r) => (
             <li key={r.id} ref={r.id === chosen ? chosenRow : undefined}>
               {row(r.id, r.name, placeSub(r, query.trim() !== ''), r.depth, { r })}
@@ -280,6 +295,39 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
         </ul>
       )}
       {why && <p className={cx(text.m, styles.reason)}>{why}</p>}
+      <div ref={tailRef} className={styles.tail} aria-hidden="true" />
     </div>
   );
+}
+
+/**
+ * opening measures a list of places as laid out now and says where it opens (app/listOpen.ts's openScroll): the
+ * chosen row (aria-pressed), the places that hold it, the pinned head, and where the screen stops showing.
+ */
+function opening(list: HTMLElement, head: HTMLElement, screen: HTMLElement, tail: HTMLElement | null): number {
+  const lines = [...list.querySelectorAll<HTMLElement>('[data-row-line]')];
+  const chosenAt = lines.findIndex((e) => e.querySelector('[aria-pressed="true"]'));
+  if (chosenAt < 0) return window.scrollY;
+  const depth = (e: HTMLElement | undefined) => Number(e?.querySelector('[data-depth]')?.getAttribute('data-depth') ?? 0);
+  // The places that hold it: each row above it of a lesser depth, nearest first; Everything holds every row.
+  let above = chosenAt;
+  for (let j = chosenAt - 1, d = depth(lines[chosenAt]); j >= 0 && d > 0; j--) {
+    if (depth(lines[j]) < d && !lines[j]?.querySelector('[data-everything]')) {
+      above = j;
+      d = depth(lines[j]);
+    }
+  }
+  // The sheet may still be sliding up (a transform): its rows are measured where it comes to rest.
+  const t = getComputedStyle(screen).transform;
+  const y0 = window.scrollY - (t && t !== 'none' ? new DOMMatrixReadOnly(t).m42 : 0);
+  const boxes = lines.map((e) => {
+    const r = e.getBoundingClientRect();
+    return { top: r.top + y0, bottom: r.bottom + y0 };
+  });
+  const view = document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top ?? window.innerHeight;
+  const most = (document.scrollingElement?.scrollHeight ?? 0) - (tail?.offsetHeight ?? 0) - window.innerHeight;
+  const y = openScroll({ head: head.getBoundingClientRect().height, view, rows: boxes, chosen: chosenAt, above, most });
+  // A row near the list's end can start at the head's edge only if the page scrolls that far: room under it (less than a row).
+  tail?.style.setProperty('--tail', y > most ? `${Math.ceil(y - most)}px` : '0px');
+  return y;
 }
