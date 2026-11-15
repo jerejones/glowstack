@@ -178,6 +178,24 @@ func (l Lights) NotKnown() int {
 	return n
 }
 
+// Unwired is how many of the lights not known are on strips recorded as
+// not working: they cannot light, so their darkness is known (FX1c, PT5:
+// said as dark, with that reason, never "not known"). The rest of those not
+// known (Unmeasured) could light and are not measured.
+func (l Lights) Unwired() int {
+	n := 0
+	for _, r := range l.why {
+		if r == StripNotWorking {
+			n++
+		}
+	}
+	return n
+}
+
+// Unmeasured is how many are not known and could light: not known for a
+// reason other than a strip that cannot light.
+func (l Lights) Unmeasured() int { return l.NotKnown() - l.Unwired() }
+
 // Dark is how many the record has dark.
 func (l Lights) Dark() int { return l.n - l.Lit() - l.NotKnown() }
 
@@ -249,11 +267,19 @@ func LooksOn(names []string, place string, l Lights) string {
 }
 
 // House is the house step's sentence: what the lights did, the strips
-// they are on (strips) and the dark ones (dark). why is the reason when
-// every light that is not lit is not known.
+// they are on (strips) and the dark ones (dark). why is the reason given
+// for the lights not known that could light, when the claim has none of
+// its own; the lights on strips that cannot light are told from the claim
+// itself, never from why, which speaks for the whole path (FX2b, review 1,
+// M6: a path with strips not working and a controller not answering).
 func House(l Lights, strips, dark int, why Reason) string {
 	these := func(n int) string { return map[bool]string{true: "this", false: "these"}[n == 1] }
-	lit, unknown := l.Lit(), l.NotKnown()
+	lit, unknown, unwired, unmeasured := l.Lit(), l.NotKnown(), l.Unwired(), l.Unmeasured()
+	if r := l.Why(); r != 0 && r != StripNotWorking {
+		why = r
+	} else if why == StripNotWorking || why == 0 {
+		why = NoSample
+	}
 	switch {
 	case l.n == 0:
 		return "No lights."
@@ -261,9 +287,9 @@ func House(l Lights, strips, dark int, why Reason) string {
 		return "What it shows is not known: " + l.Reason().Text()
 	case lit == l.n:
 		return "Lit on " + plural(strips, "strip", "strips") + "."
-	case lit+unknown == l.n && lit == 0 && why == StripNotWorking:
-		return Checking(why) // it stays dark (FX2b, SB18)
-	case lit+unknown == l.n && lit == 0:
+	case unwired == l.n:
+		return Checking(StripNotWorking) // it stays dark (FX2b, SB18)
+	case lit+unknown == l.n && lit == 0 && unwired == 0:
 		return "What it shows is not known: " + why.Text()
 	case lit == 0 && unknown == 0:
 		return "Dark on " + these(dark) + " " + plural(dark, "strip", "strips") + ", outlined above."
@@ -278,11 +304,14 @@ func House(l Lights, strips, dark int, why Reason) string {
 		}
 		parts = append(parts, d)
 	}
-	if unknown > 0 && why == StripNotWorking {
+	// Each group once (FX1c, PT5 and PT6): the lights on strips that cannot light are dark, with that reason; the
+	// lights that could light and are not measured are not known.
+	if unwired > 0 {
 		// One phrase for one state (FX1, D11): on strips that cannot light, never "not known".
-		parts = append(parts, fmt.Sprintf("%s of %s are on strips that aren't connected yet", Count(unknown), Count(l.n)))
-	} else if unknown > 0 {
-		parts = append(parts, fmt.Sprintf("%s of %s are not known", Count(unknown), Count(l.n)))
+		parts = append(parts, fmt.Sprintf("%s of %s are on strips that aren't connected yet", Count(unwired), Count(l.n)))
+	}
+	if unmeasured > 0 {
+		parts = append(parts, fmt.Sprintf("%s of %s are not known", Count(unmeasured), Count(l.n)))
 	}
 	return capFirst(strings.Join(parts, "; ")) + "."
 }
@@ -421,18 +450,26 @@ func plural(n int, one, many string) string {
 }
 
 // Why is why the claim's lights are not known: its reason when it knows
-// nothing, else the reason of the earliest of its lights not known; 0 when every
-// light is known.
+// nothing, else the reason of the earliest of its lights not known that
+// could light; StripNotWorking only when every light not known is on a
+// strip that cannot light; 0 when every light is known. A sentence that
+// says darkness of StripNotWorking says it of every light not known, so a
+// mixture must never be given that reason by which light comes first
+// (FX2b, review 1, M6).
 func (l Lights) Why() Reason {
 	if !l.known {
 		return l.Reason()
 	}
+	first := Reason(0)
 	for _, r := range l.why {
-		if r != 0 {
+		if r != 0 && r != StripNotWorking {
 			return r
 		}
+		if r != 0 && first == 0 {
+			first = r
+		}
 	}
-	return 0
+	return first
 }
 
 // Kind is what a claim says of a selection, as a screen draws it: "all"
@@ -474,23 +511,40 @@ func Checking(r Reason) string {
 	return "What it shows is not known: " + r.Text()
 }
 
+// checkingOf is Checking for a claim with nothing lit and some lights not
+// known: "It stays dark" only when every light not known is on a strip that
+// cannot light (Why is then StripNotWorking). With some that could light and
+// are not measured, what it shows is not known, for their reason, and the
+// lights on strips that cannot light are said after it as their own group
+// (FX2b, review 1, M6; FX1c, PT5).
+func checkingOf(l Lights) string {
+	s := Checking(l.Why())
+	if n := l.Unwired(); l.known && n > 0 && l.Unmeasured() > 0 {
+		s += fmt.Sprintf(" %s of its %s lights %s on strips that aren't connected yet.", Count(n), Count(l.n), map[bool]string{true: "is", false: "are"}[n == 1])
+	}
+	return s
+}
+
 // LookHere is the sentence for one look over the lights of a selection it
 // is on (l, its claim over exactly those lights; covered, how many of them
 // the record has under looks above): where it shows, part, none, or not
 // known, by DegreeOf, with the counts.
 func LookHere(l Lights, covered int) string {
-	lit, unknown := l.Lit(), l.NotKnown()
+	lit, unwired, unmeasured := l.Lit(), l.Unwired(), l.Unmeasured()
+	isAre := func(n int) string { return map[bool]string{true: "is", false: "are"}[n == 1] }
+	// Each group of the lights not known said once, with its own reason (FX2b, review 1, M6; FX1c, PT5): those on
+	// strips that cannot light are said so, never "not known"; those that could light are not known.
 	tail := ""
-	if unknown > 0 && l.known {
-		tail = fmt.Sprintf(" %s of them %s not known: %s", Count(unknown), map[bool]string{true: "is", false: "are"}[unknown == 1], l.Why().Text())
-		if l.Why() == StripNotWorking {
-			// One phrase for one state (FX1, D11): lights on strips that cannot light are said so, never "not known".
-			tail = fmt.Sprintf(" %s of them %s on strips that aren't connected yet.", Count(unknown), map[bool]string{true: "is", false: "are"}[unknown == 1])
-		}
+	if l.known && unwired > 0 {
+		// One phrase for one state (FX1, D11): lights on strips that cannot light are said so, never "not known".
+		tail += fmt.Sprintf(" %s of them %s on strips that aren't connected yet.", Count(unwired), isAre(unwired))
+	}
+	if l.known && unmeasured > 0 {
+		tail += fmt.Sprintf(" %s of them %s not known: %s", Count(unmeasured), isAre(unmeasured), l.Why().Text())
 	}
 	switch Kind(l) {
 	case "unknown":
-		return Checking(l.Why())
+		return checkingOf(l)
 	case "all":
 		return "Shows here."
 	case "part":
@@ -517,7 +571,7 @@ func Summary(l Lights, blocking int, first string, look, confirmed bool) string 
 	// One plain sentence that says what is dark and why, in a household's words (FX1b, P11): the first step's
 	// own words without its step's name, never a count of steps; the path below is the detail.
 	why := plainCause(first)
-	lit, unknown := l.Lit(), l.NotKnown()
+	lit := l.Lit()
 	join := func(a, b string) string {
 		if b == "" {
 			return a
@@ -532,21 +586,22 @@ func Summary(l Lights, blocking int, first string, look, confirmed bool) string 
 	case "unknown":
 		// A confirmed cause leads; what is not known follows (FX1, D11; FX1b, P3).
 		if why != "" && confirmed {
-			return join("It's dark"+because+".", Checking(l.Why()))
+			return join("It's dark"+because+".", checkingOf(l))
 		}
 		if why != "" {
-			return join(Checking(l.Why()), capFirst(why)+".")
+			return join(checkingOf(l), capFirst(why)+".")
 		}
-		return Checking(l.Why())
+		return checkingOf(l)
 	case "all":
 		return "It isn't dark: all of its lights are lit."
 	case "part":
 		s := fmt.Sprintf("%s of its %s lights are lit", Count(lit), Count(l.n))
-		switch {
-		case unknown > 0 && l.Why() == StripNotWorking:
-			s += fmt.Sprintf("; %s are on strips that aren't connected yet", Count(unknown))
-		case unknown > 0:
-			s += fmt.Sprintf("; what %s show is not known", Count(unknown))
+		// Each group once with its own reason (FX2b, review 1, M6): never the reason of the light that comes earliest, said for them all.
+		if n := l.Unwired(); n > 0 {
+			s += fmt.Sprintf("; %s are on strips that aren't connected yet", Count(n))
+		}
+		if n := l.Unmeasured(); n > 0 {
+			s += fmt.Sprintf("; what %s show is not known", Count(n))
 		}
 		if why != "" {
 			s += "; the rest are dark" + because
