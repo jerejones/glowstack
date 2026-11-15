@@ -42,7 +42,7 @@ import {
   addDays, AUTOMATION, axisOf, barsOf, daysOf, headOf, layFlags, listOrder, marksOf, nameSpot, pinnedNow, pinOf, placeOn, rowsOf, SCHEDULE, statusOf, timeOf, timesOf, zoneNote, zoneOf, type Bar, type FlagOut, type Zone,
 } from './schedule.ts';
 import { TimedPanel, type Panel } from './TimedPanel.tsx';
-import { answerSave, useSaveAnswer } from './answerSave.ts';
+import { answerSave, newDraft, useSaveAnswer } from './answerSave.ts';
 import { SideList } from './WorkshopPage.tsx';
 import styles from './DeskSchedule.module.css';
 import desk from './Desk.module.css';
@@ -108,18 +108,18 @@ function BarView({ bar, t, library, chosen, onChoose, spot, full, z, night }: { 
 }
 
 /** One row of the list: the look's picture, its name on its place, times, days, what it is doing, and its switch. */
-function ListRow({ t, status, chosen, onChoose, library }: { t: TimedLook; status: ReturnType<typeof statusOf>; chosen: boolean; onChoose: () => void; library: readonly LibraryLook[] }) {
+function ListRow({ t, status, chosen, onChoose, library, visit }: { t: TimedLook; status: ReturnType<typeof statusOf>; chosen: boolean; onChoose: () => void; library: readonly LibraryLook[]; visit: string }) {
   const { id } = useSubjectOf(['timed'], 'ListRow');
   const lights = useLights();
   // Its switch's answer, kept by the look (answerSave.ts).
-  const answer = useSaveAnswer(`timed-switch:${id}`);
+  const answer = useSaveAnswer(`timed-switch:${id}`, [visit]);
   const busy = answer.busy !== null;
   const error = answer.words;
   const saved = library.find((l) => l.id === t.look);
   const sprite = useSprite(saved ? { url: saved.thumb } : null);
   const nameId = `timed-${id}`;
   const flip = (on: boolean) => {
-    answerSave(`timed-switch:${id}`, on ? 'timed.on' : 'timed.off', act('schedule.switch', { timed: id, on, expect: t.rev }));
+    answerSave(`timed-switch:${id}`, on ? 'timed.on' : 'timed.off', act('schedule.switch', { timed: id, on, expect: t.rev }), visit);
   };
   return (
     <li className={cx(styles.item, chosen && styles.itemChosen)} data-timed={t.id}>
@@ -229,6 +229,8 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
   // The page shown: the day the address asks for (?date=), else the one that holds now.
   const [date, setDate] = useState<string | null>(asked && DATE.test(asked) ? asked : null);
   const [panel, setPanel] = useState<Panel | null>(null);
+  // This visit of the page: what a press with no draft said is said only on it (answerSave.ts; review 2, S1).
+  const [visit] = useState(newDraft);
   // A timed look just saved (FX5c, WR21): its row in the list, once the topic has it, is brought into view (it is
   // the chosen one: the panel shows it).
   const [landOn, setLandOn] = useState<string | null>(null);
@@ -417,7 +419,7 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
                 <ul ref={listBox} className={styles.items}>
                   {ordered.map((t) => (
                     <Subject key={t.id} kind="timed" id={t.id}>
-                      <ListRow t={t} status={statusFor(t)} chosen={chosenId === t.id} onChoose={() => choose(t.id)} library={library} />
+                      <ListRow t={t} status={statusFor(t)} chosen={chosenId === t.id} onChoose={() => choose(t.id)} library={library} visit={visit} />
                     </Subject>
                   ))}
                 </ul>
@@ -435,6 +437,7 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
             house={looks}
             showDay={(d) => setDate(d === today ? null : d)}
             onSaved={setLandOn}
+            visit={visit}
           />
         </div>
       </div>

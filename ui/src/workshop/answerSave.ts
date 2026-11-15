@@ -16,20 +16,34 @@
 // hand's write, a page drawn again after its link came back or Glowstack
 // restarted: review 1, N1) reads it again. The next press of that key, or
 // the control's own clear, lets it go.
+//
+// And it belongs to the draft that made it (review 2, S1 and B4): each save
+// carries its draft's token (the draft's id, kept across its edits; for a
+// press with no draft, the page visit's), and a form shows a save's words
+// and its busy press only while it holds that draft. A new draft starts
+// with none; a draft closed, saved or left takes its words with it. A save
+// still in flight is not forgotten (it is still that save), but its words
+// are never put on another draft.
+//
+// For a save that makes a new thing left not known (saveWords' makes), the
+// state says so (closeOnly): its form offers only to close (B3).
 
 import { useCallback, useSyncExternalStore } from 'react';
 import { followSave } from '../api/client.ts';
 import type { Sent } from '../api/commands.ts';
 import { idOf, type Known } from '../api/known.ts';
-import { saveWords, type SaveAction } from './saveWords.ts';
+import { makes, notKnown, saveWords, type SaveAction } from './saveWords.ts';
 
-/** What a key's save is: which press is busy (null for none) and its words (null for nothing). */
+/** What a key's save is: which press is busy (null for none), its words (null for nothing), and its draft's token. */
 export interface SaveState {
   busy: string | null;
   words: string | null;
+  token: string;
+  /** It makes a new thing and is not known: its form offers only to close (B3). */
+  closeOnly: boolean;
 }
 
-const IDLE: SaveState = { busy: null, words: null };
+const IDLE: SaveState = { busy: null, words: null, token: '', closeOnly: false };
 const states = new Map<string, SaveState>();
 const listeners = new Set<() => void>();
 /** Each key's newest save: an older one's answer arriving after it says nothing. */
@@ -48,24 +62,34 @@ export type Done = Extract<Known, { kind: 'done' } | { kind: 'saved' }>;
  * answerSave follows a sent save of key: busy (press names which, for a form with several) until it is answered or
  * known; its words; and done, once it was done (answered done, or found saved).
  */
-export function answerSave(key: string, action: SaveAction, sent: Sent, done?: (k: Done) => void, press = 'save'): void {
+export function answerSave(key: string, action: SaveAction, sent: Sent, token: string, done?: (k: Done) => void, press = 'save'): void {
   const mine = ++count;
   newest.set(key, mine);
-  put(key, { busy: press, words: null });
+  put(key, { busy: press, words: null, token, closeOnly: false });
   followSave(sent, (k) => {
     if (newest.get(key) !== mine) return;
     if (k.kind === 'checking') {
-      put(key, { busy: press, words: saveWords(action, k) });
+      put(key, { busy: press, words: saveWords(action, k), token, closeOnly: false });
       return;
     }
     const words = saveWords(action, k);
-    put(key, { busy: null, words });
+    put(key, { busy: null, words, token, closeOnly: makes(action) && notKnown(k) });
     if (!words && (k.kind === 'done' || k.kind === 'saved')) done?.(k);
   });
 }
 
-/** useSaveAnswer is what key's save is now, and a way to let its words go (a Cancel, a new start). */
-export function useSaveAnswer(key: string): SaveState & { clear: () => void } {
+let drafts = 0;
+/** newDraft is a new draft's token: kept across the draft's edits, new for each draft begun. */
+export function newDraft(): string {
+  drafts += 1;
+  return `draft-${drafts}`;
+}
+
+/**
+ * useSaveAnswer is what key's save is now, for a form holding the drafts tokens names (its draft's, and the page
+ * visit's for its presses with no draft): idle for a save of any other draft. clear lets its words go (a Cancel).
+ */
+export function useSaveAnswer(key: string, tokens: readonly (string | null | undefined)[]): SaveState & { clear: () => void } {
   const s = useSyncExternalStore(
     (fn) => {
       listeners.add(fn);
@@ -73,11 +97,12 @@ export function useSaveAnswer(key: string): SaveState & { clear: () => void } {
     },
     () => states.get(key) ?? IDLE,
   );
+  const mine = s !== IDLE && tokens.includes(s.token);
   const clear = useCallback(() => {
     const now = states.get(key);
     if (now?.words && !now.busy) put(key, IDLE);
   }, [key]);
-  return { ...s, clear };
+  return { ...(mine ? s : IDLE), clear };
 }
 
 /** savedId is the id a done save made or changed: from its answer, or from the write the server listed. */

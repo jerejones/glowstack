@@ -31,7 +31,7 @@ export interface Move {
 export type MoveSend = (move: Move | null, phase: Phase) => void;
 
 /** useMoveSender sends the place open here to its new place in its list; what it says is kept by key (answerSave.ts). */
-export function useMoveSender(key: string): MoveSend {
+export function useMoveSender(key: string, token: string): MoveSend {
   const open = useSubjectOf(['place'], 'useMoveSender');
   const [sender] = useState(() =>
     // Each move, once fired, is answered as every save here is (answerSave, review 1, M4): an unconfirmed one is
@@ -43,7 +43,7 @@ export function useMoveSender(key: string): MoveSend {
         id: p.id,
         fire: () => {
           const sent = p.fire();
-          if (!followed) answerSave(key, 'move', sent);
+          if (!followed) answerSave(key, 'move', sent, token);
           followed = true;
           return sent;
         },

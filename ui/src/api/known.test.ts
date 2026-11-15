@@ -25,7 +25,7 @@ function rig() {
   };
   return {
     from,
-    touch: (t: Partial<Touch>) => fns.forEach((f) => f([{ v: 1, by: { kind: 'screen', label: 'Desk', screen: 'Desk' }, things: [], ...t }], false)),
+    touch: (t: Partial<Touch>, gap = false) => fns.forEach((f) => f([{ v: 1, by: { kind: 'screen', label: 'Desk', screen: 'Desk' }, things: [], ...t }], gap)),
     listening: () => fns.length,
     current: () => current?.(),
     restart: () => (restarts += 1),
@@ -39,8 +39,10 @@ const sentOf = (id: string) => {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 // FX5c review 1, M4: what is known of a save, from its answer or the server's account of whose write it was
-// (decision 34: by the screen and the command's seq, never by values). (Plant: matching the write by its screen
-// alone, not its seq, fails "another command's write is not this save's".)
+// (decision 34: by the screen and the command's seq, never by values). Review 2, B3: only proof is an answer (a write
+// found, or a refusal); a save whose write is not found by the time the screen is current is not known, with or
+// without a gap. (Plants: matching the write by its screen alone fails "another command's write is not this save's";
+// not finding it taken as not saved fails "nothing listed by the time it is current".)
 test('a save is known by its answer, or by the server’s account once the screen is current', async () => {
   const cases: [string, (r: ReturnType<typeof rig>, answer: (o: Outcome) => void) => Promise<void>, Known['kind'][]][] = [
     ['done', async (_r, answer) => answer({ kind: 'done', reply: { v: 2 } as never }), ['done']],
@@ -59,19 +61,27 @@ test('a save is known by its answer, or by the server’s account once the scree
       answer({ kind: 'unconfirmed' });
       await tick();
       r.current();
-    }, ['checking', 'not_saved']],
+    }, ['checking', 'not_known']],
     ['another command’s write is not this save’s', async (r, answer) => {
       r.touch({ seq: 6, things: ['timed:t8'] });
       answer({ kind: 'unconfirmed' });
       await tick();
       r.current();
-    }, ['checking', 'not_saved']],
+    }, ['checking', 'not_known']],
     ['another screen’s write with the same seq is not this save’s', async (r, answer) => {
       r.touch({ seq: 7, by: { kind: 'screen', label: 'Hall', screen: 'Hall' }, things: ['timed:t8'] });
       answer({ kind: 'unconfirmed' });
       await tick();
       r.current();
-    }, ['checking', 'not_saved']],
+    }, ['checking', 'not_known']],
+    // FX5c review 2, B3: the save's write is gone from the server's bounded list, and a later message says the screen
+    // missed some (gap): nothing is concluded from not finding it.
+    ['its write lost to a gap', async (r, answer) => {
+      answer({ kind: 'unconfirmed' });
+      await tick();
+      r.touch({ seq: 9, things: ['timed:t3'] }, true);
+      r.current();
+    }, ['checking', 'not_known']],
     ['a restart while checking', async (r, answer) => {
       answer({ kind: 'unconfirmed' });
       await tick();

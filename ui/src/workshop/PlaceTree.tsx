@@ -36,7 +36,7 @@ import { useSetting } from '../kit/useSetting.ts';
 import { alsoLine, alsoOf, alsoProblem, deleteQuestion, joinReason, dropAt, lightsLine, listThings, menuOf, moveTo, nameProblem, PLACES, REORDER, shownGroup, siblingsOf, type Action, type Row, type ShownGroup, type Tree } from './places.ts';
 import { useMoveSender, type Move } from './useMoveSender.ts';
 import type { SaveAction } from './saveWords.ts';
-import { answerSave, useSaveAnswer } from './answerSave.ts';
+import { answerSave, newDraft, useSaveAnswer } from './answerSave.ts';
 import styles from './DeskPlaces.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -48,6 +48,8 @@ export interface GroupEdit {
   name: string;
   places: string[];
   base: ShownGroup | null;
+  /** The draft's token (answerSave.ts): kept across its edits, new for each editing begun. */
+  id: string;
 }
 
 /**
@@ -59,12 +61,16 @@ export interface RenameDraft {
   value: string;
   was: string;
   order: string | null;
+  /** The draft's token (answerSave.ts). */
+  id: string;
 }
 
 /** Other names being typed for a place (FX1's also), kept by the page as a name is; was: the list shown when the field opened. */
 export interface AlsoDraft {
   value: string;
   was: string[];
+  /** The draft's token (answerSave.ts). */
+  id: string;
 }
 
 export interface TreeContext {
@@ -89,6 +95,15 @@ export interface TreeContext {
   /** Other names being typed, by place id, kept as names are. */
   others: ReadonlyMap<string, AlsoDraft>;
   setOther: (id: string, draft: AlsoDraft | null) => void;
+  /**
+   * A save of a draft completed (FX5c review 2, B4): the draft goes if it is still the revision sent (true); typed on
+   * since, it stays, on what was saved (its was, or its base, is the saved value), and the form keeps Save.
+   */
+  finishRename: (id: string, sent: RenameDraft, saved: string) => boolean;
+  finishOther: (id: string, sent: AlsoDraft, saved: string[]) => boolean;
+  finishEdit: (sent: GroupEdit, group: string | null, saved: ShownGroup) => boolean;
+  /** This visit of the page: the token of a press with no draft (answerSave.ts). */
+  visit: string;
   /**
    * Why a reorder can't be pressed now, or null (WP18c): another screen wrote an order this page shows, and the
    * site document the tree is drawn from has not been read again yet, so what is shown is not what the server holds.
@@ -167,12 +182,14 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
   // Its saves' answer, kept by the place (answerSave.ts): a row remounted (another hand's write) reads it again.
-  const answer = useSaveAnswer(`place:${id}`);
+  const renaming0 = ctx.renames.get(id) ?? null;
+  const other0 = ctx.others.get(id) ?? null;
+  const answer = useSaveAnswer(`place:${id}`, [renaming0?.id, other0?.id, ctx.visit]);
   const error = answer.words;
   const busy = answer.busy !== null;
   const setError = (_: null) => answer.clear();
   const [asking, setAsking] = useState(false);
-  const send = useMoveSender(`place:${id}`);
+  const send = useMoveSender(`place:${id}`, ctx.visit);
   const setting = useSetting<Move | null>(null, { things: [], send: (v, phase) => send(v, phase) });
   const { tree, site, editing } = ctx;
   // Its kind's order as this screen shows it now: what a move names (decision 19).
@@ -187,24 +204,24 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   const strip = row.kind === 'strip';
   // What the press was doing, for the words if it is not done (FX5c, WR7).
   // What is known of it (review 1, M4): checking keeps it busy.
-  const answered = (action: SaveAction, sent: Sent, done?: () => void) => answerSave(`place:${id}`, action, sent, done && (() => done()));
+  const answered = (action: SaveAction, sent: Sent, token: string, done?: () => void) => answerSave(`place:${id}`, action, sent, token, done && (() => done()));
   const run = (a: Action) => {
     setError(null);
-    if (a === 'also') ctx.setOther(id, { value: row.also.join(', '), was: [...row.also] });
-    else if (a === 'rename') setRenaming({ value: row.name, was: row.name, order: row.list ? JSON.stringify(tree.lists[row.list] ?? []) : null });
+    if (a === 'also') ctx.setOther(id, { value: row.also.join(', '), was: [...row.also], id: newDraft() });
+    else if (a === 'rename') setRenaming({ value: row.name, was: row.name, order: row.list ? JSON.stringify(tree.lists[row.list] ?? []) : null, id: newDraft() });
     else if (a === 'up' || a === 'down') {
       const to = moveTo(tree, row, a);
       if (to) setting.complete({ before: to.before, expect: order });
-    } else if (a === 'config-name') answered('rename.config', act('place.rename', { place: id, name: '', expect: row.name }));
+    } else if (a === 'config-name') answered('rename.config', act('place.rename', { place: id, name: '', expect: row.name }), ctx.visit);
     else if (a === 'delete') setAsking(true);
     else if (a === 'change') {
       const g = shownGroup(site, id);
-      if (g) ctx.setEditing({ group: id, name: g.name, places: [...g.places], base: g });
-    } else if (a === 'new-group') ctx.setEditing({ group: '', name: '', places: [id], base: null });
+      if (g) ctx.setEditing({ group: id, name: g.name, places: [...g.places], base: g, id: newDraft() });
+    } else if (a === 'new-group') ctx.setEditing({ group: '', name: '', places: [id], base: null, id: newDraft() });
     else if (a.startsWith('add:')) {
       // The group as its menu item shows it now: "Add to {group}" names it whole.
       const g = shownGroup(site, a.slice(4));
-      if (g) answered('group.join', act('place.group', { place: a.slice(4), name: g.name, places: [...g.places.filter((p) => p !== id), id], expect: g }));
+      if (g) answered('group.join', act('place.group', { place: a.slice(4), name: g.name, places: [...g.places.filter((p) => p !== id), id], expect: g }), ctx.visit);
     }
   };
   const menu = menuOf(row, tree, REORDER, ctx.fenced);
@@ -215,13 +232,15 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   const problem = renaming ? nameProblem(site, id, renaming.value, strip) : null;
   // Renamed on another screen while the field is open: the field stays and says so, and Save, pressed with that
   // shown, names the name shown now. Reordered on another screen: the text typed stays, and the field says so.
-  const elsewhere = renaming && renaming.was !== row.name && row.name !== renaming.value.trim() ? `Renamed to ${row.name} on another screen. Save gives it your name instead.` : null;
+  // While this draft's own save is in flight, the name it brings is not another screen's (FX5c review 2, B4).
+  const elsewhere = renaming && !busy && renaming.was !== row.name && row.name !== renaming.value.trim() ? `Renamed to ${row.name} on another screen. Save gives it your name instead.` : null;
   const reordered = renaming && renaming.order !== null && row.list && renaming.order !== JSON.stringify(tree.lists[row.list] ?? []) ? 'The order of this list changed on another screen. What you typed is kept.' : null;
   const save = () => {
     if (!renaming || problem) return;
-    answered('rename', act('place.rename', { place: id, name: renaming.value.trim(), expect: row.name }), () => {
-      ctx.focus.current = null;
-      setRenaming(null);
+    const sent = renaming;
+    const name = renaming.value.trim();
+    answered('rename', act('place.rename', { place: id, name, expect: row.name }), sent.id, () => {
+      if (ctx.finishRename(id, sent, name)) ctx.focus.current = null;
     });
   };
   // Other names (FX1's also): typed separated by commas, held to the server's rules before Save, naming the list
@@ -233,7 +252,8 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   const otherElsewhere = other && !sameList(other.was, row.also) ? `Changed on another screen: now ${row.also.length ? row.also.join(', ') : 'none'}. Save gives it yours instead.` : null;
   const saveOthers = () => {
     if (!other || otherProblem) return;
-    answered('also', act('place.also', { place: id, also: others, expect: row.also }), () => ctx.setOther(id, null));
+    const sent = other;
+    answered('also', act('place.also', { place: id, also: others, expect: row.also }), sent.id, () => ctx.finishOther(id, sent, others));
   };
   const chosen = ctx.chosen === row.key;
   const zoneMark = row.kind === 'zone' ? ctx.mark(row.id) : null;
@@ -305,7 +325,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
         <div className={styles.ask} role="group" aria-label={`Delete ${row.name}`} style={vars({ '--depth': depth })}>
           <p className={cx(text.b)}>{deleteQuestion({ id, name: row.name }, ctx.timed)}</p>
           <ButtonRow>
-            <Button tone="warn" size="sm" disabled={off} busy={busy} onPress={() => answered('group.delete', act('place.ungroup', { place: id, expect: shownGroup(site, id) ?? { name: row.name, places: [] } }), () => { setAsking(false); ctx.deletedHere(id); })}>Delete group</Button>
+            <Button tone="warn" size="sm" disabled={off} busy={busy} onPress={() => answered('group.delete', act('place.ungroup', { place: id, expect: shownGroup(site, id) ?? { name: row.name, places: [] } }), ctx.visit, () => { setAsking(false); ctx.deletedHere(id); })}>Delete group</Button>
             <Button tone="quiet" size="sm" onPress={() => setAsking(false)}>Cancel</Button>
           </ButtonRow>
         </div>

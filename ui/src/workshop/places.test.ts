@@ -365,13 +365,13 @@ test('WR7: a Places save not done says what was being done; only a move says it 
   const refused = { kind: 'refused', code: 'changed', text: 'It changed on another screen.' } as const;
   const lost = { kind: 'unconfirmed' } as const;
   const table: [Parameters<typeof saveWords>[0], string, string][] = [
-    ['group.make', 'The group was not made: It changed on another screen. Its name and places are still here, and Save group sends them again.', 'We couldn’t confirm the group was made. The groups show it once Glowstack has it.'],
-    ['group.change', 'The group was not changed: It changed on another screen. Its name and places are still here, and Save group sends them again.', 'We couldn’t confirm the group was changed. The groups show it as it is kept.'],
+    ['group.make', 'The group was not made: It changed on another screen. Its name and places are still here, and Save group sends them again.', 'We couldn’t confirm the group was made. The groups show it if it was: if it is not there, close this and make it again.'],
+    ['group.change', 'The group was not changed: It changed on another screen. Its name and places are still here, and Save group sends them again.', 'We couldn’t confirm the group was changed. The groups show it as it is kept. Its name and places are still here, and Save group sends them again.'],
     ['group.join', 'It was not added to the group: It changed on another screen.', 'We couldn’t confirm it was added to the group. The groups show what is kept.'],
     ['group.delete', 'The group was not deleted: It changed on another screen.', 'We couldn’t confirm the group was deleted. The groups show what is kept.'],
-    ['rename', 'It was not renamed: It changed on another screen. What you typed is still here, and Save sends it again.', 'We couldn’t confirm it was renamed. The list shows the name that is kept.'],
+    ['rename', 'It was not renamed: It changed on another screen. What you typed is still here, and Save sends it again.', 'We couldn’t confirm it was renamed. The list shows the name that is kept. What you typed is still here, and Save sends it again.'],
     ['rename.config', 'Its name was not put back to the config’s: It changed on another screen.', 'We couldn’t confirm its name was put back to the config’s. The list shows the name that is kept.'],
-    ['also', 'Its other names were not changed: It changed on another screen. What you typed is still here, and Save sends it again.', 'We couldn’t confirm its other names were changed. The list shows the names that are kept.'],
+    ['also', 'Its other names were not changed: It changed on another screen. What you typed is still here, and Save sends it again.', 'We couldn’t confirm its other names were changed. The list shows the names that are kept. What you typed is still here, and Save sends it again.'],
     ['move', 'It was not moved: It changed on another screen.', 'We couldn’t confirm it moved. The list shows what is kept now.'],
   ];
   for (const [action, no, unknown] of table) {
@@ -383,13 +383,18 @@ test('WR7: a Places save not done says what was being done; only a move says it 
 });
 
 // FX5c review 1, M4: no answer is first being checked, then known (api/known.ts): found saved says nothing (the
-// editor finishes); found not saved says what was not done and what is still here.
+// editor finishes). Review 2, B3: not found is not known: a save that sets a thing keeps what was typed and Save; one
+// that makes a new thing says where it shows if it was, and its form offers only to close.
 test('M4: a save with no answer says it is checking, then what is known', async () => {
   const { saveWords } = await import('./saveWords.ts');
   assert.equal(saveWords('rename', { kind: 'checking' }), 'We couldn’t confirm it was renamed. Checking…');
   assert.equal(saveWords('rename', { kind: 'saved', things: [] }), null);
-  assert.equal(saveWords('rename', { kind: 'not_saved' }), 'It was not renamed. What you typed is still here, and Save sends it again.');
-  assert.equal(saveWords('group.delete', { kind: 'not_saved' }), 'The group was not deleted. The groups show what is kept.');
-  assert.equal(saveWords('timed.add', { kind: 'not_saved' }), 'The timed look was not added. What you entered is still here, and Save sends it again.');
+  assert.equal(saveWords('rename', { kind: 'not_known' }), 'We couldn’t confirm it was renamed. The list shows the name that is kept. What you typed is still here, and Save sends it again.');
+  assert.equal(saveWords('group.delete', { kind: 'not_known' }), 'We couldn’t confirm the group was deleted. The groups show what is kept.');
+  assert.equal(saveWords('timed.add', { kind: 'not_known' }), 'We couldn’t confirm the timed look was added. The list shows it if it was: if it is not there, close this and add it again.');
+  assert.equal(saveWords('group.make', { kind: 'restarted' }), 'Glowstack restarted before it answered, so it isn’t known. The groups show it if it was: if it is not there, close this and make it again.');
+  const { makes } = await import('./saveWords.ts');
+  const all = ['timed.add', 'timed.change', 'timed.on', 'timed.off', 'timed.remove', 'locate', 'group.make', 'group.change', 'group.join', 'group.delete', 'rename', 'rename.config', 'also', 'move'] as const;
+  assert.deepEqual(all.filter(makes), ['timed.add', 'group.make'], 'the two that make a new thing; the twelve others set one');
   assert.equal(saveWords('move', { kind: 'checking' }), 'We couldn’t confirm it moved. Checking…');
 });

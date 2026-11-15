@@ -8,16 +8,19 @@
 // from the state. The account here is the server's list of writes, each
 // with who made it and the seq of the session's command that made it
 // (StateMessage.touched, decision 34): a write listed with this screen's
-// name and the save's seq means the save was done; none by the time the
-// screen is current means it was not. Never by comparing values.
+// name and the save's seq means the save was done. Never by comparing
+// values.
 //
-// Why "current" is enough: a command is admitted only within the server's
-// commandMaxAge of the stamp it carries, which was read before its press,
-// and CONFIRM_MS (when it becomes unconfirmed) is past that. So once the
-// server has answered a ping sent after the unconfirmed outcome (client.ts,
-// whenCurrent), which it does only after every state that was pending, any
-// write the save made has been listed. A restart in between leaves it not
-// known: the restarted server lists nothing of the one before.
+// Only proof is an answer (FX5c review 2, B3): the write listed (saved), or
+// the server's refusal (not saved). Finding no write is never taken to mean
+// it was not done: the server keeps a bounded list of writes and says only
+// that a screen missed some (gap), and a current state proves what is now,
+// not what the list held. So a save whose write is not found by the time
+// the screen is current (whenCurrent: past any admission, the server has
+// sent every pending state) is not known, and stays not known; so is one a
+// restart ended. What a not-known save offers is its screen's to say
+// (answerSave.ts): Save again for one that sets a thing, never for one that
+// makes a new one.
 //
 // Nothing here sends anything. While it is checking, a screen holds its
 // Save as busy (a new add is never sent a second time on a guess).
@@ -32,8 +35,8 @@ export type Known =
   | { kind: 'checking' }
   /** It was done: the server listed its write. things: what the write touched ("timed:<id>", "group:<id>"). */
   | { kind: 'saved'; things: string[] }
-  /** It was not done: the screen is current and no write of it was listed. */
-  | { kind: 'not_saved' };
+  /** Not known, and it stays so: the screen is current and no write of it was found (which proves nothing). */
+  | { kind: 'not_known' };
 
 /** What follow reads: the server's list of writes, this screen's name, when it is current, how many restarts it has seen. */
 export interface KnownFrom {
@@ -72,7 +75,7 @@ export function follow(sent: Sent, on: (k: Known) => void, from: KnownFrom): () 
     const since = from.now();
     void from.whenCurrent(since).then(() => {
       if (from.restarts() !== restarts) end({ kind: 'restarted' });
-      else end(things ? { kind: 'saved', things } : { kind: 'not_saved' });
+      else end(things ? { kind: 'saved', things } : { kind: 'not_known' });
     });
   });
   return () => {
