@@ -4533,12 +4533,12 @@ describe('the try-on', { concurrency: 16 }, () => {
   // with a new id, are each red there.
 
   // FX2b, SB2 (S19's second half): a chosen row is whole in the rows' window with the settings panel open, its own
-  // controls hit at their centers, its lines in the design's order (the row, its third line, the cool line, the amber
-  // why), and Take off reached from its menu. At 1440x900, and at 1024x768 with 130% text: the large fictional site,
-  // busy, a look whose row carries the why line (it reaches strips that cannot light). Holds: the band the stack takes
-  // for the chosen row (Stack.tsx onNeed, Studio.module.css --stack-need), the lines' order, the fade only over a cut
-  // row. Not: the panel's own window (SB5, section 2).
-  d1.test('FX2b SB2: a chosen row whole in the rows\' window, its controls hit at their centers, its lines in order, at 1440 and at 1024 with 130% text', { skip }, async () => {
+  // controls hit at their centers, its lines in the design's order (the row, its third line, the cool line), its amber
+  // why the panel's while the panel is open (the orchestrator's choice (c)), and Take off reached from its menu. At
+  // 1440x900, and at 1024x768 with 130% text: the large fictional site, busy, a look whose row carries the why line (it
+  // reaches strips that cannot light). Holds: the band the stack takes for the chosen row (Stack.tsx onNeed), the lines'
+  // order, the fade only over a cut row. Not: the panel's own window (SB5, section 2).
+  d1.test('FX2b SB2: a chosen row whole in the rows\' window, its controls hit at their centers, its lines in order, its why the panel\'s, at 1440 and at 1024 with 130% text', { skip }, async () => {
     for (const [w, h, size] of [[1440, 900, null], [1024, 768, '130%']]) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h } });
       try {
@@ -4574,11 +4574,11 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.equal(read.menuAt, 'itself', `the menu button is hit at its center, ${at}`);
         assert.equal(read.stripAt, 'itself', `the strip is hit at its center, ${at}`);
         assert.ok(read.menuIn && read.stripIn, `the strip and the menu button are inside the rows' window, ${at}`);
-        // Whole, where the band can give the stack what it needs: at the house's floor (280 px), a row taller than the
-        // window keeps its controls in it and its why may be cut (1024x768 at 130% text; the report gives the figure).
-        const floor = await page.evaluate(() => [...document.querySelector('[data-studio]').children].find((e) => e.contains(document.querySelector('[data-panel="settings"]')))?.getBoundingClientRect().height <= 281);
-        assert.ok(read.rowIn || floor, `the chosen row is whole in the rows' window, ${at}`);
-        assert.deepEqual(read.parts.filter((x) => x !== 'note'), ['row', 'tools', 'why'], `the row's lines in the design's order, ${at}`);
+        // Every line the row draws is whole in the rows' window; with its panel open its why line is the panel's (the
+        // orchestrator's choice (c)): the row draws its name and place, then its third line, and the panel the why.
+        assert.ok(read.rowIn, `every line the chosen row draws is whole in the rows' window, ${at}`);
+        assert.deepEqual(read.parts.filter((x) => x !== 'note'), ['row', 'tools'], `the row's lines in the design's order, its why the panel's, ${at}`);
+        assert.equal(await page.locator('[data-panel="settings"] [data-panel-why]').count(), 1, `the panel says the look's why, ${at}`);
         // The fade at the foot is never over the chosen row.
         const fade = await page.evaluate((k) => {
           const f = document.querySelector('[data-stack] [class*="_below_"]');

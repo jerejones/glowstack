@@ -1101,8 +1101,10 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                               <p className={cx(text.m, styles.editNote, styles.noteProbe)} aria-hidden="true" data-note-probe={WORDS.editWaiting} />
                             )
                           )}
-                          {/* Its look does not show, some or all: why, a press away, chosen or not (S1). */}
-                          {(() => {
+                          {/* Its look does not show, some or all: why, a press away (S1). With its own panel open (the chosen row's
+                              work), the panel says the same sentence beside it: one fact said once, where the person is working, so
+                              the row draws none and the stack does not count it (FX2b, the orchestrator's choice (c) for SB2/SB5). */}
+                          {!w && (() => {
                             const l = r.section === 'house' && r.id ? houseLook.get(r.id) : undefined;
                             const why = l ? whyLine(l, { notShowing: ROOT.notShowing, notWired: WORDS.rowNotWired, partDark: WORDS.rowPartDark }) : null;
                             return why && l ? (

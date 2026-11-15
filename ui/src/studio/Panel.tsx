@@ -489,7 +489,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </Button>
               </div>
             )}
-            {cannot && <p className={cx(text.m, styles.line, styles.cannot)}>{cannot}</p>}
+            {/* The look's why, the one its row leaves to this panel while it is open (FX2b, choice (c)). */}
+            {cannot && <p className={cx(text.m, styles.line, styles.cannot)} data-panel-why>{cannot}</p>}
             {/* Someone else changed it after this screen did: Keep theirs or Put mine back (D3c). */}
             {onHouse && (
               <div className={styles.amber}>
