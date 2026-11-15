@@ -29,7 +29,7 @@ import { Heading } from '../../app/Screens.tsx';
 import { Shape } from '../../app/Shape.tsx';
 import type { Site } from '../../api/types.gen.ts';
 import { Icon } from '../../kit/Icon.tsx';
-import { moreOf } from '../../kit/chipRow.ts';
+import { moreOf, startFor } from '../../kit/chipRow.ts';
 import { vars } from '../../styles/vars.ts';
 import { FindStrip } from './FindStrip.tsx';
 import { Phrases } from '../Phrases.tsx';
@@ -48,6 +48,9 @@ import styles from './Views.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
 import { count } from '../../words.ts';
+
+/** CHIP_FADE is the chips' row's fade at an edge with more past it, in px (WR33), as the kit's chip row has it. */
+const CHIP_FADE = 44;
 
 /** wiringRows are Wiring's list: the controllers, lighting first, each opening to its strips, then the strips no controller feeds. */
 export function wiringRows(site: Site, controllers: readonly WireController[], health: Parameters<typeof stateLineFor>[0], now: number): PhoneRow[] {
@@ -104,9 +107,26 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
   // The chosen chip in view in its row (the row scrolls sideways), whenever the screen opens or the view changes: once the
   // chips are drawn, which is after the site arrives (FX3a, WS31: it ran before, on a screen still loading).
   const drawn = site !== null && site !== undefined;
+  // The row lands where the chosen chip is whole and clear of both fades (FX5a: a chosen chip under the fade read at
+  // 1 to 1 in the sweep), as the kit's ladder does (startFor), and again when the chips' size changes (the text size).
   useEffect(() => {
-    if (!drawn) return;
-    document.querySelector(`[data-view-chip="${view}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    const row = chipRow.current;
+    if (!drawn || !row) return;
+    const show = () => {
+      const all = [...row.querySelectorAll<HTMLElement>('[data-view-chip]')];
+      const chosen = all.findIndex((x) => x.dataset.viewChip === view);
+      if (chosen < 0) return;
+      const v = row.getBoundingClientRect();
+      const chips = all.map((x) => {
+        const r = x.getBoundingClientRect();
+        return { start: r.left - v.left + row.scrollLeft, end: r.right - v.left + row.scrollLeft };
+      });
+      row.scrollLeft = startFor(chips, chosen, row.clientWidth, CHIP_FADE, CHIP_FADE);
+    };
+    show();
+    const sizes = new ResizeObserver(show);
+    for (const c of row.children) sizes.observe(c);
+    return () => sizes.disconnect();
   }, [view, drawn]);
   useEffect(() => {
     if (pathAsk) remember({ path: pathAsk.path });
@@ -220,7 +240,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
         </div>
       </header>
       <nav ref={chipRow} className={styles.chipRow} aria-label="Views" onScroll={measure}
-        style={vars({ '--fade-l': more.left ? '44px' : '0px', '--fade-r': more.right ? '44px' : '0px' })}>
+        style={vars({ '--fade-l': more.left ? `${CHIP_FADE}px` : '0px', '--fade-r': more.right ? `${CHIP_FADE}px` : '0px' })}>
         {VIEWS.map((v) => (
           <Link
             key={v}
