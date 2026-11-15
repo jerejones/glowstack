@@ -203,6 +203,7 @@ func (u *ui) houseDetail() (House, []lookPath) {
 			hl.CantLight = path.cantLight(paths[i])
 		}
 	}
+	h.Zones = path.zoneClaims(g.site, paths)
 	return h, paths
 }
 

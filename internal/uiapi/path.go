@@ -1056,3 +1056,54 @@ func underWords(names []string, lights []int, of int) string {
 func (l lookPath) under() string {
 	return underWords(l.hiddenBy, l.hidLights, len(l.lights))
 }
+
+// zoneClaims are each zone's claim (HouseZone; FX1c, review 1, M1): for
+// each look on the house with lights in the zone, the record over those
+// lights counted as the light path counts them (claim.Measured, with the
+// path's reasons for a light that is not known), so a look on strips that
+// cannot light, under a dimmer at 0%, or sending black there is not said
+// to show; one whose lights there are not measured is not known.
+func (h *pathHouse) zoneClaims(site *Site, looks []lookPath) []HouseZone {
+	out := make([]HouseZone, 0, len(site.Zones))
+	looks = h.at(looks)
+	for _, z := range site.Zones {
+		var lights []int32
+		for _, p := range site.Places {
+			if p.ID != z.Place {
+				continue
+			}
+			for _, sp := range p.Spans {
+				for x := sp[0]; x <= sp[1]; x++ {
+					lights = append(lights, x)
+				}
+			}
+		}
+		slices.Sort(lights)
+		hz := HouseZone{Zone: z.ID}
+		for _, l := range looks {
+			in := 0
+			for _, p := range l.lights {
+				if _, ok := slices.BinarySearch(lights, p); ok {
+					in++
+				}
+			}
+			if in == 0 {
+				continue
+			}
+			hz.On++
+			if !l.rec.OK() {
+				hz.NotKnown++
+				continue
+			}
+			c := claim.Measured(l.rec.Sub(l.rec.Among(lights)), h.ver, h.reasonOf)
+			switch {
+			case c.Lit() > 0:
+				hz.Showing++
+			case !c.Known() || c.Unmeasured() > 0:
+				hz.NotKnown++
+			}
+		}
+		out = append(out, hz)
+	}
+	return out
+}
