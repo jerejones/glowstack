@@ -4231,14 +4231,31 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Tonight, and the line leads to its light path. The words are tonight.test.ts's and the Go test's. One page load.
       ctl('rm', '--all');
       ctl('push', 'everything', 'solid', 'color="#40ff80"');
+      // The house's light table held, so the picture is still loading when Places is pressed (T-search, below).
+      const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry(\?|$)/, { times: 0 });
       await goto(page, `${gs.url}/v2/`);
       const partLine = page.locator('[data-part-dark]');
       await partLine.filter({ hasText: /wired yet, so part of .+ stays dark\. Why\?$/ }).waitFor();
       assert.match(await partLine.getAttribute('href'), /\/v2\/why\/look\/[^/]+$/, 'the line leads to the light path');
+      // T-search: a press on Places held across the house's first drawing opens the list. The key, none while the
+      // house loads, came in above Places and moved it 84 px down under the finger, so the press came up on the key
+      // and was lost: twice a chance failure here, since the line above does not wait for the picture. Forced: down
+      // while loading, the picture drawn, up at the same point. Places keeps its place (HouseStage.module.css).
+      const places = page.getByRole('button', { name: 'Places', exact: true });
+      await places.waitFor();
+      assert.equal(await page.locator('section[data-house]').getAttribute('data-house'), 'loading', 'the house still loading at the press');
+      const at = await places.boundingBox();
+      await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+      await page.mouse.down();
+      await geometry.release();
+      await geometry.stop();
+      await within(page, 'the house drawn under a held press on Places', page.locator('section[data-house="drawn"]').waitFor());
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.textContent.trim() ?? null, [at.x + at.width / 2, at.y + at.height / 2]);
+      await page.mouse.up();
+      assert.equal(under, 'Places', 'Places still under the press once the house is drawn');
       // D19 (FX1): the list of places finds the porch by another name it is given, and says so. The rule is places.test.ts's.
-      await page.getByRole('button', { name: 'Places', exact: true }).click();
-      // Bounded and said (FX2b, review 1, M7): a run at 08f2392b waited out Playwright's 30 s here with nothing said of
-      // the page; within names where it was, whether it was ready and what it showed.
+      // Bounded and said (FX2b, review 1, M7): two runs waited out Playwright's 30 s here with nothing said of the page.
       await within(page, 'the list of places, with its search', page.getByRole('textbox', { name: 'Search places' }).waitFor());
       await page.getByRole('textbox', { name: 'Search places' }).fill('doorstep');
       await page.getByRole('button', { name: /^Porch\b/ }).filter({ hasText: 'Also called Doorstep' }).first().waitFor();
