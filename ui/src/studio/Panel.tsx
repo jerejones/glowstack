@@ -250,6 +250,7 @@ function TakeOffWords({ name }: { name: string }) {
         m.textContent = WORDS.takeOffLook(t);
         return m.getBoundingClientRect().width <= room;
       }));
+      m.textContent = '';
     };
     fit();
     const ro = new ResizeObserver(fit);

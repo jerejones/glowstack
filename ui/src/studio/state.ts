@@ -60,7 +60,7 @@ let travels: (() => void) | null = null;
 
 function set(next: Partial<StudioState>) {
   const merged = { ...state, ...next };
-  if (merged.where === state.where && merged.place === state.place && merged.menu === state.menu && merged.adding === state.adding && merged.holding === state.holding && merged.sub === state.sub && merged.bar === state.bar && merged.walk === state.walk && merged.askSends === state.askSends) return;
+  if (merged.where === state.where && merged.place === state.place && merged.menu === state.menu && merged.adding === state.adding && merged.holding === state.holding && merged.sub === state.sub && merged.bar === state.bar && merged.walk === state.walk && merged.askSends === state.askSends && merged.group === state.group) return;
   state = merged;
   for (const fn of listeners) fn();
 }

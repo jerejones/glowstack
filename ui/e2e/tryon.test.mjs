@@ -564,9 +564,10 @@ describe('the try-on', { concurrency: 16 }, () => {
                 // reason wraps the sentence, K2b item 8).
                 // FX2d: the sentence is in the panel's head, which does not scroll; the settings' window is the scroller.
                 const scroller = document.querySelector('[data-panel="settings"] [data-panel-scroll]');
-                return { scrolled: scroller.scrollTop > 0, dark: inView('[data-panel="settings"] [data-dark]'), put: inView('[data-put-on]') };
+                // FX2d's column: the settings may all be in its window; scrolled to their end, or nothing to scroll.
+                return { scrolled: scroller.scrollTop > 0 || scroller.scrollHeight <= scroller.clientHeight + 1, dark: inView('[data-panel="settings"] [data-dark]'), put: inView('[data-put-on]') };
               });
-              assert.deepEqual(seen, { scrolled: true, dark: true, put: true }, 'the settings scrolled; the amber line and Put on in view');
+              assert.deepEqual(seen, { scrolled: true, dark: true, put: true }, 'the settings scrolled to their end (or all in view); the amber line and Put on in view');
             } finally {
               await desk.close();
             }
@@ -5361,7 +5362,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         }, key);
         // An end of the bar whose handle is inside the columns' window, one column in (one column out where the bar is one
         // column wide).
-        const plan = await page.evaluate((k) => {
+        const planOf = () => page.evaluate((k) => {
           const line = document.querySelector(`[data-row-line="${k}"]`);
           const win = line.querySelector('[data-win]').getBoundingClientRect();
           const cells = [...line.querySelectorAll('[data-cell]')].filter((c) => c.querySelector('[data-mark="lit"], [data-mark="covered"], [data-mark="hatched"], [data-mark="ghost"]'));
@@ -5378,6 +5379,13 @@ describe('the try-on', { concurrency: 16 }, () => {
           }
           return null;
         }, key);
+        // FX2d's column: a bar whose ends are behind the column is brought by the pill (the look's nearest hidden place).
+        let plan = await planOf();
+        if (!plan && (await page.locator('[data-stack] button', { hasText: /this look on/ }).count()) > 0) {
+          await page.locator('[data-stack] button', { hasText: /this look on/ }).click();
+          await roomSettled(page);
+          plan = await planOf();
+        }
         assert.ok(plan, `an end of ${key}'s bar with its handle in the columns' window, ${at}`);
         const before = await read();
         // The press from down to up on the page's own clock (no answer is held here, and nothing waits on the clock), read
