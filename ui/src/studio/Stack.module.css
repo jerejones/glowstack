@@ -38,15 +38,23 @@
 }
 
 .explain {
-  flex: 1 1 220px;
+  /* Its whole width, where it is drawn: the title's fit draws it only where it fits whole (SC24). */
+  flex: none;
   margin: 0;
   min-width: 0;
   color: var(--t2);
-  /* One line, whatever the key's marks and with a panel open (FX2d, SC24): it shortens before it wraps, its whole
-     sentence its tip, and the title's row keeps one baseline. */
+  /* One line, whatever the key's marks and with a panel open (FX2d, SC24): drawn whole or not at all (Stack.tsx, the
+     title's fit, sets data-out), never wrapped and never cut; its whole sentence its tip. */
   white-space: nowrap;
+}
+
+/* Gone from sight where it does not fit whole, and still read (the keys' line is a live region: how to reach the rows). */
+.explain[data-out] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  clip-path: inset(50%);
 }
 
 .grow {
@@ -890,32 +898,12 @@
   flex: none;
 }
 
-/* Under 1280 px with the settings column open (FX2d's column, point 5): the looks' names column is 200 px, and the pills
-   lie over the ends of the place-names line instead of holding a room of their own, so more place columns are whole. */
+/* Under 1280 px with the settings column open (FX2d's column, point 5): the looks' names column is 200 px, so more place
+   columns are whole. The pills keep their own room: laid over the ends of the place-names line they covered the names
+   there (the sweep's finding). */
 @media (max-width: 1279.98px) {
   :global([data-studio][data-column]:not([data-bar])) .frame {
     --names: 200px;
-    --pill-room: 0px;
-  }
-
-  :global([data-studio][data-column]:not([data-bar])) .pill {
-    position: relative;
-    z-index: 2;
-    overflow: visible;
-    padding: 0;
-  }
-
-  :global([data-studio][data-column]:not([data-bar])) .pill button {
-    position: absolute;
-    bottom: var(--space-6);
-  }
-
-  :global([data-studio][data-column]:not([data-bar])) .win + .pill button {
-    right: var(--space-4);
-  }
-
-  :global([data-studio][data-column]:not([data-bar])) :not(.win) + .pill button {
-    left: var(--space-4);
   }
 }
 

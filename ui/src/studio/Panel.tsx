@@ -255,6 +255,9 @@ function TakeOffWords({ name }: { name: string }) {
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(line);
+    // The text's size changes "At once" and not the line: fitted again then too (the sweep at 130%).
+    const says = line.querySelector('[data-take-off-says]');
+    if (says) ro.observe(says);
     return () => ro.disconnect();
   }, [name]);
   return (

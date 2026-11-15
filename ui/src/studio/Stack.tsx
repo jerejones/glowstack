@@ -584,6 +584,17 @@ function ResultCell({ place, onWhy, className, gc, band, onHover, shows, out, re
   );
 }
 
+/** textWidth is how wide a text is drawn on one line in an element's font and letter spacing (a canvas's measure). */
+let pen: CanvasRenderingContext2D | null = null;
+function textWidth(t: string, cs: CSSStyleDeclaration): number {
+  pen ??= document.createElement('canvas').getContext('2d');
+  if (!pen) return 0;
+  // From its parts: the computed shorthand is empty where a part of it cannot be said in one (and the canvas keeps 10 px).
+  pen.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  pen.letterSpacing = cs.letterSpacing === 'normal' ? '0px' : cs.letterSpacing;
+  return pen.measureText(t).width;
+}
+
 export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy, onNeed, folded = false, column = false }: StackProps) {
   const { cols, zones, rows, result, key, trying } = model;
   // A new look tried on (not only an edit of a look that is on): the try-on's headings, its title and its line are its.
@@ -599,6 +610,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   // The key wraps to a line of its own under the title when it does not fit beside it; Dimmers stays on the first line.
   const titleRef = useRef<HTMLElement>(null);
   const [wrapKey, setWrapKey] = useState(false);
+  // The title line's sentence as it is now (published at the commit, below) and the title's fit, run again when it changes.
+  const plainRef = useRef('');
+  const fitRef = useRef<() => void>(() => {});
   const columnNow = useRef(column);
   useLayoutEffect(() => {
     columnNow.current = column;
@@ -611,8 +625,22 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       const gap = 12;
       const kids = key ? ([...key.children] as HTMLElement[]) : [];
       const width = (cs: HTMLElement[]) => cs.reduce((n, c) => n + c.offsetWidth, 0) + 16 * Math.max(0, cs.length - 1);
-      const others = [...el.children].filter((c) => c !== key && !c.hasAttribute('data-grow') && (c as HTMLElement).offsetParent !== null && getComputedStyle(c).display !== 'none');
-      const fixed = others.reduce((n, c) => n + (c.hasAttribute('data-shrinks') ? 220 : (c as HTMLElement).offsetWidth), 0) + gap * others.length;
+      // The line beside the title is one line, drawn whole or not at all (SC24: it goes before it wraps; the sweep: never
+      // cut to an ellipsis). Its room is kept for the longer of the two things it can say, its sentence and the keys' line
+      // (the keyboard on the place names), each measured in its font: the keyboard moving onto the names or off them
+      // changes the words at once, and moves nothing and uncovers nothing (the sweep's focus walk). Its sentence is drawn
+      // only from 1280 px with no column open; the keys' line everywhere.
+      const lineEl = el.querySelector<HTMLElement>('[data-stack-line]');
+      lineEl?.removeAttribute('data-out');
+      const lineCs = lineEl ? getComputedStyle(lineEl) : null;
+      const said = [WORDS.namesKeys, ...(innerWidth >= 1280 && !columnNow.current ? [plainRef.current] : [])];
+      const whole = lineEl ? Math.ceil(Math.max(...said.map((t) => textWidth(t, lineCs!)))) + 2 : 0;
+      // The title's other parts as drawn: a wrapper drawn as its contents (Dimmers' reason) counts as its children; the
+      // line counts at its room whether it is drawn now or not.
+      const others = [...el.children]
+        .flatMap((c) => (getComputedStyle(c).display === 'contents' ? [...c.children] : [c]))
+        .filter((c) => c !== key && c !== lineEl && !c.hasAttribute('data-grow') && (c as HTMLElement).offsetParent !== null && getComputedStyle(c).display !== 'none');
+      const fixed = others.reduce((n, c) => n + (c as HTMLElement).offsetWidth, 0) + gap * others.length + (whole > 0 ? whole + gap : 0);
       const style = getComputedStyle(el);
       const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       // Under 1280 px the stack's line is given up and the key stays beside the title, wrapping in its own column (FX2b-
@@ -625,14 +653,14 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           for (const k of kids) k.removeAttribute('data-out');
           // Its room: between the title (and its line, where drawn) and the Dimmers button.
           const h2 = el.querySelector('h2')?.getBoundingClientRect();
-          // The line, where drawn, keeps its least width (its 220 px basis, .explain): measured from where it ends now,
-          // a line already squeezed by the key stayed squeezed (the sweep: 8 px at 1440).
-          const line = el.querySelector<HTMLElement>('[data-stack-line]');
-          const lineR = line && line.offsetParent !== null ? (h2?.right ?? 0) + gap + 220 : (h2?.right ?? 0);
           // The button's width from the title's own right edge, not where it is drawn now: a key too long has already
           // pushed it past the stack's edge, under the column (WP9).
           const dims = [...el.querySelectorAll('button')].at(-1)?.getBoundingClientRect();
           const edge = el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight) - (dims ? dims.width + gap : 0);
+          // The line, where drawn, is whole before any mark: it goes only where it alone does not fit.
+          const lineFits = whole > 0 && (h2?.right ?? 0) + gap + whole <= edge - gap;
+          if (whole > 0 && !lineFits) lineEl?.setAttribute('data-out', '');
+          const lineR = lineFits ? (h2?.right ?? 0) + gap + whole : (h2?.right ?? 0);
           let left = edge - Math.max(h2?.right ?? 0, lineR) - 2 * gap;
           for (const [i, k] of kids.entries()) {
             left -= k.offsetWidth + (i > 0 ? 16 : 0);
@@ -642,12 +670,29 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         return;
       }
       for (const k of kids) k.removeAttribute('data-out');
-      setWrapKey(innerWidth >= 1280 && width(kids) + fixed > room);
+      // From 1280 px the key takes a row of its own when it does not fit beside the whole line (FX2b-room). The line goes
+      // where it does not fit whole on the title's row even so: beside the title and Dimmers, and under 1280 px beside the
+      // key's widest mark too (the key wraps in its own column there).
+      const wrap = innerWidth >= 1280 && width(kids) + fixed > room;
+      const widest = Math.max(0, ...kids.map((k) => k.offsetWidth));
+      if (whole > 0 && fixed + (wrap || innerWidth >= 1280 ? 0 : widest + gap) > room) lineEl?.setAttribute('data-out', '');
+      setWrapKey(wrap);
     };
     fit();
+    fitRef.current = fit;
     const ro = new ResizeObserver(fit);
     ro.observe(el);
-    return () => ro.disconnect();
+    // The title's words, the text's size and the fonts change what the line and the title need and not the title's
+    // width: fitted again then too (its sentence's words: the effect below).
+    const h2 = el.querySelector('h2');
+    if (h2) ro.observe(h2);
+    let live = true;
+    void document.fonts?.ready.then(() => live && fit());
+    return () => {
+      live = false;
+      fitRef.current = () => {};
+      ro.disconnect();
+    };
   }, [key.join(','), chosen !== null]); // a chosen row's key keeps "Trying on"'s place (keyReserved): fitted with it
   const colors = useColors(useMemo(() => [...rows.map((r) => r.picture), ...result.flatMap((r) => (r.picture ? [r.picture] : []))], [rows, result]));
   // A row's swatches at its look's own level (S22); the result row's at what each place puts out (S8).
@@ -875,8 +920,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const chosenRow = chosen !== null ? rows.find((r) => r.id === chosen) : undefined;
     const end = at.current + win.clientWidth;
     const mineAt = side === 'after' && chosenRow ? chosenRow.cells.findIndex((c, ci) => c.mark !== 'empty' && c.mark !== 'gap' && (lefts[ci] ?? -1) + COL > end + 0.5) : -1;
-    // Leaving the start brings the left pill, whose room (the same as the right pill's: 0 where the pills lie over the
-    // line) narrows the window from the left: the place is put whole against the edge of the window as it will be.
+    // Leaving the start brings the left pill, whose room (the same as the right pill's) narrows the window from the
+    // left: the place is put whole against the edge of the window as it will be.
     const room = at.current < 1 && mineAt >= 0 ? ((win.nextElementSibling as HTMLElement | null)?.offsetWidth ?? 0) : 0;
     const target = mineAt >= 0 ? (lefts[mineAt] ?? 0) + COL - (win.clientWidth - room) : (nextZoneStart(zoneLefts, at.current, side) ?? width);
     const from = at.current;
@@ -1119,7 +1164,13 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   const title = waitingHere ? WORDS.theStack : WORDS.onTheHouse;
   // With the keyboard on the place names, the heading's line says how to reach the rows (S54: the stack is one Tab stop).
   const [onNames, setOnNames] = useState(false);
-  const line = onNames ? WORDS.namesKeys : waitingHere ? tryLine(rows, WORDS.tryLine) : WORDS.onHouseLine(onHouse, mostOf(rows.filter((r) => r.section === 'house').map((r) => ({ key: r.key, name: r.name, showing: r.id ? (houseLook.get(r.id)?.showing ?? null) : null })), result.map((c, ci) => ({ row: c.row, mark: c.mark, dark: c.row !== null && outOf(ci, c.row) <= 0 }))));
+  const plainLine = waitingHere ? tryLine(rows, WORDS.tryLine) : WORDS.onHouseLine(onHouse, mostOf(rows.filter((r) => r.section === 'house').map((r) => ({ key: r.key, name: r.name, showing: r.id ? (houseLook.get(r.id)?.showing ?? null) : null })), result.map((c, ci) => ({ row: c.row, mark: c.mark, dark: c.row !== null && outOf(ci, c.row) <= 0 }))));
+  const line = onNames ? WORDS.namesKeys : plainLine;
+  useLayoutEffect(() => {
+    if (plainRef.current === plainLine) return;
+    plainRef.current = plainLine;
+    fitRef.current();
+  });
   const hover = (ci: number | null) => onHot(ci, ci === null ? null : (cols[ci]?.place ?? null));
   const hoverRow = (r: Row | null) => {
     const on = r ? rows.find((x) => x.key === r.key) : null;
@@ -1139,7 +1190,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           {title}
         </h2>
         <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} data-stack-line data-shrinks data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined} title={line}>
-          {line}
+          {/* Its words in a box of their own, so the line, where it goes (data-out), clips them as a hidden label does. */}
+          <span>{line}</span>
         </p>
         <span className={styles.grow} data-grow />
         {keyShown.length > 0 && (
