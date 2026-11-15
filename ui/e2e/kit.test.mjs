@@ -298,6 +298,9 @@ describe('the controls kit', () => {
         named.set(d, n);
       }
       if (family.size < 40) out.push(`only ${family.size} icons in the family to read`);
+      // HS2: the show's timeline mark (FX4b's TB4), in the family's stroke.
+      if (!family.get('timeline')) out.push('no timeline mark in the family');
+      else if (stroke(family.get('timeline')) !== theStroke) out.push(`the timeline mark: ${stroke(family.get('timeline'))}, not the family's ${theStroke}`);
 
       const edges = [];
       // every enabled control known by its outline: an opaque border (a translucent one is a filled control's hairline)

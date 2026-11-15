@@ -53,6 +53,7 @@ import { inks, outputWords, stripName, unassignedOf, type CardLead } from './wir
 import styles from './DeskView.module.css';
 import desk from '../Desk.module.css';
 import text from '../../styles/type.module.css';
+import read from '../Read.module.css';
 import { cx } from '../../styles/cx.ts';
 import { count } from '../../words.ts';
 
@@ -193,7 +194,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
             ) : (
               <>
                 <span className={text.cap}>A strip’s details</span>
-                <p className={cx(text.m, styles.cardIdle)}>Point at a strip on the house, or at its name in the list, and its details show here. Click it to keep them. The arrow keys walk the strips.</p>
+                <p className={cx(text.m, read.read, styles.cardIdle)}>Point at a strip on the house, or at its name in the list, and its details show here. Click it to keep them. The arrow keys walk the strips.</p>
               </>
             )}
           </section>
@@ -237,7 +238,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
               </Popover>
             </MenuTrigger>
           )}
-          <p className={cx(text.m, styles.question)}>{VIEW_QUESTIONS[view]}</p>
+          <p className={cx(text.m, read.read, styles.question)}>{VIEW_QUESTIONS[view]}</p>
         </header>
         {hasPath && paths.length === 0 && <p className={cx(text.m, styles.question)}>No paths yet: draw travel on the house in the studio, and save it.</p>}
         <div className={styles.houses}>
@@ -268,8 +269,8 @@ export default function DeskViews({ title, view, query }: { title: string; view:
                           <Badge number={c.number} color={c.color} state={c.state} />
                           <span className={cx(text.h)}>{c.name}</span>
                         </span>
-                        <span className={cx(text.m)}>Controller {c.number}{ch?.board ? ` · ${ch.board}` : ''} · {meta?.outputs?.length ?? 0} outputs</span>
-                        <span className={cx(text.m, styles.state)}>{stateLineFor(health, c.id, now)}</span>
+                        <span className={cx(text.m, read.read)}>Controller {c.number}{ch?.board ? ` · ${ch.board}` : ''} · {meta?.outputs?.length ?? 0} outputs</span>
+                        <span className={cx(text.m, read.read, styles.state)}>{stateLineFor(health, c.id, now)}</span>
                         <span className={cx(text.m)}>{(meta?.lights ?? 0).toLocaleString('en-US')} lights</span>
                         {c.strips.length === 0 && <span className={cx(text.m, styles.feeds)}>No strips assigned yet</span>}
                       </Button>

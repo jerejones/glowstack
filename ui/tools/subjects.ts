@@ -343,7 +343,7 @@ export const COMMANDS: Record<string, string> = {
   'src/studio/Panel.tsx look.take_off Panel': "the panel's Take off (FX2b review 1, M1): the look is the one its button was pressed on, carried as the press's offer from its down (decision 34), the panel's own look on the house",
   'src/studio/actions.ts look.take_off takeOff': "Delete on the chosen row (WP9), from the studio's key dispatcher: the route's chosen look, read at the press; the dispatcher is the screen's and holds no row (the row menu's take-offs are under the row's subject, Stack.tsx)",
   'src/studio/Studio.tsx addTryOn Studio': "a look clicked in Looks while something waits (WP9, Try another look with it): the look and the place of that press, named at it, as startTryOn's are; no instance holds them",
-  'src/studio/actions.ts tryon.start startTryOn': 'a look pressed or dropped in the studio: the look and place of that press or drop, named at it; no instance holds them',
+  'src/studio/tryStart.ts tryon.start startTryOn': 'a look pressed or dropped in the studio: the look and place of that press or drop, named at it; no instance holds them',
   'src/studio/actions.ts look.take_off runCommand': "the command bar's Take off: what the bar resolved at Enter, named then; the bar holds one slot (decision 30)",
   'src/studio/actions.ts dimmer.set runCommand': "the command bar's dimmer: the zone the bar resolved at Enter, named then",
   'src/studio/actions.ts tryon.drop dropBarLook': "the command bar's leftover dropped: its one slot's fixed item (BAR_ITEM)",

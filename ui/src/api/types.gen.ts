@@ -1179,6 +1179,7 @@ export interface Mine {
   redo_label: string | null;
   redo_full: string | null;
   conflict: Conflict | null;
+  undo_of: UndoOf | null;
 }
 
 export interface Source {
@@ -1621,6 +1622,12 @@ export interface Conflict {
   by: Source;
   at: string;
   version: string;
+}
+
+export interface UndoOf {
+  kind: 'travel';
+  id: string;
+  name: string;
 }
 
 export interface ControllerDraw {

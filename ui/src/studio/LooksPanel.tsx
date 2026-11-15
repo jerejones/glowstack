@@ -33,12 +33,16 @@ import { LookRibbon } from '../app/Thumb.tsx';
 import { Ribbon } from '../kit/Ribbon.tsx';
 import { Button } from '../kit/Button.tsx';
 import { Chip, ChipRow } from '../kit/Chip.tsx';
+import { startFor } from '../kit/chipRow.ts';
 import { ListRow } from '../kit/ListRow.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { WORDS } from './words.ts';
 import styles from './LooksPanel.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+
+/** The kit's chip row's fade at an edge with more (kit/Chip.tsx, --fade-l and --fade-r). */
+const CHIP_FADE = 44;
 
 /** No places: one array for every look that is not on. */
 const NONE: readonly string[] = [];
@@ -142,13 +146,16 @@ export const LooksPanel = memo(function LooksPanel({
   onEdit,
   onNew,
   only,
+  title = true,
+  footLine = true,
 }: {
   forName: string | null;
   /** Opened as Manage looks (S10): titled so, and says where managing is done. */
   manage?: boolean;
   /** The chosen place's lights not all showing, with its light path (S1). */
   placeWhy?: { words: string; to: string | null } | null;
-  onTry: (look: LibraryLook) => void;
+  /** A look pressed: tried on. from says where it was pressed (the shows, FX2c: the try-on's Discard comes back there). */
+  onTry: (look: LibraryLook, from?: 'shows') => void;
   disabled: string | null;
   adding?: boolean;
   onDoneAdding?: () => void;
@@ -164,6 +171,11 @@ export const LooksPanel = memo(function LooksPanel({
   onNew?: (() => void) | undefined;
   /** Opened on the shows (FX4, T35: the show editor's "Shows", and leaving it for the studio it came from). */
   only?: 'shows' | undefined;
+  /** Its title drawn (FX2c, the show editor's TB9: the editor's toolbar already says "Looks"). Default: drawn. */
+  title?: boolean;
+  /** The foot's sentence ("Click a look to try it on", or hint) drawn; the foot's buttons and the panel's reason are
+   *  drawn either way (FX2c, the show editor's TB16). Default: drawn. */
+  footLine?: boolean;
 }) {
   const library = useTopic('looks');
   const house = useTopic('house');
@@ -174,6 +186,48 @@ export const LooksPanel = memo(function LooksPanel({
     if (only === 'shows') setChosen({ kind: 'shows' });
   }, [only]);
   const filter = chosen ?? defaultFilter(looks);
+  // A look pressed is tried with where it was pressed: the shows (FX2c, TB10). Each row's onTry is this one.
+  const shows = filter.kind === 'shows';
+  const tryHere = useCallback((l: LibraryLook) => onTry(l, shows ? 'shows' : undefined), [onTry, shows]);
+  // The chosen chip is kept in view in its row (FX2c, TB17; review 1, M3), by the row's own measured layout, as the kit's
+  // ladder keeps its chosen rung (kit/Ladder.tsx, startFor): whole and clear of both fades, landing on a chip's start.
+  // Again whenever the layout changes: the panel's width (a window resized), any chip's size (the fonts arriving, the
+  // text size), and the row's own width, which its arrows change as it scrolls (kit/Chip.tsx), while the row is where
+  // this put it; a row the person has scrolled away is left there until the layout changes again. Never from under a
+  // chip the keyboard is on that is not the chosen one (a roving row's arrows move the keyboard, not the choice).
+  const chipsRef = useRef<HTMLDivElement>(null);
+  const drawn = library !== undefined;
+  const chosenKey = filterKey(filter);
+  const rowKeys = useMemo(() => chips(looks, 0).map((c) => c.key).join('\n'), [looks]);
+  useEffect(() => {
+    const box = chipsRef.current;
+    const scroller = box?.querySelector<HTMLElement>('[role="group"]');
+    if (!drawn || !box || !scroller) return;
+    let ours: number | null = null;
+    const show = () => {
+      const all = [...scroller.querySelectorAll<HTMLElement>('button')];
+      const at = all.findIndex((x) => x.getAttribute('aria-pressed') === 'true');
+      if (at < 0) return;
+      const a = document.activeElement;
+      if (a instanceof HTMLElement && scroller.contains(a) && a !== all[at]) return;
+      const v = scroller.getBoundingClientRect();
+      const chips = all.map((x) => {
+        const r = x.getBoundingClientRect();
+        return { start: r.left - v.left + scroller.scrollLeft, end: r.right - v.left + scroller.scrollLeft };
+      });
+      scroller.scrollLeft = startFor(chips, at, scroller.clientWidth, CHIP_FADE, CHIP_FADE);
+      ours = scroller.scrollLeft;
+    };
+    const away = () => ours !== null && Math.abs(scroller.scrollLeft - ours) > 1;
+    const sizes = new ResizeObserver((seen) => {
+      if (seen.some((e) => e.target !== scroller) || !away()) show();
+    });
+    sizes.observe(box);
+    sizes.observe(scroller);
+    for (const c of scroller.querySelectorAll('button')) sizes.observe(c);
+    show();
+    return () => sizes.disconnect();
+  }, [drawn, chosenKey, rowKeys]);
   // The panel's element: a look's menu opens inside it (S66).
   const [panelEl, setPanelEl] = useState<HTMLElement | null>(null);
   const [panelW, setPanelW] = useState(0);
@@ -200,13 +254,18 @@ export const LooksPanel = memo(function LooksPanel({
   const row = chips(looks, 0).map((c) => (c.key === 'all' ? { ...c, label: WORDS.allN(looks.length) } : c));
 
   return (
-    <section ref={setPanelEl} className={styles.panel} aria-labelledby="looks-title" data-panel="looks">
-      <div className={styles.head}>
-        <h2 id="looks-title" className={cx(text.d2, styles.title)}>
-          {adding ? WORDS.tryAnother : manage ? WORDS.manageLooks : forName ? WORDS.looksFor(forName) : WORDS.looks}
-        </h2>
-        {adding && onDoneAdding && <IconButton icon="x" label={WORDS.close} onPress={onDoneAdding} />}
-      </div>
+    <section ref={setPanelEl} className={styles.panel} {...(title ? { 'aria-labelledby': 'looks-title' } : { 'aria-label': adding ? WORDS.tryAnother : manage ? WORDS.manageLooks : forName ? WORDS.looksFor(forName) : WORDS.looks })} data-panel="looks">
+      {/* Its title, unless the screen it is on says it already (FX2c: the show editor's toolbar); its Close stays. */}
+      {(title || (adding && onDoneAdding)) && (
+        <div className={styles.head}>
+          {title && (
+            <h2 id="looks-title" className={cx(text.d2, styles.title)}>
+              {adding ? WORDS.tryAnother : manage ? WORDS.manageLooks : forName ? WORDS.looksFor(forName) : WORDS.looks}
+            </h2>
+          )}
+          {adding && onDoneAdding && <IconButton icon="x" label={WORDS.close} onPress={onDoneAdding} />}
+        </div>
+      )}
       {manage && !adding && (
         <p className={cx(text.m, styles.placeWhy)} data-manage-line>
           {WORDS.manageLine}
@@ -229,7 +288,7 @@ export const LooksPanel = memo(function LooksPanel({
         <Shape kind="list" />
       ) : (
         <>
-          <div className={styles.chips}>
+          <div ref={chipsRef} className={styles.chips}>
             <ChipRow label={WORDS.showLooks} things={WORDS.filters} roving>
               {row.map((c) => (
                 <Chip key={c.key} chosen={c.key === filterKey(filter)} onChange={() => setChosen(c.filter)}>
@@ -242,14 +301,17 @@ export const LooksPanel = memo(function LooksPanel({
             <ul className={styles.list} aria-label={WORDS.looks}>
               {list.map((l) => (
                 <Subject key={l.id} kind="library" id={l.id}>
-                  <Item within={within} look={l} on={on.get(l.id) ?? null} where={whereOf.get(l.id) ?? NONE} disabled={disabled} own={reasonFor?.(l) ?? null} onTry={onTry} onDialog={onDialog} onEdit={onEdit} />
+                  <Item within={within} look={l} on={on.get(l.id) ?? null} where={whereOf.get(l.id) ?? NONE} disabled={disabled} own={reasonFor?.(l) ?? null} onTry={tryHere} onDialog={onDialog} onEdit={onEdit} />
                 </Subject>
               ))}
             </ul>
             <div className={styles.fade} aria-hidden="true" />
           </div>
-          <div className={styles.foot}>
-            <span className={cx(text.m, styles.hint)}>{disabled ?? hint ?? (adding ? WORDS.clickToAdd : WORDS.clickToTry)}</span>
+          {/* The foot: its sentence (unless left out: FX2c, TB16), the panel's reason whatever, and its buttons; none of
+              them, no foot. */}
+          {(footLine || disabled !== null || onNew || filter.kind !== 'all') && (
+          <div className={styles.foot} data-looks-foot>
+            {(footLine || disabled !== null) && <span className={cx(text.m, styles.hint)}>{disabled ?? hint ?? (adding ? WORDS.clickToAdd : WORDS.clickToTry)}</span>}
             {onNew && (
               <Button tone="quiet" size="sm" icon="plus" className={styles.all} onPress={onNew}>
                 {WORDS.newShow}
@@ -261,6 +323,7 @@ export const LooksPanel = memo(function LooksPanel({
               </Button>
             )}
           </div>
+          )}
         </>
       )}
       {dialog?.kind === 'rename' && (

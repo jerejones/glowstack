@@ -262,7 +262,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   useEffect(() => setNotDone(false), [waiting, put.kind]);
 
   const onTry = useCallback(
-    (look: LibraryLook, place: string | null = forPlace, pointer = true) => {
+    (look: LibraryLook, place: string | null = forPlace, pointer = true, from?: 'shows') => {
       if (!lights.live) return;
       setStartError(null);
       // A look clicked while anything waits, or a change of it is unanswered, is added to it ("Try another look with
@@ -282,7 +282,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
       clearEdits();
       wantPutOn.current = pointer;
       // A show that is only a show is tried by its pattern (FX4, T19: one saved in this session has no look of its own).
-      void startTryOn(lookRef(look), place).then((out) => {
+      // Where it is begun goes with the try-on, not the address (FX2c, TB10; reviews 1 and 2: tryOrigin.ts, marked by
+      // the start itself once admitted): Discard and Escape go back there (actions.ts).
+      void startTryOn(lookRef(look), place, from ?? null).then((out) => {
         if (out.kind === 'refused') setStartError(out.fix ? `${out.text} ${out.fix}` : out.text);
         else if (out.kind !== 'done') setStartError(WORDS.tryOnNotStarted);
         if (out.kind === 'done' && (match.route.name !== 'try' || match.query.setting)) navigate(pathTo('try'));
@@ -299,7 +301,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const onChoose = useCallback((r: { id: string | null }) => {
     if (r.id) navigate(pathTo('look', { look: r.id }));
   }, []);
-  const onTryLook = useCallback((l: LibraryLook) => onTry(l), [onTry]);
+  const onTryLook = useCallback((l: LibraryLook, from?: 'shows') => onTry(l, forPlace, true, from), [onTry, forPlace]);
   // The show editor's ways in (WP20, review 1, M6): a show's row opens its show (a look that plays a show opens that
   // show); New show opens the editor on a new one. Navigation: nothing is sent.
   // Opened from Looks, the editor's way back leads to Looks on the shows, where the show just saved is (FX4, T35).

@@ -25,6 +25,19 @@
   gap: var(--space-8);
 }
 
+/* A key entry's words: the desktop's at a desk, fewer on the phone (FX5a, WR13); one of the two is shown. */
+.keyShort {
+  display: none;
+}
+
+:global(html[data-shell='phone']) .keyLong {
+  display: none;
+}
+
+:global(html[data-shell='phone']) .keyShort {
+  display: inline;
+}
+
 .mark {
   flex: none;
   display: inline-block;

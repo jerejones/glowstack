@@ -29,13 +29,17 @@ import { useWiring } from './useWiring.ts';
 import { card, fedBy, type CardLead, type Corners, inks, placeOf, stripName, unassignedOf, type CardLine, type WireController } from './wiring.ts';
 import styles from './Views.module.css';
 import text from '../../styles/type.module.css';
+import read from '../Read.module.css';
 import { cx } from '../../styles/cx.ts';
 
 export const WIRING = {
   question: 'Which controller and output feed each strip, and where the controllers are.',
-  list: 'Controllers · tap one to see what it feeds',
+  // Both ways in (FX5a, WR12): a strip on the house, or a controller here (and the field above finds a strip by name).
+  list: 'Controllers · tap a strip on the house, or a controller here',
   unassigned: 'Not assigned to a controller',
   sides: ['From the front', 'From the back'] as const,
+  /** The switch's words on the phone's picture, where it sits on its top edge (WR13); its full words are its name. */
+  sideShort: ['Front', 'Back'] as const,
   noPositions: 'Where the controllers are is not recorded in the scene, so they are listed, not drawn.',
 };
 
@@ -45,9 +49,9 @@ export function CardLines({ lines }: { lines: readonly CardLine[] }) {
     <dl className={styles.lines2}>
       {lines.map((l, i) => (
         <div key={l.label} className={cx(styles.cardLine, i === 0 && styles.first)}>
-          <dt className={cx(text.m)}>{l.label}</dt>
+          <dt className={cx(text.m, read.read)}>{l.label}</dt>
           <dd className={cx(text.b)}>{l.value}</dd>
-          {l.more && <dd className={cx(text.m, styles.more)}>{l.more}</dd>}
+          {l.more && <dd className={cx(text.m, read.read, styles.more)}>{l.more}</dd>}
         </div>
       ))}
     </dl>
@@ -89,11 +93,17 @@ export function StripCard({ site, strip, health, progress, lead }: { site: Site;
   const cal = calibrateIt(progress?.find((p) => p.run === id));
   return (
     <>
-      <CardLines lines={card(site, strip, claim, health, progress, lead)} />
-      {/* "Calibrate it" opens Calibrate idle, aimed at this strip: an address; it lights nothing (W2b). */}
-      <KitButton tone="quiet" size="md" disabled={cal.reason} trail="right" data-calibrate-it onPress={() => cal.to && navigate(cal.to)}>
-        {SAY_CAL.link} it
-      </KitButton>
+      {/* The card's lines, and its foot: at a desk the lines scroll inside a card taller than its room, and the foot,
+          "Calibrate it" with a disabled one's reason, stays in view at the card's foot (FX5a review 1, M2). */}
+      <div data-card-body>
+        <CardLines lines={card(site, strip, claim, health, progress, lead)} />
+      </div>
+      <div data-card-foot>
+        {/* "Calibrate it" opens Calibrate idle, aimed at this strip: an address; it lights nothing (W2b). */}
+        <KitButton tone="quiet" size="md" disabled={cal.reason} trail="right" onPress={() => cal.to && navigate(cal.to)}>
+          {SAY_CAL.link} it
+        </KitButton>
+      </div>
     </>
   );
 }

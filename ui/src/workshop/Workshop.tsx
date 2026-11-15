@@ -194,7 +194,11 @@ export function NeedCards({ health, now, site }: { health: Health; now: number; 
     const setup = setupLine(health);
     return (
       <>
-        <p className={cx(text.b, styles.nothing)} data-needs="0">{SAY.nothing}</p>
+        {/* The screen's verdict, one line (FX5a, WR30): at a heading's weight, with the mark the app uses for fine, said once. */}
+        <p className={cx(text.h, styles.nothing)} data-needs="0" role="status">
+          <Icon name="check" size={22} className={styles.fine} />
+          {SAY.nothing}
+        </p>
         {setup && (
           <Link to={setup.to} className={cx(text.m, styles.setup)} data-setup>
             {setup.text}

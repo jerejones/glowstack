@@ -8,7 +8,7 @@ import type { Site, Why } from '../../api/types.gen.ts';
 import type { Claim } from '../../app/claim.ts';
 import type { ControllerHealth, Health } from '../health.ts';
 import { stripList } from '../health.ts';
-import { badgeOf, card, cornersLine, powerLines, controllersOf, dataIn, fedBy, inks, placeOf, showingNowLine, stripName, unassignedOf } from './wiring.ts';
+import { badgeOf, card, cornersLine, powerLines, controllersOf, dataIn, fedBy, inks, outputWords, placeOf, showingNowLine, stripName, unassignedOf } from './wiring.ts';
 
 const strip = (id: string, name: string, controller: number, first: number, last: number, extra: Record<string, unknown> = {}) =>
   ({ id, name, controller, first, last, lights: last - first + 1, condition: 'working', zone: 'porch', place: `run:${id}`,
@@ -195,4 +195,11 @@ test("FX3a, WS30: a strip's Place is its place, never a group: a place of exactl
   many.strips[13]!.ladder = many.strips[13]!.ladder!.filter((r) => r.place !== 'eave-front');
   many.strips[13]!.ladder!.unshift({ place: 'run:s13', name: 'Strip 13', strip: true, lights: 10, also: [] });
   assert.deepEqual(stripList(many.strips.map((_, i) => i), many).map((g) => [g.name, g.items.length]), [['Eave front', 13], ['Yard', 1]]);
+});
+
+// FX5a, WR31: a strip on two outputs says them shortly in a list's row, so its name has the row's room.
+test('FX5a, WR31: outputs in a row, shortly', () => {
+  assert.equal(outputWords(SITE, 0), 'outputs 1, 2');
+  const one = { ...SITE, controllers: [{ ...SITE.controllers![0]!, outputs: [{ output: 3, start: 0, count: 2000 }] }, ...SITE.controllers!.slice(1)] } as unknown as Site;
+  assert.equal(outputWords(one, 0), 'output 3');
 });
