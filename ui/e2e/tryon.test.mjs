@@ -3958,18 +3958,17 @@ describe('the try-on', { concurrency: 16 }, () => {
       await goto(page, `${gs.url}/v2/`);
       const card = page.getByRole('slider', { name: /^Brightness of/ }).first();
       await card.waitFor();
-      await card.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       await live(page);
-      // Tonight at rest before the finger goes down: the Undo row or the picture's fit can still move the card (a
-      // scroll of 64 px came between reading its box and the touch, which then landed on a button). The same box
-      // and scroll for ten frames running.
-      await within(page, "the card's slider at rest", page.waitForFunction(() => {
-        const r = document.querySelector('input[aria-label^="Brightness of"]')?.getBoundingClientRect();
-        const k = r ? `${Math.round(r.top)},${Math.round(scrollY)}` : null;
-        window.__cardRun = k && window.__cardAt === k ? (window.__cardRun ?? 0) + 1 : 0;
-        window.__cardAt = k;
-        return window.__cardRun >= 10;
-      }, null, { timeout: 0 }));
+      // Tonight at rest before the finger goes down (review 1, M2: its state, not frames): then the card scrolled to
+      // the middle and its box read, nothing left to move it.
+      await within(page, "Tonight at rest", page.waitForFunction((() => {
+        // The state read (review 1, M2): the house drawn, the Undo row there when this session has a step to undo, and
+        // Tonight's fit done for the layout as it stands (useFitStage's data-fit).
+        if (!document.querySelector('section[data-house="drawn"]')) return false;
+        if (window.glowstack.mine()?.undo_step && !document.querySelector('[data-undo] button')) return false;
+        return document.querySelector('[data-fit]')?.getAttribute('data-fit') === 'settled';
+      }), null, { timeout: 0 }));
+      await card.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       const cb = await card.boundingBox();
       const cdp = await ctx.newCDPSession(page);
       const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] });
@@ -3999,16 +3998,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       await goto(page, `${gs.url}/v2/`);
       const swipeCard = page.locator(`li[data-look="${swiped}"]`);
       await swipeCard.waitFor();
-      await swipeCard.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       await live(page);
-      // At rest before the finger goes down, as the drag above (Tonight's picture refits as the house arrives).
-      await within(page, 'the swiped card at rest', page.waitForFunction((id) => {
-        const r = document.querySelector(`li[data-look="${id}"]`)?.getBoundingClientRect();
-        const k = r ? `${Math.round(r.top)},${Math.round(scrollY)}` : null;
-        window.__swipeRun = k && window.__swipeAt === k ? (window.__swipeRun ?? 0) + 1 : 0;
-        window.__swipeAt = k;
-        return window.__swipeRun >= 10;
-      }, swiped, { timeout: 0 }));
+      // At rest before the finger goes down, as the drag above: then the card scrolled to the middle and its boxes read.
+      await within(page, 'Tonight at rest', page.waitForFunction((() => {
+        // The state read (review 1, M2): the house drawn, the Undo row there when this session has a step to undo, and
+        // Tonight's fit done for the layout as it stands (useFitStage's data-fit).
+        if (!document.querySelector('section[data-house="drawn"]')) return false;
+        if (window.glowstack.mine()?.undo_step && !document.querySelector('[data-undo] button')) return false;
+        return document.querySelector('[data-fit]')?.getAttribute('data-fit') === 'settled';
+      }), null, { timeout: 0 }));
+      await swipeCard.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       const title = await swipeCard.getByText('Solid', { exact: true }).first().boundingBox();
       const sb = await swipeCard.boundingBox();
       const sy = title.y + title.height / 2;

@@ -32,9 +32,19 @@ export function ClearRows({ children }: { children: ReactNode }) {
       const found = sheetEdge({ top: window.innerHeight - height, growable: most - height, rows });
       // Held short: what it holds at its own height (scrollHeight, whatever it is held to), less the shrink.
       const next: Edge = found && 'shrink' in found ? { ...found, content: el.scrollHeight } : found;
+      const was = applied.current;
       applied.current = { grow: next && 'grow' in next ? next.grow : 0, shrink: next && 'shrink' in next ? next.shrink : 0 };
-      setEdge((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+      setEdge((had) => (JSON.stringify(had) === JSON.stringify(next) ? had : next));
+      // Whether the edge is done (FX1c, review 1, M2): "settled" once a measure of the sheet as it stands changes
+      // nothing; a change is confirmed by a measure of the layout it makes. A reader waits for the state.
+      const changed = was.grow !== applied.current.grow || was.shrink !== applied.current.shrink;
+      el.dataset.edge = changed ? 'fitting' : 'settled';
+      if (changed) {
+        cancelAnimationFrame(confirm);
+        confirm = requestAnimationFrame(() => measure());
+      }
     };
+    let confirm = 0;
     const watch = new ResizeObserver(measure);
     watch.observe(el);
     for (const r of document.querySelectorAll('[data-undo]')) watch.observe(r);
@@ -42,6 +52,7 @@ export function ClearRows({ children }: { children: ReactNode }) {
     window.addEventListener('resize', measure);
     measure();
     return () => {
+      cancelAnimationFrame(confirm);
       watch.disconnect();
       window.removeEventListener('resize', measure);
     };

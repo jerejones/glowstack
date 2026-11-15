@@ -799,13 +799,13 @@ test('the key is whole entries; a place\'s quick lights on its first screen with
         const w = b(/^White on /), d = b(/^Dark on /);
         const tabs = document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top;
         if (!w || !d || !tabs) return null;
-        // At rest: the sheet's slide over and the picture fitted (a resize, then the screen's render), the same on ten
-        // frames running.
-        const v = { white: Math.round(w.bottom), dark: Math.round(d.bottom), tabs: Math.round(tabs), picture: Math.round(document.querySelector('canvas[role="img"]')?.getBoundingClientRect().height ?? 0) };
-        const k = JSON.stringify(v);
-        window.__quickRun = window.__quickAt === k ? (window.__quickRun ?? 0) + 1 : 0;
-        window.__quickAt = k;
-        return window.__quickRun >= 10 ? v : null;
+        // The state read (review 1, M2): every claim on the place measured at the house's version now, and the
+        // picture's fit done for the layout they make (useFitStage's data-fit).
+        const version = window.glowstack.version();
+        const claims = [...document.querySelectorAll('[data-place-actions] [data-claim]')];
+        if (!claims.length || claims.some((c) => c.getAttribute('data-claim') === 'checking' || (c.hasAttribute('data-version') && c.getAttribute('data-version') !== version))) return null;
+        if (document.querySelector('[data-place-actions]')?.closest('[data-fit]')?.getAttribute('data-fit') !== 'settled') return null;
+        return { white: Math.round(w.bottom), dark: Math.round(d.bottom), tabs: Math.round(tabs), picture: Math.round(document.querySelector('canvas[role="img"]')?.getBoundingClientRect().height ?? 0) };
       }, null, { timeout: 0 }).then((h) => h.jsonValue()));
       console.error(`section 3, ${state}: ${JSON.stringify(at)}`);
       assert.ok(at.white <= at.tabs && at.dark <= at.tabs, `${state}: White and Dark end above the tab bar: ${JSON.stringify(at)}`);
@@ -887,17 +887,16 @@ test('Undo directly under the top row (PT34); a sheet covers the Undo and Redo r
       });
       assert.ok(before && (before.heading || before.close), `${path}: Undo's row comes right after the screen's top row: ${JSON.stringify(before)}`);
     }
-    // The sheet's edge, at rest: the same on ten frames running.
+    // The sheet's edge, done (review 1, M2): its slide over and ClearRows' measure of the sheet as it stands changing
+    // nothing (data-edge).
     const sheetAt = (where) => within(page, `the Dimmers sheet at rest, ${where}`, page.waitForFunction(() => {
       const panel = document.querySelector('dialog[open]')?.firstElementChild;
       const rows = [...document.querySelectorAll('[data-undo]')].filter((r) => !panel?.contains(r)).map((r) => r.getBoundingClientRect()).filter((r) => r.height > 0);
       if (!panel || !rows.length || getComputedStyle(panel).transform !== 'none' && getComputedStyle(panel).transform !== 'matrix(1, 0, 0, 1, 0, 0)') return null;
       const own = panel.querySelector('[data-clear-rows]');
+      if (own?.getAttribute('data-edge') !== 'settled') return null;
       const v = { top: Math.round(panel.getBoundingClientRect().top), rowsTop: Math.round(Math.min(...rows.map((r) => r.top))), rowsBottom: Math.round(Math.max(...rows.map((r) => r.bottom))), natural: Math.round(panel.scrollHeight - (own ? parseFloat(getComputedStyle(own).paddingBottom) || 0 : 0)) };
-      const k = JSON.stringify(v);
-      window.__edgeRun = window.__edgeAt === k ? (window.__edgeRun ?? 0) + 1 : 0;
-      window.__edgeAt = k;
-      return window.__edgeRun >= 10 ? v : null;
+      return v;
     }, null, { timeout: 0 }).then((h) => h.jsonValue()));
     const covers = (e, where) => assert.ok(e.top <= e.rowsTop || e.top >= e.rowsBottom, `${where}: the sheet's top edge covers the rows or clears them, never cuts them: ${JSON.stringify(e)}`);
     await open('/v2/dimmers');

@@ -523,11 +523,9 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
           const favs = document.querySelector('[data-favs]');
           const tabs = document.querySelector('nav[data-tabs]');
           if (rows.length !== n || !favs || !tabs || !document.querySelector('canvas[role="img"]')) return null;
-          const v = { rows: rows.length, newest: rows.slice(0, 2).map((r) => Math.round(r.getBoundingClientRect().bottom)), favs: [Math.round(favs.getBoundingClientRect().top), Math.round(favs.getBoundingClientRect().bottom)], tabs: Math.round(tabs.getBoundingClientRect().top), picture: Math.round(document.querySelector('canvas[role="img"]').getBoundingClientRect().height) };
-          const k = JSON.stringify(v);
-          window.__pt8Run = window.__pt8At === k ? (window.__pt8Run ?? 0) + 1 : 0;
-          window.__pt8At = k;
-          return window.__pt8Run >= 10 ? v : null;
+          // The state read (review 1, M2): the house drawn and Tonight's fit done for the layout as it stands.
+          if (!document.querySelector('section[data-house="drawn"]') || favs.closest('[data-fit]')?.getAttribute('data-fit') !== 'settled') return null;
+          return { rows: rows.length, newest: rows.slice(0, 2).map((r) => Math.round(r.getBoundingClientRect().bottom)), favs: [Math.round(favs.getBoundingClientRect().top), Math.round(favs.getBoundingClientRect().bottom)], tabs: Math.round(tabs.getBoundingClientRect().top), picture: Math.round(document.querySelector('canvas[role="img"]').getBoundingClientRect().height) };
         }, n, { timeout: 0 }).then((h) => h.jsonValue()));
       };
       for (const n of [5, 2]) {

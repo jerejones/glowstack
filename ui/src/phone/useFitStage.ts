@@ -18,12 +18,28 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
   const [height, setHeight] = useState<number | undefined>(undefined);
   useEffect(() => {
     if (!el || typeof ResizeObserver === 'undefined') return;
+    // Whether the fit is done (FX1c, review 1, M2): "settled" once a measure of the layout as it stands gives the height
+    // already applied; "fitting" from a measure that changed it until the next. A reader waits for the state, not for
+    // frames to pass. Only marked: the arithmetic is the measure's own.
+    let applied: number | undefined = undefined;
+    let confirm = 0;
+    const apply = (next: number | undefined) => {
+      const changed = next !== applied;
+      el.dataset.fit = changed ? 'fitting' : 'settled';
+      applied = next;
+      setHeight(next);
+      // A change is confirmed by a measure of the layout it makes (a height the stage already had resizes nothing).
+      if (changed) {
+        cancelAnimationFrame(confirm);
+        confirm = requestAnimationFrame(() => measure());
+      }
+    };
     const measure = () => {
       const stage = el.querySelector('section[data-house]');
       const last = el.querySelector(end);
       const bar = document.querySelector('nav[data-tabs]');
       if (!stage || !last) {
-        setHeight(undefined);
+        apply(undefined);
         return;
       }
       const y = window.scrollY;
@@ -34,7 +50,7 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
       // What is pinned above the tab bar (Tonight's favorites, FX1c, PT8) is the bar's top for what must be whole.
       const over = pinned ? (el.querySelector(pinned)?.getBoundingClientRect().height ?? 0) : 0;
       const barTop = (bar?.getBoundingClientRect().top ?? window.innerHeight) + y - over;
-      setHeight(fitStage({ stageTop: s.top + y, below: c.bottom - s.top - now, barTop }, least));
+      apply(fitStage({ stageTop: s.top + y, below: c.bottom - s.top - now, barTop }, least));
     };
     // The screen fills the window, so its own box rarely resizes: what changes is its parts (the Undo row arriving,
     // a card added, the text size). Each part is watched, and the list of parts as it changes.
@@ -59,6 +75,7 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
     el.addEventListener('transitionend', measure);
     watch();
     return () => {
+      cancelAnimationFrame(confirm);
       parts.disconnect();
       o.disconnect();
       el.removeEventListener('transitionend', measure);
