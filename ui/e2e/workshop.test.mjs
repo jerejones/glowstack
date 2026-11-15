@@ -3051,7 +3051,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
   // write a time as the page does and read one as a person types it. Then WS66, the phone: the three desk jobs mark
   // the Workshop tab.
   test('FX3c: a new timed look backs out, shows its seven days, and writes times as the page does; desk jobs keep the Workshop tab', { skip }, async () => {
-    const desk = await open(DESK, 'workshop/schedule');
+    const desk = await open(DESK, 'workshop/schedule', { clock: true }); // the page's clock, for WR7's live pause
     try {
       const { page } = desk;
       const saves = [];
@@ -3139,6 +3139,50 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await page.keyboard.press('Escape');
       await within(page, 'Escape from a closed list discards', ed.waitFor({ state: 'detached' }));
       assert.deepEqual(saves, [], 'nothing sent');
+      // FX5c, WR7: a new timed look whose save is not done says what was being done, adding a timed look, and what is
+      // so now; never "moved". Not answered: not known, and where the list will show it. Refused: not added, the
+      // server's reason, what was entered still here, and Save sends it again. The list has no new row either way.
+      // Then the save let through: its row. (States held: an add not answered, refused and done; not held: an add
+      // whose answer comes after Glowstack restarted, which the sentences' table in schedule.test.ts holds.)
+      ed = await fresh();
+      const looks2 = await ed.getByLabel('Look').locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
+      await ed.getByLabel('Look').selectOption(looks2[0]);
+      await ed.getByLabel('Starts').selectOption('at');
+      await ed.getByRole('textbox', { name: 'Start time' }).fill('5:15 pm');
+      await ed.getByLabel('Ends').selectOption('at');
+      await ed.getByRole('textbox', { name: 'Until' }).fill('9:45 pm');
+      const rowsBefore = await page.locator('[data-timed]').count();
+      // Not answered (the reviewer's case: the save's request fails before Glowstack has it): not known, and where the
+      // list will show it; never "moved".
+      await paused(page, async () => {
+        await commandAnswer(page, 'schedule.save', { unsent: true });
+        await ed.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the save not answered, said', ed.getByRole('alert').first().waitFor());
+      }, { live: true });
+      const lostWords = await ed.getByRole('alert').first().innerText();
+      assert.doesNotMatch(lostWords, /\bmoved\b/i, `a save not answered says what was being done: ${lostWords}`);
+      assert.equal(lostWords, 'We couldn’t confirm the timed look was added. The list shows it once Glowstack has it.');
+      assert.equal(await page.locator('[data-timed]').count(), rowsBefore, 'no new row');
+      // Refused: not added, the server's reason, what is still here.
+      await paused(page, async () => {
+        await commandAnswer(page, 'schedule.save', { refuse: { code: 'not_saved', text: 'The schedule could not be saved.', fix: 'Try again.' } });
+        await ed.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the refusal said', ed.getByRole('alert').first().waitFor());
+      }, { live: true });
+      const refusedWords = await ed.getByRole('alert').first().innerText();
+      assert.doesNotMatch(refusedWords, /\bmoved\b/i, `the refusal says what was done: ${refusedWords}`);
+      assert.match(refusedWords, /^The timed look was not added/, refusedWords);
+      assert.match(refusedWords, /What you entered is still here, and Save sends it again\./, refusedWords);
+      assert.equal(await ed.getByRole('textbox', { name: 'Start time' }).inputValue(), '5:15 pm', 'what was entered is still here');
+      assert.equal(await ed.getByRole('textbox', { name: 'Until' }).inputValue(), '9:45 pm');
+      assert.equal(await ed.getByLabel('Look').inputValue(), looks2[0]);
+      assert.equal(await page.locator('[data-timed]').count(), rowsBefore, 'no new row');
+      await ed.getByRole('button', { name: 'Save' }).click();
+      await within(page, 'the timed look added, its row', page.waitForFunction((n) => document.querySelectorAll('[data-timed]').length === n + 1, rowsBefore));
+      const added = page.locator('[data-timed-editor]').first();
+      await within(page, 'its panel', added.getByRole('button', { name: 'Remove' }).waitFor());
+      await added.getByRole('button', { name: 'Remove' }).click();
+      await within(page, 'removed again', page.waitForFunction((n) => document.querySelectorAll('[data-timed]').length === n, rowsBefore));
       assert.deepEqual(desk.errors, []);
     } finally {
       await desk.ctx.close();
