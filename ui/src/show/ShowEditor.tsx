@@ -38,7 +38,7 @@ import { useLink } from '../api/connection.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import type { LibraryLook, RehearsalClock, RehearsalState, ShowEditing, ShowEditOffers, ShowView, ShowViewAct, ShowViewCue } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { HouseStage, Key } from '../app/HouseStage.tsx';
+import { HouseStage } from '../app/HouseStage.tsx';
 import { fixedKey } from '../app/keyRows.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { useLights } from '../app/LightsGate.tsx';
@@ -70,6 +70,7 @@ import { baseOf, editsSettled, editsUnsettled, redoStep, undoStep, useEditsSent,
 import { Subject } from '../kit/subject.ts';
 import { changedIn, joinNames, openedOf, putOnGate, saveExpect, saveHeld, type ClosureView, type PutOnGate } from './closure.ts';
 import { AroundRow } from './AroundRow.tsx';
+import { RehearsalKey } from './RehearsalKey.tsx';
 import { firstLength, lengthLine, playsOf } from './cue.ts';
 import { inRowOf, movesOnOf } from './around.ts';
 import { Timeline, type Chosen, type View, type TimelineKeys } from './Timeline.tsx';
@@ -91,6 +92,8 @@ const NEW_SPAN = 60;
 const AT_START: RehearsalClock = { playing: false, at: 0, since: '', rate: 0, speed: 1, loop: false };
 /** The editor's key, always (d-show): what is lit, and a strip not wired yet drawn as it will look. */
 const EDITOR_KEY: readonly KeyEntry[] = ['lit', 'tried_on'];
+/** The key's own words where the design gives them. */
+const KEY_WORDS: Partial<Record<KeyEntry, string>> = { tried_on: W.shownAsItWillLook };
 
 /**
  * emptyNew is the new show before its first change, which the editor makes itself (nothing publishes it: WP19b,
@@ -546,6 +549,9 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const [row, setRow] = useState('everything');
   // What each picture's key holds, as it draws it (only the site's conditions are read from it).
   const [seen, setSeen] = useState<{ street: readonly KeyEntry[]; back: readonly KeyEntry[] }>({ street: [], back: [] });
+  const belowRef = useRef<HTMLDivElement>(null);
+  const streetRef = useRef<HTMLElement>(null);
+  const backRef = useRef<HTMLElement>(null);
   const onStreetKey = useCallback((k: readonly KeyEntry[]) => setSeen((s) => ({ ...s, street: k })), []);
   const onBackKey = useCallback((k: readonly KeyEntry[]) => setSeen((s) => ({ ...s, back: k })), []);
   const keysRef = useRef<TimelineKeys | null>(null);
@@ -819,7 +825,10 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const speeds = [0.5, 1, 2];
   // One key for both pictures (FX4, T28, T53): "Lit" and "Not wired yet, shown as it will look" in fixed places, then
   // the site's own conditions either picture draws; never what happens to be lit now.
-  const key = fixedKey(EDITOR_KEY, [...seen.street, ...seen.back]);
+  const covered = useCovered(belowRef, streetRef, backRef);
+  const keyNow = fixedKey(EDITOR_KEY, [...seen.street, ...seen.back]);
+  // The same entries are the same key: its line measures again only when they change.
+  const key = useMemo(() => keyNow, [keyNow.join(' ')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div ref={editorRef} className={styles.editor} data-show-editor data-show={draft.show} data-version={draft.version} data-draft={draft.draft || undefined}>
@@ -838,16 +847,18 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
           </p>
           {/* The stage is one subject, the show (decision 31): another show is another stage. */}
           <div className={styles.pair}>
-            <figure className={styles.view}>
+            {/* What the transport and the key draw over each picture, in CSS px (review 1, S1), for the stage's covered
+                (HS3) once it is on main: until then it is said here, and the stage fits the house to its whole box. */}
+            <figure ref={streetRef} className={styles.view} data-covered={coveredSaid(covered.street)}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromStreet}</figcaption>
               <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} cornerReset home="lights" label={W.streetLabel} onKey={onStreetKey} />
             </figure>
-            <figure className={styles.view}>
+            <figure ref={backRef} className={styles.view} data-covered={coveredSaid(covered.back)}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromBack}</figcaption>
               <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} cornerReset home="lights" label={W.backLabel} side="back" onKey={onBackKey} />
             </figure>
           </div>
-          <div className={styles.below}>
+          <div ref={belowRef} className={styles.below}>
           <div className={styles.transport} data-transport>
             <IconButton icon="prev" label={W.stepBack} disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ step: -1 })} />
             <IconButton icon={playing ? 'pause' : 'play'} label={playing ? W.pause : W.play} filled disabled={disabledPlay} reasonElsewhere onPress={() => void playOrPause()} />
@@ -886,11 +897,9 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
             </>
             )}
           </div>
-          {/* The key and the note on how often the pictures update share the transport's line (FX4b, TB6). */}
-          <div className={styles.keyLine}>
-            <Key entries={key} shell="desktop" words={{ tried_on: W.shownAsItWillLook }} className={styles.key} />
-            <p className={cx(text.m, styles.note)}>{W.about20}</p>
-          </div>
+          {/* The key, with the note on how often the pictures update, beside the transport where it fits whole, else on
+              its own one line, what does not fit behind one control (FX4b, TB6; review 1, S1). */}
+          <RehearsalKey entries={key} words={KEY_WORDS} />
           </div>
           {rehearsal?.too_many && (
             <div className={styles.tooMany}>
@@ -1075,4 +1084,42 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       </section>
     </div>
   );
+}
+
+/** How much of a picture's box, at each edge, this screen draws over (HS3's covered), in CSS px. */
+type Covered = { top: number; right: number; bottom: number; left: number };
+const NONE: Covered = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/** coveredSaid is a picture's covered as its figure says it: "top right bottom left". */
+function coveredSaid(c: Covered): string {
+  return `${c.top} ${c.right} ${c.bottom} ${c.left}`;
+}
+
+/**
+ * useCovered measures what the transport and the key (`below`) draw over each picture (FX4b review 1, S1): from the
+ * picture's bottom up to the overlays' top, where they cross it; at the right, nothing, since they end at the frame's
+ * inset. It measures again as either changes size (a wrap, a larger text, the window), never from the clock.
+ */
+function useCovered(below: RefObject<HTMLDivElement | null>, street: RefObject<HTMLElement | null>, back: RefObject<HTMLElement | null>): { street: Covered; back: Covered } {
+  const [got, setGot] = useState({ street: NONE, back: NONE });
+  useLayoutEffect(() => {
+    const b = below.current;
+    if (!b) return undefined;
+    const of = (fig: HTMLElement | null): Covered => {
+      if (!fig) return NONE;
+      const pic = (fig.querySelector('section') ?? fig).getBoundingClientRect();
+      const over = b.getBoundingClientRect();
+      const across = over.left < pic.right && over.right > pic.left;
+      return { ...NONE, bottom: across ? Math.max(0, Math.round(pic.bottom - over.top)) : 0 };
+    };
+    const read = () => {
+      const next = { street: of(street.current), back: of(back.current) };
+      setGot((was) => (coveredSaid(was.street) === coveredSaid(next.street) && coveredSaid(was.back) === coveredSaid(next.back) ? was : next));
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    for (const el of [b, street.current, back.current]) if (el) ro.observe(el);
+    return () => ro.disconnect();
+  }, [below, street, back]);
+  return got;
 }

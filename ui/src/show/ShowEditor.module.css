@@ -119,6 +119,7 @@
    often the pictures update (d-show; FX4, T53; FX4b, TB6). The key and the note wrap inside their own room, so at a
    desk the line is the transport's height. */
 .below {
+  container: below / inline-size;
   position: absolute;
   z-index: 3;
   left: calc(var(--space-8) + var(--space-6));
@@ -135,13 +136,99 @@
   pointer-events: auto;
 }
 
+/* The key's one line (FX4b review 1, S1): its basis is the whole key, set from its measure (RehearsalKey), so it goes
+   beside the transport only where all of it fits there, else on a line of its own; it never wraps. */
 .keyLine {
+  position: relative;
   flex: 1 1 280px;
   min-width: 0;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 0 var(--space-16);
+}
+
+.keyLine .key {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+}
+
+/* The control for what the line has no room for: its tip, above it, says the rest of the key and the note. */
+.keyMore {
+  position: relative;
+  flex: none;
+  padding: var(--space-2) var(--space-10);
+  border-radius: var(--radius-12);
+  background: var(--bg);
+  color: var(--t1);
+  white-space: nowrap;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+.keyMore:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.keyTip {
+  position: absolute;
+  z-index: 30;
+  bottom: calc(100% + var(--space-6));
+  right: 0;
+  display: none;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-10);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  white-space: normal;
+  text-decoration: none;
+  cursor: auto;
+}
+
+.keyMore:focus .keyTip,
+.keyMore:focus-visible .keyTip {
+  display: grid;
+  gap: var(--space-6);
+}
+
+@media (hover: hover) {
+  .keyMore:hover .keyTip {
+    display: grid;
+    gap: var(--space-6);
+  }
+}
+
+.keyTipEntries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-16);
+}
+
+/* As the key's own entry is drawn (app/HouseStage.module.css, .entry), so its measure is the entry's width. */
+.keyTipEntry {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  color: var(--t1);
+  white-space: nowrap;
+}
+
+.keyMeasure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  width: max-content;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* Over the pictures, so on the page's own color, as the transport is: the lights under them never meet the words. */
@@ -163,8 +250,9 @@
   flex: 0 1 auto;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-6);
+  min-width: 0;
   max-width: calc(100% - 28px);
   padding: var(--space-4) var(--space-10);
   border-radius: var(--radius-pill);
@@ -184,11 +272,22 @@
   white-space: nowrap;
 }
 
+/* The act's name gives way first: its room is fixed, so a name coming or going never moves the transport (FX4, T45),
+   and shrinks to an ellipsis where the row is short; in the narrowest room it goes, since the timeline's act row says
+   it too (FX4b review 1, S1). */
 .actNow {
+  flex: 0 1 9em;
   width: 9em;
+  min-width: 3em;
   max-width: 9em;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+@container below (max-width: 36em) {
+  .actNow {
+    display: none;
+  }
 }
 
 .transport [data-on] {
@@ -543,12 +642,14 @@
   pointer-events: none;
 }
 
-/* The transport's words: whole at a desk's width, short under one "Rehearsal" label below it (choice 6; FX4b, TB18). */
+/* The transport's words: whole where the pictures' foot has room for them, short under one "Rehearsal" label beside
+   them where it has not (choice 6; FX4b, TB18). The room is the foot's own, in em, so larger text counts as a narrower
+   window does (review 1, S1): one row at every size. */
 .narrow {
   display: none;
 }
 
-@media (max-width: 1279.98px) {
+@container below (max-width: 48em) {
   .wide {
     display: none;
   }

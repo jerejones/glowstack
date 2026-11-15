@@ -96,6 +96,57 @@ async function barSettled(page, at) {
   })).catch(() => {}); // a list that never settles is said by the read's own asserts below, with its figures
 }
 
+// FX4b review 1, S1 (TB6, TB32): the transport and the key over the pictures' foot, read after two frames, once what the
+// editor says it draws over each picture (data-covered, for the stage's covered) is what it draws: the transport one row,
+// the key one line, nothing cut, and the rest of the key behind its control.
+async function overlays(page, at) {
+  const read = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const r = (e) => e.getBoundingClientRect();
+    const tr = document.querySelector('[data-transport]');
+    const below = tr.parentElement;
+    const line = document.querySelector('[data-key-line]');
+    const entry = line.querySelector('[data-key-entry]') ?? line.querySelector('[data-key-more]');
+    const covered = [...document.querySelectorAll('[data-rehearsal] figure[data-covered]')].map((f) => {
+      const p = r(f.querySelector('section') ?? f);
+      return [f.dataset.covered, `0 0 ${Math.max(0, Math.round(p.bottom - r(below).top))} 0`];
+    });
+    const cut = [...below.querySelectorAll('button, [data-key-more], [data-key-entry]')].filter((b) => b.scrollWidth > b.clientWidth + 1 || r(b).right > r(below).right + 0.5 || r(b).left < r(below).left - 0.5).length;
+    ok({
+      oneRow: r(tr).height < 2 * r(tr.querySelector('button')).height,
+      oneLine: r(line).height < 1.8 * r(entry).height,
+      shown: Number(line.dataset.keyShown),
+      rest: Number(line.dataset.keyRest),
+      drawn: line.querySelectorAll('[data-key-entry]').length,
+      more: line.querySelector('[data-key-more]')?.firstChild?.textContent ?? null,
+      note: !!line.querySelector(':scope > p'),
+      covered,
+      cut,
+      height: Math.round(r(below).height),
+    });
+  }))));
+  await within(page, `${at}: what the overlays draw over each picture, said`, page.waitForFunction(() => {
+    const below = document.querySelector('[data-transport]')?.parentElement;
+    const figs = [...document.querySelectorAll('[data-rehearsal] figure[data-covered]')];
+    return !!below && figs.length === 2 && figs.every((f) => f.dataset.covered === `0 0 ${Math.max(0, Math.round((f.querySelector('section') ?? f).getBoundingClientRect().bottom - below.getBoundingClientRect().top))} 0`);
+  }, null, { timeout: 0 }));
+  const o = await read();
+  assert.ok(o.oneRow, `${at}: the transport on one row`);
+  assert.ok(o.oneLine, `${at}: the key on one line`);
+  assert.equal(o.cut, 0, `${at}: nothing of the transport or the key cut`);
+  assert.equal(o.drawn, o.shown, `${at}: the entries drawn are the ones its line has room for`);
+  assert.equal(o.more !== null, o.rest > 0 || !o.note, `${at}: the control there whenever anything is behind it, and only then`);
+  if (o.rest > 0) assert.equal(o.more, `${o.rest} more`, `${at}: the control says how many entries are behind it`);
+  for (const [said, want] of o.covered) assert.equal(said, want, `${at}: what the overlays draw over the picture`);
+  // The rest, and the note, are one focus away: the control's tip says them.
+  if (o.more !== null) {
+    await page.locator('[data-key-more]').focus();
+    const tip = await page.locator('[data-key-more] [role=tooltip]').innerText();
+    assert.match(tip, /These pictures update about 20 times a second/, `${at}: the note in the tip`);
+    await page.locator('[data-key-more]').blur();
+  }
+  return o;
+}
+
 async function barList(page, at) {
   await barSettled(page, at); // R2-M1: the read waits for what it reads
   return page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => {
@@ -6042,6 +6093,15 @@ describe('the try-on', { concurrency: 16 }, () => {
           if (deepest) await zoomToEnd(page, 'Zoom the timeline out');
         }
       }
+      // FX4b review 1, S1: the overlays take the least they can at each size; at 1440 the whole key is on its one line.
+      for (const [w, h, t] of [[1440, 900, 1], [1440, 900, 1.3], [1024, 768, 1], [1024, 768, 1.3]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.evaluate((x) => { document.documentElement.style.fontSize = x === 1 ? '' : `${x * 100}%`; }, t);
+        const o = await overlays(page, `the thirty-act show at ${w}×${h} at ${t * 100}%`);
+        if (w === 1440) assert.equal(o.rest, 0, `${w} at ${t * 100}%: every entry of the key on its one line`);
+        console.log(`FX4b S1, the thirty-act show at ${w}×${h} at ${t * 100}%: ${JSON.stringify(o)}`);
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
       await page.setViewportSize({ width: 1440, height: 900 });
 
       // The transport: Space plays and pauses this show's rehearsal; Enter and Ctrl Enter on the timeline send nothing.
@@ -7407,6 +7467,10 @@ describe('the try-on', { concurrency: 16 }, () => {
           await goto(page, `${gs.url}/v2/shows/:new`);
           await textSize();
           await within(page, 'the new show drawn', page.locator('[data-timeline] [data-row]').first().waitFor({ timeout: 0 }));
+          // FX4b review 1, S1 (TB32): the new show's overlays, its key's entries whole on one line at 1440.
+          const empty = await overlays(page, `the new show at ${w}×${h} at ${Math.round(t * 100)}%`);
+          if (w === 1440) assert.equal(empty.rest, 0, `${w} at ${Math.round(t * 100)}%: every entry of the new show's key on its one line`);
+          console.log(`FX4b S1, the new show at ${w}×${h} at ${Math.round(t * 100)}%: ${JSON.stringify(empty)}`);
           const fresh = await layout();
           await goto(page, `${gs.url}/v2/shows/almanac`);
           await textSize();

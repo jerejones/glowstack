@@ -16,6 +16,10 @@ export const SHOW_WORDS = {
   streetLabel: 'The show as rehearsed on this screen, from the street.',
   backLabel: 'The show as rehearsed on this screen, from the back.',
   about20: 'These pictures update about 20 times a second; the lights run faster.',
+  /** The control at the key's end for the entries its line has no room for, and the note (FX4b review 1, S1). */
+  keyMore: (n: number) => `${n} more`,
+  /** The same control when only the note is behind it. */
+  keyAbout: 'More',
   timeline: 'Timeline',
   timelineLine: 'Across is time. Down is where on the house. Drag a look from Looks onto a row to add a cue.',
   timelineName: 'The show’s timeline',
