@@ -656,6 +656,7 @@ function Overlays() {
         <Menu
           label="More for Hearth glow"
           title="Hearth glow, on Porch"
+          mark={<Icon name="sun" size={18} />}
           actions={[
             { id: 'save', label: 'Save as a look', icon: 'save' },
             { id: 'top', label: 'Move to the top', icon: 'layers', says: 'It goes on top of everything' },

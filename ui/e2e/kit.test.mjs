@@ -2141,6 +2141,44 @@ describe('the controls kit', () => {
     }
   });
 
+  // PT17 (the council's third scoring of the phone), the kit's half: a menu opens against the control that opened it,
+  // its box touching the opener's (its right end on the opener's, below it or above it), with a heading that carries a
+  // mark of what it acts on and its title. On a phone and at a desk.
+  test('PT17: a menu opens touching its opener, with a heading that marks what it acts on', { skip }, async () => {
+    for (const options of [PHONE, { viewport: { width: 1440, height: 900 } }]) {
+      const { ctx, page } = await open(options);
+      try {
+        const opener = page.getByRole('button', { name: 'More for Hearth glow' });
+        await opener.scrollIntoViewIfNeeded();
+        await within(page, 'the menu opened', opener.click());
+        const menu = page.getByRole('menu', { name: 'More for Hearth glow' });
+        await within(page, 'the menu drawn', menu.waitFor());
+        await within(page, 'the menu placed', page.waitForFunction(() => {
+          const m = document.querySelector('[role="menu"]');
+          const p = m?.closest('[data-trigger]');
+          return !!p && p.getBoundingClientRect().height > 0 && !p.hasAttribute('data-entering');
+        }));
+        const at = await within(page, 'the boxes read', page.evaluate(() => {
+          const b = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+          const m = document.querySelector('[role="menu"]');
+          const op = [...document.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === 'More for Hearth glow');
+          const head = m.closest('[data-trigger]').querySelector('[data-menu-heading]');
+          return { pop: b(m.closest('[data-trigger]')), op: b(op), heading: head?.textContent.trim() ?? null, mark: !!head?.querySelector('svg') };
+        }));
+        const w = options.viewport.width;
+        const touches = Math.abs(at.pop.top - at.op.bottom) <= 1 || Math.abs(at.op.top - at.pop.bottom) <= 1;
+        assert.ok(touches, `at ${w} px, the menu's box touches its opener's: ${JSON.stringify(at)}`);
+        assert.ok(at.pop.left < at.op.right && at.pop.right > at.op.left, `at ${w} px, it overlaps its opener across (held inside the window where its end cannot be the opener's): ${JSON.stringify(at)}`);
+        assert.equal(at.heading, 'Hearth glow, on Porch', 'its heading: its title');
+        assert.ok(at.mark, 'and a mark of what it acts on');
+        await within(page, 'Escape', page.keyboard.press('Escape'));
+        await within(page, 'the menu closed', menu.waitFor({ state: 'detached' }));
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
   // K2c, after K2b review 1, M3 (reviewer-hands.ts, in the integration): the bands list's record of what it sent
   // (kit/members.ts) begins each interaction on its event (a press claimed inside it) and counts only what left. With
   // the harness's server holding its echoes (window.__k2Quiet), a tap on One more sends a list that never comes
