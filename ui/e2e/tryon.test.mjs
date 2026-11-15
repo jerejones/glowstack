@@ -3486,14 +3486,14 @@ describe('the try-on', { concurrency: 16 }, () => {
             // FX2d (choice 2): the band stops where the stack keeps its title, names and result row, so at 1024x768 and
             // 130% the bar's panel holds five of the six (the names' line is 114 px there) and Enter would ask from the
             // start. The read this step moves needs all six in view first: the window is made as much taller as the
-            // list's last row is past the panel's bottom, and no more (the bar's own foot under the list stays out of
+            // list's last row is past the panel's bottom or its own scroll box's (FX2d review, M1), and no more (the bar's own foot under the list stays out of
             // sight), so the 0% line still moves the list out; it then stays as it is until the question is open (no
             // box resized between the read and the press).
-            const lastOut = () => page.evaluate(() => { const p = document.querySelector('[data-command-panel]').getBoundingClientRect(); const l = [...document.querySelectorAll('[data-command-panel] [data-sends-item]')].at(-1).getBoundingClientRect(); return Math.ceil(l.bottom - p.bottom); });
+            const lastOut = () => page.evaluate(() => { const p = document.querySelector('[data-command-panel]').getBoundingClientRect(); const b = document.querySelector('[data-command-panel] [data-bar-sends]')?.getBoundingClientRect() ?? p; const l = [...document.querySelectorAll('[data-command-panel] [data-sends-item]')].at(-1).getBoundingClientRect(); return Math.ceil(l.bottom - Math.min(p.bottom, b.bottom)); });
             const short = await lastOut();
             if (short > 0) {
               await page.setViewportSize({ width: 1024, height: 768 + short + 2 });
-              await within(page, "the bar's list given its room", page.waitForFunction(() => { const p = document.querySelector('[data-command-panel]').getBoundingClientRect(); const l = [...document.querySelectorAll('[data-command-panel] [data-sends-item]')].at(-1).getBoundingClientRect(); return l.bottom <= p.bottom; }));
+              await within(page, "the bar's list given its room", page.waitForFunction(() => { const p = document.querySelector('[data-command-panel]').getBoundingClientRect(); const b = document.querySelector('[data-command-panel] [data-bar-sends]')?.getBoundingClientRect() ?? p; const l = [...document.querySelectorAll('[data-command-panel] [data-sends-item]')].at(-1).getBoundingClientRect(); return l.bottom <= Math.min(p.bottom, b.bottom) + 0.5; }));
               await within(page, 'the bar settled in the taller window', barSettled());
             }
             const fits = await inView(barSends);
