@@ -579,3 +579,38 @@ test('a quick light pressed, then the page touched before its row arrives: the p
     await px.close();
   }
 });
+
+// FX1c, PT17 (the phone's half): a card's "…" menu says, as its first line, which look it acts on: that look's name and
+// its own dots (the colors the card draws). On Tonight at 390 px with the busy site's looks on, the newest card's
+// menu opened: its heading is the menu's first line, says the look's name, and its mark's colors are the card's. Holds: the newest card, its menu opened by a tap. Does not hold: where the menu opens against its button,
+// and whether it covers another card's name (the kit's, read in kit.test.mjs).
+test("a card's menu names the look it acts on, with that look's own dots, as its first line (FX1c, PT17), at 390 px", { skip, timeout: 2 * 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+    await within(page, 'Tonight at rest', page.waitForFunction(() => window.glowstack?.ready() && window.glowstack.looksOn().length > 1, null, { timeout: 0 }));
+    const card = page.locator('ol li[data-look]').first();
+    const opener = card.getByRole('button', { name: /^More for / });
+    const name = (await opener.getAttribute('aria-label')).replace(/^More for /, '');
+    await within(page, 'the menu opened', opener.tap());
+    const menu = page.getByRole('menu', { name: `More for ${name}` });
+    await within(page, 'the menu drawn', menu.waitFor());
+    const read = await page.evaluate(() => {
+      const m = document.querySelector('[role="menu"]');
+      const pop = m.closest('[data-trigger]');
+      const head = pop.querySelector('[data-menu-heading]');
+      const firstLine = [...pop.querySelectorAll('[data-menu-heading], [role="menuitem"]')][0];
+      const mark = head?.querySelector('[style*="--look"]');
+      return { heading: head?.textContent.trim() ?? null, first: firstLine === head, markLook: mark ? getComputedStyle(mark).getPropertyValue('--look').trim() : null };
+    });
+    // The card draws the look's colors in its brightness strip; the menu's mark is the same colors, as a ribbon.
+    const cardLook = await card.evaluate((e) => getComputedStyle(e.querySelector('[style*="--look"]')).getPropertyValue('--look').trim());
+    assert.equal(read.heading, name, `the menu's heading names the look it acts on: ${JSON.stringify(read)}`);
+    assert.equal(read.first, true, 'the heading is the menu\'s first line');
+    assert.ok(read.markLook && read.markLook === cardLook, `its mark is that look's own dots, the card's colors (${read.markLook} against ${cardLook})`);
+    await within(page, 'Escape', page.keyboard.press('Escape'));
+  } finally {
+    await ctx.close();
+  }
+});

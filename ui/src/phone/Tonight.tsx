@@ -204,7 +204,7 @@ export function LookCard({ look, of, place, now, stale, acts, leaving }: { look:
             )}
           </p>
           <span className={cx(styles.own)} data-own-touch data-stays-live>
-            <CardMenu look={look} onTakeOff={takeOff} inCard={inCard} />
+            <CardMenu look={look} of={of} onTakeOff={takeOff} inCard={inCard} />
             <ToAdjust look={look} />
           </span>
         </div>
@@ -298,7 +298,7 @@ export function LookLine({ look, of, place, now, stale, acts, leaving }: { look:
         )}
         {/* Take off is in "…" on every card, covered or showing (FX1, D25). */}
         <span className={cx(styles.own)} data-own-touch data-stays-live>
-          <CardMenu look={look} onTakeOff={takeOff} inCard={inCard} />
+          <CardMenu look={look} of={of} onTakeOff={takeOff} inCard={inCard} />
           <ToAdjust look={look} />
         </span>
         {/* Its state on a full-width row under its name, never squeezed beside its buttons (FX1, D10). */}
