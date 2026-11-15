@@ -49,9 +49,19 @@
   overflow-wrap: anywhere;
 }
 
-/* A desk job's link to where the phone shows the same thing (FX5c, WR22): words in a line, underlined, its target
-   the line's full height. */
+/* A desk job's line on where the phone shows the same thing, and its link under it (FX5c, WR22): underlined words,
+   on a target a finger can take (48 px tall, never narrower than 48 px). */
+.also {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
 .alsoLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  min-width: 48px;
   color: var(--t1);
   font-weight: var(--weight-semibold);
   text-decoration: underline;

@@ -129,12 +129,12 @@ export function Message({ title, line, to, action, also, shell }: MessageWords &
       <Heading className={text.d1}>{title}</Heading>
       <p className={cx(text.b, styles.line)}>{line}</p>
       {also && (
-        <p className={cx(text.b, styles.line)} data-desk-job-also>
-          {also.line}{' '}
-          <Link to={also.to} className={cx(styles.alsoLink)}>
+        <div className={styles.also} data-desk-job-also>
+          <p className={cx(text.b, styles.line)}>{also.line}</p>
+          <Link to={also.to} className={cx(text.b, styles.alsoLink)}>
             {also.action}
           </Link>
-        </p>
+        </div>
       )}
       <Link to={to} className={cx(text.b, styles.action)}>
         {action}
