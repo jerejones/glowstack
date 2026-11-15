@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -1063,39 +1065,89 @@ func (l lookPath) under() string {
 // path's reasons for a light that is not known), so a look on strips that
 // cannot light, under a dimmer at 0%, or sending black there is not said
 // to show; one whose lights there are not measured is not known.
+// zoneMemo keeps the zones' claims for the measurement they were worked out from.
+type zoneMemo struct {
+	mu  sync.Mutex
+	key string
+	val []HouseZone
+}
+
+// zoneKey is everything the zones' claims are worked out from: the site (its generation's), the house's version,
+// the samples read, what each strip's condition and answer say of its lights (reasonOf), and the looks with their
+// lights. Equal keys, equal claims.
+func (h *pathHouse) zoneKey(site *Site, looks []lookPath) string {
+	var b strings.Builder
+	sep := func(parts ...string) {
+		for _, p := range parts {
+			b.WriteString(p)
+			b.WriteByte('|')
+		}
+	}
+	sep(fmt.Sprintf("%p", site), h.ver.String(), strconv.FormatBool(h.practice), strconv.Itoa(len(h.win)))
+	if n := len(h.win); n > 0 {
+		sep(fmt.Sprintf("%p", h.win[0]), fmt.Sprintf("%p", h.win[n-1]))
+	}
+	for _, st := range h.strips {
+		a := "-"
+		if st.Answers != nil {
+			a = strconv.FormatBool(*st.Answers)
+		}
+		sep(st.Condition, a, strconv.FormatBool(st.Sending))
+	}
+	for _, l := range looks {
+		sep(l.id, strconv.Itoa(len(l.lights)), strconv.FormatBool(l.rec.OK()), l.ver.String())
+	}
+	return b.String()
+}
+
 func (h *pathHouse) zoneClaims(site *Site, looks []lookPath) []HouseZone {
-	out := make([]HouseZone, 0, len(site.Zones))
+	key := h.zoneKey(site, looks)
+	m := &h.u.zoneMemo
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.key == key && m.val != nil {
+		return slices.Clone(m.val)
+	}
+	out := h.zoneClaimsOf(site, looks)
+	m.key, m.val = key, slices.Clone(out)
+	return out
+}
+
+// zoneClaimsOf works the zones' claims out (zoneClaims keeps them for their measurement).
+func (h *pathHouse) zoneClaimsOf(site *Site, looks []lookPath) []HouseZone {
+	out := make([]HouseZone, len(site.Zones))
+	for i, z := range site.Zones {
+		out[i].Zone = z.ID
+	}
 	looks = h.at(looks)
-	for _, z := range site.Zones {
-		var lights []int32
-		for _, p := range site.Places {
-			if p.ID != z.Place {
+	// Each look's lights sorted into its zones in one pass (the light index's zoneOf, built once per site), by their
+	// index in the look's, as Among gives them.
+	sel := make([][]int, len(site.Zones))
+	for _, l := range looks {
+		for i := range sel {
+			sel[i] = sel[i][:0]
+		}
+		for k, p := range l.lights {
+			if p < 0 || int(p) >= len(h.x.zoneOf) {
 				continue
 			}
-			for _, sp := range p.Spans {
-				for x := sp[0]; x <= sp[1]; x++ {
-					lights = append(lights, x)
+			for _, zi := range h.x.zoneOf[p] {
+				if int(zi) < len(sel) {
+					sel[zi] = append(sel[zi], k)
 				}
 			}
 		}
-		slices.Sort(lights)
-		hz := HouseZone{Zone: z.ID}
-		for _, l := range looks {
-			in := 0
-			for _, p := range l.lights {
-				if _, ok := slices.BinarySearch(lights, p); ok {
-					in++
-				}
-			}
-			if in == 0 {
+		for i, in := range sel {
+			if len(in) == 0 {
 				continue
 			}
+			hz := &out[i]
 			hz.On++
 			if !l.rec.OK() {
 				hz.NotKnown++
 				continue
 			}
-			c := claim.Measured(l.rec.Sub(l.rec.Among(lights)), h.ver, h.reasonOf)
+			c := claim.Measured(l.rec.Sub(in), h.ver, h.reasonOf)
 			switch {
 			case c.Lit() > 0:
 				hz.Showing++
@@ -1103,7 +1155,6 @@ func (h *pathHouse) zoneClaims(site *Site, looks []lookPath) []HouseZone {
 				hz.NotKnown++
 			}
 		}
-		out = append(out, hz)
 	}
 	return out
 }
