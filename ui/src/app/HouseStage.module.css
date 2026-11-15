@@ -168,6 +168,15 @@
 .house[data-shell='phone']:not([data-fill]):not([data-key-below]) .keyline > .key {
   order: 1;
   flex-basis: 100%;
+  /* Two of its rows' room from the first frame (FX1c's de79b36c, with T-search, taken early): kept, empty, while the
+     house loads, and kept when the key is one row, so neither its arrival nor its rows move what is above or under it
+     (Tonight's picture fits the room the key leaves). A key of three rows still grows it. Here a row is .keyPhone's:
+     the mark (16 px) over its words, and two rows have the break's two row gaps between them. */
+  min-height: calc((16px + var(--space-2) + var(--type-m-line)) * 2 + var(--space-4) * 2);
+}
+
+.key[data-hold] {
+  visibility: hidden;
 }
 
 .reset {

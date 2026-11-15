@@ -106,9 +106,9 @@ async function sceneInput(site: Site, fresh = false): Promise<SceneInput> {
  * The picture's key: each item's mark and its words. HouseStage draws it under its picture; a screen with two pictures
  * draws one for both (the show editor, FX4 T53), with its own words for an item where the design gives them.
  */
-export function Key({ entries, shell, words, links, hidden = false, className }: { entries: readonly KeyEntry[]; shell: 'phone' | 'desktop'; words?: Partial<Record<KeyEntry, string>> | undefined; links?: Partial<Record<KeyEntry, string>> | undefined; hidden?: boolean; className?: string | undefined }) {
+export function Key({ entries, shell, words, links, hidden = false, hold = false, className }: { entries: readonly KeyEntry[]; shell: 'phone' | 'desktop'; words?: Partial<Record<KeyEntry, string>> | undefined; links?: Partial<Record<KeyEntry, string>> | undefined; hidden?: boolean; /** Not shown, its room kept (the phone's Tonight while the house loads). */ hold?: boolean; className?: string | undefined }) {
   return (
-    <ul className={cx(styles.key, shell === 'phone' && styles.keyPhone, className)} aria-label={WORDS.key} hidden={hidden} data-key>
+    <ul className={cx(styles.key, shell === 'phone' && styles.keyPhone, className)} aria-label={WORDS.key} hidden={hidden} aria-hidden={hold || undefined} data-hold={hold || undefined} data-key>
       {entries.map((k, i) => (
         <Fragment key={k}>
           {/* Four or more go in two balanced rows, so no item is left alone on a line (FX1, D37). */}
@@ -837,7 +837,8 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
               {legend}
             </div>
           ) : (
-          <Key entries={key} shell={shell} links={keyLinks} hidden={!drawn} />
+          // On a phone its room is kept while the house loads, so nothing under it or above it moves when it draws (T-search).
+          <Key entries={key} shell={shell} links={keyLinks} hidden={!drawn && shell !== 'phone'} hold={!drawn && shell === 'phone'} />
           )}
           <div className={styles.end}>
             {keyExtra}
