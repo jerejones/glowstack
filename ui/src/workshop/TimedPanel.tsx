@@ -272,7 +272,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
   const words = runWords({ start: draftOf(form).start, located, first: check?.first?.start ?? null, skips: check?.skips ?? [], from: todayDate, days: 365 }, now, z);
   const noLocation = words.waiting;
   return (
-    <form className={styles.editor} aria-label={t ? `${t.look_name} on ${t.place_name}` : 'A new timed look'} onSubmit={(e) => { e.preventDefault(); save(); }} data-timed-editor={id} data-checked={check ? 'yes' : 'no'} onKeyDown={escape}>
+    <form className={styles.editor} aria-label={t ? `${t.look_name} on ${t.place_name}` : 'A new timed look'} onSubmit={(e) => { e.preventDefault(); save(); }} data-timed-editor={id} data-checked={check ? 'yes' : 'no'} data-check-from={todayDate} onKeyDown={escape}>
       <h2 className={cx(text.cap, styles.panelHead)}>{t ? 'Timed look' : 'A new timed look'}</h2>
       {gone && (
         <div className={cx(text.m, styles.conflict)} role="status" data-timed-gone>

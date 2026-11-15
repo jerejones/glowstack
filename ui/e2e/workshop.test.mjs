@@ -37,6 +37,7 @@ import { ROUTES } from '../src/app/routes.ts';
 import { rangeWords, scaleWords } from '../src/workshop/views/path.ts';
 import { boxGap, LABEL_GAP, segGap } from '../src/workshop/views/places.ts';
 import { fixedNowOf } from './sweep/sweep.mjs';
+import { addDays, drawnStretches, mustDraw, sameStretches } from './stretches.mjs';
 import { REORDER } from '../src/workshop/places.ts';
 import { parseGeometry } from '../src/house/geometry.ts';
 
@@ -1351,37 +1352,57 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await draft.getByRole('button', { name: 'Discard' }).click();
         assert.deepEqual(other.errors, []);
       }
-      // WS42, located: a start at sunset ending at 8:00 pm writes its first run and the summer it misses, the range
-      // in the clock's words, its first date not after its last.
+      // WS42, located, and review 2, R2-M3: a start at sunset ending at 8:00 pm. What the panel draws of the days it
+      // does not run is held against the check's own reply, over the year the page looks ahead from its own day
+      // (data-check-from): every returned stretch drawn as returned, or, where one does not lie in that year (the page
+      // looking from the night before, before noon), nothing claimed. stretches.mjs says what must be drawn, apart
+      // from the page's code; its unit tests hold the controls (a stretch left out, shifted dates, before noon).
+      const replies = [];
+      const heard = async (r) => {
+        if (!/\/api\/ui\/v1\/schedule\/check$/.test(r.url())) return;
+        try {
+          replies.push({ asked: JSON.parse(r.request().postData() ?? '{}'), reply: await r.json() });
+        } catch {
+          // an answer that is not a reply is no reply to hold against
+        }
+      };
+      page.on('response', heard);
       const summer = await add('aurora-drift', 'porch', async (e) => {
         await e.getByLabel('Starts').selectOption('sunset:0');
         await e.getByLabel('Ends').selectOption('at');
         await e.getByRole('textbox', { name: 'Until' }).fill('20:00');
       });
       await within(page, 'its first run', summer.locator('[data-first-runs]').waitFor());
-      // Every stretch the check returned (review 1, M3: from inside the summer it skips, the year ahead holds two),
-      // each in the clock's words, its first date not after its last, inside the year ahead, in order. A date with
-      // no year written is in the year of the day looked from (the page's); a later year is always written. The
-      // server's own clock decides which stretches there are, and that is held on fixed clocks in Go
-      // (TestScheduleCheck, TestScheduleCheckInTheSummerItSkips) and as a table (schedule.test.ts); this read holds
-      // what is true on any date.
-      const said = await summer.locator('[data-run-words="skips"]').innerText();
-      const looked = Number((await page.locator('[data-page]').getAttribute('data-page')).slice(0, 4));
-      const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      const dayOf = (mo, d, y) => Date.UTC(y ? Number(y) : looked, MONTH.indexOf(mo), Number(d));
-      const stretches = said.split(/(?<=then\.) /);
-      assert.ok(stretches.length >= 1, said);
-      let last = -Infinity;
-      for (const one of stretches) {
-        const m = /^(?:From (\w{3}) (\d+)(?:, (\d{4}))? to (\w{3}) (\d+)(?:, (\d{4}))?|On (\w{3}) (\d+)(?:, (\d{4}))?) sunset is not before 8:00 pm, so it does not run then\.$/.exec(one);
-        assert.ok(m, `a stretch in the clock's words: ${one}`);
-        const from = m[1] ? dayOf(m[1], m[2], m[3]) : dayOf(m[7], m[8], m[9]);
-        const to = m[1] ? dayOf(m[4], m[5], m[6]) : from;
-        assert.ok(from <= to, `its first date is not after its last: ${one}`);
-        assert.ok(from > last, `in order: ${said}`);
-        assert.ok(to - from < 366 * 864e5, `inside the year ahead: ${one}`);
-        last = to;
-      }
+      const basis = await summer.getAttribute('data-check-from');
+      const skipsSaid = summer.locator('[data-run-words="skips"]');
+      const replyFor = () => replies.filter((x) => x.asked.draft?.end?.at === '20:00' && x.asked.draft?.days?.length === 7).at(-1)?.reply;
+      const holds = async (reply, what) => {
+        const must = mustDraw(reply.skips, basis);
+        if (must === null) assert.equal(await skipsSaid.count(), 0, `${what}: nothing claimed from stretches outside the year from ${basis}`);
+        else if (must.length === 0) assert.equal(await skipsSaid.innerText(), 'It runs on every day it is set for.', what);
+        else assert.equal(sameStretches(drawnStretches(await skipsSaid.innerText(), basis), must), null, what);
+      };
+      await holds(replyFor(), 'the server’s reply');
+      // The matched split, replayed relative to the page's own day so it holds on any date: the rest of a season
+      // from that day, and another ending on the last day of its year, across a year's turn.
+      const real = replyFor();
+      const split = { ...real, skips: [{ from: basis, to: addDays(basis, 88), why: 'sunset is not before 8:00 pm' }, { from: addDays(basis, 287), to: addDays(basis, 364), why: 'sunset is not before 8:00 pm' }] };
+      let replayed = 0;
+      let answered = null;
+      const replay = async (route) => {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(split) });
+        replayed += 1;
+        answered?.();
+      };
+      await page.route(/\/api\/ui\/v1\/schedule\/check$/, replay);
+      const saturday = summer.getByRole('button', { name: 'Saturday' });
+      await saturday.click();
+      await saturday.click();
+      await within(page, 'both checks answered with the split', new Promise((ok) => { const look = () => (replayed >= 2 ? ok() : (answered = look)); look(); }));
+      await within(page, 'the split drawn', page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+      await holds(split, 'the split replayed');
+      await page.unroute(/\/api\/ui\/v1\/schedule\/check$/, replay);
+      page.off('response', heard);
       assert.deepEqual(desk.errors, []);
     } finally {
       await desk.ctx.close();
