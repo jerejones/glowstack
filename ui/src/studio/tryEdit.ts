@@ -64,14 +64,3 @@ export function guarded(sender: Sender, g: Guard): Sender {
 export function changing(looks: readonly TryOnLook[] | null | undefined): TryOnLook[] {
   return (looks ?? []).filter((l) => !l.gone);
 }
-
-/**
- * footOf is what the panel's foot shows (review 5, S1). Something waits to be put on: Put on and Discard, as
- * ever. Nothing yet, but a first change unanswered (pending: decision 28, it may yet make an edit): Discard
- * alone, which drops it through discardTryOn (Discard's mark, as Escape does), and no Put on until there is
- * something to put on. Otherwise the line that says a look is tried first.
- */
-export function footOf(looks: readonly TryOnLook[] | null | undefined, pending: boolean): { discard: boolean; putOn: boolean; triedFirst: boolean } {
-  const waiting = changing(looks).length > 0;
-  return { discard: waiting || pending, putOn: waiting, triedFirst: !waiting && !pending };
-}

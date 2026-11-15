@@ -9,6 +9,7 @@
 
 import { WORDS as TRY } from '../app/tryWords.ts';
 import { humanize } from '../kit/labels.ts';
+import { count } from '../words.ts';
 
 export const WORDS = {
   ...TRY,
@@ -56,6 +57,11 @@ export const WORDS = {
   toTravels: 'Travels: aim it on the house',
   /** The way to Travels on the lead's line beside the why (FX2b-room, (i)): its word; toTravels is its name and tip. */
   travelsShort: 'Travels',
+  /** The settings' three groups, one open at a time (FX2d, SC2): the row that names them, and each group's name. */
+  settingsGroups: 'Settings',
+  groupOwn: 'Look',
+  groupTravels: 'Travels',
+  groupEvery: 'Every look',
   /** The panel's Take off (FX2b review 1, M1): named for the look, and that it acts at once. */
   takeOffLook: (name: string) => `Take off ${name}`,
   takeOffNow: 'The house changes now: it is not tried on first.',
@@ -73,6 +79,11 @@ export const WORDS = {
   seeThrough: 'See-through',
   morePlaces: (n: number, side: 'before' | 'after') => `${n} more ${n === 1 ? 'place' : 'places'} to the ${side === 'after' ? 'right' : 'left'}`,
   moreN: (n: number) => `${n} more`,
+  /** The looks out of sight in the stack's rows, counted at the edge they left (FX2d, SC3): a press brings the next. */
+  rowsAbove: (n: number) => `${count(n)} newer above`,
+  rowsBelow: (n: number) => `${count(n)} more below`,
+  rowsAboveSay: (n: number) => `Show ${n === 1 ? 'the newer look' : `the ${count(n)} newer looks`} above`,
+  rowsBelowSay: (n: number) => `Show ${n === 1 ? 'the look' : `the ${count(n)} looks`} below`,
   columnsOf: 'Places',
   editWaiting: 'This screen only · Enter puts it on the house · Esc drops it',
   /** Working a row (D3a). */
@@ -106,6 +117,11 @@ export const WORDS = {
   chooseFor: 'Choose for how long',
   lookGone: 'That look is no longer on the house. It may have ended, or been taken off.',
   triedFirst: 'Changes here are tried on this screen first. Put on sends them to the house.',
+  /** The foot's one line while nothing waits (FX2d, SC6): for a look that is on, beside its Take off. */
+  triedFirstTakeOff: 'Changes are tried here first.',
+  triedFirstShort: 'Changes are tried here first.',
+  /** Beside Take off, on its line (M1's words, short): it is not tried on first. */
+  takeOffAtOnce: 'At once',
   notPutOn: 'Nothing was put on: your last change had not reached Glowstack. Press again when it has.',
   raiseSets: 'Raising sets:',
   /** The key on the house while trying on. */

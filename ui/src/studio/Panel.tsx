@@ -43,6 +43,7 @@ import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { SettingValue, type Phase } from '../kit/useSetting.ts';
 import { Button } from '../kit/Button.tsx';
 import { Reasoned, ShareReason } from '../kit/control.tsx';
+import { Choice } from '../kit/Choice.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
@@ -57,9 +58,11 @@ import { cardForm } from '../app/tonight.ts';
 import { Conflict } from '../app/Conflict.tsx';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
-import { enterHint, putOnReady, type Context } from './keys.ts';
+import { enterHint, escapeHint, putOnReady, type Context } from './keys.ts';
+import { footOf as footTable } from './foot.ts';
+import { fitWait, waitForms, type WaitForm } from './waitFit.ts';
 import { studio, useStudio } from './state.ts';
-import { changing, footOf } from './tryEdit.ts';
+import { changing } from './tryEdit.ts';
 import { useValueThings } from '../kit/members.ts';
 import { useSubjectPath } from '../kit/subject.ts';
 import { afterFootRoom, holdFoot, sendsInView } from './sendsSeen.ts';
@@ -180,8 +183,59 @@ interface TimeOffer {
   subject: string;
 }
 
+/**
+ * The note beside Brightness while a brightness waits (FX2b, SB24; FX2d, SC8): what waits and what the house has, the
+ * longest of its forms that fits the heading line's room at its own font (waitFit.ts), so neither is ever cut.
+ */
+function WaitNote({ was, waiting, below, onBelow }: { was: number; waiting: number | null; below: boolean; onBelow: (below: boolean) => void }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const measure = useRef<HTMLSpanElement>(null);
+  const forms = waitForms(`${was}%`);
+  const [at, setAt] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const m = measure.current;
+    if (!el || !m) return undefined;
+    const fit = () => {
+      // Each form set in the unseen copy, at the line's own font and weights, against the room the line leaves.
+      const room = el.getBoundingClientRect().width;
+      const fits = (x: WaitForm) => {
+        (m.firstElementChild as HTMLElement).textContent = x.cool;
+        (m.lastChild as Text).textContent = ` · ${x.house}`;
+        return m.getBoundingClientRect().width <= room;
+      };
+      const f = fitWait(forms, fits);
+      setAt(Math.max(0, forms.findIndex((x) => x === f)));
+      // None fits the heading's line: the note has a line of its own under the strip (the panel holds it).
+      onBelow(!forms.some(fits));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [was]);
+  const form = forms[at] ?? forms[0];
+  return (
+    <span ref={ref} className={cx(text.m, styles.waitWords)} {...(waiting !== null && !below ? { 'data-brightness-waiting': '', title: `${ROW_WORDS.waiting(`${waiting}%`)} · ${ROW_WORDS.onHouse(`${was}%`)}` } : { 'data-wait-room': '', 'aria-hidden': true })} data-unseen={waiting === null || below || undefined}>
+      <span className={cx(styles.waitCool)}>{form?.cool}</span> · {form?.house}
+      <span ref={measure} className={styles.waitMeasure} aria-hidden="true">
+        <span className={cx(styles.waitCool)} />
+        {' '}
+      </span>
+    </span>
+  );
+}
+
 /** The common settings' section, by its title (kit/settings.ts sections). */
 const EVERY_LOOK = 'Every look';
+
+/** The settings' three groups (FX2d, SC2): the look's own with Brightness first, how it travels, what every look has. */
+type Group = 'own' | 'travel' | 'every';
+const GROUPS: readonly { id: Group; label: string }[] = [
+  { id: 'own', label: WORDS.groupOwn },
+  { id: 'travel', label: WORDS.groupTravels },
+  { id: 'every', label: WORDS.groupEvery },
+];
 
 export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef, house: houseAt }: PanelProps) {
   // Three parts, so a control's gesture reaches only the one sender (decision 27): the lines, the subject's
@@ -220,7 +274,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // What waits to be put on: the try-on's looks, less one that is gone (tryEdit.ts); and what the foot shows: with
   // a first change unanswered and nothing yet to put on, Discard alone (footOf, review 5, S1).
   const waiting = changing(tryon?.looks).length > 0;
-  const foot = footOf(tryon?.looks, edits.pending);
+  const showsDark = (tryon?.dark ?? []).length > 0 && (waiting || subject.kind !== 'house');
+  const ft = footTable({ waiting: changing(tryon?.looks).length, pending: edits.pending, onHouse: onHouse !== null, put: put.kind === 'idle' || put.kind === 'putting' || put.kind === 'checking' || put.kind === 'notOn' || put.kind === 'refused' || put.kind === 'restarted' ? put.kind : 'idle', held: lock !== null, dark: showsDark, barLeftover: subject.kind === 'item' && Boolean(subject.item.bar) });
   const where = placeLine(look.place, { places: site.places });
   const underneath = (() => {
     const list = house?.looks ?? [];
@@ -243,6 +298,14 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const speedSaid = speedRead?.kind === 'number' ? speedWords(speedRead.value) : null;
   const sub = st.sub;
   const close = () => studio.open(null);
+  // A setting opened (by its row or by its address) is in its group: that group is the one open when it closes, so the
+  // keyboard goes back to its row (FX2d; review 1, S3).
+  const subKey = sub?.kind === 'setting' ? sub.key : null;
+  useEffect(() => {
+    if (subKey === null) return;
+    const g: Group | null = subKey === 'mapping' ? 'travel' : ownSecs.some((x) => x.rows.some((r) => r.key === subKey)) ? 'own' : everySecs.some((x) => x.rows.some((r) => r.key === subKey)) ? 'every' : null;
+    if (g) setGroup(g);
+  }, [subKey]);
   // A setting, the place or the time closed (Back, Escape, a choice, the address): the keyboard goes back to what
   // opened it, its row in the list or its part of the sentence, never to the page (review 1, S3).
   const panelRef = useRef<HTMLElement>(null);
@@ -252,9 +315,14 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // The room the foot's list is held to while the control just used is near the window's bottom (SB6); null: its own,
   // again once Put on is gone.
   const [footRoom, setFootRoom] = useState<number | null>(null);
-  const putOnShown = foot.putOn;
+  const putOnShown = ft.putOn;
+  // Once let go by the person (the pointer in the foot), the list is not held again while the same things wait (FX2d).
+  const mayHold = useRef(true);
   useEffect(() => {
-    if (!putOnShown) setFootRoom(null);
+    if (!putOnShown) {
+      setFootRoom(null);
+      mayHold.current = true;
+    }
   }, [putOnShown]);
   // How a press of Put on lets the held foot go (sendsSeen.ts afterFootRoom), published at the commit.
   useEffect(() => {
@@ -277,7 +345,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
       const shrank = el.clientHeight < tall;
       tall = el.clientHeight;
       const used = document.activeElement;
-      if (!shrank || !(used instanceof HTMLElement) || !el.contains(used)) return;
+      if (!shrank || !mayHold.current || !(used instanceof HTMLElement) || !el.contains(used)) return;
       const over = used.getBoundingClientRect().bottom + 6 - el.getBoundingClientRect().bottom;
       const more = el.parentElement?.querySelector<HTMLElement>('[data-foot-more]');
       if (over > 0 && more) setFootRoom(Math.max(0, Math.floor(more.getBoundingClientRect().height - over)));
@@ -295,15 +363,58 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
       mo.disconnect();
     };
   }, []);
-  // Travels brought to the top of the settings' window, its first control given the keyboard (SB8): from the row
-  // under Brightness, and from the travel's label on the house (studio.ts toTravels).
-  const toTravels = () => {
+  // The settings' group open (FX2d, SC2): the look's own (Brightness first) as the panel opens; another group opens in
+  // its place at the top of the window, and nothing outside the window moves.
+  const [group, setGroup] = useState<Group>('own');
+  // The look's travel changed while another group is open (its handles on the house, the command bar): the Travels group
+  // opens, so the panel shows what changed and what it says of it (FX2d). Not as the panel opens.
+  const travelNow = JSON.stringify(shown.values?.mapping ?? null);
+  const travelWas = useRef(travelNow);
+  useEffect(() => {
+    if (travelWas.current === travelNow) return;
+    travelWas.current = travelNow;
+    setGroup('travel');
+  }, [travelNow]);
+  // The note beside Brightness has its own line under the strip where none of its forms fits the heading's (SC8).
+  const [waitBelow, setWaitBelow] = useState(false);
+  const [focusGroup, setFocusGroup] = useState(false);
+  const openGroup = (g: Group) => setGroup(g);
+  // The reader's place is kept as a group opens: scrolled past the strip, the group starts just under it; else nothing
+  // moves (at the commit, never in a render).
+  useLayoutEffect(() => {
     const el = scrollRef.current;
-    const t = el?.querySelector<HTMLElement>('[data-setting="mapping"]');
-    if (!el || !t) return;
-    el.scrollTop += t.getBoundingClientRect().top - el.getBoundingClientRect().top;
-    t.querySelector<HTMLElement>('button:not(:disabled), [role="radio"]')?.focus({ preventScroll: true });
+    if (el) el.scrollTop = Math.min(el.scrollTop, stripAt(el));
+  }, [group]);
+  // The strip's place in the window's content (it is sticky: its own offset follows the scroll), and its height, which the
+  // window keeps as its scroll padding, so a control brought into view is never under the strip.
+  const stripAt = (el: HTMLElement) => {
+    let y = 0;
+    for (const c of el.children) {
+      if ((c as HTMLElement).hasAttribute('data-panel-head')) return y;
+      y += (c as HTMLElement).offsetHeight;
+    }
+    return 0;
   };
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const strip = el?.querySelector<HTMLElement>('[data-panel-head]');
+    if (!el || !strip) return undefined;
+    const pad = () => el.style.setProperty('--strip-h', `${strip.offsetHeight}px`);
+    pad();
+    const ro = new ResizeObserver(pad);
+    ro.observe(strip);
+    return () => ro.disconnect();
+  });
+  // Travels opened, its first control given the keyboard (SB8): from the travel's label on the house (studio.ts toTravels).
+  const toTravels = () => {
+    openGroup('travel');
+    setFocusGroup(true);
+  };
+  useEffect(() => {
+    if (!focusGroup) return;
+    setFocusGroup(false);
+    scrollRef.current?.querySelector<HTMLElement>('[data-setting="mapping"]')?.querySelector<HTMLElement>('button:not(:disabled), [role="radio"]')?.focus({ preventScroll: true });
+  }, [focusGroup]);
   useEffect(() => studio.onTravels(toTravels));
   // The panel's Take off (M1): the look named at the press's down (its offer), the house's answer said here.
   const [offBusy, setOffBusy] = useState(false);
@@ -354,24 +465,24 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // The Enter cap: only where Enter presses this button (keys.ts), or with the keyboard on it.
   const focusedHere = st.where === 'button' && document.activeElement?.closest('[data-put-on]') !== null;
   const cap = ready && (enterHint(st.where, { ...context, holding: st.holding }) || focusedHere);
+  // Discard's Esc cap (FX2d, SC22): only where Escape drops what waits, as the design's line names it.
+  const escCap = escapeHint(st.where, { ...context, holding: st.holding });
   const dark = tryon?.dark ?? [];
-  const showDark = dark.length > 0 && (waiting || subject.kind !== 'house');
+  const showDark = showsDark;
   const unlitHere = unlit(look.place.spans, site.strips);
   const cannot = conditionLine(unlitHere);
-  // The lead's why, two lines at most (FX2b-room, item 5): the full line where it fits them, else the count, with the
-  // full line as its tip and the light path a press away for a look on the house.
+  // The why, one line (FX2d, SC9): the full line where it fits one, else the count, with the full line as its tip and
+  // the light path a press away for a look on the house.
   const [whyShort, setWhyShort] = useState(false);
   const whyRef = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => setWhyShort(false), [cannot]);
   useLayoutEffect(() => {
     const p = whyRef.current;
     if (!p || whyShort) return;
-    // The lines the full line and the way to Travels beside it take: more than two, and the line is its count form.
+    // The lines the full line takes: more than one, and the line is its count form.
     const tops = new Set<number>();
     for (const r of p.querySelector('[data-why-words]')?.getClientRects() ?? []) tops.add(Math.round(r.bottom));
-    const travels = p.querySelector('[data-travels-row]')?.getBoundingClientRect();
-    if (travels && ![...tops].some((b) => Math.abs(b - travels.bottom) < travels.height)) tops.add(Math.round(travels.bottom));
-    if (tops.size > 2) setWhyShort(true);
+    if (tops.size > 1) setWhyShort(true);
   });
   const form = onHouse ? cardForm(onHouse) : null;
   const amber = form?.kind === 'amber' ? form.text : null;
@@ -451,89 +562,69 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
 
   return (
     <section ref={panelRef} className={styles.panel} aria-label={WORDS.settingsOf(look.name)} data-panel="settings" data-subject={subject.kind === 'item' ? (subject.item.edit ?? subject.item.item) : subject.look.id}>
-      {/* The sentence first, then the settings, in one scroll; the foot never scrolls (review 1, M4): Put on, and the
-          amber line's consequence and raise beside it, stay in view in a panel of any height. */}
-      {/* Close, at the top right of the panel's head whatever the length of the sentence, and there whether or not an
-          edit waits (S19, S21): what waits stays waiting, and Discard is in the foot. */}
-      {/* Close in a place of its own (FX2b, SB14): the settings scroll under its corner of the panel, which is drawn
-          over them, so nothing is ever drawn under it. */}
-      {isEdit && (
-        <div className={styles.closeCorner}>
-          <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />
-        </div>
-      )}
-      <div ref={scrollRef} className={styles.scroll} onScroll={measureMore} data-panel-scroll>
-        {/* What a decision needs, first in the panel's window (FX2b review 1, M4): the look's why (its row leaves it to
-            this panel, choice (c)) and the way to its Travels, above the sentence, in the opening view at every size,
-            the sentence's wrapped height under them. */}
-        {!body && (cannot || perMeter !== null) && (
-          <div className={styles.lead} data-panel-lead>
-              {/* The look's why, the one its row leaves to this panel while it is open (FX2b, choice (c)), and the way to its
-                  Travels on its line (FX2b-room, (i)): two lines at most, the why in its count form where the full line and
-                  Travels would take more, with the full line as its tip and "Why?" to the light path. */}
-              {cannot ? (
-                <p ref={whyRef} className={cx(text.m, styles.line, styles.cannot)} data-panel-why data-short={whyShort || undefined}>
-                  <span data-why-words {...(whyShort ? { title: cannot } : {})}>
-                    {whyShort ? conditionShort(unlitHere) : cannot}
-                  </span>
-                  {whyShort && onHouse && (
-                    <>
-                      {' '}
-                      <Link to={pathTo('why-look', { look: onHouse.id })} className={cx(text.m, styles.why)} aria-label={`${WORDS.why} ${cannot}`}>
-                        {WORDS.why}
-                      </Link>
-                    </>
-                  )}
-                  {perMeter !== null && (
-                    <>
-                      {' '}
-                      <span className={styles.travelsInline} data-travels-row title={WORDS.toTravels}>
-                        <Button tone="quiet" size="sm" icon="travel-sweep" trail="right" label={WORDS.toTravels} onPress={toTravels}>
-                          {WORDS.travelsShort}
-                        </Button>
-                      </span>
-                    </>
-                  )}
-                </p>
-              ) : (
-                // Where it is aimed, a press away (FX2b, SB8): its Travels comes into view and takes the keyboard; the look's
-                // own settings stay first below the sentence (S20).
-                perMeter !== null && (
-                  <div className={styles.toTravels} data-travels-row>
-                    <Button tone="quiet" size="sm" icon="travel-sweep" trail="right" onPress={toTravels}>
-                      {WORDS.toTravels}
-                    </Button>
-                  </div>
-                )
-              )}
-          </div>
-        )}
+      <div ref={scrollRef} className={styles.scroll} onScroll={measureMore} data-panel-scroll data-group={body ? undefined : group}>
         {/* The lock's reason, under the sentence, for its place and time tokens (K2b, item 8: they say it elsewhere). */}
         <Reasoned reason={controlsWait} block lineId={lockLine}>
           {() => (
-        <div className={styles.sentence} data-sentence>
-          <span className={cx(text.m, styles.word)}>{isEdit ? 'Change' : WORDS.sPut}</span>
-          <span className={cx(styles.lookToken)} data-part="look" data-look={look.look}>
-            {ownLed ? <Ribbon colors={ownLed} width={22} height={22} /> : <LookRibbon of={look.look ? { look: look.look } : { pattern: look.pattern }} width={22} height={22} />}
-            <span className={styles.lookWords}>{look.name}</span>
-          </span>
-          <span className={cx(text.m, styles.word)}>{WORDS.sOn}</span>
-          <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'place' })}>
-            <span data-part="place">{where}</span>
-          </Token>
-          {/* How long it stays, for a look that is on too (S18): the edit's time once one is chosen, else the house's. */}
-          <span className={cx(text.m, styles.word)}>{WORDS.sFor}</span>
-          <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
-            <span data-part="time">{timeWords(life, clock)}</span>
-          </Token>
-
-        </div>
+            <div className={styles.sentence} data-sentence>
+              <span className={cx(text.m, styles.word)}>{isEdit ? 'Change' : WORDS.sPut}</span>
+              <span className={cx(styles.lookToken)} data-part="look" data-look={look.look}>
+                {ownLed ? <Ribbon colors={ownLed} width={22} height={22} /> : <LookRibbon of={look.look ? { look: look.look } : { pattern: look.pattern }} width={22} height={22} />}
+                <span className={styles.lookWords}>{look.name}</span>
+              </span>
+              <span className={cx(text.m, styles.word)}>{WORDS.sOn}</span>
+              <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'place' })}>
+                <span data-part="place">{where}</span>
+              </Token>
+              {/* How long it stays, for a look that is on too (S18): the edit's time once one is chosen, else the house's. */}
+              <span className={cx(text.m, styles.word)}>{WORDS.sFor}</span>
+              <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
+                <span data-part="time">{timeWords(life, clock)}</span>
+              </Token>
+            </div>
           )}
         </Reasoned>
         {(lines.errors.place || lines.errors.time) && (
           <p className={cx(text.m, styles.error)} role="alert">
             {lines.errors.place ?? lines.errors.time}
           </p>
+        )}
+        {/* The look's why, under the sentence (SC9), on one line with its "Why?": the full line where it fits one line,
+            else its count form, with the full line as its tip and the light path a press away for a look on the house. */}
+        {cannot && (
+          <p ref={whyRef} className={cx(text.m, styles.line, styles.cannot)} data-panel-why data-short={whyShort || undefined}>
+            <span data-why-words {...(whyShort ? { title: cannot } : {})}>
+              {whyShort ? conditionShort(unlitHere) : cannot}
+            </span>
+            {whyShort && onHouse && (
+              <>
+                {' '}
+                <Link to={pathTo('why-look', { look: onHouse.id })} className={cx(text.m, styles.why)} aria-label={`${WORDS.why} ${cannot}`}>
+                  {WORDS.why}
+                </Link>
+              </>
+            )}
+          </p>
+        )}
+        {/* The strip that does not scroll away (FX2d, SC2, SC7): the settings' three groups, one open at a time, the way
+            to Travels their second (M4), and Close at its end for a look that is on, in a place of its own. Under the
+            sentence and the why as the panel opens (the sentence is its first line, SC9), it stays at the window's top
+            once the panel scrolls, and everything scrolls under its lower edge; nothing is ever drawn under Close. */}
+        {(isEdit || (!body && perMeter !== null)) && (
+          <div className={styles.strip} data-panel-head>
+            {!body && perMeter !== null ? (
+              <div className={styles.groups} data-groups>
+                <Choice label={WORDS.settingsGroups} options={GROUPS} value={group} onChange={openGroup} />
+              </div>
+            ) : (
+              <span className={styles.groups} />
+            )}
+            {isEdit && (
+              <span className={styles.close} data-panel-close>
+                <IconButton icon="x" label={WORDS.close} onPress={onClose} />
+              </span>
+            )}
+          </div>
         )}
 
         {/* What the raise sets and what else is on those dimmers: the long part of the amber line, first in the scroll
@@ -569,6 +660,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </Notice>
               </div>
             )}
+            {group === 'own' && (
+            <>
             <div className={styles.group} data-brightness-group>
               <SettingValue server={Math.round(shown.brightness * 100)} send={(v: number, phase: Phase) => set({ brightness: v / 100 }, phase)} inert={controlsWait !== null} things={brightnessThings}>
                 {(h) => {
@@ -576,15 +669,28 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                       // no strip of its own), so it draws its own held value.
                       const v = h.value;
                       // A value waiting is marked here as in its row (FX2b, SB24; rowWords.ts): the house's, then the one waiting.
-                      const was = subject.kind === 'item' && subject.item.edit && onHouse ? Math.round(onHouse.brightness * 100) : null;
-                      const aside =
-                        was !== null && was !== Math.round(v) ? (
-                          // On the heading's one line, never wrapping it (S19: the strip under it never moves when an edit begins).
-                          <span className={cx(text.m, styles.waitWords)} data-brightness-waiting title={`${ROW_WORDS.waiting(`${Math.round(v)}%`)} · ${ROW_WORDS.onHouse(`${was}%`)}`}>
-                            <span className={cx(styles.waitCool)}>{WORDS.waitingWord}</span> · {ROW_WORDS.onHouse(`${was}%`)}
-                          </span>
-                        ) : undefined;
-                      return <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={v} colors={colors} changesLights disabled={controlsWait} setting={h} aside={aside} />;
+                      // The house's value, for a look that is on: known before any change, so the note's line is decided
+                      // before the first change and nothing moves at it (FX2d, SC8).
+                      const was = onHouse && (subject.kind === 'house' || subject.item.edit) ? Math.round(onHouse.brightness * 100) : null;
+                      // On the heading's one line, whole (FX2d, SC8): its words fitted to the room, never cut (waitFit.ts).
+                      const waits = was !== null && subject.kind === 'item' && was !== Math.round(v) ? Math.round(v) : null;
+                      const aside = was !== null ? <WaitNote was={was} waiting={waits} below={waitBelow} onBelow={setWaitBelow} /> : undefined;
+                      return (
+                        <>
+                          <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={v} colors={colors} changesLights disabled={controlsWait} setting={h} aside={aside} />
+                          {/* Where no form of the note fits the heading's line, its own line under the strip, held from the
+                              panel's opening and empty until a brightness waits (FX2d, SC8). */}
+                          {was !== null && waitBelow && (
+                            <p className={cx(text.m, styles.waitBelow)} data-brightness-waiting-below aria-hidden={waits === null || undefined}>
+                              {waits !== null && (
+                                <>
+                                  <span className={styles.waitCool}>{WORDS.waitingWord}</span> · {ROW_WORDS.onHouse(`${was}%`)}
+                                </>
+                              )}
+                            </p>
+                          )}
+                        </>
+                      );
                 }}
               </SettingValue>
               {lines.errors.brightness && (
@@ -600,6 +706,9 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             ) : (
               <div className={styles.settings} data-own-settings>
               <SettingsColumn
+                // A desk's compact rows (K-dense; FX2d, SC2), and no section title where the group's row names it.
+                density="compact"
+                titles={ownSecs.length > 1}
                 sections={ownSecs}
                 values={shown.values}
                 errors={lines.errors}
@@ -616,7 +725,12 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               />
               </div>
             )}
+            </>
+            )}
             {/* The lock disables the travel's group too: it is described by the lock's line (K2b, item 8, after D6). */}
+            {/* Travels drawn whichever group is open, and shown only in its own (FX2d): its handles on the house stay, so
+                the look is aimed by dragging whatever the panel shows. */}
+            <div hidden={group !== 'travel'} data-travel-group>
             <ShareReason id={controlsWait ? lockLine : undefined}>
             <PanelTravel
               site={site}
@@ -626,6 +740,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               effective={subject.kind === 'item' ? (subject.item.travel ?? '') : subject.look.travel}
               tried={subject.kind === 'item'}
               show={pattern?.show === true}
+              // A change of the travel made on the house (its handles) opens the Travels group, so the panel shows what is
+              // being changed and what it says of it (FX2d).
               set={set}
               version={tryon?.version ?? ''}
               refused={lines.errors.mapping}
@@ -635,9 +751,12 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               onChoose={() => studio.open({ kind: 'setting', key: 'mapping', band: null })}
             />
             </ShareReason>
-            {perMeter === null ? null : (
+            </div>
+            {group !== 'every' || perMeter === null ? null : (
               <div className={cx(styles.settings, styles.quiet)} data-every-settings>
               <SettingsColumn
+                density="compact"
+                titles={everySecs.length > 1}
                 sections={everySecs}
                 values={shown.values}
                 errors={lines.errors}
@@ -654,68 +773,54 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               />
               </div>
             )}
-            {/* Take this look off the house (FX2b, SB2, SB26, SB20; review 1, M1): a gray action apart from Put on, named
-                for the look it was pressed on, which acts at once and says so; it sends the take-off alone, never what is
-                tried on. */}
-            {onHouse && (
-              <div className={cx(styles.group, styles.takeOff)} data-take-off>
-                <Button tone="gray" size="sm" changesLights busy={offBusy} error={offError} offer={onHouse.id} onPress={(pressed) => typeof pressed === 'string' && pressed && takeOff(pressed)}>
-                  {WORDS.takeOffLook(onHouse.name)}
-                </Button>
-                <p className={cx(text.m, styles.line, styles.takeOffSays)}>{WORDS.takeOffNow}</p>
-              </div>
-            )}
           </>
         )}
       </div>
 
-      {/* More below: the settings scroll, and the foot's edge says so (S20). */}
-      <div className={styles.foot} data-more={more || undefined}>
-        {foot.triedFirst ? (
-          // A look that is on, nothing changed yet: its one note, and no room held under it (FX2b, SB6). The first change
-          // brings Put on, and the settings above give up room at the bottom of their window: nothing above moves, and
-          // the control just used is kept in view (keepUsed below).
-          // As tall as the buttons that take its place, so the first change takes no more of the settings than the foot's
-          // list can give back; the control just used is never left under it (review 1: the full run met the strip at the
-          // settings' last line covered).
-          <p className={cx(text.m, styles.line, styles.triedFirst)}>{WORDS.triedFirst}</p>
-        ) : !foot.putOn ? (
-          <div className={styles.buttons}>
-            <span className={styles.discard}>
-              <Button tone="quiet" size="md" reasonElsewhere onPress={discardTryOn}>
-                {WORDS.discard}
-              </Button>
-            </span>
-          </div>
-        ) : (
-          <>
-            {/* Everything above the buttons: what Put on is doing, the 0% line, what it sends. It takes what it needs, up
-                to part of the panel, and scrolls inside itself only past that, so the buttons and the settings above
-                both keep their room at every width and text size (S13). */}
-            <div className={styles.footMore} data-foot-more data-given={footRoom === 0 || undefined} style={vars(footRoom !== null ? { '--foot-room': `${footRoom}px` } : {})}>
-            {put.kind === 'checking' && (
+      {/* More below: the settings scroll, and the foot's edge says so (S20). What the foot holds is one table (foot.ts). */}
+      {/* The foot's list, held back under the control just used (SB6), comes back when the pointer comes into the foot:
+          the person has left that control for the foot (FX2d: Take off's line makes the hold more often). */}
+      <div className={styles.foot} data-more={more || undefined} data-foot={ft.sends} onPointerEnter={() => {
+          if (footRoom === null) return;
+          mayHold.current = false;
+          setFootRoom(null);
+        }}>
+        {ft.note && (
+          // Nothing waits: one line, which says a change is tried first (and, for a look that is on, that Take off acts at
+          // once). It holds the buttons' height, so the first change takes no more of the settings than the list can give
+          // back; the control just used is never left under it (FX2b review 1).
+          <p className={cx(text.m, styles.line, styles.triedFirst)} data-tried-first>
+            {ft.note === 'triedFirstTakeOff' ? WORDS.triedFirstTakeOff : WORDS.triedFirstShort}
+          </p>
+        )}
+        {(ft.sends !== 'none' || ft.notice || ft.dark || ft.barLeftover || notDone) && (
+          // Everything above the buttons: what Put on is doing, the 0% line, what it sends. It takes what it needs, up
+          // to part of the panel, and scrolls inside itself only past that, so the buttons and the settings above both
+          // keep their room at every width and text size (S13).
+          <div className={styles.footMore} data-foot-more data-given={footRoom === 0 || undefined} style={vars(footRoom !== null ? { '--foot-room': `${footRoom}px` } : {})}>
+            {ft.notice === 'checking' && put.kind === 'checking' && (
               <Notice tone="bad" live>
                 <strong>{WORDS.couldNotConfirm(put.name)}</strong> {WORDS.checkingKept}
               </Notice>
             )}
-            {put.kind === 'notOn' && (
+            {ft.notice === 'notOn' && put.kind === 'notOn' && (
               <Notice tone="bad" live>
                 <strong>{WORDS.didNotGoOn(put.name)}</strong> {WORDS.tryAgainWhy}
               </Notice>
             )}
-            {put.kind === 'refused' && (
+            {ft.notice === 'refused' && put.kind === 'refused' && (
               <Notice tone="bad" live>
                 {refusedText(put, tryon)}
               </Notice>
             )}
-            {put.kind === 'restarted' && (
+            {ft.notice === 'restarted' && (
               <Notice tone="bad" live>
                 {WORDS.restartedPending}
               </Notice>
             )}
             {/* The amber line, from P3a: why it won't show and the one-press raise, beside Put on whatever the settings
                 scroll to (review 1, M4); what the raise sets in full is first in the scroll (data-dark-more). */}
-            {showDark && (
+            {ft.dark && (
               <div className={styles.dark} data-dark>
                 <p className={cx(text.m, styles.darkWords)}>
                   <Icon name="dimmer" size={18} className={styles.darkIcon} />
@@ -743,17 +848,17 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             )}
             {/* The command bar's look, left behind when the bar closed without taking it away (a lost none, a reload):
                 its own remove, beside Discard of everything (WP10 review 2, S1). */}
-            {subject.kind === 'item' && subject.item.bar && (
+            {ft.barLeftover && subject.kind === 'item' && (
               <div data-bar-leftover>
                 <Button tone="quiet" size="sm" block disabled={lock ?? (main.busy ? WORDS.waitForIt : null)} onPress={dropBarLook}>
                   {WORDS.removeBarLook(subject.item.name)}
                 </Button>
               </div>
             )}
-            {/* Everything Put on sends, by name and place, beside it (S5, S7): from the try-on shown, the version Put on
-                names. Where the panel is too short for all of it, Put on asks first with it whole (sendsSeen.ts, M2). */}
-            {/* "Try another look with it" on the list's own line (S20: the foot gives the settings their room): Looks opens
-                beside the panel, and a look clicked there is added (Studio's onTry). */}
+            {/* Everything Put on sends, by name and place, beside it (S5, S7): one thing on one line with its label
+                (FX2d), from the try-on shown, the version Put on names. Where the panel is too short for all of it, Put
+                on asks first with it whole (sendsSeen.ts, M2). "Add a look" on its line: Looks opens beside the panel,
+                and a look clicked there is added (Studio's onTry). */}
             <Sends
               tryon={tryon}
               site={site}
@@ -765,13 +870,36 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 )
               }
             />
-            </div>
-            <div className={styles.buttons}>
-              <span className={styles.discard}>
-                <Button tone="quiet" size="md" disabled={main.busy ? WORDS.waitForIt : null} reasonElsewhere onPress={discardTryOn}>
+          </div>
+        )}
+        {/* Take this look off the house (FX2b, SB2, SB26, SB20; review 1, M1; FX2d, SC6): in the foot, in view in every
+            state, gray, on its own line above the buttons and never between them, named for the look it was pressed on;
+            it acts at once and says so, and sends the take-off alone, never what is tried on. */}
+        {ft.takeOff && onHouse && (
+          <div className={styles.takeOff} data-take-off>
+            <Button tone="gray" size="sm" changesLights busy={offBusy} error={offError} offer={onHouse.id} label={`${WORDS.takeOffLook(onHouse.name)}: ${WORDS.takeOffNow}`} onPress={(pressed) => typeof pressed === 'string' && pressed && takeOff(pressed)}>
+              <span className={styles.takeOffWords}>{WORDS.takeOffLook(onHouse.name)}</span>
+            </Button>
+            <span className={cx(text.m, styles.takeOffSays)} aria-hidden="true">
+              {WORDS.takeOffAtOnce}
+            </span>
+          </div>
+        )}
+        {(ft.discard || ft.putOn) && (
+          <div className={styles.buttons}>
+            <span className={styles.discard} data-discard>
+              <Button tone="quiet" size="md" label={WORDS.discard} disabled={main.busy ? WORDS.waitForIt : null} reasonElsewhere onPress={discardTryOn}>
+                <span className={styles.putWords}>
                   {WORDS.discard}
-                </Button>
-              </span>
+                  {escCap && (
+                    <kbd className={cx(text.m, styles.cap)} data-cap="escape" aria-hidden="true">
+                      {WORDS.esc}
+                    </kbd>
+                  )}
+                </span>
+              </Button>
+            </span>
+            {ft.putOn && (
               <span className={styles.main} data-put-on>
                 <Button tone="primary" size="md" icon={main.busy || cap ? undefined : 'arrowup'} busy={main.busy || changeOnItsWay} label={changeOnItsWay ? `${main.words}: ${WORDS.waitForChange}` : undefined} block changesLights disabled={wait} buttonRef={putOnRef} onPress={press}>
                   <span className={styles.putWords}>
@@ -784,8 +912,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                   </span>
                 </Button>
               </span>
-            </div>
-          </>
+            )}
+          </div>
         )}
       </div>
     </section>

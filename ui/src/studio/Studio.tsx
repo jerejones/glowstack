@@ -120,6 +120,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const [highlight, setHighlight] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [stackNeed, setStackNeed] = useState<StackNeed | null>(null);
+  // What the command bar's panel needs while it is open (FX2d, R2-S2): the band is that, and no taller.
+  const [barNeed, setBarNeed] = useState<number | null>(null);
   // The strip under the pointer on the picture: the place a click there chooses, its name, and where to say it (SB30).
   const houseArea = useRef<HTMLDivElement>(null);
   const [pointing, setPointing] = useState<{ place: string; name: string; x: number | null; y: number | null } | null>(null);
@@ -750,7 +752,12 @@ export default function Studio({ match, title }: { match: Match; title: string }
       data-side={sideOpen && !bar.open ? (adding ? 'both' : 'settings') : 'looks'}
       data-bar={bar.open || undefined}
       // What the stack needs (FX2b, SB5, SB2): the band above it has the rest, down to the house's floor.
-      style={vars(stackNeed ? { '--stack-content': `${stackNeed.content}px`, '--stack-row': `${stackNeed.row ?? 0}px`, ...(stackNeed.row !== null ? { '--stack-least': '0px' } : {}) } : {})}
+      // While a panel is open the stack is as tall as what it draws and no taller (FX2d, SC3): its least height stands
+      // only for the studio with Looks beside the house.
+      style={vars({
+        ...(stackNeed ? { '--stack-content': `${stackNeed.content}px`, '--stack-row': `${stackNeed.row ?? 0}px`, '--stack-fixed': `${stackNeed.fixed}px`, ...(stackNeed.row !== null || (sideOpen && !bar.open) ? { '--stack-least': '0px' } : {}) } : {}),
+        ...(bar.open && barNeed !== null ? { '--bar-need': `${barNeed}px` } : {}),
+      })}
     >
       <div className={styles.upper}>
         <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>
@@ -774,6 +781,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
               placeDots={placeDots}
               lookLine={lookLine}
               onPress={runBar}
+              onNeed={setBarNeed}
             />
           </div>
         ) : (
@@ -955,6 +963,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
           work={work}
           dimmersButton={dimmersButton}
           onNeed={setStackNeed}
+          folded={sideOpen || bar.open}
         />
       )}
     </div>

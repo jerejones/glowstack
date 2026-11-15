@@ -71,7 +71,7 @@ import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
 import { parseLed, usesWhite } from '../kit/ledColor.ts';
-import { cellForm, colorsOfOwn, cutName, mostOf, SHY, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
+import { cellForm, colorsOfOwn, cutName, hiddenRows, mostOf, SHY, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
 import { navigate } from '../app/router.ts';
@@ -103,6 +103,8 @@ const FILLER_LEAST = 4;
 export interface StackNeed {
   content: number;
   row: number | null;
+  /** Its parts outside the rows' window (the title, the names, the result row): what it keeps while its rows scroll. */
+  fixed: number;
 }
 /** The name column's width (the design's 250 px). */
 export const NAMES = 250;
@@ -524,6 +526,9 @@ export interface StackProps {
    * cool line, a heading): the studio gives it that, down to the house's floor. Null with no row chosen.
    */
   onNeed?: (need: StackNeed) => void;
+  /** A panel or the command bar is open (FX2d, SC3): a row that is not the chosen one is its two lines, its amber sentence
+      folded into its mark and its "Why?" on its last line, the sentence their tip and the row's description. */
+  folded?: boolean;
 }
 
 /** RowLine is one look's line: its name and its cells. Someone else's change pulses it once and tags it for a minute. */
@@ -576,7 +581,7 @@ function ResultCell({ place, onWhy, className, gc, band, onHover, shows, out, re
   );
 }
 
-export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy, onNeed }: StackProps) {
+export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy, onNeed, folded = false }: StackProps) {
   const { cols, zones, rows, result, key, trying } = model;
   // A new look tried on (not only an edit of a look that is on): the try-on's headings, its title and its line are its.
   const newTried = rows.some((r) => r.section === 'try');
@@ -584,7 +589,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   const dimmers = useTopic('dimmers');
   const houseTopic = useTopic('house');
   const houseLook = new Map((houseTopic?.looks ?? []).map((l) => [l.id, l]));
-  const [edges, setEdges] = useState({ before: 0, after: 0, below: 0, belowAt: 0, part: '' });
+  const [edges, setEdges] = useState({ before: 0, after: 0, below: 0, belowAt: 0, part: '', up: 0, down: 0, upAt: 0 });
   // A cut place name's whole name, while it has the keyboard or the pointer (FitName).
   const tipId = useId();
   const [tip, setTip] = useState<NameTip | null>(null);
@@ -673,7 +678,19 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const from = at.current;
     const to = at.current + win.clientWidth;
     const part = lefts.flatMap((l, i) => (l + COL > from + 0.5 && l < to - 0.5 && (l < from - 0.5 || l + COL > to + 0.5) ? [i] : [])).join(',');
-    setEdges((e) => (e.before === p.before && e.after === p.after && e.below === below && e.belowAt === belowAt && e.part === part ? e : { ...p, below, belowAt, part }));
+    // The looks out of sight, counted at the edge they left (FX2d, SC3): every row whole in the window or counted.
+    let up = 0;
+    let down = 0;
+    let upAt = 0;
+    if (b) {
+      const w = b.getBoundingClientRect();
+      const n = hiddenRows([...b.querySelectorAll<HTMLElement>('[data-row-line]')].map((l) => l.getBoundingClientRect()), w);
+      up = n.above;
+      down = n.below;
+      upAt = Math.round(w.top - f.getBoundingClientRect().top);
+      if (down > 0) belowAt = Math.round(f.getBoundingClientRect().bottom - w.bottom);
+    }
+    setEdges((e) => (e.before === p.before && e.after === p.after && e.below === below && e.belowAt === belowAt && e.part === part && e.up === up && e.down === down && e.upAt === upAt ? e : { ...p, below, belowAt, part, up, down, upAt }));
   }, [lefts]);
   const scrollTo = useCallback(
     (x: number) => {
@@ -687,6 +704,20 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     },
     [width, measure],
   );
+  // A press on a count: the next look out of sight at that edge comes in whole, the rows moving only as far as that.
+  const step = (dir: 'up' | 'down') => {
+    const b = body.current;
+    if (!b) return;
+    const w = b.getBoundingClientRect();
+    const lines = [...b.querySelectorAll<HTMLElement>('[data-row-line]')].map((l) => l.getBoundingClientRect());
+    if (dir === 'up') {
+      const next = lines.filter((r) => r.top < w.top - 0.5).at(-1);
+      if (next) b.scrollTop -= w.top - next.top;
+    } else {
+      const next = lines.find((r) => r.bottom > w.bottom + 0.5);
+      if (next) b.scrollTop += Math.min(next.bottom - w.bottom, next.top - w.top);
+    }
+  };
   // Each render may bring new rows: they take the scroll position too.
   useLayoutEffect(() => {
     scrollTo(at.current);
@@ -860,9 +891,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         // step of what gives way: FX2b-room).
         to = row.offsetTop - b.offsetTop + row.offsetHeight - b.clientHeight;
       } else if (top > b.scrollTop) {
+        // Its bottom to the window's bottom, and no further (FX2d, SC3): the rows move the least that shows it whole; a
+        // row left cut at the top is counted there ("2 newer above"), and no room stands empty under the last row.
         to = top + tall - b.clientHeight;
-        const lines = [...b.querySelectorAll<HTMLElement>('[data-row-line]')].map((l) => l.offsetTop - b.offsetTop);
-        to = Math.min(top, lines.find((t) => t >= to - 1) ?? top);
       }
       // Near the end the rows cannot scroll that far: they take the room they need under the last row (the chosen
       // place's band goes on through it), so no row above is left cut under the names.
@@ -917,7 +948,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       let all = 0;
       for (const c of b.firstElementChild?.children ?? []) if (!(c as HTMLElement).classList.contains(styles.filler ?? '')) all += (c as HTMLElement).offsetHeight;
       const head = line?.previousElementSibling?.hasAttribute('data-section') ? (line.previousElementSibling as HTMLElement).offsetHeight : 0;
-      const need = { content: Math.ceil(fixed + all + FILLER_LEAST), row: line ? Math.ceil(fixed + head + line.offsetHeight + FILLER_LEAST) : null };
+      const need = { content: Math.ceil(fixed + all + FILLER_LEAST), row: line ? Math.ceil(fixed + head + line.offsetHeight + FILLER_LEAST) : null, fixed: Math.ceil(fixed) };
       const said = JSON.stringify(need);
       if (said === needAt.current) return;
       needAt.current = said;
@@ -982,12 +1013,14 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   };
   const tops = rows.filter((r) => r.section === 'try');
   const onHouse = rows.filter((r) => r.section === 'house').length;
-  // The title and its line say the try-on when a new look is tried on; an edit alone is said in its row and the panel, so
-  // a first change leaves the title as it was (FX2b-room, item 3).
-  const title = newTried ? WORDS.theStack : WORDS.onTheHouse;
+  // The title and its line say what waits whenever anything does, a new look or an edit of one that is on (FX2d, SC26;
+  // choice 12): never "On the house" over a value that is not on the house. Its row's height and everything under it
+  // stay where they were, its line being one line (SC24).
+  const waitingHere = newTried || rows.some((r) => r.edit !== null);
+  const title = waitingHere ? WORDS.theStack : WORDS.onTheHouse;
   // With the keyboard on the place names, the heading's line says how to reach the rows (S54: the stack is one Tab stop).
   const [onNames, setOnNames] = useState(false);
-  const line = onNames ? WORDS.namesKeys : newTried ? tryLine(rows, WORDS.tryLine) : WORDS.onHouseLine(onHouse, mostOf(rows.filter((r) => r.section === 'house').map((r) => ({ key: r.key, name: r.name, showing: r.id ? (houseLook.get(r.id)?.showing ?? null) : null })), result.map((c, ci) => ({ row: c.row, mark: c.mark, dark: c.row !== null && outOf(ci, c.row) <= 0 }))));
+  const line = onNames ? WORDS.namesKeys : waitingHere ? tryLine(rows, WORDS.tryLine) : WORDS.onHouseLine(onHouse, mostOf(rows.filter((r) => r.section === 'house').map((r) => ({ key: r.key, name: r.name, showing: r.id ? (houseLook.get(r.id)?.showing ?? null) : null })), result.map((c, ci) => ({ row: c.row, mark: c.mark, dark: c.row !== null && outOf(ci, c.row) <= 0 }))));
   const hover = (ci: number | null) => onHot(ci, ci === null ? null : (cols[ci]?.place ?? null));
   const hoverRow = (r: Row | null) => {
     const on = r ? rows.find((x) => x.key === r.key) : null;
@@ -1006,7 +1039,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         <h2 id="stack-title" className={cx(text.d2, styles.heading)}>
           {title}
         </h2>
-        <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} data-stack-line data-shrinks data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined}>
+        <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} data-stack-line data-shrinks data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined} title={line}>
           {line}
         </p>
         <span className={styles.grow} data-grow />
@@ -1127,6 +1160,21 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
               const first = bar.indexOf(true);
               const last = bar.lastIndexOf(true);
               const colors = colorOfRow.get(r.key) ?? [WARM];
+              // Folded (a panel or the bar open; FX2d, SC3): the row's why as its mark and "Why?" at its last line's end, the
+              // sentence their tip; nothing a row did not already have takes height.
+              const whyHere = (() => {
+                const l = r.section === 'house' && r.id ? houseLook.get(r.id) : undefined;
+                const why = l ? whyLine(l, { notShowing: ROOT.notShowing, notWired: WORDS.rowNotWired, partDark: WORDS.rowPartDark }) : null;
+                return why && l ? { why, l } : null;
+              })();
+              const foldedWhy = whyHere ? (
+                <span className={cx(text.m, styles.whyFolded, whyHere.why.tone === 'warn' && styles.rowWhyWarn)} data-row-why={r.key} data-folded title={whyHere.why.words}>
+                  <Icon name="alert" size={14} className={styles.whyMark} />
+                  <Link to={pathTo('why-look', { look: whyHere.l.id })} className={cx(styles.whyLink)} aria-label={`${WORDS.whyOf(r.name)}: ${whyHere.why.words}`}>
+                    {WORDS.why}
+                  </Link>
+                </span>
+              ) : null;
               return [
                 head,
                 <RowTag key={r.key} id={r.section === 'house' ? r.id : null}>
@@ -1145,6 +1193,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                             arrowStop
                             onPress={() => onChoose(r)}
                             onHover={(on) => hoverRow(on ? r : null)}
+                            endRoom={!w && folded && whyHere !== null}
                           />
                           {/* The chosen row's menu button, at the end of its last line (FX2b-room, item 2). What an edit waiting
                               means ("This screen only · Enter puts it on the house · Esc drops it") is said once, in the panel's foot. */}
@@ -1152,7 +1201,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                           {/* Its look does not show, some or all: why, a press away (S1). With its own panel open (the chosen row's
                               work), the panel says the same sentence beside it: one fact said once, where the person is working, so
                               the row draws none and the stack does not count it (FX2b, the orchestrator's choice (c) for SB2/SB5). */}
-                          {!w && (() => {
+                          {!w && folded && foldedWhy}
+                          {!w && !folded && (() => {
                             const l = r.section === 'house' && r.id ? houseLook.get(r.id) : undefined;
                             const why = l ? whyLine(l, { notShowing: ROOT.notShowing, notWired: WORDS.rowNotWired, partDark: WORDS.rowPartDark }) : null;
                             return why && l ? (
@@ -1244,9 +1294,10 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                 const full = cell.row ? (fullOfRow.get(cell.row) ?? colorsOf(colors, cell.picture)) : [WARM];
                 const dark = cell.mark === 'hatched' || (cell.mark !== 'empty' && out <= 0);
                 return (
-                  // Keyed by its place: another place there is another cell (S-F4, review 2 S1).
+                  // Keyed by its column: another place there is another cell (S-F4, review 2 S1), and a place in two zones is
+                  // two columns (FX2d: keyed by its place, React found two children with one key).
                   <ResultCell
-                    key={cols[ci]?.place ?? `#${ci}`}
+                    key={cols[ci]?.key ?? `#${ci}`}
                     place={dark ? (cols[ci]?.place ?? null) : null}
                     onWhy={onWhy}
                     className={cx(styles.resSlot, hot === ci && styles.hot, placeCols.includes(ci) && styles.band, dark && styles.resWhy)}
@@ -1269,6 +1320,22 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         {edges.before > 0 && <div className={cx(styles.fade, styles.fadeBefore)} aria-hidden="true" />}
         {edges.after > 0 && <div className={cx(styles.fade, styles.fadeAfter)} aria-hidden="true" />}
         {edges.below > 0 && <div className={styles.below} style={vars({ '--below': `${edges.below}px`, '--below-at': `${edges.belowAt}px` })} aria-hidden="true" />}
+        {/* The looks out of sight, counted at the edge they left, over the strips and never over a row's words; a press
+            brings the next one whole (FX2d, SC3). */}
+        {edges.up > 0 && (
+          <span className={cx(styles.count, styles.countUp)} style={vars({ '--up-at': `${edges.upAt}px` })} data-rows-above={edges.up}>
+            <Button tone="pill" size="sm" icon="up" label={WORDS.rowsAboveSay(edges.up)} onPress={() => step('up')}>
+              {WORDS.rowsAbove(edges.up)}
+            </Button>
+          </span>
+        )}
+        {edges.down > 0 && (
+          <span className={cx(styles.count, styles.countDown)} style={vars({ '--below-at': `${edges.belowAt}px` })} data-rows-below={edges.down}>
+            <Button tone="pill" size="sm" icon="down" label={WORDS.rowsBelowSay(edges.down)} onPress={() => step('down')}>
+              {WORDS.rowsBelow(edges.down)}
+            </Button>
+          </span>
+        )}
       </div>
       {note && (
         <div className={cx(text.m, styles.endNote, note.above && styles.endNoteAbove)} style={vars({ '--tx': `${note.x}px`, '--ty': `${note.y}px` })} data-end-note role="status">

@@ -90,9 +90,13 @@
 /* The command bar open (D4): its list has room for at least three rows at every width, so the band above the
  * stack grows to what the bar's panel needs while it is open, and the stack's rows scroll. */
 .studio[data-bar] .upper {
-  /* FX2b: the reading is whole first (SB15) with its notes' first line, so the panel holds it and three rows below
-     it: more than FX2's 440 px or 62%. */
-  min-height: max(560px, 70%);
+  /* FX2d (R2-S2, choice 2): as tall as the bar's panel needs for what it holds, and no taller (its reading whole, its
+     list's rows, its foot; the upper's own 20 px of padding), so the stack under it keeps what that leaves; where the
+     panel needs more than the stack's title, names and result row leave, the band stops there and the stack's rows are
+     out of sight, counted. Until the panel has said, FX2b's band. */
+  flex: 0 0 auto;
+  height: max(280px, min(calc(var(--bar-need, 540px) + 20px), calc(100% - var(--stack-fixed, 0px))));
+  min-height: 0;
 }
 
 .left,

@@ -42,6 +42,11 @@
   margin: 0;
   min-width: 0;
   color: var(--t2);
+  /* One line, whatever the key's marks and with a panel open (FX2d, SC24): it shortens before it wraps, its whole
+     sentence its tip, and the title's row keeps one baseline. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .grow {
@@ -853,4 +858,33 @@
   align-self: end;
   margin-top: 0;
   margin-bottom: 1px;
+}
+
+/* The looks out of sight, counted at the edge they left (FX2d, SC3): a pill at the rows' window's top edge or at its
+   foot, over the strips at the start of the columns, never over a row's words (the names' column is left of it). */
+.count {
+  position: absolute;
+  z-index: 2;
+  left: calc(var(--names) + var(--space-8));
+}
+.countUp {
+  top: calc(var(--up-at, 0px) + var(--space-4));
+}
+.countDown {
+  bottom: calc(var(--below-at, 56px) + var(--space-4));
+}
+
+/* A row's why, folded while a panel or the bar is open (FX2d, SC3): its mark and "Why?" at the end of the row's last
+   line, on the line, taking no height; the sentence is their tip. */
+.whyFolded {
+  position: absolute;
+  right: var(--space-12);
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--t2);
+}
+.whyMark {
+  flex: none;
 }

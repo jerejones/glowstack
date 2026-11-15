@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { HouseLook, Site, TryOn, TryOnLook } from '../api/types.gen.ts';
-import { cellForm, cellsOf, mostOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, placeFor, seenThrough, sheerOf } from './stack.ts';
+import { cellForm, cellsOf, hiddenRows, mostOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, placeFor, seenThrough, sheerOf } from './stack.ts';
 
 // A small fictional site: two zones (shed, porch), five strips, one place
 // (gate) across both zones, one strip in no zone, and one strip not wired.
@@ -300,4 +300,35 @@ test('a place name is broken with a hyphen before it is cut (SB10)', async () =>
   assert.equal(cutName('Shed eave', lines(6)), 'Shed eave', 'whole when it fits');
   assert.equal(cutName('Greenhouse path', lines(6)), `Green${SHY}house path`, 'whole on three lines');
   assert.equal(cutName('Far west fence sections past the cart gate', lines(8)), 'Far west fence se… gate', 'a name too long for three lines is still cut, its last word whole');
+});
+
+test('FX2d, SC3: every row is whole in the rows\' window or counted at the edge it left', () => {
+  const win = { top: 100, bottom: 240 };
+  const rows = (...b: [number, number][]) => b.map(([top, bottom]) => ({ top, bottom }));
+  assert.deepEqual(hiddenRows(rows([100, 146], [146, 192], [192, 238]), win), { above: 0, below: 0 }, 'all whole');
+  assert.deepEqual(hiddenRows(rows([100, 146], [146, 192], [192, 238], [238, 284]), win), { above: 0, below: 1 }, 'one below, wholly out');
+  assert.deepEqual(hiddenRows(rows([120, 166], [166, 212], [212, 258]), win), { above: 0, below: 1 }, 'one cut at the foot');
+  assert.deepEqual(hiddenRows(rows([8, 54], [54, 100], [100, 146], [146, 192], [192, 238]), win), { above: 2, below: 0 }, 'two above');
+  assert.deepEqual(hiddenRows(rows([80, 126], [126, 172], [172, 218], [218, 264]), win), { above: 1, below: 1 }, 'cut at both edges');
+  assert.deepEqual(hiddenRows(rows([60, 300]), win), { above: 0, below: 1 }, 'taller than the window: counted once');
+  assert.deepEqual(hiddenRows(rows([100.4, 146], [146, 240.4]), win), { above: 0, below: 0 }, 'half a pixel is in');
+  assert.deepEqual(hiddenRows([], win), { above: 0, below: 0 });
+});
+
+test('FX2d (K-dense review, N3): a place in two zones is two columns, each with a key of its own', () => {
+  const site = {
+    columns: [
+      { place: 'gates', name: 'Gates', strips: [1, 2] },
+      { place: 'west', name: 'West', strips: [3] },
+    ],
+    zones: [
+      { id: 'w', place: 'w', name: 'W', columns: [{ place: 'west', name: 'West' }, { place: 'gates', name: 'Gates' }] },
+      { id: 'e', place: 'e', name: 'E', columns: [{ place: 'gates', name: 'Gates' }] },
+    ],
+    strips: [],
+  } as unknown as Parameters<typeof columnsOf>[0];
+  const { cols } = columnsOf(site);
+  assert.deepEqual(cols.map((c) => c.place), ['west', 'gates', 'gates']);
+  // Every list drawn per column keys by the column (Stack.tsx: the names, every row's cells, the result row).
+  assert.equal(new Set(cols.map((c) => c.key)).size, cols.length);
 });

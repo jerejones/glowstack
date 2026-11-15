@@ -28,6 +28,32 @@
   white-space: nowrap;
 }
 
+/* The strip that does not scroll away (FX2d, SC2, SC7): the three groups and Close. Under the sentence and the why as
+   the panel opens; once it scrolls, at the window's top, opaque, and the settings scroll under its lower edge. */
+.strip {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-8) var(--space-6) 18px;
+  border-bottom: 1px solid var(--line); /* not text: the edge the settings scroll under */
+  background: var(--panel);
+}
+.groups {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.close {
+  flex: none;
+  display: flex;
+}
+.scroll > .cannot {
+  margin: 0;
+  padding: 0 18px var(--space-6);
+}
+
 /* The sentence: Put [look] on [place] for [time], each part a control. */
 /* The sentence's parts flow as words do (FX2b-room, item 5): at the panel's body size, its tokens no taller than a
    line of them needs, as many to a line as fit. */
@@ -37,8 +63,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-6);
-  padding: var(--space-8) 18px var(--space-6);
-  border-bottom: 1px solid var(--line); /* not text: the sentence's hairline */
+  padding: var(--space-6) 18px var(--space-4);
 }
 
 .word {
@@ -68,24 +93,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Close's corner (SB14): the panel's own surface, over what scrolls, the button inside it. */
-.closeCorner {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 1;
-  padding: var(--space-8);
-  border-bottom-left-radius: var(--radius-14);
-  background: var(--panel);
-}
-
-.closeBtn {
-  display: flex;
-}
-
-.panel:has(.closeBtn) .sentence {
-  padding-right: 56px;
-}
 
 .scroll {
   /* From nothing: it takes the room the foot leaves, so the foot gives way only when the panel is short (M2), never
@@ -96,16 +103,33 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scroll-padding-top: var(--strip-h, 0px); /* a control brought into view lands under the sticky strip, never behind it */
 }
 
 /* A brightness waiting, beside the word (FX2b, SB24): the house's in the quiet color, the one waiting in the cool. */
 .waitWords {
   flex: 1 1 0;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  /* Never cut (FX2d, SC8): its words are fitted to this room (waitFit.ts); where none fits, the shortest wraps. */
+  overflow-wrap: normal;
   color: var(--t2);
+}
+
+.waitWords[data-unseen] {
+  visibility: hidden; /* holds the note's room on the heading's line before any change, and measures it */
+}
+
+.waitBelow {
+  margin: var(--space-4) 0 0;
+  min-height: var(--type-m-line); /* held from the panel's opening: the first change moves nothing */
+  color: var(--t2);
+}
+
+.waitMeasure {
+  position: absolute;
+  visibility: hidden;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .waitCool {
@@ -119,11 +143,6 @@
   color: var(--t2);
 }
 
-/* Travels a press away, above Brightness (FX2b, SB8): one line, in the first view however short the window is. */
-.toTravels {
-  display: flex;
-  padding: var(--space-2) 10px 0;
-}
 
 .group {
   padding: var(--space-12) 18px;
@@ -204,8 +223,9 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-10);
-  padding: var(--space-12) var(--space-14) var(--space-14);
+  gap: var(--space-8);
+  /* 8 px at its sides (FX2d): Discard with its Esc cap and Put on with its Enter cap share one row at 100% text. */
+  padding: var(--space-10) var(--space-8) var(--space-12);
   border-top: 1px solid var(--line); /* not text: the buttons' hairline */
 }
 
@@ -225,7 +245,7 @@
    all its room to the control just used, is not drawn, its gap with it: the first change then takes none of the
    settings' window the list cannot give back (FX2b review 1). What it leaves out is said whole in Put on's question. */
 .triedFirst {
-  min-height: 44px;
+  min-height: 0;
 }
 
 .footMore[data-given] {
@@ -284,7 +304,7 @@
   display: flex;
   flex-wrap: wrap; /* Put on takes a row of its own when its words and key cap do not fit beside Discard (130% text) */
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--space-6);
 }
 
 .main {
@@ -304,14 +324,16 @@
   justify-content: center;
   row-gap: var(--space-2);
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--space-4);
 }
 
 /* The key cap on Put on: shown only while Enter presses it (rule 4). */
 .cap {
   display: inline-flex;
   align-items: center;
-  padding: var(--space-2) var(--space-6); /* its outline clear of its words, above and below */
+  padding: 1px var(--space-4); /* its outline clear of its words, above and below */
+  font-size: var(--type-cap-size); /* the design's cap: small, so Discard's and Put on's both fit their one row (FX2d) */
+  line-height: var(--type-cap-line);
   border-radius: var(--radius-6);
   box-shadow: inset 0 0 0 1px currentColor;
   color: inherit;
@@ -416,36 +438,30 @@
   width: var(--space-16);
 }
 
-/* Take off, apart from Put on (FX2b review 1, M1): a gray action and the line that says it acts at once. */
+/* Take off in the foot (FX2b review 1, M1; FX2d, SC6): a gray action on its own line above the buttons, 8 px or more
+   from them, with "At once" beside it; a long name is cut at its end inside the button, whole in its spoken name. */
 .takeOff {
+  flex: none;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-4);
-  border-bottom: 0;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
 }
-
+.takeOff > :first-child {
+  min-width: 0;
+  max-width: 100%;
+}
+.takeOffWords {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .takeOffSays {
+  flex: none;
   color: var(--t2);
 }
 
-/* The panel's lead (M4): the why and the Travels row, before the sentence, clear of Close's corner. */
-.lead {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-6) 0 0;
-}
-
-/* Only the why line keeps clear of Close's corner; the way to Travels under it has the panel's width (FX2b-room). */
-.lead .cannot {
-  padding-right: 56px;
-}
-
-.lead .line {
-  margin: 0;
-  padding-left: 18px;
-}
 
 /* The sentence's place and time: the kit's tokens at the line's size (FX2b-room, item 5), from the panel's side, over
    the kit's desk rule for them (30 px, the body size). */
@@ -457,15 +473,6 @@
   line-height: var(--type-m-line);
 }
 
-/* The way to Travels on the why's line (FX2b-room, (i)): inline, a line's height, after the words. */
-.travelsInline {
-  display: inline-flex;
-  vertical-align: middle;
-}
-
-:global(html[data-shell='desktop']) .travelsInline button {
-  min-height: 26px;
-}
 
 /* The travel's name under the tiles (FX2b-room, read 2). */
 .travelName {

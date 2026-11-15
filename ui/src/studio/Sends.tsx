@@ -33,6 +33,22 @@ export function Sends({ tryon, site, add = null }: { tryon: TryOn | null; site: 
 function SendsList({ s, add }: { s: NonNullable<ReturnType<typeof sends>>; add: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useSendsSeen(ref, `${s.head}\u0000${s.rows.map((r) => r.words).join('\u0000')}`);
+  const [only] = s.rows;
+  // One thing is one line with its label (FX2d, SC6, N1): "Put on sends this: Lantern walk on Everything".
+  if (s.rows.length === 1 && only)
+    return (
+      <div className={styles.sends} data-sends={1} ref={ref}>
+        <div className={styles.headLine}>
+          <p className={cx(text.m, styles.head, styles.one)} data-sends-head>
+            {s.head}{' '}
+            <span className={styles.oneWords} data-sends-item={only.item}>
+              {only.words}
+            </span>
+          </p>
+          {add}
+        </div>
+      </div>
+    );
   return (
     <div className={styles.sends} data-sends={s.rows.length} ref={ref}>
       <div className={styles.headLine}>

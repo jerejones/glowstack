@@ -264,6 +264,8 @@ export interface BarPanelProps {
   /** Each look's line in the list. */
   lookLine: (item: Item) => string;
   onPress: () => void;
+  /** What the panel needs, in px, for what it holds now (FX2d, R2-S2): the band above the stack is that, and no taller. */
+  onNeed?: (px: number) => void;
 }
 
 /** A place's dots in the list: what shows there now, hatched when it is not wired yet, off when nothing is on it. */
@@ -290,7 +292,7 @@ function Words({ parts }: { parts: ReturnType<typeof sentence> }): ReactNode {
 }
 
 /** BarPanel is the bar's panel: the reading, the list for the caret's word, and the button that says what Enter does. */
-export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, notes, nudge = 0, sends, dark, thumb, placeLine, placeDots, lookLine, onPress }: BarPanelProps) {
+export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, notes, nudge = 0, sends, dark, thumb, placeLine, placeDots, lookLine, onPress, onNeed }: BarPanelProps) {
   const r = model.result;
   const reading: Reading | null = 'reading' in r ? r.reading : null;
   const list = model.list;
@@ -353,6 +355,51 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
     for (const c of top.children) ro.observe(c);
     return () => ro.disconnect();
   });
+  // What the panel needs for what it holds (FX2d, R2-S2; choice 2): the reading whole, its notes, the list's rows as
+  // many as there are (its fade's room under them), and the foot; the studio makes the band that, and no taller.
+  const panelRef = useRef<HTMLElement>(null);
+  const needSaid = useRef(0);
+  const needRef = useRef(onNeed);
+  useLayoutEffect(() => {
+    needRef.current = onNeed;
+  });
+  useLayoutEffect(() => {
+    const p = panelRef.current;
+    if (!p) return undefined;
+    // A box's content, from its children's own boxes: never its own height, which follows the band (a list that fills
+    // a taller band would ask for a taller one).
+    const content = (el: HTMLElement | null) => {
+      if (!el) return 0;
+      const last = [...el.children].reduce((m, c) => Math.max(m, c.getBoundingClientRect().bottom), el.getBoundingClientRect().top);
+      const cs = getComputedStyle(el);
+      return last - el.getBoundingClientRect().top + el.scrollTop + (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+    };
+    const measureNeed = () => {
+      const top = p.querySelector<HTMLElement>(`.${styles.top}`);
+      const ul = p.querySelector<HTMLElement>('[role="listbox"]');
+      const foot = p.querySelector<HTMLElement>(`.${styles.foot}`);
+      const border = p.offsetHeight - p.clientHeight;
+      // The notes give way in their own scroll: what they hide counts too, so the reading is whole where there is room.
+      const notes = top?.querySelector<HTMLElement>('[data-notes]') ?? null;
+      const hidden = notes ? notes.scrollHeight - notes.clientHeight : 0;
+      // The list: its rows, up to its three rows' room (the design: "the list has room for three rows"; past that it
+      // scrolls, as it always has), never more.
+      const three = ul?.parentElement ? parseFloat(getComputedStyle(ul.parentElement).flexBasis) || Infinity : Infinity;
+      const need = Math.ceil(content(top) + hidden + Math.min(content(ul), three) + (foot?.offsetHeight ?? 0) + border);
+      if (need === needSaid.current) return;
+      needSaid.current = need;
+      needRef.current?.(need);
+    };
+    measureNeed();
+    const ro = new ResizeObserver(measureNeed);
+    for (const c of p.children) ro.observe(c);
+    const ul = p.querySelector('[role="listbox"]');
+    if (ul) {
+      ro.observe(ul);
+      for (const c of ul.children) ro.observe(c);
+    }
+    return () => ro.disconnect();
+  });
   // The highlighted row is in view: the arrows scroll the list to it (review 1, S1).
   // At the commit, before the frame is drawn (FX2b: the read in the next frame found it not yet scrolled).
   useLayoutEffect(() => {
@@ -374,7 +421,7 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
     return () => ro.disconnect();
   }, [list !== null]);
   return (
-    <section className={styles.panel} aria-label={WORDS.barPanel} data-command-panel data-result={r.kind}>
+    <section ref={panelRef} className={styles.panel} aria-label={WORDS.barPanel} data-command-panel data-result={r.kind}>
       <div ref={topRef} className={styles.top}>
         {/* Asking which one, the question is the line's label (FX2b, SB15: the reading whole and the list's rows). */}
         {r.kind !== 'ambiguous' && <p className={cx(text.cap, styles.capLine)}>{WORDS.barReads}</p>}
@@ -468,7 +515,7 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
         {warm && sends}
         {words !== null && (
           <span data-bar-button>
-            <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} reasonElsewhere={quiet || r.kind === 'invalid'} onPress={onPress}>
+            <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} reasonElsewhere={quiet || r.kind === 'invalid' || r.kind === 'ambiguous'} onPress={onPress}>
               <span className={styles.buttonWords}>
                 {words}
                 {can && (

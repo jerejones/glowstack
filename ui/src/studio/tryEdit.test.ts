@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import type { Outcome, Pressed } from '../api/commands.ts';
 import { createSender, type Values } from '../api/sender.ts';
 import type { TryOnLook } from '../api/types.gen.ts';
-import { changing, footOf, guarded, keyOf } from './tryEdit.ts';
+import { changing, guarded, keyOf } from './tryEdit.ts';
 
 function clock() {
   let t = 0;
@@ -149,19 +149,4 @@ test('what waits to be put on: the try-on less a look that is gone (an edit exis
   const gone = { ...edit, item: 'e2', gone: true } as unknown as TryOnLook;
   assert.deepEqual(changing([edit, fresh, gone]).map((l) => l.item), ['e1', 't1']);
   assert.deepEqual(changing(null), []);
-});
-
-test('the foot: a first change unanswered and nothing to put on shows Discard alone (review 5, S1)', () => {
-  const base = { name: 'x', look: 'x', pattern: 'solid', place: { targets: [], except: [], name: '', spans: [], lights: 0 }, settings: {}, values: {}, pitch: 0.03, see_through: null, brightness: 1, lifetime: null, sets: [] } as const;
-  const edit = { ...base, item: 'e1', edit: 'a', sets: ['settings/brightness'] } as unknown as TryOnLook;
-  const gone = { ...edit, gone: true } as unknown as TryOnLook;
-  // Pending, no item: Discard (it drops the change in flight), never Put on, and not the tried-first line.
-  assert.deepEqual(footOf(null, true), { discard: true, putOn: false, triedFirst: false });
-  assert.deepEqual(footOf([gone], true), { discard: true, putOn: false, triedFirst: false }, 'a gone edit is nothing to put on');
-  // Something to put on: both, pending or not (Put on waits for the change through its own rule, putOnReady).
-  assert.deepEqual(footOf([edit], true), { discard: true, putOn: true, triedFirst: false });
-  assert.deepEqual(footOf([edit], false), { discard: true, putOn: true, triedFirst: false });
-  // Nothing, nothing pending: the line.
-  assert.deepEqual(footOf(null, false), { discard: false, putOn: false, triedFirst: true });
-  assert.deepEqual(footOf([gone], false), { discard: false, putOn: false, triedFirst: true });
 });
