@@ -277,5 +277,11 @@ func (t *Ticker) Run(ctx context.Context, fn func(Frame)) error {
 		if err := t.wall.wait(ctx, deadline); err != nil {
 			return err
 		}
+		// A deadline already passed (a late frame) and a context ended
+		// are both ready to the system pacer's wait, which may report
+		// either: a context fn ended is never followed by another frame.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 }

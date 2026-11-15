@@ -11,6 +11,7 @@ import (
 	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"log/slog"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -218,10 +219,43 @@ var limitCases = []agreeCase{
 type stoppable struct {
 	*ddp.Sink
 	stopped atomic.Pointer[string]
-	// sent counts the frames sent to each controller: a fake has shown a
-	// frame when it has shown that many (agreeRig.frame).
-	mu   sync.Mutex
-	sent map[string]uint64
+	// lose, when above zero, is how many of the next frames handed to it
+	// are lost as a write past its deadline loses one (tests of the rig).
+	lose atomic.Int64
+
+	// What became of the frames handed to each controller's sender, by
+	// controller (agreeRig.frame): how many were handed over, how many the
+	// sender took and how many of those went out whole, whether the last
+	// one taken did, and the last frame handed over, to send again. moved
+	// is closed and replaced at each frame taken.
+	mu     sync.Mutex
+	handed map[string]uint64
+	took   map[string]uint64
+	whole  map[string]uint64
+	lastOK map[string]bool
+	last   map[string]*output.Frame
+	moved  chan struct{}
+}
+
+func newStoppable(sink *ddp.Sink) *stoppable {
+	s := &stoppable{Sink: sink, handed: map[string]uint64{}, took: map[string]uint64{}, whole: map[string]uint64{},
+		lastOK: map[string]bool{}, last: map[string]*output.Frame{}, moved: make(chan struct{})}
+	sent := s.taken
+	sink.Sent.Store(&sent)
+	return s
+}
+
+// taken notes what the sender made of a frame it took.
+func (s *stoppable) taken(id string, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.took[id]++
+	if ok {
+		s.whole[id]++
+	}
+	s.lastOK[id] = ok
+	close(s.moved)
+	s.moved = make(chan struct{})
 }
 
 func (s *stoppable) Send(f *output.Frame) error {
@@ -229,19 +263,53 @@ func (s *stoppable) Send(f *output.Frame) error {
 		return nil
 	}
 	s.mu.Lock()
-	if s.sent == nil {
-		s.sent = map[string]uint64{}
-	}
-	s.sent[f.ID]++
+	s.handed[f.ID]++
+	s.last[f.ID] = &output.Frame{ID: f.ID, Channels: f.Channels, Data: slices.Clone(f.Data)}
 	s.mu.Unlock()
+	if s.lose.Load() > 0 {
+		s.lose.Add(-1)
+		s.taken(f.ID, false)
+		return nil
+	}
 	return s.Sink.Send(f)
 }
 
-// sentTo is how many frames were sent to controller id.
-func (s *stoppable) sentTo(id string) uint64 {
+// outcome waits until controller id's sender has dealt with every frame
+// handed to it, and reports whether the last one went out whole, and how
+// many went out whole; waited is false when stuck fired first. A frame is
+// dealt with when the sender has taken it (and written it, or failed to)
+// or when a newer one replaced it before it was taken. Woken by each
+// frame taken; a frame replaced is counted when the one that replaced it
+// is taken, so nothing else needs waking for.
+func (s *stoppable) outcome(id string, stuck <-chan time.Time) (ok bool, whole uint64, waited bool) {
+	for {
+		s.mu.Lock()
+		moved := s.moved
+		handed, took, ok, whole := s.handed[id], s.took[id], s.lastOK[id], s.whole[id]
+		s.mu.Unlock()
+		var coalesced uint64
+		for _, st := range s.Sink.Stats() {
+			if st.ID == id {
+				coalesced = st.Coalesced
+			}
+		}
+		if took+coalesced >= handed {
+			return ok, whole, true
+		}
+		select {
+		case <-moved: // the sender has a frame it has not taken: it will take it
+		case <-stuck:
+			return ok, whole, false
+		}
+	}
+}
+
+// resend hands controller id's last frame to its sender again.
+func (s *stoppable) resend(id string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.sent[id]
+	f := s.last[id]
+	s.mu.Unlock()
+	_ = s.Send(f)
 }
 
 func (s *stoppable) Health() map[string]output.ControllerHealth {
@@ -266,8 +334,102 @@ type agreeRig struct {
 	a     *app.App
 	u     *ui
 	fakes map[string]*fakewled.Device
-	sink  *stoppable
-	cmd   int // commands run (raise)
+	// received records every packet each fake's port was sent, from
+	// anyone (account).
+	received map[string]*packets
+	sink     *stoppable
+	cmd      int // commands run (raise)
+}
+
+// patience bounds the rig's waits for one frame: a deadline for a stuck
+// sender or a fake that never shows, at which the test says what each
+// controller was handed and shown (account); never a measure of speed.
+const patience = time.Minute
+
+// packets records every packet one fake's port received, in order.
+type packets struct {
+	mu   sync.Mutex
+	recs []packetRec
+}
+
+// packetRec is one packet received: from where, and its DDP header (bad
+// when it was not DDP).
+type packetRec struct {
+	from string
+	h    ddp.Header
+	bad  bool
+}
+
+// recordingConn is a fake's port that records each packet it reads.
+type recordingConn struct {
+	net.PacketConn
+	p *packets
+}
+
+func (c recordingConn) ReadFrom(b []byte) (int, net.Addr, error) {
+	n, from, err := c.PacketConn.ReadFrom(b)
+	if err == nil {
+		h, _, perr := ddp.Parse(b[:n])
+		c.p.mu.Lock()
+		c.p.recs = append(c.p.recs, packetRec{from: from.String(), h: h, bad: perr != nil})
+		c.p.mu.Unlock()
+	}
+	return n, from, err
+}
+
+// account says, for each controller, what its sender was handed, took,
+// replaced and wrote whole and its errors; what its fake has shown; and
+// every sender that wrote to the fake's port, with its packets and
+// pushes and the last pushes it sent (sequence and offset). A frame read
+// wrong or never shown is told apart by it: a lost write, a packet that
+// never arrived, or a frame from a sender other than the rig's.
+func (r *agreeRig) account() string {
+	var b strings.Builder
+	stats := map[string]ddp.Stats{}
+	for _, st := range r.sink.Sink.Stats() {
+		stats[st.ID] = st
+	}
+	for _, id := range slices.Sorted(maps.Keys(r.fakes)) {
+		r.sink.mu.Lock()
+		fmt.Fprintf(&b, "\n%s: handed %d, taken %d, written whole %d, last written whole %v;", id,
+			r.sink.handed[id], r.sink.took[id], r.sink.whole[id], r.sink.lastOK[id])
+		r.sink.mu.Unlock()
+		st := stats[id]
+		fmt.Fprintf(&b, " sender: frames %d, coalesced %d, errors %d %q;", st.Frames, st.Coalesced, st.Errors, st.LastError)
+		_, fs := r.fakes[id].Frame()
+		fmt.Fprintf(&b, " fake: shown %d (1 the rig's own push), packets %d, rejected %d, last from %s", fs.Frames, fs.Packets, fs.Rejected, fs.Source)
+		p := r.received[id]
+		p.mu.Lock()
+		type from struct {
+			packets, pushes, bad int
+			last                 []string
+		}
+		by := map[string]*from{}
+		for _, rec := range p.recs {
+			f := by[rec.from]
+			if f == nil {
+				f = &from{}
+				by[rec.from] = f
+			}
+			f.packets++
+			switch {
+			case rec.bad:
+				f.bad++
+			case rec.h.Push():
+				f.pushes++
+				f.last = append(f.last, fmt.Sprintf("seq %d at %d", rec.h.Seq, rec.h.Offset))
+				if len(f.last) > 3 {
+					f.last = f.last[1:]
+				}
+			}
+		}
+		p.mu.Unlock()
+		for _, src := range slices.Sorted(maps.Keys(by)) {
+			f := by[src]
+			fmt.Fprintf(&b, "\n  from %s: %d packets, %d pushes, %d not DDP; last pushes %v", src, f.packets, f.pushes, f.bad, f.last)
+		}
+	}
+	return b.String()
 }
 
 // configEdit changes one config file of the copy: every match of re to
@@ -302,10 +464,12 @@ func newAgreeRigWith(t *testing.T, edits ...configEdit) *agreeRig {
 			t.Fatal(err)
 		}
 	}
-	r := &agreeRig{fakes: map[string]*fakewled.Device{}, clock: clock.NewManual(time.Unix(1_790_000_000, 0))}
+	r := &agreeRig{fakes: map[string]*fakewled.Device{}, received: map[string]*packets{}, clock: clock.NewManual(time.Unix(1_790_000_000, 0))}
 	var targets []ddp.Target
 	for _, c := range []fakewled.Config{{Name: "shed", Pixels: 604, Channels: "rgbw"}, {Name: "yard", Pixels: 480, Channels: "rgb"}} {
-		d, addr := serveFake(t, c)
+		p := &packets{}
+		d, addr := serveFakeOn(t, c, func(pc net.PacketConn) net.PacketConn { return recordingConn{pc, p} })
+		r.received[c.Name] = p
 		// A fake shows every packet until it has seen a push; then only on
 		// a push, the frame's last packet. Push one black light first, so
 		// a frame is shown only when all of it has arrived, from the first
@@ -318,7 +482,7 @@ func newAgreeRigWith(t *testing.T, edits ...configEdit) *agreeRig {
 		r.fakes[c.Name] = d
 		targets = append(targets, ddp.Target{ID: c.Name, Addr: addr})
 	}
-	r.sink = &stoppable{Sink: ddp.New(targets, ddp.Options{PacketGap: -1})}
+	r.sink = newStoppable(ddp.New(targets, ddp.Options{PacketGap: -1}))
 	a, err := app.New(app.Options{ConfigDir: cfg, DataDir: t.TempDir(), Log: slog.New(slog.DiscardHandler), Clock: r.clock,
 		NewSink: func(*app.App) (output.Sink, error) { return r.sink, nil }})
 	if err != nil {
@@ -346,11 +510,38 @@ func (r *agreeRig) frame(t *testing.T, seq uint64, at time.Time, sample bool) []
 		t.Fatal(err)
 	}
 	// Wait until each fake has shown this very frame: as many frames as
-	// were sent to it, besides the push it was first given. A fake shows
-	// a frame on its push packet, its last, so a frame shown is whole.
+	// its sender wrote whole, besides the push it was first given. A fake
+	// shows a frame on its push packet, its last, so a frame shown is
+	// whole. A frame the sender could not write (a write past its
+	// deadline on a loaded machine) never reaches the fake, and nothing
+	// sends it again: the sink's contract is the newest frame, not every
+	// one. So it is sent again here, until it goes out (T-hang: waiting
+	// for the fake to show a frame that was lost hung the package).
+	// The waits share one deadline (patience); at it the test says what
+	// each controller was handed and shown.
+	stuck := time.After(patience)
+	fail := func(what string) {
+		t.Helper()
+		t.Fatalf("frame %d: %v on, %s%s", seq, patience, what, r.account())
+	}
 	for id, d := range r.fakes {
-		if id != stopped {
-			r.shown(t, d, 1+r.sink.sentTo(id))
+		if id == stopped {
+			continue
+		}
+		ok, whole, waited := r.sink.outcome(id, stuck)
+		resent := 0
+		for waited && !ok {
+			if resent++; resent == 1 {
+				t.Logf("frame %d was not written whole to %s: sent again", seq, id)
+			}
+			r.sink.resend(id)
+			ok, whole, waited = r.sink.outcome(id, stuck)
+		}
+		if !waited {
+			fail(fmt.Sprintf("%s's sender has not written the frame (sent again %d times)", id, resent))
+		}
+		if !r.shown(d, 1+whole, stuck) {
+			fail(fmt.Sprintf("%s's fake has not shown the frame", id))
 		}
 	}
 	l := r.a.Current().Layout
@@ -370,16 +561,19 @@ func (r *agreeRig) frame(t *testing.T, seq uint64, at time.Time, sample bool) []
 	return out
 }
 
-// shown waits until fake d has shown n frames: woken by each frame it
-// shows, never by the clock. Only a fake that never shows them fails it.
-func (r *agreeRig) shown(t testing.TB, d *fakewled.Device, n uint64) {
-	t.Helper()
+// shown waits until fake d has shown n frames, woken by each frame it
+// shows; false when stuck fires first.
+func (r *agreeRig) shown(d *fakewled.Device, n uint64, stuck <-chan time.Time) bool {
 	for {
 		next := d.Shown()
 		if _, st := d.Frame(); st.Frames >= n {
-			return
+			return true
 		}
-		<-next // the test's own timeout is the only deadline (E-redo review 2, M2b)
+		select {
+		case <-next:
+		case <-stuck:
+			return false
+		}
 	}
 }
 
@@ -1021,4 +1215,30 @@ func showingOf(lights, covered int) string {
 		return "hidden"
 	}
 	return "part"
+}
+
+// A frame the sink takes and cannot write (a write past its deadline, as
+// on a loaded machine) never reaches its fake; the rig sends it again, so
+// a frame is read as shown, and its wait for the fake does not hang on a
+// frame nothing will deliver (T-hang).
+func TestTheRigSendsAgainAFrameTheSinkLost(t *testing.T) {
+	t.Parallel()
+	r := newAgreeRigWith(t, noDitherNoLimit...)
+	r.put(t, "everything", "#ff0000", nil)
+	r.sink.lose.Store(1) // the first frame handed over is lost
+	at := r.clock.Now().Add(500 * time.Millisecond)
+	sent := r.frame(t, 1, at, false)
+	if n := r.sink.lose.Load(); n != 0 {
+		t.Fatalf("%d frames still to lose: none was", n)
+	}
+	// The same frame again, with nothing lost: the fakes show the same.
+	again := r.frame(t, 2, at, false)
+	if !slices.ContainsFunc(sent, lit8) {
+		t.Fatal("nothing lit")
+	}
+	for id := range sent {
+		if !bytes.Equal(sent[id], again[id]) {
+			t.Fatalf("light %d is shown %v after a lost frame, %v after one that was not", id, sent[id], again[id])
+		}
+	}
 }
