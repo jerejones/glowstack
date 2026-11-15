@@ -2132,8 +2132,6 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const light = (await cal()).strips.find((p) => p.run === strip.run).corners.find((c) => c.node === corner.node).light;
       await lightConfirmStop('confirmed again where it was');
       assert.equal((await cal()).strips.find((p) => p.run === strip.run).corners.find((c) => c.node === corner.node).light, light, 'the corner is where it was');
-      const s2 = (await cal()).stopped;
-      assert.deepEqual([s2.saved, s2.made, s2.undone], [1, 1, 0], `kept, made, undone: ${JSON.stringify(s2)}`);
       if (/\/strips/.test(phone.page.url())) await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
       const line = phone.page.locator('[data-idle-line]');
       await within(phone.page, 'the phone\'s start screen says it was kept', line.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
@@ -2144,6 +2142,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await within(desk.page, 'the desk\'s start screen says it was kept', deskLine.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
         assert.ok(!/undone/.test(await deskLine.innerText()), `nothing says undone at the desk: ${await deskLine.innerText()}`);
         assert.deepEqual(desk.errors, []);
+        const s2 = (await cal()).stopped;
+        assert.deepEqual([s2.saved, s2.made, s2.undone], [1, 1, 0], `kept, made, undone: ${JSON.stringify(s2)}`);
       } finally {
         await desk.ctx.close();
       }
