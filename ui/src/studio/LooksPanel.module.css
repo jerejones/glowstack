@@ -59,6 +59,7 @@
 
 .item {
   display: block;
+  container: look-item / inline-size;
 }
 
 /* A look and its manage menu beside it (D3c). */
@@ -144,6 +145,28 @@
 /* A show's button that opens it in the show editor, beside its row's manage menu (WP20). */
 .edit {
   flex: none;
+}
+
+/* A show's row where the Looks panel is narrow (FX2d, FX2c review 2's N1: at 1024 px its name had 16 px and the row was
+   426 px tall): Edit takes a line of its own under the name, at the words' start, and the name keeps the row's width
+   beside the menu. */
+@container look-item (max-width: 22rem) {
+  .itemRow:has(.edit) {
+    flex-wrap: wrap;
+  }
+
+  .edit {
+    order: 3;
+    flex-basis: 100%;
+    padding: 0 0 var(--space-6) calc(var(--space-12) + 64px + var(--space-12));
+  }
+}
+
+/* Narrower still, the row draws its picture above the name: Edit starts where the name does. */
+@container look-item (max-width: 17rem) {
+  .edit {
+    padding-left: var(--space-12);
+  }
 }
 
 .under {
