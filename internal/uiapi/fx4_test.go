@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -134,5 +135,63 @@ func TestUndoingAShowsSaveFromTheStudioLosesNoCue(t *testing.T) {
 	t.Logf("the studio's Undo: %q; the library's copy has %d cues, this session's %d", undone.Text, libCues(), draftCues())
 	if libCues() != -1 || draftCues() != 2 {
 		t.Fatalf("after the studio's Undo of the save: the library's copy %d cues (want it gone), this session's %d (want 2)", libCues(), draftCues())
+	}
+}
+
+// FX4 review 1, N1 (decision 36): one adjustment is one step of the
+// editor's undo. A cue's brightness held down three steps in one group,
+// released, and two more in another: one Undo takes back the second
+// adjustment whole, a second the first; a change with no group is its own
+// step, and a saved step is never joined.
+func TestOneAdjustmentIsOneStepOfTheShowsUndo(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional/data", data)
+	r := newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0)), data: data})
+	sc := r.screen("")
+	sc.newShowCalled("Moth lantern")
+	cue := sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "solid", "place": "porch", "settings": map[string]any{"color": "#3366ff"}})).must(t).Item
+	bri := func() float64 {
+		t.Helper()
+		st := sc.draft(newShow)
+		i := slices.Index(st.cues, cue)
+		if i < 0 {
+			t.Fatal("no cue")
+		}
+		if b := st.spec.Cues[i].Brightness; b != nil {
+			return *b
+		}
+		return 1
+	}
+	step := func(group string, v float64) {
+		t.Helper()
+		req := sc.req("")
+		req.Group = group
+		r.send("show.cue.change", req, sc.of(newShow, map[string]any{"cue": cue, "brightness": v})).must(t)
+	}
+	undo := func() {
+		t.Helper()
+		sc.do("show.undo", "", map[string]any{"within": newShow, "step": sc.offers(newShow).Undo.Step}).must(t)
+	}
+	for _, v := range []float64{0.99, 0.98, 0.97} {
+		step("adj-1", v)
+	}
+	for _, v := range []float64{0.96, 0.95} {
+		step("adj-2", v)
+	}
+	undo()
+	if got := bri(); got != 0.97 {
+		t.Fatalf("one Undo after two held adjustments: %v, want 0.97 (the second adjustment whole)", got)
+	}
+	undo()
+	if got := bri(); got != 1 {
+		t.Fatalf("a second Undo: %v, want 1 (the first adjustment whole)", got)
+	}
+	// With no group, each change is its own step.
+	step("", 0.9)
+	step("", 0.8)
+	undo()
+	if got := bri(); got != 0.9 {
+		t.Fatalf("ungrouped: %v, want 0.9", got)
 	}
 }

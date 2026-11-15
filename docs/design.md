@@ -2455,13 +2455,25 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
   cue to move it; choose it, and drag its ends and its slopes. Drag a
   look from Looks onto a row to add a cue there; or choose a row in Looks
   and press a look to add it at the playhead.
-- **The panel** shows the chosen cue (where, starts at, lasts, fades,
-  see-through in the list's words, its pattern's own settings, its layer;
-  a show inside the show has Open), the chosen act, or the show's own
-  settings and Save, which keeps every changed show inside the one you
-  opened ("Saves Harvest and Ember"). At its foot is the one warm button,
-  "Put the show on the house", which puts on the show you opened as
-  saved, and says which shows to save first.
+- **The panel** shows the chosen cue (where, starts at, lasts, ends at,
+  fades, one See-through, its brightness, its pattern's own settings, its
+  layer; a show inside the show has Open, and says how much of it plays),
+  the chosen act, or the show's own settings. Its foot is fixed, outside
+  what scrolls, under the settings and under Looks alike: Save, which
+  keeps every changed show inside the one you opened ("Save Kite fair and
+  Low tide"; Ctrl S), then the one warm button, "Put the show on the
+  house", which puts on the show you opened as saved and says which shows
+  to save first. While that show is on the house the foot says so, from
+  the house (another screen's Put on included): on which place, whether
+  it is the version saved now or a different saved version (never which
+  is older), and whether the pictures rehearse this screen's changes or
+  the version saved now; "Take it off" takes it off there.
+- **Undo and Redo** in the top bar are the editor's own, for the show you
+  opened and the shows inside it, never another show's and never the
+  house's. A step of a show other than the one in view says which ("In
+  Night market: …"), and once done says so with Open it; Ctrl Z, Ctrl
+  Shift Z and Ctrl Y press the same buttons, and in a text field they are
+  the field's.
 - **A show inside a show** opens by a double-click, Enter, or Open. The
   row "The show around" above the ruler shows where it plays in the show
   around; Back out or Escape goes back. Undo is one list inside and out.

@@ -70,6 +70,9 @@ type editStep struct {
 	made   bool
 	saved  bool
 	op     editOp
+	// group is the command's (CommandRequest.Group): one adjustment's
+	// changes share it, and are one step (decision 36; FX4 review 1, N1).
+	group string
 }
 
 // editOp is what kind of change a step made (one of the w* kinds), the
