@@ -70,6 +70,46 @@ async function zoomToEnd(page, name) {
   assert.fail(`${name}: the timeline's scale still changed after 40 presses`);
 }
 
+/**
+ * barList reads the command bar's list once what it reads has settled (FX2b, review 2, R2-M1): the try-on's state can
+ * arrive after the arrows have chosen a row and resize the reading, the foot and the list, and the list then scrolls
+ * the chosen row back into view. So the read waits, bounded (within), for the chosen row clear of the list's fade with
+ * three rows whole and the list's figures unchanged over two frames, and fails, saying the list, if it never is.
+ */
+async function barSettled(page, at) {
+  await within(page, `the bar's list settled, its chosen row clear of the fade, ${at}`, page.waitForFunction(async () => {
+    const read = () => {
+      const u = document.querySelector('[data-command-panel] [role=listbox]');
+      const hi = u?.querySelector('[aria-selected=true]');
+      if (!u || !hi) return null;
+      const ub = u.getBoundingClientRect();
+      const fade = u.nextElementSibling?.getBoundingClientRect().height ?? 0;
+      const clear = (r) => r.top >= ub.top - 1 && r.bottom <= ub.bottom - fade + 1;
+      const rows = [...u.querySelectorAll('[role=option]')].map((o) => o.getBoundingClientRect());
+      return { ok: clear(hi.getBoundingClientRect()) && rows.filter(clear).length >= 3, key: JSON.stringify([ub.top, ub.bottom, u.scrollTop, hi.getBoundingClientRect().top, fade]) };
+    };
+    const a = read();
+    if (!a?.ok) return false;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const b = read();
+    return !!b?.ok && a.key === b.key;
+  })).catch(() => {}); // a list that never settles is said by the read's own asserts below, with its figures
+}
+
+async function barList(page, at) {
+  await barSettled(page, at); // R2-M1: the read waits for what it reads
+  return page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => {
+    const ul = document.querySelector('[data-command-panel] [role=listbox]').getBoundingClientRect();
+    const fade = document.querySelector('[data-command-panel] [role=listbox] + [aria-hidden]').getBoundingClientRect().height;
+    const clear = (r) => r.top >= ul.top - 1 && r.bottom <= ul.bottom - fade + 1;
+    const rows = [...document.querySelectorAll('[data-command-panel] [role=option]')].map((o) => o.getBoundingClientRect());
+    const p = document.querySelector('[data-command-panel]');
+    const h = (e) => Math.round(e.getBoundingClientRect().height);
+    const hr = document.querySelector('[data-command-panel] [aria-selected=true]').getBoundingClientRect();
+    ok({ whole: rows.filter(clear).length, hi: clear(hr), hiBox: [Math.round(hr.top), Math.round(hr.bottom)], ul: [Math.round(ul.top), Math.round(ul.bottom)], fade, panel: h(p), parts: [...p.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), top: [...p.firstElementChild.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), foot: [...p.lastElementChild.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), upper: h(p.closest('[data-studio] > *')) });
+  })));
+}
+
 describe('the try-on', { concurrency: 16 }, () => {
   const pw = playwright();
   const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -1999,16 +2039,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         }
         for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
         await page.waitForFunction(() => document.querySelectorAll('[data-command-panel] [role=option]')[3]?.getAttribute('aria-selected') === 'true');
-        const list = await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => {
-          const ul = document.querySelector('[data-command-panel] [role=listbox]').getBoundingClientRect();
-          const fade = document.querySelector('[data-command-panel] [role=listbox] + [aria-hidden]').getBoundingClientRect().height;
-          const clear = (r) => r.top >= ul.top - 1 && r.bottom <= ul.bottom - fade + 1;
-          const rows = [...document.querySelectorAll('[data-command-panel] [role=option]')].map((o) => o.getBoundingClientRect());
-          const p = document.querySelector('[data-command-panel]');
-          const h = (e) => Math.round(e.getBoundingClientRect().height);
-          const hr = document.querySelector('[data-command-panel] [aria-selected=true]').getBoundingClientRect();
-          ok({ whole: rows.filter(clear).length, hi: clear(hr), hiBox: [Math.round(hr.top), Math.round(hr.bottom)], ul: [Math.round(ul.top), Math.round(ul.bottom)], fade, panel: h(p), parts: [...p.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), top: [...p.firstElementChild.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), foot: [...p.lastElementChild.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), upper: h(p.closest('[data-studio] > *')) });
-        })));
+        const list = await barList(page, `${w}×${h}`);
         assert.ok(list.whole >= 3, `${w}×${h}: ${list.whole} whole rows in the bar's list: ${JSON.stringify(list)}`);
         assert.equal(list.hi, true, `${w}×${h}: the highlighted row is in view, clear of the fade: ${JSON.stringify(list)}`);
         await page.keyboard.press('Escape');
@@ -5325,6 +5356,38 @@ describe('the try-on', { concurrency: 16 }, () => {
       } finally {
         await ctx.close();
       }
+    }
+  });
+
+  // FX2b, review 2, R2-M1: the bar's list read under the reviewer's schedule. A row chosen at 1024x768, the socket's
+  // state held while its pongs keep the link live; the bar opened, "hearth on e" typed, the arrows on the fourth row;
+  // then the state let go, which resizes the reading, the foot and the list after the row is chosen. The read (barList)
+  // waits for what it reads, and finds three rows whole and the chosen one clear of the fade. Holds: the state arriving
+  // after the arrows. Not: the state arriving between two arrows (each press is read only at the end).
+  d1.test('FX2b review 2, R2-M1: the bar\'s list read once the state that resizes it has come', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+    const link = await socketSwitch(ctx);
+    try {
+      const page = await ctx.newPage();
+      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await live(page);
+      await within(page, 'the house drawn', page.locator('section[data-house="drawn"]').waitFor());
+      await page.locator('[data-stack] [data-row="busy-01"]').click();
+      await within(page, "busy-01's panel", page.locator('[data-panel="settings"] [data-panel-scroll]').waitFor());
+      link.holdState();
+      await page.keyboard.press('Control+k');
+      await within(page, 'the bar open', page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null));
+      await page.keyboard.type('hearth on e');
+      await within(page, 'four rows in its list', page.locator('[data-command-panel] [role=option]').nth(3).waitFor());
+      for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+      await within(page, 'the fourth row chosen', page.waitForFunction(() => document.querySelectorAll('[data-command-panel] [role=option]')[3]?.getAttribute('aria-selected') === 'true'));
+      assert.ok(link.heldStates() > 0, 'the state held while the row was chosen');
+      link.releaseState();
+      const list = await barList(page, '1024×768, the state let go');
+      assert.ok(list.whole >= 3, `${list.whole} whole rows in the bar's list: ${JSON.stringify(list)}`);
+      assert.equal(list.hi, true, `the highlighted row is in view, clear of the fade: ${JSON.stringify(list)}`);
+    } finally {
+      await ctx.close();
     }
   });
 
