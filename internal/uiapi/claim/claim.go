@@ -306,7 +306,7 @@ func House(l Lights, strips, dark int, why Reason) string {
 	}
 	var parts []string
 	if n := l.Dark(); n > 0 {
-		d := fmt.Sprintf("%s of %s lights are dark", Count(n), Count(l.n))
+		d := fmt.Sprintf("%s of %s lights %s dark", Count(n), Count(l.n), map[bool]string{true: "is", false: "are"}[n == 1])
 		if dark > 0 {
 			// The strips outlined are the dark lights' (FX2b, SB17): said with them, so the count is never read as the
 			// strips step's count of strips not wired or not answering.
@@ -321,7 +321,7 @@ func House(l Lights, strips, dark int, why Reason) string {
 		parts = append(parts, unconnected(unwired, l.n))
 	}
 	if unmeasured > 0 {
-		parts = append(parts, fmt.Sprintf("%s of %s are not known", Count(unmeasured), Count(l.n)))
+		parts = append(parts, fmt.Sprintf("%s of %s %s not known", Count(unmeasured), Count(l.n), map[bool]string{true: "is", false: "are"}[unmeasured == 1]))
 	}
 	return capFirst(strings.Join(parts, "; ")) + "."
 }
@@ -607,7 +607,7 @@ func Summary(l Lights, blocking int, first string, look, confirmed bool) string 
 	case "part":
 		// Each group of lights once, with its count and its reason; a group of none is not said, and one cause is never
 		// given twice (FX1c, PT6: "the rest are dark because ..." was said of a rest that was nothing).
-		s := fmt.Sprintf("%s of its %s lights are lit", Count(lit), Count(l.n))
+		s := fmt.Sprintf("%s of its %s lights %s lit", Count(lit), Count(l.n), map[bool]string{true: "is", false: "are"}[lit == 1]) // each counted clause agrees with its count (review 1, S1)
 		// Each group once with its own reason (FX2b, review 1, M6; FX1c, PT5's phrase): never the reason of the light that
 		// comes earliest, said for them all.
 		unwired := l.Unwired()
@@ -615,7 +615,7 @@ func Summary(l Lights, blocking int, first string, look, confirmed bool) string 
 			s += "; " + unconnected(unwired, 0)
 		}
 		if n := l.Unmeasured(); n > 0 {
-			s += fmt.Sprintf("; what %s show is not known", Count(n))
+			s += fmt.Sprintf("; what %s %s is not known", Count(n), map[bool]string{true: "shows", false: "show"}[n == 1])
 		}
 		// The rest are dark only where some are (FX2b, review 2, R2-S1), with their own cause, unless it is the strips
 		// that cannot light, already said of the group above (FX1c, PT6).
