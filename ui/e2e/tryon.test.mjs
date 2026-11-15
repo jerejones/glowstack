@@ -5226,6 +5226,49 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.deepEqual(names(from).filter((n) => n !== 'rehearse'), ['show.cue.change', 'show.cue.change', 'show.save'], 'Save after both');
         assert.deepEqual((await view('night-market-act-1')).cues.find((c) => c.key === key).settings[k], second, 'the second value is kept');
       }
+      // FX4, review 2, R2-M4 (decision 36): a held key on a cue's pattern setting is one step. The lanterns cue's first
+      // slider held three steps, the keyboard away and back, held two more: each change carries its adjustment's group
+      // (one per hold, never interleaved), and one Ctrl Z takes back the second hold whole.
+      {
+        const lanterns = page.locator('[data-show-part=cue][aria-label^="lanterns, on "]');
+        const key = await lanterns.getAttribute('data-cue');
+        if (!(await page.locator(`[data-show-part=cue][data-cue="${key}"][aria-pressed=true]`).count())) await lanterns.click();
+        const slider = page.locator('[data-cue-settings] input[type=range]').first();
+        await within(page, "the lanterns cue's first slider", slider.waitFor({ timeout: 0 }));
+        from = sent.length;
+        const value = () => slider.inputValue();
+        let afterFirst = '';
+        await paused(page, async () => {
+          await slider.focus();
+          for (let i = 0; i < 3; i++) await page.keyboard.down('ArrowRight');
+          await page.keyboard.up('ArrowRight');
+          await until(async () => names(from).filter((n) => n === 'show.cue.change').length >= 1, 'the first hold sent');
+          // The draft holding the first hold's last value sent: the slider's value then is the first hold's end.
+          await until(async () => {
+            const last = sent.filter((c) => c.name === 'show.cue.change').at(-1).body.settings;
+            const [k, v] = Object.entries(last)[0];
+            return JSON.stringify((await view('night-market-act-1')).cues.find((c) => c.key === key).settings[k]) === JSON.stringify(v);
+          }, 'the first hold in the draft');
+          afterFirst = await value();
+          await lanterns.focus();
+          await slider.focus();
+          for (let i = 0; i < 2; i++) await page.keyboard.down('ArrowRight');
+          await page.keyboard.up('ArrowRight');
+        }, { live: true });
+        await until(async () => {
+          const changes = sent.slice(from).filter((c) => c.name === 'show.cue.change');
+          if (changes.length < 2) return false;
+          const [k, v] = Object.entries(changes.at(-1).body.settings)[0];
+          return JSON.stringify((await view('night-market-act-1')).cues.find((c) => c.key === key).settings[k]) === JSON.stringify(v);
+        }, 'the second hold in the draft');
+        const groups = sent.slice(from).filter((c) => c.name === 'show.cue.change').map((c) => c.body.group ?? null);
+        const runs = groups.filter((g, i) => i === 0 || g !== groups[i - 1]);
+        assert.ok(groups.length >= 2 && groups.every(Boolean) && runs.length === 2 && runs[0] !== runs[1], `two adjustments of a pattern setting, each its own group: ${JSON.stringify(groups)}`);
+        const v0 = await versions();
+        await page.keyboard.press('Control+z');
+        await within(page, 'one undo', changedFrom(v0));
+        await until(async () => (await value()) === afterFirst, `one Undo takes back the second hold whole, to ${afterFirst}`);
+      }
 
       // Review 2, S4: a show opened inside one that is not there is its own state: what is gone is said once, in the
       // foot, and Put on and Save as wait; nothing is put on or saved for the show in view in its place.

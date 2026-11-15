@@ -33,6 +33,7 @@ import { joinNames, type PutOnGate, type PutOnWhy } from './closure.ts';
 import { footWords, ON_HOUSE_WORDS } from './onhouse.ts';
 import { useTopic } from '../api/useTopic.ts';
 import type { Outcome } from '../api/commands.ts';
+import type { SendMeta } from '../kit/setting.ts';
 import { clockText, parseClock } from './timeline.ts';
 import { leave, type Leave } from './typed.ts';
 import { useCommitted } from '../kit/committed.ts';
@@ -243,9 +244,10 @@ function CueSettings({ draft, cue, site, pattern, reason }: { draft: ShowView; c
   const perMeter = perMeterOf(site, cue.place);
   const values = cue.settings ?? {};
   // A step is drawn by the control and not sent; the end is one change; an abandonment retires what waits.
-  const set = (v: Record<string, unknown>, phase: Phase) => {
+  // A stepped value's adjustment (the column hands it on, decision 36) goes with its command as the group (R2-M4).
+  const set = (v: Record<string, unknown>, phase: Phase, meta?: SendMeta) => {
     if (phase === false) return;
-    s.set(v, phase);
+    s.set(v, phase, meta);
   };
   const reading = (prefix: string): Reading => ({ leavesGaps: prefix === '' ? cueGaps(pattern, values) : null, replaceBelowFull: 'over' });
   const row = open ? rows.find((r) => r.key === open.key) : undefined;
