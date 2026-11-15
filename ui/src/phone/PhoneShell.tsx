@@ -31,7 +31,7 @@ import { WORDS } from '../words.ts';
 import styles from './PhoneShell.module.css';
 import text from '../styles/type.module.css';
 import { TabBar } from './TabBar.tsx';
-import { FailDock } from '../app/Failed.tsx';
+import { FailSurface } from '../app/Failed.tsx';
 import { Tonight } from './Tonight.tsx';
 import { TryOnBar } from './TryOnBar.tsx';
 import { PracticeBar } from '../app/PracticeBar.tsx';
@@ -435,14 +435,16 @@ export function PhoneShell({ loc }: { loc: Location }) {
     <div className={styles.column} data-column data-tabs={tabs || undefined}>
       <ConnectionBar shell="phone" />
       <PracticeBar />
-      <GateRegion>
-        <main id="main" className={styles.main}>
-          {screen}
-        </main>
-      </GateRegion>
-      {tabs && <TryOnBar />}
-      {/* A change that did not take, in view whatever the screen shows (FX1c, PT20): above the tab bar. */}
-      <FailDock />
+      {/* The screen is a surface of its own: a change that did not take here is said in its dock, in view above the
+          tab bar (FX1c, PT20); a sheet over it has its own (ClearRows; review 1, M3). */}
+      <FailSurface>
+        <GateRegion>
+          <main id="main" className={styles.main}>
+            {screen}
+          </main>
+        </GateRegion>
+        {tabs && <TryOnBar />}
+      </FailSurface>
       {tabs && <TabBar current={tab} />}
       {sheet}
     </div>

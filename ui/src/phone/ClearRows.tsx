@@ -8,6 +8,7 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { sheetEdge } from '../app/sheetEdge.ts';
+import { FailSurface } from '../app/Failed.tsx';
 import { vars } from '../styles/vars.ts';
 import styles from './ClearRows.module.css';
 
@@ -49,7 +50,8 @@ export function ClearRows({ children }: { children: ReactNode }) {
   const held = edge && 'shrink' in edge ? Math.max(0, edge.content - edge.shrink) : null;
   return (
     <div ref={ref} data-clear-rows className={held !== null ? styles.held : styles.clear} style={vars({ '--grow': `${grow}px`, '--held': held !== null ? `${held}px` : 'none' })}>
-      {children}
+      {/* A sheet is its own surface for what did not take: said in its own dock, inside the sheet (FX1c, review 1, M3). */}
+      <FailSurface sheet>{children}</FailSurface>
     </div>
   );
 }

@@ -624,6 +624,74 @@ test("a card's menu names the look it acts on, with that look's own dots, as its
   }
 });
 
+// FX1c, review 1, M3: a failure is said once, in the surface the person is using. On the phone at 390 px, Tonight with
+// Undo and Redo both showing behind it, the Dimmers sheet open: a change on its lowest zone refused (commandAnswer,
+// refuse). Read: the refusal's words are in an alert inside the open sheet, and hit-testing that alert's middle finds
+// the alert itself (on top, not a row of the sheet nor anything under it). At a desk at 1440 px, the same refusal in
+// the Dimmers popover: an alert holds the words, and it is what is on top at its middle. Holds: Dimmers at both.
+// Does not hold: the other sheets (Stays on, the try-on's time sheet: the same surface, ClearRows), the screen's own
+// dock (PT20's read, below).
+test('a failure is said in the surface in use: the sheet over the screen, an alert at a desk (FX1c, review 1, M3)', { skip, timeout: 2 * 60_000 }, async () => {
+  const refusal = { refuse: { code: 'conflict', text: 'Refused for this read.', fix: 'Try again.' } };
+  const onTop = () => ([selector, w]) => {
+    const alerts = [...document.querySelectorAll(selector)].filter((e) => e.textContent.includes(w));
+    const a = alerts[0];
+    if (!a) return null;
+    const r = a.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { alerts: alerts.length, inSheet: !!a.closest('dialog[open]'), top: !!hit && (hit === a || a.contains(hit)), box: [Math.round(r.top), Math.round(r.bottom)], inner: innerHeight };
+  };
+  // The phone.
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+    await within(page, 'Tonight at rest', page.waitForFunction(() => window.glowstack?.ready() && window.glowstack.looksOn().length > 1, null, { timeout: 0 }));
+    const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
+    const id = await page.locator('ol li[data-look]').first().getAttribute('data-look');
+    for (const b of [0.42, 0.71]) assert.equal((await send('look.change', { look: id, settings: { brightness: b } })).kind, 'done');
+    assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done');
+    await within(page, 'Undo and Redo both showing', Promise.all([page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }), page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 })]));
+    await page.getByRole('button', { name: /^Dimmers/ }).first().click();
+    const last = page.locator('dialog[open] li[data-zone]').last();
+    await within(page, 'the Dimmers sheet', last.waitFor());
+    const refused = await commandAnswer(page, 'dimmer.set', refusal);
+    try {
+      const slider = last.locator('input[type=range]');
+      await slider.scrollIntoViewIfNeeded();
+      await slider.focus();
+      await page.keyboard.press('ArrowLeft');
+      const said = await within(page, 'the refusal said in the sheet', page.waitForFunction(onTop(), ['[role="alert"]', 'Refused for this read.'], { timeout: 0 }).then((h) => h.jsonValue()));
+      console.error(`M3, the phone's Dimmers sheet: ${JSON.stringify(said)}`);
+      assert.ok(said && said.inSheet && said.top && said.box[0] >= 0 && said.box[1] <= said.inner, `the refusal is said inside the sheet, on top and in view: ${JSON.stringify(said)}`);
+    } finally {
+      await refused.stop();
+    }
+  } finally {
+    await ctx.close();
+  }
+  // A desk.
+  const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await desk.newPage();
+    await goto(page, gs.url + '/v2/dimmers', { waitUntil: 'load' });
+    const row = page.locator('li[data-zone]').first();
+    await within(page, "the desk's Dimmers", row.waitFor());
+    const refused = await commandAnswer(page, 'dimmer.set', refusal);
+    try {
+      await row.locator('input[type=range]').focus();
+      await page.keyboard.press('ArrowLeft');
+      const said = await within(page, 'the refusal announced at the desk', page.waitForFunction(onTop(), ['[role="alert"]', 'Refused for this read.'], { timeout: 0 }).then((h) => h.jsonValue()));
+      console.error(`M3, the desk's Dimmers: ${JSON.stringify(said)}`);
+      assert.ok(said && said.top, `an alert holds the refusal at the desk, on top: ${JSON.stringify(said)}`);
+    } finally {
+      await refused.stop();
+    }
+  } finally {
+    await desk.close();
+  }
+});
+
 // FX1c, PT20: a change that did not take is seen at that moment. Tonight at 390 px with Undo and Redo both showing (two
 // changes and an undo made through the server first); the next brightness change's answer lost through the harness
 // (commandAnswer, lost: the server does it, the page is never told); the newest card's brightness moved by a key. Read:

@@ -2,32 +2,29 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// A change that was not confirmed is seen at that moment (FX1c, PT20): a control says it on its own line, where it may
-// be below the fold under the Undo and Redo rows, and also publishes it here; the phone's shell draws the newest one
-// docked in view (FailDock.tsx), announced. Each line is published while it shows and withdrawn as it goes.
+// A change that was not confirmed is seen at that moment (FX1c, PT20; review 1, M3): a control says it on its own
+// line, where it may be below the fold, and publishes it to the surface it is drawn in (the phone's screen, or the
+// sheet open over it); that surface's dock (Failed.tsx) shows the newest of its own in view and announces it. Each
+// line is published while it shows and withdrawn as it goes. Pure, so node --test runs it.
 
-const shown = new Map<symbol, string>();
+const shown = new Map<string, Map<symbol, string>>();
 const listeners = new Set<() => void>();
-let newest: string | null = null;
 
-function notify() {
-  const all = [...shown.values()];
-  newest = all.length ? (all[all.length - 1] ?? null) : null;
+/** publish says that the line id, in the surface named, now shows text (null: it shows nothing). */
+export function publish(surface: string, id: symbol, text: string | null): void {
+  let lines = shown.get(surface);
+  if (text) {
+    if (!lines) shown.set(surface, (lines = new Map()));
+    lines.delete(id); // the newest is last
+    lines.set(id, text);
+  } else if (!lines?.delete(id)) return;
   for (const fn of listeners) fn();
 }
 
-/** publish says that the line id now shows text (null: it shows nothing). The newest published shows in the dock. */
-export function publish(id: symbol, text: string | null): void {
-  if (text) {
-    shown.delete(id); // the newest is last
-    shown.set(id, text);
-  } else if (!shown.delete(id)) return;
-  notify();
-}
-
-/** newestFailed is the dock's words now, or null. */
-export function newestFailed(): string | null {
-  return newest;
+/** newestFailed is a surface's dock's words now: the newest line published in it, or null. */
+export function newestFailed(surface: string): string | null {
+  const all = [...(shown.get(surface)?.values() ?? [])];
+  return all.length ? (all[all.length - 1] ?? null) : null;
 }
 
 export function subscribeFailed(fn: () => void): () => void {
