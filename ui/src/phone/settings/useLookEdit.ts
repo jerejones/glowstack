@@ -19,7 +19,7 @@
 import { useLayoutEffect, useState } from 'react';
 import type { Outcome } from '../../api/commands.ts';
 import type { Phase } from '../../kit/setting.ts';
-import { visitGroup } from './visit.ts';
+import { changedIn, visitGroup } from './visit.ts';
 import { press } from '../../api/client.ts';
 import type { HouseLook } from '../../api/types.gen.ts';
 import { useTopic } from '../../api/useTopic.ts';
@@ -64,6 +64,8 @@ export function useLookEdit(): LookEdit {
   useLayoutEffect(() => () => sender.leave(), [sender]);
 
   const done = (key: string, out: Outcome) => {
+    // A change made in the visit: Adjust offers its Undo from now on (FX1c, PT18).
+    if (out.kind === 'done') changedIn(id);
     setErrors((e) => {
       const { [key]: _, ...rest } = e;
       if (out.kind === 'refused') return { ...rest, [key]: out.fix ? `${out.text} ${out.fix}` : out.text };

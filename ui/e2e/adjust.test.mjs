@@ -506,6 +506,52 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
     }
   });
 
+  // FX1c, PT18 and PT37: a change made from Adjust is said, and can be taken back, on Adjust. One look on; at 390 px:
+  // Adjust before any change shows no Undo; a key on its brightness, and the Undo row is directly under its top row,
+  // saying what it will undo. Then (a page of its own, a new visit) the look's list of places: a tap on another place
+  // moves the look and lands on Adjust, with the Undo row and the new place. Holds: a change on Adjust, a move from the
+  // list. Does not hold: a setting's own screen (the same mark, settings/useLookEdit.ts), Stays on.
+  test("a change on Adjust or from its list of places is undone on Adjust (FX1c, PT18, PT37), at 390 px", { skip }, async () => {
+    const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
+    const site = await get('/api/ui/v1/site');
+    const [first, second] = site.places.filter((p) => !p.everything && p.lights > 0 && p.zone);
+    const made = await within(null, 'a look on', fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: first.id, params: { color: '#f0a040' } }) }).then((r) => r.json()));
+    const { name: _phone, ...phone } = VIEWPORTS.find((v) => v.name === 'phone');
+    const undoRow = (page) => page.evaluate(() => {
+      const row = document.querySelector('[data-undo]');
+      const b = row?.querySelector('button');
+      const prev = row?.previousElementSibling;
+      return b ? { words: b.textContent.trim(), underTop: !!prev && !!prev.querySelector('h1, h2, [data-heading]') && !!prev.querySelector('button[aria-label="Close"], a[aria-label="Close"]') } : null;
+    });
+    let ctx = await browser.newContext(phone);
+    try {
+      let page = await ctx.newPage();
+      await goto(page, `${gs.url}/v2/look/${made.id}`);
+      const slider = page.getByRole('slider').first();
+      await within(page, 'Adjust', slider.waitFor());
+      assert.equal(await undoRow(page), null, 'before a change, Adjust offers no Undo');
+      await slider.focus();
+      await page.keyboard.press('ArrowDown');
+      await within(page, 'the Undo row on Adjust', page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }));
+      const changed = await undoRow(page);
+      assert.ok(changed?.underTop && /^Undo: /.test(changed.words), `after a change on Adjust, the Undo row, directly under its top row: ${JSON.stringify(changed)}`);
+      await ctx.close();
+      ctx = await browser.newContext(phone);
+      page = await ctx.newPage();
+      await goto(page, `${gs.url}/v2/look/${made.id}/place`);
+      const row = page.locator('[data-row-line] button', { hasText: second.name }).first();
+      await within(page, 'the list of places', row.waitFor());
+      await row.click();
+      await within(page, 'landed on Adjust, its Undo row there', page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }));
+      const moved = await undoRow(page);
+      assert.ok(moved?.underTop, `after a move from the list, Adjust's Undo row is under its top row: ${JSON.stringify(moved)}`);
+      await within(page, "Adjust names the new place", page.getByRole('button', { name: new RegExp(second.name) }).first().waitFor({ timeout: 0 }));
+    } finally {
+      await ctx.close();
+      await fetch(gs.url + `/api/v1/layers/${made.id}`, { method: 'DELETE' });
+    }
+  });
+
   // FX1c, section 2 (job E9): asking why a place none of whose strips can light is dark. A look on the whole house; at
   // 390 px the light path of such a zone's place: its heading never says "not known", its opening sentence names the
   // strips that cannot light as the reason, and its stopping step is reached by the sentence's one tap ("See where it
