@@ -98,6 +98,7 @@
   margin: var(--space-4) 0 0;
   color: var(--t2);
   overflow-wrap: anywhere;
+  white-space: pre-line; /* a step's lines (the dimmer step's one a zone: FX2b, SB21) */
 }
 
 .fix {
@@ -129,4 +130,19 @@
   flex: none;
   color: var(--t1);
   font-weight: var(--weight-semibold);
+}
+
+/* A fine step's words at a desk (FX2b, review 1, S2): shown under its line while it has the keyboard's focus. */
+.tipText {
+  display: none;
+}
+
+.step:focus-visible .tipText,
+.step:focus .tipText {
+  display: block;
+}
+
+.step:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
 }

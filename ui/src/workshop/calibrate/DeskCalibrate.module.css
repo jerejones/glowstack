@@ -88,6 +88,9 @@
   top: var(--space-16);
   display: flex;
   flex-direction: column;
+  /* Never taller than the room its page's scroller shows (usePanelRoom): its body scrolls inside it, and its foot,
+     with Stop calibrating, stays in view while the house is lit (FX5b review 1, S4). */
+  max-height: calc(var(--panel-room, 100dvh) - var(--space-16));
   border: 1px solid var(--line);
   border-radius: var(--radius-20);
   background: var(--s1);
@@ -99,9 +102,13 @@
   flex-direction: column;
   gap: var(--space-12);
   padding: var(--space-20);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .foot {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-8);

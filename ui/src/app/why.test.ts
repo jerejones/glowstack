@@ -81,6 +81,9 @@ test('the heading says dark for a look or a place none of whose strips is wired 
     assert.equal(whyHeading(name, at('unknown', 0, 4, path('repair'))), `Why is ${name} dark?`, `${name}: strips recorded as needing repair`);
     assert.equal(whyHeading(name, at('unknown', 0, 4, path(''))), `What ${name} shows is not known`, `${name}: a strips step with no cause named (FX1b's table)`);
     assert.equal(whyHeading(name, at('part', 2, 4, path('not_wired'))), `Why is part of ${name} dark?`, `${name}: some lit`);
+    // A mixture, the strips step given first (as a largest cause may be): the controller's lights could light and are
+    // not measured, so the heading stays not known (FX2b, review 1, M6).
+    assert.equal(whyHeading(name, at('unknown', 0, 4, path('not_wired', 'blocking'))), `What ${name} shows is not known`, `${name}: strips first, a controller not answering too`);
   }
 });
 

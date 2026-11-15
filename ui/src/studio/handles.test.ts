@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addStrip, ARC_POINTS, aroundArc, arrowAt, pathShown, SWITCH_STEPS, switchAt, dropLast, ends, FRONTS, modelOf, nudge, pieceArrow, pinTo, stepNode, routeLabels, routeLine, stripEnds, travelOf, turnBy, turnTo, UPRIGHT_OUT, waveFronts,
+  addStrip, ARC_POINTS, aroundArc, arrowAt, pathShown, SWITCH_STEPS, switchAt, dropLast, ends, FRONTS, modelOf, nudge, pieceArrow, pinTo, stepNode, routeLabels, routeLine, stripEnds, travelOf, turnAcross, turnBy, turnTo, ACROSS_AT, UPRIGHT_MIN, UPRIGHT_OUT, waveFronts,
   type Def, type Lens, type Lights, type Model, type NodeAt, type Vec,
 } from './handles.ts';
 
@@ -278,4 +278,26 @@ test('review 4, S2: a path is drawn only for the definition shown, in the genera
   assert.equal(pathShown(got, '{"origin":"a"}', 3), null, 'answered after a reload the screen has not read');
   assert.equal(pathShown(got, '{"origin":"b"}', 4), null, 'another definition');
   assert.equal(pathShown(null, '{"origin":"a"}', 4), null);
+});
+
+test('FX2b, SB3: in the studio an upright sweep is drawn on the lights its look covers, and one drag of its grip lays it across the ground', () => {
+  const m = arrow(modelOf({ kind: 'axis', direction: [0, 0, -1] }, NODES, LIGHTS));
+  // The look covers strip 3 only (lights 7 to 9, upright at x 6, y 0, from 0 to 3 m): the arrow runs down through them.
+  const a = arrowAt(m, lens(), LIGHTS, [[7, 9]]);
+  near(a.tail, [6, 0, 3], 'from the top of its lights');
+  near(a.head, [6, 0, 0], 'to their foot, pointing down');
+  // A look on one level strip (lights 0 to 2, at 3 m): at least UPRIGHT_MIN long, about its height.
+  const flat = arrowAt(m, lens(), LIGHTS, [[0, 2]]);
+  near(flat.tail, [2, 0, 3 + UPRIGHT_MIN / 2], 'a level look: from half the least length above');
+  near(flat.head, [2, 0, 3 - UPRIGHT_MIN / 2], 'to half below');
+  // Without the lights it covers (the Workshop's views), the rule at the top of handles.ts as before.
+  assert.ok(Math.abs(arrowAt(m, lens(), LIGHTS).head[0] - 6) > 0.5, 'beside the house, as W5a and W6b draw it');
+  // A drag of the grip: near its foot it stays upright; ACROSS_AT or more across the ground, it points that way.
+  const L = lens();
+  const foot = L.project([6, 0, 0]);
+  assert.equal(turnAcross(m, { x: foot.x + 10 * (ACROSS_AT / 2), y: foot.y }, L, LIGHTS, [[7, 9]]), null, 'a little way out: still upright');
+  assert.deepEqual(turnAcross(m, { x: foot.x, y: foot.y - 10 * 2 }, L, LIGHTS, [[7, 9]]), { kind: 'axis', angle: '90 deg' }, 'out along +y: across the ground, at 90°');
+  // Across already, it turns as turnTo does.
+  const g = arrow(modelOf({ kind: 'axis', angle: '0 deg' }, NODES, LIGHTS));
+  assert.deepEqual(turnAcross(g, { x: 230, y: 100 }, L, LIGHTS, null), turnTo(g, { x: 230, y: 100 }, L, LIGHTS));
 });

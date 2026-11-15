@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { travelSays, type TravelWords } from './travelSays.ts';
+import { motionLine, travelSays, type TravelWords } from './travelSays.ts';
 import { motionOf } from '../kit/travels.ts';
 
 const W: TravelWords = { movedByHand: 'Moved by hand', movedScreenOnly: 'This screen only', movedOnHouse: 'On the house now', placeOwn: "The place's own", gone: (id) => `${id}, deleted` };
@@ -43,4 +43,11 @@ test('each travel says how it moves (S25)', () => {
   ];
   const name = (id: string) => id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' ');
   for (const [kind, def, want] of rows) assert.equal(motionOf(kind, def, name), want, kind);
+});
+
+test('FX2b, SB19: beside the token, how the travel moves; moved by hand, what was moved first', () => {
+  assert.equal(motionLine('radial', 'Spreads out in rings from a point', false), 'Spreads out in rings from a point');
+  assert.equal(motionLine('radial', 'Spreads out in rings from a point', true), 'Where it spreads from moved by hand. Spreads out in rings from a point');
+  assert.equal(motionLine('axis', 'Sweeps across the property in one direction', true), 'Its direction moved by hand. Sweeps across the property in one direction');
+  assert.equal(motionLine('local', 'Each strip by itself, from its own start', true), 'Each strip by itself, from its own start', 'a kind no hand moves says only how it moves');
 });

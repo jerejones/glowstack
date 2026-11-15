@@ -174,6 +174,8 @@ test('lint: every Tab stop shows the warm ring: base.css draws it, and only an e
     'src/app/Screens.module.css .heading:focus': 'a screen\'s heading takes focus when the screen changes; it is not a control',
     'src/studio/WhyPanel.module.css .title:focus': 'the light path panel\'s title takes focus as it opens; it is not a control',
     'src/studio/LightCard.module.css .title:focus': 'one light\'s card\'s title takes focus as it opens; it is not a control',
+    'src/studio/StackMenu.module.css .popover:focus, .popover:focus-visible': 'the stack\'s row menu\'s box: its focused item draws the ring (FX2b, SB43)',
+    'src/studio/StackMenu.module.css .dialog': 'the row menu\'s dialog is the container; its items take focus and draw the ring',
     'src/studio/DesktopShell.module.css .main:focus': 'the skip link\'s fallback target; the heading inside shows focus',
   };
   const none: string[] = [];

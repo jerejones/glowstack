@@ -483,6 +483,8 @@ export const LAYOUT_READS: Record<string, string> = {
   'src/phone/EyesUp.tsx': "a drag reads the surface's size at the pointerdown it handles, for that gesture's whole width and height",
   'src/workshop/PlaceTree.tsx': "a row's grip reads its list's rows at the pointer event it handles, to find where the row would land",
   'src/workshop/DeskPlaces.tsx': "a name on the house reads its own width and its picture's at each placement, which every camera move and resize draws again",
+  'src/studio/Studio.tsx': "the house area reads its canvas's place at the hover the picture reports, to say over the strip under the pointer what a click there chooses (FX2b, SB30): read at each hover, so it follows the size",
+  'src/studio/WhyPanel.tsx': "the light path's window reads where the step that stops the light is once, as each answer it shows arrives, to bring that step into view (FX2b, SB9); a later change of size moves nothing a person chose",
 };
 const LAYOUT_READ = /\.(?:getBoundingClientRect|getClientRects)\(|\.(?:client|offset|scroll)(?:Width|Height)\b|\bfontSize\b/;
 

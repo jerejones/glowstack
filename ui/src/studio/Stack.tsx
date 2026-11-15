@@ -45,16 +45,15 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import type { Values } from '../api/sender.ts';
 import { tagText } from '../app/others.ts';
 import { useMark } from '../app/useOthers.ts';
-import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
-import { Guarded, Reasoned, useGated } from '../kit/control.tsx';
+import { Guarded, useGated } from '../kit/control.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
-import { AnchoredMenu } from '../kit/Overlays.tsx';
-import { SettingValue, useSetting, type Phase } from '../kit/useSetting.ts';
+import { StackMenu } from './StackMenu.tsx';
+import { useSetting, type Phase } from '../kit/useSetting.ts';
 import { useEditSender, useTryEdit } from './useTryEdit.ts';
 import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
-import { abandonEverywhere } from '../kit/press.ts';
+import { abandonEverywhere, pressesWithin } from '../kit/press.ts';
 import { useKeepFocus, useListThings, useValueThings, useWholeList } from '../kit/members.ts';
 import { endAdapter, type EndView } from './barEnd.ts';
 import { type Lookup, type PlaceSet } from './placeSet.ts';
@@ -65,12 +64,14 @@ import { percent } from '../app/tonight.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Ribbon } from '../kit/Ribbon.tsx';
-import { StackRow } from '../kit/StackRow.tsx';
+import { LookRow } from './LookRow.tsx';
+import { createPortal } from 'react-dom';
+import { rowWords } from './rowWords.ts';
 import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
-import { onScreen, parseLed, usesWhite } from '../kit/ledColor.ts';
-import { cutName, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
+import { parseLed, usesWhite } from '../kit/ledColor.ts';
+import { cellForm, colorsOfOwn, cutName, mostOf, SHY, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
 import { navigate } from '../app/router.ts';
@@ -84,6 +85,25 @@ import { cx } from '../styles/cx.ts';
 export const COL = 60;
 const GAP = 3;
 const ZONE_GAP = 7;
+/** The end handle's note (SB39): the room it needs under the handle, and half its widest (Stack.module.css .endNote). */
+const NOTE_ROOM = 48;
+const NOTE_HALF = 210;
+/** pressedIn: a live press claimed inside el (the chosen row's controls), which may give it no focus (the strip claims its press): the stack holds the row still while it lasts (FX2b review 1, M2). */
+const pressedIn = (el: Element | null | undefined): boolean => !!el && pressesWithin(el);
+/** A row's own controls held: the keyboard on its handles or its menu, or a press within its line, not on its button. */
+const heldIn = (line: Element): boolean => {
+  const a = document.activeElement;
+  return (!!a && line.contains(a) && !a.hasAttribute('data-row') && a.closest('[data-handle], [data-row-menu]') !== null) || pressedIn(line.querySelector('[data-win]')) || pressedIn(line.querySelector('[data-row-menu]'));
+};
+
+/** The least room under the last row (Stack.module.css .filler). */
+const FILLER_LEAST = 4;
+
+/** What the stack needs, in px (Stack.onNeed): every row, and the chosen row alone (null with none chosen). */
+export interface StackNeed {
+  content: number;
+  row: number | null;
+}
 /** The name column's width (the design's 250 px). */
 export const NAMES = 250;
 
@@ -118,8 +138,15 @@ function KeySwatch({ mark }: { mark: KeyMark }) {
   switch (mark) {
     case 'covered':
       return (
-        <span className={cx(styles.swatch, styles.covered)}>
+        <span className={cx(styles.swatch, styles.covered, styles.dotted)}>
           <Ribbon colors={[WARM, [255, 160, 60]]} width={22} height={12} round={false} />
+        </span>
+      );
+    case 'level':
+      return (
+        <span className={cx(styles.swatch, styles.levelSwatch)}>
+          <Ribbon colors={[WARM]} width={22} height={12} round={false} />
+          <span className={styles.levelBar} style={vars({ '--level': '0.5' })} />
         </span>
       );
     case 'notWired':
@@ -143,6 +170,7 @@ function KeySwatch({ mark }: { mark: KeyMark }) {
 
 const KEY_WORDS: Record<KeyMark, string> = {
   covered: WORDS.keyCovered,
+  level: WORDS.keyLevel,
   notWired: WORDS.keyNotWired,
   tryingOn: WORDS.keyTrying,
   gap: WORDS.keyGap,
@@ -152,13 +180,16 @@ const KEY_WORDS: Record<KeyMark, string> = {
 /** dimRGB draws colors at a share of their strength (swatchLevel: never under its floor). */
 const dimRGB = (cs: readonly RGB[], k: number): RGB[] => (k >= 1 ? [...cs] : cs.map(([r, g, b]) => [Math.round(r * k), Math.round(g * k), Math.round(b * k)] as const));
 
-function CellPic({ cell, colors, tried, sheer, white = false }: { cell: Cell; colors: RGB[]; tried: boolean; sheer: boolean; white?: boolean }) {
+function CellPic({ cell, colors, tried, sheer, white = false, percent = 100 }: { cell: Cell; colors: RGB[]; tried: boolean; sheer: boolean; white?: boolean; percent?: number }) {
   if (cell.mark === 'empty') return <span className={styles.empty} />;
   if (cell.mark === 'gap') return <span className={styles.bridge} />;
+  // Covered by its form, dimmed by its own (SB28; stack.ts cellForm): dotted, and a bar as long as its level.
+  const form = cellForm(cell.mark, percent);
   return (
-    <span className={cx(styles.cell, styles[cell.mark], sheer && styles.sheer, cell.part && styles.part, tried && styles.tryCell)} data-mark={cell.mark}>
+    <span className={cx(styles.cell, styles[cell.mark], form.dotted && styles.dotted, sheer && styles.sheer, cell.part && styles.part, tried && styles.tryCell)} data-mark={cell.mark} {...(form.level !== null ? { 'data-level': Math.round(form.level * 100) } : {})}>
       {cell.mark !== 'hatched' && <Ribbon colors={colors} round={false} fill height={sheer ? 12 : 24} />}
       {white && cell.mark !== 'hatched' && !sheer && <span className={styles.w} data-w>W</span>}
+      {form.level !== null && <span className={styles.levelBar} style={vars({ '--level': String(form.level) })} />}
     </span>
   );
 }
@@ -228,7 +259,8 @@ function FitName({ name, onTip }: { name: string; onTip: (t: NameTip | null) => 
     if (el.parentElement) ro.observe(el.parentElement);
     return () => ro.disconnect();
   }, [name]);
-  const cut = shown !== name;
+  // Broken with a hyphen is whole (SB10); only a name with letters left out is cut, with its tip.
+  const cut = shown.replaceAll(SHY, '') !== name;
   const show = (e: { currentTarget: Element }) => {
     const r = e.currentTarget.getBoundingClientRect();
     onTip({ name, x: r.left + r.width / 2, y: r.top });
@@ -333,7 +365,7 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal,
       style={vars({ '--gc': String(gridCol(at)) })}
       data-handle={end}
       // What dragging it does: its title under the pointer, the stack's tip on focus, its description spoken (S28).
-      title={WORDS.dragEnd}
+      title={work.disabled ? `${WORDS.dragEnd} ${work.disabled}` : WORDS.dragEnd}
       onFocus={() => {
         reveal(at);
         const r = ref.current?.getBoundingClientRect();
@@ -398,24 +430,29 @@ function Handles({ work, ...rest }: { work: RowWork; lockLine: string; cols: rea
   );
 }
 
-/** The chosen row's third line: its brightness strip (tried on first, as in its panel) and its menu button; its own sender for the row's look. */
-function ChosenTools({ work, buttonRef, lockLine }: { work: RowWork; buttonRef: RefObject<HTMLButtonElement | null>; lockLine: string }) {
-  const onLine = work.onLine;
-  const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
-  const send = useEditSender(line);
-  const brightnessThings = useValueThings('brightness');
+/**
+ * The chosen row's menu button, at the end of its last line (FX2b-room, item 2): the row has no line of tools while its
+ * panel is open; its brightness and its Take off are the panel's. The menu stays, because "Take off here" is only there
+ * for a person who does not right-click.
+ */
+function ChosenMenu({ work, buttonRef }: { work: RowWork; buttonRef: RefObject<HTMLButtonElement | null> }) {
+  const [tip, setTip] = useState<DOMRect | null>(null);
   return (
-    <div className={styles.tools} data-row-tools>
-      {/* The lock's reason, drawn here (the panel may be hidden): the strip and the handles are described by it (K2b, item 8). */}
-      <Reasoned reason={work.disabled} block lineId={lockLine}>
-        {() => (
-      <SettingValue server={work.percent} send={(v: number, phase: Phase) => send({ brightness: v / 100 }, phase)} inert={work.disabled !== null} things={brightnessThings}>
-        {(h) => <BrightnessStrip label={WORDS.brightnessOf(work.name)} value={h.value} noNumber changesLights disabled={work.disabled} reasonElsewhere setting={h} />}
-      </SettingValue>
+    <span className={styles.rowMenu} data-row-menu>
+      {/* The dots' name is a tip under the pointer and on keyboard focus (FX2b, SB26), drawn on the page's top layer at the
+          button's place, fixed, never inside the rows' window: inside it, it changed what the window could scroll, the row
+          moved under the pointer, the tip went, and the rows went back and forth without end (review 1, M3). */}
+      <span className={styles.tipped} onPointerEnter={(e) => setTip(e.currentTarget.getBoundingClientRect())} onPointerLeave={() => setTip(null)} onFocus={(e) => setTip(e.currentTarget.getBoundingClientRect())} onBlur={() => setTip(null)}>
+        <IconButton icon="more" label={WORDS.menuFor(work.name)} className={styles.menuBtn} buttonRef={buttonRef} onPress={work.onMenu} />
+      </span>
+      {tip &&
+        createPortal(
+          <span role="tooltip" className={cx(text.m, styles.menuTip)} style={vars({ '--tx': `${Math.round(tip.left)}px`, '--ty': `${Math.round(tip.top + tip.height / 2)}px` })} data-menu-tip>
+            {WORDS.menuFor(work.name)}
+          </span>,
+          document.body,
         )}
-      </Reasoned>
-      <IconButton icon="more" label={WORDS.menuFor(work.name)} buttonRef={buttonRef} onPress={work.onMenu} />
-    </div>
+    </span>
   );
 }
 
@@ -424,16 +461,21 @@ function ChosenTools({ work, buttonRef, lockLine }: { work: RowWork; buttonRef: 
  * Put back here is the panel's own change of its place (useTryEdit), tried on first. Each closes the menu first.
  */
 /** An item's action: its id, and its place where the menu's second step has several of one id (S16). */
-const actionOf = (menu: RowMenu, i: RowMenu['items'][number]) => (menu.items.filter((x) => x.id === i.id).length > 1 ? `${i.id}:${i.place ?? ''}` : i.id);
+// An item's id carries its place, always (FX2b, SB1; decision 34): the id a press names is the one drawn on the item
+// pressed, so what it acts on is what the screen showed at the press, whatever the menu shows by the time it acts.
+const actionOf = (_menu: RowMenu, i: RowMenu['items'][number]) => `${i.id}:${i.place ?? ''}`;
 
-function RowMenuOpen({ work, menu, anchor }: { work: RowWork; menu: RowMenu; anchor: RefObject<Element | null> }) {
+function RowMenuOpen({ work, menu, anchor, beside }: { work: RowWork; menu: RowMenu; anchor: RefObject<Element | null>; beside: RefObject<Element | null> | null }) {
   const { id } = useSubjectOf(['edit'], 'RowMenuOpen');
   const onLine = work.onLine;
   const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
   const edit = useTryEdit(line);
   const pick = (which: string) => {
-    // A second step's items share an id: each is told by its place.
-    const item = menu.items.find((i) => actionOf(menu, i) === which);
+    // The item pressed, by the id drawn on it: its kind and its place (decision 34). A take-off acts on the place the id
+    // names; an item the menu no longer has (Put back's set is its own) does nothing.
+    const kind = which.slice(0, which.indexOf(':'));
+    const named = which.slice(which.indexOf(':') + 1) || null;
+    const item = menu.items.find((i) => actionOf(menu, i) === which) ?? (kind === 'takeOffHere' || kind === 'takeOffOn' ? { id: kind, label: '', says: '', place: named ?? undefined } : null);
     if (!item) return;
     if (item.id === 'onePlace') {
       work.onOnePlace();
@@ -454,7 +496,7 @@ function RowMenuOpen({ work, menu, anchor }: { work: RowWork; menu: RowMenu; anc
     abandonEverywhere();
     void act('look.take_off', { look: id, ...(place ? { place } : {}) }).outcome.then((out) => work.onTookOff(id, place, out));
   };
-  return <AnchoredMenu anchor={anchor} label={WORDS.menuFor(work.name)} title={menu.title} actions={menu.items.map((i) => ({ id: actionOf(menu, i), label: i.label, says: i.says }))} changesLights onAction={pick} onClose={work.onMenuClose} />;
+  return <StackMenu anchor={anchor} beside={beside} label={WORDS.menuFor(work.name)} title={menu.title} items={menu.items.map((i) => ({ id: actionOf(menu, i), label: i.label, says: i.says }))} changesLights onAction={pick} onClose={work.onMenuClose} />;
 }
 
 export interface StackProps {
@@ -477,6 +519,11 @@ export interface StackProps {
   dimmersButton: (label: string) => ReactNode;
   /** A dark or hatched place in the result row: its light path (S1). */
   onWhy: (place: string) => void;
+  /**
+   * The height the stack needs to show the chosen row whole (FX2b, SB2), with room for its first change counted (the
+   * cool line, a heading): the studio gives it that, down to the house's floor. Null with no row chosen.
+   */
+  onNeed?: (need: StackNeed) => void;
 }
 
 /** RowLine is one look's line: its name and its cells. Someone else's change pulses it once and tags it for a minute. */
@@ -529,13 +576,15 @@ function ResultCell({ place, onWhy, className, gc, band, onHover, shows, out, re
   );
 }
 
-export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy }: StackProps) {
+export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy, onNeed }: StackProps) {
   const { cols, zones, rows, result, key, trying } = model;
-  const lockLine = useId(); // the chosen row's line for the lock's reason (ChosenTools)
+  // A new look tried on (not only an edit of a look that is on): the try-on's headings, its title and its line are its.
+  const newTried = rows.some((r) => r.section === 'try');
+  const lockLine = useId(); // the lock's reason for the chosen row's handles: said, and their tip, taking no height (FX2b-room)
   const dimmers = useTopic('dimmers');
   const houseTopic = useTopic('house');
   const houseLook = new Map((houseTopic?.looks ?? []).map((l) => [l.id, l]));
-  const [edges, setEdges] = useState({ before: 0, after: 0, below: false, part: '' });
+  const [edges, setEdges] = useState({ before: 0, after: 0, below: 0, belowAt: 0, part: '' });
   // A cut place name's whole name, while it has the keyboard or the pointer (FitName).
   const tipId = useId();
   const [tip, setTip] = useState<NameTip | null>(null);
@@ -548,24 +597,24 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const fit = () => {
       const key = el.querySelector('[data-stack-key]');
       const gap = 12;
-      const entries = key ? [...key.children].reduce((n, c) => n + (c as HTMLElement).offsetWidth, 0) + 16 * Math.max(0, key.children.length - 1) : 0;
+      const kids = key ? ([...key.children] as HTMLElement[]) : [];
+      const width = (cs: HTMLElement[]) => cs.reduce((n, c) => n + c.offsetWidth, 0) + 16 * Math.max(0, cs.length - 1);
       const others = [...el.children].filter((c) => c !== key && !c.hasAttribute('data-grow') && (c as HTMLElement).offsetParent !== null && getComputedStyle(c).display !== 'none');
       const fixed = others.reduce((n, c) => n + (c.hasAttribute('data-shrinks') ? 220 : (c as HTMLElement).offsetWidth), 0) + gap * others.length;
       const style = getComputedStyle(el);
       const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      setWrapKey(entries + fixed > room);
+      // Under 1280 px the stack's line is given up and the key stays beside the title, wrapping in its own column (FX2b-
+      // room, the orchestrator's (ii): a row of its own under the title cost the settings 40 px at 1024).
+      setWrapKey(innerWidth >= 1280 && width(kids) + fixed > room);
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [key.join(',')]);
+  }, [key.join(','), chosen !== null]); // a chosen row's key keeps "Trying on"'s place (keyReserved): fitted with it
   const colors = useColors(useMemo(() => [...rows.map((r) => r.picture), ...result.flatMap((r) => (r.picture ? [r.picture] : []))], [rows, result]));
   // A row's swatches at its look's own level (S22); the result row's at what each place puts out (S8).
-  const ownOf = (r: Row): RGB[] | null => {
-    const c = r.color ? parseLed(r.color) : null;
-    return c ? [onScreen(c)] : null;
-  };
+  const ownOf = (r: Row): RGB[] | null => colorsOfOwn(r.color);
   const fullOfRow = new Map(rows.map((r) => [r.key, ownOf(r) ?? colorsOf(colors, r.picture)]));
   // A look whose own color uses the white LED says so on its cells, by the W (S46).
   const whiteOf = new Set(rows.filter((r) => { const c = r.color ? parseLed(r.color) : null; return c !== null && usesWhite(c); }).map((r) => r.key));
@@ -574,6 +623,10 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   const outOf = (ci: number, row: string | null) => (row === null ? 1 : (percentOf.get(row) ?? 1) * (cols[ci] ? outputOf(cols[ci] as Col, dimmers) : 1));
   const anyDark = result.some((c, ci) => c.mark !== 'empty' && c.mark !== 'hatched' && outOf(ci, c.row) <= 0);
   const keyShown: KeyMark[] = anyDark ? [...key, 'dimmed'] : key;
+  // While a row is chosen, the key keeps the places of the marks a first change can bring (Trying on; Below full, a
+  // brightness stepped down; Dimmed, to 0%), unseen until they show, so the title wraps the same before and after the
+  // first change and nothing under the hand moves (FX2b review 1, M2).
+  const keyReserved: KeyMark[] = chosen !== null ? (['tryingOn', 'level', 'dimmed'] as const).filter((k) => !keyShown.includes(k)) : [];
 
   // Where each column and zone starts in the columns' window, its width, and where each zone starts.
   const lefts = useMemo(() => {
@@ -602,12 +655,25 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const b = body.current;
     if (!f || !win) return;
     const p = pillCounts(lefts, COL, at.current, at.current + win.clientWidth);
-    const below = b ? b.scrollTop + b.clientHeight < b.scrollHeight - 1 : false;
+    // The fade at the rows' foot (FX2b, SB25): over the lowest row in view only where that row is cut, as tall as the
+    // cut part shows up to its own height, and never over the chosen row (which is brought in whole) or a row that ends
+    // at the edge. Its height in px; 0 for none.
+    let below = 0;
+    let belowAt = 0;
+    if (b && b.scrollTop + b.clientHeight < b.scrollHeight - 1) {
+      const edge = b.getBoundingClientRect().bottom;
+      const cut = [...b.querySelectorAll<HTMLElement>('[data-row-line]')].find((l) => {
+        const r = l.getBoundingClientRect();
+        return r.top < edge - 1 && r.bottom > edge + 1;
+      });
+      if (cut && !cut.querySelector('[data-row][aria-current="true"]')) below = Math.round(Math.min(32, edge - cut.getBoundingClientRect().top));
+      belowAt = Math.round(f.getBoundingClientRect().bottom - edge); // the result row's height, at the text's size
+    }
     // The columns wholly in the window: a name only partly in it is not shown (S12).
     const from = at.current;
     const to = at.current + win.clientWidth;
     const part = lefts.flatMap((l, i) => (l + COL > from + 0.5 && l < to - 0.5 && (l < from - 0.5 || l + COL > to + 0.5) ? [i] : [])).join(',');
-    setEdges((e) => (e.before === p.before && e.after === p.after && e.below === below && e.part === part ? e : { ...p, below, part }));
+    setEdges((e) => (e.before === p.before && e.after === p.after && e.below === below && e.belowAt === belowAt && e.part === part ? e : { ...p, below, belowAt, part }));
   }, [lefts]);
   const scrollTo = useCallback(
     (x: number) => {
@@ -630,6 +696,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     if (!f) return;
     const ro = new ResizeObserver(() => {
       scrollTo(at.current);
+      needRef.current();
       const k = brought.current;
       if (k && body.current) bringRef.current(k.key);
     });
@@ -688,7 +755,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   }, [firstPlaceCol, reveal]);
   // A handle's drag under way, and its note: the place line as it will read, under the handle.
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [note, setNote] = useState<NameTip | null>(null);
+  const [note, setNote] = useState<(NameTip & { above?: boolean }) | null>(null);
   const drawDrag = useCallback(
     (d: Drag | null, el: HTMLElement | null) => {
       setDrag(d);
@@ -696,7 +763,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       const start = startOf(work.on, d.end);
       const set = d.at === start ? work.set : endSet(work.set, cols, work.on, d.end, d.at, work.look);
       const r = el.getBoundingClientRect();
-      setNote(set ? { name: work.placeLine(set), x: r.left + r.width / 2, y: r.bottom } : null);
+      // One line, inside the window, under the handle (never over the place names or the Dimmers button above it),
+      // or over it where the window has no room below (FX2b, SB39); kept from the window's sides by half its widest.
+      const below = r.bottom + NOTE_ROOM <= innerHeight;
+      const x = Math.min(Math.max(r.left + r.width / 2, NOTE_HALF + 16), innerWidth - NOTE_HALF - 16);
+      setNote(set ? { name: work.placeLine(set), x, y: below ? r.bottom : r.top, above: !below } : null);
     },
     [work, cols],
   );
@@ -713,6 +784,10 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   // This render's anchor, given to the menu as a ref of its own (decision 34: a render writes no ref; a new anchor
   // is a new object, so the menu reads the one this render drew).
   const menuAnchor = useMemo<RefObject<Element | null>>(() => ({ current: anchorNow }), [anchorNow]);
+  // The chosen place's cell in the chosen row, when the place is one column there: the menu opens beside it, never over
+  // the chosen column's name (FX2b, SB1; the design's d-stack-menu).
+  const besideNow = work?.menu && place && chosenCol ? (frame.current?.querySelector(`[data-cell="${CSS.escape(`${work.rowKey}:${place}`)}"]`) ?? null) : null;
+  const menuBeside = useMemo<RefObject<Element | null> | null>(() => (besideNow ? { current: besideNow } : null), [besideNow]);
   const [, redraw] = useState(0);
   useLayoutEffect(() => {
     if (work?.menu && !anchorNow) redraw((n) => n + 1);
@@ -763,25 +838,40 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const b = body.current;
     const row = target ? b?.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(target)}"]`) : null;
     if (!b || !row) return;
-    // Brought in whole, so no row is left cut under the place names (S33).
-    const top = row.offsetTop - b.offsetTop;
+    // Never while its own controls are held (its handles, its menu): the stack holds the row still under the hand
+    // instead (review 1, M2).
+    if (heldIn(row)) return;
+    // Brought in whole, so no row is left cut under the place names (S33); with the heading drawn just above it, the
+    // heading too (SB31: a row being tried on has "Trying on · this screen only" in view above it).
+    const head = row.previousElementSibling?.hasAttribute('data-section') ? (row.previousElementSibling as HTMLElement) : null;
+    const top = (head ?? row).offsetTop - b.offsetTop;
+    const tall = row.offsetTop - b.offsetTop + row.offsetHeight - top;
     // Only when it is not wholly in view: a row already in view stays where it is, and so do the rows around it (S19:
     // staging an edit scrolled the other looks out of sight). Brought in, it comes only as far as it must.
-    const seen = top >= b.scrollTop - 1 && top + row.offsetHeight <= b.scrollTop + b.clientHeight + 1;
+    const seen = top >= b.scrollTop - 1 && top + tall <= b.scrollTop + b.clientHeight + 1;
     if (!seen) {
       // Only as far as needed (FX2 review 1, S-F3): above the view, its top to the top; below it, its bottom to the
       // bottom, then on to the next row's top, so no row is left cut under the names (S33) and the rows that were in
       // view stay as many as can.
       let to = top;
-      if (top > b.scrollTop) {
-        to = top + row.offsetHeight - b.clientHeight;
+      if (tall > b.clientHeight) {
+        // Taller than the window (at the house's floor): its bottom at the window's bottom, so its last line, with its
+        // menu button, and its bar stay whole and its first lines go under the names (the orchestrator's (a), the last
+        // step of what gives way: FX2b-room).
+        to = row.offsetTop - b.offsetTop + row.offsetHeight - b.clientHeight;
+      } else if (top > b.scrollTop) {
+        to = top + tall - b.clientHeight;
         const lines = [...b.querySelectorAll<HTMLElement>('[data-row-line]')].map((l) => l.offsetTop - b.offsetTop);
         to = Math.min(top, lines.find((t) => t >= to - 1) ?? top);
       }
       // Near the end the rows cannot scroll that far: they take the room they need under the last row (the chosen
       // place's band goes on through it), so no row above is left cut under the names.
+      // In whole pixels (FX2b review 1, M3): a fractional position, rounded by the browser's scroll, gave a tail half a
+      // pixel off each time, which resized the rows, which brought the row again: the rows alternated a pixel (and
+      // with the tip inside them, its height) for as long as the page was open.
+      to = Math.round(to);
       const max = b.scrollHeight - tailRef.current - b.clientHeight;
-      const need = Math.max(0, to - max);
+      const need = Math.max(0, Math.ceil(to - max));
       tailRef.current = need;
       setTail(need);
       (b.firstElementChild as HTMLElement | null)?.style.setProperty('--tail', `${need}px`); // this frame; the state keeps it
@@ -802,6 +892,83 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   useLayoutEffect(() => {
     bringRef.current = bring;
   });
+  // What the stack needs (FX2b, SB5 and SB2; FX2b-room, item 4), published at the commit and when anything resizes:
+  // `content`, its parts outside the rows' window and every row as drawn, so the stack is as tall as what it draws; and
+  // `row`, the same for the chosen row alone, which the studio gives it however many rows there are (SB2), down to the
+  // house's floor. Nothing a first change brings takes height (the chosen row holds its values' line from the choice
+  // on), and while something is tried on with the same rows both are what they were.
+  const needAt = useRef<string>('');
+  const needFor = useRef<string | null>(null);
+  const needRef = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    needRef.current = () => {
+      const b = body.current;
+      const stack = frame.current?.closest<HTMLElement>('section[data-stack]');
+      const key = chosen !== null ? rows.find((r) => r.id === chosen)?.key : undefined;
+      const latch = `${key ?? ''}|${rows.length}`;
+      if (trying && latch === needFor.current) return;
+      needFor.current = latch;
+      if (!b || !stack) return;
+      // Its parts outside the rows' window, as tall as they are whatever room the stack has now (its scroll height).
+      const fixed = stack.scrollHeight - b.clientHeight;
+      const line = key ? b.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(key)}"]`) : null;
+      // What is drawn, and nothing unseen (FX2b-room, item 4): the rows and their headings, a few pixels under the last
+      // row; the chosen row with the heading drawn over it, if one is.
+      let all = 0;
+      for (const c of b.firstElementChild?.children ?? []) if (!(c as HTMLElement).classList.contains(styles.filler ?? '')) all += (c as HTMLElement).offsetHeight;
+      const head = line?.previousElementSibling?.hasAttribute('data-section') ? (line.previousElementSibling as HTMLElement).offsetHeight : 0;
+      const need = { content: Math.ceil(fixed + all + FILLER_LEAST), row: line ? Math.ceil(fixed + head + line.offsetHeight + FILLER_LEAST) : null };
+      const said = JSON.stringify(need);
+      if (said === needAt.current) return;
+      needAt.current = said;
+      onNeed?.(need);
+    };
+    needRef.current();
+  });
+  // A row gone (taken off, FX2b SB33): the rows' window shows the nearest remaining row whole, at its start, so none is
+  // left partly under the place names. Only when the rows that are there change, never on a scroll of the person's.
+  const rowKeys = rows.map((r) => r.key).join('\u0000');
+  const keysWere = useRef(rowKeys);
+  useLayoutEffect(() => {
+    const gone = keysWere.current.split('\u0000').some((k) => k !== '' && !rowKeys.split('\u0000').includes(k));
+    keysWere.current = rowKeys;
+    const b = body.current;
+    if (!gone || !b || b.scrollTop <= 0) return;
+    const top = b.getBoundingClientRect().top;
+    const cut = [...b.querySelectorAll<HTMLElement>('[data-row-line], [data-section]')].find((l) => {
+      const r = l.getBoundingClientRect();
+      return r.top < top - 1 && r.bottom > top + 1;
+    });
+    if (cut) b.scrollTop += cut.getBoundingClientRect().top - top;
+  }, [rowKeys]);
+  // The chosen row held where it is on the screen when a try-on begins or ends and while its handles or menu are held
+  // (FX2b review 1, M2): a heading that comes or goes above it would move it under the hand.
+  const heldAt = useRef<{ key: string; top: number; trying: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const b = body.current;
+    const key = chosen !== null ? rows.find((r) => r.id === chosen)?.key : undefined;
+    const line = key && b ? b.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(key)}"]`) : null;
+    const was = heldAt.current;
+    // Held: the keyboard or a press on the row's own controls (its handles, its menu).
+    const holding = !!line && heldIn(line);
+    if (b && line && key && was && was.key === key && (was.trying !== trying || holding)) {
+      const moved = line.getBoundingClientRect().top - was.top;
+      if (Math.abs(moved) > 0.5) b.scrollTop += moved;
+    }
+    heldAt.current = b && line && key ? { key, top: line.getBoundingClientRect().top, trying } : null;
+  });
+  // And after every scroll of the rows' window (bring's included, which comes after the render): where the row is now.
+  useEffect(() => {
+    const b = body.current;
+    if (!b) return undefined;
+    const keep = () => {
+      const was = heldAt.current;
+      const line = was ? b.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(was.key)}"]`) : null;
+      if (was && line) heldAt.current = { ...was, top: line.getBoundingClientRect().top };
+    };
+    b.addEventListener('scroll', keep);
+    return () => b.removeEventListener('scroll', keep);
+  }, []);
   // Once each, when it becomes the one: the chosen row, and the newest row to start waiting.
   useEffect(() => bring(chosen), [chosen, rows.length > 0]);
   useEffect(() => bring(lastNew?.key ?? null), [lastNew]);
@@ -814,10 +981,13 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     return n - 1;
   };
   const tops = rows.filter((r) => r.section === 'try');
-  const title = trying ? WORDS.theStack : WORDS.onTheHouseCount(rows.filter((r) => r.section === 'house').length);
+  const onHouse = rows.filter((r) => r.section === 'house').length;
+  // The title and its line say the try-on when a new look is tried on; an edit alone is said in its row and the panel, so
+  // a first change leaves the title as it was (FX2b-room, item 3).
+  const title = newTried ? WORDS.theStack : WORDS.onTheHouse;
   // With the keyboard on the place names, the heading's line says how to reach the rows (S54: the stack is one Tab stop).
   const [onNames, setOnNames] = useState(false);
-  const line = onNames ? WORDS.namesKeys : trying ? tryLine(rows, WORDS.tryLine) : WORDS.stackLine;
+  const line = onNames ? WORDS.namesKeys : newTried ? tryLine(rows, WORDS.tryLine) : WORDS.onHouseLine(onHouse, mostOf(rows.filter((r) => r.section === 'house').map((r) => ({ key: r.key, name: r.name, showing: r.id ? (houseLook.get(r.id)?.showing ?? null) : null })), result.map((c, ci) => ({ row: c.row, mark: c.mark, dark: c.row !== null && outOf(ci, c.row) <= 0 }))));
   const hover = (ci: number | null) => onHot(ci, ci === null ? null : (cols[ci]?.place ?? null));
   const hoverRow = (r: Row | null) => {
     const on = r ? rows.find((x) => x.key === r.key) : null;
@@ -825,15 +995,18 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const one = on?.cells.filter((c) => c.mark !== 'empty' && c.mark !== 'gap').length === 1 ? cols[on.cells.findIndex((c) => c.mark !== 'empty' && c.mark !== 'gap')] : null;
     onHot(null, one?.place ?? null);
   };
+  // The rows' headings while a new look is tried on (SB31): an edited row under "On the house now" carries its own mark
+  // and both its values (SB4), so the heading never says a value not sent is the house's.
   let section: Row['section'] | null = null;
 
   return (
     <section className={styles.stack} aria-labelledby="stack-title" data-stack data-trying={trying || undefined}>
       <header ref={titleRef} className={styles.title} data-wrap-key={wrapKey || undefined}>
-        <h2 id="stack-title" className={cx(text.cap, styles.heading)}>
+        {/* At the size of the Looks panel's heading (SB23): what is on the house is not the quietest text on the screen. */}
+        <h2 id="stack-title" className={cx(text.d2, styles.heading)}>
           {title}
         </h2>
-        <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} data-shrinks data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined}>
+        <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} data-stack-line data-shrinks data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined}>
           {line}
         </p>
         <span className={styles.grow} data-grow />
@@ -841,6 +1014,12 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           <ul className={styles.key} aria-label={WORDS.stackKey} data-stack-key>
             {keyShown.map((k) => (
               <li key={k} className={cx(text.m, styles.keyEntry)} data-key={k}>
+                <KeySwatch mark={k} />
+                {KEY_WORDS[k]}
+              </li>
+            ))}
+            {keyReserved.map((k) => (
+              <li key={`reserved-${k}`} className={cx(text.m, styles.keyEntry, styles.keyReserved)} aria-hidden="true" data-key-reserved={k}>
                 <KeySwatch mark={k} />
                 {KEY_WORDS[k]}
               </li>
@@ -873,7 +1052,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
               data-stack-names
               role="group"
               aria-label={WORDS.columnsOf}
-              onFocus={() => setOnNames(true)}
+              // The keys' line only for the keyboard (FX2b-room): a click on a name gave it focus, the line took the title a
+              // line taller under 1280 px, and the name moved down under the pointer before the click ended.
+              onFocus={(e) => setOnNames((e.target as Element).matches(':focus-visible'))}
               onBlur={(e) => {
                 if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOnNames(false);
               }}
@@ -917,19 +1098,28 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
             )}
           </div>
         </div>
-        <div ref={body} className={styles.body} onScroll={measure} data-stack-rows>
+        {/* The lock's reason for the chosen row's handles, said and never drawn: the panel shows it where the person works
+            (its lock line), and the handles carry it as their tip (FX2b-room; K2b, item 8). */}
+        <span id={lockLine} className={styles.hideText}>
+          {work?.disabled ?? ''}
+        </span>
+        <div ref={body} className={styles.body} onScroll={measure} data-stack-rows data-holding={chosen !== null || undefined}>
           <div className={styles.rows} style={vars({ '--tail': `${tail}px` })}>
             {rows.length === 0 && <p className={cx(text.b, styles.nothing)}>{WORDS.nothingOnStack}</p>}
             {rows.map((r) => {
+              const sec: Row['section'] = r.section === 'try' ? 'try' : 'house';
+              const isChosen = chosen !== null && chosen === r.id;
+              // The headings are drawn while a new look is tried on (SB31): "Trying on" over the new looks, "On the house now"
+              // over the rest. An edit of a look that is on is marked in its own row, with no heading over it (FX2b-room,
+              // item 3), so a first change brings no heading.
               const head =
-                trying && r.section !== section ? (
-                  <div key={`sec-${r.section}`} className={cx(text.cap, styles.section, r.section === 'try' && styles.cool)}>
-                    {r.section === 'try' ? WORDS.tryingOnHere : WORDS.onTheHouseNowCap}
+                newTried && sec !== section ? (
+                  <div key={`sec-${sec}-${r.key}`} className={cx(text.cap, styles.section, sec === 'try' && styles.cool)} data-section={sec}>
+                    {sec === 'try' ? WORDS.tryingOnHere : WORDS.onTheHouseNowCap}
                   </div>
                 ) : null;
-              section = r.section;
+              section = sec;
               const tried = r.section === 'try' || r.edit !== null;
-              const isChosen = chosen !== null && chosen === r.id;
               const w = isChosen && work && work.rowKey === r.key ? work : null;
               // While a handle is dragged: the bar with that end moved, against the bar as it was.
               const preview = w && drag ? moved(w.on, drag.end, drag.at) : null;
@@ -944,22 +1134,25 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                     <div className={cx(styles.line, isChosen && styles.chosenLine, m.pulse && styles.pulse)} data-row-line={r.key} data-pulse={m.pulse || undefined}>
                       <div className={styles.names} data-row-name={r.key}>
                         <div className={styles.rowWords}>
-                          <StackRow
+                          <LookRow
                             name={r.name}
-                            percent={r.percent}
-                            place={r.until ? `${r.place} · ${r.until}` : r.place}
+                            words={rowWords(r.name, { percent: r.house?.percent ?? r.percent, place: r.house?.place ?? r.place, waiting: r.edit !== null ? { percent: r.percent, place: r.place } : null, sheer: r.sheer, chosen: w !== null })}
+                            until={r.until}
                             sheer={r.sheer}
-                            editing={r.edit !== null}
                             chosen={isChosen}
-                            label={WORDS.rowSays(r.name, r.percent, r.place, r.sheer)}
                             rowKey={r.key}
                             tag={m.tag ? tagText({ label: m.tag }) : null}
                             arrowStop
                             onPress={() => onChoose(r)}
                             onHover={(on) => hoverRow(on ? r : null)}
                           />
-                          {/* Its look does not show, some or all: why, a press away, chosen or not (S1). */}
-                          {(() => {
+                          {/* The chosen row's menu button, at the end of its last line (FX2b-room, item 2). What an edit waiting
+                              means ("This screen only · Enter puts it on the house · Esc drops it") is said once, in the panel's foot. */}
+                          {w && <ChosenMenu work={w} buttonRef={menuButton} />}
+                          {/* Its look does not show, some or all: why, a press away (S1). With its own panel open (the chosen row's
+                              work), the panel says the same sentence beside it: one fact said once, where the person is working, so
+                              the row draws none and the stack does not count it (FX2b, the orchestrator's choice (c) for SB2/SB5). */}
+                          {!w && (() => {
                             const l = r.section === 'house' && r.id ? houseLook.get(r.id) : undefined;
                             const why = l ? whyLine(l, { notShowing: ROOT.notShowing, notWired: WORDS.rowNotWired, partDark: WORDS.rowPartDark }) : null;
                             return why && l ? (
@@ -971,12 +1164,6 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                               </p>
                             ) : null;
                           })()}
-                          {/* The chosen row's own parts, one instance for its look (decision 31): kind edit with the look's id, as the panel's. */}
-                          {w && (
-                            <Subject kind="edit" id={w.rowKey}>
-                              <ChosenTools work={w} buttonRef={menuButton} lockLine={lockLine} />
-                            </Subject>
-                          )}
                         </div>
                       </div>
                       <div className={styles.pill} />
@@ -1012,7 +1199,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                                 ) : removed ? (
                                   <span className={styles.takes} data-mark="takes" />
                                 ) : (
-                                  <CellPic cell={cell} colors={colors} tried={tried && cell.mark !== 'empty' && cell.mark !== 'gap'} sheer={r.sheer} white={whiteOf.has(r.key)} />
+                                  <CellPic cell={cell} colors={colors} tried={tried && cell.mark !== 'empty' && cell.mark !== 'gap'} sheer={r.sheer} white={whiteOf.has(r.key)} percent={r.percent} />
                                 )}
                               </div>
                             );
@@ -1081,16 +1268,16 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         {/* The fades at the windows' edges where there is more (over pictures only: the words are clipped by their windows). */}
         {edges.before > 0 && <div className={cx(styles.fade, styles.fadeBefore)} aria-hidden="true" />}
         {edges.after > 0 && <div className={cx(styles.fade, styles.fadeAfter)} aria-hidden="true" />}
-        {edges.below && <div className={styles.below} aria-hidden="true" />}
+        {edges.below > 0 && <div className={styles.below} style={vars({ '--below': `${edges.below}px`, '--below-at': `${edges.belowAt}px` })} aria-hidden="true" />}
       </div>
       {note && (
-        <div className={cx(text.m, styles.endNote)} style={vars({ '--tx': `${note.x}px`, '--ty': `${note.y}px` })} data-end-note role="status">
+        <div className={cx(text.m, styles.endNote, note.above && styles.endNoteAbove)} style={vars({ '--tx': `${note.x}px`, '--ty': `${note.y}px` })} data-end-note role="status">
           {note.name}
         </div>
       )}
       {work?.menu && menuAnchor.current && (
         <Subject kind="edit" id={work.rowKey}>
-          <RowMenuOpen work={work} menu={work.menu.menu} anchor={menuAnchor} />
+          <RowMenuOpen work={work} menu={work.menu.menu} anchor={menuAnchor} beside={menuBeside} />
         </Subject>
       )}
       {tip && (

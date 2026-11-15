@@ -45,10 +45,10 @@ var fieldPolicy = map[string]string{
 	"lighting": "value", "target": "value", "plan": "value", "side": "value", "layers": "value", "seq": "value",
 	"message": "value", "previous": "value", "checks": "value", "touched": "value", "wide": "value",
 	"origin": "value", "back": "value", "pass": "value", "photo": "value", "flash": "value", "walk": "value",
-	"steps": "value", "stepN": "value", "saved": "value", "stopped": "value", "done": "value", "doneN": "value", "reloaded": "value",
+	"steps": "value", "stepN": "value", "lit": "value", "stopped": "value", "done": "value", "doneN": "value", "reloaded": "value",
 	"view":  "view",
 	"cache": "cache",
-	"app":   "excluded", "now": "excluded", "calls": "excluded", "writing": "excluded", "revoked": "excluded", "afterStop": "excluded", "litGen": "value", "rev": "value", "pressed": "excluded", "timers": "excluded", "mu": "excluded", "lmu": "excluded", "listeners": "excluded", "writes": "excluded",
+	"app":   "excluded", "now": "excluded", "calls": "excluded", "writing": "excluded", "revoked": "excluded", "walkEnded": "excluded", "callLit": "excluded", "afterStop": "excluded", "litGen": "value", "rev": "value", "pressed": "excluded", "timers": "excluded", "mu": "excluded", "lmu": "excluded", "listeners": "excluded", "writes": "excluded",
 	"running": "excluded", "checked": "excluded", "wrote": "excluded", "keep": "excluded",
 }
 

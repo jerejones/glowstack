@@ -35,7 +35,7 @@ export const SAY = {
   practice: 'Practice mode · the real lights are not connected',
   blocks: 'The real house is lit in blocks',
   // Calibration's own light, not the house's looks, which may be on (review 2, N2).
-  nothingLit: 'Calibrate lights nothing yet.',
+  nothingLit: 'Nothing is lit yet.', // the design's first arrival (FX5b, WR37)
   nothingLitNow: 'Calibrate lights nothing now.',
   start: 'Start · lights the real house',
   confirm: 'It’s on the corner',
@@ -228,15 +228,42 @@ export function startAim(s: Session, site: Site | null, asked: Asked): StartAim 
 }
 
 /** idleLine is the start screen's first words (FX3b, WS10): after a stop, that it stopped and what was kept; else that nothing is lit yet. */
-export function idleLine(s: Session): { lead: string; rest: string } {
+/**
+ * here: the stop was seen on this arrival at Calibrate; aimed: the address aims the start screen at a point (a tap in
+ * progress by strip). A stop seen here, with nothing new aimed at, is told as now; any other carries its time and
+ * comes after what is left, so the aim below it is first (FX5b, WR3).
+ */
+export function idleLine(s: Session, { here = true, aimed = false }: { here?: boolean; aimed?: boolean } = {}): { lead: string; rest: string } {
   // What is left today, and how many more wait for wiring, so the header's count of all corners adds up here (WS36).
   const waiting = counts(s).waiting;
   const left = `${leftLine(s)}.${waiting > 0 ? ` ${plural(waiting, 'more corner waits', 'more corners wait')} for wiring.` : ''}`;
   const st = s.stopped;
   if (!st) return { lead: SAY.nothingLit, rest: left };
-  const lead = st.lease ? 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.' : 'Stopped. Nothing is lit.';
-  const kept = st.saved > 0 ? `${plural(st.saved, 'step', 'steps')} saved while it was lit; nothing measured is lost.` : 'Nothing measured is lost.';
-  return { lead, rest: `${kept} ${left}` };
+  // The walk ended (nothing was left on it to light): the design's last screen, what is left and what was kept, in the
+  // timed form; nobody stopped it, so never "Stopped." (FX5b, WR8).
+  if (st.walk) return { lead: 'Nothing is lit.', rest: `${left} The walk ended at ${clockTime(st.at)}. ${keptLine(st)}` };
+  if (here && !aimed) {
+    const lead = st.lease ? 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.' : 'Stopped. Nothing is lit.';
+    return { lead, rest: `${keptLine(st)} ${left}` };
+  }
+  const at = clockTime(st.at);
+  const when = st.lease ? `Stopped by itself at ${at}, 10 minutes after the last touch.` : `Stopped at ${at}.`;
+  return { lead: 'Nothing is lit.', rest: `${left} ${when} ${keptLine(st)}` };
+}
+
+/**
+ * keptLine says what a lighting that has ended kept (FX5b, WR5), from what the session holds now: saved is worked out
+ * from its steps (an Undo made after the stop counts, and a measurement confirmed as it was is held, so kept: review
+ * 1, M1), made and undone are counted at the steps. It reads all three and infers nothing from a zero: "undone" only
+ * when undone says so, and "Nothing measured is lost" only when nothing was undone.
+ */
+export function keptLine(st: Pick<NonNullable<Session['stopped']>, 'saved' | 'made' | 'undone'>): string {
+  const kept = plural(st.saved, 'measurement', 'measurements');
+  if (st.saved > 0) return st.undone > 0 ? `${kept} kept; ${plural(st.undone, 'step was', 'steps were')} undone.` : `${kept} kept; nothing measured is lost.`;
+  if (st.made === 0) return 'Nothing was measured while it was lit.';
+  if (st.undone === 0) return st.made === 1 ? 'The one step made changed nothing.' : `The ${st.made} steps made changed nothing.`;
+  if (st.undone >= st.made) return st.made === 1 ? 'Nothing was kept: the one step made was undone.' : `Nothing was kept: the ${st.made} steps made were undone.`;
+  return `Nothing was kept: ${st.undone} of the ${st.made} steps made ${st.undone === 1 ? 'was' : 'were'} undone.`;
 }
 
 function lowerGap(name: string): string {
@@ -334,6 +361,8 @@ export function warmLine(s: Session, practice: boolean, site: Site | null, where
   if (practice) return { words: SAY.practice, cool: true };
   if (s.photo) return { words: SAY.blocks, cool: false };
   if (where === 'list' && s.target?.run) return { words: SAY.rulerOn(stripName(site, s.target.run)), cool: false };
+  // On a gap, the list names what is lit by the gap's short name (FX5b, WR17, WR39).
+  if (where === 'list' && s.target?.kind === 'gap') return { words: `Calibrating · ${lowerGap(header(s, site).title)} is lit`, cool: false };
   return { words: SAY.calibrating, cool: false };
 }
 
@@ -372,8 +401,18 @@ export function header(s: Session, site: Site | null, short = false): { title: s
   if (!c) return { title, sub: '' };
   // Which of the two the owner is in (FX3b, WS5): along a strip from progress by strip, or a corner measured again
   // alone; "again" only for a corner measured before this arrival at it (the walk moves on from one just confirmed).
-  const pass = s.pass && s.pass.run === t.run ? ' · measuring all again' : c.source === 'measured' ? ' · again' : s.origin === 'strip' ? ' · then this strip\u2019s next' : '';
+  const pass = s.pass && s.pass.run === t.run ? ' · measuring all again' : c.source === 'measured' ? ' · again' : s.origin === 'strip' ? ` · ${alongNext(s, c.number)}` : '';
   return { title, sub: `Corner ${c.number} of ${total}${pass}` };
+}
+
+/**
+ * alongNext says, along a strip from progress by strip (FX3b, WS5), what comes after this corner, in plain words
+ * (FX5b, WR18): the strip's next corner not measured ("corner 3 is next"), or that this is the strip's last and the
+ * list follows. As the server moves on (nextInStrip): the next not measured after this one, by number.
+ */
+export function alongNext(s: Session, number: number): string {
+  const next = (s.strip?.corners ?? []).filter((c) => c.number > number && c.source !== 'measured').sort((a, b) => a.number - b.number)[0];
+  return next ? `corner ${next.number} is next` : 'the strip\u2019s last, then the list';
 }
 
 /** standLine is the line under the locator: where to stand (strong) and what is known of the point. */
@@ -381,7 +420,8 @@ export function standLine(s: Session, site: Site | null): { lead: string; rest: 
   const t = s.target;
   const m = mark(s);
   if (!t) return null;
-  if (t.kind === 'gap') return { lead: `Stand where you can see ${lowerGap(header(s, site).title)}.`, rest: 'One light is lit each side of it.' };
+  // The gap's long description, by its two points' own names, is said here, once, on its own step (FX5b, WR17).
+  if (t.kind === 'gap') return { lead: s.gap ? `Stand where you can see the gap between ${s.gap.from.name} and ${s.gap.to.name}.` : `Stand where you can see ${lowerGap(header(s, site).title)}.`, rest: 'One light is lit each side of it.' };
   const name = s.strip?.name ?? stripName(site, t.run);
   if (t.kind === 'end') {
     const cfg = s.strip?.config_lights ?? 0;
@@ -451,6 +491,18 @@ export function padReason(light: number, lim: PadLimits): string | null {
 export function padWords(s: Session): { less: string; more: string } {
   if (s.target?.kind === 'end') return { less: 'one light toward red', more: 'one light toward the end' };
   return { less: 'one light toward red', more: 'one light toward green' };
+}
+
+/**
+ * padButton is one pad button's visible words and its spoken name, from one place so the two cannot part (FX5b,
+ * WR19): the one-light buttons say "one light toward red" and are named so; the ten-light buttons show "lights" by
+ * their 10 and are named "Ten lights toward red", "Ten lights toward green", or on a strip's end "toward the end".
+ */
+export function padButton(s: Session, dir: 1 | -1, ten: boolean): { words: string; name: string } {
+  const w = padWords(s);
+  const one = dir < 0 ? w.less : w.more;
+  if (!ten) return { words: one, name: upperFirst(one) };
+  return { words: 'lights', name: `Ten lights ${one.replace(/^one light /, '')}` };
 }
 
 /** endSays is the end screen's line under its button and its other buttons, in numbers before the press. */
@@ -665,27 +717,46 @@ export function inUnit(words: string, unit: LengthUnit): string {
 }
 
 /**
- * doneLine is the line that says what was done, with its Undo. While the walk is live it is the design's line; once
- * Calibrate is idle, and in wall photo mode, it is a quiet row that says when the step was made, "Earlier, at 9:41 pm:
- * …" (FX3b, WS14, choice a), so it never reads as something just done. The time is the step's own (Done.at, the
- * server's), never the wall clock.
+ * doneLine is the line that says what was done, with its Undo (FX5b, WR3, WR9, WR37). It is the design's line, live,
+ * only for a step made during the lighting that is on now (Done.lit, the server's); any other step, while idle, in
+ * wall photo mode, or from an earlier lighting once the house is lit again, is a quiet row that says when it was made,
+ * "Earlier, at 9:41 pm: …" (FX3b, WS14), until this lighting's first step takes its place. A corner's line names its
+ * strip wherever the strip is not the one on the screen: in the quiet row always, on the start screen and progress by
+ * strip, and live once the session is on another strip. The time is the step's own (Done.at), never the wall clock.
+ * The Undo's visible word is always "Undo"; what it takes back is its spoken name (undo).
  */
-export function doneLine(s: Session, unit: LengthUnit = 'ft'): { text: string; quiet: boolean; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
+export function doneLine(s: Session, unit: LengthUnit = 'ft', where: 'point' | 'list' | 'start' = 'point'): { text: string; quiet: boolean; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
   const d = s.done;
   if (!d) return null;
-  const quiet = !s.lighting || !!s.photo;
+  const quiet = !s.lighting || !!s.photo || !d.lit;
   const inPass = !!s.pass;
-  // Undo says what it takes back: just "Undo" beside the step's own line, else its own words (the line may be another
-  // thing, "Calibrate stopped by itself", while Undo would take back the step before it).
-  const own = !!s.undo && s.undo.toLowerCase() === `take back: ${d.text}`.toLowerCase();
+  const strip = d.strip ? (s.strips?.find((p) => p.run === d.strip)?.name ?? null) : null;
+  const named = !!strip && (quiet || where !== 'point' || s.target?.run !== d.strip);
+  const words = inUnit(named ? withStrip(d.text, strip!) : d.text, unit);
   return {
-    text: quiet ? `Earlier, at ${clockTime(d.at)}: ${lowerStart(inUnit(d.text, unit))}` : inUnit(d.text, unit),
+    text: quiet ? earlier(clockTime(d.at), words) : words,
     quiet,
     undo: s.undo ? inUnit(s.undo, unit) : null,
-    undoWords: s.undo ? (own ? 'Undo' : inUnit(s.undo.replace(/^Take back: /, 'Undo: '), unit)) : null,
+    undoWords: s.undo ? 'Undo' : null,
     step: s.undo_step ?? null,
     back: inPass && s.pass?.back ? s.pass.back : null,
   };
+}
+
+/** withStrip names a line's strip: "Corner 1 of Shed eave measured …", "Light 41 on Shed eave recorded as out". */
+export function withStrip(text: string, strip: string): string {
+  if (text.includes(strip)) return text;
+  const corner = /^((?:Undone: )?[Cc]orner \d+)/.exec(text);
+  if (corner) return `${corner[1]} of ${strip}${text.slice(corner[1]!.length)}`;
+  const light = /^((?:Undone: )?[Ll]ight [\d,]+) (recorded as out|works after all)/.exec(text);
+  if (light) return `${light[1]} on ${strip}${text.slice(light[1]!.length)}`;
+  return text;
+}
+
+/** earlier is the quiet row: "Earlier, at 9:41 pm: Corner 1 …", or for an Undo "Earlier, at 9:41 pm, undone: corner 1 …" (WR37). */
+function earlier(time: string, words: string): string {
+  const undone = /^Undone: (.*)$/.exec(words);
+  return undone ? `Earlier, at ${time}, undone: ${undone[1]}` : `Earlier, at ${time}: ${words}`;
 }
 
 /** topicPractice: whether the server is in practice mode (a confirm saves nothing). */
@@ -779,11 +850,6 @@ export function clockTime(iso: string | undefined): string {
   const t = iso ? new Date(iso) : null;
   if (!t || Number.isNaN(t.getTime())) return '';
   return t.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s?AM$/, ' am').replace(/\s?PM$/, ' pm');
-}
-
-/** lowerStart writes a line's first word for the middle of a sentence, unless it is a name (a light, a strip, a corner). */
-function lowerStart(t: string): string {
-  return /^(Undid|Used|Took|Recorded)\b/.test(t) ? t[0]!.toLowerCase() + t.slice(1) : t;
 }
 
 /** A save on Calibrate's screens (acts.ts): what is being saved, for what a save that was not done says. */

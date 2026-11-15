@@ -80,7 +80,7 @@ export function Dimmers({ dense = false }: { /** At a desk, in a popover: the pa
   return (
     <div className={cx(styles.sheet)}>
       <p className={cx(dense ? text.m : text.b, styles.lead)}>{SAY.lead}</p>
-      <ul className={cx(styles.rows)}>
+      <ul className={cx(styles.rows)} data-dimmer-rows>
         {rows.map((r) => (
           <Subject key={r.zone} kind="zone" id={r.zone}>
             <Row row={r} />

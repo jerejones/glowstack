@@ -13,8 +13,9 @@
   margin: 0;
   padding: 0;
   color: var(--t1);
-  width: min(420px, calc(100vw - 32px));
-  max-height: min(640px, var(--room));
+  width: min(1000px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: var(--room);
   overflow-y: auto;
   border-radius: var(--radius-14);
   background: var(--s1);
@@ -26,7 +27,21 @@
 }
 
 .dialog {
-  padding-top: var(--space-10);
+  padding-top: var(--space-4);
+}
+
+/* Its dimmers side by side, as many columns as fit (FX2b, SB7): every dimmer in the room the key and count leave,
+   wherever the key is (under the house while the settings are open). */
+.popover [data-dimmer-rows] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  column-gap: var(--space-20);
+}
+
+/* More dimmers below (SB7): the popover's foot says it scrolls, a firm line with a shade over it. */
+.popover[data-more] {
+  box-shadow: inset 0 -14px 12px -12px var(--shadow); /* not text: more below */
+  border-bottom-color: var(--edge);
 }
 
 .head {
@@ -40,4 +55,11 @@
 .title {
   margin: 0;
   color: var(--t1);
+}
+
+.now {
+  flex: 1 1 auto;
+  margin: 0;
+  color: var(--real);
+  font-weight: var(--weight-semibold);
 }

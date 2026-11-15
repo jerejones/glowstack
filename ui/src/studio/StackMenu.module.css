@@ -1,0 +1,97 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The stack's row menu (StackMenu.tsx): the kit's menus' look, its items real buttons with a menu's roles. */
+.popover {
+  min-width: 264px;
+  max-width: min(420px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-6);
+  border-radius: var(--radius-14);
+  background: var(--s2);
+  border: 1px solid var(--line2); /* not text: the menu's edge */
+  box-shadow: 0 14px 36px var(--shadow); /* not text: the menu's shadow */
+  color: var(--t1);
+}
+
+.popover:focus,
+.popover:focus-visible {
+  outline: none;
+}
+
+/* A long menu (a look's places, FX2 S16) scrolls inside the room the popover is given; 3 px keeps a ring inside it. */
+.dialog {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 3px;
+  margin: -3px;
+  outline: none;
+}
+
+.title {
+  margin: 0;
+  padding: 5px var(--space-10) 7px;
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  color: var(--t2);
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6); /* room for the ring, 3 px out, between two items */
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: var(--hit-phone);
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-8);
+  color: var(--t1);
+  text-align: left;
+  cursor: pointer;
+}
+
+.item:hover,
+.item:focus {
+  background: var(--s3);
+}
+
+.item:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.item:active {
+  background: var(--s1);
+}
+
+.item:disabled {
+  color: var(--dis-text);
+  cursor: default;
+}
+
+.name {
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+.says {
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  color: var(--t2);
+}
