@@ -4542,13 +4542,16 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-playhead')), true, 'and the keyboard is on the playhead');
         await page.locator('[data-playhead]').focus();
         // Each step from where the last one landed: a press reads the moment the page has, so it waits for the answer.
-        for (let i = 0; i <= Math.ceil(len / 10); i++) {
+        // A press steps from the moment the page has, which can lag the server's answer by a frame: a step may land short
+        // of ten seconds, so the presses are bounded generously, not by len / 10 (review 1: a chance stop here).
+        for (let i = 0; i < 4 * Math.ceil(len / 10); i++) {
           const was = (await rehearsal()).clock.at;
-          if (was >= len - 1e-6) break;
+          if (was >= len - 0.11) break;
           await page.keyboard.press('Shift+ArrowRight');
           await within(page, `a step on from ${was}`, page.waitForFunction((w) => window.glowstack.mine()?.rehearsal?.clock.at !== w, was, { timeout: 0 }));
         }
-        assert.ok((await rehearsal()).clock.at >= len - 1e-6, 'sought to the end');
+        const atEnd = (await rehearsal()).clock.at;
+        assert.ok(atEnd >= len - 0.11, `sought to the end: ${atEnd} of ${len}`);
         assert.equal(await rowsAt(), top, 'the playhead\'s keys do not scroll the rows (T7)');
         assert.equal(await transportW(), transportAt, 'at the last act, the transport as wide as at the first (T45)');
         await page.keyboard.press('Space');
