@@ -1019,64 +1019,85 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
-  // FX5a2, WR14: on the phone each view frames its strips to its card, from either side: the placed lights fitted along
-  // the site camera, their drawn width within a hair of the fit's share of the card and none cut. The picture starts
-  // there unmoved, with no Reset view; turned, Reset view shows, and pressed it brings the same framing back.
-  test('FX5a2, WR14: each phone view frames its strips to the card, front and back; no Reset view until moved, and Reset view returns to it', { skip }, async () => {
-    const phone = await open(PHONE, 'workshop/views/wiring');
-    try {
-      const { page, errors } = phone;
-      // The lights as drawn, read from the renderer's own projection against the canvas's own width.
-      const share = () => page.evaluate(() => {
-        const h = window.glowstack.house();
-        const w = document.querySelector('main canvas').clientWidth;
-        const xs = h.project(h.lights(800)).filter((q) => q.visible).map((q) => q.x);
-        return { share: (Math.max(...xs) - Math.min(...xs)) / w, cut: xs.some((x) => x < 0 || x > w), moved: h.moved(), home: h.fitted()?.home };
-      });
-      const framed = (what) => within(page, what, page.waitForFunction(() => {
-        const h = window.glowstack.house();
-        const f = h?.state === 'drawn' ? h.fitted() : null;
-        return !!f && f.drawn === f.rev && f.size[0] === document.querySelector('main canvas')?.clientWidth;
-      }));
-      const fits = async (what) => {
-        await framed(what);
-        const m = await share();
-        assert.equal(m.home, '"lights"', `${what}: the view asks for the lights`);
-        assert.ok(m.share > 0.9 && m.share < 0.93 && !m.cut, `${what}: the strips fill the card's width, none cut, ${JSON.stringify(m)}`);
-        assert.equal(m.moved, false, `${what}: not moved`);
-        return m;
-      };
-      const reset = page.getByRole('button', { name: 'Reset view' });
-      for (const v of ['wiring', 'travel', 'stretch', 'measured', 'places', 'power']) {
-        await goto(page, `${gs.url}/v2/workshop/views/${v}`);
-        await fits(`${v}, from the front`);
-        assert.equal(await reset.count(), 0, `${v}: no Reset view before the view moved`);
-        const rev = await page.evaluate(() => window.glowstack.house().fitted().rev);
-        await within(page, `${v}: the back`, page.getByRole('button', { name: 'From the back' }).click());
-        // The side changed is a new start view, fitted again (house.ts's view()).
-        await within(page, `${v}: the back fitted`, page.waitForFunction((r) => window.glowstack.house()?.fitted()?.rev > r, rev));
-        await fits(`${v}, from the back`);
-        assert.equal(await reset.count(), 0, `${v}, from the back: no Reset view before the view moved`);
+  // FX5a2, WR14: on the phone every view frames the whole installation's lights to its card, from either side: the
+  // placed lights fitted along the site camera. Review 1: at 390 and 320 wide, at 100% and 130% text, front and back,
+  // the read waits for the lights' fit by name (a newer revision where there is one, that revision drawn, at the
+  // canvas's size in both dimensions); then every placed light is projected, every one is in view and inside the
+  // canvas on both axes, the limiting dimension is the fit's share of the card, and at every light's center the page
+  // has the picture (the canvas, or a view's marks on its stage), never a control (M1: the side switch). The picture
+  // starts there unmoved, with no Reset view; turned, Reset view shows, and pressed it fits the lights again.
+  test('FX5a2, WR14: each phone view frames the whole installation\'s lights, front and back, at 390 and 320 and 130% text, nothing over them; Reset view returns to it', { skip }, async () => {
+    for (const [width, scale] of [[390, 1], [390, 1.3], [320, 1], [320, 1.3]]) {
+      const phone = await open({ ...PHONE, viewport: { width, height: 844 } }, 'workshop/views/wiring');
+      const size = `${width} wide, ${scale * 100}% text`;
+      try {
+        const { page, ctx, errors } = phone;
+        // The text's size set before the app runs (the document is parsed then, its scripts not yet run).
+        if (scale !== 1) await ctx.addInitScript((s) => document.addEventListener('readystatechange', () => { document.documentElement.style.fontSize = `${s * 100}%`; }, { once: true }), scale);
+        // The lights' fit, newer than after, drawn, at the canvas's size: its revision.
+        const fitted = async (what, after = -1) => (await within(page, what, page.waitForFunction((a) => {
+          const h = window.glowstack.house();
+          const f = h?.state === 'drawn' ? h.fitted() : null;
+          const c = document.querySelector('main canvas');
+          return !!f && !!c && f.home === '"lights"' && f.rev > a && f.drawn === f.rev && f.size[0] === c.clientWidth && f.size[1] === c.clientHeight && f.rev;
+        }, after))).jsonValue();
+        const read = () => page.evaluate(() => {
+          const h = window.glowstack.house();
+          const c = document.querySelector('main canvas');
+          const stage = c.parentElement.parentElement; // the picture's box, in the stage with a view's marks
+          const r = c.getBoundingClientRect();
+          const w = c.clientWidth, ht = c.clientHeight;
+          const pts = h.project(h.lights(Infinity)); // every placed light, none sampled out
+          let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, hidden = 0, out = 0;
+          const over = new Set();
+          let covered = 0;
+          for (const q of pts) {
+            if (!q.visible) hidden++;
+            if (q.x < 0 || q.x > w || q.y < 0 || q.y > ht) out++;
+            x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+            const e = document.elementFromPoint(r.left + q.x, r.top + q.y);
+            if (!e || !(e === c || stage.contains(e))) {
+              covered++;
+              over.add(e ? `${e.tagName.toLowerCase()} ${e.getAttribute('aria-label') ?? e.textContent?.slice(0, 20) ?? ''}` : 'off the page');
+            }
+          }
+          return { n: pts.length, hidden, out, covered, over: [...over].slice(0, 3), wide: (x1 - x0) / w, tall: (y1 - y0) / ht, moved: h.moved() };
+        });
+        const fits = async (what, after) => {
+          const rev = await fitted(`${what}: the lights fitted and drawn`, after);
+          const m = await read();
+          assert.ok(m.n > 0 && m.hidden === 0 && m.out === 0, `${what}: every placed light in view and in the canvas, ${JSON.stringify(m)}`);
+          // The limiting dimension is the fit's 0.92 of the card (house/camera.ts, FILL): the width on a wide site, the
+          // height on a tall plan.
+          assert.ok(Math.abs(Math.max(m.wide, m.tall) - 0.92) < 0.005, `${what}: the limiting dimension at the fit's share, ${JSON.stringify(m)}`);
+          assert.equal(m.covered, 0, `${what}: no light under anything but the picture, ${JSON.stringify(m)}`);
+          assert.equal(m.moved, false, `${what}: not moved`);
+          return rev;
+        };
+        const reset = page.getByRole('button', { name: 'Reset view' });
+        for (const v of ['wiring', 'travel', 'stretch', 'measured', 'places', 'power']) {
+          await goto(page, `${gs.url}/v2/workshop/views/${v}`);
+          const rev = await fits(`${size}, ${v}, from the front`);
+          assert.equal(await reset.count(), 0, `${size}, ${v}: no Reset view before the view moved`);
+          await within(page, `${v}: the back`, page.getByRole('button', { name: 'From the back' }).click());
+          await fits(`${size}, ${v}, from the back`, rev); // the side changed is a new start view, fitted again
+          assert.equal(await reset.count(), 0, `${size}, ${v}, from the back: no Reset view before the view moved`);
+        }
+        if (width === 390 && scale === 1) {
+          // Turned by a key, it is moved and Reset view shows; Reset view fits the lights again, unmoved.
+          const rev = await fitted('before the turn');
+          await within(page, 'the picture focused', page.locator('main canvas').first().focus());
+          await page.keyboard.press('ArrowRight');
+          await within(page, 'Reset view, once moved', reset.waitFor());
+          assert.equal(await page.evaluate(() => window.glowstack.house().moved()), true);
+          await within(page, 'Reset view pressed', reset.click());
+          await within(page, 'Reset view gone', reset.waitFor({ state: 'detached' }));
+          await fits('after Reset view', rev);
+        }
+        assert.deepEqual(errors, []);
+      } finally {
+        await phone.ctx.close();
       }
-      // Turned by a key, it is moved and Reset view shows; Reset view brings the framing back, unmoved.
-      const before = await share();
-      await within(page, 'the picture focused', page.locator('main canvas').first().focus());
-      await page.keyboard.press('ArrowRight');
-      await within(page, 'Reset view, once moved', reset.waitFor());
-      assert.equal(await page.evaluate(() => window.glowstack.house().moved()), true);
-      await within(page, 'Reset view pressed', reset.click());
-      await within(page, 'Reset view gone', reset.waitFor({ state: 'detached' }));
-      await within(page, 'the framing drawn again', page.waitForFunction((b) => {
-        const h = window.glowstack.house();
-        const w = document.querySelector('main canvas').clientWidth;
-        const xs = h.project(h.lights(800)).filter((q) => q.visible).map((q) => q.x);
-        return !h.moved() && Math.abs((Math.max(...xs) - Math.min(...xs)) / w - b) < 0.005;
-      }, before.share));
-      const after = await fits('after Reset view');
-      assert.ok(Math.abs(after.share - before.share) < 0.005, `Reset view returns to the framing: ${before.share} then ${after.share}`);
-      assert.deepEqual(errors, []);
-    } finally {
-      await phone.ctx.close();
     }
   });
 

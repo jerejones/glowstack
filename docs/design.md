@@ -2890,9 +2890,15 @@ shape, and names each place once. Power colors each strip by the current
 its output draws, against one top that real figures can reach, and says
 the figures are worked out from what each light shows. Every figure is
 the engine's; the views draw them. On the phone each view is a list,
-rows inside rows, and switching views keeps the picture's camera. The
-switch between the street side and the back yard sits on the picture's
-top edge, the key says the desktop's marks in fewer words, and the list's
+rows inside rows, and switching views keeps the picture's camera. Every
+view frames the whole installation's lights: the same two cameras, from
+the front and from the back, closer, with every placed light in the card
+and none cut. It does not frame each view's own subject: a path that is
+a small part of the installation stays small, and the camera does not
+move when a view or a path is chosen, so the views read against each
+other. The switch between the street side and the back yard sits at the
+end of the view's question, beside the picture and never over it, the
+key says the desktop's marks in fewer words, and the list's
 heading and first row are on the first screen. A strip is found two
 ways: tapped on the house, or by its name in "Find a strip" above the
 list, which finds any part of a name ("rail" finds "Porch rail west";

@@ -254,16 +254,27 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
           </Link>
         ))}
       </nav>
-      <p className={cx(text.m, styles.question)}>{VIEW_QUESTIONS[view]}</p>
-      <div className={styles.stageWrap}>
+      <div className={styles.ask}>
+        <p className={cx(text.m, styles.question)}>{VIEW_QUESTIONS[view]}</p>
+        {/* The switch at the end of the view's question, over no part of the picture (FX5a2 review, M1: framed to the
+            lights, the picture is the lights' to the card's edge), and still no row of its own (WR13). */}
+        <div className={styles.sides} role="group" aria-label="Which side of the house">
+          {(['front', 'back'] as const).map((s, i) => (
+            <Button key={s} className={cx(text.m, styles.side)} aria-pressed={side === s} aria-label={WIRING.sides[i]!} onPress={() => setSide(s)}>
+              {WIRING.sideShort[i]}
+            </Button>
+          ))}
+        </div>
+      </div>
       <HouseStage
         shell="phone"
         show="view"
         ink={ink}
         lightInk={wiring ? null : parts?.lightInk ?? null}
         side={side}
-        // Every view is about the strips, and every strip is drawn from either side: the placed lights, fitted to the
-        // card along the site camera from the side shown, show them largest without cutting one (FX5a2, WR14).
+        // Every view frames the whole installation's lights (FX5a2, WR14; review 1, S2): the site camera from the side
+        // shown, closer, every placed light in the card. Not each view's own subject: the camera stays put when a view
+        // or a path is chosen, so the views read against each other.
         home="lights"
         chosen={chosenSpans}
         keysLabel="Arrows turn the picture. A tap on a strip opens its row in the list."
@@ -276,15 +287,6 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
         // view that drops it leaves the house drawn (FX3a's WS32, whose work-round here, an overlay always, is gone).
         overlay={wiring ? (project) => <WiringOverlay site={site} controllers={controllers} chosen={openController} project={project} position={stage?.position ?? null} /> : undefined}
       />
-      {/* The switch on the picture's own top edge, at its top left, as Travel paths' picture has it (WR13): no row of its own. */}
-      <div className={styles.sides} role="group" aria-label="Which side of the house">
-        {(['front', 'back'] as const).map((s, i) => (
-          <Button key={s} className={cx(text.m, styles.side)} aria-pressed={side === s} aria-label={WIRING.sides[i]!} onPress={() => setSide(s)}>
-            {WIRING.sideShort[i]}
-          </Button>
-        ))}
-      </div>
-      </div>
       {wiring && !placed && <p className={cx(text.m, styles.none)}>{WIRING.noPositions}</p>}
       {hasPath && (
         <div className={cx(styles.row, paths && styles.open, styles.pathRow)}>
