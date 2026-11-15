@@ -268,6 +268,27 @@ const VIEW_FACE = 0.6;
 const LINE_COPIES = 4;
 /** The share of the dash pattern (DASH_PX) a dash takes, the rest its gap. */
 const DASH_ON = 0.55;
+
+/**
+ * lineCount is how many buffer pixels across a line is drawn (HS4): LINE_PX at the buffer's ratio, rounded up, and one
+ * more where the browser resamples the buffer to a finer screen (screen above the buffer's ratio).
+ */
+export function lineCount(pr: number, screen: number): number {
+  const resampled = screen > pr + 1e-6 ? 1 : 0;
+  return Math.min(LINE_COPIES, Math.max(1, Math.ceil(LINE_PX * pr - 1e-9) + resampled));
+}
+
+/**
+ * dashShare is the share of the dash pattern a dash is drawn with when the line is n pixels across. The copies sit
+ * across a square n pixels a side, so they lengthen each dash along the line by n - 1 pixels where the line runs along
+ * an axis, and by up to (n - 1)·√2 on a diagonal ((n - 1)(|cos θ| + |sin θ|)). The dash drawn is n - 1 pixels shorter:
+ * dash and gap keep their lengths along the axes, about; on a diagonal the gap is shorter by up to (n - 1)(√2 - 1),
+ * a pixel or two, and still longer than the line is wide (HS4 review 1, N1).
+ */
+export function dashShare(pr: number, n: number): number {
+  const pattern = DASH_PX * pr;
+  return Math.max(0.1, (DASH_ON * pattern - (n - 1)) / pattern);
+}
 /** How bright the strips seen through the house are. */
 const BEHIND = 0.24;
 /** Mark bits on a light: chosen, under the pointer. */
@@ -363,8 +384,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let viewRev = 0;
   let viewDrawn = -1;
   let viewSize: [number, number] = [0, 0];
-  // The drawing buffer's size and pixel ratio as last applied (applySize), and the camera they were applied to.
-  let buffer: [number, number, number] | null = null;
+  // The drawing buffer's size and pixel ratio as last applied (applySize), the screen's pixel ratio it was applied for
+  // (above the buffer's when the browser resamples it: HS4 review 1, M2), and the camera they were applied to.
+  let buffer: [number, number, number, number] | null = null;
   let sized: unknown = null;
   let moved = false;
   let disposed = false;
@@ -485,7 +507,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   for (const o of [dots, dotsBehind, chosenHalo, hoverHalo, dashes, dashesBehind, rings, ticks, ticksBehind]) o.frustumCulled = false;
   world.add(model, dotsBehind, dashesBehind, ticksBehind, chosenHalo, hoverHalo, dashes, ...dashCopies, rings, dots, ticks);
 
-  const pixelRatio = () => Math.min(2, options.pixelRatio ?? window.devicePixelRatio ?? 1);
+  // The screen's pixel ratio, and the drawing buffer's: the screen's, at most 2 (past it the browser resamples the buffer).
+  const screenRatio = () => options.pixelRatio ?? window.devicePixelRatio ?? 1;
+  const pixelRatio = () => Math.min(2, screenRatio());
 
   // ---- drawing on demand ----
 
@@ -537,16 +561,15 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   }
 
   /**
-   * lineCopies sets which of a line's copies are drawn, and where: n across (n = LINE_PX in device pixels, rounded up),
-   * each moved by whole device pixels in a square about the line, so a line is n device pixels wide whichever way it
-   * runs. One device pixel (n = 1) draws none.
+   * lineCopies sets which of a line's copies are drawn, and where: n across (n = LINE_PX in buffer pixels, rounded up),
+   * each moved by whole buffer pixels in a square about the line, so a line is n buffer pixels wide whichever way it
+   * runs. One pixel (n = 1) draws none. Where the browser resamples the buffer to a finer screen (a screen's ratio past
+   * the buffer's cap of 2, as a phone's 3), the resampling softens a line's edges and takes up to a pixel of its width
+   * as drawn: the line takes one buffer pixel more (HS4 review 1, M2).
    */
-  function lineCopies(pr: number) {
-    const n = Math.min(LINE_COPIES, Math.max(1, Math.ceil(LINE_PX * pr - 1e-9)));
-    // The copies lengthen each dash by n - 1 device pixels along the line: the dash drawn is that much shorter, so dash and
-    // gap keep their lengths and the line stays dashed (not wired's form, read in grayscale).
-    const pattern = DASH_PX * pr;
-    uOn.value = Math.max(0.1, (DASH_ON * pattern - (n - 1)) / pattern);
+  function lineCopies(pr: number, screen: number) {
+    const n = lineCount(pr, screen);
+    uOn.value = dashShare(pr, n);
     stats.lineCopies = n;
     const w = renderer.domElement.width || 1;
     const h = renderer.domElement.height || 1;
@@ -568,13 +591,18 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   function draw() {
     raf = 0;
     if (disposed) return;
-    const pr = pixelRatio();
+    // The screen's ratio changed with no notice of it yet (watchRatio's): the buffer follows it before this draw, and
+    // the next draw is at the new ratio (HS4 review 1, M1).
+    if (buffer && (buffer[2] !== pixelRatio() || buffer[3] !== screenRatio())) api.resize();
+    // The ratio the buffer was made at, so what is measured in its pixels is measured as it is (HS4 review 1, M1).
+    const pr = buffer?.[2] ?? pixelRatio();
+    const screen = buffer?.[3] ?? screenRatio();
     const ppm = pxPerMeter();
     stride = thinning(ppm * lightSpacing, DOT_GAP_PX * pr);
     uStride.value = stride;
     uSize.value = DOT_PX * pr;
     uDash.value = DASH_PX * pr;
-    lineCopies(pr);
+    lineCopies(pr, screen);
     if (dashStale) measureDashes();
     // The outline's rings sit about a ring apart.
     ringMat.uniforms.uSize!.value = DOT_PX * 3.6 * pr;
@@ -999,11 +1027,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     if (w === 0 || h === 0) return false;
     // The buffer only when its size or pixel ratio differs from what was last applied: setting it clears what is drawn.
     const pr = pixelRatio();
+    const screen = screenRatio();
     if (!buffer || buffer[0] !== w || buffer[1] !== h || buffer[2] !== pr) {
       renderer.setPixelRatio(pr);
       renderer.setSize(w, h, false);
-      buffer = [w, h, pr];
     }
+    buffer = [w, h, pr, screen];
     if (camera instanceof PerspectiveCamera) {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -1259,6 +1288,25 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     gone: () => disposed,
   });
 
+  // The screen's pixel ratio changes with no change of the canvas's size when a window moves to another display, or
+  // with the browser's zoom: a size observer is not told. The buffer, what is measured on the screen and the
+  // uniforms follow it together, through resize, also with the house idle (HS4 review 1, M1; it was so before HS4 for
+  // every mark). A media query on the ratio now is told once when it changes; then one on the new ratio. A house that
+  // draws for any reason follows it at its next draw too, told or not (draw).
+  let unwatchRatio = () => {};
+  function watchRatio() {
+    if (options.pixelRatio !== undefined || typeof window.matchMedia !== 'function') return;
+    const q = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    const changed = () => {
+      unwatchRatio();
+      if (disposed) return;
+      watchRatio();
+      api.resize();
+    };
+    q.addEventListener('change', changed);
+    unwatchRatio = () => q.removeEventListener('change', changed);
+  }
+
   const api: House = {
     setSite(g, sc, s) {
       // prepare, then commit unless a newer call, a commit or dispose came first (newest.ts).
@@ -1418,7 +1466,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     resize() {
       // A notice with the size as already applied, to the same camera, changes nothing (HS3 review 1, N1: it fitted and
       // drew again, as it always had).
-      if (camera === sized && buffer && canvas.clientWidth === buffer[0] && canvas.clientHeight === buffer[1] && buffer[2] === pixelRatio()) return;
+      if (camera === sized && buffer && canvas.clientWidth === buffer[0] && canvas.clientHeight === buffer[1] && buffer[2] === pixelRatio() && buffer[3] === screenRatio()) return;
       if (!applySize()) return;
       // Until the view is moved, it stays fitted to the screen; not under a person's press, until it ends.
       if (!moved && box) {
@@ -1467,6 +1515,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     },
     dispose() {
       disposed = true;
+      unwatchRatio();
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
       pacer.drop();
@@ -1507,5 +1556,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       return moved;
     },
   };
+  watchRatio();
   return api;
 }

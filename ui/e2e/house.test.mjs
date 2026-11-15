@@ -27,7 +27,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ROOT, SITE_FPS, busy, chrome, glowctlBin, playwright, routed, startGlowstack, goto, within } from './harness.mjs';
+import { ROOT, SITE_FPS, busy, chrome, glowctlBin, playwright, routed, startGlowstack, goto, leave, within } from './harness.mjs';
 import { BUILT } from './sweep/app.mjs';
 
 // Its tests share the browser and two servers (one lit, one quiet). Only
@@ -1552,165 +1552,200 @@ describe('the house', { concurrency: 1 }, () => {
   });
 
   // HS4: a strip drawn as a line is at least 1.5 CSS px across whatever the pixel ratio (a GL line is one device pixel:
-  // the line is drawn in copies), and stays dashed: on the shallowest and the steepest not-wired run on the screen,
-  // each gap between dashes is at least as long as the line is wide. Under a view the house's faces are quieter; a lit
-  // light's dot is the engine's color. At a desk at pixel ratios 1 and 2, and a view on the phone.
-  test('HS4: a line is 1.5 CSS px or more across at pixel ratios 1 and 2 and stays dashed; a view quiets the faces; a lit dot is the engine\'s color', { skip }, async () => {
-    for (const dpr of [1, 2]) {
-      const ctx = await browser.newContext({ ...DESK, deviceScaleFactor: dpr });
-      const page = await ctx.newPage();
-      try {
-        await goto(page, `${lit.url}/v2/`);
-        await within(page, `ratio ${dpr}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
-        await within(page, `ratio ${dpr}: its view drawn`, page.waitForFunction(() => { const v = window.glowstack.house().fitted(); return !!v && v.rev > 0 && v.drawn === v.rev; }));
-        await settled(page);
-        const looks = await diag(page, (d) => d.looks());
-        const nw = site.strips.map((s, i) => ({ s, i })).filter(({ i }) => looks[i]?.state === 'not_wired');
-        assert.ok(nw.length > 0, 'strips not wired to read');
-        // Each not-wired strip's runs on the screen: windows of its lights 40 to 90 CSS px long, straight.
-        const runs = await page.evaluate(async (strips) => {
-          const r = await fetch(new URL('geometry', new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI)));
-          const v = new DataView(await r.arrayBuffer());
-          const pos = (i) => [v.getFloat32(16 + i * 16, true), v.getFloat32(20 + i * 16, true), v.getFloat32(24 + i * 16, true)];
-          const c = document.querySelector('canvas[role="img"]');
-          const out = [];
-          for (const s of strips) {
-            const ids = [];
-            for (let i = s.first; i <= s.last; i++) ids.push(i);
-            const ps = window.glowstack.house().project(ids.map(pos));
-            for (let a = 0; a < ps.length; a++) {
-              if (!ps[a].visible) continue;
-              for (let b = a + 1; b < ps.length; b++) {
-                if (!ps[b].visible) break;
-                const len = Math.hypot(ps[b].x - ps[a].x, ps[b].y - ps[a].y);
-                if (len < 40) continue;
-                if (len > 90) break;
-                // Straight: every light between within 1 px of the chord.
-                const dx = (ps[b].x - ps[a].x) / len, dy = (ps[b].y - ps[a].y) / len;
-                let straight = true;
-                for (let k = a + 1; k < b; k++) if (Math.abs((ps[k].x - ps[a].x) * dy - (ps[k].y - ps[a].y) * dx) > 1) straight = false;
-                const inside = [ps[a], ps[b]].every((p) => p.x > 12 && p.y > 12 && p.x < c.clientWidth - 12 && p.y < c.clientHeight - 12);
-                if (straight && inside) out.push({ strip: s.first, from: [ps[a].x, ps[a].y], to: [ps[b].x, ps[b].y], angle: Math.abs(Math.atan2(dy, dx) * 180 / Math.PI) % 180 });
-                break;
-              }
-            }
-          }
-          return out;
-        }, nw.map(({ s }) => s));
-        assert.ok(runs.length >= 2, `not-wired runs on the screen to read: ${runs.length}`);
-        const tilt = (a) => Math.min(a, 180 - a); // from level, 0 to 90
-        const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
-        const readRun = (run) => page.evaluate(async ([png, run]) => {
-            const img = new Image();
-            await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
-            const c = document.querySelector('canvas[role="img"]');
-            const dpr = img.width / c.clientWidth;
-            const oc = new OffscreenCanvas(img.width, img.height);
-            const g = oc.getContext('2d');
-            g.drawImage(img, 0, 0);
-            const px = g.getImageData(0, 0, img.width, img.height).data;
-            const at = (x, y) => { const X = Math.round(x * dpr - 0.5), Y = Math.round(y * dpr - 0.5); const k = (Y * img.width + X) * 4; return [px[k], px[k + 1], px[k + 2]]; };
-            const diff = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
-            const len = Math.hypot(run.to[0] - run.from[0], run.to[1] - run.from[1]);
-            const dx = (run.to[0] - run.from[0]) / len, dy = (run.to[1] - run.from[1]) / len;
-            const nx = -dy, ny = dx;
-            const bgAt = (x, y) => at(x + nx * 8, y + ny * 8);
-            // Across: at each device pixel along the run's middle 80%, the pixels across it at least half as far from the
-            // background as the line's own color is (its antialiased fringe left out); the line's width is the middle of
-            // those counts where it is drawn.
-            const profiles = [];
-            let peak = 0;
-            for (let t = 0.1 * len; t <= 0.9 * len; t += 1 / dpr) {
-              const x = run.from[0] + dx * t, y = run.from[1] + dy * t;
-              const bg = bgAt(x, y);
-              const p = [];
-              for (let k = -6 * dpr; k <= 6 * dpr; k++) p.push(diff(at(x + (nx * k) / dpr, y + (ny * k) / dpr), bg));
-              peak = Math.max(peak, ...p);
-              profiles.push(p);
-            }
-            const counts = profiles.map((p) => p.filter((d) => d >= peak / 2).length);
-            const along = counts.map((c) => c > 0);
-            const drawn = counts.filter((c) => c > 0).sort((a, b) => a - b);
-            const width = drawn.length ? drawn[Math.floor(drawn.length / 2)] : 0;
-            // Beside it: the share of the run with ink 3.5 to 6 CSS px off the line (another strip, a ring, the house).
-            const sideAt = (p) => p.some((d, j) => Math.abs(j - 6 * dpr) / dpr >= 3.5 && d >= peak / 2);
-            const side = profiles.length ? profiles.filter(sideAt).length / profiles.length : 1;
-            // Along: the gaps between dashes (runs of no ink between ink), the shortest, in device pixels.
-            const gaps = [];
-            let k = along.indexOf(true);
-            while (k >= 0 && k < along.length) {
-              let z = k;
-              while (z < along.length && along[z]) z++;
-              let e = z;
-              while (e < along.length && !along[e]) e++;
-              if (e < along.length && e > z) gaps.push(e - z);
-              k = e;
-            }
-            return { dpr, width: width / dpr, widthDevice: width, side, gaps, shortest: gaps.length ? Math.min(...gaps) : 0 };
-          }, [png, run]);
-        // The runs read clean: one line, no other mark beside it, 3.5 to 6 CSS px off it, along 95% of it or more (a run
-        // crossed by a tower's rings, or beside the house or another strip, reads their ink too). Of those, the
-        // shallowest and the steepest. A clean run is not chosen by its gaps: those are what is read.
-        const clean = [];
-        // Up to five windows of each strip, spread along it.
-        const byStrip = new Map();
-        for (const r of runs) byStrip.set(r.strip, [...(byStrip.get(r.strip) ?? []), r]);
-        const sample = [...byStrip.values()].flatMap((rs) => [0, 1, 2, 3, 4].map((k) => rs[Math.floor((k * rs.length) / 5)]).filter((x, i, a) => x && a.indexOf(x) === i));
-        for (const run of sample) {
-          const r = await readRun(run);
-          if (r.width > 0 && r.width <= 5 && r.side <= 0.05) clean.push({ run, read: r });
-        }
-        console.error(`HS4, ratio ${dpr}: ${clean.length} clean of ${sample.length} sampled runs (${runs.length} in all)`);
-        assert.ok(clean.length >= 2, `clean not-wired runs to read: ${clean.length} of ${runs.length}`);
-        const shallow = clean.reduce((m, x) => (tilt(x.run.angle) < tilt(m.run.angle) ? x : m));
-        const steep = clean.reduce((m, x) => (tilt(x.run.angle) > tilt(m.run.angle) ? x : m));
-        for (const [which, { run, read }] of [['shallowest', shallow], ['steepest', steep]]) {
-          const what = `ratio ${dpr}, the ${which} not-wired run (${tilt(run.angle).toFixed(0)}° from level)`;
-          console.error(`HS4, ${what}: ${read.width} CSS px across; gaps ${JSON.stringify(read.gaps)} device px`);
-          assert.ok(read.width >= 1.5, `${what}: ${read.width} CSS px across, under 1.5`);
-          assert.ok(read.gaps.length >= 2, `${what}: dashed (${read.gaps.length} gaps)`);
-          assert.ok(read.shortest >= read.widthDevice, `${what}: each gap at least as long as the line is wide (${read.shortest} device px against ${read.widthDevice})`);
-        }
-        // A lit light: a still look's dots drawn in the engine's color, at their middles.
-        if (dpr === 1) {
-          glowctl(lit.url, 'push', '--id', 'hs4-still', 'shed', 'solid', 'color="#ffb040"', 'fade_in=0s', 'fade_out=0s');
-          try {
-            // A drawn dot: the dots are thinned to one in every stride along a strip (from its first), so the kept light
-            // nearest each strip's middle.
-            const { stride } = await stats(page);
-            const shed = site.strips.filter((s) => s.zone === site.zones.find((z) => z.name === 'Shed')?.id && s.condition === 'working' && s.last - s.first >= 2 * stride)
-              .map((s) => s.first + Math.floor((mid(s) - s.first) / stride) * stride);
-            await within(page, 'the still look drawn', page.waitForFunction((ps) => ps.length > 0 && ps.every((p) => window.glowstack.house().colorAt(p)?.join(',') === '255,176,64'), shed));
-            await settled(page);
-            const cores = await page.evaluate(async ([ps, png]) => {
-              const r = await fetch(new URL('geometry', new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI)));
-              const v = new DataView(await r.arrayBuffer());
-              const pos = (i) => [v.getFloat32(16 + i * 16, true), v.getFloat32(20 + i * 16, true), v.getFloat32(24 + i * 16, true)];
-              return window.glowstack.house().project(ps.map(pos)).filter((p) => p.visible).map((p) => [p.x, p.y]);
-            }, [shed, '']);
-            const shot = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
-            const colors = await page.evaluate(async ([png, pts]) => {
-              const img = new Image();
-              await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
-              const oc = new OffscreenCanvas(img.width, img.height);
-              const g = oc.getContext('2d');
-              g.drawImage(img, 0, 0);
-              const px = g.getImageData(0, 0, img.width, img.height).data;
-              return pts.map(([x, y]) => { const k = (Math.floor(y) * img.width + Math.floor(x)) * 4; return [px[k], px[k + 1], px[k + 2]]; });
-            }, [shot, cores]);
-            // A dot is added onto what is under it (the face, its neighbours' glow), so at its middle it is the engine's
-            // color or brighter in every channel, never dimmed: HS4 quiets the faces, not the lights.
-            const full = colors.filter((c) => c[0] >= 255 - 4 && c[1] >= 176 - 4 && c[2] >= 64 - 4);
-            assert.ok(full.length >= Math.ceil(colors.length / 2), `a lit dot at its middle is the engine's color or brighter: ${full.length} of ${colors.length} (${JSON.stringify(colors)})`);
-          } finally {
-            glowctl(lit.url, 'rm', 'hs4-still');
+  // the line is drawn in copies), as rendered: where the browser resamples the buffer (a ratio past its cap of 2, as a
+  // phone's 3) too. It stays dashed: on the shallowest and the steepest clean not-wired run on the screen, each gap
+  // between dashes is at least as long as the line is wide, and near an axis as long as the pattern's gap less a
+  // pixel and a half (the copies' lengthening taken off the dash, not the gap). Under a view the house's faces are
+  // quieter, and only there; a lit light's dot is not dimmed. At a desk at pixel ratios 1, 2 and 3, on the phone at 2
+  // and 3, and with the ratio changed under a still page, both ways (HS4 review 1).
+  //
+  // readLines reads a page's not-wired runs, in its newest picture (the house's diagnostics' own): windows of lo to hi CSS px of each strip's lights, straight, up to five
+  // a strip; the clean ones (one line, no ink beside it); of those the shallowest and the steepest, each asserted.
+  async function readLines(page, what, lo, hi, leastGaps, shoot = async () => (await page.locator('canvas[role="img"]').last().screenshot()).toString('base64')) {
+    const looks = await diag(page, (d) => d.looks());
+    const nw = site.strips.map((s, i) => ({ s, i })).filter(({ i }) => looks[i]?.state === 'not_wired');
+    assert.ok(nw.length > 0, `${what}: strips not wired to read`);
+    const runs = await page.evaluate(async ([strips, lo, hi]) => {
+      const r = await fetch(new URL('geometry', new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI)));
+      const v = new DataView(await r.arrayBuffer());
+      const pos = (i) => [v.getFloat32(16 + i * 16, true), v.getFloat32(20 + i * 16, true), v.getFloat32(24 + i * 16, true)];
+      const c = [...document.querySelectorAll('canvas[role="img"]')].at(-1);
+      const out = [];
+      for (const s of strips) {
+        const ids = [];
+        for (let i = s.first; i <= s.last; i++) ids.push(i);
+        const ps = window.glowstack.house().project(ids.map(pos));
+        for (let a = 0; a < ps.length; a++) {
+          if (!ps[a].visible) continue;
+          for (let b = a + 1; b < ps.length; b++) {
+            if (!ps[b].visible) break;
+            const len = Math.hypot(ps[b].x - ps[a].x, ps[b].y - ps[a].y);
+            if (len < lo) continue;
+            if (len > hi) break;
+            // Straight: every light between within 1 px of the chord.
+            const dx = (ps[b].x - ps[a].x) / len, dy = (ps[b].y - ps[a].y) / len;
+            let straight = true;
+            for (let k = a + 1; k < b; k++) if (Math.abs((ps[k].x - ps[a].x) * dy - (ps[k].y - ps[a].y) * dx) > 1) straight = false;
+            const inside = [ps[a], ps[b]].every((p) => p.x > 12 && p.y > 12 && p.x < c.clientWidth - 12 && p.y < c.clientHeight - 12);
+            if (straight && inside) out.push({ strip: s.first, from: [ps[a].x, ps[a].y], to: [ps[b].x, ps[b].y], angle: Math.abs(Math.atan2(dy, dx) * 180 / Math.PI) % 180 });
+            break;
           }
         }
-      } finally {
-        await ctx.close();
+      }
+      return out;
+    }, [nw.map(({ s }) => s), lo, hi]);
+    assert.ok(runs.length >= 2, `${what}: not-wired runs on the screen to read: ${runs.length}`);
+    const tilt = (a) => Math.min(a, 180 - a); // from level, 0 to 90
+    const png = await shoot();
+    const readRun = (run) => page.evaluate(async ([png, run]) => {
+      const img = new Image();
+      await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
+      const c = [...document.querySelectorAll('canvas[role="img"]')].at(-1);
+      const dpr = img.width / c.clientWidth;
+      const oc = new OffscreenCanvas(img.width, img.height);
+      const g = oc.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const px = g.getImageData(0, 0, img.width, img.height).data;
+      const at = (x, y) => { const X = Math.round(x * dpr - 0.5), Y = Math.round(y * dpr - 0.5); const k = (Y * img.width + X) * 4; return [px[k], px[k + 1], px[k + 2]]; };
+      const diff = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
+      const len = Math.hypot(run.to[0] - run.from[0], run.to[1] - run.from[1]);
+      const dx = (run.to[0] - run.from[0]) / len, dy = (run.to[1] - run.from[1]) / len;
+      const nx = -dy, ny = dx;
+      const bgAt = (x, y) => at(x + nx * 8, y + ny * 8);
+      // Across: at each device pixel along the run's middle 80%, the pixels across it at least half as far from the
+      // background as the line's own color is (its antialiased fringe left out); the line's width is the middle of
+      // those counts where it is drawn.
+      const profiles = [];
+      let peak = 0;
+      for (let t = 0.1 * len; t <= 0.9 * len; t += 1 / dpr) {
+        const x = run.from[0] + dx * t, y = run.from[1] + dy * t;
+        const bg = bgAt(x, y);
+        const p = [];
+        for (let k = -6 * dpr; k <= 6 * dpr; k++) p.push(diff(at(x + (nx * k) / dpr, y + (ny * k) / dpr), bg));
+        peak = Math.max(peak, ...p);
+        profiles.push(p);
+      }
+      const counts = profiles.map((p) => p.filter((d) => d >= peak / 2).length);
+      const along = counts.map((c) => c > 0);
+      const drawn = counts.filter((c) => c > 0).sort((a, b) => a - b);
+      const width = drawn.length ? drawn[Math.floor(drawn.length / 2)] : 0;
+      // Beside it: the share of the run with ink 3.5 to 6 CSS px off the line (another strip, a ring, the house).
+      const sideAt = (p) => p.some((d, j) => Math.abs(j - 6 * dpr) / dpr >= 3.5 && d >= peak / 2);
+      const side = profiles.length ? profiles.filter(sideAt).length / profiles.length : 1;
+      // Along: the gaps between dashes (runs of no ink between ink), the shortest, in device pixels.
+      const gaps = [];
+      let k = along.indexOf(true);
+      while (k >= 0 && k < along.length) {
+        let z = k;
+        while (z < along.length && along[z]) z++;
+        let e = z;
+        while (e < along.length && !along[e]) e++;
+        if (e < along.length && e > z) gaps.push(e - z);
+        k = e;
+      }
+      return { dpr, width: width / dpr, widthDevice: width, side, gaps, shortest: gaps.length ? Math.min(...gaps) : 0 };
+    }, [png, run]);
+    // The runs read clean: one line, no other mark beside it, 3.5 to 6 CSS px off it, along 95% of it or more (a run
+    // crossed by a tower's rings, or beside the house or another strip, reads their ink too). Of those, the
+    // shallowest and the steepest. A clean run is not chosen by its gaps: those are what is read.
+    const clean = [];
+    const byStrip = new Map();
+    for (const r of runs) byStrip.set(r.strip, [...(byStrip.get(r.strip) ?? []), r]);
+    const sample = [...byStrip.values()].flatMap((rs) => [0, 1, 2, 3, 4].map((k) => rs[Math.floor((k * rs.length) / 5)]).filter((x, i, a) => x && a.indexOf(x) === i));
+    for (const run of sample) {
+      const r = await readRun(run);
+      if (r.width > 0 && r.width <= 5 && r.side <= 0.05) clean.push({ run, read: r });
+    }
+    console.error(`HS4, ${what}: ${clean.length} clean of ${sample.length} sampled runs (${runs.length} in all), at ${[...new Set(clean.map((x) => Math.round(tilt(x.run.angle))))].sort((p, q) => p - q).join(', ')}° from level`);
+    assert.ok(clean.length >= 2, `${what}: clean not-wired runs to read: ${clean.length} of ${runs.length}`);
+    const shallow = clean.reduce((m, x) => (tilt(x.run.angle) < tilt(m.run.angle) ? x : m));
+    const steep = clean.reduce((m, x) => (tilt(x.run.angle) > tilt(m.run.angle) ? x : m));
+    const out = [];
+    for (const [which, { run, read }] of [['shallowest', shallow], ['steepest', steep]]) {
+      const t = tilt(run.angle);
+      const w = `${what}, the ${which} not-wired run (${t.toFixed(0)}° from level)`;
+      console.error(`HS4, ${w}: ${read.width} CSS px across; gaps ${JSON.stringify(read.gaps)} device px (read at ${read.dpr} px a CSS px)`);
+      assert.ok(read.width >= 1.5, `${w}: ${read.width} CSS px across, under 1.5`);
+      assert.ok(read.gaps.length >= leastGaps, `${w}: dashed (${read.gaps.length} gaps)`);
+      assert.ok(read.shortest >= read.widthDevice, `${w}: each gap at least as long as the line is wide (${read.shortest} device px against ${read.widthDevice})`);
+      // Near an axis (within 20°) the copies lengthen a dash by n - 1 buffer pixels, which the dash drawn gives back: the gap is the
+      // pattern's (4.05 CSS px), less a pixel and a half of the buffer's for the edges. Without the giving back it is
+      // n - 1 buffer pixels shorter (at ratio 2, 5 or 6 device px, not 7 or 8).
+      if (Math.min(t, 90 - t) <= 20) {
+        const buf = Math.min(2, read.dpr);
+        const least = (4.05 - 1.5 / buf) * read.dpr;
+        assert.ok(read.shortest >= least, `${w}: a gap near an axis is the pattern's (${read.shortest} device px, under ${least.toFixed(1)})`);
+      }
+      out.push({ which, tilt: t, ...read });
+    }
+    return out;
+  }
+
+  test('HS4: a line is 1.5 CSS px or more across as rendered at pixel ratios 1, 2 and 3, and stays dashed; a view quiets the faces; a lit dot is not dimmed', { skip }, async () => {
+    for (const [where, opts, ratios, lo, hi, leastGaps] of [['a desk', DESK, [1, 2, 3], 40, 90, 2], ['the phone', PHONE, [2, 3], 20, 35, 1]]) {
+      for (const dpr of ratios) {
+        const ctx = await browser.newContext({ ...opts, deviceScaleFactor: dpr });
+        const page = await ctx.newPage();
+        try {
+          await goto(page, `${lit.url}/v2/`);
+          await within(page, `${where}, ratio ${dpr}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+          await within(page, `${where}, ratio ${dpr}: its view drawn`, page.waitForFunction(() => { const v = window.glowstack.house().fitted(); return !!v && v.rev > 0 && v.drawn === v.rev; }));
+          await settled(page);
+          await readLines(page, `${where}, ratio ${dpr}`, lo, hi, leastGaps);
+          if (where === 'a desk' && dpr === 1) {
+            // A lit light: a still look's dots, not dimmed, at their middles.
+            glowctl(lit.url, 'push', '--id', 'hs4-still', 'shed', 'solid', 'color="#ffb040"', 'fade_in=0s', 'fade_out=0s');
+            try {
+              // A drawn dot: the dots are thinned to one in every stride along a strip (from its first), so the kept light
+              // nearest each strip's middle.
+              const { stride } = await stats(page);
+              const shed = site.strips.filter((s) => s.zone === site.zones.find((z) => z.name === 'Shed')?.id && s.condition === 'working' && s.last - s.first >= 2 * stride)
+                .map((s) => s.first + Math.floor((mid(s) - s.first) / stride) * stride);
+              // The look's colors in, and the studio's page settled round it: a look put on changes the page (what is on
+              // now), so the stage, and the picture fitted to it, change size after the colors may be in (HS4 r1: a read
+              // projected the dots before the picture moved). The canvas's size held for ten frames, its fit drawn.
+              await within(page, 'the still look drawn, the page settled', page.waitForFunction((ps) => {
+                const h = window.glowstack.house();
+                const c = document.querySelector('canvas[role="img"]');
+                const f = h.fitted();
+                const size = `${c.clientWidth}x${c.clientHeight}`;
+                const w = (window.__hs4Still ??= { size, frames: 0 });
+                w.frames = w.size === size ? w.frames + 1 : 0;
+                w.size = size;
+                return ps.length > 0 && ps.every((p) => h.colorAt(p)?.join(',') === '255,176,64') && !!f && f.drawn === f.rev && !h.stats().pending && w.frames >= 10;
+              }, shed, { polling: 'raf' }));
+              const where = () => page.evaluate(() => { const c = document.querySelector('canvas[role="img"]'); const f = window.glowstack.house().fitted(); return `${c.clientWidth}x${c.clientHeight}, fit ${f.rev}, moved ${window.glowstack.house().moved}`; });
+              const before = await where();
+              const cores = await page.evaluate(async ([ps, png]) => {
+                const r = await fetch(new URL('geometry', new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI)));
+                const v = new DataView(await r.arrayBuffer());
+                const pos = (i) => [v.getFloat32(16 + i * 16, true), v.getFloat32(20 + i * 16, true), v.getFloat32(24 + i * 16, true)];
+                return window.glowstack.house().project(ps.map(pos)).filter((p) => p.visible).map((p) => [p.x, p.y]);
+              }, [shed, '']);
+              const shot = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+              const colors = await page.evaluate(async ([png, pts]) => {
+                const img = new Image();
+                await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
+                const oc = new OffscreenCanvas(img.width, img.height);
+                const g = oc.getContext('2d');
+                g.drawImage(img, 0, 0);
+                const px = g.getImageData(0, 0, img.width, img.height).data;
+                return pts.map(([x, y]) => { const k = (Math.floor(y) * img.width + Math.floor(x)) * 4; return [px[k], px[k + 1], px[k + 2]]; });
+              }, [shot, cores]);
+              assert.equal(await where(), before, 'the picture did not move while its dots were read');
+              // A dot is added onto what is under it (the face, its neighbours' glow), so at its middle it is the engine's
+              // color or brighter in every channel, never dimmed: HS4 quiets the faces, not the lights.
+              const full = colors.filter((c) => c[0] >= 255 - 4 && c[1] >= 176 - 4 && c[2] >= 64 - 4);
+              assert.ok(full.length >= Math.ceil(colors.length / 2), `a lit dot at its middle is the engine's color or brighter: ${full.length} of ${colors.length} (${JSON.stringify(colors)})`);
+            } finally {
+              glowctl(lit.url, 'rm', 'hs4-still');
+            }
+          }
+        } finally {
+          await ctx.close();
+        }
       }
     }
-    // Under a view, the faces at VIEW_FACE: the counter, and the house's top drawn darker than the studio draws it.
     const tops = async (page) => {
       const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
       return page.evaluate(async (png) => {
@@ -1730,20 +1765,113 @@ describe('the house', { concurrency: 1 }, () => {
         return { full, quiet };
       }, png);
     };
-    for (const [path, want] of [['', 1], ['workshop/views/power', 0.6]]) {
+    const faces = async (page, what, want) => {
+      await settled(page);
+      assert.equal((await stats(page)).face, want, `${what}: the faces at ${want}`);
+      const t = await tops(page);
+      if (want === 1) assert.ok(t.full > t.quiet, `${what}: the house's top as it is (${JSON.stringify(t)})`);
+      else assert.ok(t.quiet > t.full, `${what}: the house's top quieter (${JSON.stringify(t)})`);
+    };
+    const drawn = (page, what) => within(page, `${what}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+    // Tonight, then a view, then Back to Tonight in the same page (the app's router: the view pushed as a link would,
+    // Back by the browser's history); then a try-on, entered from Looks. Each the faces as they are, but the view.
+    {
       const ctx = await browser.newContext(PHONE);
       const page = await ctx.newPage();
       try {
-        await goto(page, `${lit.url}/v2/${path}`);
-        await within(page, `${path || 'Tonight'}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
-        await settled(page);
-        assert.equal((await stats(page)).face, want, `${path || 'Tonight'}: the faces at ${want}`);
-        const t = await tops(page);
-        if (want === 1) assert.ok(t.full > t.quiet, `Tonight: the house's top as it is (${JSON.stringify(t)})`);
-        else assert.ok(t.quiet > t.full, `Power: the house's top quieter (${JSON.stringify(t)})`);
+        await goto(page, `${lit.url}/v2/`);
+        await drawn(page, 'Tonight');
+        await faces(page, 'Tonight', 1);
+        await page.evaluate(() => {
+          history.pushState({ glowstack: { idx: (history.state?.glowstack?.idx ?? 0) + 1, scroll: 0 } }, '', 'workshop/views/power');
+          dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+        });
+        await within(page, 'Power: its view', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && window.glowstack.house().stats().face !== 1));
+        await faces(page, 'Power', 0.6);
+        await leave(page, () => page.goBack());
+        await within(page, 'Back to Tonight', page.waitForFunction(() => !location.pathname.includes('workshop') && window.glowstack.house()?.state === 'drawn' && window.glowstack.house().stats().face === 1));
+        await faces(page, 'Tonight, back from Power', 1);
+        await page.getByRole('navigation', { name: 'Tabs' }).getByRole('link', { name: 'Looks', exact: true }).click();
+        await page.getByRole('option', { name: 'Try on Signal amber' }).click();
+        await within(page, 'the try-on', page.waitForURL(/\/try$/));
+        await drawn(page, 'the try-on');
+        await faces(page, 'the try-on', 1);
       } finally {
         await ctx.close();
       }
+    }
+  });
+
+  // HS4 review 1, M1: the pixel ratio changed with the page's size unchanged (a window moved to another display):
+  // the drawing buffer, the copies and what is measured on the screen follow it together, with the house idle (a
+  // view asks for no frames), both ways. The buffer's real size, the count and the line as rendered.
+  //
+  // The ratio is changed for real, by the browser's emulation (DevTools' Emulation.setDeviceMetricsOverride): the
+  // page's devicePixelRatio, its media queries' matches and what is drawn to the screen change. Chrome tells the page
+  // nothing of it so (no media query's change, no resize, no ResizeObserver's device pixels), where a window moved to
+  // another display is told by its media queries; so the case tells the page's own media query lists whose answer
+  // changed, as the browser does, and nothing else.
+  test('HS4: the pixel ratio changed under a still page, 2 to 1 and 1 to 2: the buffer and a line follow it', { skip }, async () => {
+    const ctx = await browser.newContext({ ...DESK, deviceScaleFactor: 2 });
+    await ctx.addInitScript(() => {
+      const made = window.matchMedia.bind(window);
+      window.__lists = [];
+      window.matchMedia = (q) => {
+        const l = made(q);
+        window.__lists.push({ l, was: l.matches });
+        return l;
+      };
+    });
+    const page = await ctx.newPage();
+    try {
+      await goto(page, `${lit.url}/v2/workshop/views/measured`);
+      await within(page, 'Measured: drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      await settled(page);
+      const cdp = await ctx.newCDPSession(page);
+      // The newest picture's buffer (the diagnostics' house), and every picture's: Measured draws the house from the
+      // front and from the back.
+      const buffer = () => page.evaluate(() => {
+        const cs = [...document.querySelectorAll('canvas[role="img"]')];
+        const c = cs.at(-1);
+        return { w: c.width, h: c.height, cw: c.clientWidth, ch: c.clientHeight, all: cs.map((x) => x.width / x.clientWidth), copies: window.glowstack.house().stats().lineCopies, renders: window.glowstack.house().stats().renders };
+      });
+      const at2 = await buffer();
+      assert.deepEqual([at2.w, at2.h, at2.copies], [at2.cw * 2, at2.ch * 2, 3], `ratio 2: the buffer twice the canvas, three across (${JSON.stringify(at2)})`);
+      for (const [from, to, copies] of [[2, 1, 2], [1, 2, 3]]) {
+        const before = await buffer();
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width: DESK.viewport.width, height: DESK.viewport.height, deviceScaleFactor: to, mobile: false });
+        await within(page, `${from} to ${to}: the page's ratio`, page.waitForFunction((r) => window.devicePixelRatio === r, to));
+        const told = await page.evaluate(() => {
+          let n = 0;
+          for (const x of window.__lists) {
+            if (x.l.matches === x.was) continue;
+            x.was = x.l.matches;
+            x.l.dispatchEvent(new MediaQueryListEvent('change', { matches: x.l.matches, media: x.l.media }));
+            n++;
+          }
+          return n;
+        });
+        assert.ok(told >= 1, `${from} to ${to}: a media query on the ratio to tell (${told})`);
+        await within(page, `${from} to ${to}: drawn again at the new ratio`, page.waitForFunction(([r, n]) => {
+          const cs = [...document.querySelectorAll('canvas[role="img"]')];
+          const s = window.glowstack.house().stats();
+          return cs.every((c) => c.width === Math.round(c.clientWidth * r)) && s.renders > n && !s.pending;
+        }, [to, before.renders]));
+        const now = await buffer();
+        assert.deepEqual([now.cw, now.ch], [before.cw, before.ch], `${from} to ${to}: the canvas's size unchanged`);
+        assert.deepEqual([now.w, now.h, now.copies], [now.cw * to, now.ch * to, copies], `${from} to ${to}: the buffer at the new ratio, ${copies} across (${JSON.stringify(now)})`);
+        assert.ok(now.all.length >= 1 && now.all.every((r) => r === to), `${from} to ${to}: every picture's buffer at the new ratio (${JSON.stringify(now.all)})`);
+        // The picture as the screen has it at the new ratio: DevTools' capture is at the emulated ratio (Playwright's
+        // screenshot is at the context's, 2, whatever the emulation).
+        const shoot = async () => {
+          const box = await page.locator('canvas[role="img"]').last().boundingBox();
+          return (await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...box, scale: 1 } })).data;
+        };
+        const read = await readLines(page, `ratio ${from} to ${to}`, 40, 90, 2, shoot);
+        assert.ok(read.every((r) => r.dpr === to), `${from} to ${to}: read at the new ratio (${read.map((r) => r.dpr)})`);
+      }
+    } finally {
+      await ctx.close();
     }
   });
 
