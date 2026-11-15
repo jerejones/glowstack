@@ -74,7 +74,7 @@
  * opening it moves nothing left of its edge; the picture and the stack end at its left edge. With nothing open, the
  * studio is exactly as before. */
 .studio {
-  --column-room: calc(356px + var(--space-12));
+  --column-room: calc(356px + var(--space-16) + var(--space-12));
 }
 
 .column {
@@ -258,9 +258,12 @@
 }
 
 /* The stack: what it needs, up to the room the house leaves; one rule with the settings column open or closed (FX2d's
-   column, point 4), so opening it never moves the stack's top. */
+   column, point 4), so opening it never moves the stack's top. What it needs is what it last said (Stack.tsx), said
+   again only when a look comes or goes, the chosen row changes, or the window's width or the text's size does: the
+   picture keeps its size while the same looks are on, and a row whose words wrap later grows inside the rows' window,
+   which scrolls (the orchestrator's rule, from T-house's hunt). Until it has said, what it draws. */
 .studio > section[data-stack] {
-  flex: 0 1 auto;
+  flex: 0 1 var(--stack-content, auto);
 }
 
 .count {

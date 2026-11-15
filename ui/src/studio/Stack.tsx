@@ -625,8 +625,10 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           for (const k of kids) k.removeAttribute('data-out');
           // Its room: between the title (and its line, where drawn) and the Dimmers button.
           const h2 = el.querySelector('h2')?.getBoundingClientRect();
+          // The line, where drawn, keeps its least width (its 220 px basis, .explain): measured from where it ends now,
+          // a line already squeezed by the key stayed squeezed (the sweep: 8 px at 1440).
           const line = el.querySelector<HTMLElement>('[data-stack-line]');
-          const lineR = line && line.offsetParent !== null ? line.getBoundingClientRect().right : (h2?.right ?? 0);
+          const lineR = line && line.offsetParent !== null ? (h2?.right ?? 0) + gap + 220 : (h2?.right ?? 0);
           // The button's width from the title's own right edge, not where it is drawn now: a key too long has already
           // pushed it past the stack's edge, under the column (WP9).
           const dims = [...el.querySelectorAll('button')].at(-1)?.getBoundingClientRect();
@@ -1020,10 +1022,14 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       const b = body.current;
       const stack = frame.current?.closest<HTMLElement>('section[data-stack]');
       const key = chosen !== null ? rows.find((r) => r.id === chosen)?.key : undefined;
-      const latch = `${key ?? ''}|${rows.length}`;
-      if (trying && latch === needFor.current) return;
+      // The picture keeps its size while the same looks are on (the orchestrator's rule, from T-house's hunt): the stack's
+      // need is said again only when a row comes or goes (by its key), the chosen row changes, or the window's width, the
+      // text's size or the fonts change. A row whose words change their line count later (the server's next sample says
+      // why a look underneath is not showing; a controller starts or stops answering) grows inside the stack, which
+      // scrolls and counts at its edges, and the band's edge stays.
+      const latch = [key ?? '', rows.map((r) => r.key).join(','), innerWidth, getComputedStyle(document.documentElement).fontSize, document.fonts?.status ?? ''].join('|');
+      if (latch === needFor.current || !b || !stack) return;
       needFor.current = latch;
-      if (!b || !stack) return;
       // Its parts outside the rows' window, as tall as they are whatever room the stack has now (its scroll height).
       const fixed = stack.scrollHeight - b.clientHeight;
       const line = key ? b.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(key)}"]`) : null;

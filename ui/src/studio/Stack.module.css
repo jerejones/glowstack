@@ -919,6 +919,16 @@
   }
 }
 
+/* The settings column open (FX2d's column): the title loses its sentence, as in the narrow arrangement. The column's own
+   sentence says it, whole, and beside the key's marks it was cut to an ellipsis under them (the sweep's finding). */
+.title[data-column] .explain:not(.explainKeys) {
+  display: none;
+}
+
+.title[data-column] .grow {
+  flex: 1 1 0;
+}
+
 /* The settings column open (FX2d's column): the key keeps the one line it had, so the title's row is the height it was
    at rest and nothing under it moves at the click; a mark that does not fit whole is not drawn (Stack.tsx). */
 .title[data-column]:not([data-wrap-key]) .key {
