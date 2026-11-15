@@ -900,6 +900,36 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // The form closes on the save's answer, which may come after the new name reaches the panel by the topic: waited
       // for, never read at a moment (a chance failure of this read at cc2c02cd).
       await within(page, 'the form closed on its save', form.waitFor({ state: 'detached' }));
+      // FX5a, WR6: the copy deleted on this screen. Nothing says "another screen" or "never saved"; a line names the
+      // deleted copy and where Undo is; the panel is a path that exists; the top bar's Undo brings the copy back, and
+      // the panel is the copy's again.
+      const site = async () => within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+      await within(page, 'Delete pressed', panel.getByRole('button', { name: 'Delete', exact: true }).click());
+      await within(page, "the copy's panel gone with the delete", page.locator(`[data-path="${copy}"][data-chosen]`).waitFor({ state: 'detached' }));
+      await within(page, 'the copy gone from the list', page.locator(`[data-path="${copy}"]`).waitFor({ state: 'detached' }));
+      const words = await within(page, "the page's words after the delete", page.locator('main').innerText());
+      assert.ok(!/another screen|never saved/i.test(words), `nothing says another screen or never saved: ${words}`);
+      const line = page.locator('[data-deleted-here]');
+      await within(page, 'the line naming what was deleted', line.filter({ hasText: 'Spare sweep' }).waitFor());
+      await within(page, 'the page on a path that exists', page.waitForURL((u) => !!u.searchParams.get('path') && u.searchParams.get('path') !== copy));
+      const shown = new URL(page.url()).searchParams.get('path');
+      assert.ok((await site()).travels.some((t) => t.id === shown), `the panel's path ${shown} exists`);
+      await within(page, "the shown path's panel", page.locator(`[data-path="${shown}"][data-chosen]`).waitFor());
+      assert.match(await within(page, "the line's words", line.innerText()), /Undo/);
+      await within(page, 'Undo pressed', page.locator('header').getByRole('button', { name: /^Undo/ }).first().click());
+      await within(page, 'the copy back, and the panel its', page.waitForURL((u) => u.searchParams.get('path') === copy));
+      await within(page, "the copy's panel again", panel.locator('h2', { hasText: 'Spare sweep' }).waitFor());
+      await within(page, 'the line gone with the undo', line.waitFor({ state: 'detached' }));
+      // Deleted on another screen: this page's words for that case are unchanged.
+      const other = await open(DESK, `workshop/travel?path=${copy}`);
+      try {
+        const op = other.page.locator('section[aria-label="The path"]');
+        await within(other.page, "the other screen's Delete", op.getByRole('button', { name: 'Delete', exact: true }).click());
+        await within(page, 'deleted elsewhere: the words for it', page.getByText('This path was deleted on another screen').waitFor());
+        assert.equal(await page.locator('[data-deleted-here]').count(), 0, 'deleted elsewhere: no line that this screen deleted it');
+      } finally {
+        await other.ctx.close();
+      }
       assert.deepEqual(errors, []);
     } finally {
       await desk.ctx.close();

@@ -61,6 +61,7 @@ import { changedOnAnother, checkName, chosenOf, deleteQuestion, listed, moves, n
 import { usePathSender } from './usePathSender.ts';
 import { PageHeader } from '../PageHeader.tsx';
 import { goneWords, pathMoves } from './moves.ts';
+import { deleted, deletedWords, goneSays } from './deleted.ts';
 import type { Values } from '../../api/sender.ts';
 import type { Phase } from '../../kit/setting.ts';
 import styles from './TravelPaths.module.css';
@@ -99,6 +100,20 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
   const house = useTopic('house');
   const library = useTopic('looks');
   const mine = useTopic('mine');
+  // The list as published: what this screen saw saved, and the change that ends a delete's line or undoes it (WR6).
+  const list = (site?.travels ?? []).map((t) => `${t.id} ${t.version}`).join('\n');
+  // The delete is noted when its answer comes, which may be after the list without it: the effect reads both.
+  const noted = useSyncExternalStore(deleted.subscribe, deleted.last);
+  useEffect(() => {
+    if (!site) return;
+    deleted.saw((site.travels ?? []).map((t) => t.id));
+    const was = deleted.last();
+    if (!was) return;
+    // Until the delete shows in the list, it is not settled.
+    if (was.after === null && list.split('\n').some((row) => row.split(' ')[0] === was.id)) return;
+    // An Undo of the delete brings the path back under its address: the page is the path's again.
+    if (deleted.settle(list) === 'back' && query.path === (was.to ?? undefined)) navigate(`workshop/travel?path=${encodeURIComponent(was.id)}`);
+  }, [list, noted]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!site) return <Shape kind="workshop" />;
   const paths = listed(site);
   const chosen = chosenOf(paths, query.path);
@@ -158,7 +173,7 @@ function LostRow({ draft: d, chosen }: { draft: PathDraft; chosen: boolean }) {
         <Icon name="travel-route" />
         <Link className={cx(styles.rowLink)} to={`workshop/travel?path=${encodeURIComponent(d.travel)}`} current={chosen}>
           <span className={cx(text.b, styles.rowName)}>{d.name}</span>
-          <span className={cx(text.m, styles.rowSub)}>Deleted on another screen</span>
+          <span className={cx(text.m, styles.rowSub)}>{deleted.why(d.travel) === 'here' ? 'Deleted on this screen' : 'Deleted on another screen'}</span>
           <span className={styles.tags}>
             <span className={cx(text.m, styles.tag, styles.cool)} data-tag="moved">Moved, not saved</span>
           </span>
@@ -169,8 +184,9 @@ function LostRow({ draft: d, chosen }: { draft: PathDraft; chosen: boolean }) {
 }
 
 /**
- * The path the address names is not saved: deleted on another screen (or
- * never saved). No other path stands in, and it has no handle. This
+ * The path the address names is not saved: deleted on this screen, on
+ * another, or never saved here (deleted.ts, goneWhy: WR6), each said in its
+ * own words. No other path stands in, and it has no handle. This
  * screen's move of it, if any, stays: Save as a new path keeps it, Discard
  * throws it away (review 1, M4).
  */
@@ -203,13 +219,17 @@ function Gone({ site, draft }: { site: Site; draft: PathDraft | undefined }) {
     finish('new', act('travel.save', { name: newName.trim(), def: draft.def ?? {}, ends: open.id }));
   };
   const first = listed(site)[0];
+  // Which of the three is true, from what this screen did and saw (WR6): deleted here, elsewhere, or never saved here.
+  useSyncExternalStore(deleted.subscribe, deleted.last);
+  const why = deleted.why(open.id);
+  const says = goneSays(why, draft?.name ?? deleted.name(open.id), !!draft || m.out > 0 || !!m.lost);
   return (
-    <section className={styles.panel} aria-label="The path" data-gone>
+    <section className={styles.panel} aria-label="The path" data-gone={why}>
       <div className={styles.panelHead}>
         <span className={text.cap}>Path</span>
-        <h2 className={cx(text.d2, styles.pathName)}>{draft?.name ?? 'Not saved'}</h2>
+        <h2 className={cx(text.d2, styles.pathName)}>{says.title}</h2>
       </div>
-      <p className={cx(text.b)} role="status">This path was deleted on another screen{draft || m.out > 0 || m.lost ? '' : ', or was never saved'}.</p>
+      <p className={cx(text.b)} role="status">{says.line}</p>
       {(m.lost || m.out > 0) && !draft && (
         <p className={cx(text.m, m.lost && styles.error)} role={m.lost ? 'alert' : undefined} data-gone-moves>{goneWords(m, false)}</p>
       )}
@@ -223,7 +243,7 @@ function Gone({ site, draft }: { site: Site; draft: PathDraft | undefined }) {
           {newName !== null && <SaveAsNew name={newName} setName={setNewName} bad={nameBad} held={held} busy={busy === 'new'} onSave={keepLost} />}
         </div>
       ) : (
-        <p className={cx(text.m)}>Undo on the screen that deleted it brings it back.</p>
+        says.undo && <p className={cx(text.m)}>{says.undo}</p>
       )}
       {first && <Link to={`workshop/travel?path=${encodeURIComponent(first.id)}`}>Show {first.name}</Link>}
       {line && <p className={cx(text.m, styles.error)} role="alert">{line}</p>}
@@ -455,6 +475,10 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
   const other = changedOnAnother(draft, t);
   const held = saveTravelHeld({ pending: false }, idle, lockedFor());
   const end = (name: string, sent: { outcome: Promise<Outcome> }) => {
+    // A delete moves the page to the path beside it in the list, chosen now, before the list changes (WR6).
+    const list = listed(site);
+    const at = list.findIndex((x) => x.id === t.id);
+    const next = name === 'delete' ? (list[at + 1] ?? list[at - 1] ?? null) : null;
     setBusy(name);
     void ending(sent.outcome).then((out) => {
       setBusy(null);
@@ -464,8 +488,13 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
         setAsking(null);
         setNewName(null);
       }
+      if (!why && name === 'delete') {
+        deleted.note(t.id, t.name, next?.id ?? null);
+        if (next) navigate(`workshop/travel?path=${encodeURIComponent(next.id)}`);
+      }
     });
   };
+  const last = useSyncExternalStore(deleted.subscribe, deleted.last);
   // Save names the version the move began from; keeping this screen's over another's save names the version now shown
   // (review 1, M2), and asks first, as Save does, when looks use the path.
   const save = (confirm: boolean, version: string) => {
@@ -498,6 +527,10 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
   const fact = moving === undefined ? reach(t) : moving === null ? 'Reading…' : moving ? `${moving}, as moved` : null;
   return (
     <section className={styles.panel} aria-label="The path">
+      {last && last.id !== t.id && (
+        // What this screen just deleted, and where Undo is, until the next change to the list (WR6).
+        <p className={cx(text.b, styles.deletedHere)} role="status" data-deleted-here>{deletedWords(last.name)}</p>
+      )}
       <div className={styles.panelHead}>
         <span className={text.cap}>Path</span>
         <div className={styles.nameRow}>
