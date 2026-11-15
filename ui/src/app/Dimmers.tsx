@@ -44,7 +44,8 @@ function Row({ row }: { row: DimmerRow }) {
           {row.sub && (
             <>
               {' '}
-              <span className={cx(text.m, row.off ? styles.off : styles.sub)}>
+              {/* A line that carries state, one size up from the smallest (FX1c, PT23). */}
+              <span className={cx(text.b, row.off ? styles.off : styles.sub)}>
                 {/* The key's mark for a zone that cannot light, or is not known (FX1c, PT1). */}
                 {row.mark && <KeyMark entry={row.mark} />}
                 {row.sub}

@@ -633,12 +633,18 @@
    what is unexpectedly wrong), its "Why?" underlined as the link it is (FX1, D27, D34). */
 .partDark {
   display: flex;
-  align-items: center;
+  align-items: flex-start; /* its mark on the text's first line, however many it takes (FX1c, PT33) */
   gap: var(--space-8);
   min-height: var(--hit-phone);
+  padding: calc((var(--hit-phone) - var(--type-b-line)) / 2) 0; /* one line centered in its 44 px */
   margin: 0 var(--space-16);
   color: var(--t2);
   text-decoration: none;
+}
+
+/* The key's mark, at the key's size, centered on the first line of the words beside it (FX1c, PT33). */
+.partDark > svg {
+  margin-top: calc((var(--type-b-line) - 16px) / 2);
 }
 
 .partDark .partDarkWhy {

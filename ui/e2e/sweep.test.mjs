@@ -1038,3 +1038,40 @@ test('"Not on the house yet" is not the smallest text on a try-on (FX1c, PT30), 
     await ctx.close();
   }
 });
+
+// FX1c, PT23 and PT33, on Tonight with the site's twelve looks at 390 px. PT23: the lines that carry state (the
+// folded looks' state lines, the Dimmers rows' second lines) are at the small body size, 15 px at 100% text, and
+// follow the text size (130% of it at 130%). PT33: the mark before the line under the house is centered on that line's
+// first line of words. Holds: these lines. Does not hold: a full card's time left and its "who changed it" tag (the
+// same class, Tonight.tsx; no card here has an end or a tag), the desk's Dimmers popover.
+test("a line that carries state is one size up; the mark sits on the line's first line (FX1c, PT23, PT33), at 390 px", { skip, timeout: 2 * 60_000 }, async () => {
+  for (const scale of [1, 1.3]) {
+    const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+    try {
+      const page = await ctx.newPage();
+      await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+      await page.evaluate((s) => { document.documentElement.style.fontSize = `${s * 100}%`; }, scale);
+      await within(page, 'a state line and the line under the house', page.waitForFunction(() => document.querySelector('[data-line-state]') && document.querySelector('[data-part-dark]'), null, { timeout: 0 }));
+      const at = await page.evaluate(() => {
+        const size = (e) => parseFloat(getComputedStyle(e).fontSize);
+        const line = document.querySelector('[data-part-dark]');
+        const mark = line.querySelector('svg').getBoundingClientRect();
+        const words = line.querySelector('span');
+        const range = document.createRange();
+        range.selectNodeContents(words);
+        const first = range.getClientRects()[0];
+        return { state: [...document.querySelectorAll('[data-line-state]')].map(size), mark: (mark.top + mark.bottom) / 2, first: [first.top, first.bottom] };
+      });
+      await goto(page, gs.url + '/v2/dimmers', { waitUntil: 'load' });
+      await page.evaluate((s) => { document.documentElement.style.fontSize = `${s * 100}%`; }, scale);
+      await within(page, "the Dimmers' rows", page.locator('li[data-zone] p span + span, li[data-zone] p > span:nth-child(2)').first().waitFor());
+      const dimmers = await page.evaluate(() => [...document.querySelectorAll('li[data-zone] p > span:nth-child(2)')].map((e) => parseFloat(getComputedStyle(e).fontSize)));
+      console.error(`PT23, PT33 at ${scale * 100}%: ${JSON.stringify({ ...at, dimmers })}`);
+      const want = 15 * scale;
+      for (const s of [...at.state, ...dimmers]) assert.ok(Math.abs(s - want) < 0.6, `a state line at ${want} px, at ${scale * 100}% text: ${JSON.stringify({ ...at, dimmers })}`);
+      assert.ok(at.mark >= at.first[0] && at.mark <= at.first[1], `the mark centered on the first line of words: ${JSON.stringify(at)}`);
+    } finally {
+      await ctx.close();
+    }
+  }
+});

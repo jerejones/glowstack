@@ -194,7 +194,7 @@ export function LookCard({ look, of, place, now, stale, acts, leaving }: { look:
             {left && (
               <>
                 {' '}
-                <span className={cx(text.m, styles.left)}>{left}</span>
+                <span className={cx(text.b, styles.left)}>{left}</span>
               </>
             )}
             {look.see_through.mode !== 'off' && (
@@ -211,7 +211,7 @@ export function LookCard({ look, of, place, now, stale, acts, leaving }: { look:
         </div>
         {mark.tag && (
           <p className={cx(styles.tagLine)}>
-            <span className={cx(text.m, styles.left)}>{tagText({ label: mark.tag })}</span>
+            <span className={cx(text.b, styles.left)}>{tagText({ label: mark.tag })}</span>
           </p>
         )}
         {form.kind === 'amber' && (
@@ -304,13 +304,14 @@ export function LookLine({ look, of, place, now, stale, acts, leaving }: { look:
         </span>
         {/* Its state on a full-width row under its name, never squeezed beside its buttons (FX1, D10). */}
         {(form.kind !== 'card' || left || mark.tag) && (
-          <p className={cx(text.m, styles.lineState)} data-line-state>
+          <p className={cx(text.b, styles.lineState)} data-line-state>
+            {/* A line that carries state: the ordinary small body size, not the smallest (FX1c, PT23). */}
             {[form.kind === 'unwired' ? WORDS.notWiredYet : form.kind === 'hidden' ? capital(form.text) : null, left].filter(Boolean).join(' · ')}
             {form.kind === 'amber' && <span className={cx(styles.amberWords)}>{WORDS.notShowing(form.text)}</span>}
             {mark.tag && (
               <>
                 {' '}
-                <span className={cx(text.m, styles.left)}>{tagText({ label: mark.tag })}</span>
+                <span className={cx(text.b, styles.left)}>{tagText({ label: mark.tag })}</span>
               </>
             )}
           </p>
