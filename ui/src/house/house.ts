@@ -505,9 +505,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     if (disposed) return;
     const pr = pixelRatio();
     const ppm = pxPerMeter();
-    stride = thinning(ppm * lightSpacing, DOT_GAP_PX * pr);
+    // A phone's picture (a canvas under 600 px wide) draws its dots half again as large, so a lit strip reads as lit at
+    // arm's length (FX1c, PT11): a lit dot's core is about 5 CSS px across, the floor; the gap between them scales too.
+    const big = canvas.clientWidth > 0 && canvas.clientWidth < 600 ? 1.5 : 1;
+    stride = thinning(ppm * lightSpacing, DOT_GAP_PX * big * pr);
     uStride.value = stride;
-    uSize.value = DOT_PX * pr;
+    uSize.value = DOT_PX * big * pr;
     uDash.value = DASH_PX * pr;
     if (dashStale) measureDashes();
     // The outline's rings sit about a ring apart.

@@ -726,7 +726,7 @@ describe('the house', { concurrency: 1 }, () => {
       await within(page, 'the picture at rest', settled(page));
       const at = await page.evaluate((p) => window.glowstack.house().project(p).filter((x) => x.visible).map(({ x, y }) => [x, y]), pts);
       const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
-      const marked = await page.evaluate(async ([src, at]) => {
+      const { n: marked, width } = await page.evaluate(async ([src, at]) => {
         const img = new Image();
         await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + src; });
         const c = new OffscreenCanvas(img.width, img.height);
@@ -734,6 +734,18 @@ describe('the house', { concurrency: 1 }, () => {
         g.drawImage(img, 0, 0);
         const d = g.getImageData(0, 0, img.width, img.height).data;
         let n = 0;
+        // FX1c, PT11: each lit light's drawn width along its row, in the look's own blue (blue over 150 and over red by 60).
+        const blue = (x, y) => { if (x < 0 || y < 0 || x >= img.width || y >= img.height) return false; const k = (y * img.width + x) * 4; return d[k + 2] > 150 && d[k + 2] - d[k] > 60; };
+        const widths = [];
+        for (const [x0, y0] of at) {
+          const x = Math.round(x0), y = Math.round(y0);
+          if (!blue(x, y)) continue;
+          let a = x, b = x;
+          while (blue(a - 1, y)) a--;
+          while (blue(b + 1, y)) b++;
+          widths.push(b - a + 1);
+        }
+        widths.sort((p, q) => p - q);
         for (const [x, y] of at) {
           const px = Math.round(x), py = Math.round(y);
           if (px < 0 || py < 0 || px >= img.width || py >= img.height) continue;
@@ -741,10 +753,13 @@ describe('the house', { concurrency: 1 }, () => {
           const [r, gg, b] = [d[k], d[k + 1], d[k + 2]];
           if (Math.max(r, gg, b) - Math.min(r, gg, b) < 30 && (r + gg + b) / 3 > 60) n++;
         }
-        return n;
+        return { n, width: widths[Math.floor(widths.length / 2)] ?? 0 };
       }, [png, at]);
-      console.error(`house: PT4, ${marked} of ${at.length} of ${place.id}'s lights with a mark's color at their own position`);
+      console.error(`house: PT4, ${marked} of ${at.length} of ${place.id}'s lights with a mark's color at their own position; PT11, a lit light's median width ${width} px`);
       assert.ok(at.length > 50, `the place's lights are on the canvas (${at.length})`);
+      // FX1c, PT11: a lit strip reads as lit at a phone's size: its lights' median drawn width is at least 5 px (the floor
+      // chosen; the dots before were 3).
+      assert.ok(width >= 5, `a lit light's drawn width at 390 px: ${width} px, the floor 5`);
       assert.ok(marked < at.length * 0.2, `no mark over the chosen place's lights: ${marked} of ${at.length} show a mark's color where a light is`);
     } finally {
       await ctx.close();
