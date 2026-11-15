@@ -906,7 +906,8 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                 forName={null}
                 disabled={reason}
                 reasonFor={contains}
-                hint={rowDef ? W.addHere(rowDef.name) : undefined}
+                title={false}
+                footLine={false}
                 onTry={(l) => add(l, timeNow(), rowDef)}
                 head={
                   // Its visible label on its own line, taking no height (FX4b, TB16): the chips set where a look is added.

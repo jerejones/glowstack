@@ -158,7 +158,6 @@ export const SHOW_WORDS = {
   showsAround: 'The shows around this one',
   unchosen: 'Choose a cue or an act to see its settings.',
   containsThis: 'It contains this show',
-  addHere: (row: string) => `Adds at the playhead on ${row}`,
   rowFor: 'Add to',
   /** The rows' chips, for their scroll buttons' names (FX4, T42). */
   rows: 'rows',

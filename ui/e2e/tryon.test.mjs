@@ -7373,10 +7373,8 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.getByRole('button', { name: 'Settings', exact: true }).click();
           return w;
         };
-        // Looks whole: three at 1440 and one at 1024 once the Looks panel can leave out its title and its foot's sentence
-        // (the report's ask of FX2b's thread, which has the panel). Until then, at 1440 two, and one while a refused
-        // save's words are in the foot; at 1024 none: the figures the report gives, read here as they are.
-        for (const [w, h, minLines, minLooks] of [[1440, 900, 6, 1], [1024, 768, 3, 0]]) {
+        // Looks whole: three at 1440 and one at 1024 (TB9), its title and its foot's sentence left out (FX2c's props).
+        for (const [w, h, minLines, minLooks] of [[1440, 900, 6, 3], [1024, 768, 3, 1]]) {
           await page.setViewportSize({ width: w, height: h });
           await within(page, 'the window at its width', page.waitForFunction((width) => document.documentElement.clientWidth === width, w));
           await goto(page, `${gs.url}/v2/shows/:new`);
