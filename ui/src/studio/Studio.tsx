@@ -750,12 +750,15 @@ export default function Studio({ match, title }: { match: Match; title: string }
       data-studio
       data-trying={waiting || undefined}
       data-side={sideOpen && !bar.open ? (adding ? 'both' : 'settings') : 'looks'}
+      data-column={sideOpen || undefined}
       data-bar={bar.open || undefined}
       // What the stack needs (FX2b, SB5, SB2): the band above it has the rest, down to the house's floor.
       // While a panel is open the stack is as tall as what it draws and no taller (FX2d, SC3): its least height stands
       // only for the studio with Looks beside the house.
       style={vars({
-        ...(stackNeed ? { '--stack-content': `${stackNeed.content}px`, '--stack-row': `${stackNeed.row ?? 0}px`, '--stack-fixed': `${stackNeed.fixed}px`, ...(stackNeed.row !== null || (sideOpen && !bar.open) ? { '--stack-least': '0px' } : {}) } : {}),
+        // The chosen row whole (FX2b-room's order, kept for the column): the other rows scroll; then the stack's least
+        // rises to what the chosen row needs whole, down to the picture's floor of 280 px (the band's rule, Studio.module.css).
+        ...(stackNeed ? { '--stack-content': `${stackNeed.content}px`, '--stack-row': `${stackNeed.row ?? 0}px`, '--stack-fixed': `${stackNeed.fixed}px`, ...(stackNeed.row !== null ? { '--stack-least': `max(20rem, ${stackNeed.row}px)` } : {}) } : {}),
         ...(bar.open && barNeed !== null ? { '--bar-need': `${barNeed}px` } : {}),
       })}
     >
@@ -894,40 +897,6 @@ export default function Studio({ match, title }: { match: Match; title: string }
             </div>
           )}
         </div>
-        {panelOpen && subject && site && (
-          // While the bar is open its panel is at the left and this one steps aside, kept (its gesture's sender too).
-          <div className={styles.right} hidden={bar.open || over}>
-            {/* Hidden, the panel draws nothing on the house: its handles unmount, ending any press on them (review 3, N3). */}
-            {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
-                look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
-            <Subject {...panelSubject(subject)}>
-              <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} house={{ el: bar.open || over ? null : overlay, stage: stageApi }} />
-            </Subject>
-          </div>
-        )}
-        {whyQuery !== null && (
-          <div className={styles.right} hidden={bar.open}>
-            <WhyPanel claim={claim} onClose={() => closeTo(chosenID ? pathTo('look', { look: chosenID }) : home(forPlace))} />
-          </div>
-        )}
-        {lightPixel !== null && lookup && (
-          <div className={styles.right} hidden={bar.open}>
-            <LightCard
-              pixel={lightPixel}
-              site={site}
-              look={lookup}
-              house={house.looks ?? []}
-              mine={changing(mine?.tryon?.looks)}
-              dimmers={dimmers}
-              onChoose={(p) => {
-                studio.setPlace(p);
-                navigate(home(p));
-              }}
-              onWhy={(strip) => navigate(pathTo('why-strip', { strip }))}
-              onClose={() => closeTo(home(forPlace))}
-            />
-          </div>
-        )}
       </div>
       {slot && cmd && createPortal(<BarField bar={bar} model={cmd} onEnter={runBar} />, slot)}
       {st.askSends && shown && site && (
@@ -963,8 +932,46 @@ export default function Studio({ match, title }: { match: Match; title: string }
           work={work}
           dimmersButton={dimmersButton}
           onNeed={setStackNeed}
-          folded={sideOpen || bar.open}
+          // The other rows keep their height while a panel is open (FX2d's column: a row's change of height moved another
+          // row's bar under the press that opened it; Astra's point).
+          folded={false}
+          column={sideOpen}
         />
+      )}
+        {panelOpen && subject && site && (
+        // The settings column (FX2d's column, 2026-11-15): the whole height of the studio at the right, over the stack's
+        // right end. With the bar or the Dimmers open it stays beside them from 1280 px up, and steps aside under that.
+        <div className={cx(styles.right, styles.column)} hidden={over} data-column-panel>
+          {/* Hidden, the panel draws nothing on the house: its handles unmount, ending any press on them (review 3, N3). */}
+          {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
+              look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
+          <Subject {...panelSubject(subject)}>
+            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} house={{ el: bar.open || over ? null : overlay, stage: stageApi }} />
+          </Subject>
+        </div>
+      )}
+      {whyQuery !== null && (
+        <div className={cx(styles.right, styles.column)} data-column-panel>
+          <WhyPanel claim={claim} onClose={() => closeTo(chosenID ? pathTo('look', { look: chosenID }) : home(forPlace))} />
+        </div>
+      )}
+      {lightPixel !== null && lookup && (
+        <div className={cx(styles.right, styles.column)} data-column-panel>
+          <LightCard
+            pixel={lightPixel}
+            site={site}
+            look={lookup}
+            house={house.looks ?? []}
+            mine={changing(mine?.tryon?.looks)}
+            dimmers={dimmers}
+            onChoose={(p) => {
+              studio.setPlace(p);
+              navigate(home(p));
+            }}
+            onWhy={(strip) => navigate(pathTo('why-strip', { strip }))}
+            onClose={() => closeTo(home(forPlace))}
+          />
+        </div>
       )}
     </div>
   );

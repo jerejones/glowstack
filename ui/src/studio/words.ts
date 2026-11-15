@@ -79,6 +79,9 @@ export const WORDS = {
   seeThrough: 'See-through',
   morePlaces: (n: number, side: 'before' | 'after') => `${n} more ${n === 1 ? 'place' : 'places'} to the ${side === 'after' ? 'right' : 'left'}`,
   moreN: (n: number) => `${n} more`,
+  /** The pill while a row is chosen (FX2d's column, point 3): how many places are past it, and how many hold the look. */
+  moreMine: (n: number, on: number) => `${count(n)} more · this look on ${count(on)}`,
+  morePlacesMine: (n: number, look: string, on: number) => `${count(n)} more places to the right, ${count(on)} of them with ${look}: show the nearest`,
   /** The looks out of sight in the stack's rows, counted at the edge they left (FX2d, SC3): a press brings the next. */
   rowsAbove: (n: number) => `${count(n)} newer above`,
   rowsBelow: (n: number) => `${count(n)} more below`,

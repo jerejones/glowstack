@@ -45,9 +45,12 @@
   flex: 1 1 auto;
   min-width: 0;
 }
-.close {
+/* Close's own place at the column's top (FX2d's column, point 6). */
+.closeBar {
   flex: none;
   display: flex;
+  justify-content: flex-end;
+  padding: var(--space-4) var(--space-6) 0;
 }
 .scroll > .cannot {
   margin: 0;
@@ -448,14 +451,19 @@
   min-width: 0;
 }
 .takeOff > :first-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A long name is cut at its end inside the button (its spoken name whole): the button shrinks to the line's room. */
+.takeOff button {
   min-width: 0;
   max-width: 100%;
 }
 .takeOffWords {
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  white-space: nowrap; /* its words fitted to the line (Panel.tsx, TakeOffWords), never cut by the box */
 }
 .takeOffSays {
   flex: none;

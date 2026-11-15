@@ -529,6 +529,9 @@ export interface StackProps {
   /** A panel or the command bar is open (FX2d, SC3): a row that is not the chosen one is its two lines, its amber sentence
       folded into its mark and its "Why?" on its last line, the sentence their tip and the row's description. */
   folded?: boolean;
+  /** The settings column is open over the stack's right end (FX2d's column): the title's row keeps the key's arrangement it
+      had at rest, so the click that opened it moves nothing (the key's marks that no longer fit go under a fade). */
+  column?: boolean;
 }
 
 /** RowLine is one look's line: its name and its cells. Someone else's change pulses it once and tags it for a minute. */
@@ -581,7 +584,7 @@ function ResultCell({ place, onWhy, className, gc, band, onHover, shows, out, re
   );
 }
 
-export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy, onNeed, folded = false }: StackProps) {
+export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy, onNeed, folded = false, column = false }: StackProps) {
   const { cols, zones, rows, result, key, trying } = model;
   // A new look tried on (not only an edit of a look that is on): the try-on's headings, its title and its line are its.
   const newTried = rows.some((r) => r.section === 'try');
@@ -589,13 +592,17 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   const dimmers = useTopic('dimmers');
   const houseTopic = useTopic('house');
   const houseLook = new Map((houseTopic?.looks ?? []).map((l) => [l.id, l]));
-  const [edges, setEdges] = useState({ before: 0, after: 0, below: 0, belowAt: 0, part: '', up: 0, down: 0, upAt: 0 });
+  const [edges, setEdges] = useState({ before: 0, after: 0, below: 0, belowAt: 0, part: '', up: 0, down: 0, upAt: 0, mine: 0 });
   // A cut place name's whole name, while it has the keyboard or the pointer (FitName).
   const tipId = useId();
   const [tip, setTip] = useState<NameTip | null>(null);
   // The key wraps to a line of its own under the title when it does not fit beside it; Dimmers stays on the first line.
   const titleRef = useRef<HTMLElement>(null);
   const [wrapKey, setWrapKey] = useState(false);
+  const columnNow = useRef(column);
+  useLayoutEffect(() => {
+    columnNow.current = column;
+  });
   useLayoutEffect(() => {
     const el = titleRef.current;
     if (!el) return;
@@ -610,6 +617,26 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       // Under 1280 px the stack's line is given up and the key stays beside the title, wrapping in its own column (FX2b-
       // room, the orchestrator's (ii): a row of its own under the title cost the settings 40 px at 1024).
+      if (columnNow.current) {
+        // The column open: the title's row as it was at rest, one line, and on it the key's marks in their own order (the
+        // design's, the commonest first) for as many as fit whole; the rest are not drawn (a mark is whole or not drawn,
+        // never under a fade). By the width alone, so not by when the click came.
+        if (!wrapKey && key) {
+          for (const k of kids) k.removeAttribute('data-out');
+          // Its room: between the title (and its line, where drawn) and the Dimmers button.
+          const h2 = el.querySelector('h2')?.getBoundingClientRect();
+          const line = el.querySelector<HTMLElement>('[data-stack-line]');
+          const lineR = line && line.offsetParent !== null ? line.getBoundingClientRect().right : (h2?.right ?? 0);
+          const dims = [...el.querySelectorAll('button')].at(-1)?.getBoundingClientRect();
+          let left = (dims?.left ?? el.getBoundingClientRect().right) - Math.max(h2?.right ?? 0, lineR) - 2 * gap;
+          for (const [i, k] of kids.entries()) {
+            left -= k.offsetWidth + (i > 0 ? 16 : 0);
+            if (left < 0) k.setAttribute('data-out', '');
+          }
+        }
+        return;
+      }
+      for (const k of kids) k.removeAttribute('data-out');
       setWrapKey(innerWidth >= 1280 && width(kids) + fixed > room);
     };
     fit();
@@ -690,8 +717,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       upAt = Math.round(w.top - f.getBoundingClientRect().top);
       if (down > 0) belowAt = Math.round(f.getBoundingClientRect().bottom - w.bottom);
     }
-    setEdges((e) => (e.before === p.before && e.after === p.after && e.below === below && e.belowAt === belowAt && e.part === part && e.up === up && e.down === down && e.upAt === upAt ? e : { ...p, below, belowAt, part, up, down, upAt }));
-  }, [lefts]);
+    // The chosen look's places past the window's right end (FX2d's column, point 3): the pill says how many.
+    const chosenRow = chosen !== null ? rows.find((r) => r.id === chosen) : undefined;
+    const mine = chosenRow ? chosenRow.cells.filter((c, ci) => c.mark !== 'empty' && c.mark !== 'gap' && (lefts[ci] ?? -1) >= to - 0.5).length : 0;
+    setEdges((e) => (e.before === p.before && e.after === p.after && e.below === below && e.belowAt === belowAt && e.part === part && e.up === up && e.down === down && e.upAt === upAt && e.mine === mine ? e : { ...p, below, belowAt, part, up, down, upAt, mine }));
+  }, [lefts, rows, chosen]);
   const scrollTo = useCallback(
     (x: number) => {
       const f = frame.current;
@@ -828,7 +858,12 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const f = frame.current;
     const win = f?.querySelector<HTMLElement>('[data-win]');
     if (!win) return;
-    const target = nextZoneStart(zoneLefts, at.current, side) ?? width;
+    // With a row chosen and a place of it past the right end (FX2d's column, point 3): the nearest such place comes in
+    // whole against the window's right edge; then, as ever, a zone at a time.
+    const chosenRow = chosen !== null ? rows.find((r) => r.id === chosen) : undefined;
+    const end = at.current + win.clientWidth;
+    const mineAt = side === 'after' && chosenRow ? chosenRow.cells.findIndex((c, ci) => c.mark !== 'empty' && c.mark !== 'gap' && (lefts[ci] ?? -1) + COL > end + 0.5) : -1;
+    const target = mineAt >= 0 ? (lefts[mineAt] ?? 0) + COL - win.clientWidth : (nextZoneStart(zoneLefts, at.current, side) ?? width);
     const from = at.current;
     if (reducedMotion()) {
       scrollTo(target);
@@ -909,15 +944,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       b.scrollTop = to;
     }
     brought.current = target ? { key: target, at: b.scrollTop } : null;
-    const r = rows.find((x) => x.key === target);
-    const win = frame.current?.querySelector<HTMLElement>('[data-win]');
-    if (!r || !win) return;
-    const on = r.cells.flatMap((c, ci) => (c.mark !== 'empty' && c.mark !== 'gap' ? [ci] : []));
-    const shows = on.some((ci) => {
-      const l = lefts[ci];
-      return l !== undefined && l + COL > at.current && l < at.current + win.clientWidth;
-    });
-    if (!shows && on[0] !== undefined) reveal(on[0]);
+    // Never sideways (FX2d's column, point 2): the stack does not scroll to follow the click that chose the row; a place
+    // of it behind the settings column is behind the pill, which says so, and one press brings it.
   };
   // Published at the commit, never written in a render (decision 34): the resize observer brings with this commit's rows.
   useLayoutEffect(() => {
@@ -1011,6 +1039,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     for (let i = 0; i <= ci; i++) n += cols[i]?.first ? 2 : 1;
     return n - 1;
   };
+  const chosenName = chosen !== null ? (rows.find((r) => r.id === chosen)?.name ?? null) : null;
   const tops = rows.filter((r) => r.section === 'try');
   const onHouse = rows.filter((r) => r.section === 'house').length;
   // The title and its line say what waits whenever anything does, a new look or an edit of one that is on (FX2d, SC26;
@@ -1034,7 +1063,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
 
   return (
     <section className={styles.stack} aria-labelledby="stack-title" data-stack data-trying={trying || undefined}>
-      <header ref={titleRef} className={styles.title} data-wrap-key={wrapKey || undefined}>
+      <header ref={titleRef} className={styles.title} data-wrap-key={wrapKey || undefined} data-column={column || undefined}>
         {/* At the size of the Looks panel's heading (SB23): what is on the house is not the quietest text on the screen. */}
         <h2 id="stack-title" className={cx(text.d2, styles.heading)}>
           {title}
@@ -1125,8 +1154,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           </div>
           <div className={styles.pill}>
             {edges.after > 0 && (
-              <Button tone="pill" size="sm" trail="right" label={WORDS.morePlaces(edges.after, 'after')} onPress={() => move('after')}>
-                {WORDS.moreN(edges.after)}
+              <Button tone="pill" size="sm" trail="right" label={edges.mine > 0 && chosenName ? WORDS.morePlacesMine(edges.after, chosenName, edges.mine) : WORDS.morePlaces(edges.after, 'after')} onPress={() => move('after')}>
+                {edges.mine > 0 && chosenName ? WORDS.moreMine(edges.after, edges.mine) : WORDS.moreN(edges.after)}
               </Button>
             )}
           </div>

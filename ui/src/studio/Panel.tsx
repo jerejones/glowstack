@@ -61,6 +61,7 @@ import { pathTo } from '../app/routes.ts';
 import { enterHint, escapeHint, putOnReady, type Context } from './keys.ts';
 import { footOf as footTable } from './foot.ts';
 import { fitWait, waitForms, type WaitForm } from './waitFit.ts';
+import { cutMiddle } from './fitName.ts';
 import { studio, useStudio } from './state.ts';
 import { changing } from './tryEdit.ts';
 import { useValueThings } from '../kit/members.ts';
@@ -226,6 +227,43 @@ function WaitNote({ was, waiting, below, onBelow }: { was: number; waiting: numb
   );
 }
 
+/**
+ * Take off's words in the foot (FX2d): "Take off {look}", the look's name cut in its middle by whole words where the line
+ * (less "At once" beside it) is too short, so nothing overlaps; the whole name is the button's spoken name and tip.
+ */
+function TakeOffWords({ name }: { name: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const measure = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState(name);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const m = measure.current;
+    const line = el?.closest<HTMLElement>('[data-take-off]');
+    const button = el?.closest<HTMLElement>('button');
+    if (!el || !m || !line || !button) return undefined;
+    const fit = () => {
+      const says = line.querySelector<HTMLElement>('[data-take-off-says]');
+      const bs = getComputedStyle(button);
+      const pad = (parseFloat(bs.paddingLeft) || 0) + (parseFloat(bs.paddingRight) || 0) + (parseFloat(bs.borderLeftWidth) || 0) + (parseFloat(bs.borderRightWidth) || 0);
+      const room = line.clientWidth - (says?.getBoundingClientRect().width ?? 0) - parseFloat(getComputedStyle(line).columnGap || '0') - pad - 1;
+      setShown(cutMiddle(name, (t) => {
+        m.textContent = WORDS.takeOffLook(t);
+        return m.getBoundingClientRect().width <= room;
+      }));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(line);
+    return () => ro.disconnect();
+  }, [name]);
+  return (
+    <span ref={ref} className={styles.takeOffWords} title={WORDS.takeOffLook(name)}>
+      {WORDS.takeOffLook(shown)}
+      <span ref={measure} className={styles.waitMeasure} aria-hidden="true" />
+    </span>
+  );
+}
+
 /** The common settings' section, by its title (kit/settings.ts sections). */
 const EVERY_LOOK = 'Every look';
 
@@ -379,11 +417,15 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const [waitBelow, setWaitBelow] = useState(false);
   const [focusGroup, setFocusGroup] = useState(false);
   const openGroup = (g: Group) => setGroup(g);
-  // The reader's place is kept as a group opens: scrolled past the strip, the group starts just under it; else nothing
-  // moves (at the commit, never in a render).
+  // A group opened (not as the panel opens) starts at the top of the window, just under the strip, so a group that fits
+  // the window is whole without scrolling (FX2d, SC2: the Travels group); nothing outside the window moves. At the commit,
+  // never in a render.
+  const groupWas = useRef(group);
   useLayoutEffect(() => {
+    if (groupWas.current === group) return;
+    groupWas.current = group;
     const el = scrollRef.current;
-    if (el) el.scrollTop = Math.min(el.scrollTop, stripAt(el));
+    if (el) el.scrollTop = stripAt(el);
   }, [group]);
   // The strip's place in the window's content (it is sticky: its own offset follows the scroll), and its height, which the
   // window keeps as its scroll padding, so a control brought into view is never under the strip.
@@ -562,6 +604,13 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
 
   return (
     <section ref={panelRef} className={styles.panel} aria-label={WORDS.settingsOf(look.name)} data-panel="settings" data-subject={subject.kind === 'item' ? (subject.item.edit ?? subject.item.item) : subject.look.id}>
+      {/* Close in a fixed place of its own at the column's top, outside the groups' strip and the scroll (FX2d's column,
+          point 6; SC7): always in view, nothing drawn under it. */}
+      {isEdit && (
+        <div className={styles.closeBar} data-panel-close>
+          <IconButton icon="x" label={WORDS.close} onPress={onClose} />
+        </div>
+      )}
       <div ref={scrollRef} className={styles.scroll} onScroll={measureMore} data-panel-scroll data-group={body ? undefined : group}>
         {/* The lock's reason, under the sentence, for its place and time tokens (K2b, item 8: they say it elsewhere). */}
         <Reasoned reason={controlsWait} block lineId={lockLine}>
@@ -610,7 +659,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             to Travels their second (M4), and Close at its end for a look that is on, in a place of its own. Under the
             sentence and the why as the panel opens (the sentence is its first line, SC9), it stays at the window's top
             once the panel scrolls, and everything scrolls under its lower edge; nothing is ever drawn under Close. */}
-        {(isEdit || (!body && perMeter !== null)) && (
+        {!body && perMeter !== null && (
           <div className={styles.strip} data-panel-head>
             {!body && perMeter !== null ? (
               <div className={styles.groups} data-groups>
@@ -618,11 +667,6 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               </div>
             ) : (
               <span className={styles.groups} />
-            )}
-            {isEdit && (
-              <span className={styles.close} data-panel-close>
-                <IconButton icon="x" label={WORDS.close} onPress={onClose} />
-              </span>
             )}
           </div>
         )}
@@ -878,9 +922,9 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         {ft.takeOff && onHouse && (
           <div className={styles.takeOff} data-take-off>
             <Button tone="gray" size="sm" changesLights busy={offBusy} error={offError} offer={onHouse.id} label={`${WORDS.takeOffLook(onHouse.name)}: ${WORDS.takeOffNow}`} onPress={(pressed) => typeof pressed === 'string' && pressed && takeOff(pressed)}>
-              <span className={styles.takeOffWords}>{WORDS.takeOffLook(onHouse.name)}</span>
+              <TakeOffWords name={onHouse.name} />
             </Button>
-            <span className={cx(text.m, styles.takeOffSays)} aria-hidden="true">
+            <span className={cx(text.m, styles.takeOffSays)} aria-hidden="true" data-take-off-says>
               {WORDS.takeOffAtOnce}
             </span>
           </div>

@@ -177,7 +177,8 @@
  * position; the pill rooms are there only while there is more that way. */
 .frame {
   --names: 250px;
-  --pill-room: 128px;
+  /* 144 px at 100% text, and wider with the text, so the pill's words keep two lines at 100% and three at 130% (FX2d). */
+  --pill-room: 9rem;
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
@@ -887,4 +888,55 @@
 }
 .whyMark {
   flex: none;
+}
+
+/* Under 1280 px with the settings column open (FX2d's column, point 5): the looks' names column is 200 px, and the pills
+   lie over the ends of the place-names line instead of holding a room of their own, so more place columns are whole. */
+@media (max-width: 1279.98px) {
+  :global([data-studio][data-column]:not([data-bar])) .frame {
+    --names: 200px;
+    --pill-room: 0px;
+  }
+
+  :global([data-studio][data-column]:not([data-bar])) .pill {
+    position: relative;
+    z-index: 2;
+    overflow: visible;
+    padding: 0;
+  }
+
+  :global([data-studio][data-column]:not([data-bar])) .pill button {
+    position: absolute;
+    bottom: var(--space-6);
+  }
+
+  :global([data-studio][data-column]:not([data-bar])) .win + .pill button {
+    right: var(--space-4);
+  }
+
+  :global([data-studio][data-column]:not([data-bar])) :not(.win) + .pill button {
+    left: var(--space-4);
+  }
+}
+
+/* The settings column open (FX2d's column): the key keeps the one line it had, so the title's row is the height it was
+   at rest and nothing under it moves at the click; a mark that does not fit whole is not drawn (Stack.tsx). */
+.title[data-column]:not([data-wrap-key]) .key {
+  flex-wrap: nowrap;
+}
+
+.keyEntry[data-out] {
+  position: absolute;
+  visibility: hidden;
+}
+
+/* A pill's words are whole words on at most a few lines (FX2d's column, point 3): its least width holds "19 more ·" and
+   "this look on 7", and no word is broken in it. */
+.pill button {
+  min-width: 7rem;
+  max-width: 12rem;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
 }
