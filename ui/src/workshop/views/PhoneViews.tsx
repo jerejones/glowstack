@@ -238,6 +238,15 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
           {/* The view's name, with no eyebrow (as at a desk since WS52): its row is what the list needs (FX5a, WR13). */}
           <Heading className={cx(text.d2, styles.title)}>{viewName(view)}</Heading>
         </div>
+        {/* The switch of sides at the end of the title's row: never over the picture, which is the lights' to the card's
+            edge (FX5a2 review 1, M1), and no row of its own while the row has room for it (WR13). */}
+        <div className={styles.sides} role="group" aria-label="Which side of the house">
+          {(['front', 'back'] as const).map((s, i) => (
+            <Button key={s} className={cx(text.m, styles.side)} aria-pressed={side === s} aria-label={WIRING.sides[i]!} onPress={() => setSide(s)}>
+              {WIRING.sideShort[i]}
+            </Button>
+          ))}
+        </div>
       </header>
       <nav ref={chipRow} className={styles.chipRow} aria-label="Views" onScroll={measure}
         style={vars({ '--fade-l': more.left ? `${CHIP_FADE}px` : '0px', '--fade-r': more.right ? `${CHIP_FADE}px` : '0px' })}>
@@ -254,18 +263,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
           </Link>
         ))}
       </nav>
-      <div className={styles.ask}>
-        <p className={cx(text.m, styles.question)}>{VIEW_QUESTIONS[view]}</p>
-        {/* The switch at the end of the view's question, over no part of the picture (FX5a2 review, M1: framed to the
-            lights, the picture is the lights' to the card's edge), and still no row of its own (WR13). */}
-        <div className={styles.sides} role="group" aria-label="Which side of the house">
-          {(['front', 'back'] as const).map((s, i) => (
-            <Button key={s} className={cx(text.m, styles.side)} aria-pressed={side === s} aria-label={WIRING.sides[i]!} onPress={() => setSide(s)}>
-              {WIRING.sideShort[i]}
-            </Button>
-          ))}
-        </div>
-      </div>
+      <p className={cx(text.m, styles.question)}>{VIEW_QUESTIONS[view]}</p>
       <HouseStage
         shell="phone"
         show="view"

@@ -2897,7 +2897,8 @@ and none cut. It does not frame each view's own subject: a path that is
 a small part of the installation stays small, and the camera does not
 move when a view or a path is chosen, so the views read against each
 other. The switch between the street side and the back yard sits at the
-end of the view's question, beside the picture and never over it, the
+end of the view's title row, never over the picture (under the title,
+at the row's end, where a narrow phone or large text leaves no room), the
 key says the desktop's marks in fewer words, and the list's
 heading and first row are on the first screen. A strip is found two
 ways: tapped on the house, or by its name in "Find a strip" above the
