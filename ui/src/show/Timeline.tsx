@@ -750,6 +750,8 @@ function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span, width }: { t
       >
         {/* The playhead for the keyboard: a slider in the ruler, which stays at the top while the rows scroll, so focus on
             it never scrolls the rows (FX4, T7); its arrows seek. */}
+        {/* Its own layer in the ruler: the playhead runs behind every label by design (the labels are drawn over it). */}
+        <span className={styles.knobLayer}>
         <div
           ref={knobRef}
           className={styles.knob}
@@ -762,6 +764,7 @@ function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span, width }: { t
           aria-valuemax={span}
           aria-disabled={isDisabled || undefined}
         />
+        </span>
         {ticks.map((t, i) => (
           // The last label, at the timeline's end, is drawn to the left of its mark, whole (FX4, T39).
           <span key={t.x} className={cx(text.m, styles.tick, i === ticks.length - 1 && t.x > width - 56 && styles.tickEnd)} style={vars({ '--x': `${t.x}px` })} data-tick-end={(i === ticks.length - 1 && t.x > width - 56) || undefined}>

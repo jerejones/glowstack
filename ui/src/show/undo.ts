@@ -45,6 +45,7 @@ export const UNDO_WORDS = {
   undo: 'Undo',
   redo: 'Redo',
   nothing: (kind: UndoKind, root: string) => `Nothing to ${kind} in ${root}`,
+  nothingShort: (kind: UndoKind) => `Nothing to ${kind}`,
   here: (kind: UndoKind, text: string) => `${kind === 'undo' ? 'Undo' : 'Redo'}: ${text}`,
   inLead: 'In ',
   inTail: (text: string) => `: ${text}`,
@@ -57,8 +58,11 @@ export const UNDO_WORDS = {
 
 export function undoControl(kind: UndoKind, offer: ShowEditOffer | null | undefined, inView: string, rootName: string, nameOf: (show: string) => string, w = UNDO_WORDS): UndoControl {
   if (!offer) {
+    // Seen: "Nothing to undo", whole at any width (FX4 review 2: the sweep's cut text); spoken, and on its tip, with
+    // the show it is about.
     const nothing = w.nothing(kind, rootName);
-    return { words: nothing, parts: { lead: nothing.slice(0, nothing.length - rootName.length), name: rootName, tail: '' }, spoken: nothing, why: nothing, step: null, open: null };
+    const short = w.nothingShort(kind);
+    return { words: short, parts: { lead: short, name: '', tail: '' }, spoken: nothing, why: nothing, step: null, open: null };
   }
   const here = offer.show === inView;
   const parts = here ? { lead: w.here(kind, ''), name: '', tail: offer.text } : { lead: w.inLead, name: offer.name, tail: w.inTail(offer.text) };

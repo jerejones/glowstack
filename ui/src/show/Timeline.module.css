@@ -460,6 +460,9 @@
   position: absolute;
   left: -10000px;
   top: 0;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px; /* a target of the desk's least, seen or not (review 2's sweep) */
 }
 
 .skip:focus-visible {
@@ -494,4 +497,16 @@
   border-top: 0;
   border-radius: 0 0 var(--radius-4) var(--radius-4);
   pointer-events: none;
+}
+
+/* The knob's layer: the whole ruler, letting presses through to it but the knob's own (review 2's sweep: the playhead
+   behind the labels is the design, a layer of its own, not a sibling of a label). */
+.knobLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.knobLayer > .knob {
+  pointer-events: auto;
 }

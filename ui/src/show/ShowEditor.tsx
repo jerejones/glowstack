@@ -30,7 +30,7 @@
 // keyboard is on, Escape lets go and then backs out of a show inside a
 // show. Nothing is ever waiting here, so no key puts anything on.
 
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useMine } from '../api/mine.ts';
 import { useWorkshopTopic } from '../api/useTopic.ts';
@@ -46,6 +46,7 @@ import { Link } from '../app/Link.tsx';
 import { lookRef } from '../app/lookRef.ts';
 import type { Outcome } from '../api/commands.ts';
 import { pressesWithin } from '../kit/press.ts';
+import { ShareReason } from '../kit/control.tsx';
 import { lockedFor, useLock } from '../app/lock.ts';
 import { navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
@@ -225,6 +226,7 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
  */
 function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef }: { offers: ShowEditOffers | null; root: string; rootName: string; inView: string; reason: string | null; nameOf: (show: string) => string; pressRef: RefObject<UndoPresses | null> }) {
   const [busy, setBusy] = useState<UndoKind | null>(null);
+  const tipId = useId();
   // What a press said, and how many edits this screen had sent then: the next one ends it (it stays until the next
   // change, FX4 T2), the press's own included in the count it keeps.
   const [elsewhere, setElsewhere] = useState<{ text: string; show: string; at: number } | null>(null);
@@ -262,25 +264,28 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef }
     <span className={styles.undo} data-editor-undo>
       {controls.map(({ kind, c }) => (
         // One line, never wrapping, so the top bar keeps its height (FX4, T32): cut, the show's name first, and said
-        // whole on its tip, with why it cannot be pressed, while the pointer is over it or the keyboard is on it.
+        // whole on its tip, with why it cannot be pressed, while the pointer is over it or the keyboard is on it. The
+        // tip is the disabled button's reason (ShareReason: its description, review 2's sweep).
         <span key={kind} className={cx(styles.undoOne, kind === 'undo' && styles.undoFirst)}>
-          <Button
-            tone="quiet"
-            size="sm"
-            icon={kind === 'undo' ? 'undo' : 'redo'}
-            label={c.spoken}
-            busy={busy === kind}
-            disabled={reason ?? c.why}
-            reasonElsewhere
-            onPress={() => press(kind, c.step)}
-          >
-            <span className={styles.undoWords}>
-              <span className={styles.undoLead}>{c.parts.lead}</span>
-              {c.parts.name && <span className={styles.undoName}>{c.parts.name}</span>}
-              {c.parts.tail && <span className={styles.undoTail}>{c.parts.tail}</span>}
-            </span>
-          </Button>
-          <span className={styles.undoFull} aria-hidden="true" data-undo-full>
+          <ShareReason id={`${tipId}-${kind}`}>
+            <Button
+              tone="quiet"
+              size="sm"
+              icon={kind === 'undo' ? 'undo' : 'redo'}
+              label={c.spoken}
+              busy={busy === kind}
+              disabled={reason ?? c.why}
+              reasonElsewhere
+              onPress={() => press(kind, c.step)}
+            >
+              <span className={styles.undoWords}>
+                <span className={styles.undoLead}>{c.parts.lead}</span>
+                {c.parts.name && <span className={styles.undoName}>{c.parts.name}</span>}
+                {c.parts.tail && <span className={styles.undoTail}>{c.parts.tail}</span>}
+              </span>
+            </Button>
+          </ShareReason>
+          <span id={`${tipId}-${kind}`} className={styles.undoFull} aria-hidden="true" data-undo-full>
             {c.spoken}
             {(reason ?? c.why) && (reason ?? c.why) !== c.spoken && <span className={styles.undoWhy}>{reason ?? c.why}</span>}
           </span>
@@ -428,6 +433,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const capped = useShowCapped();
   const [chosen, setChosen] = useState<Chosen>(null);
   const [zoom, setZoom] = useState(1);
+  const zoomWhyId = useId();
   const [room, setRoom] = useState(800);
   // The span the zoom is relative to (FX4, T22): the show's when the editor opened (a new or empty show's, a minute at
   // least, so there is room after its first cue), changed only by a fit; a cue added past the end scrolls, never squeezes.
@@ -771,14 +777,17 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
               </Button>
             )}
             {/* Zoom, disabled at each limit with its reason (FX4, T57), named for what it zooms (T55). */}
-            {/* The zoom's reason when it is at a limit, on this one line rather than under the button (T9). */}
+            {/* The zoom's reason when it is at a limit, on this one line rather than under the button (T9), and the
+                disabled button's description (ShareReason, review 2's sweep). */}
             {(zoom <= zoomLimits[0] && wholeInView) || zoom >= zoomLimits[1] ? (
-              <span className={cx(text.m, styles.zoomWhy)} data-zoom-why>
+              <span id={zoomWhyId} className={cx(text.m, styles.zoomWhy)} data-zoom-why>
                 {zoom >= zoomLimits[1] ? W.zoomedIn : W.zoomedOut}
               </span>
             ) : null}
-            <IconButton icon="minus" label={W.zoomOut} disabled={zoom <= zoomLimits[0] && wholeInView ? W.zoomedOut : null} reasonElsewhere onPress={zoomOut} />
-            <IconButton icon="plus" label={W.zoomIn} disabled={zoom >= zoomLimits[1] ? W.zoomedIn : null} reasonElsewhere onPress={() => setZoom((z) => zoomStep(room, scale, z, 1))} />
+            <ShareReason id={zoomWhyId}>
+              <IconButton icon="minus" label={W.zoomOut} disabled={zoom <= zoomLimits[0] && wholeInView ? W.zoomedOut : null} reasonElsewhere onPress={zoomOut} />
+              <IconButton icon="plus" label={W.zoomIn} disabled={zoom >= zoomLimits[1] ? W.zoomedIn : null} reasonElsewhere onPress={() => setZoom((z) => zoomStep(room, scale, z, 1))} />
+            </ShareReason>
             <Button tone="gray" size="sm" icon="plus" label={W.addAct} disabled={reason} onPress={() => void presses.addAct({ name: `${W.act} ${draft.acts.length + 1}`, at: Math.round(timeNow() * 10) / 10 })}>
               {W.act}
             </Button>

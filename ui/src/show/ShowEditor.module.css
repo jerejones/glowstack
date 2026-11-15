@@ -119,8 +119,9 @@
     margin-top: calc(var(--space-14) + var(--space-8));
   }
 
+  /* Beside the chip, whatever the text's size: its room in rem grows with the chip's words (review 2's sweep). */
   .view:first-child .caption {
-    margin-left: 252px;
+    margin-left: calc(48px + 13rem);
   }
 }
 
@@ -392,7 +393,8 @@
   font-size: var(--type-m-size);
   line-height: var(--type-m-line);
   pointer-events: none;
-  visibility: hidden;
+  /* Not drawn, and no box, until asked for: it never reaches under the bar unasked (review 2's sweep). */
+  display: none;
 }
 
 .undoWhy {
@@ -401,12 +403,12 @@
 }
 
 .undoOne:has(:focus-visible) .undoFull {
-  visibility: visible;
+  display: block;
 }
 
 @media (hover: hover) {
   .undoOne:hover .undoFull {
-    visibility: visible;
+    display: block;
   }
 }
 
