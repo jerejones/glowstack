@@ -6244,6 +6244,17 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'saved', page.waitForURL(/\/shows\/almanac-\d+$/, { timeout: 0 }));
         assert.deepEqual(names(from).filter((n) => n === 'show.save'), ['show.save'], 'the next press saved');
       }
+      // FX4b, TB35: the playhead's Home and End (Page Up and Page Down: playhead.test.ts's table).
+      {
+        await goto(page, `${gs.url}/v2/shows/almanac`);
+        await within(page, 'almanac', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
+        const len = (await view('almanac')).length;
+        await page.locator('[data-playhead]').focus();
+        await page.keyboard.press('End');
+        await within(page, 'End: the end', page.waitForFunction((l) => Math.abs((window.glowstack.mine()?.rehearsal?.clock?.at ?? -1) - l) < 0.15, len, { timeout: 0 }));
+        await page.keyboard.press('Home');
+        await within(page, 'Home: the start', page.waitForFunction(() => (window.glowstack.mine()?.rehearsal?.clock?.at ?? -1) < 0.15 && (window.glowstack.mine()?.rehearsal?.clock?.at ?? -1) >= 0, null, { timeout: 0 }));
+      }
     } finally {
       await ctx.close();
     }

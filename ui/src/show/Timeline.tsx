@@ -40,6 +40,7 @@ import text from '../styles/type.module.css';
 import { actAdapter, actTimes, cueAdapter, cueTimes, momentAt, nudge, scrubAdapter, type CueDragValue, type ActCtx, type ActEdge, type ActTimes, type CueCtx, type CueEdge, type CueTimes, type ScrubCtx } from './drags.ts';
 import { baseOf, useActSender, useCuePresses, useCueSender, useScrubSender } from './send.ts';
 import { Subject } from '../kit/subject.ts';
+import { playheadKey } from './playhead.ts';
 import { clockText, scrollToStart, CUE_H, fit, LANE, layout, PLATE_PAD, reachOf, rowOf, type Layout, type RowDef, type SitePart } from './timeline.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './Timeline.module.css';
@@ -637,7 +638,10 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
                   ) : null;
                 })}
               </div>
-              <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={focusPlayhead} knobRef={line} span={lay.span} width={lay.width} />
+              <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={focusPlayhead} knobRef={line} span={lay.span} width={lay.width} onKey={(key) => {
+                const at = playheadKey(key, timeNow(), Math.min(draft.length > 0 ? draft.length : lay.span, lay.span), draft.acts);
+                if (at !== null) scrubSetting.complete({ at: Math.round(at * 10) / 10 });
+              }} />
             </div>
           </div>
           <div className={styles.body}>
@@ -738,9 +742,13 @@ function Handle({ part, edge, label, value, span, className, reason, onDown, ctx
   );
 }
 
+/** A slider's own keys the playhead takes (FX4b, TB35: playhead.ts, playheadKey). */
+const SLIDER_KEYS = new Set(['Home', 'End', 'PageUp', 'PageDown']);
+
 /** The ruler: its marks, and a press on it scrubs the playhead (the one press, scrubAdapter). */
-function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span, width }: { ticks: Layout['ticks']; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void; knobRef: RefObject<HTMLDivElement | null>; span: number; width: number }) {
-  const { claim, guard, isDisabled } = useGated({ disabled: reason });
+function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span, width, onKey }: { ticks: Layout['ticks']; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void; knobRef: RefObject<HTMLDivElement | null>; span: number; width: number; /** A slider's own keys: Home, End, Page Up, Page Down (FX4b, TB35). */ onKey: (key: string) => void }) {
+  const { claim, guard, isDisabled, report, keyed } = useGated({ disabled: reason });
+  report('playheadKey', onKey);
   return (
     <Guarded guard={guard}>
       <div
@@ -765,6 +773,11 @@ function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span, width }: { t
           aria-valuemin={0}
           aria-valuemax={span}
           aria-disabled={isDisabled || undefined}
+          onKeyDown={(e) => {
+            if (e.ctrlKey || e.metaKey || e.altKey || !SLIDER_KEYS.has(e.key)) return;
+            e.preventDefault();
+            keyed(e, 'playheadKey', e.key);
+          }}
         />
         </span>
         {ticks.map((t, i) => (

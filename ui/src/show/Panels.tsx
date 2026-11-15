@@ -798,7 +798,7 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
           data-save
           data-waited={(saveSaid !== null && saveSaid === save.held) || undefined}
         >
-          <Button tone="gray" size="sm" icon="check" block busy={saving} disabled={live ?? (carrying ? null : save.held)} error={foot.saveSaid} onPress={pressSave}>
+          <Button tone="gray" size="sm" icon="save" block busy={saving} disabled={live ?? (carrying ? null : save.held)} error={foot.saveSaid} onPress={pressSave}>
             {foot.save}
           </Button>
         </div>
