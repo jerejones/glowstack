@@ -260,6 +260,8 @@ const DOT_PX = 3;
 const DOT_GAP_PX = 6;
 /** One dash and its gap, in CSS pixels. */
 const DASH_PX = 9;
+/** A tick's point, in CSS pixels: its bar 4 by 15 in a rim one wide (shaders.ts, MARK_FRAGMENT). Even, so its edges are whole. */
+const TICK_PX = 18;
 /** The least width of a line (a strip drawn as a line: not wired, repair, replace, a view's), in CSS px (HS4). */
 const LINE_PX = 1.5;
 /** How bright the house's faces are under a view (HS4: the dark end of a view's scale clears them). */
@@ -446,11 +448,13 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       transparent: true, depthWrite: false,
       ...(behind ? { depthFunc: GreaterDepth } : {}),
     });
-  const markMaterial = (shape: number, size: number, faint: number, behind: boolean) =>
+  // The buffer's height, in its pixels, for a mark lifted toward the eye by its own size (shaders.ts, MARK_VERTEX).
+  const uViewH = { value: 1 };
+  const markMaterial = (shape: number, size: number, faint: number, behind: boolean, lift = 0) =>
     new ShaderMaterial({
       vertexShader: S.MARK_VERTEX,
       fragmentShader: S.MARK_FRAGMENT,
-      uniforms: { uSize: { value: size }, uStride: { value: 1 }, uShape: { value: shape }, uGray, uFaint: { value: faint } },
+      uniforms: { uSize: { value: size }, uStride: { value: 1 }, uShape: { value: shape }, uGray, uFaint: { value: faint }, uLift: { value: lift }, uViewH },
       transparent: true, depthWrite: false,
       ...(behind ? { depthFunc: GreaterDepth } : {}),
     });
@@ -516,8 +520,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const ringMat = markMaterial(0, DOT_PX * 3.6, 1, false);
   const rings = new Points(ringGeo, ringMat);
   const tickGeo = new BufferGeometry();
-  const ticks = new Points(tickGeo, markMaterial(1, 16, 1, false));
-  const ticksBehind = new Points(tickGeo, markMaterial(1, 16, BEHIND * 1.5, true));
+  const ticks = new Points(tickGeo, markMaterial(1, TICK_PX, 1, false, 1));
+  const ticksBehind = new Points(tickGeo, markMaterial(1, TICK_PX, BEHIND * 1.5, true, 1));
   const model = new Group();
   // Order: surfaces, then what is seen through them, then halos, lines, outline, dots and ticks.
   model.renderOrder = 0;
@@ -637,7 +641,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     // The outline's rings sit about a ring apart.
     ringMat.uniforms.uSize!.value = DOT_PX * 3.6 * pr;
     ringMat.uniforms.uStride!.value = thinning(ppm * lightSpacing, DOT_PX * 2.4 * pr);
-    for (const t of [ticks, ticksBehind]) (t.material as ShaderMaterial).uniforms.uSize!.value = 16 * pr;
+    for (const t of [ticks, ticksBehind]) (t.material as ShaderMaterial).uniforms.uSize!.value = TICK_PX * pr;
+    uViewH.value = renderer.domElement.height || 1;
     const t0 = performance.now();
     renderer.render(scene, camera);
     stats.drawMs = performance.now() - t0;

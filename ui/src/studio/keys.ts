@@ -219,6 +219,11 @@ export function enterHint(where: Where, c: Context): boolean {
   return keyFor('Enter', where, c) === 'putOn';
 }
 
+/** escapeHint says whether Discard shows its Esc cap (FX2d, SC22): only where Escape drops what waits, as Discard does. */
+export function escapeHint(where: Where, c: Context): boolean {
+  return keyFor('Escape', where, c) === 'discard';
+}
+
 /** The places the keyboard can be and the keys, every one: the table's rows and columns, for its tests and its audit. */
 export const WHERES: readonly Where[] = ['text', 'bar', 'barPanel', 'button', 'value', 'house', 'view', 'calibrate', 'menu', 'names', 'row', 'chosenRow', 'handle', 'none'];
 export const KEYS: readonly Key[] = ['Enter', 'CtrlEnter', 'CtrlZ', 'Redo', 'Escape', 'Space', 'SpaceUp', 'CtrlK', 'Delete', 'Arrow', 'ShiftArrow', 'CtrlArrow', 'Menu'];

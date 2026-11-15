@@ -42,9 +42,11 @@ export interface LookRowProps extends Gated {
   buttonRef?: React.Ref<HTMLButtonElement>;
   onPress?: () => void;
   onHover?: (on: boolean) => void;
+  /** Room held at its last line's end for the stack's folded "Why?" (FX2d, SC3), so the two never overlap. */
+  endRoom?: boolean;
 }
 
-export function LookRow({ name, words, until = null, sheer = false, chosen = false, rowKey, tag = null, arrowStop = false, buttonRef, onPress, onHover, ...gate }: LookRowProps) {
+export function LookRow({ name, words, until = null, sheer = false, chosen = false, rowKey, tag = null, arrowStop = false, buttonRef, onPress, onHover, endRoom = false, ...gate }: LookRowProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   const last = words.lines.length - 1;
   return (
@@ -80,7 +82,7 @@ export function LookRow({ name, words, until = null, sheer = false, chosen = fal
             </span>
           )}
           {words.lines.map((l, li) => (
-            <span key={li} className={cx(text.m, styles.place)} data-row-words-line={li}>
+            <span key={li} className={cx(text.m, styles.place, endRoom && li === last && styles.endRoom)} data-row-words-line={li}>
               {l.parts.map((p, pi) => (
                 <span key={pi} className={cx(p.tone === 'cool' && styles.cool, p.held && styles.held, p.room !== undefined && styles.room)} {...(p.held ? { 'aria-hidden': 'true' as const, 'data-held': '' } : p.tone === 'cool' ? { 'data-waiting': '' } : {})}>
                   {/* The widest value it can take, unseen, holding the box's width (review 1, M2): it wraps as one piece, the

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { barModel, buttonWords, darkFor, listFor, movePins, namesOf, onTop, placeShows, sendOf, sentence, untilOf, wordAt, writeIn } from './bar.ts';
+import { hintFor, barModel, buttonWords, darkFor, listFor, movePins, namesOf, onTop, placeShows, sendOf, sentence, untilOf, wordAt, writeIn } from './bar.ts';
 import { read, type Pin } from './reader.ts';
 
 const SITE = {
@@ -101,6 +101,10 @@ test('the sentence and the button say the whole action', () => {
   assert.equal(words('hearth until 10:30pm'), 'Put [Hearth glow] on [Everything] [until 10:30 pm]');
   assert.equal(words('take off amber on porch'), 'Take [Amber tide] off [Porch]');
   assert.equal(words('dim house to 40%'), 'Dim [the whole house] to [40%]');
+  // FX2d, SC21: a part not typed is a gap, never a level nobody typed (plant: the level read as 0 fails at "dim").
+  assert.equal(words('dim'), 'Dim _ to _', 'the act alone');
+  assert.equal(words('dim to 40%'), 'Dim _ to [40%]', 'the act and a level');
+  assert.equal(words('dim porch to 0'), 'Dim [Porch] to [0%]', 'a 0 typed is said');
   const chosen = read('hearth', { ...NAMES, chosen: 'porch' });
   assert.ok('reading' in chosen);
   assert.equal(sentence(chosen.reading).map((p) => p.text).join(''), 'Put Hearth glow on Porch, the chosen place, until I take it off');
@@ -200,4 +204,15 @@ test('a place\'s dots: the look showing on its first column that shows one; hatc
   assert.deepEqual(placeShows([0], cols, result), { picture: null, hatched: false }, 'nothing on it');
   assert.deepEqual(placeShows([3], cols, result), { picture: null, hatched: true }, 'not wired yet');
   assert.deepEqual(placeShows([9], cols, result), { picture: null, hatched: false }, 'no column of it');
+});
+
+test('the bar\'s hint is whole: the long one where it fits, else the short one (FX2d, SC4)', () => {
+  const long = 'Type what you want: porch white for 10 min';
+  const short = 'Type what you want';
+  for (const [room, width, want] of [
+    [320, 300, long],
+    [300, 300, long],
+    [299.5, 300, short],
+    [120, 300, short],
+  ] as const) assert.equal(hintFor(room, width, long, short), want, `${room} px of room for ${width} px of words`);
 });

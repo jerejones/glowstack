@@ -37,3 +37,20 @@
 .row::marker {
   color: var(--t3);
 }
+
+/* One thing to send: on the head's line, its words after the label, wrapping where a name is long (FX2d). */
+.one {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.oneWords {
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+
+/* "Add a look" keeps its words whole beside the list's line; the line wraps instead. */
+.headLine > :not(p),
+.headLine > :not(p) > button {
+  flex: none;
+  white-space: nowrap;
+}

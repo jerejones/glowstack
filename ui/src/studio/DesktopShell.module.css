@@ -96,6 +96,27 @@
   gap: var(--space-12);
 }
 
+/* Where it holds Undo and Redo's box (the studio's top bar, not the show editor's), only that box gives way in it
+   (FX2d, SC4): who else is here and the last button keep their width. */
+.end:has(> .steps) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.end:has(> .steps) > * {
+  flex-shrink: 0;
+}
+
+.end > .steps {
+  flex-shrink: 1;
+}
+
+/* The command bar is never narrower than the design's narrow bar (FX2d, SC4): Undo and Redo give way first, each cut at
+   its end with its words whole on its tip, and the bar's hint is the short one where the long one does not fit. */
+.slot:has([data-command-bar]) {
+  min-width: 320px;
+}
+
 /* The last button: the kit's small gray button (36 px, its label in m,
  * semibold), always 156 px wide (desk.css .tb-last), so Undo and who else
  * is here sit in the same place on every page whatever it says. */

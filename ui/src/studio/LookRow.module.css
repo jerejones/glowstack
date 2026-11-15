@@ -112,3 +112,8 @@
   min-height: 28px;
   padding-right: 32px;
 }
+
+/* The stack's folded "Why?" sits at this line's end (FX2d, SC3): the line keeps clear of it. */
+.endRoom {
+  padding-right: 64px;
+}

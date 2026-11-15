@@ -38,10 +38,23 @@
 }
 
 .explain {
-  flex: 1 1 220px;
+  /* Its whole width, where it is drawn: the title's fit draws it only where it fits whole (SC24). */
+  flex: none;
   margin: 0;
   min-width: 0;
   color: var(--t2);
+  /* One line, whatever the key's marks and with a panel open (FX2d, SC24): drawn whole or not at all (Stack.tsx, the
+     title's fit, sets data-out), never wrapped and never cut; its whole sentence its tip. */
+  white-space: nowrap;
+}
+
+/* Gone from sight where it does not fit whole, and still read (the keys' line is a live region: how to reach the rows). */
+.explain[data-out] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .grow {
@@ -172,7 +185,8 @@
  * position; the pill rooms are there only while there is more that way. */
 .frame {
   --names: 250px;
-  --pill-room: 128px;
+  /* 144 px at 100% text, and wider with the text, so the pill's words keep two lines at 100% and three at 130% (FX2d). */
+  --pill-room: 9rem;
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
@@ -853,4 +867,94 @@
   align-self: end;
   margin-top: 0;
   margin-bottom: 1px;
+}
+
+/* The looks out of sight, counted at the edge they left (FX2d, SC3): a pill at the rows' window's top edge or at its
+   foot, over the strips at the start of the columns, never over a row's words (the names' column is left of it). */
+.count {
+  position: absolute;
+  z-index: 2;
+  left: calc(var(--names) + var(--space-8));
+}
+.countUp {
+  top: calc(var(--up-at, 0px) + var(--space-4));
+}
+.countDown {
+  bottom: calc(var(--below-at, 56px) + var(--space-4));
+}
+
+/* A row's why, folded while a panel or the bar is open (FX2d, SC3): its mark and "Why?" at the end of the row's last
+   line, on the line, taking no height; the sentence is their tip. */
+.whyFolded {
+  position: absolute;
+  right: var(--space-12);
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--t2);
+}
+.whyMark {
+  flex: none;
+}
+
+/* Under 1280 px with the settings column open (FX2d's column, point 5): the looks' names column is 200 px, and the pills
+   are their narrowest, "N more" on one line (their name and tip say the rest), so more place columns are whole. They keep
+   a room of their own: laid over the ends of the place-names line they covered the names there (the sweep's finding). */
+@media (max-width: 1279.98px) {
+  :global([data-studio][data-column]:not([data-bar])) .frame {
+    --names: 200px;
+    --pill-room: 6.5rem;
+  }
+
+  :global([data-studio][data-column]:not([data-bar])) .pill {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+
+  :global([data-studio][data-column]:not([data-bar])) .pill button {
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  :global([data-studio][data-column]:not([data-bar])) .pillMine {
+    display: none;
+  }
+}
+
+/* The settings column open (FX2d's column): the title loses its sentence, as in the narrow arrangement. The column's own
+   sentence says it, whole, and beside the key's marks it was cut to an ellipsis under them (the sweep's finding). */
+.title[data-column] .explain:not(.explainKeys) {
+  display: none;
+}
+
+.title[data-column] .grow {
+  flex: 1 1 0;
+}
+
+/* The settings column open (FX2d's column): the key keeps the one line it had, so the title's row is the height it was
+   at rest and nothing under it moves at the click; a mark that does not fit whole is not drawn (Stack.tsx). */
+.title[data-column]:not([data-wrap-key]) .key {
+  flex-wrap: nowrap;
+}
+
+.keyEntry[data-out] {
+  position: absolute;
+  visibility: hidden;
+}
+
+/* A pill's words are whole words on at most a few lines (FX2d's column, point 3): its least width holds "19 more ·" and
+   "this look on 7", and no word is broken in it. */
+.pill button {
+  min-width: 7rem;
+  max-width: 12rem;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+
+/* A pill's "· this look on M" (Stack.tsx, MineWords): drawn, except where the pills are their narrowest. */
+.pillMine {
+  white-space: normal;
 }

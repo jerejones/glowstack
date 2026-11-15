@@ -31,7 +31,7 @@ import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, placeShows, send
 import { BarSlot } from './barSlot.ts';
 import { BarField, BarPanel, closeBar, focusBar, setBarCloser } from './CommandBar.tsx';
 import { barGate, desired, finishes } from './barTry.ts';
-import { createBarTry } from './useBarTry.ts';
+import { useBarTry } from './useBarTry.ts';
 import { directionOf, step, wider } from './walk.ts';
 import { useUndo } from '../api/client.ts';
 import { overLine } from '../app/tryon.ts';
@@ -120,6 +120,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const [highlight, setHighlight] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [stackNeed, setStackNeed] = useState<StackNeed | null>(null);
+  // What the command bar's panel needs while it is open (FX2d, R2-S2): the band is that, and no taller.
+  const [barNeed, setBarNeed] = useState<number | null>(null);
   // The strip under the pointer on the picture: the place a click there chooses, its name, and where to say it (SB30).
   const houseArea = useRef<HTMLDivElement>(null);
   const [pointing, setPointing] = useState<{ place: string; name: string; x: number | null; y: number | null } | null>(null);
@@ -330,7 +332,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const barWords = !cmd || cmd.result.kind === 'empty' ? null : reading && cmd.result.kind === 'resolved' ? buttonWords(reading, undo.label) : barAct === 'put' ? WORDS.putOnHouse : barAct === 'takeOff' ? 'Take off' : barAct === 'dim' ? 'Dim' : barAct === 'why' ? WORDS.whyDark : 'Undo';
   // The bar's try-on (decision 30): one sender, made here, once; a step at each change of what the bar wants tried on
   // while it is open and the link is live (so a link come back sends the reading again, as a new press).
-  const barTry = useMemo(() => createBarTry(), []);
+  const barTry = useBarTry();
   const bt = useSyncExternalStore(barTry.subscribe, barTry.get);
   useEffect(() => {
     setBarCloser((sendNone) => barTry.close(sendNone));
@@ -338,7 +340,6 @@ export default function Studio({ match, title }: { match: Match; title: string }
     return () => {
       closeBar(false);
       setBarCloser(null);
-      barTry.dispose();
     };
   }, [barTry]);
   const want = bar.open && cmd ? desired(cmd.result, new Date()) : null;
@@ -390,6 +391,14 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // (S55): if what had it went away, it goes to the row that changed, the chosen row's, else the top row, where a look
   // put on goes; with no row, to the stack's place names.
   const wasPut = useRef(put.kind);
+  // A row let go (Escape, Close: FX2d's column, point 9) with the column closing under the keyboard: it goes to that
+  // row, never to the page; only if the keyboard was left on nothing.
+  const wasChosen = useRef(chosenID);
+  useEffect(() => {
+    const was = wasChosen.current;
+    wasChosen.current = chosenID;
+    if (was !== null && chosenID === null) requestAnimationFrame(() => keyboardHome(was));
+  }, [chosenID]);
   useEffect(() => {
     const was = wasPut.current;
     wasPut.current = put.kind;
@@ -725,6 +734,51 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const over = whyQuery !== null || lightPixel !== null;
   // The right-hand panel shows the light path while its address is open, over the settings (kept, hidden).
   const sideOpen = panelOpen || over;
+  // A press cannot land on what just appeared (FX2d's column, point 7): where the column opens under the press that opened
+  // it, a shield 16 px square over that point takes the mouse's presses and does nothing with them, and goes when the
+  // pointer leaves it. A pointer that has not moved about 8 px is inside it, and so is every press of the same
+  // multi-click; nothing else is covered. Nothing is read from a clock; the keyboard is not affected (the shield takes no
+  // focus). The press's own pointer events are the kit's (decision 29): this hears the mouse's.
+  const lastPress = useRef<{ x: number; y: number } | null>(null);
+  const [guardAt, setGuardAt] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const down = (e: MouseEvent) => {
+      lastPress.current = { x: e.clientX, y: e.clientY };
+    };
+    addEventListener('mousedown', down, true);
+    return () => removeEventListener('mousedown', down, true);
+  }, []);
+  useLayoutEffect(() => {
+    // The press that opened it, once: a press used by an opening or a closing is spent, so a column opened later by no
+    // press (a link, Back, a key) is not guarded at a point the pointer pressed before (WP9: the why panel's Close).
+    const at = sideOpen ? lastPress.current : null;
+    lastPress.current = null;
+    const column = document.querySelector('[data-column-panel]:not([hidden])')?.getBoundingClientRect();
+    // Only where the column came under the pointer: a press left of its edge was on the stack, which did not change.
+    setGuardAt(at && column && at.x >= column.left && at.x <= column.right && at.y >= column.top && at.y <= column.bottom ? at : null);
+  }, [sideOpen]);
+  const shield = guardAt ? (
+    <div
+      className={styles.columnShield}
+      aria-hidden="true"
+      data-column-shield
+      style={vars({ '--gx': `${guardAt.x - 8}px`, '--gy': `${guardAt.y - 8}px` })}
+      onMouseLeave={() => setGuardAt(null)}
+      onMouseDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    />
+  ) : null;
+  // The column closed: the next one opens on the look's own settings (FX2d's column, point 8 keeps the group only while it
+  // stays open).
+  useEffect(() => {
+    if (!panelOpen) studio.setGroup('own');
+  }, [panelOpen]);
   // Looks beside the panel while "Try another look with it" is open; it closes once nothing waits.
   const adding = st.adding && waiting && !over;
   useEffect(() => {
@@ -748,9 +802,17 @@ export default function Studio({ match, title }: { match: Match; title: string }
       data-studio
       data-trying={waiting || undefined}
       data-side={sideOpen && !bar.open ? (adding ? 'both' : 'settings') : 'looks'}
+      data-column={sideOpen || undefined}
       data-bar={bar.open || undefined}
       // What the stack needs (FX2b, SB5, SB2): the band above it has the rest, down to the house's floor.
-      style={vars(stackNeed ? { '--stack-content': `${stackNeed.content}px`, '--stack-row': `${stackNeed.row ?? 0}px`, ...(stackNeed.row !== null ? { '--stack-least': '0px' } : {}) } : {})}
+      // While a panel is open the stack is as tall as what it draws and no taller (FX2d, SC3): its least height stands
+      // only for the studio with Looks beside the house.
+      style={vars({
+        // The chosen row whole (FX2b-room's order, kept for the column): the other rows scroll; then the stack's least
+        // rises to what the chosen row needs whole, down to the picture's floor of 280 px (the band's rule, Studio.module.css).
+        ...(stackNeed ? { '--stack-content': `${stackNeed.content}px`, '--stack-row': `${stackNeed.row ?? 0}px`, '--stack-fixed': `${stackNeed.fixed}px`, ...(stackNeed.row !== null ? { '--stack-least': `max(20rem, ${stackNeed.row}px)` } : {}) } : {}),
+        ...(bar.open && barNeed !== null ? { '--bar-need': `${barNeed}px` } : {}),
+      })}
     >
       <div className={styles.upper}>
         <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>
@@ -774,6 +836,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
               placeDots={placeDots}
               lookLine={lookLine}
               onPress={runBar}
+              onNeed={setBarNeed}
             />
           </div>
         ) : (
@@ -886,41 +949,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
             </div>
           )}
         </div>
-        {panelOpen && subject && site && (
-          // While the bar is open its panel is at the left and this one steps aside, kept (its gesture's sender too).
-          <div className={styles.right} hidden={bar.open || over}>
-            {/* Hidden, the panel draws nothing on the house: its handles unmount, ending any press on them (review 3, N3). */}
-            {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
-                look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
-            <Subject {...panelSubject(subject)}>
-              <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} house={{ el: bar.open || over ? null : overlay, stage: stageApi }} />
-            </Subject>
-          </div>
-        )}
-        {whyQuery !== null && (
-          <div className={styles.right} hidden={bar.open}>
-            <WhyPanel claim={claim} onClose={() => closeTo(chosenID ? pathTo('look', { look: chosenID }) : home(forPlace))} />
-          </div>
-        )}
-        {lightPixel !== null && lookup && (
-          <div className={styles.right} hidden={bar.open}>
-            <LightCard
-              pixel={lightPixel}
-              site={site}
-              look={lookup}
-              house={house.looks ?? []}
-              mine={changing(mine?.tryon?.looks)}
-              dimmers={dimmers}
-              onChoose={(p) => {
-                studio.setPlace(p);
-                navigate(home(p));
-              }}
-              onWhy={(strip) => navigate(pathTo('why-strip', { strip }))}
-              onClose={() => closeTo(home(forPlace))}
-            />
-          </div>
-        )}
       </div>
+      {sideOpen && shield}
       {slot && cmd && createPortal(<BarField bar={bar} model={cmd} onEnter={runBar} />, slot)}
       {st.askSends && shown && site && (
         <SendsAsk
@@ -955,7 +985,46 @@ export default function Studio({ match, title }: { match: Match; title: string }
           work={work}
           dimmersButton={dimmersButton}
           onNeed={setStackNeed}
+          // The other rows keep their height while a panel is open (FX2d's column: a row's change of height moved another
+          // row's bar under the press that opened it; Astra's point).
+          folded={false}
+          column={sideOpen}
         />
+      )}
+        {panelOpen && subject && site && (
+        // The settings column (FX2d's column, 2026-11-15): the whole height of the studio at the right, over the stack's
+        // right end. With the bar or the Dimmers open it stays beside them from 1280 px up, and steps aside under that.
+        <div className={cx(styles.right, styles.column)} hidden={over} data-column-panel>
+          {/* Hidden, the panel draws nothing on the house: its handles unmount, ending any press on them (review 3, N3). */}
+          {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
+              look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
+          <Subject {...panelSubject(subject)}>
+            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} house={{ el: bar.open || over ? null : overlay, stage: stageApi }} />
+          </Subject>
+        </div>
+      )}
+      {whyQuery !== null && (
+        <div className={cx(styles.right, styles.column)} data-column-panel>
+          <WhyPanel claim={claim} onClose={() => closeTo(chosenID ? pathTo('look', { look: chosenID }) : home(forPlace))} />
+        </div>
+      )}
+      {lightPixel !== null && lookup && (
+        <div className={cx(styles.right, styles.column)} data-column-panel>
+          <LightCard
+            pixel={lightPixel}
+            site={site}
+            look={lookup}
+            house={house.looks ?? []}
+            mine={changing(mine?.tryon?.looks)}
+            dimmers={dimmers}
+            onChoose={(p) => {
+              studio.setPlace(p);
+              navigate(home(p));
+            }}
+            onWhy={(strip) => navigate(pathTo('why-strip', { strip }))}
+            onClose={() => closeTo(home(forPlace))}
+          />
+        </div>
       )}
     </div>
   );

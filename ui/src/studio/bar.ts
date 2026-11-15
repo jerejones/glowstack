@@ -230,7 +230,8 @@ export function sentence(r: Reading): Part[] {
     case 'takeOff':
       return r.place && r.place.kind !== 'everything' ? [t('Take '), s(r.on?.name ?? ''), t(' off '), s(r.place.name)] : [t('Take '), s(r.on?.name ?? ''), t(' off')];
     case 'dim':
-      return [t('Dim '), s(r.place?.kind === 'everything' ? 'the whole house' : (r.place?.name ?? '')), t(' to '), s(`${r.level ?? 0}%`)];
+      // A part not typed yet is a gap, never a value nobody typed (FX2d, SC21: "dim" alone is not a dimming to 0%).
+      return [t('Dim '), r.place ? s(r.place.kind === 'everything' ? 'the whole house' : r.place.name) : { text: '…', gap: true }, t(' to '), r.level !== null ? s(`${r.level}%`) : { text: '…', gap: true }];
     case 'undo':
       return [t('Undo')];
     case 'why':
@@ -378,4 +379,12 @@ export function placeShows<P>(strips: readonly number[], cols: readonly { strips
     if (r && (r.mark === 'lit' || r.mark === 'ghost') && r.picture !== null) return { picture: r.picture, hatched: false };
   }
   return { picture: null, hatched: at.every((i) => cols[i]?.unwired) };
+}
+
+/**
+ * hintFor is the command bar's hint for the room its field has (FX2d, SC4): the long one, with its example, where it
+ * fits whole; else the design's short one. A hint is never cut.
+ */
+export function hintFor(room: number, longWidth: number, long: string, short: string): string {
+  return longWidth <= room ? long : short;
 }

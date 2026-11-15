@@ -18,7 +18,7 @@
 // its end takes the whole name), Ctrl Z takes back typing. The panel is
 // the bar's own (whereOf: 'menu'): its rows keep the caret in the field.
 
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { ThumbOf } from '../api/thumbs.ts';
 import type { RaisedDimmer } from '../api/types.gen.ts';
 import { raise } from '../app/lock.ts';
@@ -27,7 +27,7 @@ import { darkLine, raiseList, raiseWords } from '../app/tryon.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Notice } from '../kit/Notes.tsx';
-import { movePins, pinEndingAt, sentence, writeIn, type Item, type Model } from './bar.ts';
+import { hintFor, movePins, pinEndingAt, sentence, writeIn, type Item, type Model } from './bar.ts';
 import type { Reading } from './reader.ts';
 import { studio, type Bar } from './state.ts';
 import { WORDS } from './words.ts';
@@ -177,6 +177,24 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
     }
   };
 
+  // The hint whole in the field's room, by the field's own font (FX2d, SC4): the long one where it fits, else the short.
+  const [hint, setHint] = useState<string>(WORDS.barHint);
+  useLayoutEffect(() => {
+    const el = input.current;
+    const pen = el ? document.createElement('canvas').getContext('2d') : null;
+    if (!el || !pen || typeof ResizeObserver === 'undefined') return undefined;
+    const fit = () => {
+      const cs = getComputedStyle(el);
+      pen.font = cs.font;
+      const room = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      setHint(hintFor(room, pen.measureText(WORDS.barHint).width, WORDS.barHint, WORDS.barLabel));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   // The rest of the highlighted name after the caret, in the quietest text, while the caret is at the end of what was typed.
   const item = model.items[model.hi];
   const typed = model.list ? bar.text.slice(model.list.start, model.list.end).toLowerCase() : '';
@@ -200,7 +218,7 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
           {...(bar.open && model.hi >= 0 ? { 'aria-activedescendant': optionId(model.hi) } : {})}
           autoComplete="off"
           spellCheck={false}
-          placeholder={WORDS.barHint}
+          placeholder={hint}
           value={bar.text}
           onFocus={(e) => studio.setBar({ open: true, caret: caretOf(e.currentTarget) })}
           onChange={(e) => {
@@ -251,7 +269,7 @@ export interface BarPanelProps {
   notes: readonly string[];
   /** How many times Enter was pressed on a tie (S17): each says again what to press. */
   nudge?: number;
-  /** What Put on sends (studio/Sends.tsx), shown above the warm button, in the foot that never gives way (S5). */
+  /** What Put on sends (studio/Sends.tsx), shown above the warm button, scrolling in its own box where the panel is short. */
   sends?: ReactNode;
   /** The dimmers at 0% that keep the reading's place dark (O2). */
   dark: readonly RaisedDimmer[];
@@ -264,6 +282,8 @@ export interface BarPanelProps {
   /** Each look's line in the list. */
   lookLine: (item: Item) => string;
   onPress: () => void;
+  /** What the panel needs, in px, for what it holds now (FX2d, R2-S2): the band above the stack is that, and no taller. */
+  onNeed?: (px: number) => void;
 }
 
 /** A place's dots in the list: what shows there now, hatched when it is not wired yet, off when nothing is on it. */
@@ -290,7 +310,7 @@ function Words({ parts }: { parts: ReturnType<typeof sentence> }): ReactNode {
 }
 
 /** BarPanel is the bar's panel: the reading, the list for the caret's word, and the button that says what Enter does. */
-export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, notes, nudge = 0, sends, dark, thumb, placeLine, placeDots, lookLine, onPress }: BarPanelProps) {
+export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, notes, nudge = 0, sends, dark, thumb, placeLine, placeDots, lookLine, onPress, onNeed }: BarPanelProps) {
   const r = model.result;
   const reading: Reading | null = 'reading' in r ? r.reading : null;
   const list = model.list;
@@ -353,28 +373,94 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
     for (const c of top.children) ro.observe(c);
     return () => ro.disconnect();
   });
+  // What the panel needs for what it holds (FX2d, R2-S2; choice 2): the reading whole, its notes, the list's rows as
+  // many as there are (its fade's room under them), and the foot; the studio makes the band that, and no taller.
+  const panelRef = useRef<HTMLElement>(null);
+  const needSaid = useRef(0);
+  const needRef = useRef(onNeed);
+  useLayoutEffect(() => {
+    needRef.current = onNeed;
+  });
+  useLayoutEffect(() => {
+    const p = panelRef.current;
+    if (!p) return undefined;
+    // A box's content, from its children's own boxes: never its own height, which follows the band (a list that fills
+    // a taller band would ask for a taller one).
+    const content = (el: HTMLElement | null) => {
+      if (!el) return 0;
+      const last = [...el.children].reduce((m, c) => Math.max(m, c.getBoundingClientRect().bottom), el.getBoundingClientRect().top);
+      const cs = getComputedStyle(el);
+      return last - el.getBoundingClientRect().top + el.scrollTop + (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+    };
+    const measureNeed = () => {
+      const top = p.querySelector<HTMLElement>(`.${styles.top}`);
+      const ul = p.querySelector<HTMLElement>('[role="listbox"]');
+      const foot = p.querySelector<HTMLElement>(`.${styles.foot}`);
+      const border = p.offsetHeight - p.clientHeight;
+      // The notes give way in their own scroll: what they hide counts too, so the reading is whole where there is room.
+      const notes = top?.querySelector<HTMLElement>('[data-notes]') ?? null;
+      const hidden = notes ? notes.scrollHeight - notes.clientHeight : 0;
+      // The list: its rows, up to its three rows' room (the design: "the list has room for three rows"; past that it
+      // scrolls, as it always has), never more.
+      const three = ul?.parentElement ? parseFloat(getComputedStyle(ul.parentElement).flexBasis) || Infinity : Infinity;
+      // The foot whole: its sends list counted at its full height where it scrolls in its box.
+      const box = foot?.querySelector<HTMLElement>('[data-bar-sends]') ?? null;
+      const footWhole = (foot?.offsetHeight ?? 0) + (box ? box.scrollHeight - box.clientHeight : 0);
+      // The foot's least: all of it but the sends list, and of the list its first two lines (FX2d review, M1).
+      if (foot) {
+        const line = parseFloat(getComputedStyle(foot).lineHeight) || 20;
+        const least = Math.ceil(foot.offsetHeight - (box?.clientHeight ?? 0) + Math.min(box?.scrollHeight ?? 0, 2 * line));
+        if (p.style.getPropertyValue('--foot-least') !== `${least}px`) p.style.setProperty('--foot-least', `${least}px`);
+      }
+      const need = Math.ceil(content(top) + hidden + Math.min(content(ul), three) + footWhole + border);
+      if (need === needSaid.current) return;
+      needSaid.current = need;
+      needRef.current?.(need);
+    };
+    measureNeed();
+    const ro = new ResizeObserver(measureNeed);
+    for (const c of p.children) ro.observe(c);
+    const ul = p.querySelector('[role="listbox"]');
+    if (ul) {
+      ro.observe(ul);
+      for (const c of ul.children) ro.observe(c);
+    }
+    return () => ro.disconnect();
+  });
   // The highlighted row is in view: the arrows scroll the list to it (review 1, S1).
   // At the commit, before the frame is drawn (FX2b: the read in the next frame found it not yet scrolled).
   useLayoutEffect(() => {
     if (model.hi >= 0) document.getElementById(optionId(model.hi))?.scrollIntoView({ block: 'nearest' });
   }, [model.hi, list?.start, list?.end]);
-  // And again when the list's own height changes after (the reading's box settling to its least): the row the arrows
-  // reach stays in view whatever the box above it does.
+  // And again when the list's own height changes after (the reading's box settling to its least), or a row's (a state
+  // arriving lengthens a row's second line; FX2d, R2-M1 in a band that follows the bar's need): the row the arrows
+  // reach stays in view whatever the boxes above and in it do.
   const hiNow = useRef(model.hi);
+  const sizes = useRef(new WeakMap<Element, number>());
   useLayoutEffect(() => {
     hiNow.current = model.hi;
   });
   useEffect(() => {
     const ul = document.getElementById(LIST_ID);
     if (!ul || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(() => {
-      if (hiNow.current >= 0) document.getElementById(optionId(hiNow.current))?.scrollIntoView({ block: 'nearest' });
+    // Only a size that changed from the one last seen: observing reports every box once, and a list remade by a render
+    // must not pull a wheel's scroll back to the row.
+    const ro = new ResizeObserver((entries) => {
+      let changed = false;
+      for (const e of entries) {
+        const h = e.contentRect.height;
+        const was = sizes.current.get(e.target);
+        sizes.current.set(e.target, h);
+        if (was !== undefined && Math.abs(was - h) > 0.5) changed = true;
+      }
+      if (changed && hiNow.current >= 0) document.getElementById(optionId(hiNow.current))?.scrollIntoView({ block: 'nearest' });
     });
     ro.observe(ul);
+    for (const c of ul.children) ro.observe(c);
     return () => ro.disconnect();
-  }, [list !== null]);
+  }, [list]);
   return (
-    <section className={styles.panel} aria-label={WORDS.barPanel} data-command-panel data-result={r.kind}>
+    <section ref={panelRef} className={styles.panel} aria-label={WORDS.barPanel} data-command-panel data-result={r.kind}>
       <div ref={topRef} className={styles.top}>
         {/* Asking which one, the question is the line's label (FX2b, SB15: the reading whole and the list's rows). */}
         {r.kind !== 'ambiguous' && <p className={cx(text.cap, styles.capLine)}>{WORDS.barReads}</p>}
@@ -463,12 +549,17 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
             </Button>
           </div>
         )}
-        {/* Everything Put on sends, the bar's look and what was waiting before it, in full above the button: the foot
-            never scrolls or gives way, so nothing it sends is out of view (S5). */}
-        {warm && sends}
+        {/* Everything Put on sends, the bar's look and what was waiting before it, above the button. Where the panel is
+            short it scrolls in a box of its own, the first part of the foot to give way, and the button stays in the
+            panel (FX2d review, M1); a press of Put on asks first while the list is not wholly in view (sendsSeen.ts). */}
+        {warm && sends && (
+          <div className={styles.sendsBox} data-bar-sends>
+            {sends}
+          </div>
+        )}
         {words !== null && (
           <span data-bar-button>
-            <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} reasonElsewhere={quiet || r.kind === 'invalid'} onPress={onPress}>
+            <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} reasonElsewhere={quiet || r.kind === 'invalid' || r.kind === 'ambiguous'} onPress={onPress}>
               <span className={styles.buttonWords}>
                 {words}
                 {can && (

@@ -17,6 +17,7 @@
 // adds, drops or puts anything on because of an answer, and nothing is
 // sent that a key or a press did not make.
 
+import { useEffect, useState } from 'react';
 import { act, pressAct } from '../api/client.ts';
 import { seqOf, type Pressed } from '../api/commands.ts';
 import type { PacedOptions } from '../api/paced.ts';
@@ -41,6 +42,9 @@ export interface BarTry {
   /** The bar closes: its unsent steps go, and "none" is sent unless a Put on took the look. */
   close(sendNone: boolean): void;
   /** The studio goes: stop listening to the hold. */
+  /** Watches the lock (again, after dispose): an effect's setup, so a mount replayed under StrictMode (React's development
+      build: mount, cleanup, mount) watches it after its cleanup (FX2d; the Workshop thread's find). */
+  watch(): void;
   dispose(): void;
   get(): BarTryState;
   subscribe(fn: () => void): () => void;
@@ -112,7 +116,7 @@ export function createBarTry(o: BarTryOptions = {}): BarTry {
     sender.set({ [BAR_KEY]: value }, false);
     set({ idle: sender.idle() });
   };
-  const offLock = watchLock(() => {
+  const onLock = () => {
     if (locked()) {
       // The hold began: what is not sent yet does not go (it would be pressed after the end).
       if (!sender.idle()) owed = current !== null;
@@ -122,7 +126,10 @@ export function createBarTry(o: BarTryOptions = {}): BarTry {
       owed = false;
       step(current);
     }
-  });
+  };
+  // Watched from watch() only, never at the making: React's development build makes a component's state twice under
+  // StrictMode, and a sender that watched at its making would be one that nobody disposes.
+  let offLock: (() => void) | null = null;
   return {
     show(value) {
       current = value;
@@ -140,11 +147,32 @@ export function createBarTry(o: BarTryOptions = {}): BarTry {
       if (sendNone) dropBarTry();
       set({ idle: sender.idle(), failed: null });
     },
-    dispose: () => offLock(),
+    watch() {
+      offLock ??= watchLock(onLock);
+    },
+    dispose() {
+      offLock?.();
+      offLock = null;
+    },
     get: () => state,
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
   };
+}
+
+/**
+ * useBarTry is the studio's bar's sender for as long as it is mounted: made once, its watch of the lock begun in an
+ * effect's setup and ended in its cleanup, so a mount React replays under StrictMode (its development build: mount,
+ * cleanup, mount) watches the lock after the replay (FX2d; the Workshop thread's find: made once and disposed in the
+ * cleanup with no setup that began it again, the bar's try no longer heard the lock on the Vite page).
+ */
+export function useBarTry(o: BarTryOptions = {}): BarTry {
+  const [bar] = useState(() => createBarTry(o));
+  useEffect(() => {
+    bar.watch();
+    return () => bar.dispose();
+  }, [bar]);
+  return bar;
 }

@@ -638,3 +638,26 @@ export function mostOf(
   if (!top || top[1] * 2 <= places || (next && next[1] === top[1])) return null;
   return rows.find((r) => r.key === top[0])?.name ?? null;
 }
+
+/** A row's box in the rows' window's own coordinates, and whether it is one of the looks that are on (not a heading). */
+export interface RowBox {
+  top: number;
+  bottom: number;
+}
+
+/**
+ * hiddenRows counts the rows that are not wholly in the rows' window, by the edge they left (FX2d, SC3): a row cut at
+ * the top edge or wholly above it is "above", one cut at the foot or wholly below it "below". Every row is either whole
+ * in the window or counted at one edge, and the two counts add up to the rows not whole. A rounding's half pixel is in.
+ */
+export function hiddenRows(rows: readonly RowBox[], win: RowBox): { above: number; below: number } {
+  let above = 0;
+  let below = 0;
+  for (const r of rows) {
+    if (r.top >= win.top - 0.5 && r.bottom <= win.bottom + 0.5) continue;
+    // Not whole: by where its middle is, against the window's middle, so a row taller than the window is counted once.
+    if ((r.top + r.bottom) / 2 < (win.top + win.bottom) / 2) above++;
+    else below++;
+  }
+  return { above, below };
+}

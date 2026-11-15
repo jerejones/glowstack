@@ -66,33 +66,63 @@
   padding: var(--space-8) var(--space-16) var(--space-12);
 }
 
-.studio[data-side='both'] .upper {
-  grid-template-columns: var(--looks-w) minmax(0, 1fr) 356px;
+
+/* The settings column (FX2d's column, 2026-11-15; it departs from the design's "Settings open on the right" in the
+ * band): with a look's settings, a place's or a time's choice, the light path or a light's card open, one box 356 px
+ * wide at the right, from under the top bar to the studio's foot, over the stack's right end. The band and the stack
+ * keep their one height rule, open or closed (the stack as tall as it draws, the picture its floor and half the studio):
+ * opening it moves nothing left of its edge; the picture and the stack end at its left edge. With nothing open, the
+ * studio is exactly as before. */
+.studio {
+  --column-room: calc(356px + var(--space-16) + var(--space-12));
 }
 
-/* With the panel open (the settings, a place's or a time's choice, the light path, a light's card), the band's height
- * is the design's rule (FX2b, SB5; FX2b-room, item 4): the stack is as tall as what it draws and the band has the rest.
- * What the stack draws (Stack.tsx onNeed) is every row as drawn, nothing unseen; up to 40% of the studio, past which its
- * rows scroll; and at least the chosen row whole (SB2), down to the house's floor. With a row chosen, that row's need
- * stands for the least the stack must show, and the studio sets --stack-least to 0 (Studio.tsx). A change in the
- * number of looks, or choosing a row, may move the band; a first change never does. Until the stack has said, half. */
-.studio:is([data-side='settings'], [data-side='both']) .upper {
-  flex: 0 0 auto;
-  --stack-h: max(min(var(--stack-content, 40%), 40%), var(--stack-row, 0px), var(--stack-least));
-  height: max(280px, calc(100% - var(--stack-h)));
-  min-height: max(280px, calc(100% - var(--stack-h)));
+.column {
+  position: absolute;
+  z-index: 3;
+  top: var(--space-8);
+  right: var(--space-16);
+  bottom: var(--space-12);
+  width: 356px;
+}
+
+/* The press guard where the column opened under the pointer (Studio.tsx, point 7): 16 px square over that point. */
+.columnShield {
+  position: fixed;
+  z-index: 4;
+  left: var(--gx);
+  top: var(--gy);
+  width: 16px;
+  height: 16px;
+}
+
+.studio[data-column] .upper {
+  padding-right: calc(var(--space-16) + var(--column-room));
+}
+
+.studio[data-column] :global(section[data-stack]) {
+  margin-right: var(--column-room);
 }
 
 .studio[data-side='settings'] .upper {
-  grid-template-columns: minmax(0, 1fr) 356px;
+  grid-template-columns: minmax(0, 1fr);
 }
+
+.studio[data-side='both'] .upper {
+  grid-template-columns: var(--looks-w) minmax(0, 1fr);
+}
+
 
 /* The command bar open (D4): its list has room for at least three rows at every width, so the band above the
  * stack grows to what the bar's panel needs while it is open, and the stack's rows scroll. */
 .studio[data-bar] .upper {
-  /* FX2b: the reading is whole first (SB15) with its notes' first line, so the panel holds it and three rows below
-     it: more than FX2's 440 px or 62%. */
-  min-height: max(560px, 70%);
+  /* FX2d (R2-S2, choice 2): as tall as the bar's panel needs for what it holds, and no taller (its reading whole, its
+     list's rows, its foot; the upper's own 20 px of padding), so the stack under it keeps what that leaves; where the
+     panel needs more than the stack's title, names and result row leave, the band stops there and the stack's rows are
+     out of sight, counted. Until the panel has said, FX2b's band. */
+  flex: 0 0 auto;
+  height: max(280px, min(calc(var(--bar-need, 540px) + 20px), calc(100% - var(--stack-fixed, 0px))));
+  min-height: 0;
 }
 
 .left,
@@ -120,11 +150,26 @@
   }
 
   .studio[data-side='settings'] .upper {
-    grid-template-columns: minmax(0, 1fr) 356px;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .studio[data-side='both'] .upper {
-    grid-template-columns: 264px minmax(0, 1fr) 356px;
+    grid-template-columns: 264px minmax(0, 1fr);
+  }
+
+  /* Under 1280 px the column steps aside while the bar or the Dimmers are open, and returns after (the picture would be
+     under 300 px wide otherwise). */
+  .studio[data-bar] .column,
+  .studio[data-bar] .columnShield {
+    display: none;
+  }
+
+  .studio[data-bar][data-column] .upper {
+    padding-right: var(--space-16);
+  }
+
+  .studio[data-bar][data-column] :global(section[data-stack]) {
+    margin-right: 0;
   }
 }
 
@@ -212,14 +257,13 @@
   bottom: 60px;
 }
 
-/* The stack: what it needs, up to the room the house leaves; with the settings panel open, all of the rest. */
+/* The stack: what it needs, up to the room the house leaves; one rule with the settings column open or closed (FX2d's
+   column, point 4), so opening it never moves the stack's top. What it needs is what it last said (Stack.tsx), said
+   again only when a look comes or goes, the chosen row changes, or the window's width or the text's size does: the
+   picture keeps its size while the same looks are on, and a row whose words wrap later grows inside the rows' window,
+   which scrolls (the orchestrator's rule, from T-house's hunt). Until it has said, what it draws. */
 .studio > section[data-stack] {
-  flex: 0 1 auto;
-}
-
-.studio:is([data-side='settings'], [data-side='both']) > section[data-stack] {
-  flex: 1 1 0;
-  min-height: 0;
+  flex: 0 1 var(--stack-content, auto);
 }
 
 .count {

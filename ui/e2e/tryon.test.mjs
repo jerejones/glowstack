@@ -21,7 +21,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { rowOf, spanOf } from '../src/show/timeline.ts';
 import { movesOnOf } from '../src/show/around.ts';
-import { livePage, paused, routed, ROOT, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave, until, within } from './harness.mjs';
+import { livePage, paused, routed, ROOT, SITE_FPS, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave, until, within } from './harness.mjs';
 import { chooseShell, DESKTOP_MIN } from '../src/app/shell.ts';
 import { ROUTES } from '../src/app/routes.ts';
 
@@ -208,6 +208,9 @@ describe('the try-on', { concurrency: 16 }, () => {
   });
   // D6's (aiming travel on the house, job O5): the large site, nothing on, no output; its own, since it saves a travel.
   const d6 = ownServers(() => startGlowstack());
+  // The picture's size while the same looks are on (FX2d, T-house's hunt): the large site with its fakes, at the site's
+  // frame rate, so the server's later sample says why a look underneath is not showing, as on the hunt's runs.
+  const hk = ownServers(() => startGlowstack(undefined, { fakes: true, fps: SITE_FPS }));
   const gs = new Proxy({}, { get: (_, key) => { try { return c1.gs[key]; } catch { try { return y2.gs[key]; } catch { try { return d1.gs[key]; } catch { return d6.gs[key]; } } } } });
   let browser, site, small;
   const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
@@ -245,6 +248,11 @@ describe('the try-on', { concurrency: 16 }, () => {
     return { ctx, page, plans };
   }
   const live = (page) => page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 20_000 });
+  // FX2d (SC2): the settings panel shows one of its three groups at a time; a read of a setting in another opens it.
+  const openGroup = async (page, name) => {
+    await page.locator('[data-panel="settings"] [data-groups]').getByRole('radio', { name, exact: true }).click();
+    await page.locator('[data-panel="settings"] [data-groups] [aria-checked="true"]', { hasText: name }).waitFor({ timeout: 20_000 });
+  };
 
   // paused and livePage: harness.mjs (the one place a test stops a page's clock).
   /** notices is what the screen's own notices say (role alert, outside the sentence's parts). */
@@ -615,17 +623,18 @@ describe('the try-on', { concurrency: 16 }, () => {
               assert.equal(await d.getByText(/also lights/i).count(), 0, 'nothing in the studio says what will light');
               // Review 1, M4: the consequence and the raise stay beside Put on, in view, with the settings scrolled to
               // their end at 1024 x 768 (the foot never scrolls; Panel.tsx).
-              await d.locator('[data-panel="settings"] [data-setting]').last().scrollIntoViewIfNeeded();
+              await d.locator('[data-panel="settings"] [data-setting]:visible').last().scrollIntoViewIfNeeded();
               const seen = await d.evaluate(() => {
                 const panel = document.querySelector('[data-panel="settings"]').getBoundingClientRect();
                 const inView = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.height > 0 && r.top >= panel.top && r.bottom <= panel.bottom && r.bottom <= innerHeight; };
                 // The panel's scroller: the nearest ancestor of the sentence that scrolls (not its parent: the lock's
                 // reason wraps the sentence, K2b item 8).
-                let scroller = document.querySelector('[data-panel="settings"] [data-sentence]').parentElement;
-                while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
-                return { scrolled: scroller.scrollTop > 0, dark: inView('[data-panel="settings"] [data-dark]'), put: inView('[data-put-on]') };
+                // FX2d: the sentence is in the panel's head, which does not scroll; the settings' window is the scroller.
+                const scroller = document.querySelector('[data-panel="settings"] [data-panel-scroll]');
+                // FX2d's column: the settings may all be in its window; scrolled to their end, or nothing to scroll.
+                return { scrolled: scroller.scrollTop > 0 || scroller.scrollHeight <= scroller.clientHeight + 1, dark: inView('[data-panel="settings"] [data-dark]'), put: inView('[data-put-on]') };
               });
-              assert.deepEqual(seen, { scrolled: true, dark: true, put: true }, 'the settings scrolled; the amber line and Put on in view');
+              assert.deepEqual(seen, { scrolled: true, dark: true, put: true }, 'the settings scrolled to their end (or all in view); the amber line and Put on in view');
             } finally {
               await desk.close();
             }
@@ -1400,6 +1409,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // A field of the settings panel keeps its keys (rule 1, whereOf on a real field): typing, Space, Delete and
       // Ctrl Z there send nothing to the house; one Escape closes the field; with two things waiting, the next
       // Escape drops both.
+      await openGroup(page, 'Every look');
       const typeIt = page.locator('[data-panel="settings"]').getByRole('button', { name: /Type it in/ }).first();
       await typeIt.scrollIntoViewIfNeeded();
       await typeIt.click();
@@ -1752,6 +1762,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.[0]?.see_through?.gaps === true);
       const item = (await mine()).tryon.looks[0].item;
       await page.locator(`[data-row-name="${item}"]`).getByText('See-through').waitFor();
+      await openGroup(page, 'Every look');
       const seeThrough = page.locator('[data-panel="settings"] [data-setting="see-through"]');
       await seeThrough.scrollIntoViewIfNeeded();
       assert.match(await seeThrough.innerText(), /\bOn\b/, 'the panel\'s See-through is On for a look that leaves gaps');
@@ -2840,6 +2851,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await page.locator('[data-panel="settings"]').getByText(/^\* /).count(), 0, 'no palette named with "* "');
       // S57 (FX2): a choice of four (White LED) never leaves one alone on a row of its own.
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/busy-08');
+      await within(page, "busy-08's panel", page.locator('[data-panel="settings"] [data-groups]').waitFor());
+      await openGroup(page, 'Every look');
       await within(page, "busy-08's White LED", page.locator('[data-panel="settings"] [data-setting="white"] button').first().waitFor());
       const rowsOfFour = await page.evaluate(() => {
         const tops = [...document.querySelectorAll('[data-panel="settings"] [data-setting="white"] button')].map((b) => Math.round(b.getBoundingClientRect().top));
@@ -2855,8 +2868,10 @@ describe('the try-on', { concurrency: 16 }, () => {
         for (const e of p.querySelectorAll('h2, h3, [class*="_name_"], [class*="_heading_"]')) { const cs = getComputedStyle(e); seen.add(`${cs.fontSize} ${cs.fontWeight} ${cs.textTransform}`); }
         return [...seen];
       });
-      assert.equal(styles.length, 2, `one heading style and one label style: ${JSON.stringify(styles)}`);
+      // FX2d: a group of one section draws no title (the groups' row names it), so the heading style may be absent.
+      assert.ok(styles.length >= 1 && styles.length <= 2, `at most one heading style and one label style: ${JSON.stringify(styles)}`);
       // S62 (FX2): the travel tiles place their icons one way, over their words, and the chosen tile's check is inside it.
+      await openGroup(page, 'Travels');
       const tiles = await page.evaluate(() => [...document.querySelectorAll('[data-panel="settings"] [data-setting="mapping"] [role="radio"], [data-panel="settings"] [data-setting="mapping"] [aria-pressed]')].map((t) => {
         const r = t.getBoundingClientRect();
         const [icon, check] = t.querySelectorAll('svg');
@@ -2870,6 +2885,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('[data-stack-names] button[data-place]', { hasText: /^Shed$/ }).first().click();
       await within(page, "the shed's line over the picture", page.locator('[data-place-why-over]', { hasText: /^Shed: .+ Why\?$/ }).waitFor());
       // S50 (FX2): ten quick arrow presses on a look's brightness, while the screen turns to trying it on, are ten steps.
+      await openGroup(page, 'Look');
       const bright8 = page.locator('[data-panel="settings"] input[type=range]').first();
       const from8 = Number(await bright8.inputValue());
       await bright8.focus();
@@ -2902,7 +2918,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // means is said once, in the panel's foot).
       const editShown = (id) => page.waitForFunction((r) => document.querySelector(`[data-stack] [data-row="${r}"][data-row-trying]`)?.textContent?.includes('waiting'), id);
       // Nothing of this screen's is waiting or unanswered: the panel offers no Discard (tryEdit.ts footOf).
-      const settledPanel = () => page.waitForFunction(() => ![...document.querySelectorAll('[data-panel="settings"] button')].some((b) => b.textContent === 'Discard'));
+      const settledPanel = () => page.waitForFunction(() => ![...document.querySelectorAll('[data-panel="settings"] button')].some((b) => b.textContent.startsWith('Discard')));
       const putOnByEnter = async () => {
         await page.waitForSelector('[data-put-on] [data-cap="enter"]');
         await page.keyboard.press('Enter');
@@ -3037,11 +3053,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       // are tried on in their rows, and one Enter puts both on.
       const before4 = JSON.stringify((await layer('busy-04')).targets ?? [(await layer('busy-04')).target]);
       await choose('busy-04');
-      // S33 (FX2): no row is left cut at the top of the rows' window under the place names.
-      await within(page, 'no row cut at the top of the rows', page.waitForFunction(() => {
+      // S33 (FX2), as FX2d's SC3 has it: no row is left cut at the top of the rows' window under the place names unless
+      // the count there says it ("1 newer above"): a row is brought only as far as shows it whole.
+      await within(page, 'no row cut at the top of the rows without its count', page.waitForFunction(() => {
         const b = document.querySelector('[data-stack-rows]').getBoundingClientRect();
         const first = [...document.querySelectorAll('[data-stack-rows] [data-row-line]')].find((r) => r.getBoundingClientRect().bottom > b.top + 1);
-        return !first || first.getBoundingClientRect().top >= b.top - 1;
+        return !first || first.getBoundingClientRect().top >= b.top - 1 || document.querySelector('[data-rows-above]') !== null;
       }));
       await page.locator('[data-handle="right"]').focus();
       await page.keyboard.press('ArrowRight');
@@ -3137,6 +3154,14 @@ describe('the try-on', { concurrency: 16 }, () => {
         const proposed = [];
         const heardChange = (r) => r.method() === 'POST' && r.url().endsWith('/do/tryon.change') && proposed.push(JSON.parse(r.postData()));
         page.on('request', heardChange);
+        // FX2d's column: the stack no longer scrolls sideways to follow a choice; with the look's place behind the pill, a
+        // press on the pill brings it whole against the column's edge (point 3), as a person brings it.
+        const pill = page.locator('[data-stack] button', { hasText: /this look on/ });
+        const handleOut = await page.evaluate(() => { const h = document.querySelector('[data-handle="left"]')?.getBoundingClientRect(); const w = document.querySelector('[data-stack-rows] [data-win]')?.getBoundingClientRect(); return !h || !w || h.left < w.left || h.right > w.right; });
+        if (handleOut && (await pill.count()) > 0) {
+          await pill.click();
+          await page.waitForFunction(() => { const h = document.querySelector('[data-handle="left"]')?.getBoundingClientRect(); const w = document.querySelector('[data-stack-rows] [data-win]')?.getBoundingClientRect(); return !!h && !!w && h.left >= w.left && h.right <= w.right; }, null, { timeout: 20_000 });
+        }
         const firstHeld = await commandAnswer(page, 'tryon.change', { unsent: true, hold: true });
         const twoHandles = await paused(page, async () => {
           const l1 = await page.locator('[data-handle="left"]').boundingBox();
@@ -3144,7 +3169,13 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.mouse.down();
           await page.mouse.move(l1.x - 64, l1.y + l1.height / 2, { steps: 3 });
           await page.mouse.up();
-          await firstHeld.arrived;
+          const drawnNow = () => page.evaluate(([x, y]) => { const w = document.querySelector('[data-row-line="busy-06"] [data-win]')?.getBoundingClientRect(); return { win: w && [Math.round(w.left), Math.round(w.right)], handles: [...document.querySelectorAll('[data-row-line="busy-06"] [data-handle]')].map((h) => [h.getAttribute('data-handle'), Math.round(h.getBoundingClientRect().left)]), under: document.elementFromPoint(x, y)?.outerHTML.slice(0, 100) }; }, [l1.x + l1.width / 2, l1.y + l1.height / 2]);
+          const afterDrag = await drawnNow();
+          try {
+            await firstHeld.arrived;
+          } catch (e) {
+            throw new Error(`${e.message}; the first drag from ${JSON.stringify(l1)}: ${JSON.stringify({ afterDrag, handleOut })}`);
+          }
           const first = proposed.at(-1)?.place?.targets ?? null;
           const second = page.locator('[data-handle="left"]');
           const held2 = await second.elementHandle();
@@ -3462,6 +3493,19 @@ describe('the try-on', { concurrency: 16 }, () => {
             await within(page, "the bar's look the sixth, listed in its panel", page.locator('[data-command-panel] [data-sends="6"]').waitFor());
             await within(page, 'the bar settled: its button pressable', barSettled());
             assert.equal(await page.locator('[data-command-panel] [data-dark]').count(), 0, 'no 0% line in the bar at 100%');
+            // FX2d (choice 2): the band stops where the stack keeps its title, names and result row, so at 1024x768 and
+            // 130% the bar's panel holds five of the six (the names' line is 114 px there) and Enter would ask from the
+            // start. The read this step moves needs all six in view first: the window is made as much taller as the
+            // list's last row is past the panel's bottom or its own scroll box's (FX2d review, M1), and no more (the bar's own foot under the list stays out of
+            // sight), so the 0% line still moves the list out; it then stays as it is until the question is open (no
+            // box resized between the read and the press).
+            const lastOut = () => page.evaluate(() => { const p = document.querySelector('[data-command-panel]').getBoundingClientRect(); const b = document.querySelector('[data-command-panel] [data-bar-sends]')?.getBoundingClientRect() ?? p; const l = [...document.querySelectorAll('[data-command-panel] [data-sends-item]')].at(-1).getBoundingClientRect(); return Math.ceil(l.bottom - Math.min(p.bottom, b.bottom)); });
+            const short = await lastOut();
+            if (short > 0) {
+              await page.setViewportSize({ width: 1024, height: 768 + short + 2 });
+              await within(page, "the bar's list given its room", page.waitForFunction(() => { const p = document.querySelector('[data-command-panel]').getBoundingClientRect(); const b = document.querySelector('[data-command-panel] [data-bar-sends]')?.getBoundingClientRect() ?? p; const l = [...document.querySelectorAll('[data-command-panel] [data-sends-item]')].at(-1).getBoundingClientRect(); return l.bottom <= Math.min(p.bottom, b.bottom) + 0.5; }));
+              await within(page, 'the bar settled in the taller window', barSettled());
+            }
             const fits = await inView(barSends);
             assert.ok(fits.n === 7 && fits.cut.length === 0, `the six and the head in view with no 0% line above them (the read this case moves): ${JSON.stringify(fits)}`);
             assert.equal((await api('dimmer.set', { zone: '', level: 0 })).status, 200, 'the house at 0% from another hand');
@@ -3474,6 +3518,7 @@ describe('the try-on', { concurrency: 16 }, () => {
             const nonesBefore = nones();
             await page.keyboard.press('Enter');
             await within(page, "the question, with the bar's look", page.locator('[data-sends-ask] [data-sends="6"]').waitFor());
+            await page.setViewportSize({ width: 1024, height: 768 });
             assert.ok((await page.locator('[data-sends-ask]').innerText()).includes('White on Porch rail'), "the bar's look in the question");
             const six = await inView('[data-sends-ask] [data-sends-item], [data-sends-ask] [data-sends-head]');
             assert.ok(six.n === 7 && six.cut.length === 0, `all six whole in the question: ${JSON.stringify(six)}`);
@@ -4915,6 +4960,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const strip = page.locator('[data-panel="settings"] input[data-track="strip"]');
       await within(page, `${key}'s Brightness in its panel`, strip.waitFor());
       const lineWas = await page.locator('[data-stack-line]').textContent();
+      const titleHeightWas = await page.locator('section[data-stack] > header').evaluate((e) => e.getBoundingClientRect().height);
       // Every tryon.change answer held, the clock stopped: stepped to 0% from the panel and read while unanswered, then
       // let go.
       const read = await paused(page, async () => {
@@ -4932,7 +4978,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         const cool = getComputedStyle(document.documentElement).getPropertyValue('--screen').trim();
         // What is drawn to be seen: a room's sizer (the widest value, held unseen) is not (review 1, M2).
         const colored = [...row.querySelectorAll('span')].filter((e) => e.children.length === 0 && e.textContent.trim() !== '' && getComputedStyle(e).visibility === 'visible').map((e) => [e.textContent.trim(), getComputedStyle(e).color]);
-        return { text: row.innerText, colored, cool, head: head?.hasAttribute('data-section') ? head.textContent : null, headIn: !!h && h.top >= win.top - 0.5 && h.bottom <= win.bottom + 0.5, trying: row.hasAttribute('data-row-trying'), title: document.querySelector('[data-stack-line]')?.textContent ?? '' };
+        return { text: row.innerText, colored, cool, head: head?.hasAttribute('data-section') ? head.textContent : null, headIn: !!h && h.top >= win.top - 0.5 && h.bottom <= win.bottom + 0.5, trying: row.hasAttribute('data-row-trying'), title: document.querySelector('[data-stack-line]')?.textContent ?? '', heading: document.querySelector('#stack-title')?.textContent ?? '', titleHeight: document.querySelector('section[data-stack] > header').getBoundingClientRect().height };
         }, key);
         await held.release();
         await held.stop();
@@ -4946,7 +4992,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(read.colored.filter(([, c]) => c === toCss).map(([t]) => t), ['0% waiting'], `the cool color only on the value waiting: ${at}`);
       assert.ok(read.trying, `the row carries the try-on's mark: ${at}`);
       assert.equal(read.head, null, `no heading over it, neither held nor brought by the change: ${at}`);
-      assert.equal(read.title, lineWas, `the stack's line as it was: ${at}`);
+      // FX2d (SC26, choice 12): with an edit of a look that is on waiting, the title reads as for a new look: "The stack",
+      // its line saying what waits (never "On the house" over a value not sent), its row as tall as it was.
+      assert.notEqual(read.title, lineWas, `the stack's line says what waits: ${at}`);
+      assert.match(read.title, /will change in its place/, `the stack's line says what waits: ${at}`);
+      assert.equal(read.heading, 'The stack', `the title reads as for a new look: ${at}`);
+      assert.ok(Math.abs(read.titleHeight - titleHeightWas) < 0.5, `the title's row as tall as it was (${titleHeightWas} px): ${at}: ${read.titleHeight}`);
       assert.equal(JSON.stringify((await layers()).map((l) => [l.id, l.brightness])), house, 'the house as it was');
       // SB31: a look tried on beside it; the new row is under the try-on's heading, in view.
       // (Not Escape: on the row it drops the edit.) Add a look, from the panel, and try one on.
@@ -5001,11 +5052,13 @@ describe('the try-on', { concurrency: 16 }, () => {
         const last = lines.at(-1);
         const foot = document.querySelector('[data-panel-scroll]').nextElementSibling;
         const fs = getComputedStyle(foot);
-        const inner = [...foot.children].reduce((n, c) => n + box(c).height, 0) + parseFloat(fs.paddingTop) + parseFloat(fs.paddingBottom) + parseFloat(fs.borderTopWidth);
+        const inner = [...foot.children].reduce((n, c) => n + box(c).height, 0) + (foot.children.length - 1) * (parseFloat(fs.rowGap) || 0) + parseFloat(fs.paddingTop) + parseFloat(fs.paddingBottom) + parseFloat(fs.borderTopWidth);
         const sc = box(document.querySelector('[data-panel-scroll]'));
-        const tr = document.querySelector('[data-travels-row] button');
+        // FX2d: the way to Travels is the second of the settings' groups, in the panel's head (it never scrolls).
+        const tr = [...document.querySelectorAll('[data-panel="settings"] [data-groups] button')].find((b) => b.textContent.includes('Travels'));
+        const head = box(document.querySelector('[data-panel="settings"] [data-panel-head]'));
         const tb = tr ? box(tr) : null;
-        return { gap: box(rows).bottom - box(last).bottom, row: box(last).height, foot: box(foot).height, footInner: inner, settings: sc.height, travels: !!tb && tb.top >= sc.top && tb.bottom <= sc.bottom };
+        return { gap: box(rows).bottom - box(last).bottom, row: box(last).height, foot: box(foot).height, footInner: inner, settings: sc.height, travels: !!tb && tb.top >= head.top && tb.bottom <= head.bottom };
       });
       const at = JSON.stringify(m);
       assert.ok(m.gap <= m.row, `no gap under the last row taller than a row: ${at}`);
@@ -5014,15 +5067,18 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The settings' window held at its figure (FX2b-room): measured in this case at FX2b-room's tip, one look chosen at
       // 1440x900 on this server (in practice, so its top bar is taller than the lit dev house's). Milestone 2's was 450 px
       // (5ec79079). A floor 5 px under the figure: anything more the stack or the foot takes from the settings fails here.
-      const S2_FIGURE = 406;
+      // FX2d: the window from its top (the sentence, the why, the strip, then the settings), measured at FX2d's build.
+      const S2_FIGURE = 392;
       t.diagnostic(`the settings' window: ${Math.round(m.settings)} px; FX2b-room's figure ${S2_FIGURE} px; milestone 2's: 450 px (5ec79079, one look, 1440x900)`);
       assert.ok(m.settings >= S2_FIGURE - 5, `the settings' window no shorter than its figure (${S2_FIGURE} px, floor ${S2_FIGURE - 5}): ${at}`);
-      // Travels, a press away: its section at the top of the settings' window.
-      await page.locator('[data-travels-row] button').click();
+      // Travels, a press away: its group opens at the top of the settings' window.
+      await openGroup(page, 'Travels');
+      // FX2d: the group's start under the strip, its first rows in the window.
       await within(page, 'Travels in view', page.waitForFunction(() => {
         const sc = document.querySelector('[data-panel-scroll]').getBoundingClientRect();
-        const t = document.querySelector('[data-panel="settings"] [data-setting="mapping"]').getBoundingClientRect();
-        return Math.abs(t.top - sc.top) <= 2;
+        const strip = document.querySelector('[data-panel="settings"] [data-panel-head]').getBoundingClientRect();
+        const t = document.querySelector('[data-panel="settings"] [data-setting="mapping"]')?.getBoundingClientRect();
+        return !!t && t.height > 0 && t.top >= strip.bottom - 1 && t.top < sc.bottom - 40;
       }));
       // SB7: every dimmer inside the popover and the window.
       await page.getByRole('button', { name: /^Dimmers/ }).click();
@@ -5117,12 +5173,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       const look = await page.evaluate(() => {
         const g = document.querySelector('[data-panel="settings"] [data-take-off]');
         const b = g.querySelector('button');
-        return { words: b.textContent.trim(), gray: /_gray_/.test(b.className), says: g.textContent.includes('The house changes now'), last: !g.nextElementSibling };
+        // FX2d (SC6): in the panel's foot, which never scrolls, on its own line, the buttons (if any) after it; it says it
+        // acts at once beside it ("At once"; the foot's line says so too while nothing waits), and its spoken name whole.
+        const foot = document.querySelector('[data-panel-scroll]').nextElementSibling;
+        return { words: b.textContent.trim(), gray: /_gray_/.test(b.className), says: g.textContent.includes('At once') && (b.getAttribute('aria-label') ?? '').includes('The house changes now'), inFoot: foot.contains(g) && (!g.nextElementSibling || !!g.nextElementSibling.querySelector('[data-discard]')) };
       });
       assert.equal(look.words, `Take off ${name}`, `it names the look it acts on: ${JSON.stringify(look)}`);
-      assert.ok(look.gray && look.says && look.last, `gray, saying it acts now, a group of its own at the settings' foot: ${JSON.stringify(look)}`);
-      // S1 (SB24): the secondary rows quieter than the look's own choices: their names in the second text color.
-      const quiet = await page.evaluate(() => {
+      assert.ok(look.gray && look.says && look.inFoot, `gray, saying it acts now, on its own line in the panel's foot: ${JSON.stringify(look)}`);
+      // S1 (SB24): the secondary rows quieter than the look's own choices: their names in the second text color. The look's
+      // own group, then Every look's (FX2d: one group at a time), read together.
+      const quietOf = () => page.evaluate(() => {
         const t2 = (() => { const e = document.createElement('i'); e.style.color = 'var(--t2)'; document.body.append(e); const v = getComputedStyle(e).color; e.remove(); return v; })();
         // A row's name: its first element with words of its own.
         const name = (row) => { const e = [...row.querySelectorAll('*')].find((x) => x.children.length === 0 && x.textContent.trim() !== ''); return e ? getComputedStyle(e).color : null; };
@@ -5132,6 +5192,11 @@ describe('the try-on', { concurrency: 16 }, () => {
         const second = [...own.filter(isSecond), ...document.querySelectorAll('[data-panel="settings"] [data-every-settings] [data-setting]')];
         return { main: main.length, second: second.length, mainQuiet: main.filter((r) => name(r) === t2).map((r) => r.getAttribute('data-setting')), secondLoud: second.filter((r) => name(r) !== t2).map((r) => r.getAttribute('data-setting')) };
       });
+      const ownQ = await quietOf();
+      await openGroup(page, 'Every look');
+      const everyQ = await quietOf();
+      await openGroup(page, 'Look');
+      const quiet = { main: ownQ.main, second: ownQ.second + everyQ.second, mainQuiet: ownQ.mainQuiet, secondLoud: [...ownQ.secondLoud, ...everyQ.secondLoud] };
       assert.ok(quiet.main > 0 && quiet.second > 0 && quiet.mainQuiet.length === 0 && quiet.secondLoud.length === 0, `the secondary rows' names quieter than the main choices': ${JSON.stringify(quiet)}`);
       // An edit of the look waiting in the try-on: Put on shows, apart from Take off.
       const strip = page.locator('[data-panel="settings"] input[data-track="strip"]');
@@ -5278,11 +5343,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       stack: b(document.querySelector('section[data-stack]')),
       result: b(document.querySelector('[data-stack-frame] [class*="_result_"]')),
       scroll: { ...b(sc), scrollTop: sc.scrollTop, scrollHeight: sc.scrollHeight, clientHeight: sc.clientHeight },
-      lead: b(document.querySelector('[data-panel-lead]')),
+      // FX2d: the strip that does not scroll away (the groups, Close), the panel, the why; the way to Travels is the
+      // second group.
+      panel: b(document.querySelector('[data-panel="settings"]')),
+      head: b(document.querySelector('[data-panel="settings"] [data-panel-head]')),
       why: b(document.querySelector('[data-panel-why]')),
-      travels: b(document.querySelector('[data-travels-row] button')),
+      travels: b([...document.querySelectorAll('[data-panel="settings"] [data-groups] [role="radio"]')].find((x) => x.textContent.includes('Travels'))),
       sentence: b(document.querySelector('[data-panel="settings"] [data-sentence]')),
-      bright: b(document.querySelector('[data-brightness-group]')),
+      // Brightness as it is seen: its heading to its strip (FX2d: at 130% text its group also holds the waiting note's
+      // own line under the strip, empty until a value waits, SC8; that room is not Brightness).
+      bright: (() => { const g = document.querySelector('[data-brightness-group]'); const s = g?.querySelector('input[data-track="strip"]')?.closest('[class*="_strip_"], [class*="_card_"]') ?? g?.querySelector('input[data-track="strip"]'); const gb = b(g); const sb = b(s); return gb && sb ? { ...gb, bottom: Math.max(sb.bottom, gb.top), height: Math.max(sb.bottom, gb.top) - gb.top } : gb; })(),
       ownControl: b(ownControl),
       rows: { ...b(rows), scrollHeight: rows.scrollHeight, clientHeight: rows.clientHeight, lastBottom: lines.length ? Math.max(...lines.map((l) => l.getBoundingClientRect().bottom)) : null },
     };
@@ -5301,10 +5371,12 @@ describe('the try-on', { concurrency: 16 }, () => {
   // Holds: the panel's first view and its foot. Not: a look tried on (no Take off; its lead has no why).
   // The settings in view at FX2b-room's tip, measured in this case (its server is in practice, so its top bar is taller
   // than the dev house's), by size, text and case: twelve looks with the first row, with the last (busy-01), and one look.
+  // FX2d: the settings in view under the strip as the panel opens, measured in this case at FX2d's build (K-dense's compact
+  // rows; the sentence first, the why, the strip of groups; Take off in the foot).
   const ROOM_FLOORS = {
-    '1440x900:100%:first': 246, '1440x900:130%:first': 133, '1024x768:100%:first': 153, '1024x768:130%:first': 10,
-    '1440x900:100%:busy-01': 190, '1440x900:130%:busy-01': 91, '1024x768:100%:busy-01': 81, '1024x768:130%:busy-01': -34,
-    '1440x900:100%:one': 217, '1440x900:130%:one': 85, '1024x768:100%:one': 81, '1024x768:130%:one': -28,
+    '1440x900:100%:first': 220, '1440x900:130%:first': 113, '1024x768:100%:first': 127, '1024x768:130%:first': -10,
+    '1440x900:100%:busy-01': 194, '1440x900:130%:busy-01': 41, '1024x768:100%:busy-01': 85, '1024x768:130%:busy-01': -84,
+    '1440x900:100%:one': 221, '1440x900:130%:one': 54, '1024x768:100%:one': 85, '1024x768:130%:one': -78,
   };
   d1.test('FX2b-room, reads 1 and 6: Brightness in the panel\'s first view at three sizes, under the sentence at the fourth; the settings in view at their floors; Put on, Discard and Take off whole; never empty room under the rows beside a panel that scrolls', { skip }, async (t) => {
     const cases = [['first', '12 looks, the first row'], ['busy-01', '12 looks, the last row (long name, on Everything)'], ['one', '1 look (long name, on Everything)']];
@@ -5316,23 +5388,28 @@ describe('the try-on', { concurrency: 16 }, () => {
         try {
           const at = `${roomAt(w, h, size)}, ${what}`;
           const p = await roomParts(page);
-          const inView = Math.round(p.scroll.bottom - p.sentence.bottom);
-          t.diagnostic(`${at}: the settings' window ${Math.round(p.scroll.height)} px; the lead ${Math.round(p.lead?.height ?? 0)}, the sentence ${Math.round(p.sentence.height)}; settings in view ${inView} px`);
+          // FX2d: the settings in view are the settings' window, the head (the sentence first, the why, the groups) above
+          // it never scrolling.
+          // The settings in view: the window under the strip, as the panel opens.
+          const inView = Math.round(p.scroll.bottom - p.head.bottom);
+          t.diagnostic(`${at}: the settings' window ${Math.round(p.scroll.height)} px; the sentence ${Math.round(p.sentence.height)}, the strip ${Math.round(p.head.height)}; settings in view ${inView} px`);
           assert.equal(p.scroll.scrollTop, 0, `the panel's scroll at 0, ${at}`);
-          assert.ok(inside(p.lead, p.scroll) && inside(p.travels, p.scroll), `the lead (the why and the way to Travels) whole in the first view, ${at}: ${JSON.stringify(p)}`);
-          // The sentence whole in the first view, except at 1024x768 with 130% text where the lead and a long look's
-          // sentence are taller than the window (a question in the report): there it starts in it, and the read says how
-          // far it runs on.
-          const sentenceFits = p.lead.height + p.sentence.height <= p.scroll.height + 0.5;
-          if (w === 1024 && size === '130%' && !sentenceFits) {
-            t.diagnostic(`${at}: the lead and the sentence (${Math.round(p.lead.height + p.sentence.height)} px) taller than the settings' window (${Math.round(p.scroll.height)} px): the sentence runs ${Math.round(p.sentence.bottom - p.scroll.bottom)} px on under it`);
-            assert.ok(p.sentence.top < p.scroll.bottom, `the sentence starts in the first view, ${at}`);
-          } else assert.ok(inside(p.sentence, p.scroll), `the sentence whole in the first view, ${at}: ${JSON.stringify(p)}`);
+          // FX2d: the sentence the first line (SC9), then the why, then the strip that does not scroll away (the three
+          // groups, the way to Travels their second; Close at its end), all in the first view.
+          // At 1024x768 with 130% text (the standard of 06:10 and 07:54 UTC): the sentence whole and first; the why and the
+          // strip start in the first view and the strip, sticky, is at the window's top once the panel scrolls.
+          if (w === 1024 && size === '130%') assert.ok(p.sentence.top < p.scroll.bottom && inside(p.travels, p.head), `the sentence starting in the first view (it may run on, 07:54 UTC), the strip at the window's top once it scrolls, ${at}: ${JSON.stringify(p)}`);
+          else assert.ok(inside(p.sentence, p.scroll) && inside(p.head, p.scroll) && inside(p.travels, p.head) && (!p.why || inside(p.why, p.scroll)), `the sentence, the why and the way to Travels whole in the first view, ${at}: ${JSON.stringify(p)}`);
+          assert.ok(p.sentence.top - p.scroll.top < 12 && (!p.why || p.sentence.bottom <= p.why.top + 0.5) && p.head.top >= (p.why ?? p.sentence).bottom - 0.5, `the sentence first, then the why, then the groups (SC9), ${at}`);
           const floor = ROOM_FLOORS[`${w}x${h}:${size ?? '100%'}:${pick}`];
           if (floor !== undefined) assert.ok(inView >= floor - 5, `the settings in view no fewer than their figure (${floor} px, floor ${floor - 5}), ${at}: ${inView}`);
-          if (w === 1024 && size === '130%') {
+          // FX2d: at 130% text with a sentence too long for Brightness to be whole under it and the strip (the long-named
+          // look at 1440x900: the foot holds Take off, choice 3, and the strip the groups, choice 1; the report says it),
+          // the standard of 1024x768 at 130% (the orchestrator's (iv)) holds there too, and the read says how far.
+          if (size === '130%' && (w === 1024 || !inside(p.bright, p.scroll))) {
             // (iv): Brightness the next thing under the sentence, reached by the panel's own scroll.
-            assert.ok(p.bright.top >= p.sentence.bottom - 0.5 && p.bright.top - p.sentence.bottom < 24, `Brightness the next thing under the sentence, ${at}: ${JSON.stringify(p)}`);
+            const above = p.head.bottom;
+            assert.ok(p.bright.top >= above - 0.5 && p.bright.top - above < 24, `Brightness the next thing under the panel's head and the why, ${at}: ${JSON.stringify(p)}`);
             const far = Math.max(0, Math.ceil(p.bright.bottom - p.scroll.bottom));
             t.diagnostic(`${at}: Brightness reached by the panel's own scroll, ${far} px`);
             await page.evaluate((d) => { document.querySelector('[data-panel="settings"] [data-panel-scroll]').scrollTop = d; }, far);
@@ -5349,9 +5426,9 @@ describe('the try-on', { concurrency: 16 }, () => {
           const empty = scrolls || p.rows.lastBottom === null ? 0 : p.rows.bottom - p.rows.lastBottom;
           const panelScrolls = p.scroll.scrollHeight > p.scroll.clientHeight + 1;
           assert.ok(!(empty > 16 && panelScrolls), `never ${Math.round(empty)} px of empty room under the rows beside a panel that scrolls, ${at}`);
-          // Take off whole where the panel's scroll brings it: on top at its center.
+          // Take off whole in the panel (FX2d: in its foot, with no scroll) and on top at its center.
           await page.locator('[data-panel="settings"] [data-take-off] button').scrollIntoViewIfNeeded();
-          const off = await page.locator('[data-panel="settings"] [data-take-off] button').evaluate((e) => { const r = e.getBoundingClientRect(); const s = document.querySelector('[data-panel-scroll]').getBoundingClientRect(); const x = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return { whole: r.top >= s.top - 0.5 && r.bottom <= s.bottom + 0.5, top: !!x && e.contains(x) }; });
+          const off = await page.locator('[data-panel="settings"] [data-take-off] button').evaluate((e) => { const r = e.getBoundingClientRect(); const s = document.querySelector('[data-panel="settings"]').getBoundingClientRect(); const x = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return { whole: r.top >= s.top - 0.5 && r.bottom <= s.bottom + 0.5, top: !!x && e.contains(x) }; });
           assert.deepEqual(off, { whole: true, top: true }, `Take off whole and on top, ${at}`);
           // Put on and Discard whole once a change waits (a key step on Brightness).
           await page.evaluate(() => { document.querySelector('[data-panel="settings"] [data-panel-scroll]').scrollTop = 0; });
@@ -5362,7 +5439,7 @@ describe('the try-on', { concurrency: 16 }, () => {
             const panel = document.querySelector('[data-panel="settings"]').getBoundingClientRect();
             const whole = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); const x = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return r.top >= panel.top - 0.5 && r.bottom <= panel.bottom + 0.5 && r.bottom <= innerHeight && !!x && e.contains(x); };
             const putOn = document.querySelector('[data-put-on] button');
-            const discard = [...document.querySelectorAll('[data-panel="settings"] button')].find((b) => b.textContent === 'Discard');
+            const discard = [...document.querySelectorAll('[data-panel="settings"] button')].find((b) => b.textContent.startsWith('Discard'));
             return { putOn: whole(putOn), discard: whole(discard) };
           });
           assert.deepEqual(foot, { putOn: true, discard: true }, `Put on and Discard whole, ${at}`);
@@ -5395,7 +5472,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           };
           const same = (a, b) => a.c[0] === b.c[0] && a.c[2] === b.c[2] && Math.abs(a.c[1] - b.c[1]) <= 1 && a.band === b.band && a.stack === b.stack && a.result === b.result && a.scroll === b.scroll;
           const discard = async () => {
-            await page.locator('[data-panel="settings"] button', { hasText: /^Discard$/ }).click();
+            await page.locator('[data-panel="settings"] button', { hasText: /^Discard/ }).click();
             await within(page, 'nothing waiting', page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => !l.gone)));
             await roomSettled(page);
           };
@@ -5404,6 +5481,9 @@ describe('the try-on', { concurrency: 16 }, () => {
           await roomSettled(page);
           for (const how of ['drag', 'keys', 'travels']) {
             if (how === 'travels') {
+              // FX2d: the Travels group opened first (one group at a time).
+              await openGroup(page, 'Travels');
+              await roomSettled(page);
               // One tile the house has a travel for and the look does not travel by: marked, and that same tile read.
               await page.evaluate(() => {
                 document.querySelector('[data-room-pick]')?.removeAttribute('data-room-pick');
@@ -5475,7 +5555,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         }, key);
         // An end of the bar whose handle is inside the columns' window, one column in (one column out where the bar is one
         // column wide).
-        const plan = await page.evaluate((k) => {
+        const planOf = () => page.evaluate((k) => {
           const line = document.querySelector(`[data-row-line="${k}"]`);
           const win = line.querySelector('[data-win]').getBoundingClientRect();
           const cells = [...line.querySelectorAll('[data-cell]')].filter((c) => c.querySelector('[data-mark="lit"], [data-mark="covered"], [data-mark="hatched"], [data-mark="ghost"]'));
@@ -5486,13 +5566,22 @@ describe('the try-on', { concurrency: 16 }, () => {
             const x = h.left + h.width / 2;
             if (x < win.left + 4 || x > Math.min(win.right, innerWidth) - 4) continue;
             const inward = end === 'right' ? -col : col;
-            const dx = cells.length > 1 ? inward : -inward;
-            if (x + dx < win.left + 4 || x + dx > Math.min(win.right, innerWidth) - 4) continue;
-            return { end, x, y: h.top + h.height / 2, dx };
+            // Inward first (a bar of one place can only grow); an end against the column's edge grows outward instead.
+            for (const dx of cells.length > 1 ? [inward, -inward] : [-inward]) {
+              if (x + dx < win.left + 4 || x + dx > Math.min(win.right, innerWidth) - 4) continue;
+              return { end, x, y: h.top + h.height / 2, dx };
+            }
           }
           return null;
         }, key);
-        assert.ok(plan, `an end of ${key}'s bar with its handle in the columns' window, ${at}`);
+        // FX2d's column: a bar whose ends are behind the column is brought by the pill (the look's nearest hidden place).
+        let plan = await planOf();
+        if (!plan && (await page.locator('[data-stack] button', { hasText: /this look on/ }).count()) > 0) {
+          await page.locator('[data-stack] button', { hasText: /this look on/ }).click();
+          await roomSettled(page);
+          plan = await planOf();
+        }
+        assert.ok(plan, `an end of ${key}'s bar with its handle in the columns' window, ${at}: ${JSON.stringify(await page.evaluate((k) => { const line = document.querySelector(`[data-row-line="${k}"]`); const w = line?.querySelector('[data-win]')?.getBoundingClientRect(); return { win: w && [Math.round(w.left), Math.round(w.right)], handles: [...(line?.querySelectorAll('[data-handle]') ?? [])].map((h) => [h.getAttribute('data-handle'), Math.round(h.getBoundingClientRect().left)]), pills: [...document.querySelectorAll('[data-stack] button')].filter((b) => / more/.test(b.textContent)).map((b) => b.textContent) }; }, key))}`);
         const before = await read();
         // The press from down to up on the page's own clock (no answer is held here, and nothing waits on the clock), read
         // while held.
@@ -5611,12 +5700,15 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.keyboard.press('PageDown');
         await within(page, 'a change of A waiting', page.waitForFunction((k) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === k && !l.gone), a));
         assert.equal(await band(), withA, `a change of A waiting: its band as it was, ${at}`);
+        // FX2d: the pointer comes into the foot (its Discard), as a person reaching for it: a list held under the control
+        // just used comes back with its Add a look.
+        await page.locator('[data-panel="settings"] [data-discard] button').hover();
         await page.locator('[data-panel="settings"]').getByRole('button', { name: 'Try another look with it' }).click();
         await within(page, 'Looks beside the panel', page.locator('[data-panel="looks"] [data-look] [data-try] button').first().waitFor());
         await page.locator('[data-panel="looks"] [data-look] [data-try] button').first().click();
         await within(page, 'a look tried on beside', page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => !l.gone && !l.edit)));
         await band();
-        await page.locator('[data-panel="settings"] button', { hasText: /^Discard$/ }).click();
+        await page.locator('[data-panel="settings"] button', { hasText: /^Discard/ }).click();
         await within(page, 'nothing waiting', page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => !l.gone)));
         if (!(await page.locator(`[data-stack] [data-row="${a}"][aria-current="true"]`).count())) await page.locator(`[data-stack] [data-row="${a}"]`).click();
         assert.equal(await band(), withA, `A chosen, the look beside it discarded: its band, ${at}`);
@@ -5648,6 +5740,475 @@ describe('the try-on', { concurrency: 16 }, () => {
         const both = Object.keys(was).filter((k) => k in now);
         assert.ok(both.length >= 3, `names drawn in both, ${roomAt(w, h, size)}: ${both.length}`);
         assert.deepEqual(both.map((k) => [k, ...now[k]]), both.map((k) => [k, ...was[k]]), `the place names as they were, ${roomAt(w, h, size)}`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  // FX2d's column (launch/FX2d-column.md), the reads that guard what works: the column opens at the right, 356 px wide,
+  // 16 px from the window's edge, over the stack's right end. Each read is on the busy site, its own server.
+  const colEdge = (w) => w - 16 - 356;
+  const colStudio = async (w, h, size = null, init = null) => {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+    if (init) await ctx.addInitScript(init);
+    const page = await ctx.newPage();
+    await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+    await live(page);
+    if (size) await page.evaluate((z) => { document.documentElement.style.fontSize = z; }, size);
+    await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
+    await roomSettled(page);
+    return { ctx, page };
+  };
+  // Every cell, place name and row name wholly left of x, by its box to a tenth of a px; the stack's top, the band's
+  // bottom and the columns' sideways scroll.
+  const colFrame = (page, x) => page.evaluate((x) => {
+    const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((v) => Math.round(v * 10) / 10).join(','); };
+    const left = (q, key) => Object.fromEntries([...document.querySelectorAll(q)].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right <= x; }).map((e) => [e.getAttribute(key), box(e)]));
+    return {
+      cells: left('[data-stack] [data-cell]', 'data-cell'),
+      names: left('[data-stack] [data-col]', 'data-col'),
+      rows: left('[data-stack] [data-row]', 'data-row'),
+      lines: Object.fromEntries([...document.querySelectorAll('[data-stack-rows] [data-row-line]')].map((e) => [e.getAttribute('data-row-line'), box(e)])),
+      stackTop: Math.round(document.querySelector('section[data-stack]').getBoundingClientRect().top * 10) / 10,
+      bandBottom: Math.round(document.querySelector('[data-studio]').firstElementChild.getBoundingClientRect().bottom * 10) / 10,
+      scroll: document.querySelector('[data-stack-rows] [data-win]')?.scrollLeft ?? 0,
+    };
+  }, x);
+  // What moved between two frames, at most five, for a failure's words. With give, the chosen row's own height may
+  // change by give.by (decided: the chosen row gives its second line's 18 px) and every box under its top moves by it.
+  const colMoved = (a, b, give = null) => {
+    const out = [];
+    const want = (k, id, v) => {
+      if (!give || v === undefined || k === 'names') return v;
+      const [x, y, w, h] = v.split(',').map(Number);
+      const own = k === 'cells' ? id.startsWith(`${give.key}:`) : id === give.key;
+      const r = (n) => Math.round(n * 10) / 10;
+      // The chosen row's name block may grow inside its line (its values, its menu): only its place is held.
+      if (own && k === 'rows') return [x, y, w].join(',');
+      return own ? [x, y, w, r(h + give.by)].join(',') : y > give.top + 0.5 ? [x, r(y + give.by), w, h].join(',') : v;
+    };
+    const seen = (k, id, v) => (give && k === 'rows' && id === give.key && v !== undefined ? v.split(',').slice(0, 3).join(',') : v);
+    for (const k of ['cells', 'names', 'rows']) for (const id of new Set([...Object.keys(a[k]), ...Object.keys(b[k])])) if (want(k, id, a[k][id]) !== seen(k, id, b[k][id])) out.push(`${k} ${id}: ${a[k][id]} -> ${b[k][id]}`);
+    for (const k of ['stackTop', 'bandBottom', 'scroll']) if (a[k] !== b[k]) out.push(`${k}: ${a[k]} -> ${b[k]}`);
+    return out.slice(0, 5);
+  };
+  // A lit cell of a house row, wholly in its columns' window: left of the edge (side 'left', 8 px clear) or under where
+  // the column lands (side 'under'). Not of the rows in skip; with whole, only of a row already whole in the rows'
+  // window, else its row is scrolled whole into the rows' window first (before any frame is read).
+  const colCell = async (page, edge, side, { skip = [], from = 'top', whole = false } = {}) => {
+    const found = await page.evaluate(([edge, side, skip, from, whole]) => {
+      const rows = document.querySelector('[data-stack-rows]').getBoundingClientRect();
+      const lines = [...document.querySelectorAll('[data-stack-rows] [data-row-line]')];
+      for (const line of from === 'top' ? lines : lines.reverse()) {
+        const key = line.getAttribute('data-row-line');
+        const l = line.getBoundingClientRect();
+        if (skip.includes(key) || (whole && (l.top < rows.top - 0.5 || l.bottom > rows.bottom + 0.5))) continue;
+        const win = line.querySelector('[data-win]')?.getBoundingClientRect();
+        if (!win) continue;
+        for (const c of line.querySelectorAll('[data-cell]')) {
+          if (!c.querySelector('[data-mark="lit"], [data-mark="covered"]')) continue;
+          const b = c.getBoundingClientRect();
+          if (b.left < win.left - 0.5 || b.right > win.right + 0.5) continue;
+          if (side === 'left' ? b.right < edge - 8 : b.left > edge + 8) return { key, cell: c.getAttribute('data-cell') };
+        }
+      }
+      return null;
+    }, [edge, side, skip, from, whole]);
+    if (!found) return null;
+    await page.evaluate((k) => document.querySelector(`[data-row-line="${k}"]`).scrollIntoView({ block: 'nearest' }), found.key);
+    await roomSettled(page);
+    return { ...found, ...(await colAt(page, found.cell)) };
+  };
+  const colAt = (page, cell) => page.evaluate((c) => { const b = document.querySelector(`[data-cell="${c}"]`).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }, cell);
+  const colOpen = (page) => within(page, 'the column open with the settings', page.locator('[data-column-panel]:not([hidden]) [data-panel="settings"]').waitFor());
+  const colClosed = (page) => within(page, 'the column closed', page.waitForFunction(() => !document.querySelector('[data-panel="settings"]')));
+  const chosenIs = (page, key) => within(page, `${key} chosen`, page.locator(`[data-stack] [data-row="${key}"][aria-current="true"]`).waitFor());
+  const focusOn = (page) => page.evaluate(() => document.activeElement?.closest('[data-row-line]')?.getAttribute('data-row-line') ?? document.activeElement?.closest('[data-row]')?.getAttribute('data-row') ?? null);
+
+  // Read 2: opening moves nothing left of the edge. A click on a bar left of where the column lands, frames before and
+  // after: every cell, place name and row name left of the edge in the same box; the stack's top, the band's bottom
+  // and the columns' scroll the same. Holds: 1440x900 and 1280x800. Under 1280 px the names narrow to 200 px with the
+  // column open (point 5), so at 1024x768 the cells move left by 50 px and only the stack's top, the band's bottom and
+  // the scroll are held (the report says so).
+  d1.test('FX2d column, read 2: opening the column moves nothing left of its edge', { skip }, async () => {
+    for (const [w, h] of [[1440, 900], [1280, 800], [1024, 768]]) {
+      const { ctx, page } = await colStudio(w, h);
+      try {
+        const edge = colEdge(w);
+        const cell = await colCell(page, edge, 'left');
+        assert.ok(cell, `a lit cell left of the edge, ${w}x${h}`);
+        const before = await colFrame(page, edge);
+        await page.mouse.click(cell.x, cell.y);
+        await colOpen(page);
+        await roomSettled(page);
+        const col = await page.locator('[data-column-panel]').boundingBox();
+        assert.ok(Math.abs(col.x - edge) <= 1, `the column's left edge at ${edge}, ${w}x${h}: ${col.x}`);
+        const after = await colFrame(page, edge);
+        const lineOf = (f) => f.lines[cell.key]?.split(',').map(Number);
+        const [, top, , hb] = lineOf(before);
+        const by = Math.round((lineOf(after)[3] - hb) * 10) / 10;
+        if (w >= 1280) assert.ok(by <= 0 && by >= -18.5, `the chosen row gives no more than its second line, ${w}x${h}: ${by}`);
+        if (w >= 1280) assert.deepEqual(colMoved(before, after, { key: cell.key, top, by }), [], `nothing left of the edge moved but by the chosen row's give (${by} px), ${w}x${h}`);
+        else assert.deepEqual([after.stackTop, after.bandBottom, after.scroll], [before.stackTop, before.bandBottom, before.scroll], `the stack's top, the band's bottom and the scroll the same, ${w}x${h}`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  // Read 3: a click on a bar under where the column lands. A double click there: nothing is sent, nothing waits, the
+  // house is as it was, the stack has not scrolled, and the guard is under the pointer. The pill says the count and the
+  // look; once the pointer has moved, a press in the column presses (a group), and one press on the pill brings a place
+  // of the look that was hidden whole into the window. Holds: 1440x900. Plant: the shield not drawn fails at "nothing
+  // is sent" (the second click lands on the panel's foot).
+  d1.test('FX2d column, read 3: a bar clicked under the column: a double click sends nothing, the pill says the look and brings it', { skip }, async () => {
+    const [w, h] = [1440, 900];
+    const { ctx, page } = await colStudio(w, h);
+    try {
+      const edge = colEdge(w);
+      const cell = await colCell(page, edge, 'under', { from: 'bottom' });
+      assert.ok(cell, 'a lit cell under where the column lands');
+      const sent = [];
+      page.on('request', (r) => { const m = /\/do\/([^?]+)$/.exec(r.url()); if (m && r.method() === 'POST') sent.push(m[1]); });
+      const before = await colFrame(page, edge);
+      const house = JSON.stringify((await layers()).map((l) => [l.id, l.params?.brightness ?? null]));
+      await page.mouse.dblclick(cell.x, cell.y);
+      await colOpen(page);
+      await chosenIs(page, cell.key);
+      await roomSettled(page);
+      assert.deepEqual(sent, [], 'a double click on the bar sends nothing');
+      assert.equal(await page.evaluate(() => (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone).length), 0, 'nothing waits');
+      assert.equal(JSON.stringify((await layers()).map((l) => [l.id, l.params?.brightness ?? null])), house, 'the house as it was');
+      assert.equal((await colFrame(page, edge)).scroll, before.scroll, 'the stack did not scroll to follow the click');
+      assert.ok(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-column-shield]'), [cell.x, cell.y]), 'the guard under the pointer');
+      const pill = page.locator('[data-stack] button', { hasText: /this look on/ });
+      assert.match((await pill.textContent()).trim(), /^\d+ more · this look on \d+$/, 'the pill says the count and the look');
+      // The pointer moves: the guard goes, and a press in the column presses.
+      await page.mouse.move(cell.x, cell.y - 40, { steps: 4 });
+      await within(page, 'the guard gone once the pointer moved', page.waitForFunction(() => !document.querySelector('[data-column-shield]')));
+      await openGroup(page, 'Travels');
+      const whole = () => page.evaluate((k) => {
+        const line = document.querySelector(`[data-row-line="${k}"]`);
+        const win = line.querySelector('[data-win]').getBoundingClientRect();
+        return [...line.querySelectorAll('[data-cell]')].filter((c) => { const b = c.getBoundingClientRect(); return c.querySelector('[data-mark]') && b.left >= win.left - 0.5 && b.right <= win.right + 0.5; }).map((c) => c.getAttribute('data-cell'));
+      }, cell.key);
+      const shown = await whole();
+      await pill.click();
+      await within(page, "a hidden place of the look brought whole", page.waitForFunction(([k, was]) => {
+        const line = document.querySelector(`[data-row-line="${k}"]`);
+        const win = line.querySelector('[data-win]').getBoundingClientRect();
+        // A place of the look is any of its marks (lit, covered, hatched): the pill counts them all.
+        return [...line.querySelectorAll('[data-cell]')].some((c) => { const b = c.getBoundingClientRect(); return c.querySelector('[data-mark]') && b.left >= win.left - 0.5 && b.right <= win.right + 0.5 && !was.includes(c.getAttribute('data-cell')); });
+      }, [cell.key, shown]));
+      assert.deepEqual(sent, [], 'nothing sent by the pill or the group');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // Read 4: a second row chosen, then Escape, then Close. Point 8: the column's box does not change, the same group stays
+  // open, the clicked row's top is where it was (it is above the row chosen before, so nothing gives it height). Point 9:
+  // Escape and then Close each leave the frame left of the edge as it was before the column opened, and the keyboard on
+  // the row. Holds: 1440x900, nothing waiting.
+  d1.test('FX2d column, read 4: a second row, then Escape, then Close', { skip }, async () => {
+    const [w, h] = [1440, 900];
+    const { ctx, page } = await colStudio(w, h);
+    try {
+      const edge = colEdge(w);
+      // a, then b above it, both whole in the rows' window (b scrolled in, then a read again where it is).
+      const first = await colCell(page, edge, 'left', { from: 'bottom' });
+      const b = first && ((await colCell(page, edge, 'left', { skip: [first.key], whole: true })) ?? (await colCell(page, edge, 'left', { skip: [first.key] })));
+      const a = first && { ...first, ...(await colAt(page, first.cell)) };
+      assert.ok(a && b, 'two rows with a lit cell left of the edge');
+      const whole = await page.evaluate((ks) => { const r = document.querySelector('[data-stack-rows]').getBoundingClientRect(); return ks.every((k) => { const l = document.querySelector(`[data-row-line="${k}"]`).getBoundingClientRect(); return l.top >= r.top - 0.5 && l.bottom <= r.bottom + 0.5; }); }, [a.key, b.key]);
+      assert.ok(whole, `both rows whole in the rows' window: ${a.key}, ${b.key}`);
+      const frame0 = await colFrame(page, edge);
+      await page.mouse.click(a.x, a.y);
+      await colOpen(page);
+      await chosenIs(page, a.key);
+      await openGroup(page, 'Travels');
+      await roomSettled(page);
+      const col = await page.locator('[data-column-panel]').boundingBox();
+      const topOf = (k) => page.evaluate((k) => document.querySelector(`[data-row-line="${k}"]`).getBoundingClientRect().top, k);
+      const bTop = await topOf(b.key);
+      await page.mouse.click(b.x, b.y);
+      await chosenIs(page, b.key);
+      await roomSettled(page);
+      assert.deepEqual(await page.locator('[data-column-panel]').boundingBox(), col, "the column's box the same for the second row");
+      assert.equal(await page.locator('[data-panel="settings"] [data-groups] [aria-checked="true"]').textContent(), 'Travels', 'the same group open');
+      const bNow = await topOf(b.key);
+      assert.ok(Math.abs(bNow - bTop) <= 1, `the clicked row's top where it was: ${JSON.stringify({ a: a.key, b: b.key, bTop, bNow, rowsScroll: await page.evaluate(() => document.querySelector('[data-stack-rows]').scrollTop) })}`);
+      // Escape from the column, where the keyboard is (on the open group): a click on a bar focuses nothing.
+      await page.locator('[data-panel="settings"] [data-groups] [aria-checked="true"]').focus();
+      await page.keyboard.press('Escape');
+      await colClosed(page);
+      await roomSettled(page);
+      assert.deepEqual(colMoved(frame0, await colFrame(page, edge)), [], 'after Escape, the frame left of the edge as before the column opened');
+      assert.equal(await focusOn(page), b.key, 'after Escape, the keyboard on the row');
+      await page.mouse.click(a.x, a.y);
+      await colOpen(page);
+      await page.locator('[data-panel-close] button').click();
+      await colClosed(page);
+      await roomSettled(page);
+      assert.deepEqual(colMoved(frame0, await colFrame(page, edge)), [], 'after Close, the frame left of the edge as before the column opened');
+      assert.equal(await focusOn(page), a.key, 'after Close, the keyboard on the row');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // Read 5: 1024x768 is usable. The first row chosen, at 100% and 130% text: Brightness whole in the settings' first
+  // view, and the band at its floor of 280 px or more (the picture inside it is said).
+  d1.test('FX2d column, read 5: at 1024x768 Brightness in the first view and the band at its floor', { skip }, async (t) => {
+    for (const size of [null, '130%']) {
+      const { ctx, page } = await roomOpen(1024, 768, size, 'first', { clock: false });
+      try {
+        const at = roomAt(1024, 768, size);
+        const p = await roomParts(page);
+        assert.ok(inside(p.bright, p.scroll), `Brightness whole in the first view, ${at}: ${JSON.stringify({ bright: p.bright, scroll: p.scroll })}`);
+        assert.ok(p.band.height >= 280 - 0.5, `the band 280 px or more, ${at}: ${p.band.height}`);
+        const pic = await page.evaluate(() => Math.round(document.querySelector('section[data-house]').getBoundingClientRect().height));
+        t.diagnostic(`${at}: the band ${Math.round(p.band.height)} px, the picture in it ${pic} px`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  // Read 9: Close is always Close. The first row chosen at 1440x900, each group open, the settings at the top, the middle
+  // and the end of their scroll: what is drawn at Close's center and a pixel in from its corners is Close.
+  d1.test('FX2d column, read 9: nothing of the settings under Close, in any group, at any scroll', { skip }, async () => {
+    const { ctx, page } = await roomOpen(1440, 900, null, 'first', { clock: false });
+    try {
+      for (const g of ['Look', 'Travels', 'Every look']) {
+        await openGroup(page, g);
+        for (const where of ['top', 'middle', 'end']) {
+          await page.evaluate((w) => { const s = document.querySelector('[data-panel="settings"] [data-panel-scroll]'); s.scrollTop = w === 'top' ? 0 : w === 'middle' ? (s.scrollHeight - s.clientHeight) / 2 : s.scrollHeight; }, where);
+          await roomSettled(page);
+          const r = await page.evaluate(() => {
+            const close = document.querySelector('[data-panel-close] button');
+            const c = close.getBoundingClientRect();
+            const pts = [[(c.left + c.right) / 2, (c.top + c.bottom) / 2], [c.left + 1, c.top + 1], [c.right - 1, c.top + 1], [c.left + 1, c.bottom - 1], [c.right - 1, c.bottom - 1]];
+            return { name: close.getAttribute('aria-label') ?? close.textContent.trim(), crossing: pts.filter(([x, y]) => { const e = document.elementFromPoint(x, y); return !e || !(close.contains(e) || e.closest('[data-panel-close]')); }).length };
+          });
+          assert.deepEqual(r, { name: 'Close', crossing: 0 }, `Close whole and on top, ${g}, scrolled to its ${where}`);
+        }
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // T-bar's rule in the column: a press of Put on reads its lists where they are at the press. Looks waiting until the
+  // foot's list is whole and within 90 px of the foot's room (the house at 100%, so no 0% line); another hand then sets
+  // the house to 0%: the 0% line, drawn above the list in the foot, moves part of the list out of view with no row of it
+  // changed. The page's resize observers' deliveries are held from just before that until after the press (FX2d
+  // review, M3), so the list's last observed read is still "whole" at the press, as its mark (data-sends-whole) shows.
+  // Put on then asks, and sends nothing. Plant: sendsInView() answering from the last observed read (return whole.size >
+  // 0) fails at "Put on asks".
+  const holdObservers = () => {
+    const RO = window.ResizeObserver;
+    const held = [];
+    window.__ro = { hold: false, release() { this.hold = false; for (const f of held.splice(0)) f(); } };
+    window.ResizeObserver = class extends RO {
+      constructor(cb) {
+        super((entries, o) => (window.__ro.hold ? held.push(() => cb(entries, o)) : cb(entries, o)));
+      }
+    };
+  };
+  d1.test('FX2d column: a press of Put on reads the foot\'s list where it is at the press', { skip }, async () => {
+    const { ctx, page } = await colStudio(1440, 900, null, holdObservers);
+    const doIt = (name, body) => fetch(`${gs.url}/api/ui/v1/do/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    try {
+      assert.equal((await doIt('dimmer.set', { zone: '', level: 1 })).status, 200, 'the house at 100%');
+      const presets = (await (await fetch(`${gs.url}/api/v1/presets`)).json()).presets.map((p) => p.id);
+      const waiting = () => page.evaluate(() => (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone).length);
+      const foot = () => page.evaluate(() => { const f = document.querySelector('[data-panel="settings"] [data-foot-more]'); return f ? { cap: parseFloat(getComputedStyle(f).maxHeight), sh: f.scrollHeight } : null; });
+      let n = 0;
+      let f = null;
+      for (const id of presets) {
+        // A look the server will not try (its answer says so) is passed over; one it takes is waited for.
+        const kind = await page.evaluate(async ([id, first]) => (await window.glowstack.send(first ? 'tryon.start' : 'tryon.add', { look: id }))?.kind, [id, n === 0]);
+        if (kind !== 'done') continue;
+        await within(page, `${n + 1} waiting`, page.waitForFunction((k) => (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone).length >= k, n + 1));
+        n = await waiting();
+        await within(page, 'the foot lists them', page.locator(`[data-panel="settings"] [data-sends="${n}"]`).waitFor());
+        await roomSettled(page);
+        f = await foot();
+        if (f && f.sh > f.cap - 90) break;
+      }
+      // A try-on holds twelve: where twelve leave more room than the 0% line, the window is made shorter (the foot's room
+      // is half the column) until the room is just over the list, before anything is read.
+      if (f && f.sh <= f.cap - 90) {
+        const h = Math.round(900 - 2 * (f.cap - (f.sh + 40)));
+        await page.setViewportSize({ width: 1440, height: h });
+        await within(page, "the foot's room just over its list", page.waitForFunction(() => { const e = document.querySelector('[data-panel="settings"] [data-foot-more]'); const cap = parseFloat(getComputedStyle(e).maxHeight); return cap - e.scrollHeight < 60 && cap >= e.scrollHeight; }));
+        await roomSettled(page);
+        f = await foot();
+      }
+      assert.ok(f && f.sh > f.cap - 90 && f.sh <= f.cap + 0.5, `the foot's list within 90 px of its room and whole: ${JSON.stringify({ n, f })}`);
+      const listed = '[data-panel="settings"] [data-sends] [data-sends-item], [data-panel="settings"] [data-sends] [data-sends-head]';
+      const cut = () => page.evaluate((q) => {
+        const f = document.querySelector('[data-panel="settings"] [data-foot-more]').getBoundingClientRect();
+        return [...document.querySelectorAll(q)].filter((e) => { const b = e.getBoundingClientRect(); return b.top < f.top - 0.5 || b.bottom > f.bottom + 0.5 || b.bottom > innerHeight; }).map((e) => e.textContent.slice(0, 40));
+      }, listed);
+      assert.deepEqual(await cut(), [], 'every line of the list in view');
+      const seenWhole = () => page.locator('[data-panel="settings"] [data-sends]').evaluate((e) => e.hasAttribute('data-sends-whole'));
+      assert.equal(await seenWhole(), true, 'the list read whole by its observers');
+      const putOns = [];
+      page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/do/tryon.put_on')) putOns.push(r.url()); });
+      await page.evaluate(() => { window.__ro.hold = true; });
+      assert.equal((await doIt('dimmer.set', { zone: '', level: 0 })).status, 200, 'the house at 0% from another hand');
+      await within(page, "the 0% line in the foot", page.locator('[data-panel="settings"] [data-dark]').waitFor());
+      await within(page, 'part of the list out of view', page.waitForFunction((q) => {
+        const f = document.querySelector('[data-panel="settings"] [data-foot-more]').getBoundingClientRect();
+        return [...document.querySelectorAll(q)].some((e) => { const b = e.getBoundingClientRect(); return b.top < f.top - 0.5 || b.bottom > f.bottom + 0.5 || b.bottom > innerHeight; });
+      }, listed, { timeout: 0 }));
+      assert.equal(await seenWhole(), true, 'the last observed read still "whole" at the press');
+      await page.locator('[data-panel="settings"] [data-put-on] button').click();
+      await within(page, 'Put on asks', page.locator('[data-sends-ask]').waitFor());
+      assert.deepEqual(putOns, [], 'nothing put on by the press');
+      await page.evaluate(() => window.__ro.release());
+      await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Cancel' }).click();
+      await within(page, 'the question closed', page.locator('[data-sends-ask]').waitFor({ state: 'detached' }));
+      assert.deepEqual(putOns, [], 'nothing put on by Cancel');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // FX2d, SC4: the command bar beside Undo and Redo. A take-off of the long-named look on the long-named place and an
+  // undo of it (Redo showing, its label as long as the site's), at 1440x900 and 1024x768: the command bar 320 px or
+  // more, its hint whole in the field's room (by the field's font), and the header not overflowing. Plant: the steps'
+  // box of a fixed width (.end not giving way) fails at "the bar 320 px or more" at 1440.
+  d1.test('FX2d, SC4: the command bar never narrower than 320 px beside Undo and Redo, its hint whole', { skip }, async () => {
+    const { ctx, page } = await colStudio(1440, 900);
+    try {
+      const said = await page.evaluate(async () => (await window.glowstack.send('look.take_off', { look: 'busy-01', place: 'far-west-fence-sections-past-the-cart-gate' }))?.kind);
+      assert.equal(said, 'done', 'busy-01 taken off one place');
+      await within(page, 'Undo offered', page.locator('header [data-step-button="undo"] button:not([data-pending])').waitFor());
+      await page.locator('header [data-step-button="undo"] button').click();
+      await within(page, 'Redo offered', page.locator('header [data-step-button="redo"] button:not([data-pending])').waitFor());
+      for (const [w, h] of [[1440, 900], [1024, 768]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await roomSettled(page);
+        const r = await page.evaluate(() => {
+          const bar = document.querySelector('[data-command-bar]');
+          const inp = bar.querySelector('input');
+          const cs = getComputedStyle(inp);
+          const pen = document.createElement('canvas').getContext('2d');
+          pen.font = cs.font;
+          const top = document.querySelector('header');
+          return { bar: bar.getBoundingClientRect().width, hint: inp.placeholder, words: pen.measureText(inp.placeholder).width, room: inp.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), over: top.scrollWidth > top.clientWidth + 1 };
+        });
+        const at = `${w}x${h}: ${JSON.stringify(r)}`;
+        assert.ok(r.bar >= 320 - 0.5, `the bar 320 px or more, ${at}`);
+        assert.ok(r.words <= r.room + 0.5, `the bar's hint whole, ${at}`);
+        assert.equal(r.over, false, `nothing pushed off the top bar, ${at}`);
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // FX2d review, M1: the command bar's Put on is in its panel at every size. At 1024x768 at 130% text, with six looks
+  // waiting (five tried on and the bar's own) and with ten long-named ones, the panel is shorter than its foot was: the
+  // button's box is inside the panel and the point at its middle is the button (a pointer can press it), and the list of
+  // what it sends scrolls in its own box; Enter, with that list not wholly in view, asks first and sends nothing.
+  // Plant: the foot that never gives way (CommandBar.module.css .foot flex: none) fails at "the button inside the panel".
+  d1.test('FX2d review, M1: the command bar\'s Put on inside its panel at 1024x768 at 130%, six and ten waiting', { skip }, async () => {
+    for (const [what, looks] of [['six', ['quiet-blue', 'signal-amber', 'hearth-glow', 'plum-dusk', 'peppermint-twist']], ['ten long-named', Array(9).fill('lanterns-past-the-far-cart-gate')]]) {
+      const { ctx, page } = await colStudio(1024, 768, '130%');
+      try {
+        const putOns = [];
+        page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/do/tryon.put_on')) putOns.push(r.url()); });
+        for (const look of looks) assert.equal(await page.evaluate(async (l) => (await window.glowstack.send('tryon.add', { look: l }))?.kind, look), 'done', `${what}: ${look} tried on`);
+        await page.getByRole('combobox').fill('quiet blue on everything');
+        await within(page, `${what}: the bar reads it`, page.waitForFunction(() => document.querySelector('[data-command-panel]')?.dataset.result === 'resolved', null, { timeout: 0 }));
+        await within(page, `${what}: every look listed`, page.waitForFunction((n) => document.querySelectorAll('[data-command-panel] [data-sends-item]').length === n, looks.length + 1, { timeout: 0 }));
+        await roomSettled(page);
+        const r = await page.evaluate(() => {
+          const panel = document.querySelector('[data-command-panel]');
+          const button = panel.querySelector('[data-bar-button] button');
+          const box = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.top * 10) / 10, Math.round(b.bottom * 10) / 10]; };
+          const b = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          const list = panel.querySelector('[data-bar-sends]');
+          return { panel: box(panel), button: box(button), hit: hit !== null && button.contains(hit), list: list ? [list.clientHeight, list.scrollHeight] : null };
+        });
+        const at = `${what}: ${JSON.stringify(r)}`;
+        assert.ok(r.button[0] >= r.panel[0] && r.button[1] <= r.panel[1], `the button inside the panel, ${at}`);
+        assert.equal(r.hit, true, `the point at the button's middle is the button, ${at}`);
+        if (r.list && r.list[1] > r.list[0] + 1) {
+          await page.getByRole('combobox').press('Enter');
+          await within(page, `${what}: Enter asks first`, page.locator('[data-sends-ask]').waitFor({ timeout: 0 }));
+          assert.deepEqual(putOns, [], `${what}: nothing put on by Enter`);
+          await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Cancel', exact: true }).click();
+          await within(page, `${what}: the question closed`, page.locator('[data-sends-ask]').waitFor({ state: 'detached', timeout: 0 }));
+        }
+        assert.deepEqual(putOns, [], `${what}: nothing put on`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  // FX2d, the picture keeps its size while the same looks are on (the orchestrator's rule; T-house's hunt, HS4's report).
+  // Northern veil on the shed, then a look put over it, at 1440x900 and 1024x768. The server's states pass until the one
+  // that brings the new look's row; every state after it is held, in order, until the picture has been read with that
+  // row there and the page settled, and only then let go (FX2d review, M4: no clock), so the words saying why Northern
+  // veil is not showing come after that read however slow it is. Holds: the look added, the picture gives way, as
+  // designed (its box changes); then, once Northern veil's row says "Not showing:", the picture's box and the band's
+  // bottom edge are what they were before those words came. Plant: the stack's flex basis back to auto (it follows its
+  // rows' height) fails at "the picture the same", with a slow first read too.
+  hk.test('FX2d: the picture keeps its size while the same looks are on; it gives way when a look is added', { skip }, async () => {
+    const url = hk.gs.url;
+    const ctl = (...a) => execFileSync(glowctlBin(), ['--server', url, ...a], { stdio: ['ignore', 'ignore', 'inherit'] });
+    ctl('push', 'shed', 'northern-veil');
+    for (const [i, [w, h]] of [[1440, 900], [1024, 768]].entries()) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+      const hold = { id: null, passed: false, queue: [], ws: null };
+      await ctx.routeWebSocket(/./, (ws) => {
+        const server = ws.connectToServer();
+        server.onMessage((m) => {
+          const state = typeof m === 'string' && m.startsWith('{"type":"state"');
+          if (hold.id && hold.passed && state) {
+            hold.queue.push(m);
+            hold.ws = ws;
+            return;
+          }
+          if (hold.id && state && m.includes(`"${hold.id}"`)) hold.passed = true;
+          ws.send(m);
+        });
+        ws.onMessage((m) => server.send(m));
+      });
+      const release = () => {
+        hold.id = null;
+        for (const m of hold.queue.splice(0)) hold.ws.send(m);
+      };
+      try {
+        const page = await ctx.newPage();
+        await goto(page, `${url}/v2/`, { waitUntil: 'load' });
+        await within(page, 'the house drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+        await within(page, "Northern veil's row", page.locator('[data-stack] [data-row-line]').first().waitFor());
+        await roomSettled(page);
+        const box = () => page.evaluate(() => { const c = document.querySelector('canvas[role="img"]').getBoundingClientRect(); const band = document.querySelector('[data-studio]').firstElementChild.getBoundingClientRect(); return [c.left, c.top, c.width, c.height, band.bottom].map((v) => Math.round(v * 10) / 10).join(','); });
+        const before = await box();
+        const id = `fx2d-over-${i}`;
+        hold.id = id;
+        ctl('push', '--id', id, 'shed', 'solid', 'color="#ffb040"', 'fade_in=0s', 'fade_out=0s');
+        await within(page, 'the new look\'s row', page.locator(`[data-stack] [data-row-line="${id}"]`).waitFor());
+        await roomSettled(page);
+        const added = await box();
+        assert.notEqual(added, before, `a look added: the picture gives way as designed, ${w}x${h}`);
+        const said = await page.evaluate(() => document.querySelector('a[aria-label="Why is Northern veil dark?"]')?.parentElement?.textContent ?? '');
+        assert.ok(!said.startsWith('Not showing:'), `the words under the new look not come yet when the picture was read, ${w}x${h}: ${said}`);
+        release();
+        await within(page, 'Northern veil said not showing, from the later sample', page.waitForFunction(() => (document.querySelector('a[aria-label="Why is Northern veil dark?"]')?.parentElement?.textContent ?? '').startsWith('Not showing:')));
+        await roomSettled(page);
+        assert.equal(await box(), added, `the picture the same and the band's edge where it was once the words under the new look came, ${w}x${h}`);
+        ctl('rm', id);
       } finally {
         await ctx.close();
       }
@@ -5756,7 +6317,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     await tried(page, what);
     await within(page, `${what}: its panel`, page.locator('[data-panel="settings"] [data-panel-scroll]').waitFor());
   };
-  const discard = (page) => page.locator('[data-panel="settings"] button', { hasText: /^Discard$/ }).click();
+  const discard = (page) => page.locator('[data-panel="settings"] button', { hasText: /^Discard/ }).click();
   // On the house's studio, All chosen: where a try-on that did not come from the shows goes back to.
   const atStudio = async (page, what) => {
     await within(page, `${what}: the studio, All chosen`, page.waitForFunction(() => location.pathname.endsWith('/v2/') && /^All/.test(document.querySelector('[data-panel="looks"] [role="group"] [aria-pressed="true"]')?.textContent.trim() ?? '')));
@@ -8261,6 +8822,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await live(page);
       await page.locator('[data-house="drawn"]').waitFor();
       await page.locator('[data-look]').first().click();
+      await page.locator('[data-panel="settings"] [data-groups]').waitFor();
+      await openGroup(page, 'Travels');
       await page.locator('[data-panel="settings"] [data-setting="mapping"]').waitFor();
       // Ripple: a pin, on the site's radial travel's center.
       await page.getByRole('radio', { name: /Ripple/ }).click();
@@ -8388,6 +8951,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const kept = (await (await fetch(gs.url + '/api/ui/v1/site')).json()).travels.find((t) => t.id === saved);
       assert.deepEqual(kept?.def?.center, moved, 'the saved travel holds the released point');
       // The path straight down (the site's "falling", the Sweep tile's first): upright, its switch Down.
+      await openGroup(page, 'Travels');
       await page.getByRole('radio', { name: /Sweep/ }).click();
       await page.locator('[data-handle="flip"]').waitFor();
       assert.equal(await page.locator('[data-arrow]').getAttribute('data-arrow'), 'upright');
@@ -8505,7 +9069,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => document.querySelectorAll('[data-front]').length === 5);
       assert.match(await page.locator('[data-handle-label]').innerText(), /^Heading 0°/, 'a sweep along x is labeled with its heading');
       // S15 (FX2): its speed in the words its setting uses (FX1's units.speedWords, the home unit), never in lights.
-      assert.equal((await page.locator('[data-handle-label]').innerText()).split(' · ')[1] ?? null, ((await page.locator('[data-panel="settings"] [data-setting="speed"]').innerText().catch(() => '')).split('\n')[1] ?? '').replace(/ (forward|backward)$/, '') || null, 'the label and the speed setting say one speed');
+      // FX2d: the label is drawn while Travels is open; the speed setting is in the look's own group.
+      const labelSpeed = (await page.locator('[data-handle-label]').innerText()).split(' · ')[1] ?? null;
+      await openGroup(page, 'Look');
+      const speedRow = await page.locator('[data-panel="settings"] [data-setting="speed"]').innerText().catch(() => '');
+      await openGroup(page, 'Travels');
+      await page.waitForFunction(() => document.querySelectorAll('[data-front]').length === 5);
+      assert.equal(labelSpeed, (speedRow.split('\n')[1] ?? '').replace(/ (forward|backward)$/, '') || null, 'the label and the speed setting say one speed');
       assert.doesNotMatch(await page.locator('[data-handle-label]').innerText(), /px|lights?\//, 'never in lights');
       await page.getByRole('radio', { name: /Around/ }).click();
       await page.locator('[data-arc]').waitFor();
@@ -8557,6 +9127,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         await goto(np, `${gs.url}/v2/`, { waitUntil: 'load' });
         await np.locator('[data-house="drawn"]').waitFor();
         await np.locator('[data-look]').first().click();
+        await np.locator('[data-panel="settings"] [data-groups]').waitFor();
+        await openGroup(np, 'Travels');
         await np.getByRole('radio', { name: /Sweep/ }).click();
         const sw = await (
           await np.waitForFunction(() => {

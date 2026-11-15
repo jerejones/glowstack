@@ -274,8 +274,11 @@
   pointer-events: none;
 }
 
+/* The foot gives way where the panel is short, its sends list first (FX2d review, M1): never below its least (CommandBar.tsx,
+   --foot-least: all of it but the list, and the list's first two lines), so the button is always in the panel. */
 .foot {
-  flex: none;
+  flex: 0 1 auto;
+  min-height: var(--foot-least, auto);
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
@@ -347,4 +350,12 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* What Put on sends, in the foot: it scrolls in its own box where the foot gives way (FX2d review, M1). */
+.sendsBox {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
