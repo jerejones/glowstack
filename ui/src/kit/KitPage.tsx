@@ -151,9 +151,32 @@ function Buttons() {
           {count === 0 ? 'The warm buttons on this page change nothing: press one to see it count.' : `Pressed ${count === 1 ? 'once' : `${count} times`}. Nothing was sent.`}
         </p>
       </div>
+      <LongLabels />
       <Waiting />
       <HeldThenAble />
     </Section>
+  );
+}
+
+/** A 60-character label, in a box narrower than its words (WR9). /kit's labels read holds it at 100% and 130% text. */
+const LONG_LABEL = 'Undo: the gap from the porch corner to the north fence posts';
+
+/**
+ * LongLabels is the kit's rule for a label longer than its room, in a row like Calibrate's (one line that may not wrap,
+ * its words beside their Undo): the label wraps, whole, and the button grows; or, with cut, it keeps one or two lines,
+ * cut in its middle, its whole words its name and its tip. None draws outside its box.
+ */
+function LongLabels() {
+  return (
+    <div className={s.example}>
+      <h3 className={s.name}>A label longer than its room</h3>
+      <p className={text.m}>A button is never wider than its box. Its label wraps, whole; or it keeps one or two lines, cut in the middle, and says its whole words when pointed at.</p>
+      <div className={s.longLabels} data-long-labels>
+        <Button tone="quiet" size="sm" icon="undo">{LONG_LABEL}</Button>
+        <Button tone="quiet" size="sm" icon="undo" cut={2}>{LONG_LABEL}</Button>
+        <Button tone="quiet" size="sm" icon="undo" cut={1}>{LONG_LABEL}</Button>
+      </div>
+    </div>
   );
 }
 
