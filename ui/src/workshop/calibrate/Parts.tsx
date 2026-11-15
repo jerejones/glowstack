@@ -678,8 +678,10 @@ export function DoneLine({ s, now, shell, noBack = false, where = 'point' }: { s
             <p className={cx(d.quiet ? text.m : text.b, styles.doneText)}>
               {d.next ? (
                 <>
-                  {d.text.slice(0, d.text.length - d.next.length)}
-                  <span className={cx(styles.doneNext)}>{d.next}</span>
+                  {/* The space before it stays a place to break, so the light's number is never pulled onto its line, and the
+                      light keeps its number beside it ("light 449", a no-break space). */}
+                  {`${d.text.slice(0, d.text.length - d.next.length).replace(/ (\d[\d,]*)$/, '\u00a0$1')} `}
+                  <span className={cx(styles.doneNext)}>{d.next.trimStart()}</span>
                 </>
               ) : (
                 d.text
