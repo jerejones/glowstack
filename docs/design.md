@@ -2870,14 +2870,18 @@ with "Calibrate it" in its foot, always in view.
 Travel paths lists the saved paths in the owner's order. Dragging a
 path's handle changes that screen only until Save or Discard; when a look
 uses the path Save asks first and names every look, and when one is on
-the house it says so: that save changes how its light moves at once. A
-path deleted on this screen is said so from the press, never as deleted
-elsewhere: the page then shows the path beside it (or the empty list
-when it was the only one) with a line, "Yard drift deleted. Undo, at the
-top of the page, brings it back."; Undo brings the path back and the
-page is its again. A path deleted on another screen is said so, with
-Undo on the screen that deleted it; an address with no saved path says
-only that.
+the house it says so: that save changes how its light moves at once.
+What the page says of a path that is not saved comes from what the
+server says now, never from what the screen remembers: "You deleted
+Yard drift on this screen." is said exactly while this screen's Undo is
+that deletion, with "Undo, at the top of the page, brings it back."; while
+this screen's delete is still unanswered, only that it asked; otherwise
+only "No saved path is at this address." Nothing says another screen
+deleted it, which no screen can know. After this screen's delete is
+answered, the page goes to the path beside it (or the empty list when it
+was the only one) only if it is still at that path's address, and the
+line over that panel stays while the Undo is the deletion. A refused
+delete is said on the page.
 
 ### Places and Schedule
 

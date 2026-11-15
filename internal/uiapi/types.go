@@ -2292,6 +2292,21 @@ type Mine struct {
 	// another hand has changed since; null when there is none. Settle it
 	// with conflict.settle, or Undo asks first.
 	Conflict *Conflict `json:"conflict"`
+	// UndoOf is what the step this screen's Undo would take back is about,
+	// when it is about one saved path: read-only, null otherwise (FX5a
+	// review 2). A screen says "You deleted …" exactly while this is a
+	// deletion, so it reads the server, never its own memory of its
+	// presses and answers.
+	UndoOf *UndoOf `json:"undo_of"`
+}
+
+// UndoOf is the one thing a step is about: a saved path (kind "travel"),
+// its id, its name when the step was made, and whether the step deleted it.
+type UndoOf struct {
+	Kind    string `json:"kind" ts:"'travel'"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Deleted bool   `json:"deleted"`
 }
 
 // TryOn is a screen's try-on: looks waiting to be put on, drawn in this

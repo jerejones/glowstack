@@ -631,10 +631,13 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
  * it working there is what takes it out, and the three say so alike (review 1, M3: a controller and an output, or its
  * corners measured, do not). A working strip's list has none.
  */
+/** Where a strip's condition is recorded and how a change reaches Glowstack, said alike by the three lists (review 2, C). */
+export const CONDITION_WHERE = 'in the scene model, the site’s .glb that layout.yaml names, where each strip’s condition is its run’s status. That file is changed outside the Workshop, and Glowstack reads it again when it is reloaded.';
+
 export const LEAVES: Readonly<Partial<Record<Condition, string>>> = {
-  not_wired: 'A strip leaves this list once it is wired and marked working in the scene model, where each strip’s condition is recorded. Giving it a controller and an output, if it has none, and measuring its corners in Calibrate are jobs of their own.',
-  repair: 'A strip leaves this list once it is mended and marked working in the scene model, where each strip’s condition is recorded.',
-  replace: 'A strip leaves this list once it is replaced and marked working in the scene model, where each strip’s condition is recorded.',
+  not_wired: `A strip leaves this list once it is wired and marked working ${CONDITION_WHERE} Giving it a controller and an output, if it has none, and measuring its corners in Calibrate are jobs of their own.`,
+  repair: `A strip leaves this list once it is mended and marked working ${CONDITION_WHERE}`,
+  replace: `A strip leaves this list once it is replaced and marked working ${CONDITION_WHERE}`,
 };
 
 /**

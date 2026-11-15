@@ -4,61 +4,60 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { afterDelete, deleted, deletedWords, goneSays, goneWhy, UNDO_WAITS, UNDO_WHERE } from './deleted.ts';
+import type { UndoOf } from '../../api/types.gen.ts';
+import { afterDelete, deletedNotice, goneSays, UNDO_WHERE } from './deleted.ts';
 
-// FX5a, WR6: which sentence the panel of a path that is not saved shows is decided once, from what this screen did.
-test('FX5a, WR6: deleted here, deleted elsewhere, never saved, and deleted here with a move not saved, each in its own words', () => {
-  assert.deepEqual([goneWhy(true, true), goneWhy(true, false), goneWhy(false, true), goneWhy(false, false)], ['here', 'here', 'elsewhere', 'never']);
-  for (const [why, name, moved, want] of [
-    ['here', 'Spare sweep', false, { title: 'Spare sweep', line: 'You deleted Spare sweep on this screen.', undo: UNDO_WHERE }],
-    ['elsewhere', null, false, { title: 'Deleted', line: 'This path was deleted on another screen.', undo: 'Undo on the screen that deleted it brings it back.' }],
-    ['never', null, false, { title: 'Not saved', line: 'No saved path is at this address.', undo: null }],
-    // A move of it this screen has not saved: the move's offer follows (review 1, M4), and no Undo line stands in for it.
-    ['here', 'Spare sweep', true, { title: 'Spare sweep', line: 'You deleted Spare sweep on this screen.', undo: null }],
-  ] as const) assert.deepEqual(goneSays(why, name, moved), want, `${why}, moved ${moved}`);
-  // Nothing said of a delete made here names another screen or "never saved".
-  for (const moved of [false, true]) assert.ok(!/another screen|never saved/.test(Object.values(goneSays('here', 'Spare sweep', moved)).join(' ')));
-  assert.equal(deletedWords('Spare sweep'), 'Spare sweep deleted. Undo, at the top of the page, brings it back.');
-});
+const mine = (id: string, deleted = true): UndoOf => ({ kind: 'travel', id, name: id === 'drift' ? 'Drift' : 'Fan', deleted });
 
-// FX5a review 1, M1: the store over the orders a delete's answer, a refusal and the list's publication can come in.
-test('FX5a review 1, M1: a delete is this screen\'s from its press, whatever comes first; a path seen saved again has no provenance', () => {
-  const both = 'a 1\nb 1';
-  const onlyB = 'b 1';
-  type Step = ['press'] | ['answer', boolean] | ['list', string];
-  for (const [name, steps, want] of [
-    ['answer first, then the list', [['list', both], ['press'], ['answer', true], ['list', onlyB]], { why: 'here', last: true }],
-    ['the list first, then the answer', [['list', both], ['press'], ['list', onlyB]], { why: 'here', last: false, sent: true }],
-    ['the list first, answered after', [['list', both], ['press'], ['list', onlyB], ['answer', true]], { why: 'here', last: true }],
-    ['refused', [['list', both], ['press'], ['answer', false]], { why: 'elsewhere', last: false }],
-    ['refused after the list showed it gone (another screen deleted it)', [['list', both], ['press'], ['list', onlyB], ['answer', false]], { why: 'elsewhere', last: false }],
-    ['an unrelated change between, then restored, then deleted elsewhere', [['list', both], ['press'], ['answer', true], ['list', onlyB], ['list', 'b 2'], ['list', 'a 2\nb 2'], ['list', 'b 2']], { why: 'elsewhere', last: false }],
-    ['restored by an Undo while the line stands', [['list', both], ['press'], ['answer', true], ['list', onlyB], ['list', 'a 2\nb 1']], { why: 'elsewhere', last: false }],
-    ['never seen saved here', [['list', onlyB]], { why: 'never', last: false }],
-  ] as [string, Step[], { why: string; last: boolean; sent?: boolean }][]) {
-    deleted.reset();
-    for (const st of steps) {
-      if (st[0] === 'press') deleted.press('a', 'Path A');
-      else if (st[0] === 'answer') deleted.answer('a', st[1], 'b');
-      else {
-        // As the page reads a published list: what it sees saved, then whether the line stands.
-        const list = st[1];
-        deleted.saw(list.split('\n').map((r) => r.split(' ')[0]!));
-        deleted.settle(list);
-      }
-    }
-    assert.equal(deleted.why('a'), want.why, `${name}: why`);
-    assert.equal(deleted.last() !== null, want.last, `${name}: the line above the panel`);
-    assert.equal(deleted.sent('a'), !!want.sent, `${name}: still unanswered`);
+// FX5a review 2: the panel for a path not in the list is a function of what the server says now: this screen's Undo
+// offer, and whether this screen's delete of the path is unanswered. Each row is a state the reviewer's orders reach,
+// as it stands; the history that led there changes nothing.
+test('FX5a review 2: what the panel says of a path not saved, from the offer and an unanswered delete only', () => {
+  for (const [name, offer, asked, want] of [
+    ['this screen deleted it (answer first, list first, an answer lost and the link back: the offer is the deletion)', mine('drift'), null, 'yours'],
+    ['its delete is out and the list already lacks it', null, 'Drift', 'asked'],
+    ['its delete is out, and its Undo offer is already that deletion: the offer speaks', mine('drift'), 'Drift', 'yours'],
+    ['another screen won while this screen\'s delete was out, now refused: nothing known', null, null, 'missing'],
+    ['Undo before the answer: the offer is no longer the deletion', mine('drift', false), null, 'missing'],
+    ['two deletes, the second answered: the offer is the second path\'s', mine('fan'), null, 'missing'],
+    ['another screen\'s Undo, or a later change of this screen\'s', null, null, 'missing'],
+    ['a reload', null, null, 'missing'],
+  ] as [string, UndoOf | null, string | null, string][]) {
+    const says = goneSays('drift', offer, asked);
+    assert.equal(says.kind, want, name);
+    assert.ok(!/another screen|never saved/.test(`${says.title} ${says.line} ${says.undo ?? ''}`), `${name}: no sentence says another screen deleted it`);
   }
-  // While a delete made here is unanswered, the panel says this screen deleted it, and that Undo comes with the answer.
-  assert.deepEqual(goneSays('here', 'Path A', false, true), { title: 'Path A', line: 'You deleted Path A on this screen.', undo: UNDO_WAITS });
-  deleted.reset();
+  assert.deepEqual(goneSays('drift', mine('drift'), null), { kind: 'yours', title: 'Drift', line: 'You deleted Drift on this screen.', undo: UNDO_WHERE });
+  // Unanswered, it says only what is so: no "you deleted", no Undo.
+  assert.deepEqual(goneSays('drift', null, 'Drift'), { kind: 'asked', title: 'Drift', line: 'This screen asked to delete Drift, and Glowstack has not answered yet.', undo: null });
+  assert.deepEqual(goneSays('drift', null, null), { kind: 'missing', title: 'Not saved', line: 'No saved path is at this address.', undo: null });
 });
 
-// FX5a review 1, M1: where the page goes after a delete made here: never the deleted address.
-test('FX5a review 1, M1: after a delete, the next path, else the one before, else the empty list', () => {
-  assert.deepEqual(afterDelete(['a', 'b', 'c'], 'b'), { to: 'c', address: 'workshop/travel?path=c' });
-  assert.deepEqual(afterDelete(['a', 'b', 'c'], 'c'), { to: 'b', address: 'workshop/travel?path=b' });
-  assert.deepEqual(afterDelete(['a'], 'a'), { to: null, address: 'workshop/travel' }, 'the only path: the empty list');
+test('FX5a review 2: the notice over a neighbor is there while the offer is a deletion of a path not in the list', () => {
+  assert.equal(deletedNotice(mine('drift'), ['fan'], 'fan'), `Drift deleted. ${UNDO_WHERE}`);
+  assert.equal(deletedNotice(mine('drift'), ['fan'], null), `Drift deleted. ${UNDO_WHERE}`, 'over the empty list too');
+  assert.equal(deletedNotice(mine('drift'), ['drift', 'fan'], 'fan'), null, 'the path is back (an Undo elsewhere): no notice');
+  assert.equal(deletedNotice(mine('drift', false), ['fan'], 'fan'), null, 'the offer is not a deletion');
+  assert.equal(deletedNotice(null, ['fan'], 'fan'), null, 'no offer');
+  assert.equal(deletedNotice(mine('drift'), ['fan'], 'drift'), null, 'at its own address the panel says it');
+});
+
+// Rule 5: a completion never moves a person who has moved on, and never to a path deleted since.
+test('FX5a review 2: after a delete\'s answer, a neighbor only while the page is still at its address, from the list as it is then', () => {
+  const pressed = ['a', 'b', 'c', 'd'];
+  const b: UndoOf = { kind: 'travel', id: 'b', name: 'B', deleted: true };
+  for (const [name, at, offer, now, want] of [
+    ['still at it: the next', 'b', b, ['a', 'c', 'd'], 'workshop/travel?path=c'],
+    ['the next deleted since: the one after it', 'b', b, ['a', 'd'], 'workshop/travel?path=d'],
+    ['all after it deleted since: the one before', 'b', b, ['a'], 'workshop/travel?path=a'],
+    ['the only one: the empty list', 'b', b, [], 'workshop/travel'],
+    ['moved on to another path (a second delete chose it)', 'c', b, ['a', 'c', 'd'], null],
+    ['moved on to another Workshop page', null, b, ['a', 'c', 'd'], null],
+    ['the list still has it (the old document): never it', 'b', b, ['a', 'b', 'c'], 'workshop/travel?path=c'],
+    ['an Undo before the answer: the offer is no longer the deletion', 'b', { ...b, deleted: false }, ['a', 'b', 'c'], null],
+    ['a later step of this screen\'s', 'b', { ...b, id: 'z' }, ['a', 'c'], null],
+    ['no offer (the answer\'s state not here)', 'b', null, ['a', 'c'], null],
+  ] as [string, string | null, UndoOf | null, string[], string | null][]) {
+    assert.equal(afterDelete('b', at, offer, pressed, now), want, name);
+  }
 });

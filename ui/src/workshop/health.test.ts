@@ -293,7 +293,7 @@ test('FX5a, WR27: a condition\'s list says what brings a strip out of it; a work
   assert.equal(nw.lines[0]!.value, LEAVES.not_wired);
   // Review 1, M3: what takes a strip out is its condition marked working where it is recorded, and the three lines say
   // it alike; a controller, an output or its corners are named as jobs of their own, never as what takes it out.
-  for (const c of ['not_wired', 'repair', 'replace'] as const) assert.match(LEAVES[c]!, /^A strip leaves this list once it is [a-z]+ and marked working in the scene model, where each strip’s condition is recorded\./);
+  for (const c of ['not_wired', 'repair', 'replace'] as const) assert.match(LEAVES[c]!, /^A strip leaves this list once it is [a-z]+ and marked working in the scene model, the site’s \.glb that layout\.yaml names, where each strip’s condition is its run’s status\. That file is changed outside the Workshop, and Glowstack reads it again when it is reloaded\./);
   assert.ok(!/leaves this list once[^.]*(controller|output|Calibrate)/.test(LEAVES.not_wired!), 'a controller, an output or Calibrate never take it out');
   assert.deepEqual(d.rows.find((r) => r.id === 'working')!.lines.map((l) => l.label), ['Its strips']);
 });

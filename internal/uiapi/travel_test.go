@@ -891,3 +891,41 @@ func TestARooflinesPathIsSolvedAndDrawnOnOneLayout(t *testing.T) {
 		t.Errorf("a definition of %d bytes: %d, want 413", len(long), code)
 	}
 }
+
+// FX5a review 2: a screen's mine topic says what its Undo would take back
+// is about (UndoOf): a path this screen deleted is that, with its name, and
+// only on that screen; an Undo of it, or a later step, ends it. The page
+// says "You deleted …" from this, never from its own memory.
+func TestTheUndoOfferSaysWhichPathItDeleted(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{manual: true})
+	sc, other := r.screen("Desk"), r.screen("Hall phone")
+	u := r.uiOf()
+	of := func(sc *screen) *UndoOf { return u.mine(sc.sess()).UndoOf }
+	made := sc.do("travel.save", "m", map[string]any{"name": "Drift", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t).IDs[0]
+	if o := of(sc); o == nil || o.ID != made || o.Deleted {
+		t.Fatalf("after making it: %+v, want the path, not deleted", o)
+	}
+	sc.do("travel.delete", "d", map[string]any{"travel": made, "version": r.site().travel(t, made).Version}).must(t)
+	if o := of(sc); o == nil || *o != (UndoOf{Kind: "travel", ID: made, Name: "Drift", Deleted: true}) {
+		t.Fatalf("after deleting it: %+v, want Drift deleted", o)
+	}
+	if o := of(other); o != nil && o.Deleted {
+		t.Errorf("another screen's offer says it deleted it: %+v", o)
+	}
+	sc.do("undo", "u", map[string]any{"step": *u.mine(sc.sess()).UndoStep}).must(t)
+	if o := of(sc); o != nil && o.Deleted {
+		t.Errorf("after its Undo: %+v, want no deletion", o)
+	}
+	// A renamed path's own name is the one said.
+	sc.do("travel.rename", "n", map[string]any{"travel": made, "name": "Slow drift"}).must(t)
+	sc.do("travel.delete", "d2", map[string]any{"travel": made, "version": r.site().travel(t, made).Version}).must(t)
+	if o := of(sc); o == nil || o.Name != "Slow drift" || !o.Deleted {
+		t.Errorf("a renamed path deleted: %+v, want Slow drift deleted", o)
+	}
+	// A later step of this screen's, about something else: the offer is no longer the deletion.
+	sc.do("travel.save", "m2", map[string]any{"name": "Fan", "def": map[string]any{"kind": "radial", "center": "gate-w"}}).must(t)
+	if o := of(sc); o != nil && o.Deleted {
+		t.Errorf("after a later step: %+v, want no deletion", o)
+	}
+}

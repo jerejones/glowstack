@@ -2728,7 +2728,7 @@ Numbered by slice, so slices built side by side never collide.
   sent to it alone (`hub.setPrivate`): its try-on (with its version) (each look with its
   place and settings, the dimmers at 0% that would keep it dark with the
   level `dimmer.raise` would set, the other looks raising them affects,
-  and the looks it goes on top of), its undo text and the id of the step it names (`undo_step`, which `undo` carries), and a conflict (an item of its newest step another hand has marked, decision F5a.12): a look
+  and the looks it goes on top of), its undo text and the id of the step it names (`undo_step`, which `undo` carries), what that step is about when it is one saved path (`undo_of`, read-only: W6b.4), and a conflict (an item of its newest step another hand has marked, decision F5a.12): a look
   its newest step changed that another hand changed since. It is rebuilt
   when the house, the dimmers or the library change and when its screen's
   own command changes it; a change to it raises `v` like any topic, and
@@ -5458,18 +5458,25 @@ pages draw them.
   said, with only the last accepted move kept. A screen holds at most 32
   moved paths: a new one past that is refused `too_many`, and none is
   dropped.
-- **W6b.4. Who deleted a path, from what this screen did** (FX5a, WR6;
-  review 1, M1). `paths/deleted.ts` keeps, for the page's life, the
-  deletes this screen has sent (from the press, before their answer), the
-  ones answered done, and the paths it has seen saved. A path missing
-  from the list was deleted here if this screen sent its delete, answered
-  or not; elsewhere if this screen saw it saved; else no saved path is at
-  the address. A refusal takes the press back; a path seen saved again (an
-  Undo, here or anywhere) loses its provenance. After a delete answered
-  done the page goes to the path after it, else before it, else the empty
-  list (`afterDelete`), with a line naming it and where Undo is until the
-  next change to the list; an Undo brings the page back to the path. The
-  delete ends this screen's unsaved move of the path (`ends`), as before.
+- **W6b.4. What is said of a path that is not saved: the server's, now**
+  (FX5a, WR6; review 2, as decisions 29 to 34 for a press's echo: the
+  server says whose it is, and the client never compares or remembers).
+  The mine topic's `undo_of` says what this screen's Undo would take back
+  is about, when it is one saved path: `{kind: "travel", id, name,
+  deleted}` (read-only; derived from the newest step's `travel/<id>` item;
+  the old interface does not read the mine topic). `paths/deleted.ts` is
+  pure: `goneSays(id, offer, asked)` says "You deleted …" exactly while
+  the offer is that deletion; this screen asked, while its
+  `travel.delete` of the path is unanswered (`paths/deleting.ts`, the
+  sender's fact, ended when the command settles in any way); else only
+  that no saved path is at the address. `deletedNotice` is the line over
+  a neighbor's panel or the empty list while the offer is a deletion of a
+  path not in the list. `afterDelete` moves the page after a done answer
+  only while it is still at that path's address and the offer is still
+  the deletion, read once the screen is current (`whenCurrent`), to a
+  neighbor chosen from the list then. A refusal is said by the page, not
+  by a panel that may be gone. The delete ends this screen's unsaved move
+  of the path (`ends`), as before.
 - **W6b.5. The Workshop's shell at a desk** (FX5a, WR4, WR16): one side
   column, 248 px, on every Workshop page (`workshop/Desk.module.css`), so
   nothing moves sideways between pages; it is sticky at the frame's top

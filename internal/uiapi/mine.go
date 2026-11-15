@@ -6,9 +6,11 @@ package uiapi
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/jerejones/glowstack/internal/app"
 	lookdesc "github.com/jerejones/glowstack/internal/describe"
+	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -31,6 +33,8 @@ type undoView struct {
 	// (E-words, rule 1).
 	undoLabel, undoFull, redoLabel, redoFull *string
 	looks                                    []undoLook
+	// of is what the newest step is about, when it is one saved path.
+	of *UndoOf
 }
 
 // undoLook is a look the newest step changed, as the step left it, and
@@ -52,6 +56,7 @@ func (u *ui) publishUndo(s *session) {
 	v.undoLabel, v.undoFull = u.labelsOf(s.steps, sideDone)
 	v.redoLabel, v.redoFull = u.labelsOf(s.redos, sideToRedo)
 	if step := s.lastStep(); step != nil {
+		v.of = undoOf(step)
 		for _, it := range step.items {
 			if it.dimmer == nil && it.after != nil && it.mark != nil {
 				v.looks = append(v.looks, undoLook{id: it.look, after: *it.after, mark: it.mark, version: conflictVersion(step.id, it)})
@@ -59,6 +64,38 @@ func (u *ui) publishUndo(s *session) {
 		}
 	}
 	s.undo.Store(v)
+}
+
+// undoOf is what a step is about when its changes to saved paths are to
+// one path: its id, its name as it was (its own name if renamed, else the
+// name made from its id), and whether the step deleted it (its definition
+// went from saved to gone). nil when the step touches no path, or several.
+func undoOf(step *undoStep) *UndoOf {
+	var of *UndoOf
+	for _, it := range step.items {
+		v := it.value
+		if v == nil || !strings.HasPrefix(v.key, "travel/") {
+			continue
+		}
+		id := strings.TrimPrefix(v.key, "travel/")
+		if of != nil && of.ID != id {
+			return nil
+		}
+		before, _ := v.before.(travelDef)
+		after, _ := v.after.(travelDef)
+		of = &UndoOf{Kind: "travel", ID: id, Name: names.Humanize(id), Deleted: after.Gone && !before.Gone}
+	}
+	if of == nil {
+		return nil
+	}
+	for _, it := range step.items {
+		if v := it.value; v != nil && v.key == "tname/"+of.ID {
+			if n, ok := v.before.(string); ok && n != "" {
+				of.Name = n
+			}
+		}
+	}
+	return of
 }
 
 // mine is a screen's own topic now.
@@ -74,6 +111,7 @@ func (u *ui) mine(s *session) Mine {
 		m.Redo, m.RedoStep = v.redo, v.redoStep
 		m.UndoLabel, m.UndoFull, m.RedoLabel, m.RedoFull = v.undoLabel, v.undoFull, v.redoLabel, v.redoFull
 		m.Conflict = u.conflict(v, house)
+		m.UndoOf = v.of
 	}
 	m.Editing = u.editingTopic(s)
 	m.Rehearsal = u.rehearsalTopic(s)
