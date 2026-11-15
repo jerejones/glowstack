@@ -1175,9 +1175,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // 4. Undo before the answer: the answer, when it comes, moves nothing and says nothing.
       {
         const x = await copy('4');
-        const held = await commandAnswer(page, 'travel.delete', { hold: true });
         const before4 = await decided();
         await paused(page, async () => {
+          const held = await commandAnswer(page, 'travel.delete', { hold: true });
           await del('4');
           await held.arrived;
           await goneFromList('4', x.id);
@@ -1199,10 +1199,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
         const y = await copy('5b');
         await goto(page, `${gs.url}/v2/workshop/travel?path=${x.id}`);
         await within(page, "5: the first's panel", page.locator(`[data-path="${x.id}"][data-chosen]`).waitFor());
-        const held = await commandAnswer(page, 'travel.delete', { hold: true });
         const before5 = await decided();
         let landed;
         await paused(page, async () => {
+          const held = await commandAnswer(page, 'travel.delete', { hold: true });
           await del('5, first');
           await held.arrived;
           await within(page, '5: the second chosen', page.locator(`li[data-path="${y.id}"] a`).first().click());
@@ -1224,9 +1224,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // 6. Schedule opened before the answer: the answer never brings the person back.
       {
         const x = await copy('6');
-        const held = await commandAnswer(page, 'travel.delete', { hold: true });
         const before6 = await decided();
         await paused(page, async () => {
+          const held = await commandAnswer(page, 'travel.delete', { hold: true });
           await del('6');
           await held.arrived;
           await within(page, '6: Schedule', page.locator('nav[aria-label="The Workshop’s pages"]').getByRole('link', { name: 'Schedule' }).click());
@@ -1243,9 +1243,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       {
         const x = await copy('7');
         const zone = (await site()).zones[0].id;
-        const h1 = await commandAnswer(page, 'travel.delete', { hold: true });
         const before7 = await decided();
         await paused(page, async () => {
+          const h1 = await commandAnswer(page, 'travel.delete', { hold: true });
           await del('7, first');
           await h1.arrived;
           await goneFromList('7, first', x.id);
@@ -1286,12 +1286,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // succeeded: the refusal is the old attempt's and is not said beside "You deleted …" (review 3, M1).
       {
         const x = await copy('8');
-        const r1 = await commandAnswer(page, 'travel.delete', { refuse: { code: 'changed', text: 'The path changed before this press arrived; nothing was done.' }, hold: true });
         const other = await open(DESK, `workshop/travel?path=${x.id}`);
         const before8 = await decided();
         try {
           const op = other.page.locator('section[aria-label="The path"]');
           await paused(page, async () => {
+            const r1 = await commandAnswer(page, 'travel.delete', { refuse: { code: 'changed', text: 'The path changed before this press arrived; nothing was done.' }, hold: true });
             await del('8, first');
             await r1.arrived;
             await within(other.page, '8: the other screen deletes it', op.getByRole('button', { name: 'Delete', exact: true }).click());
