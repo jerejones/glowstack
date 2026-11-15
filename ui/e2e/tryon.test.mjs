@@ -2851,6 +2851,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       await within(page, 'no place chosen', page.waitForFunction(() => !document.querySelector('[data-stack-names] [aria-current="true"]')));
       await choose('busy-01');
       await page.locator('[data-stack]').getByRole('button', { name: /^Menu for / }).click();
+      await within(page, "busy-01's menu with Take off on one place…", page.locator('[data-row-menu-open] [data-action^="onePlace"]').waitFor()).catch(async (e) => {
+        assert.fail(`${e.message}; the menu: ${JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('[data-row-menu-open] [data-action]')].map((x) => x.getAttribute('data-action'))))}; the chosen place: ${await page.evaluate(() => document.querySelector('[data-stack-names] [aria-current="true"]')?.getAttribute('data-place') ?? null)}; the address: ${await page.evaluate(() => location.pathname + location.search)}; the button: ${await page.evaluate(() => { const b = [...document.querySelectorAll('[data-stack] button')].filter((x) => /^Menu for /.test(x.getAttribute('aria-label') ?? '')); return JSON.stringify(b.map((x) => { const r = x.getBoundingClientRect(); return { r: [r.left, r.top, r.width, r.height].map(Math.round), at: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.outerHTML.slice(0, 100), win: (() => { const w = document.querySelector('[data-stack-rows]').getBoundingClientRect(); return [w.top, w.bottom].map(Math.round); })() }; })); })}`);
+      });
       await page.locator('[data-row-menu-open] [data-action^="onePlace"]').click();
       const one = page.locator('[data-row-menu-open] [data-action^="takeOffHere:"]').first();
       await within(page, "the look's places, each its own Take off", one.waitFor());

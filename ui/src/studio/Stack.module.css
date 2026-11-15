@@ -457,7 +457,9 @@
   min-width: 0;
 }
 
-/* The row's menu button and its tip (FX2b, SB26): the tip under it, one line, over what is below. */
+/* The row's menu button and its tip (FX2b, SB26): the tip beside it, to its left over the strip, within the row's own
+   height, so it never lengthens what the rows' window scrolls (under the last row it did, and the row moved under the
+   pointer that showed it). */
 .tipped {
   position: relative;
   display: inline-flex;
@@ -465,8 +467,9 @@
 
 .menuTip {
   position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
+  top: 50%;
+  right: calc(100% + var(--space-6));
+  transform: translateY(-50%);
   z-index: 5;
   padding: var(--space-2) var(--space-8);
   border-radius: var(--radius-8);
@@ -474,7 +477,7 @@
   border: 1px solid var(--line2); /* not text: the tip's edge */
   color: var(--t1);
   width: max-content;
-  max-width: 220px; /* inside the names' column: a long name wraps */
+  max-width: 180px; /* inside the names' column: a long name wraps, two lines at most in the button's height */
   pointer-events: none;
 }
 
