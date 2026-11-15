@@ -2669,6 +2669,38 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const line = phone.page.locator('[data-idle-line]');
       await within(phone.page, 'the phone\'s start screen says it was kept', line.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
       assert.ok(!/undone/.test(await line.innerText()), `nothing says undone: ${await line.innerText()}`);
+      // What Undo would take back can be read by eye while Calibrate is idle (FX6b, WT1): the line beside Undo is whole,
+      // on three lines at most, and its drawn text (the characters inside its box, not the page's text) has the strip's
+      // whole name and the light's number; the start button and "Progress by strip" stay in view, at 390x844, 100% text.
+      // Holds the start screen after a stop on this arrival; not the lit forms (a corner, a gap, wall photo mode).
+      {
+        const row = phone.page.locator('[data-calibrate="idle"] [data-done]').first();
+        await within(phone.page, 'the line beside Undo on the start screen', row.waitFor());
+        const drawn = await row.locator('p').first().evaluate((p) => {
+          const box = p.getBoundingClientRect();
+          const lh = parseFloat(getComputedStyle(p).lineHeight);
+          let text = '';
+          const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+          for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+            for (let i = 0; i < n.data.length; i++) {
+              const r = document.createRange();
+              r.setStart(n, i);
+              r.setEnd(n, i + 1);
+              const c = r.getBoundingClientRect();
+              if (c.width === 0 && c.height === 0) continue;
+              if (c.right <= box.right + 0.5 && c.bottom <= box.bottom + 0.5 && c.left >= box.left - 0.5 && c.top >= box.top - 0.5) text += n.data[i];
+            }
+          }
+          return { text, lines: Math.round(box.height / lh), cut: p.scrollWidth > p.clientWidth + 1 || p.scrollHeight > p.clientHeight + 1 };
+        });
+        assert.ok(drawn.text.includes(strip.name), `the strip's whole name drawn beside Undo (${strip.name}): ${JSON.stringify(drawn)}`);
+        assert.ok(drawn.text.includes(`light ${light.toLocaleString('en-US')}`), `the light's number drawn beside Undo: ${JSON.stringify(drawn)}`);
+        assert.ok(!drawn.cut && drawn.lines <= 3, `the line whole, on three lines at most: ${JSON.stringify(drawn)}`);
+        for (const [what, el] of [['the start button', phone.page.getByRole('button', { name: /lights the real house$/ })], ['Progress by strip', phone.page.getByRole('button', { name: /^Progress by strip/ })]]) {
+          const b = await el.first().boundingBox();
+          assert.ok(b && b.y >= 0 && b.y + b.height <= 844, `${what} in view with the whole line: ${JSON.stringify(b)}`);
+        }
+      }
       const desk = await open(DESK, 'workshop/calibrate');
       try {
         const deskLine = desk.page.locator('[data-idle-line]');

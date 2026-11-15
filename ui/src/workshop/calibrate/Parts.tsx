@@ -648,7 +648,7 @@ export function DoneLine({ s, now, shell, noBack = false, where = 'point' }: { s
   return (
     <div className={cx(styles.lines)}>
       {d && (
-        <div className={cx(styles.done, shell === 'desktop' && styles.deskDone, d.quiet && styles.doneQuiet)} data-done data-quiet={d.quiet || undefined}>
+        <div className={cx(styles.done, shell === 'desktop' && styles.deskDone, d.quiet && styles.doneQuiet, !s.lighting && !s.photo && styles.doneIdle)} data-done data-quiet={d.quiet || undefined}>
           <p className={cx(d.quiet ? text.m : text.b, styles.doneText)}>{d.text}</p>
           {d.back && s.target && !noBack ? (
             <BackButton back={d.back} shell={shell} rev={s.rev} />

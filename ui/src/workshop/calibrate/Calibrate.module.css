@@ -564,6 +564,19 @@
   text-overflow: ellipsis;
 }
 
+/* While Calibrate is idle the quiet row is whole, on up to three lines, so what Undo would take back can be read by eye
+ * (FX6b, WT1, choice a): the start screen has the room, its picture giving way first. Lit, it stays one line (WT1's lit
+ * form waits for the orchestrator's look at three pictures). */
+.doneQuiet.doneIdle .doneText {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  white-space: normal;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
 .deskDone {
   border-radius: var(--radius-14);
 }
