@@ -54,6 +54,8 @@ export const WORDS = {
   waitingWord: 'Waiting',
   /** The row under Brightness that brings the panel's Travels into view (SB8). */
   toTravels: 'Travels: aim it on the house',
+  /** The way to Travels on the lead's line beside the why (FX2b-room, (i)): its word; toTravels is its name and tip. */
+  travelsShort: 'Travels',
   /** The panel's Take off (FX2b review 1, M1): named for the look, and that it acts at once. */
   takeOffLook: (name: string) => `Take off ${name}`,
   takeOffNow: 'The house changes now: it is not tried on first.',

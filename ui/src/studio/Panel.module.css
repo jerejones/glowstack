@@ -29,13 +29,15 @@
 }
 
 /* The sentence: Put [look] on [place] for [time], each part a control. */
+/* The sentence's parts flow as words do (FX2b-room, item 5): at the panel's body size, its tokens no taller than a
+   line of them needs, as many to a line as fit. */
 .sentence {
   flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-8);
-  padding: var(--space-14) 18px var(--space-12);
+  gap: var(--space-2) var(--space-6);
+  padding: var(--space-8) 18px var(--space-6);
   border-bottom: 1px solid var(--line); /* not text: the sentence's hairline */
 }
 
@@ -48,7 +50,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-6);
-  min-height: 30px;
+  min-height: 28px;
   min-width: 0;
   padding: 0 var(--space-10) 0 var(--space-4);
   border-radius: var(--radius-10);
@@ -60,8 +62,8 @@
   min-width: 0;
   font-family: var(--display);
   font-weight: var(--weight-bold);
-  font-size: var(--type-b-size);
-  line-height: var(--type-b-line);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
   color: var(--t1);
   overflow-wrap: anywhere;
 }
@@ -120,7 +122,7 @@
 /* Travels a press away, above Brightness (FX2b, SB8): one line, in the first view however short the window is. */
 .toTravels {
   display: flex;
-  padding: var(--space-6) 10px 0;
+  padding: var(--space-2) 10px 0;
 }
 
 .group {
@@ -163,7 +165,7 @@
 }
 
 .cannot {
-  padding-top: var(--space-10);
+  padding-top: var(--space-4);
 }
 
 .error {
@@ -432,10 +434,52 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-8) 56px 0 0;
+  padding: var(--space-6) 0 0;
+}
+
+/* Only the why line keeps clear of Close's corner; the way to Travels under it has the panel's width (FX2b-room). */
+.lead .cannot {
+  padding-right: 56px;
 }
 
 .lead .line {
   margin: 0;
   padding-left: 18px;
+}
+
+/* The sentence's place and time: the kit's tokens at the line's size (FX2b-room, item 5), from the panel's side, over
+   the kit's desk rule for them (30 px, the body size). */
+:global(html[data-shell='desktop']) .sentence button {
+  min-height: 28px;
+  padding: 0 var(--space-8);
+  gap: var(--space-4);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+/* The way to Travels on the why's line (FX2b-room, (i)): inline, a line's height, after the words. */
+.travelsInline {
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+:global(html[data-shell='desktop']) .travelsInline button {
+  min-height: 26px;
+}
+
+/* The travel's name under the tiles (FX2b-room, read 2). */
+.travelName {
+  display: flex;
+  margin-top: var(--space-8);
+}
+
+/* Brightness, the first group under the sentence: a little tighter, so at 1440x900 the next setting's first control is
+   in the first view with a long look's sentence too (FX2b-room, read 1). */
+.group[data-brightness-group] {
+  padding-block: var(--space-10);
+}
+
+/* Someone else's change (D3c): its holder takes no room while there is none (FX2b-room, read 1). */
+.amber:empty {
+  display: none;
 }

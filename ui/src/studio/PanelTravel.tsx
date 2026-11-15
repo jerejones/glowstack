@@ -136,17 +136,9 @@ export function PanelTravel({ site, lookName, speed, values, effective, tried, s
       <div className={styles.travelHead}>
         {/* A section of the panel, in its one section-heading style, as the look's own and Every look are (S45). */}
         <h3 className={cx(text.cap, styles.travelTitle)}>{WORDS.travels}</h3>
-        <Token disabled={disabled} reasonElsewhere onPress={onChoose}>
-          {says.follows && <span className={styles.follows}>{WORDS.follows} </span>}
-          <span data-travel-name>{says.name}</span>
-        </Token>
       </div>
-      {/* How the travel moves, beside its token and not only in the list (FX2b, SB19): the list's own words. */}
-      {def && (
-        <p className={cx(text.m, styles.line, styles.travelMotion)} data-travel-motion>
-          {motionLine(kind, motionOf(kind, def as Record<string, unknown>, humanize), t.moved)}
-        </p>
-      )}
+      {/* The tiles first, then the travel's name and how it moves (FX2b-room, read 2): a tile pressed changes only words
+          under it, so the tile under the hand never moves at a first change (a long name took two lines, a short one). */}
       <TravelTiles
         value={icon}
         missing={tiles.filter((x) => !x.travel).map((x) => x.icon)}
@@ -157,6 +149,18 @@ export function PanelTravel({ site, lookName, speed, values, effective, tried, s
           if (pick && pick.id !== t.saved?.id) set({ mapping: pick.id }, true);
         }}
       />
+      <div className={styles.travelName}>
+        <Token disabled={disabled} reasonElsewhere onPress={onChoose}>
+          {says.follows && <span className={styles.follows}>{WORDS.follows} </span>}
+          <span data-travel-name>{says.name}</span>
+        </Token>
+      </div>
+      {/* How the travel moves, under its token and not only in the list (FX2b, SB19): the list's own words. */}
+      {def && (
+        <p className={cx(text.m, styles.line, styles.travelMotion)} data-travel-motion>
+          {motionLine(kind, motionOf(kind, def as Record<string, unknown>, humanize), t.moved)}
+        </p>
+      )}
       {/* A travel the look names that is no longer saved (review 3, S5): what it does now, as the engine draws it. */}
       {t.gone && (
         <p className={cx(text.m, styles.line, styles.travelNote)} data-travel-gone>

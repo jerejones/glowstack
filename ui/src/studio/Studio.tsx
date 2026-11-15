@@ -736,7 +736,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
       data-side={sideOpen && !bar.open ? (adding ? 'both' : 'settings') : 'looks'}
       data-bar={bar.open || undefined}
       // What the stack needs (FX2b, SB5, SB2): the band above it has the rest, down to the house's floor.
-      style={vars(stackNeed ? { '--stack-content': `${stackNeed.content}px`, '--stack-row': `${stackNeed.row ?? 0}px` } : {})}
+      style={vars(stackNeed ? { '--stack-content': `${stackNeed.content}px`, '--stack-row': `${stackNeed.row ?? 0}px`, ...(stackNeed.row !== null ? { '--stack-least': '0px' } : {}) } : {})}
     >
       <div className={styles.upper}>
         <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>

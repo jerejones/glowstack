@@ -37,21 +37,6 @@
   visibility: hidden;
 }
 
-/* The line a chosen row's first change brings, drawn unseen under the line shown (FX2b review 1, M2): one box as tall
-   as the taller of the two, so the title keeps its height when the first change comes. */
-.lineRoom {
-  display: grid;
-}
-
-.lineSizer,
-.lineText {
-  grid-area: 1 / 1;
-}
-
-.lineSizer {
-  visibility: hidden;
-}
-
 .explain {
   flex: 1 1 220px;
   margin: 0;
@@ -149,6 +134,16 @@
 
   .grow {
     flex: 1 1 0;
+  }
+
+  /* The key beside the title, wrapping in its own column (FX2b-room, (ii)); the title as tall as the taller of the two. */
+  .key {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .title:has(.key) .grow {
+    flex: 0 0 0;
   }
 }
 
@@ -405,7 +400,7 @@
   height: 100%;
 }
 
-/* The bar stays level with the row's first line however tall the row grows (a long name, its why, its tools). */
+/* The bar stays level with the row's first line however tall the row grows (a long name, its values, its why). */
 .rows .slot {
   align-items: flex-start;
   padding-top: 3px;
@@ -457,24 +452,25 @@
 }
 
 .rowWords {
-  position: relative; /* for the cool line's probe */
+  position: relative; /* for the chosen row's menu button */
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
-/* The chosen row's third line: its brightness strip and its menu button. */
-.tools {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  padding: var(--space-4) 0 var(--space-6) var(--space-12);
+/* The chosen row's menu button, at the end of its last line (FX2b-room, item 2): over the row's own room there, which
+   its last line keeps (LookRow.module.css .chosen); 28 px to hit. */
+.rowMenu {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-2);
+  display: inline-flex;
 }
 
-.tools > :first-child {
-  flex: 1;
-  min-width: 0;
+.rowMenu .menuBtn {
+  width: 28px;
+  height: 28px;
 }
 
 /* The row's menu button and its tip (FX2b, SB26). The tip is on the page's top layer, fixed, to the left of the button
@@ -773,28 +769,6 @@
 }
 
 /* A row's why (S1): its look's reason in one line, with Why? to the light path. */
-/* The cool line's room in a chosen row with no edit waiting: measured (Stack.tsx needRef), never seen. */
-.noteProbe {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.noteProbe::before {
-  content: attr(data-note-probe);
-}
-
-/* The cool line of a row with an edit waiting: under the row's third line, before its why (FX2b, SB2). */
-.editNote {
-  margin: 0;
-  padding: 0 var(--space-12) var(--space-4) var(--space-20);
-  color: var(--screen);
-  font-weight: var(--weight-semibold);
-}
-
 .rowWhy {
   margin: 0;
   padding: 0 var(--space-12) var(--space-4) var(--space-20);
@@ -865,4 +839,18 @@
   font-weight: var(--weight-semibold);
   font-size: var(--type-cap-size);
   line-height: var(--type-cap-line);
+}
+
+/* The chosen row's bar level with its last line, beside its menu button (FX2b-room): at the house's floor the row's
+   first lines go under the place names and its last line, its menu and its bar stay whole together. */
+.rows .chosenLine .slot {
+  align-items: flex-end;
+  padding-top: 0;
+  padding-bottom: 3px;
+}
+
+.rows .chosenLine .handle {
+  align-self: end;
+  margin-top: 0;
+  margin-bottom: 1px;
 }

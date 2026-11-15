@@ -58,3 +58,13 @@ test('FX2b review 1, M2: a chosen row says its brightness beside the room of the
   assert.deepEqual(now.lines.flatMap((l) => l.parts).filter((p) => p.tone === 'cool').map((p) => p.text), ['70% waiting']);
   assert.deepEqual(was.lines.flatMap((l) => l.parts).filter((p) => p.held).map((p) => p.text), [' · ', '100% waiting']);
 });
+
+test('FX2b-room, read 3: a chosen row with a place waiting adds no line; it says the place waiting in its spoken name', () => {
+  const was = rowWords('Warm white', { percent: 40, place: 'Eave', waiting: null, chosen: true });
+  const now = rowWords('Warm white', { percent: 40, place: 'Eave', waiting: { percent: 40, place: 'Far west fence sections past the cart gate' }, chosen: true });
+  assert.equal(now.lines.length, was.lines.length, 'no line added');
+  assert.ok(now.trying, 'marked as a try-on');
+  assert.match(now.label, /Waiting: Far west fence sections past the cart gate/);
+  const other = rowWords('Warm white', { percent: 40, place: 'Eave', waiting: { percent: 40, place: 'Porch' } });
+  assert.deepEqual(other.lines.map((l) => l.parts.map((p) => p.text).join('')), ['Eave', 'Waiting: Porch'], 'an unchosen row keeps its line');
+});

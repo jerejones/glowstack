@@ -2269,39 +2269,48 @@ Numbered by slice, so slices built side by side never collide.
   opening its place's light path; the desk routes `look-time`,
   `try-more`, `try-setting` and `why-place` opening the studio in the
   state that covers them (`studio/subRoute.ts`). None adds a command.
-- **FX2.5. The chosen row holds still** (FX2b). A row's lines are its
-  own (`studio/rowWords.ts`, a table: the house's value and the value
-  waiting, each worded; a chosen row draws the value waiting beside the
-  house's in a box as wide as "100% waiting", held unseen until a value
-  waits, so it wraps as one piece the same before and after). `Stack.tsx` reports the band it needs
-  (`onNeed`: its content and the chosen row's whole height, with the
-  first change's room counted) and keeps that room from the choice on:
-  a hidden heading over the chosen row, the key's marks a first change
-  adds reserved (`data-key-reserved`), and the line a first change brings
-  ("{look} will change in its place") drawn unseen under the stack's line,
-  so the title is already as tall as either. The settings' foot before a
-  first change holds the height of the buttons that replace its note, and
-  its list, given all its room to the control just used, is not drawn:
-  the first change takes no more of the settings than the list gives
-  back. While the row's tools hold focus
-  or a press (`kit/press.ts`'s `pressesWithin`), `bring()` does not
-  scroll, and a layout effect puts the row back where it was on screen if
-  anything above it moved. A row taller than the rows' window (at the
-  house's floor: 1024x768 with 130% text) is brought with its controls
-  and its first change's room at the window's foot, or, where even those
-  do not fit, its controls at the window's top. `bring()` works in whole
-  pixels: a fractional tail, rounded by the scroll, resized the rows and
-  brought the row again, a pixel each way, without end (review 1, M3). The menu button's tip is a portal on the
-  page, fixed beside the button, so hovering it changes no size the
-  stack reads (review 1, M3: a tip inside the rows lengthened their
-  scroll, the row moved under the pointer, the tip went, and the two
-  alternated). With the settings panel open the row draws no amber line
-  (the orchestrator's choice (c)): the panel's lead block has it, and the
-  way to Travels, above the sentence. An on-house look's panel ends with
-  `Take off {look}`, sending `look.take_off` alone. `stack.ts`'s `mostOf`
-  names a look only where it shows (showing "all" or "part"), lit on
-  more than half of the house's places that have lights and not dark at
-  0%, with no tie.
+- **FX2.5. The chosen row holds still, and the settings get their room**
+  (FX2b; FX2b-room, the council's arrangement). With its settings panel
+  open the chosen row has no line of tools: its brightness is the panel's
+  Brightness (the row's strip and its twin code are gone), its Take off the
+  panel's (`Take off {look}`, sending `look.take_off` alone), and its menu
+  button (`Stack.tsx ChosenMenu`) sits at the end of its last line, which
+  keeps the button's room. Choosing a row gives it one values line
+  (`studio/rowWords.ts`: the house's value, and beside it the room of the
+  value waiting, a box as wide as "100% waiting", held unseen until one
+  waits), so nothing a first change brings takes height: no heading is held
+  or brought over an edited row (the try-on's headings, title and line come
+  with a new look), the cool note is the panel's foot's, and the stack
+  (`onNeed`) counts what it draws and a few pixels under the last row;
+  with a row chosen the chosen row's need stands for the stack's least
+  (`--stack-least` 0). The key's marks a first change can bring are held
+  unseen (`data-key-reserved`); under 1280 px the key stays beside the
+  title and wraps in its own column. The settings' foot before a first
+  change holds the buttons' height, and its list, given all its room to
+  the control just used, is not drawn. The panel's lead: the why line,
+  the full line where it and the way to Travels beside it fit two lines,
+  else its count (`app/tryon.ts conditionShort`) with the full line as its
+  tip and "Why?"; the sentence at the panel's body size, its tokens 28 px;
+  in Travels the tiles come before the travel's name, so a tile pressed
+  changes only words under it. A chosen row's bar is level with its last
+  line, beside its menu; a place waiting on the chosen row is said by its
+  bar, the panel's sentence and its spoken name, not by a line of its own
+  (no room can be held for a name of any length). The place names' keys
+  line comes with keyboard focus only (a click focusing a name under
+  1280 px took the title a line taller and moved the name under the
+  pointer).
+  While the row's handles or menu hold focus or a press, `bring()` does not
+  scroll, and a layout effect puts the row back if anything above it
+  moved. A row taller than the rows' window (the house at its floor) is
+  brought with its bottom at the window's bottom: its last line, menu and
+  bar whole. `bring()` works in whole pixels (review 1, M3), and the
+  menu's tip is a portal, fixed beside it, so hovering it changes no size
+  the stack reads. With the settings panel open the row draws no amber
+  line (choice (c)): the panel's lead has it. The handles' lock reason is
+  their tip and a description that takes no height. `stack.ts`'s `mostOf`
+  names a look only where it shows (showing "all" or "part"), lit on more
+  than half of the house's places that have lights and not dark at 0%,
+  with no tie.
 - **FX2.6. Darkness is said only of the lights known dark** (FX2b,
   review 1, M6; FX1c's PT5 rule). `claim.Lights` counts the lights not
   known that are on strips recorded as not working (`Unwired`) apart from

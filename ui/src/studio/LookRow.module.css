@@ -33,6 +33,9 @@
 
 /* The chosen row: where I am, a quiet band with a hairline and no check. */
 .row.chosen {
+  /* Its right padding 2 px (6 for the others): its values' line, "100% on the house · 100% waiting", is one line at 100%
+     text in the column (FX2b-room: 216.5 px of words, which 216 did not hold). */
+  padding-right: var(--space-2);
   background: var(--s3);
   box-shadow: inset 0 0 0 1px var(--line2);
 }
@@ -101,4 +104,11 @@
 
 .roomSizer {
   visibility: hidden;
+}
+
+/* The chosen row's last line keeps the room of its menu button at its end (Stack.tsx ChosenMenu; FX2b-room, item 2):
+   as tall as the button, its words clear of it. */
+.chosen > [data-row-words-line]:last-child {
+  min-height: 28px;
+  padding-right: 32px;
 }

@@ -76,7 +76,10 @@ export function rowWords(name: string, v: RowValues): RowWords {
     lines.push({ parts: [{ text: ROW_WORDS.onHouse(`${v.percent}%`), tone: 'plain' }, { text: ' · ', tone: 'plain' }, { text: ROW_WORDS.waiting(`${w.percent}%`), tone: 'cool' }] });
   }
   lines.push({ parts: [{ text: v.place, tone: 'plain' }] });
-  if (placeChanged) lines.push({ parts: [{ text: ROW_WORDS.placeWaiting(w.place), tone: 'cool' }] });
+  // A place waiting is a line of its own, except on the chosen row (FX2b-room, read 3): there a bar's end moved must move
+  // nothing, and no room can be held for a place's name, which can take any length; the row is marked, its bar shows the
+  // new extent, the panel's sentence names the place waiting, and the row's spoken name says it.
+  if (placeChanged && !v.chosen) lines.push({ parts: [{ text: ROW_WORDS.placeWaiting(w.place), tone: 'cool' }] });
   const spokenPct = pctChanged ? `${ROW_WORDS.onHouse(`${v.percent}%`)}, ${ROW_WORDS.waiting(`${w.percent}%`)}` : `${v.percent}%`;
   const spokenPlace = placeChanged ? `on ${v.place}, ${ROW_WORDS.placeWaiting(w.place)}` : `on ${v.place}`;
   return {

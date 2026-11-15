@@ -2337,12 +2337,14 @@ pointer and a keyboard.
   brought to its end. A time is
   chosen from the presets or typed ("45 min", "until 11 pm"), used with
   Enter or its button. An edit to
-  a look that is on is tried on first and shows in its own row, in the
-  cool color, with "This screen only · Enter puts it on the house · Esc
-  drops it"; Put on applies it without changing its order. **Put on the
+  a look that is on is tried on first and shows in its own row, marked in
+  the cool color with its value waiting beside the house's, and no heading
+  over it; what that means ("Changes here are tried on this screen first")
+  is said once, in the panel's foot. Put on applies it without changing
+  its order. **Put on the
   house** (Enter) and **Discard** (Escape) end the panel.
 - **Travel, aimed on the house** (D6). The panel's Travels has the six
-  ways as tiles (a tile chooses the house's travel of that kind), the
+  ways as tiles (a tile chooses the house's travel of that kind), under them the
   travel's name (which opens the list of saved travels), and the
   handle for the way it travels, drawn on the house in the cool color:
 
@@ -2407,23 +2409,26 @@ pointer and a keyboard.
   Enter chooses the strip's place, Escape widens it a rung at a time.
 - **Working a row.** Click a place's or a zone's name to choose it; its
   column takes a band down to the result row, and Looks tries the next
-  look on there. A row and a place can be chosen together. The chosen row
-  grows a third line with its brightness strip and a menu button (the
-  button's tip stands beside it, over the page, and never changes what the
-  stack measures), and its bar gets a handle at each end: drag one, or press Left and Right on it,
-  to move that end a column, out over places or back in (an end never
-  rests on a gap). Each change is tried on in the row ("This screen only ·
-  Enter puts it on the house · Esc drops it") until Enter. The row owns
-  its lines: its name and place, then "80% on the house" and, once a
-  change waits, "· 50% waiting" beside it in the cool color. The room for the first
-  change (the try-on's heading, the waiting line, the key's marks) is
-  kept from the moment the row is chosen, so nothing under the hand moves
-  when it comes: the row is whole in the rows' window and stays where it
-  is while its strip or its menu is held. Where the window is too short
-  for all of it (1024x768 with 130% text, the house at its smallest), its
-  controls stay in view and its first lines go under the place names. While its settings panel is
-  open, the row's amber line is the panel's: it leads the panel, with the
-  way to Travels, above the sentence. The menu (a
+  look on there. A row and a place can be chosen together. With its
+  settings panel open (which choosing a row opens), the chosen row has no
+  line of tools: its brightness is the panel's Brightness and its Take off
+  the panel's. It grows one line, its values: "80% on the house", with the
+  room of "· 50% waiting" held beside it, so a change waiting adds no line
+  (one line at 100% text, two at 130%). Its menu button is at the end of
+  its last line (its name a tip beside it, over the page), and its bar
+  gets a handle at each end: drag one, or press Left and Right on it, to
+  move that end a column, out over places or back in (an end never rests
+  on a gap). Each change is tried on, the row marked, until Enter. Nothing
+  a first change brings takes height, so from the choice on nothing moves
+  under the hand, in the panel or on the bar: its bar is level with its
+  last line, beside the menu button, and a place waiting is said by the
+  bar and the panel's sentence. The row's amber line is the
+  panel's while its panel is open: it leads the panel, with the way to
+  Travels beside it, above the sentence. Where the window is too short for
+  the row (the house at its smallest), the row's last line, its menu and
+  its bar stay in view and its first lines go under the place names. While
+  the command bar is open over a chosen row, the panel steps aside and the
+  row is as it is with the panel open. The menu (a
   right-click on the bar, the menu button, the menu key or Shift F10) is
   about the chosen place: "Take off here" (it says where the look stays
   and what shows there instead), "Take off on Shed" for a zone or a group

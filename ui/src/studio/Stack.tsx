@@ -45,11 +45,10 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import type { Values } from '../api/sender.ts';
 import { tagText } from '../app/others.ts';
 import { useMark } from '../app/useOthers.ts';
-import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
-import { Guarded, Reasoned, useGated } from '../kit/control.tsx';
+import { Guarded, useGated } from '../kit/control.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { StackMenu } from './StackMenu.tsx';
-import { SettingValue, useSetting, type Phase } from '../kit/useSetting.ts';
+import { useSetting, type Phase } from '../kit/useSetting.ts';
 import { useEditSender, useTryEdit } from './useTryEdit.ts';
 import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { act } from '../api/client.ts';
@@ -68,7 +67,6 @@ import { Ribbon } from '../kit/Ribbon.tsx';
 import { LookRow } from './LookRow.tsx';
 import { createPortal } from 'react-dom';
 import { rowWords } from './rowWords.ts';
-import { Twin } from './Twin.tsx';
 import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
@@ -92,11 +90,12 @@ const NOTE_ROOM = 48;
 const NOTE_HALF = 210;
 /** pressedIn: a live press claimed inside el (the chosen row's controls), which may give it no focus (the strip claims its press): the stack holds the row still while it lasts (FX2b review 1, M2). */
 const pressedIn = (el: Element | null | undefined): boolean => !!el && pressesWithin(el);
+/** A row's own controls held: the keyboard on its handles or its menu, or a press within its line, not on its button. */
+const heldIn = (line: Element): boolean => {
+  const a = document.activeElement;
+  return (!!a && line.contains(a) && !a.hasAttribute('data-row') && a.closest('[data-handle], [data-row-menu]') !== null) || pressedIn(line.querySelector('[data-win]')) || pressedIn(line.querySelector('[data-row-menu]'));
+};
 
-/** A section heading's height over the rows (Stack.module.css .section). */
-const SECTION_H = 24;
-/** The headings a first change can bring (an edit in the middle: Trying on over it, On the house now above and under it). */
-const FIRST_HEADINGS = 3;
 /** The least room under the last row (Stack.module.css .filler). */
 const FILLER_LEAST = 4;
 
@@ -366,7 +365,7 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal,
       style={vars({ '--gc': String(gridCol(at)) })}
       data-handle={end}
       // What dragging it does: its title under the pointer, the stack's tip on focus, its description spoken (S28).
-      title={WORDS.dragEnd}
+      title={work.disabled ? `${WORDS.dragEnd} ${work.disabled}` : WORDS.dragEnd}
       onFocus={() => {
         reveal(at);
         const r = ref.current?.getBoundingClientRect();
@@ -431,29 +430,20 @@ function Handles({ work, ...rest }: { work: RowWork; lockLine: string; cols: rea
   );
 }
 
-/** The chosen row's third line: its brightness strip (tried on first, as in its panel) and its menu button; its own sender for the row's look. */
-function ChosenTools({ work, buttonRef, lockLine }: { work: RowWork; buttonRef: RefObject<HTMLButtonElement | null>; lockLine: string }) {
-  const onLine = work.onLine;
-  const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
-  const send = useEditSender(line);
-  const brightnessThings = useValueThings('brightness');
+/**
+ * The chosen row's menu button, at the end of its last line (FX2b-room, item 2): the row has no line of tools while its
+ * panel is open; its brightness and its Take off are the panel's. The menu stays, because "Take off here" is only there
+ * for a person who does not right-click.
+ */
+function ChosenMenu({ work, buttonRef }: { work: RowWork; buttonRef: RefObject<HTMLButtonElement | null> }) {
   const [tip, setTip] = useState<DOMRect | null>(null);
   return (
-    <div className={styles.tools} data-row-tools>
-      {/* The lock's reason, drawn here (the panel may be hidden): the strip and the handles are described by it (K2b, item 8). */}
-      <Reasoned reason={work.disabled} block lineId={lockLine}>
-        {() => (
-      <SettingValue server={work.percent} send={(v: number, phase: Phase) => send({ brightness: v / 100 }, phase)} inert={work.disabled !== null} things={brightnessThings}>
-        {(h) => <Twin setting={h}>{(v) => <BrightnessStrip label={WORDS.brightnessOf(work.name)} value={v} noNumber changesLights disabled={work.disabled} reasonElsewhere setting={h} />}</Twin>}
-      </SettingValue>
-        )}
-      </Reasoned>
-      {/* The dots stay; their name is a tip under the pointer and on keyboard focus (FX2b, SB26), gone when either leaves.
-          The tip is drawn on the page's top layer at the button's place, fixed, never inside the rows' window: inside it, it
-          changed what the window could scroll, the row moved under the pointer, the tip went, and the rows went back and
-          forth without end (review 1, M3). */}
+    <span className={styles.rowMenu} data-row-menu>
+      {/* The dots' name is a tip under the pointer and on keyboard focus (FX2b, SB26), drawn on the page's top layer at the
+          button's place, fixed, never inside the rows' window: inside it, it changed what the window could scroll, the row
+          moved under the pointer, the tip went, and the rows went back and forth without end (review 1, M3). */}
       <span className={styles.tipped} onPointerEnter={(e) => setTip(e.currentTarget.getBoundingClientRect())} onPointerLeave={() => setTip(null)} onFocus={(e) => setTip(e.currentTarget.getBoundingClientRect())} onBlur={() => setTip(null)}>
-        <IconButton icon="more" label={WORDS.menuFor(work.name)} buttonRef={buttonRef} onPress={work.onMenu} />
+        <IconButton icon="more" label={WORDS.menuFor(work.name)} className={styles.menuBtn} buttonRef={buttonRef} onPress={work.onMenu} />
       </span>
       {tip &&
         createPortal(
@@ -462,7 +452,7 @@ function ChosenTools({ work, buttonRef, lockLine }: { work: RowWork; buttonRef: 
           </span>,
           document.body,
         )}
-    </div>
+    </span>
   );
 }
 
@@ -588,7 +578,9 @@ function ResultCell({ place, onWhy, className, gc, band, onHover, shows, out, re
 
 export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy, onNeed }: StackProps) {
   const { cols, zones, rows, result, key, trying } = model;
-  const lockLine = useId(); // the chosen row's line for the lock's reason (ChosenTools)
+  // A new look tried on (not only an edit of a look that is on): the try-on's headings, its title and its line are its.
+  const newTried = rows.some((r) => r.section === 'try');
+  const lockLine = useId(); // the lock's reason for the chosen row's handles: said, and their tip, taking no height (FX2b-room)
   const dimmers = useTopic('dimmers');
   const houseTopic = useTopic('house');
   const houseLook = new Map((houseTopic?.looks ?? []).map((l) => [l.id, l]));
@@ -611,7 +603,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       const fixed = others.reduce((n, c) => n + (c.hasAttribute('data-shrinks') ? 220 : (c as HTMLElement).offsetWidth), 0) + gap * others.length;
       const style = getComputedStyle(el);
       const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      setWrapKey(width(kids) + fixed > room);
+      // Under 1280 px the stack's line is given up and the key stays beside the title, wrapping in its own column (FX2b-
+      // room, the orchestrator's (ii): a row of its own under the title cost the settings 40 px at 1024).
+      setWrapKey(innerWidth >= 1280 && width(kids) + fixed > room);
     };
     fit();
     const ro = new ResizeObserver(fit);
@@ -844,16 +838,14 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const b = body.current;
     const row = target ? b?.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(target)}"]`) : null;
     if (!b || !row) return;
-    // Never while its own controls are held: the stack holds the row still under the hand instead (review 1, M2).
-    const held = row.querySelector('[data-row-tools]');
-    if (held?.contains(document.activeElement) || pressedIn(held)) return;
+    // Never while its own controls are held (its handles, its menu): the stack holds the row still under the hand
+    // instead (review 1, M2).
+    if (heldIn(row)) return;
     // Brought in whole, so no row is left cut under the place names (S33); with the heading drawn just above it, the
     // heading too (SB31: a row being tried on has "Trying on · this screen only" in view above it).
     const head = row.previousElementSibling?.hasAttribute('data-section') ? (row.previousElementSibling as HTMLElement) : null;
     const top = (head ?? row).offsetTop - b.offsetTop;
-    // With the room its first change takes under its third line (the cool line's probe), so that line comes whole.
-    const probe = row.querySelector<HTMLElement>('[data-note-probe]')?.offsetHeight ?? 0;
-    const tall = row.offsetTop - b.offsetTop + row.offsetHeight + probe - top;
+    const tall = row.offsetTop - b.offsetTop + row.offsetHeight - top;
     // Only when it is not wholly in view: a row already in view stays where it is, and so do the rows around it (S19:
     // staging an edit scrolled the other looks out of sight). Brought in, it comes only as far as it must.
     const seen = top >= b.scrollTop - 1 && top + tall <= b.scrollTop + b.clientHeight + 1;
@@ -862,15 +854,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       // bottom, then on to the next row's top, so no row is left cut under the names (S33) and the rows that were in
       // view stay as many as can.
       let to = top;
-      const tools = row.querySelector<HTMLElement>('[data-row-tools]');
-      if (tall > b.clientHeight && tools) {
-        // Taller than the window (at the house's floor): its controls, and its first change's room under them, at the
-        // window's bottom; its first lines go under the names before its controls do (FX2b review 1, SB2 with M2).
-        // Where even its controls and that room are taller than the window, its controls whole at the window's top: the
-        // room is below them, where the note a first change brings comes without moving them (review 1, M2).
-        const t = tools.getBoundingClientRect();
-        const w = b.getBoundingClientRect().top;
-        to = Math.min(b.scrollTop + t.bottom - w + probe - b.clientHeight, b.scrollTop + t.top - w);
+      if (tall > b.clientHeight) {
+        // Taller than the window (at the house's floor): its bottom at the window's bottom, so its last line, with its
+        // menu button, and its bar stay whole and its first lines go under the names (the orchestrator's (a), the last
+        // step of what gives way: FX2b-room).
+        to = row.offsetTop - b.offsetTop + row.offsetHeight - b.clientHeight;
       } else if (top > b.scrollTop) {
         to = top + tall - b.clientHeight;
         const lines = [...b.querySelectorAll<HTMLElement>('[data-row-line]')].map((l) => l.offsetTop - b.offsetTop);
@@ -904,12 +892,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   useLayoutEffect(() => {
     bringRef.current = bring;
   });
-  // What the stack needs (FX2b, SB5 and SB2), published at the commit and when anything resizes: `content`, its parts
-  // outside the rows' window and every row, with the room of a first change counted (the try-on's headings, and the
-  // chosen row's cool line, measured by its probe), so the stack is as tall as its parts and the first change of an
-  // edit moves nothing (S19); and `row`, the same for the chosen row alone, which the studio gives it however many
-  // rows there are (SB2), down to the house's floor. While something is tried on with the same rows, both are what
-  // they were (the stack's title says other words then, and never moves the band).
+  // What the stack needs (FX2b, SB5 and SB2; FX2b-room, item 4), published at the commit and when anything resizes:
+  // `content`, its parts outside the rows' window and every row as drawn, so the stack is as tall as what it draws; and
+  // `row`, the same for the chosen row alone, which the studio gives it however many rows there are (SB2), down to the
+  // house's floor. Nothing a first change brings takes height (the chosen row holds its values' line from the choice
+  // on), and while something is tried on with the same rows both are what they were.
   const needAt = useRef<string>('');
   const needFor = useRef<string | null>(null);
   const needRef = useRef<() => void>(() => {});
@@ -925,11 +912,12 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       // Its parts outside the rows' window, as tall as they are whatever room the stack has now (its scroll height).
       const fixed = stack.scrollHeight - b.clientHeight;
       const line = key ? b.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(key)}"]`) : null;
-      const probe = line?.querySelector<HTMLElement>('[data-note-probe]')?.offsetHeight ?? 0;
-      const first = probe + (trying ? 0 : FIRST_HEADINGS * SECTION_H);
+      // What is drawn, and nothing unseen (FX2b-room, item 4): the rows and their headings, a few pixels under the last
+      // row; the chosen row with the heading drawn over it, if one is.
       let all = 0;
       for (const c of b.firstElementChild?.children ?? []) if (!(c as HTMLElement).classList.contains(styles.filler ?? '')) all += (c as HTMLElement).offsetHeight;
-      const need = { content: Math.ceil(fixed + all + first + FILLER_LEAST), row: line ? Math.ceil(fixed + line.offsetHeight + probe + SECTION_H) : null };
+      const head = line?.previousElementSibling?.hasAttribute('data-section') ? (line.previousElementSibling as HTMLElement).offsetHeight : 0;
+      const need = { content: Math.ceil(fixed + all + FILLER_LEAST), row: line ? Math.ceil(fixed + head + line.offsetHeight + FILLER_LEAST) : null };
       const said = JSON.stringify(need);
       if (said === needAt.current) return;
       needAt.current = said;
@@ -953,18 +941,16 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     });
     if (cut) b.scrollTop += cut.getBoundingClientRect().top - top;
   }, [rowKeys]);
-  // The chosen row held where it is on the screen when a try-on begins or ends (FX2b review 1, M2): the headings that
-  // come or go above it ("On the house now" over the rows before it) would move its strip under the hand. Its own
-  // heading's place is kept for it (the reserved heading above), so it and its heading stay whole and still.
+  // The chosen row held where it is on the screen when a try-on begins or ends and while its handles or menu are held
+  // (FX2b review 1, M2): a heading that comes or goes above it would move it under the hand.
   const heldAt = useRef<{ key: string; top: number; trying: boolean } | null>(null);
   useLayoutEffect(() => {
     const b = body.current;
     const key = chosen !== null ? rows.find((r) => r.id === chosen)?.key : undefined;
     const line = key && b ? b.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(key)}"]`) : null;
     const was = heldAt.current;
-    // Held: the keyboard on the row's own controls (a press there gives them focus too).
-    const toolsEl = line?.querySelector('[data-row-tools]');
-    const holding = !!toolsEl?.contains(document.activeElement) || pressedIn(toolsEl);
+    // Held: the keyboard or a press on the row's own controls (its handles, its menu).
+    const holding = !!line && heldIn(line);
     if (b && line && key && was && was.key === key && (was.trying !== trying || holding)) {
       const moved = line.getBoundingClientRect().top - was.top;
       if (Math.abs(moved) > 0.5) b.scrollTop += moved;
@@ -996,15 +982,12 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   };
   const tops = rows.filter((r) => r.section === 'try');
   const onHouse = rows.filter((r) => r.section === 'house').length;
-  const title = trying ? WORDS.theStack : WORDS.onTheHouse;
+  // The title and its line say the try-on when a new look is tried on; an edit alone is said in its row and the panel, so
+  // a first change leaves the title as it was (FX2b-room, item 3).
+  const title = newTried ? WORDS.theStack : WORDS.onTheHouse;
   // With the keyboard on the place names, the heading's line says how to reach the rows (S54: the stack is one Tab stop).
   const [onNames, setOnNames] = useState(false);
-  const line = onNames ? WORDS.namesKeys : trying ? tryLine(rows, WORDS.tryLine) : WORDS.onHouseLine(onHouse, mostOf(rows.filter((r) => r.section === 'house').map((r) => ({ key: r.key, name: r.name, showing: r.id ? (houseLook.get(r.id)?.showing ?? null) : null })), result.map((c, ci) => ({ row: c.row, mark: c.mark, dark: c.row !== null && outOf(ci, c.row) <= 0 }))));
-  // While a look that is on is chosen and nothing waits, the line its first change brings is drawn unseen under the line
-  // shown, so the stack's title is already as tall as the taller of the two and the first change moves nothing (FX2b
-  // review 1, M2: the line changing its words changed the title's height, and the rows' window took a heading's room).
-  const chosenRow = chosen !== null ? rows.find((r) => r.id === chosen) : undefined;
-  const firstLine = !trying && !onNames && chosenRow?.section === 'house' ? WORDS.tryLine.change(chosenRow.name) : null;
+  const line = onNames ? WORDS.namesKeys : newTried ? tryLine(rows, WORDS.tryLine) : WORDS.onHouseLine(onHouse, mostOf(rows.filter((r) => r.section === 'house').map((r) => ({ key: r.key, name: r.name, showing: r.id ? (houseLook.get(r.id)?.showing ?? null) : null })), result.map((c, ci) => ({ row: c.row, mark: c.mark, dark: c.row !== null && outOf(ci, c.row) <= 0 }))));
   const hover = (ci: number | null) => onHot(ci, ci === null ? null : (cols[ci]?.place ?? null));
   const hoverRow = (r: Row | null) => {
     const on = r ? rows.find((x) => x.key === r.key) : null;
@@ -1012,8 +995,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const one = on?.cells.filter((c) => c.mark !== 'empty' && c.mark !== 'gap').length === 1 ? cols[on.cells.findIndex((c) => c.mark !== 'empty' && c.mark !== 'gap')] : null;
     onHot(null, one?.place ?? null);
   };
-  // The rows' headings while trying on (SB4, SB31): a row with an edit waiting is under the try-on's heading, drawn just
-  // above it, so "On the house now" never heads a row with a value not sent, and the heading comes with the row.
+  // The rows' headings while a new look is tried on (SB31): an edited row under "On the house now" carries its own mark
+  // and both its values (SB4), so the heading never says a value not sent is the house's.
   let section: Row['section'] | null = null;
 
   return (
@@ -1024,16 +1007,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           {title}
         </h2>
         <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} data-stack-line data-shrinks data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined}>
-          {firstLine === null ? (
-            line
-          ) : (
-            <span className={styles.lineRoom}>
-              <span className={styles.lineSizer} aria-hidden="true">
-                {firstLine}
-              </span>
-              <span className={styles.lineText}>{line}</span>
-            </span>
-          )}
+          {line}
         </p>
         <span className={styles.grow} data-grow />
         {keyShown.length > 0 && (
@@ -1078,7 +1052,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
               data-stack-names
               role="group"
               aria-label={WORDS.columnsOf}
-              onFocus={() => setOnNames(true)}
+              // The keys' line only for the keyboard (FX2b-room): a click on a name gave it focus, the line took the title a
+              // line taller under 1280 px, and the name moved down under the pointer before the click ended.
+              onFocus={(e) => setOnNames((e.target as Element).matches(':focus-visible'))}
               onBlur={(e) => {
                 if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOnNames(false);
               }}
@@ -1122,21 +1098,25 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
             )}
           </div>
         </div>
+        {/* The lock's reason for the chosen row's handles, said and never drawn: the panel shows it where the person works
+            (its lock line), and the handles carry it as their tip (FX2b-room; K2b, item 8). */}
+        <span id={lockLine} className={styles.hideText}>
+          {work?.disabled ?? ''}
+        </span>
         <div ref={body} className={styles.body} onScroll={measure} data-stack-rows data-holding={chosen !== null || undefined}>
           <div className={styles.rows} style={vars({ '--tail': `${tail}px` })}>
             {rows.length === 0 && <p className={cx(text.b, styles.nothing)}>{WORDS.nothingOnStack}</p>}
             {rows.map((r) => {
-              const sec: Row['section'] = r.section === 'try' || r.edit !== null ? 'try' : 'house';
+              const sec: Row['section'] = r.section === 'try' ? 'try' : 'house';
               const isChosen = chosen !== null && chosen === r.id;
+              // The headings are drawn while a new look is tried on (SB31): "Trying on" over the new looks, "On the house now"
+              // over the rest. An edit of a look that is on is marked in its own row, with no heading over it (FX2b-room,
+              // item 3), so a first change brings no heading.
               const head =
-                trying && sec !== section ? (
+                newTried && sec !== section ? (
                   <div key={`sec-${sec}-${r.key}`} className={cx(text.cap, styles.section, sec === 'try' && styles.cool)} data-section={sec}>
                     {sec === 'try' ? WORDS.tryingOnHere : WORDS.onTheHouseNowCap}
                   </div>
-                ) : !trying && isChosen && r.section === 'house' ? (
-                  // The chosen row's heading's place, kept while nothing waits: its first change writes "Trying on" into it,
-                  // and nothing above its strip moves (FX2b review 1, M2).
-                  <div key={`sec-try-${r.key}`} className={cx(text.cap, styles.section)} data-section="reserve" aria-hidden="true" />
                 ) : null;
               section = sec;
               const tried = r.section === 'try' || r.edit !== null;
@@ -1166,24 +1146,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                             onPress={() => onChoose(r)}
                             onHover={(on) => hoverRow(on ? r : null)}
                           />
-                          {/* The design's order (FX2b, SB2): the row's third line (its tools), then the cool line, then the amber why. */}
-                          {/* The chosen row's own parts, one instance for its look (decision 31): kind edit with the look's id, as the panel's. */}
-                          {w && (
-                            <Subject kind="edit" id={w.rowKey}>
-                              <ChosenTools work={w} buttonRef={menuButton} lockLine={lockLine} />
-                            </Subject>
-                          )}
-                          {r.edit !== null ? (
-                            <p className={cx(text.m, styles.editNote)} data-row-note={r.key}>
-                              {WORDS.editWaiting}
-                            </p>
-                          ) : (
-                            isChosen && (
-                              // The cool line's room, measured and never seen (SB2: the stack takes it before an edit waits).
-                              // Its words drawn by the stylesheet from an attribute, so no reader or search of the page finds them.
-                              <p className={cx(text.m, styles.editNote, styles.noteProbe)} aria-hidden="true" data-note-probe={WORDS.editWaiting} />
-                            )
-                          )}
+                          {/* The chosen row's menu button, at the end of its last line (FX2b-room, item 2). What an edit waiting
+                              means ("This screen only · Enter puts it on the house · Esc drops it") is said once, in the panel's foot. */}
+                          {w && <ChosenMenu work={w} buttonRef={menuButton} />}
                           {/* Its look does not show, some or all: why, a press away (S1). With its own panel open (the chosen row's
                               work), the panel says the same sentence beside it: one fact said once, where the person is working, so
                               the row draws none and the stack does not count it (FX2b, the orchestrator's choice (c) for SB2/SB5). */}

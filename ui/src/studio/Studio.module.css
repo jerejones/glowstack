@@ -71,11 +71,11 @@
 }
 
 /* With the panel open (the settings, a place's or a time's choice, the light path, a light's card), the band's height
- * is the design's rule (FX2b, SB5): the stack takes what it needs and the band has the rest. What the stack needs
- * (Stack.tsx onNeed) is every row with the room of a first change counted, so the first change of an edit moves nothing
- * a person is holding or reading (S19, kept); up to 40% of the studio, past which its rows scroll and the band keeps
- * 60%, the settings their floor (S13, S34, kept: FX2's band); and at least the chosen row whole (SB2), down to the house's floor. A change in the number of
- * looks may move the band. Until the stack has said, half. */
+ * is the design's rule (FX2b, SB5; FX2b-room, item 4): the stack is as tall as what it draws and the band has the rest.
+ * What the stack draws (Stack.tsx onNeed) is every row as drawn, nothing unseen; up to 40% of the studio, past which its
+ * rows scroll; and at least the chosen row whole (SB2), down to the house's floor. With a row chosen, that row's need
+ * stands for the least the stack must show, and the studio sets --stack-least to 0 (Studio.tsx). A change in the
+ * number of looks, or choosing a row, may move the band; a first change never does. Until the stack has said, half. */
 .studio:is([data-side='settings'], [data-side='both']) .upper {
   flex: 0 0 auto;
   --stack-h: max(min(var(--stack-content, 40%), 40%), var(--stack-row, 0px), var(--stack-least));

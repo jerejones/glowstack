@@ -173,6 +173,21 @@ export function conditionLine(list: readonly Unlit[]): string | null {
 }
 
 /**
+ * conditionShort is conditionLine counted, for a line that must stay short (the desk panel's lead, two lines at most:
+ * FX2b-room, item 5): how many strips here cannot light, by their one condition, or "aren't working" for several; the
+ * names and that they stay dark are the full line's (its tip) and the light path's.
+ */
+export function conditionShort(list: readonly Unlit[]): string | null {
+  if (list.length === 0) return null;
+  const kinds = new Set(list.map((u) => u.condition));
+  const one = list.length === 1;
+  const say = kinds.size === 1 ? SAYS[list[0]!.condition][one ? 'one' : 'many'] : "aren't working";
+  // The count and its condition, its consequence left to the full line (its tip) and the light path (FX2b-room: one
+  // line, with Why?, at 130% text too).
+  return `${one ? '1 strip here' : `${count(list.length)} strips here`} ${say}.`;
+}
+
+/**
  * darkLine: "Porch is at 0% now, so this won't show", for the dimmers at
  * 0% that hide the try-on; two are named, more are counted ("3 dimmers
  * are at 0% now …"), and named with their levels under the raise

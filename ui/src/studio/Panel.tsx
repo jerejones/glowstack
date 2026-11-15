@@ -20,7 +20,6 @@
 // waits while a change is unanswered, and from the press until the answer
 // the panel's sentence holds still.
 
-import { Twin } from './Twin.tsx';
 import { abandonEverywhere } from '../kit/press.ts';
 import { act } from '../api/client.ts';
 import { vars } from '../styles/vars.ts';
@@ -38,7 +37,7 @@ import { placeRows } from '../app/places.ts';
 import { putOn, refusedText, usePutting } from '../app/putting.ts';
 import { SettingEditor } from '../app/SettingEditor.tsx';
 import { LookRibbon, useSprite } from '../app/Thumb.tsx';
-import { alsoLine, conditionLine, darkLine, raiseList, raiseWords, TIMES, timeKey, timeWords, unlit } from '../app/tryon.ts';
+import { alsoLine, conditionLine, conditionShort, darkLine, raiseList, raiseWords, TIMES, timeKey, timeWords, unlit } from '../app/tryon.ts';
 import { placeLine } from '../app/placeLine.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { SettingValue, type Phase } from '../kit/useSetting.ts';
@@ -357,7 +356,23 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const cap = ready && (enterHint(st.where, { ...context, holding: st.holding }) || focusedHere);
   const dark = tryon?.dark ?? [];
   const showDark = dark.length > 0 && (waiting || subject.kind !== 'house');
-  const cannot = conditionLine(unlit(look.place.spans, site.strips));
+  const unlitHere = unlit(look.place.spans, site.strips);
+  const cannot = conditionLine(unlitHere);
+  // The lead's why, two lines at most (FX2b-room, item 5): the full line where it fits them, else the count, with the
+  // full line as its tip and the light path a press away for a look on the house.
+  const [whyShort, setWhyShort] = useState(false);
+  const whyRef = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => setWhyShort(false), [cannot]);
+  useLayoutEffect(() => {
+    const p = whyRef.current;
+    if (!p || whyShort) return;
+    // The lines the full line and the way to Travels beside it take: more than two, and the line is its count form.
+    const tops = new Set<number>();
+    for (const r of p.querySelector('[data-why-words]')?.getClientRects() ?? []) tops.add(Math.round(r.bottom));
+    const travels = p.querySelector('[data-travels-row]')?.getBoundingClientRect();
+    if (travels && ![...tops].some((b) => Math.abs(b - travels.bottom) < travels.height)) tops.add(Math.round(travels.bottom));
+    if (tops.size > 2) setWhyShort(true);
+  });
   const form = onHouse ? cardForm(onHouse) : null;
   const amber = form?.kind === 'amber' ? form.text : null;
   const whyLink = onHouse ? (
@@ -453,16 +468,43 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             the sentence's wrapped height under them. */}
         {!body && (cannot || perMeter !== null) && (
           <div className={styles.lead} data-panel-lead>
-              {/* The look's why, the one its row leaves to this panel while it is open (FX2b, choice (c)). */}
-              {cannot && <p className={cx(text.m, styles.line, styles.cannot)} data-panel-why>{cannot}</p>}
-              {/* Where it is aimed, a press away (FX2b, SB8): its Travels comes into view and takes the keyboard; the look's
-                  own settings stay first below the sentence (S20). */}
-              {perMeter !== null && (
-                <div className={styles.toTravels} data-travels-row>
-                  <Button tone="quiet" size="sm" icon="travel-sweep" trail="right" onPress={toTravels}>
-                    {WORDS.toTravels}
-                  </Button>
-                </div>
+              {/* The look's why, the one its row leaves to this panel while it is open (FX2b, choice (c)), and the way to its
+                  Travels on its line (FX2b-room, (i)): two lines at most, the why in its count form where the full line and
+                  Travels would take more, with the full line as its tip and "Why?" to the light path. */}
+              {cannot ? (
+                <p ref={whyRef} className={cx(text.m, styles.line, styles.cannot)} data-panel-why data-short={whyShort || undefined}>
+                  <span data-why-words {...(whyShort ? { title: cannot } : {})}>
+                    {whyShort ? conditionShort(unlitHere) : cannot}
+                  </span>
+                  {whyShort && onHouse && (
+                    <>
+                      {' '}
+                      <Link to={pathTo('why-look', { look: onHouse.id })} className={cx(text.m, styles.why)} aria-label={`${WORDS.why} ${cannot}`}>
+                        {WORDS.why}
+                      </Link>
+                    </>
+                  )}
+                  {perMeter !== null && (
+                    <>
+                      {' '}
+                      <span className={styles.travelsInline} data-travels-row title={WORDS.toTravels}>
+                        <Button tone="quiet" size="sm" icon="travel-sweep" trail="right" label={WORDS.toTravels} onPress={toTravels}>
+                          {WORDS.travelsShort}
+                        </Button>
+                      </span>
+                    </>
+                  )}
+                </p>
+              ) : (
+                // Where it is aimed, a press away (FX2b, SB8): its Travels comes into view and takes the keyboard; the look's
+                // own settings stay first below the sentence (S20).
+                perMeter !== null && (
+                  <div className={styles.toTravels} data-travels-row>
+                    <Button tone="quiet" size="sm" icon="travel-sweep" trail="right" onPress={toTravels}>
+                      {WORDS.toTravels}
+                    </Button>
+                  </div>
+                )
               )}
           </div>
         )}
@@ -470,17 +512,17 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         <Reasoned reason={controlsWait} block lineId={lockLine}>
           {() => (
         <div className={styles.sentence} data-sentence>
-          <span className={cx(text.b, styles.word)}>{isEdit ? 'Change' : WORDS.sPut}</span>
+          <span className={cx(text.m, styles.word)}>{isEdit ? 'Change' : WORDS.sPut}</span>
           <span className={cx(styles.lookToken)} data-part="look" data-look={look.look}>
             {ownLed ? <Ribbon colors={ownLed} width={22} height={22} /> : <LookRibbon of={look.look ? { look: look.look } : { pattern: look.pattern }} width={22} height={22} />}
             <span className={styles.lookWords}>{look.name}</span>
           </span>
-          <span className={cx(text.b, styles.word)}>{WORDS.sOn}</span>
+          <span className={cx(text.m, styles.word)}>{WORDS.sOn}</span>
           <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'place' })}>
             <span data-part="place">{where}</span>
           </Token>
           {/* How long it stays, for a look that is on too (S18): the edit's time once one is chosen, else the house's. */}
-          <span className={cx(text.b, styles.word)}>{WORDS.sFor}</span>
+          <span className={cx(text.m, styles.word)}>{WORDS.sFor}</span>
           <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
             <span data-part="time">{timeWords(life, clock)}</span>
           </Token>
@@ -527,11 +569,12 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </Notice>
               </div>
             )}
-            <div className={styles.group}>
+            <div className={styles.group} data-brightness-group>
               <SettingValue server={Math.round(shown.brightness * 100)} send={(v: number, phase: Phase) => set({ brightness: v / 100 }, phase)} inert={controlsWait !== null} things={brightnessThings}>
-                {(h) => (
-                  <Twin setting={h}>
-                    {(v) => {
+                {(h) => {
+                      // The panel's Brightness is the look's only brightness control at a desk (FX2b-room: the chosen row draws
+                      // no strip of its own), so it draws its own held value.
+                      const v = h.value;
                       // A value waiting is marked here as in its row (FX2b, SB24; rowWords.ts): the house's, then the one waiting.
                       const was = subject.kind === 'item' && subject.item.edit && onHouse ? Math.round(onHouse.brightness * 100) : null;
                       const aside =
@@ -542,9 +585,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                           </span>
                         ) : undefined;
                       return <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={v} colors={colors} changesLights disabled={controlsWait} setting={h} aside={aside} />;
-                    }}
-                  </Twin>
-                )}
+                }}
               </SettingValue>
               {lines.errors.brightness && (
                 <p className={cx(text.m, styles.error)} role="alert">
