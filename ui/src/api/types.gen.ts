@@ -1429,6 +1429,7 @@ export interface Stopped {
   made: number;
   undone: number;
   lease?: boolean;
+  walk?: boolean;
 }
 
 export interface ScreenOn {

@@ -48,7 +48,7 @@ var fieldPolicy = map[string]string{
 	"steps": "value", "stepN": "value", "lit": "value", "stopped": "value", "done": "value", "doneN": "value", "reloaded": "value",
 	"view":  "view",
 	"cache": "cache",
-	"app":   "excluded", "now": "excluded", "calls": "excluded", "writing": "excluded", "revoked": "excluded", "afterStop": "excluded", "litGen": "value", "rev": "value", "pressed": "excluded", "timers": "excluded", "mu": "excluded", "lmu": "excluded", "listeners": "excluded", "writes": "excluded",
+	"app":   "excluded", "now": "excluded", "calls": "excluded", "writing": "excluded", "revoked": "excluded", "walkEnded": "excluded", "afterStop": "excluded", "litGen": "value", "rev": "value", "pressed": "excluded", "timers": "excluded", "mu": "excluded", "lmu": "excluded", "listeners": "excluded", "writes": "excluded",
 	"running": "excluded", "checked": "excluded", "wrote": "excluded", "keep": "excluded",
 }
 

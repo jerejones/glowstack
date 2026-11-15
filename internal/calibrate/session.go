@@ -116,8 +116,11 @@ type Manager struct {
 	// by the light ending and by every Stop (lit or not), and by a reload. A press that changes a
 	// measurement names the rev its screen showed (Expect.Rev; review 1,
 	// M4), so a second screen's press on the same view is refused.
-	rev       uint64
-	revoked   bool
+	rev     uint64
+	revoked bool
+	// walkEnded is set by a call whose step ended the walk (advance): run
+	// ends the light after it, as every ending does (FX5b, WR8).
+	walkEnded bool
 	afterStop session
 	lighting  bool
 	target    *Target
@@ -434,7 +437,7 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	// (review 5, R8), so neither undoes the reload.
 	m.refresh()
 	was, print := m.save(), m.fingerprint()
-	m.checked, m.wrote, m.keep, m.revoked = false, false, false, false
+	m.checked, m.wrote, m.keep, m.revoked, m.walkEnded = false, false, false, false, false
 	defer func() {
 		if p := recover(); p != nil {
 			m.restore(was)
@@ -489,9 +492,14 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	if m.revoked {
 		m.idle() // saved, and still stopped: no ruler, no flash
 	}
-	if m.wrote || m.fingerprint() != print {
+	ended := m.walkEnded && !m.revoked // a light ended already (revoked) is not ended twice
+	if ended {
+		m.lightEnds(o.c.By, endWalk) // the walk's end (FX5b, WR8)
+	}
+	m.walkEnded = false
+	if m.wrote || ended || m.fingerprint() != print {
 		things := []string{ThingSession}
-		if m.revoked {
+		if m.revoked || ended {
 			things = append(things, ThingLight)
 		}
 		m.bump(o.c.By, o.c.Seq, things...) // Keep going alone changes nothing a screen shows
@@ -779,6 +787,10 @@ type Stopped struct {
 	// Lease is set when it went off by itself, ten minutes after the last
 	// touch.
 	Lease bool `json:"lease,omitempty"`
+	// Walk is set when it went off because the walk ended: nothing was left
+	// on it to light (the design's "How the walk ends"; FX5b, WR8). By is
+	// then the screen whose step ended it.
+	Walk bool `json:"walk,omitempty"`
 }
 
 // Done is the line a screen shows after a step: what was done, by whom,
@@ -1037,8 +1049,7 @@ func (o Op) Stop() (State, error) {
 		m.mu.Unlock()
 		return State{}, err
 	}
-	m.ended(m.lighting || m.photo != nil, o.c.By, false)
-	m.idle()
+	m.lightEnds(o.c.By, endStop)
 	m.endPass()
 	if !o.c.legacy && forbidden(m.target) {
 		// The old API's whole-controller target is ended, never kept
@@ -1050,8 +1061,7 @@ func (o Op) Stop() (State, error) {
 	// was lit, so a Start admitted before it and arriving after (it names
 	// the revision its screen showed) is refused "changed", and a call
 	// on the disk does not relight. A Start pressed after it, on the
-	// revision it publishes, starts.
-	m.litGen++
+	// revision it publishes, starts. (lightEnds moved the generation.)
 	m.bump(o.c.By, o.c.Seq, ThingLight)
 	if m.fingerprint() == print {
 		m.message = message
@@ -1105,12 +1115,33 @@ func (m *Manager) lightUp() {
 	m.lighting = true
 }
 
+// The ways the light ends (the decision on the light's lifetime): a Stop
+// (the X, "Stop calibrating", End), the lease, and the walk's end when
+// nothing is left on it to light (FX5b, WR8). A server restart ends it
+// with the process.
+const (
+	endStop  = "stop"
+	endLease = "lease"
+	endWalk  = "walk"
+)
+
+// lightEnds is the one path by which the light ends (FX5b, WR8): how it
+// ended is noted when it was lit, the session goes idle, and the light's
+// generation moves, so a Start admitted before it is refused and a call
+// on the disk does not relight. The caller lists the change (bump) with
+// ThingLight (mu held).
+func (m *Manager) lightEnds(by journal.By, how string) {
+	m.ended(m.lighting || m.photo != nil, by, how)
+	m.idle()
+	m.litGen++
+}
+
 // ended notes how the light ended, when it was lit (mu held): what was
 // held of it is worked out from the steps whenever it is read (kept).
-func (m *Manager) ended(was bool, by journal.By, lease bool) {
+func (m *Manager) ended(was bool, by journal.By, how string) {
 	if was {
 		m.lit.to = m.stepN
-		m.stopped = &Stopped{At: m.now(), By: by.Name(), Lease: lease}
+		m.stopped = &Stopped{At: m.now(), By: by.Name(), Lease: how == endLease, Walk: how == endWalk}
 	}
 }
 
@@ -1590,9 +1621,11 @@ func (m *Manager) advance(t Target, along bool) {
 				return
 			}
 		}
-		// The walk is done: nothing is left to light.
+		// The walk is done: nothing is left to light, and the light ends
+		// as every ending does, by the call that ended the walk (run;
+		// FX5b, WR8).
 		m.target, m.plan = nil, nil
-		m.idle()
+		m.walkEnded = true
 		m.message = "every point left is measured; nothing is lit"
 		if m.done != nil {
 			d := *m.done
@@ -1716,9 +1749,7 @@ func (o Op) Forget(t *Target) (State, error) {
 func (o Op) End() State {
 	m := o.m
 	m.mu.Lock() // not the call lock: ending never waits on a save (Stop)
-	m.ended(m.lighting || m.photo != nil, o.c.By, false)
-	m.idle()
-	m.litGen++
+	m.lightEnds(o.c.By, endStop)
 	m.bump(o.c.By, o.c.Seq, ThingLight)
 	m.removeLayers()
 	m.target, m.plan, m.side = nil, nil, 0
@@ -1740,9 +1771,7 @@ func (m *Manager) Keep() error {
 	// The lease ends on time even while a call is saving: ending the
 	// light never waits on a disk (review 1, M3).
 	if m.lighting && !m.now().Before(m.touched.Add(Lease)) {
-		m.ended(true, journal.Calibration, true)
-		m.idle()
-		m.litGen++
+		m.lightEnds(journal.Calibration, endLease)
 		m.bump(journal.Calibration, 0, ThingLight)
 		m.message = "stopped by itself after " + Lease.String() + " untouched; nothing is lit"
 		m.doneN++

@@ -239,6 +239,9 @@ export function idleLine(s: Session, { here = true, aimed = false }: { here?: bo
   const left = `${leftLine(s)}.${waiting > 0 ? ` ${plural(waiting, 'more corner waits', 'more corners wait')} for wiring.` : ''}`;
   const st = s.stopped;
   if (!st) return { lead: SAY.nothingLit, rest: left };
+  // The walk ended (nothing was left on it to light): the design's last screen, what is left and what was kept, in the
+  // timed form; nobody stopped it, so never "Stopped." (FX5b, WR8).
+  if (st.walk) return { lead: 'Nothing is lit.', rest: `${left} The walk ended at ${clockTime(st.at)}. ${keptLine(st)}` };
   if (here && !aimed) {
     const lead = st.lease ? 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.' : 'Stopped. Nothing is lit.';
     return { lead, rest: `${keptLine(st)} ${left}` };

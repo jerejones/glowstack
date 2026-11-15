@@ -5,6 +5,7 @@
 package calibrate
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -167,5 +168,68 @@ func TestEveryGapHasAShortNameOfItsOwn(t *testing.T) {
 		if len(st.Gaps) == 0 {
 			t.Error("a fictional site with no gap: the test reads nothing")
 		}
+	}
+}
+
+// The walk's end is an ending like the others (FX5b, WR8; the decision on
+// the light's lifetime, its fourth way): a walk confirmed to its end, and
+// a walk ended by a second skip, each leave the light off with a stopped
+// of its own source (Walk), the counts WR5 gives, the light's generation
+// moved, and the change listed as the light's and the session's, by the
+// screen whose step ended it. An Undo after it counts again.
+func TestTheWalksEndIsARecordedStop(t *testing.T) {
+	t.Parallel()
+	gen := func(f *fixture) uint64 {
+		f.m.mu.Lock()
+		defer f.m.mu.Unlock()
+		return f.m.litGen
+	}
+	for _, way := range []string{"confirmed to its end", "ended by a second skip"} {
+		t.Run(way, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, exampleDir+"/data", nil)
+			var last Write
+			f.m.OnWrite(func(w Write) { last = w })
+			op := f.m.As(screenA)
+			st := f.ok(op.Start(nil))
+			before := gen(f)
+			steps := 0
+			for st.Lighting && steps < 200 {
+				steps++
+				switch {
+				case way == "ended by a second skip":
+					st = f.ok(op.Skip())
+				case st.Target.Kind == KindGap:
+					st = f.ok(op.Confirm(ConfirmOptions{Length: "1.5 m"}))
+				default:
+					st = f.ok(op.Confirm(ConfirmOptions{}))
+				}
+			}
+			if st.Lighting {
+				t.Fatalf("the walk did not end in %d steps", steps)
+			}
+			s := st.Stopped
+			if s == nil || !s.Walk || s.Lease || s.By != screenA.By.Name() {
+				t.Fatalf("the walk's end: stopped %+v, want one of the walk's own, by the screen", s)
+			}
+			if way == "confirmed to its end" && (s.Saved == 0 || s.Made != s.Saved || s.Undone != 0) {
+				t.Fatalf("confirmed to its end: %+v, want every step made kept", s)
+			}
+			if way == "ended by a second skip" && (s.Saved != 0 || s.Made != 0) {
+				t.Fatalf("ended by skips: %+v, want nothing made", s)
+			}
+			if gen(f) == before {
+				t.Error("the light's generation did not move")
+			}
+			if !slices.Contains(last.Things, ThingLight) || !slices.Contains(last.Things, ThingSession) || last.By != screenA.By {
+				t.Errorf("listed as %+v, want the light and the session by the screen", last)
+			}
+			if way == "confirmed to its end" {
+				f.ok(op.Undo(UndoOptions{}))
+				if a := f.m.State().Stopped; a == nil || a.Saved != s.Saved-1 || a.Undone != 1 || !a.Walk {
+					t.Fatalf("an Undo after the walk's end: %+v, want one fewer kept", a)
+				}
+			}
+		})
 	}
 }

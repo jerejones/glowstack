@@ -2091,6 +2091,66 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // O2, the walk's end (FX5b, WR8; the decision on the light's lifetime, its fourth way): a walk with one point left,
+  // the rest measured through the server, is confirmed to its end on the phone. The light ends, the session records a
+  // stop of the walk's own, and the start screen says what the design's last screen does: nothing is lit, what is left
+  // (here, that all that can light is measured), when the walk ended and what was kept; never the first arrival's
+  // words, never "Stopped.". The desk's start screen says the same.
+  test('O2: a walk confirmed to its end ends the light, and the start screen says so as the design\'s last screen does, on the phone and at a desk', { skip }, async () => {
+    const cal = async () => (await fetch(`${gs.url}/api/v1/calibration`, { signal: AbortSignal.timeout(5000) })).json();
+    const post = async (path, body) => {
+      const res = await fetch(`${gs.url}/api/v1/calibration/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
+      const said = await res.text();
+      assert.ok(res.ok, `POST ${path}: ${res.status} ${said}`);
+      return JSON.parse(said);
+    };
+    await post('end', {});
+    // Every point of the walk but one, measured through the server (the old API stays on its point; nothing walks).
+    for (let i = 0; i < 100; i++) {
+      const walk = (await cal()).walk ?? [];
+      if (walk.length <= 1) break;
+      const t = walk[0].target;
+      await post('target', t);
+      await post('confirm', t.kind === 'gap' ? { length: '1.5 m' } : {});
+    }
+    await post('end', {});
+    const before = await cal();
+    assert.equal((before.walk ?? []).length, 1, 'one point left on the walk');
+    const phone = await open(PHONE, 'workshop/calibrate');
+    const desk = await open(DESK, 'workshop/calibrate');
+    try {
+      const start = phone.page.getByRole('button', { name: /lights the real house$/ });
+      await within(phone.page, 'the start screen with one point left', start.waitFor());
+      await start.click();
+      const main = phone.page.locator('[data-calibrate] button').filter({ hasText: /^(It’s on the corner|It’s the last light|That’s the gap)/ }).first();
+      await within(phone.page, 'the walk\'s last point lit', main.waitFor());
+      await main.click();
+      await within(phone.page, 'the light ended by the walk\'s end', (async () => {
+        for (;;) {
+          if (!(await cal()).lighting) return;
+          await new Promise((ok) => setTimeout(ok, 100));
+        }
+      })());
+      const st = await cal();
+      assert.ok(st.stopped?.walk && !st.stopped.lease, `a stop of the walk's own: ${JSON.stringify(st.stopped)}`);
+      if (/\/strips/.test(phone.page.url())) await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+      const said = /^Nothing is lit\. .*The walk ended at \d{1,2}:\d{2} (am|pm)\. \d+ measurements? kept; nothing measured is lost\./;
+      const line = phone.page.locator('[data-idle-line]');
+      await within(phone.page, 'the phone\'s start screen says the walk ended', line.filter({ hasText: said }).waitFor());
+      const words = await line.innerText();
+      assert.ok(!/\byet\b/.test(words) && !/Stopped\./.test(words), `never the first arrival's words, never "Stopped.": ${words}`);
+      assert.ok(words.includes('All') && words.includes('that can light are measured'), `what is left, as the design's last screen: ${words}`);
+      const deskLine = desk.page.locator('[data-idle-line]');
+      await within(desk.page, 'the desk\'s start screen says the same', deskLine.filter({ hasText: said }).waitFor());
+      assert.equal(await deskLine.innerText(), words, 'the desk\'s sentence is the phone\'s');
+      assert.deepEqual(phone.errors, []);
+      assert.deepEqual(desk.errors, []);
+    } finally {
+      await phone.ctx.close();
+      await desk.ctx.close();
+    }
+  });
+
   // W6a. Two real sessions: a rename on the Places page changes the studio's column on the other screen at once.
   // The page shows no control for strip membership, enabled or disabled: a row's menu lists only what can be done,
   // nothing on the page is disabled while the link is live, and the foot says where membership is set. The

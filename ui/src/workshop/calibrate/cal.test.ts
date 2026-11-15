@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, boxOf, header, padButton, calibrateIt, clockTime, savedNow, type SaveRef, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, header, leftLine, padButton, calibrateIt, clockTime, savedNow, type SaveRef, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 import { CAL_THINGS, retryWords } from './cal.ts';
@@ -445,4 +445,18 @@ test('along a strip, the header says which corner comes next, or that the list f
 test('a gap\'s long description is said once, on its own step, where to stand (FX5b, WR17)', () => {
   const g = session({ lighting: true, target: { kind: 'gap', from: 'gate-w', to: 'gate-e' }, gap: { from: { node: 'gate-w', name: 'The west gate post' }, to: { node: 'gate-e', name: 'The east gate post' } } as never });
   assert.equal(standLine(g, site)?.lead, 'Stand where you can see the gap between The west gate post and The east gate post.');
+});
+
+test('after a walk that lit and finished, the idle sentence says the walk ended, what was kept and what is left (FX5b, WR8)', () => {
+  const at = '2026-01-02T03:04:00Z';
+  const time = clockTime(at);
+  const walked = { at, by: 'Phone', saved: 3, made: 3, undone: 0, walk: true };
+  for (const here of [true, false]) {
+    const all = idleLine(session({ walk: [], gaps: [], stopped: walked }), { here });
+    assert.equal(all.lead, 'Nothing is lit.', `here ${here}`);
+    assert.equal(all.rest, `Everything that can light is measured. 2 more corners wait for wiring. The walk ended at ${time}. 3 measurements kept; nothing measured is lost.`.replace('Everything that can light is measured', leftLine(session({ walk: [], gaps: [] }))), `here ${here}`);
+    assert.ok(!/yet|Stopped\./.test(all.lead + all.rest), `never the first arrival's words, never "Stopped." (here ${here})`);
+  }
+  const left = idleLine(session({ stopped: walked }));
+  assert.ok(left.rest.startsWith('2 corners and 1 gap left to measure.'), left.rest);
 });
