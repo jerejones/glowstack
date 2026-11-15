@@ -3126,6 +3126,44 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await held(until, '', 'Write the end time as a time, like 6:30 pm');
       await until.fill('11 pm');
       await within(page, 'Save free again', page.waitForFunction(() => { const b = [...document.querySelectorAll('[data-timed-editor=":new"] button')].find((x) => x.textContent?.trim() === 'Save'); return !!b && b.getAttribute('aria-disabled') !== 'true' && !b.disabled; }));
+      // FX5c, WR1: each time field shows the whole of its time. With the start and the end at the longest times the
+      // page writes, at 1440 and 1024 px and at 100% and 130% text, the time's width in the field's own font (measured)
+      // with room for the caret fits inside the field's padding (an input's scroll width does not grow with its text,
+      // so it cannot be the measure); then a time typed in a short form, with the reading said back.
+      // (States held: a time set, a time typed and read back; not held: a field with the keyboard's selection moved
+      // to its end by the arrow keys.)
+      const fits = async (what) => {
+        for (const [name, f] of [['Start time', start], ['Until', until]]) {
+          const m = await f.evaluate((e) => {
+            const c = getComputedStyle(e);
+            const ctx = document.createElement('canvas').getContext('2d');
+            ctx.font = `${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
+            return { text: ctx.measureText(e.value).width, room: e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight), value: e.value };
+          });
+          assert.ok(m.text + 2 <= m.room, `${what}: ${name} shows "${m.value}" whole (${m.text.toFixed(1)} px of text, ${m.room.toFixed(1)} px of room)`);
+        }
+      };
+      await start.fill('12:45 pm');
+      await start.press('Tab');
+      await until.fill('10:55 pm');
+      await until.press('Tab');
+      for (const width of [1440, 1024]) {
+        for (const size of ['100%', '130%']) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.evaluate((z) => { document.documentElement.style.fontSize = z; }, size);
+          await within(page, `laid out at ${width} px, ${size}`, page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+          await fits(`${width} px, ${size}`);
+          await start.focus();
+          await fits(`${width} px, ${size}, the keyboard in the start`);
+        }
+      }
+      await start.fill('730');
+      const readBack = ed.locator('[data-clock-field="Start time"] [data-clock-reads]');
+      const r = await readBack.evaluate((e) => ({ scroll: e.scrollWidth, client: e.clientWidth, height: e.scrollHeight, box: e.clientHeight }));
+      assert.ok(r.scroll <= r.client && r.height <= r.box, `the reading said back is whole: ${JSON.stringify(r)}`);
+      await start.press('Tab');
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      await page.setViewportSize(DESK.viewport);
       // WS43: Discard closes it; Escape does the same; nothing is sent.
       await ed.getByRole('button', { name: 'Discard' }).click();
       await within(page, 'discarded', ed.waitFor({ state: 'detached' }));

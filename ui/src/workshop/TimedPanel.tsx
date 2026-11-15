@@ -89,6 +89,9 @@ function Pick({ label, value, onChange, disabled, children }: { label: string; v
   );
 }
 
+/** The widest times the page writes (FX5c, WR1): a time field is as wide as the widest of them, in its own font. */
+const CLOCK_WIDEST = [clockWords('12:45'), clockWords('22:55'), clockWords('00:00')];
+
 /** Why a time field holds Save back: its words are not a time (review 1, M6). */
 const clockReason = (what: string) => `Write the ${what} as a time, like 6:30 pm`;
 
@@ -140,7 +143,16 @@ function ClockField({ label, what, value, onSet, onBad, disabled }: { label: str
   };
   return (
     <span className={styles.clockField} data-clock-field={label} onBlur={leave}>
-      <TextField label={label} value={mine ? mine.text : clockWords(value)} onChange={change} disabled={disabled} error={bad ? clockReason(what) : null} inputRef={input} onEnter={enter} enterOffer />
+      {/* As wide as the widest time the page writes, in the field's own font (FX5c, WR1): hidden copies of those times
+          size the cell the field fills, with its padding and room for the caret; it grows with the text's size. */}
+      <span className={styles.clockBox}>
+        {CLOCK_WIDEST.map((w) => (
+          <span key={w} className={cx(text.b, styles.clockSizer)} aria-hidden="true">
+            {w}
+          </span>
+        ))}
+        <TextField label={label} value={mine ? mine.text : clockWords(value)} onChange={change} disabled={disabled} error={bad ? clockReason(what) : null} inputRef={input} onEnter={enter} enterOffer />
+      </span>
       {/* One place for what the words are read as: while typing, the reading, tied to the field; leaving it, what it
           was read as. One slot, so leaving the field moves nothing under the pointer (a press on a day chip lands). */}
       <span id={readId} className={cx(text.m, styles.note, styles.clockSlot)} role="status" aria-live="polite" {...(reading ? { 'data-clock-reads': '' } : said ? { 'data-clock-said': '' } : {})}>

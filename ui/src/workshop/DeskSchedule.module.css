@@ -558,6 +558,26 @@
   gap: var(--space-6);
 }
 
+/* A time field's cell (FX5c, WR1): as wide as the widest time it can show, the hidden copies of those times and the
+   field in one grid cell, so the field is never narrower than its time. */
+.clockBox {
+  display: inline-grid;
+  flex: none;
+}
+
+.clockBox > * {
+  grid-area: 1 / 1;
+}
+
+/* A hidden copy of a time, with the field's padding and room for the caret: it gives the cell its width only. */
+.clockSizer {
+  height: 0;
+  padding-inline: calc(var(--space-16) + 1ch);
+  overflow: hidden;
+  visibility: hidden;
+  white-space: nowrap;
+}
+
 /* What the field's words are read as, in a slot of its own size whatever it says (review 2): leaving the field
    changes its words, never the sentence's wrapping, so nothing moves under a press that also leaves the field. */
 .clockSlot {
