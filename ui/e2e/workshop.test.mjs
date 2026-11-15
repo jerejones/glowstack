@@ -34,7 +34,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chrome, commandAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
+import { chrome, commandAnswer, routed, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
 import { rangeWords, scaleWords } from '../src/workshop/views/path.ts';
 import { boxGap, LABEL_GAP, segGap } from '../src/workshop/views/places.ts';
@@ -1163,7 +1163,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
             return share >= 0.4;
           });
         } finally {
-          geometry.stop();
+          await geometry.stop();
           await ctx.close();
         }
       }
@@ -1943,7 +1943,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
         came?.();
       };
       const heldNow = (n) => within(page, `site request ${n} held`, new Promise((ok) => { const look = () => (held.length >= n ? ok() : (came = look)); look(); }));
-      await page.route(SITE, hold);
+      // Routed (harness.mjs): its held answers are given before it is removed, never after (T-unroute).
+      const siteHeld = await routed(page, SITE, hold);
       epoch = Number(await tree.getAttribute('data-epoch'));
       const c = await sendFrom(other.page, 'a first write', 'place.move', { place: before[1], before: before[0] });
       assert.equal(c.kind, 'done', JSON.stringify(c));
@@ -1959,8 +1960,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.deepEqual(await shownOrder(page, zones), before, 'nor draws its tree');
       await held[1]();
       await unfenced('the newer request drawn, the fence lifted', epoch);
-      await page.unroute(SITE, hold);
       for (const f of held.splice(2)) await f();
+      await siteHeld.stop();
       assert.deepEqual(await shownOrder(page, zones), [before[2], before[1], before[0], ...before.slice(3)], 'both writes drawn');
       assert.equal(await page.locator('[data-rename="loft-eave"] input').inputValue(), 'Typed through it all', 'the typed name kept');
 
