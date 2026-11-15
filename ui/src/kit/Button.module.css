@@ -263,7 +263,11 @@
  * hairline round it, so the pill is still seen as a button: the fill alone
  * is 1.07 to 1 against the page, and a disabled Save read as bare text
  * beside its Cancel (the Workshop's council, WS20). An outline when
- * enabled: no fill, the same hairline. */
+ * enabled: no fill, the same hairline.
+ * Its label is --dis-text, read against its own fill (WR43): a filled tone's
+ * --dis-fill at 5.72 to 1; an outlined or quiet one's surface under it, at
+ * 6.09 to 1 on --bg, 5.72 on --s1, 5.36 on --s2 and 4.77 on --s3, the
+ * lightest surface anything sits on. No opacity: the words are not faded. */
 .btn[data-disabled] {
   background: var(--dis-fill);
   border-color: var(--dis-edge);

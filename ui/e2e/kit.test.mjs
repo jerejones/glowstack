@@ -116,6 +116,8 @@ describe('the controls kit', () => {
    *     a switch with keyboard focus when there is one, as the deleted kit cases pressed them);
    *   - a disabled token and a disabled chip are the disabled fill (a chosen chip its own), with no
    *     ring, border or shadow (S3, S8);
+   *   - a disabled Button's label and icons, in every tone, at 4.5 to 1 against its own fill as drawn,
+   *     with the opacity round them (WR43);
    *   - chosen is a fill and focus a ring, in the chips and the segments: a focused one keeps the
    *     fill it has unfocused, which is not the chosen fill; a chosen one has no ring; a chosen
    *     focused one is both; a chosen chip has its check and a focused one none;
@@ -242,6 +244,30 @@ describe('the controls kit', () => {
         for (const c of layers.reverse()) o = over(c, o);
         return o;
       };
+      // WR43: a disabled kit Button's label, and its icons, at 4.5 to 1 against its own fill as drawn: a filled tone's
+      // --dis-fill, an outlined or quiet one's surface under it. Each color carries the opacity of the button and of
+      // everything round it, so faded words are read as drawn. Every tone is read: /kit draws each one disabled.
+      const faded = (e) => { let a = 1; for (let x = e; x; x = x.parentElement) a *= parseFloat(cs(x).opacity); return a; };
+      const tones = ['primary', 'gray', 'cool', 'warn', 'pill', 'quiet'];
+      const tone = (e) => tones.find((t) => new RegExp(`(^|\\s)_${t}_`).test(e.className));
+      const read = new Set();
+      for (const b of document.querySelectorAll('main button[data-disabled]')) {
+        if (!/(^|\s)_btn_/.test(b.className)) continue;
+        const t = tone(b);
+        if (!t) { out.push(`the disabled button "${name(b)}": no tone in its classes (${b.className})`); continue; }
+        read.add(t);
+        const bg = behind(b);
+        const words = b.querySelector(':scope > [class*="_words_"]');
+        for (const part of [words, ...b.querySelectorAll('svg')]) {
+          if (!part) { out.push(`the disabled ${t} button "${name(b)}": no words`); continue; }
+          const c = parse(cs(part).color);
+          const shown = over({ ...c, a: c.a * faded(part) }, bg);
+          const r = ratio(shown, bg);
+          if (r < 4.5) out.push(`the disabled ${t} button "${name(b)}": its ${part === words ? 'label' : 'icon'} ${r.toFixed(2)} to 1 against its fill, not 4.5`);
+        }
+      }
+      for (const t of tones) if (!read.has(t)) out.push(`no disabled ${t} button to read`);
+
       const edges = [];
       // every enabled control known by its outline: an opaque border (a translucent one is a filled control's hairline)
       for (const e of document.querySelectorAll('main button:not([disabled]), main input:not([disabled]), main [role=switch]')) {

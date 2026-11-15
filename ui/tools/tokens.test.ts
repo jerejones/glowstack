@@ -144,6 +144,16 @@ test('the control heights and icon sizes F1b.7 left to the kit', () => {
   assert.equal(tokens.get('--hit-phone'), '44px');
 });
 
+test("a disabled Button's label reads at 4.5 to 1 against its fill, in every tone (WR43)", () => {
+  // Filled when enabled (main, gray, cool, warn): its fill is --dis-fill, the same over any surface.
+  atLeast(4.5, '--dis-text', '--dis-fill');
+  // Outlined (pill) and quiet: no fill, so the label is read on whatever surface the button sits on, the lightest
+  // (--s3) included, and on a floating panel.
+  for (const s of SURFACES) atLeast(4.5, '--dis-text', s);
+  atLeast(4.5, '--dis-text', '--bg', '--panel');
+  // Its icon is the label's color (Button.module.css), so it is held by the same numbers.
+});
+
 test('disabled is quieter than resting', () => {
   // The hairline of a disabled outline is well under the resting edge, and the
   // disabled words well under the resting words: the two are not confused.
