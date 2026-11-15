@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { askFit, fitDrawn, holdEnd, watchFirstScreen } from '../app/firstScreen.ts';
 import { barTopAtFirst, fitStage } from '../app/tonight.ts';
 import { isPressed, onPressChange } from '../app/pressHold.ts';
+import { useCommitted } from '../kit/committed.ts';
 
 /** The room left between a control made whole and the pinned band's top edge (fitStage's gap). */
 const GAP = 8;
@@ -49,9 +50,8 @@ export function useFitStage(
   const dropping = opts?.drop ?? false;
   const cover = opts?.cover;
   const set = opts?.set;
-  // The set as it is now, for the effect's measures; and the effect's measure, for a change of the set.
-  const setNow = useRef(set);
-  setNow.current = set;
+  // The set as committed, for the effect's measures; and the effect's measure, for a change of the set.
+  const setNow = useCommitted(set);
   const measureNow = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -83,11 +83,12 @@ export function useFitStage(
       const over = (pin?.getBoundingClientRect().height ?? 0) + (cover ? (document.querySelector(cover)?.getBoundingClientRect().height ?? 0) : 0);
       return barTopAtFirst(bar ? { top: bar.top, height: bar.height } : null, y, screen) - over;
     };
-    // What the fit last ran for (with a set given): the set, the window's size and the text size (T-house).
+    // What the fit last ran for (with a set given): the set, the window's size and the text size (T-house). A part
+    // added or taken away (a card, the Undo row: the parts' list, watch) runs it whatever these are.
     let ran: string | null = null;
-    const runsFor = () => `${setNow.current}|${window.innerWidth}x${window.innerHeight}|${getComputedStyle(document.documentElement).fontSize}`;
+    const runsFor = () => `${setNow()}|${window.innerWidth}x${window.innerHeight}|${getComputedStyle(document.documentElement).fontSize}`;
     const measure = (force = false) => {
-      if (setNow.current !== undefined && !force && ran === runsFor()) {
+      if (setNow() !== undefined && !force && ran === runsFor()) {
         // The same set, window and text size: a part's height alone changed. The fit holds as it is for the page as it
         // stands now (data-fit-at, for a reader), and nothing moves above the part that grew.
         const stage = el.querySelector('section[data-house]');
@@ -242,7 +243,7 @@ export function useFitStage(
       // What else is pinned while it shows (cover) lives outside the screen: watched as it comes and goes.
       const covering = cover ? document.querySelector(cover) : null;
       if (covering) o.observe(covering);
-      measure();
+      measure(true);
     };
     // A sheet's slide moves it without resizing it: measured where it comes to rest.
     // The sheet's own slide only: a control's transition inside it (a press, a hover) moves nothing.
