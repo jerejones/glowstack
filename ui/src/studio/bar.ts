@@ -230,7 +230,8 @@ export function sentence(r: Reading): Part[] {
     case 'takeOff':
       return r.place && r.place.kind !== 'everything' ? [t('Take '), s(r.on?.name ?? ''), t(' off '), s(r.place.name)] : [t('Take '), s(r.on?.name ?? ''), t(' off')];
     case 'dim':
-      return [t('Dim '), s(r.place?.kind === 'everything' ? 'the whole house' : (r.place?.name ?? '')), t(' to '), s(`${r.level ?? 0}%`)];
+      // A part not typed yet is a gap, never a value nobody typed (FX2d, SC21: "dim" alone is not a dimming to 0%).
+      return [t('Dim '), r.place ? s(r.place.kind === 'everything' ? 'the whole house' : r.place.name) : { text: '…', gap: true }, t(' to '), r.level !== null ? s(`${r.level}%`) : { text: '…', gap: true }];
     case 'undo':
       return [t('Undo')];
     case 'why':
