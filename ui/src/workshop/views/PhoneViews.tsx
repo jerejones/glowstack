@@ -262,6 +262,9 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
         ink={ink}
         lightInk={wiring ? null : parts?.lightInk ?? null}
         side={side}
+        // Every view is about the strips, and every strip is drawn from either side: the placed lights, fitted to the
+        // card along the site camera from the side shown, show them largest without cutting one (FX5a2, WR14).
+        home="lights"
         chosen={chosenSpans}
         keysLabel="Arrows turn the picture. A tap on a strip opens its row in the list."
         legend={wiring ? <WiringLegend unassigned={unassignedOf(site).length > 0} states={controllers.map((c) => c.state)} notLately={!!health?.controllers.some(notLately)} /> : parts?.key}
