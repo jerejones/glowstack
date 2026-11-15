@@ -1062,6 +1062,7 @@ export interface Rung {
   name: string;
   also: string[] | null;
   strip?: boolean;
+  named?: boolean;
   zone?: string;
   everything?: boolean;
   lights: number;

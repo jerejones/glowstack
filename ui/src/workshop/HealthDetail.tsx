@@ -181,6 +181,7 @@ export function DetailList({ d, site, row }: { d: Detail; site: Site | null; row
             ) : (
               <p className={cx(text.b, styles.lastText)}>{d.last.text}</p>
             )}
+            {d.last.help && <p className={cx(text.m, styles.help, styles.lastHelp)} data-help>{d.last.help}</p>}
           </li>
         )}
       </ul>

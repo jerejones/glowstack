@@ -303,6 +303,11 @@
   color: var(--t2);
 }
 
+/* What would supply a missing figure, under the last row's sentence (FX3a review 1, S1). */
+.lastHelp {
+  padding: 0 var(--space-20) var(--space-16);
+}
+
 :global(html[data-shell='desktop']) .nameLink {
   min-height: var(--hit-desk);
   min-width: var(--hit-desk);

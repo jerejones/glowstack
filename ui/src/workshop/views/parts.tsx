@@ -22,7 +22,7 @@ import { Button } from '../../kit/Button.tsx';
 import { Icon, type IconName } from '../../kit/Icon.tsx';
 import { HOME_UNIT, homeWhole } from '../../kit/units.ts';
 import { count } from '../../words.ts';
-import type { Health } from '../health.ts';
+import { POWER_SETTING, type Health } from '../health.ts';
 import type { CardLead } from './wiring.ts';
 import { stripName } from './wiring.ts';
 import {
@@ -777,8 +777,8 @@ const POWER_SAYS = 'Worked out from what each light is showing, not measured at 
 /** The design's sentence when there is nothing to show, said once per screen, in the panel (FX3a, WS8). */
 export const POWER_NONE = 'No figures: the config files do not say what a light draws.';
 
-/** What would supply the figures, in the owner's terms: the setting's own name and where it is set; the app has no control for it (WS8). */
-export const POWER_SETTING = 'A controller’s figures come from its power setting in controllers.yaml: led_ma, the milliamps one light draws on each color and when idle. They are set there, not here.';
+// What would supply the figures (WS8): one sentence, Health's and the views' (FX3a review 1, S1).
+export { POWER_SETTING };
 
 /** A controller with no figures, beside others that have them: its own reason, never the panel's sentence again (WS8). */
 export const POWER_NONE_ONE = 'Its config does not say what a light draws';

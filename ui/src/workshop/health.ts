@@ -369,13 +369,29 @@ export const STRIP_LIST_PLAIN = 12;
  * stripList is a condition's strips as rows in the house's order (the site's order of strips), never a paragraph
  * (FX3a, WS19): one group when it is short, else grouped by each strip's place, in the order the places first come.
  */
-export function stripList(strips: readonly number[], site: Pick<Site, 'strips'> | null): StripList {
+/**
+ * placeRung is a strip's place: the smallest named place on its ladder that holds it, never a group, its zone's own place
+ * or Everything. A place made of exactly this strip shares the strip's own rung and is its place; the strip's own rung
+ * with no place is not. Which is which is the rung's identity (named), never its name (FX3a, WS30; review 1, S3). Null
+ * when it is in no place but its zone. The Views' card and Health's grouped lists both read it.
+ */
+export function placeRung(site: Pick<Site, 'strips' | 'groups' | 'zones'> | null, strip: number): { place: string; name: string } | null {
+  const s = site?.strips?.[strip];
+  if (!s) return null;
+  const groups = new Set((site?.groups ?? []).map((g) => g.id));
+  const zonePlace = site?.zones?.find((z) => z.id === s.zone)?.place;
+  const r = (s.ladder ?? []).find((x) => !x.everything && x.place !== zonePlace && !groups.has(x.place) && (!x.strip || x.named));
+  return r ? { place: r.place, name: r.name } : null;
+}
+
+export function stripList(strips: readonly number[], site: Pick<Site, 'strips' | 'groups' | 'zones'> | null): StripList {
   const items = strips.map((k, i) => ({ k, i, name: site?.strips?.[k]?.name ?? `Strip ${k + 1}` })).sort((a, b) => a.k - b.k);
   if (items.length <= STRIP_LIST_PLAIN) return [{ name: null, items: items.map(({ name, i }) => ({ name, i })) }];
   const out: StripList = [];
   for (const it of items) {
+    // Grouped by its place, by the rule the strip's card says it with (S3), or by its zone where it has no other.
     const s = site?.strips?.[it.k];
-    const place = (s?.ladder ?? []).find((r) => !r.strip && !r.everything)?.name ?? 'In no place';
+    const place = placeRung(site, it.k)?.name ?? site?.zones?.find((z) => z.id === s?.zone)?.name ?? 'In no place';
     let g = out.find((x) => x.name === place);
     if (!g) out.push((g = { name: place, items: [] }));
     g.items.push({ name: it.name, i: it.i });
@@ -457,8 +473,11 @@ export interface Detail {
   key: State[];
   rows: Row[];
   /** The last row: the strips no controller feeds (Controllers), or a line for an empty list. */
-  last: { text: string; to: string | null } | null;
+  last: { text: string; to: string | null; help?: string } | null;
 }
+
+/** What would supply the power figures, in the owner's terms: the setting's own name and where it is set; the app has no control for it (WS8; review 1, S1: Health says it too). */
+export const POWER_SETTING = 'A controller’s figures come from its power setting in controllers.yaml: led_ma, the milliamps one light draws on each color and when idle. They are set there, not here.';
 
 /**
  * What a controller's slow send is (FX3a, WS2, WS25; review 1, M3): help text under its row, in the owner's words, saying
@@ -549,7 +568,7 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
       const t = powerTile(h);
       return {
         tile, figure: t.known ? ampsOf(t.drawnMA, t.maxMA).replace(' A', '') : '—', word: t.known ? 'amps' : 'no figures', key: [], rows,
-        last: rows.length === 0 ? { text: t.known ? 'No controller that answers has a supply limit or a draw.' : t.line + '.', to: null } : null,
+        last: rows.length === 0 ? (t.known ? { text: 'No controller that answers has a supply limit or a draw.', to: null } : { text: t.line + '.', to: null, help: POWER_SETTING }) : null,
       };
     }
     case 'strips': {

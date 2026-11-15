@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import type { Site, Why } from '../../api/types.gen.ts';
 import type { Claim } from '../../app/claim.ts';
 import type { ControllerHealth, Health } from '../health.ts';
+import { stripList } from '../health.ts';
 import { badgeOf, card, cornersLine, powerLines, controllersOf, dataIn, fedBy, inks, placeOf, showingNowLine, stripName, unassignedOf } from './wiring.ts';
 
 const strip = (id: string, name: string, controller: number, first: number, last: number, extra: Record<string, unknown> = {}) =>
@@ -172,16 +173,26 @@ test("FX3a, WS30: a strip's Place is its place, never a group: a place of exactl
     zones: [{ id: 'z', name: 'Yard', place: 'yard' }],
     groups: [{ id: 'front-run', name: 'Front run', places: ['eave-front'] }],
     strips: [{ id: 's', name: 'Eave strip', zone: 'z', ladder: [
-      { place: 'eave-front', name: 'Eave front', strip: true, lights: 10, also: [] },
+      { place: 'eave-front', name: 'Eave front', strip: true, named: true, lights: 10, also: [] },
       { place: 'front-run', name: 'Front run', lights: 30, also: [] },
       { place: 'yard', name: 'Yard', lights: 90, also: [] },
       { place: 'everything', name: 'Everything', everything: true, lights: 200, also: [] },
     ] }],
   } as unknown as Site;
   assert.equal(placeOf(site, 0), 'Eave front · Yard');
-  // The strip's own rung named for the strip is not a place: the next place up is.
+  // The strip's own rung with no place (not named) is not a place: the next place up is.
   const bare = structuredClone(site);
-  bare.strips![0]!.ladder![0] = { place: 's', name: 'Eave strip', strip: true, lights: 10, also: [] };
-  bare.strips![0]!.ladder!.splice(1, 0, { place: 'eaves', name: 'Eaves', lights: 20, also: [] });
+  bare.strips![0]!.ladder![0] = { place: 'run:s', name: 'Eave strip', strip: true, lights: 10, also: [] };
+  bare.strips![0]!.ladder!.splice(1, 0, { place: 'eaves', name: 'Eaves', named: true, lights: 20, also: [] });
   assert.equal(placeOf(bare, 0), 'Eaves · Yard');
+  // Review 1, S3: a one-strip place named as its strip is its place, told by its identity (named), never by its name.
+  const same = structuredClone(site);
+  same.strips![0]!.ladder![0] = { place: 'eave-place', name: 'Eave strip', strip: true, named: true, lights: 10, also: [] };
+  assert.equal(placeOf(same, 0), 'Eave strip · Yard');
+  // Health's long lists group by the same rule: by the place, never the group above it, and by the zone with no place.
+  const many = structuredClone(site);
+  many.strips = Array.from({ length: 14 }, (_, i) => ({ ...structuredClone(site.strips![0]!), id: `s${i}`, name: `Strip ${i}` }));
+  many.strips[13]!.ladder = many.strips[13]!.ladder!.filter((r) => r.place !== 'eave-front');
+  many.strips[13]!.ladder!.unshift({ place: 'run:s13', name: 'Strip 13', strip: true, lights: 10, also: [] });
+  assert.deepEqual(stripList(many.strips.map((_, i) => i), many).map((g) => [g.name, g.items.length]), [['Eave front', 13], ['Yard', 1]]);
 });

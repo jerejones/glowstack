@@ -24,7 +24,7 @@
 import type { Site } from '../../api/types.gen.ts';
 import type { Claim } from '../../app/claim.ts';
 import type { Ink } from '../../house/frame.ts';
-import type { ControllerHealth, Health, State } from '../health.ts';
+import { placeRung, type ControllerHealth, type Health, type State } from '../health.ts';
 import { count } from '../../words.ts';
 
 /** How many controller colors there are; past that they repeat, and the number tells them apart. */
@@ -154,14 +154,10 @@ const CONDITION: Readonly<Record<SiteStrip['condition'], string>> = { working: '
 export function placeOf(site: Site, strip: number): string {
   const s = site.strips?.[strip];
   if (!s) return '';
-  // Its place, never a group (FX3a, WS30): the smallest named place on its ladder. A place made of exactly this strip
-  // shares the strip's own rung and is its place; the strip's own rung with no place (named for the strip) is not.
-  // A group (made here, or a config place of several columns) is said on the Places view's second line, not here.
-  const groups = new Set((site.groups ?? []).map((g) => g.id));
-  const zonePlace = site.zones?.find((z) => z.id === s.zone)?.place;
-  const rungs = (s.ladder ?? []).filter((r) => !r.everything && r.place !== zonePlace && !groups.has(r.place) && !(r.strip && r.name === s.name));
+  // Its place, never a group (FX3a, WS30), by the rung's identity (review 1, S3): placeRung, the rule Health's lists
+  // group by. A group (made here, or a config place of several columns) is said on the Places view's second line.
   const zone = site.zones?.find((z) => z.id === s.zone)?.name;
-  const place = rungs[0]?.name;
+  const place = placeRung(site, strip)?.name;
   return [place, zone].filter((x, i, a) => x && a.indexOf(x) === i).join(' · ') || 'In no place';
 }
 

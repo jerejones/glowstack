@@ -385,11 +385,17 @@ type Rung struct {
 	Place string `json:"place"`
 	Name  string `json:"name"`
 	// Also are the other named places with exactly these lights.
-	Also       []string `json:"also"`
-	Strip      bool     `json:"strip,omitempty"`
-	Zone       string   `json:"zone,omitempty"`
-	Everything bool     `json:"everything,omitempty"`
-	Lights     int      `json:"lights"`
+	Also  []string `json:"also"`
+	Strip bool     `json:"strip,omitempty"`
+	// Named is set when a named place (of the config's or the owner's)
+	// gives this rung its name; a strip's own rung with no such place is
+	// named for the strip and has it unset. A one-strip place called as
+	// its strip is told from that rung by this, never by its name (FX3a
+	// review 1, S3).
+	Named      bool   `json:"named,omitempty"`
+	Zone       string `json:"zone,omitempty"`
+	Everything bool   `json:"everything,omitempty"`
+	Lights     int    `json:"lights"`
 }
 
 // Controller is a WLED controller the lights are wired to.
