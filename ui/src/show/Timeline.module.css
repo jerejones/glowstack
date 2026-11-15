@@ -315,6 +315,11 @@
   left: 0;
 }
 
+/* Its name begins after that handle, never under it (FX4b, TB23); fitted to the room left (Timeline.tsx). */
+.chosen[data-at-start] .plate {
+  margin-left: calc(var(--clip, 0px) + 12px);
+}
+
 .hEnd {
   right: -5px;
 }

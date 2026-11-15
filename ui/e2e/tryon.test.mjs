@@ -7224,6 +7224,21 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.locator('[data-panel=looks] [data-look]').first().locator('button, [role=button]').first().press('Enter');
         await within(page, 'the short cue', changedFrom(v));
         const firstKey = (await view(':new')).cues[0].key;
+        // FX4b, TB23: chosen at the timeline's start, its name begins right of its start handle (its plate clear of it).
+        {
+          await page.locator(`[data-show-part=cue][data-cue="${firstKey}"]`).click();
+          const g = await page.evaluate((k) => {
+            const c = document.querySelector(`[data-cue-box="${k}"]`);
+            const plate = c?.querySelector('[data-plate]')?.getBoundingClientRect();
+            const start = c?.querySelector('[class*=hStart]')?.getBoundingClientRect();
+            return { atStart: c?.getAttribute('data-at-start') === 'true', plate: plate ? Math.round(plate.left) : null, handle: start ? Math.round(start.right) : null };
+          }, firstKey);
+          assert.ok(g.atStart && g.plate !== null && g.handle !== null, `a chosen cue at the start, with its name and its start handle: ${JSON.stringify(g)}`);
+          assert.ok(g.plate >= g.handle - 0.5, `its name clear of the start handle: ${JSON.stringify(g)}`);
+          await page.keyboard.press('Escape');
+          await page.getByRole('button', { name: 'Looks', exact: true }).click();
+          await within(page, 'Looks again', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+        }
         const boxOf = () => page.evaluate((k) => {
           const sc = document.querySelector('[data-scroller]').getBoundingClientRect();
           const names = document.querySelector('[data-row-name]')?.getBoundingClientRect().right ?? sc.left;
@@ -7282,15 +7297,44 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'the next free name taken', changedFrom(v));
         assert.match((await view(':new')).name, /^Almanac \d+$/, 'named with a number');
         assert.equal(await page.locator('[data-name-says]').count(), 0, 'and nothing more said');
-        // The next Save saves under what is there. FX4b, TB25: saving, which moves the editor to the show's own address,
-        // keeps the timeline's scale and where it is scrolled (the ruler's marks, read before and after).
-        const ruler = () => page.evaluate(() => JSON.stringify({ ticks: [...document.querySelectorAll('[data-ruler] [class*=tick]')].map((e) => [e.textContent, Math.round(e.getBoundingClientRect().left)]), left: document.querySelector('[data-scroller]').scrollLeft }));
-        const rulerBefore = await ruler();
+        // The next Save saves under what is there.
         from = sent.length;
         await page.locator('[data-save] button').first().click();
         await within(page, 'saved', page.waitForURL(/\/shows\/almanac-\d+$/, { timeout: 0 }));
         assert.deepEqual(names(from).filter((n) => n === 'show.save'), ['show.save'], 'the next press saved');
-        await within(page, 'the saved show drawn', page.waitForSelector('[data-show-editor]:not([data-show=":new"]) [data-cue-box]', { timeout: 0 }));
+      }
+      // FX4b, TB25: saving does not change the timeline's scale or where it is scrolled. A new show opened empty (its
+      // minute of ruler), one short cue added, named and saved: the editor moves to the show's own address, and the
+      // ruler's marks and the scroll are as they were.
+      {
+        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await within(page, 'a new show', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
+        for (const k of ((await view(':new'))?.cues ?? []).map((c) => c.key)) {
+          const v0 = await versions();
+          await page.locator(`[data-show-part=cue][data-cue="${k}"]`).focus();
+          await page.keyboard.press('Delete');
+          await within(page, 'an earlier cue taken out', changedFrom(v0));
+        }
+        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await within(page, 'the new show, empty', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
+        if (!(await page.locator('[data-panel=looks]').count())) await page.getByRole('button', { name: 'Looks', exact: true }).click();
+        await within(page, 'Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+        let v = await versions();
+        await page.locator('[data-panel=looks] [data-look]').first().locator('button, [role=button]').first().press('Enter');
+        await within(page, 'one short cue', changedFrom(v));
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        const nameBox = page.locator('[data-panel=show]').getByRole('textbox', { name: 'Name', exact: true });
+        v = await versions();
+        await nameBox.fill('Kite trail');
+        await nameBox.press('Enter');
+        await within(page, 'named', changedFrom(v));
+        const ruler = () => page.evaluate(() => JSON.stringify({ ticks: [...document.querySelectorAll('[data-ruler] [class*=tick]')].map((e) => [e.textContent, Math.round(e.getBoundingClientRect().left)]), left: document.querySelector('[data-scroller]').scrollLeft }));
+        const rulerBefore = await ruler();
+        await page.locator('[data-save] button').first().click();
+        await within(page, 'saved, at its address', page.waitForURL(/\/shows\/kite-trail$/, { timeout: 0 }));
+        await within(page, 'the saved show drawn', page.waitForSelector('[data-show-editor][data-show="kite-trail"] [data-cue-box]', { timeout: 0 }));
         assert.equal(await ruler(), rulerBefore, 'saving kept the timeline\'s scale and scroll');
       }
       // FX4b, TB35: the playhead's Home and End (Page Up and Page Down: playhead.test.ts's table).

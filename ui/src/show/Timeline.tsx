@@ -172,7 +172,10 @@ function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, c
   // What is drawn is what was measured (review 1, M5): the plate's words, "a show" included, fitted to the cue as
   // drawn now, its width while a drag holds it too.
   // Scrolled partly under the row names, the name is fitted to the part in view and drawn from the names' edge (T44).
-  const label = setting.active ? fit(plateWords(cue, plays), w - 2 * PLATE_PAD, measure) : clip > 0 ? fit(plateWords(cue, plays), w - clip - 2 * PLATE_PAD, measure) : box.label;
+  // Chosen at the timeline's start, its start handle sits at its left edge: the name begins after it, fitted to the
+  // room left (FX4b, TB23), never under it.
+  const handleRoom = chosen && x < 6 ? HANDLE_ROOM : 0;
+  const label = setting.active ? fit(plateWords(cue, plays), w - 2 * PLATE_PAD - handleRoom, measure) : clip > 0 ? fit(plateWords(cue, plays), w - clip - 2 * PLATE_PAD, measure) : handleRoom ? fit(plateWords(cue, plays), w - 2 * PLATE_PAD - handleRoom, measure) : box.label;
   const tip = label.cut ? name : undefined;
   const showTip = (e: { currentTarget: Element }) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -741,6 +744,9 @@ function Handle({ part, edge, label, value, span, className, reason, onDown, ctx
     </Guarded>
   );
 }
+
+/** The room a chosen cue's start handle takes at the timeline's start (Timeline.module.css, .handle: 10 px, and a gap). */
+const HANDLE_ROOM = 12;
 
 /** A slider's own keys the playhead takes (FX4b, TB35: playhead.ts, playheadKey). */
 const SLIDER_KEYS = new Set(['Home', 'End', 'PageUp', 'PageDown']);
