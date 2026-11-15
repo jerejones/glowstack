@@ -3397,6 +3397,15 @@ Numbered by slice, so slices built side by side never collide.
   (`contain: size`, so its content never sizes the panel) and the
   pictures' row grows to the panel's need, taking the room from the
   timeline (review 1, M4).
+- **FX4. What the layout promises, and what it does not** (review 2,
+  R2-S1). The timeline is as tall as its rows, up to 58% of the editor;
+  the rehearsal frame (both pictures with their captions, the transport
+  and the key) keeps at least 300 px, which is the frame's, not a
+  picture's: at 1024 x 768 the first picture is about 327 x 92. Every row
+  is in view at 1440 x 900 only while each zone's cues sit in one lane
+  and the panel's foot is short (Put on, perhaps Save). A longer foot (the
+  house's line with Take it off, a held Put on and its reason) or more
+  lanes take room from the timeline, whose lower rows then scroll.
 - **WP20b. A cue's own brightness** (`config.ShowCue.Brightness`,
   `effects/show.go`): each cue's light is scaled by it before the blend,
   as the compositor scales a layer's; the show declares
