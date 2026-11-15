@@ -259,9 +259,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  /* Taller than the room it has: it scrolls inside itself, with "Calibrate it" kept in view at its foot (WR16). */
+  /* Taller than the room it has: its lines scroll inside it, and its foot, "Calibrate it", stays in view (WR16; review
+     1, M2: the foot is the card's own element, outside the scroll). */
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
   padding: var(--space-16) var(--space-12);
   border: 1px solid var(--line2); /* not text: the card's edge */
   border-radius: var(--radius-20);
@@ -286,9 +287,15 @@
   pointer-events: none;
 }
 
-/* "Calibrate it", kept at the foot of a card that scrolls inside itself (FX5a, WR16). */
-.card [data-calibrate-it] {
-  position: sticky;
-  bottom: 0;
+/* The strip's card's lines scroll; its foot does not (FX5a, WR16; review 1, M2). */
+.card [data-card-body] {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.card [data-card-foot] {
   flex: none;
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--line); /* not text: where the lines end and the foot begins */
 }

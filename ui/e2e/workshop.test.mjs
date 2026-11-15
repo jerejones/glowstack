@@ -1144,6 +1144,46 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX5a review 1, M2 (WR16): a strip's card taller than its room at 1024 x 768 (a working strip on two outputs, whose card
+  // has the most lines): its lines scroll inside it, and "Calibrate it" is whole in the window before the card is
+  // scrolled and after it is scrolled to its end. It holds the card as it opens and scrolled; not a card whose
+  // "Calibrate it" is disabled, whose reason is in the same foot.
+  test('FX5a review 1, M2: a tall strip card keeps Calibrate it in view at its foot, before and after its lines scroll', { skip }, async () => {
+    const site = await within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+    const two = site.strips.find((x) => {
+      const c = site.controllers[x.controller];
+      if (!c || c.unassigned || x.condition !== 'working') return false;
+      const from = x.first - c.first, to = x.last - c.first;
+      return (c.outputs ?? []).filter((o) => o.start <= to && o.start + o.count - 1 >= from).length > 1;
+    });
+    assert.ok(two, 'a working strip on two outputs');
+    const desk = await open({ viewport: { width: 1024, height: 768 } }, `workshop/views/wiring?strip=${two.id}`);
+    try {
+      const { page, errors } = desk;
+      const card = page.locator(`[data-card="${two.id}"]`);
+      const button = card.locator('[data-card-foot]').getByRole('button', { name: /^Calibrate it/ });
+      await within(page, "the strip's card and its Calibrate it", button.waitFor());
+      const read = (when) => within(page, `${when}: measured`, page.evaluate((id) => {
+        const c = document.querySelector(`[data-card="${id}"]`);
+        const body = c.querySelector('[data-card-body]');
+        const b = c.querySelector('[data-card-foot] button, [data-card-foot] [role="button"]').getBoundingClientRect();
+        return { top: b.top, bottom: b.bottom, height: innerHeight, scroll: body.scrollHeight - body.clientHeight, at: body.scrollTop };
+      }, two.id));
+      const first = await read('as it opens');
+      assert.ok(first.scroll > 0, `the card is taller than its room: its lines scroll (${JSON.stringify(first)})`);
+      assert.ok(first.top >= 0 && first.bottom <= first.height, `as it opens: Calibrate it whole in the window (${JSON.stringify(first)})`);
+      await within(page, 'the card scrolled to its end', page.evaluate((id) => {
+        const body = document.querySelector(`[data-card="${id}"] [data-card-body]`);
+        body.scrollTop = body.scrollHeight;
+      }, two.id));
+      const last = await read('scrolled');
+      assert.ok(last.at > 0 && last.top >= 0 && last.bottom <= last.height, `scrolled: Calibrate it whole in the window (${JSON.stringify(last)})`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
   // FX5a, section 2: the phone's views at 390 x 844. In each of the six as it opens, the list's heading and its first row
   // end above the tab bar (WR13). On Wiring, a strip found by part of its name and a strip tapped on the house each open
   // its controller's row and its own, in view, with its card naming that controller (WR12). On Wiring and Frames, no

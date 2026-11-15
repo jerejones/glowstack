@@ -93,11 +93,17 @@ export function StripCard({ site, strip, health, progress, lead }: { site: Site;
   const cal = calibrateIt(progress?.find((p) => p.run === id));
   return (
     <>
-      <CardLines lines={card(site, strip, claim, health, progress, lead)} />
-      {/* "Calibrate it" opens Calibrate idle, aimed at this strip: an address; it lights nothing (W2b). */}
-      <KitButton tone="quiet" size="md" disabled={cal.reason} trail="right" data-calibrate-it onPress={() => cal.to && navigate(cal.to)}>
-        {SAY_CAL.link} it
-      </KitButton>
+      {/* The card's lines, and its foot: at a desk the lines scroll inside a card taller than its room, and the foot,
+          "Calibrate it" with a disabled one's reason, stays in view at the card's foot (FX5a review 1, M2). */}
+      <div data-card-body>
+        <CardLines lines={card(site, strip, claim, health, progress, lead)} />
+      </div>
+      <div data-card-foot>
+        {/* "Calibrate it" opens Calibrate idle, aimed at this strip: an address; it lights nothing (W2b). */}
+        <KitButton tone="quiet" size="md" disabled={cal.reason} trail="right" onPress={() => cal.to && navigate(cal.to)}>
+          {SAY_CAL.link} it
+        </KitButton>
+      </div>
     </>
   );
 }
