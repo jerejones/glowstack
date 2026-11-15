@@ -247,8 +247,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const { page } = phone;
       await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn');
       await page.locator('[data-strip="porch-rail-sw"] button').click();
-      const cardText = await page.locator('[data-strip="porch-rail-sw"]').innerText();
-      assert.match(cardText, /Fed by\nPorch, output 1\nThe controller’s lights 300 to 539 \(its own numbers, from 0\)\. Data comes in at its light 1 \(the strip’s numbers, from 1\)\./);
+      const cardText = await within(page, "porch-rail-sw's card", page.locator('[data-strip="porch-rail-sw"]').innerText());
+      // The card as FX3a's WS29 has it: the design's lines in its order with the view's first (Fed by, in Wiring), the
+      // controller's lights counted from 1 as on every screen, where its data comes in in words.
+      assert.match(cardText, /Fed by\nPorch, output 1 · lights 301 to 540\nIts data comes in at its start\.\nPlace\nPorch rail · Porch\nLights\n240 · working\nCorners\n[^\n]+\nPower\n[\s\S]*\nShowing now\n/);
       // View mode: no frame is asked for, and a strip is drawn in its controller's color; another controller's stepped down.
       assert.equal(await page.evaluate(() => window.glowstack.frames()), null);
       const site = await (await fetch(`${gs.url}/api/ui/v1/site`)).json();
