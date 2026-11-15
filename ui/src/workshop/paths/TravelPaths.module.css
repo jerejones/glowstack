@@ -364,3 +364,11 @@
   margin: 0;
   color: var(--t1);
 }
+
+/* A save's line, with Try again beside it for a press with no form (FX6c, WT31). */
+.saveLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
