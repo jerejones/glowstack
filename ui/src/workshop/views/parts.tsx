@@ -172,7 +172,28 @@ export function ZoneMark({ color, shape }: { color: string; shape: Shape }) {
 }
 
 /** The key: what the view's marks mean, in words, naming only what is on the picture. */
-export function KeyList({ items }: { items: readonly { mark: ReactNode; text: string; id: string; short?: string }[] }) {
+/**
+ * The key's marks drawn over the picture (not a strip's own ink), by the key's ids, and how each is found there: the
+ * phone keys only those its one picture draws whole (FX6a, WT5: "the key names the marks that are on the screen").
+ */
+export const OVER_PICTURE: Readonly<Record<string, string>> = {
+  measured: '[data-corner="measured"]',
+  estimated: '[data-corner="estimated"]',
+  arrow: '[data-path-arrow]',
+  pin: '[data-pin]',
+  gap: '[data-gap]',
+  join: '[data-join]',
+  pill: '[data-place-name]',
+  figure: '[data-mark="output"]',
+  then: '[data-mark="output"]',
+};
+
+/** The key's entries for marks over the picture that the picture shown does not draw: left out of the key. */
+export const KeyAbsent = createContext<ReadonlySet<string>>(new Set());
+
+export function KeyList({ items: all }: { items: readonly { mark: ReactNode; text: string; id: string; short?: string }[] }) {
+  const absent = useContext(KeyAbsent);
+  const items = absent.size ? all.filter((i) => !absent.has(i.id)) : all;
   return (
     <ul className={cx(text.m, styles.key)} aria-label="Key">
       {items.map((i) => (
@@ -193,10 +214,15 @@ export function KeyList({ items }: { items: readonly { mark: ReactNode; text: st
   );
 }
 
-/** A word written on the house, with its line, in a pill. */
-function Pill({ x, y, children, kind, behind = false }: { x: number; y: number; children: ReactNode; kind?: string; behind?: boolean }) {
+/**
+ * A word written on the house, with its line, in a pill. Given the picture's box and its words' width, it is kept
+ * whole inside the picture, moved along its line as little as it must (FX6a, WT5: on the phone a distance or a figure
+ * at the house's end ran off the screen).
+ */
+function Pill({ x, y, children, kind, behind = false, box, w }: { x: number; y: number; children: ReactNode; kind?: string; behind?: boolean; box?: { w: number; h: number }; w?: number }) {
+  const at = box && w && box.w > w + 8 ? Math.min(Math.max(x, w / 2 + 4), box.w - w / 2 - 4) : x;
   return (
-    <span className={cx(text.m, styles.pill)} data-mark={kind} data-behind={behind || undefined} style={vars({ '--x': `${x}px`, '--y': `${y}px` })}>
+    <span className={cx(text.m, styles.pill)} data-mark={kind} data-behind={behind || undefined} style={vars({ '--x': `${at}px`, '--y': `${y}px` })}>
       {children}
     </span>
   );
@@ -463,7 +489,7 @@ function TravelMarks({ pv, a }: { pv: PathView; a: OverlayArgs }) {
           </g>
         )}
       </svg>
-      {ms.map((m, i) => (keep[i] && at[i]!.visible ? <Pill key={i} x={at[i]!.x} y={at[i]!.y - PILL_H / 2 - 10} kind={m.kind} behind={back[i]!}>{m.text}</Pill> : null))}
+      {ms.map((m, i) => (keep[i] && at[i]!.visible ? <Pill key={i} x={at[i]!.x} y={at[i]!.y - PILL_H / 2 - 10} kind={m.kind} behind={back[i]!} box={a.box} w={pillWidth(m.text)}>{m.text}</Pill> : null))}
     </>
   );
 }
@@ -586,8 +612,8 @@ function StretchMarks({ pv, site, a }: { pv: PathView; site: Site; a: OverlayArg
       )}
       {r && pts.length === 2 && (
         <>
-          {pts[0]!.visible && <Pill x={pts[0]!.x} y={pts[0]!.y - 22}>{`×${Number(r.stretch[0]!.toPrecision(2))}`}</Pill>}
-          {pts[1]!.visible && r.stretch[1] !== r.stretch[0] && <Pill x={pts[1]!.x} y={pts[1]!.y - 22}>{`×${Number(r.stretch[1]!.toPrecision(2))}`}</Pill>}
+          {pts[0]!.visible && <Pill x={pts[0]!.x} y={pts[0]!.y - 22} box={a.box} w={pillWidth('×0.00')}>{`×${Number(r.stretch[0]!.toPrecision(2))}`}</Pill>}
+          {pts[1]!.visible && r.stretch[1] !== r.stretch[0] && <Pill x={pts[1]!.x} y={pts[1]!.y - 22} box={a.box} w={pillWidth('×0.00')}>{`×${Number(r.stretch[1]!.toPrecision(2))}`}</Pill>}
         </>
       )}
     </>
@@ -630,10 +656,10 @@ export function measuredParts(input: ViewInput): ViewParts {
           {corners.map((c, i) => {
             if (!pts[i]) return null;
             const p = at[j++]!;
-            return p.visible ? <circle key={i} cx={p.x} cy={p.y} r={4} className={c.measured ? styles.cornerDot : styles.cornerRing} data-corner={c.measured ? 'measured' : 'estimated'} /> : null;
+            return p.visible ? <circle key={i} cx={p.x} cy={p.y} r={4} className={c.measured ? styles.cornerDot : styles.cornerRing} data-corner={c.measured ? 'measured' : 'estimated'} data-corner-strip={strips[c.strip]?.id} /> : null;
           })}
         </svg>
-        {spAt?.visible && s && <Pill x={spAt.x} y={spAt.y - 22}>{cornerCount(s)}</Pill>}
+        {spAt?.visible && s && <Pill x={spAt.x} y={spAt.y - 22} box={a.box} w={pillWidth(cornerCount(s))}>{cornerCount(s)}</Pill>}
       </>
     );
   };
@@ -947,7 +973,7 @@ function PowerFigures({ site, h, a }: { site: Site; h: Pick<Health, 'controllers
         {items.map((it, i) => <circle key={i} cx={it.at.x} cy={it.at.y} r={3.5} className={styles.outStart} />)}
       </svg>
       {items.map((it, i) => (keep[i] ? (
-        <Pill key={it.id} x={it.at.x} y={it.at.y - PILL_H / 2 - 10} kind="output" behind={it.behind}>
+        <Pill key={it.id} x={it.at.x} y={it.at.y - PILL_H / 2 - 10} kind="output" behind={it.behind} box={a.box} w={pillWidth(it.text) + (it.held ? 18 : 0)}>
           {it.held && <Bolt size={14} />}
           {it.text}
         </Pill>

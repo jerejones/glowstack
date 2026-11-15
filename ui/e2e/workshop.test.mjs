@@ -1131,18 +1131,31 @@ describe('the Workshop', { concurrency: 1 }, () => {
         for (const side of ['front', 'back']) {
           if (side === 'back') await within(page, `${v}: the back`, page.getByRole('button', { name: 'From the back' }).click());
           rev = await fitted(`${v}, ${side}: the lights fitted and drawn`, rev);
-          // The key's entries whose marks are drawn over the picture, and the marks that are, inside the canvas.
+          // The key's entries whose marks are drawn over the picture, and the marks that are, inside the canvas: two frames
+          // after the fit is drawn, the overlay drawn on it and the key told what it drew.
           await within(page, `${v}, ${side}: the key`, page.locator('main [aria-label="Key"] li[data-key]').first().waitFor());
+          await within(page, `${v}, ${side}: two frames`, page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))));
           const read = await within(page, `${v}, ${side}: the marks read`, page.evaluate((over) => {
             const c = document.querySelector('main canvas').getBoundingClientRect();
+            // A mark's box on the page: an SVG mark's own box through its transform (its client rect is not to be relied
+            // on for a path here), placed by its picture's; any other element's client rect.
+            const box = (e) => {
+              if (!(e instanceof SVGGraphicsElement) || e instanceof SVGSVGElement) return e.getBoundingClientRect();
+              const b = e.getBBox();
+              const m = e.getCTM();
+              const o = e.ownerSVGElement.getBoundingClientRect();
+              const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(m));
+              const xs = pts.map((p) => p.x + o.left), ys = pts.map((p) => p.y + o.top);
+              return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+            };
             const inside = (e) => {
-              const r = e.getBoundingClientRect();
+              const r = box(e);
               return r.width > 0 && r.left >= c.left - 0.5 && r.right <= c.right + 0.5 && r.top >= c.top - 0.5 && r.bottom <= c.bottom + 0.5;
             };
             const keys = [...document.querySelectorAll('main [aria-label="Key"] li[data-key]')].map((e) => e.dataset.key).filter((k) => over[k]);
             const missing = keys.filter((k) => ![...document.querySelectorAll(`main ${over[k]}`)].some(inside));
             const corners = [...document.querySelectorAll('main [data-corner]')].map((e) => {
-              const r = e.getBoundingClientRect();
+              const r = box(e);
               return { strip: e.dataset.cornerStrip, measured: e.dataset.corner === 'measured', inside: inside(e), size: Math.min(r.width, r.height), fill: getComputedStyle(e).fill };
             });
             const rows = [...document.querySelectorAll('main li[data-strip]')].map((li) => {

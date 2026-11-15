@@ -38,7 +38,8 @@ import { Badge } from './Badge.tsx';
 import { halo, pathTo, startOpen, toggle, type Open } from './list.ts';
 import { WiringOverlay } from './Overlay.tsx';
 import { openFor, StripCard, WiringLegend, WIRING } from './PhoneWiring.tsx';
-import { PATH_ICON, partsFor, queryFor, ReadFailed, VIEW_QUESTIONS, viewColors, type PhoneRow, type ViewInput, type ViewQuery } from './parts.tsx';
+import { KeyAbsent, PATH_ICON, partsFor, queryFor, ReadFailed, VIEW_QUESTIONS, viewColors, type PhoneRow, type ViewInput, type ViewQuery } from './parts.tsx';
+import { absentFrom } from './keyShown.ts';
 import { cardFirst, pathOf } from './path.ts';
 import { lastPath, remember } from './remember.ts';
 import { usePathView } from './usePathView.ts';
@@ -135,6 +136,22 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
   const geometry = stage?.geometry() ?? null;
   // The chips' row fades at an edge that has more chips past it (FX5a, WR33), as the kit's chip row does.
   const chipRow = useRef<HTMLElement>(null);
+  const screen = useRef<HTMLDivElement>(null);
+  // The key names the marks over the picture that the side shown draws whole (FX6a, WT5): read from the picture after
+  // each render and each move of it, and kept only when it changes.
+  const [absent, setAbsent] = useState<ReadonlySet<string>>(() => new Set());
+  const readAbsent = useCallback(() => {
+    const root = screen.current;
+    const canvas = root?.querySelector('canvas');
+    if (!root || !canvas) return;
+    const next = absentFrom(root, canvas);
+    setAbsent((was) => (was.size === next.size && [...next].every((x) => was.has(x)) ? was : next));
+  }, []);
+  useEffect(() => {
+    const id = requestAnimationFrame(readAbsent);
+    return () => cancelAnimationFrame(id);
+  });
+  useEffect(() => stage?.onMove(() => requestAnimationFrame(readAbsent)), [stage, readAbsent]);
   const [more, setMore] = useState({ left: false, right: false });
   const measure = useCallback(() => {
     const el = chipRow.current;
@@ -229,7 +246,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
     });
 
   return (
-    <div className={styles.screen}>
+    <div className={styles.screen} ref={screen}>
       <header className={styles.head}>
         <Link to="workshop" className={cx(styles.back)} aria-label="Back to the Workshop">
           <Icon name="left" />
@@ -264,27 +281,39 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
         ))}
       </nav>
       <p className={cx(text.m, styles.question)}>{VIEW_QUESTIONS[view]}</p>
-      <HouseStage
-        shell="phone"
-        show="view"
-        ink={ink}
-        lightInk={wiring ? null : parts?.lightInk ?? null}
-        side={side}
-        // Every view frames the whole installation's lights (FX5a2, WR14; review 1, S2): the site camera from the side
-        // shown, closer, every placed light in the card. Not each view's own subject: the camera stays put when a view
-        // or a path is chosen, so the views read against each other.
-        home="lights"
-        chosen={chosenSpans}
-        keysLabel="Arrows turn the picture. A tap on a strip opens its row in the list."
-        legend={wiring ? <WiringLegend unassigned={unassignedOf(site).length > 0} states={controllers.map((c) => c.state)} notLately={!!health?.controllers.some(notLately)} /> : parts?.key}
-        onReady={setStage}
-        onPick={(e) => {
-          if (e.strip !== null) openStripRow(e.strip);
-        }}
-        // Wiring's overlay alone: HouseStage keeps one stage whether a view gives an overlay or not (HS), so a change of
-        // view that drops it leaves the house drawn (FX3a's WS32, whose work-round here, an overlay always, is gone).
-        overlay={wiring ? (project) => <WiringOverlay site={site} controllers={controllers} chosen={openController} project={project} position={stage?.position ?? null} /> : undefined}
-      />
+      <KeyAbsent.Provider value={absent}>
+        <HouseStage
+          shell="phone"
+          show="view"
+          ink={ink}
+          lightInk={wiring ? null : parts?.lightInk ?? null}
+          side={side}
+          // Every view frames the whole installation's lights (FX5a2, WR14; review 1, S2): the site camera from the side
+          // shown, closer, every placed light in the card. Not each view's own subject: the camera stays put when a view
+          // or a path is chosen, so the views read against each other.
+          home="lights"
+          chosen={chosenSpans}
+          keysLabel="Arrows turn the picture. A tap on a strip opens its row in the list."
+          legend={wiring ? <WiringLegend unassigned={unassignedOf(site).length > 0} states={controllers.map((c) => c.state)} notLately={!!health?.controllers.some(notLately)} /> : parts?.key}
+          onReady={setStage}
+          onPick={(e) => {
+            if (e.strip !== null) openStripRow(e.strip);
+          }}
+          // HouseStage keeps one stage whether a view gives an overlay or not (HS; FX3a's WS32), so Stretch with no middle
+          // to mark, which gives none, leaves the house drawn.
+          // Every view's own marks over the picture, as at a desk (FX6a, WT5: the key names them): Wiring's badges, or the
+          // view's overlay (Measured's corners, Travel's arrows and start, Places' names, Power's figures), with the strip
+          // open in the list as the one pointed at. One side is shown at a time, so a place is named on it.
+          overlay={wiring
+            ? (project) => <WiringOverlay site={site} controllers={controllers} chosen={openController} project={project} position={stage?.position ?? null} />
+            : parts?.overlay
+              ? (project) => {
+                  const el = screen.current?.querySelector('canvas');
+                  return parts.overlay!({ project, position: stage?.position ?? null, box: { w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 }, pointed: openStrip, side });
+                }
+              : undefined}
+        />
+      </KeyAbsent.Provider>
       {wiring && !placed && <p className={cx(text.m, styles.none)}>{WIRING.noPositions}</p>}
       {hasPath && (
         <div className={cx(styles.row, paths && styles.open, styles.pathRow)}>

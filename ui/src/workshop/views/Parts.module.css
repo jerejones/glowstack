@@ -181,10 +181,13 @@
   stroke-linecap: round;
 }
 
+/* The path is drawn as a diamond already: the key's mark of the same name turns its square, and that turn, about the
+   picture's corner, put every join on the house somewhere else (FX6a, WT5). */
 .marks .join {
   fill: var(--bg);
   stroke: var(--t1);
   stroke-width: 1.5;
+  transform: none;
 }
 
 .lapLine {
