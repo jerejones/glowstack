@@ -31,7 +31,7 @@
 //   files    plain stylesheets, fonts, the public files and index.html
 //            the page fetched, and every file a used module or a plain
 //            stylesheet brings in (cssClosure): any change.
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -196,11 +196,26 @@ export class Sources {
    * their offsets, and for each, its source (an index into srcs; -1 for a
    * package's or the bundler's own code) and whether it falls inside one of
    * that source's functions.
+   *
+   * A chunk with no map (HS's landing runs: rolldown writes none for its
+   * own runtime, the interop helpers it splits into a chunk of their own
+   * when more than one chunk needs them): if the build's graph lists no
+   * module of ours in it (every id virtual, or none), it is the bundler's
+   * own code, and no source of ours ran in it; any other chunk without a
+   * map has inputs that are not known, and is marked unknown, so the page
+   * that ran it depends on everything (pageInputs), never on nothing.
    */
   async chunk(file) {
     let c = this.chunks.get(file);
     if (!c) {
       const text = readFileSync(join(this.build.out, file), 'utf8');
+      if (!existsSync(join(this.build.out, file + '.map'))) {
+        const modules = this.build.graph?.chunks?.[file]?.modules ?? null;
+        const bundlers = modules !== null && modules.every((m) => !m.startsWith('/'));
+        c = { srcs: [], offs: new Float64Array(0), src: new Int32Array(0), inside: new Uint8Array(0), unknown: !bundlers };
+        this.chunks.set(file, c);
+        return c;
+      }
       const map = JSON.parse(readFileSync(join(this.build.out, file + '.map'), 'utf8'));
       const dir = dirname(join(this.build.out, file));
       const starts = lineStarts(text);
@@ -244,9 +259,13 @@ export class Sources {
     return f.list.some((fn) => fn.inside.some(([s, e]) => pos >= s && pos < e));
   }
 
-  /** ran lists, for one chunk and the stretches of it that ran, each of the app's sources with code that ran ({abs: inside a function}). */
+  /**
+   * ran lists, for one chunk and the stretches of it that ran, each of the app's sources with code that ran ({abs:
+   * inside a function}); null when the chunk's inputs are not known (no map, and not the bundler's own: chunk).
+   */
   async ran(file, stretches) {
     const c = await this.chunk(file);
+    if (c.unknown) return null;
     const out = new Map();
     for (const [s, e] of stretches) {
       let lo = 0, hi = c.offs.length;
@@ -293,7 +312,13 @@ export async function pageInputs(page, sources) {
     if (!file || !graph.chunks[file]) { out.unknown.push(url); continue; }
     app = true;
     loadedChunks.add(file);
-    for (const [abs, inside] of await sources.ran(file, stretches)) {
+    const ran = await sources.ran(file, stretches);
+    // A chunk whose inputs are not known: this page depends on everything (Sources.chunk).
+    if (ran === null) {
+      out.whole = true;
+      continue;
+    }
+    for (const [abs, inside] of ran) {
       if (!inSource(abs)) continue;
       if (inside) out.ran.add(rel(abs));
     }

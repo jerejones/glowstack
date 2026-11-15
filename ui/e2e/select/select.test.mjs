@@ -319,6 +319,44 @@ test('a stretch that ran counts against the source function it maps into, not th
   }
 });
 
+// HS's landing runs: the twin build's chunk of rolldown's own runtime has no map, and reading it failed the run after
+// every file passed. A chunk with no map is the bundler's own (no module of ours: nothing of ours ran in it) or not
+// known (a module of ours in it: the page depends on everything, never on nothing).
+test('a chunk with no source map: the bundler\'s own runtime adds nothing; one holding our modules makes the page depend on everything', async () => {
+  const { pageInputs } = await import('./frontend.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'select-test-'));
+  try {
+    const src = join(import.meta.dirname, '../../src/zz');
+    mkdirSync(join(dir, 'assets'));
+    // r.js: rolldown's runtime, no map; x.js: one of ours, its map lost; c.js: one of ours, with its map.
+    writeFileSync(join(dir, 'assets/r.js'), 'var e=Object.create;export{e as r};');
+    writeFileSync(join(dir, 'assets/x.js'), 'export const X=1;');
+    const chunk = 'export const A=1;';
+    writeFileSync(join(dir, 'assets/c.js'), chunk);
+    writeFileSync(join(dir, 'assets/c.js.map'), JSON.stringify({ version: 3, sources: [join(src, 'm.ts')], sourcesContent: ['export const A = 1;\n'], mappings: 'AAAA' }));
+    const graph = {
+      chunks: {
+        'assets/r.js': { modules: ['\0rolldown:runtime'], imports: [], css: [] },
+        'assets/x.js': { modules: [join(src, 'x.ts')], imports: [], css: [] },
+        'assets/c.js': { modules: [join(src, 'm.ts')], imports: ['assets/r.js'], css: [] },
+      },
+      imports: {},
+      assets: {},
+    };
+    const sources = new Sources({ out: dir, graph, classes: {} });
+    sources.publicFiles = new Set();
+    assert.deepEqual([...(await sources.ran('assets/r.js', [[0, 10]]))], [], "the runtime's stretches: nothing of ours");
+    assert.equal(await sources.ran('assets/x.js', [[0, 5]]), null, 'a chunk of ours with no map: not known');
+    const withRuntime = await pageInputs({ complete: true, scripts: { '/v2/assets/r.js': [[0, 10]], '/v2/assets/c.js': [[0, chunk.length]] }, requests: [], classes: [] }, sources);
+    assert.equal(withRuntime.whole, false, 'a page that ran the runtime and a chunk of ours is read as usual');
+    assert.ok(withRuntime.loaded.has('ui/src/zz/m.ts') || withRuntime.ran.has('ui/src/zz/m.ts'), `our chunk's module is still counted: ${JSON.stringify({ ran: [...withRuntime.ran], loaded: [...withRuntime.loaded] })}`);
+    const unknown = await pageInputs({ complete: true, scripts: { '/v2/assets/x.js': [[0, 5]] }, requests: [], classes: [] }, sources);
+    assert.equal(unknown.whole, true, 'a page that ran a chunk of ours with no map depends on everything');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a file passes when a test of it passed and none failed', () => {
   const root = join(import.meta.dirname, '../../..');
   const ev = (type, f) => JSON.stringify({ type, file: join(root, f), name: 'a test', nesting: 0, kind: 'test', skip: false, todo: false });
