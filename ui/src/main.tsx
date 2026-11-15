@@ -48,6 +48,7 @@ const commands = createCommands({
   base,
   storage: storage(),
   stamp: () => connection.stamp(),
+  stampAfter: () => connection.stampAfter(),
   session: () => {
     const s = store.getSnapshot();
     return { session: s.session, epoch: s.epoch, boot: s.topics.server?.boot ?? '' };

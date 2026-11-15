@@ -239,6 +239,12 @@ export interface CommandsOptions {
   base: string;
   /** The stamp at the press: Connection.stamp(). */
   stamp(): Freshness | null;
+  /**
+   * The stamp for a press stamp() had none for, while the screen was not Lost: Connection.stampAfter (WP21). A press
+   * made on a page too busy to read the link (its gate still drawn open) is stamped when the link next answers, and
+   * sent then; one that gets null is not sent (NOT_SENT). Without it such a press is not sent.
+   */
+  stampAfter?(): Promise<Freshness | null>;
   /** This screen's session, its socket's epoch and the server's boot, now. */
   session(): { session: string; epoch: number; boot: string };
   /** sessionStorage, or null where there is none. */
@@ -391,11 +397,15 @@ export function createCommands(o: CommandsOptions): Commands {
         },
       };
     }
-    const body = fresh && JSON.stringify({
-      ...args, boot: at.boot, session: at.session, epoch: at.epoch, fresh, seq: seqNow, id,
+    const bodyOf = (f: Freshness) => JSON.stringify({
+      ...args, boot: at.boot, session: at.session, epoch: at.epoch, fresh: f, seq: seqNow, id,
       ...(opts.group ? { group: opts.group } : {}),
       ...(opts.confirm ? { confirm: true } : {}),
     });
+    const body = fresh && bodyOf(fresh);
+    // No evidence at the press, and the screen not Lost (WP21): stamped when the link next answers, and sent then,
+    // under the session it was pressed in; a restart or a new socket meanwhile ends it as any would.
+    const awaited = !fresh && o.stampAfter ? o.stampAfter() : null;
     return {
       id,
       fire() {
@@ -405,8 +415,18 @@ export function createCommands(o: CommandsOptions): Commands {
         if (dead.has(id) || (boot !== null && at.boot !== boot)) {
           sent = { id, outcome: Promise.resolve<Outcome>({ kind: 'restarted' }) };
         } else {
-          if (body) sentIDs.add(id);
-          sent = { id, outcome: body ? post(name, id, body, pressed) : Promise.resolve(NOT_SENT) };
+          if (body || awaited) sentIDs.add(id);
+          sent = {
+            id,
+            outcome: body ? post(name, id, body, pressed)
+              : awaited ? awaited.then((f) => {
+                const now2 = o.session();
+                if (dead.has(id) || (boot !== null && now2.boot !== boot)) return { kind: 'restarted' } as Outcome;
+                if (!f || now2.session !== at.session || now2.epoch !== at.epoch) return NOT_SENT;
+                return post(name, id, bodyOf(f), now());
+              })
+              : Promise.resolve(NOT_SENT),
+          };
         }
         firedNow(id, sent.outcome);
         return sent;

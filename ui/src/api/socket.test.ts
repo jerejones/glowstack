@@ -663,3 +663,40 @@ test('a sleep the monotonic clock did not count, and no resume: the tripwire rai
   r.answer(s);
   assert.ok(r.conn.stamp(), 'the ping sent at the tripwire, answered, does');
 });
+
+test('WP21: a press on a page that could not run for 3 s is stamped by the answer to a ping sent at the press; Lost first, none', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  assert.equal(r.store.getSnapshot().status.kind, 'open');
+  // The page's main thread busy for 3.5 s: no check ran, no ping went, no pong was read; the gate as drawn is open.
+  r.tick(GATE_MS + 500);
+  assert.equal(r.store.getSnapshot().status.kind, 'open', 'the screen still shows the link open');
+  assert.equal(r.conn.stamp(), null, 'the evidence at the press is old');
+  const pings = s.pings.length;
+  let got: unknown = 'waiting';
+  void r.conn.stampAfter().then((f) => (got = f));
+  assert.equal(s.pings.length, pings + 1, 'a ping goes at the press');
+  await r.settle();
+  assert.equal(got, 'waiting', 'nothing until the link answers');
+  r.tick(30);
+  r.answer(s);
+  await r.settle();
+  const p = s.pings.at(-1)!;
+  assert.deepEqual(got, { n: p.n, at: 1_000_000 + p.at + 30, ago: 30 }, "stamped by that ping's answer, ago from it");
+
+  // The link really gone: the answer never comes; the press gets null once the screen is Lost, and not before.
+  r.tick(GATE_MS + 500);
+  let gone: unknown = 'waiting';
+  void r.conn.stampAfter().then((f) => (gone = f));
+  r.run(CHECKING_MS - WATCHDOG_MS);
+  await r.settle();
+  assert.equal(gone, 'waiting', 'still Checking: still waiting');
+  r.run(WATCHDOG_MS * 2, () => r.store.getSnapshot().status.kind === 'lost');
+  await r.settle();
+  assert.equal(r.store.getSnapshot().status.kind, 'lost');
+  assert.equal(gone, null, 'Lost: nothing may be sent');
+  // Pressed while Lost: none at once.
+  assert.equal(await r.conn.stampAfter(), null);
+});

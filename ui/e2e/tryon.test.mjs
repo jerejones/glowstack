@@ -3074,8 +3074,18 @@ describe('the try-on', { concurrency: 16 }, () => {
         const other = await bctx.newPage();
         await goto(other, `${gs.url}/v2/`, { waitUntil: 'load' });
         await live(other);
-        const fromB = async (look, targets) => {
-          const out = await other.evaluate(([l, t]) => window.glowstack.send('look.change', { look: l, place: { targets: t, except: [] } }), [look, targets]);
+        const fromB = async (look, targets, { stalled = false } = {}) => {
+          const out = await other.evaluate(([l, t, st]) => {
+            if (st) {
+              // stalled (WP21): B's main thread busy for 3.5 s and the press made in the same task, as a tap on a
+              // page that could not run: no ping went and no pong was read, so the evidence is old while the gate is
+              // drawn open. The press waits for the link's next answer and is sent then.
+              const t0 = performance.now();
+              while (performance.now() - t0 < 3500);
+              if (window.glowstack.stamp() !== null || document.querySelector('[data-gate]')?.getAttribute('data-live') !== 'true') return { kind: 'not stalled' };
+            }
+            return window.glowstack.send('look.change', { look: l, place: { targets: t, except: [] } });
+          }, [look, targets, stalled]);
           assert.equal(out.kind, 'done', `screen B moved ${look} to ${targets}: ${JSON.stringify(out)}`);
         };
         const columns = await page.evaluate(() => [...document.querySelectorAll('[data-stack-names] [data-place]')].filter((e) => Number(e.getAttribute('data-stop')) % 2 === 1).map((e) => e.getAttribute('data-place')));
@@ -3102,7 +3112,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.move(lb.x - 64, lb.y + lb.height / 2, { steps: 3 });
         await page.waitForSelector('[data-end-note]');
         const held = sent.length;
-        await fromB('busy-06', [mid]);
+        await fromB('busy-06', [mid], { stalled: true });
         await drawnOn('busy-06', [mid]);
         assert.equal(await page.locator('[data-end-note]').count(), 0, "the drag ends when B's place replaces the one it began on");
         await page.mouse.up();

@@ -147,6 +147,15 @@ export interface Connection {
    */
   stamp(): Freshness | null;
   /**
+   * stampAfter is the stamp for a press stamp() found no evidence for while the screen was not Lost (WP21): a page
+   * whose own work or a busy device kept it from pinging and from reading its pongs for 3 s has old evidence at the
+   * press, though the screen still showed the link open and the link may be fine. It pings now and resolves with the
+   * stamp the answer to that ping (or a later one) gives, at the moment it is counted, so its ago is from that ping
+   * to then; or null as soon as the link is Lost, its socket ends or the connection is closed: then nothing may be
+   * sent. It waits for a state, never for a time; the hub's rule (F3b.10) judges the stamp as it judges any.
+   */
+  stampAfter(): Promise<Freshness | null>;
+  /**
    * pingNow sends the socket's ordinary ping at once, outside the page's own pinging (for the end-to-end tests'
    * paused holds: the page's clock is stopped there, so it sends none of its own; harness.mjs, paused). Its pong is
    * taken as any pong is. It changes nothing a person sees and nothing about when the app itself pings.
@@ -225,6 +234,25 @@ export function connect(o: ConnectOptions): Connection {
   let closed = false;
   let asking: AbortController | null = null; // the request for a session under way
   let cur: Liveness | null = null; // the current socket's evidence
+  // Presses waiting for evidence (stampAfter), each with the socket it was made on.
+  const waiting = new Set<{ lv: Liveness; done: (s: Freshness | null) => void }>();
+  // settleWaiting answers each press waiting that can be answered now: null once its socket is no longer current or
+  // the link is Lost, its stamp once the gate is open.
+  const settleWaiting = () => {
+    for (const w of [...waiting]) {
+      const gone = closed || cur !== w.lv || ws !== w.lv.sock || !ready || o.store.getSnapshot().status.kind === 'lost';
+      const t = mono();
+      const s = gone ? null : stampOf(w.lv, t);
+      if (!gone && s === null) continue;
+      waiting.delete(w);
+      w.done(s);
+    }
+  };
+  // stampOf is the stamp lv gives at t, or null while its gate is shut.
+  const stampOf = (lv: Liveness, t: number): Freshness | null => {
+    if (!live(lv, t) || lv.counted === null) return null;
+    return { n: lv.counted.n, at: lv.counted.at, ago: Math.round(t - lv.counted.sent) };
+  };
 
   const retry = (ms?: number, tooMany?: string) => {
     if (closed) return;
@@ -234,6 +262,7 @@ export function connect(o: ConnectOptions): Connection {
     // The time of day the bar shows: the one wall-clock reading.
     const since = was.kind === 'lost' ? was.since : wall();
     o.store.setStatus(tooMany ? { kind: 'lost', since, tooMany } : { kind: 'lost', since });
+    settleWaiting();
     timer = later(start, wait);
   };
 
@@ -243,6 +272,7 @@ export function connect(o: ConnectOptions): Connection {
       ws = null;
       ready = false;
       cur = null;
+      settleWaiting();
     }
   };
 
@@ -305,6 +335,7 @@ export function connect(o: ConnectOptions): Connection {
         o.store.setStatus({ kind: 'open' });
       }
     }
+    settleWaiting();
   };
 
   async function start() {
@@ -380,6 +411,7 @@ export function connect(o: ConnectOptions): Connection {
         // Lost: the house grays and the bar says so. The socket keeps
         // asking; a counted pong opens it again.
         o.store.setStatus({ kind: 'lost', since: wall() });
+        settleWaiting();
       }
       later(check, WATCHDOG_MS);
     };
@@ -484,8 +516,19 @@ export function connect(o: ConnectOptions): Connection {
       if (closed || !lv || ws !== lv.sock || !ready) return null;
       const t = mono();
       observe(lv, t); // a press after a sleep or a clock jump proves nothing
-      if (!live(lv, t) || o.store.getSnapshot().status.kind !== 'open' || lv.counted === null) return null;
-      return { n: lv.counted.n, at: lv.counted.at, ago: Math.round(t - lv.counted.sent) };
+      if (o.store.getSnapshot().status.kind !== 'open') return null;
+      return stampOf(lv, t);
+    },
+    stampAfter() {
+      const lv = cur;
+      if (closed || !lv || ws !== lv.sock || !ready || !lv.first || o.store.getSnapshot().status.kind === 'lost') return Promise.resolve(null);
+      const t = mono();
+      observe(lv, t);
+      return new Promise((done) => {
+        waiting.add({ lv, done });
+        ping(lv, t); // its answer is the evidence; an older ping's still counts if it is under 3 s old when read
+        settleWaiting();
+      });
     },
     pingNow() {
       const lv = cur;
@@ -499,6 +542,7 @@ export function connect(o: ConnectOptions): Connection {
     nudge,
     close() {
       closed = true;
+      settleWaiting();
       asking?.abort();
       if (timer !== null) cancel(timer);
       const s = ws;

@@ -7297,6 +7297,16 @@ its `at`, and when its ping was sent.
 3 s ago. It is evaluated on a 0.25 s check and again at every press
 (`stamp()`), so a late timer delays only what is drawn.
 
+*A press on a page that could not run* (WP21). A page whose own work or a
+busy device kept it from running for 3 s has sent no ping and read no
+pong meanwhile, so at the next press its evidence is old while its gate
+is still drawn open, and the link may be fine. Such a press, made while
+the screen is not Lost, is not refused as "not answering":
+`Connection.stampAfter()` pings at once and the press is stamped when
+that ping (or a later one) is counted, and sent then; if the screen goes
+Lost or the socket ends first, nothing is sent (`not_live`). It waits for
+a state, not a time, and the hub judges the stamp as it judges any.
+
 *Two states a person sees.* **Checking**: the gate is shut ("Connecting
 to Glowstack…" under a control) and nothing else changes; a new socket
 and every uncertainty start here. **Lost**: after 1.5 s of Checking
