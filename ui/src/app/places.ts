@@ -63,7 +63,7 @@ export function showingWords(s: Showing): string {
 type Spans = readonly (readonly [number, number])[] | null | undefined;
 
 /** conditionOf says why none of a place's strips can light: their one condition, "mixed", or null when any can. */
-function conditionOf(own: readonly Pick<Strip, 'condition'>[]): PlaceRow['condition'] {
+export function conditionOf(own: readonly Pick<Strip, 'condition'>[]): PlaceRow['condition'] {
   if (own.length === 0 || own.some((s) => s.condition === 'working')) return null;
   const first = own[0]?.condition;
   return own.every((s) => s.condition === first) && first !== 'working' && first !== undefined ? first : 'mixed';
