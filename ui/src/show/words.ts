@@ -43,6 +43,9 @@ export const SHOW_WORDS = {
   stepBack: 'Back an act',
   stepOn: 'On an act',
   loops: 'Loops',
+  // The transport's two are this screen's rehearsal's, said in their words; the loop's state in a word (FX4b, TB18, TB19).
+  loopsRehearsal: (on: boolean) => `Rehearsal loops: ${on ? 'on' : 'off'}`,
+  rehearseAt: (n: number) => `Rehearse at ${n}×`,
   speed: (n: number) => `${n}× speed`,
   speedShort: (n: number) => `${n}×`,
   speedName: 'The rehearsal’s speed',
@@ -72,7 +75,8 @@ export const SHOW_WORDS = {
   saves: (names: string) => `Save ${names}`,
   discard: (name: string) => `Throw away the changes to ${name}`,
   /** A saved show with changes here, its own saved name and what throwing them away returns it to (FX4, T2). */
-  savedAs: (name: string) => `Saved as ${name}. Throwing the changes away puts it back as saved.`,
+  // What is so first, then what Throw away returns to (FX4b, TB13): never "Saved as" over changes not saved.
+  savedAs: (name: string) => `These changes are not saved. Throwing them away puts ${name} back as it was saved.`,
   inShows: (n: number, looks: boolean) => (n === 0 ? (looks ? 'in Looks' : '') : `in ${n} ${n === 1 ? 'show' : 'shows'}${looks ? ', and in Looks' : ''}`),
   aroundTitle: 'The show around',
   copies: "This screen's copies of shows",
@@ -131,6 +135,8 @@ export const SHOW_WORDS = {
   takeActOut: 'Take the act out',
   showTitle: 'The show',
   loopsAtEnd: 'At its end',
+  /** The show's own two, saved with it, apart from the rehearsal's (FX4b, TB18). */
+  savedWithIt: 'saved with the show',
   endLoop: 'Starts again',
   endHold: 'Holds',
   endStop: 'Ends',

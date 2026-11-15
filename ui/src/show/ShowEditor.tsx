@@ -77,6 +77,7 @@ import { clockText, cueNameFor, rowOf, rowsOf, spanOf, zooms, zoomStep, type Row
 import { NEW_SHOW, SHOWS, showOfRoute, showPath } from './route.ts';
 import { doneElsewhere, fitLabel, shares, undoControl, UNDO_WORDS, type UndoKind } from './undo.ts';
 import { useShowKeys } from './useShowKeys.ts';
+import { changesOf, saidOf, type CueSpot } from './said.ts';
 import { formatTrail, inside, opened, outOf, parseTrail, type Step } from './trail.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './ShowEditor.module.css';
@@ -624,6 +625,52 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   // gone down on an earlier render), so what it keeps is what the person sees.
   const unsettled = useEditsUnsettled();
   const editorRef = useRef<HTMLDivElement>(null);
+  // FX4b, TB22: a change to the timeline made from the keyboard is said in the editor's status region (said.ts): a
+  // key on a cue (its arrows, Delete), Enter on a look in Looks, Ctrl Z or Ctrl Shift Z / Ctrl Y notes the cues as
+  // they were; once no arrow is held and the cues have changed, the change is said, once.
+  const spots = useMemo(() => draft.cues.map((c) => ({ key: c.key, name: c.name, at: c.at, row: site ? (rows.find((r) => r.id === rowOf(site, c.place))?.name ?? '') : '' })), [draft.cues, rows, site]);
+  const spotsRef = useRef(spots);
+  useLayoutEffect(() => {
+    spotsRef.current = spots;
+  });
+  const intent = useRef<{ by: 'key' | 'undo' | 'redo'; before: CueSpot[] } | null>(null);
+  const arrowHeld = useRef(false);
+  const [keySaid, setKeySaid] = useState('');
+  const sayIfDone = useCallback(() => {
+    const i = intent.current;
+    if (!i || arrowHeld.current) return;
+    const changes = changesOf(i.before, spotsRef.current);
+    if (!changes.length) return;
+    intent.current = null;
+    setKeySaid(saidOf(changes, i.by));
+  }, []);
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      const by = mod && k === 'z' ? (e.shiftKey ? 'redo' : 'undo') : mod && k === 'y' ? 'redo' : null;
+      const onCue = !!t?.closest('[data-show-part=cue]') && (e.key.startsWith('Arrow') || e.key === 'Delete' || e.key === 'Backspace');
+      const onLook = !!t?.closest('[data-panel=looks] [data-look]') && (e.key === 'Enter' || e.key === ' ');
+      if (!by && !onCue && !onLook) return;
+      if (t?.closest('[data-typed-field]')) return;
+      const kind = by ?? 'key';
+      if (!intent.current || intent.current.by !== kind) intent.current = { by: kind, before: spotsRef.current };
+      if (onCue && e.key.startsWith('Arrow')) arrowHeld.current = true;
+    };
+    const up = (e: KeyboardEvent) => {
+      if (!e.key.startsWith('Arrow') || !arrowHeld.current) return;
+      arrowHeld.current = false;
+      sayIfDone();
+    };
+    document.addEventListener('keydown', down, true);
+    document.addEventListener('keyup', up, true);
+    return () => {
+      document.removeEventListener('keydown', down, true);
+      document.removeEventListener('keyup', up, true);
+    };
+  }, [sayIfDone]);
+  useEffect(() => sayIfDone(), [spots, sayIfDone]);
   // Ctrl S (Cmd S) presses the foot's Save (FX4, T21), from anywhere in the editor. In a typed field it first applies
   // what is typed there and waits for the draft to have it, or saves nothing and the field says why (review 1, M1).
   const saveKey = useRef<(() => void) | null>(null);
@@ -727,6 +774,10 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   return (
     <div ref={editorRef} className={styles.editor} data-show-editor data-show={draft.show} data-version={draft.version} data-draft={draft.draft || undefined}>
       <Heading className={styles.hide}>{title}</Heading>
+      {/* The editor's status region for what a key did to the timeline (FX4b, TB22): heard, not drawn. */}
+      <p className={styles.hide} role="status" data-editor-said>
+        {keySaid}
+      </p>
       {slots.trail && createPortal(<Trail steps={steps} names={names} name={draft.name} status={status} />, slots.trail)}
       {slots.undo && createPortal(<EditorUndo offers={editing?.offers?.[rootId] ?? null} root={rootId} rootName={names(rootId)} inView={draft.show} reason={reason} nameOf={names} pressRef={undoPress} />, slots.undo)}
       <div className={styles.upper}>
@@ -758,8 +809,8 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                 {disabledPlay}
               </span>
             )}
-            <Button tone="quiet" size="sm" icon="loop" disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ loop: !clock.loop })} label={`${W.loops}: ${clock.loop ? 'on' : 'off'}`}>
-              <span data-on={clock.loop || undefined}>{W.loops}</span>
+            <Button tone="quiet" size="sm" icon={clock.loop ? 'check' : 'loop'} disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ loop: !clock.loop })} label={W.loopsRehearsal(clock.loop)}>
+              <span data-on={clock.loop || undefined} data-loop-said>{W.loopsRehearsal(clock.loop)}</span>
             </Button>
             <Button
               tone="quiet"
@@ -769,7 +820,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
               label={`${W.speedName}: ${W.speed(clock.speed)}`}
               onPress={() => void presses.transport({ speed: speeds[(speeds.indexOf(clock.speed) + 1) % speeds.length] as number })}
             >
-              {W.speed(clock.speed)}
+              {W.rehearseAt(clock.speed)}
             </Button>
           </div>
           {/* The key and the note on how often the pictures update share the transport's line (FX4b, TB6). */}

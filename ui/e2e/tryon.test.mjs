@@ -6114,6 +6114,53 @@ describe('the try-on', { concurrency: 16 }, () => {
         await savedAs('paper-owls', 'Enter on Save');
         assert.deepEqual(names(from).filter((n) => n === 'show.set' || n === 'show.save'), ['show.set', 'show.save'], 'by Enter: the name, then the save');
       }
+      // FX4b, TB22: a change to the timeline made from the keyboard is said in the editor's status region, once per
+      // step: a cue moved by a key; moved by a held key (said once, however many repeats); taken out by Delete; put
+      // back by Ctrl Z; a look added from Looks by Enter. The words: said.test.ts.
+      {
+        await goto(page, `${gs.url}/v2/shows/almanac`);
+        await within(page, 'almanac', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
+        const said = () => page.locator('[data-editor-said]').innerText();
+        await page.evaluate(() => {
+          window.__said = 0;
+          new MutationObserver(() => { window.__said++; }).observe(document.querySelector('[data-editor-said]'), { childList: true, characterData: true, subtree: true });
+        });
+        const saysNow = (re, what) => within(page, what, page.waitForFunction((src) => new RegExp(src).test(document.querySelector('[data-editor-said]')?.textContent ?? ''), re.source, { timeout: 0 }));
+        const cue = page.locator('[data-show-part=cue]').nth(3);
+        const name = (await cue.getAttribute('aria-label'))?.split(',')[0] ?? '';
+        let v = await versions();
+        await cue.focus();
+        await page.keyboard.press('ArrowRight');
+        await within(page, 'moved by a key', changedFrom(v));
+        await saysNow(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} moved to \\d+:\\d\\d(\\.\\d)?, on .+\\.$`), 'said: moved by a key');
+        // Held: three downs, one up; said once.
+        const before = await page.evaluate(() => window.__said);
+        v = await versions();
+        await page.keyboard.down('ArrowRight');
+        await page.keyboard.down('ArrowRight');
+        await page.keyboard.down('ArrowRight');
+        await page.keyboard.up('ArrowRight');
+        await within(page, 'moved by a held key', changedFrom(v));
+        await within(page, 'said after the held key', page.waitForFunction((n) => window.__said > n, before, { timeout: 0 }));
+        assert.equal(await page.evaluate((n) => window.__said - n, before), 1, 'a held key: said once');
+        assert.match(await said(), / moved to /, 'and says the move');
+        v = await versions();
+        await cue.focus();
+        await page.keyboard.press('Delete');
+        await within(page, 'taken out', changedFrom(v));
+        await saysNow(/ taken out\.$/, 'said: taken out');
+        v = await versions();
+        await page.keyboard.press('Control+z');
+        await within(page, 'put back', changedFrom(v));
+        await saysNow(/^Undone: .+ added at \d+:\d\d(\.\d)?, on .+\.$/, 'said: put back by Undo');
+        await page.getByRole('button', { name: 'Looks', exact: true }).click();
+        await within(page, 'Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+        v = await versions();
+        await page.locator('[data-panel=looks] [data-look]').first().locator('button, [role=button]').first().press('Enter');
+        await within(page, 'a look added', changedFrom(v));
+        await saysNow(/ added at \d+:\d\d(\.\d)?, on .+\.$/, 'said: added from Looks');
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      }
     } finally {
       await ctx.close();
     }

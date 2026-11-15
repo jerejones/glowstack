@@ -364,3 +364,9 @@
   border-bottom: 1px solid var(--line); /* not text: between lines */
   color: var(--t2);
 }
+
+/* "saved with the show": the show's own end and speed, apart from the rehearsal's (FX4b, TB18). */
+.savedWith {
+  color: var(--t2);
+  font-weight: var(--weight-regular);
+}

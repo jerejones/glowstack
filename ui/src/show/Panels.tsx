@@ -603,12 +603,12 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null, leng
         </p>
         <div className={styles.block}>
           <p className={cx(text.m, styles.blockName)} aria-hidden="true">
-            {W.loopsAtEnd}
+            {W.loopsAtEnd} <span className={styles.savedWith}>· {W.savedWithIt}</span>
           </p>
           {/* Its three on one line, "Starts again" too (FX4, T40). */}
           <span className={styles.oneLine}>
             <Choice<End>
-            label={W.loopsAtEnd}
+            label={`${W.loopsAtEnd}, ${W.savedWithIt}`}
             options={[
               { id: 'loop', label: W.endLoop },
               { id: 'hold', label: W.endHold },
@@ -622,10 +622,10 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null, leng
         </div>
         <div className={styles.block}>
           <p className={cx(text.m, styles.blockName)} aria-hidden="true">
-            {W.showSpeed}
+            {W.showSpeed} <span className={styles.savedWith}>· {W.savedWithIt}</span>
           </p>
           <Choice<string>
-            label={W.showSpeed}
+            label={`${W.showSpeed}, ${W.savedWithIt}`}
             options={['0.5', '1', '2'].map((s) => ({ id: s, label: W.speedShort(Number(s)) }))}
             equal
             value={String(draft.speed)}
