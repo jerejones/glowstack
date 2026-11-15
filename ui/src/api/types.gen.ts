@@ -1023,6 +1023,7 @@ export interface State {
   photo?: PhotoState;
   done?: Done;
   undo?: string;
+  stopped?: Stopped;
   undo_step?: number;
   rev: number;
   screens?: ScreenOn[];
@@ -1417,6 +1418,13 @@ export interface Done {
   by: string;
   at: string;
   saved: boolean;
+}
+
+export interface Stopped {
+  at: string;
+  by: string;
+  saved: number;
+  lease?: boolean;
 }
 
 export interface ScreenOn {

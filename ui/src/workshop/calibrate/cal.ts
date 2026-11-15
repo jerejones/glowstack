@@ -19,6 +19,7 @@
 //   - Every press that acts on the session names what its screen showed
 //     (expect, decision 19), so a press on an old view does nothing.
 
+import type { Outcome } from '../../api/commands.ts';
 import type { CalibrationTopic, CornerInfo, Cursor, Expect, GapProgress, ScreenOn, Site, State, StripProgress, Target, WalkStep } from '../../api/types.gen.ts';
 
 export type Session = State;
@@ -69,8 +70,23 @@ export const SAY = {
   nothingPast: 'Nothing past here',
   confirmEnd: 'It’s the last light',
   confirmGap: 'That’s the gap',
+  tryAgain: 'Try again',
+  startGap: 'Start at the gap · lights the real house',
+  notSaved: 'Not saved',
+  sent: 'Sent',
+  waiting: 'Waiting to hear what Glowstack holds',
+  setNow: 'Set now:',
   link: 'Calibrate',
 };
+
+/**
+ * retryWords is a save's button after a refusal (FX3b review 3, S1): one rule for every save, the gap's. Refused, it
+ * says Try again, and pressing it sends the save again; otherwise its own words. Not known is not refused: there is
+ * no Try again until it is known.
+ */
+export function retryWords(refused: boolean, words: string): string {
+  return refused ? SAY.tryAgain : words;
+}
 
 /** stripName is a strip's name as the site document gives it, else its id. */
 export function stripName(site: Site | null, run: string | undefined): string {
@@ -127,6 +143,10 @@ export interface StartAim {
   what: string | null;
   /** Why it cannot start there (a strip that cannot light), or null. */
   cannot: string | null;
+  /** A line for a strip asked for whose corners are all measured ("Every corner of … is measured."). */
+  note?: string;
+  /** That strip, for a link to its list in progress by strip. */
+  list?: string;
 }
 
 /** The far end of a strip, as the session's progress says it. */
@@ -134,34 +154,89 @@ function endOf(s: Session, run: string): string {
   return s.strips?.find((p) => p.run === run)?.end.end ?? 'last';
 }
 
-/** startAim is what the warm Start lights: the address's point, else the point the session is aimed at, else the walk's next. */
+/** measuredNow says whether a point is measured now, as the session's progress says. */
+export function measuredNow(s: Session, t: Target): boolean {
+  if (t.kind === 'gap') return s.gaps?.find((g) => g.target.from === t.from && g.target.to === t.to)?.source === 'measured';
+  const p = s.strips?.find((x) => x.run === t.run);
+  if (t.kind === 'end') return p?.end.source === 'measured';
+  return p?.corners?.find((c) => c.node === t.node)?.source === 'measured';
+}
+
+/**
+ * whatNext is what is next to do, worked out from the session as the server holds it now (FX3b, WS10, WS60): the point
+ * the session is aimed at, when it is not measured, else the walk's next, the first corner or gap not measured. It is
+ * the one source of "next" for the start screen and the Workshop's Calibrate row; null when nothing is left.
+ */
+export function whatNext(s: Session, site: Site | null): { target: Target; what: string; from: 'walk' | 'corner' | 'progress'; aimed: boolean } | null {
+  const t = s.target;
+  if (t && (t.kind === 'anchor' || t.kind === 'end' || t.kind === 'gap') && !measuredNow(s, t)) {
+    // Along a strip, a Start again comes from progress by strip, so its next confirm goes on along the strip.
+    const from = s.origin === 'progress' || s.origin === 'strip' ? 'progress' : s.origin === 'corner' ? 'corner' : 'walk';
+    return { target: t, what: pointName(s, site, t), from, aimed: true };
+  }
+  const w = s.walk?.[0];
+  return w ? { target: w.target, what: walkName(w, site), from: 'walk', aimed: false } : null;
+}
+
+/** inSentence writes a name for the middle of a sentence: "The gap from …" becomes "the gap from …". */
+export function inSentence(name: string): string {
+  return name.replace(/^The /, 'the ').replace(/^Gap\b/, 'the gap');
+}
+
+/**
+ * startAim is what the warm Start lights (FX3b, WS10): the address's point when it names one (a gap, a strip's end, a
+ * corner: one measured is offered with the word "again"); a strip the address names, its first corner not measured
+ * (every corner measured: it says so, and offers what is next, with the strip's list); else what is next (whatNext).
+ * A measured point is never offered as the next thing to do without "again".
+ */
 export function startAim(s: Session, site: Site | null, asked: Asked): StartAim {
   const from = asked.from ?? 'walk';
   const strip = (run: string) => s.strips?.find((p) => p.run === run);
   if (asked.gap) {
     const [a, b] = asked.gap.split('~');
     const g = s.gaps?.find((x) => x.target.from === a && x.target.to === b);
-    if (g) return { target: g.target, from, label: `Start at ${lowerGap(g.name)} · lights the real house`, what: g.name, cannot: g.lights ? null : SAY.waitingWiring };
+    // A gap's name is a sentence: the button says "the gap" and the line above names it (WS40, choice a).
+    if (g) return { target: g.target, from, label: SAY.startGap, what: g.name, cannot: g.lights ? null : SAY.waitingWiring };
   }
+  let note: string | undefined;
+  let list: string | undefined;
   if (asked.strip) {
     const p = strip(asked.strip);
     const name = stripName(site, asked.strip);
     if (p) {
       const cannot = p.lights ? null : SAY.waitingWiring;
       if (asked.end) return { target: { kind: 'end', run: p.run, end: p.end.end }, from, label: `Start at the end of ${name} · lights the real house`, what: `The end of ${name}`, cannot };
-      const c = (asked.corner ? p.corners?.find((x) => x.node === asked.corner) : undefined) ?? p.corners?.find((x) => x.source !== 'measured') ?? p.corners?.[0];
-      if (c) return { target: { kind: 'anchor', run: p.run, node: c.node }, from, label: `Start at ${name}, corner ${c.number} · lights the real house`, what: `${name}, corner ${c.number}`, cannot };
-      return { target: { kind: 'end', run: p.run, end: p.end.end }, from, label: `Start at the end of ${name} · lights the real house`, what: `The end of ${name}`, cannot: cannot ?? null };
+      const named = asked.corner ? p.corners?.find((x) => x.node === asked.corner) : undefined;
+      const c = named ?? p.corners?.find((x) => x.source !== 'measured');
+      if (c) {
+        const again = c.source === 'measured' ? ' again' : '';
+        return { target: { kind: 'anchor', run: p.run, node: c.node }, from, label: `Start at ${name}, corner ${c.number}${again} · lights the real house`, what: `${name}, corner ${c.number}${again}`, cannot };
+      }
+      if ((p.corners?.length ?? 0) > 0) {
+        note = `Every corner of ${name} is measured.`;
+        list = p.run;
+      } else {
+        return { target: { kind: 'end', run: p.run, end: p.end.end }, from, label: `Start at the end of ${name} · lights the real house`, what: `The end of ${name}`, cannot: cannot ?? null };
+      }
     }
   }
-  const aimed = s.target;
-  if (aimed && (aimed.kind === 'anchor' || aimed.kind === 'end' || aimed.kind === 'gap')) {
-    const what = pointName(s, site, aimed);
-    return { target: aimed, from: (s.origin as StartAim['from'] | undefined) ?? 'walk', label: `Start at ${what.replace(/^The /, 'the ').replace(/^Gap/, 'the gap')} · lights the real house`, what, cannot: null };
-  }
-  const next = s.walk?.[0];
-  if (next) return { target: next.target, from: 'walk', label: SAY.start, what: walkName(next, site), cannot: null };
-  return { target: null, from: 'walk', label: SAY.start, what: null, cannot: null };
+  const next = whatNext(s, site);
+  const extra = { ...(note ? { note } : {}), ...(list ? { list } : {}) };
+  if (!next) return { target: null, from: 'walk', label: SAY.start, what: null, cannot: null, ...extra };
+  if (next.aimed) return { target: next.target, from: next.from, label: next.target.kind === 'gap' ? SAY.startGap : `Start at ${inSentence(next.what)} · lights the real house`, what: next.what, cannot: null, ...extra };
+  return { target: next.target, from: 'walk', label: SAY.start, what: next.what, cannot: null, ...extra };
+}
+
+/** idleLine is the start screen's first words (FX3b, WS10): after a stop, that it stopped and what was kept; else that nothing is lit yet. */
+export function idleLine(s: Session): { lead: string; rest: string } {
+  // What is left today, and how many more wait for wiring, so the header's count of all corners adds up here (WS36).
+  const waiting = counts(s).waiting;
+  const left = `${leftLine(s)}.${waiting > 0 ? ` ${plural(waiting, 'more corner waits', 'more corners wait')} for wiring.` : ''}`;
+  const st = s.stopped;
+  if (!st) return { lead: SAY.nothingLit, rest: left };
+  const lead = st.lease ? 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.' : 'Stopped. Nothing is lit.';
+  const kept = st.saved > 0 ? `${plural(st.saved, 'step', 'steps')} saved while it was lit; nothing measured is lost.` : 'Nothing measured is lost.';
+  return { lead, rest: `${kept} ${left}` };
 }
 
 function lowerGap(name: string): string {
@@ -225,8 +300,9 @@ export function progressCount(s: Session): string {
 export function workshopLine(s: Session, site: Site | null): string {
   const c = counts(s);
   const head = `${n(c.measured)} of ${n(c.corners)} corners`;
-  const next = s.walk?.find((w) => w.kind === 'corner');
-  if (next) return `${head} · next: ${stripName(site, next.strip ?? next.target.run)}`;
+  // What is next, from the one source the start screen reads (whatNext; FX3b, WS60).
+  const next = whatNext(s, site);
+  if (next) return `${head} · next: ${next.target.kind === 'gap' ? inSentence(next.what) : stripName(site, next.target.run)}`;
   if (c.gapsLeft > 0) return `${head} · ${plural(c.gapsLeft, 'gap', 'gaps')} left`;
   return 'Everything that can light is measured';
 }
@@ -274,20 +350,29 @@ export function corner(s: Session): CornerInfo | null {
 }
 
 /** The header: the strip (or gap), and which point of how many. */
-export function header(s: Session, site: Site | null): { title: string; sub: string } {
+/**
+ * header is the phone's header (and the desk panel's title): the strip and which corner, or the gap. short, on the
+ * phone, gives a gap the short title its row in progress by strip has ("Gap 1 of 2"): its long name is in the line
+ * that says where to stand, and the header's copy of it is what gives way first (FX3b review 1, S1; WS62).
+ */
+export function header(s: Session, site: Site | null, short = false): { title: string; sub: string } {
   const t = s.target;
   if (!t) return { title: SAY.title, sub: '' };
   if (t.kind === 'gap') {
     const gaps = (s.gaps ?? []).filter((g) => g.lights);
     const i = gaps.findIndex((g) => g.target.from === t.from && g.target.to === t.to);
-    return { title: s.gaps?.find((g) => g.target.from === t.from && g.target.to === t.to)?.name ?? 'A gap', sub: i >= 0 ? `Gap ${i + 1} of ${gaps.length}` : '' };
+    const count = i >= 0 ? `Gap ${n(i + 1)} of ${n(gaps.length)}` : 'A gap';
+    if (short) return { title: count, sub: '' };
+    return { title: s.gaps?.find((g) => g.target.from === t.from && g.target.to === t.to)?.name ?? 'A gap', sub: i >= 0 ? count : '' };
   }
   const title = s.strip?.name ?? stripName(site, t.run);
   if (t.kind === 'end') return { title, sub: 'Where the strip ends' };
   const c = corner(s);
   const total = s.strip?.corners?.length ?? 0;
   if (!c) return { title, sub: '' };
-  const pass = s.pass && s.pass.run === t.run ? ' · measuring all again' : c.source === 'measured' ? ' · again' : '';
+  // Which of the two the owner is in (FX3b, WS5): along a strip from progress by strip, or a corner measured again
+  // alone; "again" only for a corner measured before this arrival at it (the walk moves on from one just confirmed).
+  const pass = s.pass && s.pass.run === t.run ? ' · measuring all again' : c.source === 'measured' ? ' · again' : s.origin === 'strip' ? ' · then this strip\u2019s next' : '';
   return { title, sub: `Corner ${c.number} of ${total}${pass}` };
 }
 
@@ -548,7 +633,8 @@ export function progressHead(s: Session): { title: string; sub: string } {
 export function cornerTile(c: CornerInfo): { title: string; sub: string; estimated: boolean } {
   const where = c.name ? ` · ${c.name}` : '';
   if (c.held) return { title: `Corner ${c.number}`, sub: `Held at light ${n(c.held)}, not saved yet`, estimated: false };
-  if (c.source !== 'measured') return { title: `Corner ${c.number}`, sub: `Estimated · light ${n(c.light)}${where}`, estimated: true };
+  // The design's caption, on one line (WS40): "Estimated", or the light with the config's name for the point.
+  if (c.source !== 'measured') return { title: `Corner ${c.number}`, sub: `Estimated${where}`, estimated: true };
   return { title: `Corner ${c.number}`, sub: `Light ${n(c.light)}${where}`, estimated: false };
 }
 
@@ -570,17 +656,33 @@ export function photoRow(blocks: number, rest: number): string {
 }
 
 /** doneLine is the line that says what was just done, with what Undo takes back; a pending confirmation inside a pass is not saved. */
-export function doneLine(s: Session): { text: string; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
+/**
+ * inUnit says a length the server wrote in both units, "3 ft 10 in (1.17 m)", in the one this device uses (FX3b, WS37):
+ * feet and inches, or meters to the centimeter, as the gap's buttons move. Words with no such length are as they are.
+ */
+export function inUnit(words: string, unit: LengthUnit): string {
+  return words.replace(/(\d+ ft(?: \d+ in)?|\d+ in) \((\d+\.\d{2}) m\)/g, (_, imp: string, m: string) => (unit === 'ft' ? imp : `${m} m`));
+}
+
+/**
+ * doneLine is the line that says what was done, with its Undo. While the walk is live it is the design's line; once
+ * Calibrate is idle, and in wall photo mode, it is a quiet row that says when the step was made, "Earlier, at 9:41 pm:
+ * …" (FX3b, WS14, choice a), so it never reads as something just done. The time is the step's own (Done.at, the
+ * server's), never the wall clock.
+ */
+export function doneLine(s: Session, unit: LengthUnit = 'ft'): { text: string; quiet: boolean; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
   const d = s.done;
   if (!d) return null;
+  const quiet = !s.lighting || !!s.photo;
   const inPass = !!s.pass;
   // Undo says what it takes back: just "Undo" beside the step's own line, else its own words (the line may be another
   // thing, "Calibrate stopped by itself", while Undo would take back the step before it).
   const own = !!s.undo && s.undo.toLowerCase() === `take back: ${d.text}`.toLowerCase();
   return {
-    text: d.text,
-    undo: s.undo ? s.undo : null,
-    undoWords: s.undo ? (own ? 'Undo' : s.undo.replace(/^Take back: /, 'Undo: ')) : null,
+    text: quiet ? `Earlier, at ${clockTime(d.at)}: ${lowerStart(inUnit(d.text, unit))}` : inUnit(d.text, unit),
+    quiet,
+    undo: s.undo ? inUnit(s.undo, unit) : null,
+    undoWords: s.undo ? (own ? 'Undo' : inUnit(s.undo.replace(/^Take back: /, 'Undo: '), unit)) : null,
     step: s.undo_step ?? null,
     back: inPass && s.pass?.back ? s.pass.back : null,
   };
@@ -639,6 +741,148 @@ export function lightsOut(s: Session): { key: string; says: string }[] {
   const out: { key: string; says: string }[] = [];
   for (const p of s.strips ?? []) for (const o of p.out ?? []) out.push({ key: `${o.controller}:${o.index}`, says: `Light ${n(o.light)} on ${p.name}` });
   return out;
+}
+
+/**
+ * markLine is the mark's light under the ruler (WS11): its number and how far it is from where it started, the corner's
+ * estimate or its measured light (a strip's end: the config's or its measured end), as the session holds it, so it
+ * moves with each press and each repeat of a hold that arrived. Null on a gap, or with no mark.
+ */
+export function markLine(s: Session): string | null {
+  const m = mark(s);
+  const t = s.target;
+  if (!m || !t || t.kind === 'gap') return null;
+  let from: number | null = null;
+  let measured = false;
+  if (t.kind === 'end') {
+    const e = s.strips?.find((p) => p.run === t.run)?.end;
+    if (e) {
+      from = e.light;
+      measured = e.source === 'measured';
+    }
+  } else {
+    const c = corner(s);
+    if (c) {
+      from = c.light;
+      measured = c.source === 'measured';
+    }
+  }
+  const head = `Light ${n(m.light)}`;
+  if (from === null) return head;
+  const k = Math.abs(m.light - from);
+  const where = t.kind === 'end' ? (measured ? 'where it was measured' : 'the config’s end') : measured ? 'where it was measured' : 'the estimate';
+  return k === 0 ? `${head} · on ${where}` : `${head} · ${plural(k, 'light', 'lights')} from ${where}`;
+}
+
+/** clockTime is a time of day as the line says it, "9:41 pm", from an ISO time; "" for none. */
+export function clockTime(iso: string | undefined): string {
+  const t = iso ? new Date(iso) : null;
+  if (!t || Number.isNaN(t.getTime())) return '';
+  return t.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s?AM$/, ' am').replace(/\s?PM$/, ' pm');
+}
+
+/** lowerStart writes a line's first word for the middle of a sentence, unless it is a name (a light, a strip, a corner). */
+function lowerStart(t: string): string {
+  return /^(Undid|Used|Took|Recorded)\b/.test(t) ? t[0]!.toLowerCase() + t.slice(1) : t;
+}
+
+/** A save on Calibrate's screens (acts.ts): what is being saved, for what a save that was not done says. */
+export type SaveKind = 'corner' | 'end' | 'gap' | 'out' | 'works' | 'config' | 'undo';
+
+/** SaveRef is one save as the session would show it done: its point, and the value it saves. */
+export type SaveRef =
+  | { kind: 'corner'; run: string; node: string; light: number }
+  | { kind: 'end'; run: string; light: number }
+  | { kind: 'gap'; from: string; to: string; meters: number }
+  | { kind: 'out' | 'works'; controller: string; index: number }
+  | { kind: 'config'; end?: string; from?: string; to?: string }
+  | { kind: 'undo'; step: number };
+
+/**
+ * savedNow reads, from a session as the server holds it, whether one save is done there, and what is set (FX3b review
+ * 1, M1): when no answer came, the screen says what is set only from the session it reads afterwards, never from its
+ * memory of before. set is a sentence's end ("light 140, estimated", "3 ft 9 in, the config’s", "not recorded as out").
+ */
+export function savedNow(r: SaveRef, s: Session, unit: LengthUnit = 'ft'): { done: boolean; set: string } {
+  const strip = (run: string) => s.strips?.find((p) => p.run === run);
+  const gap = (from: string, to: string) => s.gaps?.find((g) => g.target.from === from && g.target.to === to);
+  const gapSet = (g: GapProgress) => `${lengthText(g.length, unit)}${g.source === 'measured' ? '' : ', the config\u2019s'}`;
+  switch (r.kind) {
+    case 'corner': {
+      const c = strip(r.run)?.corners?.find((x) => x.node === r.node);
+      if (!c) return { done: false, set: 'as it was' };
+      return { done: c.source === 'measured' && c.light === r.light, set: `light ${n(c.light)}${c.source === 'measured' ? '' : ', estimated'}` };
+    }
+    case 'end': {
+      const e = strip(r.run)?.end;
+      if (!e) return { done: false, set: 'as it was' };
+      return { done: e.source === 'measured' && e.light === r.light, set: `light ${n(e.light)}${e.source === 'measured' ? '' : ', from the config'}` };
+    }
+    case 'gap': {
+      const g = gap(r.from, r.to);
+      if (!g) return { done: false, set: 'as it was' };
+      return { done: g.source === 'measured' && Math.abs(g.length - r.meters) < 0.0005, set: gapSet(g) };
+    }
+    case 'out':
+    case 'works': {
+      const listed = (s.strips ?? []).some((p) => (p.out ?? []).some((o) => o.controller === r.controller && o.index === r.index));
+      const cur = (s.cursors ?? []).find((c) => c.controller === r.controller && c.index === r.index);
+      const isOut = listed || !!cur?.dead;
+      return { done: r.kind === 'out' ? isOut : !isOut, set: isOut ? 'recorded as out' : 'not recorded as out' };
+    }
+    case 'config': {
+      if (r.from && r.to) {
+        const g = gap(r.from, r.to);
+        return g ? { done: g.source !== 'measured', set: gapSet(g) } : { done: false, set: 'as it was' };
+      }
+      const e = r.end ? strip(r.end)?.end : undefined;
+      return e ? { done: e.source !== 'measured', set: `light ${n(e.light)}${e.source === 'measured' ? ', measured' : ', from the config'}` } : { done: false, set: 'as it was' };
+    }
+    case 'undo':
+      return { done: (s.undo_step ?? 0) !== r.step, set: (s.undo_step ?? 0) !== r.step ? 'taken back' : 'not taken back' };
+  }
+}
+
+/**
+ * saveSays is what a save on these screens says when its answer was not "done" (WS3; FX3b review 1, M1), in its own
+ * words; null when it was done. A refusal says what was refused, why, and what is set (found: the session the page
+ * holds, which a refusal did not change). An answer that did not come says so, and says what is set only from the
+ * session read from the server afterwards (found): while it is read, that it is being read; found done, that it was
+ * done; found not done, what is set; unreadable (found null), that it cannot say. entered is the value being saved
+ * ("light 141", "3 ft 10 in"). A save the server did not do by its deadline is never done afterwards (decision 25).
+ */
+export function saveSays(kind: SaveKind, out: Outcome, entered: string, found: { done: boolean; set: string } | null | undefined): string | null {
+  if (out.kind === 'done') return null;
+  const what: Record<SaveKind, string> = {
+    corner: `the corner at ${entered}`,
+    end: `the end at ${entered}`,
+    gap: `the gap at ${entered}`,
+    out: `recording ${entered} as out`,
+    works: `taking back the record that ${entered} is out`,
+    config: `going back to the config\u2019s ${entered}`,
+    undo: `the Undo of ${entered}`,
+  };
+  const did = kind === 'out' || kind === 'works' || kind === 'undo';
+  const now = (f: { set: string }) => (kind === 'out' || kind === 'works' ? `It is ${f.set}.` : kind === 'undo' ? `The step is ${f.set}.` : `It is set at ${f.set}.`);
+  if (out.kind === 'refused') {
+    const why = lowerFirst(out.text.replace(/[.\s]+$/, ''));
+    return `${upper(what[kind])} ${did ? 'was not done' : 'was not saved'}: ${why}.${found ? ` ${now(found)}` : ''}`;
+  }
+  const lost = out.kind === 'restarted' ? 'Glowstack restarted before it answered' : 'No answer came';
+  // Not known (FX3b review 2, M1): nothing here says saved or not saved, only that it is not known yet.
+  const whether = `whether it ${did ? 'was done' : 'was saved'}`;
+  if (found === undefined) return `${lost} for ${what[kind]}, so it is not known yet ${whether}. Reading what Glowstack holds now…`;
+  if (found === null) return `${lost} for ${what[kind]}, and Glowstack has not answered a read of what it holds, so it is not known ${whether}. Nothing is sent again until it is.`;
+  if (found.done) return `${lost}, but ${what[kind]} ${did ? 'was done' : 'was saved'}. ${now(found)}`;
+  return `${lost}, and ${what[kind]} ${did ? 'was not done' : 'was not saved'}: Glowstack holds no such change. ${now(found)}`;
+}
+
+function upper(t: string): string {
+  return t && t[0]!.toUpperCase() + t.slice(1);
+}
+
+function lowerFirst(t: string): string {
+  return t && /^[A-Z][a-z]/.test(t) && !/^(Glowstack|Calibrate)\b/.test(t) ? t[0]!.toLowerCase() + t.slice(1) : t;
 }
 
 /** outsMore is a line for each strip whose lights recorded as out are more than are listed (review 5, N1). */

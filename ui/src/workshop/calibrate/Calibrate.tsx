@@ -18,10 +18,11 @@
 // the server's clock; and a server restart. A closed tab or a lost link
 // ends nothing: the next screen to arrive finds it lighting and says so.
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { closeTo, navigate } from '../../app/router.ts';
 import { Link } from '../../app/Link.tsx';
+import type { Outcome } from '../../api/commands.ts';
 import { Heading } from '../../app/Screens.tsx';
 import { Shape } from '../../app/Shape.tsx';
 import { useSite } from '../../app/useSite.ts';
@@ -29,9 +30,10 @@ import type { Site } from '../../api/types.gen.ts';
 import { Button } from '../../kit/Button.tsx';
 import { Icon } from '../../kit/Icon.tsx';
 import { Subject } from '../../kit/subject.ts';
-import { pointKey, targetOf, useCalActs, useSessionActs, type From } from './acts.ts';
-import { askedOf, counts, header, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
-import { Answers, DoneLine, Foot, FootSlot, ProgressPill, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
+import { fromOf, pointKey, targetOf, useCalActs, useSessionActs, type OpenedFrom } from './acts.ts';
+import { askedOf, counts, header, idleLine, inSentence, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
+import { Answers, DoneLine, Foot, FootSlot, LitStop, ProgressPill, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
+import { useWaiting } from './readback.ts';
 import { useCal, useNow } from './useCal.ts';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
@@ -46,18 +48,24 @@ function ProgressButton({ s }: { s: Session }) {
 function Head({ s, site, title, sub }: { s: Session; site: Site | null; title?: string; sub?: string }) {
   const acts = useSessionActs();
   const stop = useOutcome();
-  const h = header(s, site);
+  const h = header(s, site, true);
   const lit = s.lighting || !!s.photo;
   return (
     <header className={cx(styles.head, (title ?? h.title).length > 14 && styles.long)}>
       <AriaButton
-        className={cx(styles.x)}
+        className={cx(styles.x, lit && styles.xStop)}
         aria-label={lit ? 'Stop calibrating: nothing is lit, nothing measured is lost' : 'Close Calibrate'}
         isPending={stop.busy}
         data-x={lit ? 'stop' : 'close'}
-        onPress={() => (lit ? stop.run(acts.stop()) : closeTo('workshop'))}
+        onPress={() => (lit ? stop.run(acts.stop()) : navigate('workshop'))}
       >
         <Icon name="x" />
+        {/* While lit the X stops the real lights, and says so in a word (FX3b, WS13); idle it is the plain close. */}
+        {lit && (
+          <span className={cx(text.b, styles.xWord)} aria-hidden="true">
+            Stop
+          </span>
+        )}
       </AriaButton>
       <div className={styles.headWords}>
         <Heading className={cx(text.h, styles.title)}>{title ?? h.title}</Heading>
@@ -107,10 +115,40 @@ function useWakeLock(on: boolean) {
  * Foot puts them there); between them the rest, whose locator gives way first, down to 104 px, and which scrolls
  * inside itself when there is still not room.
  */
+/**
+ * useRoom applies the design's room rule past what CSS can see (FX3b, WS9): when the screen is taller than the window
+ * once the locator has given way (to 104 px, by its flex basis), the second sentence of where to stand goes
+ * (data-tight 1), then the mark's light (2). It measures, from nothing hidden, whenever the screen's size changes (a
+ * step's line, a text size, the window), in an effect: nothing is written in a render.
+ */
+function useRoom(screen: HTMLDivElement | null): void {
+  useLayoutEffect(() => {
+    if (!screen) return;
+    const fit = () => {
+      let level = 0;
+      screen.dataset.tight = '0';
+      while (screen.scrollHeight > window.innerHeight + 1 && level < 2) {
+        level += 1;
+        screen.dataset.tight = String(level);
+      }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(screen);
+    window.addEventListener('resize', fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', fit);
+    };
+  }, [screen]);
+}
+
 function Frame({ head, children, kind }: { head: ReactNode; children: ReactNode; kind: string }) {
   const [foot, setFoot] = useState<HTMLDivElement | null>(null);
+  const [screen, setScreen] = useState<HTMLDivElement | null>(null);
+  useRoom(screen);
   return (
-    <div className={styles.screen} data-calibrate={kind}>
+    <div ref={setScreen} className={styles.screen} data-calibrate={kind}>
       {head}
       <FootSlot.Provider value={foot}>
         <div className={cx(styles.scroll)} data-calibrate-scroll>
@@ -129,18 +167,26 @@ function Frame({ head, children, kind }: { head: ReactNode; children: ReactNode;
  */
 function StartScreen({ s, site, practice, query, now }: { s: Session; site: Site | null; practice: boolean; query: Readonly<Record<string, string>>; now: number }) {
   const aim = startAim(s, site, askedOf(query));
+  const idle = idleLine(s);
   return (
     <Frame kind="idle" head={<Head s={s} site={site} title={SAY.title} sub="" />}>
       <DoneLine s={s} now={now} shell="phone" />
       <Locator s={aimed(s, aim.target)} practice={practice} site={site} shell="phone" light={null} />
       <div className={styles.body}>
         <p className={cx(text.b, styles.stand)} data-idle-line>
-          <strong className={styles.standLead}>{SAY.nothingLit}</strong> <span className={styles.standRest}>{leftLine(s)}.</span>
+          <strong className={styles.standLead}>{idle.lead}</strong> <span className={styles.standRest}>{idle.rest}</span>
         </p>
         <Foot shell="phone">
+        {aim.note && aim.list && (
+          <p className={cx(text.b, styles.says)} data-all-measured>
+            {aim.note}{' '}
+            <Link to={`workshop/calibrate/strips?strip=${encodeURIComponent(aim.list)}`}>Its corners, to measure one again</Link>
+          </p>
+        )}
         {aim.target ? (
           <>
-            <p className={cx(text.b, styles.says)}>{aim.what ? `It starts at ${aim.what}.` : ''}</p>
+            {/* The line names the point only when the button does not (WS40): the walk's plain Start, or a gap's. */}
+            <p className={cx(text.b, styles.says)}>{aim.what && (aim.label === SAY.start || aim.label === SAY.startGap) ? `It starts at ${inSentence(aim.what)}.` : ''}</p>
             <Subject kind="cal" id={pointKey(aim.target, aim.from)}>
               <StartButton label={aim.label} cannot={aim.cannot} practice={practice} shell="phone" from={aim.from} rev={s.rev} />
             </Subject>
@@ -164,12 +210,25 @@ function aimed(s: Session, t: Session['target'] | null): Session {
   return t ? { ...s, target: t } : s;
 }
 
+/**
+ * dropCorner, once a Start is done, keeps of the address only the strip it asked for (FX3b, WS10): after a stop, the
+ * start screen works out the strip's first corner not measured again, never the corner it was first opened on.
+ */
+function dropCorner(out: Outcome): void {
+  if (out.kind !== 'done') return;
+  const here = new URLSearchParams(location.search);
+  if (!here.has('corner')) return;
+  const strip = here.get('strip');
+  navigate(strip ? `workshop/calibrate?strip=${encodeURIComponent(strip)}` : 'workshop/calibrate', { replace: true });
+}
+
 /** The warm Start: "Start · lights the real house". Under the aimed point's subject; it names the session idle as shown. */
-export function StartButton({ label, cannot, practice, shell, from, rev }: { label: string; cannot: string | null; practice: boolean; shell: 'phone' | 'desktop'; from: From; rev: number }) {
+export function StartButton({ label, cannot, practice, shell, from, rev }: { label: string; cannot: string | null; practice: boolean; shell: 'phone' | 'desktop'; from: OpenedFrom; rev: number }) {
   const acts = useCalActs();
   const { busy, error, run } = useOutcome();
+  const waiting = useWaiting(); // a save's outcome not known: what acts on the session as it was waits (FX3b review 2, M1)
   return (
-    <Button tone="primary" size="lg" block className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={cannot} busy={busy} error={error} data-start onPress={() => run(acts.start(from, rev))}>
+    <Button tone="primary" size="lg" block className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={cannot} busy={busy || waiting} error={error} data-start onPress={() => run(acts.start(from, rev), dropCorner)}>
       {practice ? label.replace('lights the real house', 'practice: the real lights are not connected') : label}
     </Button>
   );
@@ -178,7 +237,7 @@ export function StartButton({ label, cannot, practice, shell, from, rev }: { lab
 /** The walk's point: a corner (W3a), a strip's end, a gap (W3b). Under the point's subject: another point is another instance. */
 function PointScreen({ s, site, practice, now }: { s: Session; site: Site | null; practice: boolean; now: number }) {
   const screen = screenOf(s);
-  const back = (s.origin ?? 'walk') as From;
+  const back = fromOf(s.origin);
   return (
     <Frame kind={screen} head={<Head s={s} site={site} />}>
       <Subject kind="cal" id={pointKey(s.target, back)}>
@@ -189,7 +248,22 @@ function PointScreen({ s, site, practice, now }: { s: Session; site: Site | null
           {screen === 'gap' && s.gap ? (
             <GapControls key={`${s.gap.length}`} s={s} shell="phone" />
           ) : mark(s) ? (
-            <PointControls s={s} practice={practice} shell="phone" problems={<Problems s={s} shell="phone" onCantSee={() => navigate('workshop/calibrate/problem')} />} />
+            <PointControls
+              s={s}
+              practice={practice}
+              shell="phone"
+              problems={
+                <>
+                  <Problems s={s} shell="phone" onCantSee={() => navigate('workshop/calibrate/problem')} />
+                  {/* Along a strip from progress by strip, its list is one press away (FX3b, WS5). */}
+                  {s.origin === 'strip' && s.target?.run && (
+                    <Button tone="quiet" size="lg" block className={cx(styles.big)} icon="left" onPress={() => navigate(`workshop/calibrate/strips?strip=${encodeURIComponent(s.target!.run!)}`)}>
+                      Back to the list
+                    </Button>
+                  )}
+                </>
+              }
+            />
           ) : null}
         </div>
       </Subject>
@@ -220,6 +294,8 @@ function PhotoScreen({ s, site, practice, now }: { s: Session; site: Site | null
       <DoneLine s={s} now={now} shell="phone" noBack />
       <Locator s={s} practice={practice} site={site} shell="phone" light={null} />
       <div className={styles.body}>
+        {/* Stop calibrating, one press (FX3b review 1, M2); Turn the blocks off still goes back to measuring. */}
+        <LitStop s={s} practice={practice} site={site} where="locator" line={false} />
         <Photo s={s} site={site} shell="phone" onOff={() => {}} />
       </div>
     </Frame>
@@ -244,6 +320,7 @@ function CalibrateScreenInner({ query }: { query: Readonly<Record<string, string
 function CalibrateStripsInner({ open }: { open?: string | undefined }) {
   const { s, practice } = useCal();
   const site = useSite();
+  const now = useNow(!!s?.stops_at);
   if (!s) return <Shape kind="list" />;
   return (
     <div className={styles.listScreen} data-calibrate="strips">
@@ -254,7 +331,16 @@ function CalibrateStripsInner({ open }: { open?: string | undefined }) {
         <div className={styles.headWords}>
           <Heading className={cx(text.h, styles.title)}>{SAY.progress}</Heading>
         </div>
+        {/* Idle, one press leaves to the Workshop from here, whatever route led in (FX3b, WS12). */}
+        {!s.lighting && !s.photo && (
+          <AriaButton className={cx(styles.x)} aria-label="Close Calibrate" data-x="close" onPress={() => navigate('workshop')}>
+            <Icon name="x" />
+          </AriaButton>
+        )}
       </header>
+      <LitStop s={s} practice={practice} site={site} where="list" />
+      {/* The line and its Undo, as on every screen of the session (FX3b, WS38): after a gap saved from here, or a corner measured again. */}
+      <DoneLine s={s} now={now} shell="phone" noBack />
       <Progress
         opened={open}
         s={s}
@@ -278,7 +364,7 @@ function CalibrateStripsInner({ open }: { open?: string | undefined }) {
 
 /** "Can't see it" (p-calibrate-problem): a sheet of three answers over the corner; tapping one does it, and the sheet closes on its answer. */
 function CalibrateProblemInner({ close }: { close: () => void }) {
-  const { s } = useCal();
+  const { s, practice } = useCal();
   const site = useSite();
   if (!s) return <Shape kind="list" />;
   if (!s.lighting || s.target?.kind !== 'anchor' || !mark(s)) {
@@ -286,11 +372,13 @@ function CalibrateProblemInner({ close }: { close: () => void }) {
   }
   const h = header(s, site);
   return (
-    <Subject kind="cal" id={pointKey(s.target, (s.origin ?? 'walk') as From)}>
+    <Subject kind="cal" id={pointKey(s.target, fromOf(s.origin))}>
       <div className={styles.sheetBody}>
         <p className={cx(text.b, styles.sheetSub)}>
           {h.title} · {h.sub.toLowerCase()}
         </p>
+        {/* The header's Stop is behind the sheet: Stop is one press here too (FX3b review 1, M2). */}
+        <LitStop s={s} practice={practice} site={site} where="list" />
         <Answers s={s} shell="phone" onDone={(toList) => (toList ? navigate('workshop/calibrate/strips', { replace: true }) : close())} />
       </div>
     </Subject>
@@ -312,7 +400,7 @@ function CalibrateMenuInner({ close }: { close: () => void }) {
       <p className={cx(text.b, styles.sheetSub)}>
         {progressCount(s)} corners · {c.gapsLeft === 1 ? '1 gap' : `${c.gapsLeft} gaps`} left
       </p>
-      <WarmLine s={s} practice={practice} site={site} where="list" />
+      <LitStop s={s} practice={practice} site={site} where="list" />
       <Button tone="gray" size="lg" block className={cx(styles.big)} trail="right" onPress={() => navigate('workshop/calibrate/strips', { replace: true })}>
         {SAY.progress}
       </Button>
@@ -329,6 +417,12 @@ function CalibrateMenuInner({ close }: { close: () => void }) {
       >
         {SAY.photo}
       </Button>
+      {/* Idle, one press leaves to the Workshop from the menu too (FX3b, WS12). */}
+      {!s.lighting && !s.photo && (
+        <Button tone="quiet" size="lg" block className={cx(styles.big)} onPress={() => navigate('workshop')}>
+          Leave Calibrate
+        </Button>
+      )}
     </div>
   );
 }

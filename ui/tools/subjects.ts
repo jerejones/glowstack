@@ -115,7 +115,7 @@ export const SUBJECTS: Record<string, string> = {
   'src/kit/KitPage.tsx demo "kit"': "/kit's demos: every control sends to the page's own state",
   'src/workshop/calibrate/Calibrate.tsx cal pointKey(aim.target, aim.from)': "the phone's start screen: the point the warm Start lights (the address's, the one the session is aimed at, or the walk's next), and where it was opened from",
   'src/workshop/calibrate/Calibrate.tsx cal pointKey(s.target, back)': "the phone's walk: the point the session is on, and where it was opened from (another point is another screen: a held pad ends)",
-  'src/workshop/calibrate/Calibrate.tsx cal pointKey(s.target, (s.origin ?? \'walk\') as From)': "Can't see it's sheet: the corner the session is on, as the walk under it shows it",
+  'src/workshop/calibrate/Calibrate.tsx cal pointKey(s.target, fromOf(s.origin))': "Can't see it's sheet: the corner the session is on, as the walk under it shows it",
   'src/workshop/calibrate/DeskCalibrate.tsx cal pointKey(aim.target, aim.from)': "the desk's panel, idle: the point the warm Start lights, as the phone's start screen",
   'src/workshop/calibrate/DeskCalibrate.tsx cal pointKey(s.target, back)': "the desk's panel: the point the session is on, and where it was opened from",
   'src/workshop/calibrate/Parts.tsx cal `photo:${p.scope}:${p.id ?? \'\'}`': "wall photo mode's brightness: the scope shown (its press names it, expect.photo)",

@@ -8,7 +8,7 @@
 // takes them (read from the tokens, decision F1b.2).
 
 import { useMemo } from 'react';
-import { useWorkshopTopic } from '../../api/useTopic.ts';
+import { useCal } from '../calibrate/useCal.ts';
 import { useSite } from '../../app/useSite.ts';
 import { parseColor } from '../../styles/color.ts';
 import { useHealth } from '../useHealth.ts';
@@ -29,6 +29,6 @@ export function useWiring() {
   const controllers = useMemo(() => (site ? controllersOf(site, health) : []), [site, health]);
   const colors = useMemo(() => wireColors(), []);
   // A strip's corners, for its card (the calibration topic, watched while a view is open).
-  const progress = useWorkshopTopic('calibration')?.session.strips ?? null;
+  const progress = useCal().s?.strips ?? null; // the one source Calibrate's screens read (FX3b review 2, M1)
   return { site, health, now, controllers, colors, progress };
 }

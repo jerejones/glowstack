@@ -34,7 +34,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chrome, commandAnswer, routed, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
+import { chrome, commandAnswer, failAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, routed, socketSwitch, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
 import { rangeWords, scaleWords } from '../src/workshop/views/path.ts';
 import { boxGap, LABEL_GAP, segGap } from '../src/workshop/views/places.ts';
@@ -42,6 +42,7 @@ import { fixedNowOf } from './sweep/sweep.mjs';
 import { addDays, drawnStretches, mustDraw, sameStretches } from './stretches.mjs';
 import { REORDER } from '../src/workshop/places.ts';
 import { parseGeometry } from '../src/house/geometry.ts';
+import { inUnit, lengthText, readLength, screenOf } from '../src/workshop/calibrate/cal.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -1202,6 +1203,72 @@ describe('the Workshop', { concurrency: 1 }, () => {
       );
       assert.deepEqual(under, [], `every Calibrate button is 56 px or more (${what})`);
     };
+    /**
+     * fits reads a Calibrate step in its fullest state at 390x844, at 100% and 130% text (FX3b, WS9, WS6; review 1,
+     * S1, S3). With the page at its top, the step's first value (values[0]) is inside the screen and is what a tap at
+     * its center hits; the instruction and the ruler's key are not cut. The decision's block (every value, the pad's
+     * buttons and the confirm) fits in one window's height, and scrolled to it, each is hit at its center. Every other
+     * button is hit at its center once scrolled into view: none is skipped for being off the screen. The sweep reads
+     * each route as it loads, and a step with a line above it is not a state it reaches; its one server is shared by
+     * every route it reads at once, so a session lit for one read would change what every other Calibrate route shows.
+     * So the fullest states are read here, in the case that reaches them.
+     */
+    const fits = async (page, what, values) => {
+      for (const size of ['', '130%']) {
+        const at = size || '100%';
+        await page.evaluate((f) => { document.documentElement.style.fontSize = f; window.scrollTo(0, 0); }, size);
+        const bad = await page.evaluate(async (sels) => {
+          const out = [];
+          const frame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+          const hits = (e) => {
+            const b = e.getBoundingClientRect();
+            const p = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+            return p === e || e.contains(p);
+          };
+          const name = (e) => (e.getAttribute('aria-label') ?? e.innerText ?? '').trim().slice(0, 30);
+          const first = document.querySelector(sels[0]);
+          if (!first) return [`no ${sels[0]}`];
+          const b = first.getBoundingClientRect();
+          if (b.top < 0 || b.bottom > innerHeight) out.push(`${sels[0]} is outside the screen at the page's top (${Math.round(b.top)} to ${Math.round(b.bottom)} of ${innerHeight})`);
+          else if (!hits(first)) out.push(`${sels[0]} is under something at its center`);
+          for (const e of document.querySelectorAll('[data-instruction], [data-ruler] p')) {
+            if (e.scrollHeight > e.clientHeight + 1) out.push(`${e.textContent.slice(0, 40)} is cut`);
+          }
+          // The decision's block: the values, the pad's buttons and the confirm.
+          const block = [...sels.map((q) => document.querySelector(q)).filter(Boolean), ...document.querySelectorAll('[aria-label="Move the mark"] button, [aria-label="Change the length"] button')];
+          const main = [...document.querySelectorAll('[data-calibrate] button')].find((e) => /^(It’s on the corner|It’s the last light|That’s the gap|Try again)/.test(e.innerText.trim()));
+          if (main) block.push(main);
+          for (const q of sels) if (!document.querySelector(q)) out.push(`no ${q}`);
+          const top = Math.min(...block.map((e) => e.getBoundingClientRect().top + scrollY));
+          const bottom = Math.max(...block.map((e) => e.getBoundingClientRect().bottom + scrollY));
+          if (bottom - top > innerHeight) out.push(`the decision's block is ${Math.round(bottom - top)} px, taller than the window's ${innerHeight}`);
+          window.scrollTo(0, Math.max(0, bottom - innerHeight));
+          await frame();
+          for (const e of block) if (!hits(e)) out.push(`${name(e)} (the decision's block) is not hit at its center when scrolled to it`);
+          for (const e of document.querySelectorAll('[data-calibrate] button')) {
+            if (e.getBoundingClientRect().height === 0) continue;
+            e.scrollIntoView({ block: 'center' });
+            await frame();
+            if (!hits(e)) out.push(`${name(e)} is under another, even scrolled into view`);
+          }
+          window.scrollTo(0, 0);
+          return out;
+        }, values);
+        assert.deepEqual(bad, [], `${what} at 390x844, ${at} text`);
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; window.scrollTo(0, 0); });
+    };
+    /** hittable: the control is shown, and a tap at its center reaches it (nothing over it, no backdrop). */
+    const hittable = async (page, what, control) => {
+      await within(page, what, control.waitFor());
+      await control.scrollIntoViewIfNeeded();
+      const hit = await control.evaluate((e) => {
+        const b = e.getBoundingClientRect();
+        const p = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return p === e || e.contains(p);
+      });
+      assert.ok(hit, `${what}: a tap at its center reaches it`);
+    };
     const bothSizes = async (page, what) => {
       await small(page, `${what}, 100%`);
       await page.evaluate(() => (document.documentElement.style.fontSize = '130%'));
@@ -1323,6 +1390,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await within(desk.page, 'the desk shows the phone\'s step', desk.page.locator('[data-done]', { hasText: st.done.text }).waitFor());
         m = st.cursors[0];
         await until(phone.page, 'the ruler on the next corner on the fake', async () => white(await px(m.controller, m.index)));
+        // A corner with the line of a step above it: the ruler, its key and the mark's light in view with the pad.
+        await fits(phone.page, 'a corner after a step', ['[data-ruler]', '[data-instruction]']);
+        await within(phone.page, 'the mark\'s light under the ruler', phone.page.locator('[data-mark-line]', { hasText: /^Light \d/ }).waitFor());
 
         // The reverse: the desk confirms, the phone shows the desk's step.
         const second = st.target;
@@ -1345,9 +1415,26 @@ describe('the Workshop', { concurrency: 1 }, () => {
         // desk's press takes the record back, and the list goes on both.
         await phone.page.getByRole('button', { name: 'Can’t see it' }).click();
         await within(phone.page, 'the answers again', phone.page.locator('dialog[open]').waitFor());
-        await phone.page.getByRole('button', { name: /^That light is out/ }).click();
-        await within(phone.page, 'back on the walk, the light recorded out', phone.page.waitForURL(/workshop\/calibrate$/));
+        // The header's Stop is behind the sheet; Stop calibrating is one press inside it (FX3b review 1, M2).
+        await hittable(phone.page, 'Stop calibrating on Can\'t see it', phone.page.locator('dialog[open] [data-lit-stop]').getByRole('button', { name: /^Stop calibrating/ }));
+        // Its answer lost after the server did it (FX3b review 1, M1; review 2, M1): the write is found done from the
+        // session (the topic's next state or the read, whichever comes first), so it is done: the sheet closes as on a done
+        // answer and the line says what was done, never what was set before it. The ways it is learned: the next case.
+        await paused(phone.page, async () => {
+          const lostOut = await commandAnswer(phone.page, 'cal.out', { lost: true });
+          try {
+            await phone.page.getByRole('button', { name: /^That light is out/ }).click();
+            await within(phone.page, 'That light is out sent, its answer lost', lostOut.arrived);
+          } finally {
+            await lostOut.stop();
+          }
+        }, { live: true });
         await until(phone.page, 'the light recorded out', async () => (await cal()).strips.some((p) => (p.out ?? []).length > 0));
+        await within(phone.page, 'no answer, and the write found done: the sheet closed', phone.page.locator('dialog[open]').waitFor({ state: 'detached' }));
+        await within(phone.page, 'no answer, and the write found done: the line says it', phone.page.locator('[data-done]', { hasText: /^Light [\d,]+ .*recorded as out/ }).waitFor());
+        assert.equal(await phone.page.getByRole('alert').filter({ hasText: /was not (saved|done)|not known/ }).count(), 0, 'nothing says it was not done, or not known');
+        await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+        await within(phone.page, 'back on the walk, the light recorded out', phone.page.locator('[data-calibrate="corner"]').waitFor());
         {
           const strips = await opened(PHONE, 'workshop/health/strips');
           const deskStrips = await opened(DESK, 'workshop/health/strips');
@@ -1377,14 +1464,101 @@ describe('the Workshop', { concurrency: 1 }, () => {
           }
         }
 
-        // Wall photo mode's controls are Calibrate's buttons too: 56 px at both text sizes; then the blocks go off.
+        // A gap's save refused (WS3): from progress by strip, a gap; one inch longer; "That's the gap" answered with a
+        // refusal by the harness (the server never sees it). The alert names the gap and says it was not saved, in its
+        // own words; the length typed stays, labeled as not saved, and the one set is shown apart, as the session on the
+        // wire still has it. "Try again" sends one command with the length typed, and the line with its Undo follows.
+        await phone.page.locator('[data-progress-button]').click();
+        await within(phone.page, 'the menu, for a gap', phone.page.locator('dialog[open]').waitFor());
+        await phone.page.getByRole('button', { name: /^Progress by strip/ }).click();
+        await within(phone.page, 'progress by strip, for a gap', phone.page.locator('[data-calibrate="strips"]').waitFor());
+        const gapRow = phone.page.locator('[data-gap-row]').first();
+        await within(phone.page, 'a gap in progress by strip', gapRow.waitFor());
+        await gapRow.click();
+        await within(phone.page, 'the gap step', phone.page.locator('[data-calibrate="gap"]').waitFor());
+        await within(phone.page, 'the gap step with a line above it', phone.page.locator('[data-done]').waitFor());
+        await fits(phone.page, 'a gap after a step', ['[data-gap-number]', '[data-gap-unit]']);
+        const setBefore = (await cal()).gap?.length;
+        assert.ok(typeof setBefore === 'number', 'the session names the gap\'s length');
+        // Each of the four says which way and how far (WS39).
+        const lengthNames = await phone.page.locator('[aria-label="Change the length"] button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label')));
+        assert.ok(
+          JSON.stringify(lengthNames) === JSON.stringify(['One inch shorter', 'One inch longer', 'One foot shorter', 'One foot longer']) ||
+            JSON.stringify(lengthNames) === JSON.stringify(['One centimeter shorter', 'One centimeter longer', 'Ten centimeters shorter', 'Ten centimeters longer']),
+          `the gap's four buttons by name: ${JSON.stringify(lengthNames)}`,
+        );
+        await phone.page.getByRole('button', { name: /^One (inch|centimeter) longer$/ }).click();
+        const typed = (await phone.page.locator('[data-gap-number]').innerText()).trim();
+        await paused(phone.page, async () => {
+          const refused = await commandAnswer(phone.page, 'cal.confirm', { refuse: { code: 'changed', text: 'Calibrate moved on before this press arrived; nothing was done.' } });
+          try {
+            await phone.page.getByRole('button', { name: /^That’s the gap/ }).click();
+            await within(phone.page, 'the gap\'s save sent and refused', refused.arrived);
+            await within(phone.page, 'the gap\'s own words', phone.page.getByRole('alert').filter({ hasText: /^The gap at .+ was not saved/ }).waitFor());
+          } finally {
+            await refused.stop();
+          }
+        }, { live: true });
+        const alert = await phone.page.getByRole('alert').filter({ hasText: /^The gap at/ }).innerText();
+        assert.match(alert, new RegExp(`^The gap at ${typed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} was not saved: .+\\. It is set at .+\\.$`), 'the alert names the length typed, says it was not saved and what is set');
+        assert.doesNotMatch(alert, /shows what is set now/, 'not the app\'s generic line');
+        await within(phone.page, 'the length typed, labeled not saved', phone.page.locator('[data-gap-entered]').waitFor());
+        assert.equal((await phone.page.locator('[data-gap-number]').innerText()).trim(), typed, 'the length typed is kept on screen');
+        // Which value is set, by its value (FX3b review 1, S3): the session's length, as the screen says lengths.
+        const gapNow = (await cal()).gap;
+        const setWords = `${lengthText(gapNow.length, 'ft')}${gapNow.source === 'measured' ? '' : ', the config’s'}`;
+        assert.equal(await phone.page.locator('[data-gap-set]').innerText(), `Set now: ${setWords}`, 'which value is set: the session\'s, apart and labeled');
+        assert.ok(alert.endsWith(`It is set at ${setWords}.`), `the alert says what is set by its value: ${alert}`);
+        assert.equal(gapNow.length, setBefore, 'the session on the wire still has the length set');
+        // The device's unit changed to meters before the save: the line and its Undo's words follow it (FX3b review 1, S2).
+        await phone.page.locator('[data-gap-unit]').click();
+        await within(phone.page, 'the gap shown in meters', phone.page.locator('[data-gap-number]', { hasText: / m$/ }).waitFor());
+        // Try again sends the length typed, once.
+        const retries = [];
+        const onRetry = (r) => r.url().includes('/api/ui/v1/do/cal.confirm') && retries.push(JSON.parse(r.postData() ?? '{}'));
+        phone.page.on('request', onRetry);
+        await phone.page.getByRole('button', { name: /^Try again/ }).click();
+        await until(phone.page, 'the gap saved on Try again', async () => (await cal()).done?.text?.includes('saved as') ?? false);
+        phone.page.off('request', onRetry);
+        assert.equal(retries.length, 1, 'Try again sends one command');
+        const sentMeters = Number(String(retries[0].length).replace(/ m$/, ''));
+        assert.ok(Math.abs(sentMeters - readLength(typed, 'ft').value) < 0.0005, `Try again sends the length typed: ${retries[0].length} for ${typed}`);
+        await within(phone.page, 'the line that says the gap was saved, with its Undo', phone.page.locator('[data-done]', { hasText: 'saved as' }).waitFor());
+        await within(phone.page, 'its Undo', phone.page.locator('[data-done]').getByRole('button', { name: /^Undo/ }).waitFor());
+        const savedLine = await phone.page.locator('[data-done]').first().innerText();
+        assert.match(savedLine, /saved as \d+\.\d\d m\b/, `the saved line in the unit chosen: ${savedLine}`);
+        assert.doesNotMatch(savedLine, / ft\b| in\b/, 'not in the unit before');
+        const undoName = await phone.page.locator('[data-done]').getByRole('button', { name: /^Undo/ }).getAttribute('aria-label');
+        assert.match(undoName ?? '', /saved as \d+\.\d\d m\b/, `Undo's words in the unit chosen: ${undoName}`);
+        // A line already mounted follows a change of unit (FX3b review 1, S2): the desk, whose own unit is feet, shows the
+        // saved line in feet; its unit changed to meters on the gap its panel still shows, the same mounted line, and its
+        // Undo's words, read in meters at once.
+        const deskDone = desk.page.locator('[data-panel] [data-done]').first();
+        await within(desk.page, 'the desk\'s line in feet', deskDone.filter({ hasText: /saved as (\d+ ft( \d+ in)?|\d+ in)\b/ }).waitFor());
+        await within(desk.page, 'the desk\'s panel on the gap', desk.page.locator('[data-panel] [data-gap-unit]').waitFor());
+        await desk.page.locator('[data-panel] [data-gap-unit]').click();
+        // hasText reads textContent, where the line's words run into its Undo's ("… 2.01 mUndo"): no word boundary after m.
+        await within(desk.page, 'the desk\'s mounted line in meters', deskDone.filter({ hasText: /saved as \d+\.\d\d m/ }).waitFor());
+        const deskUndo = await deskDone.getByRole('button', { name: /^Undo/ }).getAttribute('aria-label');
+        assert.match(deskUndo ?? '', /saved as \d+\.\d\d m\b/, `the desk's Undo's words in meters: ${deskUndo}`);
+        if (await phone.page.locator('[data-calibrate="strips"]').count()) {
+          await phone.page.getByRole('button', { name: 'Back to Calibrate' }).click();
+        }
+        await within(phone.page, 'back on the walk after the gap', phone.page.locator('[data-calibrate="corner"], [data-calibrate="gap"], [data-calibrate="end"]').first().waitFor());
+
+        // Wall photo mode's controls are Calibrate's buttons too: 56 px at both text sizes; Stop calibrating is one press
+        // there (FX3b review 1, M2); then the blocks go off and the screen is back on the point the session was on (a
+        // corner, a gap or an end: the gap section above may have left it on a gap; review 1, M3).
+        const pointKind = { anchor: 'corner', gap: 'gap', end: 'end' }[(await cal()).target?.kind];
+        assert.ok(pointKind, 'the session is on a point before wall photo mode');
         await phone.page.locator('[data-progress-button]').click();
         await within(phone.page, 'the menu', phone.page.locator('dialog[open]').waitFor());
         await phone.page.getByRole('button', { name: /^Wall photo mode/ }).click();
         await within(phone.page, 'wall photo mode', phone.page.locator('[data-calibrate="photo"]').waitFor());
         await bothSizes(phone.page, 'wall photo mode');
+        await hittable(phone.page, 'Stop calibrating in wall photo mode', phone.page.locator('[data-lit-stop]').getByRole('button', { name: /^Stop calibrating/ }));
         await phone.page.getByRole('button', { name: 'Turn the blocks off' }).first().click();
-        await within(phone.page, 'back on the walk after the blocks', phone.page.locator('[data-calibrate="corner"]').waitFor());
+        await within(phone.page, `back on the ${pointKind} after the blocks`, phone.page.locator(`[data-calibrate="${pointKind}"]`).waitFor());
 
         // A corner measured again from progress by strip returns to the list when it is saved (review 1, S2).
         const measured = (await cal()).strips.find((p) => p.lights && p.corners?.some((c) => c.source === 'measured'));
@@ -1421,6 +1595,69 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.equal((await cal()).lighting, true, 'leaving ends nothing');
         await desk.page.getByRole('button', { name: 'Stop calibrating' }).click();
         await until(desk.page, 'Stop calibrating ended the light', async () => !(await cal()).lighting);
+
+        // Job O2 as the council did it (FX3b, WS5 and WS10): from progress by strip, a strip with three corners still
+        // estimated; its first, Start; "It's on the corner" goes on to the strip's next corner (not back to the list),
+        // the header saying so; a second; then Stop. The idle screen says it stopped and what was kept, the Start names
+        // the strip's third corner, and the picture draws a tick for each corner measured; opened again from the
+        // Workshop, the same.
+        {
+          const strips = (await cal()).strips;
+          const s3 = strips.find((p) => p.lights && (p.corners ?? []).filter((c) => c.source !== 'measured').length >= 3);
+          assert.ok(s3, 'the large site has a strip with three corners estimated');
+          const est = s3.corners.filter((c) => c.source !== 'measured');
+          await goto(phone.page, `${gs.url}/v2/workshop/calibrate/strips?strip=${encodeURIComponent(s3.run)}`);
+          await within(phone.page, 'the strip\'s corners in progress by strip', phone.page.getByRole('button', { name: new RegExp(`^Corner ${est[0].number}\\b`) }).first().waitFor());
+          await phone.page.getByRole('button', { name: new RegExp(`^Corner ${est[0].number}\\b`) }).first().click();
+          const start2 = phone.page.getByRole('button', { name: /lights the real house$/ });
+          await within(phone.page, 'the start screen on the strip\'s first corner', start2.filter({ hasText: `corner ${est[0].number}` }).waitFor());
+          assert.ok(new URL(phone.page.url()).searchParams.has('corner'), `the start screen's address names the corner tapped: ${phone.page.url()}`);
+          await start2.click();
+          await within(phone.page, 'the first corner lit', phone.page.locator('[data-calibrate="corner"]').waitFor());
+          // A Start that is done keeps of the address only its strip (WS10): opened again after a stop, the start screen
+          // works out the strip's first corner not measured, never the corner it was first opened on.
+          await within(phone.page, 'the address keeps only its strip once Start is done', phone.page.waitForURL((u) => !u.searchParams.has('corner') && u.searchParams.get('strip') === s3.run));
+          const onCorner = phone.page.getByRole('button', { name: /^It’s on the corner/ });
+          await onCorner.click();
+          await until(phone.page, 'the walk gone on along the strip', async () => { const c = await cal(); return c.target?.node === est[1].node && c.origin === 'strip'; });
+          await within(phone.page, 'still on a corner, not the list', phone.page.locator('[data-calibrate="corner"]').waitFor());
+          assert.equal(await phone.page.locator('[data-calibrate="strips"]').count(), 0, 'the list is not back after an estimated corner');
+          await within(phone.page, 'the header saying the strip goes on', phone.page.getByText(/then this strip’s next/).first().waitFor());
+          await within(phone.page, 'the list one press away', phone.page.getByRole('button', { name: 'Back to the list' }).waitFor());
+          await fits(phone.page, 'a corner along its strip, after a step', ['[data-ruler]', '[data-instruction]']);
+          await onCorner.click();
+          await until(phone.page, 'the third corner next', async () => (await cal()).target?.node === est[2].node);
+          // While lit, the header's X says Stop in a word (WS13); stopping is one press from progress by strip (WS12).
+          assert.match(await phone.page.locator('[data-x="stop"]').innerText(), /Stop/);
+          await phone.page.getByRole('button', { name: 'Back to the list' }).click();
+          await within(phone.page, 'progress by strip, lit', phone.page.locator('[data-calibrate="strips"] [data-lit-stop]').waitFor());
+          await phone.page.locator('[data-lit-stop]').getByRole('button', { name: /^Stop calibrating/ }).click();
+          await until(phone.page, 'stopped from progress by strip', async () => !(await cal()).lighting);
+          // Idle, one press leaves to the Workshop from progress by strip (WS12).
+          await within(phone.page, 'progress by strip\'s Close, idle', phone.page.locator('[data-calibrate="strips"] [data-x="close"]').waitFor());
+          await phone.page.locator('[data-calibrate="strips"] [data-x="close"]').click();
+          await within(phone.page, 'the Workshop in one press', phone.page.waitForURL(/\/v2\/workshop$/));
+          await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(s3.run)}`);
+          const idleRead = async (where) => {
+            await within(phone.page, `the idle line says it stopped (${where})`, phone.page.locator('[data-idle-line]', { hasText: /^Stopped\. Nothing is lit\. 2 steps saved while it was lit/ }).waitFor());
+            await within(phone.page, `the Start names the strip's third corner (${where})`, phone.page.getByRole('button', { name: /lights the real house$/ }).filter({ hasText: `corner ${est[2].number} ` }).waitFor());
+            const measured = (await cal()).strips.find((p) => p.run === s3.run).corners.filter((c) => c.source === 'measured').length;
+            await until(phone.page, `a tick for each corner measured (${where})`, async () => (await phone.page.locator('[data-locator] [data-tick]').count()) === measured);
+          };
+          await idleRead('after the stop');
+          await goto(phone.page, `${gs.url}/v2/workshop`);
+          await phone.page.getByRole('link', { name: /^Calibrate/ }).click();
+          await idleRead('opened again from the Workshop');
+        }
+        // At a desk nothing opens over the house (WS15): the menu's and Can't see it's addresses are the Calibrate page,
+        // titled so; with no corner being measured, the page says there is none to answer for.
+        for (const sub of ['menu', 'problem']) {
+          await goto(desk.page, `${gs.url}/v2/workshop/calibrate/${sub}`);
+          await within(desk.page, `the desk's Calibrate page at /${sub}`, desk.page.locator('[data-panel="idle"]').waitFor());
+          assert.equal(await desk.page.locator('main h1').first().innerText(), 'Calibrate', `the heading at /${sub}`);
+          assert.match(await desk.page.title(), /^Calibrate\b/, `the title at /${sub}`);
+        }
+        await within(desk.page, 'no corner to answer for', desk.page.locator('[data-no-corner]').waitFor());
         assert.deepEqual(desk.errors, []);
       } finally {
         await desk.ctx.close();
@@ -1428,6 +1665,213 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.deepEqual(phone.errors, []);
     } finally {
       await phone.ctx.close();
+    }
+  });
+
+  // O2, a save's answer that never came (FX3b review 2, M1). A gap, a strip's end and an out record are each saved with
+  // the answer lost after the server did it, four ways: the topic held and the read answering (the screen takes what
+  // the read returns, as the topic would bring it: the step, the line and its controls agree with the alert while the
+  // topic is still held); the topic held and the read held past its bound (the screen says the read got no answer and
+  // stays not known until the topic brings the change); the topic held and the read failing (not known, until the
+  // link comes back); and the read held with the topic bringing the change. While not known, nothing says saved or not
+  // saved, the gap's typed length is labeled as sent, there is no Try again, and the controls that would act on the
+  // session as it was wait. Then a gap saved that the server never saw: not known while it could still arrive (the
+  // page's clock stopped), and not saved once it no longer can, with Try again.
+  // After the link comes back, what settles it is the new socket's first state that carries the calibration topic: a
+  // new socket's first packet does not (it comes in the next, once the page asks for it; FX3b review 3, N2). Every
+  // settled read waits for the step and the line the server holds, so an empty page never passes it.
+  test('O2: a save whose answer did not come is not known until the topic’s next calibration state, the read, or the link back says; one screen', { skip }, async () => {
+    const get = (url) => fetch(url, { signal: AbortSignal.timeout(5000) });
+    const cal = async () => (await get(`${gs.url}/api/v1/calibration`)).json();
+    const api = async (path, body) => {
+      const res = await fetch(`${gs.url}/api/v1/calibration/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
+      const said = await res.text();
+      assert.ok(res.ok, `POST ${path}: ${res.status} ${said}`);
+      return JSON.parse(said);
+    };
+    const READ = /\/api\/v1\/calibration$/;
+    const ctx = await browser.newContext(PHONE);
+    await ctx.clock.install(); // the page's clock, stopped (paused) to read the window in which a save could still arrive
+    await ctx.addInitScript(() => localStorage.setItem('glowstack.calibrate.unit', 'm'));
+    const link = await socketSwitch(ctx);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    // Every command the page sends, with what it sent: what is shown as sent is compared with it.
+    const sends = [];
+    page.on('request', (r) => {
+      if (r.url().includes('/api/ui/v1/do/')) sends.push({ name: r.url().split('/do/')[1], body: JSON.parse(r.postData() ?? '{}') });
+    });
+    try {
+      let s = await cal();
+      const strip = s.strips.find((p) => p.lights && p.group !== 'waiting' && (p.corners ?? []).length > 0 && p.end);
+      assert.ok(strip, 'the large site has a strip that lights, with a corner and an end');
+      const gapT = s.gaps?.[0]?.target;
+      assert.ok(gapT, 'the large site has a gap');
+      const endT = { kind: 'end', run: strip.run, end: strip.end.end };
+      const cornerT = { kind: 'anchor', run: strip.run, node: strip.corners[0].node };
+      await api(s.lighting ? 'target' : 'start', s.lighting ? gapT : { target: gapT });
+      await goto(page, `${gs.url}/v2/workshop/calibrate`);
+
+      const alert = page.getByRole('alert');
+      /**
+       * notKnown reads the screen while the outcome is not known: its words, and nothing that says saved or not saved.
+       * at says what was pressed: the command, the sends before it, and for a gap the number shown when it was pressed.
+       * The gap's number shown is what was sent, and nothing edits it; a point's pad waits; a press of either sends
+       * nothing (FX3b review 3, M1).
+       */
+      const notKnown = async (what, words, main, at) => {
+        await within(page, `${what}: not known (${words})`, alert.filter({ hasText: words }).waitFor());
+        const said = await alert.allInnerTexts();
+        for (const t of said) assert.doesNotMatch(t, /(?<!whether it )was (not )?(saved|done)\b|It is set at/, `${what}: nothing says saved or not saved: ${t}`);
+        assert.equal(await page.getByRole('button', { name: /^Try again/ }).count(), 0, `${what}: no Try again while not known`);
+        assert.equal(await page.getByText('Not saved', { exact: true }).count(), 0, `${what}: no "Not saved" while not known`);
+        assert.ok(await main().evaluate((b) => b.hasAttribute('data-pending')), `${what}: the control that acts on the session as it was waits`);
+        const went = sends.slice(at.from);
+        assert.deepEqual(went.map((x) => x.name), [at.command], `${what}: one ${at.command} went`);
+        if (at.gap !== undefined) {
+          const number = page.locator('[data-gap-number]');
+          assert.equal((await number.innerText()).trim(), at.gap, `${what}: the number shown as sent is the one shown at the press`);
+          assert.equal(at.gap, lengthText(parseFloat(went[0].body.length), 'm'), `${what}: and the one the request sent (${went[0].body.length})`);
+          const editors = page.locator('[aria-label="Change the length"] button');
+          assert.ok((await editors.count()) === 4 && (await editors.evaluateAll((bs) => bs.every((b) => b.disabled))), `${what}: the length buttons wait`);
+          assert.ok(await number.evaluate((b) => b.disabled), `${what}: the number's editor waits`);
+          await page.getByRole('button', { name: /^One (inch|centimeter) longer$/ }).click({ force: true });
+          await number.click({ force: true });
+          assert.equal((await number.innerText()).trim(), at.gap, `${what}: a press of the length buttons or the number changes nothing`);
+          assert.equal(await page.locator('[data-calibrate="gap"] input').count(), 0, `${what}: no editor opened`);
+        } else {
+          const pad = page.locator('[data-pad]');
+          assert.ok((await pad.count()) === 4 && (await pad.evaluateAll((bs) => bs.every((b) => b.disabled))), `${what}: the pad waits`);
+          // Pressed where it is in view; behind Can't see it's sheet a press would land on the sheet, so it is read only.
+          if (!(await page.locator('dialog[open]').count())) {
+            await page.locator('[data-pad="-10"]').click({ force: true });
+            await page.locator('[data-pad="+1"]').click({ force: true });
+          }
+        }
+        assert.deepEqual(sends.slice(at.from).map((x) => x.name), [at.command], `${what}: a press of what waits sends nothing`);
+      };
+      /** settled reads the screen once the save is found done: no alert, the step and the line as the server holds them. */
+      const settled = async (what, { held = false } = {}) => {
+        // Done: the alert, while its step is still shown, says only that it was done after all.
+        await within(page, `${what}: found done`, page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].every((a) => /^No answer came, but .+ was (saved|done)\./.test(a.textContent ?? ''))));
+        const now = await cal();
+        if (held) assert.ok(link.heldStates() > 0, `${what}: the topic is still held`);
+        // The step the server holds, or progress by strip when the save, done, returns there (backFrom).
+        const step = /\/calibrate\/strips/.test(page.url()) ? 'strips' : screenOf(now);
+        await within(page, `${what}: the screen on the server's step (${step})`, page.locator(`[data-calibrate="${step}"]`).waitFor());
+        await within(page, `${what}: the line as the server holds it`, page.locator('[data-done]', { hasText: inUnit(now.done.text, 'm') }).first().waitFor());
+        await within(page, `${what}: nothing waits once it is known`, page.waitForFunction(() => document.querySelectorAll('[data-calibrate] button[data-pending]').length === 0));
+      };
+      const ways = ['the topic held, the read answering', 'the topic held, the read held', 'the topic held, the read failing', 'the read held, the topic flowing'];
+      /** lost saves one record (press) with its answer lost, the server having done it, the way way says. */
+      const lost = async (what, way, command, press, main, sentLabel) => {
+        const topicHeld = way.startsWith('the topic held');
+        const read = way === ways[0] ? null : way === ways[2] ? await failAnswer(page, READ) : await holdAnswer(page, READ, { times: 0 });
+        if (topicHeld) link.holdState();
+        const answer = await commandAnswer(page, command, { lost: true });
+        const at = { command, from: sends.length, gap: sentLabel ? (await page.locator('[data-gap-number]').innerText()).trim() : undefined };
+        try {
+          await press();
+          await within(page, `${what}: sent, its answer lost`, answer.arrived);
+        } finally {
+          await answer.stop();
+        }
+        const name = `${what}, ${way}`;
+        if (way === ways[0]) {
+          await settled(name, { held: true });
+        } else if (way === ways[1] || way === ways[2]) {
+          await notKnown(name, /has not answered a read of what it holds, so it is not known whether it was (saved|done)\. Nothing is sent again until it is\.$/, main, at);
+          if (sentLabel) assert.equal(await page.locator('[data-gap-entered]').getAttribute('data-gap-entered'), 'sent', `${name}: the typed length labeled as sent`);
+          if (way === ways[1]) {
+            link.releaseState();
+          } else {
+            // The link comes back: a new socket's first state.
+            await link.down();
+            link.releaseState();
+            link.up();
+          }
+          await settled(name);
+        } else {
+          await settled(name);
+        }
+        await read?.stop();
+        link.releaseState();
+      };
+
+      // The gap: each way, then its measurement forgotten and the gap aimed at again.
+      const gapMain = () => page.getByRole('button', { name: /^That’s the gap/ });
+      for (const way of ways) {
+        await within(page, `the gap step (${way})`, page.locator('[data-calibrate="gap"]').waitFor());
+        await lost('the gap', way, 'cal.confirm', () => gapMain().click(), gapMain, true);
+        await api('forget', { target: gapT });
+        await api('target', gapT);
+        await goto(page, `${gs.url}/v2/workshop/calibrate`);
+      }
+      // The end: the same.
+      const endMain = () => page.getByRole('button', { name: /^It’s the last light/ });
+      for (const way of ways) {
+        await api('target', endT);
+        await goto(page, `${gs.url}/v2/workshop/calibrate`);
+        await within(page, `the end step (${way})`, page.locator('[data-calibrate="end"]').waitFor());
+        await lost('the end', way, 'cal.confirm', () => endMain().click(), endMain, false);
+        await api('forget', { target: endT });
+      }
+      // The out record: That light is out, then That light works after all, by turns, from Can't see it on a corner.
+      await api('target', cornerT);
+      await goto(page, `${gs.url}/v2/workshop/calibrate`);
+      for (const [i, way] of ways.entries()) {
+        const words = i % 2 === 0 ? /^That light is out/ : /^That light works after all/;
+        const answerOf = () => page.locator('dialog[open]').getByRole('button', { name: words });
+        await within(page, `a corner (${way})`, page.locator('[data-calibrate="corner"]').waitFor());
+        await page.getByRole('button', { name: 'Can’t see it' }).click();
+        await within(page, `Can't see it (${way})`, answerOf().waitFor());
+        await lost(i % 2 === 0 ? 'the light recorded as out' : 'the record taken back', way, 'cal.out', () => answerOf().click(), answerOf, false);
+        if (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
+        await within(page, `Can't see it closed (${way})`, page.locator('dialog[open]').waitFor({ state: 'detached' }));
+      }
+
+      // A gap's save the server never saw: not known while it could still arrive (the page's clock stopped, the read
+      // answering that nothing changed), then not saved, with what is set and Try again, once it no longer can.
+      await api('target', gapT);
+      await goto(page, `${gs.url}/v2/workshop/calibrate`);
+      await within(page, 'the gap step, for a save never seen', page.locator('[data-calibrate="gap"]').waitFor());
+      await paused(page, async () => {
+        const unsent = await commandAnswer(page, 'cal.confirm', { unsent: true });
+        const at = { command: 'cal.confirm', from: sends.length, gap: (await page.locator('[data-gap-number]').innerText()).trim() };
+        try {
+          await gapMain().click();
+          await within(page, 'the save sent, never seen', unsent.arrived);
+        } finally {
+          await unsent.stop();
+        }
+        await notKnown('a save never seen, while it could still arrive', /^No answer came for the gap at .+, so it is not known yet whether it was saved\. Reading what Glowstack holds now…$/, gapMain, at);
+        assert.equal(await page.locator('[data-gap-entered]').getAttribute('data-gap-entered'), 'sent', 'the typed length labeled as sent');
+      }, { live: true });
+      await within(page, 'not saved once it can no longer arrive', alert.filter({ hasText: /^No answer came, and the gap at .+ was not saved: Glowstack holds no such change\. It is set at .+\.$/ }).waitFor());
+      await within(page, 'Try again, once it is known', page.getByRole('button', { name: /^Try again/ }).waitFor());
+      assert.equal(await page.locator('[data-gap-entered]').getAttribute('data-gap-entered'), 'not-saved', 'the typed length labeled not saved');
+      // A refusal's retry is the same on every save (FX3b review 3, S1): an end's, refused, says Try again.
+      await api('target', endT);
+      await goto(page, `${gs.url}/v2/workshop/calibrate`);
+      await within(page, 'the end step, for a refusal', page.locator('[data-calibrate="end"]').waitFor());
+      await paused(page, async () => {
+        const refused = await commandAnswer(page, 'cal.confirm', { refuse: { code: 'changed', text: 'Calibrate moved on before this press arrived; nothing was done.' } });
+        try {
+          await endMain().click();
+          await within(page, 'the end\'s save refused', refused.arrived);
+          await within(page, 'the end\'s own words', alert.filter({ hasText: /^The end at light [\d,]+ was not saved/ }).waitFor());
+        } finally {
+          await refused.stop();
+        }
+      }, { live: true });
+      await within(page, 'the end\'s Try again', page.getByRole('button', { name: /^Try again/ }).waitFor());
+      assert.equal(await endMain().count(), 0, 'the end\'s button says Try again in place of its own words');
+      assert.deepEqual(errors, []);
+    } finally {
+      link.releaseState();
+      await api('end', {}).catch(() => {});
+      await ctx.close();
     }
   });
 
