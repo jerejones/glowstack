@@ -2003,10 +2003,11 @@ describe('the try-on', { concurrency: 16 }, () => {
           const rows = [...document.querySelectorAll('[data-command-panel] [role=option]')].map((o) => o.getBoundingClientRect());
           const p = document.querySelector('[data-command-panel]');
           const h = (e) => Math.round(e.getBoundingClientRect().height);
-          ok({ whole: rows.filter(clear).length, hi: clear(document.querySelector('[data-command-panel] [aria-selected=true]').getBoundingClientRect()), panel: h(p), parts: [...p.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), top: [...p.firstElementChild.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), foot: [...p.lastElementChild.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), upper: h(p.closest('[data-studio] > *')) });
+          const hr = document.querySelector('[data-command-panel] [aria-selected=true]').getBoundingClientRect();
+          ok({ whole: rows.filter(clear).length, hi: clear(hr), hiBox: [Math.round(hr.top), Math.round(hr.bottom)], ul: [Math.round(ul.top), Math.round(ul.bottom)], fade, panel: h(p), parts: [...p.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), top: [...p.firstElementChild.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), foot: [...p.lastElementChild.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), upper: h(p.closest('[data-studio] > *')) });
         })));
         assert.ok(list.whole >= 3, `${w}×${h}: ${list.whole} whole rows in the bar's list: ${JSON.stringify(list)}`);
-        assert.equal(list.hi, true, `${w}×${h}: the highlighted row is in view, clear of the fade`);
+        assert.equal(list.hi, true, `${w}×${h}: the highlighted row is in view, clear of the fade: ${JSON.stringify(list)}`);
         await page.keyboard.press('Escape');
         await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
       }

@@ -335,7 +335,7 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
   );
   const looksN = list?.looks.length ?? 0;
   // The reading's own height, the box's least (FX2b, SB15): from its top to where its notes start (they give way, in
-  // their own scroll), and its padding under them; read where it changes (a ResizeObserver on the box).
+  // their own scroll, to their first line), that line, and its padding under them; read where it changes (a ResizeObserver on the box).
   const topRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const top = topRef.current;
@@ -343,7 +343,9 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
     const least = () => {
       const notes = top.querySelector<HTMLElement>('[data-notes]');
       const pad = parseFloat(getComputedStyle(top).paddingBottom) || 0;
-      const h = notes ? notes.getBoundingClientRect().top - top.getBoundingClientRect().top + pad : top.scrollHeight;
+      // The notes' first line counts: they give way down to it, never to nothing.
+      const line = notes ? parseFloat(getComputedStyle(notes).minHeight) || 0 : 0;
+      const h = notes ? notes.getBoundingClientRect().top - top.getBoundingClientRect().top + line + pad : top.scrollHeight;
       top.style.setProperty('--top-least', `${Math.ceil(h)}px`);
     };
     least();
@@ -356,6 +358,21 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
   useLayoutEffect(() => {
     if (model.hi >= 0) document.getElementById(optionId(model.hi))?.scrollIntoView({ block: 'nearest' });
   }, [model.hi, list?.start, list?.end]);
+  // And again when the list's own height changes after (the reading's box settling to its least): the row the arrows
+  // reach stays in view whatever the box above it does.
+  const hiNow = useRef(model.hi);
+  useLayoutEffect(() => {
+    hiNow.current = model.hi;
+  });
+  useEffect(() => {
+    const ul = document.getElementById(LIST_ID);
+    if (!ul || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => {
+      if (hiNow.current >= 0) document.getElementById(optionId(hiNow.current))?.scrollIntoView({ block: 'nearest' });
+    });
+    ro.observe(ul);
+    return () => ro.disconnect();
+  }, [list !== null]);
   return (
     <section className={styles.panel} aria-label={WORDS.barPanel} data-command-panel data-result={r.kind}>
       <div ref={topRef} className={styles.top}>
