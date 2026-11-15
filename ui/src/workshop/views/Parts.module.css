@@ -245,6 +245,10 @@
   color: var(--t1);
   font-weight: var(--weight-semibold);
   white-space: nowrap;
+  /* Its words are read on its own ground wherever it lands: above whatever else is drawn over the picture after it
+     (Travel paths' handles, their route line and grips, put into the same overlay: a pixel of that line became the
+     ground of "Start · 0 ft" at 900 px). It takes no pointer, so a handle under it is still taken. */
+  z-index: 2;
   pointer-events: none;
 }
 
@@ -687,10 +691,14 @@
 /* At the picture's foot, as the mockup has it (FX3a review 1, the WS28 read). */
 .noneShows {
   position: absolute;
+  z-index: 2; /* as a pill: on its own ground, above anything drawn over the picture after it */
   bottom: var(--space-8);
   left: var(--space-8);
-  right: var(--space-8);
+  max-width: calc(100% - 2 * var(--space-8));
   margin: 0;
+  padding: var(--space-2) var(--space-10);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
   color: var(--t2);
 }
 
