@@ -30,7 +30,7 @@ import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { baseOf, useActPresses, useCueBrightnessSender, useCuePresses, useCueSettingsSender, useRootPresses, useShowPresses } from './send.ts';
 import { joinNames, type PutOnGate, type PutOnWhy } from './closure.ts';
-import { footWords, ON_HOUSE_WORDS } from './onhouse.ts';
+import { footOf, ON_HOUSE_WORDS } from './onhouse.ts';
 import { useTopic } from '../api/useTopic.ts';
 import type { Outcome } from '../api/commands.ts';
 import type { SendMeta } from '../kit/setting.ts';
@@ -291,7 +291,7 @@ function CueBrightness({ draft, cue, reason }: { draft: ShowView; cue: ShowViewC
     send: (v, phase: Phase, meta) => s.set({ brightness: Math.round(v) / 100 }, phase, meta),
   });
   return (
-    <div className={styles.block} data-cue-brightness>
+    <div className={cx(styles.block, styles.brightBlock)} data-cue-brightness>
       <BrightnessStrip label={W.cueBrightness(cue.name)} heading={W.brightness} value={setting.value} disabled={reason} setting={setting} />
     </div>
   );
@@ -344,10 +344,12 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onB
   return (
     <>
       <div className={styles.head}>
-        <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
-          {W.backToShow}
-        </Button>
-        <p className={cx(text.cap, styles.eyebrow)}>{act ? W.cueIn(act) : W.cue}</p>
+        <span className={styles.back}>
+          <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
+            {W.backToShow}
+          </Button>
+        </span>
+        <p className={cx(text.cap, styles.eyebrow, styles.eyebrowLine)}>{act ? W.cueIn(act) : W.cue}</p>
         <h2 className={cx(text.d2, styles.title)} data-panel-title>
           {cue.name}
           {cue.is_show && <span className={cx(text.m, styles.aShow)}> {W.aShow}</span>}
@@ -440,10 +442,12 @@ export function ActPanel({ draft, act, reason, onRemoved, onBack }: { draft: Sho
   return (
     <>
       <div className={styles.head}>
-        <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
-          {W.backToShow}
-        </Button>
-        <p className={cx(text.cap, styles.eyebrow)}>{W.actTitle}</p>
+        <span className={styles.back}>
+          <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
+            {W.backToShow}
+          </Button>
+        </span>
+        <p className={cx(text.cap, styles.eyebrow, styles.eyebrowLine)}>{W.actTitle}</p>
         <h2 className={cx(text.d2, styles.title)} data-panel-title>
           {act.name}
         </h2>
@@ -543,13 +547,15 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null }: { 
   return (
     <>
       <div className={styles.head}>
-        <p className={cx(text.cap, styles.eyebrow)}>{W.showTitle}</p>
+        <p className={styles.eyebrowLine}>
+          <span className={cx(text.cap, styles.eyebrow)}>{W.showTitle}</span>
+          <span className={cx(text.m, styles.status)} data-saved={!draft.unsaved || undefined}>
+            {status}
+          </span>
+        </p>
         <h2 className={cx(text.d2, styles.title)} data-panel-title>
           {draft.name}
         </h2>
-        <p className={cx(text.m, styles.status)} data-saved={!draft.unsaved || undefined}>
-          {status}
-        </p>
       </div>
       <div className={styles.scroll}>
         {/* A saved show whose copy here differs from its save (an undo stepped it back, FX4 T2): what it is, and what
@@ -664,21 +670,36 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
   // A press answered done: said in the status region, with the place the house shows, while it is on.
   const [put, setPut] = useState(false);
   const house = useTopic('house');
-  const words = footWords({ show: rootId, name: rootName, saved, unsaved, gate: live ?? (gate.ok ? null : gateWords(gate.why)), looks: house?.looks ?? [], pending: busy });
-  const onPlace = (house?.looks ?? []).find((l) => l.id === words.takeOff)?.place.name ?? null;
-  useEffect(() => {
-    if (!words.takeOff) setPut(false);
-  }, [words.takeOff]);
-  // The show the editor was opened for (its subject, `root`): what Put on puts on, at the saved version the gate gives.
-  const root = useRootPresses();
-  const [taking, setTaking] = useState(false);
-  // Save, in the fixed foot above Put on whatever is chosen (FX4, T4): the most prominent control while there is
-  // something to keep, never in the warm tone of what reaches the house.
+  // Save, at the top of the fixed foot whatever is chosen (FX4, T4): the most prominent control while there is
+  // something to keep, never in the warm tone of what reaches the house. A refusal is said under it, once, and Save
+  // is the way to try again (FX4b, TB8).
   const [saving, setSaving] = useState(false);
   const [saveSaid, setSaveSaid] = useState<string | null>(null);
   useEffect(() => {
     if (!save.held) setSaveSaid((w) => (w === W.waitToSave ? null : w));
   }, [save.held]);
+  // What the foot holds, from one pure function (FX4b, TB8; onhouse.ts, footOf).
+  const foot = footOf({
+    show: rootId,
+    name: rootName,
+    saved,
+    unsaved,
+    gate: gate.ok ? null : { kind: gate.why.kind, text: gateWords(gate.why) },
+    live,
+    looks: house?.looks ?? [],
+    pending: busy,
+    save: save.words ? (fresh ? W.saves(rootName) : save.words) : null,
+    saveSaid,
+    putSaid: error,
+    inside,
+  });
+  const onPlace = (house?.looks ?? []).find((l) => l.id === foot.statement?.takeOff)?.place.name ?? null;
+  useEffect(() => {
+    if (!foot.statement) setPut(false);
+  }, [foot.statement]);
+  // The show the editor was opened for (its subject, `root`): what Put on puts on, at the saved version the gate gives.
+  const root = useRootPresses();
+  const [taking, setTaking] = useState(false);
   const pressSave = () => {
     if (saving || !save.words) return;
     setSaving(true);
@@ -693,72 +714,80 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
   useLayoutEffect(() => {
     saveRef.current = pressSave;
   });
-  const failed = saveSaid !== null && saveSaid !== W.waitToSave && saveSaid !== save.held;
   return (
     <div className={styles.foot} data-put-show>
-      {save.words && (
+      {foot.save && (
         <div className={styles.saveRow} data-save data-waited={(saveSaid !== null && saveSaid === save.held) || undefined}>
-          <Button tone="gray" size="md" icon="check" block busy={saving} disabled={live ?? save.held} error={saveSaid} onPress={pressSave}>
-            {fresh ? W.saves(rootName) : save.words}
+          <Button tone="gray" size="sm" icon="check" block busy={saving} disabled={live ?? save.held} error={foot.saveSaid} onPress={pressSave}>
+            {foot.save}
           </Button>
-          {failed && (
-            <Button tone="quiet" size="sm" onPress={pressSave}>
-              {W.tryAgain}
-            </Button>
-          )}
         </div>
       )}
-      {inside && <p className={cx(text.m, styles.putsOn)}>{W.putsOn(rootName)}</p>}
-      {words.line && (
+      {foot.statement && (
         <div className={styles.onHouse} data-on-house>
           {/* Take it off at the line's end, its words flowing around it: no row of its own (review 1, M4). */}
           <span className={styles.takeOff}>
-          <Button
-            tone="gray"
-            size="sm"
-            busy={taking}
-            changesLights
-            disabled={live}
-            onPress={() => {
-              if (!words.takeOff) return;
-              setTaking(true);
-              void root.takeOff(words.takeOff).then((o) => {
-                setTaking(false);
-                if (o.kind !== 'done') setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
-              });
-            }}
-          >
-            {W.takeItOff}
-          </Button>
+            <Button
+              tone="gray"
+              size="sm"
+              busy={taking}
+              changesLights
+              disabled={live}
+              onPress={() => {
+                const off = foot.statement?.takeOff;
+                if (!off) return;
+                setTaking(true);
+                setError(null);
+                void root.takeOff(off).then((o) => {
+                  setTaking(false);
+                  if (o.kind !== 'done') setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
+                });
+              }}
+            >
+              {W.takeItOff}
+            </Button>
           </span>
-          <p className={cx(text.m, styles.onHouseLine)}>{words.line}</p>
+          <p className={cx(text.m, styles.onHouseLine)}>{foot.statement.text}</p>
         </div>
       )}
-      <Button
-        tone="primary"
-        icon="arrowup"
-        block
-        busy={words.busy}
-        changesLights
-        disabled={words.why}
-        error={error}
-        onPress={() => {
-          if (!gate.ok) return;
-          setBusy(true);
-          setError(null);
-          setPut(false);
-          void root.putOn(gate.expect).then((o) => {
-            setBusy(false);
-            if (o.kind === 'done') setPut(true);
-            else setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
-          });
-        }}
-      >
-        {W.putOn}
-      </Button>
-      {/* The editor's status region for what reaches the house: the press answered, announced (T1). */}
-      {/* Announced always; drawn only while the line from the house is not there to say it (review 1, M4). */}
-      <p className={cx(text.m, styles.putSaid, words.line && styles.said)} role="status" data-put-said>
+      {foot.putsOnRoot && <p className={cx(text.m, styles.putsOn)}>{W.putsOn(rootName)}</p>}
+      {foot.put?.kind === 'button' && (
+        <Button
+          tone="primary"
+          icon="arrowup"
+          block
+          busy={foot.put.busy}
+          changesLights
+          error={foot.putSaid}
+          onPress={() => {
+            if (!gate.ok) return;
+            setBusy(true);
+            setError(null);
+            setPut(false);
+            void root.putOn(gate.expect).then((o) => {
+              setBusy(false);
+              if (o.kind === 'done') setPut(true);
+              else setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
+            });
+          }}
+        >
+          {W.putOn}
+        </Button>
+      )}
+      {/* A Put on that cannot be pressed: one quiet line, in its place, saying why (FX4b, TB8). */}
+      {foot.put?.kind === 'why' && (
+        <p className={cx(text.m, styles.putWhy)} data-put-why>
+          {foot.put.text}
+        </p>
+      )}
+      {foot.put?.kind !== 'button' && foot.putSaid && (
+        <p className={cx(text.m, styles.putRefused)} role="alert">
+          {foot.putSaid}
+        </p>
+      )}
+      {/* The editor's status region for what reaches the house: the press answered, announced (T1); drawn only while
+          the statement from the house is not there to say it (review 1, M4). */}
+      <p className={cx(text.m, styles.putSaid, foot.statement && styles.said)} role="status" data-put-said>
         {put && onPlace ? ON_HOUSE_WORDS.put(rootName, onPlace) : busy ? ON_HOUSE_WORDS.putting : ''}
       </p>
     </div>

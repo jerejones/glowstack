@@ -28,15 +28,16 @@
 /* The page's heading stays hidden when the app focuses it after a save or a move between shows (FX4, T12): the
    screen's name is in view in the trail, and nothing is drawn over the "Rehearsing" chip. It is never a Tab stop. */
 
-/* The pictures take the room the timeline does not need (FX4, T9): the timeline is as tall as its rows, up to 58% of
-   the editor (every row of the example sites' shows at 1440 x 900), never leaving the pictures less than 320 px. */
+/* One frame per window (FX4b, TB2): the band above the timeline is half of the window under the top bar's 60 px, so
+   the frame is 400 px at 1440 x 900 (d-show's proportion) and 334 at 1024 x 768, whatever is chosen, whatever the foot
+   holds, however many cues or lanes the show has, and whatever band the shell draws above (practice mode, the link):
+   that room comes from the timeline. The panel scrolls inside it; the timeline's rows scroll under its ruler. */
 .upper {
-  flex: 1 1 0;
-  /* As tall as the panel needs for its body and its whole foot (review 1, M4), the room taken from the timeline. */
-  min-height: auto;
+  flex: 0 0 calc(50dvh - 30px);
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
-  grid-template-rows: minmax(min-content, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--space-16);
   padding: var(--space-8) var(--space-16) var(--space-12);
 }
@@ -48,25 +49,26 @@
   }
 }
 
-/* The cool frame: rehearsing is on this screen only. */
+/* The cool frame: rehearsing is on this screen only. The pictures have all of it; the chip, the captions, the
+   transport and the key are drawn over them, as in d-show (FX4b, TB6). */
 .houses {
   position: relative;
   min-width: 0;
-  min-height: 300px; /* the pictures' least, with the timeline's own least (220 px) below */
+  min-height: 0;
   display: flex;
   flex-direction: column;
   padding: var(--space-8);
   border: 1.5px dashed var(--screen-line);
   border-radius: var(--radius-24);
   background: linear-gradient(to bottom, var(--screen-wash), var(--screen-wash-end));
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .coolLabel {
   position: absolute;
   z-index: 2;
-  top: var(--space-14);
-  left: var(--space-14);
+  top: calc(var(--space-8) + var(--space-6));
+  left: calc(var(--space-8) + var(--space-6));
   display: inline-flex;
   align-items: center;
   gap: var(--space-6);
@@ -81,9 +83,7 @@
 
 .pair {
   flex: 1 1 0;
-  /* Never shorter than its captions and the key below (whose lines wrap at a narrow column and large text): the
-     picture gives way first, and past that the frame scrolls; nothing is drawn over the transport. */
-  min-height: min-content;
+  min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--space-8);
@@ -102,43 +102,58 @@
   flex: 1 1 auto;
 }
 
+/* Each caption over its own picture, the same way (FX4b, TB26): at its picture's left, under the chip's line, which
+   is the frame's and not the first picture's. */
 .caption {
-  flex: none;
-  margin: 44px var(--space-6) var(--space-4);
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--space-6) + 32px + var(--space-6));
+  left: var(--space-6);
+  right: var(--space-6);
+  margin: 0;
   color: var(--t2);
+  pointer-events: none;
 }
 
-.view + .view .caption {
-  margin-top: 44px;
-}
-
-/* At a desk's width the captions share the Rehearsing chip's line (d-show), and the pictures have that room. */
-@media (min-width: 1280px) {
-  .caption,
-  .view + .view .caption {
-    margin-top: calc(var(--space-14) + var(--space-8));
-  }
-
-  /* Beside the chip, whatever the text's size: its room in rem grows with the chip's words (review 2's sweep). */
-  .view:first-child .caption {
-    margin-left: calc(48px + 13rem);
-  }
-}
-
-/* Under the pair, one line: the transport, and the one key for both pictures beside it (d-show; FX4, T53, T9). The
-   key wraps inside its own room, so the line stays the transport's height and the pictures keep theirs; never drawn
-   over a picture. */
+/* Over the pictures' foot, one line: the transport, and the one key for both pictures beside it with the note on how
+   often the pictures update (d-show; FX4, T53; FX4b, TB6). The key and the note wrap inside their own room, so at a
+   desk the line is the transport's height. */
 .below {
-  flex: none;
+  position: absolute;
+  z-index: 3;
+  left: calc(var(--space-8) + var(--space-6));
+  right: calc(var(--space-8) + var(--space-6));
+  bottom: calc(var(--space-8) + var(--space-6));
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4) var(--space-16);
-  margin: var(--space-6) var(--space-6) 0;
+  pointer-events: none;
+}
+
+.below > * {
+  pointer-events: auto;
+}
+
+.keyLine {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-16);
+}
+
+/* Over the pictures, so on the page's own color, as the transport is: the lights under them never meet the words. */
+.key,
+.note {
+  padding: var(--space-2) var(--space-10);
+  border-radius: var(--radius-12);
+  background: var(--bg);
 }
 
 .key {
-  flex: 1 1 280px;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
@@ -181,8 +196,8 @@
 }
 
 .note {
-  flex: none;
-  margin: var(--space-6) var(--space-6) 0;
+  flex: 0 1 auto;
+  margin: 0;
   color: var(--t2);
 }
 
@@ -217,9 +232,9 @@
 }
 
 .lower {
-  flex: 0 1 auto;
-  min-height: 190px; /* its head, the ruler and a row, with the panel's foot whole above (review 1, M4) */
-  max-height: 58%;
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -251,8 +266,17 @@
   gap: var(--space-8);
 }
 
+/* The editor's line (a refusal, the cap of copies) over the rows' foot, so the rows never move for it (FX4b, TB2). */
 .line {
-  padding: 0 var(--space-16) var(--space-8);
+  position: absolute;
+  z-index: 6;
+  left: var(--space-16);
+  right: var(--space-16);
+  bottom: var(--space-12);
+  max-height: 50%;
+  overflow-y: auto;
+  border-radius: var(--radius-12);
+  background: var(--bg);
 }
 
 /* The top bar's trail: Shows, the shows around (folded), this show's name; the current name is cut last. */
@@ -481,8 +505,8 @@
 /* Looks in the panel's frame, above the foot: its own frame and footer line kept, its border the panel's. */
 .looks {
   flex: 1 1 auto;
-  /* As the settings' body: its list scrolls and never sizes the panel, at least a few rows of it (review 1, M4). */
-  min-height: 160px;
+  /* As the settings' body: its list scrolls and never sizes the panel. */
+  min-height: 0;
   contain: size;
   display: flex;
   flex-direction: column;
@@ -499,4 +523,22 @@
 .zoomWhy {
   color: var(--t2);
   white-space: nowrap;
+}
+
+/* The editor's row of chips in Looks, with its visible label on its own line (FX4b, TB16). */
+.rowFor {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.rowFor > :last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rowForName {
+  flex: none;
+  color: var(--t2);
 }

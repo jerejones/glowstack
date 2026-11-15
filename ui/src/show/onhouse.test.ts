@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { footWords, ON_HOUSE_WORDS as W } from './onhouse.ts';
+import { footOf, footWords, ON_HOUSE_WORDS as W } from './onhouse.ts';
 
 const at = { name: 'Everything' };
 const look = (id: string, pattern: string, show_version?: string) => ({ id, pattern, show_version, place: at });
@@ -31,4 +31,41 @@ test('the foot says what the house has of the show the editor was opened for (FX
 
 test('no line says which saved version is older: only "different" (review 1, M3)', () => {
   for (const unsaved of [false, true]) assert.ok(!/before|earlier|older|newer|new one/.test(W.different('Lamp parade', 'Everything', unsaved)));
+});
+
+// FX4b, TB8: the foot's every state from the code, and what each holds. Each thing once: no Put on beside a statement
+// that the show is on the house as saved; a Put on that waits is one quiet line; a statement sharing the foot is short.
+test('the foot holds each thing once, in every state (FX4b, TB8)', () => {
+  const f = { ...base, gate: null, live: null, save: null, saveSaid: null, putSaid: null, inside: false };
+  const unsaved = { kind: 'unsaved' as const, text: 'Save Lamp parade first: the house plays the show as saved.' };
+  const fresh = { kind: 'new' as const, text: 'Save it first: the house plays only a saved show.' };
+  const moved = { kind: 'moved' as const, text: 'It was saved elsewhere since these pictures drew it.' };
+  const on = [look('l1', 'lamp-parade', 'v2')];
+  const older = [look('l1', 'lamp-parade', 'v1')];
+  const button = { kind: 'button', busy: false };
+  const why = (text: string) => ({ kind: 'why', text });
+  const stated = (text: string) => ({ text, takeOff: 'l1' });
+  const none = { save: null, saveSaid: null, statement: null, put: button, putSaid: null, putsOnRoot: false };
+  for (const [name, input, want] of [
+    ['never saved: Save, and Put on waits in one quiet line', { ...f, saved: null, gate: fresh, save: 'Save Lamp parade' }, { ...none, save: 'Save Lamp parade', put: why(W.putAfterSave) }],
+    ['saved, nothing changed, not on the house: Put on', f, none],
+    ['changes not saved, not on the house: Save, and the quiet line', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade' }, { ...none, save: 'Save Lamp parade', put: why(W.putAfterSave) }],
+    ['on the house as saved: the statement once, with Take it off, and no Put on', { ...f, looks: on }, { ...none, statement: stated(W.on('Lamp parade', 'Everything')), put: null }],
+    ['on in a different saved version: the statement, and Put on', { ...f, looks: older }, { ...none, statement: stated(W.different('Lamp parade', 'Everything')) }],
+    ['on as saved with changes waiting: Save, and the statement says Put on waits for it', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', looks: on }, { ...none, save: 'Save Lamp parade', statement: stated(W.onWaiting('Lamp parade', 'Everything')), put: null }],
+    ['in a different version with changes waiting: Save, the short statement, the quiet line', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', looks: older }, { ...none, save: 'Save Lamp parade', statement: stated(W.differentShort('Lamp parade', 'Everything')), put: why(W.putAfterSave) }],
+    ['a save unanswered: as its state', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade' }, { ...none, save: 'Save Lamp parade', put: why(W.putAfterSave) }],
+    ['a save refused: its words under Save', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', saveSaid: 'Refused.' }, { ...none, save: 'Save Lamp parade', saveSaid: 'Refused.', put: why(W.putAfterSave) }],
+    ['a save refused while on the house: the statement short', { ...f, unsaved: true, gate: unsaved, save: 'Save Lamp parade', saveSaid: 'Refused.', looks: on }, { ...none, save: 'Save Lamp parade', saveSaid: 'Refused.', statement: stated(W.onWaiting('Lamp parade', 'Everything')), put: null }],
+    ['a Put on unanswered: busy', { ...f, pending: true }, { ...none, put: { kind: 'button', busy: true } }],
+    ['a Put on refused: its words under it', { ...f, putSaid: 'Refused.' }, { ...none, putSaid: 'Refused.' }],
+    ['a Put on refused, a different version on: the statement short', { ...f, putSaid: 'Refused.', looks: older }, { ...none, putSaid: 'Refused.', statement: stated(W.differentShort('Lamp parade', 'Everything')) }],
+    ['inside a show inside a show: the root named beside Put on', { ...f, inside: true }, { ...none, putsOnRoot: true }],
+    ['inside, Put on waiting: the quiet line names what to save, no second line', { ...f, inside: true, gate: unsaved }, { ...none, put: why(unsaved.text) }],
+    ['saved elsewhere since: the gate\'s own words', { ...f, gate: moved }, { ...none, put: why(moved.text) }],
+    ['the link lost: its reason in Put on\'s place', { ...f, live: 'Not connected.' }, { ...none, put: why('Not connected.') }],
+    ['no longer in Looks (its root gone)', { ...f, saved: null, gate: { kind: 'gone' as const, text: 'Lamp parade is not in the library any more.' } }, { ...none, put: why('Lamp parade is not in the library any more.') }],
+  ] as const) {
+    assert.deepEqual(footOf(input as Parameters<typeof footOf>[0]), want, name);
+  }
 });

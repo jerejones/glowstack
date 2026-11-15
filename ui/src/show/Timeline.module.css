@@ -135,6 +135,17 @@
   height: var(--rows);
 }
 
+/* d-show's fade under the rows while more are below (FX4b, TB2); over empty room at the end. */
+.moreBelow {
+  position: sticky;
+  z-index: 4;
+  bottom: 0;
+  left: 0;
+  height: 28px;
+  background: linear-gradient(var(--bg-clear), var(--bg));
+  pointer-events: none;
+}
+
 .names {
   position: sticky;
   left: 0;

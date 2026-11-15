@@ -709,9 +709,12 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
               {W.speed(clock.speed)}
             </Button>
           </div>
-          <Key entries={key} shell="desktop" words={{ tried_on: W.shownAsItWillLook }} className={styles.key} />
+          {/* The key and the note on how often the pictures update share the transport's line (FX4b, TB6). */}
+          <div className={styles.keyLine}>
+            <Key entries={key} shell="desktop" words={{ tried_on: W.shownAsItWillLook }} className={styles.key} />
+            <p className={cx(text.m, styles.note)}>{W.about20}</p>
           </div>
-          <p className={cx(text.m, styles.note)}>{W.about20}</p>
+          </div>
           {rehearsal?.too_many && (
             <div className={styles.tooMany}>
               <Notice tone="warn">{rehearsal.too_many}</Notice>
@@ -731,13 +734,19 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                 hint={rowDef ? W.addHere(rowDef.name) : undefined}
                 onTry={(l) => add(l, timeNow(), rowDef)}
                 head={
-                  <ChipRow label={W.rowFor} things={W.rows}>
-                    {rows.map((r) => (
-                      <Chip key={r.id} chosen={r.id === row} onChange={() => setRow(r.id)}>
-                        {r.name}
-                      </Chip>
-                    ))}
-                  </ChipRow>
+                  // Its visible label on its own line, taking no height (FX4b, TB16): the chips set where a look is added.
+                  <div className={styles.rowFor}>
+                    <span className={cx(text.m, styles.rowForName)} aria-hidden="true">
+                      {W.rowFor}
+                    </span>
+                    <ChipRow label={W.rowFor} things={W.rows}>
+                      {rows.map((r) => (
+                        <Chip key={r.id} chosen={r.id === row} onChange={() => setRow(r.id)}>
+                          {r.name}
+                        </Chip>
+                      ))}
+                    </ChipRow>
+                  </div>
                 }
               />
               </div>

@@ -672,6 +672,9 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
             </div>
           </div>
           <Playhead reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={focusPlayhead} />
+          {/* The rows go on under the window's foot (FX4b, TB2: the frame does not give): d-show's fade says so. Held
+              at the scroller's foot while there is more below, it comes to rest under the last row at the end. */}
+          <div className={styles.moreBelow} aria-hidden="true" data-rows-fade />
         </div>
       </div>
       <span ref={after} id="after-timeline" tabIndex={-1} className={styles.probe} data-after-timeline>
