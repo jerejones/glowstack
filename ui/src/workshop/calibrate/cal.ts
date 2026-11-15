@@ -235,8 +235,19 @@ export function idleLine(s: Session): { lead: string; rest: string } {
   const st = s.stopped;
   if (!st) return { lead: SAY.nothingLit, rest: left };
   const lead = st.lease ? 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.' : 'Stopped. Nothing is lit.';
-  const kept = st.saved > 0 ? `${plural(st.saved, 'step', 'steps')} saved while it was lit; nothing measured is lost.` : 'Nothing measured is lost.';
-  return { lead, rest: `${kept} ${left}` };
+  return { lead, rest: `${keptLine(st)} ${left}` };
+}
+
+/**
+ * keptLine says what a lighting that has ended kept (FX5b, WR5), from what the session holds now (Stopped.saved is
+ * worked out from its steps, so an Undo made after the stop counts): the measurements kept; that every step made was
+ * undone; or that nothing was measured. "Nothing measured is lost" only when it is the whole truth.
+ */
+export function keptLine(st: Pick<NonNullable<Session['stopped']>, 'saved' | 'made' | 'undone'>): string {
+  const kept = plural(st.saved, 'measurement', 'measurements');
+  if (st.saved > 0) return st.undone > 0 ? `${kept} kept; ${plural(st.undone, 'step was', 'steps were')} undone.` : `${kept} kept; nothing measured is lost.`;
+  if (st.made === 0) return 'Nothing was measured while it was lit.';
+  return st.made === 1 ? 'Nothing was kept: the one step made was undone.' : `Nothing was kept: the ${st.made} steps made were undone.`;
 }
 
 function lowerGap(name: string): string {

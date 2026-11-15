@@ -307,10 +307,10 @@ test('what the start screen aims at and says, from the session as it is now (FX3
     // what, session, address, the button, the line above it ("It starts at …"), the idle line's lead
     ['a first arrival', session(), {}, 'Start · lights the real house', 'Shed eave, corner 2', 'Calibrate lights nothing yet.'],
     ['an arrival for a strip', session(), { strip: 'shed-eave' }, 'Start at Shed eave, corner 2 · lights the real house', 'Shed eave, corner 2', 'Calibrate lights nothing yet.'],
-    ['after one confirm (aimed at the next, not measured)', session({ target: two, stopped: { at: '', by: 'Phone', saved: 1 } }), {}, 'Start at Shed eave, corner 2 · lights the real house', 'Shed eave, corner 2', 'Stopped. Nothing is lit.'],
-    ['after the strip\u2019s last, for that strip', session({ strips: measuredBoth, walk: onlyGap, target: two, stopped: { at: '', by: 'Phone', saved: 2 } }), { strip: 'shed-eave' }, 'Start · lights the real house', 'The gap at the gate', 'Stopped. Nothing is lit.'],
-    ['after a stop, aimed at a corner just measured', session({ strips: measuredBoth, walk: onlyGap, target: two, stopped: { at: '', by: 'Phone', saved: 2 } }), {}, 'Start · lights the real house', 'The gap at the gate', 'Stopped. Nothing is lit.'],
-    ['after the ten minutes', session({ stopped: { at: '', by: 'Calibration', saved: 0, lease: true } }), {}, 'Start · lights the real house', 'Shed eave, corner 2', 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.'],
+    ['after one confirm (aimed at the next, not measured)', session({ target: two, stopped: { at: '', by: 'Phone', saved: 1, made: 1, undone: 0 } }), {}, 'Start at Shed eave, corner 2 · lights the real house', 'Shed eave, corner 2', 'Stopped. Nothing is lit.'],
+    ['after the strip\u2019s last, for that strip', session({ strips: measuredBoth, walk: onlyGap, target: two, stopped: { at: '', by: 'Phone', saved: 2, made: 2, undone: 0 } }), { strip: 'shed-eave' }, 'Start · lights the real house', 'The gap at the gate', 'Stopped. Nothing is lit.'],
+    ['after a stop, aimed at a corner just measured', session({ strips: measuredBoth, walk: onlyGap, target: two, stopped: { at: '', by: 'Phone', saved: 2, made: 2, undone: 0 } }), {}, 'Start · lights the real house', 'The gap at the gate', 'Stopped. Nothing is lit.'],
+    ['after the ten minutes', session({ stopped: { at: '', by: 'Calibration', saved: 0, made: 0, undone: 0, lease: true } }), {}, 'Start · lights the real house', 'Shed eave, corner 2', 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.'],
     ['only gaps left', session({ strips: measuredBoth, walk: onlyGap }), {}, 'Start · lights the real house', 'The gap at the gate', 'Calibrate lights nothing yet.'],
   ];
   for (const [what, ss, q, label, line, lead] of cases) {
@@ -326,7 +326,7 @@ test('what the start screen aims at and says, from the session as it is now (FX3
   assert.equal(all.note, 'Every corner of Shed eave is measured.');
   assert.equal(all.list, 'shed-eave');
   // What was kept after a stop.
-  assert.equal(idleLine(session({ stopped: { at: '', by: 'Phone', saved: 2 } })).rest, '2 steps saved while it was lit; nothing measured is lost. 2 corners and 1 gap left to measure. 2 more corners wait for wiring.');
+  assert.equal(idleLine(session({ stopped: { at: '', by: 'Phone', saved: 2, made: 2, undone: 0 } })).rest, '2 measurements kept; nothing measured is lost. 2 corners and 1 gap left to measure. 2 more corners wait for wiring.');
   // Nothing left: no Start; and the start screen and the Workshop's row read one source (WS60).
   assert.equal(startAim(session({ strips: measuredBoth, walk: [], gaps: [] }), site, {}).target, null);
   assert.equal(whatNext(session(), site)?.what, 'Shed eave, corner 2');
@@ -357,4 +357,24 @@ test('the line that says what was done is the design\'s while the walk is live, 
 test('a refused save says Try again, every kind alike; not known is not refused (FX3b review 3, S1)', () => {
   assert.equal(retryWords(true, 'It’s the last light'), 'Try again');
   assert.equal(retryWords(false, 'It’s the last light'), 'It’s the last light');
+});
+
+test('what the stopped screen says was kept is what is still held, from one function (FX5b, WR5)', () => {
+  const st = (saved: number, made: number, undone: number) => ({ at: '', by: 'Phone', saved, made, undone });
+  const table: [string, ReturnType<typeof st>, string][] = [
+    ['one saved', st(1, 1, 0), '1 measurement kept; nothing measured is lost.'],
+    ['two saved', st(2, 2, 0), '2 measurements kept; nothing measured is lost.'],
+    ['one saved and undone', st(0, 1, 1), 'Nothing was kept: the one step made was undone.'],
+    ['three saved, all undone', st(0, 3, 3), 'Nothing was kept: the 3 steps made were undone.'],
+    ['two saved, one undone', st(1, 2, 1), '1 measurement kept; 1 step was undone.'],
+    ['three saved, two undone', st(1, 3, 2), '1 measurement kept; 2 steps were undone.'],
+    ['nothing saved (a skip, an answer that records nothing)', st(0, 0, 0), 'Nothing was measured while it was lit.'],
+  ];
+  for (const [what, stopped, want] of table) {
+    const rest = idleLine(session({ stopped })).rest;
+    assert.ok(rest.startsWith(want + ' '), `${what}: ${rest}`);
+    // "Nothing measured is lost" only when it is the whole truth: never beside a count with an undone step.
+    if (stopped.undone > 0) assert.ok(!/nothing measured is lost/i.test(rest), what);
+    assert.ok(!/steps? saved while it was lit/.test(rest), what);
+  }
 });

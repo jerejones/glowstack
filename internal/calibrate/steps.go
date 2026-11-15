@@ -138,10 +138,21 @@ func (m *Manager) push(o Op, s *step) {
 	s.id = m.stepN
 	m.steps = append(m.steps, s)
 	if len(m.steps) > maxSteps {
+		for _, d := range m.steps[:len(m.steps)-maxSteps] {
+			// Off the end of Undo: what this lighting saved there is held for good (FX5b, WR5).
+			if d.saved && m.lit.of(d) {
+				if m.lit.dropped == nil {
+					m.lit.dropped = map[string]bool{}
+				}
+				for _, k := range d.keys {
+					m.lit.dropped[k] = true
+				}
+			}
+		}
 		m.steps = slices.Delete(m.steps, 0, len(m.steps)-maxSteps)
 	}
-	if s.saved {
-		m.saved++ // what the idle screen says was kept (State.Stopped)
+	if s.saved && m.lit.of(s) {
+		m.lit.made++ // what the idle screen says was made (State.Stopped)
 	}
 	m.setDone(o, s.text, s.saved)
 }
@@ -254,6 +265,9 @@ func (o Op) Undo(opts UndoOptions) (State, error) {
 			return err
 		}
 		m.steps = m.steps[:len(m.steps)-1]
+		if s.saved && m.lit.of(s) {
+			m.lit.undone++ // the lighting's step taken back, before or after it ended (FX5b, WR5)
+		}
 		m.walk, m.pass, m.back = s.walk.clone(), nil, nil
 		if s.pass != nil {
 			m.pass = s.pass.clone()

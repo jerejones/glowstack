@@ -1424,6 +1424,8 @@ export interface Stopped {
   at: string;
   by: string;
   saved: number;
+  made: number;
+  undone: number;
   lease?: boolean;
 }
 

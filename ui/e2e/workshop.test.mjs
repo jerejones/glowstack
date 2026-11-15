@@ -1699,7 +1699,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await within(phone.page, 'the Workshop in one press', phone.page.waitForURL(/\/v2\/workshop$/));
           await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(s3.run)}`);
           const idleRead = async (where) => {
-            await within(phone.page, `the idle line says it stopped (${where})`, phone.page.locator('[data-idle-line]', { hasText: /^Stopped\. Nothing is lit\. 2 steps saved while it was lit/ }).waitFor());
+            await within(phone.page, `the idle line says it stopped (${where})`, phone.page.locator('[data-idle-line]', { hasText: /^Stopped\. Nothing is lit\. 2 measurements kept; nothing measured is lost\./ }).waitFor());
             await within(phone.page, `the Start names the strip's third corner (${where})`, phone.page.getByRole('button', { name: /lights the real house$/ }).filter({ hasText: `corner ${est[2].number} ` }).waitFor());
             const measured = (await cal()).strips.find((p) => p.run === s3.run).corners.filter((c) => c.source === 'measured').length;
             await until(phone.page, `a tick for each corner measured (${where})`, async () => (await phone.page.locator('[data-locator] [data-tick]').count()) === measured);
@@ -1708,6 +1708,48 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await goto(phone.page, `${gs.url}/v2/workshop`);
           await phone.page.getByRole('link', { name: /^Calibrate/ }).click();
           await idleRead('opened again from the Workshop');
+          // What a stop says was kept is what is still held (FX5b, WR5): on a strip with two corners still estimated, a
+          // corner confirmed and undone, then Stop: nothing was kept, and the header's count is what it was before Start.
+          // Then two confirmed, one undone, Stop: one kept, one undone.
+          {
+            // The strip just measured, its two corners put back to estimated through the server (nothing is lit by it).
+            for (const c of est.slice(0, 2)) {
+              const res = await fetch(`${gs.url}/api/v1/calibration/forget`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: { kind: 'anchor', run: s3.run, node: c.node } }), signal: AbortSignal.timeout(5000) });
+              assert.ok(res.ok, `forget ${c.node}: ${res.status}`);
+            }
+            const other = (await cal()).strips.find((p) => p.run === s3.run);
+            assert.ok(other.corners.filter((c) => c.source !== 'measured').length >= 2, 'the strip has two corners estimated again');
+            const count = phone.page.locator('[data-progress-button]');
+            const lightAndDo = async (what, confirms, undos) => {
+              await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(other.run)}`);
+              const before = await count.getAttribute('aria-label');
+              await phone.page.getByRole('button', { name: /lights the real house$/ }).click();
+              await within(phone.page, `${what}: a corner lit`, phone.page.locator('[data-calibrate="corner"]').waitFor());
+              for (let i = 0; i < confirms; i++) {
+                const n = (await cal()).done?.seq ?? 0;
+                await phone.page.getByRole('button', { name: /^It’s on the corner/ }).click();
+                await until(phone.page, `${what}: confirm ${i + 1} saved`, async () => ((await cal()).done?.seq ?? 0) > n);
+                await within(phone.page, `${what}: a corner after confirm ${i + 1}`, phone.page.locator('[data-calibrate="corner"]').waitFor());
+              }
+              for (let i = 0; i < undos; i++) {
+                const n = (await cal()).done?.seq ?? 0;
+                await phone.page.getByRole('button', { name: /^Undo calibration’s last step/ }).click();
+                await until(phone.page, `${what}: undo ${i + 1} made`, async () => ((await cal()).done?.seq ?? 0) > n);
+              }
+              await within(phone.page, `${what}: the X says Stop`, phone.page.locator('[data-x="stop"]').waitFor());
+              await phone.page.locator('[data-x="stop"]').click();
+              await until(phone.page, `${what}: stopped`, async () => !(await cal()).lighting);
+              const line = phone.page.locator('[data-idle-line]');
+              await within(phone.page, `${what}: the idle line`, line.filter({ hasText: /^Stopped\. Nothing is lit\./ }).waitFor());
+              return { line: await line.innerText(), before, after: await count.getAttribute('aria-label') };
+            };
+            const one = await lightAndDo('a corner confirmed and undone', 1, 1);
+            assert.doesNotMatch(one.line, /1 (step|measurement)s? (saved|kept)|nothing measured is lost/i, `nothing undone is counted as kept: ${one.line}`);
+            assert.match(one.line, /Nothing was kept: the one step made was undone\./, one.line);
+            assert.equal(one.after, one.before, 'the header\'s count is what it was before Start');
+            const two = await lightAndDo('two confirmed, one undone', 2, 1);
+            assert.match(two.line, /1 measurement kept; 1 step was undone\./, two.line);
+          }
         }
         // At a desk nothing opens over the house (WS15): the menu's and Can't see it's addresses are the Calibrate page,
         // titled so; with no corner being measured, the page says there is none to answer for.

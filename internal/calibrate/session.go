@@ -151,10 +151,10 @@ type Manager struct {
 	stepN  uint64 // the newest step's id; ids only go up
 	done   *Done
 	doneN  uint64
-	// saved is how many steps saved a measurement since the light was last
-	// started, and stopped how the light last ended (FX3b, WS10): the idle
-	// screen says it stopped and what was kept, not "nothing is lit yet".
-	saved   int
+	// lit is the steps of the light's last lighting, and stopped how it
+	// ended (FX3b, WS10): the idle screen says it stopped and what was
+	// kept, worked out from the steps the session holds (FX5b, WR5).
+	lit     litSteps
 	stopped *Stopped
 	cache   cache
 
@@ -580,7 +580,7 @@ type session struct {
 	steps                  []*step
 	done                   *Done
 	doneN                  uint64
-	saved                  int
+	lit                    litSteps
 	stopped                *Stopped
 	view                   app.View
 }
@@ -589,7 +589,7 @@ func (m *Manager) save() session {
 	s := session{stepN: m.stepN, lighting: m.lighting, wide: m.wide, target: m.target, previous: m.previous, back: m.back,
 		side: m.side, message: m.message, origin: m.origin, checks: slices.Clone(m.checks), touched: m.touched,
 		photo: m.photo, flash: m.flash, walk: m.walk.clone(), steps: slices.Clone(m.steps), done: m.done, doneN: m.doneN,
-		saved: m.saved, stopped: m.stopped, view: m.view}
+		lit: m.lit.clone(), stopped: m.stopped, view: m.view}
 	if m.plan != nil {
 		p := *m.plan
 		p.cursors = slices.Clone(p.cursors)
@@ -609,7 +609,7 @@ func (m *Manager) restore(s session) {
 	m.stepN, m.lighting, m.wide, m.target, m.previous, m.back = s.stepN, s.lighting, s.wide, s.target, s.previous, s.back
 	m.plan, m.side, m.message, m.origin, m.checks, m.touched = s.plan, s.side, s.message, s.origin, s.checks, s.touched
 	m.pass, m.photo, m.flash, m.walk, m.steps, m.done, m.doneN = s.pass, s.photo, s.flash, s.walk, s.steps, s.done, s.doneN
-	m.saved, m.stopped = s.saved, s.stopped
+	m.lit, m.stopped = s.lit, s.stopped
 	// The generation goes back with the plan resolved against it; a
 	// reload since (during the call) is still marked, so the next refresh
 	// resolves the target on it.
@@ -734,7 +734,8 @@ type State struct {
 	Done *Done  `json:"done,omitempty"`
 	Undo string `json:"undo,omitempty"`
 	// Stopped is how the light last ended, while it is idle: by whom, when,
-	// and how many steps it saved while lit (FX3b, WS10). Nil on a session
+	// and what of what it saved while lit is still held (FX3b, WS10; FX5b,
+	// WR5). Nil on a session
 	// never lit since Glowstack started, and while it lights.
 	Stopped *Stopped `json:"stopped,omitempty"`
 	// UndoStep names the step Undo would take back now (0 for none), for a
@@ -766,8 +767,15 @@ type ControllerState struct {
 type Stopped struct {
 	At time.Time `json:"at"`
 	By string    `json:"by"`
-	// Saved is how many steps saved a measurement while it was lit.
+	// Saved is how many measurements made while it was lit are still held:
+	// worked out from the steps the session holds, now (an Undo made after
+	// the stop takes one away), never counted at the presses (FX5b, WR5).
 	Saved int `json:"saved"`
+	// Made is how many steps saved something while it was lit, and Undone
+	// how many of them were undone since, so the screen can say "nothing
+	// was kept: the one step made was undone".
+	Made   int `json:"made"`
+	Undone int `json:"undone"`
 	// Lease is set when it went off by itself, ten minutes after the last
 	// touch.
 	Lease bool `json:"lease,omitempty"`
@@ -873,6 +881,7 @@ func (m *Manager) state() State {
 	}
 	if !m.lighting && m.stopped != nil {
 		x := *m.stopped
+		x.Saved, x.Made, x.Undone = m.kept(), m.lit.made, m.lit.undone
 		st.Stopped = &x
 	}
 	if s := m.lastStep(); s != nil {
@@ -1081,16 +1090,57 @@ func screenID(by journal.By) string {
 // again and the last stop is let go (mu held).
 func (m *Manager) lightUp() {
 	if !m.lighting {
-		m.saved, m.stopped = 0, nil
+		m.lit, m.stopped = litSteps{from: m.stepN}, nil
 	}
 	m.lighting = true
 }
 
-// ended notes how the light ended, when it was lit (mu held).
+// ended notes how the light ended, when it was lit (mu held): what was
+// held of it is worked out from the steps whenever it is read (kept).
 func (m *Manager) ended(was bool, by journal.By, lease bool) {
 	if was {
-		m.stopped = &Stopped{At: m.now(), By: by.Name(), Saved: m.saved, Lease: lease}
+		m.lit.to = m.stepN
+		m.stopped = &Stopped{At: m.now(), By: by.Name(), Lease: lease}
 	}
+}
+
+// litSteps is what a lighting did, by its steps (FX5b, WR5): the steps
+// after from, up to to once it ended (0 while it lights); how many saved
+// something, and how many of those were undone; and the measurements of
+// its steps that fell off the end of Undo (maxSteps), which are held for
+// good.
+type litSteps struct {
+	from, to     uint64
+	made, undone int
+	dropped      map[string]bool
+}
+
+func (l litSteps) clone() litSteps {
+	l.dropped = maps.Clone(l.dropped)
+	return l
+}
+
+// of reports whether step s was made during this lighting.
+func (l litSteps) of(s *step) bool {
+	return s.id > l.from && (l.to == 0 || s.id <= l.to)
+}
+
+// kept is how many measurements the light's last lighting made that are
+// still held: the distinct measurements its saving steps changed, of the
+// steps still in Undo and of those that fell off its end (mu held).
+func (m *Manager) kept() int {
+	keys := maps.Clone(m.lit.dropped)
+	if keys == nil {
+		keys = map[string]bool{}
+	}
+	for _, s := range m.steps {
+		if s.saved && m.lit.of(s) {
+			for _, k := range s.keys {
+				keys[k] = true
+			}
+		}
+	}
+	return len(keys)
 }
 
 // seen notes that a screen pressed now (mu held).
