@@ -2968,6 +2968,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const { page } = places;
       const markOf = (p, sel) => p.locator(sel).first().evaluate((e) => ({ shape: e.getAttribute('data-shape'), ink: getComputedStyle(e).getPropertyValue('--ink').trim() }));
       await within(page, 'the Places key', page.locator('ul[aria-label="Zones on the house"] [data-shape]').first().waitFor());
+      // WS52: the Workshop's one header (FX3a's PageHeader): the page's name, nothing over it, its line under it.
+      const header = (p) => p.locator('[data-page-header]').evaluate((h) => ({ name: h.querySelector('h1, h2')?.textContent, above: h.previousElementSibling?.textContent ?? null, first: h.firstElementChild?.querySelector('h1, h2') !== null, says: h.querySelector('p')?.textContent }));
+      assert.deepEqual(await header(page), { name: 'Places', above: null, first: true, says: 'What each part of the house is called, their order, and your groups.' });
+      assert.equal(await page.locator('main').getByText('Workshop', { exact: true }).count(), 0, 'no eyebrow');
       // WS50: a strip's condition in the one phrase ("Not wired yet"), and nothing on the page about controllers.
       const tags = await page.locator('[data-tree] [class*="notWired"]').allInnerTexts();
       assert.ok(tags.length > 0 && tags.every((t) => t === 'Not wired yet'), `the condition's words: ${[...new Set(tags)]}`);
@@ -3044,6 +3048,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await within(page, 'a new timed look', ed.waitFor());
         return ed;
       };
+      // WS52: the Schedule's header is the Workshop's one header too.
+      const head = await page.locator('[data-page-header]').evaluate((h) => ({ name: h.querySelector('h1, h2')?.textContent, above: h.previousElementSibling?.textContent ?? null, says: h.querySelector('p')?.textContent }));
+      assert.deepEqual(head, { name: 'Schedule', above: null, says: 'Looks that go on and come off by themselves.' });
+      assert.equal(await page.locator('main').getByText('Workshop', { exact: true }).count(), 0, 'no eyebrow');
       let ed = await fresh();
       assert.equal(await ed.getByLabel('Starts').inputValue(), 'sunset:0', 'located: a new one starts at sunset');
       assert.equal(await ed.getByRole('button', { name: 'Discard' }).count(), 1, 'Discard from the start');
