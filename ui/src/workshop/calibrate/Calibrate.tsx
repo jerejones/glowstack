@@ -163,7 +163,7 @@ function Frame({ head, children, kind }: { head: ReactNode; children: ReactNode;
 
 /**
  * The start screen: how many corners and gaps are left, where the walk
- * starts (or what the address aims at), "Calibrate lights nothing yet", and the warm
+ * starts (or what the address aims at), "Nothing is lit yet" (the design's; FX5b, WR37), and the warm
  * Start, the one press that lights the house at all.
  */
 function StartScreen({ s, site, practice, query, now }: { s: Session; site: Site | null; practice: boolean; query: Readonly<Record<string, string>>; now: number }) {

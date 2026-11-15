@@ -4,7 +4,10 @@
 
 package calibrate
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // What the stopped session counts (FX5b, WR5): the measurements made while
 // that lighting lasted and still held when it ended, worked out from the
@@ -131,5 +134,38 @@ func TestTheLineSaysWhichLightingMadeItAndOnWhichStrip(t *testing.T) {
 	st = f.ok(op.Confirm(ConfirmOptions{}))
 	if d := st.Done; d == nil || !d.Lit || d.Strip != other.Run {
 		t.Fatalf("this lighting's first step: %+v (want this lighting's, on %s)", d, other.Run)
+	}
+}
+
+// A gap's short name (FX5b, WR17): "The gap from {strip} to {strip}", by
+// the strips its points are on, a few words; no two gaps on a site share
+// one. On both fictional sites.
+func TestEveryGapHasAShortNameOfItsOwn(t *testing.T) {
+	t.Parallel()
+	for _, f := range []*fixture{newFixture(t, exampleDir+"/data", nil), newLarge(t)} {
+		st := f.m.State()
+		strips := map[string]bool{}
+		for _, p := range st.Strips {
+			strips[p.Name] = true
+		}
+		seen := map[string]bool{}
+		for _, g := range st.Gaps {
+			name := g.Name
+			if seen[name] {
+				t.Errorf("two gaps share the name %q", name)
+			}
+			seen[name] = true
+			from, to, ok := strings.Cut(strings.TrimPrefix(name, "The gap from "), " to ")
+			to, _, _ = strings.Cut(to, " (")
+			if !ok || !strips[from] || !strips[to] {
+				t.Errorf("%q is not the gap's strips by name", name)
+			}
+			if words := len(strings.Fields(name)); words > 12 {
+				t.Errorf("%q is %d words: not short", name, words)
+			}
+		}
+		if len(st.Gaps) == 0 {
+			t.Error("a fictional site with no gap: the test reads nothing")
+		}
 	}
 }

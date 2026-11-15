@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, boxOf, header, calibrateIt, clockTime, savedNow, type SaveRef, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, header, padButton, calibrateIt, clockTime, savedNow, type SaveRef, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 import { CAL_THINGS, retryWords } from './cal.ts';
@@ -305,13 +305,13 @@ test('what the start screen aims at and says, from the session as it is now (FX3
   const onlyGap = [{ target: { kind: 'gap', from: 'gate-w', to: 'gate-e' }, kind: 'gap', name: 'The gap at the gate' }];
   const cases: [string, Session, Record<string, string>, string, string | null, string][] = [
     // what, session, address, the button, the line above it ("It starts at …"), the idle line's lead
-    ['a first arrival', session(), {}, 'Start · lights the real house', 'Shed eave, corner 2', 'Calibrate lights nothing yet.'],
-    ['an arrival for a strip', session(), { strip: 'shed-eave' }, 'Start at Shed eave, corner 2 · lights the real house', 'Shed eave, corner 2', 'Calibrate lights nothing yet.'],
+    ['a first arrival', session(), {}, 'Start · lights the real house', 'Shed eave, corner 2', 'Nothing is lit yet.'],
+    ['an arrival for a strip', session(), { strip: 'shed-eave' }, 'Start at Shed eave, corner 2 · lights the real house', 'Shed eave, corner 2', 'Nothing is lit yet.'],
     ['after one confirm (aimed at the next, not measured)', session({ target: two, stopped: { at: '', by: 'Phone', saved: 1, made: 1, undone: 0 } }), {}, 'Start at Shed eave, corner 2 · lights the real house', 'Shed eave, corner 2', 'Stopped. Nothing is lit.'],
     ['after the strip\u2019s last, for that strip', session({ strips: measuredBoth, walk: onlyGap, target: two, stopped: { at: '', by: 'Phone', saved: 2, made: 2, undone: 0 } }), { strip: 'shed-eave' }, 'Start · lights the real house', 'The gap at the gate', 'Stopped. Nothing is lit.'],
     ['after a stop, aimed at a corner just measured', session({ strips: measuredBoth, walk: onlyGap, target: two, stopped: { at: '', by: 'Phone', saved: 2, made: 2, undone: 0 } }), {}, 'Start · lights the real house', 'The gap at the gate', 'Stopped. Nothing is lit.'],
     ['after the ten minutes', session({ stopped: { at: '', by: 'Calibration', saved: 0, made: 0, undone: 0, lease: true } }), {}, 'Start · lights the real house', 'Shed eave, corner 2', 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.'],
-    ['only gaps left', session({ strips: measuredBoth, walk: onlyGap }), {}, 'Start · lights the real house', 'The gap at the gate', 'Calibrate lights nothing yet.'],
+    ['only gaps left', session({ strips: measuredBoth, walk: onlyGap }), {}, 'Start · lights the real house', 'The gap at the gate', 'Nothing is lit yet.'],
   ];
   for (const [what, ss, q, label, line, lead] of cases) {
     const a = startAim(ss, site, { strip: q.strip, corner: q.corner, end: q.end === '1', gap: q.gap });
@@ -357,6 +357,16 @@ test('the line that says what was done is the design\'s while the walk is live, 
 test('a refused save says Try again, every kind alike; not known is not refused (FX3b review 3, S1)', () => {
   assert.equal(retryWords(true, 'It’s the last light'), 'Try again');
   assert.equal(retryWords(false, 'It’s the last light'), 'It’s the last light');
+});
+
+test('a pad button\'s spoken name says which way in the screen\'s own words, from one function (FX5b, WR19)', () => {
+  const corner = session({ lighting: true, target: { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-b' } });
+  const end = session({ lighting: true, target: { kind: 'end', run: 'shed-eave' } });
+  assert.deepEqual(padButton(corner, -1, false), { words: 'one light toward red', name: 'One light toward red' });
+  assert.deepEqual(padButton(corner, 1, false), { words: 'one light toward green', name: 'One light toward green' });
+  assert.deepEqual(padButton(corner, -1, true), { words: 'lights', name: 'Ten lights toward red' });
+  assert.deepEqual(padButton(corner, 1, true), { words: 'lights', name: 'Ten lights toward green' });
+  assert.deepEqual(padButton(end, 1, true), { words: 'lights', name: 'Ten lights toward the end' });
 });
 
 test('what the stopped screen says was kept is what is still held, from one function (FX5b, WR5)', () => {
@@ -430,4 +440,9 @@ test('along a strip, the header says which corner comes next, or that the list f
   assert.equal(header(along('shed-eave-a'), site).sub, 'Corner 1 of 3 · corner 3 is next', 'past a corner measured, to the next not measured');
   assert.equal(header(along('shed-eave-c'), site).sub, 'Corner 3 of 3 · the strip’s last, then the list');
   for (const node of ['shed-eave-a', 'shed-eave-c']) assert.ok(!/this strip’s next/.test(header(along(node), site).sub));
+});
+
+test('a gap\'s long description is said once, on its own step, where to stand (FX5b, WR17)', () => {
+  const g = session({ lighting: true, target: { kind: 'gap', from: 'gate-w', to: 'gate-e' }, gap: { from: { node: 'gate-w', name: 'The west gate post' }, to: { node: 'gate-e', name: 'The east gate post' } } as never });
+  assert.equal(standLine(g, site)?.lead, 'Stand where you can see the gap between The west gate post and The east gate post.');
 });

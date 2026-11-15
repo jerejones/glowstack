@@ -37,8 +37,8 @@ import { useCalKeys } from './useCalKeys.ts';
 import { setUnit, useUnit } from './unit.ts';
 import { calNow, offer, readSession, useWaiting, wait } from './readback.ts';
 import {
-  answers, retryWords, corner, cornerTile, markLine, returnsToList, doneLine, endSays, endTile, gapSays, gapStep, header, instruction, lengthText, mark, padLimits, padReason, padWords, photoRow, pipsOf, progressHead,
-  progressRows, readLength, type Answer, ruler, SAY, saveSays, savedNow, type SaveKind, type SaveRef, standLine, step, stopsLine, warmLine, type LengthUnit, type PadLimits, type Session,
+  answers, retryWords, corner, cornerTile, markLine, returnsToList, doneLine, endSays, endTile, gapSays, gapStep, header, instruction, lengthText, mark, padLimits, padReason, photoRow, pipsOf, progressHead,
+  padButton, progressRows, readLength, type Answer, ruler, SAY, saveSays, savedNow, type SaveKind, type SaveRef, standLine, step, stopsLine, warmLine, type LengthUnit, type PadLimits, type Session,
 } from './cal.ts';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
@@ -375,14 +375,15 @@ function MarkLine({ s }: { s: Session }) {
 }
 
 /** One of the pad's four buttons: moves the mark by one light or by ten, holding repeats; disabled only at its stop, with the reason under the pad. */
-function PadButton({ dir, ten, value, lim, words, onStep, shell, describedBy, waiting }: { dir: 1 | -1; ten: boolean; value: number; lim: PadLimits; words: string; onStep?: (v: number) => void; shell: Shell; describedBy: string | undefined; waiting: boolean }) {
+function PadButton({ dir, ten, value, lim, says, onStep, shell, describedBy, waiting }: { dir: 1 | -1; ten: boolean; value: number; lim: PadLimits; says: { words: string; name: string }; onStep?: (v: number) => void; shell: Shell; describedBy: string | undefined; waiting: boolean }) {
   const atStop = dir < 0 ? value <= lim.lo : value >= lim.hi;
   // While a save's outcome is not known it waits, its press and its held repeat alike (FX3b review 3, M1).
   const why = waiting ? SAY.waiting : atStop ? ((dir < 0 ? lim.loReason : lim.hiReason) ?? 'The mark is at its stop.') : null;
   const g = useGated({ disabled: why, changesLights: true, reasonElsewhere: true });
   const { hold, ...pr } = usePressRepeat((r) => r(onStep)(step(value, dir * (ten ? 10 : 1), lim)), g.inert, g.take, g);
   const big = !ten;
-  const label = ten ? `${dir < 0 ? 'Back' : 'On'} 10 lights` : `One light: ${words}`;
+  // Its visible words and its spoken name, from one function (padButton; FX5b, WR19).
+  const { words, name: label } = says;
   return (
     <Guarded guard={g.guard}>
       <span className={cx(styles.hold)} onPointerDownCapture={hold}>
@@ -398,7 +399,7 @@ function PadButton({ dir, ten, value, lim, words, onStep, shell, describedBy, wa
             {dir < 0 && <Icon name="left" size={big ? 26 : 18} />}
             <span className={cx(big ? styles.padNum : styles.padTenNum, text.num)}>{ten ? 10 : 1}</span>
             {dir > 0 && <Icon name="right" size={big ? 26 : 18} />}
-            {ten && <span className={cx(text.b, styles.padUnit)}>lights</span>}
+            {ten && <span className={cx(text.b, styles.padUnit)}>{words}</span>}
           </span>
           {big && <span className={cx(text.b, styles.padWords)}>{words}</span>}
         </AriaButton>
@@ -426,19 +427,18 @@ export function useEndsOnAnotherHand(root: { readonly current: HTMLElement | nul
 
 export function Pad({ value, lim, s, onStep, shell, waiting = false }: { value: number; lim: PadLimits; s: Session; onStep: (v: number) => void; shell: Shell; waiting?: boolean }) {
   const id = useId();
-  const w = padWords(s);
   const reason = padReason(value, lim);
   const root = useRef<HTMLDivElement>(null);
   useEndsOnAnotherHand(root);
   return (
     <div ref={root} className={cx(styles.padGroup)} role="group" aria-label="Move the mark">
       <div className={cx(styles.padRow)}>
-        <PadButton dir={-1} ten={false} value={value} lim={lim} words={w.less} onStep={onStep} shell={shell} describedBy={reason ? id : undefined} waiting={waiting} />
-        <PadButton dir={1} ten={false} value={value} lim={lim} words={w.more} onStep={onStep} shell={shell} describedBy={reason ? id : undefined} waiting={waiting} />
+        <PadButton dir={-1} ten={false} value={value} lim={lim} says={padButton(s, -1, false)} onStep={onStep} shell={shell} describedBy={reason ? id : undefined} waiting={waiting} />
+        <PadButton dir={1} ten={false} value={value} lim={lim} says={padButton(s, 1, false)} onStep={onStep} shell={shell} describedBy={reason ? id : undefined} waiting={waiting} />
       </div>
       <div className={cx(styles.padRow)}>
-        <PadButton dir={-1} ten value={value} lim={lim} words={w.less} onStep={onStep} shell={shell} describedBy={reason ? id : undefined} waiting={waiting} />
-        <PadButton dir={1} ten value={value} lim={lim} words={w.more} onStep={onStep} shell={shell} describedBy={reason ? id : undefined} waiting={waiting} />
+        <PadButton dir={-1} ten value={value} lim={lim} says={padButton(s, -1, true)} onStep={onStep} shell={shell} describedBy={reason ? id : undefined} waiting={waiting} />
+        <PadButton dir={1} ten value={value} lim={lim} says={padButton(s, 1, true)} onStep={onStep} shell={shell} describedBy={reason ? id : undefined} waiting={waiting} />
       </div>
       {reason && (
         <p id={id} className={cx(text.m, styles.padReason)} data-pad-reason>

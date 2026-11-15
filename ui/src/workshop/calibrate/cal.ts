@@ -35,7 +35,7 @@ export const SAY = {
   practice: 'Practice mode · the real lights are not connected',
   blocks: 'The real house is lit in blocks',
   // Calibration's own light, not the house's looks, which may be on (review 2, N2).
-  nothingLit: 'Calibrate lights nothing yet.',
+  nothingLit: 'Nothing is lit yet.', // the design's first arrival (FX5b, WR37)
   nothingLitNow: 'Calibrate lights nothing now.',
   start: 'Start · lights the real house',
   confirm: 'It’s on the corner',
@@ -355,6 +355,8 @@ export function warmLine(s: Session, practice: boolean, site: Site | null, where
   if (practice) return { words: SAY.practice, cool: true };
   if (s.photo) return { words: SAY.blocks, cool: false };
   if (where === 'list' && s.target?.run) return { words: SAY.rulerOn(stripName(site, s.target.run)), cool: false };
+  // On a gap, the list names what is lit by the gap's short name (FX5b, WR17, WR39).
+  if (where === 'list' && s.target?.kind === 'gap') return { words: `Calibrating · ${lowerGap(header(s, site).title)} is lit`, cool: false };
   return { words: SAY.calibrating, cool: false };
 }
 
@@ -412,7 +414,8 @@ export function standLine(s: Session, site: Site | null): { lead: string; rest: 
   const t = s.target;
   const m = mark(s);
   if (!t) return null;
-  if (t.kind === 'gap') return { lead: `Stand where you can see ${lowerGap(header(s, site).title)}.`, rest: 'One light is lit each side of it.' };
+  // The gap's long description, by its two points' own names, is said here, once, on its own step (FX5b, WR17).
+  if (t.kind === 'gap') return { lead: s.gap ? `Stand where you can see the gap between ${s.gap.from.name} and ${s.gap.to.name}.` : `Stand where you can see ${lowerGap(header(s, site).title)}.`, rest: 'One light is lit each side of it.' };
   const name = s.strip?.name ?? stripName(site, t.run);
   if (t.kind === 'end') {
     const cfg = s.strip?.config_lights ?? 0;
@@ -482,6 +485,18 @@ export function padReason(light: number, lim: PadLimits): string | null {
 export function padWords(s: Session): { less: string; more: string } {
   if (s.target?.kind === 'end') return { less: 'one light toward red', more: 'one light toward the end' };
   return { less: 'one light toward red', more: 'one light toward green' };
+}
+
+/**
+ * padButton is one pad button's visible words and its spoken name, from one place so the two cannot part (FX5b,
+ * WR19): the one-light buttons say "one light toward red" and are named so; the ten-light buttons show "lights" by
+ * their 10 and are named "Ten lights toward red", "Ten lights toward green", or on a strip's end "toward the end".
+ */
+export function padButton(s: Session, dir: 1 | -1, ten: boolean): { words: string; name: string } {
+  const w = padWords(s);
+  const one = dir < 0 ? w.less : w.more;
+  if (!ten) return { words: one, name: upperFirst(one) };
+  return { words: 'lights', name: `Ten lights ${one.replace(/^one light /, '')}` };
 }
 
 /** endSays is the end screen's line under its button and its other buttons, in numbers before the press. */

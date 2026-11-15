@@ -5,6 +5,7 @@
 package calibrate
 
 import (
+	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -340,8 +341,39 @@ func (m *Manager) nodeName(id string) string {
 	return names.Humanize(id)
 }
 
+// gapName is a gap's short name (FX5b, WR17), the one every row, line,
+// button and spoken name uses: "The gap from {strip} to {strip}", from the
+// strips its two points are on (a point on no strip by its own name). Two
+// gaps between the same two strips are told apart by their order in the
+// layout, "(1)", "(2)". The long description, the two points' own names,
+// is said once, on the gap's own step (GapInfo's points).
 func (m *Manager) gapName(t Target) string {
-	return "The gap from " + m.nodeName(t.From) + " to " + m.nodeName(t.To)
+	l := m.view.Layout
+	side := func(node string) string {
+		if p := gapPoint(l, node); p.Strip != "" {
+			return m.stripName(p.Strip)
+		}
+		return m.nodeName(node)
+	}
+	a, b := side(t.From), side(t.To)
+	name := "The gap from " + a + " to " + b
+	n, i := 0, 0
+	for _, e := range l.Edges {
+		if e.Kind != layout.Gap {
+			continue
+		}
+		from, to := l.Nodes[e.From].ID, l.Nodes[e.To].ID
+		if side(from) == a && side(to) == b || side(from) == b && side(to) == a {
+			n++
+			if from == t.From && to == t.To || from == t.To && to == t.From {
+				i = n
+			}
+		}
+	}
+	if n > 1 && i > 0 {
+		name += fmt.Sprintf(" (%d)", i)
+	}
+	return name
 }
 
 // targetName is a target as a person reads it.
