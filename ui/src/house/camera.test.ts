@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Box } from './geometry.ts';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { center, clipFor, corners as boxCorners, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, fitPoints, framePose, homeAlong, keptAlong, merge, planView, POLAR_MAX, POLAR_MIN, poseFor, thinning, turned, type Vec } from './camera.ts';
+import { center, clearWindow, clipFor, corners as boxCorners, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, fitPoints, framePose, homeAlong, keptAlong, merge, planView, POLAR_MAX, POLAR_MIN, poseFor, thinning, turned, type Vec } from './camera.ts';
 
 const box: Box = [-10, -2, 0, 10, 2, 6];
 
@@ -211,4 +211,27 @@ test("HS2 review 2, M1: the review's two cases survive the renderer's clipping p
   // A pose with no planes of its own has the renderer's as they always were.
   assert.deepEqual(clipFor({ from: [0, -100, 0], to: [0, 0, 0], fov: 35 }), { near: 0.2, far: 2000 });
   assert.deepEqual(clipFor({ from: [0, -10, 0], to: [0, 0, 0], fov: 35 }), { near: 0.05, far: 200 });
+});
+
+test('HS3: with part of the screen covered, the points are fitted into what is left, centered there, FILL of it on one axis; nothing covered is the whole screen', () => {
+  const pts = boxCorners([-8, -3, 0, 14, 6, 7]);
+  const aspect = 513 / 248;
+  for (const [what, covered] of [['the transport under it', { bottom: 92 }], ['a key at the right', { right: 160 }], ['two edges', { top: 30, left: 60, bottom: 50 }]] as const) {
+    const win = clearWindow(covered, 513, 248)!;
+    for (const along of [homeAlong({ direction: [-0.3, -0.75, 0.55], fov: 35 }), turned(homeAlong(null))]) {
+      const v = asRendered(fitPoints(pts, along, 35, aspect, win), aspect, pts);
+      const half = [(win.x1 - win.x0) / 2, (win.y1 - win.y0) / 2];
+      const mid = [(win.x0 + win.x1) / 2, (win.y0 + win.y1) / 2];
+      // Each point inside the clear part's FILL, about its middle.
+      const most = Math.max((mid[0]! - v.lo[0]!) / half[0]!, (v.hi[0]! - mid[0]!) / half[0]!, (mid[1]! - v.lo[1]!) / half[1]!, (v.hi[1]! - mid[1]!) / half[1]!);
+      const fills = Math.max((v.hi[0]! - v.lo[0]!) / 2 / half[0]!, (v.hi[1]! - v.lo[1]!) / 2 / half[1]!);
+      assert.ok(v.depth && most <= FILL + 1e-6, `${what}: every point inside the clear part (${most.toFixed(6)})`);
+      assert.ok(fills >= FILL - 1e-6, `${what}: FILL of the clear part on one axis (${fills.toFixed(6)})`);
+      assert.ok(Math.abs(v.mid[0]! - mid[0]!) < 1e-6 && Math.abs(v.mid[1]! - mid[1]!) < 1e-6, `${what}: centered on the clear part (${v.mid.map((x) => x.toFixed(9))} against ${mid.map((x) => x.toFixed(9))})`);
+    }
+  }
+  assert.equal(clearWindow(null, 513, 248), null, 'nothing covered: the whole screen');
+  assert.equal(clearWindow({}, 513, 248), null, 'no edge covered: the whole screen');
+  assert.equal(clearWindow({ bottom: 240 }, 513, 248), null, 'all but a sliver covered: the whole screen');
+  assert.deepEqual(fitPoints(pts, [-0.3, -0.75, 0.55], 35, aspect, null), fitPoints(pts, [-0.3, -0.75, 0.55], 35, aspect), 'no window: the fit as always');
 });

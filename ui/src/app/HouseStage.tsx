@@ -38,7 +38,7 @@ import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import type { House, LinkState, PickEvent, Picked, Prepared, SceneInput, ScreenPoint, SiteInfo } from '../house/house.ts';
 import type { Ink } from '../house/frame.ts';
-import { framePose, type Home, type SiteCamera, type Vec } from '../house/camera.ts';
+import { framePose, type Covered, type Home, type SiteCamera, type Vec } from '../house/camera.ts';
 import type { Box, Geometry } from '../house/geometry.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
@@ -257,6 +257,13 @@ export interface HouseStageProps {
    * given: the site's own view, exactly as before.
    */
   home?: Home | null | undefined;
+  /**
+   * How much of the picture's box, at each edge, the screen draws over it, in CSS px (HS3): { top, right, bottom,
+   * left }, a missing edge 0. The fit (the first pose, Reset view, a resize while unmoved, a home of either kind) keeps
+   * its subject (the home, else the site's box) in what is left, centered there. A new value (by value) refits a picture
+   * not moved; moved, it stays, and Reset view refits. Not given: the whole picture, exactly as before.
+   */
+  covered?: Covered | null | undefined;
   /** Drawn over the picture, again whenever the camera moves: given where points of the house are on the canvas now. */
   overlay?: ((project: (points: readonly Vec[]) => ScreenPoint[]) => ReactNode) | undefined;
   /** In place of the house's own key of strip states (a view's key says what its colors mean). */
@@ -309,7 +316,7 @@ export interface HouseStageProps {
   cornerReset?: boolean;
 }
 
-export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', home = null, overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay, onKey, cornerReset = false, place }: HouseStageProps) {
+export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', home = null, covered = null, overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay, onKey, cornerReset = false, place }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -463,6 +470,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
       project: (pts) => house?.project(pts) ?? [],
       pick: (x, y) => house?.pick(x, y) ?? null,
       home: (h) => setDiagHome(h),
+      covered: (c) => setDiagCovered(c),
       moved: () => house?.moved ?? false,
       fitted: () => house?.view() ?? null,
       lights: (most = 400) => {
@@ -795,6 +803,13 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   useEffect(() => {
     houseRef.current?.setHome(shownHome);
   }, [homeKey, renderer, view]);
+  // What the screen draws over the picture (HS3), kept by value; the diagnostics' stands in for the prop as home's does.
+  const [diagCovered, setDiagCovered] = useState<Covered | null | undefined>(undefined);
+  const shownCovered = diagCovered !== undefined ? diagCovered : covered;
+  const coveredKey = shownCovered === null ? '' : JSON.stringify(shownCovered);
+  useEffect(() => {
+    houseRef.current?.setCovered(shownCovered);
+  }, [coveredKey, renderer, view]);
 
   // Checking freezes the picture; Lost freezes it and turns it gray. Live
   // again, it draws the newest frame at once.

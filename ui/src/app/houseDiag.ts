@@ -39,10 +39,12 @@ export interface HouseDiag {
    * no screen gives one yet. undefined: the prop's own again.
    */
   home(home: [number, number, number, number, number, number] | 'lights' | null | undefined): void;
+  /** Says what the screen draws over the picture as a screen's `covered` prop would (HS3), for its reads. undefined: the prop's own. */
+  covered(covered: { top?: number; right?: number; bottom?: number; left?: number } | null | undefined): void;
   /** Whether a person has moved the view from its start (Reset view shows then). */
   moved(): boolean;
   /** The start view as fitted (house.ts's view()): its home as JSON, its revision, the revision drawn, the size fitted at. */
-  fitted(): { home: string; rev: number; drawn: number; size: [number, number] } | null;
+  fitted(): { home: string; covered: string; rev: number; drawn: number; size: [number, number] } | null;
   /** Where the placed lights are, meters with Z up: every one, or an even sample of at most `most`. */
   lights(most?: number): [number, number, number][];
 }
