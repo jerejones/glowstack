@@ -181,10 +181,13 @@
   stroke-linecap: round;
 }
 
+/* The path is drawn as a diamond already: the key's mark of the same name turns its square, and that turn, about the
+   picture's corner, put every join on the house somewhere else (FX6a, WT5). */
 .marks .join {
   fill: var(--bg);
   stroke: var(--t1);
   stroke-width: 1.5;
+  transform: none;
 }
 
 .lapLine {
@@ -242,6 +245,10 @@
   color: var(--t1);
   font-weight: var(--weight-semibold);
   white-space: nowrap;
+  /* Its words are read on its own ground wherever it lands: above whatever else is drawn over the picture after it
+     (Travel paths' handles, their route line and grips, put into the same overlay: a pixel of that line became the
+     ground of "Start · 0 ft" at 900 px). It takes no pointer, so a handle under it is still taken. */
+  z-index: 2;
   pointer-events: none;
 }
 
@@ -319,18 +326,28 @@
 }
 
 /* Travel: the path laid straight */
+/* One grid for the axis and every row (each a subgrid of it), so the name column is as wide as the longest name it
+   holds, whole on one line, up to 46% of the chart; a longer name wraps between its words (FX6a, WT18). The bars
+   keep their scale: the same track in every row. */
 .laid {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+  display: grid;
+  grid-template-columns: fit-content(46%) minmax(0, 1fr) auto auto;
+  column-gap: var(--space-12);
+  row-gap: var(--space-4);
 }
 
 .axis,
+.lsRows,
+.lsGroup,
 .lsRow {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr) minmax(110px, auto) minmax(110px, auto);
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--space-12);
+}
+
+.axis {
+  padding: 0 var(--space-8);
 }
 
 .axis {
@@ -350,8 +367,7 @@
 }
 
 .lsRows {
-  display: flex;
-  flex-direction: column;
+  row-gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -364,7 +380,7 @@
 }
 
 .lsName {
-  overflow-wrap: anywhere;
+  min-width: 0;
   color: var(--t1);
 }
 
@@ -397,6 +413,18 @@
 
 .lsPlace {
   color: var(--t1);
+}
+
+/* A place's row: its name whole on one line, its count of strips under it (FX6a, WT18). */
+.lsPlaceWords {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: start;
+}
+
+.lsCount {
+  color: var(--t2);
 }
 
 /* A place's strips, under it. */
@@ -663,10 +691,14 @@
 /* At the picture's foot, as the mockup has it (FX3a review 1, the WS28 read). */
 .noneShows {
   position: absolute;
+  z-index: 2; /* as a pill: on its own ground, above anything drawn over the picture after it */
   bottom: var(--space-8);
   left: var(--space-8);
-  right: var(--space-8);
+  max-width: calc(100% - 2 * var(--space-8));
   margin: 0;
+  padding: var(--space-2) var(--space-10);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
   color: var(--t2);
 }
 

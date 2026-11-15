@@ -2501,7 +2501,16 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
   the house (another screen's Put on included): on which place, whether
   it is the version saved now or a different saved version (never which
   is older), and whether the pictures rehearse this screen's changes or
-  the version saved now; "Take it off" takes it off there.
+  the version saved now; "Take it off" takes it off there. Before the
+  press the foot says what Put on goes on top of: the other looks, as a
+  count whose names are a press or a tip away, and a different saved
+  version of the same show first, since the new one goes on top of it
+  and taking the new one off shows the older one again. Each thing is
+  said once. Sentences give way before controls: Save, Put on and Take
+  it off are whole at every size, the statement takes its short form
+  beside anything else (and in the narrow window, at large text, and
+  with Looks open), and a refusal's words take the place of the sentence
+  about what Put on goes over.
 - **Undo and Redo** in the top bar are the editor's own, for the show you
   opened and the shows inside it, never another show's and never the
   house's. A step of a show other than the one in view says which ("In
@@ -2603,7 +2612,9 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
     does not fit, the part above the dock scrolls; the dock does not move.
     The fit runs when a sheet comes to rest, a look is put on or taken off,
     a row arrives, or the text size or the window changes. The house
-    finishing its drawing and a claim arriving change no height.
+    finishing its drawing and a claim arriving change no height. While a
+    sheet is still sliding in, no fit is made, since every part is drawn
+    off where it lies; the fit is made where the sheet rests.
 - **Nothing moves under a held press** (every phone screen, the
   orchestrator's rule after review 2). While a pointer is down, nothing
   arrives that changes a height or covers what is under it, and the

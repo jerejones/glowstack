@@ -25,6 +25,7 @@ import { BrightnessStrip } from '../../kit/BrightnessStrip.tsx';
 import { Choice } from '../../kit/Choice.tsx';
 import { Guarded, Reasoned, useGated, type Demo } from '../../kit/control.tsx';
 import { Icon } from '../../kit/Icon.tsx';
+import { MARKS } from '../../kit/marks.ts';
 import { NumberEditor, usePressRepeat } from '../../kit/Settings.tsx';
 import { Subject, useSubjectOf } from '../../kit/subject.ts';
 import { foreign, storeAttribution, type Attribution } from '../../kit/members.ts';
@@ -189,6 +190,14 @@ export function useOutcome(): { busy: boolean; error: string | null; refused: bo
   const say = (next: Known) => {
     if (live.current) setK(next);
   };
+  // A refusal's words come into view as they are said (FX6b): on a phone at 130% text, or in the desk panel's scroller,
+  // the line under the button pressed can be below the fold, and the screen grew as the save was refused (Not saved,
+  // Set now). The alert that says it is brought to the nearest edge; nothing moves when it is in view already.
+  useEffect(() => {
+    if (!k.error) return;
+    const said = [...document.querySelectorAll<HTMLElement>('[role="alert"]')].find((e) => e.textContent?.includes(k.error!));
+    said?.scrollIntoView({ block: 'nearest' });
+  }, [k.error]);
   return {
     busy,
     error: k.error,
@@ -277,45 +286,55 @@ export function Locator({ s, practice, site, shell, light, onStrip }: { s: Sessi
   const st = site?.strips?.find((x) => x.id === run);
   const corners = (s.strip?.corners ?? []).filter((c) => c.source === 'measured' && c.node !== s.target?.node);
   const markAt = st && light ? light - 1 + st.first : null;
-  const [pos, setPos] = useState<Pick<StageAPI, 'position' | 'frame' | 'geometry' | 'onMove'> | null>(null);
-  // The picture is framed on the strip being measured (N2; review 5, S3) when its geometry is shown (the first, and
-  // each one a reload brings) and when the strip changes, never on a move of the camera: the person can still turn it.
-  // The picture is ready before its geometry is; its commit tells onMove, as a turn or a resize does, so a move is
-  // framed only when the geometry or the strip is not the one framed last.
+  const [pos, setPos] = useState<Pick<StageAPI, 'position' | 'geometry' | 'onMove'> | null>(null);
+  // The picture is framed on the strip being measured (N2; review 5, S3): the strip's box is the stage's home, given
+  // again when the strip changes or its geometry is shown (a reload). And the pill over the picture's top is said to the
+  // stage as covered, so the fit keeps the strip, and its marks, in the clear part under it (FX6b, WT15; HS3's covered).
+  // A person can still turn the picture; a home given while it is turned waits for its Reset view, as every picture's.
   const span = st ? `${st.first}-${st.last}` : '';
   const now = useCommitted({ st });
-  const framed = useRef<{ geometry: unknown; span: string } | null>(null);
+  const [home, setHome] = useState<Box | null>(null);
   useEffect(() => {
     if (!pos) return;
-    const frame = () => {
+    const fit = () => {
       const strip = now().st;
-      const geometry = pos.geometry();
-      if (!strip || !geometry) return;
-      const was = framed.current;
-      if (was && was.geometry === geometry && was.span === span) return;
+      if (!strip || !pos.geometry()) return;
       const box = boxOf(strip.first, strip.last, pos.position);
-      if (!box) return;
-      // Noted before it frames: the camera's move tells onMove at once, which must find this framing done.
-      framed.current = { geometry, span };
-      if (!pos.frame(box)) framed.current = was;
+      if (box) setHome((was) => (was && was.every((v, i) => v === box[i]) ? was : box));
     };
-    frame();
-    return pos.onMove(frame);
+    fit();
+    return pos.onMove(fit);
   }, [pos, span, now]);
+  const locator = useRef<HTMLDivElement>(null);
+  const pill = useRef<HTMLDivElement>(null);
+  const [cover, setCover] = useState(0);
+  useEffect(() => {
+    const l = locator.current;
+    const p = pill.current;
+    if (!l || !p || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setCover(p.childElementCount > 0 ? Math.ceil(p.getBoundingClientRect().bottom - l.getBoundingClientRect().top) : 0);
+    measure();
+    const o = new ResizeObserver(measure);
+    o.observe(p);
+    o.observe(l);
+    return () => o.disconnect();
+  }, []);
   return (
-    <div className={cx(styles.locator, shell === 'desktop' && styles.deskLocator)} data-locator data-calibrate-locator>
+    <div ref={locator} className={cx(styles.locator, shell === 'desktop' && styles.deskLocator)} data-locator data-calibrate-locator>
       <HouseStage
         shell={shell}
         keysLabel={shell === 'desktop' && s.lighting ? 'While Calibrate lights, Left and Right move the mark one light on the real house; Control and an arrow turn the picture' : undefined}
         show="house"
         keyLine={false}
         fill
+        home={home}
+        covered={cover > 0 ? { top: cover } : null}
         chosen={spansOf(s, site)}
         onPick={onStrip ? (e) => {
           const st = e.strip !== null ? site?.strips?.[e.strip] : undefined;
           if (st && !e.hold) onStrip(st.id);
         } : undefined}
-        onReady={(api) => setPos(api ? { position: (p) => api.position(p), frame: (b) => api.frame(b), geometry: () => api.geometry(), onMove: (fn) => api.onMove(fn) } : null)}
+        onReady={(api) => setPos(api ? { position: (p) => api.position(p), geometry: () => api.geometry(), onMove: (fn) => api.onMove(fn) } : null)}
         overlay={(project) => {
           if (!st || !pos) return null;
           const pts = [...corners.map((c) => st.first + c.light - 1), ...(markAt !== null ? [markAt] : [])].map((p) => pos.position(p));
@@ -336,7 +355,7 @@ export function Locator({ s, practice, site, shell, light, onStrip }: { s: Sessi
           );
         }}
       />
-      <div className={cx(styles.onPicture)}>
+      <div ref={pill} className={cx(styles.onPicture)}>
         <WarmLine s={s} practice={practice} site={site} where="locator" />
       </div>
     </div>
@@ -648,8 +667,27 @@ export function DoneLine({ s, now, shell, noBack = false, where = 'point' }: { s
   return (
     <div className={cx(styles.lines)}>
       {d && (
-        <div className={cx(styles.done, shell === 'desktop' && styles.deskDone, d.quiet && styles.doneQuiet)} data-done data-quiet={d.quiet || undefined}>
-          <p className={cx(d.quiet ? text.m : text.b, styles.doneText)}>{d.text}</p>
+        <div className={cx(styles.done, shell === 'desktop' && styles.deskDone, d.quiet && styles.doneQuiet, !s.lighting && !s.photo && styles.doneIdle)} data-done data-quiet={d.quiet || undefined}>
+          {d.drawn ? (
+            <p className={cx(text.m, styles.doneText, styles.doneSplit)} data-done-drawn>
+              <span className={cx(styles.spoken)}>{d.text}</span>
+              <span className={cx(styles.doneLead)} aria-hidden="true" data-done-lead>{d.drawn.lead}</span>
+              <span className={cx(styles.doneTail)} aria-hidden="true">{d.drawn.tail}</span>
+            </p>
+          ) : (
+            <p className={cx(d.quiet ? text.m : text.b, styles.doneText)}>
+              {d.next ? (
+                <>
+                  {/* The space before it stays a place to break, so the light's number is never pulled onto its line, and the
+                      light keeps its number beside it ("light 449", a no-break space). */}
+                  {`${d.text.slice(0, d.text.length - d.next.length).replace(/ (\d[\d,]*)$/, '\u00a0$1')} `}
+                  <span className={cx(styles.doneNext)}>{d.next.trimStart()}</span>
+                </>
+              ) : (
+                d.text
+              )}
+            </p>
+          )}
           {d.back && s.target && !noBack ? (
             <BackButton back={d.back} shell={shell} rev={s.rev} />
           ) : d.undo && d.step ? (
@@ -846,8 +884,8 @@ export function Photo({ s, site, shell, onOff }: { s: Session; site: Site | null
   ];
   return (
     <>
-      <p className={cx(text.b, styles.stand)}>
-        <strong className={cx(styles.standLead)}>{SAY.takePhoto}</strong> <span className={cx(styles.standRest)}>{SAY.thenBack}</span>
+      <p className={cx(text.b, styles.stand)} data-photo-says>
+        <strong className={cx(styles.standLead)}>{SAY.takePhoto}</strong>
       </p>
       <h2 className={cx(text.cap, styles.label)}>{SAY.lightUp}</h2>
       <Choice
@@ -1099,7 +1137,10 @@ function PointRow({ title, name, sub, verb, lighting, onPoint, shell }: { title:
     <Reasoned reason={null} error={error} block>
       {() => (
         <AriaButton className={cx(styles.gapRow, shell === 'phone' && styles.big)} isPending={busy} data-gap-row onPress={() => (lighting ? run(acts.aim(), (o) => o.kind === 'done' && onPoint(key, true)) : onPoint(key, false))}>
-          <Icon name="stripgap" />
+          {/* A gap's own mark, the kit's (FX6b, WT21; WR24): the dot-cross-dot is a light that is out, and only that. */}
+          <span className={cx(styles.markWrap)} data-mark={MARKS.gap.icon} aria-hidden="true">
+            <Icon name={MARKS.gap.icon} />
+          </span>
           <span className={cx(styles.stripWords)}>
             <span className={cx(text.h, styles.stripName)}>{title}</span>
             <span className={cx(text.b, styles.gapFull)}>{name}</span>

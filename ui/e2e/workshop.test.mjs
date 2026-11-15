@@ -35,7 +35,7 @@ import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chrome, commandAnswer, failAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, routed, socketSwitch, startGlowstack, within } from './harness.mjs';
-import { ROUTES } from '../src/app/routes.ts';
+import { ROUTES, VIEWS } from '../src/app/routes.ts';
 import { CONFIRM_MS } from '../src/api/commands.ts';
 
 /** Past a command's confirm timer, on a stopped page clock (paused's runFor): no answer by then is unconfirmed. */
@@ -47,6 +47,7 @@ import { addDays, drawnStretches, mustDraw, sameStretches } from './stretches.mj
 import { REORDER } from '../src/workshop/places.ts';
 import { parseGeometry } from '../src/house/geometry.ts';
 import { clockTime, doneLine, inUnit, lengthText, readLength, screenOf } from '../src/workshop/calibrate/cal.ts';
+import { MARKS } from '../src/kit/marks.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -66,6 +67,28 @@ describe('the Workshop', { concurrency: 1 }, () => {
   after(async () => {
     await browser?.close();
     await gs?.stop();
+  });
+
+  /**
+   * drawnOf reads what of a paragraph is drawn: the characters whose boxes are inside its own (not the page's text,
+   * which keeps a cut line whole), its lines and whether it is cut (FX6b, WT1).
+   */
+  const drawnOf = (loc) => loc.evaluate((p) => {
+    const box = p.getBoundingClientRect();
+    const lh = parseFloat(getComputedStyle(p).lineHeight);
+    let text = '';
+    const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      for (let i = 0; i < n.data.length; i++) {
+        const r = document.createRange();
+        r.setStart(n, i);
+        r.setEnd(n, i + 1);
+        const c = r.getBoundingClientRect();
+        if (c.width === 0 && c.height === 0) continue;
+        if (c.right <= box.right + 0.5 && c.bottom <= box.bottom + 0.5 && c.left >= box.left - 0.5 && c.top >= box.top - 0.5) text += n.data[i];
+      }
+    }
+    return { text, lines: Math.round(box.height / lh), cut: p.scrollWidth > p.clientWidth + 1 || p.scrollHeight > p.clientHeight + 1 };
   });
 
   async function open(opts, path, { clock = false, server = gs } = {}) {
@@ -293,6 +316,15 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const keyed = await page.locator('[data-key-state]').evaluateAll((els) => els.map((e) => e.dataset.keyState));
       const shown = await page.locator('[data-controller][data-state]').evaluateAll((els) => [...new Set(els.map((e) => e.dataset.state))]);
       assert.deepEqual([...keyed].sort(), [...shown].sort());
+      // FX6a, WT25: each state's mark in the key is a badge the house draws in that state, a controller's own number
+      // (not a "#"): a number that a controller in that state has in the list. It holds the view as it opens with a
+      // strip open; not a state that no controller is in (keyed with "1", which this house never shows).
+      const samples = await page.evaluate(() => [...document.querySelectorAll('[data-key-state]')].map((e) => ({
+        state: e.dataset.keyState,
+        n: e.querySelector('[data-badge]')?.textContent?.trim(),
+        theirs: [...document.querySelectorAll(`li[data-controller][data-state="${e.dataset.keyState}"] > button [data-badge]`)].map((b) => b.textContent.trim()),
+      })));
+      for (const x of samples) assert.ok(x.theirs.includes(x.n), `the key's ${x.state}: a badge numbered as a controller in that state: ${JSON.stringify(x)}`);
     } finally {
       await phone.ctx.close();
     }
@@ -862,8 +894,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.equal(await times(page), 1, `${what}: said once`);
         const words = await within(page, `${what}: its words`, page.locator('main').innerText());
         assert.doesNotMatch(words, /circled number/, `${what}: no mark that is not drawn`);
-        // The setting that supplies them, named on every screen, Health's Power included (review 1, S1).
-        assert.match(words, /led_ma[\s\S]*controllers\.yaml|controllers\.yaml[\s\S]*led_ma/, `${what}: the setting named`);
+        // The setting that supplies them, named on every screen, Health's Power included (review 1, S1), in the quieter
+        // line headed where it is set, and only there (FX6a, WT7).
+        const where = await within(page, `${what}: where it is set`, page.locator('main [data-where]').innerText());
+        assert.match(where, /^Where this is set\n/i, `${what}: the line is headed`);
+        assert.match(where, /led_ma[\s\S]*controllers\.yaml|controllers\.yaml[\s\S]*led_ma/, `${what}: the setting named there`);
+        assert.equal(words.split('led_ma').length - 1, 1, `${what}: the field named once`);
         await page.close();
       }
       assert.deepEqual(errors, []);
@@ -904,6 +940,207 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // The form closes on the save's answer, which may come after the new name reaches the panel by the topic: waited
       // for, never read at a moment (a chance failure of this read at cc2c02cd).
       await within(page, 'the form closed on its save', form.waitFor({ state: 'detached' }));
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
+  // FX6c, WT4 and WT31 (with WT33): a save on Travel paths that is not answered says what Glowstack has. A rename whose
+  // request never reaches the server: its line names the saved name as Glowstack's and the typed one as not confirmed
+  // and still in the field; nothing says the page shows what is saved; pressed again with the link back, the heading is
+  // the new name and the line is gone. A Duplicate not answered offers Try again, which makes the copy, and the line
+  // goes. Every apostrophe the app's. On copies, so no other case's path changes. Holds: a request that never reached
+  // the server (unsent). Not held: an answer lost after the server did it (the write is then found: no line at all).
+  test('FX6c, WT4 and WT31: a save on Travel paths not answered says which name Glowstack has, and Try again', { skip }, async () => {
+    const desk = await open(DESK, 'workshop/travel?path=yard-sweep');
+    try {
+      const { page, errors } = desk;
+      const panel = page.locator('section[aria-label="The path"]');
+      const at = () => new URL(page.url()).searchParams.get('path');
+      const duplicate = async (what) => {
+        const from = at();
+        await within(page, `${what}: Duplicate pressed`, panel.getByRole('button', { name: 'Duplicate', exact: true }).click());
+        await within(page, `${what}: the copy chosen`, page.waitForURL((u) => !!u.searchParams.get('path') && u.searchParams.get('path') !== from));
+        await within(page, `${what}: the copy's panel`, page.locator(`[data-path="${at()}"][data-chosen]`).waitFor());
+        return at();
+      };
+      const copy = await duplicate('the copy');
+      const heading = panel.locator('h2').first();
+      const was = await within(page, "the copy's name", heading.innerText());
+      const form = page.locator(`[data-rename-path="${copy}"]`);
+      // The line under a press, once what is known of it is settled (not while it is being checked).
+      const settledLine = (where, what) => within(page, `${what}: its line, settled`, where.locator('[role="alert"]').filter({ hasNotText: 'Checking' }).first().innerText());
+
+      // The rename, its request failing before the server sees it.
+      const typed = 'Spare sweep 6c';
+      const unsent = await commandAnswer(page, 'travel.rename', { unsent: true });
+      await within(page, 'Rename pressed', panel.getByRole('button', { name: 'Rename', exact: true }).click());
+      await within(page, 'the new name typed', form.locator('input').fill(typed));
+      await within(page, 'Enter pressed', form.locator('input').press('Enter'));
+      await unsent.arrived;
+      const line = await settledLine(form, 'the rename not answered');
+      assert.ok(line.includes(`“${was}”`), `the saved name, named: ${line}`);
+      assert.match(line, new RegExp(`Glowstack has it as “${was}”`), `the saved name is said to be Glowstack's: ${line}`);
+      assert.ok(line.includes(`“${typed}”`) && /not confirmed|couldn’t confirm/.test(line), `the typed name, not confirmed: ${line}`);
+      assert.match(line, /still in the field, and Save sends it again/, `the field and Save: ${line}`);
+      assert.doesNotMatch(line, /'/, `the app's apostrophe (WT33): ${line}`);
+      assert.equal(await within(page, 'the field read', form.locator('input').inputValue()), typed, 'the typed name is still in the field');
+      assert.equal(await within(page, 'the heading read', heading.innerText()), was, 'the heading is the saved name');
+      assert.doesNotMatch(await within(page, "the page's words", page.locator('main').innerText()), /shows what is saved/, 'nothing says the page shows what is saved');
+      await unsent.stop();
+      await within(page, 'Save pressed again', form.getByRole('button', { name: 'Save', exact: true }).click());
+      await within(page, 'the new name is the heading', panel.locator('h2', { hasText: typed }).waitFor());
+      await within(page, 'the form closed on its save', form.waitFor({ state: 'detached' }));
+      assert.equal(await panel.locator('[role="alert"]').count(), 0, 'the line is gone');
+
+      // Duplicate not answered: Try again in its line; then a Duplicate that succeeds, and the line goes.
+      const unsentCopy = await commandAnswer(page, 'travel.duplicate', { unsent: true });
+      await within(page, 'Duplicate pressed, not answered', panel.getByRole('button', { name: 'Duplicate', exact: true }).click());
+      await unsentCopy.arrived;
+      const dupLine = await settledLine(panel, 'the Duplicate not answered');
+      assert.match(dupLine, new RegExp(`couldn’t confirm “${typed}” was copied`), `what is not known, by name: ${dupLine}`);
+      assert.doesNotMatch(dupLine, /'/, `the app's apostrophe (WT33): ${dupLine}`);
+      const again = panel.getByRole('button', { name: 'Try again', exact: true });
+      await within(page, 'its Try again', again.waitFor());
+      await unsentCopy.stop();
+      const from = at();
+      await within(page, 'Try again pressed', again.click());
+      await within(page, 'the copy made and chosen', page.waitForURL((u) => !!u.searchParams.get('path') && u.searchParams.get('path') !== from));
+      await within(page, "the new copy's panel", page.locator(`[data-path="${at()}"][data-chosen]`).waitFor());
+      assert.doesNotMatch(await within(page, "the page's words after", page.locator('main').innerText()), /couldn’t confirm|couldn't confirm/, 'the line is gone once a Duplicate succeeds');
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
+  // FX6c, WT9: a form that opens takes the keyboard, and gives it back. For each form the draft unit carries and each on
+  // Travel paths, opened by its press: the keyboard is in its first field (a rename's whole name selected), and typing
+  // at once changes it; after Cancel and after Escape the keyboard is on the control that opened it, or, where that is
+  // gone (a row's menu, New group, the panel's Rename), on the row or the button that stands for it. Holds each form
+  // opened by a press. Not held: where the house is (offered only on a site with no location), and Save as a new path
+  // (it needs a moved path); a Save that closes a form is held by WR11's read (the keyboard on the saved group's row).
+  test('FX6c, WT9: a form that opens takes the keyboard, and gives it back on Cancel and Escape', { skip }, async () => {
+    const desk = await open(DESK, 'workshop/places');
+    try {
+      const { page, errors } = desk;
+      const where = () => page.evaluate(() => {
+        const a = document.activeElement;
+        const field = a instanceof HTMLInputElement || a instanceof HTMLSelectElement || a instanceof HTMLTextAreaElement;
+        return {
+          tag: a?.tagName ?? null,
+          inForm: !!a?.closest('[data-form-key]') && field,
+          whole: a instanceof HTMLInputElement ? a.value.length > 0 && a.selectionStart === 0 && a.selectionEnd === a.value.length : null,
+          text: a?.textContent?.trim().slice(0, 60) ?? '',
+          name: a?.getAttribute('data-name') ?? null,
+          path: a?.closest('li[data-path]')?.getAttribute('data-path') ?? null,
+          timed: a?.closest('li[data-timed]')?.getAttribute('data-timed') ?? null,
+        };
+      });
+      const inField = async (what, whole = false) => {
+        await within(page, `${what}: the keyboard in the form's first field`, page.waitForFunction(() => {
+          const a = document.activeElement;
+          return !!a?.closest('[data-form-key]') && (a instanceof HTMLInputElement || a instanceof HTMLSelectElement || a instanceof HTMLTextAreaElement);
+        }));
+        const w = await where();
+        if (whole) assert.equal(w.whole, true, `${what}: the whole name selected: ${JSON.stringify(w)}`);
+        return w;
+      };
+      const typesAtOnce = async (what, field) => {
+        await page.keyboard.type('Qz');
+        assert.match(await within(page, `${what}: the field read`, field.inputValue()), /Qz$/, `${what}: typing at once changes the field`);
+      };
+      const back = async (what, test) => {
+        let w = null;
+        for (let i = 0; i < 40; i++) {
+          w = await within(page, `${what}: where the keyboard is`, where());
+          if (test(w)) return w;
+          await within(page, `${what}: a frame`, page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => ok()))));
+        }
+        assert.fail(`${what}: the keyboard back on the opener or the row: it is at ${JSON.stringify(w)}`);
+      };
+
+      // Places: New group.
+      const dock = page.locator('[data-editor-dock]');
+      for (const close of ['Cancel', 'Escape']) {
+        await within(page, 'New group pressed', page.getByRole('button', { name: 'New group', exact: true }).click());
+        await inField(`New group (${close})`);
+        await typesAtOnce('New group', dock.getByRole('textbox', { name: 'Name' }));
+        if (close === 'Cancel') await within(page, 'Cancel pressed', dock.getByRole('button', { name: 'Cancel', exact: true }).click());
+        else await page.keyboard.press('Escape');
+        await within(page, `${close}: the editor gone`, dock.waitFor({ state: 'detached' }));
+        await back(`New group, ${close}`, (w) => w.text === 'New group');
+      }
+      // Places: a zone's Rename and its other names; a group's change.
+      const zone = page.locator('[data-tree] [data-row^="zone:"]').first();
+      const zoneId = await within(page, 'a zone row', zone.locator('[data-name]').first().getAttribute('data-name'));
+      const zoneName = await zone.locator('[data-name]').first().innerText();
+      for (const [item, whole, form] of [['Rename', true, `[data-rename="${zoneId}"]`], [/other names/, false, `[data-also-editor="${zoneId}"]`]]) {
+        for (const close of ['Cancel', 'Escape']) {
+          await within(page, `${item}: the row's menu`, zone.getByRole('button', { name: `What to do with ${zoneName}`, exact: true }).first().click());
+          await within(page, `${item}: the menu's item`, page.getByRole('menuitem', { name: item }).click());
+          await inField(`${item} (${close})`, whole);
+          await typesAtOnce(String(item), page.locator(`${form} input`));
+          if (close === 'Cancel') await within(page, 'Cancel pressed', page.locator(form).getByRole('button', { name: 'Cancel', exact: true }).click());
+          else await page.keyboard.press('Escape');
+          await within(page, `${item}, ${close}: the form gone`, page.locator(form).waitFor({ state: 'detached' }));
+          await back(`${item}, ${close}`, (w) => w.name === zoneId);
+        }
+      }
+      const group = page.locator('[data-tree] [data-row^="group:"]').first();
+      const groupId = await within(page, 'a group made here', group.locator('[data-name]').first().getAttribute('data-name'));
+      const groupName = await group.locator('[data-name]').first().innerText();
+      for (const close of ['Cancel', 'Escape']) {
+        await within(page, "the group's menu", group.getByRole('button', { name: `What to do with ${groupName}`, exact: true }).first().click());
+        await within(page, 'Change its places', page.getByRole('menuitem', { name: 'Change its places' }).click());
+        await inField(`a group's change (${close})`);
+        if (close === 'Cancel') await within(page, 'Cancel pressed', dock.getByRole('button', { name: 'Cancel', exact: true }).click());
+        else await page.keyboard.press('Escape');
+        await within(page, `a group's change, ${close}: gone`, dock.waitFor({ state: 'detached' }));
+        await back(`a group's change, ${close}`, (w) => w.name === groupId);
+      }
+
+      // Travel paths: Rename in the panel, and from the row's menu.
+      await goto(page, `${gs.url}/v2/workshop/travel?path=yard-sweep`);
+      const panel = page.locator('section[aria-label="The path"]');
+      const pathForm = page.locator('[data-rename-path="yard-sweep"]');
+      for (const close of ['Cancel', 'Escape']) {
+        await within(page, "the panel's Rename", panel.getByRole('button', { name: 'Rename', exact: true }).click());
+        await inField(`a path's Rename (${close})`, true);
+        await typesAtOnce("a path's Rename", pathForm.locator('input'));
+        if (close === 'Cancel') await within(page, 'Cancel pressed', pathForm.getByRole('button', { name: 'Cancel', exact: true }).click());
+        else await page.keyboard.press('Escape');
+        await within(page, `a path's Rename, ${close}: gone`, pathForm.waitFor({ state: 'detached' }));
+        await back(`a path's Rename, ${close}`, (w) => w.text === 'Rename' && !w.path);
+      }
+      const pathName = await panel.locator('h2').first().innerText();
+      await within(page, "the row's menu", page.getByRole('button', { name: `${pathName}: more`, exact: true }).click());
+      await within(page, 'Rename in the menu', page.getByRole('menuitem', { name: 'Rename' }).click());
+      await inField("a path's Rename from its row", true);
+      await page.keyboard.press('Escape');
+      await back("a path's Rename from its row, Escape", (w) => w.path === 'yard-sweep');
+
+      // Schedule: a new timed look, and a timed look's change.
+      await goto(page, `${gs.url}/v2/workshop/schedule`);
+      const add = page.getByRole('button', { name: 'Add a timed look' }).first();
+      await within(page, 'the Schedule', add.waitFor());
+      for (const close of ['Cancel', 'Escape']) {
+        await within(page, 'Add a timed look pressed', add.click());
+        await inField(`a new timed look (${close})`);
+        const ed = page.locator('[data-timed-editor=":new"]');
+        if (close === 'Cancel') await within(page, 'Discard pressed', ed.getByRole('button', { name: /^(Discard|Cancel|Close)$/ }).first().click());
+        else await page.keyboard.press('Escape');
+        await within(page, `a new timed look, ${close}: gone`, ed.waitFor({ state: 'detached' }));
+        await back(`a new timed look, ${close}`, (w) => w.text === 'Add a timed look');
+      }
+      const row = page.locator('[data-timed]').filter({ has: page.locator('button[aria-pressed="false"]') }).first();
+      const timedId = await within(page, 'a timed look not shown', row.getAttribute('data-timed'));
+      await within(page, 'the timed look pressed', row.locator('button').first().click());
+      await inField("a timed look's change");
+      await page.keyboard.press('Escape');
+      await within(page, "a timed look's change, Escape: gone", page.locator(`[data-timed-editor="${timedId}"]`).waitFor({ state: 'detached' }));
+      await back("a timed look's change, Escape", (w) => w.timed === timedId);
       assert.deepEqual(errors, []);
     } finally {
       await desk.ctx.close();
@@ -952,11 +1189,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await goto(page, `${gs.url}/v2/workshop/health/frames`);
       const nav = page.locator('nav[aria-label="Health’s pages"]');
       await within(page, "the detail's own way between Health's pages", nav.waitFor());
-      assert.deepEqual(await nav.locator('a').allInnerTexts(), ['Health', 'Frames', 'Power', 'Strips']);
+      assert.deepEqual(await nav.locator('a').allInnerTexts(), ['Overview', 'Frames', 'Power', 'Strips']);
       assert.match(await within(page, "the detail's header read", header.innerText()), /^Frames\s+\d+ a second/, 'the total with its title');
       await within(page, 'Power pressed', nav.getByRole('link', { name: 'Power', exact: true }).click());
       await within(page, 'to Power', page.waitForURL(/workshop\/health\/power$/));
-      await within(page, 'Health pressed', page.locator('nav[aria-label="Health’s pages"]').getByRole('link', { name: 'Health', exact: true }).click());
+      await within(page, 'Overview pressed', page.locator('nav[aria-label="Health’s pages"]').getByRole('link', { name: 'Overview', exact: true }).click());
       await within(page, 'back to Health', page.waitForURL(/\/v2\/workshop$/));
       // The Views page: no eyebrow either.
       await goto(page, `${gs.url}/v2/workshop/views/wiring`);
@@ -966,8 +1203,18 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const row = page.locator('[data-feed-strip]').first();
       assert.match(await within(page, "the first strip row's words", row.innerText()), /outputs? \d|No output yet|no output/);
       const sid = await within(page, "the first strip row's strip", row.getAttribute('data-feed-strip'));
+      // Pointed at once the page is still: the cards' state lines and the house in (the rows move up as they come, and
+      // a row that moves from under the pointer is no longer pointed at).
+      await within(page, "the cards' state lines in, the house drawn", page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && document.querySelectorAll('[data-controller]').length > 0 && ![...document.querySelectorAll('[data-controller]')].some((c) => c.textContent.includes('Not known yet'))));
+      await page.evaluate(() => { window.__pointer = null; addEventListener('pointermove', (e) => { window.__pointer = [e.clientX, e.clientY]; }, { capture: true }); });
       await within(page, 'the strip row pointed at', row.locator('[data-point-strip]').hover());
-      await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
+      try {
+        await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
+      } catch (e) {
+        // What was under the pointer, and where the row was, when the card did not come (DIAG, FX6a).
+        const at = await page.evaluate((id) => { const b = document.querySelector(`[data-feed-strip="${id}"] [data-point-strip]`).getBoundingClientRect(); const p = window.__pointer; const u = p && document.elementFromPoint(p[0], p[1]); return { row: [b.x, b.y, b.width, b.height], pointer: p, under: u?.outerHTML.slice(0, 120), scrollY, card: document.querySelector('[data-card]')?.dataset.card }; }, sid);
+        throw new Error(`${e.message}; DIAG ${JSON.stringify(at)}`);
+      }
       assert.deepEqual(errors, []);
     } finally {
       await desk.ctx.close();
@@ -1101,6 +1348,369 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.deepEqual(errors, []);
       } finally {
         await phone.ctx.close();
+      }
+    }
+  });
+
+  // FX6a, WT5: on the phone each view draws on the house every mark its key names, as the desk does. At 390x844, front
+  // and back, on the lights' fit: for each key entry drawn over the picture (Measured's dot and ring, Travel's arrow, start,
+  // gap and join, Stretch's middle, Places' names, Power's figures) at least one mark of it is on the picture, inside the
+  // canvas, or the key does not name it. Measured: one mark per corner of each strip, each at least CORNER px across, a
+  // measured corner's filled and an estimated one's not (the fill differs); and a strip's row says the count the house
+  // has for it (its "M of T": T marks, M of them measured). It holds the views as they open and after a side changes;
+  // not a strip chosen (its pill), and not the key's line kinds (a strip's own ink, the renderer's: dash, hair, line,
+  // ramp, a zone's color).
+  const CORNER = 8;
+  const OVER = { measured: '[data-corner="measured"]', estimated: '[data-corner="estimated"]', arrow: '[data-path-arrow]', pin: '[data-pin]', gap: '[data-gap]', join: '[data-join]', pill: '[data-place-name]', figure: '[data-mark="output"]', then: '[data-mark="output"]' };
+  test('FX6a, WT5: each phone view draws every mark its key names on the house; Measured a mark per corner, told apart by fill, a row\'s count the house\'s', { skip }, async () => {
+    const phone = await open(PHONE, 'workshop/views/measured');
+    try {
+      const { page, errors } = phone;
+      const fitted = async (what, after = -1) => (await within(page, what, page.waitForFunction((a) => {
+        const h = window.glowstack.house();
+        const f = h?.state === 'drawn' ? h.fitted() : null;
+        const c = document.querySelector('main canvas');
+        return !!f && !!c && f.home === '"lights"' && f.rev > a && f.drawn === f.rev && f.size[0] === c.clientWidth && f.size[1] === c.clientHeight && f.rev;
+      }, after))).jsonValue();
+      // FX6a, WT27: the switch's words at the size the view's chips use, once both are on the page.
+      await within(page, 'the switch and the chips drawn', page.locator('[aria-label="From the back"]').and(page.locator('button')).waitFor());
+      await within(page, 'the chips drawn', page.locator('[data-view-chip]').first().waitFor());
+      const sizes = await within(page, 'the switch and the chips', page.evaluate(() => [document.querySelector('[aria-label="From the back"]'), document.querySelector('[data-view-chip]')].map((e) => getComputedStyle(e).fontSize)));
+      assert.equal(sizes[0], sizes[1], `the switch's words at the chips' size: ${sizes.join(' and ')}`);
+      for (const v of ['measured', 'travel', 'stretch', 'places', 'power']) {
+        await goto(page, `${gs.url}/v2/workshop/views/${v}`);
+        let rev = -1;
+        for (const side of ['front', 'back']) {
+          if (side === 'back') await within(page, `${v}: the back`, page.getByRole('button', { name: 'From the back' }).click());
+          rev = await fitted(`${v}, ${side}: the lights fitted and drawn`, rev);
+          // The key's entries whose marks are drawn over the picture, and the marks that are, inside the canvas: two frames
+          // after the fit is drawn, the overlay drawn on it and the key told what it drew.
+          await within(page, `${v}, ${side}: the key`, page.locator('main [aria-label="Key"] li[data-key]').first().waitFor());
+          await within(page, `${v}, ${side}: two frames`, page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))));
+          const read = await within(page, `${v}, ${side}: the marks read`, page.evaluate((over) => {
+            const c = document.querySelector('main canvas').getBoundingClientRect();
+            // A mark's box on the page: an SVG mark's own box through its transform (its client rect is not to be relied
+            // on for a path here), placed by its picture's; any other element's client rect.
+            const box = (e) => {
+              if (!(e instanceof SVGGraphicsElement) || e instanceof SVGSVGElement) return e.getBoundingClientRect();
+              const b = e.getBBox();
+              const m = e.getCTM();
+              const o = e.ownerSVGElement.getBoundingClientRect();
+              const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(m));
+              const xs = pts.map((p) => p.x + o.left), ys = pts.map((p) => p.y + o.top);
+              return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+            };
+            const inside = (e) => {
+              const r = box(e);
+              return r.width > 0 && r.left >= c.left - 0.5 && r.right <= c.right + 0.5 && r.top >= c.top - 0.5 && r.bottom <= c.bottom + 0.5;
+            };
+            const keys = [...document.querySelectorAll('main [aria-label="Key"] li[data-key]')].map((e) => e.dataset.key).filter((k) => over[k]);
+            const missing = keys.filter((k) => ![...document.querySelectorAll(`main ${over[k]}`)].some(inside));
+            const corners = [...document.querySelectorAll('main [data-corner]')].map((e) => {
+              const r = box(e);
+              return { strip: e.dataset.cornerStrip, measured: e.dataset.corner === 'measured', inside: inside(e), size: Math.min(r.width, r.height), fill: getComputedStyle(e).fill };
+            });
+            const rows = [...document.querySelectorAll('main li[data-strip]')].map((li) => {
+              const m = /^(\d+) of (\d+)$/.exec(li.querySelector(':scope > button [class*="value"]')?.textContent?.trim() ?? '');
+              return m ? { strip: li.dataset.strip, measured: Number(m[1]), total: Number(m[2]) } : null;
+            }).filter(Boolean);
+            return { keys, missing, corners, rows };
+          }, OVER));
+          assert.deepEqual(read.missing, [], `${v}, ${side}: every key entry drawn over the picture has a mark on it (key: ${read.keys.join(', ')})`);
+          if (v !== 'measured') continue;
+          assert.ok(read.rows.length > 0, 'Measured: strips with corners in the list');
+          for (const r of read.rows) {
+            const on = read.corners.filter((x) => x.strip === r.strip);
+            assert.equal(on.length, r.total, `Measured, ${side}: ${r.strip}'s row says ${r.total} corners; the house draws ${on.length}`);
+            assert.equal(on.filter((x) => x.measured).length, r.measured, `Measured, ${side}: ${r.strip}'s measured corners, the row's and the house's`);
+          }
+          for (const x of read.corners) {
+            assert.ok(x.inside && x.size >= CORNER, `Measured, ${side}: a corner's mark inside the card, at least ${CORNER} px: ${JSON.stringify(x)}`);
+          }
+          const fills = (m) => new Set(read.corners.filter((x) => x.measured === m).map((x) => x.fill));
+          for (const f of fills(true)) assert.ok(!fills(false).has(f), `Measured, ${side}: a measured corner's fill (${f}) is not an estimated one's`);
+        }
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+  });
+
+  // FX6a, WT21, WT17, WT34: Health on both devices. WT21: the "no controller yet" row draws the kit's mark for that
+  // meaning, read by the name the kit gives it (kit/marks.ts, noController) against the mark /kit draws for it, the same
+  // on both devices. WT17: on the phone, a controller's open row lists the strips it feeds one to a line, each link at
+  // least 44 px tall, with no text of the list a lone comma. WT34: the key's first mark at the column of the rows' dots,
+  // in the desk's heading row and over the phone's list, within 2 px. It holds Health as it opens and one row opened;
+  // not a controller with no strips, nor the "and N more" of a long list.
+  test('FX6a, WT21, WT17, WT34: Health\'s no-controller mark is the kit\'s on both devices; a row\'s strips one to a line, 44 px each; the key at the dots\' column', { skip }, async () => {
+    // Its own server, on a copy of the large site where one controller is a stand-in ("unassigned-…"), so its strips
+    // have no controller yet.
+    // The site's own generator writes it (examples/fictional-large/gen, -stand-in), its scene file with it.
+    const dir = mkdtempSync(join(tmpdir(), 'glowstack-wt21-'));
+    execFileSync('go', ['run', './examples/fictional-large/gen', '-out', dir, '-stand-in', 'shed-side'], { cwd: ROOT, stdio: 'inherit' });
+    const own = await startGlowstack(dir, { fakes: true });
+    const desk = await open(DESK, 'kit', { server: own });
+    const phone = await open(PHONE, 'workshop/health/controllers', { server: own });
+    try {
+      const kit = await within(desk.page, 'the kit\'s mark for no controller', desk.page.locator('[data-marks] [data-mark="noController"] svg').innerHTML());
+      await goto(desk.page, `${own.url}/v2/workshop`);
+      const deskMark = await within(desk.page, 'the desk\'s no-controller row\'s mark', desk.page.locator('main [data-mark-meaning="noController"] svg').innerHTML());
+      const phoneMark = await within(phone.page, 'the phone\'s no-controller row\'s mark', phone.page.locator('main [data-mark-meaning="noController"] svg').innerHTML());
+      assert.equal(deskMark, kit, 'at a desk: the kit\'s mark for "no controller yet"');
+      assert.equal(phoneMark, kit, 'on the phone: the kit\'s mark for "no controller yet"');
+      // WT34: the key's first mark and the first row's, x of their middles.
+      const dots = (page) => within(page, 'the key\'s and the rows\' dots', page.evaluate(() => {
+        const mid = (e) => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; };
+        const key = document.querySelector('main [aria-label="Key"] svg[data-state]');
+        const row = document.querySelector('main ul[aria-label^="Controllers"] svg[data-state], main [data-detail] svg[data-state]');
+        return { key: key && mid(key), row: row && mid(row), inHeading: !!key?.closest('[class*="columns"]') };
+      }));
+      const d = await dots(desk.page);
+      assert.ok(d.inHeading && Math.abs(d.key - d.row) <= 2, `at a desk: the key in the list's heading row, at the dots' column: ${JSON.stringify(d)}`);
+      const p = await dots(phone.page);
+      assert.ok(Math.abs(p.key - p.row) <= 2, `on the phone: the key over the list at the dots' column: ${JSON.stringify(p)}`);
+      // WT17: a controller's row opened; its strips one to a line.
+      await within(phone.page, 'a controller\'s row opened', phone.page.locator('main li button[aria-expanded="false"]').first().click());
+      const names = await within(phone.page, 'its strips read', phone.page.locator('main [data-names]').first().evaluate((ul) => ({
+        rows: [...ul.querySelectorAll(':scope > li')].map((li) => { const a = li.querySelector('a'); const r = (a ?? li).getBoundingClientRect(); return { h: r.height, top: Math.round(r.top) }; }),
+        texts: [...ul.querySelectorAll('*')].flatMap((e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim())).filter((t) => t !== ''),
+      })));
+      assert.ok(names.rows.length > 1, 'a row with more than one strip');
+      for (const r of names.rows) assert.ok(r.h >= 44, `each strip's link at least 44 px tall: ${JSON.stringify(names.rows)}`);
+      assert.equal(new Set(names.rows.map((r) => r.top)).size, names.rows.length, 'one strip to a line');
+      assert.ok(!names.texts.some((t) => /^[,·]$/.test(t)), `no comma standing alone: ${JSON.stringify(names.texts)}`);
+      assert.deepEqual([...desk.errors, ...phone.errors], []);
+    } finally {
+      await desk.ctx.close();
+      await phone.ctx.close();
+      await own.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // FX6a, WT18: in the Travel view's chart at a desk, every name in the name column is one line and none is cut, at 1440
+  // and 1024 px; a place's count of strips is under its name. It holds the chart as it opens on the first saved path,
+  // its places closed; not a place opened to its strips, nor a name longer than the column's 46%.
+  test('FX6a, WT18: the Travel chart\'s names one line each and whole, at 1440 and 1024', { skip }, async () => {
+    for (const width of [1440, 1024]) {
+      const desk = await open({ viewport: { width, height: 900 } }, 'workshop/views/travel');
+      try {
+        const { page, errors } = desk;
+        await within(page, `${width}: the chart`, page.locator('[class*="lsName"]').first().waitFor());
+        const names = await within(page, `${width}: its names read`, page.evaluate(() => [...document.querySelectorAll('[class*="lsName"]')].map((e) => {
+          const t = e.querySelector('[class*="lsPlaceWords"] > span:first-child') ?? e;
+          const lh = parseFloat(getComputedStyle(t).lineHeight);
+          return { name: t.textContent, lines: Math.round(t.getBoundingClientRect().height / lh), cut: t.scrollWidth > t.clientWidth + 1 };
+        })));
+        assert.ok(names.length > 0, `${width}: names in the chart`);
+        for (const n of names) assert.ok(n.lines === 1 && !n.cut, `${width}: "${n.name}" on one line, whole: ${JSON.stringify(n)}`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
+    }
+  });
+
+  // FX6a, WT6: the strip's card at a desk, a strip chosen (Power, by the address), at 1440x900 and 1280x720. No line of
+  // it runs past the card's width; "Calibrate it" is whole in the window; while its lines go on below its room the card
+  // says so ("More below"), and pressing it until it goes brings "Showing now" whole into the card's view. It holds the
+  // card as the address opens it; not a strip pointed at and not kept, nor a strip whose lines fit.
+  test('FX6a, WT6: the strip\'s card at a desk: no line past its width, "More below" while there is more, and it brings "Showing now" into view', { skip }, async () => {
+    for (const [width, height] of [[1440, 900], [1280, 720]]) {
+      const desk = await open({ viewport: { width, height } }, 'workshop/views/power?strip=shed-eave-south');
+      try {
+        const { page, errors } = desk;
+        const card = page.locator('[data-card="shed-eave-south"]');
+        await within(page, `${width}: the card`, card.locator('[data-card-body] dt').filter({ hasText: 'Showing now' }).waitFor());
+        const read = () => card.evaluate((c) => {
+          const b = c.querySelector('[data-card-body]');
+          const o = b.getBoundingClientRect();
+          const foot = c.querySelector('[data-card-foot] a, [data-card-foot] button')?.getBoundingClientRect();
+          const wide = [...b.querySelectorAll('dt, dd')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
+          const showing = [...b.querySelectorAll('dt')].find((d) => d.textContent === 'Showing now');
+          const sv = showing.parentElement.getBoundingClientRect();
+          return { more: b.scrollHeight - b.scrollTop - b.clientHeight > 1, wide, footIn: !!foot && foot.top >= 0 && foot.bottom <= innerHeight, showingIn: sv.top >= o.top - 0.5 && sv.bottom <= o.bottom + 0.5 };
+        });
+        let r = await within(page, `${width}: the card read`, read());
+        assert.deepEqual(r.wide, [], `${width}: no line runs past the card's width`);
+        assert.ok(r.footIn, `${width}: "Calibrate it" whole in the window`);
+        const button = card.getByRole('button', { name: 'More below' });
+        assert.equal(await button.count(), r.more ? 1 : 0, `${width}: "More below" exactly while the lines go on below: ${JSON.stringify(r)}`);
+        for (let i = 0; i < 6 && r.more; i++) {
+          // The lines' smooth scroll is done at the body's own scrollend (not a pause between two frames, which comes
+          // partway through it).
+          await card.evaluate((c) => { const b = c.querySelector('[data-card-body]'); window.__cardScrolled = new Promise((res) => b.addEventListener('scrollend', () => res(b.scrollTop), { once: true })); });
+          await within(page, `${width}: More below pressed`, button.click());
+          await within(page, `${width}: the lines scrolled`, page.evaluate(() => window.__cardScrolled));
+          r = await within(page, `${width}: the card read again`, read());
+        }
+        assert.ok(r.showingIn, `${width}: "Showing now" whole in the card's view at the end: ${JSON.stringify(r)}`);
+        assert.equal(await button.count(), 0, `${width}: "More below" gone at the end`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
+    }
+  });
+
+  // FX6a, WT10: at a desk (1440x900), on a copy of the large site where one controller is a stand-in (its strips have no
+  // controller yet). In Wiring, under the controllers, the strips no controller feeds are listed under the key's words,
+  // each once, in the house's order, each with its place, and each row chooses its strip (the card says "You chose" it).
+  // In every view the phone's field is there, one textbox named "Find a strip", and a strip's name typed and Enter
+  // chooses that strip as a click on it does. It holds each view as it opens with nothing chosen; not a strip found
+  // from the matches by the arrows, nor a name that finds nothing.
+  test('FX6a, WT10: at a desk the field finds and chooses a strip in every view; Wiring lists the strips no controller feeds, each row choosing its strip', { skip }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'glowstack-wt10-'));
+    execFileSync('go', ['run', './examples/fictional-large/gen', '-out', dir, '-stand-in', 'shed-side'], { cwd: ROOT, stdio: 'inherit' });
+    const own = await startGlowstack(dir, { fakes: true });
+    const desk = await open(DESK, 'workshop/views/wiring', { server: own });
+    try {
+      const { page, errors } = desk;
+      const site = await within(null, 'GET the site', fetch(`${own.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+      const unwired = site.strips.filter((x) => site.controllers[x.controller]?.unassigned).map((x) => x.id);
+      assert.ok(unwired.length > 1, `strips with no controller on this site: ${unwired.length}`);
+      const list = page.locator('[data-unassigned]');
+      await within(page, 'the list of strips no controller feeds', list.locator('[data-point-strip]').first().waitFor());
+      const listed = await within(page, 'that list read', list.evaluate((l) => ({
+        words: l.querySelector('h1, h2, h3, [class*="cTitle"]').textContent,
+        rows: [...l.querySelectorAll('li')].map((li) => ({ id: li.querySelector('[data-point-strip]')?.dataset.pointStrip, place: li.lastElementChild.textContent })),
+      })));
+      assert.equal(listed.words, 'Not assigned to a controller', "under the key's words for them");
+      assert.deepEqual(listed.rows.map((r) => r.id), unwired, "each once, in the house's order");
+      for (const r of listed.rows) assert.ok(r.place.length > 0 && r.place !== r.id, `${r.id}: its place said (${r.place})`);
+      for (const id of unwired) {
+        await within(page, `${id}'s row pressed`, list.locator(`[data-point-strip="${id}"]`).click());
+        await within(page, `${id}: the card chose it`, page.locator(`[data-card="${id}"]`).filter({ hasText: 'You chose' }).waitFor());
+      }
+      // The field, in every view: a strip that is not chosen, found by its name.
+      const target = site.strips.find((x) => x.id === 'porch-rail-west');
+      for (const view of VIEWS) {
+        await goto(page, `${own.url}/v2/workshop/views/${view}`);
+        const field = page.getByRole('textbox', { name: 'Find a strip' });
+        await within(page, `${view}: the field`, field.waitFor());
+        assert.equal(await field.count(), 1, `${view}: one field`);
+        await within(page, `${view}: the name typed`, field.fill(target.name));
+        await within(page, `${view}: Enter`, field.press('Enter'));
+        await within(page, `${view}: the card chose ${target.id}`, page.locator(`[data-card="${target.id}"]`).filter({ hasText: 'You chose' }).waitFor());
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+      await own.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // FX6a: Wiring's controller cards at a desk hold their place while the controllers' first samples of what they are
+  // sent come in (each card's line goes from "… hasn't been measured lately", three lines, to what it shows, one): the
+  // cards' tops and their strips' rows are where they were in the first frame the cards were drawn, within the list at
+  // 1440 and 1024, and on the page at 1440. At 1024 the key above takes a line and gives it back (said below).
+  // It holds the page as it opens, on a server of its own for each width whose sampling is stopped until the first frame
+  // is read and then started (the page asks for the samples: a second page would find the first's still fresh); not a
+  // line longer than three lines in a card (none on this site).
+  test('FX6a: Wiring\'s cards at a desk stay put while the controllers\' first samples come in', { skip }, async () => {
+    for (const width of [1440, 1024]) {
+      const own = await startGlowstack(undefined, { fakes: true });
+      const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+      try {
+        await within(null, `${width}: sampling stopped`, own.toggleSampling());
+        await ctx.addInitScript(() => {
+          const tick = () => {
+            const cards = [...document.querySelectorAll('[data-controller]')];
+            if (cards.length && document.querySelector('[data-feed-strip]')) {
+              const at = () => ({ lately: cards.filter((c) => /measured lately/.test(c.textContent)).length, tops: cards.map((c) => Math.round(c.getBoundingClientRect().top + scrollY)), rows: [...document.querySelectorAll('[data-feed-strip]')].map((r) => Math.round(r.getBoundingClientRect().top + scrollY)), key: Math.round(document.querySelector('main ul[aria-label="Key"]').getBoundingClientRect().height), keyWords: document.querySelector('main ul[aria-label="Key"]').textContent, list: Math.round(cards[0].closest('ul').getBoundingClientRect().top + scrollY) });
+              window.__cardsFirst = at();
+              window.__cardsNow = at;
+              return;
+            }
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+        const page = await ctx.newPage();
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        await goto(page, `${own.url}/v2/workshop/views/wiring`);
+        await within(page, `${width}: the cards drawn`, page.waitForFunction(() => !!window.__cardsFirst));
+        await within(page, `${width}: the cards say they are not measured`, page.waitForFunction(() => window.__cardsNow().lately > 0));
+        await within(null, `${width}: sampling started`, own.toggleSampling());
+        await within(page, `${width}: every controller's sample in`, page.waitForFunction(() => window.__cardsNow().lately === 0 && window.glowstack.house()?.state === 'drawn'));
+        const [first, now] = await page.evaluate(() => [window.__cardsFirst, window.__cardsNow()]);
+        // Within the list, the cards and their rows hold at both widths.
+        const inList = (r) => ({ tops: r.tops.map((t) => t - r.list), rows: r.rows.map((t) => t - r.list) });
+        assert.deepEqual(inList(now), inList(first), `${width}: the cards' tops and their strips' rows held within the list`);
+        if (width === 1440) assert.deepEqual([now.list, now.key], [first.list, first.key], '1440: the list itself held, the key on one line');
+        // At 1024 the key's idle entry ("…, or what it is sent hasn't been measured lately") takes a second line while
+        // it is so and gives it back after: the list moves by that and by nothing else (a fault left: the key names what
+        // is on the screen, and holding a line for it is not this package's).
+        else assert.equal(first.list - now.list, first.key - now.key, `${width}: the list moved by the key's change only: ${JSON.stringify([first.list, now.list, first.key, now.key])}`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await ctx.close();
+        await own.stop();
+      }
+    }
+  });
+
+  // FX6a, WT5 (the joint run's sweep): a pill drawn over the picture, and the line that says none of a path shows from a
+  // side, are on top of anything put into the same overlay after them (Travel paths' handles portal their route line and
+  // grips there: a pixel of that line was the ground of "Start · 0 ft" at 900 px). A positioned mark is put after them
+  // over each, as the handles are; at points across each one, what is on top is the pill's own. And on Travel paths, whose
+  // handles' layer (the off-picture marker) is drawn above the whole overlay, no pill meets that marker. Travel paths at
+  // 900x700 (the sweep's size, where the marker shows) and the Places view at 1440; not the phone (no handles there).
+  test('FX6a, WT5: a pill\'s words are on its own ground above anything put over the picture after it', { skip }, async () => {
+    for (const [path, width, height, what] of [['workshop/travel', 900, 700, 'Start'], ['workshop/views/places', 1440, 900, null]]) {
+      const desk = await open({ viewport: { width, height } }, path);
+      try {
+        const { page, errors } = desk;
+        await within(page, `${path}: the house drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+        const pill = page.locator('[class*="_pill_"], [class*="_namePill_"]');
+        await within(page, `${path}: a pill`, (what ? pill.filter({ hasText: what }) : pill).first().waitFor());
+        const covered = await within(page, `${path}: what is on top`, page.evaluate(() => {
+          const st = document.createElement('style');
+          st.textContent = '* { pointer-events: auto !important; }';
+          document.head.append(st);
+          const els = [...document.querySelectorAll('[class*="_pill_"], [class*="_namePill_"], [data-none-shows]')];
+          for (const e of els) {
+            const host = e.offsetParent;
+            const r = e.getBoundingClientRect();
+            const h = host.getBoundingClientRect();
+            const d = document.createElement('div');
+            d.style.cssText = `position:absolute;left:${r.left - h.left}px;top:${r.top - h.top}px;width:${r.width}px;height:${r.height}px`;
+            host.append(d);
+          }
+          const out = [];
+          for (const e of els) {
+            const r = e.getBoundingClientRect();
+            for (const fx of [0.2, 0.5, 0.8]) {
+              const x = r.left + r.width * fx;
+              const y = r.top + r.height / 2;
+              if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+              if (!e.contains(document.elementFromPoint(x, y))) out.push(e.textContent);
+            }
+          }
+          st.remove();
+          return { marks: els.length, out };
+        }));
+        assert.ok(covered.marks > 0, `${path}: pills over the picture`);
+        assert.deepEqual(covered.out, [], `${path} at ${width}: each pill on top`);
+        // Travel paths' off-picture marker is a control drawn above the whole overlay (the handles' layer): no pill may
+        // sit under it (the joint run's finding: its ring was under "Start · 0 ft"'s words at 900 px).
+        if (path === 'workshop/travel') {
+          await within(page, `${path}: the off-picture marker`, page.locator('[data-handle-off]').first().waitFor());
+          const met = await within(page, `${path}: the pills against the marker`, page.evaluate(() => {
+            const offs = [...document.querySelectorAll('[data-handle-off]')].map((e) => e.getBoundingClientRect());
+            return [...document.querySelectorAll('[class*="_pill_"]')].flatMap((p) => {
+              const r = p.getBoundingClientRect();
+              return offs.filter((o) => r.left < o.right && o.left < r.right && r.top < o.bottom && o.top < r.bottom).map((o) => `${p.textContent} meets the marker at ${Math.round(o.left)},${Math.round(o.top)}`);
+            });
+          }));
+          assert.deepEqual(met, [], `${path} at ${width}: no pill under the off-picture marker`);
+        }
+        assert.deepEqual(errors, []);
+      } finally {
+        await desk.ctx.close();
       }
     }
   });
@@ -1571,11 +2181,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.equal(heads.size, 1, `${width}: every page's heading starts at one x: ${[...heads]}`);
         if (width === 1440) {
           // WR28: the way among Health's four pages on all four, the current one marked.
-          for (const [p, current] of [['workshop', 'Health'], ['workshop/health/frames', 'Frames'], ['workshop/health/power', 'Power'], ['workshop/health/strips', 'Strips']]) {
+          // FX6a, WT35: the first page's pill is "Overview", under the title "Health", not the title again.
+          for (const [p, current] of [['workshop', 'Overview'], ['workshop/health/frames', 'Frames'], ['workshop/health/power', 'Power'], ['workshop/health/strips', 'Strips']]) {
             await goto(page, `${gs.url}/v2/${p}`);
             const nav = page.locator('nav[aria-label="Health’s pages"]');
             await within(page, `${p}: Health's pages`, nav.waitFor());
-            assert.deepEqual(await within(page, `${p}: its links`, nav.locator('a').allInnerTexts()), ['Health', 'Frames', 'Power', 'Strips']);
+            assert.deepEqual(await within(page, `${p}: its links`, nav.locator('a').allInnerTexts()), ['Overview', 'Frames', 'Power', 'Strips']);
             assert.equal(await within(page, `${p}: the current one`, nav.locator('a[aria-current="page"]').innerText()), current);
           }
         }
@@ -1883,6 +2494,31 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await page.evaluate(() => { document.documentElement.style.fontSize = ''; window.scrollTo(0, 0); });
     };
     /** hittable: the control is shown, and a tap at its center reaches it (nothing over it, no backdrop). */
+    /**
+     * pillClear reads that no mark drawn over the picture (a corner's tick, the mark's ring) meets the warm pill's box,
+     * and that the pill's words are whole, at 100% and 130% text (FX6b, WT15). It waits for the picture's fit to settle
+     * (the marks still for three frames). Holds the screen it is called on; not a picture a person has turned by hand.
+     */
+    const pillClear = async (page, what) => {
+      for (const size of ['', '130%']) {
+        await page.evaluate((f) => { document.documentElement.style.fontSize = f; }, size);
+        await within(page, `${what}: the picture's marks still (${size || '100%'})`, page.waitForFunction(() => new Promise((ok) => {
+          const key = () => [...document.querySelectorAll('[data-locator] svg > *')].map((e) => { const b = e.getBoundingClientRect(); return `${Math.round(b.top)}:${Math.round(b.left)}`; }).join('|');
+          let last = key(), still = 0, frames = 0;
+          const f = () => { const k = key(); still = k === last ? still + 1 : 0; last = k; if (still >= 3) ok(true); else if (++frames > 240) ok(false); else requestAnimationFrame(f); };
+          requestAnimationFrame(f);
+        }), null, { timeout: 0 }));
+        const r = await page.evaluate(() => {
+          const pill = document.querySelector('[data-locator] [data-warm]');
+          if (!pill) return { pill: false };
+          const p = pill.getBoundingClientRect();
+          const over = [...document.querySelectorAll('[data-locator] svg > *')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.left < p.right && b.right > p.left && b.top < p.bottom && b.bottom > p.top; }).length;
+          return { pill: true, over, whole: pill.scrollWidth <= pill.clientWidth + 1 };
+        });
+        assert.ok(r.pill && r.over === 0 && r.whole, `${what} at ${size || '100%'}: no mark meets the pill, whose words are whole: ${JSON.stringify(r)}`);
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+    };
     const hittable = async (page, what, control) => {
       await within(page, what, control.waitFor());
       await control.scrollIntoViewIfNeeded();
@@ -2099,8 +2735,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await within(phone.page, 'progress by strip, for a gap', phone.page.locator('[data-calibrate="strips"]').waitFor());
         const gapRow = phone.page.locator('[data-gap-row]').first();
         await within(phone.page, 'a gap in progress by strip', gapRow.waitFor());
+        // A gap's row has the kit's mark for a gap, by the kit's name for it (FX6b, WT21; WR24): never the light-out mark.
+        assert.equal(await gapRow.locator('[data-mark]').first().getAttribute('data-mark'), MARKS.gap.icon, 'the gap row\'s mark is the kit\'s for a gap');
         await gapRow.click();
         await within(phone.page, 'the gap step', phone.page.locator('[data-calibrate="gap"]').waitFor());
+        await pillClear(phone.page, 'the gap step');
         await within(phone.page, 'the gap step with a line above it', phone.page.locator('[data-done]').waitFor());
         await fits(phone.page, 'a gap after a step', ['[data-gap-number]', '[data-gap-unit]']);
         const setBefore = (await cal()).gap?.length;
@@ -2125,6 +2764,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
           }
         }, { live: true });
         const alert = await phone.page.getByRole('alert').filter({ hasText: /^The gap at/ }).innerText();
+        // The refusal's words are in view as they are said (FX6b): the screen grew under the press (Not saved, Set now),
+        // and the line under Try again was below the fold at 390x844.
+        const seen = await phone.page.getByRole('alert').filter({ hasText: /^The gap at/ }).evaluate((e) => { const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), room: innerHeight }; });
+        assert.ok(seen.top >= 0 && seen.bottom <= seen.room, `the refusal's words in view as they are said: ${JSON.stringify(seen)}`);
         assert.match(alert, new RegExp(`^The gap at ${typed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} was not saved: .+\\. It is set at .+\\.$`), 'the alert names the length typed, says it was not saved and what is set');
         assert.doesNotMatch(alert, /shows what is set now/, 'not the app\'s generic line');
         await within(phone.page, 'the length typed, labeled not saved', phone.page.locator('[data-gap-entered]').waitFor());
@@ -2197,6 +2840,31 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await phone.page.getByRole('button', { name: /^Wall photo mode/ }).click();
         await within(phone.page, 'wall photo mode', phone.page.locator('[data-calibrate="photo"]').waitFor());
         await bothSizes(phone.page, 'wall photo mode');
+        // No state of wall photo mode shows part of a sentence (FX6b, WT16): for each choice of what to light, at 100% and
+        // 130% text, the instruction is whole and its drawn text ends with a period. Holds wall photo mode's choices; not
+        // every other screen's room rule (cal.ts and the CSS keep its hideable texts whole sentences).
+        {
+          const choices = phone.page.locator('[data-calibrate="photo"] [role="radiogroup"]').first().locator('[role="radio"], button');
+          await within(phone.page, 'wall photo mode\'s choices', choices.first().waitFor());
+          const n = await choices.count();
+          for (let i = 0; i < n; i++) {
+            const was = (await cal()).photo?.scope;
+            const pressed = (await choices.nth(i).getAttribute('aria-checked')) === 'true' || (await choices.nth(i).getAttribute('aria-pressed')) === 'true';
+            if (!pressed) {
+              await choices.nth(i).click();
+              await until(phone.page, `wall photo mode's choice ${i + 1} taken`, async () => (await cal()).photo?.scope !== was);
+            }
+            for (const size of ['', '130%']) {
+              await phone.page.evaluate((f) => { document.documentElement.style.fontSize = f; }, size);
+              const says = phone.page.locator('[data-photo-says]');
+              await within(phone.page, 'wall photo mode\'s instruction', says.waitFor());
+              const r = await says.evaluate((p) => ({ text: p.innerText.trim(), shown: [...p.querySelectorAll('*')].every((e) => getComputedStyle(e).display !== 'none') }));
+              assert.ok(r.shown && /\.$/.test(r.text), `wall photo mode, choice ${i + 1} at ${size || '100%'}: the instruction whole, ending with a period: ${JSON.stringify(r)}`);
+            }
+            await phone.page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+            await pillClear(phone.page, `wall photo mode, choice ${i + 1}`);
+          }
+        }
         await hittable(phone.page, 'Stop calibrating in wall photo mode', phone.page.locator('[data-lit-stop]').getByRole('button', { name: /^Stop calibrating/ }));
         await phone.page.getByRole('button', { name: 'Turn the blocks off' }).first().click();
         await within(phone.page, `back on the ${pointKind} after the blocks`, phone.page.locator(`[data-calibrate="${pointKind}"]`).waitFor());
@@ -2263,7 +2931,31 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await until(phone.page, 'the walk gone on along the strip', async () => { const c = await cal(); return c.target?.node === est[1].node && c.origin === 'strip'; });
           await within(phone.page, 'still on a corner, not the list', phone.page.locator('[data-calibrate="corner"]').waitFor());
           assert.equal(await phone.page.locator('[data-calibrate="strips"]').count(), 0, 'the list is not back after an estimated corner');
-          await within(phone.page, 'the header saying which corner comes next', phone.page.getByText(new RegExp(`Corner ${est[1].number} of \\d+ · (corner \\d+ is next|the strip’s last, then the list)`)).first().waitFor());
+          // The header says which corner the light is on, and only that; what comes next is in the line about the step
+          // just made (FX6b, WT8). Holds a corner along a strip after a step; not the strip's last, where the list is back.
+          const sub = phone.page.locator('[data-calibrate="corner"] header p').first();
+          await within(phone.page, 'the header names the corner lit', sub.filter({ hasText: new RegExp(`^Corner ${est[1].number} of \\d+$`) }).waitFor());
+          await within(phone.page, 'the line about the step just made says what is next', phone.page.locator('[data-calibrate="corner"] [data-done]', { hasText: new RegExp(`^Corner ${est[0].number} measured at light\\s[\\d,]+ · corner ${est[1].number} is next`) }).waitFor());
+          // The line is drawn whole, at 100% and 130% text: what was measured, its light, and what is next, never broken
+          // mid-phrase (FX6b, WT8; it was cut at its second line, which took "is next" at 130%).
+          for (const size of ['', '130%']) {
+            await phone.page.evaluate((f) => { document.documentElement.style.fontSize = f; }, size);
+            await within(phone.page, `the line laid out at ${size || '100%'}`, phone.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+            const d = await drawnOf(phone.page.locator('[data-calibrate="corner"] [data-done] p').first());
+            const bare = d.text.replace(/\s/g, '');
+            assert.ok(!d.cut && bare.includes(`Corner${est[0].number}measuredatlight`) && bare.endsWith(`corner${est[1].number}isnext`), `at ${size || '100%'}, the line drawn whole: ${JSON.stringify(d)}`);
+            const next = await phone.page.locator('[data-calibrate="corner"] [data-done] p span').first().evaluate((e) => e.getClientRects().length);
+            assert.equal(next, 1, `at ${size || '100%'}, what is next on one line`);
+            assert.ok(/light[\d,]+·/.test(bare) && !/light·/.test(bare), `at ${size || '100%'}, the light's number with its word: ${JSON.stringify(d)}`);
+            const apart = await phone.page.locator('[data-calibrate="corner"] [data-done] p').first().evaluate((p) => {
+              const t = p.firstChild;
+              const at = t.data.lastIndexOf('light ') + 'light '.length;
+              const top = (i) => { const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1); return Math.round(r.getBoundingClientRect().top); };
+              return { word: top(at - 2), number: top(at) };
+            });
+            assert.equal(apart.word, apart.number, `at ${size || '100%'}, "light" and its number on one line: ${JSON.stringify(apart)}`);
+          }
+          await phone.page.evaluate(() => { document.documentElement.style.fontSize = ''; });
           // The list is one press away: "Back to the list", or, where it gives way to the mark's light (FX5b, WR2, WR38), the
           // count's menu, whose first row is progress by strip. It is never drawn cut by the screen's edge.
           const backList = phone.page.getByRole('button', { name: 'Back to the list' });
@@ -2365,8 +3057,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
               assert.equal(await line.getAttribute('data-quiet'), 'true', 'the old step is in the quiet form');
               const words = await line.locator('p').innerText();
               assert.ok(words.includes(other.name), `it names its strip (${other.name}): ${words}`);
-              const tall = await line.locator('p').evaluate((p) => ({ h: p.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(p).lineHeight) }));
-              assert.ok(tall.h <= tall.lh * 1.5, `the quiet row is one line tall: ${JSON.stringify(tall)}`);
+              // Lit, the quiet row is one line where it fits and two where its strip and corner need them, never cut: its
+              // time gives way first (FX6b, WT1, as decided; it was one line cut at its end, FX5b).
+              const tall = await drawnOf(line.locator('[data-done-lead]'));
+              assert.ok(!tall.cut && tall.lines <= 2 && tall.text.includes(other.name), `the quiet row's strip and corner whole, on two lines at most: ${JSON.stringify(tall)}`);
               const head = await phone.page.locator('[data-calibrate="corner"] header').innerText();
               assert.ok(head.includes(second.name), `the header names the second strip: ${head}`);
               const n = (await cal()).done?.seq ?? 0;
@@ -2392,7 +3086,18 @@ describe('the Workshop', { concurrency: 1 }, () => {
           assert.equal(await desk.page.locator('main h1').first().innerText(), 'Calibrate', `the heading at /${sub}`);
           assert.match(await desk.page.title(), /^Calibrate\b/, `the title at /${sub}`);
         }
-        await within(desk.page, 'no corner to answer for', desk.page.locator('[data-no-corner]').waitFor());
+        // "Can't see the white light?" is never a dead end (FX6b, WT11): while Calibrate is idle its address is the start
+        // screen, with no sheet, on the phone and at a desk; the start button is in view and the page says how the light
+        // ended. Holds the address reached while idle; not a sheet open at the moment the light ends (the same effect).
+        for (const [who, page] of [['the phone', phone.page], ['the desk', desk.page]]) {
+          await goto(page, `${gs.url}/v2/workshop/calibrate/problem`);
+          await within(page, `${who}: Can't see it's address while idle is the start screen`, page.waitForURL(/\/v2\/workshop\/calibrate$/));
+          await within(page, `${who}: the start button`, page.getByRole('button', { name: /lights the real house$/ }).waitFor());
+          assert.equal(await page.locator('dialog[open]').count(), 0, `${who}: no sheet open`);
+          const b = await page.getByRole('button', { name: /lights the real house$/ }).boundingBox();
+          assert.ok(b && b.y >= 0 && b.y + b.height <= (who === 'the phone' ? 844 : 900), `${who}: the start button in view: ${JSON.stringify(b)}`);
+          assert.match(await page.locator('[data-idle-line]').innerText(), /Stopped|Nothing is lit/, `${who}: the page says how the light ended`);
+        }
         // The Workshop's one page header at a desk (FX3a, WS52), at each of Calibrate's desk addresses, read on the page
         // loaded: the name with no eyebrow over it, then its one line under it, as Health's.
         for (const [sub, name] of [['', 'Calibrate'], ['/menu', 'Calibrate'], ['/problem', 'Calibrate'], ['/strips', 'Progress by strip']]) {
@@ -2669,16 +3374,91 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const line = phone.page.locator('[data-idle-line]');
       await within(phone.page, 'the phone\'s start screen says it was kept', line.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
       assert.ok(!/undone/.test(await line.innerText()), `nothing says undone: ${await line.innerText()}`);
+      // What Undo would take back can be read by eye while Calibrate is idle (FX6b, WT1): the line beside Undo is whole,
+      // on three lines at most, and its drawn text (the characters inside its box, not the page's text) has the strip's
+      // whole name and the light's number; the start button and "Progress by strip" stay in view, at 390x844, 100% text.
+      // Holds the start screen after a stop on this arrival; not the lit forms (a corner, a gap, wall photo mode).
+      {
+        const row = phone.page.locator('[data-calibrate="idle"] [data-done]').first();
+        await within(phone.page, 'the line beside Undo on the start screen', row.waitFor());
+        const drawn = await drawnOf(row.locator('p').first());
+        assert.ok(drawn.text.includes(strip.name), `the strip's whole name drawn beside Undo (${strip.name}): ${JSON.stringify(drawn)}`);
+        assert.ok(drawn.text.includes(`light ${light.toLocaleString('en-US')}`), `the light's number drawn beside Undo: ${JSON.stringify(drawn)}`);
+        assert.ok(!drawn.cut && drawn.lines <= 3, `the line whole, on three lines at most: ${JSON.stringify(drawn)}`);
+        for (const [what, el] of [['the start button', phone.page.getByRole('button', { name: /lights the real house$/ })], ['Progress by strip', phone.page.getByRole('button', { name: /^Progress by strip/ })]]) {
+          const b = await el.first().boundingBox();
+          assert.ok(b && b.y >= 0 && b.y + b.height <= 844, `${what} in view with the whole line: ${JSON.stringify(b)}`);
+        }
+      }
       const desk = await open(DESK, 'workshop/calibrate');
       try {
         const deskLine = desk.page.locator('[data-idle-line]');
         await within(desk.page, 'the desk\'s start screen says it was kept', deskLine.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
         assert.ok(!/undone/.test(await deskLine.innerText()), `nothing says undone at the desk: ${await deskLine.innerText()}`);
+        // At a 1024 px desk at 130% text the panel's column is narrowest: the line beside Undo is still whole (it takes a
+        // fourth line there), and the Start's words are inside its pill, which the panel's scroller never squeezes (FX6b).
+        await desk.page.setViewportSize({ width: 1024, height: 768 });
+        await desk.page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+        await within(desk.page, 'the desk laid out at 1024 px, 130%', desk.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+        const deskDrawn = await drawnOf(desk.page.locator('[data-panel="idle"] [data-done] p').first());
+        assert.ok(deskDrawn.text.includes(strip.name) && deskDrawn.text.includes(`light ${light.toLocaleString('en-US')}`) && !deskDrawn.cut, `at 1024 px, 130%, the line beside Undo whole: ${JSON.stringify(deskDrawn)}`);
+        // The panel's body scrolls when it has no room; it never squeezes the Start: at 768 px tall, and in a short window
+        // (480 px), where the body is always fuller than its room. Aimed at the lightable strip with the longest name, so
+        // the Start's words take three lines, more than its least height holds.
+        const named = (await cal()).strips.filter((p) => p.lights && p.group !== 'waiting' && (p.corners ?? []).some((c) => c.source !== 'measured')).sort((a, b) => b.name.length - a.name.length)[0];
+        await goto(desk.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(named.run)}`);
+        await desk.page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+        await within(desk.page, 'the desk\'s Start aimed at the longest name', desk.page.locator('[data-panel="idle"]').getByRole('button', { name: /lights the real house$/ }).filter({ hasText: named.name }).waitFor());
+        for (const height of [768, 480]) {
+          await desk.page.setViewportSize({ width: 1024, height });
+          await within(desk.page, `the desk laid out at 1024x${height}, 130%`, desk.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+          const startFits = await desk.page.locator('[data-panel="idle"]').getByRole('button', { name: /lights the real house$/ }).evaluate((b) => {
+            const r = b.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(b);
+            const t = range.getBoundingClientRect();
+            return { button: [Math.round(r.top), Math.round(r.bottom)], words: [Math.round(t.top), Math.round(t.bottom)], inside: t.top >= r.top - 0.5 && t.bottom <= r.bottom + 0.5 };
+          });
+          assert.ok(startFits.words[1] - startFits.words[0] > 60, `the Start's words on three lines or more, so a squeeze would show: ${JSON.stringify(startFits)}`);
+          assert.ok(startFits.inside, `at 1024x${height}, 130%, the Start's words inside its pill: ${JSON.stringify(startFits)}`);
+        }
+        await desk.page.evaluate(() => { document.documentElement.style.fontSize = ''; });
         assert.deepEqual(desk.errors, []);
         const s2 = (await cal()).stopped;
         assert.deepEqual([s2.saved, s2.made, s2.undone], [1, 1, 0], `kept, made, undone: ${JSON.stringify(s2)}`);
       } finally {
         await desk.ctx.close();
+      }
+      // Lit, the row about a step of the lighting before is one line: its strip and corner first, its time last, so a cut
+      // takes only the time; where one line cannot hold the rest it takes a second, never cut (at 390 px beside Undo a strip
+      // name of 15 letters already takes two, at 100% and 130% text). Its
+      // whole words are its spoken name (FX6b, WT1). Holds a lit corner after a stop; a gap and wall photo mode draw the
+      // same row (DoneLine).
+      {
+        await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+        const start = phone.page.getByRole('button', { name: /lights the real house$/ });
+        await within(phone.page, 'lit again: the Start', start.waitFor());
+        await start.click();
+        const row = phone.page.locator('[data-calibrate="corner"] [data-done-drawn]');
+        await within(phone.page, 'lit again: the row about the step before', row.waitFor());
+        const want = `Corner ${corner.number} of ${strip.name} at light ${light.toLocaleString('en-US')}`;
+        for (const size of ['', '130%']) {
+          await phone.page.evaluate((f) => { document.documentElement.style.fontSize = f; }, size);
+          await within(phone.page, `lit again at ${size || '100%'}: laid out`, phone.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+          const d = await drawnOf(row.locator('[data-done-lead]'));
+          assert.equal(d.text.replace(/\s+/g, ' ').trim(), want, `at ${size || '100%'}, the strip, the corner and the light drawn whole: ${JSON.stringify(d)}`);
+          assert.ok(!d.cut && d.lines <= 2, `at ${size || '100%'}, on two lines at most: ${JSON.stringify(d)}`);
+        }
+        await phone.page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+        const spoken = (await row.locator('span').first().textContent()) ?? '';
+        assert.ok(spoken.startsWith('Earlier, at ') && spoken.endsWith(`: Corner ${corner.number} of ${strip.name} measured at light ${light.toLocaleString('en-US')}`), `its whole words spoken: ${spoken}`);
+        await phone.page.locator('[data-x="stop"]').click();
+        await within(phone.page, 'lit again: stopped', (async () => {
+          for (;;) {
+            if (!(await cal()).lighting) return;
+            await new Promise((ok) => setTimeout(ok, 100));
+          }
+        })());
       }
       assert.deepEqual(phone.errors, []);
     } finally {
@@ -3945,6 +4725,14 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const dock = page.locator('[data-editor-dock]');
       await within(page, 'the docked editor', dock.waitFor());
       const tree = page.locator('[data-tree]');
+      // FX6c, WT3: as the form opens, the rows that cannot be added (Everything, the groups) are left out, one line says
+      // why, once, and the first place that can be added is in the tree's box, under the editor, with no scrolling.
+      assert.equal(await page.locator('[data-tree] [data-row^="group:"], [data-tree] [data-row="everything"], [data-tree] [data-kind="group"], [data-tree] [data-kind="everything"]').count(), 0, 'no row that cannot be added');
+      assert.equal(await page.locator('[data-groups-left-out]').count(), 1, 'one line says why');
+      assert.match(await page.locator('[data-groups-left-out]').innerText(), /a group holds places, not other groups/);
+      const firstAdd = page.getByRole('button', { name: /^Add .* to the group$/ }).first();
+      const [tb0, ab0, db0] = [await tree.boundingBox(), await firstAdd.boundingBox(), await dock.boundingBox()];
+      assert.ok(ab0 && ab0.y >= db0.y + db0.height - 1 && ab0.y + ab0.height <= tb0.y + tb0.height, `the first Add in view as the form opens: tree ${JSON.stringify(tb0)}, dock ${JSON.stringify(db0)}, Add ${JSON.stringify(ab0)}`);
       await tree.evaluate((e) => { e.scrollTop = e.scrollHeight; });
       await within(page, 'the tree scrolled to its end', page.waitForFunction(() => { const t = document.querySelector('[data-tree]'); return !!t && t.scrollTop > 0 && t.scrollTop + t.clientHeight >= t.scrollHeight - 2; }));
       const [tb, eb] = [await tree.boundingBox(), await dock.locator('[data-group-editor]').boundingBox()];
@@ -3953,14 +4741,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // Every row says what it is in the group: Add, In the group, or why it cannot be added.
       const silent = await page.locator('[data-move-row], [data-row]').evaluateAll((rows) => rows.filter((r) => r.querySelector(':scope > div') && !r.querySelector(':scope > div [class*="end"] button') && !r.querySelector(':scope > p [data-join-why]')).map((r) => r.getAttribute('data-row')));
       assert.deepEqual(silent, [], 'no row simply lacks Add');
-      assert.ok(await page.locator('[data-join-why]').filter({ hasText: 'A group is not added to a group' }).count() > 0);
       // Lights keep one right edge, whatever the row's end says.
       const rights = await page.locator('[data-kind="zone"] > div [class*="lights"]').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().right)))]);
       assert.equal(rights.length, 1, `the zones' light counts at one right edge: ${rights}`);
       // Review 1, S2: the dock says what it is editing and where a new group goes; at 1024 px, six places chosen, it
       // keeps most of the tree for the tree; changing a group, it names the group as it was.
-      assert.match(await dock.locator('[data-dock-says]').innerText(), /^New group · it goes last among the groups/i);
-      assert.equal(await page.locator('[data-new-spot]').count(), 1, 'where the new group will sit');
+      assert.match(await dock.locator('[data-dock-says]').innerText(), /^New group · it goes (first among the groups|last among the groups|after .+?) · /i);
       await page.setViewportSize({ width: 1024, height: 900 });
       for (let i = 0; i < 6; i++) await page.getByRole('button', { name: /^Add .* to the group$/ }).first().click();
       const [d6, t6] = [await dock.boundingBox(), await tree.boundingBox()];
@@ -3989,6 +4775,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await page.getByRole('button', { name: 'New group' }).click();
       await within(page, 'the docked editor', dock.waitFor());
       await dock.getByRole('textbox', { name: 'Name' }).fill('Side lane');
+      // FX6c, WT2: where the dock says it goes, read before Save; checked against the tree after it.
+      const goes = /^New group · it goes (first among the groups|last among the groups|after (.+?)) · /i.exec(await dock.locator('[data-dock-says]').innerText());
+      assert.ok(goes, 'the dock says where it goes');
       const saveGroup = dock.getByRole('button', { name: 'Save group' });
       // Places added until the group is one Save takes (two or more, and not all of a place already named).
       for (let i = 0; i < 6 && (i < 2 || await saveGroup.isDisabled()); i++) await page.getByRole('button', { name: /^Add .* to the group$/ }).first().click();
@@ -4001,6 +4790,14 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, 'the new group chosen', page.waitForFunction((n) => [...document.querySelectorAll('[data-tree] [data-name]')].some((b) => b.textContent === n && b.getAttribute('aria-pressed') === 'true'), 'Side lane'));
       assert.ok(await inTree(made.locator(':scope > div').first()), `the new group's row inside the tree's box: tree ${JSON.stringify(await tree.boundingBox())}, row ${JSON.stringify(await made.boundingBox())}`);
       assert.equal(await name.evaluate((b) => b === document.activeElement), true, 'the keyboard on the new group');
+      // FX6c, WT2: the words were true. The groups' names in the tree's order, and where Side lane is among them.
+      const order = await page.locator('[data-tree] [data-row^="group:"] > div [data-name]').allInnerTexts();
+      const at = order.indexOf('Side lane');
+      const said = goes[1].toLowerCase();
+      if (said === 'first among the groups') assert.equal(at, 0, `said first; the groups are ${order}`);
+      else if (said === 'last among the groups') assert.equal(at, order.length - 1, `said last; the groups are ${order}`);
+      // The dock's line is drawn in capitals (innerText gives them so): the name is compared without case.
+      else assert.equal(order[at - 1]?.toLowerCase(), goes[2].toLowerCase(), `said after ${goes[2]}; the groups are ${order}`);
       await made.getByRole('button', { name: 'What to do with Side lane', exact: true }).first().click();
       await page.getByRole('menuitem', { name: /^Delete/ }).click();
       await page.getByRole('group', { name: 'Delete Side lane' }).getByRole('button', { name: 'Delete group' }).click();
@@ -5137,11 +5934,16 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(p, 'a new draft', p.locator('[data-editor-dock]').waitFor());
       await p.locator('[data-editor-dock]').getByRole('textbox', { name: 'Name', exact: true }).fill('Another task');
       await other.page.locator('button', { hasText: /^Undo: / }).first().click();
-      await within(p, 'Race lane back here', p.locator('[data-tree] [data-name]', { hasText: /^Race lane$/ }).waitFor());
+      // While a group is made the tree leaves the groups out (FX6c, WT3): Race lane is back on the other screen, and
+      // here once the draft is cancelled, not chosen.
+      await within(other.page, 'Race lane back there', other.page.locator('[data-tree] [data-name]', { hasText: /^Race lane$/ }).waitFor());
+      const back = await other.page.evaluate(() => window.glowstack.v());
+      await within(p, 'this screen holds the state with Race lane back', p.waitForFunction((v) => window.glowstack.v() >= v, back));
       await within(p, 'no landing pending', p.locator('[data-tree][data-landing=""]').waitFor());
       assert.deepEqual(await where(), { value: 'Another task', name: null }, 'the keyboard stays in the new draft');
-      assert.ok(!(await chosen()).includes('Race lane'), 'the old group is not chosen');
       await p.locator('[data-editor-dock]').getByRole('button', { name: 'Cancel' }).click();
+      await within(p, 'Race lane back here', p.locator('[data-tree] [data-name]', { hasText: /^Race lane$/ }).waitFor());
+      assert.ok(!(await chosen()).includes('Race lane'), 'the old group is not chosen');
       // The person starts something else before a held save's row arrives.
       save = await draft('Lane two');
       held = await holdAnswer(p, /\/api\/ui\/v1\/site\?/, { times: 1 });
@@ -5153,11 +5955,15 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(p, 'the held read let go', held.release());
       await held.stop();
       held = null;
-      await within(p, 'Lane two here', p.locator('[data-tree] [data-name]', { hasText: /^Lane two$/ }).waitFor());
+      // The groups are left out while Third is made (WT3): Lane two is on the other screen, and here after Cancel.
+      await within(other.page, 'Lane two there', other.page.locator('[data-tree] [data-name]', { hasText: /^Lane two$/ }).waitFor());
+      const two = await other.page.evaluate(() => window.glowstack.v());
+      await within(p, 'this screen holds the state with Lane two', p.waitForFunction((v) => window.glowstack.v() >= v, two));
       await within(p, 'no landing pending', p.locator('[data-tree][data-landing=""]').waitFor());
       assert.deepEqual(await where(), { value: 'Third', name: null }, 'the keyboard stays in the draft begun meanwhile');
-      assert.ok(!(await chosen()).includes('Lane two'), 'the saved group is not chosen over it');
       await p.locator('[data-editor-dock]').getByRole('button', { name: 'Cancel' }).click();
+      await within(p, 'Lane two here', p.locator('[data-tree] [data-name]', { hasText: /^Lane two$/ }).waitFor());
+      assert.ok(!(await chosen()).includes('Lane two'), 'the saved group is not chosen over it');
       // Tidy: the two groups go, so later tests read the groups as they were.
       for (const name of ['Race lane', 'Lane two']) {
         await other.page.getByRole('button', { name: `What to do with ${name}`, exact: true }).click();

@@ -16,6 +16,10 @@ export const SHOW_WORDS = {
   streetLabel: 'The show as rehearsed on this screen, from the street.',
   backLabel: 'The show as rehearsed on this screen, from the back.',
   about20: 'These pictures update about 20 times a second; the lights run faster.',
+  /** The control at the key's end for the entries its line has no room for, and the note (FX4b review 1, S1). */
+  keyMore: (n: number) => `${n} more`,
+  /** The same control when only the note is behind it. */
+  keyAbout: 'More',
   timeline: 'Timeline',
   timelineLine: 'Across is time. Down is where on the house. Drag a look from Looks onto a row to add a cue.',
   timelineName: 'The show’s timeline',
@@ -31,6 +35,8 @@ export const SHOW_WORDS = {
   zoomOut: 'Zoom the timeline out',
   zoomedIn: 'Zoomed in as far as it goes',
   zoomedOut: 'The whole show is in view',
+  /** Where the whole show is not in view, the one press that fits it (FX4b, TB21). */
+  fitShow: 'Fit the whole show',
   panelSwitch: 'The side panel',
   noCuesYet: 'No cues yet',
   /** A cue's end, set directly (FX4, T25). */
@@ -43,6 +49,11 @@ export const SHOW_WORDS = {
   stepBack: 'Back an act',
   stepOn: 'On an act',
   loops: 'Loops',
+  // The transport's two are this screen's rehearsal's, said in their words; the loop's state in a word (FX4b, TB18, TB19).
+  loopsRehearsal: (on: boolean) => `Rehearsal loops: ${on ? 'on' : 'off'}`,
+  rehearseAt: (n: number) => `Rehearse at ${n}×`,
+  loopsShort: (on: boolean) => `Loops: ${on ? 'on' : 'off'}`,
+  rehearsalLabel: 'Rehearsal',
   speed: (n: number) => `${n}× speed`,
   speedShort: (n: number) => `${n}×`,
   speedName: 'The rehearsal’s speed',
@@ -53,6 +64,7 @@ export const SHOW_WORDS = {
   emptyKeys: 'Or open Looks, choose a row, and press Enter on a look.',
   noCues: 'It has no cues yet.',
   putOn: 'Put the show on the house',
+  putOnShort: 'Put it on',
   putsOn: (name: string) => `Puts on ${name}, the show you opened.`,
   /** Beside the line that says the opened show is on the house (FX4, T20). */
   takeItOff: 'Take it off',
@@ -72,7 +84,8 @@ export const SHOW_WORDS = {
   saves: (names: string) => `Save ${names}`,
   discard: (name: string) => `Throw away the changes to ${name}`,
   /** A saved show with changes here, its own saved name and what throwing them away returns it to (FX4, T2). */
-  savedAs: (name: string) => `Saved as ${name}. Throwing the changes away puts it back as saved.`,
+  // What is so first, then what Throw away returns to (FX4b, TB13): never "Saved as" over changes not saved.
+  savedAs: (name: string) => `These changes are not saved. Throwing them away puts ${name} back as it was saved.`,
   inShows: (n: number, looks: boolean) => (n === 0 ? (looks ? 'in Looks' : '') : `in ${n} ${n === 1 ? 'show' : 'shows'}${looks ? ', and in Looks' : ''}`),
   aroundTitle: 'The show around',
   copies: "This screen's copies of shows",
@@ -131,6 +144,8 @@ export const SHOW_WORDS = {
   takeActOut: 'Take the act out',
   showTitle: 'The show',
   loopsAtEnd: 'At its end',
+  /** The show's own two, saved with it, apart from the rehearsal's (FX4b, TB18). */
+  savedWithIt: 'saved with the show',
   endLoop: 'Starts again',
   endHold: 'Holds',
   endStop: 'Ends',
@@ -148,7 +163,6 @@ export const SHOW_WORDS = {
   showsAround: 'The shows around this one',
   unchosen: 'Choose a cue or an act to see its settings.',
   containsThis: 'It contains this show',
-  addHere: (row: string) => `Adds at the playhead on ${row}`,
   rowFor: 'Add to',
   /** The rows' chips, for their scroll buttons' names (FX4, T42). */
   rows: 'rows',

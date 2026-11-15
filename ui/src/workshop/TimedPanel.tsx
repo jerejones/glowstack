@@ -40,6 +40,8 @@ import {
 import type { SaveAction } from './saveWords.ts';
 import { answerSave, newDraft, useSaveAnswer, type Done } from './answerSave.ts';
 import { begin, keepMine, list, remake, see, send as sendDraft, typed, useTheirs, type Draft } from './draft.ts';
+import { FormFocus } from './FormFocus.tsx';
+import { buttonNamed } from './formFocus.ts';
 import { answerDraft, DraftBook, stateNow, useDraftBook, useDrafts, type Apply } from './draftSave.ts';
 import { saveWords } from './saveWords.ts';
 import { THEIRS_UNSURE } from './PlaceTree.tsx';
@@ -306,13 +308,14 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
     book.put(bookKey, null);
     if (!t || gone) setPanel(null);
   };
-  // Escape does what Discard does, while Discard is offered.
+  // Escape does what Discard does, while Discard is offered; with nothing typed, it closes the form (FX6c, WT9).
   const escape = (e: KeyboardEvent<HTMLFormElement>) => {
     // A list that is open takes its own Escape (the browser closes it, and the page does not hear it); from a closed
     // one, as from any field, it discards (review 1, S3).
-    if (e.key !== 'Escape' || e.defaultPrevented || !dirty) return;
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
     e.preventDefault();
-    discard();
+    if (dirty || !t) discard();
+    else setPanel(null);
   };
   const run = t ? night?.runs?.find((r) => r.timed === t.id) : undefined;
   const located = !!topic.location;
@@ -323,195 +326,200 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
   // Every sentence about when it runs, from one function (WS42): waiting with no location, else the check's.
   const words = runWords({ start: draftOf(form).start, located, first: check?.first?.start ?? null, skips: check?.skips ?? [], from: todayDate, days: 365 }, now, z);
   const noLocation = words.waiting;
+  // It takes the keyboard as it opens (its first field); closed, back to its opener: the look's row, or Add a timed
+  // look (FX6c, WT9). Keyed by the look, not the draft: a draft begun by typing is the same form.
+  const back = () => (t ? document.querySelector<HTMLElement>(`[data-timed="${CSS.escape(t.id)}"] button`) : buttonNamed(document, 'Add a timed look'));
   return (
-    <form className={styles.editor} aria-label={t ? `${t.look_name} on ${t.place_name}` : 'A new timed look'} onSubmit={(e) => { e.preventDefault(); save(); }} data-timed-editor={id} data-checked={check ? 'yes' : 'no'} data-check-from={todayDate} onKeyDown={escape}>
-      <h2 className={cx(text.cap, styles.panelHead)}>{t ? 'Timed look' : 'A new timed look'}</h2>
-      {gone && (
-        <div className={cx(text.m, styles.conflict)} role="status" data-timed-gone>
-          <p>It was removed on another screen while you were changing it. What you typed is still here: keep it as a new timed look, or discard it.</p>
-        </div>
-      )}
-      {v?.says === 'waiting' && (
-        <p className={cx(text.m, styles.note)} role="status" data-timed-waiting>
-          Saved. The list shows it once Glowstack has it; what you typed since is still here.
-        </p>
-      )}
-      <div className={cx(text.m, styles.sentence)}>
-        <span>Put</span>
-        <Pick label="Look" value={form.look} onChange={(look) => set({ look })} disabled={!!off}>
-          {!form.look && <option value="">Choose a look</option>}
-          {library.map((l) => (
-            <option key={l.id} value={l.id}>{l.name}</option>
-          ))}
-        </Pick>
-        <span>on</span>
-        <Pick label="Place" value={form.place} onChange={(place) => set({ place })} disabled={!!off}>
-          {placeOptions(site).map((g) => (
-            <optgroup key={g.label} label={g.label}>
-              {g.options.map((o) => (
-                <option key={o.id} value={o.id}>{o.name}</option>
-              ))}
-            </optgroup>
-          ))}
-        </Pick>
-        <span>at</span>
-        <Pick label="Starts" value={sunset ? `sunset:${form.offset}` : 'at'} onChange={(v) => (v === 'at' ? set({ startKind: 'at' }) : set({ startKind: 'sunset', offset: Number(v.slice(7)) }))} disabled={!!off}>
-          <option value="at">a time of day</option>
-          {OFFSETS.map((o) => (
-            <option key={o} value={`sunset:${o}`}>{offsetWords(o, false)}</option>
-          ))}
-        </Pick>
-        {!sunset && <ClockField label="Start time" what="start time" value={form.startAt} typed={clock.start} onTyped={(w, at) => change(at ? { startAt: at } : {}, { start: w })} onBad={badStart} disabled={off} />}
-        <Pick label="Ends" value={form.endKind === 'at' ? 'at' : `for:${form.length}`} onChange={(v) => (v === 'at' ? set({ endKind: 'at' }) : set({ endKind: 'for', length: Number(v.slice(4)) }))} disabled={!!off}>
-          <option value="at">until a time of day</option>
-          {[...new Set([...LENGTHS, form.length])].sort((a, b) => a - b).map((m) => (
-            <option key={m} value={`for:${m}`}>for {lengthWords(m)}</option>
-          ))}
-        </Pick>
-        {form.endKind === 'at' && <ClockField label="Until" what="end time" value={form.endAt} typed={clock.end} onTyped={(w, at) => change(at ? { endAt: at } : {}, { end: w })} onBad={badEnd} disabled={off} />}
-      </div>
-      {v?.says === 'theirs' && draft && (
-        <div className={cx(text.m, styles.conflict)} role="status" data-timed-conflict>
-          <p>{draft.base === null || !t ? THEIRS_UNSURE : `Changed on another screen while you were changing it: now “${t.text}”, ${daysOf(t.days).toLowerCase()}.`}</p>
-          <ButtonRow>
-            <Button tone="quiet" size="sm" onPress={() => book.apply(bookKey, draft.token)((x) => (t ? useTheirs(x, { form: formOf(t), clock: { start: null, end: null } }) : x))}>Use theirs</Button>
-            <Button tone="quiet" size="sm" onPress={() => book.apply(bookKey, draft.token)(keepMine)}>Keep mine</Button>
-          </ButtonRow>
-        </div>
-      )}
-      {noLocation && (
-        <div className={cx(text.m, styles.warnLine)} data-waiting>
-          <p>{WAITING}. {SCHEDULE.noLocation}.</p>
-          <Button tone="quiet" size="sm" opens="editor" onPress={() => setPanel({ kind: 'locate' })}>Set where the house is</Button>
-        </div>
-      )}
-      <div className={styles.daysField}>
-        <div className={styles.daysHead}>
-          <span className={cx(text.m, styles.fieldName)}>Days</span>
-          <span className={cx(text.m, styles.fieldValue)}>{daysOf(form.days)}</span>
-        </div>
-        {/* Every day in view (FX3c, WS7): the chips wrap to a second row at the panel's narrowest, never scroll. */}
-        <Reasoned reason={off} block>
-          {(describedBy) => (
-            <div className={styles.days} role="group" aria-label="Days" {...(describedBy ? { 'aria-describedby': describedBy } : {})} data-days>
-              {DAY_CHIPS.map(([d, letter, name]) => (
-                <Chip key={d} label={name} chosen={form.days.includes(d)} disabled={off} reasonElsewhere onChange={(on) => set({ days: on ? [...form.days, d] : form.days.filter((x) => x !== d) })}>
-                  {letter}
-                </Chip>
-              ))}
-            </div>
-          )}
-        </Reasoned>
-        {nightNote(draftOf(form)) && <p className={cx(text.m, styles.note)}>{nightNote(draftOf(form))}</p>}
-      </div>
-      <div className={styles.brightness}>
-        <Slider label="Brightness" valueText={form.brightness === null ? 'Its own' : `${Math.round(form.brightness * 100)}%`} value={own.value} setting={own} disabled={off} />
-        {form.brightness !== null && (
-          <Button tone="quiet" size="sm" onPress={() => set({ brightness: null })}>
-            Use the look’s own
-          </Button>
+    <FormFocus k={`timed:${id}`} back={back}>
+      <form className={styles.editor} aria-label={t ? `${t.look_name} on ${t.place_name}` : 'A new timed look'} onSubmit={(e) => { e.preventDefault(); save(); }} data-timed-editor={id} data-checked={check ? 'yes' : 'no'} data-check-from={todayDate} onKeyDown={escape}>
+        <h2 className={cx(text.cap, styles.panelHead)}>{t ? 'Timed look' : 'A new timed look'}</h2>
+        {gone && (
+          <div className={cx(text.m, styles.conflict)} role="status" data-timed-gone>
+            <p>It was removed on another screen while you were changing it. What you typed is still here: keep it as a new timed look, or discard it.</p>
+          </div>
         )}
-      </div>
-      {t && (
-        <div className={styles.switchField}>
-          <Switch label="Switched on" on={t.on} busy={busy === 'switch'} disabled={off} onChange={(on) => answered('switch', on ? 'timed.on' : 'timed.off', act('schedule.switch', { timed: id, on, expect: t.rev }))} />
-          <p className={cx(text.m, styles.note)}>{SCHEDULE.switchSays}</p>
+        {v?.says === 'waiting' && (
+          <p className={cx(text.m, styles.note)} role="status" data-timed-waiting>
+            Saved. The list shows it once Glowstack has it; what you typed since is still here.
+          </p>
+        )}
+        <div className={cx(text.m, styles.sentence)}>
+          <span>Put</span>
+          <Pick label="Look" value={form.look} onChange={(look) => set({ look })} disabled={!!off}>
+            {!form.look && <option value="">Choose a look</option>}
+            {library.map((l) => (
+              <option key={l.id} value={l.id}>{l.name}</option>
+            ))}
+          </Pick>
+          <span>on</span>
+          <Pick label="Place" value={form.place} onChange={(place) => set({ place })} disabled={!!off}>
+            {placeOptions(site).map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {g.options.map((o) => (
+                  <option key={o.id} value={o.id}>{o.name}</option>
+                ))}
+              </optgroup>
+            ))}
+          </Pick>
+          <span>at</span>
+          <Pick label="Starts" value={sunset ? `sunset:${form.offset}` : 'at'} onChange={(v) => (v === 'at' ? set({ startKind: 'at' }) : set({ startKind: 'sunset', offset: Number(v.slice(7)) }))} disabled={!!off}>
+            <option value="at">a time of day</option>
+            {OFFSETS.map((o) => (
+              <option key={o} value={`sunset:${o}`}>{offsetWords(o, false)}</option>
+            ))}
+          </Pick>
+          {!sunset && <ClockField label="Start time" what="start time" value={form.startAt} typed={clock.start} onTyped={(w, at) => change(at ? { startAt: at } : {}, { start: w })} onBad={badStart} disabled={off} />}
+          <Pick label="Ends" value={form.endKind === 'at' ? 'at' : `for:${form.length}`} onChange={(v) => (v === 'at' ? set({ endKind: 'at' }) : set({ endKind: 'for', length: Number(v.slice(4)) }))} disabled={!!off}>
+            <option value="at">until a time of day</option>
+            {[...new Set([...LENGTHS, form.length])].sort((a, b) => a - b).map((m) => (
+              <option key={m} value={`for:${m}`}>for {lengthWords(m)}</option>
+            ))}
+          </Pick>
+          {form.endKind === 'at' && <ClockField label="Until" what="end time" value={form.endAt} typed={clock.end} onTyped={(w, at) => change(at ? { endAt: at } : {}, { end: w })} onBad={badEnd} disabled={off} />}
         </div>
-      )}
-      {t && status && (
-        <dl className={cx(text.m, styles.facts)} data-panel-status>
-          <dt>{status.heading}</dt>
-          <dd className={styles.statusWords}>
-            <span data-panel-words {...(status.at ? { 'data-at': status.at } : {})}>{onNow ? `Since ${timeOf(Date.parse(run!.start!), z)}, until ${timeOf(Date.parse(run!.end!), z)}` : status.words}</span>
-            {/* One press to the page of the run its words name, as the arrows step (FX5c, WR21). */}
-            {status.day && night && status.day !== night.date && (
-              <Button tone="quiet" size="sm" onPress={() => showDay(status.day!)}>
-                {SCHEDULE.goTo(status.day)}
-              </Button>
+        {v?.says === 'theirs' && draft && (
+          <div className={cx(text.m, styles.conflict)} role="status" data-timed-conflict>
+            <p>{draft.base === null || !t ? THEIRS_UNSURE : `Changed on another screen while you were changing it: now “${t.text}”, ${daysOf(t.days).toLowerCase()}.`}</p>
+            <ButtonRow>
+              <Button tone="quiet" size="sm" onPress={() => book.apply(bookKey, draft.token)((x) => (t ? useTheirs(x, { form: formOf(t), clock: { start: null, end: null } }) : x))}>Use theirs</Button>
+              <Button tone="quiet" size="sm" onPress={() => book.apply(bookKey, draft.token)(keepMine)}>Keep mine</Button>
+            </ButtonRow>
+          </div>
+        )}
+        {noLocation && (
+          <div className={cx(text.m, styles.warnLine)} data-waiting>
+            <p>{WAITING}. {SCHEDULE.noLocation}.</p>
+            <Button tone="quiet" size="sm" opens="editor" onPress={() => setPanel({ kind: 'locate' })}>Set where the house is</Button>
+          </div>
+        )}
+        <div className={styles.daysField}>
+          <div className={styles.daysHead}>
+            <span className={cx(text.m, styles.fieldName)}>Days</span>
+            <span className={cx(text.m, styles.fieldValue)}>{daysOf(form.days)}</span>
+          </div>
+          {/* Every day in view (FX3c, WS7): the chips wrap to a second row at the panel's narrowest, never scroll. */}
+          <Reasoned reason={off} block>
+            {(describedBy) => (
+              <div className={styles.days} role="group" aria-label="Days" {...(describedBy ? { 'aria-describedby': describedBy } : {})} data-days>
+                {DAY_CHIPS.map(([d, letter, name]) => (
+                  <Chip key={d} label={name} chosen={form.days.includes(d)} disabled={off} reasonElsewhere onChange={(on) => set({ days: on ? [...form.days, d] : form.days.filter((x) => x !== d) })}>
+                    {letter}
+                  </Chip>
+                ))}
+              </div>
             )}
-          </dd>
-          {status.inside && <dd className={styles.detail} data-put-on-now>{SCHEDULE.putOnNow}</dd>}
-          {status.detail && (
-            <dd className={cx(status.warn && styles.warn, styles.detail)}>
-              {status.warn && <Icon name="alert" size={18} />}
-              <span>{status.detail}</span>
-              {status.warn && run?.status === 'on' && run.look && (
-                <Link to={`why/look/${run.look}`} className={cx(text.m, styles.why)}>
-                  Why?
-                </Link>
+          </Reasoned>
+          {nightNote(draftOf(form)) && <p className={cx(text.m, styles.note)}>{nightNote(draftOf(form))}</p>}
+        </div>
+        <div className={styles.brightness}>
+          <Slider label="Brightness" valueText={form.brightness === null ? 'Its own' : `${Math.round(form.brightness * 100)}%`} value={own.value} setting={own} disabled={off} />
+          {form.brightness !== null && (
+            <Button tone="quiet" size="sm" onPress={() => set({ brightness: null })}>
+              Use the look’s own
+            </Button>
+          )}
+        </div>
+        {t && (
+          <div className={styles.switchField}>
+            <Switch label="Switched on" on={t.on} busy={busy === 'switch'} disabled={off} onChange={(on) => answered('switch', on ? 'timed.on' : 'timed.off', act('schedule.switch', { timed: id, on, expect: t.rev }))} />
+            <p className={cx(text.m, styles.note)}>{SCHEDULE.switchSays}</p>
+          </div>
+        )}
+        {t && status && (
+          <dl className={cx(text.m, styles.facts)} data-panel-status>
+            <dt>{status.heading}</dt>
+            <dd className={styles.statusWords}>
+              <span data-panel-words {...(status.at ? { 'data-at': status.at } : {})}>{onNow ? `Since ${timeOf(Date.parse(run!.start!), z)}, until ${timeOf(Date.parse(run!.end!), z)}` : status.words}</span>
+              {/* One press to the page of the run its words name, as the arrows step (FX5c, WR21). */}
+              {status.day && night && status.day !== night.date && (
+                <Button tone="quiet" size="sm" onPress={() => showDay(status.day!)}>
+                  {SCHEDULE.goTo(status.day)}
+                </Button>
               )}
             </dd>
-          )}
-          {sameMinute && (
-            <dd className={styles.detail}>
-              In the same minute {AUTOMATION}: {sameMinute.words.split(' · ').slice(1).join(', ')}. The house lists whichever went on last on top.
-            </dd>
-          )}
-          {/* Its next start, unless its words already name it (review 1, N2: said once). */}
-          {t.next?.start && run?.status !== 'upcoming' && status.at !== t.next.start && (
-            <>
-              <dt>Next</dt>
-              <dd>{whenOf(Date.parse(t.next.start), now, z)}</dd>
-            </>
-          )}
-        </dl>
-      )}
-      <div className={styles.panelFoot}>
-        {dirty && (
-          <>
-            {/* A new timed look whose save is not known offers only to close: the list shows it if it was added, and Save
-                again could add it twice (FX5c review 2, B3). */}
-            {v?.closeOnly ? (
+            {status.inside && <dd className={styles.detail} data-put-on-now>{SCHEDULE.putOnNow}</dd>}
+            {status.detail && (
+              <dd className={cx(status.warn && styles.warn, styles.detail)}>
+                {status.warn && <Icon name="alert" size={18} />}
+                <span>{status.detail}</span>
+                {status.warn && run?.status === 'on' && run.look && (
+                  <Link to={`why/look/${run.look}`} className={cx(text.m, styles.why)}>
+                    Why?
+                  </Link>
+                )}
+              </dd>
+            )}
+            {sameMinute && (
+              <dd className={styles.detail}>
+                In the same minute {AUTOMATION}: {sameMinute.words.split(' · ').slice(1).join(', ')}. The house lists whichever went on last on top.
+              </dd>
+            )}
+            {/* Its next start, unless its words already name it (review 1, N2: said once). */}
+            {t.next?.start && run?.status !== 'upcoming' && status.at !== t.next.start && (
               <>
-                <p className={cx(text.m, styles.error)} role="alert">
-                  {error}
-                </p>
+                <dt>Next</dt>
+                <dd>{whenOf(Date.parse(t.next.start), now, z)}</dd>
+              </>
+            )}
+          </dl>
+        )}
+        <div className={styles.panelFoot}>
+          {dirty && (
+            <>
+              {/* A new timed look whose save is not known offers only to close: the list shows it if it was added, and Save
+                  again could add it twice (FX5c review 2, B3). */}
+              {v?.closeOnly ? (
+                <>
+                  <p className={cx(text.m, styles.error)} role="alert">
+                    {error}
+                  </p>
+                  <ButtonRow>
+                    <Button tone="quiet" size="sm" onPress={discard}>
+                      Close
+                    </Button>
+                  </ButtonRow>
+                </>
+              ) : (
                 <ButtonRow>
+                  {gone ? (
+                    <Button tone="gray" size="sm" busy={busy === 'save'} disabled={problem ?? off} error={error} onPress={() => save(true)}>
+                      Keep it as a new timed look
+                    </Button>
+                  ) : (
+                    <Button tone="gray" size="sm" submit busy={busy === 'save'} disabled={problem ?? off} error={error}>
+                      Save
+                    </Button>
+                  )}
                   <Button tone="quiet" size="sm" onPress={discard}>
-                    Close
+                    Discard
                   </Button>
                 </ButtonRow>
-              </>
-            ) : (
-              <ButtonRow>
-                {gone ? (
-                  <Button tone="gray" size="sm" busy={busy === 'save'} disabled={problem ?? off} error={error} onPress={() => save(true)}>
-                    Keep it as a new timed look
-                  </Button>
-                ) : (
-                  <Button tone="gray" size="sm" submit busy={busy === 'save'} disabled={problem ?? off} error={error}>
-                    Save
-                  </Button>
-                )}
-                <Button tone="quiet" size="sm" onPress={discard}>
-                  Discard
-                </Button>
-              </ButtonRow>
-            )}
-            {!problem && words.waiting && <p className={cx(text.m, styles.note)} data-run-words="waiting">{WAITING}: it starts once the house’s location is set, as sunset is worked out from it.</p>}
-            {!problem && check && words.first && <p className={cx(text.m, styles.note)} data-first-runs data-at={check.first?.start ?? undefined}>{words.first}</p>}
-            {!problem && check && words.skips && <p className={cx(text.m, styles.note)} data-run-words="skips">{words.skips}</p>}
-            {t && onNow && <p className={cx(text.m, styles.note)}>{SCHEDULE.stays(timeOf(Date.parse(run!.end!), z))}</p>}
-          </>
-        )}
-        {t && (
-          <Button tone="quiet" size="sm" busy={busy === 'remove'} disabled={off} onPress={() => answered('remove', 'timed.remove', act('schedule.remove', { timed: id, expect: t.rev }), () => setPanel(null))}>
-            Remove
-          </Button>
-        )}
-        {!dirty && t && (
-          <p className={cx(text.m, styles.note)}>
-            {SCHEDULE.changeFoot}
-            {onNow ? ` ${SCHEDULE.stays(timeOf(Date.parse(run!.end!), z))}` : ''}
-          </p>
-        )}
-        {!dirty && error && (
-          <p className={cx(text.m, styles.error)} role="alert">
-            {error}
-          </p>
-        )}
-      </div>
-    </form>
+              )}
+              {!problem && words.waiting && <p className={cx(text.m, styles.note)} data-run-words="waiting">{WAITING}: it starts once the house’s location is set, as sunset is worked out from it.</p>}
+              {!problem && check && words.first && <p className={cx(text.m, styles.note)} data-first-runs data-at={check.first?.start ?? undefined}>{words.first}</p>}
+              {!problem && check && words.skips && <p className={cx(text.m, styles.note)} data-run-words="skips">{words.skips}</p>}
+              {t && onNow && <p className={cx(text.m, styles.note)}>{SCHEDULE.stays(timeOf(Date.parse(run!.end!), z))}</p>}
+            </>
+          )}
+          {t && (
+            <Button tone="quiet" size="sm" busy={busy === 'remove'} disabled={off} onPress={() => answered('remove', 'timed.remove', act('schedule.remove', { timed: id, expect: t.rev }), () => setPanel(null))}>
+              Remove
+            </Button>
+          )}
+          {!dirty && t && (
+            <p className={cx(text.m, styles.note)}>
+              {SCHEDULE.changeFoot}
+              {onNow ? ` ${SCHEDULE.stays(timeOf(Date.parse(run!.end!), z))}` : ''}
+            </p>
+          )}
+          {!dirty && error && (
+            <p className={cx(text.m, styles.error)} role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+      </form>
+    </FormFocus>
   );
 }
 
@@ -605,50 +613,52 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
     });
   };
   return (
-    <form className={styles.editor} aria-label="Where the house is" onSubmit={(e) => { e.preventDefault(); save(); }} data-locate>
-      <h2 className={cx(text.cap, styles.panelHead)}>Where the house is</h2>
-      <p className={cx(text.m, styles.note)}>
-        It is used to work out sunset at the house, on its clock ({zone.trim() || topic.time_zone}). It is kept in Glowstack’s data folder; nothing is sent anywhere.
-      </p>
-      {theirs && d && (
-        <div className={cx(text.m, styles.conflict)} role="status" data-locate-conflict>
-          <p>{d.base === null ? THEIRS_UNSURE : topic.location ? `Set on another screen while this was open: now ${topic.location.latitude}° north, ${topic.location.longitude}° east.` : 'Forgotten on another screen while this was open.'}</p>
-          <ButtonRow>
-            <Button tone="quiet" size="sm" onPress={takeTheirs}>Use theirs</Button>
-            <Button tone="quiet" size="sm" onPress={() => book.apply('locate', d.token)((x) => keepMine(x))}>Keep mine</Button>
-          </ButtonRow>
-        </div>
-      )}
-      {v?.says === 'waiting' && (
-        <p className={cx(text.m, styles.note)} role="status" data-locate-waiting>
-          Saved. The day shows sunset once Glowstack has it; what you typed since is still here.
+    <FormFocus k={`locate:${d.token}`} back={() => buttonNamed(document, 'Set where the house is')} onEscape={() => { book.put('locate', null); setPanel(null); }}>
+      <form className={styles.editor} aria-label="Where the house is" onSubmit={(e) => { e.preventDefault(); save(); }} data-locate>
+        <h2 className={cx(text.cap, styles.panelHead)}>Where the house is</h2>
+        <p className={cx(text.m, styles.note)}>
+          It is used to work out sunset at the house, on its clock ({zone.trim() || topic.time_zone}). It is kept in Glowstack’s data folder; nothing is sent anywhere.
         </p>
-      )}
-      {/* One paste of both figures, as a map copies them (FX3c, WS44); read here, never looked up. */}
-      <LocateField name="Both, pasted">
-        <TextField label="Both, pasted" value={pasted} onChange={paste} disabled={off} error={pasteBad ? PASTE_PROBLEM : null} />
-      </LocateField>
-      <p className={cx(text.m, styles.note)} data-locate-help>
-        In a map, press and hold the house and copy the two figures it shows: latitude, then longitude. North and east are positive; south and west are negative.
-      </p>
-      <LocateField name="Degrees north">
-        <TextField label="Degrees north" numeric decimal value={lat} onChange={setLat} disabled={off} />
-      </LocateField>
-      <LocateField name="Degrees east">
-        <TextField label="Degrees east" numeric decimal value={lon} onChange={setLon} disabled={off} />
-      </LocateField>
-      <LocateField name="Time zone">
-        <TextField label="Time zone" value={zone} onChange={setZone} disabled={off} />
-      </LocateField>
-      <ButtonRow>
-        <Button tone="gray" size="sm" submit busy={busy} disabled={problem ?? off} error={error}>
-          Save
-        </Button>
-        <Button tone="quiet" size="sm" onPress={() => { book.put('locate', null); setPanel(null); }}>
-          Cancel
-        </Button>
-      </ButtonRow>
-    </form>
+        {theirs && d && (
+          <div className={cx(text.m, styles.conflict)} role="status" data-locate-conflict>
+            <p>{d.base === null ? THEIRS_UNSURE : topic.location ? `Set on another screen while this was open: now ${topic.location.latitude}° north, ${topic.location.longitude}° east.` : 'Forgotten on another screen while this was open.'}</p>
+            <ButtonRow>
+              <Button tone="quiet" size="sm" onPress={takeTheirs}>Use theirs</Button>
+              <Button tone="quiet" size="sm" onPress={() => book.apply('locate', d.token)((x) => keepMine(x))}>Keep mine</Button>
+            </ButtonRow>
+          </div>
+        )}
+        {v?.says === 'waiting' && (
+          <p className={cx(text.m, styles.note)} role="status" data-locate-waiting>
+            Saved. The day shows sunset once Glowstack has it; what you typed since is still here.
+          </p>
+        )}
+        {/* One paste of both figures, as a map copies them (FX3c, WS44); read here, never looked up. */}
+        <LocateField name="Both, pasted">
+          <TextField label="Both, pasted" value={pasted} onChange={paste} disabled={off} error={pasteBad ? PASTE_PROBLEM : null} />
+        </LocateField>
+        <p className={cx(text.m, styles.note)} data-locate-help>
+          In a map, press and hold the house and copy the two figures it shows: latitude, then longitude. North and east are positive; south and west are negative.
+        </p>
+        <LocateField name="Degrees north">
+          <TextField label="Degrees north" numeric decimal value={lat} onChange={setLat} disabled={off} />
+        </LocateField>
+        <LocateField name="Degrees east">
+          <TextField label="Degrees east" numeric decimal value={lon} onChange={setLon} disabled={off} />
+        </LocateField>
+        <LocateField name="Time zone">
+          <TextField label="Time zone" value={zone} onChange={setZone} disabled={off} />
+        </LocateField>
+        <ButtonRow>
+          <Button tone="gray" size="sm" submit busy={busy} disabled={problem ?? off} error={error}>
+            Save
+          </Button>
+          <Button tone="quiet" size="sm" onPress={() => { book.put('locate', null); setPanel(null); }}>
+            Cancel
+          </Button>
+        </ButtonRow>
+      </form>
+    </FormFocus>
   );
 }
 

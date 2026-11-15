@@ -31,4 +31,6 @@
   margin: 0;
   max-width: 72ch;
   color: var(--t2);
+  /* Balanced over its lines: no word left alone on the last (FX6a, WT19). */
+  text-wrap: balance;
 }

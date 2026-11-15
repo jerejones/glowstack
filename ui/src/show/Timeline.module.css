@@ -135,6 +135,17 @@
   height: var(--rows);
 }
 
+/* d-show's fade under the rows while more are below (FX4b, TB2); over empty room at the end. */
+.moreBelow {
+  position: sticky;
+  z-index: 4;
+  bottom: 0;
+  left: 0;
+  height: 28px;
+  background: linear-gradient(var(--bg-clear), var(--bg));
+  pointer-events: none;
+}
+
 .names {
   position: sticky;
   left: 0;
@@ -203,6 +214,17 @@
   top: var(--y);
   width: var(--w);
   height: var(--h);
+}
+
+/* A faint base under the light, the cue's shape with its fades, whatever the look (FX4b, TB29): a dark look's cue still
+   reads as a block between its ends; the bracket under it stays. */
+.cue::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--s2); /* not text: the cue's base */
+  clip-path: polygon(0 100%, var(--fi) 0, calc(100% - var(--fo)) 0, 100% 100%);
+  pointer-events: none;
 }
 
 .light {
@@ -302,6 +324,11 @@
 /* A cue at 0:00 keeps its whole start handle beside the row names (FX4, T51). */
 .cue[data-at-start] .hStart {
   left: 0;
+}
+
+/* Its name begins after that handle, never under it (FX4b, TB23); fitted to the room left (Timeline.tsx). */
+.chosen[data-at-start] .plate {
+  margin-left: calc(var(--clip, 0px) + 12px);
 }
 
 .hEnd {

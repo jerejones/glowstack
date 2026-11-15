@@ -74,6 +74,7 @@
 }
 
 .columns {
+  align-items: start;
   padding: 0 var(--space-16) 0 calc(36px + var(--space-16));
 }
 
@@ -250,8 +251,16 @@
   background: var(--warn);
 }
 
+/* "Right now" over the key, in the heading row: the key's marks at the column of the rows' dots (FX6a, WT34). */
+.rightNow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
 .key {
-  padding-left: calc(36px + var(--space-16));
+  gap: var(--space-4) var(--space-12);
 }
 
 .key li {
@@ -355,4 +364,10 @@
   border-radius: var(--radius-20);
   overflow: hidden;
   background: var(--bg);
+}
+
+/* The kit's mark for a meaning, named by it for the reads (FX6a, WT21). */
+.markBox {
+  display: inline-flex;
+  flex: none;
 }

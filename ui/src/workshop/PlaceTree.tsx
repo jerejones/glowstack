@@ -41,6 +41,7 @@ import { begin, end, keepMine, see, send as sendDraft, typed, useTheirs, type Dr
 import { answerDraft, type DraftBook } from './draftSave.ts';
 import { saveWords } from './saveWords.ts';
 import styles from './DeskPlaces.module.css';
+import { FormFocus } from './FormFocus.tsx';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
@@ -163,6 +164,9 @@ const CHOOSE = 'Choose which to keep first';
 export const THEIRS_UNSURE = 'Saved, but this screen can’t tell whether what is shown now is its own save or another screen’s change: keep yours, or use the one shown.';
 
 /** The choice another screen's version asks for (draft.ts, rule 2): Use theirs, Keep mine. */
+/** rowNamed is a place's or a group's row in the tree, by its id: where a form about it gives the keyboard back (FX6c, WT9). */
+export const rowNamed = (id: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-name="${CSS.escape(id)}"]`);
+
 export function Choose({ onTheirs, onMine }: { onTheirs: () => void; onMine: () => void }) {
   return (
     <ButtonRow>
@@ -321,33 +325,37 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
         </p>
       )}
       {other && (
-        <form className={styles.rename} style={vars({ '--depth': depth })} data-also-editor={id} onSubmit={(e) => { e.preventDefault(); saveOthers(); }}>
-          <TextField label={`Other names for ${row.name}, separated by commas`} value={other.value} onChange={(value) => ctx.otherBook.apply(id, other.token)((d) => typed(d, value))} error={otherProblem} disabled={off} />
-          {ov?.says === 'theirs' && other.base === null && <Choose onTheirs={() => ctx.otherBook.apply(id, other.token)((d) => useTheirs(d, (d.theirs ?? []).join(', ')))} onMine={() => ctx.otherBook.apply(id, other.token)((d) => keepMine(d))} />}
-          <ButtonRow>
-            <Button tone="gray" size="sm" submit disabled={otherProblem ?? off ?? (ov?.says === 'theirs' && other.base === null ? CHOOSE : null)} reasonElsewhere={!!otherProblem} busy={ov?.busy ?? false}>Save</Button>
-            <Button tone="quiet" size="sm" onPress={() => ctx.otherBook.put(id, null)}>Cancel</Button>
-          </ButtonRow>
-          <ErrorLine error={otherWords} />
-          <p className={cx(text.m, styles.says)} data-also-says>{otherSays ?? PLACES.alsoSays}</p>
-        </form>
+        <FormFocus k={`also:${other.token}`} back={() => rowNamed(id)} onEscape={() => ctx.otherBook.put(id, null)}>
+          <form className={styles.rename} style={vars({ '--depth': depth })} data-also-editor={id} onSubmit={(e) => { e.preventDefault(); saveOthers(); }}>
+            <TextField label={`Other names for ${row.name}, separated by commas`} value={other.value} onChange={(value) => ctx.otherBook.apply(id, other.token)((d) => typed(d, value))} error={otherProblem} disabled={off} />
+            {ov?.says === 'theirs' && other.base === null && <Choose onTheirs={() => ctx.otherBook.apply(id, other.token)((d) => useTheirs(d, (d.theirs ?? []).join(', ')))} onMine={() => ctx.otherBook.apply(id, other.token)((d) => keepMine(d))} />}
+            <ButtonRow>
+              <Button tone="gray" size="sm" submit disabled={otherProblem ?? off ?? (ov?.says === 'theirs' && other.base === null ? CHOOSE : null)} reasonElsewhere={!!otherProblem} busy={ov?.busy ?? false}>Save</Button>
+              <Button tone="quiet" size="sm" onPress={() => ctx.otherBook.put(id, null)}>Cancel</Button>
+            </ButtonRow>
+            <ErrorLine error={otherWords} />
+            <p className={cx(text.m, styles.says)} data-also-says>{otherSays ?? PLACES.alsoSays}</p>
+          </form>
+        </FormFocus>
       )}
       {renaming && (
-        <form className={styles.rename} style={vars({ '--depth': depth })} data-rename={id} onSubmit={(e) => { e.preventDefault(); save(); }}
-          onFocus={() => (ctx.focus.current = id)}
-          onBlur={(e) => {
-            // The keyboard moved elsewhere (not the field going away with its row's remount, which has no next target).
-            if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget) && ctx.focus.current === id) ctx.focus.current = null;
-          }}>
-          <TextField label={`New name for ${row.name}`} value={renaming.value.text} onChange={(value) => ctx.renameBook.apply(id, renaming.token)((d) => typed(d, { ...d.value, text: value }))} error={problem} disabled={off} inputRef={field} />
-          {rv?.says === 'theirs' && renaming.base === null && <Choose onTheirs={() => ctx.renameBook.apply(id, renaming.token)((d) => useTheirs(d, { ...d.value, text: d.theirs ?? d.value.text }))} onMine={() => ctx.renameBook.apply(id, renaming.token)((d) => keepMine(d))} />}
-          <ButtonRow>
-            <Button tone="gray" size="sm" submit disabled={problem ?? off ?? (rv?.says === 'theirs' && renaming.base === null ? CHOOSE : null)} reasonElsewhere={!!problem} busy={rv?.busy ?? false}>Save</Button>
-            <Button tone="quiet" size="sm" onPress={() => { ctx.focus.current = null; ctx.renameBook.put(id, null); }}>Cancel</Button>
-          </ButtonRow>
-          <ErrorLine error={renameWords} />
-          <p className={cx(text.m, styles.says)} data-rename-says>{renameSays ?? reordered ?? PLACES.renameSays}</p>
-        </form>
+        <FormFocus k={`rename:${renaming.token}`} back={() => rowNamed(id)} select onEscape={() => { ctx.focus.current = null; ctx.renameBook.put(id, null); }}>
+          <form className={styles.rename} style={vars({ '--depth': depth })} data-rename={id} onSubmit={(e) => { e.preventDefault(); save(); }}
+            onFocus={() => (ctx.focus.current = id)}
+            onBlur={(e) => {
+              // The keyboard moved elsewhere (not the field going away with its row's remount, which has no next target).
+              if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget) && ctx.focus.current === id) ctx.focus.current = null;
+            }}>
+            <TextField label={`New name for ${row.name}`} value={renaming.value.text} onChange={(value) => ctx.renameBook.apply(id, renaming.token)((d) => typed(d, { ...d.value, text: value }))} error={problem} disabled={off} inputRef={field} />
+            {rv?.says === 'theirs' && renaming.base === null && <Choose onTheirs={() => ctx.renameBook.apply(id, renaming.token)((d) => useTheirs(d, { ...d.value, text: d.theirs ?? d.value.text }))} onMine={() => ctx.renameBook.apply(id, renaming.token)((d) => keepMine(d))} />}
+            <ButtonRow>
+              <Button tone="gray" size="sm" submit disabled={problem ?? off ?? (rv?.says === 'theirs' && renaming.base === null ? CHOOSE : null)} reasonElsewhere={!!problem} busy={rv?.busy ?? false}>Save</Button>
+              <Button tone="quiet" size="sm" onPress={() => { ctx.focus.current = null; ctx.renameBook.put(id, null); }}>Cancel</Button>
+            </ButtonRow>
+            <ErrorLine error={renameWords} />
+            <p className={cx(text.m, styles.says)} data-rename-says>{renameSays ?? reordered ?? PLACES.renameSays}</p>
+          </form>
+        </FormFocus>
       )}
       {asking && (
         <div className={styles.ask} role="group" aria-label={`Delete ${row.name}`} style={vars({ '--depth': depth })}>

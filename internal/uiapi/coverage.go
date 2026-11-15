@@ -150,3 +150,35 @@ func (x *lightIndex) cellsAt(lights []int32, at func(k int) uint8, ok bool) (cel
 	}
 	return cells, covered
 }
+
+// underPlace is the looks a show put on place now would go over (FX4b,
+// TB14): each look of looks (the stack's order, top first) whose place has a
+// light in place; place nil is the whole house, where show.put_on puts a
+// show. A look whose place has no light is under nothing.
+func underPlace(place []int32, looks []coverLook) []LookName {
+	out := []LookName{}
+	for _, l := range looks {
+		if len(l.lights) == 0 {
+			continue
+		}
+		if place == nil || overlapSorted(place, l.lights) {
+			out = append(out, LookName{ID: l.id, Name: l.name})
+		}
+	}
+	return out
+}
+
+// overlapSorted says whether two sorted light lists share a light.
+func overlapSorted(a, b []int32) bool {
+	for i, j := 0, 0; i < len(a) && j < len(b); {
+		switch {
+		case a[i] == b[j]:
+			return true
+		case a[i] < b[j]:
+			i++
+		default:
+			j++
+		}
+	}
+	return false
+}

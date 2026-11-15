@@ -135,6 +135,8 @@
   margin: 0;
   color: var(--t2);
   text-align: end;
+  /* Balanced over its lines: no word left alone on the last (FX6a, WT19). */
+  text-wrap: balance;
 }
 
 .houses {
@@ -170,6 +172,12 @@
 
 .label {
   margin: 0;
+}
+
+/* The phone's field, over the desk's lists (FX6a, WT10): the width of a controller's card or two, not the page's. */
+.findAtDesk {
+  max-width: 360px;
+  padding: 0;
 }
 
 .cards {
@@ -219,6 +227,9 @@
 .state {
   color: var(--t1);
   font-weight: var(--weight-semibold);
+  /* Three lines held: until a controller's first sample of what it is sent, its line says that it has not been measured
+     lately (three lines in a card), then what it shows (one); the cards and their strips' rows stay put (FX6a). */
+  min-height: 3lh;
 }
 
 .feeds {
@@ -253,6 +264,19 @@
 .feedOut {
   color: var(--t2);
   white-space: nowrap;
+}
+
+/* A strip no controller feeds: its name, its place under it (FX6a, WT10); beside it, a long place squeezed the name. */
+.unRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-bottom: var(--space-4);
+  color: var(--t1);
+}
+
+.unPlace {
+  color: var(--t2);
 }
 
 .card {
@@ -295,6 +319,10 @@
 }
 
 .card [data-card-foot] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-8);
   flex: none;
   padding-top: var(--space-8);
   border-top: 1px solid var(--line); /* not text: where the lines end and the foot begins */

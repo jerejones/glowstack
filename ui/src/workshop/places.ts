@@ -216,7 +216,22 @@ export function treeOf(site: Site): Tree {
 const NOT_COLUMN = 'Not a column';
 
 /** The words of the page. */
+/**
+ * Where a group made now will be among the groups (FX6c, WT2), as the server says (Site.new_group_after): after: the
+ * group it follows (null: first); words: in the words the list's order uses ("first among the groups", "after Way in",
+ * "last among the groups").
+ */
+export function newGroupWhere(site: Site): { after: string | null; words: string } {
+  const groups = site.groups ?? [];
+  const after = site.new_group_after || null;
+  if (after === null || !groups.some((g) => g.id === after)) return { after: null, words: 'first among the groups' };
+  if (groups[groups.length - 1]?.id === after) return { after, words: 'last among the groups' };
+  return { after, words: `after ${nameOf(site, after)}` };
+}
+
 export const PLACES = {
+  /** Where the rows that cannot be added were, while a group is made or changed (FX6c, WT3). */
+  leftOut: 'Everything and the groups aren’t listed while a group is made: a group holds places, not other groups.',
   says: 'What each part of the house is called, their order, and your groups.',
   groups: 'Groups · a group is a place everywhere',
   zones: 'Zones, and the places in each',

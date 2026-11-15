@@ -21,14 +21,18 @@ export function Badge({ number, color, state, className }: { number: number; col
 }
 
 /**
- * StateSample is a state's mark in the key: the badge it keys, at the badge's own shape and size, with "#" for the
- * controller's number and no controller's color (review 2, S2), so it is seen as a controller's badge in that state and
- * not as an empty box (FX5a, WR32).
+ * StateSample is a state's mark in the key: the badge as the house draws it in that state (FX6a, WT25: "the key names
+ * the marks that are on the screen"), the first such controller's number and color; with none in that state on the
+ * house, "1" in the quiet gray of a mark. Not a boxed "#" (FX5a, WR32) nor an empty square (milestone 3).
  */
-export function StateSample({ state }: { state: State | null }) {
-  return (
+export function StateSample({ state, of }: { state: State | null; of?: { number: number; color: number } | undefined }) {
+  return of ? (
+    <span className={cx(styles.badge, styles.sampleOf)} data-color={of.color} data-badge={badgeOf(state)} aria-hidden="true">
+      {of.number}
+    </span>
+  ) : (
     <span className={cx(styles.badge, styles.sample)} data-badge={badgeOf(state)} aria-hidden="true">
-      #
+      1
     </span>
   );
 }

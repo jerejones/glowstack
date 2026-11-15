@@ -65,12 +65,17 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* A state's sample in the key: no controller's number or color, the quiet gray of a mark. */
+/* A state's sample in the key: with no controller of that state on the house, the quiet gray of a mark. */
 .sample {
   --wire: var(--idle);
   /* The badge's own size in the list (its body text), whatever the key's smaller words (FX5a, WR32). */
   font-size: var(--type-b-size);
   color: var(--t2);
+}
+
+/* The first such controller's badge, in its color, as the house draws it (FX6a, WT25): the badge's own size. */
+.sampleOf {
+  font-size: var(--type-b-size);
 }
 
 .badge[data-badge='filled'] {

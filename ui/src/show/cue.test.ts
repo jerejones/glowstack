@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CUE_OWN, cueGaps, cueSeeThrough, firstLength, playsOf, type PatternGaps } from './cue.ts';
+import { CUE_OWN, cueGaps, cueSeeThrough, firstLength, lengthLine, LENGTH_WORDS as L, playsOf, type PatternGaps } from './cue.ts';
 
 const solid: PatternGaps = { gaps: 'never' };
 const sparkle: PatternGaps = { gaps: 'always' };
@@ -71,4 +71,17 @@ test("a cue's panel has one See-through, its own: its look's settings below have
   assert.deepEqual(rows.filter(([p, l]) => p === '' && l === 'See-through'), [], "no second See-through for the look's own");
   assert.ok(rows.some(([p, l]) => p === 'sparkle.' && l === 'See-through'), "a part's own, inside the look, stays");
   assert.ok(!rows.some(([, l]) => /brightness/i.test(String(l))), 'nor a second Brightness');
+});
+
+test('the show\'s panel says how long the show is and what decides it, in the engine\'s rule (FX4b, TB12)', () => {
+  const cue = (name: string, at: number, len: number, is_show = false) => ({ name, at, for: len, end: at + len, is_show });
+  const inner = (c: { name: string }) => (c.name === 'Moths' ? 'plays 0:20 of 1:30' : null);
+  for (const [name, v, want] of [
+    ['no cues', { length: 0, length_set: 0, cues: [] }, L.none],
+    ['cues: the last one\'s end decides it', { length: 50, length_set: 0, cues: [cue('Lantern', 0, 30), cue('Owl flock', 20, 30), cue('Owls', 10, 5)] }, L.last('0:50', 'Owl flock')],
+    ['its own length, set with it', { length: 90, length_set: 90, cues: [cue('Lantern', 0, 30)] }, L.set('1:30')],
+    ['a show inside, last, that runs past its block: said cut', { length: 40, length_set: 0, cues: [cue('Lantern', 0, 10), cue('Moths', 20, 20, true)] }, L.last('0:40', 'Moths') + L.cut('Moths', 'plays 0:20 of 1:30')],
+    ['a show inside, last, that plays whole: nothing more', { length: 40, length_set: 0, cues: [cue('Lantern', 0, 10), cue('Kites', 20, 20, true)] }, L.last('0:40', 'Kites')],
+    ['only cues with no end of their own: it never ends', { length: 0, length_set: 0, cues: [cue('Glow', 0, 0)] }, L.never],
+  ] as const) assert.equal(lengthLine(v, inner), want, name);
 });

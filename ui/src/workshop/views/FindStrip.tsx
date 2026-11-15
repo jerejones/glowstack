@@ -5,7 +5,10 @@
 // The phone views' field that finds a strip by its name (FX5a, WR12). One
 // Tab stop, named; its matches are under it, reached by the arrows (Enter
 // takes the first), and a match chosen does what a tap on that strip on the
-// house does (onChoose). It sends nothing.
+// house does (onChoose). It sends nothing. At a desk (FX6a, WT10) it sits
+// over the view's lists and does what a click on the strip does; there it
+// does not lift itself to the top on focus (lift), there being no on-screen
+// keyboard to make room for.
 
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { Button } from 'react-aria-components';
@@ -16,7 +19,7 @@ import styles from './Views.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
 
-export function FindStrip({ site, onChoose }: { site: Site; onChoose: (strip: number) => void }) {
+export function FindStrip({ site, onChoose, lift = true, className }: { site: Site; onChoose: (strip: number) => void; lift?: boolean; className?: string | undefined }) {
   const [typed, setTyped] = useState('');
   const list = useRef<HTMLUListElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -45,9 +48,9 @@ export function FindStrip({ site, onChoose }: { site: Site; onChoose: (strip: nu
   return (
     // Focused, the field goes to the top of the screen, so its matches have the room under it that an on-screen keyboard
     // leaves (FX5a review 1, N1).
-    <div className={styles.find} onKeyDown={keys} data-find-strip
+    <div className={cx(styles.find, className)} onKeyDown={keys} data-find-strip
       onFocus={(e) => {
-        if (e.target === field.current) {
+        if (lift && e.target === field.current) {
           const el = e.currentTarget;
           requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
         }

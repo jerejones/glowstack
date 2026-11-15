@@ -28,6 +28,7 @@ import { Link } from '../app/Link.tsx';
 import { Heading } from '../app/Screens.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
+import { MARKS } from '../kit/marks.ts';
 import { amps, clock, age, controllerLines, controllerValue, detail, framesTile, noController, notLately, powerTile, rowFor, stateLine, STATE_ORDER, stripsTile, TILE_NAMES, type ControllerHealth, type Health, type Tile } from './health.ts';
 import { PageHeader } from './PageHeader.tsx';
 import { DetailList, Lines, wiringFor } from './HealthDetail.tsx';
@@ -121,7 +122,9 @@ function HealthPages({ tile }: { tile: Tile }) {
     <nav className={styles.tileNav} aria-label="Health’s pages">
       {(['controllers', 'frames', 'power', 'strips'] as const).map((t) => (
         <Link key={t} to={t === 'controllers' ? 'workshop' : rowFor(t, null)} className={cx(text.b, styles.tileLink)} current={t === tile}>
-          {t === 'controllers' ? 'Health' : TILE_NAMES[t]}
+          {/* The first page holds the status line, the controllers and the three tiles, under the title "Health": its
+              pill says so in a word of its own, not the title again (FX6a, WT35). */}
+          {t === 'controllers' ? 'Overview' : TILE_NAMES[t]}
         </Link>
       ))}
     </nav>
@@ -191,11 +194,16 @@ export default function DeskHealth({ title, tile, row }: { title: string; tile: 
           <span className={cx(text.m)}>drawing {health.frames.fps}/s</span>
         </div>
         <div className={styles.table}>
-          <div className={cx(text.cap, styles.columns)} aria-hidden="true">
-            <span>Controller</span>
-            <span>Right now</span>
-            <span>Power</span>
-            <span>Its strips</span>
+          {/* The list's heading row; the key sits in it, under "Right now", at the column of the dots it explains (FX6a,
+              WT34): the list's own key, not a row of it or a line after it. */}
+          <div className={cx(styles.columns)}>
+            <span className={text.cap} aria-hidden="true">Controller</span>
+            <span className={styles.rightNow}>
+              <span className={text.cap} aria-hidden="true">Right now</span>
+              <StateKey states={STATE_ORDER.filter((st) => health.controllers.some((c) => c.state === st))} className={styles.key} notLately={health.controllers.some(notLately)} />
+            </span>
+            <span className={text.cap} aria-hidden="true">Power</span>
+            <span className={text.cap} aria-hidden="true">Its strips</span>
           </div>
           {health.controllers.length === 0 ? (
             <p className={cx(text.b, styles.none)}>{d.last?.text}</p>
@@ -206,11 +214,10 @@ export default function DeskHealth({ title, tile, row }: { title: string; tile: 
               ))}
             </ul>
           )}
-          <StateKey states={STATE_ORDER.filter((st) => health.controllers.some((c) => c.state === st))} className={styles.key} notLately={health.controllers.some(notLately)} />
           {health.unassigned.strips.length > 0 && (
             // The phone's words and its way: the Strips detail on "Not wired yet" (FX3a, WS50).
             <Link to={rowFor('strips', 'not_wired')} className={cx(styles.unassigned)}>
-              <Icon name="stripgap" size={18} />
+              <span className={styles.markBox} data-mark-meaning="noController"><Icon name={MARKS.noController.icon} size={18} /></span>
               <span className={cx(text.b, styles.name)}>{noController(health.unassigned.strips.length)}</span>
               <span className={cx(text.m)}>{health.unassigned.lights.toLocaleString('en-US')} lights</span>
               <Icon name="right" size={18} className={styles.chevron} />

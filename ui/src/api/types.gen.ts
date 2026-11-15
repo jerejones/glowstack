@@ -20,6 +20,7 @@ export interface Site {
   everything: string;
   places: Place[] | null;
   groups: Group[] | null;
+  new_group_after: string;
   columns: Column[] | null;
   zones: Zone[] | null;
   strips: Strip[] | null;
@@ -1137,6 +1138,7 @@ export interface House {
   looks: HouseLook[] | null;
   version: string;
   places: HousePlace[] | null;
+  under_put_on: LookName[] | null;
   zones: HouseZone[] | null;
 }
 
@@ -1501,6 +1503,11 @@ export interface HousePlace {
   whole: boolean;
 }
 
+export interface LookName {
+  id: string;
+  name: string;
+}
+
 export interface HouseZone {
   zone: string;
   on: number;
@@ -1809,11 +1816,6 @@ export interface SeeThrough {
   mode: 'off' | 'mixes' | 'adds' | 'brighter' | 'tints';
   amount: number;
   gaps: boolean;
-}
-
-export interface LookName {
-  id: string;
-  name: string;
 }
 
 export interface NotShowing {

@@ -76,6 +76,15 @@ function heard(out: Outcome): Outcome {
   return out;
 }
 
+/**
+ * atThePress is heard for a press that says its own outcome where it was made (Save, Put on, Take it off: the foot,
+ * FX4b TB11): done clears the line as heard does; anything else is said at the press, once, and raises no line.
+ */
+function atThePress(out: Outcome): Outcome {
+  if (out.kind === 'done') heard(out);
+  return out;
+}
+
 /** useShowCapped says whether the last refusal was the cap of copies a screen holds (too_many). */
 export function useShowCapped(): boolean {
   return useSyncExternalStore(
@@ -315,11 +324,11 @@ export function useRootPresses() {
        */
       save(expect: ShowSaveShown[], name?: string): Promise<Outcome> {
         if (locked()) return NOTHING;
-        return act('show.save', name ? { show, expect, name } : { show, expect }).outcome.then(heard);
+        return act('show.save', name ? { show, expect, name } : { show, expect }).outcome.then(atThePress);
       },
       /** "Put the show on the house": the root, at the saved version shown. The only press here that reaches the house. */
       putOn(expect: string): Promise<Outcome> {
-        return act('show.put_on', { show, expect }).outcome.then(heard);
+        return act('show.put_on', { show, expect }).outcome.then(atThePress);
       },
       /**
        * "Take it off": the house's take-off of the look that plays this show (FX4, T20), as the studio's is, on the

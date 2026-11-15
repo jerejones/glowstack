@@ -1612,10 +1612,46 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
             }
           }
           // A claim held, then released (M2's probe): White's and the looks' tops the same in both.
+          // The place arrives sliding up (a sheet, FX1b, P39), and its slide is held at its tail, under a pixel from rest,
+          // with the claim held (FX1d: on the joint tree a read taken there, its rounded tops a pixel off, was compared
+          // with one at rest, and a card seemed to move as the answer came). While the sheet slides no fit is made, so
+          // none is taken as done; the slide finished, the fit is made where the sheet rests.
           const placePath = `/v2/place/${encodeURIComponent(place.id)}`;
+          await page.addInitScript(() => {
+            if (!sessionStorage.getItem('fx1d-slide-tail')) return;
+            sessionStorage.removeItem('fx1d-slide-tail');
+            document.addEventListener('transitionrun', (e) => {
+              const el = e.target;
+              if (window.__slide || e.propertyName !== 'transform' || !(el instanceof HTMLElement) || !el.querySelector('[data-place-actions]')) return;
+              const a = el.getAnimations().find((x) => x.transitionProperty === 'transform');
+              if (!a) return;
+              a.pause();
+              const ty = () => new DOMMatrix(getComputedStyle(el).transform).m42;
+              // The latest moment the sheet is still at least 0.3 px from rest (the ease's tail), found by halving.
+              const total = Number(a.effect.getComputedTiming().duration);
+              let lo = 0;
+              let hi = total;
+              for (let i = 0; i < 30; i++) {
+                const mid = (lo + hi) / 2;
+                a.currentTime = mid;
+                if (ty() >= 0.3) lo = mid;
+                else hi = mid;
+              }
+              a.currentTime = lo;
+              window.__slide = { ty, finish: () => a.finish() };
+            }, true);
+          });
+          await page.evaluate(() => sessionStorage.setItem('fx1d-slide-tail', '1'));
           const held = await holdAnswer(page, /\/api\/ui\/v1\/why\?/);
           await goto(page, gs.url + placePath, { waitUntil: 'load' });
           await held.arrived;
+          await within(page, 'the sheet held at its slide\'s tail, the claim checking, the house drawn', page.waitForFunction(() => window.__slide && document.querySelector('section[data-house="drawn"]') && document.querySelector('[data-place-actions] [data-claim="checking"]'), null, { timeout: 0 }));
+          // Two frames: what the layout did by now has been observed (a ResizeObserver's notes come before the paint).
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          const tail = await page.evaluate(() => ({ ty: window.__slide.ty(), asked: document.querySelector('[data-fits]')?.dataset.fitAsked ?? null, done: window.__fitDone() }));
+          assert.ok(tail.ty > 0 && tail.ty < 1, `${scale}: the sheet held under a pixel from rest: ${JSON.stringify(tail)}`);
+          assert.deepEqual(tail, { ty: tail.ty, asked: null, done: false }, `${scale}: no fit while the sheet slides: ${JSON.stringify(tail)}`);
+          await page.evaluate(() => window.__slide.finish());
           await within(page, 'the claim held: checking', page.waitForFunction(() => window.__fitDone() && document.querySelector('section[data-house="drawn"]') && document.querySelector('[data-place-actions] [data-claim="checking"]'), null, { timeout: 0 }));
           const checking = await rects(page);
           await held.release();

@@ -9,13 +9,14 @@
 // each opening to the strips it feeds, then the strips no controller
 // feeds. Nothing here sends anything: a pick in a view chooses what to show.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from 'react-aria-components';
 import { HouseStage, type StageAPI } from '../../app/HouseStage.tsx';
 import { Link } from '../../app/Link.tsx';
 import { Heading } from '../../app/Screens.tsx';
 import { navigate } from '../../app/router.ts';
 import { Button as KitButton } from '../../kit/Button.tsx';
+import { IconButton } from '../../kit/IconButton.tsx';
 import { calibrateIt, SAY as SAY_CAL } from '../calibrate/cal.ts';
 import { Shape } from '../../app/Shape.tsx';
 import type { Site } from '../../api/types.gen.ts';
@@ -58,8 +59,16 @@ export function CardLines({ lines }: { lines: readonly CardLine[] }) {
   );
 }
 
+/** NoControllerMark is the Wiring view's mark for a strip no controller feeds: the key's, and the desk's list of them under that name (FX6a, WT10). */
+export function NoControllerMark() {
+  return <span className={styles.hair} aria-hidden="true" />;
+}
+
 /** The legend: what the view's marks mean, in words, wrapping; it names only the controllers' states on the screen (W2a). */
-export function WiringLegend({ unassigned, states, notLately = false }: { unassigned: boolean; states: readonly (State | null)[]; notLately?: boolean }) {
+export function WiringLegend({ unassigned, controllers, notLately = false }: { unassigned: boolean; controllers: readonly Pick<WireController, 'number' | 'color' | 'state' | 'at'>[]; notLately?: boolean }) {
+  const states = controllers.map((c) => c.state);
+  // The first controller of a state the house draws a badge for (its place recorded), else the first of it at all.
+  const firstOf = (s: State) => controllers.find((c) => c.state === s && c.at) ?? controllers.find((c) => c.state === s);
   return (
     <ul className={cx(text.m, styles.legend)} aria-label="Key">
       <li>
@@ -67,13 +76,13 @@ export function WiringLegend({ unassigned, states, notLately = false }: { unassi
       </li>
       {unassigned && (
         <li>
-          <span className={styles.hair} aria-hidden="true" />
+          <NoControllerMark />
           {WIRING.unassigned}
         </li>
       )}
       {STATE_ORDER.filter((s) => states.includes(s)).map((s) => (
         <li key={s} data-key-state={s}>
-          <StateSample state={s} />
+          <StateSample state={s} of={firstOf(s)} />
           {keyWords(s, notLately)}
         </li>
       ))}
@@ -91,11 +100,28 @@ export function StripCard({ site, strip, health, progress, lead }: { site: Site;
   const id = site.strips?.[strip]?.id;
   const claim = useClaim(id ? `strip=${encodeURIComponent(id)}` : null);
   const cal = calibrateIt(progress?.find((p) => p.run === id));
+  // Whether the card's lines go on below its room (a desk's side column; on the phone they never do).
+  const body = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const b = body.current;
+    if (!b) return;
+    const check = () => setMore(b.scrollHeight - b.scrollTop - b.clientHeight > 1);
+    check();
+    const sizes = new ResizeObserver(check);
+    sizes.observe(b);
+    for (const c of b.children) sizes.observe(c);
+    b.addEventListener('scroll', check, { passive: true });
+    return () => {
+      sizes.disconnect();
+      b.removeEventListener('scroll', check);
+    };
+  }, [strip]);
   return (
     <>
       {/* The card's lines, and its foot: at a desk the lines scroll inside a card taller than its room, and the foot,
           "Calibrate it" with a disabled one's reason, stays in view at the card's foot (FX5a review 1, M2). */}
-      <div data-card-body>
+      <div data-card-body ref={body}>
         <CardLines lines={card(site, strip, claim, health, progress, lead)} />
       </div>
       <div data-card-foot>
@@ -103,6 +129,9 @@ export function StripCard({ site, strip, health, progress, lead }: { site: Site;
         <KitButton tone="quiet" size="md" disabled={cal.reason} trail="right" onPress={() => cal.to && navigate(cal.to)}>
           {SAY_CAL.link} it
         </KitButton>
+        {/* While the lines above go on past the card's room, the card says so, and this brings the rest up (FX6a, WT6:
+            "Showing now" was under the card's edge with nothing to say it was there). It sends nothing. */}
+        {more && <IconButton icon="down" label="More below" onPress={() => body.current?.scrollBy({ top: body.current.clientHeight - 24, behavior: 'smooth' })} />}
       </div>
     </>
   );

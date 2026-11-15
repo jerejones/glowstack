@@ -148,6 +148,7 @@ export const LooksPanel = memo(function LooksPanel({
   only,
   title = true,
   footLine = true,
+  filterLabel = false,
 }: {
   forName: string | null;
   /** Opened as Manage looks (S10): titled so, and says where managing is done. */
@@ -176,6 +177,9 @@ export const LooksPanel = memo(function LooksPanel({
   /** The foot's sentence ("Click a look to try it on", or hint) drawn; the foot's buttons and the panel's reason are
    *  drawn either way (FX2c, the show editor's TB16). Default: drawn. */
   footLine?: boolean;
+  /** The filter row's own label drawn in its line ("Show"), taking no height (the show editor's TB16, FX4b review 1,
+   *  S3: both of its rows labelled). Default: not drawn, as before. */
+  filterLabel?: boolean;
 }) {
   const library = useTopic('looks');
   const house = useTopic('house');
@@ -288,7 +292,13 @@ export const LooksPanel = memo(function LooksPanel({
         <Shape kind="list" />
       ) : (
         <>
-          <div ref={chipsRef} className={styles.chips}>
+          <div ref={chipsRef} className={cx(styles.chips, filterLabel && styles.chipsLabelled)}>
+            {/* Its visible label on its own line, when the screen asks (the show editor's TB16: both rows labelled). */}
+            {filterLabel && (
+              <span className={cx(text.m, styles.chipsLabel)} aria-hidden="true">
+                {WORDS.showLooks}
+              </span>
+            )}
             <ChipRow label={WORDS.showLooks} things={WORDS.filters} roving>
               {row.map((c) => (
                 <Chip key={c.key} chosen={c.key === filterKey(filter)} onChange={() => setChosen(c.filter)}>

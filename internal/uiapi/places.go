@@ -141,6 +141,28 @@ func (g *placeGraph) groupName(id string) string {
 // groups are the groups: the app's first, in their order, then the
 // config's. A config group is a named place, not Everything or a zone and
 // not a column, whose strips are exactly those of two or more columns.
+// newGroupAfter is the group a group made now would follow (FX6c, WT2),
+// or "" for first: groups' own order, with a new id (in no order, so
+// ranked last) after the groups made here and before the config's.
+func (g *placeGraph) newGroupAfter(groups []Group) string {
+	const made = "\x00new"
+	var seq []string
+	for _, grp := range g.appGroups() {
+		seq = append(seq, grp.id)
+	}
+	seq = append(seq, made)
+	for _, x := range groups {
+		if x.Config {
+			seq = append(seq, x.ID)
+		}
+	}
+	slices.SortStableFunc(seq, func(x, y string) int { return cmp.Compare(g.rankGroup(x), g.rankGroup(y)) })
+	if i := slices.Index(seq, made); i > 0 {
+		return seq[i-1]
+	}
+	return ""
+}
+
 func (g *placeGraph) groups(cols []Column) []Group {
 	out := []Group{}
 	for _, grp := range g.appGroups() {

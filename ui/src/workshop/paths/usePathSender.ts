@@ -19,6 +19,7 @@ import { lockedFor } from '../../app/lock.ts';
 import type { Phase } from '../../kit/useSetting.ts';
 import { useSubjectOf } from '../../kit/subject.ts';
 import { guarded } from '../../studio/tryEdit.ts';
+import { pathWords } from './pathWords.ts';
 import { pathMoves } from './moves.ts';
 
 /** The sender as a render reads it: a new object each render, so nothing is written to a kept one during render (decision 34; K2d review 1, S2). */
@@ -54,7 +55,8 @@ export function usePathSender(): PathSet {
         },
         {
           outcome: (_k, _v, out: Outcome) => {
-            setSaid(out.kind === 'refused' ? [out.text, out.fix].filter(Boolean).join(' ') : out.kind === 'unconfirmed' ? "We couldn't confirm the move. This shows what is saved here now." : null);
+            // A move of the handle in pathWords' words (FX6c, WT4): never "this shows what is saved".
+            setSaid(pathWords('handle', out, { saved: '' }));
             bump();
           },
         },
