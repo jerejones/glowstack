@@ -141,3 +141,10 @@ export function barTopAtFirst(bar: { top: number; height: number } | null, scrol
   if (!bar) return innerHeight;
   return Math.min(innerHeight - bar.height, bar.top + scrollY);
 }
+
+/** heldRoom is the min-height a screen keeps so the page never ends above what is on screen (holdEnd, T-frame). */
+export function heldRoom(m: { scrollY: number; innerHeight: number; screenTop: number; after: number; docHeight: number }): number {
+  // Past the end (a rubber-band overscroll) the page's end is what counts, never more.
+  const y = Math.max(0, Math.min(m.scrollY, m.docHeight - m.innerHeight));
+  return Math.max(0, Math.round(y + m.innerHeight - m.screenTop - m.after));
+}

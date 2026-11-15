@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // What a phone screen that fits its picture to the first screen (Tonight's useFitStage) needs beyond the arithmetic
-// (app/tonight.ts: fitStage, barTopAtFirst), kept apart from any one screen so a shared fit can take it whole (T-frame):
+// (app/tonight.ts: fitStage, barTopAtFirst, heldRoom), kept apart from any one screen so a shared fit can take it whole (T-frame):
 //
 //   watchFirstScreen  calls back when what the fit's bar coordinate depends on changes: the first screen's height (a
 //                     window made shorter or taller, a phone turned) and the tab bar's size (its text size, the safe
@@ -19,19 +19,14 @@
 // no fit: the picture does not move as the bars do. Desktop Chrome (the tests' browser, also emulating a phone) has no
 // such bars: there 100svh is the window's height, and only a change of the window's height is read.
 
-/** heldRoom is the min-height a screen keeps so the page never ends above what is on screen (holdEnd, T-frame). */
-export function heldRoom(m: { scrollY: number; innerHeight: number; screenTop: number; after: number; docHeight: number }): number {
-  // Past the end (a rubber-band overscroll) the page's end is what counts, never more.
-  const y = Math.max(0, Math.min(m.scrollY, m.docHeight - m.innerHeight));
-  return Math.max(0, Math.round(y + m.innerHeight - m.screenTop - m.after));
-}
+import { heldRoom } from './tonight.ts';
+import styles from './firstScreen.module.css';
 
 /** probe is an empty box 100svh tall, out of sight, whose height is the first screen's. */
 function probe(): HTMLDivElement {
   const p = document.createElement('div');
   p.setAttribute('aria-hidden', 'true');
-  p.dataset.firstScreen = '';
-  for (const [k, v] of [['position', 'fixed'], ['top', '0'], ['left', '0'], ['width', '0'], ['height', '100svh'], ['visibility', 'hidden'], ['pointer-events', 'none']] as const) p.style.setProperty(k, v);
+  p.className = styles.probe ?? '';
   return p;
 }
 
@@ -58,7 +53,8 @@ export function watchFirstScreen(changed: () => void): { height: () => number; s
 
 /**
  * holdEnd keeps el (a screen in the window's flow) at least as tall as the page needs to end where the window now
- * ends, set again on every scroll and resize: written on the screen's own style, no render. While nothing shrinks it is
+ * ends, set again on every scroll and resize: written as the screen's --held-room, which its stylesheet makes its
+ * min-height (Tonight.module.css), with no render. While nothing shrinks it is
  * under the screen's own height and changes nothing; when something does, the page keeps its length, the scroll stays,
  * and what is on screen stays put, with the room left at the screen's foot. Scrolling up gives the room back as it goes
  * out of sight; at the top it asks only that the page fill the window, as the phone's column does already. Marked data-hold-for with the scroll it was set for (for a test to wait on).
@@ -70,7 +66,7 @@ export function holdEnd(el: HTMLElement): () => void {
     const r = el.getBoundingClientRect();
     const doc = document.documentElement.scrollHeight;
     const room = heldRoom({ scrollY: window.scrollY, innerHeight: window.innerHeight, screenTop: r.top + window.scrollY, after: doc - (r.bottom + window.scrollY), docHeight: doc });
-    el.style.minHeight = room > 0 ? `${room}px` : '';
+    el.style.setProperty('--held-room', `${room}px`);
     el.dataset.holdFor = String(Math.round(window.scrollY));
   };
   set();
@@ -79,7 +75,7 @@ export function holdEnd(el: HTMLElement): () => void {
   return () => {
     window.removeEventListener('scroll', set);
     window.removeEventListener('resize', set);
-    el.style.minHeight = '';
+    el.style.removeProperty('--held-room');
     delete el.dataset.holdFor;
   };
 }
