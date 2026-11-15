@@ -2220,6 +2220,95 @@ describe('the controls kit', () => {
   // WS35 (the Workshop's council; its remainder after 4e2f4fd1): a row's buttons keep their own heights, on one top,
   // whether or not a sibling carries a reason line. /kit's HeldThenAble row holds both shapes: held, "Count it" is
   // disabled with its reason under it, beside its toggle with none; able, neither has a line.
+  // K-dense: the generated settings column drawn as always and drawn compact without titles (the studio's panel at a
+  // desk, FX2d). The one as always is main's to the tenth of a pixel (the figures below, measured at a3a353b9 before
+  // the option was built: slices/K-dense/default-main.json): each section's padding, gap and title, each row's kind and
+  // height. The compact one at a desk: rows 12 px apart, no title (each section still named), a list row 40 px, a
+  // length's units and "Type it in" on one line, every control 24 px or more, nothing cut; on a phone, the rows as
+  // always. At 100% and 130% text.
+  const K_DENSE_MAIN = {
+    'desk 100%': ["Chase pad 16px 24px gap 20px title 16: length 156, length 184, speed 64, colors 52, length 184, slider 74, color 52, switch 44", "Every look pad 16px 24px gap 20px title 16: travel 52, switch 44, length 156, brightness 86, seeThrough 52, segments 92, switch 44, slider 46, slider 46"],
+    'desk 130%': ["Chase pad 16px 24px gap 20px title 20.8: length 168.2, length 201.6, speed 74.8, colors 52, length 201.6, slider 84.8, color 52, switch 44", "Every look pad 16px 24px gap 20px title 20.8: travel 52, switch 44, length 168.2, brightness 96.2, seeThrough 52, segments 104.2, switch 44, slider 51.4, slider 51.4"],
+    'phone 100%': ["Chase pad 16px 24px gap 20px title 16: length 200, length 228, speed 82, colors 52, length 228, slider 94, color 52, switch 44", "Every look pad 16px 24px gap 20px title 16: travel 52, switch 44, length 200, brightness 86, seeThrough 52, segments 158, switch 44, slider 66, slider 66"],
+    'phone 130%': ["Chase pad 16px 24px gap 20px title 20.8: length 212, length 245.4, speed 93.4, colors 52, length 245.4, slider 129.4, color 52, switch 44", "Every look pad 16px 24px gap 20px title 20.8: travel 52, switch 44, length 212, brightness 96.2, seeThrough 52, segments 193.4, switch 44, slider 72.6, slider 72.6"],
+  };
+  test('K-dense: the settings column as always is main\'s to the tenth of a pixel; compact at a desk its rows sit closer, no control under 24 px, nothing cut; on a phone, as always', { skip }, async () => {
+    const LIST_ROWS = new Set(['color', 'colors', 'bands', 'list', 'palette', 'travel', 'seeThrough', 'choices']);
+    for (const [shell, opts] of [['desk', { viewport: { width: 1440, height: 900 } }], ['phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]]) {
+      const { ctx, page } = await open(opts);
+      try {
+        await within(page, 'the generated columns', page.locator('[data-generated-compact] [data-setting]').first().waitFor({ timeout: 0 }));
+        for (const scale of [1, 1.3]) {
+          await page.evaluate((x) => { document.documentElement.style.fontSize = x === 1 ? '' : `${x * 100}%`; }, scale);
+          await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+          const at = `${shell} ${scale * 100}%`;
+          const read = await page.evaluate((sel) => {
+            const t = (n) => Math.round(n * 10) / 10;
+            const out = {};
+            for (const [name, q] of Object.entries(sel)) {
+              const cell = document.querySelector(q);
+              const col = cell.querySelector('[class*="_column_"]');
+              const cr = cell.getBoundingClientRect();
+              out[name] = {
+                sections: [...col.querySelectorAll(':scope > section')].map((sec) => {
+                  const st = getComputedStyle(sec);
+                  const h2 = sec.querySelector(':scope > h2');
+                  const rows = [...sec.querySelectorAll(':scope > [data-setting]')];
+                  return {
+                    print: `${sec.getAttribute('aria-label')} pad ${st.paddingTop} ${st.paddingBottom} gap ${st.rowGap} title ${h2 ? t(h2.getBoundingClientRect().height) : null}: ${rows.map((r) => `${r.dataset.kind} ${t(r.getBoundingClientRect().height)}`).join(', ')}`,
+                    name: sec.getAttribute('aria-label'),
+                    gaps: rows.slice(1).map((r, i) => t(r.getBoundingClientRect().top - rows[i].getBoundingClientRect().bottom)),
+                    rows: rows.map((r) => {
+                      const kind = r.dataset.kind;
+                      const one = r.querySelector('[role="radiogroup"]');
+                      const typeIt = [...r.querySelectorAll('button')].find((b) => /^Type it in/.test(b.textContent));
+                      return {
+                        kind, h: t(r.getBoundingClientRect().height),
+                        least: Math.min(...[...r.querySelectorAll('button, input, [role="switch"], [role="radio"], a')].filter((c) => c.getClientRects().length).map((c) => { const b = c.getBoundingClientRect(); return Math.min(b.width, b.height); })),
+                        line: one && typeIt ? t(Math.abs(one.getBoundingClientRect().top - typeIt.getBoundingClientRect().top)) : null,
+                      };
+                    }),
+                  };
+                }),
+                // Cut: a box that clips its own content, or words drawn past the cell's sides.
+                cut: [...cell.querySelectorAll('*')].filter((e) => {
+                  const st = getComputedStyle(e);
+                  const clips = /hidden|clip/.test(st.overflowX + st.overflowY) && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1);
+                  const words = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+                  const b = e.getBoundingClientRect();
+                  return (clips && !e.matches('input[type="range"]')) || (words && b.width > 0 && (b.left < cr.left - 1 || b.right > cr.right + 1));
+                }).map((e) => `${e.tagName.toLowerCase()} "${e.textContent.trim().slice(0, 30)}"`),
+              };
+            }
+            return out;
+          }, { regular: '[data-generated]', compact: '[data-generated-compact]' });
+          // As always: main's figures, every section.
+          assert.deepEqual(read.regular.sections.map((x) => x.print), K_DENSE_MAIN[at], `${at}: the column as always is main's`);
+          const c = read.compact.sections;
+          assert.deepEqual(c.map((x) => x.name), read.regular.sections.map((x) => x.name), `${at}: compact, each section still named`);
+          assert.ok(c.every((x) => !/ title \d/.test(x.print)), `${at}: compact, no section drawn with its title`);
+          assert.deepEqual(read.compact.cut, [], `${at}: compact, nothing cut`);
+          if (shell === 'phone') {
+            // On a phone, compact is as always: the same rows, the same gaps (only the titles, asked for, are not drawn).
+            assert.deepEqual(c.map((x) => x.print.replace(/ title \S+:/, ':')), K_DENSE_MAIN[at].map((x) => x.replace(/ title \S+:/, ':')), `${at}: compact on a phone draws the rows as always`);
+            continue;
+          }
+          for (const sec of c) {
+            assert.ok(sec.gaps.every((g) => Math.abs(g - 12) <= 0.2), `${at}: compact, ${sec.name}'s rows 12 px apart: ${sec.gaps}`);
+            for (const r of sec.rows) {
+              assert.ok(r.least >= 24, `${at}: compact, ${sec.name}'s ${r.kind}: its least control ${r.least} px, under the desk's 24`);
+              if (LIST_ROWS.has(r.kind)) assert.ok(scale === 1 ? r.h === 40 : r.h >= 40, `${at}: compact, ${sec.name}'s ${r.kind} row ${r.h} px, not 40`);
+              if (r.kind === 'length') assert.ok(r.line !== null && r.line <= 4, `${at}: compact, ${sec.name}'s length: its units and "Type it in" on one line (${r.line} px apart)`);
+            }
+          }
+        }
+      } finally {
+        await page.evaluate(() => { document.documentElement.style.fontSize = ''; }).catch(() => undefined);
+        await ctx.close();
+      }
+    }
+  });
+
   test('WS35: a row of buttons is one height on one line, whichever carries a reason line', { skip }, async () => {
     for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
       const { ctx, page } = await open({ viewport });

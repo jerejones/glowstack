@@ -2111,6 +2111,29 @@ Numbered by slice, so slices built side by side never collide.
   pattern is covered by exactly one row, and every saved look's every
   value reads. `kit.test.mjs` reads `/kit` drawing a control for each row
   of one pattern (Chase).
+- **WP5.1a. A compact column at a desk** (K-dense, for the studio's
+  panel, FX2d). `SettingsColumn` takes `density`: `'regular'` (the
+  default, as always) or `'compact'`. Compact is a desk's only (its
+  styles are under `html[data-shell='desktop']`), so a phone draws
+  the regular column to the pixel whatever a caller passes. At a desk:
+  - the rows are 12 px apart, not 20;
+  - a list row (`ListRow`'s `density`) is 40 px (`--h-row-sm`), not 52,
+    still growing with wrapped words;
+  - a length's units and its "Type it in" are on one line (`Length`'s
+    `density`).
+
+  `titles={false}` draws each section without its title, its name kept as
+  the section's `aria-label`, for a screen that names its sections itself.
+  Every control keeps the desk's 24 px least, its name, its focus ring and
+  its keys. `kit.test.mjs` draws the Chase column both ways on `/kit` at
+  a desk and on a phone, at 100% and 130% text. It holds the regular one
+  to `main`'s figures as measured before the option was built (each
+  section's padding, gap and title, each row's height). It holds the
+  compact one to:
+  - its rows 12 px apart and its list rows 40 px;
+  - a length's units and button on one line;
+  - nothing under 24 px and nothing cut;
+  - the rows as always on a phone.
 - **WP5.2. A row that opens something opens a screen with an address.**
   `look/{id}/setting?name=…` (`&band=N` for a band's color) is Color,
   Bands, the palette list, a long choice, the travels, See-through or a
