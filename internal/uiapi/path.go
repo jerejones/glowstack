@@ -371,21 +371,30 @@ func (h *pathHouse) reasonOf(p int32) claim.Reason {
 	return 0
 }
 
-// firstCause is the first step that stops any light, and its commonest
-// cause.
+// factFirst orders the steps for the first cause: a fact about the house (strips not working, controllers not
+// answering, the power limit) before a choice (the look, the dimmers), so a tie goes to the fact (FX1, D6).
+var factFirst = []string{stepStrips, stepControllers, stepPower, stepLook, stepDimmers}
+
+// firstCause is the step that stops the most lights, a fact before a choice on a tie (FX1c, PT14: a small covered part
+// led over strips not wired that explain most of the dark), and its commonest cause. The light path keeps its six steps
+// in their order; this is what is said first, and which step is marked as the break.
 func (r pathResult) firstCause() (step, cause string) {
-	for _, s := range []string{stepLook, stepDimmers, stepPower, stepControllers, stepStrips} {
-		if r.stopped[s] > 0 {
-			best := 0
-			for c, n := range r.causes[s] {
-				if n > best || n == best && c < cause {
-					best, cause = n, c
-				}
-			}
-			return s, cause
+	most := 0
+	for _, s := range factFirst {
+		if r.stopped[s] > most {
+			most, step = r.stopped[s], s
 		}
 	}
-	return "", ""
+	if step == "" {
+		return "", ""
+	}
+	best := 0
+	for c, n := range r.causes[step] {
+		if n > best || n == best && c < cause {
+			best, cause = n, c
+		}
+	}
+	return step, cause
 }
 
 // lookPath is what the light path needs of a look on the house.
@@ -617,6 +626,9 @@ func capFirst(s string) string {
 // words it.
 func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookStep WhyStep, lookID, lookName string, brightness float64, raiseLights []int32) []WhyStep {
 	lights := len(walked)
+	if lookStep.Lights == 0 {
+		lookStep.Lights = r.stopped[stepLook] // how many lights the look step stops, as each step says (FX1c, PT14)
+	}
 	out := []WhyStep{lookStep}
 	// Dimmers.
 	d := WhyStep{Step: stepDimmers, Status: "fine", Title: "Dimmers", Lights: r.stopped[stepDimmers]}
@@ -641,6 +653,22 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 			d.Title = "Dimmers: " + h.zoneList(r) + " " + isAre(len(r.zonesDark)) + " at 0%"
 		}
 		d.Fix = h.raiseFix(raiseLights, lookID)
+	} else {
+		// A dimmer over these lights under 100% and above 0 lowers them: not "Fine" (FX1c, PT15). The step says which
+		// and to what, in a tone that is neither the break nor a fault (cause "lowered" on a fine step).
+		var lowered []string
+		for _, z := range h.v.Config.Zones {
+			if zl := h.x.zoneLights[z.ID]; len(zl) > 0 && h.touches(r, zl) && b.Zones[z.ID] < 1 {
+				lowered = append(lowered, h.u.app.PlaceWord(z.Area)+" at "+percentText(b.Zones[z.ID]))
+			}
+		}
+		if h.master < 1 {
+			lowered = append(lowered, "the whole house at "+percentText(h.master))
+		}
+		if len(lowered) > 0 {
+			d.Cause = "lowered"
+			d.Title = "Dimmers: " + capFirst(joinAnd(lowered))
+		}
 	}
 	out = append(out, d)
 	// Power: what the record says the limit did to these lights (review 5

@@ -2518,7 +2518,8 @@ type WhyStep struct {
 	// brightness or strength is 0), no_look (a strip with nothing on it),
 	// house_dimmer, zone_dimmer, power, not_answering, not_sent,
 	// not_wired, repair, replace, dark (the house step, when a step above
-	// stops every light).
+	// stops every light). On a fine dimmers step, lowered: a dimmer over
+	// these lights is under 100% and above 0 (FX1c, PT15).
 	Cause string `json:"cause"`
 	// Title is the step's heading: "The look", "Dimmers: Porch is at 0%".
 	Title string `json:"title"`

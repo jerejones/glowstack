@@ -367,13 +367,20 @@ func blockingSteps(steps []WhyStep) int {
 // firstBlocking is the index of the first step that stops any light,
 // leaving out the house, which only says what the steps above did; -1
 // when none does.
+// firstBlocking is the step marked as the break: of the steps that stop some lights, the one that stops the most, a
+// fact about the house before a choice on a tie (FX1c, PT14; FX1, D6), as firstCause chooses. -1 for none.
 func firstBlocking(steps []WhyStep) int {
+	rank := func(step string) int { return slices.Index(factFirst, step) }
+	best := -1
 	for i, s := range steps {
-		if s.Status == "blocking" && s.Step != stepHouse {
-			return i
+		if s.Status != "blocking" || s.Step == stepHouse {
+			continue
+		}
+		if best < 0 || s.Lights > steps[best].Lights || s.Lights == steps[best].Lights && rank(s.Step) < rank(steps[best].Step) {
+			best = i
 		}
 	}
-	return -1
+	return best
 }
 
 // noLightFix says what to do about a look that sends no light.

@@ -40,6 +40,8 @@ const ICONS: Record<WhyStep['step'], IconName> = {
 const SAY = {
   notChecked: 'Not checked yet',
   fine: 'Fine',
+  /** A dimmer over these lights under 100% and above 0 (FX1c, PT15): not the break, not a fault, and not "Fine". */
+  lowered: 'Dimmed',
   notApplicable: "Doesn't apply",
   unconfirmed: "We couldn't confirm the dimmer went up. The path shows what is set now.",
   steps: 'The light path, from the look to the house',
@@ -83,9 +85,9 @@ function Step({ step, at, first, body }: { step: WhyStep; at: number; first: num
         <div className={cx(styles.head)}>
           <h2 className={cx(text.h, styles.stepTitle)}>{step.title}</h2>
           {step.status === 'fine' && (
-            <span className={cx(text.m, styles.fine)}>
-              <Icon name="check" size={18} />
-              {SAY.fine}
+            <span className={cx(text.m, styles.fine)} {...(step.cause === 'lowered' ? { 'data-mark': 'lowered' } : {})}>
+              <Icon name={step.cause === 'lowered' ? 'dimmer' : 'check'} size={18} />
+              {step.cause === 'lowered' ? SAY.lowered : SAY.fine}
             </span>
           )}
           {/* Not measured yet is its own state, with its own mark: never a tick (FX1, D4). */}

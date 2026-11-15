@@ -209,14 +209,15 @@ func TestWhyControllersAndStrips(t *testing.T) {
 	if got := firstOf(steps); got != "power/power" {
 		t.Errorf("the power limit at 0: %s", got)
 	}
-	// Together: the first in the path's order is reported, and the steps
-	// below it are still checked.
+	// Together: the dimmer at 0 and the strip needing repair stop the same lights; the cause said first is the one
+	// that stops the most, a fact about the house before a choice on a tie (FX1c, PT14; FX1, D6), so the strip's
+	// repair; the path keeps its order and the steps below the dimmers are still checked.
 	res, steps := path(func(h *pathHouse) {
 		h.master = 0
 		h.site.Strips[west].Condition = ConditionRepair
 		h.strips[west].Answers = &no
 	})
-	if got := firstOf(steps); got != "dimmers/house_dimmer" || steps[3].Status != "blocking" || steps[4].Status != "blocking" || steps[4].Cause != "repair" {
+	if got := firstOf(steps); got != "strips/repair" || steps[1].Status != "blocking" || steps[3].Status != "blocking" || steps[4].Status != "blocking" || steps[4].Cause != "repair" {
 		t.Errorf("together: %s; %s %s", got, steps[3].Status, steps[4].Status)
 	}
 	if res.lit != 0 || steps[5].Status != "blocking" {
