@@ -759,6 +759,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const f = frame.current;
     if (!f) return;
     const ro = new ResizeObserver(() => {
+      keepRows.current();
       scrollTo(at.current);
       needRef.current();
       const k = brought.current;
@@ -963,6 +964,49 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   useLayoutEffect(() => {
     bringRef.current = bring;
   });
+  // The rows' scroll as last seen before a commit (a commit that makes the rows shorter near their end has the browser
+  // clamp it).
+  const rowsTop = useRef(0);
+  useLayoutEffect(() => {
+    const b = body.current;
+    if (!b) return undefined;
+    const on = () => {
+      rowsTop.current = b.scrollTop;
+    };
+    b.addEventListener('scroll', on, { passive: true });
+    return () => b.removeEventListener('scroll', on);
+  }, []);
+  // A choice that makes the rows shorter (the chosen row gives its second line) with the rows scrolled to their end
+  // would have the browser clamp the scroll and move every row above it, the clicked row too, under the pointer (FX2d's
+  // column, reads 2 and 4): the room it gave is made up under the last row, in the same tail a brought row uses, and the
+  // scroll stays where it was. Before the frame is drawn.
+  // At every commit and every resize of the rows (the resize observer below; the window grows when the stack's need
+  // does), and the tail is only what that takes: when the rows grow back (the row let go) it gives the room up.
+  const keepRows = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    keepRows.current = keepTop;
+    keepTop();
+  });
+  const keepTop = () => {
+    const b = body.current;
+    if (!b) return;
+    const was = rowsTop.current;
+    const max = b.scrollHeight - tailRef.current - b.clientHeight;
+    const need = Math.max(0, Math.ceil(was - max));
+    if (need !== tailRef.current && (b.scrollTop < was - 0.5 || need < tailRef.current)) {
+      const give = (n: number) => {
+        tailRef.current = n;
+        (b.firstElementChild as HTMLElement | null)?.style.setProperty('--tail', `${n}px`); // this frame; the state keeps it
+        b.scrollTop = was;
+      };
+      give(need);
+      // The filler's own room under its least height is taken first: what is still short is added once.
+      if (b.scrollTop < was - 0.5) give(need + Math.ceil(was - b.scrollTop));
+      setTail(tailRef.current);
+      if (brought.current) brought.current = { ...brought.current, at: b.scrollTop };
+    }
+    rowsTop.current = b.scrollTop;
+  };
   // What the stack needs (FX2b, SB5 and SB2; FX2b-room, item 4), published at the commit and when anything resizes:
   // `content`, its parts outside the rows' window and every row as drawn, so the stack is as tall as what it draws; and
   // `row`, the same for the chosen row alone, which the studio gives it however many rows there are (SB2), down to the

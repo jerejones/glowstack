@@ -5596,6 +5596,353 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
+  // FX2d's column (launch/FX2d-column.md), the reads that guard what works: the column opens at the right, 356 px wide,
+  // 16 px from the window's edge, over the stack's right end. Each read is on the busy site, its own server.
+  const colEdge = (w) => w - 16 - 356;
+  const colStudio = async (w, h, size = null) => {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+    const page = await ctx.newPage();
+    await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+    await live(page);
+    if (size) await page.evaluate((z) => { document.documentElement.style.fontSize = z; }, size);
+    await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
+    await roomSettled(page);
+    return { ctx, page };
+  };
+  // Every cell, place name and row name wholly left of x, by its box to a tenth of a px; the stack's top, the band's
+  // bottom and the columns' sideways scroll.
+  const colFrame = (page, x) => page.evaluate((x) => {
+    const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((v) => Math.round(v * 10) / 10).join(','); };
+    const left = (q, key) => Object.fromEntries([...document.querySelectorAll(q)].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right <= x; }).map((e) => [e.getAttribute(key), box(e)]));
+    return {
+      cells: left('[data-stack] [data-cell]', 'data-cell'),
+      names: left('[data-stack] [data-col]', 'data-col'),
+      rows: left('[data-stack] [data-row]', 'data-row'),
+      lines: Object.fromEntries([...document.querySelectorAll('[data-stack-rows] [data-row-line]')].map((e) => [e.getAttribute('data-row-line'), box(e)])),
+      stackTop: Math.round(document.querySelector('section[data-stack]').getBoundingClientRect().top * 10) / 10,
+      bandBottom: Math.round(document.querySelector('[data-studio]').firstElementChild.getBoundingClientRect().bottom * 10) / 10,
+      scroll: document.querySelector('[data-stack-rows] [data-win]')?.scrollLeft ?? 0,
+    };
+  }, x);
+  // What moved between two frames, at most five, for a failure's words. With give, the chosen row's own height may
+  // change by give.by (decided: the chosen row gives its second line's 18 px) and every box under its top moves by it.
+  const colMoved = (a, b, give = null) => {
+    const out = [];
+    const want = (k, id, v) => {
+      if (!give || v === undefined || k === 'names') return v;
+      const [x, y, w, h] = v.split(',').map(Number);
+      const own = k === 'cells' ? id.startsWith(`${give.key}:`) : id === give.key;
+      const r = (n) => Math.round(n * 10) / 10;
+      // The chosen row's name block may grow inside its line (its values, its menu): only its place is held.
+      if (own && k === 'rows') return [x, y, w].join(',');
+      return own ? [x, y, w, r(h + give.by)].join(',') : y > give.top + 0.5 ? [x, r(y + give.by), w, h].join(',') : v;
+    };
+    const seen = (k, id, v) => (give && k === 'rows' && id === give.key && v !== undefined ? v.split(',').slice(0, 3).join(',') : v);
+    for (const k of ['cells', 'names', 'rows']) for (const id of new Set([...Object.keys(a[k]), ...Object.keys(b[k])])) if (want(k, id, a[k][id]) !== seen(k, id, b[k][id])) out.push(`${k} ${id}: ${a[k][id]} -> ${b[k][id]}`);
+    for (const k of ['stackTop', 'bandBottom', 'scroll']) if (a[k] !== b[k]) out.push(`${k}: ${a[k]} -> ${b[k]}`);
+    return out.slice(0, 5);
+  };
+  // A lit cell of a house row, wholly in its columns' window: left of the edge (side 'left', 8 px clear) or under where
+  // the column lands (side 'under'). Not of the rows in skip; with whole, only of a row already whole in the rows'
+  // window, else its row is scrolled whole into the rows' window first (before any frame is read).
+  const colCell = async (page, edge, side, { skip = [], from = 'top', whole = false } = {}) => {
+    const found = await page.evaluate(([edge, side, skip, from, whole]) => {
+      const rows = document.querySelector('[data-stack-rows]').getBoundingClientRect();
+      const lines = [...document.querySelectorAll('[data-stack-rows] [data-row-line]')];
+      for (const line of from === 'top' ? lines : lines.reverse()) {
+        const key = line.getAttribute('data-row-line');
+        const l = line.getBoundingClientRect();
+        if (skip.includes(key) || (whole && (l.top < rows.top - 0.5 || l.bottom > rows.bottom + 0.5))) continue;
+        const win = line.querySelector('[data-win]')?.getBoundingClientRect();
+        if (!win) continue;
+        for (const c of line.querySelectorAll('[data-cell]')) {
+          if (!c.querySelector('[data-mark="lit"], [data-mark="covered"]')) continue;
+          const b = c.getBoundingClientRect();
+          if (b.left < win.left - 0.5 || b.right > win.right + 0.5) continue;
+          if (side === 'left' ? b.right < edge - 8 : b.left > edge + 8) return { key, cell: c.getAttribute('data-cell') };
+        }
+      }
+      return null;
+    }, [edge, side, skip, from, whole]);
+    if (!found) return null;
+    await page.evaluate((k) => document.querySelector(`[data-row-line="${k}"]`).scrollIntoView({ block: 'nearest' }), found.key);
+    await roomSettled(page);
+    return { ...found, ...(await colAt(page, found.cell)) };
+  };
+  const colAt = (page, cell) => page.evaluate((c) => { const b = document.querySelector(`[data-cell="${c}"]`).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }, cell);
+  const colOpen = (page) => within(page, 'the column open with the settings', page.locator('[data-column-panel]:not([hidden]) [data-panel="settings"]').waitFor());
+  const colClosed = (page) => within(page, 'the column closed', page.waitForFunction(() => !document.querySelector('[data-panel="settings"]')));
+  const chosenIs = (page, key) => within(page, `${key} chosen`, page.locator(`[data-stack] [data-row="${key}"][aria-current="true"]`).waitFor());
+  const focusOn = (page) => page.evaluate(() => document.activeElement?.closest('[data-row-line]')?.getAttribute('data-row-line') ?? document.activeElement?.closest('[data-row]')?.getAttribute('data-row') ?? null);
+
+  // Read 2: opening moves nothing left of the edge. A click on a bar left of where the column lands, frames before and
+  // after: every cell, place name and row name left of the edge in the same box; the stack's top, the band's bottom
+  // and the columns' scroll the same. Holds: 1440x900 and 1280x800. Under 1280 px the names narrow to 200 px with the
+  // column open (point 5), so at 1024x768 the cells move left by 50 px and only the stack's top, the band's bottom and
+  // the scroll are held (the report says so).
+  d1.test('FX2d column, read 2: opening the column moves nothing left of its edge', { skip }, async () => {
+    for (const [w, h] of [[1440, 900], [1280, 800], [1024, 768]]) {
+      const { ctx, page } = await colStudio(w, h);
+      try {
+        const edge = colEdge(w);
+        const cell = await colCell(page, edge, 'left');
+        assert.ok(cell, `a lit cell left of the edge, ${w}x${h}`);
+        const before = await colFrame(page, edge);
+        await page.mouse.click(cell.x, cell.y);
+        await colOpen(page);
+        await roomSettled(page);
+        const col = await page.locator('[data-column-panel]').boundingBox();
+        assert.ok(Math.abs(col.x - edge) <= 1, `the column's left edge at ${edge}, ${w}x${h}: ${col.x}`);
+        const after = await colFrame(page, edge);
+        const lineOf = (f) => f.lines[cell.key]?.split(',').map(Number);
+        const [, top, , hb] = lineOf(before);
+        const by = Math.round((lineOf(after)[3] - hb) * 10) / 10;
+        if (w >= 1280) assert.ok(by <= 0 && by >= -18.5, `the chosen row gives no more than its second line, ${w}x${h}: ${by}`);
+        if (w >= 1280) assert.deepEqual(colMoved(before, after, { key: cell.key, top, by }), [], `nothing left of the edge moved but by the chosen row's give (${by} px), ${w}x${h}`);
+        else assert.deepEqual([after.stackTop, after.bandBottom, after.scroll], [before.stackTop, before.bandBottom, before.scroll], `the stack's top, the band's bottom and the scroll the same, ${w}x${h}`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  // Read 3: a click on a bar under where the column lands. A double click there: nothing is sent, nothing waits, the
+  // house is as it was, the stack has not scrolled, and the guard is under the pointer. The pill says the count and the
+  // look; once the pointer has moved, a press in the column presses (a group), and one press on the pill brings a place
+  // of the look that was hidden whole into the window. Holds: 1440x900. Plant: the shield not drawn fails at "nothing
+  // is sent" (the second click lands on the panel's foot).
+  d1.test('FX2d column, read 3: a bar clicked under the column: a double click sends nothing, the pill says the look and brings it', { skip }, async () => {
+    const [w, h] = [1440, 900];
+    const { ctx, page } = await colStudio(w, h);
+    try {
+      const edge = colEdge(w);
+      const cell = await colCell(page, edge, 'under', { from: 'bottom' });
+      assert.ok(cell, 'a lit cell under where the column lands');
+      const sent = [];
+      page.on('request', (r) => { const m = /\/do\/([^?]+)$/.exec(r.url()); if (m && r.method() === 'POST') sent.push(m[1]); });
+      const before = await colFrame(page, edge);
+      const house = JSON.stringify((await layers()).map((l) => [l.id, l.params?.brightness ?? null]));
+      await page.mouse.dblclick(cell.x, cell.y);
+      await colOpen(page);
+      await chosenIs(page, cell.key);
+      await roomSettled(page);
+      assert.deepEqual(sent, [], 'a double click on the bar sends nothing');
+      assert.equal(await page.evaluate(() => (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone).length), 0, 'nothing waits');
+      assert.equal(JSON.stringify((await layers()).map((l) => [l.id, l.params?.brightness ?? null])), house, 'the house as it was');
+      assert.equal((await colFrame(page, edge)).scroll, before.scroll, 'the stack did not scroll to follow the click');
+      assert.ok(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-column-shield]'), [cell.x, cell.y]), 'the guard under the pointer');
+      const pill = page.locator('[data-stack] button', { hasText: /this look on/ });
+      assert.match((await pill.textContent()).trim(), /^\d+ more · this look on \d+$/, 'the pill says the count and the look');
+      // The pointer moves: the guard goes, and a press in the column presses.
+      await page.mouse.move(cell.x, cell.y - 40, { steps: 4 });
+      await within(page, 'the guard gone once the pointer moved', page.waitForFunction(() => !document.querySelector('[data-column-shield]')));
+      await openGroup(page, 'Travels');
+      const whole = () => page.evaluate((k) => {
+        const line = document.querySelector(`[data-row-line="${k}"]`);
+        const win = line.querySelector('[data-win]').getBoundingClientRect();
+        return [...line.querySelectorAll('[data-cell]')].filter((c) => { const b = c.getBoundingClientRect(); return c.querySelector('[data-mark]') && b.left >= win.left - 0.5 && b.right <= win.right + 0.5; }).map((c) => c.getAttribute('data-cell'));
+      }, cell.key);
+      const shown = await whole();
+      await pill.click();
+      await within(page, "a hidden place of the look brought whole", page.waitForFunction(([k, was]) => {
+        const line = document.querySelector(`[data-row-line="${k}"]`);
+        const win = line.querySelector('[data-win]').getBoundingClientRect();
+        // A place of the look is any of its marks (lit, covered, hatched): the pill counts them all.
+        return [...line.querySelectorAll('[data-cell]')].some((c) => { const b = c.getBoundingClientRect(); return c.querySelector('[data-mark]') && b.left >= win.left - 0.5 && b.right <= win.right + 0.5 && !was.includes(c.getAttribute('data-cell')); });
+      }, [cell.key, shown]));
+      assert.deepEqual(sent, [], 'nothing sent by the pill or the group');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // Read 4: a second row chosen, then Escape, then Close. Point 8: the column's box does not change, the same group stays
+  // open, the clicked row's top is where it was (it is above the row chosen before, so nothing gives it height). Point 9:
+  // Escape and then Close each leave the frame left of the edge as it was before the column opened, and the keyboard on
+  // the row. Holds: 1440x900, nothing waiting.
+  d1.test('FX2d column, read 4: a second row, then Escape, then Close', { skip }, async () => {
+    const [w, h] = [1440, 900];
+    const { ctx, page } = await colStudio(w, h);
+    try {
+      const edge = colEdge(w);
+      // a, then b above it, both whole in the rows' window (b scrolled in, then a read again where it is).
+      const first = await colCell(page, edge, 'left', { from: 'bottom' });
+      const b = first && ((await colCell(page, edge, 'left', { skip: [first.key], whole: true })) ?? (await colCell(page, edge, 'left', { skip: [first.key] })));
+      const a = first && { ...first, ...(await colAt(page, first.cell)) };
+      assert.ok(a && b, 'two rows with a lit cell left of the edge');
+      const whole = await page.evaluate((ks) => { const r = document.querySelector('[data-stack-rows]').getBoundingClientRect(); return ks.every((k) => { const l = document.querySelector(`[data-row-line="${k}"]`).getBoundingClientRect(); return l.top >= r.top - 0.5 && l.bottom <= r.bottom + 0.5; }); }, [a.key, b.key]);
+      assert.ok(whole, `both rows whole in the rows' window: ${a.key}, ${b.key}`);
+      const frame0 = await colFrame(page, edge);
+      await page.mouse.click(a.x, a.y);
+      await colOpen(page);
+      await chosenIs(page, a.key);
+      await openGroup(page, 'Travels');
+      await roomSettled(page);
+      const col = await page.locator('[data-column-panel]').boundingBox();
+      const topOf = (k) => page.evaluate((k) => document.querySelector(`[data-row-line="${k}"]`).getBoundingClientRect().top, k);
+      const bTop = await topOf(b.key);
+      await page.mouse.click(b.x, b.y);
+      await chosenIs(page, b.key);
+      await roomSettled(page);
+      assert.deepEqual(await page.locator('[data-column-panel]').boundingBox(), col, "the column's box the same for the second row");
+      assert.equal(await page.locator('[data-panel="settings"] [data-groups] [aria-checked="true"]').textContent(), 'Travels', 'the same group open');
+      const bNow = await topOf(b.key);
+      assert.ok(Math.abs(bNow - bTop) <= 1, `the clicked row's top where it was: ${JSON.stringify({ a: a.key, b: b.key, bTop, bNow, rowsScroll: await page.evaluate(() => document.querySelector('[data-stack-rows]').scrollTop) })}`);
+      // Escape from the column, where the keyboard is (on the open group): a click on a bar focuses nothing.
+      await page.locator('[data-panel="settings"] [data-groups] [aria-checked="true"]').focus();
+      await page.keyboard.press('Escape');
+      await colClosed(page);
+      await roomSettled(page);
+      assert.deepEqual(colMoved(frame0, await colFrame(page, edge)), [], 'after Escape, the frame left of the edge as before the column opened');
+      assert.equal(await focusOn(page), b.key, 'after Escape, the keyboard on the row');
+      await page.mouse.click(a.x, a.y);
+      await colOpen(page);
+      await page.locator('[data-panel-close] button').click();
+      await colClosed(page);
+      await roomSettled(page);
+      assert.deepEqual(colMoved(frame0, await colFrame(page, edge)), [], 'after Close, the frame left of the edge as before the column opened');
+      assert.equal(await focusOn(page), a.key, 'after Close, the keyboard on the row');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // Read 5: 1024x768 is usable. The first row chosen, at 100% and 130% text: Brightness whole in the settings' first
+  // view, and the band at its floor of 280 px or more (the picture inside it is said).
+  d1.test('FX2d column, read 5: at 1024x768 Brightness in the first view and the band at its floor', { skip }, async (t) => {
+    for (const size of [null, '130%']) {
+      const { ctx, page } = await roomOpen(1024, 768, size, 'first', { clock: false });
+      try {
+        const at = roomAt(1024, 768, size);
+        const p = await roomParts(page);
+        assert.ok(inside(p.bright, p.scroll), `Brightness whole in the first view, ${at}: ${JSON.stringify({ bright: p.bright, scroll: p.scroll })}`);
+        assert.ok(p.band.height >= 280 - 0.5, `the band 280 px or more, ${at}: ${p.band.height}`);
+        const pic = await page.evaluate(() => Math.round(document.querySelector('section[data-house]').getBoundingClientRect().height));
+        t.diagnostic(`${at}: the band ${Math.round(p.band.height)} px, the picture in it ${pic} px`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  // Read 9: Close is always Close. The first row chosen at 1440x900, each group open, the settings at the top, the middle
+  // and the end of their scroll: what is drawn at Close's center and a pixel in from its corners is Close.
+  d1.test('FX2d column, read 9: nothing of the settings under Close, in any group, at any scroll', { skip }, async () => {
+    const { ctx, page } = await roomOpen(1440, 900, null, 'first', { clock: false });
+    try {
+      for (const g of ['Look', 'Travels', 'Every look']) {
+        await openGroup(page, g);
+        for (const where of ['top', 'middle', 'end']) {
+          await page.evaluate((w) => { const s = document.querySelector('[data-panel="settings"] [data-panel-scroll]'); s.scrollTop = w === 'top' ? 0 : w === 'middle' ? (s.scrollHeight - s.clientHeight) / 2 : s.scrollHeight; }, where);
+          await roomSettled(page);
+          const r = await page.evaluate(() => {
+            const close = document.querySelector('[data-panel-close] button');
+            const c = close.getBoundingClientRect();
+            const pts = [[(c.left + c.right) / 2, (c.top + c.bottom) / 2], [c.left + 1, c.top + 1], [c.right - 1, c.top + 1], [c.left + 1, c.bottom - 1], [c.right - 1, c.bottom - 1]];
+            return { name: close.getAttribute('aria-label') ?? close.textContent.trim(), crossing: pts.filter(([x, y]) => { const e = document.elementFromPoint(x, y); return !e || !(close.contains(e) || e.closest('[data-panel-close]')); }).length };
+          });
+          assert.deepEqual(r, { name: 'Close', crossing: 0 }, `Close whole and on top, ${g}, scrolled to its ${where}`);
+        }
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // T-bar's rule in the column: a press of Put on reads its lists where they are at the press. Looks waiting until the
+  // foot's list is whole and within 90 px of the foot's room (the house at 100%, so no 0% line); another hand then sets
+  // the house to 0%: the 0% line, drawn above the list in the foot, moves part of the list out of view with no row of it
+  // changed and no box of it resized. Put on then asks, and sends nothing. Plant: sendsInView() answering from the list's
+  // last observed read (T-bar's main) fails at "Put on asks".
+  d1.test('FX2d column: a press of Put on reads the foot\'s list where it is at the press', { skip }, async () => {
+    const { ctx, page } = await colStudio(1440, 900);
+    const doIt = (name, body) => fetch(`${gs.url}/api/ui/v1/do/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    try {
+      assert.equal((await doIt('dimmer.set', { zone: '', level: 1 })).status, 200, 'the house at 100%');
+      const presets = (await (await fetch(`${gs.url}/api/v1/presets`)).json()).presets.map((p) => p.id);
+      const waiting = () => page.evaluate(() => (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone).length);
+      const foot = () => page.evaluate(() => { const f = document.querySelector('[data-panel="settings"] [data-foot-more]'); return f ? { cap: parseFloat(getComputedStyle(f).maxHeight), sh: f.scrollHeight } : null; });
+      let n = 0;
+      let f = null;
+      for (const id of presets) {
+        // A look the server will not try (its answer says so) is passed over; one it takes is waited for.
+        const kind = await page.evaluate(async ([id, first]) => (await window.glowstack.send(first ? 'tryon.start' : 'tryon.add', { look: id }))?.kind, [id, n === 0]);
+        if (kind !== 'done') continue;
+        await within(page, `${n + 1} waiting`, page.waitForFunction((k) => (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone).length >= k, n + 1));
+        n = await waiting();
+        await within(page, 'the foot lists them', page.locator(`[data-panel="settings"] [data-sends="${n}"]`).waitFor());
+        await roomSettled(page);
+        f = await foot();
+        if (f && f.sh > f.cap - 90) break;
+      }
+      // A try-on holds twelve: where twelve leave more room than the 0% line, the window is made shorter (the foot's room
+      // is half the column) until the room is just over the list, before anything is read.
+      if (f && f.sh <= f.cap - 90) {
+        const h = Math.round(900 - 2 * (f.cap - (f.sh + 40)));
+        await page.setViewportSize({ width: 1440, height: h });
+        await within(page, "the foot's room just over its list", page.waitForFunction(() => { const e = document.querySelector('[data-panel="settings"] [data-foot-more]'); const cap = parseFloat(getComputedStyle(e).maxHeight); return cap - e.scrollHeight < 60 && cap >= e.scrollHeight; }));
+        await roomSettled(page);
+        f = await foot();
+      }
+      assert.ok(f && f.sh > f.cap - 90 && f.sh <= f.cap + 0.5, `the foot's list within 90 px of its room and whole: ${JSON.stringify({ n, f })}`);
+      const listed = '[data-panel="settings"] [data-sends] [data-sends-item], [data-panel="settings"] [data-sends] [data-sends-head]';
+      const cut = () => page.evaluate((q) => {
+        const f = document.querySelector('[data-panel="settings"] [data-foot-more]').getBoundingClientRect();
+        return [...document.querySelectorAll(q)].filter((e) => { const b = e.getBoundingClientRect(); return b.top < f.top - 0.5 || b.bottom > f.bottom + 0.5 || b.bottom > innerHeight; }).map((e) => e.textContent.slice(0, 40));
+      }, listed);
+      assert.deepEqual(await cut(), [], 'every line of the list in view');
+      const putOns = [];
+      page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/do/tryon.put_on')) putOns.push(r.url()); });
+      assert.equal((await doIt('dimmer.set', { zone: '', level: 0 })).status, 200, 'the house at 0% from another hand');
+      await within(page, "the 0% line in the foot", page.locator('[data-panel="settings"] [data-dark]').waitFor());
+      await roomSettled(page);
+      const moved = await cut();
+      assert.ok(moved.length > 0, 'the 0% line moves part of the list out of view');
+      await page.locator('[data-panel="settings"] [data-put-on] button').click();
+      await within(page, 'Put on asks', page.locator('[data-sends-ask]').waitFor());
+      assert.deepEqual(putOns, [], 'nothing put on by the press');
+      await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Cancel' }).click();
+      await within(page, 'the question closed', page.locator('[data-sends-ask]').waitFor({ state: 'detached' }));
+      assert.deepEqual(putOns, [], 'nothing put on by Cancel');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // FX2d, SC4: the command bar beside Undo and Redo. A take-off of the long-named look on the long-named place and an
+  // undo of it (Redo showing, its label as long as the site's), at 1440x900 and 1024x768: the command bar 320 px or
+  // more, its hint whole in the field's room (by the field's font), and the header not overflowing. Plant: the steps'
+  // box of a fixed width (.end not giving way) fails at "the bar 320 px or more" at 1440.
+  d1.test('FX2d, SC4: the command bar never narrower than 320 px beside Undo and Redo, its hint whole', { skip }, async () => {
+    const { ctx, page } = await colStudio(1440, 900);
+    try {
+      const said = await page.evaluate(async () => (await window.glowstack.send('look.take_off', { look: 'busy-01', place: 'far-west-fence-sections-past-the-cart-gate' }))?.kind);
+      assert.equal(said, 'done', 'busy-01 taken off one place');
+      await within(page, 'Undo offered', page.locator('header [data-step-button="undo"] button:not([data-pending])').waitFor());
+      await page.locator('header [data-step-button="undo"] button').click();
+      await within(page, 'Redo offered', page.locator('header [data-step-button="redo"] button:not([data-pending])').waitFor());
+      for (const [w, h] of [[1440, 900], [1024, 768]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await roomSettled(page);
+        const r = await page.evaluate(() => {
+          const bar = document.querySelector('[data-command-bar]');
+          const inp = bar.querySelector('input');
+          const cs = getComputedStyle(inp);
+          const pen = document.createElement('canvas').getContext('2d');
+          pen.font = cs.font;
+          const top = document.querySelector('header');
+          return { bar: bar.getBoundingClientRect().width, hint: inp.placeholder, words: pen.measureText(inp.placeholder).width, room: inp.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), over: top.scrollWidth > top.clientWidth + 1 };
+        });
+        const at = `${w}x${h}: ${JSON.stringify(r)}`;
+        assert.ok(r.bar >= 320 - 0.5, `the bar 320 px or more, ${at}`);
+        assert.ok(r.words <= r.room + 0.5, `the bar's hint whole, ${at}`);
+        assert.equal(r.over, false, `nothing pushed off the top bar, ${at}`);
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // FX2b, review 2, R2-M1: the bar's list read under the reviewer's schedule. A row chosen at 1024x768, the socket's
   // state held while its pongs keep the link live; the bar opened, "hearth on e" typed, the arrows on the fourth row;
   // then the state let go, which resizes the reading, the foot and the list after the row is chosen. The read (barList)
