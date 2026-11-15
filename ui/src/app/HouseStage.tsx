@@ -38,7 +38,7 @@ import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import type { House, LinkState, PickEvent, Picked, Prepared, SceneInput, ScreenPoint, SiteInfo } from '../house/house.ts';
 import type { Ink } from '../house/frame.ts';
-import { framePose, type Covered, type Home, type SiteCamera, type Vec } from '../house/camera.ts';
+import { coveredKey, framePose, type Covered, type Home, type SiteCamera, type Vec } from '../house/camera.ts';
 import type { Box, Geometry } from '../house/geometry.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
@@ -806,10 +806,11 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   // What the screen draws over the picture (HS3), kept by value; the diagnostics' stands in for the prop as home's does.
   const [diagCovered, setDiagCovered] = useState<Covered | null | undefined>(undefined);
   const shownCovered = diagCovered !== undefined ? diagCovered : covered;
-  const coveredKey = shownCovered === null ? '' : JSON.stringify(shownCovered);
+  // The four edges in one order, a missing edge 0 (HS3 review 1, M3): a cover written otherwise is the same value.
+  const shownCoveredKey = coveredKey(shownCovered);
   useEffect(() => {
     houseRef.current?.setCovered(shownCovered);
-  }, [coveredKey, renderer, view]);
+  }, [shownCoveredKey, renderer, view]);
 
   // Checking freezes the picture; Lost freezes it and turns it gray. Live
   // again, it draws the newest frame at once.

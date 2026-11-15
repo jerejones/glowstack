@@ -43,7 +43,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseColor } from '../styles/color.ts';
-import { behind, boxAround, clearWindow, clipFor, corners, DEFAULT_FOV, fitPoints, homeAlong, POLAR_MAX, POLAR_MIN, merge, planView, poseFor, thinning, turned, type Clear, type Covered, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
+import { behind, boxAround, clearWindow, clipFor, corners, coveredEdges, coveredKey, DEFAULT_FOV, fitPoints, homeAlong, POLAR_MAX, POLAR_MIN, merge, planView, poseFor, thinning, turned, type Clear, type Covered, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
 import { applyFrame, inkColors, inkOf, litStrips, type Ink, type Range } from './frame.ts';
 import { bounds, nextDead, NO_STRIP, placed, spacing, stripIndex, type Box, type Geometry } from './geometry.ts';
 import { nearest } from './pick.ts';
@@ -349,8 +349,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let viewRev = 0;
   let viewDrawn = -1;
   let viewSize: [number, number] = [0, 0];
-  // The drawing buffer's size and pixel ratio as last applied (applySize).
+  // The drawing buffer's size and pixel ratio as last applied (applySize), and the camera they were applied to.
   let buffer: [number, number, number] | null = null;
+  let sized: unknown = null;
   let moved = false;
   let disposed = false;
   let lost = false;
@@ -823,6 +824,28 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       controls.maxPolarAngle = POLAR_MAX;
     }
     controls.addEventListener('change', onControls);
+    // A person's press or gesture on the picture (HS3 review 1, M2), apart from whether it has moved anything yet: while
+    // one is down, no automatic refit moves the picture under it; at its end, one waiting is made if it was not moved.
+    controls.addEventListener('start', () => {
+      holding = true;
+    });
+    controls.addEventListener('end', () => {
+      holding = false;
+      if (heldRefit) {
+        heldRefit = false;
+        if (!moved && box) api.resetView();
+      }
+    });
+  }
+
+  // A press or gesture of a person's is down on the picture (the controls' start to their end), and an automatic refit
+  // (a new cover or home, a resize while unmoved) waits for its end.
+  let holding = false;
+  let heldRefit = false;
+  /** refit fits the start view again now, or once the person's press or gesture ends (HS3 review 1, M2). */
+  function refit() {
+    if (holding) heldRefit = true;
+    else api.resetView();
   }
 
   // Set while the renderer moves the camera itself (fitting, starting
@@ -934,6 +957,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       camera.updateProjectionMatrix();
     }
     viewSize = [w, h];
+    sized = camera;
     return true;
   }
 
@@ -1276,17 +1300,18 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       api.resetView();
     },
     view() {
-      return { home: home === null ? '' : JSON.stringify(home), covered: covered === null ? '' : JSON.stringify(covered), rev: viewRev, drawn: viewDrawn, size: viewSize };
+      return { home: home === null ? '' : JSON.stringify(home), covered: coveredKey(covered), rev: viewRev, drawn: viewDrawn, size: viewSize };
     },
     setCovered(next) {
-      if (JSON.stringify(next ?? null) === JSON.stringify(covered)) return;
-      covered = next ?? null;
-      if (!moved) api.resetView();
+      // By value (HS3 review 1, M3): the four edges in one order, a missing edge 0.
+      if (coveredKey(next) === coveredKey(covered)) return;
+      covered = coveredEdges(next) ? next : null;
+      if (!moved) refit();
     },
     setHome(next) {
       if (JSON.stringify(next) === JSON.stringify(home)) return;
       home = next;
-      if (!moved) api.resetView();
+      if (!moved) refit();
     },
     setInk(next) {
       inks = next;
@@ -1331,9 +1356,15 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       invalidate();
     },
     resize() {
+      // A notice with the size as already applied, to the same camera, changes nothing (HS3 review 1, N1: it fitted and
+      // drew again, as it always had).
+      if (camera === sized && buffer && canvas.clientWidth === buffer[0] && canvas.clientHeight === buffer[1] && buffer[2] === pixelRatio()) return;
       if (!applySize()) return;
-      // Until the view is moved, it stays fitted to the screen.
-      if (!moved && box) startView();
+      // Until the view is moved, it stays fitted to the screen; not under a person's press, until it ends.
+      if (!moved && box) {
+        if (holding) heldRefit = true;
+        else startView();
+      }
       projected = null;
       dashStale = true;
       emit('camera', { moved });

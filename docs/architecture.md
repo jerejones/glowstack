@@ -1695,6 +1695,17 @@ Numbered by slice, so slices built side by side never collide.
   A new value, by value, refits a picture not moved. A moved one stays,
   and Reset view fits the current value. Not given, the picture is fitted
   as it always was.
+  - *By value* is the four edges in one order, a missing edge 0
+    (`coveredKey`): a cover written in another order, or with its zeros,
+    refits nothing.
+  - *The clear part is the one really there,* however small. Under 1 px
+    (`LEAST_CLEAR`), the fit is made for 1 px about its middle, so a
+    growing cover only ever makes the subject smaller.
+  - *No automatic refit moves the picture under a person's press.* A new
+    cover or home, or a resize while unmoved, waits for the controls'
+    `end` from their `start`. Then it is made if the person did not
+    move the picture.
+  - *A resize at the size already applied* changes nothing.
 - **F4b.11. One place decides what the picture shows** (reviews 1 to 4).
   Loading the picture waits on the site document, the light table, the
   scene and its drawing, and the model parsed from it, and a reload or a

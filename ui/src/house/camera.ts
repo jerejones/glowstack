@@ -262,18 +262,48 @@ export interface Covered {
   left?: number | undefined;
 }
 
+/** The least clear part a fit is made for, in CSS px (HS3 review 1, M1): a cover that leaves less is fitted into this. */
+export const LEAST_CLEAR = 1;
+
+/** coveredEdges is a cover's four edges, top, right, bottom, left, each 0 or more, or null when none is covered. */
+export function coveredEdges(covered: Covered | null | undefined): [number, number, number, number] | null {
+  if (!covered) return null;
+  const c = (v: number | undefined) => (typeof v === 'number' && v > 0 ? v : 0);
+  const e: [number, number, number, number] = [c(covered.top), c(covered.right), c(covered.bottom), c(covered.left)];
+  return e.every((x) => x === 0) ? null : e;
+}
+
+/**
+ * coveredKey is a cover as one value (HS3 review 1, M3): its four edges in one order, a missing edge 0, '' for none, so
+ * the same cover written in another order, or with its zeros written out, is the same value and refits nothing.
+ */
+export function coveredKey(covered: Covered | null | undefined): string {
+  const e = coveredEdges(covered);
+  return e ? JSON.stringify(e) : '';
+}
+
 /**
  * clearWindow is what is left clear of covered on a canvas w by h, as a Clear; null with nothing covered (the whole
- * screen, as always), or when what is covered leaves less than a tenth of either side (then the whole screen: a picture
- * fitted into a sliver would be no picture at all).
+ * screen, as always). The clear part is the one really there, however small (HS3 review 1, M1: a part under a tenth
+ * of a side was once taken for the whole canvas, and a one-pixel growth of a cover put the subject under it): where
+ * less than LEAST_CLEAR is left, the fit is made for LEAST_CLEAR about the clear part's middle, within the canvas, so a
+ * cover that grows only ever makes the subject smaller, never larger under it.
  */
 export function clearWindow(covered: Covered | null | undefined, w: number, h: number): Clear | null {
-  if (!covered || w <= 0 || h <= 0) return null;
-  const c = (v: number | undefined) => Math.max(0, v ?? 0);
-  const [t, r, b, l] = [c(covered.top), c(covered.right), c(covered.bottom), c(covered.left)];
-  if (t + r + b + l === 0) return null;
-  if (w - l - r < w / 10 || h - t - b < h / 10) return null;
-  return { x0: -1 + (2 * l) / w, x1: 1 - (2 * r) / w, y0: -1 + (2 * b) / h, y1: 1 - (2 * t) / h };
+  const e = coveredEdges(covered);
+  if (!e || w <= 0 || h <= 0) return null;
+  const [t, r, b, l] = e;
+  // The clear span along one side, in px from its start: at least LEAST_CLEAR (or the side, if shorter), about its middle.
+  const span = (lo: number, hi: number, size: number): [number, number] => {
+    const a = lo, z = size - hi;
+    const least = Math.min(LEAST_CLEAR, size);
+    if (z - a >= least) return [a, z];
+    const m = Math.min(size - least / 2, Math.max(least / 2, (a + z) / 2));
+    return [m - least / 2, m + least / 2];
+  };
+  const [x0, x1] = span(l, r, w);
+  const [y0, y1] = span(t, b, h); // from the top
+  return { x0: -1 + (2 * x0) / w, x1: -1 + (2 * x1) / w, y0: 1 - (2 * y1) / h, y1: 1 - (2 * y0) / h };
 }
 
 /** boxAround is the box around points (lo, hi), or null for none. */
