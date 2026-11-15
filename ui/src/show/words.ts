@@ -48,6 +48,8 @@ export const SHOW_WORDS = {
   // The transport's two are this screen's rehearsal's, said in their words; the loop's state in a word (FX4b, TB18, TB19).
   loopsRehearsal: (on: boolean) => `Rehearsal loops: ${on ? 'on' : 'off'}`,
   rehearseAt: (n: number) => `Rehearse at ${n}×`,
+  loopsShort: (on: boolean) => `Loops: ${on ? 'on' : 'off'}`,
+  rehearsalLabel: 'Rehearsal',
   speed: (n: number) => `${n}× speed`,
   speedShort: (n: number) => `${n}×`,
   speedName: 'The rehearsal’s speed',

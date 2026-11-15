@@ -406,7 +406,7 @@ function Now({ timeNow, acts, of }: { timeNow: () => number; acts: readonly Show
       <span className={cx(text.h, styles.now)} data-now>
         {clockText(t, true)}
       </span>
-      <span className={cx(text.m, styles.of)}>{of}</span>
+      {of && <span className={cx(text.m, styles.of)}>{of}</span>}
       {/* Always there, its width fixed, so the transport keeps its width as an act's name comes and goes (FX4, T45). */}
       <span className={cx(text.m, styles.actNow)} data-act-now>
         {i >= 0 ? acts[i]?.name : ''}
@@ -812,11 +812,11 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
           <div className={styles.pair}>
             <figure className={styles.view}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromStreet}</figcaption>
-              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} cornerReset label={W.streetLabel} onKey={onStreetKey} />
+              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} cornerReset home="lights" label={W.streetLabel} onKey={onStreetKey} />
             </figure>
             <figure className={styles.view}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromBack}</figcaption>
-              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} cornerReset label={W.backLabel} side="back" onKey={onBackKey} />
+              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} cornerReset home="lights" label={W.backLabel} side="back" onKey={onBackKey} />
             </figure>
           </div>
           <div className={styles.below}>
@@ -824,15 +824,25 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
             <IconButton icon="prev" label={W.stepBack} disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ step: -1 })} />
             <IconButton icon={playing ? 'pause' : 'play'} label={playing ? W.pause : W.play} filled disabled={disabledPlay} reasonElsewhere onPress={() => void playOrPause()} />
             <IconButton icon="next" label={W.stepOn} disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ step: 1 })} />
-            <Now timeNow={timeNow} acts={draft.acts} of={W.of(draft.length)} />
+            {/* A show with no cues: the transport says one thing, "No cues yet", and nothing of its length (FX4b, TB32). */}
+            <Now timeNow={timeNow} acts={draft.acts} of={draft.cues.length ? W.of(draft.length) : ''} />
             {/* The transport's one reason, when it cannot move (no cues yet, the link lost): said once, not under each control. */}
             {disabledPlay && (
               <span className={cx(text.m, styles.transportWhy)} data-transport-why>
                 {disabledPlay}
               </span>
             )}
+            {/* Under 1280 px the pair's words are short, under one visible label (choice 6, b): the transport stays one line. */}
+            {draft.cues.length > 0 && (
+            <>
+            <span className={cx(text.m, styles.narrow, styles.rehearsalLabel)} aria-hidden="true">
+              {W.rehearsalLabel}
+            </span>
             <Button tone="quiet" size="sm" icon={clock.loop ? 'check' : 'loop'} disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ loop: !clock.loop })} label={W.loopsRehearsal(clock.loop)}>
-              <span data-on={clock.loop || undefined} data-loop-said>{W.loopsRehearsal(clock.loop)}</span>
+              <span data-on={clock.loop || undefined} data-loop-said>
+                <span className={styles.wide}>{W.loopsRehearsal(clock.loop)}</span>
+                <span className={styles.narrow}>{W.loopsShort(clock.loop)}</span>
+              </span>
             </Button>
             <Button
               tone="quiet"
@@ -842,8 +852,11 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
               label={`${W.speedName}: ${W.speed(clock.speed)}`}
               onPress={() => void presses.transport({ speed: speeds[(speeds.indexOf(clock.speed) + 1) % speeds.length] as number })}
             >
-              {W.rehearseAt(clock.speed)}
+              <span className={styles.wide}>{W.rehearseAt(clock.speed)}</span>
+              <span className={styles.narrow}>{W.speedShort(clock.speed)}</span>
             </Button>
+            </>
+            )}
           </div>
           {/* The key and the note on how often the pictures update share the transport's line (FX4b, TB6). */}
           <div className={styles.keyLine}>

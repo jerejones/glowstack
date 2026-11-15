@@ -538,3 +538,23 @@
   white-space: pre;
   pointer-events: none;
 }
+
+/* The transport's words: whole at a desk's width, short under one "Rehearsal" label below it (choice 6; FX4b, TB18). */
+.narrow {
+  display: none;
+}
+
+@media (max-width: 1279.98px) {
+  .wide {
+    display: none;
+  }
+
+  .narrow {
+    display: inline;
+  }
+}
+
+.rehearsalLabel {
+  color: var(--t2);
+  white-space: nowrap;
+}
