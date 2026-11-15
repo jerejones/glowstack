@@ -64,6 +64,12 @@ export function appExpect(site, mount = '/v2/', looks = null) {
       const tryOn = pageOf(match(['try'], ''), 'try', site, shell, looks);
       also.push({ title: documentTitle(pageTitle(page)), heading: tryOn.heading });
     }
+    // "Can't see the white light?" while Calibrate is idle is the start screen (FX6b, WT11): it is never a dead end. The
+    // sweep's server is idle, so the address shows Calibrate's title and heading.
+    if (m?.route.name === 'calibrate-problem' && !message) {
+      const start = pageOf(match(['workshop', 'calibrate'], ''), 'workshop/calibrate', site, shell, looks);
+      also.push({ title: documentTitle(pageTitle(start)), heading: start.heading });
+    }
     return {
       also,
       title: documentTitle(pageTitle(page)),

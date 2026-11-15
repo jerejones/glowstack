@@ -2449,8 +2449,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
               assert.equal(await line.getAttribute('data-quiet'), 'true', 'the old step is in the quiet form');
               const words = await line.locator('p').innerText();
               assert.ok(words.includes(other.name), `it names its strip (${other.name}): ${words}`);
-              const tall = await line.locator('p').evaluate((p) => ({ h: p.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(p).lineHeight) }));
-              assert.ok(tall.h <= tall.lh * 1.5, `the quiet row is one line tall: ${JSON.stringify(tall)}`);
+              // Lit, the quiet row is one line where it fits and two where its strip and corner need them, never cut: its
+              // time gives way first (FX6b, WT1, as decided; it was one line cut at its end, FX5b).
+              const tall = await drawnOf(line.locator('[data-done-lead]'));
+              assert.ok(!tall.cut && tall.lines <= 2 && tall.text.includes(other.name), `the quiet row's strip and corner whole, on two lines at most: ${JSON.stringify(tall)}`);
               const head = await phone.page.locator('[data-calibrate="corner"] header').innerText();
               assert.ok(head.includes(second.name), `the header names the second strip: ${head}`);
               const n = (await cal()).done?.seq ?? 0;
