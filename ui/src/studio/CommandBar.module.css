@@ -163,8 +163,8 @@
 
 /* How the bar reads what was typed: a sentence, the named parts in primary text. */
 .notes {
-  flex: 0 1000 auto; /* gives way long before the list does */
-  min-height: 0;
+  flex: 0 1000 auto; /* gives way long before the list does, down to its first line (it scrolls) */
+  min-height: var(--type-m-line);
   overflow-y: auto;
   display: flex;
   flex-direction: column;

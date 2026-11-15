@@ -352,7 +352,8 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
     return () => ro.disconnect();
   });
   // The highlighted row is in view: the arrows scroll the list to it (review 1, S1).
-  useEffect(() => {
+  // At the commit, before the frame is drawn (FX2b: the read in the next frame found it not yet scrolled).
+  useLayoutEffect(() => {
     if (model.hi >= 0) document.getElementById(optionId(model.hi))?.scrollIntoView({ block: 'nearest' });
   }, [model.hi, list?.start, list?.end]);
   return (
