@@ -27,7 +27,7 @@ import { useConnection } from '../../api/useTopic.ts';
 import { Subject } from '../../kit/subject.ts';
 import { fromOf, pointKey, targetOf } from './acts.ts';
 import { askedOf, othersOn, counts, header, idleLine, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
-import { StartButton } from './Calibrate.tsx';
+import { screenKey, StartButton, useHeadingOnChange } from './Calibrate.tsx';
 import { Answers, DoneLine, GapControls, Locator, PassOpen, Photo, PointControls, Problems, Progress, useOutcome } from './Parts.tsx';
 import { useSessionActs } from './acts.ts';
 import { useCal, useLooksOn, useNow } from './useCal.ts';
@@ -99,6 +99,7 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
   const looksOn = useLooksOn(); // what is lit besides Calibrate's own light is the house's (WP21, F1)
   const site = useSite();
   const screen = screenOf(s);
+  useHeadingOnChange(screenKey(screen, s.target), '[data-panel-title]'); // the keyboard kept when the panel changes (WP21)
   if (screen === 'idle' || screen === 'finished') {
     const aim = startAim(s, site, askedOf(query));
     // A stop seen on this arrival, with nothing new aimed at, is told as now; else it carries its time (FX5b, WR3).
@@ -107,7 +108,9 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
       <aside ref={room} className={desk.panel} aria-label="Calibrate" data-panel="idle">
         <div className={desk.panelBody}>
           <p className={cx(text.cap, desk.kicker)}>Not lighting</p>
-          <h2 className={cx(text.d2, desk.panelTitle)}>{aim.what ?? SAY.title}</h2>
+          <h2 className={cx(text.d2, desk.panelTitle)} tabIndex={-1} data-panel-title>
+            {aim.what ?? SAY.title}
+          </h2>
           <DoneLine s={s} now={now} shell="desktop" where="start" />
           <p className={cx(text.b, styles.stand)} data-idle-line>
             <strong className={styles.standLead}>{idle.lead}</strong> <span>{idle.rest}</span>
@@ -139,7 +142,7 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
       <Subject kind="cal" id={pointKey(s.target, back)}>
         <div className={desk.panelBody}>
           <p className={cx(text.cap, desk.kicker)}>{screen === 'photo' ? 'Wall photo' : h.sub.includes('again') ? 'Measuring again' : 'Measuring'}</p>
-          <h2 className={cx(text.d2, desk.panelTitle)}>{screen === 'photo' ? 'Blocks of 100 lights' : `${h.title}${h.sub ? ` · ${h.sub.replace(/ · .*/, '').toLowerCase()}` : ''}`}</h2>
+          <h2 className={cx(text.d2, desk.panelTitle)} tabIndex={-1} data-panel-title>{screen === 'photo' ? 'Blocks of 100 lights' : `${h.title}${h.sub ? ` · ${h.sub.replace(/ · .*/, '').toLowerCase()}` : ''}`}</h2>
           {screen !== 'photo' && <Watcher s={s} />}
           <DoneLine s={s} now={now} shell="desktop" />
           {/* Can't see it's address with no corner being measured: the page says so, and is the Calibrate page (WS15). */}

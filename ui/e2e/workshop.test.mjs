@@ -2948,8 +2948,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
           const start2 = phone.page.getByRole('button', { name: /lights the real house$/ });
           await within(phone.page, 'the start screen on the strip\'s first corner', start2.filter({ hasText: `corner ${est[0].number}` }).waitFor());
           assert.ok(new URL(phone.page.url()).searchParams.has('corner'), `the start screen's address names the corner tapped: ${phone.page.url()}`);
-          await start2.click();
+          // By the keyboard (WP21): the screen changes with the session, not the address, and Start goes with the start
+          // screen; the keyboard is given to the new screen's heading, never left fallen to the page.
+          await start2.focus();
+          await phone.page.keyboard.press('Enter');
           await within(phone.page, 'the first corner lit', phone.page.locator('[data-calibrate="corner"]').waitFor());
+          await within(phone.page, 'the keyboard on the corner screen\'s heading', phone.page.waitForFunction(() => !!document.activeElement?.matches('[data-heading]')));
           // A Start that is done keeps of the address only its strip (WS10): opened again after a stop, the start screen
           // works out the strip's first corner not measured, never the corner it was first opened on.
           await within(phone.page, 'the address keeps only its strip once Start is done', phone.page.waitForURL((u) => !u.searchParams.has('corner') && u.searchParams.get('strip') === s3.run));

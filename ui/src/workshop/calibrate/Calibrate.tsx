@@ -18,7 +18,7 @@
 // the server's clock; and a server restart. A closed tab or a lost link
 // ends nothing: the next screen to arrive finds it lighting and says so.
 
-import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { closeTo, navigate } from '../../app/router.ts';
 import { Link } from '../../app/Link.tsx';
@@ -307,6 +307,31 @@ function PhotoScreen({ s, site, practice, now }: { s: Session; site: Site | null
   );
 }
 
+/**
+ * useHeadingOnChange gives the keyboard to the screen's heading when Calibrate's screen or point changes under it
+ * (WP21): the screen changes with the session, not the address, so the app's own move to a new screen's heading does
+ * not run, and the control pressed (Start, It's on the corner, Stop) goes with the screen it was on, its focus falling
+ * to the page, where a screen reader starts again from the top and says nothing of the new point. Only then: focus
+ * the person has put anywhere on the screen stays. key names the screen and its point (pointKey); heading, where the
+ * keyboard goes (the desk's panel title).
+ */
+/** screenKey names Calibrate's screen and the point it is on, for useHeadingOnChange; null before the session. */
+export function screenKey(screen: string | null, t: { kind: string; run?: string; node?: string; end?: string; from?: string; to?: string } | undefined): string | null {
+  return screen === null ? null : `${screen}|${t?.kind ?? ''}|${t?.run ?? ''}|${t?.node ?? ''}|${t?.end ?? ''}|${t?.from ?? ''}|${t?.to ?? ''}`;
+}
+
+export function useHeadingOnChange(key: string | null, heading = '[data-heading]') {
+  const last = useRef(key);
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = key;
+    if (was === null || key === null || was === key) return;
+    const a = document.activeElement;
+    if (a && a !== document.body) return;
+    document.querySelector<HTMLElement>(heading)?.focus({ preventScroll: true });
+  });
+}
+
 /** Calibrate (workshop/calibrate): the start screen while idle, else the point the session is on, or wall photo mode. */
 function CalibrateScreenInner({ query }: { query: Readonly<Record<string, string>> }) {
   const { s, practice } = useCal();
@@ -314,8 +339,10 @@ function CalibrateScreenInner({ query }: { query: Readonly<Record<string, string
   const lit = !!s && (s.lighting || !!s.photo);
   useWakeLock(lit);
   const now = useNow(!!s?.stops_at);
-  if (!s) return <Shape kind="picture" />;
-  const screen = screenOf(s);
+  const screen = s ? screenOf(s) : null;
+  const t = s?.target;
+  useHeadingOnChange(screenKey(screen, t));
+  if (!s || screen === null) return <Shape kind="picture" />;
   if (screen === 'photo') return <PhotoScreen s={s} site={site} practice={practice} now={now} />;
   if (screen === 'idle' || screen === 'finished') return <StartScreen s={s} site={site} practice={practice} query={query} now={now} />;
   return <PointScreen s={s} site={site} practice={practice} now={now} />;
