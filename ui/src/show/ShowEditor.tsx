@@ -319,7 +319,10 @@ function Now({ timeNow, acts, of }: { timeNow: () => number; acts: readonly Show
         {clockText(t, true)}
       </span>
       <span className={cx(text.m, styles.of)}>{of}</span>
-      {i >= 0 && <span className={cx(text.m, styles.actNow)}>{acts[i]?.name}</span>}
+      {/* Always there, its width fixed, so the transport keeps its width as an act's name comes and goes (FX4, T45). */}
+      <span className={cx(text.m, styles.actNow)} data-act-now>
+        {i >= 0 ? acts[i]?.name : ''}
+      </span>
     </>
   );
 }

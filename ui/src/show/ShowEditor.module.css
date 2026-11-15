@@ -168,7 +168,8 @@
 }
 
 .actNow {
-  max-width: 14em;
+  width: 9em;
+  max-width: 9em;
   overflow: hidden;
   text-overflow: ellipsis;
 }

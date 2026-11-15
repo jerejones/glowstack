@@ -185,6 +185,7 @@ function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, c
         className={cx(styles.cue, chosen && styles.chosen, setting.active && styles.moving)}
         style={vars({ '--x': `${x}px`, '--w': `${w}px`, '--y': `${y}px`, '--h': `${box.h}px`, '--fi': `${fi}px`, '--fo': `${fo}px`, '--light': cueLight(cue.light ?? []), '--bx': `${reach.hitX - x}px`, '--bw': `${reach.hitW}px` })}
         data-cue-box={cue.key}
+        data-at-start={x < 6 || undefined}
         data-moving={setting.active || undefined}
         data-quiet={quiet || undefined}
       >
@@ -408,6 +409,7 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
     () =>
       layout({
         prev: lanesRef.current,
+        minSpan: scale,
         rows,
         site,
         length: draft.length,
@@ -416,7 +418,7 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
         cues: draft.cues.map((c) => ({ key: c.key, name: plateWords(c, playsOf(c)), at: c.at, end: c.end, fadeIn: c.fade_in, fadeOut: c.fade_out, place: c.place })),
         acts: draft.acts.map((a) => ({ key: a.key, name: a.name, at: a.at, end: a.end })),
       }),
-    [rows, site, draft, pps, measure, playsOf],
+    [rows, site, draft, pps, measure, playsOf, scale],
   );
   useLayoutEffect(() => {
     lanesRef.current = new Map(lay.cues.map((c) => [c.key, { row: c.row, lane: c.lane }]));
@@ -636,7 +638,7 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
                   ) : null;
                 })}
               </div>
-              <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={focusPlayhead} knobRef={line} span={lay.span} />
+              <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={focusPlayhead} knobRef={line} span={lay.span} width={lay.width} />
             </div>
           </div>
           <div className={styles.body}>
@@ -735,7 +737,7 @@ function Handle({ part, edge, label, value, span, className, reason, onDown, ctx
 }
 
 /** The ruler: its marks, and a press on it scrubs the playhead (the one press, scrubAdapter). */
-function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span }: { ticks: Layout['ticks']; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void; knobRef: RefObject<HTMLDivElement | null>; span: number }) {
+function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span, width }: { ticks: Layout['ticks']; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void; knobRef: RefObject<HTMLDivElement | null>; span: number; width: number }) {
   const { claim, guard, isDisabled } = useGated({ disabled: reason });
   return (
     <Guarded guard={guard}>
@@ -760,8 +762,9 @@ function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span }: { ticks: L
           aria-valuemax={span}
           aria-disabled={isDisabled || undefined}
         />
-        {ticks.map((t) => (
-          <span key={t.x} className={cx(text.m, styles.tick)} style={vars({ '--x': `${t.x}px` })}>
+        {ticks.map((t, i) => (
+          // The last label, at the timeline's end, is drawn to the left of its mark, whole (FX4, T39).
+          <span key={t.x} className={cx(text.m, styles.tick, i === ticks.length - 1 && t.x > width - 56 && styles.tickEnd)} style={vars({ '--x': `${t.x}px` })} data-tick-end={(i === ticks.length - 1 && t.x > width - 56) || undefined}>
             {t.text}
           </span>
         ))}

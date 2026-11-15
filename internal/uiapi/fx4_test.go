@@ -95,3 +95,44 @@ func TestUndoPastASaveLeavesTheLibrarysCopyWhole(t *testing.T) {
 		}
 	}
 }
+
+// FX4, T27: the studio's header Undo offers to take back the save of a show
+// just built (one step of the library's list, decision 32). Taking it back
+// loses none of the show's cues: they remain as this session's changes, or
+// Redo brings the save back whole.
+func TestUndoingAShowsSaveFromTheStudioLosesNoCue(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional/data", data)
+	r := newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0)), data: data})
+	sc := r.screen("")
+	sc.newShowCalled("Lamp walk")
+	sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "solid", "place": "porch", "settings": map[string]any{"color": "#0000ff"}})).must(t)
+	sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "solid", "place": "porch", "at": 5.0, "settings": map[string]any{"color": "#00ff00"}})).must(t)
+	saved := sc.do("show.save", "", sc.saving(newShow, "Lamp walk")).must(t)
+	id := saved.Look
+	libCues := func() int {
+		for _, s := range r.a.Current().Config.ShowsInEffect() {
+			if s.ID == id {
+				return len(s.Cues)
+			}
+		}
+		return -1
+	}
+	draftCues := func() int {
+		for _, key := range []string{id, newShow} {
+			if st := sc.draft(key); st != nil {
+				return len(st.spec.Cues)
+			}
+		}
+		return -1
+	}
+	if saved.UndoStep == nil {
+		t.Fatal("the save left no step on the studio's list")
+	}
+	undone := sc.do("undo", "", map[string]any{"step": *saved.UndoStep}).must(t)
+	t.Logf("the studio's Undo: %q; the library's copy has %d cues, this session's %d", undone.Text, libCues(), draftCues())
+	if libCues() != -1 || draftCues() != 2 {
+		t.Fatalf("after the studio's Undo of the save: the library's copy %d cues (want it gone), this session's %d (want 2)", libCues(), draftCues())
+	}
+}

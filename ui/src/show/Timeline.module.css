@@ -177,9 +177,12 @@
   border-bottom: 1px solid var(--line); /* not text: between rows */
 }
 
+/* Over the rows, on the page's own ground, so no row's divider runs through it (FX4, T50). */
 .empty {
   position: absolute;
+  z-index: 3;
   top: 18px;
+  background: var(--bg);
   left: var(--space-16);
   right: var(--space-16);
   display: flex;
@@ -294,6 +297,11 @@
 
 .hStart {
   left: -5px;
+}
+
+/* A cue at 0:00 keeps its whole start handle beside the row names (FX4, T51). */
+.cue[data-at-start] .hStart {
+  left: 0;
 }
 
 .hEnd {
@@ -464,4 +472,26 @@
   color: var(--t1);
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
+}
+
+/* The last ruler label at the timeline's end: drawn left of its mark, whole (FX4, T39). */
+.tickEnd {
+  transform: translateX(-100%);
+  border-left: 0;
+  border-right: 1px solid var(--line2); /* not text: a mark of the ruler */
+}
+
+/* A cue's extent whatever its look (FX4, T11): a bracket under it from its start to its end, fades included, drawn in
+   the page's line, not the look's light. */
+.cue::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 6px;
+  border: 1px solid var(--t2);
+  border-top: 0;
+  border-radius: 0 0 var(--radius-4) var(--radius-4);
+  pointer-events: none;
 }

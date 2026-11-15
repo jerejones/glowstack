@@ -4447,6 +4447,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       // FX4, T32: the top bar's height with nothing to undo, which no offer may change (and which is the studio's, below).
       const bar = () => page.evaluate(() => document.querySelector('header')?.getBoundingClientRect().height);
       const barAt = await bar();
+      // FX4, T45: the transport's width, which an act's name coming or going does not change.
+      const transportW = () => page.evaluate(() => Math.round(document.querySelector('[data-transport]').getBoundingClientRect().width));
+      const transportAt = await transportW();
       // FX4, T28 and T53: one key for both pictures, its first two items "Lit" and "Not wired yet, shown as it will
       // look" in fixed places, then only the site's own conditions; read again while the show plays, it is the same.
       const keyNow = () => page.evaluate(() => ({ keys: document.querySelectorAll('[data-rehearsal] [data-key]').length, entries: [...document.querySelectorAll('[data-rehearsal] [data-key-entry]')].map((e) => [e.getAttribute('data-key-entry'), e.textContent]) }));
@@ -4533,6 +4536,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         }
         assert.ok((await rehearsal()).clock.at >= len - 1e-6, 'sought to the end');
         assert.equal(await rowsAt(), top, 'the playhead\'s keys do not scroll the rows (T7)');
+        assert.equal(await transportW(), transportAt, 'at the last act, the transport as wide as at the first (T45)');
         await page.keyboard.press('Space');
         await within(page, 'playing, held at its end', page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.playing === true, null, { timeout: 0 }));
         const playBtn = page.locator('[data-transport]').getByRole('button', { name: 'Play', exact: true });
@@ -4553,6 +4557,22 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok((await page.locator('[data-skip-timeline]').boundingBox()).x >= 0, 'the skip link is seen when the keyboard is on it');
       await page.keyboard.press('Enter');
       assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-after-timeline')), true, 'and goes past the timeline');
+      // FX4, T39, T51, T11: the ruler's last label whole; a cue at 0:00 has its whole start handle beside the names; every
+      // cue's extent is drawn whatever its look.
+      {
+        const startCue = page.locator('[data-cue-box][data-at-start] [data-show-part=cue]').first();
+        await startCue.click();
+        const got = await page.evaluate(() => {
+          const sc = document.querySelector('[data-scroller]').getBoundingClientRect();
+          const end = document.querySelector('[data-tick-end]')?.getBoundingClientRect();
+          const names = document.querySelector('[data-row-name]').getBoundingClientRect().right;
+          const h = document.querySelector('[data-cue-box][data-at-start] [data-edge=start], [data-cue-box][data-at-start] [class*=hStart]')?.getBoundingClientRect();
+          const brackets = [...document.querySelectorAll('[data-cue-box]')].every((e) => getComputedStyle(e, '::after').content !== 'none' && getComputedStyle(e, '::after').borderBottomStyle === 'solid');
+          return { end: !!end && end.right <= sc.right + 0.5 && end.left >= sc.left, handle: !!h && h.left >= names - 0.5, brackets };
+        });
+        assert.deepEqual(got, { end: true, handle: true, brackets: true }, 'the last label, the 0:00 handle, every cue\'s extent');
+        await page.keyboard.press('Escape');
+      }
       // FX4, T33: zooming keeps the chosen cue where it was on the screen, in and back out.
       {
         const c = page.locator('[data-show-part=cue]').nth(12);
@@ -5145,6 +5165,17 @@ describe('the try-on', { concurrency: 16 }, () => {
       // FX4, T22: the timeline's scale is the one it opened with, a cue added or not: never squeezed by what the show holds.
       const ppsNow = async () => Number(await page.locator('[data-timeline]').getAttribute('data-pps'));
       const ppsAt = await ppsNow();
+      // FX4, T50: the empty-state box has no row's divider through it: it is drawn over the rows (which carry the
+      // dividers) on an opaque ground. (It lets the pointer through, so it is read by its drawing, not by a hit.)
+      assert.equal(await page.evaluate(() => {
+        const box = document.querySelector('[data-timeline] [class*=empty]');
+        if (!box) return false;
+        const cs = getComputedStyle(box);
+        const alpha = /rgba\([^)]*,\s*([\d.]+)\)/.exec(cs.backgroundColor)?.[1];
+        const row = document.querySelector('[data-row]');
+        const rowZ = row ? Number(getComputedStyle(row).zIndex) || 0 : 0;
+        return (alpha === undefined ? cs.backgroundColor !== 'transparent' : Number(alpha) === 1) && Number(cs.zIndex) > rowZ;
+      }), true, 'no divider through the empty-state box');
       // FX4, T42: the chip rows' scroll buttons say what they bring into view.
       const arrows = await page.locator('[data-panel=looks]').evaluate((p) => [...p.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? '').filter((n) => /^(More|Earlier) /.test(n)));
       assert.ok(arrows.length > 0 && arrows.every((n) => /^(More|Earlier) (filters|rows)$/.test(n)), `the scroll buttons: ${JSON.stringify(arrows)}`);
