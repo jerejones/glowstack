@@ -21,7 +21,7 @@ test('FX5a review 2: what the panel says of a path not saved, from the offer and
     ['Undo before the answer: no offer of a deletion (null)', null, null, 'missing'],
     ['two deletes, the second answered: the offer is the second path\'s', mine('fan'), null, 'missing'],
     ['another screen\'s Undo, or a later change of this screen\'s', null, null, 'missing'],
-    ['a reload', null, null, 'missing'],
+    ['a new session or a restarted server (a reload keeps the session, and the offer with it)', null, null, 'missing'],
   ] as [string, UndoOf | null, string | null, string][]) {
     const says = goneSays('drift', offer, asked);
     assert.equal(says.kind, want, name);
