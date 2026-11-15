@@ -4366,6 +4366,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.match(await partLine.getAttribute('href'), /\/v2\/why\/look\/[^/]+$/, 'the line leads to the light path');
       // D19 (FX1): the list of places finds the porch by another name it is given, and says so. The rule is places.test.ts's.
       await page.getByRole('button', { name: 'Places', exact: true }).click();
+      // Bounded and said (FX2b, review 1, M7): a run at 08f2392b waited out Playwright's 30 s here with nothing said of
+      // the page; within names where it was, whether it was ready and what it showed.
+      await within(page, 'the list of places, with its search', page.getByRole('textbox', { name: 'Search places' }).waitFor());
       await page.getByRole('textbox', { name: 'Search places' }).fill('doorstep');
       await page.getByRole('button', { name: /^Porch\b/ }).filter({ hasText: 'Also called Doorstep' }).first().waitFor();
       await leave(page, () => page.goBack());
