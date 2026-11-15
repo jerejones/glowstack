@@ -591,7 +591,7 @@ test("a card's menu names the look it acts on, with that look's own dots, as its
     await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
     await within(page, 'Tonight at rest', page.waitForFunction(() => window.glowstack?.ready() && window.glowstack.looksOn().length > 1, null, { timeout: 0 }));
     // A full card (one whose colors are drawn in its strip): an earlier case may leave a look as one line first.
-    const card = page.locator('ol li[data-look]').filter({ has: page.locator('[style*="--look"]') }).first();
+    const card = page.locator('ol li[data-look]').filter({ has: page.getByRole('slider') }).first();
     const opener = card.getByRole('button', { name: /^More for / });
     const name = (await opener.getAttribute('aria-label')).replace(/^More for /, '');
     await within(page, 'the menu opened', opener.tap());
@@ -708,7 +708,7 @@ test('the key is whole entries; a place\'s quick lights on its first screen with
     let one = null;
     for (const p of site.places.filter((q) => !q.everything && q.lights > 0).sort((a, b) => a.lights - b.lights).slice(0, 12)) {
       await open(`/v2/place/${encodeURIComponent(p.id)}`);
-      await within(page, `${p.id}: its looks measured`, page.waitForFunction(() => { const c = document.querySelector('[data-place-actions] p[data-claim]'); return c && c.getAttribute('data-claim') !== 'checking'; }, null, { timeout: 0 }));
+      await within(page, `${p.id}: its looks measured`, page.waitForFunction(() => { const cs = [...document.querySelectorAll('[data-place-actions] [data-claim]')]; return cs.length > 0 && cs.every((c) => c.getAttribute('data-claim') !== 'checking'); }, null, { timeout: 0 }));
       if ((await page.locator('[data-place-actions] li[data-look]').count()) === 1) {
         one = p;
         break;

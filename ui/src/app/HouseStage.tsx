@@ -104,7 +104,7 @@ async function sceneInput(site: Site): Promise<SceneInput> {
  * The picture's key: each item's mark and its words. HouseStage draws it under its picture; a screen with two pictures
  * draws one for both (the show editor, FX4 T53), with its own words for an item where the design gives them.
  */
-export function Key({ entries, shell, words, links, hidden = false, className }: { entries: readonly KeyEntry[]; shell: 'phone' | 'desktop'; words?: Partial<Record<KeyEntry, string>> | undefined; links?: Partial<Record<KeyEntry, string>> | undefined; hidden?: boolean; className?: string | undefined }) {
+export function Key({ entries, shell, words, links, hidden = false, hold = false, className }: { entries: readonly KeyEntry[]; shell: 'phone' | 'desktop'; words?: Partial<Record<KeyEntry, string>> | undefined; links?: Partial<Record<KeyEntry, string>> | undefined; hidden?: boolean; /** Not shown, its room kept (the phone's Tonight while the house loads). */ hold?: boolean; className?: string | undefined }) {
   // Its rows (FX1c, PT2): each entry whole, its mark beside its words, so where the rows break comes from the entries'
   // measured widths and the room of the line it is on (keyRows.ts), measured again whenever either changes size (a
   // larger text setting, a turned phone): one line while they fit, whole entries after, none alone.
@@ -131,7 +131,7 @@ export function Key({ entries, shell, words, links, hidden = false, className }:
     return () => watch.disconnect();
   }, [named, hidden]);
   return (
-    <ul ref={ref} className={cx(styles.key, className)} aria-label={WORDS.key} hidden={hidden} data-key data-shell-key={shell}>
+    <ul ref={ref} className={cx(styles.key, className)} aria-label={WORDS.key} hidden={hidden} aria-hidden={hold || undefined} data-hold={hold || undefined} data-key data-shell-key={shell}>
       {entries.map((k, i) => (
         <Fragment key={k}>
           {/* A new row where the measured widths put one: whole entries, none alone (FX1c, PT2; keyRows.ts). */}
@@ -761,7 +761,8 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
               {legend}
             </div>
           ) : (
-          <Key entries={key} shell={shell} links={keyLinks} hidden={!drawn} />
+          // On a phone its room is kept while the house loads, so nothing under it or above it moves when it draws (T-search).
+          <Key entries={key} shell={shell} links={keyLinks} hidden={!drawn && shell !== 'phone'} hold={!drawn && shell === 'phone'} />
           )}
           <div className={styles.end}>
             {keyExtra}

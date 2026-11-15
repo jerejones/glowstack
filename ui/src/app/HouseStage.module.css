@@ -168,6 +168,14 @@
 .house[data-shell='phone']:not([data-fill]):not([data-key-below]) .keyline > .key {
   order: 1;
   flex-basis: 100%;
+  /* Two of its rows' room from the first frame (FX1c, with T-search): kept, empty, while the house loads, and kept
+     when the key is one row, so neither its arrival nor its rows move what is above or under it (Tonight's picture
+     fits the room the key leaves). A key of three rows still grows it. */
+  min-height: calc(var(--type-m-line) * 2 + var(--space-4) * 2);
+}
+
+.key[data-hold] {
+  visibility: hidden;
 }
 
 .reset {
