@@ -36,7 +36,7 @@
 // pixel ratio is capped at 2.
 
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, GreaterDepth, Group,
+  AdditiveBlending, AlwaysStencilFunc, BufferAttribute, EqualStencilFunc, IncrementStencilOp, ReplaceStencilOp, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, GreaterDepth, Group,
   LineSegments, Mesh, NormalBlending, PropertyBinding, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Points, Scene, ShaderMaterial,
   SRGBColorSpace, Vector3, WebGLRenderer, type Object3D,
 } from 'three';
@@ -262,7 +262,7 @@ function token(el: Element, name: string): { rgb: RGB; a: number } {
 export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): House {
   let renderer: WebGLRenderer;
   try {
-    renderer = options.renderer?.(canvas) ?? new WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: 'low-power' });
+    renderer = options.renderer?.(canvas) ?? new WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: 'low-power', stencil: true }); // the stencil: the chosen band never over a light (FX1c, PT4)
   } catch {
     throw new WebGLUnavailable('This browser made no WebGL context.');
   }
@@ -284,6 +284,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     top: token(tokensEl, '--house-top'),
     side: token(tokensEl, '--house-side'),
     edge: token(tokensEl, '--house-edge'),
+    band: token(tokensEl, '--chosen-band'),
   };
 
   const scene = new Scene();
@@ -394,8 +395,33 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const lightGeo = new BufferGeometry();
   const dots = new Points(lightGeo, dotsMaterial(1, false));
   const dotsBehind = new Points(lightGeo, dotsMaterial(BEHIND, true));
-  // The chosen place: a ring around each of its lights, by form, not a warm glow (FX1b, P10).
-  const chosenHalo = new Points(lightGeo, haloMaterial(CHOSEN, 0.75, 1));
+  // Both passes take every light, whatever the thinning of the dots, so the cleared channel and the band are each one
+  // unbroken line along the strip: the band shows as its two edges, an outline beside the lights.
+  const everyLight = { value: 1 };
+  // The chosen place (FX1c, PT4; the design's picture of a place): a pale band along its strips with its lights whole
+  // inside it. First each chosen light's own sprite is marked in the stencil and nothing drawn; then a wider disc around
+  // each is drawn only where the stencil is clear, once per pixel, so the discs join into one even band and none of it
+  // is over a light. By form and in a neutral, never a glow (FX1b, P10, kept).
+  const chosenClear = new Points(
+    lightGeo,
+    new ShaderMaterial({
+      vertexShader: S.DOTS_VERTEX,
+      fragmentShader: S.CHOSEN_CLEAR_FRAGMENT,
+      uniforms: { uSize, uStride: everyLight, uTryOn, uAnyChosen, uGray, uMarkBit: { value: CHOSEN } },
+      colorWrite: false, depthWrite: false, depthTest: false,
+      stencilWrite: true, stencilRef: 1, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp,
+    }),
+  );
+  const chosenHalo = new Points(
+    lightGeo,
+    new ShaderMaterial({
+      vertexShader: S.DOTS_VERTEX.replace('gl_PointSize = uSize * 3.0;', 'gl_PointSize = uSize * 5.4;'),
+      fragmentShader: S.CHOSEN_BAND_FRAGMENT,
+      uniforms: { uSize, uStride: everyLight, uTryOn, uAnyChosen, uGray, uMarkBit: { value: CHOSEN }, uColor: { value: T.band.rgb }, uStrength: { value: T.band.a } },
+      transparent: true, depthWrite: false, depthTest: false, blending: NormalBlending,
+      stencilWrite: true, stencilRef: 0, stencilFunc: EqualStencilFunc, stencilZPass: IncrementStencilOp,
+    }),
+  );
   const hoverHalo = new Points(lightGeo, haloMaterial(HIGHLIGHT, 0.12));
   const dashGeo = new BufferGeometry();
   const dashes = new LineSegments(dashGeo, dashMaterial(1, false));
@@ -412,14 +438,15 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   dotsBehind.renderOrder = 1;
   dashesBehind.renderOrder = 1;
   ticksBehind.renderOrder = 1;
-  chosenHalo.renderOrder = 2;
+  chosenClear.renderOrder = 2;
+  chosenHalo.renderOrder = 2.5;
   hoverHalo.renderOrder = 2;
   dashes.renderOrder = 3;
   rings.renderOrder = 4;
   dots.renderOrder = 5;
   ticks.renderOrder = 6;
-  for (const o of [dots, dotsBehind, chosenHalo, hoverHalo, dashes, dashesBehind, rings, ticks, ticksBehind]) o.frustumCulled = false;
-  world.add(model, dotsBehind, dashesBehind, ticksBehind, chosenHalo, hoverHalo, dashes, rings, dots, ticks);
+  for (const o of [dots, dotsBehind, chosenClear, chosenHalo, hoverHalo, dashes, dashesBehind, rings, ticks, ticksBehind]) o.frustumCulled = false;
+  world.add(model, dotsBehind, dashesBehind, ticksBehind, chosenClear, chosenHalo, hoverHalo, dashes, rings, dots, ticks);
 
   const pixelRatio = () => Math.min(2, options.pixelRatio ?? window.devicePixelRatio ?? 1);
 
@@ -661,7 +688,10 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     attr.needsUpdate = true;
     const any = chosen !== null || (chosenSpans !== null && chosenSpans.length > 0);
     uAnyChosen.value = any ? 1 : 0;
-    chosenHalo.visible = any;
+    // The whole house chosen is no place singled out: no band over the whole picture (FX1c, PT4).
+    let marked = 0;
+    for (let i = 0; i < m.length; i++) if (m[i]! & CHOSEN) marked++;
+    chosenHalo.visible = chosenClear.visible = any && marked < m.length;
     hoverHalo.visible = highlight !== null;
     invalidate();
   }
