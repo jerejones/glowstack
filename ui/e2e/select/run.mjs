@@ -1243,6 +1243,7 @@ async function main() {
       }
       // The sweep: its own inputs (the pages of its other tests; sweepPages), then each route's (its pages, plus
       // those). Its routes are the server's listing as the sweep reported it (account holds that it did, once).
+      if (!reported) { console.log(`end-to-end: ${short(f)} passed with no report of its routes; not recorded`); continue; }
       const skipEnv = CHOOSING;
       const { byRoute, own: others, loose } = sweepPages(t.pages, reported.listed);
       const ownGen = await sameGeneration(passes(join(root, slot('files', f))), f, (i) => recDigests.get(i));
