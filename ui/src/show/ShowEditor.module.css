@@ -25,27 +25,18 @@
   white-space: nowrap;
 }
 
-.hide:focus {
-  left: var(--space-12);
-  top: var(--space-12);
-  z-index: 20;
-  width: auto;
-  height: auto;
-  overflow: visible;
-  padding: var(--space-6) var(--space-16);
-  border-radius: var(--radius-pill);
-  background: var(--s3);
-  color: var(--t1);
-  outline: var(--focus-width) solid var(--focus);
-  outline-offset: var(--focus-offset);
-}
+/* The page's heading stays hidden when the app focuses it after a save or a move between shows (FX4, T12): the
+   screen's name is in view in the trail, and nothing is drawn over the "Rehearsing" chip. It is never a Tab stop. */
 
+/* The pictures take the room the timeline does not need (FX4, T9): the timeline is as tall as its rows, up to 58% of
+   the editor (every row of the example sites' shows at 1440 x 900), never leaving the pictures less than 320 px. */
 .upper {
   flex: 1 1 0;
-  min-height: 300px;
+  /* As tall as the panel needs for its body and its whole foot (review 1, M4), the room taken from the timeline. */
+  min-height: auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: minmax(min-content, 1fr);
   gap: var(--space-16);
   padding: var(--space-8) var(--space-16) var(--space-12);
 }
@@ -61,7 +52,7 @@
 .houses {
   position: relative;
   min-width: 0;
-  min-height: 0;
+  min-height: 300px; /* the pictures' least, with the timeline's own least (220 px) below */
   display: flex;
   flex-direction: column;
   padding: var(--space-8);
@@ -89,7 +80,7 @@
 }
 
 .pair {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   /* Never shorter than its captions and the key below (whose lines wrap at a narrow column and large text): the
      picture gives way first, and past that the frame scrolls; nothing is drawn over the transport. */
   min-height: min-content;
@@ -121,11 +112,40 @@
   margin-top: 44px;
 }
 
+/* At a desk's width the captions share the Rehearsing chip's line (d-show), and the pictures have that room. */
+@media (min-width: 1280px) {
+  .caption,
+  .view + .view .caption {
+    margin-top: calc(var(--space-14) + var(--space-8));
+  }
+
+  /* Beside the chip, whatever the text's size: its room in rem grows with the chip's words (review 2's sweep). */
+  .view:first-child .caption {
+    margin-left: calc(48px + 13rem);
+  }
+}
+
+/* Under the pair, one line: the transport, and the one key for both pictures beside it (d-show; FX4, T53, T9). The
+   key wraps inside its own room, so the line stays the transport's height and the pictures keep theirs; never drawn
+   over a picture. */
+.below {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-16);
+  margin: var(--space-6) var(--space-6) 0;
+}
+
+.key {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
 .transport {
   position: relative;
   z-index: 3;
-  align-self: flex-start;
-  margin: var(--space-6) var(--space-6) 0;
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -150,7 +170,8 @@
 }
 
 .actNow {
-  max-width: 14em;
+  width: 9em;
+  max-width: 9em;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -160,6 +181,7 @@
 }
 
 .note {
+  flex: none;
   margin: var(--space-6) var(--space-6) 0;
   color: var(--t2);
 }
@@ -195,8 +217,9 @@
 }
 
 .lower {
-  flex: 1 1 0;
-  min-height: 220px;
+  flex: 0 1 auto;
+  min-height: 190px; /* its head, the ruler and a row, with the panel's foot whole above (review 1, M4) */
+  max-height: 58%;
   display: flex;
   flex-direction: column;
 }
@@ -207,7 +230,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-8) var(--space-14);
-  padding: var(--space-6) var(--space-16) var(--space-8);
+  padding: var(--space-2) var(--space-16) var(--space-4);
 }
 
 .timelineTitle {
@@ -258,9 +281,14 @@
   pointer-events: none;
 }
 
-/* "Shows" keeps its width: the current name is what is cut (Trail), never drawn over it. */
+/* "Shows" keeps its width: the current name is what is cut (Trail), never drawn over it. A link of at least 24 px
+   each way (review 1, S3): its line 32 px tall, its words where they were. */
 .home {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  min-width: 24px;
 }
 
 .cut {
@@ -300,26 +328,89 @@
 
 
 
-/* The editor's Undo, in the house's 228 px place: its words on one line, cut to fit, whole on hover. */
+/* The editor's Undo and Redo, in the studio's box (FX4, T32): each one line, never wrapping, so the top bar keeps its
+   height; Undo, always there, takes the larger share. */
 .undo {
+  position: relative;
   display: flex;
   justify-content: flex-end;
+  gap: var(--space-6);
   min-width: 0;
-  max-width: 100%;
+  width: 100%;
 }
 
 .undo button {
   max-width: 100%;
+  min-width: 0;
   white-space: nowrap;
 }
 
-.undo button > * {
+.undo button > span {
+  min-width: 0;
+}
+
+/* The words in three parts: the show's name gives way first, then what follows, never what leads ("In", "Undo:"). */
+.undoWords {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.undoLead {
+  flex: none;
+  white-space: pre;
+}
+
+.undoName {
+  flex: 0 1000 auto;
+  min-width: 3ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.undoTail {
+  flex: 0 1 auto;
+  white-space: pre;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+/* Its words whole, and why it cannot be pressed, under it on hover and on keyboard focus (the studio's tip, S11). */
+.undoFull {
+  position: absolute;
+  top: calc(100% + var(--space-6));
+  right: 0;
+  z-index: 30;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-10);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  font-family: var(--text);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  pointer-events: none;
+  /* Not drawn, and no box, until asked for: it never reaches under the bar unasked (review 2's sweep). */
+  display: none;
+}
 
+.undoWhy {
+  display: block;
+  color: var(--t2);
+}
+
+.undoOne:has(:focus-visible) .undoFull {
+  display: block;
+}
+
+@media (hover: hover) {
+  .undoOne:hover .undoFull {
+    display: block;
+  }
+}
 
 .transportWhy {
   color: var(--t1);
@@ -352,4 +443,60 @@
   left: -10000px;
   top: 0;
   visibility: hidden;
+}
+
+.undoOne {
+  position: relative;
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.undoFirst {
+  flex-grow: 2;
+  justify-content: flex-end;
+}
+
+/* Looks and Settings, side by side (FX4, T49). */
+.panelSwitch {
+  display: inline-flex;
+  gap: var(--space-4);
+}
+
+.undoSaid {
+  position: absolute;
+  top: calc(100% + var(--space-6));
+  right: 0;
+  z-index: 29;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-10);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+}
+
+/* Looks in the panel's frame, above the foot: its own frame and footer line kept, its border the panel's. */
+.looks {
+  flex: 1 1 auto;
+  /* As the settings' body: its list scrolls and never sizes the panel, at least a few rows of it (review 1, M4). */
+  min-height: 160px;
+  contain: size;
+  display: flex;
+  flex-direction: column;
+}
+
+.looks > section {
+  flex: 1 1 auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+/* The zoom's reason, on the head's one line (FX4, T9, T57). */
+.zoomWhy {
+  color: var(--t2);
+  white-space: nowrap;
 }

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actAt, showTime, type ClockLine } from './playhead.ts';
+import { actAt, msToEnd, showTime, type ClockLine } from './playhead.ts';
 
 const since = '2026-11-14T10:00:00Z';
 const t0 = Date.parse(since);
@@ -33,4 +33,18 @@ test('the act a moment is in', () => {
   assert.equal(actAt(acts, 40), 1);
   assert.equal(actAt(acts, 200), 2);
   assert.equal(actAt([{ at: 5 }], 1), -1);
+});
+
+test('a rehearsal reaches the end of a show that does not loop: then the transport offers Play (FX4, T56)', () => {
+  for (const [name, c, now, length, loops, want] of [
+    ['playing, on its way', line({ at: 110 }), t0 + 5000, 120, false, 5000],
+    ['at twice the speed', line({ at: 110, rate: 2 }), t0, 120, false, 5000],
+    ['at its end', line({ at: 118 }), t0 + 5000, 120, false, 0],
+    ['paused', line({ playing: false, rate: 0 }), t0, 120, false, null],
+    ['the rehearsal loops', line({ loop: true }), t0, 120, false, null],
+    ['the show loops', line(), t0, 120, true, null],
+    ['a show that never ends', line(), t0, 0, false, null],
+  ] as const) {
+    assert.equal(msToEnd(c, length, loops, now), want, name);
+  }
 });

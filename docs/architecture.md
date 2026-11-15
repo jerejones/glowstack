@@ -3344,7 +3344,8 @@ Numbered by slice, so slices built side by side never collide.
 - **WP20.6. The editor's keys** (`studio/keys.ts`, `SHOW_TABLE`, one
   dispatcher `show/useShowKeys.ts`): Space plays and pauses from the
   timeline, the playhead, a handle, the house or nothing; Ctrl Z is the
-  editor's undo (`show.undo`), never the house's; Delete takes out a cue
+  editor's undo and Ctrl Shift Z or Ctrl Y its redo (`show.undo`,
+  `show.redo`, FX4), never the house's; Delete takes out a cue
   only from that cue; the arrows move the cue, handle, act or playhead
   the keyboard is on (Shift ten seconds, Alt a tenth); Escape lets go,
   then backs out of a show inside a show; Enter opens a chosen show
@@ -3375,6 +3376,36 @@ Numbered by slice, so slices built side by side never collide.
   reaching out evenly around a cue drawn narrower, and a row's lanes are
   laid out by those reaches (S2). The trail is measured again on the
   window's resize and a change of the text's size (S1).
+- **FX4. The house says which saved version of a show it plays**
+  (`uiapi.HouseLook.ShowVersion`, `show_version` on the house topic's
+  looks): the pinned copy's version (`l.Show.Version`), not the
+  library's, so a save or an undone save never relabels a show already
+  on. The editor's foot reads it (`show/onhouse.ts`, `footWords`): the
+  same version as saved now, or "a different saved version", since two
+  versions' ids say they differ, never which is older (review 1, M3).
+- **FX4. The editor's Undo and Redo are decision 35's**
+  (`show/undo.ts`, `ShowEditor.tsx`'s `EditorUndo`): they read
+  `mine.editing.offers[root]` for the show the editor was opened for and
+  send `show.undo` / `show.redo {within: root, step}`; the keys (Ctrl Z;
+  Ctrl Shift Z, Ctrl Y: the table's `Redo`, `SHOW_TABLE`) press the same
+  buttons, so their line said, refusal and Open it are one path, and a
+  text field keeps both keys (review 1, M2).
+- **FX4. The panel's foot** (`show/Panels.tsx`, `Foot`) is fixed below
+  what scrolls, under the settings and under Looks: Save, the line from
+  the house with Take it off (`look.take_off`), Put on and its reason,
+  and the status region of the press. The body keeps at least 100 px
+  (`contain: size`, so its content never sizes the panel) and the
+  pictures' row grows to the panel's need, taking the room from the
+  timeline (review 1, M4).
+- **FX4. What the layout promises, and what it does not** (review 2,
+  R2-S1). The timeline is as tall as its rows, up to 58% of the editor;
+  the rehearsal frame (both pictures with their captions, the transport
+  and the key) keeps at least 300 px, which is the frame's, not a
+  picture's: at 1024 x 768 the first picture is about 327 x 92. Every row
+  is in view at 1440 x 900 only while each zone's cues sit in one lane
+  and the panel's foot is short (Put on, perhaps Save). A longer foot (the
+  house's line with Take it off, a held Put on and its reason) or more
+  lanes take room from the timeline, whose lower rows then scroll.
 - **WP20b. A cue's own brightness** (`config.ShowCue.Brightness`,
   `effects/show.go`): each cue's light is scaled by it before the blend,
   as the compositor scales a layer's; the show declares

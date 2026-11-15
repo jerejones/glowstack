@@ -85,13 +85,19 @@ function ItemRow({ look, on, where, disabled, own, onTry, onDialog, onEdit, with
     <li className={styles.item} draggable={disabled === null && own === null} onDragStart={drag} data-look={look.id}>
       <div className={styles.itemRow}>
         <span className={styles.itemMain} data-try>
-          {/* The panel's one reason is drawn in its foot; a reason of this look's own (own: the show editor's), under its row. */}
-          <ListRow name={look.name} sub={on ?? look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled ?? own} reasonElsewhere={disabled !== null || own === null} onPress={() => onTry(look)} />
+          {/* The panel's one reason is drawn in its foot; a reason of this look's own (own: the show editor's) is the row's
+              own second line, inside its row, so it cannot be read as the next row's (FX4, T31). */}
+          <ListRow name={look.name} sub={own ?? on ?? look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled ?? own} reasonElsewhere onPress={() => onTry(look)} />
         </span>
         {/* A show is a look (the design's Looks: "Shows are looks, so they are here too"); at a desk it also opens in the show editor (WP20). */}
         {look.show && onEdit && (
           <span className={styles.edit}>
-            <IconButton icon="sliders" label={WORDS.editShow(look.name)} onPress={() => onEdit(look)} />
+            {/* A visible word and its full name on hover and focus (FX4, T13); its own icon, not Settings' sliders nor Rename's pencil (T14). */}
+            <span title={WORDS.editShow(look.name)}>
+              <Button tone="quiet" size="sm" icon="layers" label={WORDS.editShow(look.name)} onPress={() => onEdit(look)}>
+                {WORDS.edit}
+              </Button>
+            </span>
           </span>
         )}
         <span className={styles.itemMenu} data-manage-menu>
@@ -135,6 +141,7 @@ export const LooksPanel = memo(function LooksPanel({
   head,
   onEdit,
   onNew,
+  only,
 }: {
   forName: string | null;
   /** Opened as Manage looks (S10): titled so, and says where managing is done. */
@@ -155,11 +162,17 @@ export const LooksPanel = memo(function LooksPanel({
   onEdit?: ((look: LibraryLook) => void) | undefined;
   /** The studio's: "New show", in the panel's footer, opens the show editor on a new show (WP20). */
   onNew?: (() => void) | undefined;
+  /** Opened on the shows (FX4, T35: the show editor's "Shows", and leaving it for the studio it came from). */
+  only?: 'shows' | undefined;
 }) {
   const library = useTopic('looks');
   const house = useTopic('house');
   const looks = useMemo(() => library?.looks ?? [], [library]);
-  const [chosen, setChosen] = useState<Filter | null>(null);
+  const [chosen, setChosen] = useState<Filter | null>(only === 'shows' ? { kind: 'shows' } : null);
+  // Asked for the shows again (an address with only=shows), the panel shows them.
+  useEffect(() => {
+    if (only === 'shows') setChosen({ kind: 'shows' });
+  }, [only]);
   const filter = chosen ?? defaultFilter(looks);
   // The panel's element: a look's menu opens inside it (S66).
   const [panelEl, setPanelEl] = useState<HTMLElement | null>(null);
@@ -217,7 +230,7 @@ export const LooksPanel = memo(function LooksPanel({
       ) : (
         <>
           <div className={styles.chips}>
-            <ChipRow label={WORDS.showLooks} roving>
+            <ChipRow label={WORDS.showLooks} things={WORDS.filters} roving>
               {row.map((c) => (
                 <Chip key={c.key} chosen={c.key === filterKey(filter)} onChange={() => setChosen(c.filter)}>
                   {c.label}

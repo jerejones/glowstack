@@ -24,6 +24,7 @@ import { Ribbon } from './Ribbon.tsx';
 import { SeeThrough } from './SeeThrough.tsx';
 import { NumberEditor } from './Settings.tsx';
 import { ListEditor, SettingsColumn } from './SettingsColumn.tsx';
+import type { SendMeta } from './setting.ts';
 import type { Phase } from './setting.ts';
 import { Sheet } from './Sheet.tsx';
 import { Slider } from './Slider.tsx';
@@ -259,6 +260,8 @@ export function GeneratedSettings() {
   const [pattern, setPattern] = useState('');
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [opened, setOpened] = useState<Row | null>(null);
+  // The adjustment the column's last value came with (FX4 review 2, R2-M4): the cell /kit reads.
+  const [adjustment, setAdjustment] = useState('');
   const [favorites, setFavorites] = useState(loadFavorites);
   useEffect(() => {
     loadSite().then(setSite, () => setFailed(true));
@@ -279,7 +282,7 @@ export function GeneratedSettings() {
         </div>
       )}
       {site && p && (
-        <div className={s.example} data-generated data-pattern={p.id}>
+        <div className={s.example} data-generated data-pattern={p.id} data-last-adjustment={adjustment}>
           <ListRow name="Pattern" value={p.name} onPress={() => setOpened({ key: '#pattern', kind: 'choices', label: 'Pattern', covers: [], setting: { name: '#pattern', type: 'enum' } })} />
           <SettingsColumn
             sections={secs}
@@ -292,7 +295,11 @@ export function GeneratedSettings() {
             underneath="Hearth glow"
             zero="0° points at the shed"
             changesLights
-            onSet={(v: Record<string, unknown>, phase: Phase) => phase !== 'cancel' && phase !== 'claim' && heard(set)(v)}
+            onSet={(v: Record<string, unknown>, phase: Phase, meta?: SendMeta) => {
+              // The cell: the adjustment the last value came with, so /kit shows the column hands it on (FX4 R2-M4).
+              setAdjustment(meta?.group ?? '');
+              if (phase !== 'cancel' && phase !== 'claim') heard(set)(v);
+            }}
             onOpen={setOpened}
           />
         </div>

@@ -13,6 +13,7 @@
 // runs it.
 
 import { rowOf, type Row } from '../kit/seeThrough.ts';
+import { clockText } from './timeline.ts';
 
 export interface PatternGaps {
   gaps: 'never' | 'always' | 'setting' | 'depends';
@@ -43,3 +44,27 @@ export function cueGaps(p: PatternGaps | undefined, settings: Readonly<Record<st
 export function cueSeeThrough(cue: { blend: string; opacity: number | null | undefined; settings: Readonly<Record<string, unknown>> | null | undefined }, p: PatternGaps | undefined): Row {
   return rowOf(cue.blend || 'over', cue.opacity ?? 1, { leavesGaps: cueGaps(p, cue.settings), replaceBelowFull: 'over' });
 }
+
+/** cueLength is how long a cue plays: its own length, else to its end. */
+export const cueLength = (c: { at: number; for: number; end: number }): number => (c.for > 0 ? c.for : Math.max(c.end - c.at, 0));
+
+/**
+ * playsOf is what a show placed in a show says when the cue is shorter than the show (FX4, T17): "plays 0:35 of 2:10",
+ * on its plate and beside Lasts; null when it plays all of it, or the show has no length of its own (it never ends).
+ */
+export function playsOf(cue: { at: number; for: number; end: number }, showLength: number | null | undefined): string | null {
+  if (!showLength || showLength <= 0) return null;
+  const len = cueLength(cue);
+  if (len <= 0 || len >= showLength - 0.05) return null;
+  return `plays ${clockText(len, len % 1 !== 0)} of ${clockText(showLength, showLength % 1 !== 0)}`;
+}
+
+/** firstLength is how long a new cue of a look is (FX4, T17): a show's own length, when it has one, else the default. */
+export const firstLength = (showLength: number | null | undefined, otherwise: number): number => (showLength && showLength > 0 ? showLength : otherwise);
+
+/**
+ * CUE_OWN are the settings a cue's panel has its own control for, left out of its look's settings below (FX4, T29):
+ * its brightness (WP20b), and its See-through (the look's blend and opacity: "the only control for how a look combines
+ * with what is underneath; More settings has no second one"). A part's own See-through, inside the look, stays.
+ */
+export const CUE_OWN: ReadonlySet<string> = new Set(['brightness', 'blend', 'opacity']);

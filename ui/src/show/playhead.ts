@@ -39,6 +39,19 @@ export function showTime(c: ClockLine, length: number, showLoops: boolean, nowMs
   return Math.max(0, t);
 }
 
+/**
+ * msToEnd is how long until a playing rehearsal reaches the end of a show that does not loop (FX4, T56): 0 once it
+ * has, null when it never will (paused, looping, or a show that never ends). At its end the transport offers Play,
+ * which starts the show again.
+ */
+export function msToEnd(c: ClockLine, length: number, showLoops: boolean, nowMs: number): number | null {
+  if (!c.playing || c.rate <= 0 || length <= 0 || c.loop || showLoops) return null;
+  const since = Date.parse(c.since);
+  if (!Number.isFinite(since)) return null;
+  const end = since + ((length - c.at) / c.rate) * 1000;
+  return Math.max(0, end - nowMs);
+}
+
 /** actAt is the index of the act a moment is in (the last that started at or before it), or -1 before the first. */
 export function actAt(acts: readonly { at: number }[], t: number): number {
   let i = -1;
