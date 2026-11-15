@@ -405,7 +405,16 @@ export async function startGlowstack(site = SITE, opts = {}) {
     child.kill('SIGUSR1');
     return logged(child.stderr, () => log, 'controllers checked now', seen);
   };
-  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices, stopFakes, checkControllers };
+  // toggleSampling stops the page's asks for a sample of what is sent, or starts them again (SIGUSR2, honoured only
+  // with --loopback, as here: FX3a review 2, M4), and resolves once Glowstack says it did. Nothing sent changes, and
+  // the house stays as it is. The wait is the caller's to bound (within).
+  const toggleSampling = () => {
+    if (!fake) throw new Error('toggleSampling: started without fakes (Glowstack honours the ask only with --loopback)');
+    const seen = count(() => log, 'sampling stopped or started');
+    child.kill('SIGUSR2');
+    return logged(child.stderr, () => log, 'sampling stopped or started', seen);
+  };
+  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices, stopFakes, checkControllers, toggleSampling };
 }
 
 /**
@@ -689,6 +698,8 @@ export function planAborted(e, urls) {
 export async function socketSwitch(ctx) {
   let isUp = true;
   const open = new Set();
+  // While held (holdState), each socket's state messages wait here, in order, for release; its pongs and acks go on.
+  let held = null;
   const firsts = [];
   const sent = [];
   await ctx.routeWebSocket(/\/api\/ui\/v1\/ws\?/, (ws) => {
@@ -719,6 +730,10 @@ export async function socketSwitch(ctx) {
       if (typeof m === 'string') {
         const msg = JSON.parse(m);
         if (msg.type === 'state' && msg.first) firsts.push({ session: msg.session, screen: msg.screen, epoch: msg.epoch });
+        if (msg.type === 'state' && held && !msg.first) {
+          held.push({ pair, m });
+          return;
+        }
       }
       ws.send(m);
     });
@@ -736,6 +751,21 @@ export async function socketSwitch(ctx) {
       }
     },
     up: () => { isUp = true; },
+    /**
+     * holdState holds the state messages the open sockets bring after it (a new socket's first goes on, so a link
+     * that comes back is live; but a Workshop topic such as calibration comes in a later message, which is held): the
+     * page's topics stay as they were while its pongs keep the link live. heldStates is
+     * how many wait; releaseState sends them on, in order, to the sockets still open, and holds no more.
+     */
+    holdState: () => {
+      held = held ?? [];
+    },
+    heldStates: () => held?.length ?? 0,
+    releaseState: () => {
+      const q = held ?? [];
+      held = null;
+      for (const { pair, m } of q) if (open.has(pair)) pair.ws.send(m);
+    },
   };
 }
 
@@ -872,6 +902,15 @@ export async function holdAnswer(page, pattern, { times = 1 } = {}) {
 }
 
 /**
+ * failAnswer fails this page's next request matching pattern (times of them, 0 for every one until stop()), as a
+ * link that drops it would: the page's fetch rejects and nothing reaches the server. For a read (a GET), never a
+ * command (commandAnswer's { unsent: true } is that). Resolves to { arrived, stop }, as holdAnswer's.
+ */
+export async function failAnswer(page, pattern, { times = 1 } = {}) {
+  return intercept(page, pattern, { unsent: true }, times);
+}
+
+/**
  * commandAnswer is the one way a test holds or fakes a command's answer
  * (ui/tools/holds.test.ts holds every test file to it). name is a command
  * ("tryon.change"); form is one of:
@@ -954,11 +993,9 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
   const op = begin(what); // the operation in flight, should the watchdog's ceiling come first (progress.mjs)
   let timer;
   let quiet;
-  const late = new Promise((_, no) => {
-    timer = setTimeout(() => {
-      // A wait with no page (a process's exit, a probe's socket): what it waited for is all there is to say.
-      if (!page) return no(new Error(`${what}: not within ${ms / 1000} s`));
-      const read = Promise.resolve()
+  /** What the page shows now (its address, readiness and the reason, its try-on, its main text), bounded: best-effort. */
+  const showing = () => {
+    const read = Promise.resolve()
         .then(() =>
           page.evaluate(() => ({
             at: location.pathname + location.search,
@@ -970,13 +1007,19 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
           })),
         )
         .catch((e) => `(the page could not be read: ${e.message})`);
-      const silent = new Promise((ok) => (quiet = setTimeout(() => ok(`(the page did not answer within ${diagnose / 1000} s)`), diagnose)));
-      void Promise.race([read, silent]).then((showed) => {
-        clearTimeout(quiet);
-        // The page's requests still unanswered (chrome tracks every context's): what a page that never became ready waits on.
-        const waiting = outstanding(page);
-        no(new Error(`${what}: not within ${ms / 1000} s; the page then: ${JSON.stringify(showed)}; its requests unanswered: ${waiting.length ? waiting.join(', ') : 'none'}`));
-      });
+    const silent = new Promise((ok) => (quiet = setTimeout(() => ok(`(the page did not answer within ${diagnose / 1000} s)`), diagnose)));
+    return Promise.race([read, silent]).then((showed) => {
+      clearTimeout(quiet);
+      // The page's requests still unanswered (chrome tracks every context's): what a page that never became ready waits on.
+      const waiting = outstanding(page);
+      return `the page then: ${JSON.stringify(showed)}; its requests unanswered: ${waiting.length ? waiting.join(', ') : 'none'}`;
+    });
+  };
+  const late = new Promise((_, no) => {
+    timer = setTimeout(() => {
+      // A wait with no page (a process's exit, a probe's socket): what it waited for is all there is to say.
+      if (!page) return no(new Error(`${what}: not within ${ms / 1000} s`));
+      void showing().then((said) => no(new Error(`${what}: not within ${ms / 1000} s; ${said}`)));
     }, ms);
   });
   try {
@@ -985,7 +1028,14 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
       out = await Promise.race([promise, late]);
     } catch (e) {
       fail(what, op);
-      throw e;
+      // What it waited for is named whichever bound came first (K2e review 2, S1r): an inner wait's own timeout
+      // (Playwright's, its 20 s against ours) said only "page.waitForFunction: Timeout 20000ms exceeded". The inner
+      // error is kept as the cause, its words after the name, then what the page still waits for (T-unroute: its own
+      // not-ready reason and its requests unanswered), as at this bound. For every caller.
+      const inner = e instanceof Error ? e : new Error(String(e));
+      if (inner.message.startsWith(`${what}: `)) throw inner;
+      const said = page ? await showing() : null;
+      throw new Error(`${what}: ${inner.message}${said ? `; ${said}` : ''}`, { cause: inner });
     }
     checkpoint(what, op); // a wait met is an operation done (progress.mjs)
     return out;

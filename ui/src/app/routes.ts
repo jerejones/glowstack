@@ -111,12 +111,13 @@ export const ROUTES: readonly Route[] = [
   { name: 'health', path: 'workshop/health/:tile', title: 'Health', phone: 'screen', parent: 'workshop', desk: 'workshop', tab: 'workshop', params: { tile: 'tile' }, query: ['row'], optional: ['row'], phoneShape: 'list', deskShape: 'workshop' },
   { name: 'calibrate', path: 'workshop/calibrate', title: 'Calibrate', phone: 'task', parent: 'workshop', desk: 'workshop', query: ['strip', 'corner', 'end', 'gap', 'from'], optional: ['strip', 'corner', 'end', 'gap', 'from'], phoneShape: 'picture', deskShape: 'workshop' },
   { name: 'calibrate-strips', path: 'workshop/calibrate/strips', title: 'Progress by strip', phone: 'task', parent: 'workshop/calibrate', desk: 'workshop', query: ['strip'], optional: ['strip'], phoneShape: 'list', deskShape: 'workshop' },
-  { name: 'calibrate-problem', path: 'workshop/calibrate/problem', title: 'Can’t see the white light?', phone: 'sheet', parent: 'workshop/calibrate', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
-  { name: 'calibrate-menu', path: 'workshop/calibrate/menu', title: 'Calibrate’s menu', phone: 'sheet', parent: 'workshop/calibrate', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
+  // At a desk nothing opens over the house: these two addresses are the Calibrate page, titled so (FX3b, WS15).
+  { name: 'calibrate-problem', path: 'workshop/calibrate/problem', title: 'Can’t see the white light?', deskTitle: 'Calibrate', phone: 'sheet', parent: 'workshop/calibrate', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
+  { name: 'calibrate-menu', path: 'workshop/calibrate/menu', title: 'Calibrate’s menu', deskTitle: 'Calibrate', phone: 'sheet', parent: 'workshop/calibrate', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
   { name: 'view', path: 'workshop/views/:view', title: 'Views', phone: 'screen', parent: 'workshop', tab: 'workshop', desk: 'workshop', params: { view: 'view' }, query: ['controller', 'strip', 'path'], optional: ['controller', 'strip', 'path'], phoneShape: 'picture', deskShape: 'workshop' },
-  { name: 'places', path: 'workshop/places', title: 'Places', phone: 'deskJob', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
-  { name: 'travel', path: 'workshop/travel', title: 'Travel paths', phone: 'deskJob', desk: 'workshop', query: ['path'], optional: ['path'], phoneShape: 'list', deskShape: 'workshop' },
-  { name: 'schedule', path: 'workshop/schedule', title: 'Schedule', phone: 'deskJob', desk: 'workshop', query: ['date'], optional: ['date'], phoneShape: 'list', deskShape: 'workshop' },
+  { name: 'places', path: 'workshop/places', title: 'Places', phone: 'deskJob', desk: 'workshop', tab: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
+  { name: 'travel', path: 'workshop/travel', title: 'Travel paths', phone: 'deskJob', desk: 'workshop', tab: 'workshop', query: ['path'], optional: ['path'], phoneShape: 'list', deskShape: 'workshop' },
+  { name: 'schedule', path: 'workshop/schedule', title: 'Schedule', phone: 'deskJob', desk: 'workshop', tab: 'workshop', query: ['date'], optional: ['date'], phoneShape: 'list', deskShape: 'workshop' },
   { name: 'device', path: 'device', title: 'This phone', deskTitle: 'This device', phone: 'screen', desk: 'later', query: ['tools'], phoneShape: 'list', deskShape: 'studio' },
   { name: 'card', path: 'card', title: 'Glowstack', phone: 'screen', desk: 'studio', bare: true, phoneShape: 'card', deskShape: 'card' },
   { name: 'kit', path: 'kit', title: 'Every control', phone: 'screen', desk: 'studio', bare: true, phoneShape: 'list', deskShape: 'list' },
@@ -211,11 +212,13 @@ export function heading(m: Match, shell: Shell): string {
   if (m.route.name === 'look-setting' || m.route.name === 'try-setting') return settingTitle(m.query.name ?? '', m.query.band);
   if (m.route.name === 'view') {
     const view = viewName(m.params.view ?? '');
-    // Its name, as the view draws it under its label "View" (W2a).
+    // Its name, as the view draws it (W2a; no "View" eyebrow since FX3a, WS52).
     if (view) return view;
   }
   if (m.route.name === 'health') {
     const tile = tileOf(m.params.tile ?? '');
+    // At a desk, Controllers is Health's first screen itself: one title at each of its addresses (FX3a, WS53).
+    if (tile === 'controllers' && shell === 'desktop') return 'Health';
     if (tile) return TILE_NAMES[tile];
   }
   return (shell === 'desktop' && m.route.deskTitle) || m.route.title;

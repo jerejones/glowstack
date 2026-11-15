@@ -195,6 +195,11 @@ func (u *ui) whySelIn(g *genData, h House, paths []lookPath, kind, id, name stri
 	path := u.pathNow(g)
 	paths = path.at(paths)
 	rec := u.measured.Window(g.view.Gen).Strip(path.ver, in.lights)
+	// Sampling stopped: what the lights are sent is not known, as Health says (FX3a review 1, M4), in its words (review 2).
+	stopped := !u.health.Sampling()
+	if stopped {
+		rec = claim.Window(nil).Strip(path.ver, in.lights)
+	}
 	measured := rec.OK()
 	tops := map[int]int{}
 	onLook := func(i int, p int32) (int, bool) { return slices.BinarySearch(paths[i].lights, p) }
@@ -244,6 +249,9 @@ func (u *ui) whySelIn(g *genData, h House, paths []lookPath, kind, id, name stri
 	res := path.walk(in, false)
 	// The strip's lights lit, dark and not known: the record's claim.
 	lit := claim.Measured(rec, path.ver, path.reasonOf)
+	if stopped {
+		lit = claim.Unknown(claim.NotLately, len(in.lights))
+	}
 	step := WhyStep{Step: stepLook, Status: "fine", Title: "The look", Lights: res.stopped[stepLook]}
 	var on []string
 	for i := range paths {

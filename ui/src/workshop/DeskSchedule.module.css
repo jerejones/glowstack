@@ -552,6 +552,35 @@
   justify-content: space-between;
 }
 
+/* A field of the location form: its name over it, in the field-label style (FX3c, WS69). */
+.locateField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* A time of day the page writes (FX3c, WS65): the field, and what it read beside it while typing. */
+.clockField {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-6);
+}
+
+/* What the field's words are read as, in a slot of its own size whatever it says (review 2): leaving the field
+   changes its words, never the sentence's wrapping, so nothing moves under a press that also leaves the field. */
+.clockSlot {
+  flex: none;
+  width: 15em;
+  min-height: calc(2 * var(--type-m-line));
+}
+
+/* The seven days, all in view (FX3c, WS7): a wrapping row, a second row at the panel's narrowest. */
+.days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
 .fieldName {
   color: var(--t1);
   font-weight: var(--weight-semibold);

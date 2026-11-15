@@ -64,6 +64,23 @@
   color: var(--t1);
 }
 
+/* What is still to set up, under "Nothing needs you." (FX3a, WS26): quiet, a way to the list, never amber. */
+/* Quiet to look at, a full target to hit: 44 px by touch, 24 px at a desk (FX3a review 1, S2). */
+.setup {
+  display: flex;
+  align-items: center;
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-4);
+  color: var(--t2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+:global(html[data-shell='desktop']) .setup {
+  min-height: var(--hit-desk);
+  margin-top: var(--space-4);
+}
+
 .needs {
   display: flex;
   flex-direction: column;

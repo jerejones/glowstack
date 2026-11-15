@@ -78,7 +78,7 @@ export function CalibrateKinds() {
         wide
         cells={[
           { state: 'rest', note: 'Measured', children: <TileButton title="Corner 2" sub="Light 140 · north step" outlined={false} shell="phone" onPress={heard(() => {})} /> },
-          { state: 'rest', note: 'Estimated', children: <TileButton title="Corner 3" sub="Estimated · light 210" outlined shell="phone" onPress={heard(() => {})} /> },
+          { state: 'rest', note: 'Estimated', children: <TileButton title="Corner 3" sub="Estimated" outlined shell="phone" onPress={heard(() => {})} /> },
           { state: 'rest', note: 'Held in Measure all again, not saved yet', children: <TileButton title="Corner 1" sub="Held at light 64, not saved yet" outlined={false} shell="phone" /> },
           { state: 'rest', note: 'Its end, the config’s', children: <TileButton title="Its end" sub="Light 420, from config" outlined shell="phone" /> },
           { state: 'hover', children: <TileButton title="Corner 2" sub="Light 140" outlined={false} shell="phone" demo="hover" /> },

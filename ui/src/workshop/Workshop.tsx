@@ -15,7 +15,7 @@
 import { type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useLink } from '../api/connection.ts';
-import { useWorkshopTopic } from '../api/useTopic.ts';
+import { useCal } from './calibrate/useCal.ts';
 import { workshopLine } from './calibrate/cal.ts';
 import { tryNow } from '../api/retry.ts';
 import { hideTools } from '../app/device.ts';
@@ -29,7 +29,7 @@ import { Shape } from '../app/Shape.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
 import { ListRow } from '../kit/ListRow.tsx';
-import { age, amps, clock, controllersTile, framesTile, needCard, powerTile, rowFor, stripsTile, type Health } from './health.ts';
+import { age, amps, clock, controllersTile, framesTile, needCard, powerTile, rowFor, setupLine, stripsTile, type Health } from './health.ts';
 import type { MinuteFrames } from '../api/types.gen.ts';
 import { StateMark } from './Marks.tsx';
 import { useHealth } from './useHealth.ts';
@@ -189,7 +189,20 @@ function CantReach({ since, health, now }: { since: number | null; health: Healt
 }
 
 export function NeedCards({ health, now, site }: { health: Health; now: number; site: ReturnType<typeof useSite> }) {
-  if (health.needs.length === 0) return <p className={cx(text.b, styles.nothing)} data-needs="0">{SAY.nothing}</p>;
+  if (health.needs.length === 0) {
+    // The design's line, and under it, quiet, what is still to set up: not a need, never amber (FX3a, WS26).
+    const setup = setupLine(health);
+    return (
+      <>
+        <p className={cx(text.b, styles.nothing)} data-needs="0">{SAY.nothing}</p>
+        {setup && (
+          <Link to={setup.to} className={cx(text.m, styles.setup)} data-setup>
+            {setup.text}
+          </Link>
+        )}
+      </>
+    );
+  }
   return (
     <ul className={styles.needs} data-needs={health.needs.length}>
       {health.needs.map((nd, i) => {
@@ -198,7 +211,7 @@ export function NeedCards({ health, now, site }: { health: Health; now: number; 
           <li key={`${nd.kind}:${nd.controller ?? nd.strip ?? i}`}>
             <Link to={c.to} className={cx(styles.need)} data-need={c.kind}>
               <span className={styles.needIcon}>
-                {c.kind === 'not_answering' ? <StateMark state="not_answering" /> : <Icon name={c.kind === 'at_limit' ? 'bolt' : c.kind === 'light_out' ? 'strip' : 'alert'} />}
+                {c.kind === 'not_answering' ? <StateMark state="not_answering" /> : <Icon name={c.kind === 'at_limit' ? 'bolt' : c.kind === 'light_out' ? 'stripgap' : 'alert'} size={22} />}
               </span>
               <span className={styles.needWords}>
                 <span className={cx(text.h, styles.needTitle)}>{c.title}</span>
@@ -215,9 +228,9 @@ export function NeedCards({ health, now, site }: { health: Health; now: number; 
 
 /** The Calibrate row (W1's three forms): corners measured and the walk's next strip, or the gaps left, or that everything that can light is measured. Opening it lights nothing. */
 function CalibrateRow() {
-  const cal = useWorkshopTopic('calibration');
+  const cal = useCal().s; // the one source Calibrate's screens read (FX3b review 2, M1)
   const site = useSite();
-  return <ListRow name="Calibrate" sub={cal ? workshopLine(cal.session, site) : 'Where each corner of the strips really is'} picture={<Icon name="ruler" />} to="workshop/calibrate" />;
+  return <ListRow name="Calibrate" sub={cal ? workshopLine(cal, site) : 'Where each corner of the strips really is'} picture={<Icon name="ruler" />} to="workshop/calibrate" />;
 }
 
 export function Workshop() {
@@ -236,13 +249,13 @@ export function Workshop() {
         <Shape kind="list" />
       ) : (
         <>
-          <section className={styles.section} aria-labelledby="needs">
+          {/* "Nothing needs you." is said once: the line itself, with no hidden heading repeating it (WS55). */}
+          <section className={styles.section} aria-labelledby={health.needs.length > 0 ? 'needs' : undefined}>
             {health.needs.length > 0 && (
               <h2 id="needs" className={cx(text.cap, styles.label)}>
                 {SAY.needs(health.needs.length)}
               </h2>
             )}
-            {health.needs.length === 0 && <h2 id="needs" className={styles.hiddenLabel}>{SAY.nothing}</h2>}
             <NeedCards health={health} now={now} site={site} />
           </section>
           <section className={styles.section}>

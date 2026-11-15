@@ -130,7 +130,7 @@ function ListRow({ t, status, chosen, onChoose, library }: { t: TimedLook; statu
         </span>
         <span className={cx(text.m, styles.itemTimes)}>{timesOf(t)}</span>
         <span className={cx(text.m, styles.itemDays)}>{daysOf(t.days)}</span>
-        <span className={cx(text.m, styles.itemStatus, status.warn && styles.warn)} data-status>
+        <span className={cx(text.m, styles.itemStatus, status.warn && styles.warn)} data-status {...(status.at ? { 'data-at': status.at } : {})}>
           {status.warn && <Icon name="alert" size={18} />}
           {status.words}
         </span>
@@ -180,7 +180,7 @@ function Flags({ items, page }: { items: readonly FlagItem[]; page: number }) {
         const l = lay.find((x) => x.key === f.key);
         return (
           <span key={f.key} className={cx(text.m, styles.flag, f.className, l?.side === 'left' && styles.flagLeft)}
-            style={vars({ '--at': f.at, '--lead': `${f.lead}px`, '--row': l?.row ?? 0 })} data-flag={f.key} {...f.data}>
+            style={vars({ '--at': l?.at !== undefined && page > 0 ? l.at / page : f.at, '--lead': `${l?.at !== undefined ? 0 : f.lead}px`, '--row': l?.row ?? 0 })} data-flag={f.key} {...f.data}>
             {f.children}
           </span>
         );
@@ -241,7 +241,7 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
   const choose = (id: string) => setPanel(chosenId === id ? null : { kind: 'timed', id });
   const lanes = (row: string) => Math.max(1, ...bars.filter((b) => b.row === row).map((b) => b.lane + 1));
   const ordered = night ? listOrder(timed, night, z) : timed;
-  const statusFor = (t: TimedLook) => statusOf(t, night?.runs?.find((r) => r.timed === t.id), looks, night ?? topic.night, now, z);
+  const statusFor = (t: TimedLook) => statusOf(t, night?.runs?.find((r) => r.timed === t.id), looks, night ?? topic.night, now, z, !!topic.location);
   const missedOnPage = bars.some((b) => b.kind === 'missed');
   const offOnPage = bars.some((b) => b.kind === 'off');
 

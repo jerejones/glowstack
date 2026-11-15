@@ -45,16 +45,21 @@ func (o Op) Skip() (State, error) {
 			text = m.gapName(t) + " skipped; it keeps its length"
 		}
 		m.sessionStep(o, text)
+		if m.origin == "strip" && t.Kind == KindAnchor {
+			// Along a strip from progress by strip (FX3b, WS5): its next corner not measured, after this one.
+			m.advance(t, false)
+			return nil
+		}
 		if m.origin == "progress" || t.Kind == KindEnd && m.origin != "corner" {
 			m.target, m.plan = nil, nil
 			return nil
 		}
 		if t.Kind == KindEnd {
-			m.advance(t)
+			m.advance(t, false)
 			return nil
 		}
 		m.walk.skip(t)
-		m.advance(t)
+		m.advance(t, false)
 		return nil
 	})
 }

@@ -151,7 +151,12 @@ type Manager struct {
 	stepN  uint64 // the newest step's id; ids only go up
 	done   *Done
 	doneN  uint64
-	cache  cache
+	// saved is how many steps saved a measurement since the light was last
+	// started, and stopped how the light last ended (FX3b, WS10): the idle
+	// screen says it stopped and what was kept, not "nothing is lit yet".
+	saved   int
+	stopped *Stopped
+	cache   cache
 
 	// checked, wrote and keep are the call in progress's: its deadline
 	// was checked, it wrote anchors.yaml, it asked to keep going (Op.run).
@@ -575,6 +580,8 @@ type session struct {
 	steps                  []*step
 	done                   *Done
 	doneN                  uint64
+	saved                  int
+	stopped                *Stopped
 	view                   app.View
 }
 
@@ -582,7 +589,7 @@ func (m *Manager) save() session {
 	s := session{stepN: m.stepN, lighting: m.lighting, wide: m.wide, target: m.target, previous: m.previous, back: m.back,
 		side: m.side, message: m.message, origin: m.origin, checks: slices.Clone(m.checks), touched: m.touched,
 		photo: m.photo, flash: m.flash, walk: m.walk.clone(), steps: slices.Clone(m.steps), done: m.done, doneN: m.doneN,
-		view: m.view}
+		saved: m.saved, stopped: m.stopped, view: m.view}
 	if m.plan != nil {
 		p := *m.plan
 		p.cursors = slices.Clone(p.cursors)
@@ -602,6 +609,7 @@ func (m *Manager) restore(s session) {
 	m.stepN, m.lighting, m.wide, m.target, m.previous, m.back = s.stepN, s.lighting, s.wide, s.target, s.previous, s.back
 	m.plan, m.side, m.message, m.origin, m.checks, m.touched = s.plan, s.side, s.message, s.origin, s.checks, s.touched
 	m.pass, m.photo, m.flash, m.walk, m.steps, m.done, m.doneN = s.pass, s.photo, s.flash, s.walk, s.steps, s.done, s.doneN
+	m.saved, m.stopped = s.saved, s.stopped
 	// The generation goes back with the plan resolved against it; a
 	// reload since (during the call) is still marked, so the next refresh
 	// resolves the target on it.
@@ -725,6 +733,10 @@ type State struct {
 	// take back now ("" for nothing).
 	Done *Done  `json:"done,omitempty"`
 	Undo string `json:"undo,omitempty"`
+	// Stopped is how the light last ended, while it is idle: by whom, when,
+	// and how many steps it saved while lit (FX3b, WS10). Nil on a session
+	// never lit since Glowstack started, and while it lights.
+	Stopped *Stopped `json:"stopped,omitempty"`
 	// UndoStep names the step Undo would take back now (0 for none), for a
 	// screen's cal.undo to name what it showed (Expect.Step).
 	UndoStep uint64 `json:"undo_step,omitempty"`
@@ -748,6 +760,17 @@ type State struct {
 type ControllerState struct {
 	ID      string `json:"id"`
 	Sending *bool  `json:"sending,omitempty"`
+}
+
+// Stopped is how the light last ended.
+type Stopped struct {
+	At time.Time `json:"at"`
+	By string    `json:"by"`
+	// Saved is how many steps saved a measurement while it was lit.
+	Saved int `json:"saved"`
+	// Lease is set when it went off by itself, ten minutes after the last
+	// touch.
+	Lease bool `json:"lease,omitempty"`
 }
 
 // Done is the line a screen shows after a step: what was done, by whom,
@@ -848,6 +871,10 @@ func (m *Manager) state() State {
 		d := *m.done
 		st.Done = &d
 	}
+	if !m.lighting && m.stopped != nil {
+		x := *m.stopped
+		st.Stopped = &x
+	}
 	if s := m.lastStep(); s != nil {
 		st.Undo, st.UndoStep = s.undoText, s.id
 	}
@@ -894,7 +921,7 @@ func (o Op) StartFrom(t *Target, from string) (State, error) {
 		} else if err := o.check(); err != nil {
 			return err
 		}
-		m.lighting = true
+		m.lightUp()
 		m.checks = nil
 		if m.target == nil {
 			m.message = "started; pick something to calibrate"
@@ -991,6 +1018,7 @@ func (o Op) Stop() (State, error) {
 		m.mu.Unlock()
 		return State{}, err
 	}
+	m.ended(m.lighting || m.photo != nil, o.c.By, false)
 	m.idle()
 	m.endPass()
 	if !o.c.legacy && forbidden(m.target) {
@@ -1047,6 +1075,22 @@ func screenID(by journal.By) string {
 	}
 	id, _, _ := strings.Cut(by.Session, "@")
 	return id
+}
+
+// lightUp lights the session; from idle, the count of what it saves starts
+// again and the last stop is let go (mu held).
+func (m *Manager) lightUp() {
+	if !m.lighting {
+		m.saved, m.stopped = 0, nil
+	}
+	m.lighting = true
+}
+
+// ended notes how the light ended, when it was lit (mu held).
+func (m *Manager) ended(was bool, by journal.By, lease bool) {
+	if was {
+		m.stopped = &Stopped{At: m.now(), By: by.Name(), Saved: m.saved, Lease: lease}
+	}
 }
 
 // seen notes that a screen pressed now (mu held).
@@ -1135,7 +1179,7 @@ func (o Op) Select(t Target) (State, error) {
 			return err
 		}
 		m.setTarget(t, p, o.origin("walk"))
-		m.lighting = true
+		m.lightUp()
 		m.checks = nil
 		m.message = "calibrating " + t.String()
 		return nil
@@ -1174,7 +1218,7 @@ func (o Op) Next(dir int) (State, error) {
 			return err
 		}
 		m.setTarget(t, p, o.origin("walk"))
-		m.lighting = true
+		m.lightUp()
 		m.checks = nil
 		m.message = "calibrating " + t.String()
 		return nil
@@ -1339,6 +1383,9 @@ func (o Op) Confirm(opts ConfirmOptions) (State, error) {
 
 func (m *Manager) confirm(o Op, opts ConfirmOptions) error {
 	t, cs := *m.target, m.plan.cursors
+	// A corner still estimated, confirmed from progress by strip, goes on along its strip (FX3b, WS5); one measured
+	// again is measured alone, and the list is back.
+	along := t.Kind == KindAnchor && m.origin == "progress" && !m.anchorMeasured(t)
 	var what, done string
 	write := func(ms *measurements) error {
 		switch t.Kind {
@@ -1388,7 +1435,7 @@ func (m *Manager) confirm(o Op, opts ConfirmOptions) error {
 			}
 			ms.setGap(t.From, t.To, l)
 			what = fmt.Sprintf("%s measured at %s", t, formatMeters(l))
-			done = fmt.Sprintf("%s saved as %s", m.gapName(t), formatMeters(l))
+			done = fmt.Sprintf("%s saved as %s", m.gapName(t), lengthWords(l))
 		case KindDead:
 			ms.addDead(t.Controller, cs[0].Index, cs[1].Index)
 			what = fmt.Sprintf("%s:%d–%d marked dead", t.Controller, cs[0].Index, cs[1].Index)
@@ -1409,7 +1456,7 @@ func (m *Manager) confirm(o Op, opts ConfirmOptions) error {
 		m.message = what + " (practice: nothing was saved)"
 		m.setDone(o, done+" (practice, not saved)", false)
 		m.walk.practiced(t)
-		m.advance(t)
+		m.advance(t, along)
 		return nil
 	}
 	// A dry run first says what it will do (and refuses bad input before
@@ -1437,15 +1484,31 @@ func (m *Manager) confirm(o Op, opts ConfirmOptions) error {
 		}
 		return nil
 	}
-	m.advance(t)
+	m.advance(t, along)
 	return nil
 }
 
 // advance moves the session on after target t is done: an end returns to
 // the corner it was opened from, or to progress; a target from progress
 // stays put (the screen returns to its list); one from the walk goes on to
-// the walk's next step. The old API (no origin) stays on the target.
-func (m *Manager) advance(t Target) {
+// the walk's next step. The old API (no origin) stays on the target. along
+// (a corner still estimated, confirmed from progress by strip), or a target
+// already going along its strip (origin "strip"), goes on to the strip's
+// next corner not measured after it, and after the strip's last the list is
+// back (FX3b, WS5).
+func (m *Manager) advance(t Target, along bool) {
+	if t.Kind == KindAnchor && (along || m.origin == "strip") {
+		m.refresh()
+		if next, ok := m.nextInStrip(t); ok {
+			if p, err := m.resolveTarget(next); err == nil {
+				m.setTarget(next, p, "strip")
+				return
+			}
+		}
+		m.origin = "progress" // the strip's last: the list is back, on it
+		m.reselect()
+		return
+	}
 	switch m.origin {
 	case "corner":
 		if m.back != nil {
@@ -1478,6 +1541,39 @@ func (m *Manager) advance(t Target) {
 	default:
 		m.reselect()
 	}
+}
+
+// anchorMeasured reports whether corner t is measured now (mu held).
+func (m *Manager) anchorMeasured(t Target) bool {
+	r, err := findRun(m.view.Layout, t.Run)
+	if err != nil {
+		return false
+	}
+	for _, c := range corners(m.view.Layout, r) {
+		if c.node == t.Node {
+			return c.measured
+		}
+	}
+	return false
+}
+
+// nextInStrip is corner t's strip's next corner after it that is not
+// measured (mu held).
+func (m *Manager) nextInStrip(t Target) (Target, bool) {
+	r, err := findRun(m.view.Layout, t.Run)
+	if err != nil {
+		return Target{}, false
+	}
+	past := false
+	for _, c := range corners(m.view.Layout, r) {
+		if past && !c.measured {
+			return Target{Kind: KindAnchor, Run: t.Run, Node: c.node}, true
+		}
+		if c.node == t.Node {
+			past = true
+		}
+	}
+	return Target{}, false
 }
 
 // Forget drops the measurement for target t (nil: the current target)
@@ -1559,6 +1655,7 @@ func (o Op) Forget(t *Target) (State, error) {
 func (o Op) End() State {
 	m := o.m
 	m.mu.Lock() // not the call lock: ending never waits on a save (Stop)
+	m.ended(m.lighting || m.photo != nil, o.c.By, false)
 	m.idle()
 	m.litGen++
 	m.bump(o.c.By, o.c.Seq, ThingLight)
@@ -1582,6 +1679,7 @@ func (m *Manager) Keep() error {
 	// The lease ends on time even while a call is saving: ending the
 	// light never waits on a disk (review 1, M3).
 	if m.lighting && !m.now().Before(m.touched.Add(Lease)) {
+		m.ended(true, journal.Calibration, true)
 		m.idle()
 		m.litGen++
 		m.bump(journal.Calibration, 0, ThingLight)

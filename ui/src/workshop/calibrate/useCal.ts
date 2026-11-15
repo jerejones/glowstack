@@ -10,10 +10,17 @@ import { useEffect, useState } from 'react';
 import { useWorkshopTopic } from '../../api/useTopic.ts';
 import { serverNow } from '../../api/serverClock.ts';
 import type { Session } from './cal.ts';
+import { shown, useBack, useWaiting } from './readback.ts';
 
-export function useCal(): { s: Session | null; practice: boolean } {
+/**
+ * useCal is the session to show (the topic's, or a read of the server's while it is newer: readback.ts, FX3b review
+ * 2, M1), practice mode, and waiting: some save's outcome is not known, so what acts on the session as it was waits.
+ */
+export function useCal(): { s: Session | null; practice: boolean; waiting: boolean } {
   const t = useWorkshopTopic('calibration');
-  return { s: t?.session ?? null, practice: t?.practice ?? false };
+  const b = useBack();
+  const waiting = useWaiting();
+  return { s: shown(t?.session ?? null, b), practice: t?.practice ?? false, waiting };
 }
 
 /** useNow is the server's clock, read once a second while `on` (the last minute's countdown); a picture of time only, it sends nothing. */

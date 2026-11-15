@@ -603,6 +603,13 @@ func fictionalWithZones(t *testing.T, zones string) *Site { return fictionalWith
 // its zones replaced by zones.
 func fictionalWith(t *testing.T, areas, zones string) *Site {
 	t.Helper()
+	return fictionalWithPlaces(t, areas, zones, "")
+}
+
+// fictionalWithPlaces is fictionalWith with places.yaml in its data dir
+// (names given in the app) when places is not empty.
+func fictionalWithPlaces(t *testing.T, areas, zones, places string) *Site {
+	t.Helper()
 	cfg := t.TempDir()
 	if err := os.CopyFS(cfg, os.DirFS("../../examples/fictional/config")); err != nil {
 		t.Fatal(err)
@@ -622,6 +629,11 @@ func fictionalWith(t *testing.T, areas, zones string) *Site {
 	if err := os.CopyFS(data, os.DirFS("../../examples/fictional/data")); err != nil {
 		t.Fatal(err)
 	}
+	if places != "" {
+		if err := os.WriteFile(filepath.Join(data, "places.yaml"), []byte(places), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	a, err := app.New(app.Options{ConfigDir: cfg, DataDir: data, Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
@@ -630,6 +642,33 @@ func fictionalWith(t *testing.T, areas, zones string) *Site {
 	s := siteOf(t, a)
 	checkShape(t, s)
 	return s
+}
+
+// TestARungIsANamedPlaceByItsIdentity (FX3a review 1, S3): a strip's
+// first rung says whether a named place gives it its name (Named), by the
+// place's identity, never by its name. A place made of exactly the shed's
+// eave, named in the app as the strip is named, is a named place; the
+// tower, with no place of its own lights, has its own rung unnamed.
+func TestARungIsANamedPlaceByItsIdentity(t *testing.T) {
+	t.Parallel()
+	s := fictionalWithPlaces(t, `  - id: eave-only
+    include: [shed-eave]`, `[{ id: front, area: everything }]`, "schema: 1\nnames:\n  eave-only: Shed eave\n")
+	for _, tc := range []struct {
+		strip, place, name string
+		named              bool
+	}{
+		{"shed-eave", "eave-only", "Shed eave", true},
+		{"fence-east", "run:fence-east", "Fence east", false},
+	} {
+		st := s.strip(t, tc.strip)
+		r := st.Ladder[0]
+		if tc.named && r.Name != st.Name {
+			t.Errorf("%s: the place is named %q and the strip %q: the case needs them alike", tc.strip, r.Name, st.Name)
+		}
+		if !r.Strip || r.Place != tc.place || r.Name != tc.name || r.Named != tc.named {
+			t.Errorf("%s (named %q): first rung %+v, want place %s named %q, Named %v", tc.strip, st.Name, r, tc.place, tc.name, tc.named)
+		}
+	}
 }
 
 // TestStripsInNoZone: strips outside every zone still have columns, in

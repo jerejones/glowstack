@@ -45,7 +45,7 @@ const skip = pw ? false : 'PLAYWRIGHT is not set';
 /** Rows alone at one screen: about the page as a whole, or with a script that reaches past its box. */
 const ALONE = new Set([
   'sideways', 'overlappedLow', 'overlappedFine', 'stickyTop', 'cleanBottomBar', 'layeredOver', 'delayed', 'empty',
-  'untitled', 'misheaded', 'deadLink', 'ungated', 'noWayOn', 'wayOn', 'wayOnHidden', 'wayOnWords',
+  'untitled', 'misheaded', 'deadLink', 'ungated', 'toolsGated', 'noWayOn', 'wayOn', 'wayOnHidden', 'wayOnWords',
   'ring', 'ringClear', 'ringUnseen', 'ringAutoClear', 'ringShadow', 'targetBelow', 'cleanGallery',
   'reflowed', 'reflowedOnMeasure', // their MutationObserver watches the whole document
   'runtime', // shares an id with delayed

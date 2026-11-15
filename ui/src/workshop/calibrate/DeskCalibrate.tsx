@@ -25,8 +25,8 @@ import { Button } from '../../kit/Button.tsx';
 import { Icon } from '../../kit/Icon.tsx';
 import { useConnection } from '../../api/useTopic.ts';
 import { Subject } from '../../kit/subject.ts';
-import { pointKey, targetOf, type From } from './acts.ts';
-import { askedOf, othersOn, counts, header, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
+import { fromOf, pointKey, targetOf } from './acts.ts';
+import { askedOf, othersOn, counts, header, idleLine, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
 import { StartButton } from './Calibrate.tsx';
 import { Answers, DoneLine, GapControls, Locator, Photo, PointControls, Problems, Progress, useOutcome } from './Parts.tsx';
 import { useSessionActs } from './acts.ts';
@@ -71,9 +71,19 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
           <p className={cx(text.cap, desk.kicker)}>Not lit</p>
           <h2 className={cx(text.d2, desk.panelTitle)}>{aim.what ?? SAY.title}</h2>
           <DoneLine s={s} now={now} shell="desktop" />
+          {problem && (
+            <p className={cx(text.b, styles.says)} data-no-corner>
+              There is no corner to answer for: Calibrate is not measuring one now.
+            </p>
+          )}
           <p className={cx(text.b, styles.stand)} data-idle-line>
-            <strong className={styles.standLead}>{SAY.nothingLit}</strong> <span>{leftLine(s)}.</span>
+            <strong className={styles.standLead}>{idleLine(s).lead}</strong> <span>{idleLine(s).rest}</span>
           </p>
+          {aim.note && aim.list && (
+            <p className={cx(text.b, styles.says)} data-all-measured>
+              {aim.note} Its corners are in the list beneath the picture, to measure one again.
+            </p>
+          )}
           {aim.target ? (
             <Subject kind="cal" id={pointKey(aim.target, aim.from)}>
               <StartButton label={aim.label} cannot={aim.cannot} practice={practice} shell="desktop" from={aim.from} rev={s.rev} />
@@ -89,7 +99,7 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
     );
   }
   const h = header(s, site);
-  const back = (s.origin ?? 'walk') as From;
+  const back = fromOf(s.origin);
   return (
     <aside className={desk.panel} aria-label="Calibrate" data-panel={screen}>
       <Subject kind="cal" id={pointKey(s.target, back)}>
@@ -98,6 +108,12 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
           <h2 className={cx(text.d2, desk.panelTitle)}>{screen === 'photo' ? 'Blocks of 100 lights' : `${h.title}${h.sub ? ` · ${h.sub.replace(/ · .*/, '').toLowerCase()}` : ''}`}</h2>
           {screen !== 'photo' && <Watcher s={s} />}
           <DoneLine s={s} now={now} shell="desktop" />
+          {/* Can't see it's address with no corner being measured: the page says so, and is the Calibrate page (WS15). */}
+          {problem && screen !== 'corner' && (
+            <p className={cx(text.b, styles.says)} data-no-corner>
+              There is no corner to answer for: Calibrate is not measuring one now.
+            </p>
+          )}
           {screen === 'photo' ? (
             <Photo s={s} site={site} shell="desktop" onOff={() => {}} />
           ) : problem && screen === 'corner' ? (

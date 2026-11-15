@@ -7,20 +7,20 @@
  * (--hit-cal), at every text size; when room is short the locator gives
  * way first, down to 104 px, then the second sentence of the stand line. */
 
+/* The screen is the window's height when its parts fit, and longer when they do not (130% text on a short phone): then
+   the page scrolls as a whole, so nothing a step needs is ever in a scroller under the buttons (FX3b, WS9). */
 .screen {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  min-height: 100dvh;
   padding: var(--space-12) var(--space-16) var(--space-16);
   gap: var(--space-10);
 }
 
-/* Between the header and the foot: the locator gives way first (its basis is 0, down to 104 px), then this scrolls
-   inside itself; nothing else in it shrinks. */
+/* Between the header and the foot: the locator gives way first (its basis is 0, down to 104 px); nothing else in it
+   shrinks, and when even that does not fit, the page scrolls (.screen). */
 .scroll {
   flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-10);
@@ -36,8 +36,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-10);
-  max-height: 72dvh;
-  overflow-y: auto;
 }
 
 .foot:empty {
@@ -53,7 +51,7 @@
 
 .head {
   display: grid;
-  grid-template-columns: var(--hit-cal) minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-10);
 }
@@ -81,6 +79,27 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+/* While lit, the X stops the real lights and says so in a word beside its mark (FX3b, WS13). */
+.xStop {
+  width: auto;
+  min-width: var(--hit-cal);
+  padding: 0 var(--space-16) 0 var(--space-12);
+  gap: var(--space-6);
+}
+
+.xWord {
+  font-weight: var(--weight-semibold);
+}
+
+/* The warm line with Stop calibrating beside it, on progress by strip and in the menu (FX3b, WS12). */
+.litStop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-10);
 }
 
 .headWords {
@@ -139,6 +158,11 @@
   border: 1px solid var(--line);
   display: flex;
   flex-direction: column;
+}
+
+/* On the start screen the locator takes the room the rest leaves, so no band is left empty above the Start (WS61). */
+.screen[data-calibrate='idle'] .locator {
+  max-height: none;
 }
 
 .locator > section {
@@ -235,6 +259,14 @@
 .standLead {
   color: var(--t1);
   font-weight: var(--weight-semibold);
+}
+
+/* When the screen is taller than the window with the locator at 104 px (useRoom measures it): first the stand line's
+   second sentence goes, then the mark's light (FX3b, WS9; the design's room rule). */
+.screen[data-tight='1'] .standRest,
+.screen[data-tight='2'] .standRest,
+.screen[data-tight='2'] .markLine {
+  display: none;
 }
 
 /* When room is short, the stand line's second sentence goes after the locator has given way. */
@@ -368,6 +400,8 @@
 .padBig {
   background: var(--s3);
   min-height: 84px;
+  /* The numerals on one line in both, whatever their captions wrap to (WS63). */
+  justify-content: flex-start;
 }
 
 .padTen {
@@ -391,9 +425,17 @@
   transform: scale(var(--press-scale));
 }
 
+/* At its stop a pad button is clearly lower in contrast than a live one: no fill, a dashed edge, the disabled text
+   color for its numeral, arrow and words; the reason is under the pad (WS64). Calibrate's own, not the kit's. */
 .pad[data-disabled] {
-  background: var(--dis-fill);
-  border-color: var(--dis-edge);
+  background: transparent;
+  border: 1px dashed var(--dis-edge);
+  color: var(--dis-text);
+}
+
+.pad[data-disabled] .padUnit,
+.pad[data-disabled] .padWords {
+  color: var(--dis-text);
 }
 
 .padTop {
@@ -469,14 +511,36 @@
   gap: var(--space-8);
 }
 
+/* The mark's light under the ruler (WS11): quiet, and the first to go after where to stand's second sentence. */
+.markLine {
+  color: var(--t2);
+  text-align: center;
+}
+
+@media (max-height: 640px) {
+  .markLine {
+    display: none;
+  }
+}
+
 .done {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap; /* one row: the words beside their Undo, so the line takes as little room as it can (WS6) */
   align-items: center;
   gap: var(--space-10);
   padding: var(--space-4) var(--space-4) var(--space-4) var(--space-16);
   border: 1px solid var(--line2);
   border-radius: var(--radius-20);
+}
+
+/* Once Calibrate is idle (and in wall photo mode), the line is one quiet row that says when (FX3b, WS14). */
+.doneQuiet {
+  border-color: transparent;
+  padding-left: var(--space-4);
+}
+
+.doneQuiet .doneText {
+  color: var(--t2);
 }
 
 .deskDone {
@@ -485,6 +549,7 @@
 
 .done > :not(.doneText) {
   flex: none;
+  white-space: nowrap; /* "Undo" never breaks beside a long line */
   max-width: 100%;
   margin-left: auto;
 }
@@ -535,6 +600,12 @@
   padding-block: var(--space-12);
 }
 
+.answerMark {
+  flex: none;
+  align-self: flex-start;
+  margin-top: var(--space-2);
+}
+
 .answerWords {
   display: flex;
   flex-direction: column;
@@ -567,6 +638,19 @@
   border-radius: var(--radius-14);
   color: var(--t1);
   text-align: center;
+}
+
+/* A save that was not done (WS3): the length typed, labeled, and the one set, apart from it. */
+.gapLabel {
+  color: var(--warn);
+  text-align: center;
+}
+
+.gapSet {
+  color: var(--t1);
+  text-align: center;
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-6);
 }
 
 .gapOther {
@@ -659,6 +743,12 @@
 .stripSub,
 .measure {
   color: var(--t2);
+}
+
+/* A gap's full name, under its short title, in ordinary weight (WS62). */
+.gapFull {
+  color: var(--t2);
+  overflow-wrap: anywhere;
 }
 
 .stripCount {

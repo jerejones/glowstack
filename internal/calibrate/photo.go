@@ -119,7 +119,7 @@ func (o Op) Photo(opts PhotoOptions) (State, error) {
 			return err
 		}
 		m.photo = &ps
-		m.lighting = true
+		m.lightUp()
 		m.flash = nil
 		m.message = "wall photo mode: " + m.photoName()
 		return nil

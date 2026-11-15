@@ -656,6 +656,7 @@ function Overlays() {
         <Menu
           label="More for Hearth glow"
           title="Hearth glow, on Porch"
+          mark={<Icon name="sun" size={18} />}
           actions={[
             { id: 'save', label: 'Save as a look', icon: 'save' },
             { id: 'top', label: 'Move to the top', icon: 'layers', says: 'It goes on top of everything' },
@@ -847,8 +848,14 @@ function Sheets() {
   return (
     <Section id="kit-sheets" title="The sheet" intro="One sheet: it slides up over the screen it opened from and closes with its down arrow, Back, Escape, or a tap above it. The one here scrolls, with sliders in it: a finger scrolling it moves none of them.">
       <div className={s.sheetDemo}>
-        <SheetFrame title="Dimmers">
+        <SheetFrame title="Dimmers" icon="dimmer">
           <p className={cx(text.m, s.sheetBody)}>These turn whole parts of the house up and down, on top of each look’s own brightness.</p>
+        </SheetFrame>
+      </div>
+      {/* A title long enough to wrap at a phone's width: its mark stays on the title's first line (PT22). */}
+      <div className={s.sheetDemo} data-kit-long-sheet>
+        <SheetFrame title="Every dimmer in the house, the whole house’s first" icon="dimmer">
+          <p className={cx(text.m, s.sheetBody)}>A sheet whose title takes two lines keeps its mark before the first.</p>
         </SheetFrame>
       </div>
       <Button opens="dialog" tone="quiet" size="md" icon="up" onPress={heard(() => setOpen(true))}>

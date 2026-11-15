@@ -136,6 +136,11 @@ test('each page has a name in each shell, and the document title says it', () =>
   assert.equal(name('device', 'phone'), 'This phone');
   assert.equal(name('device', 'desktop'), 'This device');
   assert.equal(name('workshop/views/wiring', 'phone'), 'Wiring');
+  // FX3a, WS53: Health's first screen has one title at each of its addresses at a desk; the phone's Controllers is a detail.
+  assert.equal(name('workshop', 'desktop'), 'Health');
+  assert.equal(name('workshop/health/controllers', 'desktop'), 'Health');
+  assert.equal(name('workshop/health/frames', 'desktop'), 'Frames');
+  assert.equal(name('workshop/health/controllers', 'phone'), 'Controllers');
   assert.equal(name('workshop/views/nope', 'phone'), 'Views');
   assert.equal(name('workshop/views/constructor', 'phone'), 'Views');
   assert.equal(name('workshop/views/__proto__', 'desktop'), 'Views');
@@ -156,6 +161,9 @@ test('the phone has three tabs: Tonight, Looks and the Workshop (W1), whose scre
   for (const path of ['shows/1', 'workshop/places', 'workshop/travel', 'workshop/schedule']) {
     assert.equal(at(path)?.route.phone, 'deskJob', path);
   }
+  // FX3c, WS66: the Workshop's desk jobs on the phone mark the Workshop tab, as every other Workshop page does.
+  for (const path of ['workshop/places', 'workshop/travel', 'workshop/schedule']) assert.equal(at(path)?.route.tab, 'workshop', path);
+  assert.equal(at('shows/1')?.route.tab, undefined, 'a show is not the Workshop’s');
 });
 
 test('the card and the specimen have no shell', () => {

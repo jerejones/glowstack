@@ -17,6 +17,7 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/output"
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 )
 
 // The health model (slice E5, decisions E5.1 to E5.6 in
@@ -34,6 +35,73 @@ import (
 
 // healthHour is how long the frame history is kept, a minute a point.
 const healthHour = 60
+
+// windowStart is the first minute of the window every hour's figure is
+// counted over, at now: the last healthHour whole minutes, and the minute
+// under way (FX3a review 1, M5). A minute is in the window by its start,
+// however long ago the last sample was.
+func windowStart(now time.Time) time.Time {
+	return now.Truncate(time.Minute).Add(-healthHour * time.Minute)
+}
+
+// minuteCount is one controller's late and sent frames over the minute
+// that starts at at.
+type minuteCount struct {
+	at         time.Time
+	late, sent uint64
+}
+
+// frameHour is one controller's frames over the window, a minute a count
+// (FX3a, WS2): the late share's part and its whole, aged together by each
+// minute's start (review 1, M5).
+type frameHour struct {
+	done []minuteCount // finished minutes, oldest first
+	cur  minuteCount   // the minute under way
+}
+
+// add counts frames into the minute that starts at minute; a new minute
+// finishes the one under way.
+func (f *frameHour) add(minute time.Time, late, sent uint64) {
+	if !f.cur.at.Equal(minute) {
+		if !f.cur.at.IsZero() && (f.cur.late > 0 || f.cur.sent > 0) {
+			f.done = append(f.done, f.cur)
+		}
+		f.cur = minuteCount{at: minute}
+	}
+	f.cur.late += late
+	f.cur.sent += sent
+}
+
+// prune drops the minutes that started before the window at now.
+func (f *frameHour) prune(now time.Time) {
+	start := windowStart(now)
+	i := 0
+	for i < len(f.done) && f.done[i].at.Before(start) {
+		i++
+	}
+	if i > 0 {
+		f.done = slices.Clone(f.done[i:])
+	}
+}
+
+// total is the late and sent frames of the minutes in the window at now.
+func (f *frameHour) total(now time.Time) (late, sent uint64) {
+	if f == nil {
+		return 0, 0
+	}
+	start := windowStart(now)
+	in := func(c minuteCount) {
+		if !c.at.IsZero() && !c.at.Before(start) {
+			late += c.late
+			sent += c.sent
+		}
+	}
+	for _, c := range f.done {
+		in(c)
+	}
+	in(f.cur)
+	return late, sent
+}
 
 // healthModel keeps what Health needs between reads: each
 // controller's last good figures and its state's start, the frames
@@ -53,20 +121,62 @@ type healthModel struct {
 	state map[string]string
 	late  uint64 // the ticker's count at the last sample
 	// Late frames by controller (WP16): the sender's count at the last
-	// sample, this minute's, and the hour's finished minutes.
-	ctlLate    map[string]uint64
-	ctlMinute  map[string]uint64
-	ctlMinutes map[string][]uint64
-	minutes    []MinuteFrames
-	minute     time.Time // start of the minute being counted
-	minLate    uint64
-	minFPS     float64
-	minCount   int
+	// sample. ctlHour is each controller's late and sent frames over the
+	// window, by the minute, each minute with its start (FX3a, WS2; review
+	// 1, M5).
+	ctlLate map[string]uint64
+	ctlHour map[string]*frameHour
+	// lateNeed is the share of a controller's frames over the window
+	// that, when late, makes a need (FX3a, WS2); lateNeedMin the frames
+	// sent before a share is judged. Parameters, never on a screen.
+	lateNeed    float64
+	lateNeedMin uint64
+	drawn       uint64 // the loop's frame count at the last sample
+	// newest is the newest sample of what is sent (the claim store's);
+	// litFrom is the one seen last, and litSeen when it was first seen,
+	// by every sample and every read. A newest sample unchanged for longer
+	// than litStale means sampling has stopped, and what is lit is not
+	// known (FX3a review 1, M4).
+	newest  func() *claim.Snap
+	litFrom *claim.Snap
+	litSeen time.Time
+	// wasSampling is sampling as samplingChanged last read it.
+	wasSampling bool
+	minDrawn    uint64
+	minutes     []MinuteFrames
+	minute      time.Time // start of the minute being counted
+	minLate     uint64
+	minFPS      float64
+	minCount    int
 }
+
+// DefaultLateNeed is the share of a controller's frames over the window
+// that, when slow sends, the Workshop says needs the owner (FX3a, WS2): a
+// fiftieth. On a healthy system the sender counts none (a send rarely
+// outlasts a controller's frame period: measured on the fictional site at
+// 30 and 40 a second, 1,200 to 4,680 lights, none in ten seconds of each),
+// so a fiftieth is a controller persistently fed slower than its period.
+// It is a provisional budget, not one measured against what a person
+// sees, and a rule about the window's history, not a detector of stutter
+// now: in a full window about 72 seconds of every send slow passes it,
+// and a controller that has recovered keeps the need until the slow
+// minutes leave the window (review 1, N1; docs/architecture.md, W5b.4).
+const DefaultLateNeed = 0.02
+
+// litStale is how long the newest sample of what is sent may stay the
+// newest before Health says what is lit is not known: ten of the hub's
+// asks for a sample (rereadEvery), so a frame loop that stopped, or a
+// sampler that did, is not read as now (FX3a review 1, M4).
+const litStale = 10 * rereadEvery
+
+// DefaultLateNeedMin is how many frames must have been sent in the window
+// before its share is judged: about ten seconds at 20 a second.
+const DefaultLateNeedMin = 200
 
 func newHealthModel(a *app.App) *healthModel {
 	m := &healthModel{a: a, now: a.Clock.Now, sent: map[string]uint64{},
-		fps: map[string]float64{}, last: map[string]*LastFigures{}, ctlLate: map[string]uint64{}, ctlMinute: map[string]uint64{}, ctlMinutes: map[string][]uint64{}, seen: map[string]time.Time{}, since: map[string]time.Time{}, state: map[string]string{}}
+		fps: map[string]float64{}, last: map[string]*LastFigures{}, ctlLate: map[string]uint64{}, ctlHour: map[string]*frameHour{}, seen: map[string]time.Time{}, since: map[string]time.Time{}, state: map[string]string{},
+		lateNeed: DefaultLateNeed, lateNeedMin: DefaultLateNeedMin}
 	return m
 }
 
@@ -153,42 +263,88 @@ func (m *healthModel) sample() {
 	stats := m.a.Stats()
 	late := m.a.Ticker.Late()
 	dt := now.Sub(m.at).Seconds()
+	if m.minute.IsZero() {
+		m.minute = now.Truncate(time.Minute)
+	}
+	// What was counted since the last sample goes into that sample's minute, the minute under way until it closes below:
+	// counts across a gap (a process suspended, a hub stopped) age with the minute before the gap, so after more than
+	// an hour they are no part of the window (FX3a review 1, M5).
 	for id, h := range checks {
-		if prev, ok := m.sent[id]; ok && dt > 0 && h.Frames >= prev {
-			m.fps[id] = math.Round(float64(h.Frames-prev) / dt)
+		var sent, lateN uint64
+		if prev, ok := m.sent[id]; ok && h.Frames >= prev {
+			if dt > 0 {
+				m.fps[id] = math.Round(float64(h.Frames-prev) / dt)
+			}
+			sent = h.Frames - prev
 		}
 		m.sent[id] = h.Frames
 		if prev, ok := m.ctlLate[id]; ok && h.Late >= prev {
-			m.ctlMinute[id] += h.Late - prev
+			lateN = h.Late - prev
 		}
 		m.ctlLate[id] = h.Late
+		fh := m.ctlHour[id]
+		if fh == nil {
+			fh = &frameHour{}
+			m.ctlHour[id] = fh
+		}
+		fh.add(m.minute, lateN, sent)
 		m.keepLast(id, h, power[id])
 	}
 	// The minute's frames: late frames counted, the rate averaged.
 	if !m.at.IsZero() && late >= m.late {
 		m.minLate += late - m.late
 	}
+	if !m.at.IsZero() && stats.Frames >= m.drawn {
+		m.minDrawn += stats.Frames - m.drawn
+	}
+	m.drawn = stats.Frames
 	m.minFPS += stats.FPS
 	m.minCount++
-	if m.minute.IsZero() {
-		m.minute = now.Truncate(time.Minute)
-	}
 	if now.Sub(m.minute) >= time.Minute {
-		m.minutes = append(m.minutes, MinuteFrames{At: m.minute, FPS: math.Round(m.minFPS / float64(m.minCount)), Late: m.minLate})
-		for id, n := range m.ctlMinute {
-			mins := append(m.ctlMinutes[id], n)
-			if len(mins) > healthHour {
-				mins = slices.Clone(mins[len(mins)-healthHour:])
-			}
-			m.ctlMinutes[id] = mins
-		}
-		clear(m.ctlMinute)
-		if len(m.minutes) > healthHour {
-			m.minutes = slices.Clone(m.minutes[len(m.minutes)-healthHour:])
-		}
+		m.minutes = append(m.minutes, MinuteFrames{At: m.minute, FPS: math.Round(m.minFPS / float64(m.minCount)), Late: m.minLate, Drawn: m.minDrawn})
+		m.minDrawn = 0
 		m.minute, m.minLate, m.minFPS, m.minCount = now.Truncate(time.Minute), 0, 0, 0
 	}
+	// Every figure of the hour is aged by its minute's start, together (M5).
+	start := windowStart(now)
+	m.minutes = slices.DeleteFunc(m.minutes, func(mf MinuteFrames) bool { return mf.At.Before(start) })
+	for _, fh := range m.ctlHour {
+		fh.prune(now)
+	}
 	m.at, m.late = now, late
+	m.sampling(now)
+}
+
+// sampling reports whether what is sent is being sampled: the newest
+// sample changed within litStale of now (M4). Under m.mu.
+func (m *healthModel) sampling(now time.Time) bool {
+	if m.newest == nil {
+		return false
+	}
+	if n := m.newest(); n != m.litFrom {
+		m.litFrom, m.litSeen = n, now
+	}
+	return m.litFrom != nil && now.Sub(m.litSeen) <= litStale
+}
+
+// samplingChanged reports whether sampling has stopped or started again
+// since it was last asked: the hub then marks the power topic, whose
+// measured says it, so a screen with a claim open asks for it again
+// (FX3a review 2, M4).
+func (m *healthModel) samplingChanged() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sampling(m.now())
+	changed := s != m.wasSampling
+	m.wasSampling = s
+	return changed
+}
+
+// Sampling is sampling, for a reading outside the model (a strip's claim).
+func (m *healthModel) Sampling() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sampling(m.now())
 }
 
 // keepLast takes a controller's last good figures when a check has just
@@ -219,6 +375,36 @@ func (m *healthModel) roundDone() {
 	}
 }
 
+// lateMatters reports whether a controller's late frames over the window
+// are a need: enough sent to judge, and a larger share late than lateNeed
+// (FX3a, WS2). Under m.mu.
+func (m *healthModel) lateMatters(f *ControllerFrames) bool {
+	return f != nil && f.SentHour >= m.lateNeedMin && float64(f.LateHour) > m.lateNeed*float64(f.SentHour)
+}
+
+// litStrips is how many of strips (indexes in the site document) have a
+// light sent lit in lit (Window.LitAt); nil when lit is (not known). A strip not wired yet has no light of its own
+// that can be lit and is not counted (FX3a, WS1).
+func litStrips(site *Site, strips []int, lit []bool) *int {
+	if lit == nil {
+		return nil
+	}
+	n := 0
+	for _, k := range strips {
+		s := site.Strips[k]
+		if s.Condition != ConditionWorking || s.Unassigned {
+			continue
+		}
+		for p := int(s.First); p <= int(s.Last) && p < len(lit); p++ {
+			if p >= 0 && lit[p] {
+				n++
+				break
+			}
+		}
+	}
+	return &n
+}
+
 // healthTopic is the health topic now.
 func (u *ui) healthTopic() Health {
 	m := u.health
@@ -227,9 +413,16 @@ func (u *ui) healthTopic() Health {
 	checks := healthOf(u.app)
 	power := powerOf(u.app)
 	now := m.now()
+	// What Glowstack sends lit now, light by light (FX3a, WS1): the samples of the house at its version now, over the
+	// window a strip's card reads (review 1, M4). Not known (nil) with no sample at this version, or with sampling stopped.
+	win := u.measured.Window(g.view.Gen)
+	litNow := win.LitAt(u.app.HouseVersion())
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.sampling(now) {
+		litNow = nil
+	}
 	out := Health{Needs: []Need{}, Controllers: []ControllerHealth{}, Unassigned: StripGroup{Strips: []int{}}, Strips: []ConditionStrips{}}
 	for _, c := range site.Controllers {
 		if c.Unassigned {
@@ -248,6 +441,7 @@ func (u *ui) healthTopic() Health {
 		if cc, ok := cfg.Controller(c.ID); ok {
 			ch.Host = cc.Host
 		}
+		ch.Lit = litStrips(site, c.Strips, litNow)
 		h, checked := checks[c.ID]
 		ch.Sending = checked && h.Sending
 		if checked {
@@ -267,7 +461,7 @@ func (u *ui) healthTopic() Health {
 			ch.State, ch.Why = "powered_off", "expected"
 		case !answers:
 			ch.State = "not_answering"
-		case ch.Sending && ch.Working > 0:
+		case ch.Sending && ch.Lit != nil && *ch.Lit > 0:
 			ch.State = "lighting"
 		default:
 			ch.State = "idle"
@@ -290,10 +484,8 @@ func (u *ui) healthTopic() Health {
 				if cc, ok := cfg.Controller(c.ID); ok {
 					max = cc.MaxFPS
 				}
-				ch.Frames = &ControllerFrames{FPS: m.fps[c.ID], Max: max, Dropped: h.Coalesced, Late: h.Late, LateHour: m.ctlMinute[c.ID]}
-				for _, n := range m.ctlMinutes[c.ID] {
-					ch.Frames.LateHour += n
-				}
+				ch.Frames = &ControllerFrames{FPS: m.fps[c.ID], Max: max, Dropped: h.Coalesced, Late: h.Late}
+				ch.Frames.LateHour, ch.Frames.SentHour = m.ctlHour[c.ID].total(now)
 			}
 		} else {
 			ch.Last = m.last[c.ID]
@@ -327,6 +519,12 @@ func (u *ui) healthTopic() Health {
 	}
 	out.Needs = append(out.Needs, lightsOutNeeds(g.view, site)...)
 	for _, ch := range out.Controllers {
+		if m.lateMatters(ch.Frames) {
+			out.Needs = append(out.Needs, Need{Kind: "late_frames", Tile: "frames", Controller: ch.ID,
+				Text: ch.Name + "'s sends are slow"})
+		}
+	}
+	for _, ch := range out.Controllers {
 		if len(ch.Problems) > 0 && ch.Answers != nil && *ch.Answers {
 			out.Needs = append(out.Needs, Need{Kind: "settings", Tile: "controllers", Controller: ch.ID,
 				Text: ch.Name + "'s settings need changing"})
@@ -349,17 +547,20 @@ func (u *ui) healthTopic() Health {
 
 	// Frames.
 	stats := u.app.Stats()
-	out.Frames = HouseFrames{FPS: math.Round(stats.FPS), Target: u.app.Ticker.FPS(), Late: u.app.Ticker.Late(),
-		Hour: slices.Clone(m.minutes)}
-	if out.Frames.Hour == nil {
-		out.Frames.Hour = []MinuteFrames{}
-	}
+	// The house's hour, over the same window as the controllers' (M5).
+	start := windowStart(now)
+	out.Frames = HouseFrames{FPS: math.Round(stats.FPS), Target: u.app.Ticker.FPS(), Late: u.app.Ticker.Late(), Hour: []MinuteFrames{}}
 	for _, mf := range m.minutes {
-		if now.Sub(mf.At) <= time.Hour {
+		if !mf.At.Before(start) {
+			out.Frames.Hour = append(out.Frames.Hour, mf)
 			out.Frames.LateHour += mf.Late
+			out.Frames.DrawnHour += mf.Drawn
 		}
 	}
-	out.Frames.LateHour += m.minLate
+	if !m.minute.IsZero() && !m.minute.Before(start) {
+		out.Frames.LateHour += m.minLate
+		out.Frames.DrawnHour += m.minDrawn
+	}
 	return out
 }
 

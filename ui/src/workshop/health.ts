@@ -57,6 +57,20 @@ export const TILES: readonly Tile[] = ['controllers', 'frames', 'power', 'strips
 
 
 /** The words of each state: its mark in a key, and a controller's line. Four shapes, so they part in grayscale. */
+/**
+ * NOT_LATELY is an answering controller whose lit strips are not known (lit null: no sample since the house changed, or
+ * sampling stopped), in one phrase for every surface: its line, the tile, the key (FX3a review 2, M4). No fifth shape.
+ */
+export const NOT_LATELY = 'Answering; what it is sent hasn’t been measured lately';
+
+/** notLately is whether a controller answers with a strip that could be lit and what is lit is not known. */
+export const notLately = (c: Pick<ControllerHealth, 'state' | 'working' | 'lit'>): boolean => c.state === 'idle' && c.working > 0 && c.lit === null;
+
+/** keyWords is a state's entry in a key: idle's says the unknown too while a controller on the screen is (M4). */
+export function keyWords(s: State, anyNotLately: boolean): string {
+  return s === 'idle' && anyNotLately ? `${STATE_WORDS.idle}, or what it is sent hasn’t been measured lately` : STATE_WORDS[s];
+}
+
 export const STATE_WORDS: Readonly<Record<State, string>> = {
   not_answering: 'Not answering',
   lighting: 'Lighting strips',
@@ -124,17 +138,24 @@ export interface ControllersTile {
   of: number;
   /** Each controller's mark, in the list's order. */
   marks: State[];
-  /** "2 lighting · 1 idle · 3 off", naming only the states some controller is in. */
+  /** "2 lighting · 1 idle · 1 not measured lately · 3 off", naming only the states some controller is in. */
   line: string;
+  /** How many answering controllers' lit strips are not known (NOT_LATELY). */
+  unknown: number;
 }
 
 const TILE_STATE: Readonly<Record<State, string>> = { not_answering: 'not answering', lighting: 'lighting', idle: 'idle', powered_off: 'off' };
 
 export function controllersTile(h: Health): ControllersTile {
   const cs = h.controllers;
-  const count = (s: State) => cs.filter((c) => c.state === s).length;
-  const line = STATE_ORDER.filter((s) => count(s) > 0).map((s) => `${count(s)} ${TILE_STATE[s]}`).join(' · ');
-  return { lighting: count('lighting'), of: cs.length, marks: cs.map((c) => c.state), line: line || 'No controllers yet' };
+  // An idle controller whose lit strips are not known is counted apart, in words (FX3a review 2, M4).
+  const unknown = cs.filter(notLately).length;
+  const count = (s: State) => cs.filter((c) => c.state === s).length - (s === 'idle' ? unknown : 0);
+  const parts = STATE_ORDER.flatMap((s) => [
+    ...(count(s) > 0 ? [`${count(s)} ${TILE_STATE[s]}`] : []),
+    ...(s === 'idle' && unknown > 0 ? [`${unknown} not measured lately`] : []),
+  ]);
+  return { lighting: cs.filter((c) => c.state === 'lighting').length, of: cs.length, marks: cs.map((c) => c.state), line: parts.join(' · ') || 'No controllers yet', unknown };
 }
 
 export interface FramesTile {
@@ -144,9 +165,19 @@ export interface FramesTile {
   line: string;
 }
 
+/**
+ * framesTile is the Frames tile (FX3a, WS2): the house's rate, and the controllers' slow sends over the window with their
+ * share of what was sent (review 1, M3), never the house's own figure.
+ */
 export function framesTile(h: Health): FramesTile {
-  const late = h.frames.late_hour;
-  return { fps: h.frames.fps, hour: h.frames.hour, line: `Last hour · ${late === 0 ? 'none late' : `${n(late)} late`}` };
+  let late = 0;
+  let sent = 0;
+  for (const c of h.controllers) {
+    late += c.frames?.late_hour ?? 0;
+    sent += c.frames?.sent_hour ?? 0;
+  }
+  const many = h.needs.some((x) => x.kind === 'late_frames');
+  return { fps: h.frames.fps, hour: h.frames.hour, line: `Last hour · ${slowWords(late, sent, many).replace(/^No/, 'no')}` };
 }
 
 export interface PowerTile {
@@ -216,6 +247,24 @@ export function rowFor(tile: Tile, row: string | null): string {
   return `workshop/health/${tile}${row ? `?row=${encodeURIComponent(row)}` : ''}`;
 }
 
+/**
+ * setupLine is what is still to set up, said under "Nothing needs you." so that line is read as "no fault" and not as
+ * "nothing left to do" (FX3a, WS26): strips not wired yet, and a config with no power figures. Null when nothing is
+ * left. It opens the detail that lists it: the Strips detail on "Not wired yet", or Power.
+ */
+export function setupLine(h: Health): { text: string; to: string } | null {
+  const notWired = h.strips.find((s) => s.condition === 'not_wired')?.strips.length ?? 0;
+  const noFigures = h.controllers.length > 0 && h.controllers.every((c) => !(c.power ?? c.last?.power)?.known);
+  const parts = [notWired > 0 ? `${plural(notWired, 'strip', 'strips')} not wired yet` : null, noFigures ? 'no power figures in the config files' : null].filter(Boolean);
+  if (parts.length === 0) return null;
+  return { text: `Still to set up: ${parts.join(' · ')}`, to: notWired > 0 ? rowFor('strips', 'not_wired') : rowFor('power', null) };
+}
+
+/** noController is the design's words for the strips no controller feeds, where controllers are the subject (Health, both devices; FX3a, WS50). */
+export function noController(strips: number): string {
+  return `${plural(strips, 'strip has', 'strips have')} no controller yet`;
+}
+
 export function needCard(need: Need, h: Health, site: Site | null, now: number): NeedCard {
   const c = h.controllers.find((x) => x.id === need.controller);
   let detail = '';
@@ -242,6 +291,11 @@ export function needCard(need: Need, h: Health, site: Site | null, now: number):
     case 'settings':
       detail = c?.problems.length ? c.problems.join(' · ') : 'Its last check found settings Glowstack does not expect';
       break;
+    case 'late_frames':
+      // What, how much, where (FX3a, WS2): its slow sends over the window, and it opens Frames on its row. It is the
+      // hour's history, not a reading of now: it clears as that hour passes (review 1, M3, N1).
+      detail = c?.frames ? `${slowWords(c.frames.late_hour, c.frames.sent_hour, false)} in about the last hour · it clears as that hour passes` : 'Its sends took longer than its frame time';
+      break;
   }
   return { title: need.text, detail, to: rowFor(need.tile, row), kind: need.kind };
 }
@@ -263,11 +317,14 @@ export function stateLine(c: ControllerHealth, now: number): string {
       break;
     }
     case 'lighting': {
-      parts.push(`Lighting ${plural(c.working, 'strip', 'strips')}`);
+      // The strips Glowstack sends a light lit now, never the strips recorded as working (FX3a, WS1).
+      parts.push(`Lighting ${plural(c.lit ?? 0, 'strip', 'strips')}`);
       break;
     }
     case 'idle':
-      parts.push('Answering, idle');
+      // Answering, and sent nothing lit; while what it is sent lit is not known (no sample since the house changed, or
+      // sampling stopped: lit is null), it says so (decision 20; FX3a review 1, M4).
+      parts.push(notLately(c) ? NOT_LATELY : c.lit === 0 && c.working > 0 ? 'Answering, nothing lit' : 'Answering, idle');
       if (c.strips.length === 0) parts.push('no strips connected');
       else if (c.working === 0) parts.push('no strip of its own lights yet');
       break;
@@ -317,6 +374,50 @@ export interface Line {
   names?: { names: string[]; more: number };
   /** Amber words: a figure that is not now. */
   quiet?: boolean;
+  /** Help text: a sentence or two under the row, ordinary weight, left-aligned, not a figure (FX3a, WS25). */
+  help?: boolean;
+  /** A list of strips, as rows, grouped by place when long (FX3a, WS19); i is the strip's place in the row's strips. */
+  list?: StripList;
+}
+
+/** A condition's strips as a list (FX3a, WS19): groups of rows in the house's order, a group named by its place when the list is grouped. */
+export type StripList = { name: string | null; items: { name: string; i: number }[] }[];
+
+/** STRIP_LIST_PLAIN is how many strips one list holds before it is grouped by place. */
+export const STRIP_LIST_PLAIN = 12;
+
+/**
+ * stripList is a condition's strips as rows in the house's order (the site's order of strips), never a paragraph
+ * (FX3a, WS19): one group when it is short, else grouped by each strip's place, in the order the places first come.
+ */
+/**
+ * placeRung is a strip's place: the smallest named place on its ladder that holds it, never a group, its zone's own place
+ * or Everything. A place made of exactly this strip shares the strip's own rung and is its place; the strip's own rung
+ * with no place is not. Which is which is the rung's identity (named), never its name (FX3a, WS30; review 1, S3). Null
+ * when it is in no place but its zone. The Views' card and Health's grouped lists both read it.
+ */
+export function placeRung(site: Pick<Site, 'strips' | 'groups' | 'zones'> | null, strip: number): { place: string; name: string } | null {
+  const s = site?.strips?.[strip];
+  if (!s) return null;
+  const groups = new Set((site?.groups ?? []).map((g) => g.id));
+  const zonePlace = site?.zones?.find((z) => z.id === s.zone)?.place;
+  const r = (s.ladder ?? []).find((x) => !x.everything && x.place !== zonePlace && !groups.has(x.place) && (!x.strip || x.named));
+  return r ? { place: r.place, name: r.name } : null;
+}
+
+export function stripList(strips: readonly number[], site: Pick<Site, 'strips' | 'groups' | 'zones'> | null): StripList {
+  const items = strips.map((k, i) => ({ k, i, name: site?.strips?.[k]?.name ?? `Strip ${k + 1}` })).sort((a, b) => a.k - b.k);
+  if (items.length <= STRIP_LIST_PLAIN) return [{ name: null, items: items.map(({ name, i }) => ({ name, i })) }];
+  const out: StripList = [];
+  for (const it of items) {
+    // Grouped by its place, by the rule the strip's card says it with (S3), or by its zone where it has no other.
+    const s = site?.strips?.[it.k];
+    const place = placeRung(site, it.k)?.name ?? site?.zones?.find((z) => z.id === s?.zone)?.name ?? 'In no place';
+    let g = out.find((x) => x.name === place);
+    if (!g) out.push((g = { name: place, items: [] }));
+    g.items.push({ name: it.name, i: it.i });
+  }
+  return out;
 }
 
 /** outputsOf is how many outputs a controller has, from the site document. */
@@ -393,11 +494,43 @@ export interface Detail {
   key: State[];
   rows: Row[];
   /** The last row: the strips no controller feeds (Controllers), or a line for an empty list. */
-  last: { text: string; to: string | null } | null;
+  last: { text: string; to: string | null; help?: string } | null;
 }
 
-/** What a late frame is, where the count is read (review 1, S1). */
-export const LATE_MEANS = 'Glowstack was still sending a frame to it when the next was ready. Counted as it sends, not by the controller, over the last 60 whole minutes (fewer since a start) and the minute under way.';
+/** What would supply the power figures, in the owner's terms: the setting's own name and where it is set; the app has no control for it (WS8; review 1, S1: Health says it too). */
+export const POWER_SETTING = 'A controller’s figures come from its power setting in controllers.yaml: led_ma, the milliamps one light draws on each color and when idle. They are set there, not here.';
+
+/**
+ * What a controller's slow send is (FX3a, WS2, WS25; review 1, M3): help text under its row, in the owner's words, saying
+ * what the count measures and what it does not see, so that none is never read as "no stutter".
+ */
+export const SLOW_MEANS = 'A slow send is a frame that took Glowstack longer to send than this controller’s frame time: the gap its max_fps asks for or, with no cap, the time between the frames it is given. Only the sending is timed. A frame waiting to be sent, a frame drawn late, or a controller slow to show what it gets is not counted here, so none does not mean the lights never stuttered.';
+
+/** shareWords is a part of a whole in words: "0.4%", "under 0.1%", "12%". */
+export function shareWords(part: number, whole: number): string {
+  if (whole <= 0) return '0%';
+  const p = (100 * part) / whole;
+  if (p > 0 && p < 0.1) return 'under 0.1%';
+  return `${p < 10 ? (Math.round(p * 10) / 10).toString() : Math.round(p).toString()}%`;
+}
+
+/**
+ * slowWords is a controller's slow sends over the window with their share of what was sent (FX3a, WS2; review 1, M3):
+ * "No slow sends"; "3 slow sends, under 0.1% of 2,400 sent"; with need (the server made a need of it: the threshold is
+ * the server's, never the screen's), "· enough to be a need". It says no verdict where no rule makes one.
+ */
+export function slowWords(slow: number, of: number, need: boolean): string {
+  if (slow === 0) return 'No slow sends';
+  return `${plural(slow, 'slow send', 'slow sends')}, ${shareWords(slow, of)} of ${n(of)} sent${need ? ' · enough to be a need' : ''}`;
+}
+
+/**
+ * overWords is the house's own figure over the window (FX3a, WS23; review 1, M3): how many times its drawing ran over its
+ * frame time. It is a count of times, not of frames lost (one long overrun is one), and has no rule, so no verdict.
+ */
+export function overWords(times: number): string {
+  return times === 0 ? 'its drawing never ran over its frame time in about the last hour' : `its drawing ran over its frame time ${times === 1 ? 'once' : `${n(times)} times`} in about the last hour`;
+}
 
 export function detail(tile: Tile, h: Health, site: Site | null, now: number): Detail {
   switch (tile) {
@@ -408,23 +541,23 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
       const last = h.controllers.length === 0
         ? { text: 'No controllers yet. They are set in the config files.', to: null }
         : u > 0
-          ? { text: `${plural(u, 'strip has', 'strips have')} no controller yet`, to: rowFor('strips', 'not_wired') }
+          ? { text: noController(u), to: rowFor('strips', 'not_wired') }
           : null;
       return { tile, figure: `${t.lighting} of ${t.of}`, word: 'lighting', key: STATE_ORDER.filter((s) => t.marks.includes(s)), rows, last };
     }
     case 'frames': {
       const order = new Map((site?.controllers ?? []).map((c, i) => [c.id, i]));
       const sent = h.controllers.filter((c) => c.frames).sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+      const needy = new Set(h.needs.filter((x) => x.kind === 'late_frames').map((x) => x.controller));
       const rows = sent.map((c): Row => ({
         id: c.id, name: c.name, state: c.state, line: stateLine(c, now),
-        value: { text: `${n(c.frames!.fps)} a second`, held: false, then: false },
+        // Closed, as the design's table has it: frames a second, and its slow sends over the window (FX3a, WS2; M3).
+        value: { text: `${n(c.frames!.fps)} a second · ${c.frames!.late_hour === 0 ? 'no slow sends' : plural(c.frames!.late_hour, 'slow send', 'slow sends')}`, held: needy.has(c.id), then: false },
         lines: [
-          { label: 'The most it takes', value: c.frames!.max > 0 ? `${n(c.frames!.max)} frames a second` : 'Not set in the config' },
-          // The sender's count by controller (WP16): a frame still going out to it when the next was ready. Its window is
-          // the finished minutes kept (up to 60) and the one under way, so it says "about the last hour" and what it
-          // counts (review 1, S1).
-          { label: 'Late frames, about the last hour', value: c.frames!.late_hour === 0 ? 'None' : `${n(c.frames!.late_hour)}` },
-          { label: 'Late means', value: LATE_MEANS },
+          // WS23: what a controller's rate is, against the most it takes.
+          { label: 'Sent', value: `${n(c.frames!.fps)} frames a second${c.frames!.max > 0 ? `, of the ${n(c.frames!.max)} it takes at most` : ''}` },
+          { label: 'Slow sends, about the last hour', value: slowWords(c.frames!.late_hour, c.frames!.sent_hour, needy.has(c.id)) },
+          { label: 'Slow sends mean', value: SLOW_MEANS, help: true },
           { label: 'Replaced by a newer one before sending', value: `${n(c.frames!.dropped)} since Glowstack started` },
         ],
         controller: c,
@@ -432,7 +565,9 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
       const t = framesTile(h);
       return {
         tile, figure: `${n(t.fps)}`, word: 'a second', key: STATE_ORDER.filter((s) => sent.some((c) => c.state === s)), rows,
-        last: rows.length === 0 ? { text: 'No controller is being sent frames.', to: null } : { text: `The house: ${n(h.frames.fps)} of ${n(h.frames.target)} a second · ${t.line.toLowerCase()}`, to: null },
+        // The house's own figures, named apart from the controllers' (WS2, WS23): the frames Glowstack draws a second against
+        // the rate asked for, and how often its drawing ran over its frame time (review 1, M3); never a total of the rows.
+        last: rows.length === 0 ? { text: 'No controller is being sent frames.', to: null } : { text: `Glowstack draws ${n(h.frames.fps)} of ${n(h.frames.target)} frames a second for the whole house · ${overWords(h.frames.late_hour)}`, to: null },
       };
     }
     case 'power': {
@@ -454,7 +589,7 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
       const t = powerTile(h);
       return {
         tile, figure: t.known ? ampsOf(t.drawnMA, t.maxMA).replace(' A', '') : '—', word: t.known ? 'amps' : 'no figures', key: [], rows,
-        last: rows.length === 0 ? { text: t.known ? 'No controller that answers has a supply limit or a draw.' : t.line + '.', to: null } : null,
+        last: rows.length === 0 ? (t.known ? { text: 'No controller that answers has a supply limit or a draw.', to: null } : { text: t.line + '.', to: null, help: POWER_SETTING }) : null,
       };
     }
     case 'strips': {
@@ -464,7 +599,7 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
         return {
           id: s.condition, name: CONDITION_WORDS[s.condition], line: plural(s.strips.length, 'strip', 'strips'),
           value: { text: plural(s.lights, 'light', 'lights'), held: false, then: false },
-          lines: [{ label: 'Its strips', value: names.join(', '), names: { names, more: 0 } }],
+          lines: [{ label: 'Its strips', value: names.join(', '), list: stripList(s.strips, site) }],
           strips: s.strips,
         };
       });
