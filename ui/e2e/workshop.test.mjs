@@ -1717,6 +1717,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
           assert.equal(await desk.page.locator('main h1').first().innerText(), 'Calibrate', `the heading at /${sub}`);
           assert.match(await desk.page.title(), /^Calibrate\b/, `the title at /${sub}`);
         }
+        await within(desk.page, 'no corner to answer for', desk.page.locator('[data-no-corner]').waitFor());
         // The Workshop's one page header at a desk (FX3a, WS52), at each of Calibrate's desk addresses, read on the page
         // loaded: the name with no eyebrow over it, then its one line under it, as Health's.
         for (const [sub, name] of [['', 'Calibrate'], ['/menu', 'Calibrate'], ['/problem', 'Calibrate'], ['/strips', 'Progress by strip']]) {
@@ -1731,7 +1732,6 @@ describe('the Workshop', { concurrency: 1 }, () => {
           assert.deepEqual(read, { name, says: 'Move the mark onto the real corner while someone watches the house.', under: true, before: null }, `the page header at /calibrate${sub}`);
           assert.equal(await desk.page.locator('main').getByText('Workshop', { exact: true }).count(), 0, `no eyebrow at /calibrate${sub}`);
         }
-        await within(desk.page, 'no corner to answer for', desk.page.locator('[data-no-corner]').waitFor());
         assert.deepEqual(desk.errors, []);
       } finally {
         await desk.ctx.close();
