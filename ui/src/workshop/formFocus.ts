@@ -22,6 +22,35 @@ const FIELD = 'input:not([type="hidden"]):not([disabled]), select:not([disabled]
 /** Each open form's opener, by its key, while it is open. */
 const openers = new Map<string, HTMLElement | null>();
 
+/**
+ * The keys down now, each with the time of its latest down (a held key repeats). A form opened by a key's own down (a
+ * menu line acts on Enter's down: K2f) takes the keyboard once that key is up: the kit judges a field's changes by
+ * the gesture they belong to, and that key's up makes its gesture, older than the field, the current one again; taken
+ * after it, the field's focus is a gesture of its own, so what is put in it with no key of its own (a fill, dictation)
+ * is the field's. A key whose up never came (the window lost the keyboard with it held) counts for a second.
+ */
+const down = new Map<string, number>();
+const upWaiting = new Set<() => void>();
+const HELD_MS = 1000;
+const keyHeld = (): boolean => {
+  const now = performance.now();
+  for (const at of down.values()) if (now - at < HELD_MS) return true;
+  return false;
+};
+function upNow(): void {
+  const fns = [...upWaiting];
+  upWaiting.clear();
+  for (const fn of fns) fn();
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', (e) => down.set(e.code || e.key, performance.now()), true);
+  document.addEventListener('keyup', (e) => {
+    down.delete(e.code || e.key);
+    // After the up has gone where it was going.
+    if (!keyHeld() && upWaiting.size) setTimeout(upNow, 0);
+  }, true);
+}
+
 let keys = 0;
 /** formKey is a new key for a form opened with no draft of its own to name it. */
 export function formKey(): string {
@@ -61,15 +90,30 @@ export function useFormFocus(ref: RefObject<HTMLElement | null>, key: string, ba
         field.focus();
         if (select && field instanceof HTMLInputElement) field.select();
       };
-      take();
+      // Where the keyboard is not a person's own choice: nowhere, a menu, the button that opens one, or the opener.
+      const astray = () => {
+        if (!form?.isConnected) return false;
+        const a = document.activeElement;
+        return !form.contains(a) && (!a || a === document.body || !!a.closest('[role="menu"]') || !!a.getAttribute('aria-haspopup') || a === openers.get(key));
+      };
+      if (!keyHeld()) take();
+      else {
+        let done = false;
+        const once = () => {
+          if (done) return;
+          done = true;
+          if (astray()) take();
+        };
+        upWaiting.add(once);
+        setTimeout(once, HELD_MS);
+      }
       // A menu that opened it gives the keyboard back to its trigger as it closes, after this (React Aria restores
       // focus once the menu has gone): for the next frames, the keyboard is taken back from there, from a menu, or
-      // from nowhere, never from anywhere else a person put it.
+      // from nowhere, never from anywhere else a person put it; never while a key is down (above).
       let frames = 0;
       const again = () => {
         if (!form?.isConnected) return;
-        const a = document.activeElement;
-        if (!form.contains(a) && (!a || a === document.body || a.closest('[role="menu"]') || a.getAttribute('aria-haspopup') || a === openers.get(key))) take();
+        if (!keyHeld() && astray()) take();
         if (++frames < 4) requestAnimationFrame(again);
       };
       requestAnimationFrame(again);
