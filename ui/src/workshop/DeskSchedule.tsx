@@ -28,7 +28,6 @@ import type { Outcome } from '../api/commands.ts';
 import type { HouseLook, LibraryLook, ScheduleNight, ScheduleTopic, TimedLook } from '../api/types.gen.ts';
 import { useTopic, useWorkshopTopic } from '../api/useTopic.ts';
 import { useLights } from '../app/LightsGate.tsx';
-import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { useSprite } from '../app/Thumb.tsx';
 import { useSite } from '../app/useSite.ts';
@@ -48,6 +47,7 @@ import { failed } from './useMoveSender.ts';
 import { SideList } from './WorkshopPage.tsx';
 import styles from './DeskSchedule.module.css';
 import desk from './Desk.module.css';
+import { PageHeader } from './PageHeader.tsx';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
@@ -249,17 +249,15 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
     <div className={cx(desk.frame)}>
       <SideList current="schedule" />
       <div className={styles.page} data-schedule={night ? 'drawn' : 'loading'}>
-        <header className={styles.top}>
-          <div className={styles.titleBox}>
-            <span className={text.cap}>Workshop</span>
-            <Heading className={cx(text.d2, styles.title)}>{title}</Heading>
-          </div>
-          <p className={cx(text.b, styles.says)}>
-            {SCHEDULE.says}
+        {/* The Workshop's one header (FX3c, WS52; FX3a's PageHeader): the name, no eyebrow, its line under it; whose
+            clock its times are, the days and Add beside it. */}
+        <div className={styles.top}>
+          <div className={styles.headBox}>
+            <PageHeader title={title} says={SCHEDULE.says} />
             <span className={cx(text.m, styles.zone)} data-zone-note>
               {zoneNote(topic.time_zone, topic.time_zone_from)}
             </span>
-          </p>
+          </div>
           <nav className={styles.days} aria-label="Days">
             <IconButton icon="left" label="The day before" onPress={() => setDate(addDays(page, -1))} />
             <span className={cx(text.h, styles.head)} aria-live="polite" data-page={page}>
@@ -275,7 +273,7 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
           <Button tone="gray" size="sm" icon="plus" opens="editor" onPress={() => setPanel({ kind: 'new' })}>
             {SCHEDULE.add}
           </Button>
-        </header>
+        </div>
         <div className={styles.body}>
           <div className={styles.main}>
             <section className={styles.chart} aria-label={`The day: ${headOf(page)}`}>

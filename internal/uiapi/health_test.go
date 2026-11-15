@@ -52,6 +52,20 @@ type fleet struct {
 	reqs map[string][]string // the requests each fake was sent
 }
 
+// ephemeralLow is the lowest port the system hands out for a port 0
+// (Linux's ip_local_port_range; 32768, its default, where it can't be
+// read).
+func ephemeralLow() int {
+	if b, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range"); err == nil {
+		if f := strings.Fields(string(b)); len(f) == 2 {
+			if n, err := strconv.Atoi(f[0]); err == nil {
+				return n
+			}
+		}
+	}
+	return 32768
+}
+
 // largeSkipped are the fakes dev.sh leaves unstarted (fakewled.flags):
 // none of their strips is wired yet.
 var largeSkipped = []string{"shed-side", "tower-top", "hoops"}
@@ -64,12 +78,21 @@ func newFleet(t *testing.T, cfgDir string, skip []string) *fleet {
 	}
 	f := &fleet{t: t, devs: map[string]*fakewled.Device{}, port: map[int]string{}, http: map[string]bool{},
 		udp: map[string]context.CancelFunc{}, pcs: map[string]net.PacketConn{}, reqs: map[string][]string{}}
-	// A block of loopback UDP ports, one per controller, all free.
+	// A block of loopback UDP ports, one per controller, all free, below
+	// the ports the system hands out for "127.0.0.1:0". The fleet's app
+	// streams to every controller's port all the while, to those it
+	// skips or stops too, and a port it has closed is free for anyone:
+	// in the ephemeral range, another test's fake could be given it and
+	// shown the fleet's frames (T-hang, the third failure).
+	lo, hi := 20000, ephemeralLow()-len(cfg.Controllers)
+	if hi-lo < 1000 {
+		lo = 1024
+	}
 	for try := 0; ; try++ {
 		if try == 50 {
 			t.Fatal("no free block of loopback UDP ports")
 		}
-		f.base = 20000 + rand.IntN(30000)
+		f.base = lo + rand.IntN(hi-lo)
 		ok := true
 		for i := range cfg.Controllers {
 			pc, err := net.ListenPacket("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(f.base+i)))

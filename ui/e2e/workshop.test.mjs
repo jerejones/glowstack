@@ -1718,6 +1718,20 @@ describe('the Workshop', { concurrency: 1 }, () => {
           assert.match(await desk.page.title(), /^Calibrate\b/, `the title at /${sub}`);
         }
         await within(desk.page, 'no corner to answer for', desk.page.locator('[data-no-corner]').waitFor());
+        // The Workshop's one page header at a desk (FX3a, WS52), at each of Calibrate's desk addresses, read on the page
+        // loaded: the name with no eyebrow over it, then its one line under it, as Health's.
+        for (const [sub, name] of [['', 'Calibrate'], ['/menu', 'Calibrate'], ['/problem', 'Calibrate'], ['/strips', 'Progress by strip']]) {
+          await goto(desk.page, `${gs.url}/v2/workshop/calibrate${sub}`);
+          const head = desk.page.locator('main [data-page-header]');
+          await within(desk.page, `the page header at /calibrate${sub}`, head.waitFor());
+          const read = await head.evaluate((h) => {
+            const name = h.querySelector('h1');
+            const says = h.querySelector('p:last-child');
+            return { name: name?.textContent, says: says?.textContent, under: !!name && !!says && says.getBoundingClientRect().top >= name.getBoundingClientRect().bottom, before: h.previousElementSibling?.textContent ?? null };
+          });
+          assert.deepEqual(read, { name, says: 'Move the mark onto the real corner while someone watches the house.', under: true, before: null }, `the page header at /calibrate${sub}`);
+          assert.equal(await desk.page.locator('main').getByText('Workshop', { exact: true }).count(), 0, `no eyebrow at /calibrate${sub}`);
+        }
         assert.deepEqual(desk.errors, []);
       } finally {
         await desk.ctx.close();
@@ -2968,6 +2982,14 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const { page } = places;
       const markOf = (p, sel) => p.locator(sel).first().evaluate((e) => ({ shape: e.getAttribute('data-shape'), ink: getComputedStyle(e).getPropertyValue('--ink').trim() }));
       await within(page, 'the Places key', page.locator('ul[aria-label="Zones on the house"] [data-shape]').first().waitFor());
+      // WS52: the Workshop's one header (FX3a's PageHeader): the page's name, nothing over it, its line under it.
+      const header = (p) => p.locator('[data-page-header]').evaluate((h) => ({ name: h.querySelector('h1, h2')?.textContent, above: h.previousElementSibling?.textContent ?? null, first: h.firstElementChild?.querySelector('h1, h2') !== null, says: h.querySelector('p')?.textContent }));
+      assert.deepEqual(await header(page), { name: 'Places', above: null, first: true, says: 'What each part of the house is called, their order, and your groups.' });
+      assert.equal(await page.locator('main').getByText('Workshop', { exact: true }).count(), 0, 'no eyebrow');
+      // WS50: a strip's condition in the one phrase ("Not wired yet"), and nothing on the page about controllers.
+      const tags = await page.locator('[data-tree] [class*="notWired"]').allInnerTexts();
+      assert.ok(tags.length > 0 && tags.every((t) => t === 'Not wired yet'), `the condition's words: ${[...new Set(tags)]}`);
+      assert.doesNotMatch(await page.locator('main').innerText(), /controller/i, 'Places says a strip’s condition, never its controller');
       await within(view.page, 'the Places view’s cards', view.page.locator('[data-zone] [data-shape]').first().waitFor());
       const keys = await page.locator('ul[aria-label="Zones on the house"] li').evaluateAll((els) => els.map((li) => { const m = li.querySelector('[data-shape]'); return { name: li.textContent?.trim(), shape: m?.getAttribute('data-shape'), ink: m ? getComputedStyle(m).getPropertyValue('--ink').trim() : null }; }));
       const cards = await view.page.locator('[data-zone]').evaluateAll((els) => els.map((c) => { const m = c.querySelector('[data-shape]'); return { name: c.querySelector('h2')?.firstChild?.parentElement?.textContent?.replace(/\s*\d[\d,]* strips?.*$/, '').trim(), shape: m?.getAttribute('data-shape'), ink: m ? getComputedStyle(m).getPropertyValue('--ink').trim() : null }; }));
@@ -3040,6 +3062,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await within(page, 'a new timed look', ed.waitFor());
         return ed;
       };
+      // WS52: the Schedule's header is the Workshop's one header too.
+      const head = await page.locator('[data-page-header]').evaluate((h) => ({ name: h.querySelector('h1, h2')?.textContent, above: h.previousElementSibling?.textContent ?? null, says: h.querySelector('p')?.textContent }));
+      assert.deepEqual(head, { name: 'Schedule', above: null, says: 'Looks that go on and come off by themselves.' });
+      assert.equal(await page.locator('main').getByText('Workshop', { exact: true }).count(), 0, 'no eyebrow');
       let ed = await fresh();
       assert.equal(await ed.getByLabel('Starts').inputValue(), 'sunset:0', 'located: a new one starts at sunset');
       assert.equal(await ed.getByRole('button', { name: 'Discard' }).count(), 1, 'Discard from the start');
