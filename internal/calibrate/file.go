@@ -7,6 +7,7 @@ package calibrate
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -389,6 +390,25 @@ func deadPieces(l *layout.Layout, d config.Dead) []deadPiece {
 // formatMeters prints a length in meters, as briefly as it reads back.
 func formatMeters(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64) + " m"
+}
+
+// lengthWords says a length as a person reads it (FX3b, WS37), in both
+// units, each to the step its buttons move in: feet and whole inches, then
+// meters to the centimeter, "3 ft 10 in (1.17 m)". A screen shows the one
+// its device uses (cal.ts, inUnit); the history keeps both.
+func lengthWords(v float64) string {
+	inches := int(math.Round(v / 0.0254))
+	ft, in := inches/12, inches%12
+	var imp string
+	switch {
+	case ft == 0:
+		imp = fmt.Sprintf("%d in", in)
+	case in == 0:
+		imp = fmt.Sprintf("%d ft", ft)
+	default:
+		imp = fmt.Sprintf("%d ft %d in", ft, in)
+	}
+	return fmt.Sprintf("%s (%s m)", imp, strconv.FormatFloat(math.Round(v*100)/100, 'f', 2, 64))
 }
 
 var plainYAML = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_./-]*$`)

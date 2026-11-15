@@ -1987,6 +1987,120 @@ describe('the controls kit', () => {
     }
   });
 
+  // K2e (decision 36): one adjustment is one visit to a stepped control. A stepper's taps, tapped or held, and its
+  // typed number go with one adjustment's identity (the command's group); focus leaving it, or another command this
+  // screen sends, makes the next a new one. KitSubjects' StepperVisits records each change with the group it came with.
+  test('K2e: ten taps on a plus are one adjustment; a hold, a release and a hold are one; focus away, or another command, begins a new one', { skip }, async () => {
+    const { ctx, page } = await open();
+    try {
+      const part = page.locator('[data-k2e-stepper]');
+      await part.scrollIntoViewIfNeeded();
+      const more = part.getByRole('button', { name: /^One more/ });
+      const steps = () => page.evaluate(() => [...(window.__k2eSteps ?? [])]);
+      const groups = async (from = 0) => [...new Set((await steps()).slice(from).map(([, g]) => g))];
+      const count = async (n) => within(page, `${n} changes recorded`, page.waitForFunction((n) => (window.__k2eSteps ?? []).length >= n, n));
+
+      // Ten taps on the plus: ten changes, one identity.
+      for (let i = 0; i < 10; i++) await more.click();
+      await count(10);
+      const ten = await groups();
+      assert.equal(ten.length, 1, `ten taps, one adjustment: ${JSON.stringify(await steps())}`);
+      assert.ok(ten[0], 'and it is an identity, sent as the group');
+
+      // A hold, a release, a hold again: the same adjustment (a release ends nothing), on the page's clock.
+      const box = await more.boundingBox();
+      const hold = async () => paused(page, async () => {
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.clock.runFor(450 + 2 * 80 + 10); // its step, the hold, two repeats
+        await page.mouse.up();
+      }, { live: true });
+      // Each hold, on the stopped clock: its step at the down, the hold's at HOLD_MS (450), then one every REPEAT_MS
+      // (80): four steps over 620 ms, each one more than the last (K2e review 1, S2: the repeats, not two downs alone).
+      const before = (await steps()).length;
+      const held = async () => {
+        const from = (await steps()).length;
+        const last = (await steps()).at(-1)?.[0];
+        await hold();
+        await count(from + 4);
+        const got = (await steps()).slice(from);
+        assert.deepEqual(got.map(([v]) => v), [last + 1, last + 2, last + 3, last + 4], `a hold of 620 ms on the stopped clock: its step and three repeats, each one more: ${JSON.stringify(got)}`);
+      };
+      await held();
+      await held();
+      assert.deepEqual(await groups(before), ten, 'a hold, a release and another hold: the same adjustment');
+
+      // Focus leaving the stepper, then a tap: a new adjustment.
+      let at = (await steps()).length;
+      await part.getByRole('button', { name: 'Somewhere else' }).focus();
+      await more.focus();
+      await page.keyboard.press('Enter');
+      await count(at + 1);
+      const afterFocus = await groups(at);
+      assert.equal(afterFocus.length, 1);
+      assert.notEqual(afterFocus[0], ten[0], 'focus left it: the next tap is a new adjustment');
+
+      // Keys on it that are its own (Enter, Space on its plus, Tab between its parts) end nothing.
+      at = (await steps()).length;
+      await page.keyboard.press(' ');
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+      await count(at + 2);
+      assert.deepEqual(await groups(at), afterFocus, 'Space, Tab and Shift Tab between its parts, Enter: the same adjustment');
+
+      // A typed number committed in the stepper joins its taps (its editor is inside its root; the keys typing it are its
+      // own): the same adjustment.
+      at = (await steps()).length;
+      await part.getByRole('button', { name: /Type a number$/ }).click();
+      const typed = part.getByRole('textbox', { name: 'Lanterns in the row, typed' });
+      await within(page, 'its typed number', typed.waitFor());
+      await typed.fill('20');
+      await page.keyboard.press('Enter');
+      await count(at + 1);
+      assert.deepEqual((await steps()).slice(at), [[20, afterFocus[0]]], 'the typed 20, in the same adjustment');
+
+      // Another command this screen sends (an undo, which carries no group): the next tap is a new adjustment.
+      at = (await steps()).length;
+      await page.evaluate(() => window.glowstack.send('undo', { step: 'none' }));
+      await more.click();
+      await count(at + 1);
+      const afterCommand = await groups(at);
+      assert.notEqual(afterCommand[0], afterFocus[0], 'another command ended it');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // WS35 (the Workshop's council; its remainder after 4e2f4fd1): a row's buttons keep their own heights, on one top,
+  // whether or not a sibling carries a reason line. /kit's HeldThenAble row holds both shapes: held, "Count it" is
+  // disabled with its reason under it, beside its toggle with none; able, neither has a line.
+  test('WS35: a row of buttons is one height on one line, whichever carries a reason line', { skip }, async () => {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      const { ctx, page } = await open({ viewport });
+      try {
+        const box = page.locator('[data-held-then-able]');
+        await box.scrollIntoViewIfNeeded();
+        const held = box.getByRole('button', { name: 'Count it', exact: true });
+        const toggle = box.getByRole('button', { name: /^(Let it act|Hold it again)$/ });
+        const pair = async (what) => {
+          const [a, b] = [await held.boundingBox(), await toggle.boundingBox()];
+          assert.ok(a && b, what);
+          assert.ok(Math.abs(a.height - b.height) < 0.5, `${what} at ${viewport.width} px: "Count it" ${a.height} px tall, its neighbour ${b.height} px`);
+          assert.ok(Math.abs(a.y - b.y) < 0.5, `${what} at ${viewport.width} px: tops at ${a.y} and ${b.y}`);
+        };
+        assert.equal(await held.isDisabled(), true);
+        assert.ok(await held.locator('xpath=..').getByText('Something else comes first').isVisible(), 'its reason line is drawn, under it');
+        await pair('held: one button with its reason line, one with none');
+        await toggle.click();
+        await within(page, 'it can act', page.waitForFunction(() => !document.querySelector('[data-held-then-able] button[disabled]')));
+        await pair('able: neither with a line');
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
   // K2c, after K2b review 1, M3 (reviewer-hands.ts, in the integration): the bands list's record of what it sent
   // (kit/members.ts) begins each interaction on its event (a press claimed inside it) and counts only what left. With
   // the harness's server holding its echoes (window.__k2Quiet), a tap on One more sends a list that never comes

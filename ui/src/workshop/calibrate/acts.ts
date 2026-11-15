@@ -23,8 +23,16 @@ import type { Sent } from '../../api/commands.ts';
 import type { Target } from '../../api/types.gen.ts';
 import { useSubjectOf } from '../../kit/subject.ts';
 
-/** From: where a point was opened from, so the session returns there afterwards. */
-export type From = 'walk' | 'corner' | 'progress';
+/** From: where a point was opened from, so the session returns there afterwards; strip, along a strip from progress by strip (FX3b, WS5). */
+export type From = 'walk' | 'corner' | 'progress' | 'strip';
+
+/** OpenedFrom is what a Start names it was opened from (cal.start's own field: no command's form changes). */
+export type OpenedFrom = Exclude<From, 'strip'>;
+
+/** fromOf reads a session's origin as a From; the old API's none is the walk. */
+export function fromOf(origin: string | undefined): From {
+  return origin === 'corner' || origin === 'progress' || origin === 'strip' ? origin : 'walk';
+}
 
 /** pointKey is a point (and where it was opened from) as a subject's id: another point is another instance. */
 export function pointKey(t: Target | null | undefined, from: From = 'walk'): string {
@@ -42,7 +50,7 @@ export function targetOf(key: string): { target: Target; from: From } | null {
   if (end) t.end = end;
   if (a) t.from = a;
   if (b) t.to = b;
-  return { target: t, from: from === 'corner' || from === 'progress' ? from : 'walk' };
+  return { target: t, from: fromOf(from) };
 }
 
 /**
@@ -55,7 +63,7 @@ export function useCalActs() {
   const { id } = useSubjectOf(['cal'], 'useCalActs');
   return {
     /** The warm Start: the one press that lights anything (the ruler on this point), naming the idle view it was pressed on (its revision; review 2, M1): after any Start, Stop or lease in between it is refused. */
-    start: (from: From, rev: number): Sent => act('cal.start', { point: id, from, expect: { idle: true, rev } }),
+    start: (from: OpenedFrom, rev: number): Sent => act('cal.start', { point: id, from, expect: { idle: true, rev } }),
     /** "It's on the corner" / "It's the last light": saves the light the mark was shown on. */
     confirm: (light: number, rev: number): Sent => act('cal.confirm', { expect: { point: id, light, rev } }),
     /** "That's the gap": saves the length on the screen, between the two points the session names. */

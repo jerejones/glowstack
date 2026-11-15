@@ -424,6 +424,7 @@ export const PLANTS = {
   misheaded: { expect: { heading: EVERYWHERE }, html: '<script>document.querySelector("main h1").textContent = "Another heading"</script>' },
   deadLink: { expect: { deadLinks: EVERYWHERE }, html: '<a class="c" href="/not-built">Not built</a>' },
   ungated: { ungated: true, expect: { outsideGate: EVERYWHERE } },
+  toolsGated: { expect: { toolsOff: EVERYWHERE }, html: '<p class="c" data-calibrate="tools-off">Owner tools are off on this phone</p>' },
   noWayOn: { needs: ['/way-on'], expect: { noWayOn: EVERYWHERE } },
   wayOn: { needs: ['/way-on'], expect: {}, html: '<a class="c" href="/way-on">On</a>' },
   wayOnHidden: { needs: ['/way-on'], expect: { noWayOn: EVERYWHERE }, html: '<a class="c" href="/way-on" style="display: none">On</a>' },

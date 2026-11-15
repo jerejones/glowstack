@@ -6,10 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, boxOf, calibrateIt, lightsOut, outsMore, othersOn, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, calibrateIt, clockTime, savedNow, type SaveRef, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
-import { CAL_THINGS } from './cal.ts';
+import { CAL_THINGS, retryWords } from './cal.ts';
 import { foreign } from '../../kit/members.ts';
 import type { Touch } from '../../api/types.gen.ts';
 
@@ -41,12 +41,13 @@ test('the warm Start: what it lights, from the address, else the aim, else the w
   const s = session();
   const cases: [string, Record<string, string>, Session, string, string | null][] = [
     ['the walk’s next', {}, s, 'Start · lights the real house', null],
-    ['a corner the address names', { strip: 'shed-eave', corner: 'shed-eave-a' }, s, 'Start at Shed eave, corner 1 · lights the real house', null],
+    ['a corner the address names, measured: again', { strip: 'shed-eave', corner: 'shed-eave-a' }, s, 'Start at Shed eave, corner 1 again · lights the real house', null],
     ['a strip alone: its first corner not measured', { strip: 'shed-eave' }, s, 'Start at Shed eave, corner 2 · lights the real house', null],
     ['a strip’s end', { strip: 'shed-eave', end: '1' }, s, 'Start at the end of Shed eave · lights the real house', null],
-    ['a gap', { gap: 'gate-w~gate-e' }, s, 'Start at the gap at the gate · lights the real house', null],
+    ['a gap: the button says the gap, the line above names it (WS40)', { gap: 'gate-w~gate-e' }, s, 'Start at the gap · lights the real house', null],
     ['a strip that cannot light', { strip: 'fence-w7' }, s, 'Start at Fence w7, corner 2 · lights the real house', 'It has to light before it can be measured.'],
-    ['the point the session is aimed at', {}, session({ target: { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-a' } }), 'Start at Shed eave, corner 1 · lights the real house', null],
+    ['the point the session is aimed at, not measured', {}, session({ target: { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-b' } }), 'Start at Shed eave, corner 2 · lights the real house', null],
+    ['the session aimed at a corner just measured: the walk\u2019s next', {}, session({ target: { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-a' } }), 'Start · lights the real house', null],
   ];
   for (const [what, q, ss, label, cannot] of cases) {
     const a = startAim(ss, site, { strip: q.strip, corner: q.corner, end: q.end === '1', gap: q.gap });
@@ -213,4 +214,147 @@ test('the pad ends on another hand\'s change of the session, never on this scree
   assert.equal(ends([t(['cal:session'], { screen: 'Phone' })]), false, "this screen's own press");
   assert.equal(ends([t(['look:L/settings/color'], { screen: 'Desk' })]), false, 'a write of something else');
   assert.equal(ends([], true), true, 'a gap: writes no longer listed');
+});
+
+test('a save whose answer was not "done" says so in its own words; with no answer, what is set only from the read after (WS3; FX3b review 1, M1)', () => {
+  const done = { kind: 'done', reply: {} } as never;
+  const refused = { kind: 'refused', code: 'changed', text: 'Calibrate moved on before this press arrived; nothing was done.' } as const;
+  const lost = { kind: 'unconfirmed' } as const;
+  const restarted = { kind: 'restarted' } as const;
+  for (const k of ['corner', 'end', 'gap', 'out', 'works', 'config', 'undo'] as const) assert.equal(saveSays(k, done, 'x', { done: false, set: 'y' }), null);
+  const table: [Parameters<typeof saveSays>, string][] = [
+    // A refusal: what was refused, why, and what is set (the session held; a refusal changed nothing).
+    [['gap', refused, '3 ft 10 in', { done: false, set: '3 ft 9 in' }], 'The gap at 3 ft 10 in was not saved: Calibrate moved on before this press arrived; nothing was done. It is set at 3 ft 9 in.'],
+    [['works', refused, 'light 140', { done: false, set: 'recorded as out' }], 'Taking back the record that light 140 is out was not done: Calibrate moved on before this press arrived; nothing was done. It is recorded as out.'],
+    // No answer, while the session is read: nothing said of what is set.
+    [['corner', lost, 'light 141', undefined], 'No answer came for the corner at light 141, so it is not known yet whether it was saved. Reading what Glowstack holds now…'],
+    // No answer, read: found done.
+    [['out', lost, 'light 140', { done: true, set: 'recorded as out' }], 'No answer came, but recording light 140 as out was done. It is recorded as out.'],
+    [['gap', lost, '3 ft 10 in', { done: true, set: '3 ft 10 in' }], 'No answer came, but the gap at 3 ft 10 in was saved. It is set at 3 ft 10 in.'],
+    // No answer, read: found not done.
+    [['works', lost, 'light 140', { done: false, set: 'recorded as out' }], 'No answer came, and taking back the record that light 140 is out was not done: Glowstack holds no such change. It is recorded as out.'],
+    [['end', lost, 'light 400', { done: false, set: 'light 420, from the config' }], 'No answer came, and the end at light 400 was not saved: Glowstack holds no such change. It is set at light 420, from the config.'],
+    [['config', restarted, '420 lights', { done: false, set: 'light 400, measured' }], 'Glowstack restarted before it answered, and going back to the config’s 420 lights was not saved: Glowstack holds no such change. It is set at light 400, measured.'],
+    [['undo', lost, '"Corner 2 measured at light 140"', { done: true, set: 'taken back' }], 'No answer came, but the Undo of "Corner 2 measured at light 140" was done. The step is taken back.'],
+    // No answer, and the server could not be read.
+    [['corner', lost, 'light 141', null], 'No answer came for the corner at light 141, and Glowstack has not answered a read of what it holds, so it is not known whether it was saved. Nothing is sent again until it is.'],
+  ];
+  for (const [args, want] of table) assert.equal(saveSays(...args), want, String(args[0]) + ' ' + args[1].kind);
+  for (const [args] of table) assert.ok(!/shows what is set now/.test(saveSays(...args) ?? ''), 'never the generic line');
+});
+
+test('a write applied before its reply was lost is found done in the session read after, for every save (FX3b review 1, M1)', () => {
+  const corners = (b: 'measured' | 'estimated', light: number) => [
+    { node: 'shed-eave-a', number: 1, light: 120, index: 119, source: 'measured' },
+    { node: 'shed-eave-b', number: 2, light, index: light - 1, source: b },
+  ];
+  const at = (over: Partial<StripProgress>, extra: Partial<Session> = {}) => session({ strips: [strip('shed-eave', 'Shed eave', over)], ...extra });
+  const gapAt = (length: number, source: string) => [{ target: { kind: 'gap', from: 'gate-w', to: 'gate-e' }, name: 'The gap at the gate', length, config: 1.3, source, lights: true }] as never;
+  const rows: [string, SaveRef, Session, Session, string][] = [
+    // what, the save, the session before it, the session after it was applied, what is set after
+    ['a corner', { kind: 'corner', run: 'shed-eave', node: 'shed-eave-b', light: 310 }, at({ corners: corners('estimated', 300) as never }), at({ corners: corners('measured', 310) as never }), 'light 310'],
+    ['a strip’s end', { kind: 'end', run: 'shed-eave', light: 480 }, at({}), at({ end: { end: 'last', light: 480, config: 500, source: 'measured' } }), 'light 480'],
+    ['a gap', { kind: 'gap', from: 'gate-w', to: 'gate-e', meters: 1.1684 }, session({ gaps: gapAt(1.3, 'config') }), session({ gaps: gapAt(1.1684, 'measured') }), '3 ft 10 in'],
+    ['that light is out', { kind: 'out', controller: 'shed', index: 299 }, at({}), at({ out: [{ light: 300, controller: 'shed', index: 299 }] }), 'recorded as out'],
+    ['that light works after all', { kind: 'works', controller: 'shed', index: 299 }, at({ out: [{ light: 300, controller: 'shed', index: 299 }] }), at({}), 'not recorded as out'],
+    ['the config’s end again', { kind: 'config', end: 'shed-eave' }, at({ end: { end: 'last', light: 480, config: 500, source: 'measured' } }), at({}), 'light 500, from the config'],
+    ['the config’s length again', { kind: 'config', from: 'gate-w', to: 'gate-e' }, session({ gaps: gapAt(1.1684, 'measured') }), session({ gaps: gapAt(1.3, 'config') }), ''],
+    ['the session’s Undo', { kind: 'undo', step: 7 }, session({ undo_step: 7 }), session({ undo_step: 6 }), 'taken back'],
+  ];
+  for (const [what, ref, before, after, set] of rows) {
+    assert.equal(savedNow(ref, before).done, false, `${what}: not done before`);
+    const now = savedNow(ref, after);
+    assert.equal(now.done, true, `${what}: found done after`);
+    if (set) assert.equal(now.set, set, `${what}: what is set`);
+  }
+});
+
+test('the mark\'s light under the ruler: its number and how far from where it started, as the session holds it (WS11)', () => {
+  const at = (light: number, node: string, extra: Partial<Session> = {}) =>
+    session({
+      lighting: true, side: 0, cursors: [{ light, index: light - 1, controller: 'shed', run: 'shed-eave', dead: false }] as never,
+      target: { kind: 'anchor', run: 'shed-eave', node },
+      strip: { run: 'shed-eave', name: 'Shed eave', corners: strip('shed-eave', 'Shed eave').corners } as never,
+      ...extra,
+    });
+  const est = strip('shed-eave', 'Shed eave').corners!.find((c) => c.source !== 'measured')!;
+  const meas = strip('shed-eave', 'Shed eave').corners!.find((c) => c.source === 'measured');
+  assert.equal(markLine(at(est.light, est.node)), `Light ${est.light} · on the estimate`);
+  assert.equal(markLine(at(est.light + 3, est.node)), `Light ${est.light + 3} · 3 lights from the estimate`);
+  assert.equal(markLine(at(est.light - 1, est.node)), `Light ${est.light - 1} · 1 light from the estimate`);
+  if (meas) assert.equal(markLine(at(meas.light + 2, meas.node)), `Light ${meas.light + 2} · 2 lights from where it was measured`);
+  // A strip's end: from the config's end.
+  const end = session({
+    lighting: true, side: 0, cursors: [{ light: 490, index: 489, controller: 'shed', run: 'shed-eave', dead: false }] as never,
+    target: { kind: 'end', run: 'shed-eave', end: 'last' },
+    strips: [strip('shed-eave', 'Shed eave')],
+  });
+  assert.equal(markLine(end), 'Light 490 · 10 lights from the config’s end');
+  // A gap, or no mark: nothing.
+  assert.equal(markLine(session({ lighting: true, target: { kind: 'gap', from: 'gate-w', to: 'gate-e' } })), null);
+  assert.equal(markLine(session()), null);
+});
+
+test('what the start screen aims at and says, from the session as it is now (FX3b, WS10)', () => {
+  // The fixture's strip: corner 1 measured, corner 2 estimated; one gap estimated; the walk's next is corner 2.
+  const two = { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-b' };
+  const measuredBoth = [strip('shed-eave', 'Shed eave', { measured: 2, corners: [
+    { node: 'shed-eave-a', number: 1, light: 120, index: 119, source: 'measured' },
+    { node: 'shed-eave-b', number: 2, light: 300, index: 299, source: 'measured' },
+  ] }), strip('fence-w7', 'Fence w7', { group: 'waiting', lights: false })];
+  const onlyGap = [{ target: { kind: 'gap', from: 'gate-w', to: 'gate-e' }, kind: 'gap', name: 'The gap at the gate' }];
+  const cases: [string, Session, Record<string, string>, string, string | null, string][] = [
+    // what, session, address, the button, the line above it ("It starts at …"), the idle line's lead
+    ['a first arrival', session(), {}, 'Start · lights the real house', 'Shed eave, corner 2', 'Calibrate lights nothing yet.'],
+    ['an arrival for a strip', session(), { strip: 'shed-eave' }, 'Start at Shed eave, corner 2 · lights the real house', 'Shed eave, corner 2', 'Calibrate lights nothing yet.'],
+    ['after one confirm (aimed at the next, not measured)', session({ target: two, stopped: { at: '', by: 'Phone', saved: 1 } }), {}, 'Start at Shed eave, corner 2 · lights the real house', 'Shed eave, corner 2', 'Stopped. Nothing is lit.'],
+    ['after the strip\u2019s last, for that strip', session({ strips: measuredBoth, walk: onlyGap, target: two, stopped: { at: '', by: 'Phone', saved: 2 } }), { strip: 'shed-eave' }, 'Start · lights the real house', 'The gap at the gate', 'Stopped. Nothing is lit.'],
+    ['after a stop, aimed at a corner just measured', session({ strips: measuredBoth, walk: onlyGap, target: two, stopped: { at: '', by: 'Phone', saved: 2 } }), {}, 'Start · lights the real house', 'The gap at the gate', 'Stopped. Nothing is lit.'],
+    ['after the ten minutes', session({ stopped: { at: '', by: 'Calibration', saved: 0, lease: true } }), {}, 'Start · lights the real house', 'Shed eave, corner 2', 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.'],
+    ['only gaps left', session({ strips: measuredBoth, walk: onlyGap }), {}, 'Start · lights the real house', 'The gap at the gate', 'Calibrate lights nothing yet.'],
+  ];
+  for (const [what, ss, q, label, line, lead] of cases) {
+    const a = startAim(ss, site, { strip: q.strip, corner: q.corner, end: q.end === '1', gap: q.gap });
+    assert.equal(a.label, label, what);
+    assert.equal(a.what, line, what);
+    assert.equal(idleLine(ss).lead, lead, what);
+    // A measured point is never offered without "again".
+    assert.ok(!a.target || a.target.kind !== 'anchor' || !/corner/.test(a.what ?? '') || /again/.test(a.what ?? '') || ss.strips?.find((p) => p.run === a.target!.run)?.corners?.find((c) => c.node === a.target!.node)?.source !== 'measured', what);
+  }
+  // The strip asked for, every corner measured: it says so, and offers its list.
+  const all = startAim(session({ strips: measuredBoth, walk: onlyGap }), site, { strip: 'shed-eave' });
+  assert.equal(all.note, 'Every corner of Shed eave is measured.');
+  assert.equal(all.list, 'shed-eave');
+  // What was kept after a stop.
+  assert.equal(idleLine(session({ stopped: { at: '', by: 'Phone', saved: 2 } })).rest, '2 steps saved while it was lit; nothing measured is lost. 2 corners and 1 gap left to measure. 2 more corners wait for wiring.');
+  // Nothing left: no Start; and the start screen and the Workshop's row read one source (WS60).
+  assert.equal(startAim(session({ strips: measuredBoth, walk: [], gaps: [] }), site, {}).target, null);
+  assert.equal(whatNext(session(), site)?.what, 'Shed eave, corner 2');
+});
+
+test('a gap\'s length in the line is said in this device\'s unit, to the step its buttons move in (WS37)', () => {
+  assert.equal(inUnit('The gap at the gate saved as 3 ft 10 in (1.17 m)', 'ft'), 'The gap at the gate saved as 3 ft 10 in');
+  assert.equal(inUnit('The gap at the gate saved as 3 ft 10 in (1.17 m)', 'm'), 'The gap at the gate saved as 1.17 m');
+  assert.equal(inUnit('Undid: the gap at the gate saved as 7 in (0.18 m)', 'm'), 'Undid: the gap at the gate saved as 0.18 m');
+  assert.equal(inUnit('Corner 2 measured at light 140', 'm'), 'Corner 2 measured at light 140');
+});
+
+test('the line that says what was done is the design\'s while the walk is live, and a quiet row that says when once idle (WS14)', () => {
+  const done = { seq: 3, text: 'Corner 2 measured at light 140', by: 'Phone', at: '2026-01-02T03:04:00Z', saved: true };
+  const live = doneLine(session({ lighting: true, done, undo: 'Take back: Corner 2 measured at light 140', undo_step: 3 }))!;
+  assert.equal(live.text, 'Corner 2 measured at light 140');
+  assert.equal(live.quiet, false);
+  assert.equal(live.undoWords, 'Undo');
+  const idle = doneLine(session({ lighting: false, done, undo: 'Take back: Corner 2 measured at light 140', undo_step: 3 }))!;
+  assert.match(idle.text, /^Earlier, at \d{1,2}:\d{2} (am|pm): Corner 2 measured at light 140$/);
+  assert.equal(idle.quiet, true);
+  assert.equal(idle.step, 3, 'its Undo stays');
+  const photo = doneLine(session({ lighting: true, photo: { scope: 'strip' } as never, done }))!;
+  assert.equal(photo.quiet, true, 'in wall photo mode it stays quiet');
+  assert.equal(clockTime(undefined), '');
+});
+
+test('a refused save says Try again, every kind alike; not known is not refused (FX3b review 3, S1)', () => {
+  assert.equal(retryWords(true, 'It’s the last light'), 'Try again');
+  assert.equal(retryWords(false, 'It’s the last light'), 'It’s the last light');
 });

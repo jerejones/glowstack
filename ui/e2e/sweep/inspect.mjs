@@ -689,6 +689,8 @@ export function inspect({ minTarget, viewport, T }) {
   out.page = {
     title: document.title,
     heading: headingEl ? headingEl.textContent : null,
+    // the owner-tools-off gate shown in place of a screen (Calibrate's, the one there is: sweep.mjs, judgePage)
+    toolsOff: document.querySelector('[data-calibrate="tools-off"]') !== null,
     links: [...new Set([...document.querySelectorAll('a[href]')].filter((a) => !a.hash).map((a) => new URL(a.href).pathname))],
     // the links a person can follow: shown, with the words they say
     ways: [...document.querySelectorAll('a[href]')].filter((a) => !a.hash && shown(a)).map((a) => ({ path: new URL(a.href).pathname, words: a.innerText.replace(/\s+/g, ' ').trim() })),
