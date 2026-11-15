@@ -270,7 +270,7 @@ test('the editor: no empty cell, and every result one of its actions', () => {
     for (const k of KEYS) assert.ok(SHOW_TABLE[w][k] !== undefined, `${k} on ${w} has no stated result`);
     assert.deepEqual(Object.keys(SHOW_TABLE[w]).sort(), [...KEYS].sort(), `the row ${w} has exactly the table's keys`);
   }
-  const ACTIONS: readonly ShowAction[] = ['native', 'quiet', 'play', 'undo', 'unchoose', 'backOut', 'remove', 'nudge', 'seek', 'open'];
+  const ACTIONS: readonly ShowAction[] = ['native', 'quiet', 'play', 'undo', 'redo', 'unchoose', 'backOut', 'remove', 'nudge', 'seek', 'open'];
   everyShow((k, w, c, a) => assert.ok(ACTIONS.includes(a), `${k} on ${w} with ${JSON.stringify(c)} gives ${String(a)}`));
 });
 
@@ -286,7 +286,10 @@ test('the editor, rule 3: nothing is waiting; Enter and Ctrl Enter never put the
 });
 
 test('the editor, rules 1 and 2: a field’s keys are its own; Space and Enter press a focused button or cue', () => {
-  for (const k of KEYS) if (k !== 'CtrlEnter') assert.equal(showKeyFor(k, 'text', { chosen: true, showCue: false, inner: true }), 'native', `${k} in a field`);
+  for (const k of KEYS) if (k !== 'CtrlEnter' && k !== 'Escape') assert.equal(showKeyFor(k, 'text', { chosen: true, showCue: false, inner: true }), 'native', `${k} in a field`);
+  // Escape undoes one thing, the innermost first (FX4, T24): a field's typing, then the chosen thing.
+  assert.equal(showKeyFor('Escape', 'text', { chosen: true, showCue: false, inner: true, typing: true }), 'native', 'Escape with typing in the field: the field\'s');
+  assert.equal(showKeyFor('Escape', 'text', { chosen: true, showCue: false, inner: true, typing: false }), 'unchoose', 'then the choice');
   for (const w of ['button', 'cue', 'act', 'value'] as const) {
     assert.equal(showKeyFor('Space', w, { chosen: false, showCue: false, inner: false }), 'native', `Space on ${w}`);
     assert.equal(showKeyFor('Enter', w, { chosen: false, showCue: false, inner: false }), 'native', `Enter on ${w}`);
@@ -344,14 +347,15 @@ test('W2b: the house in a view changes nothing; arrows walk, Enter keeps the str
 });
 
 // Redo (decision 33): the design's keys name none, so the platform's two (Ctrl Shift Z, Ctrl Y), wherever Ctrl Z is
-// the house's Undo, and the field's or the browser's wherever Ctrl Z is (a field, the bar, a menu, a view); the show
-// editor has no redo, and the house's is not on its screen.
+// the house's Undo, and the field's or the browser's wherever Ctrl Z is (a field, the bar, a menu, a view). The show
+// editor's Redo is the same rule over its own Undo (FX4, T34; review 1, M2): a text field keeps both.
 test("Redo is wherever Undo is, and the field's where Ctrl Z is", () => {
   every((_k, w, c) => {
     const undo = keyFor('CtrlZ', w, c);
     assert.equal(keyFor('Redo', w, c), undo === 'undo' ? 'redo' : 'native', `Redo on ${w}`);
   });
-  everyShow((_k, w, c) => assert.equal(showKeyFor('Redo', w, c), 'native', `the editor's Redo on ${w}`));
+  everyShow((_k, w, c) => assert.equal(showKeyFor('Redo', w, c), showKeyFor('CtrlZ', w, c) === 'undo' ? 'redo' : 'native', `the editor's Redo on ${w}`));
+  assert.equal(showKeyFor('Redo', 'text', { chosen: false, showCue: false, inner: false }), 'native', "a text field's own redo");
 });
 
 // W8: the house on Calibrate's page at a desk. While Calibrate lights (walking), the arrows move the mark one light;

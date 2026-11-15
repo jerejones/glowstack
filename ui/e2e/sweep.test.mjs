@@ -680,13 +680,13 @@ test('the key is whole entries; a place\'s quick lights on its first screen with
     await change(layers[0].id);
     // The key: each entry one line, inside the key, clear of every control.
     const key = async (where) => {
-      await within(page, `${where}: the key drawn`, page.locator('ul[aria-label="Key"] li[data-entry]').first().waitFor({ timeout: 0 }));
+      await within(page, `${where}: the key drawn`, page.locator('ul[aria-label="Key"] li[data-key-entry]').first().waitFor({ timeout: 0 }));
       const k = await page.evaluate(() => {
         const ul = document.querySelector('ul[aria-label="Key"]');
         const kb = ul.getBoundingClientRect();
         const controls = [...document.querySelectorAll('button, a, input, [role="slider"]')].filter((c) => !ul.contains(c)).map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
         const meet = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-        return [...ul.querySelectorAll('li[data-entry]')].map((li) => {
+        return [...ul.querySelectorAll('li[data-key-entry]')].map((li) => {
           const r = li.getBoundingClientRect();
           const words = [...li.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim()) ?? li.querySelector('a')?.firstChild;
           const range = document.createRange();

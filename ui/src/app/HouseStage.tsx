@@ -100,6 +100,58 @@ async function sceneInput(site: Site): Promise<SceneInput> {
 
 /** The mark beside each word of the key: the shape the house draws for it. */
 
+/**
+ * The picture's key: each item's mark and its words. HouseStage draws it under its picture; a screen with two pictures
+ * draws one for both (the show editor, FX4 T53), with its own words for an item where the design gives them.
+ */
+export function Key({ entries, shell, words, links, hidden = false, className }: { entries: readonly KeyEntry[]; shell: 'phone' | 'desktop'; words?: Partial<Record<KeyEntry, string>> | undefined; links?: Partial<Record<KeyEntry, string>> | undefined; hidden?: boolean; className?: string | undefined }) {
+  // Its rows (FX1c, PT2): each entry whole, its mark beside its words, so where the rows break comes from the entries'
+  // measured widths and the room of the line it is on (keyRows.ts), measured again whenever either changes size (a
+  // larger text setting, a turned phone): one line while they fit, whole entries after, none alone.
+  const ref = useRef<HTMLUListElement>(null);
+  const [breaks, setBreaks] = useState<readonly number[]>([]);
+  const named = entries.join(' ');
+  useLayoutEffect(() => {
+    const ul = ref.current;
+    const line = ul?.parentElement;
+    if (!ul || !line || hidden) return;
+    const items = [...ul.querySelectorAll<HTMLElement>(':scope > li[data-key-entry]')];
+    const measure = () => {
+      const pad = getComputedStyle(line);
+      const room = line.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+      const gap = parseFloat(getComputedStyle(ul).columnGap) || 0;
+      const next = keyBreaks(items.map((li) => li.getBoundingClientRect().width), room, gap);
+      setBreaks((was) => (was.length === next.length && was.every((b, i) => b === next[i]) ? was : next));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(line);
+    for (const li of items) watch.observe(li);
+    return () => watch.disconnect();
+  }, [named, hidden]);
+  return (
+    <ul ref={ref} className={cx(styles.key, className)} aria-label={WORDS.key} hidden={hidden} data-key data-shell-key={shell}>
+      {entries.map((k, i) => (
+        <Fragment key={k}>
+          {/* A new row where the measured widths put one: whole entries, none alone (FX1c, PT2; keyRows.ts). */}
+          {breaks.includes(i) && <li className={styles.keyBreak} aria-hidden="true" />}
+          <li className={cx(text.m, styles.entry)} data-key-entry={k}>
+            <KeyMark entry={k} />
+            {links?.[k] ? (
+              <Link to={links[k] as string} className={cx(styles.keyLink)}>
+                {words?.[k] ?? WORDS.keys[k]}
+              </Link>
+            ) : (
+              (words?.[k] ?? WORDS.keys[k])
+            )}
+          </li>
+        </Fragment>
+      ))}
+    </ul>
+  );
+}
+
 function Fallback({ why, site }: { why: string; site: Site | null }) {
   return (
     <div className={styles.fallback} data-house-fallback>
@@ -224,9 +276,17 @@ export interface HouseStageProps {
   label?: string | undefined;
   /** Given the element over the drawn picture, its box the canvas's, for what a screen draws on the house (the studio's travel handles, D6); null when it goes. */
   onOverlay?: ((el: HTMLElement | null) => void) | undefined;
+  /** Told the key's items as the picture draws them, where a screen draws the key itself (the show editor's, for both pictures). */
+  onKey?: ((k: readonly KeyEntry[]) => void) | undefined;
+  /**
+   * Reset view on the picture's own corner once moved, for a picture with no key line where its screen asks for it
+   * (the show editor's two, FX4). Every other picture with no key line is as it was: no corner Reset (Calibrate's
+   * corner, a phone job whose controls are all 56 px; the Workshop's views, Places and Travel paths; the phone's Why).
+   */
+  cornerReset?: boolean;
 }
 
-export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay }: HouseStageProps) {
+export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay, onKey, cornerReset = false }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -284,6 +344,11 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
     },
   );
   const [moved, setMoved] = useState(false);
+  // The screen's reader of the key, as last committed (decision 34): told from the house's events, never in a render.
+  const keyRef = useRef(onKey);
+  useLayoutEffect(() => {
+    keyRef.current = onKey;
+  });
   // The overlay is drawn again when the camera moves (a count, so React redraws it).
   const [cameraTick, setCameraTick] = useState(0);
   const [key, setKey] = useState<readonly KeyEntry[]>([]);
@@ -379,7 +444,12 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
           for (const fn of [...moveFns.current]) fn();
         }),
       );
-      offs.push(h.on('key', (k) => setKey(k)));
+      offs.push(
+        h.on('key', (k) => {
+          setKey(k);
+          keyRef.current?.(k);
+        }),
+      );
       offs.push(h.on('hover', (p) => hoverRef.current?.(p?.strip ?? null)));
       readyRef.current?.({
         pickAt: (x, y) => {
@@ -630,31 +700,6 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
 
   const drawn = view.kind === 'drawn';
 
-  // The key's rows (FX1c, PT2): its entries are whole, so where its rows break comes from their measured widths and
-  // the key line's room (keyRows.ts), measured again whenever either changes size (a larger text setting, a turned phone).
-  const keyRef = useRef<HTMLUListElement>(null);
-  const [breaks, setBreaks] = useState<readonly number[]>([]);
-  const keyWords = key.join(' ');
-  useLayoutEffect(() => {
-    const ul = keyRef.current;
-    const line = ul?.parentElement;
-    if (!ul || !line || !drawn) return;
-    const entries = [...ul.querySelectorAll<HTMLElement>(':scope > li[data-entry]')];
-    const measure = () => {
-      const pad = getComputedStyle(line);
-      const room = line.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
-      const gap = parseFloat(getComputedStyle(ul).columnGap) || 0;
-      const next = keyBreaks(entries.map((li) => li.getBoundingClientRect().width), room, gap);
-      setBreaks((was) => (was.length === next.length && was.every((b, i) => b === next[i]) ? was : next));
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const watch = new ResizeObserver(measure);
-    watch.observe(line);
-    for (const li of entries) watch.observe(li);
-    return () => watch.disconnect();
-  }, [keyWords, drawn, legend === undefined]);
-
   const label = [named ?? WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
 
   const stage = (
@@ -666,6 +711,13 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
       </div>
       {/* After the picture, so what is drawn on it is above it: a press on it is its own, one beside it turns the picture. */}
       {onOverlay && drawn && <div ref={onOverlay} className={styles.handles} data-house-overlay />}
+      {/* With no key line of its own, where the screen asks (the show editor's pictures), Reset view sits on the
+          picture's corner once moved. */}
+      {cornerReset && !keyLine && moved && drawn && (
+        <Button className={cx(text.m, styles.reset, styles.resetOn)} onPress={() => houseRef.current?.resetView()}>
+          {WORDS.resetView}
+        </Button>
+      )}
       {view.kind === 'loading' && (
         <div className={styles.loading} role="img" aria-label={WORDS.houseLoading}>
           <HouseOutline />
@@ -709,24 +761,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
               {legend}
             </div>
           ) : (
-          <ul ref={keyRef} className={cx(styles.key)} aria-label={WORDS.key} hidden={!drawn}>
-            {key.map((k, i) => (
-              <Fragment key={k}>
-                {/* A new row where the measured widths put one: whole entries, none alone (FX1c, PT2; keyRows.ts). */}
-                {breaks.includes(i) && <li className={styles.keyBreak} aria-hidden="true" />}
-                <li className={cx(text.m, styles.entry)} data-entry={k}>
-                  <KeyMark entry={k} />
-                  {keyLinks?.[k] ? (
-                    <Link to={keyLinks[k] as string} className={cx(styles.keyLink)}>
-                      {WORDS.keys[k]}
-                    </Link>
-                  ) : (
-                    WORDS.keys[k]
-                  )}
-                </li>
-              </Fragment>
-            ))}
-          </ul>
+          <Key entries={key} shell={shell} links={keyLinks} hidden={!drawn} />
           )}
           <div className={styles.end}>
             {keyExtra}

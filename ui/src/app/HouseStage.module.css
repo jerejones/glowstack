@@ -161,6 +161,15 @@
   flex: 0 1 auto;
 }
 
+/* On a phone the key has a line of its own under Reset view and the control at the line's end (Tonight's Places).
+   Its rows come and go with what the house shows (house/states.ts, keyOf: none while it loads, a row more when a
+   strip needs repair), so a control after them moved under a finger as they did: a press on Places held across the
+   house's first drawing came up on the key and was lost (T-search). */
+.house[data-shell='phone']:not([data-fill]):not([data-key-below]) .keyline > .key {
+  order: 1;
+  flex-basis: 100%;
+}
+
 .reset {
   min-height: 44px;
   padding: 0 var(--space-16);
@@ -289,4 +298,13 @@
   min-height: 24px;
   color: inherit;
   text-decoration: underline;
+}
+
+/* Reset view on the picture's own corner, where it has no key line (the show editor's pictures). */
+.resetOn {
+  position: absolute;
+  z-index: 2;
+  right: var(--space-8);
+  bottom: var(--space-8);
+  background: var(--bg);
 }

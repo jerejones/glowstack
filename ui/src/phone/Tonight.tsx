@@ -21,6 +21,7 @@
 import type { UndoButtonProps } from '../app/UndoButton.tsx';
 import { createContext, Suspense, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode, useLayoutEffect } from 'react';
 import { later } from '../app/later.ts';
+import { lookRef } from '../app/lookRef.ts';
 import { useLink } from '../api/connection.ts';
 import { pressAct } from '../api/client.ts';
 import { useUndoRow } from '../app/undoRow.ts';
@@ -352,7 +353,7 @@ function DimmersButton() {
 
 function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | undefined; onHouse: boolean }) {
   const row = favoritesRow(looks);
-  const tryOn = (l: LibraryLook) => pathTo('try', {}, { look: l.id });
+  const tryOn = (l: LibraryLook) => pathTo('try', {}, lookRef(l));
   if (!onHouse) {
     // Nothing on: the favorites large, then every look.
     return (

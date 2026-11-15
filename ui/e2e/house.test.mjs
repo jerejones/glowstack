@@ -228,6 +228,49 @@ describe('the house', { concurrency: 1 }, () => {
   // whyNoHouse, WHY_WORDS). This holds HouseStage passing that on: the call site, planted to say
   // "failed", was red only here. The browser is the session's; WebGL is taken from this page alone, as
   // a browser with WebGL turned off answers (getContext gives null).
+  // FX4 (the landing run at 4c99d43f): Reset view on a picture's own corner is the show editor's, which asks for it;
+  // a picture with no key line elsewhere is as it was, with none (Places on the Workshop here, as Calibrate's corner,
+  // the Workshop's views, Travel paths and the phone's Why). Moved by its key, each: the editor's gains one, Places' not.
+  test('Reset view on the picture: the show editor\'s, once moved; none on another picture with no key line', { skip }, async () => {
+    // The picture's own key zooms it (+, which no screen's walk takes); that it moved is read from the house's own
+    // projection of two points, which changes when the view does.
+    const at = (page) => page.evaluate(() => JSON.stringify(window.glowstack.house().project([[0, 0, 0], [20, 0, 0]])));
+    const move = async (page, canvas) => {
+      const was = await at(page);
+      await canvas.focus();
+      await page.keyboard.press('+');
+      await within(page, 'the move drawn', page.waitForFunction((w) => JSON.stringify(window.glowstack.house().project([[0, 0, 0], [20, 0, 0]])) !== w, was, { timeout: 0 }));
+    };
+    // The phone's Why, a picture with no key line: moved, no Reset view, as before FX4.
+    {
+      const { ctx, page } = await open(lit, PHONE, 'why/place/shed');
+      try {
+        const canvas = page.locator('canvas[role="img"]').first();
+        await within(page, "Why's picture", canvas.waitFor({ timeout: 0 }));
+        await move(page, canvas);
+        assert.equal(await page.getByRole('button', { name: 'Reset view' }).count(), 0, 'a picture with no key line, moved: no Reset view, as before');
+      } finally {
+        await ctx.close();
+      }
+    }
+    // The show editor's street picture, which asks for one: moved, its Reset view on its corner.
+    {
+      const { ctx, page } = await open(lit, DESK, 'shows/almanac');
+      try {
+        const street = page.locator('[data-rehearsal] canvas[role="img"]').first();
+        await within(page, "the editor's street picture", street.waitFor({ timeout: 0 }));
+        await within(page, 'drawn', page.waitForFunction(() => [...document.querySelectorAll('[data-rehearsal] [data-house]')].every((e) => e.getAttribute('data-house') === 'drawn'), null, { timeout: 0 }));
+        assert.equal(await page.getByRole('button', { name: 'Reset view' }).count(), 0, 'none before the view moved');
+        // Two pictures here: read by the Reset view the move brings, not by one picture's projection.
+        await street.focus();
+        await page.keyboard.press('+');
+        await within(page, "the editor's picture, moved: its Reset view", page.locator('[data-rehearsal]').getByRole('button', { name: 'Reset view' }).first().waitFor({ timeout: 0 }));
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
   test('with no WebGL context, the house is the list of places and a line saying the picture needs WebGL, never a blank frame', { skip }, async () => {
     const ctx = await browser.newContext(PHONE);
     await ctx.addInitScript(() => {

@@ -25,11 +25,10 @@
   font-weight: var(--weight-semibold);
 }
 
+/* The row's label is read whole (FX4, T30): it wraps, never cut. */
 .name {
   color: var(--t2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .track {

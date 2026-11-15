@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { keyBreaks } from './keyRows.ts';
+import { fixedKey, keyBreaks } from './keyRows.ts';
 
 // The rows' lengths, from where they break.
 const rows = (widths: number[], room: number, gap = 16) => {
@@ -30,4 +30,17 @@ test('the key is one line of whole entries while they fit, and wraps as whole en
   // An entry wider than the room has a row of its own, whole.
   assert.deepEqual(rows([400, 60, 60], 358), [1, 2]);
   assert.deepEqual(rows([60], 10), [1]);
+});
+
+test("the show editor's key: two items in fixed places, then the site's conditions, never what is lit now (FX4, T28)", () => {
+  const two = ['lit', 'tried_on'] as const;
+  for (const [name, seen, want] of [
+    ['nothing drawn yet', [], ['lit', 'tried_on']],
+    ['a quiet moment: nothing lit', ['off', 'not_wired'], ['lit', 'tried_on']],
+    ['mid-play: lit, tried on, off', ['lit', 'tried_on', 'off'], ['lit', 'tried_on']],
+    ["the site's conditions, in order", ['unanswered', 'lit', 'repair'], ['lit', 'tried_on', 'repair', 'unanswered']],
+    ['all three', ['replace', 'repair', 'unanswered'], ['lit', 'tried_on', 'repair', 'replace', 'unanswered']],
+  ] as const) {
+    assert.deepEqual(fixedKey(two, seen), want, name);
+  }
 });
