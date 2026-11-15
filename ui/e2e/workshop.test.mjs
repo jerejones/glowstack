@@ -2131,8 +2131,6 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await new Promise((ok) => setTimeout(ok, 100));
         }
       })());
-      const st = await cal();
-      assert.ok(st.stopped?.walk && !st.stopped.lease, `a stop of the walk's own: ${JSON.stringify(st.stopped)}`);
       if (/\/strips/.test(phone.page.url())) await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
       const said = /^Nothing is lit\. .*The walk ended at \d{1,2}:\d{2} (am|pm)\. \d+ measurements? kept; nothing measured is lost\./;
       const line = phone.page.locator('[data-idle-line]');
@@ -2140,6 +2138,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const words = await line.innerText();
       assert.ok(!/\byet\b/.test(words) && !/Stopped\./.test(words), `never the first arrival's words, never "Stopped.": ${words}`);
       assert.ok(words.includes('All') && words.includes('that can light are measured'), `what is left, as the design's last screen: ${words}`);
+      const st = await cal();
+      assert.ok(st.stopped?.walk && !st.stopped.lease, `a stop of the walk's own: ${JSON.stringify(st.stopped)}`);
       const deskLine = desk.page.locator('[data-idle-line]');
       await within(desk.page, 'the desk\'s start screen says the same', deskLine.filter({ hasText: said }).waitFor());
       assert.equal(await deskLine.innerText(), words, 'the desk\'s sentence is the phone\'s');
