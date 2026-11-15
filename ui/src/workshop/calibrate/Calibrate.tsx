@@ -32,7 +32,7 @@ import { Icon } from '../../kit/Icon.tsx';
 import { Subject } from '../../kit/subject.ts';
 import { fromOf, pointKey, targetOf, useCalActs, useSessionActs, type OpenedFrom } from './acts.ts';
 import { askedOf, counts, header, idleLine, inSentence, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
-import { Answers, DoneLine, Foot, FootSlot, LitStop, ProgressPill, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
+import { Answers, DoneLine, Foot, FootSlot, LitStop, PassOpen, ProgressPill, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
 import { useWaiting } from './readback.ts';
 import { useCal, useLooksOn, useNow } from './useCal.ts';
 import { aimedSince, stoppedHere } from './visit.ts';
@@ -187,6 +187,7 @@ function StartScreen({ s, site, practice, query, now }: { s: Session; site: Site
             <Link to={`workshop/calibrate/strips?strip=${encodeURIComponent(aim.list)}`}>Its corners, to measure one again</Link>
           </p>
         )}
+        {aim.pass && <PassOpen line={aim.pass} shell="phone" />}
         {aim.target ? (
           <>
             {/* The line names the point only when the button does not (WS40): the walk's plain Start, or a gap's. */}

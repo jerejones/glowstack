@@ -2905,6 +2905,33 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await desk.page.getByRole('button', { name: 'Stop calibrating' }).click();
         await until(desk.page, 'Stop calibrating ended the light', async () => !(await cal()).lighting);
 
+        // WP21, F3: "Measure all again" from a stopped session lights nothing and holds the session on its strip. The
+        // start screen says the pass is open, its Start goes on with it (it was aimed at the walk's next point, which the
+        // server refuses while a pass is open: "… is being measured again; finish or stop that first", with no way out
+        // on the screen), and "Stop measuring again" ends it.
+        const passFromStopped = async () => {
+          await goto(phone.page, `${gs.url}/v2/workshop/calibrate/strips?strip=${encodeURIComponent(measured.run)}`);
+          const r = phone.page.locator(`[data-strip="${measured.run}"]`);
+          await r.waitFor();
+          if ((await r.getAttribute('aria-expanded')) !== 'true') await r.click();
+          await phone.page.getByRole('button', { name: /^Measure all \d+ again/ }).click();
+          await within(phone.page, 'the start screen says the pass is open', phone.page.locator('[data-pass-open]').waitFor());
+          assert.equal((await cal()).pass?.run, measured.run, 'the pass is open on the strip');
+          assert.equal((await cal()).lighting, false, 'measuring again lights nothing');
+        };
+        await passFromStopped();
+        const passStart = phone.page.getByRole('button', { name: /again · lights the real house$/ });
+        await within(phone.page, 'Start goes on with the pass', passStart.waitFor());
+        await passStart.click();
+        await within(phone.page, 'the pass\'s corner lit', phone.page.locator('[data-calibrate="corner"]').waitFor());
+        await until(phone.page, 'lit on the pass\'s strip', async () => { const c = await cal(); return c.lighting && c.target?.run === measured.run; });
+        await phone.page.locator('[data-x="stop"]').click();
+        await until(phone.page, 'the X ends the light and the pass', async () => { const c = await cal(); return !c.lighting && !c.pass; });
+        await passFromStopped();
+        await phone.page.getByRole('button', { name: 'Stop measuring again' }).click();
+        await until(phone.page, 'Stop measuring again ends the pass', async () => !(await cal()).pass);
+        await within(phone.page, 'the start screen no longer says a pass is open', phone.page.locator('[data-pass-open]').waitFor({ state: 'detached' }));
+
         // Job O2 as the council did it (FX3b, WS5 and WS10): from progress by strip, a strip with three corners still
         // estimated; its first, Start; "It's on the corner" goes on to the strip's next corner (not back to the list),
         // the header saying so; a second; then Stop. The idle screen says it stopped and what was kept, the Start names

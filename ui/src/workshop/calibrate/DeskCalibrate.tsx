@@ -28,7 +28,7 @@ import { Subject } from '../../kit/subject.ts';
 import { fromOf, pointKey, targetOf } from './acts.ts';
 import { askedOf, othersOn, counts, header, idleLine, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
 import { StartButton } from './Calibrate.tsx';
-import { Answers, DoneLine, GapControls, Locator, Photo, PointControls, Problems, Progress, useOutcome } from './Parts.tsx';
+import { Answers, DoneLine, GapControls, Locator, PassOpen, Photo, PointControls, Problems, Progress, useOutcome } from './Parts.tsx';
 import { useSessionActs } from './acts.ts';
 import { useCal, useLooksOn, useNow } from './useCal.ts';
 import { SideList } from '../WorkshopPage.tsx';
@@ -117,6 +117,7 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
               {aim.note} Its corners are in the list beneath the picture, to measure one again.
             </p>
           )}
+          {aim.pass && <PassOpen line={aim.pass} shell="desktop" />}
           {aim.target ? (
             <Subject kind="cal" id={pointKey(aim.target, aim.from)}>
               <StartButton label={aim.label} cannot={aim.cannot} practice={practice} shell="desktop" from={aim.from} rev={s.rev} />

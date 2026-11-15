@@ -503,3 +503,18 @@ test('WP21, F1: what is lit while Calibrate lights nothing is the house\'s: noth
     assert.equal(litLine(looksOn, false), after.slice('Stopped. '.length), what);
   }
 });
+
+test('WP21, F3: with a "measure all again" pass open, Start goes on with it at its corner, whatever the address or the walk; the screen says so', () => {
+  const pass = { run: 'fence-w1', name: 'Fence w1', at: 2, unresolved: [], corners: [
+    { node: 'a', number: 1, old: 10, source: 'measured', state: 'held', light: 11 },
+    { node: 'b', number: 2, old: 40, source: 'measured', state: 'to_do' },
+  ] };
+  const s = session({ pass } as Partial<Session>);
+  for (const asked of [{}, { strip: 'shed-eave-south' }, { strip: 'fence-w1', corner: 'a' }]) {
+    const aim = startAim(s, null, asked);
+    assert.deepEqual(aim.target, { kind: 'anchor', run: 'fence-w1', node: 'b' }, `asked ${JSON.stringify(asked)}`);
+    assert.equal(aim.label, 'Start at Fence w1, corner 2 again · lights the real house');
+    assert.equal(aim.pass, 'Measuring all 2 corners of Fence w1 again: nothing is saved until the last. Stop it to keep every old measurement.');
+  }
+  assert.equal(startAim(session({}), null, {}).pass, undefined, 'no pass, nothing said of one');
+});

@@ -1154,6 +1154,24 @@ function PointRow({ title, name, sub, verb, lighting, onPoint, shell }: { title:
   );
 }
 
+/**
+ * PassOpen is an open "measure all again" pass on a screen that lights nothing (WP21, F3): what is open, and its way
+ * out, Stop (cal.stop ends a pass whether or not anything is lit, keeping every old measurement). Start, beside it,
+ * goes on with the pass.
+ */
+export function PassOpen({ line, shell }: { line: string; shell: Shell }) {
+  const acts = useSessionActs();
+  const { busy, error, run } = useOutcome();
+  return (
+    <>
+      <p className={cx(text.b, styles.says)} data-pass-open>{line}</p>
+      <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} busy={busy} error={error} onPress={() => run(acts.stop())}>
+        {SAY.passStop}
+      </Button>
+    </>
+  );
+}
+
 /** "Measure all N again": aims the session at the strip's first corner for a pass; it lights nothing that was not lit. */
 function PassButton({ total, shell, rev }: { total: number; shell: Shell; rev: number }) {
   const acts = useCalActs();

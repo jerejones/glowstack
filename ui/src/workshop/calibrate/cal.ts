@@ -40,6 +40,7 @@ export const SAY = {
   nothingLit: 'Nothing is lit yet.', // the design's first arrival (FX5b, WR37), with nothing on the house
   nothingLitNow: 'Calibrate lights nothing now.',
   start: 'Start · lights the real house',
+  passStop: 'Stop measuring again',
   confirm: 'It’s on the corner',
   confirmPractice: 'It’s on the corner (practice)',
   cantSee: 'Can’t see it',
@@ -149,6 +150,8 @@ export interface StartAim {
   note?: string;
   /** That strip, for a link to its list in progress by strip. */
   list?: string;
+  /** A "measure all again" pass is open (WP21, F3): what it is, said above Start, which goes on with it. */
+  pass?: string;
 }
 
 /** The far end of a strip, as the session's progress says it. */
@@ -192,6 +195,10 @@ export function inSentence(name: string): string {
  * A measured point is never offered as the next thing to do without "again".
  */
 export function startAim(s: Session, site: Site | null, asked: Asked): StartAim {
+  // A pass open (WP21, F3): the session's target stays on its strip and the server refuses any other, so Start goes on
+  // with the pass at its corner, whatever the address or the walk would aim at; a measured corner is offered "again".
+  const open = passAim(s);
+  if (open) return open;
   const from = asked.from ?? 'walk';
   const strip = (run: string) => s.strips?.find((p) => p.run === run);
   if (asked.gap) {
@@ -227,6 +234,22 @@ export function startAim(s: Session, site: Site | null, asked: Asked): StartAim 
   if (!next) return { target: null, from: 'walk', label: SAY.start, what: null, cannot: null, ...extra };
   if (next.aimed) return { target: next.target, from: next.from, label: next.target.kind === 'gap' ? SAY.startGap : `Start at ${inSentence(next.what)} · lights the real house`, what: next.what, cannot: null, ...extra };
   return { target: next.target, from: 'walk', label: SAY.start, what: next.what, cannot: null, ...extra };
+}
+
+/** passAim is startAim for an open pass: its corner now (or its first still to do), with the line that says what is open. */
+export function passAim(s: Session): StartAim | null {
+  const p = s.pass;
+  const cs = p?.corners ?? [];
+  if (!p || cs.length === 0) return null;
+  const c = cs.find((x) => x.number === p.at) ?? cs.find((x) => x.state === 'to_do') ?? cs[0]!;
+  return {
+    target: { kind: 'anchor', run: p.run, node: c.node },
+    from: 'progress',
+    label: `Start at ${p.name}, corner ${c.number} again · lights the real house`,
+    what: `${p.name}, corner ${c.number} again`,
+    cannot: null,
+    pass: `Measuring all ${n(cs.length)} corners of ${p.name} again: nothing is saved until the last. Stop it to keep every old measurement.`,
+  };
 }
 
 /**
