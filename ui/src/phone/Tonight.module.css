@@ -14,15 +14,21 @@
   padding-bottom: var(--space-8);
 }
 
+/* The title is whole: where it and This phone do not fit one line (320 px at 130% text), This phone takes the next
+ * line, never a break inside "Tonight" (FX1c, review 1, S3). */
 .head {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8) var(--space-12);
   padding: var(--space-12) var(--space-16) var(--space-8) var(--space-20);
 }
 
+.head > :first-child {
+  flex: none;
+  overflow-wrap: normal;
+}
 
 .cap {
   color: var(--t3);

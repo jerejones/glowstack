@@ -1175,3 +1175,28 @@ test('a screen closed by the down arrow is a sheet (FX1c, PT34), at 390 px', { s
     await ctx.close();
   }
 });
+
+// FX1c, review 1, S3: at 320x844 with 130% text, Tonight's title is whole: one line, never "Tonigh" / "t"; the
+// header reorganizes (This phone takes the next line). Holds: Tonight. Does not hold: other screens' titles.
+test("Tonight's title is whole at 320 px with 130% text (FX1c, review 1, S3)", { skip, timeout: 2 * 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 320, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+    const title = page.locator('header h1, header [data-heading]').first();
+    await within(page, "Tonight's title", title.waitFor());
+    const read = await title.evaluate((h) => {
+      const range = document.createRange();
+      range.selectNodeContents(h);
+      const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+      const header = h.closest('header').getBoundingClientRect();
+      const controls = [...h.closest('header').querySelectorAll('a, button')].map((e) => e.getBoundingClientRect());
+      return { text: h.textContent, lines, inside: controls.every((r) => r.left >= header.left - 1 && r.right <= innerWidth + 1) };
+    });
+    console.error(`S3: ${JSON.stringify(read)}`);
+    assert.ok(read.lines === 1 && read.inside, `Tonight's title is one line and the header's controls in the window: ${JSON.stringify(read)}`);
+  } finally {
+    await ctx.close();
+  }
+});
