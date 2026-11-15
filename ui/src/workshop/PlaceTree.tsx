@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { act } from '../api/client.ts';
-import type { Outcome } from '../api/commands.ts';
+import type { Sent } from '../api/commands.ts';
 import type { Site, TimedLook } from '../api/types.gen.ts';
 import { useLights } from '../app/LightsGate.tsx';
 import { Button, ButtonRow } from '../kit/Button.tsx';
@@ -34,36 +34,37 @@ import { ZoneMark } from './views/parts.tsx';
 import type { Shape } from './views/places.ts';
 import { useSetting } from '../kit/useSetting.ts';
 import { alsoLine, alsoOf, alsoProblem, deleteQuestion, joinReason, dropAt, lightsLine, listThings, menuOf, moveTo, nameProblem, PLACES, REORDER, shownGroup, siblingsOf, type Action, type Row, type ShownGroup, type Tree } from './places.ts';
-import { failed, useMoveSender, type Move } from './useMoveSender.ts';
+import { useMoveSender, type Move } from './useMoveSender.ts';
+import type { SaveAction } from './saveWords.ts';
+import { answerSave, newDraft, useSaveAnswer } from './answerSave.ts';
+import { begin, end, keepMine, see, send as sendDraft, typed, useTheirs, type Draft } from './draft.ts';
+import { answerDraft, type DraftBook } from './draftSave.ts';
+import { saveWords } from './saveWords.ts';
 import styles from './DeskPlaces.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
 
 /** A group being made (group '') or changed: its name and places as typed and chosen here, and the group as it was shown when the editing began (null for a new one): what Save names (decision 19). */
-export interface GroupEdit {
-  group: string;
+/**
+ * The drafts of Places (FX5c review 3): each a draft of the one unit (draft.ts), kept by the page outside every
+ * list's remount. A group being made or changed: its name and places, on the group as the list showed it.
+ */
+export interface GroupValue {
   name: string;
   places: string[];
-  base: ShownGroup | null;
 }
+export type GroupEdit = Draft<GroupValue, ShownGroup>;
 
-/**
- * A name being typed for a place. It is kept by the page, by the place's id, outside every list's remount (review
- * 1, M3): another screen's reorder ends a drag and draws the list again, and the text typed stays. was is the name
- * shown when the field opened; order, its list's order then, so the field can say the list changed.
- */
-export interface RenameDraft {
-  value: string;
-  was: string;
+/** A name being typed for a place, on its name as the list showed it; order: its list's order then (to say a reorder). */
+export interface RenameValue {
+  text: string;
   order: string | null;
 }
+export type RenameDraft = Draft<RenameValue, string>;
 
-/** Other names being typed for a place (FX1's also), kept by the page as a name is; was: the list shown when the field opened. */
-export interface AlsoDraft {
-  value: string;
-  was: string[];
-}
+/** Other names being typed for a place (FX1's also), separated by commas, on its other names as the list showed them. */
+export type AlsoDraft = Draft<string, string[]>;
 
 export interface TreeContext {
   site: Site;
@@ -73,18 +74,26 @@ export interface TreeContext {
   choose: (row: Row) => void;
   open: ReadonlySet<string>;
   toggle: (key: string) => void;
+  /** The group being made or changed (its book's one draft, key 'group'), and starting or ending it. */
   editing: GroupEdit | null;
-  setEditing: (e: GroupEdit | null) => void;
+  edits: DraftBook<GroupValue, ShownGroup>;
+  startEditing: (e: GroupEdit | null) => void;
+  /** A group deleted from this page: should an Undo bring it back, its row is brought into view (FX5c, WR11). */
+  deletedHere: (id: string) => void;
   /** A zone's mark, its color and shape as the Places view draws it, by zone place id (FX3c, WS4 and WS46). */
   mark: (id: string) => { color: string; shape: Shape } | null;
-  /** Names being typed, by place id (they outlive a row's remount), and setting one (null: none). */
+  /** Names being typed, by place id (they outlive a row's remount), and their book. */
   renames: ReadonlyMap<string, RenameDraft>;
-  setRename: (id: string, draft: RenameDraft | null) => void;
+  renameBook: DraftBook<RenameValue, string>;
   /** The place whose name field has the keyboard, so a remounted field takes it back. */
   focus: { current: string | null };
   /** Other names being typed, by place id, kept as names are. */
   others: ReadonlyMap<string, AlsoDraft>;
-  setOther: (id: string, draft: AlsoDraft | null) => void;
+  otherBook: DraftBook<string, string[]>;
+  /** Where the page's list is now (the server's site generation): a save found done with no answer is there. */
+  atNow: () => number;
+  /** This visit of the page: the token of a press with no draft (answerSave.ts). */
+  visit: string;
   /**
    * Why a reorder can't be pressed now, or null (WP18c): another screen wrote an order this page shows, and the
    * site document the tree is drawn from has not been read again yet, so what is shown is not what the server holds.
@@ -147,6 +156,22 @@ function Grip({ row, list, order, send, disabled, onLanding }: { row: Row; list:
   );
 }
 
+/** Why Save waits while another screen's version is shown (draft.ts, rule 2). */
+const CHOOSE = 'Choose which to keep first';
+
+/** What a draft saved with no answer says when it cannot tell its own version from another screen's (draft.ts, rule 2). */
+export const THEIRS_UNSURE = 'Saved, but this screen can’t tell whether what is shown now is its own save or another screen’s change: keep yours, or use the one shown.';
+
+/** The choice another screen's version asks for (draft.ts, rule 2): Use theirs, Keep mine. */
+export function Choose({ onTheirs, onMine }: { onTheirs: () => void; onMine: () => void }) {
+  return (
+    <ButtonRow>
+      <Button tone="quiet" size="sm" onPress={onTheirs}>Use theirs</Button>
+      <Button tone="quiet" size="sm" onPress={onMine}>Keep mine</Button>
+    </ButtonRow>
+  );
+}
+
 /** The line under a row: what went wrong, in the red line's color. */
 function ErrorLine({ error }: { error: string | null }) {
   return error ? (
@@ -162,78 +187,97 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   const { id } = useSubjectOf(['place'], 'RowBody');
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  // The answer of its presses with no draft (a join, a delete, the config's name, a move), kept by the place
+  // (answerSave.ts): a row remounted (another hand's write) reads it again. Its drafts' are the drafts' own (draft.ts).
+  const answer = useSaveAnswer(`place:${id}`, [ctx.visit]);
+  const error = answer.words;
+  const busy = answer.busy !== null;
+  const setError = (_: null) => answer.clear();
   const [asking, setAsking] = useState(false);
-  const send = useMoveSender(setError);
+  const send = useMoveSender(`place:${id}`, ctx.visit);
   const setting = useSetting<Move | null>(null, { things: [], send: (v, phase) => send(v, phase) });
   const { tree, site, editing } = ctx;
   // Its kind's order as this screen shows it now: what a move names (decision 19).
   const order = siblingsOf(site, id) ?? [];
   const renaming = ctx.renames.get(id) ?? null;
-  const setRenaming = (d: RenameDraft | null) => ctx.setRename(id, d);
   const field = useRef<HTMLInputElement>(null);
   // A field remounted under the keyboard (another screen's reorder) takes the keyboard back, its text kept.
   useEffect(() => {
     if (renaming && ctx.focus.current === id) field.current?.focus();
   }, []);
   const strip = row.kind === 'strip';
-  const answered = (p: Promise<Outcome>, done?: () => void) => {
-    setBusy(true);
-    setError(null);
-    void p.then((out) => {
-      setBusy(false);
-      const words = failed(out);
-      if (words) setError(words);
-      else done?.();
-    });
-  };
+  // What the press was doing, for the words if it is not done (FX5c, WR7).
+  // What is known of it (review 1, M4): checking keeps it busy.
+  const answered = (action: SaveAction, sent: Sent, token: string, done?: () => void) => answerSave(`place:${id}`, action, sent, token, done && (() => done()));
   const run = (a: Action) => {
     setError(null);
-    if (a === 'also') ctx.setOther(id, { value: row.also.join(', '), was: [...row.also] });
-    else if (a === 'rename') setRenaming({ value: row.name, was: row.name, order: row.list ? JSON.stringify(tree.lists[row.list] ?? []) : null });
+    if (a === 'also') ctx.otherBook.put(id, begin(newDraft(), row.also.join(', '), id, [...row.also]));
+    else if (a === 'rename') ctx.renameBook.put(id, begin(newDraft(), { text: row.name, order: row.list ? JSON.stringify(tree.lists[row.list] ?? []) : null }, id, row.name));
     else if (a === 'up' || a === 'down') {
       const to = moveTo(tree, row, a);
       if (to) setting.complete({ before: to.before, expect: order });
-    } else if (a === 'config-name') answered(act('place.rename', { place: id, name: '', expect: row.name }).outcome);
+    } else if (a === 'config-name') answered('rename.config', act('place.rename', { place: id, name: '', expect: row.name }), ctx.visit);
     else if (a === 'delete') setAsking(true);
     else if (a === 'change') {
       const g = shownGroup(site, id);
-      if (g) ctx.setEditing({ group: id, name: g.name, places: [...g.places], base: g });
-    } else if (a === 'new-group') ctx.setEditing({ group: '', name: '', places: [id], base: null });
+      if (g) ctx.startEditing(begin(newDraft(), { name: g.name, places: [...g.places] }, id, g));
+    } else if (a === 'new-group') ctx.startEditing(begin<GroupValue, ShownGroup>(newDraft(), { name: '', places: [id] }, null, null));
     else if (a.startsWith('add:')) {
       // The group as its menu item shows it now: "Add to {group}" names it whole.
       const g = shownGroup(site, a.slice(4));
-      if (g) answered(act('place.group', { place: a.slice(4), name: g.name, places: [...g.places.filter((p) => p !== id), id], expect: g }).outcome);
+      if (g) answered('group.join', act('place.group', { place: a.slice(4), name: g.name, places: [...g.places.filter((p) => p !== id), id], expect: g }), ctx.visit);
     }
   };
   const menu = menuOf(row, tree, REORDER, ctx.fenced);
-  const inGroup = editing?.places.includes(id) ?? false;
+  const inGroup = editing?.value.places.includes(id) ?? false;
   // While a group is made, a row that cannot be added says why in its second line (FX3c, WS45).
-  const joinWhy = editing ? (row.id === editing.group ? 'Being changed above' : joinReason(site, row, editing.places)) : null;
+  const joinWhy = editing ? (row.id === editing.thing ? 'Being changed above' : joinReason(site, row, editing.value.places)) : null;
   const canJoin = (row.kind === 'zone' || row.kind === 'place') && !joinWhy;
-  const problem = renaming ? nameProblem(site, id, renaming.value, strip) : null;
-  // Renamed on another screen while the field is open: the field stays and says so, and Save, pressed with that
-  // shown, names the name shown now. Reordered on another screen: the text typed stays, and the field says so.
-  const elsewhere = renaming && renaming.was !== row.name && row.name !== renaming.value.trim() ? `Renamed to ${row.name} on another screen. Save gives it your name instead.` : null;
-  const reordered = renaming && renaming.order !== null && row.list && renaming.order !== JSON.stringify(tree.lists[row.list] ?? []) ? 'The order of this list changed on another screen. What you typed is kept.' : null;
+  // A name being typed (draft.ts: what it says and may send are the unit's). Reordered on another screen: the text
+  // typed stays, and the field says so.
+  const problem = renaming ? nameProblem(site, id, renaming.value.text, strip) : null;
+  const rv = renaming ? see(renaming) : null;
+  const reordered = renaming && renaming.value.order !== null && row.list && renaming.value.order !== JSON.stringify(tree.lists[row.list] ?? []) ? 'The order of this list changed on another screen. What you typed is kept.' : null;
+  const renameSays = !renaming || !rv ? null
+    : rv.says === 'theirs' ? (renaming.base === null ? THEIRS_UNSURE : `Renamed to ${renaming.theirs} on another screen. Save gives it your name instead.`)
+      : rv.says === 'waiting' ? `Saved as ${renaming.base}. The list shows it once Glowstack has it.`
+        : null;
+  const renameWords = renaming && renaming.checking ? saveWords('rename', { kind: 'checking' }) : renaming?.outcome ? saveWords('rename', renaming.outcome) : null;
   const save = () => {
     if (!renaming || problem) return;
-    answered(act('place.rename', { place: id, name: renaming.value.trim(), expect: row.name }).outcome, () => {
-      ctx.focus.current = null;
-      setRenaming(null);
+    // The one place it sends (draft.ts, rule 4): Save, Enter in the field, the form's own submit. Under another
+    // screen's name (said so, with what Save does), Save keeps yours: the existing choice, Keep mine, by its press.
+    const s = sendDraft(renaming.theirs !== null && renaming.base !== null ? keepMine(renaming) : renaming);
+    if (!s.send) return;
+    const apply = ctx.renameBook.apply(id, renaming.token);
+    apply(() => s.draft);
+    answerDraft(act('place.rename', { place: id, name: s.draft.value.text.trim(), expect: s.draft.base ?? row.name }), {
+      apply, kind: null, wrote: (r) => r.wrote?.name || null, at: (r) => r.wrote?.gen ?? 0, atNow: ctx.atNow,
+      ended: () => {
+        if (ctx.focus.current === id) ctx.focus.current = null;
+      },
     });
   };
-  // Other names (FX1's also): typed separated by commas, held to the server's rules before Save, naming the list
-  // shown at the press; changed on another screen while open, the field says so and keeps what was typed.
+  // Other names (FX1's also): typed separated by commas, held to the server's rules before Save, naming the list the
+  // draft is on.
   const other = ctx.others.get(id) ?? null;
   const others = other ? alsoOf(other.value) : [];
   const otherProblem = other ? alsoProblem(site, others) : null;
-  const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((n, i) => n === b[i]);
-  const otherElsewhere = other && !sameList(other.was, row.also) ? `Changed on another screen: now ${row.also.length ? row.also.join(', ') : 'none'}. Save gives it yours instead.` : null;
+  const ov = other ? see(other) : null;
+  const otherSays = !other || !ov ? null
+    : ov.says === 'theirs' ? (other.base === null ? THEIRS_UNSURE : `Changed on another screen: now ${other.theirs?.length ? other.theirs.join(', ') : 'none'}. Save gives it yours instead.`)
+      : ov.says === 'waiting' ? 'Saved. The list shows them once Glowstack has them.'
+        : null;
+  const otherWords = other && other.checking ? saveWords('also', { kind: 'checking' }) : other?.outcome ? saveWords('also', other.outcome) : null;
   const saveOthers = () => {
     if (!other || otherProblem) return;
-    answered(act('place.also', { place: id, also: others, expect: row.also }).outcome, () => ctx.setOther(id, null));
+    const s = sendDraft(other.theirs !== null && other.base !== null ? keepMine(other) : other);
+    if (!s.send) return;
+    const apply = ctx.otherBook.apply(id, other.token);
+    apply(() => s.draft);
+    answerDraft(act('place.also', { place: id, also: others, expect: s.draft.base ?? row.also }), {
+      apply, kind: null, wrote: (r) => r.wrote?.also ?? null, at: (r) => r.wrote?.gen ?? 0, atNow: ctx.atNow,
+    });
   };
   const chosen = ctx.chosen === row.key;
   const zoneMark = row.kind === 'zone' ? ctx.mark(row.id) : null;
@@ -259,7 +303,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
         <span className={cx(styles.end, editing && styles.endJoin)}>
           {editing && canJoin ? (
             <Button tone={inGroup ? 'gray' : 'quiet'} size="sm" icon={inGroup ? 'check' : 'plus'} label={inGroup ? `Take ${row.name} out of the group` : `Add ${row.name} to the group`} disabled={off}
-              onPress={() => ctx.setEditing({ ...editing, places: inGroup ? editing.places.filter((p) => p !== id) : [...editing.places, id] })}>
+              onPress={() => ctx.edits.apply('group', editing.token)((d) => typed(d, { ...d.value, places: inGroup ? d.value.places.filter((p) => p !== id) : [...d.value.places, id] }))}>
               {inGroup ? 'In the group' : 'Add'}
             </Button>
           ) : !editing && menu.items.length > 0 ? (
@@ -278,12 +322,14 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
       )}
       {other && (
         <form className={styles.rename} style={vars({ '--depth': depth })} data-also-editor={id} onSubmit={(e) => { e.preventDefault(); saveOthers(); }}>
-          <TextField label={`Other names for ${row.name}, separated by commas`} value={other.value} onChange={(value) => ctx.setOther(id, { ...other, value })} error={otherProblem} disabled={off} />
+          <TextField label={`Other names for ${row.name}, separated by commas`} value={other.value} onChange={(value) => ctx.otherBook.apply(id, other.token)((d) => typed(d, value))} error={otherProblem} disabled={off} />
+          {ov?.says === 'theirs' && other.base === null && <Choose onTheirs={() => ctx.otherBook.apply(id, other.token)((d) => useTheirs(d, (d.theirs ?? []).join(', ')))} onMine={() => ctx.otherBook.apply(id, other.token)((d) => keepMine(d))} />}
           <ButtonRow>
-            <Button tone="gray" size="sm" submit disabled={otherProblem ?? off} reasonElsewhere={!!otherProblem} busy={busy}>Save</Button>
-            <Button tone="quiet" size="sm" onPress={() => { ctx.setOther(id, null); setError(null); }}>Cancel</Button>
+            <Button tone="gray" size="sm" submit disabled={otherProblem ?? off ?? (ov?.says === 'theirs' && other.base === null ? CHOOSE : null)} reasonElsewhere={!!otherProblem} busy={ov?.busy ?? false}>Save</Button>
+            <Button tone="quiet" size="sm" onPress={() => ctx.otherBook.put(id, null)}>Cancel</Button>
           </ButtonRow>
-          <p className={cx(text.m, styles.says)} data-also-says>{otherElsewhere ?? PLACES.alsoSays}</p>
+          <ErrorLine error={otherWords} />
+          <p className={cx(text.m, styles.says)} data-also-says>{otherSays ?? PLACES.alsoSays}</p>
         </form>
       )}
       {renaming && (
@@ -293,19 +339,21 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
             // The keyboard moved elsewhere (not the field going away with its row's remount, which has no next target).
             if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget) && ctx.focus.current === id) ctx.focus.current = null;
           }}>
-          <TextField label={`New name for ${row.name}`} value={renaming.value} onChange={(value) => setRenaming({ ...renaming, value })} error={problem} disabled={off} inputRef={field} />
+          <TextField label={`New name for ${row.name}`} value={renaming.value.text} onChange={(value) => ctx.renameBook.apply(id, renaming.token)((d) => typed(d, { ...d.value, text: value }))} error={problem} disabled={off} inputRef={field} />
+          {rv?.says === 'theirs' && renaming.base === null && <Choose onTheirs={() => ctx.renameBook.apply(id, renaming.token)((d) => useTheirs(d, { ...d.value, text: d.theirs ?? d.value.text }))} onMine={() => ctx.renameBook.apply(id, renaming.token)((d) => keepMine(d))} />}
           <ButtonRow>
-            <Button tone="gray" size="sm" submit disabled={problem ?? off} reasonElsewhere={!!problem} busy={busy}>Save</Button>
-            <Button tone="quiet" size="sm" onPress={() => { ctx.focus.current = null; setRenaming(null); setError(null); }}>Cancel</Button>
+            <Button tone="gray" size="sm" submit disabled={problem ?? off ?? (rv?.says === 'theirs' && renaming.base === null ? CHOOSE : null)} reasonElsewhere={!!problem} busy={rv?.busy ?? false}>Save</Button>
+            <Button tone="quiet" size="sm" onPress={() => { ctx.focus.current = null; ctx.renameBook.put(id, null); }}>Cancel</Button>
           </ButtonRow>
-          <p className={cx(text.m, styles.says)} data-rename-says>{elsewhere ?? reordered ?? PLACES.renameSays}</p>
+          <ErrorLine error={renameWords} />
+          <p className={cx(text.m, styles.says)} data-rename-says>{renameSays ?? reordered ?? PLACES.renameSays}</p>
         </form>
       )}
       {asking && (
         <div className={styles.ask} role="group" aria-label={`Delete ${row.name}`} style={vars({ '--depth': depth })}>
           <p className={cx(text.b)}>{deleteQuestion({ id, name: row.name }, ctx.timed)}</p>
           <ButtonRow>
-            <Button tone="warn" size="sm" disabled={off} busy={busy} onPress={() => answered(act('place.ungroup', { place: id, expect: shownGroup(site, id) ?? { name: row.name, places: [] } }).outcome, () => setAsking(false))}>Delete group</Button>
+            <Button tone="warn" size="sm" disabled={off} busy={busy} onPress={() => answered('group.delete', act('place.ungroup', { place: id, expect: shownGroup(site, id) ?? { name: row.name, places: [] } }), ctx.visit, () => { setAsking(false); ctx.deletedHere(id); })}>Delete group</Button>
             <Button tone="quiet" size="sm" onPress={() => setAsking(false)}>Cancel</Button>
           </ButtonRow>
         </div>

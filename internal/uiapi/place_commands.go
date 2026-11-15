@@ -172,7 +172,7 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{}, bad
 		}
 		if name == old {
-			return CommandReply{IDs: []string{id}, Text: old + " is already called that."}, nil
+			return CommandReply{IDs: []string{id}, Text: old + " is already called that.", Wrote: &Wrote{Name: old, places: true}}, nil
 		}
 		if name == configName {
 			value = "" // its config name again
@@ -181,7 +181,7 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 	text := fmt.Sprintf("%s renamed %s to %s", x.by.Name(), old, cmpOr(name, "its name in the config files"))
 	x.change("name/"+id, value, "Rename "+cmpOr(name, "it")+" back to "+old)
 	x.placesText = text
-	return CommandReply{IDs: []string{id}, Text: text}, nil
+	return CommandReply{IDs: []string{id}, Text: text, Wrote: &Wrote{Name: cmpOr(name, configName), places: true}}, nil
 }
 
 // placeAlso is place.also: a place's other names, set whole (WP18, after
@@ -220,15 +220,16 @@ func placeAlso(x *run, a any) (CommandReply, *ErrorDetail) {
 		names = append(names, n)
 	}
 	word := x.u.app.PlaceWord(c.Place)
+	wrote := &Wrote{Also: append([]string{}, names...), places: true}
 	if !x.change("also/"+c.Place, names, "Give "+word+" its other names back") {
-		return CommandReply{IDs: []string{c.Place}, Text: word + "'s other names are already those."}, nil
+		return CommandReply{IDs: []string{c.Place}, Text: word + "'s other names are already those.", Wrote: wrote}, nil
 	}
 	text := fmt.Sprintf("%s changed the other names of %s", x.by.Name(), word)
 	if len(names) == 0 {
 		text = fmt.Sprintf("%s took away the other names of %s", x.by.Name(), word)
 	}
 	x.placesText = text
-	return CommandReply{IDs: []string{c.Place}, Text: text}, nil
+	return CommandReply{IDs: []string{c.Place}, Text: text, Wrote: wrote}, nil
 }
 
 // Kinds of place that move among their own (place.move).
@@ -368,15 +369,16 @@ func placeGroup(x *run, a any) (CommandReply, *ErrorDetail) {
 		// first if another screen moved a group since (marks.go).
 		x.recordValue("order/group", order, x.valueOf("order/group"), "")
 	}
+	wrote := &Wrote{Group: &WroteGroup{Name: name, Places: append([]string{}, places...)}, places: true}
 	if x.change("name/"+id, name, cmpIf(!changed, undo)) || changed {
 		words := make([]string, len(places))
 		for i, p := range places {
 			words[i] = x.u.app.PlaceWord(p)
 		}
 		x.placesText = fmt.Sprintf("%s %s %s: %s", x.by.Name(), verb, name, strings.Join(words, ", "))
-		return CommandReply{IDs: []string{id}, Text: x.placesText}, nil
+		return CommandReply{IDs: []string{id}, Text: x.placesText, Wrote: wrote}, nil
 	}
-	return CommandReply{IDs: []string{id}, Text: name + " is already that."}, nil
+	return CommandReply{IDs: []string{id}, Text: name + " is already that.", Wrote: wrote}, nil
 }
 
 // cmpIf is s when ok, else "".

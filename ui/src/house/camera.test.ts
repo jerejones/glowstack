@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Box } from './geometry.ts';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { center, clipFor, corners as boxCorners, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, fitPoints, framePose, homeAlong, keptAlong, merge, planView, POLAR_MAX, POLAR_MIN, poseFor, thinning, turned, type Vec } from './camera.ts';
+import { center, clearWindow, clipFor, corners as boxCorners, coveredKey, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, fitPoints, framePose, homeAlong, keptAlong, merge, planView, POLAR_MAX, POLAR_MIN, poseFor, thinning, turned, type Vec } from './camera.ts';
 
 const box: Box = [-10, -2, 0, 10, 2, 6];
 
@@ -211,4 +211,46 @@ test("HS2 review 2, M1: the review's two cases survive the renderer's clipping p
   // A pose with no planes of its own has the renderer's as they always were.
   assert.deepEqual(clipFor({ from: [0, -100, 0], to: [0, 0, 0], fov: 35 }), { near: 0.2, far: 2000 });
   assert.deepEqual(clipFor({ from: [0, -10, 0], to: [0, 0, 0], fov: 35 }), { near: 0.05, far: 200 });
+});
+
+test('HS3: with part of the screen covered, the points are fitted into what is left, centered there, FILL of it on one axis; nothing covered is the whole screen', () => {
+  const pts = boxCorners([-8, -3, 0, 14, 6, 7]);
+  const aspect = 513 / 248;
+  for (const [what, covered] of [['the transport under it', { bottom: 92 }], ['a key at the right', { right: 160 }], ['two edges', { top: 30, left: 60, bottom: 50 }]] as const) {
+    const win = clearWindow(covered, 513, 248)!;
+    for (const along of [homeAlong({ direction: [-0.3, -0.75, 0.55], fov: 35 }), turned(homeAlong(null))]) {
+      const v = asRendered(fitPoints(pts, along, 35, aspect, win), aspect, pts);
+      const half = [(win.x1 - win.x0) / 2, (win.y1 - win.y0) / 2];
+      const mid = [(win.x0 + win.x1) / 2, (win.y0 + win.y1) / 2];
+      // Each point inside the clear part's FILL, about its middle.
+      const most = Math.max((mid[0]! - v.lo[0]!) / half[0]!, (v.hi[0]! - mid[0]!) / half[0]!, (mid[1]! - v.lo[1]!) / half[1]!, (v.hi[1]! - mid[1]!) / half[1]!);
+      const fills = Math.max((v.hi[0]! - v.lo[0]!) / 2 / half[0]!, (v.hi[1]! - v.lo[1]!) / 2 / half[1]!);
+      assert.ok(v.depth && most <= FILL + 1e-6, `${what}: every point inside the clear part (${most.toFixed(6)})`);
+      assert.ok(fills >= FILL - 1e-6, `${what}: FILL of the clear part on one axis (${fills.toFixed(6)})`);
+      assert.ok(Math.abs(v.mid[0]! - mid[0]!) < 1e-6 && Math.abs(v.mid[1]! - mid[1]!) < 1e-6, `${what}: centered on the clear part (${v.mid.map((x) => x.toFixed(9))} against ${mid.map((x) => x.toFixed(9))})`);
+    }
+  }
+  assert.equal(clearWindow(null, 513, 248), null, 'nothing covered: the whole screen');
+  assert.equal(clearWindow({}, 513, 248), null, 'no edge covered: the whole screen');
+  // HS3 review 1, M1: the clear part is the one really there, however small; under LEAST_CLEAR, that least about its
+  // middle. A cover one pixel larger only ever makes the clear part smaller.
+  const at = (c: Parameters<typeof clearWindow>[0], w: number, h: number) => clearWindow(c, w, h)!;
+  const tall = (c: Parameters<typeof clearWindow>[0]) => { const x = at(c, 800, 400); return [(1 - x.y1) * 200, (1 - x.y0) * 200]; };
+  const wide = (c: Parameters<typeof clearWindow>[0]) => { const x = at(c, 800, 400); return [(x.x0 + 1) * 400, (x.x1 + 1) * 400]; };
+  for (const [what, read, under, over] of [['bottom', tall, { bottom: 360 }, { bottom: 361 }], ['right', wide, { right: 720 }, { right: 721 }]] as const) {
+    assert.deepEqual(read(under).map((v) => +v.toFixed(9)), what === 'bottom' ? [0, 40] : [0, 80], `${what}: just above a tenth, the clear part as it is`);
+    assert.deepEqual(read(over).map((v) => +v.toFixed(9)), what === 'bottom' ? [0, 39] : [0, 79], `${what}: one more pixel covered, one pixel less clear, never the whole canvas`);
+  }
+  assert.deepEqual(tall({ top: 200, bottom: 200 }).map((v) => +v.toFixed(9)), [199.5, 200.5], 'nothing left: the least clear part, about where the clear part would be');
+  assert.deepEqual(tall({ bottom: 400 }).map((v) => +v.toFixed(9)), [0, 1], 'nothing left at the top: the least clear part within the canvas');
+  assert.deepEqual(fitPoints(pts, [-0.3, -0.75, 0.55], 35, aspect, null), fitPoints(pts, [-0.3, -0.75, 0.55], 35, aspect), 'no window: the fit as always');
+});
+
+test('HS3 review 1, M3: a cover is one value, its four edges in one order, a missing edge 0, all 0 none', () => {
+  assert.equal(coveredKey({ bottom: 90, top: 30 }), coveredKey({ top: 30, bottom: 90 }));
+  assert.equal(coveredKey({ top: 30, bottom: 90 }), coveredKey({ top: 30, bottom: 90, left: 0, right: 0 }));
+  assert.notEqual(coveredKey({ top: 30, bottom: 90 }), coveredKey({ top: 30, bottom: 91 }));
+  assert.equal(coveredKey({ left: 0, right: 0 }), '');
+  assert.equal(coveredKey(null), '');
+  assert.equal(coveredKey({ top: -4 }), '', 'a negative edge is 0');
 });

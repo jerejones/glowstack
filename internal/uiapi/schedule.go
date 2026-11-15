@@ -280,6 +280,12 @@ func (u *ui) startSchedule() {
 	// screens are told once the reload is done.
 	u.app.OnReloadHeld(func(h app.Held) { u.loadSchedule(h, true) })
 	u.app.OnReload(func() { u.hub.mark(topicSchedule) })
+	// A test server's clock moved (clock.Settable, --clock-at with
+	// --loopback only): what each timed look is doing is said again for the
+	// new time. The runner's timer is armed again by the clock itself.
+	if c, ok := u.app.Clock.(interface{ OnSet(func()) }); ok {
+		c.OnSet(func() { u.hub.mark(topicSchedule) })
+	}
 	// Any change to a look a run put on changes that run's status. This
 	// runs on the recording goroutine (the frame loop's, for an expiry): it
 	// waits on mu, memory only.
@@ -866,7 +872,7 @@ func scheduleSave(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad := x.schedChange(doc, []timedItem{{key: "timed/" + e.ID, before: was, after: entryValue(e, true), text: undoText}}, what, []string{e.ID}); bad != nil {
 		return CommandReply{}, bad
 	}
-	return CommandReply{IDs: []string{e.ID}, Text: what + ". " + x.u.firstRuns(doc, e)}, nil
+	return CommandReply{IDs: []string{e.ID}, Text: what + ". " + x.u.firstRuns(doc, e), Wrote: &Wrote{Rev: e.Rev()}}, nil
 }
 
 // firstRuns says when a timed look first runs: "First runs Fri at 5:32
@@ -993,7 +999,7 @@ func scheduleLocate(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 	}
 	if (doc.Location == nil && next == nil) || (doc.Location != nil && next != nil && *doc.Location == *next) {
-		return CommandReply{IDs: []string{}, Text: "That is already where the house is"}, nil
+		return CommandReply{IDs: []string{}, Text: "That is already where the house is", Wrote: &Wrote{Location: x.u.shownLocation(doc)}}, nil
 	}
 	was := doc.Location
 	doc.Location = next
@@ -1007,7 +1013,19 @@ func scheduleLocate(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad := x.schedChange(doc, []timedItem{{key: "location", before: was, after: next, text: undo}}, what, []string{}); bad != nil {
 		return CommandReply{}, bad
 	}
-	return CommandReply{IDs: []string{}, Text: what}, nil
+	return CommandReply{IDs: []string{}, Text: what, Wrote: &Wrote{Location: x.u.shownLocation(doc)}}, nil
+}
+
+// shownLocation is where the house is with the schedule document doc, as
+// the schedule's topic shows it: its own location, else the config's
+// (FX5c review 4, S1); nil for nowhere.
+func (u *ui) shownLocation(doc schedule.Doc) *SiteLocation {
+	site, _ := u.siteOf(doc)
+	w := site.Where
+	if w == nil {
+		return nil
+	}
+	return &SiteLocation{Latitude: w.Latitude, Longitude: w.Longitude, TimeZone: w.TimeZone}
 }
 
 // scheduleUndo is undo of a step of schedule changes: each timed look and
@@ -1160,6 +1178,10 @@ func (u *ui) scheduleTopic() ScheduleTopic {
 				run := runOf(e, r, "upcoming", site)
 				tl.Next = &run
 			}
+			if r, ok := insideRun(e, site, now); ok {
+				run := runOf(e, r, "does_not_run", site)
+				tl.Inside = &run
+			}
 		}
 		out.Timed = append(out.Timed, tl)
 	}
@@ -1170,6 +1192,21 @@ func (u *ui) scheduleTopic() ScheduleTopic {
 	}
 	out.Night = u.night(schedule.NightOf(now, site.Zone).Date, doc, site, now, entries)
 	return out
+}
+
+// insideRun is the entry's run whose hours hold now and that does not run
+// because the entry was armed after its start (runStatus leaves it out of
+// the night): saved or switched on inside its own hours. A run starts on
+// the day of its start or the day before at most (a length is under a day).
+func insideRun(e schedule.Entry, site schedule.Site, now time.Time) (schedule.Run, bool) {
+	d := schedule.DateOf(now.In(site.Zone))
+	for _, day := range []schedule.Date{d.AddDays(-1), d} {
+		r, ok := e.RunOn(day, site)
+		if ok && r.Runs && r.Start.Before(e.Armed) && !now.Before(r.Start) && now.Before(r.End) {
+			return r, true
+		}
+	}
+	return schedule.Run{}, false
 }
 
 // runOf is a run on the wire.
