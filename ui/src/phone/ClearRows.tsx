@@ -1,0 +1,55 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// A sheet's content, kept so the sheet's top edge never cuts the Undo and Redo rows of the screen under it (FX1c,
+// PT31): the sheet grows to cover them, or is held short to clear them (app/sheetEdge.ts). Outside the kit's Sheet,
+// around what each phone sheet holds.
+
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { sheetEdge } from '../app/sheetEdge.ts';
+import { vars } from '../styles/vars.ts';
+import styles from './ClearRows.module.css';
+
+type Edge = { grow: number } | { shrink: number; content: number } | null;
+
+export function ClearRows({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState<Edge>(null);
+  // What is applied now, so each measure starts from the sheet as it would be with nothing added.
+  const applied = useRef({ grow: 0, shrink: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const panel = el?.closest('dialog')?.firstElementChild;
+    if (!el || !(panel instanceof HTMLElement) || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      // The panel stands at the window's foot: its top is the window less its height, wherever its slide is.
+      const height = panel.offsetHeight - applied.current.grow + applied.current.shrink;
+      const most = parseFloat(getComputedStyle(panel).maxHeight) || window.innerHeight;
+      const shown = [...document.querySelectorAll('[data-undo]')].filter((r) => !panel.contains(r)).map((r) => r.getBoundingClientRect()).filter((r) => r.height > 0);
+      const rows = shown.length ? { top: Math.min(...shown.map((r) => r.top)), bottom: Math.max(...shown.map((r) => r.bottom)) } : null;
+      const found = sheetEdge({ top: window.innerHeight - height, growable: most - height, rows });
+      // Held short: what it holds at its own height (scrollHeight, whatever it is held to), less the shrink.
+      const next: Edge = found && 'shrink' in found ? { ...found, content: el.scrollHeight } : found;
+      applied.current = { grow: next && 'grow' in next ? next.grow : 0, shrink: next && 'shrink' in next ? next.shrink : 0 };
+      setEdge((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+    };
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    for (const r of document.querySelectorAll('[data-undo]')) watch.observe(r);
+    // A taller or shorter window moves the sheet's top (and its 88% cap) without resizing anything watched.
+    window.addEventListener('resize', measure);
+    measure();
+    return () => {
+      watch.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
+  const grow = edge && 'grow' in edge ? edge.grow : 0;
+  const held = edge && 'shrink' in edge ? Math.max(0, edge.content - edge.shrink) : null;
+  return (
+    <div ref={ref} data-clear-rows className={held !== null ? styles.held : styles.clear} style={vars({ '--grow': `${grow}px`, '--held': held !== null ? `${held}px` : 'none' })}>
+      {children}
+    </div>
+  );
+}

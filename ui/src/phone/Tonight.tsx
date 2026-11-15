@@ -578,6 +578,13 @@ export function Tonight() {
           </Link>
         </span>
       </header>
+      {/* Undo's own row, directly under the title, above everything else (FX1c, PT34), there only while it has something to say (FX1b, P23): loaded once there is
+          something to undo, then kept, to say "Undone: …" (D14) and the server's Redo after it (decision 33). */}
+      {undoSeen ? (
+        <Suspense fallback={<Waiting />}>
+          <UndoButton layout="row" />
+        </Suspense>
+      ) : null}
       {justHid && (
         // Owner tools just hidden here (FX1b, WS48): what happened, where to bring them back, and an Undo.
         <div className={cx(styles.toolsHidden)}>
@@ -587,13 +594,6 @@ export function Tonight() {
           {undoHide}
         </div>
       )}
-      {/* Undo's own row, under the title, there only while it has something to say (FX1b, P23): loaded once there is
-          something to undo, then kept, to say "Undone: …" (D14) and the server's Redo after it (decision 33). */}
-      {undoSeen ? (
-        <Suspense fallback={<Waiting />}>
-          <UndoButton layout="row" />
-        </Suspense>
-      ) : null}
       <HouseStage
         shell="phone"
         stageHeight={stageHeight}

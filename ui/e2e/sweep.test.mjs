@@ -768,3 +768,65 @@ test('the key is whole entries; a place\'s quick lights on its first screen with
     await ctx.close();
   }
 });
+
+// FX1c, PT31 and PT34, at 390x844 with Undo and Redo both showing (two changes, the newest undone). PT34: on Tonight,
+// a place and Manage looks, Undo's row is the next thing after the screen's own top row (its title, or its Close).
+// PT31: with Dimmers open over Tonight, the sheet's top edge is at or above the rows' top or at or below their bottom
+// (app/sheetEdge.ts; phone/ClearRows.tsx). Holds: these three screens and the Dimmers sheet. Does not hold: the other
+// sheets wrapped the same way (Stays on over Adjust, the try-on's time sheet), Eyes up (Undo above Done: it has no
+// top row), the dashboard card.
+test('Undo directly under the top row (PT34); a sheet covers the Undo and Redo rows or clears them (PT31), at 390 px', { skip, timeout: 2 * 60_000 }, async () => {
+  const site = await within(null, 'GET the site', fetch(gs.url + '/api/ui/v1/site').then((r) => r.json()));
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    const open = async (path) => {
+      await goto(page, gs.url + path, { waitUntil: 'load' });
+      await within(page, `${path} at rest`, page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.ready(), null, { timeout: 0 }));
+    };
+    await open('/v2/');
+    await within(page, 'two looks on', page.waitForFunction(() => window.glowstack.looksOn().length > 1, null, { timeout: 0 }));
+    const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
+    const id = await page.locator('ol li[data-look]').first().getAttribute('data-look');
+    for (const b of [0.31, 0.62]) assert.equal((await send('look.change', { look: id, settings: { brightness: b } })).kind, 'done');
+    assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done');
+    const both = () => within(page, 'Undo and Redo both showing', Promise.all([page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }), page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 })]));
+    const place = site.places.find((p) => !p.everything && p.lights > 0);
+    for (const path of ['/v2/', `/v2/place/${encodeURIComponent(place.id)}`, '/v2/looks/manage']) {
+      await open(path);
+      await both();
+      const before = await page.evaluate(() => {
+        const prev = document.querySelector('[data-undo]')?.previousElementSibling;
+        return prev ? { tag: prev.tagName.toLowerCase(), heading: !!prev.querySelector('h1, h2, [data-heading]'), close: !!prev.querySelector('button[aria-label="Close"], a[aria-label="Close"]') } : null;
+      });
+      assert.ok(before && (before.heading || before.close), `${path}: Undo's row comes right after the screen's top row: ${JSON.stringify(before)}`);
+    }
+    // The sheet's edge, at rest: the same on ten frames running.
+    const sheetAt = (where) => within(page, `the Dimmers sheet at rest, ${where}`, page.waitForFunction(() => {
+      const panel = document.querySelector('dialog[open]')?.firstElementChild;
+      const rows = [...document.querySelectorAll('[data-undo]')].filter((r) => !panel?.contains(r)).map((r) => r.getBoundingClientRect()).filter((r) => r.height > 0);
+      if (!panel || !rows.length || getComputedStyle(panel).transform !== 'none' && getComputedStyle(panel).transform !== 'matrix(1, 0, 0, 1, 0, 0)') return null;
+      const own = panel.querySelector('[data-clear-rows]');
+      const v = { top: Math.round(panel.getBoundingClientRect().top), rowsTop: Math.round(Math.min(...rows.map((r) => r.top))), rowsBottom: Math.round(Math.max(...rows.map((r) => r.bottom))), natural: Math.round(panel.scrollHeight - (own ? parseFloat(getComputedStyle(own).paddingBottom) || 0 : 0)) };
+      const k = JSON.stringify(v);
+      window.__edgeRun = window.__edgeAt === k ? (window.__edgeRun ?? 0) + 1 : 0;
+      window.__edgeAt = k;
+      return window.__edgeRun >= 10 ? v : null;
+    }, null, { timeout: 0 }).then((h) => h.jsonValue()));
+    const covers = (e, where) => assert.ok(e.top <= e.rowsTop || e.top >= e.rowsBottom, `${where}: the sheet's top edge covers the rows or clears them, never cuts them: ${JSON.stringify(e)}`);
+    await open('/v2/dimmers');
+    await both();
+    const at844 = await sheetAt('844 px tall');
+    console.error(`PT31, the Dimmers sheet over Undo and Redo, 844 px tall: ${JSON.stringify(at844)}`);
+    covers(at844, '844 px tall');
+    // A window as tall as puts the sheet's own top across the middle of the rows (on this site its list is long enough
+    // that at 844 px it reaches its 88% and covers them anyway): it must grow to cover them, or clear them.
+    const tall = Math.round(at844.natural + (at844.rowsTop + at844.rowsBottom) / 2);
+    await page.setViewportSize({ width: WIDTHS[0].width, height: tall });
+    const across = await sheetAt(`${tall} px tall`);
+    console.error(`PT31, ${tall} px tall: ${JSON.stringify(across)}`);
+    covers(across, `${tall} px tall`);
+  } finally {
+    await ctx.close();
+  }
+});

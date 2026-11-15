@@ -40,6 +40,7 @@ import { lazy } from 'react';
 import { leftFor } from './settings/visit.ts';
 import { useDevice } from '../app/device.ts';
 import { ToolsOff } from '../workshop/ToolsOff.tsx';
+import { ClearRows } from './ClearRows.tsx';
 
 // The settings screens of a look that is on (WP5), lazy: none is in the first load.
 const MoreSettings = lazy(() => import('./settings/MoreSettings.tsx'));
@@ -206,12 +207,14 @@ export function PhoneShell({ loc }: { loc: Location }) {
           sheet = (
             <Suspense fallback={<Waiting />}>
               <Sheet title={page.heading} onClose={close}>
+                <ClearRows>
                 <Suspense fallback={<Shape kind="list" />}>
                   {/* The sentence resolved (the one named, or the first), its boundary above what is typed (decision 31's addendum, item 2). */}
                   <TryItem named={m.query.item}>
                     <TimeRows />
                   </TryItem>
                 </Suspense>
+                </ClearRows>
               </Sheet>
             </Suspense>
           );
@@ -228,9 +231,11 @@ export function PhoneShell({ loc }: { loc: Location }) {
           sheet = (
             <Suspense fallback={<Waiting />}>
               <Sheet title={page.heading} onClose={close} big>
+                <ClearRows>
                 <Suspense fallback={<Shape kind="list" />}>
                   {m.route.name === 'calibrate-problem' ? <CalibrateProblem close={close} /> : <CalibrateMenu close={close} />}
                 </Suspense>
+                </ClearRows>
               </Sheet>
             </Suspense>
           );
@@ -252,11 +257,13 @@ export function PhoneShell({ loc }: { loc: Location }) {
             <IfOn look={id}>
               <Suspense fallback={<Waiting />}>
                 <Sheet title={page.heading} onClose={close}>
+                  <ClearRows>
                   <Suspense fallback={<Shape kind="list" />}>
                     <Subject kind="look" id={id}>
                       <StaysOnRows />
                     </Subject>
                   </Suspense>
+                  </ClearRows>
                 </Sheet>
               </Suspense>
             </IfOn>
@@ -269,6 +276,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
         sheet = (
           <Suspense fallback={<Waiting />}>
             <Sheet title={page.heading} icon={m.route.name === 'dimmers' ? 'dimmer' : undefined} onClose={close}>
+              <ClearRows>
               {m.route.name === 'dimmers' ? (
                 <Suspense fallback={<Shape kind="list" />}>
                   <Dimmers />
@@ -279,6 +287,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
                   <Shape kind={m.route.phoneShape} still />
                 </>
               )}
+              </ClearRows>
             </Sheet>
           </Suspense>
         );
