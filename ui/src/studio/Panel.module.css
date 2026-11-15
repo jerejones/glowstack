@@ -132,6 +132,15 @@
   padding: 0 18px;
 }
 
+/* The panel's secondary rows are quieter than its main choices (FX2b, SB24; review 1, S1): a look's See-through and
+   its palette, and every row of what every look has, draw their first text color as the second, so their names are
+   said in it; the look's own choices keep the first. Nothing is hidden or faded: the same words, the same controls,
+   each an opaque token. */
+.settings :is([data-kind='seeThrough'], [data-kind='palette']),
+.quiet [data-setting] {
+  --t1: var(--t2);
+}
+
 .label {
   display: flex;
   justify-content: space-between;

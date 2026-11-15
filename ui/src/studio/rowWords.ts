@@ -32,7 +32,16 @@ export interface RowWords {
   /** The percent at the right of the first line: the house's, or none where it is said in full below. */
   percent: string | null;
   /** The lines under the name, in order: each a run of parts in its tone. */
-  lines: { parts: { text: string; tone: Tone }[]; /** A line's place held empty (the chosen row's waiting value, before one waits). */ held?: true }[];
+  lines: {
+    parts: {
+      text: string;
+      tone: Tone;
+      /** Room held, drawn but not seen (the chosen row's waiting value, before one waits). */
+      held?: true;
+      /** Drawn in a box as wide as these words and the part's own, wrapping as one: the widest value it can take. */
+      room?: string;
+    }[];
+  }[];
   /** Whether the row is marked as a try-on (an edit waits). */
   trying: boolean;
   /** The row's spoken name. */
@@ -52,10 +61,17 @@ export function rowWords(name: string, v: RowValues): RowWords {
   const placeChanged = w !== null && w.place !== v.place;
   const lines: RowWords['lines'] = [];
   if (v.chosen) {
-    // The chosen row: the value on the house on its own line, and under it the value waiting, or that line's place
-    // held empty, so a first change adds no line and wraps none above the strip at any text size (review 1, M2).
-    lines.push({ parts: [{ text: ROW_WORDS.onHouse(`${v.percent}%`), tone: 'plain' }] });
-    lines.push(pctChanged ? { parts: [{ text: ROW_WORDS.waiting(`${w.percent}%`), tone: 'cool' }] } : { parts: [], held: true });
+    // The chosen row: the value on the house, and beside it the value waiting, or the room of the widest one held
+    // (drawn, not seen), so a first change adds no line and wraps none above the strip at any text size (review 1,
+    // M2), and takes no line of its own from a window at the house's floor.
+    lines.push({
+      parts: [
+        { text: ROW_WORDS.onHouse(`${v.percent}%`), tone: 'plain' },
+        ...(pctChanged
+          ? [{ text: ' · ', tone: 'plain' as const }, { text: ROW_WORDS.waiting(`${w.percent}%`), tone: 'cool' as const, room: ROW_WORDS.waiting('100%') }]
+          : [{ text: ' · ', tone: 'plain' as const, held: true as const }, { text: ROW_WORDS.waiting('100%'), tone: 'cool' as const, held: true as const, room: ROW_WORDS.waiting('100%') }]),
+      ],
+    });
   } else if (pctChanged) {
     lines.push({ parts: [{ text: ROW_WORDS.onHouse(`${v.percent}%`), tone: 'plain' }, { text: ' · ', tone: 'plain' }, { text: ROW_WORDS.waiting(`${w.percent}%`), tone: 'cool' }] });
   }

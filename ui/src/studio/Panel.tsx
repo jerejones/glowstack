@@ -595,7 +595,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             />
             </ShareReason>
             {perMeter === null ? null : (
-              <div className={styles.settings}>
+              <div className={cx(styles.settings, styles.quiet)} data-every-settings>
               <SettingsColumn
                 sections={everySecs}
                 values={shown.values}

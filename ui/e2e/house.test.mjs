@@ -662,8 +662,16 @@ describe('the house', { concurrency: 1 }, () => {
       assert.ok(failed >= 1);
       assert.equal(await page.locator('[data-house-fallback]').isVisible(), true);
       await page.unroute(/\/api\/ui\/v1\/geometry/);
+      // What the page asked for and was answered after the reload, and its link, named if the picture never comes
+      // (FX2b, review 1, M7: a run at 18487c0b timed out here with nothing said of why).
+      const asked = [];
+      page.on('response', (r) => { if (/\/api\/ui\/v1\/(site|geometry)/.test(r.url())) asked.push(`${r.status()} ${r.url().replace(gs.url, '')}`); });
+      const live = await page.evaluate(() => document.querySelector('[data-gate]')?.getAttribute('data-live') ?? null);
       glowctl(gs.url, 'reload');
-      await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
+      await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 }).catch(async (e) => {
+        const at = await page.evaluate(() => ({ state: window.glowstack.house()?.state ?? null, why: window.glowstack.house()?.why ?? null, live: document.querySelector('[data-gate]')?.getAttribute('data-live') ?? null })).catch(() => null);
+        assert.fail(`${e.message}; the link at the reload: ${live}; now: ${JSON.stringify(at)}; asked after the reload: ${JSON.stringify(asked)}`);
+      });
       await settled(page);
       const size = await page.evaluate(() => { const c = document.querySelector('canvas[role="img"]'); return [c.width, c.height, Math.round(c.clientWidth * devicePixelRatio), Math.round(c.clientHeight * devicePixelRatio)]; });
       assert.deepEqual(size.slice(0, 2), size.slice(2), 'the canvas on screen is the one drawn into');

@@ -44,12 +44,17 @@ test('rowWords: see-through is said last, as the row said it before', () => {
   assert.equal(rowWords('Mist', { percent: 30, place: 'Ridge', waiting: null, sheer: true }).label, 'Mist, 30%, on Ridge, see-through');
 });
 
-test('FX2b review 1, M2: a chosen row says its brightness on a line of its own and holds the waiting line\'s place, so a value waiting adds no line', () => {
+test('FX2b review 1, M2: a chosen row says its brightness beside the room of the value waiting, held, so a value waiting adds no line and widens none', () => {
   const was = rowWords('Warm white', { percent: 40, place: 'Eave', waiting: null, chosen: true });
   const now = rowWords('Warm white', { percent: 40, place: 'Eave', waiting: { percent: 70, place: 'Eave' }, chosen: true });
   assert.equal(was.percent, null);
-  assert.deepEqual(was.lines.map((l) => [l.parts.map((p) => p.text).join(''), l.held ?? false]), [['40% on the house', false], ['', true], ['Eave', false]]);
+  const seen = (r: typeof was) => r.lines.map((l) => l.parts.filter((p) => !p.held).map((p) => p.text).join(''));
+  const drawn = (r: typeof was) => r.lines.map((l) => l.parts.map((p) => p.text).join(''));
+  assert.deepEqual(seen(was), ['40% on the house', 'Eave']);
+  assert.deepEqual(drawn(was), ['40% on the house · 100% waiting', 'Eave'], 'the widest value waiting held, not seen');
   assert.equal(now.lines.length, was.lines.length, 'the same lines: nothing above the strip moves');
-  assert.deepEqual(now.lines.map((l) => l.parts.map((p) => p.text).join('')), ['40% on the house', '70% waiting', 'Eave']);
+  assert.deepEqual(seen(now), ['40% on the house · 70% waiting', 'Eave']);
+  assert.ok(drawn(now)[0]!.length <= drawn(was)[0]!.length, 'no wider than the room held');
   assert.deepEqual(now.lines.flatMap((l) => l.parts).filter((p) => p.tone === 'cool').map((p) => p.text), ['70% waiting']);
+  assert.deepEqual(was.lines.flatMap((l) => l.parts).filter((p) => p.held).map((p) => p.text), [' · ', '100% waiting']);
 });

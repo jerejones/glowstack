@@ -80,11 +80,17 @@ export function LookRow({ name, words, until = null, sheer = false, chosen = fal
             </span>
           )}
           {words.lines.map((l, li) => (
-            <span key={li} className={cx(text.m, styles.place, l.held && styles.held)} data-row-words-line={li} {...(l.held ? { 'aria-hidden': 'true' as const } : {})}>
-              {l.held && '\u00A0'}
+            <span key={li} className={cx(text.m, styles.place)} data-row-words-line={li}>
               {l.parts.map((p, pi) => (
-                <span key={pi} className={cx(p.tone === 'cool' && styles.cool)} {...(p.tone === 'cool' ? { 'data-waiting': '' } : {})}>
-                  {p.text}
+                <span key={pi} className={cx(p.tone === 'cool' && styles.cool, p.held && styles.held, p.room !== undefined && styles.room)} {...(p.held ? { 'aria-hidden': 'true' as const, 'data-held': '' } : p.tone === 'cool' ? { 'data-waiting': '' } : {})}>
+                  {/* The widest value it can take, unseen, holding the box's width (review 1, M2): it wraps as one piece, the
+                      same before a value waits and after. */}
+                  {p.room !== undefined && (
+                    <span className={styles.roomSizer} aria-hidden="true">
+                      {p.room}
+                    </span>
+                  )}
+                  {p.room !== undefined ? <span className={styles.roomText}>{p.text}</span> : p.text}
                 </span>
               ))}
               {until && li === last && ` · ${until}`}

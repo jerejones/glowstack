@@ -605,12 +605,13 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const fit = () => {
       const key = el.querySelector('[data-stack-key]');
       const gap = 12;
-      const entries = key ? [...key.children].reduce((n, c) => n + (c as HTMLElement).offsetWidth, 0) + 16 * Math.max(0, key.children.length - 1) : 0;
+      const kids = key ? ([...key.children] as HTMLElement[]) : [];
+      const width = (cs: HTMLElement[]) => cs.reduce((n, c) => n + c.offsetWidth, 0) + 16 * Math.max(0, cs.length - 1);
       const others = [...el.children].filter((c) => c !== key && !c.hasAttribute('data-grow') && (c as HTMLElement).offsetParent !== null && getComputedStyle(c).display !== 'none');
       const fixed = others.reduce((n, c) => n + (c.hasAttribute('data-shrinks') ? 220 : (c as HTMLElement).offsetWidth), 0) + gap * others.length;
       const style = getComputedStyle(el);
       const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      setWrapKey(entries + fixed > room);
+      setWrapKey(width(kids) + fixed > room);
     };
     fit();
     const ro = new ResizeObserver(fit);
@@ -865,7 +866,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       if (tall > b.clientHeight && tools) {
         // Taller than the window (at the house's floor): its controls, and its first change's room under them, at the
         // window's bottom; its first lines go under the names before its controls do (FX2b review 1, SB2 with M2).
-        to = b.scrollTop + tools.getBoundingClientRect().bottom - b.getBoundingClientRect().top + probe - b.clientHeight;
+        // Where even its controls and that room are taller than the window, its controls whole at the window's top: the
+        // room is below them, where the note a first change brings comes without moving them (review 1, M2).
+        const t = tools.getBoundingClientRect();
+        const w = b.getBoundingClientRect().top;
+        to = Math.min(b.scrollTop + t.bottom - w + probe - b.clientHeight, b.scrollTop + t.top - w);
       } else if (top > b.scrollTop) {
         to = top + tall - b.clientHeight;
         const lines = [...b.querySelectorAll<HTMLElement>('[data-row-line]')].map((l) => l.offsetTop - b.offsetTop);
@@ -873,8 +878,12 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       }
       // Near the end the rows cannot scroll that far: they take the room they need under the last row (the chosen
       // place's band goes on through it), so no row above is left cut under the names.
+      // In whole pixels (FX2b review 1, M3): a fractional position, rounded by the browser's scroll, gave a tail half a
+      // pixel off each time, which resized the rows, which brought the row again: the rows alternated a pixel (and
+      // with the tip inside them, its height) for as long as the page was open.
+      to = Math.round(to);
       const max = b.scrollHeight - tailRef.current - b.clientHeight;
-      const need = Math.max(0, to - max);
+      const need = Math.max(0, Math.ceil(to - max));
       tailRef.current = need;
       setTail(need);
       (b.firstElementChild as HTMLElement | null)?.style.setProperty('--tail', `${need}px`); // this frame; the state keeps it
@@ -1010,7 +1019,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         <h2 id="stack-title" className={cx(text.d2, styles.heading)}>
           {title}
         </h2>
-        <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} title={line} data-shrinks data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined}>
+        <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} title={line} data-stack-line data-shrinks data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined}>
           {line}
         </p>
         <span className={styles.grow} data-grow />

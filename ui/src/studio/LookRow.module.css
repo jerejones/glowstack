@@ -82,7 +82,23 @@
   padding: var(--space-2) 0;
 }
 
-/* A line's place held empty (the chosen row's waiting value, before one waits: FX2b review 1, M2). */
+/* Room held, drawn but not seen: the chosen row's widest value waiting, before one waits (FX2b review 1, M2). */
 .held {
+  visibility: hidden;
+}
+
+/* A part drawn in the room of its widest value (FX2b review 1, M2): one box, as wide as the wider of the two, that
+   wraps as a whole; the sizer is drawn unseen under the words. */
+.room {
+  display: inline-grid;
+  white-space: nowrap;
+}
+
+.roomSizer,
+.roomText {
+  grid-area: 1 / 1;
+}
+
+.roomSizer {
   visibility: hidden;
 }

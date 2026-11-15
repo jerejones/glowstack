@@ -4541,7 +4541,7 @@ describe('the try-on', { concurrency: 16 }, () => {
   // 1440x900, and at 1024x768 with 130% text: the large fictional site, busy, a look whose row carries the why line (it
   // reaches strips that cannot light). Holds: the band the stack takes for the chosen row (Stack.tsx onNeed), the lines'
   // order, the fade only over a cut row. Not: the panel's own window (SB5, section 2).
-  d1.test('FX2b SB2: a chosen row whole in the rows\' window, its controls hit at their centers, its lines in order, its why the panel\'s, at 1440 and at 1024 with 130% text', { skip }, async () => {
+  d1.test('FX2b SB2: a chosen row whole in the rows\' window, its controls hit at their centers, its lines in order, its why the panel\'s, at 1440 and at 1024 with 130% text', { skip }, async (t) => {
     for (const [w, h, size] of [[1440, 900, null], [1024, 768, '130%']]) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h } });
       try {
@@ -4571,7 +4571,14 @@ describe('the try-on', { concurrency: 16 }, () => {
           const inside = (b) => b.top >= win.top - 0.5 && b.bottom <= win.bottom + 0.5;
           const atCenter = (e, own) => { const b = box(e); const x = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2); return own.contains(x) ? 'itself' : (x?.outerHTML ?? 'nothing').slice(0, 120); };
           const parts = [...line.querySelectorAll('[data-row], [data-row-tools], [data-row-note], [data-row-why]')].map((e) => (e.hasAttribute('data-row-tools') ? 'tools' : e.hasAttribute('data-row-note') ? 'note' : e.hasAttribute('data-row-why') ? 'why' : 'row'));
-          return { menuAt: atCenter(menu, menu), stripAt: atCenter(strip, tools.firstElementChild), menuIn: inside(box(menu)), stripIn: inside(box(strip)), rowIn: inside(box(line)), parts, win: [win.top, win.bottom], line: [box(line).top, box(line).bottom] };
+          const st = document.querySelector('[data-studio]');
+          // What the row needs whole: its heading (held over it while chosen), itself, and its first change's room.
+          const head = line.previousElementSibling?.hasAttribute('data-section') ? box(line.previousElementSibling).height : 0;
+          const probe = line.querySelector('[data-note-probe]')?.offsetHeight ?? 0;
+          const needs = head + box(line).height + probe;
+          const toolsAt = box(tools).bottom + probe - win.bottom;
+          const toolsTop = box(tools).top - win.top;
+          return { menuAt: atCenter(menu, menu), stripAt: atCenter(strip, tools.firstElementChild), menuIn: inside(box(menu)), stripIn: inside(box(strip)), rowIn: inside(box(line)), parts, win: [win.top, win.bottom], line: [box(line).top, box(line).bottom], needs, fits: needs <= win.bottom - win.top + 0.5, toolsAt, toolsTop, toolsIn: inside(box(tools)), scroll: document.querySelector('[data-stack-rows]').scrollTop, studio: [box(st).top, box(st).height], stack: box(document.querySelector('section[data-stack]')).height, vars: st.getAttribute('style') };
         }, key);
         const at = `${w}x${h}${size ? ` at ${size} text` : ''}: ${JSON.stringify(read)}`;
         assert.equal(read.menuAt, 'itself', `the menu button is hit at its center, ${at}`);
@@ -4579,7 +4586,15 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.ok(read.menuIn && read.stripIn, `the strip and the menu button are inside the rows' window, ${at}`);
         // Every line the row draws is whole in the rows' window; with its panel open its why line is the panel's (the
         // orchestrator's choice (c)): the row draws its name and place, then its third line, and the panel the why.
-        assert.ok(read.rowIn, `every line the chosen row draws is whole in the rows' window, ${at}`);
+        if (read.fits) assert.ok(read.rowIn, `every line the chosen row draws is whole in the rows' window, ${at}`);
+        else {
+          // At the house's floor (1024x768 with 130% text) the row, its heading and its first change's room are taller
+          // than the window (FX2b review 1: a question in the report): its controls whole, and its first change's room
+          // under them, at the window's foot; its first lines go under the names before its controls do.
+          t.diagnostic(`the chosen row needs ${Math.round(read.needs)} px; the rows' window is ${Math.round(read.win[1] - read.win[0])} px, ${at}`);
+          // Where even the controls and that room are taller than the window, the controls at its top, the room below.
+          assert.ok(read.toolsIn && (Math.abs(read.toolsAt) <= 1.5 || Math.abs(read.toolsTop) <= 1.5), `taller than the window: its controls whole, with its first change's room under them at the window's foot or, where both do not fit, the controls at its top, ${at}`);
+        }
         assert.deepEqual(read.parts.filter((x) => x !== 'note'), ['row', 'tools'], `the row's lines in the design's order, its why the panel's, ${at}`);
         assert.equal(await page.locator('[data-panel="settings"] [data-panel-why]').count(), 1, `the panel says the look's why, ${at}`);
         // The fade at the foot is never over the chosen row.
@@ -4602,9 +4617,10 @@ describe('the try-on', { concurrency: 16 }, () => {
   });
 
   // FX2b, SB4 (with SB31): an edit of a look that is on, tried in its row, never shows the value waiting alone in a row
-  // that says it is on the house. With every look.change answer held and the clock stopped, a look that is on stepped
-  // down to 0% from its row and not put on: the row says the house's value and the value waiting, each with its word,
-  // the cool color on the waiting value only, the try-on's heading just above it in the rows' window, the stack's title
+  // that says it is on the house. With every tryon.change answer held and the clock stopped, a look that is on stepped
+  // down to 0% from its row and not put on, its tryon.change unanswered (FX2b, review 1, M7: the edit's own command,
+  // held; the read is taken after it reached the server and before the page has its answer): the row says the house's value and the value waiting, each with its word,
+  // the cool color on the waiting value only, the try-on's heading just above it in the rows' window, the stack's line
   // counting the change, and the house as it was. Then a look tried on beside it: the new row's heading is in view too.
   // Holds: a brightness edit, from the row's strip, at 1440. Not: a place edit (rowWords.test.ts's table has it).
   d1.test('FX2b SB4: an edit tried in its row says the value on the house and the value waiting, each worded, under the try-on\'s heading', { skip }, async () => {
@@ -4627,11 +4643,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(key, 'a look on the house above 0%');
       await page.locator(`[data-stack] [data-row="${key}"]`).click();
       await within(page, `${key}'s strip`, page.locator(`[data-row-line="${key}"] [data-row-tools] input[type=range]`).waitFor());
-      // Every look.change answer held, the clock stopped: stepped to 0% from its row and read, then let go.
+      // Every tryon.change answer held, the clock stopped: stepped to 0% from its row and read while unanswered, then
+      // let go.
       const read = await paused(page, async () => {
-        const held = await commandAnswer(page, 'look.change', { hold: true }, { times: 0 });
+        const held = await commandAnswer(page, 'tryon.change', { hold: true }, { times: 0 });
         await page.locator(`[data-row-line="${key}"] [data-row-tools] input[type=range]`).focus();
         await page.keyboard.press('Home');
+        await held.arrived; // the row's own edit, sent and held
         await within(page, 'the page holds the edit at 0%', page.waitForFunction((k) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === k && !l.gone && l.brightness === 0), key));
         const got = await page.evaluate((k) => {
         const row = document.querySelector(`[data-stack] [data-row="${k}"]`);
@@ -4640,8 +4658,9 @@ describe('the try-on', { concurrency: 16 }, () => {
         const win = document.querySelector('[data-stack-rows]').getBoundingClientRect();
         const h = head?.getBoundingClientRect();
         const cool = getComputedStyle(document.documentElement).getPropertyValue('--screen').trim();
-        const colored = [...row.querySelectorAll('span')].filter((e) => e.children.length === 0 && e.textContent.trim() !== '').map((e) => [e.textContent.trim(), getComputedStyle(e).color]);
-        return { text: row.innerText, colored, cool, head: head?.hasAttribute('data-section') ? head.textContent : null, headIn: !!h && h.top >= win.top - 0.5 && h.bottom <= win.bottom + 0.5, trying: row.hasAttribute('data-row-trying'), title: document.querySelector('#stack-title')?.textContent ?? '' };
+        // What is drawn to be seen: a room's sizer (the widest value, held unseen) is not (review 1, M2).
+        const colored = [...row.querySelectorAll('span')].filter((e) => e.children.length === 0 && e.textContent.trim() !== '' && getComputedStyle(e).visibility === 'visible').map((e) => [e.textContent.trim(), getComputedStyle(e).color]);
+        return { text: row.innerText, colored, cool, head: head?.hasAttribute('data-section') ? head.textContent : null, headIn: !!h && h.top >= win.top - 0.5 && h.bottom <= win.bottom + 0.5, trying: row.hasAttribute('data-row-trying'), title: document.querySelector('[data-stack-line]')?.textContent ?? '' };
         }, key);
         await held.release();
         await held.stop();
@@ -4656,7 +4675,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(read.trying, `the row carries the try-on's mark: ${at}`);
       assert.equal(read.head, 'Trying on · this screen only', `the heading over it is the try-on's, not "On the house now": ${at}`);
       assert.ok(read.headIn, `and it is in the rows' window: ${at}`);
-      assert.match(read.title, /1 change on this screen only/i, `the stack's title counts the change: ${at}`);
+      assert.match(read.title, /^1 change on this screen only · /i, `the stack's line counts the change (no longer its title: review 1, M2): ${at}`);
       assert.equal(JSON.stringify((await layers()).map((l) => [l.id, l.brightness])), house, 'the house as it was');
       // SB31: a look tried on beside it; the new row is under the try-on's heading, in view.
       // (Not Escape: on the row it drops the edit.) Add a look, from the panel, and try one on.
@@ -4684,8 +4703,9 @@ describe('the try-on', { concurrency: 16 }, () => {
   // Travels in the first view; Dimmers holds every dimmer inside itself and the window; the light path brings the step
   // that stops the light into its window; and the first change of an edit moves nothing (S19). The settings' window is
   // measured beside milestone 2's (450 px here, measured once at 5ec79079 on this site with one look on: FX2b's
-  // m2-figures.md) and said, not asserted: with the chosen row whole (SB2) and its first change's room counted (S19),
-  // it is shorter, which the report asks about. Holds: one look, a row with its why line, 1440 at 100% text.
+  // m2-figures.md) and held at this round's own figure (292 px here; review 1, M7): with the chosen row whole (SB2) and its
+  // first change's room reserved (S19, M2) it is shorter than milestone 2's, which the report says beside it. Holds:
+  // one look, chosen with its panel open (so no why line: choice (c)), 1440 at 100% text. Not: twelve looks, 1024.
   d1.test('FX2b section 2: the stack as tall as its parts, the foot as its content, Travels in the first view, every dimmer in view, the stopping step in the light path\'s window', { skip }, async (t) => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {
@@ -4721,7 +4741,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(m.gap <= m.row, `no gap under the last row taller than a row: ${at}`);
       assert.ok(m.foot <= m.footInner + 1, `the foot as tall as what is in it: ${at}`);
       assert.ok(m.travels, `a control for Travels in the first view: ${at}`);
-      t.diagnostic(`the settings' window: ${Math.round(m.settings)} px; milestone 2's: 450 px (5ec79079, one look, 1440x900)`);
+      // The settings' window held at its figure (FX2b, review 1, M7): 292 px measured in this case at this round's tip,
+      // one look chosen at 1440x900 on this server (whose house is measured dark, so the foot carries the dark house's
+      // line and raise: 63 px), the chosen row whole (SB2), its first change's room reserved in the row (M2) and the why
+      // line left to the panel (choice (c)). Milestone 2's was 450 px (5ec79079), which this does not reach, and the
+      // report gives both beside the lit house's. A floor 5 px under the figure: anything more the stack or the foot
+      // takes from the settings fails here, not further on.
+      t.diagnostic(`the settings' window: ${Math.round(m.settings)} px; this round's figure 292 px; milestone 2's: 450 px (5ec79079, one look, 1440x900)`);
+      assert.ok(m.settings >= 287, `the settings' window no shorter than its figure (292 px, floor 287): ${at}`);
       // Travels, a press away: its section at the top of the settings' window.
       await page.locator('[data-travels-row] button').click();
       await within(page, 'Travels in view', page.waitForFunction(() => {
@@ -4748,6 +4775,17 @@ describe('the try-on', { concurrency: 16 }, () => {
         const b = document.querySelector('[data-panel="why"] [data-break]').getBoundingClientRect();
         return b.top >= p.top - 1 && b.bottom <= p.bottom + 1;
       }));
+      // S2 (review 1): a fine step's words, its tip to the pointer, read by keys too: the step is in the tab order, and
+      // focused it shows them under its line and is described by them.
+      {
+        const fine = page.locator('[data-panel="why"] li[data-status="fine"][title]').first();
+        assert.ok(await fine.count(), 'a fine step at the desk, its words its tip');
+        assert.equal(await fine.getAttribute('tabindex'), '0', 'in the tab order');
+        assert.equal(await fine.locator('[data-step-tip]').isVisible(), false, 'its words not shown until asked');
+        await fine.focus();
+        const tip = await fine.evaluate((li) => { const p = li.querySelector('[data-step-tip]'); return { shown: p.getBoundingClientRect().height > 0, same: p.textContent === li.title, described: li.getAttribute('aria-describedby') === p.id }; });
+        assert.deepEqual(tip, { shown: true, same: true, described: true }, 'focused, its words shown and its description');
+      }
       // S19, kept: back to its settings; the first change moves nothing a person is holding or reading.
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/busy-01');
       const strip = page.locator('[data-panel="settings"] input[data-track="strip"]');
@@ -4763,6 +4801,238 @@ describe('the try-on', { concurrency: 16 }, () => {
       await within(page, 'the edit waiting', page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === 'busy-01' && !l.gone)));
       await within(page, 'Put on shown', page.locator('[data-put-on]').waitFor());
       assert.equal(await still(), before, 'the house, Close and the strip where they were');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // FX2b, review 1, M1: an on-house look's panel has its own "Take off {look}": gray, in a group of its own at the foot
+  // of the settings, never beside Put on, naming the look it acts on and saying that the house changes now. Its states
+  // read: while its look.take_off is unanswered (held, the clock stopped, the link live) it is busy and still names the
+  // look, and the look is still in the stack; answered, the look is off the house and the panel closed; refused, the
+  // refusal is said at the button and the look stays on; and with an edit of the look waiting in the try-on, what is
+  // sent is look.take_off alone, never the try-on. Holds: two looks of the large site's busy twelve, at 1440x900.
+  // Not: a look tried on (it is not on the house: the panel has no Take off for it).
+  d1.test('FX2b review 1, M1: the panel\'s Take off names its look, acts now, is busy while unanswered, says a refusal, and never sends a try-on waiting', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await ctx.clock.install(); // the page's clock, so the reads can stop it (paused)
+    try {
+      const page = await ctx.newPage();
+      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await live(page);
+      await within(page, 'the stack', page.locator('[data-stack] [data-row="busy-02"]').waitFor());
+      const sent = [];
+      page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/ui\/v1\/do\/[^/?]+$/.test(r.url())) sent.push(r.url().slice(r.url().lastIndexOf('/do/') + 4)); });
+      const nameOf = (k) => page.evaluate((k) => /^(.*?), \d+%, on /.exec(document.querySelector(`[data-stack] [data-row="${k}"]`)?.getAttribute('aria-label') ?? '')?.[1] ?? null, k);
+      const open = async (k) => {
+        await page.locator(`[data-stack] [data-row="${k}"]`).click();
+        await within(page, `${k}'s Take off in its panel`, page.locator('[data-panel="settings"] [data-take-off] button').waitFor());
+      };
+      const button = page.locator('[data-panel="settings"] [data-take-off] button');
+      // Refused: said at the button; the look stays on.
+      {
+        const name = await nameOf('busy-03');
+        await open('busy-03');
+        const refuse = await commandAnswer(page, 'look.take_off', { refuse: { code: 'busy', text: 'Glowstack could not take it off: a test refusal.' } });
+        await button.click();
+        await refuse.arrived;
+        await within(page, 'the refusal said at the button', page.waitForFunction(() => /a test refusal/.test(document.querySelector('[data-panel="settings"] [data-take-off]')?.textContent ?? '')));
+        assert.equal((await button.innerText()).trim(), `Take off ${name}`, 'still named after a refusal');
+        assert.ok((await layers()).some((l) => l.id === 'busy-03'), 'refused, the look stays on the house');
+        await refuse.stop();
+        await page.keyboard.press('Escape');
+      }
+      const key = 'busy-02';
+      const name = await nameOf(key);
+      assert.ok(name, `${key}'s name from its row`);
+      await open(key);
+      const look = await page.evaluate(() => {
+        const g = document.querySelector('[data-panel="settings"] [data-take-off]');
+        const b = g.querySelector('button');
+        return { words: b.textContent.trim(), gray: /_gray_/.test(b.className), says: g.textContent.includes('The house changes now'), last: !g.nextElementSibling };
+      });
+      assert.equal(look.words, `Take off ${name}`, `it names the look it acts on: ${JSON.stringify(look)}`);
+      assert.ok(look.gray && look.says && look.last, `gray, saying it acts now, a group of its own at the settings' foot: ${JSON.stringify(look)}`);
+      // S1 (SB24): the secondary rows quieter than the look's own choices: their names in the second text color.
+      const quiet = await page.evaluate(() => {
+        const t2 = (() => { const e = document.createElement('i'); e.style.color = 'var(--t2)'; document.body.append(e); const v = getComputedStyle(e).color; e.remove(); return v; })();
+        // A row's name: its first element with words of its own.
+        const name = (row) => { const e = [...row.querySelectorAll('*')].find((x) => x.children.length === 0 && x.textContent.trim() !== ''); return e ? getComputedStyle(e).color : null; };
+        const own = [...document.querySelectorAll('[data-panel="settings"] [data-own-settings] [data-setting]')];
+        const isSecond = (r) => ['seeThrough', 'palette'].includes(r.getAttribute('data-kind'));
+        const main = own.filter((r) => !isSecond(r));
+        const second = [...own.filter(isSecond), ...document.querySelectorAll('[data-panel="settings"] [data-every-settings] [data-setting]')];
+        return { main: main.length, second: second.length, mainQuiet: main.filter((r) => name(r) === t2).map((r) => r.getAttribute('data-setting')), secondLoud: second.filter((r) => name(r) !== t2).map((r) => r.getAttribute('data-setting')) };
+      });
+      assert.ok(quiet.main > 0 && quiet.second > 0 && quiet.mainQuiet.length === 0 && quiet.secondLoud.length === 0, `the secondary rows' names quieter than the main choices': ${JSON.stringify(quiet)}`);
+      // An edit of the look waiting in the try-on: Put on shows, apart from Take off.
+      const strip = page.locator('[data-panel="settings"] input[data-track="strip"]');
+      await strip.focus();
+      await page.keyboard.press('PageDown');
+      await within(page, 'the edit waiting', page.waitForFunction((k) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === k && !l.gone), key));
+      await within(page, 'Put on shown', page.locator('[data-put-on]').waitFor());
+      const apart = await page.evaluate(() => {
+        const t = document.querySelector('[data-panel="settings"] [data-take-off]');
+        const p = document.querySelector('[data-put-on]').closest('button') ?? document.querySelector('[data-put-on]');
+        const a = t.getBoundingClientRect(), b = p.getBoundingClientRect();
+        return { together: t.contains(p) || p.contains(t), gap: Math.max(b.top - a.bottom, a.top - b.bottom, b.left - a.right, a.left - b.right) };
+      });
+      assert.ok(!apart.together && apart.gap >= 8, `Take off apart from Put on: ${JSON.stringify(apart)}`);
+      // Pressed and not yet acted on (late: the request reaches the server only on release, so the house still has the
+      // look): busy, still named, the look still in the stack; nothing but look.take_off sent. (A held answer of a
+      // request the server has done shows the look gone, which is then the house's truth.)
+      sent.length = 0;
+      const pending = await paused(page, async () => {
+        const held = await commandAnswer(page, 'look.take_off', { late: true });
+        await button.click();
+        await held.arrived;
+        const got = await page.evaluate((k) => {
+          const b = document.querySelector('[data-panel="settings"] [data-take-off] button');
+          return { busy: b?.hasAttribute('data-pending') ?? null, words: b?.textContent.trim() ?? null, row: !!document.querySelector(`[data-stack] [data-row="${k}"]`) };
+        }, key);
+        await held.release();
+        await held.stop();
+        return got;
+      }, { live: true });
+      assert.deepEqual(pending, { busy: true, words: `Take off ${name}`, row: true }, 'unanswered: busy, still named, the look still in the stack');
+      await within(page, `${key} off the house`, until(async () => !(await layers()).some((l) => l.id === key), `${key} taken off`));
+      await within(page, 'the panel closed', page.waitForFunction(() => !document.querySelector('[data-panel="settings"] [data-take-off]')));
+      assert.deepEqual(sent.filter((c) => !/^ping/.test(c)), ['look.take_off'], 'only look.take_off sent: the try-on waiting is never put on');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // FX2b, review 1, M2 and M4 (with M3's state at the end): the row's own slider stays under the hand through its first
+  // held change, by the pointer and by keys; and in the chosen look's panel the why and the way to Travels are inside
+  // the panel's window as it opens. At 1440x900 and 1024x768, each at 100% and 130% text, the large site's busy twelve,
+  // the first look whose row carries a why line (its strips cannot all light). M2 holds: the strip's box, and that its
+  // center hits it, before the press, after the first change and after a further one, the press held at a stopped clock
+  // with the link live. M4 holds: the why and Travels' boxes inside the panel's scroll box, its scroll at 0. Not: a
+  // look tried on (no row strip), or a phone.
+  d1.test('FX2b review 1, M2 and M4: the row\'s slider still through its first held change; the why and Travels in the panel\'s first view; at 1440 and 1024, 100% and 130% text', { skip }, async () => {
+    for (const [w, h, size] of [[1440, 900, null], [1440, 900, '130%'], [1024, 768, null], [1024, 768, '130%']]) {
+      for (const by of ['pointer', 'keys']) {
+        const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+        await ctx.clock.install();
+        try {
+          const page = await ctx.newPage();
+          await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+          await live(page);
+          if (size) await page.evaluate((z) => { document.documentElement.style.fontSize = z; }, size);
+          await within(page, 'a row with its why line', page.locator('[data-stack] [data-row-why]').first().waitFor());
+          const key = await page.locator('[data-stack] [data-row-why]').first().getAttribute('data-row-why');
+          await page.locator(`[data-stack] [data-row="${key}"]`).click();
+          const input = page.locator(`[data-row-line="${key}"] [data-row-tools] input[type=range]`);
+          await within(page, `${key}'s strip`, input.waitFor());
+          await within(page, 'its panel', page.locator('[data-panel="settings"] [data-panel-scroll]').waitFor());
+          await within(page, 'the stack settled', page.waitForFunction(async (k) => {
+            const at = () => JSON.stringify([document.querySelector(`[data-row-line="${k}"]`).getBoundingClientRect(), document.querySelector('[data-panel-scroll]').getBoundingClientRect()]);
+            const a = at();
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            return a === at();
+          }, key));
+          const at = `${w}x${h}${size ? ` at ${size} text` : ''}, ${key}, by ${by}`;
+          if (by === 'pointer') {
+            // M4: the why and the way to Travels in the panel's window as it opens.
+            const lead = await page.evaluate(() => {
+              const sc = document.querySelector('[data-panel="settings"] [data-panel-scroll]');
+              const s = sc.getBoundingClientRect();
+              const inside = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return b.top >= s.top - 0.5 && b.bottom <= s.bottom + 0.5 && b.height > 0; };
+              return { top: sc.scrollTop, why: inside(sc.querySelector('[data-panel-why]')), travels: inside(sc.querySelector('[data-travels-row] button')) };
+            });
+            assert.deepEqual(lead, { top: 0, why: true, travels: true }, `the why and Travels in the panel's first view, ${at}`);
+          }
+          // M2: the strip where it was, hit at its center, before, at the first change and after a further one.
+          const where = () => page.evaluate((k) => {
+            const e = document.querySelector(`[data-row-line="${k}"] [data-row-tools] input[type=range]`);
+            const b = e.getBoundingClientRect();
+            const x = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+            return { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), hit: !!x && e.closest('[data-row-tools]').contains(x) };
+          }, key);
+          const reads = await paused(page, async () => {
+            const was = await where();
+            const out = [was];
+            if (by === 'pointer') {
+              const b = await input.boundingBox();
+              const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+              await page.mouse.move(cx, cy);
+              await page.mouse.down();
+              await page.mouse.move(cx - b.width * 0.2, cy, { steps: 4 });
+              await within(page, 'the first change waiting', page.waitForFunction((k) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === k && !l.gone), key));
+              await page.clock.runFor(50); // the stopped clock's frames, stepped (a frame waited for at a stopped clock never comes)
+              out.push(await where());
+              await page.mouse.move(cx - b.width * 0.3, cy, { steps: 3 });
+              await page.clock.runFor(50); // the stopped clock's frames, stepped (a frame waited for at a stopped clock never comes)
+              out.push(await where());
+              await page.mouse.up();
+            } else {
+              await input.focus();
+              await page.keyboard.press('PageDown');
+              await within(page, 'the first change waiting', page.waitForFunction((k) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === k && !l.gone), key));
+              await page.clock.runFor(50); // the stopped clock's frames, stepped (a frame waited for at a stopped clock never comes)
+              out.push(await where());
+              await page.keyboard.press('PageDown');
+              await page.clock.runFor(50); // the stopped clock's frames, stepped (a frame waited for at a stopped clock never comes)
+              out.push(await where());
+            }
+            return out;
+          }, { live: true });
+          assert.ok(reads.every((r) => r.hit), `the strip hit at its center throughout, ${at}: ${JSON.stringify(reads)}`);
+          // Still: its left and width the same, its top within a pixel (the rows' scroll, which holds it, is in whole
+          // pixels, and the row's place on the screen is not).
+          const still = reads.every((r) => r.x === reads[0].x && r.w === reads[0].w && Math.abs(r.y - reads[0].y) <= 1);
+          assert.ok(still, `the strip still under the hand through its first change, ${at}: ${JSON.stringify(reads)}`);
+        } finally {
+          await ctx.close();
+        }
+      }
+    }
+  });
+
+  // FX2b, review 1, M3: hovering a chosen row's menu button moves nothing the stack measures, and the button stays
+  // where it is and opens its menu at once. In the state the review met: two looks on (the large site's long-named one
+  // on Everything and one on a single place), the long-named one chosen with a place chosen by its column, its row at
+  // the foot of the rows' window. Holds: the rows' scroll, the button's box and the stack's figures over forty frames
+  // under the pointer, then a plain click opening the menu, at 1440x900. Not: 1024 (WP9 and SB2 hold the click there).
+  d1.test('FX2b review 1, M3: a chosen row\'s menu button held still under hover, its tip changing nothing the stack measures', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const page = await ctx.newPage();
+      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await live(page);
+      await within(page, 'the stack', page.locator('[data-stack] [data-row="busy-01"]').waitFor());
+      for (const l of (await layers()).filter((x) => x.id !== 'busy-01' && x.id !== 'busy-07')) await page.evaluate((id) => window.glowstack.send('look.take_off', { look: id }), l.id);
+      await within(page, 'two looks on', page.waitForFunction(() => document.querySelectorAll('[data-stack] [data-row]').length === 2));
+      const col = await page.evaluate(() => {
+        const r = document.querySelector('[data-stack] [data-row-line="busy-01"]');
+        const one = (p) => document.querySelectorAll(`[data-stack-names] [data-col="${CSS.escape(p)}"]`).length === 1;
+        return [...new Set([...r.querySelectorAll('[data-cell]')].map((c) => c.getAttribute('data-cell').split(':')[1]))].filter(one)[0] ?? null;
+      });
+      assert.ok(col, 'a place of busy-01 drawn as one column');
+      await page.locator(`[data-stack-names] [data-col="${col}"] button[data-place="${col}"]`).click();
+      await within(page, 'the column chosen', page.waitForFunction((p) => document.querySelector('[data-stack-names] [aria-current="true"]')?.getAttribute('data-place') === p, col));
+      await page.locator('[data-stack] [data-row="busy-01"]').click();
+      const menu = page.locator('[data-stack] [data-row-line="busy-01"] [data-row-tools] button').first();
+      await within(page, "busy-01's menu button", menu.waitFor());
+      const b = await menu.boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await within(page, 'its tip shown', page.locator('[data-menu-tip]').waitFor());
+      const frames = await page.evaluate(async () => {
+        const out = [];
+        const rows = document.querySelector('[data-stack-rows]');
+        const btn = [...document.querySelectorAll('[data-stack] [data-row-tools] button')][0];
+        const tip = document.querySelector('[data-menu-tip]');
+        for (let i = 0; i < 40; i++) {
+          await new Promise((r) => requestAnimationFrame(r));
+          out.push(JSON.stringify([rows.scrollTop, rows.scrollHeight, Math.round(btn.getBoundingClientRect().top), document.querySelector('[data-studio]').getAttribute('style')]));
+        }
+        return { distinct: [...new Set(out)], tipInRows: rows.contains(tip) };
+      });
+      assert.equal(frames.distinct.length, 1, `forty frames under the pointer, one state: ${JSON.stringify(frames.distinct)}`);
+      assert.equal(frames.tipInRows, false, "the tip is not inside the rows' window, whose size the stack reads");
+      await menu.click({ timeout: 5000 });
+      await within(page, 'the menu open', page.locator('[data-row-menu-open] [data-action]').first().waitFor());
     } finally {
       await ctx.close();
     }
@@ -5582,10 +5852,14 @@ describe('the try-on', { concurrency: 16 }, () => {
         const v0 = await view();
         const [[tx, ty], [hx, hy]] = await ends();
         for (const [what, x, y] of [['the middle of its line', (tx + hx) / 2, (ty + hy) / 2], ['its far end', tx, ty]]) {
-          await page.mouse.move(x, y);
-          await page.mouse.down();
-          await page.mouse.move(x + 120, y + 40, { steps: 6 });
-          await page.mouse.up();
+          // Held from down to up at a stopped clock with the link live (FX2b, review 1, M7): a driver descheduled between
+          // them never crosses the live gate's time.
+          await paused(page, async () => {
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            await page.mouse.move(x + 120, y + 40, { steps: 6 });
+            await page.mouse.up();
+          }, { live: true });
           assert.equal(await view(), v0, `a drag from ${what} leaves the picture's view as it was`);
         }
         // On the house: the grip inside the box of the lights the picture draws (read by picking the picture).
@@ -5622,10 +5896,12 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.deepEqual([s2.name, s2.checked, s2.crosses, s2.headUp], ['Up or down the house', ['Up'], false, true], `the switch, up: ${JSON.stringify(s2)}`);
         // One drag of the grip, out across the ground: the sweep runs across the house.
         const g = await page.locator('[data-handle="turn"]').boundingBox();
-        await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
-        await page.mouse.down();
-        await page.mouse.move(g.x + 260, g.y + 120, { steps: 10 });
-        await page.mouse.up();
+        await paused(page, async () => {
+          await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(g.x + 260, g.y + 120, { steps: 10 });
+          await page.mouse.up();
+        }, { live: true });
         await within(page, 'the sweep across the house', page.waitForFunction(() => document.querySelector('[data-arrow]')?.getAttribute('data-arrow') === 'ground'));
         const heading = async () => {
           await within(page, 'its heading settled', page.waitForFunction(() => {
@@ -5638,10 +5914,12 @@ describe('the try-on', { concurrency: 16 }, () => {
         const first = await heading();
         // The ground grip, dragged the other way round: the label and what Put on sends say the new heading.
         const g2 = await page.locator('[data-handle="turn"]').boundingBox();
-        await page.mouse.move(g2.x + g2.width / 2, g2.y + g2.height / 2);
-        await page.mouse.down();
-        await page.mouse.move(g2.x - 200, g2.y + 140, { steps: 10 });
-        await page.mouse.up();
+        await paused(page, async () => {
+          await page.mouse.move(g2.x + g2.width / 2, g2.y + g2.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(g2.x - 200, g2.y + 140, { steps: 10 });
+          await page.mouse.up();
+        }, { live: true });
         await within(page, 'the heading turned', page.waitForFunction((was) => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.angle !== was, first));
         await heading();
       }

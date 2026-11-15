@@ -33,7 +33,7 @@ export const WORDS = {
   onHouseLine: (n: number, most: string | null) => `${n} ${n === 1 ? 'look' : 'looks'} on${most ? ` · ${most} shows on more than half of the house's places` : ''}. Newest on top; each column is one place.`,
   namesKeys: '← → along the places · Enter chooses one · ↓ to the looks’ rows, then ↑ ↓ between them',
   stackLine: 'Newest on top. Each column is one place. A place shows the top look that covers it.',
-  /** The stack's title while something waits (FX2b, SB4): how many changes wait on this screen only. */
+  /** The stack's line while something waits (FX2b, SB4; review 1, M2: moved from the title, whose height it changed): how many changes wait on this screen only. */
   theStack: 'The stack',
   waitingCount: (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} on this screen only`,
   /** The stack's heading while trying on (S9; stack.ts tryLine): the place, and what is on there now, by name. */

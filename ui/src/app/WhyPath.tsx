@@ -15,7 +15,7 @@
 // what a person has to do; it is never a power command. A dimmer is a
 // house command, not a try-on: it leaves what this screen tries on alone.
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { press } from '../api/client.ts';
 import { randomID } from '../api/commands.ts';
 import { settled } from '../api/settle.ts';
@@ -55,6 +55,9 @@ function Step({ step, at, first, body, brief }: { step: WhyStep; at: number; fir
   // The warm line flows down to the first break; below it, the path is dashed.
   const lit = first < 0 || at < first;
   const fix = blocking ? step.fix : null;
+  // At a desk a step that is fine is its one line (FX2b, SB9); what it says is its tip, and is read by keys (S2).
+  const tip = brief && !!step.text && (step.status === 'fine' || step.status === 'not_applicable');
+  const tipId = useId();
   // The press sends exactly the raises shown, as dimmer.set, one undo step:
   // each command carries its whole meaning (the zone and the level shown),
   // so nothing that changes after the press can change what it does
@@ -75,7 +78,7 @@ function Step({ step, at, first, body, brief }: { step: WhyStep; at: number; fir
     });
   };
   return (
-    <li className={cx(styles.step, fault && styles.blocking, blocking && !fault && styles.chosen, lit && styles.lit, at === first && styles.break)} data-step={step.step} data-status={step.status} data-fault={fault || undefined} data-break={at === first || undefined} {...(brief && step.text && (step.status === 'fine' || step.status === 'not_applicable') ? { title: step.text } : {})}>
+    <li className={cx(styles.step, fault && styles.blocking, blocking && !fault && styles.chosen, lit && styles.lit, at === first && styles.break)} data-step={step.step} data-status={step.status} data-fault={fault || undefined} data-break={at === first || undefined} {...(tip ? { title: step.text, tabIndex: 0, 'aria-describedby': tipId } : {})}>
       <span className={cx(styles.node)} aria-hidden="true">
         <Icon name={ICONS[step.step]} size={22} />
       </span>
@@ -98,7 +101,10 @@ function Step({ step, at, first, body, brief }: { step: WhyStep; at: number; fir
           {step.status === 'not_applicable' && <span className={cx(text.m, styles.na)}>{SAY.notApplicable}</span>}
         </div>
         {/* At a desk a step that is fine is its one line (FX2b, SB9): its title and its mark; what it says is its tip. */}
-        {step.text && !(brief && (step.status === 'fine' || step.status === 'not_applicable')) && <p className={cx(body, styles.text)}>{step.text}</p>}
+        {step.text && !tip && <p className={cx(body, styles.text)}>{step.text}</p>}
+        {/* By keys too (FX2b, review 1, S2): the step takes focus, and while it has it its words show under its line
+            and are its description; the pointer has them as its tip. */}
+        {tip && <p id={tipId} className={cx(body, styles.text, styles.tipText)} data-step-tip>{step.text}</p>}
         {fix &&
           ((fix.raises ?? []).length > 0 ? (
             <div className={cx(styles.fix)}>

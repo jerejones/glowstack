@@ -119,3 +119,18 @@
   background: var(--s3);
   border-color: var(--t2);
 }
+
+/* A fine step's words at a desk (FX2b, review 1, S2): shown under its line while it has the keyboard's focus. */
+.tipText {
+  display: none;
+}
+
+.step:focus-visible .tipText,
+.step:focus .tipText {
+  display: block;
+}
+
+.step:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
