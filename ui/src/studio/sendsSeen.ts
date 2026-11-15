@@ -11,14 +11,23 @@
 // box that clips it and inside the window, read where that changes (a
 // ResizeObserver on it and on what clips it, and a scroll of any of
 // them); and a press of Put on by any route (its button, Enter, Ctrl
-// Enter, the command bar's Enter) asks whether one is. When none is, the
+// Enter, the command bar's Enter) reads each list again where it is at
+// that moment and asks whether one is (T-bar: a list moved inside a box
+// of the same size is read by no observer). When none is, the
 // press opens the list whole in a question of its own first (SendsAsk in
 // Studio.tsx), and only its own Put on sends.
 
 import { useLayoutEffect, type RefObject } from 'react';
 
-/** The lists on screen now that are wholly in view. */
+/** The lists on screen now that were wholly in view when last read, for their marks (data-sends-whole). */
 const whole = new Set<object>();
+
+/**
+ * Each list on screen, read where it is now. A press decides from these, never from the last observed read (T-bar):
+ * the observers read a list when its rows change, a box that clips it is resized or scrolled, or the window is; a list
+ * moved inside a box of the same size (the 0% line drawn above it, the reading over it growing) is read by none of them.
+ */
+const lists = new Map<object, () => boolean>();
 
 /** What gives the settings' foot its room back while it is held under the control just used (FX2b, SB6), or null. */
 let held: (() => void) | null = null;
@@ -40,16 +49,18 @@ export function afterFootRoom(then: () => void): void {
   release();
   // Frame by frame, not by a clock: once a list reads wholly in view, or after FOOT_FRAMES frames as it then is.
   let n = 0;
-  const step = () => (whole.size > 0 || ++n >= FOOT_FRAMES ? then() : requestAnimationFrame(step));
+  const step = () => (sendsInView() || ++n >= FOOT_FRAMES ? then() : requestAnimationFrame(step));
   requestAnimationFrame(step);
 }
 
 /** How many frames a press waits for the let-go foot's list to be read (its observer reads it within one or two). */
 const FOOT_FRAMES = 6;
 
-/** sendsInView says whether what Put on sends is wholly in view in some list now: if not, a press asks first. */
+/** sendsInView says whether what Put on sends is wholly in view in some list now, read now: if not, a press asks first. */
 export function sendsInView(): boolean {
-  return whole.size > 0;
+  let any = false;
+  for (const read of lists.values()) if (read()) any = true;
+  return any;
 }
 
 /** A box: what clips, as rectangles read. */
@@ -91,25 +102,30 @@ export function useSendsSeen(ref: RefObject<HTMLElement | null>, key: string): v
     if (!el) return;
     const me = {};
     const clips = clipsOf(el);
-    const read = () => {
+    const read = (around: readonly Element[]) => {
       const rows = [...el.querySelectorAll('[data-sends-item], [data-sends-head]')].map((r) => box(r.getBoundingClientRect()));
       const view: Box = { top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth };
-      if (wholly(rows, [...clips.map((c) => box(c.getBoundingClientRect())), view])) whole.add(me);
+      if (wholly(rows, [...around.map((c) => box(c.getBoundingClientRect())), view])) whole.add(me);
       else whole.delete(me);
       el.toggleAttribute('data-sends-whole', whole.has(me));
+      return whole.has(me);
     };
-    read();
-    const ro = new ResizeObserver(read);
+    const observed = () => void read(clips);
+    // At a press, the boxes that clip it now as well: a style that changed since (no resize) is read too.
+    lists.set(me, () => read(clipsOf(el)));
+    observed();
+    const ro = new ResizeObserver(observed);
     ro.observe(el);
     for (const c of clips) ro.observe(c);
     // A scroll of what clips it moves its rows in or out of view without a change of size.
-    for (const c of clips) c.addEventListener('scroll', read, { passive: true });
-    window.addEventListener('resize', read);
+    for (const c of clips) c.addEventListener('scroll', observed, { passive: true });
+    window.addEventListener('resize', observed);
     return () => {
       ro.disconnect();
-      for (const c of clips) c.removeEventListener('scroll', read);
-      window.removeEventListener('resize', read);
+      for (const c of clips) c.removeEventListener('scroll', observed);
+      window.removeEventListener('resize', observed);
       whole.delete(me);
+      lists.delete(me);
     };
   }, [ref, key]);
 }
