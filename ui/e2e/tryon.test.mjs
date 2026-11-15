@@ -3082,7 +3082,13 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.mouse.down();
           await page.mouse.move(l1.x - 64, l1.y + l1.height / 2, { steps: 3 });
           await page.mouse.up();
-          await firstHeld.arrived;
+          const drawnNow = () => page.evaluate(([x, y]) => { const w = document.querySelector('[data-row-line="busy-06"] [data-win]')?.getBoundingClientRect(); return { win: w && [Math.round(w.left), Math.round(w.right)], handles: [...document.querySelectorAll('[data-row-line="busy-06"] [data-handle]')].map((h) => [h.getAttribute('data-handle'), Math.round(h.getBoundingClientRect().left)]), under: document.elementFromPoint(x, y)?.outerHTML.slice(0, 100) }; }, [l1.x + l1.width / 2, l1.y + l1.height / 2]);
+          const afterDrag = await drawnNow();
+          try {
+            await firstHeld.arrived;
+          } catch (e) {
+            throw new Error(`${e.message}; the first drag from ${JSON.stringify(l1)}: ${JSON.stringify({ afterDrag, handleOut })}`);
+          }
           const first = proposed.at(-1)?.place?.targets ?? null;
           const second = page.locator('[data-handle="left"]');
           const held2 = await second.elementHandle();
@@ -3389,6 +3395,19 @@ describe('the try-on', { concurrency: 16 }, () => {
             await within(page, "the bar's look the sixth, listed in its panel", page.locator('[data-command-panel] [data-sends="6"]').waitFor());
             await within(page, 'the bar settled: its button pressable', barSettled());
             assert.equal(await page.locator('[data-command-panel] [data-dark]').count(), 0, 'no 0% line in the bar at 100%');
+            // FX2d (choice 2): the band stops where the stack keeps its title, names and result row, so at 1024x768 and
+            // 130% the bar's panel holds five of the six (the names' line is 114 px there) and Enter would ask from the
+            // start. The read this step moves needs all six in view first: the window is made as much taller as the
+            // list's last row is past the panel's bottom, and no more (the bar's own foot under the list stays out of
+            // sight), so the 0% line still moves the list out; it then stays as it is until the question is open (no
+            // box resized between the read and the press).
+            const lastOut = () => page.evaluate(() => { const p = document.querySelector('[data-command-panel]').getBoundingClientRect(); const l = [...document.querySelectorAll('[data-command-panel] [data-sends-item]')].at(-1).getBoundingClientRect(); return Math.ceil(l.bottom - p.bottom); });
+            const short = await lastOut();
+            if (short > 0) {
+              await page.setViewportSize({ width: 1024, height: 768 + short + 2 });
+              await within(page, "the bar's list given its room", page.waitForFunction(() => { const p = document.querySelector('[data-command-panel]').getBoundingClientRect(); const l = [...document.querySelectorAll('[data-command-panel] [data-sends-item]')].at(-1).getBoundingClientRect(); return l.bottom <= p.bottom; }));
+              await within(page, 'the bar settled in the taller window', barSettled());
+            }
             const fits = await inView(barSends);
             assert.ok(fits.n === 7 && fits.cut.length === 0, `the six and the head in view with no 0% line above them (the read this case moves): ${JSON.stringify(fits)}`);
             assert.equal((await api('dimmer.set', { zone: '', level: 0 })).status, 200, 'the house at 0% from another hand');
@@ -3401,6 +3420,7 @@ describe('the try-on', { concurrency: 16 }, () => {
             const nonesBefore = nones();
             await page.keyboard.press('Enter');
             await within(page, "the question, with the bar's look", page.locator('[data-sends-ask] [data-sends="6"]').waitFor());
+            await page.setViewportSize({ width: 1024, height: 768 });
             assert.ok((await page.locator('[data-sends-ask]').innerText()).includes('White on Porch rail'), "the bar's look in the question");
             const six = await inView('[data-sends-ask] [data-sends-item], [data-sends-ask] [data-sends-head]');
             assert.ok(six.n === 7 && six.cut.length === 0, `all six whole in the question: ${JSON.stringify(six)}`);

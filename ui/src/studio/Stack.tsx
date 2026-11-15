@@ -813,7 +813,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     },
     [lefts, scrollTo, edges.before],
   );
-  // When the chosen place becomes another, or the columns are laid again; not when the window leaves its start (the
+  // When the chosen place becomes another, or the columns move; not when the window leaves its start (the
   // left pill's room remakes reveal), which would pull a pill's press back to the place (FX2d's column).
   const firstPlaceCol = placeCols[0];
   const revealRef = useRef(reveal);
@@ -822,7 +822,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   });
   useEffect(() => {
     if (firstPlaceCol !== undefined) revealRef.current(firstPlaceCol);
-  }, [firstPlaceCol, lefts]);
+  }, [firstPlaceCol, lefts.join(',')]); // by its values: a model's update makes the same columns a new array
   // A handle's drag under way, and its note: the place line as it will read, under the handle.
   const [drag, setDrag] = useState<Drag | null>(null);
   const [note, setNote] = useState<(NameTip & { above?: boolean }) | null>(null);
