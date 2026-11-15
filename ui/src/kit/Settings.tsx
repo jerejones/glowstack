@@ -27,6 +27,7 @@
 //   WMark        the W: this color uses the white LED, which a screen can
 //                only approximate.
 
+import { useAdjustment, type StepMeta } from './useAdjustment.ts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { useSubject } from './subject.ts';
 import type { Key } from 'react-aria-components';
@@ -318,8 +319,17 @@ function useReturnFocus(open: boolean) {
 }
 
 /** `demo` (/kit only) draws pointer-over and pressed on the one-more button, and focus on the number. */
-export function Stepper({ label, value, min = 1, max = Infinity, words, minReason, maxReason, onChange, demo, ...gate }: Gated & { label: string; value: number; min?: number; max?: number; words: (n: number) => string; minReason?: string; maxReason?: string; onChange?: (n: number) => void; demo?: Demo | undefined }) {
+/**
+ * A stepper's keys (decision 36): Enter and Space on its minus and plus (a tap), Tab between its own parts, and any key
+ * typing its number but Escape. Any other key on it ends its adjustment; focus leaving it does too.
+ */
+const stepperKey = (e: { key: string; target: EventTarget }) =>
+  e.key === 'Enter' || e.key === ' ' || e.key === 'Tab' || (e.target instanceof HTMLInputElement && e.key !== 'Escape');
+
+export function Stepper({ label, value, min = 1, max = Infinity, words, minReason, maxReason, onChange, things = [], demo, ...gate }: Gated & { label: string; value: number; min?: number; max?: number; words: (n: number) => string; minReason?: string; maxReason?: string; /** Each tap, hold step and typed number, with its adjustment (decision 36: one visit is one undo step). */ onChange?: (n: number, meta?: StepMeta) => void; /** What its value is, as the server names its writes: another hand's write of one ends its adjustment. */ things?: readonly string[]; demo?: Demo | undefined }) {
   const { isDisabled, reason, why, report, guard } = useGated(gate);
+  // One visit's taps, holds and typed number are one undo step (decision 36): its root holds the steps and the typing.
+  const adjust = useAdjustment(things, stepperKey);
   const [typing, setTyping] = useState(false);
   const trigger = useReturnFocus(typing);
   const { atMin, atMax, lessWhy, moreWhy, line } = stepLimits(value, min, max, reason, minReason, maxReason);
@@ -327,28 +337,35 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
   // stepper is, so a press begun on a minus at its least never steps, whatever the value becomes before it ends.
   const lessGate = useGated({ disabled: why ?? lessWhy });
   const moreGate = useGated({ disabled: why ?? moreWhy });
-  const { hold: lessHold, ...less } = usePressRepeat((r) => r(onChange)(Math.max(min, value - 1)), lessGate.inert, lessGate.take, lessGate);
-  const { hold: moreHold, ...more } = usePressRepeat((r) => r(onChange)(Math.min(max, value + 1)), moreGate.inert, moreGate.take, moreGate);
+  const { hold: lessHold, ...less } = usePressRepeat((r) => r(onChange)(Math.max(min, value - 1), adjust.step()), lessGate.inert, lessGate.take, lessGate);
+  const { hold: moreHold, ...more } = usePressRepeat((r) => r(onChange)(Math.min(max, value + 1), adjust.step()), moreGate.inert, moreGate.take, moreGate);
+  // Its root in each of its shapes (the steps, the typed number), inside the guard: the switch between them takes the
+  // old root out of the page, which ends nothing (useAdjustment: a removed element's blur is not focus leaving).
+  const rooted = (el: ReactNode) => (
+    <span className={styles.adjusting} {...adjust.root}>
+      {el}
+    </span>
+  );
   if (typing)
     return (
       <Guarded guard={guard}>
-      <NumberEditor
+      {rooted(<NumberEditor
         label={`${label}, typed`}
         initial={String(value)}
         decimal={false}
         disabled={why}
         read={(t) => readWhole(t, min, max)}
         onApply={report('typed', (n: number) => {
-          onChange?.(n);
+          onChange?.(n, adjust.step());
           setTyping(false);
         })}
         onCancel={() => setTyping(false)}
-      />
+      />)}
       </Guarded>
     );
   return (
     <Reasoned reason={line} disabled={isDisabled} block guard={guard}>
-      {(describedBy) => (
+      {(describedBy) => rooted(
         <div className={cx(styles.stepper, isDisabled && styles.off)} role="group" aria-label={label} {...defined({ 'aria-describedby': describedBy })}>
           <Guarded guard={lessGate.guard}>
             <span className={styles.hold} onPointerDownCapture={lessHold}>

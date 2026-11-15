@@ -61,8 +61,16 @@ import { under, type Lease } from '../api/sender.ts';
  */
 export type Phase = boolean | 'cancel' | 'claim';
 
+/**
+ * What a stepped value is sent with (decision 36, K2e): its adjustment's identity, as the command's group, so a
+ * visit's keys and taps on one control are one undo step. A completed change with none is a step of its own.
+ */
+export interface SendMeta {
+  group: string;
+}
+
 export interface SettingOptions<T> {
-  send?: ((v: T, phase: Phase) => void) | undefined;
+  send?: ((v: T, phase: Phase, meta?: SendMeta) => void) | undefined;
   /** The setting goes to the house only when the gesture ends. */
   release?: boolean | undefined;
   /**
@@ -129,8 +137,10 @@ export interface Setting<T> {
    * claim names its key with. Never from a render (FX2's review, K2e: shown() wrote it, in the render).
    */
   showing(server: T): void;
-  /** One whole change with no gesture held: sent as an end. */
-  complete(v: T): void;
+  /** One whole change with no gesture held: sent as an end; a stepped one with its adjustment's identity (meta). */
+  complete(v: T, meta?: SendMeta): void;
+  /** What the value is, as the server names its writes (its options' things): a stepped control's adjustment ends on another hand's write of one. */
+  readonly things: readonly string[];
   /** A typed field's: a valid value typed (a step); typed(true) ends it with the last, typed('cancel') abandons it. */
   type(v: T): void;
   typed(how: true | 'cancel'): void;
@@ -236,15 +246,15 @@ export function createSetting<T>(opts: () => SettingOptions<T>, answers: Answers
     showing(server) {
       known = server;
     },
-    complete(v) {
+    complete(v, meta) {
       forget();
       const send = opts().send;
       if (!answers) {
-        send?.(v, true);
+        send?.(v, true, meta);
         tell();
         return;
       }
-      const ids = answers.collect(() => send?.(v, true));
+      const ids = answers.collect(() => send?.(v, true, meta));
       const own = ids.at(-1);
       if (own !== undefined) {
         const answer = answers.settled(own);
@@ -298,6 +308,9 @@ export function createSetting<T>(opts: () => SettingOptions<T>, answers: Answers
     subscribe(fn) {
       subs.add(fn);
       return () => subs.delete(fn);
+    },
+    get things() {
+      return opts().things ?? [];
     },
     get version() {
       return version;
@@ -364,7 +377,10 @@ export function derive<T, U>(whole: Setting<T>, put: (part: U) => T): Setting<U>
     },
     shown: (server) => server,
     showing: () => {}, // the whole's own claim names its key, from the whole's committed value
-    complete: (v) => whole.complete(put(v)),
+    complete: (v, meta) => whole.complete(put(v), meta),
+    get things() {
+      return whole.things;
+    },
     type: (v) => whole.type(put(v)),
     typed: (how) => whole.typed(how),
     subscribe: (fn) => whole.subscribe(fn),

@@ -92,10 +92,11 @@ export function useLive(kinds: readonly string[], server: number, press: (value:
   const h = useSetting<number>(server, {
     things: opts.things,
     inert: opts.inert,
-    send(v, phase) {
+    send(v, phase, meta) {
       const allow = latest.current.allow;
       // A step or an end the screen does not allow (the try-on's lock) abandons the gesture; a claim and a cancel pass as they are.
-      live.send(v, typeof phase === 'boolean' && allow && !allow() ? 'cancel' : phase);
+      // A stepped value goes with its adjustment's group (decision 36).
+      live.send(v, typeof phase === 'boolean' && allow && !allow() ? 'cancel' : phase, meta);
     },
   });
   // A thumb down: counted while its gesture lasts, however it ends.

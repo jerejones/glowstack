@@ -13,6 +13,7 @@ import { listRoutes } from '../tools/routes.ts';
 import { busy, chrome, commandAnswer, glowctlBin, livePage, paused, playwright, startGlowstack, goto, within } from './harness.mjs';
 import { appExpect, readHeld } from './sweep/app.mjs';
 import { NO_BOOT, findings, report, sweep } from './sweep/sweep.mjs';
+import { atRest } from './sweep/inspect.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -169,6 +170,54 @@ test("a held try-on's Put on and Raise read on their fill at every frame as the 
       assert.ok(after.some((o) => o > 0 && o < 1), `as pointer-over ends its overlay fades out, part-way in some frame, not gone at once: ${JSON.stringify(leaving)}`);
     } finally {
       await desk.close();
+    }
+  } finally {
+    ctl('bri', '1');
+    for (const z of site.zones) ctl('bri', z.id, '1');
+  }
+});
+
+// A held try-on is not at rest (app/ready.ts, the one signal the sweep and the shots wait for): the try-on's lock holding
+// (a seed's start unanswered), or its words still drawn in the render after it is let go. Before, the page said it was
+// at rest with Put on and Raise drawn held; the sweep read their held words, and its pixels a moment later met the
+// enabled fill under them (K2e's landing run: "Raise 7 dimmers" 1.81 to 1, #968d82 on #ffb224, at 768 px). Forced on a
+// dark house at 390 px: the seed's answer held, then let go.
+test('a held try-on is not at rest; once its seed is answered it is at rest only drawn able', { skip, timeout: 3 * 60_000 }, async () => {
+  const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
+  const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+  ctl('bri', '0');
+  for (const z of site.zones) ctl('bri', z.id, '0');
+  try {
+    const route = (await listRoutes(gs.url)).find((r) => r.includes('/try?') && r.includes('on=' + encodeURIComponent(site.everything)));
+    assert.ok(route, 'a try-on on the whole house is among the routes');
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await ctx.newPage();
+      // Tonight first, live; then the try-on opened by the app's own navigation, its seed's answer held, inside a live
+      // paused (a held answer is made and released there), and let go there.
+      await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+      await within(page, 'Tonight live', page.waitForFunction(livePage, null, { timeout: 0 }));
+      const drawn = () => page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => /^(Raise|Put )/.test(b.textContent.trim())).map((b) => (b.hasAttribute('data-disabled') ? 'held' : 'able')));
+      const frames = [];
+      const seed = await commandAnswer(page, 'tryon.start', { hold: true });
+      await paused(page, async () => {
+        await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, route);
+        await within(page, "the seed's start sent, its answer held", seed.arrived);
+        await within(page, 'Put on and Raise drawn held', page.waitForFunction(() => {
+          const b = [...document.querySelectorAll('button')].filter((x) => /^(Raise|Put )/.test(x.textContent.trim()));
+          return b.length >= 2 && b.every((x) => x.hasAttribute('data-disabled'));
+        }, null, { timeout: 0 }));
+        // Read 30 times while it is held: at rest in none (the house's own check flickers frame to frame on a busy
+        // house, so one read alone could miss it: before the fix most of these said ready).
+        for (let i = 0; i < 30; i++) frames.push(await within(page, 'a read while held', page.evaluate(() => window.glowstack.notReady())));
+        await within(page, "the seed's answer let go", seed.release());
+      }, { live: true });
+      assert.equal(frames.filter((why) => why === null).length, 0, `a held try-on is at rest in no read: ${JSON.stringify(frames)}`);
+      assert.ok(frames.every((why) => /the try-on's lock/.test(why ?? '')), `each read says why: the try-on's lock: ${JSON.stringify(frames)}`);
+      await within(page, 'at rest once it is answered', page.waitForFunction(atRest, null, { polling: 'raf' }));
+      assert.deepEqual([...new Set(await within(page, 'Put on and Raise read', drawn()))], ['able'], 'at rest: Put on and Raise drawn able, not held');
+    } finally {
+      await ctx.close();
     }
   } finally {
     ctl('bri', '1');
