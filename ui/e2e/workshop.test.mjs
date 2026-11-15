@@ -1805,6 +1805,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
                 await until(phone.page, `${what}: undo ${i + 1} made`, async () => ((await cal()).done?.seq ?? 0) > n);
               }
               // After an undo the line ("Undone: …") and what Undo would take back are two different steps (FX5b, WR9).
+              // Read once the page shows the undo (its line, on the corner it went back to), not when the server has it.
+              if (undos > 0) await within(phone.page, `${what}: the page shows the undo`, phone.page.locator('[data-calibrate="corner"] [data-done]', { hasText: /^Undone: / }).waitFor());
               if (undos > 0 && confirms === 1) await fits(phone.page, `${what}: a corner after an undo`, ['[data-ruler]', '[data-instruction]'], { readout: true });
               await within(phone.page, `${what}: the X says Stop`, phone.page.locator('[data-x="stop"]').waitFor());
               await phone.page.locator('[data-x="stop"]').click();
