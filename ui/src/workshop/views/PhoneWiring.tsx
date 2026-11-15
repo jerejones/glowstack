@@ -59,6 +59,11 @@ export function CardLines({ lines }: { lines: readonly CardLine[] }) {
   );
 }
 
+/** NoControllerMark is the Wiring view's mark for a strip no controller feeds: the key's, and the desk's list of them under that name (FX6a, WT10). */
+export function NoControllerMark() {
+  return <span className={styles.hair} aria-hidden="true" />;
+}
+
 /** The legend: what the view's marks mean, in words, wrapping; it names only the controllers' states on the screen (W2a). */
 export function WiringLegend({ unassigned, controllers, notLately = false }: { unassigned: boolean; controllers: readonly Pick<WireController, 'number' | 'color' | 'state' | 'at'>[]; notLately?: boolean }) {
   const states = controllers.map((c) => c.state);
@@ -71,7 +76,7 @@ export function WiringLegend({ unassigned, controllers, notLately = false }: { u
       </li>
       {unassigned && (
         <li>
-          <span className={styles.hair} aria-hidden="true" />
+          <NoControllerMark />
           {WIRING.unassigned}
         </li>
       )}

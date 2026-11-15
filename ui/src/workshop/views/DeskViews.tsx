@@ -42,14 +42,15 @@ import { nameList, notLately, stateLineFor } from '../health.ts';
 import { SideList } from '../WorkshopPage.tsx';
 import { Badge } from './Badge.tsx';
 import { WiringOverlay } from './Overlay.tsx';
-import { openFor, StripCard, WiringLegend } from './PhoneWiring.tsx';
+import { NoControllerMark, openFor, StripCard, WIRING, WiringLegend } from './PhoneWiring.tsx';
+import { FindStrip } from './FindStrip.tsx';
 import { PATH_ICON, partsFor, queryFor, StripName, StripPointing, VIEW_QUESTIONS, viewColors, type ViewInput, type ViewQuery } from './parts.tsx';
 import { cardFirst, pathOf } from './path.ts';
 import { lastPath, remember } from './remember.ts';
 import { usePathView } from './usePathView.ts';
 import { useViewKeys } from './useViewKeys.ts';
 import { useWiring } from './useWiring.ts';
-import { inks, outputWords, stripName, unassignedOf, type CardLead } from './wiring.ts';
+import { inks, outputWords, placeOf, stripName, unassignedOf, type CardLead } from './wiring.ts';
 import styles from './DeskView.module.css';
 import desk from '../Desk.module.css';
 import text from '../../styles/type.module.css';
@@ -177,6 +178,8 @@ export default function DeskViews({ title, view, query }: { title: string; view:
   );
 
   const shownStrip = stripOf(shown);
+  // The field's match does what a click on that strip does: it keeps it (and in Wiring its controller), never lets it go.
+  const find = (k: number) => setOwn({ addr, strip: k, controller: wiring ? ownerOf(k) : controller });
   const hasPath = view === 'travel' || view === 'stretch';
   const paths = (site.travels ?? []).filter((t) => t.path && !t.fallback);
   return (
@@ -248,15 +251,17 @@ export default function DeskViews({ title, view, query }: { title: string; view:
         <div className={styles.legend}>
           {wiring ? <WiringLegend unassigned={unassigned.length > 0} controllers={controllers} notLately={!!health?.controllers.some(notLately)} /> : parts?.key}
         </div>
+        {/* The phone's field, at a desk too, over the lists (FX6a, WT10): a strip found by its name is chosen as a click
+            on it chooses it, the card filled. */}
+        <FindStrip site={site} onChoose={find} lift={false} className={styles.findAtDesk} />
         {wiring ? (
           <StripPointing.Provider value={{ point: setPointed, pick, shown }}>
             <h2 className={cx(text.cap, styles.label)}>
               {controllers.length === 1 ? 'The one controller' : `The ${count(controllers.length)} controllers`}
               {controllers.every((c) => !c.at) ? ' · where they are is not recorded' : ''}
             </h2>
-            {controllers.length === 0 ? (
-              <p className={cx(text.b)}>No controllers yet. They are set in the config files.</p>
-            ) : (
+            {controllers.length === 0 && <p className={cx(text.b)}>No controllers yet. They are set in the config files.</p>}
+            {(controllers.length > 0 || unassigned.length > 0) && (
               <ul className={styles.cards}>
                 {controllers.map((c) => {
                   const names = nameList(c.strips.map((k) => stripName(site, k)));
@@ -289,6 +294,27 @@ export default function DeskViews({ title, view, query }: { title: string; view:
                     </li>
                   );
                 })}
+                {/* The strips no controller feeds, under the key's words for them, each a row that chooses its strip, with
+                    its place, in the house's order (FX6a, WT10): at a desk they were only on the house. */}
+                {unassigned.length > 0 && (
+                  <li className={styles.cardItem} data-unassigned>
+                    <div className={styles.controller}>
+                      <span className={styles.cTitle}>
+                        <NoControllerMark />
+                        <span className={cx(text.h)}>{WIRING.unassigned}</span>
+                      </span>
+                      <span className={cx(text.m, read.read)}>{count(unassigned.length)} {unassigned.length === 1 ? 'strip' : 'strips'}</span>
+                    </div>
+                    <ul className={styles.feedRows} aria-label={`${WIRING.unassigned}: the strips`}>
+                      {unassigned.map((k) => (
+                        <li key={k} className={cx(text.m, styles.unRow)} data-feed-strip={site.strips?.[k]?.id}>
+                          <StripName site={site} strip={k} className={undefined} />
+                          <span className={styles.unPlace}>{placeOf(site, k)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                )}
               </ul>
             )}
           </StripPointing.Provider>
