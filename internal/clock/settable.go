@@ -66,7 +66,9 @@ func (s *Settable) OnSet(fn func()) {
 func (s *Settable) AfterFunc(d time.Duration, f func()) Timer {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := &settableTimer{due: s.nowLocked().Add(d), f: f}
+	// Its clock is set here, once, before the timer is published; nothing writes it again, so Stop reads it without
+	// the clock's lock (FX5c review 2, B1).
+	st := &settableTimer{clock: s, due: s.nowLocked().Add(d), f: f}
 	s.timers[st] = struct{}{}
 	st.armLocked(s)
 	return st
@@ -78,7 +80,7 @@ func (s *Settable) Every(d time.Duration) Every { return realEvery{time.NewTicke
 // settableTimer is an AfterFunc on a Settable: its instant, and the system
 // timer armed for what is left to it.
 type settableTimer struct {
-	clock *Settable
+	clock *Settable // set when made, never written again
 	due   time.Time
 	f     func()
 	real  *time.Timer
@@ -90,7 +92,6 @@ func (st *settableTimer) armLocked(s *Settable) {
 	if st.done {
 		return
 	}
-	st.clock = s
 	if st.real != nil {
 		st.real.Stop()
 	}

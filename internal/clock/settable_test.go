@@ -5,28 +5,89 @@
 package clock
 
 import (
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
 
 // A Settable reads the instant it was given and runs from there; Set moves
-// it, and an OnSet function hears of it.
+// it, and an OnSet function hears of it. What it reads is bracketed by the
+// system's monotonic clock read before and after (FX5c review 2, B2): no
+// allowance for how long the test takes. (Plant: Now not adding the time
+// since its anchor fails "ran from its instant", once a Sleep separates them.)
 func TestSettableRunsFromItsInstantAndMoves(t *testing.T) {
+	within := func(what string, got, from time.Time, before, after time.Time) {
+		t.Helper()
+		if d := got.Sub(from); d < 0 || d > after.Sub(before) {
+			t.Fatalf("%s: %v is %v from %v, not within the %v the read took", what, got, d, from, after.Sub(before))
+		}
+	}
 	at := time.Date(2026, 3, 29, 1, 30, 0, 0, time.UTC)
+	before := time.Now()
 	s := NewSettable(at)
-	if d := s.Now().Sub(at); d < 0 || d > time.Second {
-		t.Fatalf("now %v from %v", s.Now(), at)
+	time.Sleep(time.Millisecond) // a clock that did not run would read at exactly
+	got := s.Now()
+	after := time.Now()
+	within("ran from its instant", got, at, before, after)
+	if !got.After(at) {
+		t.Fatalf("ran from its instant: %v is not after %v", got, at)
 	}
 	told := 0
 	s.OnSet(func() { told++ })
 	to := at.Add(48 * time.Hour)
+	before = time.Now()
 	s.Set(to)
-	if d := s.Now().Sub(to); d < 0 || d > time.Second {
-		t.Fatalf("after Set: %v, want about %v", s.Now(), to)
-	}
+	got = s.Now()
+	after = time.Now()
+	within("after Set", got, to, before, after)
 	if told != 1 {
 		t.Fatalf("OnSet called %d times", told)
 	}
+}
+
+// B1 (FX5c review 2): a Stop waiting for the clock's lock while Set arms the
+// timer again under it. The timer's clock is never written by arming, so the
+// race detector finds nothing (go test -race). The ordering is made, not
+// hoped for: the clock's lock is held until the Stop is seen waiting on it.
+// (Plant: arming writes the timer's clock, as before, and -race reports the
+// write in armLocked against the read in Stop.)
+func TestSettableStopWaitingWhileSetArmsAgain(t *testing.T) {
+	s := NewSettable(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	tm := s.AfterFunc(time.Hour, func() {}).(*settableTimer)
+	s.mu.Lock()
+	done := make(chan struct{})
+	go func() {
+		tm.Stop()
+		close(done)
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for !stopWaitsOnLock() {
+		if time.Now().After(deadline) {
+			s.mu.Unlock()
+			t.Fatal("Stop was not seen waiting on the clock's lock")
+		}
+		runtime.Gosched()
+	}
+	tm.armLocked(s) // what Set does to each pending timer, under the lock
+	s.mu.Unlock()
+	<-done
+	if tm.Stop() {
+		t.Fatal("a stopped timer stopped again")
+	}
+}
+
+// stopWaitsOnLock says whether a goroutine is in settableTimer.Stop, waiting
+// for a mutex.
+func stopWaitsOnLock() bool {
+	buf := make([]byte, 1<<20)
+	n := runtime.Stack(buf, true)
+	for _, g := range strings.Split(string(buf[:n]), "\n\n") {
+		if strings.Contains(g, "(*settableTimer).Stop") && strings.Contains(g, "sync.(*Mutex).Lock") {
+			return true
+		}
+	}
+	return false
 }
 
 // An AfterFunc is due at an instant of the clock: a Set past it fires it at

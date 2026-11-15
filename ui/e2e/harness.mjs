@@ -490,6 +490,11 @@ export async function startGlowstack(site = SITE, opts = {}) {
   // setClock moves the server's clock (started with clock) to an instant and resolves once Glowstack says it has: its
   // pending timers (the schedule's, Calibrate's) are armed again for the new time, and the schedule's topic is sent
   // again. A page reads the server's time from its next pong. The wait is the caller's to bound (within).
+  // What it is not (FX5c review 2, N1): a move is not a rewind. What already happened stays: the schedule runner's
+  // record of the starts it has passed (fired or missed), arming, layers already expired; a move back before a start
+  // that passed does not run it again, so a different history is a fresh server. It resolves on the log line, not on
+  // what follows: a timer it fired, a topic, a frame, a page's next pong are each waited for as the state they make.
+  // Calls are one at a time: two at once share one acknowledgment.
   const setClock = (at) => {
     if (!clock) throw new Error('setClock: started without a clock');
     const seen = count(() => log, 'msg="clock set"');
