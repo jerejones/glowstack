@@ -19,13 +19,24 @@ export const SHOW_WORDS = {
   timeline: 'Timeline',
   timelineLine: 'Across is time. Down is where on the house. Drag a look from Looks onto a row to add a cue.',
   timelineName: 'The show’s timeline',
+  skipTimeline: 'Skip past the timeline',
+  afterTimeline: 'Past the timeline',
+  onRow: (row: string) => `on ${row}`,
   everything: 'Everything',
   act: 'Act',
   addAct: 'Add an act at the playhead',
   looks: 'Looks',
   hideLooks: 'Settings',
-  zoomIn: 'Zoom in',
-  zoomOut: 'Zoom out',
+  zoomIn: 'Zoom the timeline in',
+  zoomOut: 'Zoom the timeline out',
+  zoomedIn: 'Zoomed in as far as it goes',
+  zoomedOut: 'The whole show is in view',
+  panelSwitch: 'The side panel',
+  noCuesYet: 'No cues yet',
+  /** A cue's end, set directly (FX4, T25). */
+  endsAt: 'Ends at',
+  /** The way back to the show's own panel from a cue's or an act's (T24). */
+  backToShow: 'The show',
   zoomWhole: 'The whole show',
   play: 'Play',
   pause: 'Pause',
@@ -43,6 +54,8 @@ export const SHOW_WORDS = {
   noCues: 'It has no cues yet.',
   putOn: 'Put the show on the house',
   putsOn: (name: string) => `Puts on ${name}, the show you opened.`,
+  /** Beside the line that says the opened show is on the house (FX4, T20). */
+  takeItOff: 'Take it off',
   /** The show the editor was opened for is not there (review 2, S4): Save and Put on wait. */
   /** The row "The show around" (review 2, S5): the row it is, in the show around; when that show moves on. */
   aroundIn: (row: string, show: string) => `${row}, in ${show}`,
@@ -55,22 +68,33 @@ export const SHOW_WORDS = {
   saveFirst: 'Save it first: the house plays the show as saved.',
   saveFirstNamed: (names: string) => `Save ${names} first: the house plays the show as saved.`,
   movedFirst: 'It was saved elsewhere since these pictures drew it. Look at it again before putting it on.',
-  saves: (names: string) => `Saves ${names}`,
+  /** Save's button is a command (FX4, T38): "Save Kite fair", "Save Kite fair and Low tide". */
+  saves: (names: string) => `Save ${names}`,
   discard: (name: string) => `Throw away the changes to ${name}`,
+  /** A saved show with changes here, its own saved name and what throwing them away returns it to (FX4, T2). */
+  savedAs: (name: string) => `Saved as ${name}. Throwing the changes away puts it back as saved.`,
   inShows: (n: number, looks: boolean) => (n === 0 ? (looks ? 'in Looks' : '') : `in ${n} ${n === 1 ? 'show' : 'shows'}${looks ? ', and in Looks' : ''}`),
   aroundTitle: 'The show around',
   copies: "This screen's copies of shows",
   throwAway: 'Throw away',
   giveName: 'Give the new show a name first.',
+  /** A typed name with no words (FX4, T3). */
+  nameBlank: 'A name needs at least one letter.',
   /** Save waits for this screen's own last change (review 2, M1). */
   waitToSave: 'Your last change is still on its way. Save when it has arrived.',
-  newFirst: 'Save it first, with a name: the house plays only a saved show.',
+  newFirst: 'Save it first: the house plays only a saved show.',
   save: 'Save',
   saveNew: 'Save as a new show',
+  /** The quiet way to keep a saved show as a new one: it asks for the new name then (T5). */
+  saveNewAsk: 'Save as a new show…',
+  /** A save that did not go through (T36). */
+  saveFailed: 'The save didn\u2019t go through. Your changes are still here, not saved.',
+  tryAgain: 'Try again',
   saved: 'Saved',
   notSaved: 'Changes not saved',
   changedElsewhere: 'Saved by another screen since this one opened it',
-  gone: 'No longer in Looks: save it as a new show to keep it',
+  /** A saved show taken out of the library (its save undone, T27): what its Save does, the button beside it (review 1, S2). */
+  gone: (name: string) => `No longer in Looks: Save ${name} puts it back, as it is here`,
   name: 'Name',
   newName: 'The new show’s name',
   newShow: 'New show',
@@ -80,6 +104,14 @@ export const SHOW_WORDS = {
   cue: 'Cue',
   cueIn: (act: string) => `Cue · ${act}`,
   aShow: 'a show',
+  /** A typed field's state, under it (review 1, M1). */
+  typingNotApplied: 'Not applied yet: Enter or Tab applies it, Escape puts it back',
+  applying: 'Applying…',
+  newNameNotUsed: 'Not saved yet: Save as a new show uses this name',
+  endBeforeStart: (start: string) => `It must end after it starts (${start})`,
+  lastsNothing: 'It must last longer than 0',
+  /** The key's word for a strip not wired yet, in a rehearsal (d-show). */
+  shownAsItWillLook: 'Not wired yet, shown as it will look',
   where: 'Where',
   wholeShow: 'The show’s whole place',
   startsAt: 'Starts at',
@@ -118,6 +150,8 @@ export const SHOW_WORDS = {
   containsThis: 'It contains this show',
   addHere: (row: string) => `Adds at the playhead on ${row}`,
   rowFor: 'Add to',
+  /** The rows' chips, for their scroll buttons' names (FX4, T42). */
+  rows: 'rows',
   layers: 'Its layer',
   layerUp: 'Up a layer',
   layerDown: 'Down a layer',

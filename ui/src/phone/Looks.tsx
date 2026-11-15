@@ -23,6 +23,7 @@ import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { LookThumb } from '../app/Thumb.tsx';
 import { pathTo } from '../app/routes.ts';
+import { lookRef } from '../app/lookRef.ts';
 import { navigate } from '../app/router.ts';
 import { Button } from '../kit/Button.tsx';
 import { Chip, ChipRow } from '../kit/Chip.tsx';
@@ -53,7 +54,7 @@ function howItMoves(l: Described): { icon: IconName | null; words: string } {
 
 function LookTile({ look, on, swap }: { look: Described; on: string | undefined; swap: Record<string, string> }) {
   const line = howItMoves(look);
-  const to = pathTo('try', {}, { look: look.id, ...(on ? { on } : {}), ...swap });
+  const to = pathTo('try', {}, { ...lookRef(look), ...(on ? { on } : {}), ...swap });
   return (
     <ListBoxItem id={look.id} href={to} textValue={look.name} className={cx(styles.tile)} aria-label={`${WORDS.tryOnLook(look.name)}${look.favorite ? `, ${WORDS.favorite}` : ''}`}>
         <span className={styles.thumb}>
@@ -142,7 +143,7 @@ export function Looks({ forPlace, add = false, swap: swapItem }: { forPlace: str
       ) : (
         <>
           <div className={styles.chips}>
-            <ChipRow label={WORDS.showLooks}>
+            <ChipRow label={WORDS.showLooks} things={WORDS.filters}>
               {chips(looks, patterns.length).map((c) => (
                 <Chip key={c.key} chosen={c.key === filterKey(filter)} onChange={() => setChosen(c.filter)}>
                   {c.label}

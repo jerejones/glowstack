@@ -1292,6 +1292,35 @@ describe('the controls kit', () => {
    *     text (review 1's S1); the palette names end before their stars at 130% (review 2's S2).
    * Returns the problems found.
    */
+  /**
+   * FX4 review 2, R2-M4 (decision 36): the settings column hands on a stepped value's adjustment as its setting gives
+   * it (the cell: data-last-adjustment on the generated column). Keys on one of its sliders are one adjustment; the
+   * keyboard leaving and coming back begins another.
+   */
+  async function settingAdjustment(page) {
+    const problems = [];
+    const gen = page.locator('[data-generated]');
+    await within(page, 'the generated column', page.locator('[data-generated][data-pattern]').first().waitFor({ timeout: 0 }));
+    const slider = gen.locator('input[type=range]').first();
+    await slider.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    const adj = () => gen.getAttribute('data-last-adjustment');
+    await slider.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    const first = await adj();
+    await page.keyboard.press('ArrowLeft');
+    const same = await adj();
+    await page.locator('body').focus();
+    await slider.evaluate((e) => e.blur());
+    await slider.focus();
+    await page.keyboard.press('ArrowRight');
+    const next = await adj();
+    if (!first) problems.push('the settings column handed on no adjustment for a slider\'s keys');
+    if (first !== same) problems.push(`one visit's keys are two adjustments: ${first} then ${same}`);
+    if (!next || next === first) problems.push(`the keyboard left and came back: the same adjustment (${first}, ${next})`);
+    return problems;
+  }
+
   async function settingKinds(page, link, send) {
     const problems = [];
     await listen(page);
@@ -1798,6 +1827,8 @@ describe('the controls kit', () => {
       problems.push(...(await cutHold(page, link, send)), ...(await cutDrag(page, link, 'Brightness of Plum dusk', send)), ...(await cutDrag(page, link, 'Speed', send)));
       // WP5's kinds of setting: what only a browser shows of them (settingKinds says what, and what holds each rule).
       problems.push(...(await settingKinds(page, link, send)));
+      // FX4 review 2, R2-M4: the settings column hands on a stepped value's adjustment.
+      problems.push(...(await settingAdjustment(page)));
       // A tap on a stepper's button reaches the consumer once, with the permit its press took (pressRepeat.ts
       // holds the rule; the sheet's stepper is tapped in reduced, above).
       problems.push(...(await tapOnce(page, page.getByRole('group', { name: 'Band width', exact: true }), 'at 390 px: the page')));

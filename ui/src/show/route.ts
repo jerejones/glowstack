@@ -24,3 +24,13 @@ export function showPath(show: string, query: Readonly<Record<string, string>> =
 
 /** showOfRoute is the show a route's id names: the id itself. */
 export const showOfRoute = (id: string): string => id;
+
+/** SHOWS is the studio with Looks on the shows: the trail's "Shows", and the way back to the studio from Looks (FX4, T35). */
+export const SHOWS = (): string => pathTo('looks', {}, { only: 'shows' });
+
+/**
+ * cameFrom says whether the editor was opened from the studio's Looks (its Edit, or New show): leaving by the top bar
+ * then goes back to Looks on the shows (FX4, T35). Set by the studio as it opens the editor, cleared when the studio is
+ * shown again; read by the top bar while the editor is open.
+ */
+export const cameFrom = { looks: false };

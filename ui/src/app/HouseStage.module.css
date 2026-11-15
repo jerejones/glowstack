@@ -338,3 +338,12 @@
   color: inherit;
   text-decoration: underline;
 }
+
+/* Reset view on the picture's own corner, where it has no key line (the show editor's pictures). */
+.resetOn {
+  position: absolute;
+  z-index: 2;
+  right: var(--space-8);
+  bottom: var(--space-8);
+  background: var(--bg);
+}
