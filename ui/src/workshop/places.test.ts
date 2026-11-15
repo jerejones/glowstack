@@ -381,3 +381,15 @@ test('WR7: a Places save not done says what was being done; only a move says it 
     if (action !== 'move') for (const out of [refused, lost, { kind: 'restarted' } as const]) assert.ok(!/\bmoved\b/.test(saveWords(action, out)!), `${action}: never "moved"`);
   }
 });
+
+// FX5c review 1, M4: no answer is first being checked, then known (api/known.ts): found saved says nothing (the
+// editor finishes); found not saved says what was not done and what is still here.
+test('M4: a save with no answer says it is checking, then what is known', async () => {
+  const { saveWords } = await import('./saveWords.ts');
+  assert.equal(saveWords('rename', { kind: 'checking' }), 'We couldn’t confirm it was renamed. Checking…');
+  assert.equal(saveWords('rename', { kind: 'saved', things: [] }), null);
+  assert.equal(saveWords('rename', { kind: 'not_saved' }), 'It was not renamed. What you typed is still here, and Save sends it again.');
+  assert.equal(saveWords('group.delete', { kind: 'not_saved' }), 'The group was not deleted. The groups show what is kept.');
+  assert.equal(saveWords('timed.add', { kind: 'not_saved' }), 'The timed look was not added. What you entered is still here, and Save sends it again.');
+  assert.equal(saveWords('move', { kind: 'checking' }), 'We couldn’t confirm it moved. Checking…');
+});

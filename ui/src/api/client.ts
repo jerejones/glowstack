@@ -17,6 +17,7 @@ import { useSyncExternalStore } from 'react';
 import type { CommandArgs, Commands, Pressed, Restart, SendOptions, Sent } from './commands.ts';
 import type { Freshness } from './types.gen.ts';
 import { useMine } from './mine.ts';
+import { follow, type Known } from './known.ts';
 import { settled } from './settle.ts';
 import { store } from './store.ts';
 
@@ -25,6 +26,8 @@ let stampNow: () => Freshness | null = () => null;
 let lastRestart: Restart | null = null;
 /** Whether a restart left this screen with an undo it no longer has, until its next change. */
 let restarted = false;
+/** How many restarts this screen has seen (api/known.ts: a save still being checked across one is not known). */
+let restarts = 0;
 const listeners = new Set<() => void>();
 const changed = () => {
   for (const fn of listeners) fn();
@@ -47,12 +50,18 @@ export function booted(boot: string, undoNow: string | null): void {
   const r = cmds?.booted(boot) ?? null;
   if (r) {
     lastRestart = r;
+    restarts += 1;
     if ((r.hadUndo || undoSeen) && !restarted) {
       restarted = true;
       changed();
     }
   }
   undoSeen = undoNow !== null;
+}
+
+/** restartsSeen is how many restarts of the server this screen has seen. */
+export function restartsSeen(): number {
+  return restarts;
 }
 
 /** restart is what the screen was left with by the last restart, or null. */
@@ -89,6 +98,20 @@ export function whenCurrent(since: number): Promise<void> {
       clearInterval(t);
       resolve();
     }, 200);
+  });
+}
+
+/**
+ * followSave tells on what is known of a save (api/known.ts, FX5c review 1, M4): its outcome, or for one with no
+ * answer, checking and then whether the server's list of writes holds it, once this screen is current.
+ */
+export function followSave(sent: Sent, on: (k: Known) => void): () => void {
+  return follow(sent, on, {
+    onTouched: (fn) => store.onTouched(fn),
+    me: () => store.getSnapshot().screen,
+    whenCurrent,
+    restarts: restartsSeen,
+    now: () => Date.now(),
   });
 }
 

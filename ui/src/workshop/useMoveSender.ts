@@ -17,7 +17,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { pressAct } from '../api/client.ts';
 import { createSender, type Values } from '../api/sender.ts';
-import { saveWords } from './saveWords.ts';
+import { answerSave } from './answerSave.ts';
 import type { Phase } from '../kit/setting.ts';
 import { useSubjectOf } from '../kit/subject.ts';
 
@@ -30,12 +30,24 @@ export interface Move {
 
 export type MoveSend = (move: Move | null, phase: Phase) => void;
 
-/** useMoveSender sends the place open here to its new place in its list; said tells the row what went wrong. */
-export function useMoveSender(said: (words: string | null) => void): MoveSend {
+/** useMoveSender sends the place open here to its new place in its list; what it says is kept by key (answerSave.ts). */
+export function useMoveSender(key: string): MoveSend {
   const open = useSubjectOf(['place'], 'useMoveSender');
   const [sender] = useState(() =>
-    createSender((values: Values) => pressAct('place.move', { place: open.id, before: String(values.before ?? ''), expect: (values.expect as string[]) ?? [] }), {
-      outcome: (_key, _values, out) => said(saveWords('move', out)),
+    // Each move, once fired, is answered as every save here is (answerSave, review 1, M4): an unconfirmed one is
+    // checked against the server's account, never sent again.
+    createSender((values: Values) => {
+      const p = pressAct('place.move', { place: open.id, before: String(values.before ?? ''), expect: (values.expect as string[]) ?? [] });
+      let followed = false;
+      return {
+        id: p.id,
+        fire: () => {
+          const sent = p.fire();
+          if (!followed) answerSave(key, 'move', sent);
+          followed = true;
+          return sent;
+        },
+      };
     }),
   );
   // The row goes (another subject is another row): what was not sent is retired; a drop let go of still goes.

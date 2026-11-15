@@ -36,6 +36,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chrome, commandAnswer, failAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, routed, socketSwitch, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
+import { CONFIRM_MS } from '../src/api/commands.ts';
+
+/** Past a command's confirm timer, on a stopped page clock (paused's runFor): no answer by then is unconfirmed. */
+const CONFIRM = CONFIRM_MS + 100;
 import { rangeWords, scaleWords } from '../src/workshop/views/path.ts';
 import { boxGap, LABEL_GAP, segGap } from '../src/workshop/views/places.ts';
 import { fixedNowOf } from './sweep/sweep.mjs';
@@ -3284,6 +3288,220 @@ describe('the Workshop', { concurrency: 1 }, () => {
       } finally {
         await phone.ctx.close();
       }
+    }
+  });
+
+  // FX5c review 1, M4: a save with no answer is checked against the server's own account (api/known.ts: the write
+  // listed with this screen and the save's seq, once the screen is current), never by values, and never sent again by
+  // itself. Three saves, each two ways: its answer held after the server did it, past the unconfirmed outcome, and let
+  // go late (the form finishes once it is known, and the late answer changes nothing); and its answer never coming,
+  // the link lost meanwhile and back (it says it is checking, its press held busy, until the link is back; then that
+  // it was not done, with what is still here, and Save sends it once). A new timed look ends with one row each way.
+  // (States held: those six; not held: a restart while checking, which the unit table holds and N1's read below.)
+  test('FX5c review 1, M4: a save with no answer is known once the screen is current, and a new add is never doubled', { skip }, async () => {
+    const pageWith = async (path) => {
+      const ctx = await browser.newContext(DESK);
+      await ctx.clock.install(); // the page's clock, stopped (paused) to read a save with no answer yet
+      const fixed = fixedNowOf(`/v2/${path}`);
+      if (fixed.now) await ctx.addInitScript((n) => { window.__glowstackNow = n; }, fixed.now);
+      const link = await socketSwitch(ctx);
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await goto(page, `${gs.url}/v2/${path}`);
+      return { ctx, page, link, errors };
+    };
+    const sched = await pageWith('workshop/schedule');
+    try {
+      const { page, link } = sched;
+      const rows = () => page.locator('[data-timed]').count();
+      const fresh = async () => {
+        await page.getByRole('button', { name: 'Add a timed look' }).first().click();
+        const ed = page.locator('[data-timed-editor=":new"]');
+        await within(page, 'a new timed look', ed.waitFor());
+        const looks = await within(page, 'the looks offered', ed.getByRole('combobox', { name: /^Look/ }).locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean)));
+        await ed.getByRole('combobox', { name: /^Look/ }).selectOption(looks[0]);
+        await ed.getByLabel('Starts').selectOption('at');
+        await ed.getByRole('textbox', { name: 'Start time' }).fill('5:15 pm');
+        await ed.getByLabel('Ends').selectOption('at');
+        await ed.getByRole('textbox', { name: 'Until' }).fill('9:45 pm');
+        await ed.getByRole('textbox', { name: 'Until' }).press('Tab');
+        await within(page, 'its check answered', page.locator('[data-timed-editor=":new"][data-checked="yes"]').waitFor());
+        return ed;
+      };
+      const savedPanel = page.locator('[data-timed-editor]:not([data-timed-editor=":new"])');
+      const remove = async () => {
+        const n = await rows();
+        await savedPanel.getByRole('button', { name: 'Remove' }).click();
+        await within(page, 'removed', page.waitForFunction((m) => document.querySelectorAll('[data-timed]').length === m - 1, n));
+      };
+      await within(page, 'the Schedule', page.getByRole('button', { name: 'Add a timed look' }).first().waitFor());
+      const before = await rows();
+
+      // A new timed look, its answer held after the server added it, and let go late.
+      let ed = await fresh();
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'schedule.save', { hold: true });
+        await ed.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the save at the server, its answer held', h.arrived);
+        await page.clock.runFor(CONFIRM); // past its confirm timer: no answer
+        await within(page, 'the late answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'known: the form finishes on its saved look', savedPanel.getByRole('button', { name: 'Remove' }).waitFor());
+      assert.equal(await page.locator('[data-timed-editor=":new"]').count(), 0, 'no new form left to add it again');
+      assert.equal(await rows(), before + 1, 'one row: the late answer adds nothing');
+      assert.equal(await savedPanel.getByRole('alert').count(), 0, 'nothing uncertain said once known');
+
+      // The same look changed, its answer held late: the change is known, the form is the look as it is now.
+      await savedPanel.getByRole('textbox', { name: 'Until' }).fill('10:15 pm');
+      await savedPanel.getByRole('textbox', { name: 'Until' }).press('Tab');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'schedule.save', { hold: true });
+        await savedPanel.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the change at the server, its answer held', h.arrived);
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'the late answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'known: the change finishes (nothing left to save)', savedPanel.getByRole('button', { name: 'Save' }).waitFor({ state: 'detached' }));
+      assert.equal(await savedPanel.getByRole('textbox', { name: 'Until' }).inputValue(), '10:15 pm');
+      assert.equal(await savedPanel.getByRole('alert').count(), 0, 'nothing uncertain said once known');
+
+      // The change again, its answer never coming, the link lost and back: not done, what was typed still here.
+      await savedPanel.getByRole('textbox', { name: 'Until' }).fill('10:45 pm');
+      await savedPanel.getByRole('textbox', { name: 'Until' }).press('Tab');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'schedule.save', { unsent: true, hold: true });
+        await savedPanel.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the change held, unsent', h.arrived);
+        await link.down();
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'checking', savedPanel.getByText('We couldn’t confirm the timed look was changed. Checking…').waitFor());
+        assert.match(await savedPanel.getByRole('button', { name: 'Save' }).getAttribute('class'), /_busy_/, 'Save held busy while it is checked');
+        link.up();
+        await within(page, 'the request let go: it fails', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'known once the link is back: not changed', savedPanel.getByText('The timed look was not changed. What you entered is still here, and Save sends it again.').waitFor());
+      assert.equal(await savedPanel.getByRole('textbox', { name: 'Until' }).inputValue(), '10:45 pm', 'what was typed is still here');
+      await savedPanel.getByRole('button', { name: 'Discard' }).click();
+      await remove();
+
+      // A new timed look, its answer never coming, the link lost and back: not added; Save adds it once.
+      ed = await fresh();
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'schedule.save', { unsent: true, hold: true });
+        await ed.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the add held, unsent', h.arrived);
+        await link.down();
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'checking', ed.getByText('We couldn’t confirm the timed look was added. Checking…').waitFor());
+        assert.match(await ed.getByRole('button', { name: 'Save' }).getAttribute('class'), /_busy_/, 'Save held busy while it is checked: never a second add');
+        link.up();
+        await within(page, 'the request let go: it fails', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'known once the link is back: not added', ed.getByText('The timed look was not added. What you entered is still here, and Save sends it again.').waitFor());
+      assert.equal(await rows(), before, 'no row');
+      await ed.getByRole('button', { name: 'Save' }).click();
+      await within(page, 'added once', savedPanel.getByRole('button', { name: 'Remove' }).waitFor());
+      assert.equal(await rows(), before + 1, 'one row');
+      await remove();
+      assert.deepEqual(sched.errors, []);
+    } finally {
+      await sched.ctx.close();
+    }
+
+    const places = await pageWith('workshop/places');
+    try {
+      const { page, link } = places;
+      const row = page.locator('[data-row="zone:shed/shed-ridge"]');
+      await within(page, 'the Shed ridge row', row.waitFor());
+      const rename = async (from, to) => {
+        await row.getByRole('button', { name: `What to do with ${from}` }).click();
+        await page.getByRole('menuitem', { name: 'Rename' }).focus();
+        await page.keyboard.press('Enter');
+        await row.getByLabel(`New name for ${from}`).fill(to);
+      };
+      // Its answer held after the server renamed it, let go late: the field closes once it is known.
+      await rename('Shed ridge', 'Ridge line');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'place.rename', { hold: true });
+        await row.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the rename at the server, its answer held', h.arrived);
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'the late answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'known: the field closes', page.locator('[data-rename="shed-ridge"]').waitFor({ state: 'detached' }));
+      assert.equal(await row.getByRole('alert').count(), 0, 'nothing uncertain said once known');
+      // Its answer never coming, the link lost and back: not renamed, what was typed still here.
+      await rename('Ridge line', 'Ridge top');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'place.rename', { unsent: true, hold: true });
+        await row.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the rename held, unsent', h.arrived);
+        await link.down();
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'checking', row.getByText('We couldn’t confirm it was renamed. Checking…').waitFor());
+        link.up();
+        await within(page, 'the request let go: it fails', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'known once the link is back: not renamed', row.getByText('It was not renamed. What you typed is still here, and Save sends it again.').waitFor());
+      assert.equal(await row.getByLabel('New name for Ridge line').inputValue(), 'Ridge top', 'what was typed is still here');
+      // Back to its name.
+      await row.getByLabel('New name for Ridge line').fill('Shed ridge');
+      await row.getByRole('button', { name: 'Save' }).click();
+      await within(page, 'its name back', page.locator('[data-rename="shed-ridge"]').waitFor({ state: 'detached' }));
+      assert.deepEqual(places.errors, []);
+    } finally {
+      await places.ctx.close();
+    }
+  });
+
+  // FX5c review 1, N1: a restart is one more way an answer never comes. A Places rename, its answer held, Glowstack
+  // restarted while it is checked: once the page has its new link, the row says it is not known yet (the restart's
+  // words, kept by the place across the rows remounted on the new server), what was typed is still there, and nothing
+  // says it was saved or not. (States held: a restart while it is checked; not held: one before the confirm timer,
+  // which commands.ts settles as restarted and the unit tables hold.)
+  test('FX5c review 1, N1: a save whose answer a restart ends says it is not known, what was typed kept', { skip }, async () => {
+    const first = await startGlowstack(undefined);
+    let gs2 = null;
+    const ctx = await browser.newContext(DESK);
+    await ctx.clock.install(); // the page's clock, stopped (paused) to read the save with no answer
+    try {
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await goto(page, `${first.url}/v2/workshop/places`);
+      const row = page.locator('[data-row="zone:shed/shed-ridge"]');
+      await within(page, 'the Shed ridge row', row.waitFor());
+      await row.getByRole('button', { name: 'What to do with Shed ridge' }).click();
+      await page.getByRole('menuitem', { name: 'Rename' }).focus();
+      await page.keyboard.press('Enter');
+      await row.getByLabel('New name for Shed ridge').fill('Ridge after');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'place.rename', { unsent: true, hold: true });
+        await row.getByRole('button', { name: 'Save' }).click();
+        await within(page, 'the rename held, unsent', h.arrived);
+        await page.clock.runFor(CONFIRM);
+        await within(page, 'checking', row.getByText('We couldn’t confirm it was renamed. Checking…').waitFor());
+        await within(page, 'the request let go: it fails', h.release());
+        await h.stop();
+      }, { live: true });
+      await first.kill();
+      gs2 = await startGlowstack(undefined, { data: first.data, addr: new URL(first.url).host });
+      const said = 'Glowstack restarted before it answered, so it isn’t known yet. The list shows the name that is kept.';
+      await within(page, 'the restart said at the row', row.getByText(said).waitFor(), 30_000);
+      assert.equal(await row.getByLabel('New name for Shed ridge').inputValue(), 'Ridge after', 'what was typed is still there');
+      assert.ok(!/was (not )?renamed\b/.test(await row.innerText()), 'nothing says saved or not saved');
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+      if (gs2) await gs2.stop();
+      await first.stop();
     }
   });
 

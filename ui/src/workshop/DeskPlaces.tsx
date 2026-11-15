@@ -21,7 +21,6 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { act } from '../api/client.ts';
-import type { Outcome } from '../api/commands.ts';
 import type { Site } from '../api/types.gen.ts';
 import { useWorkshopTopic } from '../api/useTopic.ts';
 import { useCommitted } from '../kit/committed.ts';
@@ -41,7 +40,7 @@ import { cssColor } from '../styles/color.ts';
 import { FENCE_FAILED, FENCED, fenceAt, footLines, noticeIn, type Fence, groupFigure, treeThings, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type Tree, markOfPlace, zoneMarksOf, type ZoneMarkOf } from './places.ts';
 import { PageHeader } from './PageHeader.tsx';
 import { RowList, useTreeFocus, type AlsoDraft, type GroupEdit, type RenameDraft, type TreeContext } from './PlaceTree.tsx';
-import { saveWords } from './saveWords.ts';
+import { answerSave, savedId, useSaveAnswer } from './answerSave.ts';
 import { viewColors, ZoneMark } from './views/parts.tsx';
 import { zoneColors as viewZoneColors, zonesOf, type Shape as MarkShape } from './views/places.ts';
 import { SideList } from './WorkshopPage.tsx';
@@ -138,8 +137,10 @@ function GroupEditor({ site, edit, setEditing, onSaved, gone = false }: { site: 
   const { id } = useSubjectOf(['group'], 'GroupEditor');
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Its save's answer, kept by the group (answerSave.ts).
+  const answer = useSaveAnswer(`group-editor:${id}`);
+  const busy = answer.busy !== null;
+  const error = answer.words;
   // Changed on another screen since the editing began: said, with both ways on, and Save waits for the choice
   // (decision 19: Save names the group as it was shown; a silent mix of the two is never sent).
   const now = edit.group ? shownGroup(site, edit.group) : null;
@@ -147,19 +148,13 @@ function GroupEditor({ site, edit, setEditing, onSaved, gone = false }: { site: 
   const problem = moved ? 'It changed on another screen: choose which to keep' : groupProblem(site, gone ? '' : edit.group, edit.name, edit.places);
   const save = () => {
     if (problem) return;
-    setBusy(true);
-    setError(null);
     const name = edit.name.trim();
-    void act('place.group', id === ':new' ? { name, places: edit.places } : { place: id, name, places: edit.places, expect: edit.base ?? { name: '', places: [] } }).outcome.then((out: Outcome) => {
-      setBusy(false);
-      const words = saveWords(id === ':new' ? 'group.make' : 'group.change', out);
-      if (words) setError(words);
-      else {
-        // The group made (its id is the reply's) or changed: its row is where the eye and the keyboard go (WR11).
-        const saved = id === ':new' ? out.kind === 'done' ? out.reply.ids?.[0] : undefined : id;
-        setEditing(null);
-        if (saved) onSaved(saved);
-      }
+    answerSave(`group-editor:${id}`, id === ':new' ? 'group.make' : 'group.change', act('place.group', id === ':new' ? { name, places: edit.places } : { place: id, name, places: edit.places, expect: edit.base ?? { name: '', places: [] } }), (k) => {
+      // The group made (its id is the answer's, or the write's) or changed: its row is where the eye and the keyboard
+      // go (WR11).
+      const saved = id === ':new' ? savedId(k, 'group') : id;
+      setEditing(null);
+      if (saved) onSaved(saved);
     });
   };
   return (
@@ -200,7 +195,7 @@ function GroupEditor({ site, edit, setEditing, onSaved, gone = false }: { site: 
       )}
       <ButtonRow className={styles.editorButtons}>
         <Button tone="gray" size="sm" submit disabled={problem ?? off} busy={busy} error={error}>{gone ? 'Make it again' : 'Save group'}</Button>
-        <Button tone="quiet" size="sm" onPress={() => setEditing(null)}>Cancel</Button>
+        <Button tone="quiet" size="sm" onPress={() => { answer.clear(); setEditing(null); }}>Cancel</Button>
       </ButtonRow>
       <p className={cx(text.m, styles.says)}>{PLACES.editorSays}</p>
     </form>
@@ -281,7 +276,7 @@ export default function DeskPlaces({ title }: { title: string }) {
   //
   // A landing belongs to its save and to the task still current (review 1, M5): it ends when a site document read
   // after the save (a later generation) has no such group (it was deleted on another screen before its row arrived),
-  // or when the person presses or types anything on the page first: they have started something else. So a later
+  // or when the person clicks or types anything on the page first: they have started something else. So a later
   // Undo elsewhere that brings the group back never moves the keyboard. gen: the document shown when it was saved.
   const [landOn, setLandOn] = useState<{ id: string; choose: boolean; gen: number } | null>(null);
   const deleted = useRef(new Set<string>());
@@ -290,10 +285,11 @@ export default function DeskPlaces({ title }: { title: string }) {
   useEffect(() => {
     if (!landOn) return;
     const retire = () => setLandOn(null);
-    document.addEventListener('pointerdown', retire, true);
+    // A click or a key anywhere on the page (never its pointerdown, which is a control's own: decision 29).
+    document.addEventListener('click', retire, true);
     document.addEventListener('keydown', retire, true);
     return () => {
-      document.removeEventListener('pointerdown', retire, true);
+      document.removeEventListener('click', retire, true);
       document.removeEventListener('keydown', retire, true);
     };
   }, [landOn]);

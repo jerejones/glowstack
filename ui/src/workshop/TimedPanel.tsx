@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
-import type { Outcome } from '../api/commands.ts';
+import type { Sent } from '../api/commands.ts';
 import type { HouseLook, LibraryLook, ScheduleCheckReply, ScheduleNight, ScheduleTopic, Site, TimedLook } from '../api/types.gen.ts';
 import { Link } from '../app/Link.tsx';
 import { useLights } from '../app/LightsGate.tsx';
@@ -37,7 +37,8 @@ import {
   AUTOMATION, daysOf, draftOf, formAgainst, formOf, formProblem, lengthWords, marksOf, newForm, nightNote, offsetWords, clockWords, readClock, readPair, runWords, saveOf, SCHEDULE, statusOf, wall,
   timeOf, whenOf, zoneOf, type Form,
 } from './schedule.ts';
-import { saveWords, type SaveAction } from './saveWords.ts';
+import type { SaveAction } from './saveWords.ts';
+import { answerSave, savedId, useSaveAnswer, type Done } from './answerSave.ts';
 import styles from './DeskSchedule.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -221,12 +222,14 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
   const state = formAgainst(t, typed && typed.base ? { form: typed.form, base: typed.base } : null);
   // Nothing typed that differs from what it was read from: it shows the timed look as it is now.
   const form = typed && (state !== 'shown' || !t) ? typed.form : t ? formOf(t) : fresh;
-  const [busy, setBusy] = useState<'save' | 'switch' | 'remove' | null>(null);
+  // What its saves are and say, kept by the look (answerSave.ts): a panel drawn again reads it again.
+  const answer = useSaveAnswer(`timed:${id}`);
+  const busy = answer.busy as 'save' | 'switch' | 'remove' | null;
   // Whether each time field shows words that are not a time (ClockField's onBad).
   const [badClock, setBadClock] = useState({ start: false, end: false });
   const badStart = useCallback((b: boolean) => setBadClock((c) => (c.start === b ? c : { ...c, start: b })), []);
   const badEnd = useCallback((b: boolean) => setBadClock((c) => (c.end === b ? c : { ...c, end: b })), []);
-  const [error, setError] = useState<string | null>(null);
+  const error = answer.words;
   // The house's date, as its clock reads now: the check looks a year ahead from it.
   const today = wall(now, z);
   const todayDate = `${today.year}-${String(today.month).padStart(2, '0')}-${String(today.day).padStart(2, '0')}`;
@@ -242,17 +245,9 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
       if (typeof phase === 'boolean') set({ brightness: v / 100 });
     },
   });
-  // What the press was doing, for the words if it is not done (FX5c, WR7).
-  const answered = (what: 'save' | 'switch' | 'remove', action: SaveAction, p: Promise<Outcome>, done?: (o: Outcome) => void) => {
-    setBusy(what);
-    setError(null);
-    void p.then((out) => {
-      setBusy(null);
-      const words = saveWords(action, out);
-      if (words) setError(words);
-      else done?.(out);
-    });
-  };
+  // What the press was doing, for the words if it is not done (FX5c, WR7), and what is known of it (review 1, M4):
+  // checking keeps it busy.
+  const answered = (what: 'save' | 'switch' | 'remove', action: SaveAction, sent: Sent, done?: (k: Done) => void) => answerSave(`timed:${id}`, action, sent, done, what);
   // A time field showing words that are not a time holds Save back, with its reason (review 1, M6).
   const clockProblem = form.startKind === 'at' && badClock.start ? clockReason('start time') : form.endKind === 'at' && badClock.end ? clockReason('end time') : null;
   const problem = moved ? 'It changed on another screen: choose which to keep' : (formProblem(form) ?? clockProblem ?? check?.problems?.[0] ?? null);
@@ -260,10 +255,9 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
     if (problem) return;
     // The version the fields were read from, never a later one (decision 19).
     const rev = typed?.base?.rev ?? t?.rev ?? '';
-    answered('save', t ? 'timed.change' : 'timed.add', act('schedule.save', saveOf(form, t ? { id, rev } : null)).outcome, (out) => {
-      if (out.kind !== 'done') return;
+    answered('save', t ? 'timed.change' : 'timed.add', act('schedule.save', saveOf(form, t ? { id, rev } : null)), (k) => {
       setTyped(null);
-      const saved = t ? id : out.reply.ids?.[0];
+      const saved = t ? id : savedId(k, 'timed');
       if (!t && saved) setPanel({ kind: 'timed', id: saved });
       if (saved) onSaved(saved);
     });
@@ -271,6 +265,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
   // Discard (FX3c, WS43): what is typed goes; a new timed look, or one removed elsewhere, closes, and nothing changes.
   const discard = () => {
     setTyped(null);
+    answer.clear();
     if (!t || gone) setPanel(null);
   };
   // Escape does what Discard does, while Discard is offered.
@@ -376,7 +371,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
       </div>
       {t && (
         <div className={styles.switchField}>
-          <Switch label="Switched on" on={t.on} busy={busy === 'switch'} disabled={off} onChange={(on) => answered('switch', on ? 'timed.on' : 'timed.off', act('schedule.switch', { timed: id, on, expect: t.rev }).outcome)} />
+          <Switch label="Switched on" on={t.on} busy={busy === 'switch'} disabled={off} onChange={(on) => answered('switch', on ? 'timed.on' : 'timed.off', act('schedule.switch', { timed: id, on, expect: t.rev }))} />
           <p className={cx(text.m, styles.note)}>{SCHEDULE.switchSays}</p>
         </div>
       )}
@@ -422,7 +417,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
         {dirty && (
           <>
             <ButtonRow>
-              <Button tone="gray" size="sm" submit busy={busy === 'save'} disabled={problem ?? off} error={busy ? null : error}>
+              <Button tone="gray" size="sm" submit busy={busy === 'save'} disabled={problem ?? off} error={error}>
                 {gone ? 'Keep it as a new timed look' : 'Save'}
               </Button>
               <Button tone="quiet" size="sm" onPress={discard}>
@@ -436,7 +431,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
           </>
         )}
         {t && (
-          <Button tone="quiet" size="sm" busy={busy === 'remove'} disabled={off} onPress={() => answered('remove', 'timed.remove', act('schedule.remove', { timed: id, expect: t.rev }).outcome, () => setPanel(null))}>
+          <Button tone="quiet" size="sm" busy={busy === 'remove'} disabled={off} onPress={() => answered('remove', 'timed.remove', act('schedule.remove', { timed: id, expect: t.rev }), () => setPanel(null))}>
             Remove
           </Button>
         )}
@@ -506,21 +501,15 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
     if (p) setFields((f) => ({ ...f, lat: String(p.latitude), lon: String(p.longitude) }));
   };
   const moved = JSON.stringify(base ?? null) !== JSON.stringify(topic.location ?? null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const answer = useSaveAnswer('locate');
+  const busy = answer.busy !== null;
+  const error = answer.words;
   const la = Number(lat);
   const lo = Number(lon);
   const problem = moved ? 'It changed on another screen: choose which to keep' : pasteBad ? PASTE_PROBLEM : lat.trim() === '' || !Number.isFinite(la) || la < -90 || la > 90 ? 'Type degrees north, from -90 to 90' : lon.trim() === '' || !Number.isFinite(lo) || lo < -180 || lo > 180 ? 'Type degrees east, from -180 to 180' : null;
   const save = () => {
     if (problem) return;
-    setBusy(true);
-    setError(null);
-    void act('schedule.locate', { location: { latitude: la, longitude: lo, time_zone: zone.trim() }, expect: { location: base ?? null } }).outcome.then((out: Outcome) => {
-      setBusy(false);
-      const words = saveWords('locate', out);
-      if (words) setError(words);
-      else setPanel(null);
-    });
+    answerSave('locate', 'locate', act('schedule.locate', { location: { latitude: la, longitude: lo, time_zone: zone.trim() }, expect: { location: base ?? null } }), () => setPanel(null));
   };
   return (
     <form className={styles.editor} aria-label="Where the house is" onSubmit={(e) => { e.preventDefault(); save(); }} data-locate>
@@ -557,7 +546,7 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
         <Button tone="gray" size="sm" submit busy={busy} disabled={problem ?? off} error={error}>
           Save
         </Button>
-        <Button tone="quiet" size="sm" onPress={() => setPanel(null)}>
+        <Button tone="quiet" size="sm" onPress={() => { answer.clear(); setPanel(null); }}>
           Cancel
         </Button>
       </ButtonRow>

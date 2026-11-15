@@ -24,7 +24,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { Button as AriaButton } from 'react-aria-components';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
-import type { Outcome } from '../api/commands.ts';
 import type { HouseLook, LibraryLook, ScheduleNight, ScheduleTopic, TimedLook } from '../api/types.gen.ts';
 import { useTopic, useWorkshopTopic } from '../api/useTopic.ts';
 import { useLights } from '../app/LightsGate.tsx';
@@ -43,7 +42,7 @@ import {
   addDays, AUTOMATION, axisOf, barsOf, daysOf, headOf, layFlags, listOrder, marksOf, nameSpot, pinnedNow, pinOf, placeOn, rowsOf, SCHEDULE, statusOf, timeOf, timesOf, zoneNote, zoneOf, type Bar, type FlagOut, type Zone,
 } from './schedule.ts';
 import { TimedPanel, type Panel } from './TimedPanel.tsx';
-import { saveWords } from './saveWords.ts';
+import { answerSave, useSaveAnswer } from './answerSave.ts';
 import { SideList } from './WorkshopPage.tsx';
 import styles from './DeskSchedule.module.css';
 import desk from './Desk.module.css';
@@ -112,18 +111,15 @@ function BarView({ bar, t, library, chosen, onChoose, spot, full, z, night }: { 
 function ListRow({ t, status, chosen, onChoose, library }: { t: TimedLook; status: ReturnType<typeof statusOf>; chosen: boolean; onChoose: () => void; library: readonly LibraryLook[] }) {
   const { id } = useSubjectOf(['timed'], 'ListRow');
   const lights = useLights();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Its switch's answer, kept by the look (answerSave.ts).
+  const answer = useSaveAnswer(`timed-switch:${id}`);
+  const busy = answer.busy !== null;
+  const error = answer.words;
   const saved = library.find((l) => l.id === t.look);
   const sprite = useSprite(saved ? { url: saved.thumb } : null);
   const nameId = `timed-${id}`;
   const flip = (on: boolean) => {
-    setBusy(true);
-    setError(null);
-    void act('schedule.switch', { timed: id, on, expect: t.rev }).outcome.then((out: Outcome) => {
-      setBusy(false);
-      setError(saveWords(on ? 'timed.on' : 'timed.off', out));
-    });
+    answerSave(`timed-switch:${id}`, on ? 'timed.on' : 'timed.off', act('schedule.switch', { timed: id, on, expect: t.rev }));
   };
   return (
     <li className={cx(styles.item, chosen && styles.itemChosen)} data-timed={t.id}>
@@ -216,7 +212,15 @@ const PIN = pinOf((globalThis as { __glowstackNow?: unknown }).__glowstackNow);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export default function DeskSchedule({ title, date: asked = null }: { title: string; date?: string | null }) {
-  const topic = useWorkshopTopic('schedule');
+  // The schedule as last sent: while a new link asks for it again (the first message of a new socket lists only the
+  // topics it was sent), the page and what is typed in it stay, its controls held by the link's gate, rather than the
+  // page drawn again from nothing (FX5c review 1, M4 and N1: what was typed, and what a save says, are kept).
+  const liveTopic = useWorkshopTopic('schedule');
+  const [kept, setKept] = useState(liveTopic);
+  useEffect(() => {
+    if (liveTopic) setKept(liveTopic);
+  }, [liveTopic]);
+  const topic = liveTopic ?? kept;
   const site = useSite();
   const house = useTopic('house');
   const library = useTopic('looks')?.looks ?? [];

@@ -6,10 +6,12 @@
 // WR7): in the words of what was being done, never a row "moved" for
 // anything but a move. A refused save changed nothing (decision 25): it
 // says what was not done, the server's reason, and what is still here. A
-// save whose answer did not come is not known yet: it says so, and where
-// the published value will show it. Pure (saveWords.test.ts).
+// save whose answer did not come is not known yet: it says so, and that it
+// is being checked; once the server's account says (api/known.ts, review 1,
+// M4), it was saved (nothing said: the editor finishes, as when done) or it
+// was not, with what is still here. Pure (saveWords.test.ts).
 
-import type { Outcome } from '../api/commands.ts';
+import type { Known } from '../api/known.ts';
 
 /** Every save the two pages make, by what the person was doing. */
 export type SaveAction =
@@ -48,15 +50,22 @@ const WORDS: Readonly<Record<SaveAction, Words>> = {
 };
 
 /** saveWords is what a save says when it is not done, or null when it is done. */
-export function saveWords(action: SaveAction, out: Outcome): string | null {
+export function saveWords(action: SaveAction, out: Known): string | null {
   const w = WORDS[action];
   switch (out.kind) {
     case 'done':
+    case 'saved':
       return null;
     case 'refused':
       return [`${w.not}: ${out.text}`, out.fix, w.kept].filter(Boolean).join(' ');
     case 'unconfirmed':
       return `${w.unknown}. ${w.where}.`;
+    // No answer yet: being checked against the server's own account (api/known.ts, review 1, M4).
+    case 'checking':
+      return `${w.unknown}. Checking…`;
+    // Checked: no write of it was listed, so it was not done.
+    case 'not_saved':
+      return `${w.not}. ${w.kept ?? `${w.where}.`}`;
     case 'restarted':
       return `Glowstack restarted before it answered, so it isn’t known yet. ${w.where}.`;
   }
