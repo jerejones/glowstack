@@ -35,6 +35,7 @@ import { askedOf, counts, header, idleLine, inSentence, leftLine, mark, pathFor,
 import { Answers, DoneLine, Foot, FootSlot, LitStop, ProgressPill, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
 import { useWaiting } from './readback.ts';
 import { useCal, useNow } from './useCal.ts';
+import { aimedSince, stoppedHere } from './visit.ts';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
@@ -51,7 +52,7 @@ function Head({ s, site, title, sub }: { s: Session; site: Site | null; title?: 
   const h = header(s, site, true);
   const lit = s.lighting || !!s.photo;
   return (
-    <header className={cx(styles.head, (title ?? h.title).length > 14 && styles.long)}>
+    <header className={cx(styles.head, (title ?? h.title).length > 14 && styles.long, lit && styles.lit)}>
       <AriaButton
         className={cx(styles.x, lit && styles.xStop)}
         aria-label={lit ? 'Stop calibrating: nothing is lit, nothing measured is lost' : 'Close Calibrate'}
@@ -110,16 +111,17 @@ function useWakeLock(on: boolean) {
 
 /** The screen's frame: a column the height of the window, the locator giving way first. */
 /**
- * The phone's frame (review 2, S1): a column the height of the window. The header at its top; at its foot, never
- * scrolled and never covered, what is pressed (the pad, the reason under it, the confirmation and its alternatives:
- * Foot puts them there); between them the rest, whose locator gives way first, down to 104 px, and which scrolls
- * inside itself when there is still not room.
+ * The phone's frame (review 2, S1; FX3b, WS9): a column the height of the window, the header at its top, then the
+ * rest, with what is pressed (the pad, the reason under it, the confirmation and its alternatives: Foot puts them
+ * there) at its foot. The locator gives way first, down to 104 px, then useRoom's levels; when there is still not room
+ * (large text), the page scrolls as a whole, the foot with it.
  */
 /**
- * useRoom applies the design's room rule past what CSS can see (FX3b, WS9): when the screen is taller than the window
- * once the locator has given way (to 104 px, by its flex basis), the second sentence of where to stand goes
- * (data-tight 1), then the mark's light (2). It measures, from nothing hidden, whenever the screen's size changes (a
- * step's line, a text size, the window), in an effect: nothing is written in a render.
+ * useRoom applies the design's room rule past what CSS can see (FX3b, WS9; FX5b, WR2): when the screen is taller than
+ * the window once the locator has given way (to 104 px, by its flex basis), the second sentence of where to stand goes
+ * (data-tight 1), then "Back to the list" (2). The mark's light is never dropped. It measures, from nothing hidden,
+ * whenever the screen's size changes (a step's line, a text size, the window), in an effect: nothing is written in a
+ * render.
  */
 function useRoom(screen: HTMLDivElement | null): void {
   useLayoutEffect(() => {
@@ -162,15 +164,16 @@ function Frame({ head, children, kind }: { head: ReactNode; children: ReactNode;
 
 /**
  * The start screen: how many corners and gaps are left, where the walk
- * starts (or what the address aims at), "Calibrate lights nothing yet", and the warm
+ * starts (or what the address aims at), "Nothing is lit yet" (the design's; FX5b, WR37), and the warm
  * Start, the one press that lights the house at all.
  */
 function StartScreen({ s, site, practice, query, now }: { s: Session; site: Site | null; practice: boolean; query: Readonly<Record<string, string>>; now: number }) {
   const aim = startAim(s, site, askedOf(query));
-  const idle = idleLine(s);
+  // A stop seen on this arrival, with nothing new aimed at, is told as now; else it carries its time (FX5b, WR3).
+  const idle = idleLine(s, { here: stoppedHere(), aimed: aimedSince(query) });
   return (
     <Frame kind="idle" head={<Head s={s} site={site} title={SAY.title} sub="" />}>
-      <DoneLine s={s} now={now} shell="phone" />
+      <DoneLine s={s} now={now} shell="phone" where="start" />
       <Locator s={aimed(s, aim.target)} practice={practice} site={site} shell="phone" light={null} />
       <div className={styles.body}>
         <p className={cx(text.b, styles.stand)} data-idle-line>
@@ -257,7 +260,7 @@ function PointScreen({ s, site, practice, now }: { s: Session; site: Site | null
                   <Problems s={s} shell="phone" onCantSee={() => navigate('workshop/calibrate/problem')} />
                   {/* Along a strip from progress by strip, its list is one press away (FX3b, WS5). */}
                   {s.origin === 'strip' && s.target?.run && (
-                    <Button tone="quiet" size="lg" block className={cx(styles.big)} icon="left" onPress={() => navigate(`workshop/calibrate/strips?strip=${encodeURIComponent(s.target!.run!)}`)}>
+                    <Button tone="quiet" size="lg" block className={cx(styles.big, styles.backList)} icon="left" onPress={() => navigate(`workshop/calibrate/strips?strip=${encodeURIComponent(s.target!.run!)}`)}>
                       Back to the list
                     </Button>
                   )}
@@ -340,7 +343,7 @@ function CalibrateStripsInner({ open }: { open?: string | undefined }) {
       </header>
       <LitStop s={s} practice={practice} site={site} where="list" />
       {/* The line and its Undo, as on every screen of the session (FX3b, WS38): after a gap saved from here, or a corner measured again. */}
-      <DoneLine s={s} now={now} shell="phone" noBack />
+      <DoneLine s={s} now={now} shell="phone" noBack where="list" />
       <Progress
         opened={open}
         s={s}

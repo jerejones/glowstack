@@ -5577,11 +5577,19 @@ button and sends nothing), `workshop/calibrate/strips`,
   real house" (or "Start at {strip}, corner {n} · …"), sends `cal.start`
   naming the point it shows and that it showed the session idle.
 - **WP17.2. How the light ends** (the orchestrator's correction of the
-  launch, after review 1; the design's "It stops by itself"). In three
-  ways only: the X, or Stop calibrating at a desk, at once; ten minutes
-  after the last touch on any screen of the session, by the server's clock
-  (in the last minute the screens say "Calibrate stops in N s" with Keep
-  going); and a server restart (the overlays are not persisted). A closed
+  launch, after review 1; the design's "It stops by itself" and "How the
+  walk ends"; the walk's end added in FX5b). Three recorded endings: the
+  X, or Stop calibrating at a desk (and the old API's End), at once; ten
+  minutes after the last touch on any screen of the session, by the
+  server's clock (in the last minute the screens say "Calibrate stops in N
+  s" with Keep going); and the walk's end, when a step on the walk leaves
+  nothing on it to light. All three go through one path
+  (`Manager.lightEnds`): a `stopped` is recorded, the light's generation
+  (`litGen`) moves, and the change is listed as touching `cal:light` (the
+  walk's end with `cal:session`, by the screen whose step ended it). A
+  server restart ends the light too, but as a new start: the overlays are
+  not persisted, and the new process has no `stopped`, so its start screen
+  is a first arrival's. A closed
   tab, a reload or a lost link ends nothing: the session goes on, and the
   next screen to arrive finds it lighting and says so in its warm line.
   Ending the light never waits on a disk or on another call (WP17.9).
@@ -5635,6 +5643,24 @@ button and sends nothing), `workshop/calibrate/strips`,
   keeps a saved measurement but ends as the stop left the session: on
   success it is idle (no ruler, no flash), on a refusal it goes back to the
   stopped session, never to the lit one it began on.
+- **WP17.11. How a lighting ended, and what it kept** (FX5b). While idle,
+  the calibration topic's `stopped` says how the light last ended: `at`,
+  `by`, `lease` (the ten minutes) or `walk` (the walk's end), and three
+  counts. `saved` is the measurements that lighting made that the session
+  still holds, worked out from its steps whenever it is read: a step undone
+  (before or after the stop) is not in it; a skip or an answer that records
+  nothing is not either; a measurement confirmed as it was (a corner, a gap
+  or a pass confirmed unchanged) is, being held. `made` is the steps that
+  saved something, `undone` how many of them were undone. A step belongs
+  to the lighting its call was accepted in, whenever its write finishes
+  (each lighting has its own id). `done` gains `strip` (the step's strip)
+  and `lit` (made during the lighting on now): only such a step is drawn
+  live; any other is the quiet "Earlier, at …" row, naming its strip.
+- **WP17.12. When a corner's screen is too tall** (FX5b, WR2; the design's
+  room rule). The locator gives way first, to 104 px; then the second
+  sentence of where to stand; then "Back to the list" (the list is the
+  count's menu's first row). The line that says which light the mark is
+  on is never dropped. At large text the page scrolls as a whole.
 - **WP17.10. The session's revision** (review 1, M4). `State.Rev` goes up
   with every call that changes what a screen shows (but Keep going), with
   the light ending and with a reload. Every press that changes a

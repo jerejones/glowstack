@@ -36,7 +36,13 @@ type step struct {
 	// flat); a key missing from one is a measurement that was not there.
 	before, after map[string]any
 	keys          []string
-	saved         bool
+	// held are the measurements the step holds as it left them: those it
+	// changed, or, for a save that changed nothing (a corner, a gap or a
+	// pass confirmed as it was), its point's as they were. What a stop says
+	// was kept counts them (FX5b review 1, M1).
+	held  []string
+	saved bool
+	lit   uint64 // the lighting its call was accepted in (litSteps.id; 0 none)
 	// Where the session was before the step.
 	target *Target
 	origin string
@@ -136,12 +142,24 @@ func (m *Manager) mark(o Op, text, undoText string) *step {
 func (m *Manager) push(o Op, s *step) {
 	m.stepN++
 	s.id = m.stepN
+	s.lit = m.callLit
 	m.steps = append(m.steps, s)
 	if len(m.steps) > maxSteps {
+		for _, d := range m.steps[:len(m.steps)-maxSteps] {
+			// Off the end of Undo: what this lighting saved there is held for good (FX5b, WR5).
+			if d.saved && m.lit.of(d) {
+				if m.lit.dropped == nil {
+					m.lit.dropped = map[string]bool{}
+				}
+				for _, k := range d.held {
+					m.lit.dropped[k] = true
+				}
+			}
+		}
 		m.steps = slices.Delete(m.steps, 0, len(m.steps)-maxSteps)
 	}
-	if s.saved {
-		m.saved++ // what the idle screen says was kept (State.Stopped)
+	if s.saved && m.lit.of(s) {
+		m.lit.made++ // what the idle screen says was made (State.Stopped)
 	}
 	m.setDone(o, s.text, s.saved)
 }
@@ -149,7 +167,17 @@ func (m *Manager) push(o Op, s *step) {
 // setDone sets the line every screen shows.
 func (m *Manager) setDone(o Op, text string, saved bool) {
 	m.doneN++
-	m.done = &Done{Seq: m.doneN, Text: text, By: o.c.By.Name(), At: m.now(), Saved: saved}
+	m.done = &Done{Seq: m.doneN, Text: text, By: o.c.By.Name(), At: m.now(), Saved: saved, Strip: m.doneStrip()}
+}
+
+// doneStrip is the strip of the point the session is on as a step's line
+// is set (mu held): every step sets its line before the walk moves on, and
+// an Undo after it is back on the step's point (FX5b, WR3).
+func (m *Manager) doneStrip() string {
+	if m.target == nil || m.target.Kind == KindGap {
+		return ""
+	}
+	return m.target.Run
 }
 
 // lastStep is the session's newest step, or nil.
@@ -190,11 +218,43 @@ func (m *Manager) saveStep(o Op, text string, fn func(*measurements) error) erro
 			s.after[k] = v
 		}
 	}
+	s.held = s.keys
+	if len(s.keys) == 0 {
+		// Confirmed as it was: the step holds its point's measurement unchanged (M1).
+		for _, k := range pointKeys(s.target, s.pass) {
+			if _, ok := after[k]; ok {
+				s.held = append(s.held, k)
+			}
+		}
+	}
 	s.saved = true
 	s.undoText = "Take back: " + lowerFirst(text)
 	m.push(o, s)
 	m.app.Journal.Record(journal.Entry{By: o.c.By, What: journal.Calibrate, Text: o.c.By.Name() + ": " + lowerFirst(text)})
 	return nil
+}
+
+// pointKeys are the measurement keys of the point a step was on (see
+// flat): a corner's, an end's, a gap's, and a pass's corners.
+func pointKeys(t *Target, p *pass) []string {
+	var out []string
+	if p != nil {
+		for _, c := range p.corners {
+			out = append(out, "anchor\x00"+p.run+"\x00"+c.node)
+		}
+	}
+	if t == nil {
+		return out
+	}
+	switch t.Kind {
+	case KindAnchor:
+		out = append(out, "anchor\x00"+t.Run+"\x00"+t.Node)
+	case KindEnd:
+		out = append(out, "end\x00"+t.Run)
+	case KindGap:
+		out = append(out, "gap\x00"+min(t.From, t.To)+"\x00"+max(t.From, t.To))
+	}
+	return out
 }
 
 // sessionStep is a step that saves nothing: a skip, a strip left for
@@ -254,6 +314,9 @@ func (o Op) Undo(opts UndoOptions) (State, error) {
 			return err
 		}
 		m.steps = m.steps[:len(m.steps)-1]
+		if s.saved && m.lit.of(s) {
+			m.lit.undone++ // the lighting's step taken back, before or after it ended (FX5b, WR5)
+		}
 		m.walk, m.pass, m.back = s.walk.clone(), nil, nil
 		if s.pass != nil {
 			m.pass = s.pass.clone()
@@ -269,8 +332,8 @@ func (o Op) Undo(opts UndoOptions) (State, error) {
 			}
 		}
 		m.flash = nil
-		m.message = "undid: " + s.text
-		m.setDone(o, "Undid: "+lowerFirst(s.text), s.saved)
+		m.message = "undone: " + s.text
+		m.setDone(o, "Undone: "+lowerFirst(s.text), s.saved)
 		return nil
 	})
 }
