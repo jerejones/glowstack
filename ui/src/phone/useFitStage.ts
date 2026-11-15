@@ -55,6 +55,9 @@ export function useFitStage(
   const measureNow = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!el || typeof ResizeObserver === 'undefined') return;
+    // The screen's own transform transition, running or held (where there is one: not under reduced motion). Its own
+    // only: getAnimations without subtree leaves out a control's transition inside it.
+    const sliding = () => typeof el.getAnimations === 'function' && typeof CSSTransition !== 'undefined' && el.getAnimations().some((a) => a instanceof CSSTransition && a.transitionProperty === 'transform' && a.playState !== 'finished');
     const first = watchFirstScreen(() => measure(true));
     let unhold = holdEnd(el);
     // How many times the fit has changed the picture's height (data-fits), so a read can say none did during a press.
@@ -100,6 +103,10 @@ export function useFitStage(
         waiting = true;
         return;
       }
+      // While the screen's own slide runs (a sheet arriving), its parts are drawn off where they lie, and a fit made
+      // there reads every top off by what is left of the slide: under a pixel at the slide's tail, which a rounded
+      // reading takes for rest (FX1d). None is made, so none is drawn or taken as done; the slide's end (rested) makes it.
+      if (sliding()) return;
       waiting = false;
       ran = runsFor();
       const stage = el.querySelector('section[data-house]');
@@ -255,6 +262,8 @@ export function useFitStage(
       measure(true);
     };
     el.addEventListener('transitionend', rested);
+    // A slide cut short (taken over, or its screen's transition changed) ends as well: measured where it stopped.
+    el.addEventListener('transitioncancel', rested);
     const lifted = onPressChange(() => {
       if (!isPressed() && waiting) measure(true);
     });
@@ -267,6 +276,7 @@ export function useFitStage(
       unhold();
       o.disconnect();
       el.removeEventListener('transitionend', rested);
+      el.removeEventListener('transitioncancel', rested);
       lifted();
       measureNow.current = null;
     };
