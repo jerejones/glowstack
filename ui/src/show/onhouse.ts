@@ -30,6 +30,9 @@ export interface OnHouseLook {
   pattern: string;
   show_version?: string | undefined;
   place: { name: string };
+  /** Its name, and the newer looks that hide it, as the house publishes them (FX4b, TB14: what the show covers). */
+  name?: string;
+  hidden_by?: readonly { id: string; name: string }[] | null;
 }
 
 export interface FootWords {
@@ -67,6 +70,10 @@ export const ON_HOUSE_WORDS = {
   onWaiting: (name: string, place: string) => `${name} is on the house, on ${place}. Save to put these changes on.`,
   differentShort: (name: string, place: string) => `${name} is on the house, on ${place}, in a different saved version.`,
   putAfterSave: 'Put the show on the house once it is saved.',
+  // FX4b, TB14: what the show covers on the house, from the house as published (the studio's word: "covered").
+  covers: (names: string) => ` It covers ${names}.`,
+  /** Two named, then how many more: the statement stays within the foot's bound. */
+  andMore: (two: readonly string[], more: number) => `${two.join(', ')} and ${more} more ${more === 1 ? 'look' : 'looks'}`,
 };
 
 export function footWords({ show, name, saved, gate, looks, pending, unsaved = false }: FootWordsOf, w = ON_HOUSE_WORDS): FootWords {
@@ -131,8 +138,12 @@ export function footOf(f: FootOf, w = ON_HOUSE_WORDS): Foot {
   const waitsForSave = f.live === null && f.gate !== null && SAVE_FIRST.has(f.gate.kind) && f.save !== null;
   let statement: Foot['statement'] = null;
   if (words.takeOff) {
-    const text = same ? (waitsForSave ? w.onWaiting(f.name, place) : crowded ? w.onShort(f.name, place) : w.on(f.name, place, f.unsaved)) : crowded ? w.differentShort(f.name, place) : w.different(f.name, place, f.unsaved);
-    statement = { text, takeOff: words.takeOff };
+    const on = words.takeOff;
+    // The looks the house says this one hides (hidden_by), said when the statement has the foot to itself.
+    const under = f.looks.filter((l) => l.id !== on && (l.hidden_by ?? []).some((h) => h.id === on)).map((l) => l.name ?? '').filter(Boolean);
+    const covers = !crowded && under.length ? w.covers(under.length > 2 ? w.andMore(under.slice(0, 2), under.length - 2) : joinAnd(under)) : '';
+    const text = (same ? (waitsForSave ? w.onWaiting(f.name, place) : crowded ? w.onShort(f.name, place) : w.on(f.name, place, f.unsaved)) : crowded ? w.differentShort(f.name, place) : w.different(f.name, place, f.unsaved)) + covers;
+    statement = { text, takeOff: on };
   }
   let put: Foot['put'];
   if (words.busy) put = { kind: 'button', busy: true };
@@ -142,4 +153,9 @@ export function footOf(f: FootOf, w = ON_HOUSE_WORDS): Foot {
   else if (waitsForSave) put = same ? null : { kind: 'why', text: w.putAfterSave };
   else put = { kind: 'why', text: f.gate.text };
   return { save: f.save, saveSaid: f.saveSaid, statement, put, putSaid: f.putSaid, putsOnRoot: f.inside && put?.kind === 'button' };
+}
+
+/** joinAnd joins names as a sentence does: "A", "A and B", "A, B and C". */
+function joinAnd(names: readonly string[]): string {
+  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }

@@ -69,3 +69,20 @@ test('the foot holds each thing once, in every state (FX4b, TB8)', () => {
     assert.deepEqual(footOf(input as Parameters<typeof footOf>[0]), want, name);
   }
 });
+
+test('the statement says what the show covers on the house, from the house as published (FX4b, TB14)', () => {
+  const f = { ...base, gate: null, live: null, save: null, saveSaid: null, putSaid: null, inside: false };
+  const ours = look('l1', 'lamp-parade', 'v2');
+  const under = (id: string, name: string) => ({ ...look(id, 'warm-white'), name, hidden_by: [{ id: 'l1', name: 'Lamp parade' }] });
+  const other = { ...look('l9', 'kite-fair'), name: 'Kite fair', hidden_by: null };
+  for (const [name, looks, crowded, want] of [
+    ['one look under it', [ours, under('l2', 'Warm white')], false, W.on('Lamp parade', 'Everything') + W.covers('Warm white')],
+    ['two under it', [ours, under('l2', 'Warm white'), under('l3', 'Sparks')], false, W.on('Lamp parade', 'Everything') + W.covers('Warm white and Sparks')],
+    ['four under it: two named, then how many more', [ours, under('l2', 'Warm white'), under('l3', 'Sparks'), under('l4', 'Frost'), under('l5', 'Glow')], false, W.on('Lamp parade', 'Everything') + W.covers('Warm white, Sparks and 2 more looks')],
+    ['nothing under it, another look beside it: nothing said of it', [ours, other], false, W.on('Lamp parade', 'Everything')],
+    ['sharing the foot: the short statement, no more', [ours, under('l2', 'Warm white')], true, W.onShort('Lamp parade', 'Everything')],
+  ] as const) {
+    const got = footOf({ ...f, looks, putSaid: crowded ? 'Refused.' : null } as Parameters<typeof footOf>[0]);
+    assert.equal(got.statement?.text, want, name);
+  }
+});
