@@ -37,6 +37,7 @@ import { useHealth } from './useHealth.ts';
 import { HourLine, NeedCards, SAY } from './Workshop.tsx';
 import styles from './DeskHealth.module.css';
 import text from '../styles/type.module.css';
+import read from './Read.module.css';
 import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
 import { LightsOut } from './calibrate/LightsOut.tsx';
@@ -66,9 +67,9 @@ function ControllerRow({ c, open, onToggle, health, now }: { c: ControllerHealth
         <Button className={cx(styles.rowHead)} aria-expanded={open} aria-controls={id} onPress={onToggle}>
           <span className={styles.cName}>
             <span className={cx(text.h, styles.name)}>{c.name}</span>
-            <span className={cx(text.m)}>{[c.board || null, outputs ? `${outputs} outputs` : null].filter(Boolean).join(' · ') || c.host}</span>
+            <span className={cx(text.m, read.read)}>{[c.board || null, outputs ? `${outputs} outputs` : null].filter(Boolean).join(' · ') || c.host}</span>
           </span>
-          <span className={cx(text.m, styles.cState, c.state === 'not_answering' && styles.warn)}>
+          <span className={cx(text.m, read.read, styles.cState, c.state === 'not_answering' && styles.warn)}>
             <StateMark state={c.state} size={16} />
             <span className={styles.stateWords}>{stateLine(c, now)}</span>
           </span>

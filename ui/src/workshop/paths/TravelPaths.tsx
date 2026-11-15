@@ -67,6 +67,7 @@ import type { Phase } from '../../kit/setting.ts';
 import styles from './TravelPaths.module.css';
 import desk from '../Desk.module.css';
 import text from '../../styles/type.module.css';
+import read from '../Read.module.css';
 import { cx } from '../../styles/cx.ts';
 import { count } from '../../words.ts';
 
@@ -146,7 +147,7 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
                   <LostRow key={d.travel} draft={d} chosen={d.travel === gone} />
                 ))}
               </ul>
-              <p className={cx(text.m, styles.foot)}>A new path is drawn in the studio: try a look on, aim how it travels on the house, and save it.</p>
+              <p className={cx(text.m, read.read, styles.foot)}>A new path is drawn in the studio: try a look on, aim how it travels on the house, and save it.</p>
             </section>
             {path && (
               <Subject kind="travel" id={path.id}>
@@ -243,10 +244,10 @@ function Gone({ site, draft }: { site: Site; draft: PathDraft | undefined }) {
           {newName !== null && <SaveAsNew name={newName} setName={setNewName} bad={nameBad} held={held} busy={busy === 'new'} onSave={keepLost} />}
         </div>
       ) : (
-        says.undo && <p className={cx(text.m)}>{says.undo}</p>
+        says.undo && <p className={cx(text.m, read.read)}>{says.undo}</p>
       )}
       {first && <Link to={`workshop/travel?path=${encodeURIComponent(first.id)}`}>Show {first.name}</Link>}
-      {line && <p className={cx(text.m, styles.error)} role="alert">{line}</p>}
+      {line && <p className={cx(text.m, read.read, styles.error)} role="alert">{line}</p>}
     </section>
   );
 }
@@ -265,8 +266,8 @@ function PathRow({ travel: t, chosen, moved, uses, order, site }: { travel: Trav
         <Icon name={PATH_ICON[t.kind] ?? 'travel-route'} />
         <Link className={cx(styles.rowLink)} to={`workshop/travel?path=${encodeURIComponent(open.id)}`} current={chosen}>
           <span className={cx(text.b, styles.rowName)}>{t.name}</span>
-          <span className={cx(text.m, styles.rowSub)}>{how}</span>
-          <span className={cx(text.m, styles.rowSub)}>{more}</span>
+          <span className={cx(text.m, read.read, styles.rowSub)}>{how}</span>
+          <span className={cx(text.m, read.read, styles.rowSub)}>{more}</span>
           {(moved || t.changed_here || t.fallback) && (
             <span className={styles.tags}>
               {moved && <span className={cx(text.m, styles.tag, styles.cool)} data-tag="moved">Moved, not saved</span>}
@@ -296,7 +297,7 @@ function PathRow({ travel: t, chosen, moved, uses, order, site }: { travel: Trav
         />
       </div>
       {renaming && <Rename travel={t} site={site} onDone={() => setRenaming(false)} />}
-      {line && <p className={cx(text.m, styles.error)} role="alert">{line}</p>}
+      {line && <p className={cx(text.m, read.read, styles.error)} role="alert">{line}</p>}
     </li>
   );
 }
@@ -337,8 +338,8 @@ function Rename({ travel: t, site, onDone }: { travel: Travel; site: Site; onDon
         <Button tone="gray" size="sm" submit disabled={unchanged} busy={busy}>Save</Button>
         <Button tone="quiet" size="sm" onPress={onDone}>Cancel</Button>
       </ButtonRow>
-      <p className={cx(text.m, styles.note)}>No look changes. Undo puts the old name back.</p>
-      {line && <p className={cx(text.m, styles.error)} role="alert">{line}</p>}
+      <p className={cx(text.m, read.read, styles.note)}>No look changes. Undo puts the old name back.</p>
+      {line && <p className={cx(text.m, read.read, styles.error)} role="alert">{line}</p>}
     </form>
   );
 }

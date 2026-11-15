@@ -29,6 +29,7 @@ import { useWiring } from './useWiring.ts';
 import { card, fedBy, type CardLead, type Corners, inks, placeOf, stripName, unassignedOf, type CardLine, type WireController } from './wiring.ts';
 import styles from './Views.module.css';
 import text from '../../styles/type.module.css';
+import read from '../Read.module.css';
 import { cx } from '../../styles/cx.ts';
 
 export const WIRING = {
@@ -48,9 +49,9 @@ export function CardLines({ lines }: { lines: readonly CardLine[] }) {
     <dl className={styles.lines2}>
       {lines.map((l, i) => (
         <div key={l.label} className={cx(styles.cardLine, i === 0 && styles.first)}>
-          <dt className={cx(text.m)}>{l.label}</dt>
+          <dt className={cx(text.m, read.read)}>{l.label}</dt>
           <dd className={cx(text.b)}>{l.value}</dd>
-          {l.more && <dd className={cx(text.m, styles.more)}>{l.more}</dd>}
+          {l.more && <dd className={cx(text.m, read.read, styles.more)}>{l.more}</dd>}
         </div>
       ))}
     </dl>

@@ -68,6 +68,9 @@
 /* A state's sample in the key: no controller's number or color, the quiet gray of a mark. */
 .sample {
   --wire: var(--idle);
+  /* The badge's own size in the list (its body text), whatever the key's smaller words (FX5a, WR32). */
+  font-size: var(--type-b-size);
+  color: var(--t2);
 }
 
 .badge[data-badge='filled'] {

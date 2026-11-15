@@ -990,7 +990,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.equal(await page.getByText('View', { exact: true }).count(), 0, 'no "View" eyebrow');
       // WS17: a card's strips as rows with their outputs; pointing at one shows its card.
       const row = page.locator('[data-feed-strip]').first();
-      assert.match(await within(page, "the first strip row's words", row.innerText()), /output \d|No output yet|no output/);
+      assert.match(await within(page, "the first strip row's words", row.innerText()), /outputs? \d|No output yet|no output/);
       const sid = await within(page, "the first strip row's strip", row.getAttribute('data-feed-strip'));
       await within(page, 'the strip row pointed at', row.locator('[data-point-strip]').hover());
       await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());

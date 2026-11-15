@@ -59,9 +59,18 @@
 }
 
 .nothing {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
   margin: 0;
   padding: 0 var(--space-4);
   color: var(--t1);
+}
+
+/* The mark for fine beside the verdict (FX5a, WR30): the light path's (WhyPath .fine), its check in the quiet color. */
+.fine {
+  flex: none;
+  color: var(--t2);
 }
 
 /* What is still to set up, under "Nothing needs you." (FX3a, WS26): quiet, a way to the list, never amber. */

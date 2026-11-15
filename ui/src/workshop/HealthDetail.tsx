@@ -31,7 +31,9 @@ import { StateKey, StateMark } from './Marks.tsx';
 import { useHealth } from './useHealth.ts';
 import styles from './Health.module.css';
 import text from '../styles/type.module.css';
+import read from './Read.module.css';
 import { cx } from '../styles/cx.ts';
+import { count } from '../words.ts';
 import { vars } from '../styles/vars.ts';
 
 /** wiringFor is the Wiring view on a controller or a strip. */
@@ -83,7 +85,8 @@ export function Lines({ lines, stripLinks, moreTo }: { lines: readonly Line[]; s
           <dd className={styles.stripList}>
             {l.list.map((g, gi) => (
               <div key={g.name ?? gi} className={styles.stripGroup}>
-                {g.name && <span className={cx(text.cap, styles.groupName)}>{g.name}</span>}
+                {/* A place's heading says how many of its strips are in the list (FX5a, WR27). */}
+                {g.name && <span className={cx(text.cap, styles.groupName)}>{g.name} · {g.items.length === 1 ? '1 strip' : `${count(g.items.length)} strips`}</span>}
                 <ul className={styles.stripRows}>
                   {g.items.map((it) => (
                     <li key={it.i}>{stripLinks ? <Link to={stripLinks(it.i)} className={cx(text.m, styles.stripLink)}>{it.name}</Link> : <span className={text.m}>{it.name}</span>}</li>
@@ -97,7 +100,7 @@ export function Lines({ lines, stripLinks, moreTo }: { lines: readonly Line[]; s
         // Help text (WS25): under the line it explains, ordinary weight, left-aligned; its label is for assistive technology.
         <div key={l.label} className={cx(styles.line, styles.helpLine)} data-help>
           <dt className={styles.helpLabel}>{l.label}</dt>
-          <dd className={cx(text.m, styles.help)}>{l.value}</dd>
+          <dd className={cx(text.m, read.read, styles.help)}>{l.value}</dd>
         </div>
       ) : (
         <div key={l.label} className={cx(styles.line, l.bar && styles.withBar)}>
@@ -184,7 +187,7 @@ export function DetailList({ d, site, row }: { d: Detail; site: Site | null; row
             ) : (
               <p className={cx(text.b, styles.lastText)}>{d.last.text}</p>
             )}
-            {d.last.help && <p className={cx(text.m, styles.help, styles.lastHelp)} data-help>{d.last.help}</p>}
+            {d.last.help && <p className={cx(text.m, read.read, styles.help, styles.lastHelp)} data-help>{d.last.help}</p>}
           </li>
         )}
       </ul>

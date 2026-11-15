@@ -612,7 +612,11 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
         return {
           id: s.condition, name: CONDITION_WORDS[s.condition], line: plural(s.strips.length, 'strip', 'strips'),
           value: { text: plural(s.lights, 'light', 'lights'), held: false, then: false },
-          lines: [{ label: 'Its strips', value: names.join(', '), list: stripList(s.strips, site) }],
+          lines: [
+            // What brings a strip out of this list, in the owner's words, above it (FX5a, WR27).
+            ...(LEAVES[s.condition] ? [{ label: 'What brings a strip out', value: LEAVES[s.condition]!, help: true }] : []),
+            { label: 'Its strips', value: names.join(', '), list: stripList(s.strips, site) },
+          ],
           strips: s.strips,
         };
       });
@@ -620,6 +624,16 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
     }
   }
 }
+
+/**
+ * LEAVES is what brings a strip out of a condition's list, said above it (FX5a, WR27): the next step, in the owner's
+ * words. A working strip's list has none.
+ */
+export const LEAVES: Readonly<Partial<Record<Condition, string>>> = {
+  not_wired: 'A strip leaves this list once it is wired, and given its controller and output in the config files. Then measure its corners in Calibrate.',
+  repair: 'A strip leaves this list once it is mended and marked working again in the config files.',
+  replace: 'A strip leaves this list once it is replaced and marked working again in the config files.',
+};
 
 /**
  * openRow is the row open when a detail opens: the address's (a needs-you

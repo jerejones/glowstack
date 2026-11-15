@@ -815,7 +815,8 @@ export function powerParts(input: ViewInput): ViewParts {
       ...(top !== null ? [{ id: 'figure', mark: <KeyMark kind="pill" />, text: 'Where an output begins, and what it is drawing', short: 'An output, and its draw' }] : []),
       ...(held ? [{ id: 'held', mark: <KeyMark kind="bolt" />, text: 'Held back by a power limit' }] : []),
       ...(then ? [{ id: 'then', mark: <KeyMark kind="pill" />, text: 'Then: a last figure, from before its controller stopped answering', short: 'Then: a last figure' }] : []),
-      ...(quiet.length || top === null ? [{ id: 'none', mark: <KeyMark kind="hair" />, text: 'No figures for its controller' }] : []),
+      // With no figures at all, the panel's sentence is the one place that says so (FX5a, WR35): no entry repeats it.
+      ...(quiet.length && top !== null ? [{ id: 'none', mark: <KeyMark kind="hair" />, text: 'No figures for its controller', short: 'No figures' }] : []),
       ...(notWired ? [{ id: 'dash', mark: <KeyMark kind="dash" />, text: 'No output yet: not wired' }] : []),
     ]} />
   );
@@ -904,8 +905,11 @@ export function powerParts(input: ViewInput): ViewParts {
     if (!meta || meta.unassigned) continue;
     const ks = (meta.strips ?? []).filter((k) => site.strips?.[k] && site.strips[k]!.condition !== 'not_wired');
     if (ks.length === 0) continue;
-    const why = c.power && !c.power.known ? POWER_NONE_ONE : c.state === 'idle' ? 'Answering, nothing drawn' : 'Not answering, and no figures from before';
-    phoneRows.push({ id: c.id, strips: ks, name: c.name, sub: why, value: 'No figures', rows: ks.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'No figure' })) });
+    // With no figures at all, the sentence above the list says so once, and a row has no value (FX5a, WR35); beside
+    // controllers that have figures, the ones without say so, shortly, and their strips leave it to them.
+    const none = top === null;
+    const why = c.power && !c.power.known ? (none ? undefined : POWER_NONE_ONE) : c.state === 'idle' ? 'Answering, nothing drawn' : 'Not answering, and no figures from before';
+    phoneRows.push({ id: c.id, strips: ks, name: c.name, ...(why ? { sub: why } : {}), ...(none ? {} : { value: 'No figures' }), rows: ks.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k) })) });
   }
   const nw = (site.strips ?? []).map((s, k) => (s.condition === 'not_wired' ? k : -1)).filter((k) => k >= 0);
   if (nw.length) phoneRows.push({ id: 'nowire', strips: nw, name: 'No output yet', sub: `${count(nw.length)} strips`, rows: nw.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'Not wired' })) });

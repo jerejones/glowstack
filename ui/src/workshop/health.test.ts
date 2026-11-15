@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from '../api/types.gen.ts';
-import { keyWords, NOT_LATELY, rowWords, STRIP_LIST_PLAIN, stripList, setupLine, slowWords, overWords, SLOW_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
+import { keyWords, LEAVES, NOT_LATELY, rowWords, STRIP_LIST_PLAIN, stripList, setupLine, slowWords, overWords, SLOW_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
 
 const NOW = Date.parse('2026-11-14T21:41:00Z');
 const at = (minAgo: number) => new Date(NOW - minAgo * 60000).toISOString();
@@ -282,4 +282,15 @@ test('FX5a, WR15: one short value on the right, the rest of it on the line, the 
   assert.deepEqual(rowWords('Answering, nothing lit', '20 a second · no slow sends'), { line: ['Answering, nothing lit', 'no slow sends'], value: '20 a second' });
   assert.deepEqual(rowWords('Lighting 4 strips · rebooted', '3.0 of 4.5 A'), { line: ['Lighting 4 strips', 'rebooted'], value: '3.0 of 4.5 A' });
   assert.deepEqual(rowWords('Powered off', null), { line: ['Powered off'], value: null });
+});
+
+// FX5a, WR27: the list "Still to set up" opens says what brings a strip out of it, above the list.
+test('FX5a, WR27: a condition\'s list says what brings a strip out of it; a working strip\'s has no such line', () => {
+  const h = { ...HEALTH, strips: [{ condition: 'not_wired' as const, strips: [4, 5], lights: 200 }, { condition: 'working' as const, strips: [0], lights: 900 }] };
+  const d = detail('strips', h, SITE, NOW);
+  const nw = d.rows.find((r) => r.id === 'not_wired')!;
+  assert.deepEqual(nw.lines.map((l) => [l.label, !!l.help]), [['What brings a strip out', true], ['Its strips', false]]);
+  assert.equal(nw.lines[0]!.value, LEAVES.not_wired);
+  assert.match(LEAVES.not_wired!, /wired, and given its controller and output in the config files\. Then measure its corners in Calibrate\./);
+  assert.deepEqual(d.rows.find((r) => r.id === 'working')!.lines.map((l) => l.label), ['Its strips']);
 });
