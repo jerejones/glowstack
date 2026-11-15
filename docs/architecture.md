@@ -3487,6 +3487,25 @@ Numbered by slice, so slices built side by side never collide.
   and the panel's foot is short (Put on, perhaps Save). A longer foot (the
   house's line with Take it off, a held Put on and its reason) or more
   lanes take room from the timeline, whose lower rows then scroll.
+- **FX4b. What a show put on now would go over** (`uiapi.House.UnderPutOn`,
+  `under_put_on` on the house topic): the looks on the house with lights,
+  top first, since a show goes on the whole house, on top (`underPlace`
+  with no place). A look with no lights (an unwired place) is not in it,
+  so the foot takes a different version of its own show from the house's
+  looks (`show_version`), not from this list. `show.put_on` pushes a new
+  layer and replaces nothing; whether a newer version should replace the
+  older is the engine's question (FX4b review 1, M4).
+- **FX4b. The foot is one pure function** (`show/onhouse.ts`, `footOf`):
+  from what is saved, what is on the house, the gate, the refusals said
+  and `compact` (Looks open, a window under 1280 px, or text above
+  16.5 px), it gives Save and its refusal, the statement of what is on
+  with Take it off, Put on or its reason, Put on's refusal, and `over`,
+  what Put on goes over (or, on as saved, what it covers, from each
+  look's `hidden_by`), said once with its names as a count and a tip.
+  The statement is long only alone; a refusal's words take the place of
+  `over`. Its table is `onhouse.test.ts`; the rendered table at four sizes
+  is `tryon.test.mjs`'s walk, which waits for `[data-measured]` (the
+  house's coverage arrived) before it reads the layout.
 - **WP20b. A cue's own brightness** (`config.ShowCue.Brightness`,
   `effects/show.go`): each cue's light is scaled by it before the blend,
   as the compositor scales a layer's; the show declares
