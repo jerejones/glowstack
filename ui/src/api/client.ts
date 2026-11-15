@@ -117,7 +117,8 @@ export function followSave(sent: Sent, on: (k: Known) => void): () => void {
   return follow(sent, on, {
     onTouched: (fn) => store.onTouched(fn),
     me: () => store.getSnapshot().screen,
-    whenCurrent,
+    // As long as it takes: a save being checked waits for the screen to be current, however long the link is gone.
+    whenCurrent: (since) => whenCurrent(since).then(() => undefined),
     restarts: restartsSeen,
     now: () => Date.now(),
   });
