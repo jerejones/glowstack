@@ -46,6 +46,11 @@ export function showTime(c: ClockLine, length: number, showLoops: boolean, nowMs
  */
 export function msToEnd(c: ClockLine, length: number, showLoops: boolean, nowMs: number): number | null {
   if (!c.playing || c.rate <= 0 || length <= 0 || c.loop || showLoops) return null;
+  // Held at its end already (WP21): the server sends the clock again with every change to this screen's topic, its
+  // at the end and its since the server's now, and the page's estimate of the server's time lags whenever a pong was
+  // read late (a busy page). Counted from since, that lag read as time still to go, and Play turned back into Pause
+  // under the hand. At the end is known from at alone.
+  if (c.at >= length) return 0;
   const since = Date.parse(c.since);
   if (!Number.isFinite(since)) return null;
   const end = since + ((length - c.at) / c.rate) * 1000;

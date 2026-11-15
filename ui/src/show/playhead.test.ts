@@ -40,6 +40,9 @@ test('a rehearsal reaches the end of a show that does not loop: then the transpo
     ['playing, on its way', line({ at: 110 }), t0 + 5000, 120, false, 5000],
     ['at twice the speed', line({ at: 110, rate: 2 }), t0, 120, false, 5000],
     ['at its end', line({ at: 118 }), t0 + 5000, 120, false, 0],
+    // WP21: sent again while held at its end, its since the server's now, read on an estimate of the server's time
+    // two seconds behind (a pong read late): at its end, not two seconds from it.
+    ['held at its end, sent again, the estimate behind', line({ at: 120 }), t0 - 2000, 120, false, 0],
     ['paused', line({ playing: false, rate: 0 }), t0, 120, false, null],
     ['the rehearsal loops', line({ loop: true }), t0, 120, false, null],
     ['the show loops', line(), t0, 120, true, null],

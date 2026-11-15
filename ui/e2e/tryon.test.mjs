@@ -6317,6 +6317,34 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'playing, held at its end', page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.playing === true, null, { timeout: 0 }));
         const playBtn = page.locator('[data-transport]').getByRole('button', { name: 'Play', exact: true });
         await within(page, 'the button says Play at the end', playBtn.waitFor({ timeout: 0 }));
+        // WP21 (a whole-file run met it by chance): held at its end, the clock is sent again with every change to this
+        // screen's topic, its since the server's now; a pong read late by a busy page puts the page's estimate of the
+        // server's time behind. Forced: a ping, the page busy for a second, a change that sends the clock again, and the
+        // page busy two more, so the pong and then the clock are read late. The button stays Play throughout; with the end counted from since, it
+        // said Pause and the press paused.
+        const sinceWas = (await rehearsal()).clock.since;
+        await page.evaluate(() => {
+          window.__labels = [];
+          const t = document.querySelector('[data-transport]');
+          new MutationObserver(() => window.__labels.push([...t.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent).join('|'))).observe(t, { subtree: true, childList: true, attributes: true, characterData: true });
+          // A page that stays busy: six tasks of 800 ms in a row, so every pong is read late and the estimate stays
+          // behind; the change that sends the clock again goes in the second.
+          window.__chain = 0;
+          const busy = (n) => setTimeout(() => {
+            const t0 = performance.now();
+            if (n === 1) void window.glowstack.send('rehearse', { show: 'almanac', loop: false });
+            while (performance.now() - t0 < 800);
+            window.__chain = n + 1;
+            if (n < 5) busy(n + 1);
+          }, 0);
+          window.glowstack.pingNow();
+          busy(0);
+        });
+        await within(page, 'the busy tasks run', page.waitForFunction(() => window.__chain === 6, null, { timeout: 0 }));
+        await within(page, 'the clock sent again', page.waitForFunction((was) => { const c = window.glowstack.mine()?.rehearsal?.clock; return c && c.since !== was; }, sinceWas, { timeout: 0 }));
+        await within(page, 'a pong after the busy page', page.waitForFunction(() => window.glowstack.stamp()?.ago < 400, null, { timeout: 0 }));
+        const labels = await page.evaluate(() => window.__labels);
+        assert.ok(!labels.some((l) => /\bPause\b/.test(l)), `held at its end, the transport never says Pause: ${JSON.stringify([...new Set(labels)])}`);
         from = sent.length;
         await playBtn.click();
         await until(async () => sent.length > from, 'the press sent');
