@@ -647,9 +647,10 @@
 }
 
 /* "None of this path shows from the back": over the picture, at its top (review 1, S8). */
+/* At the picture's foot, as the mockup has it (FX3a review 1, the WS28 read). */
 .noneShows {
   position: absolute;
-  top: var(--space-8);
+  bottom: var(--space-8);
   left: var(--space-8);
   right: var(--space-8);
   margin: 0;

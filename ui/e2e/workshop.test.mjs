@@ -641,6 +641,18 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.deepEqual(await lit(), [], 'the desk on a dark house');
       const tile = p.locator('a[aria-label^="Controllers:"]');
       await within(p, "the phone's Controllers tile, none lighting", p.locator('a[aria-label^="Controllers: 0 of "]').waitFor());
+      // Review 1, S4: nothing needs the owner on this server's dark house. "Nothing needs you." is said once in the
+      // page, hidden text included (WS55), and under it the setup line opens the strips not wired yet, a whole target:
+      // 44 px by touch, 24 px at a desk (WS26; S2).
+      for (const [x, least, what] of [[p, 44, 'the phone'], [d, 24, 'the desk']]) {
+        await within(x, `${what}: no need`, x.locator('[data-needs="0"]').waitFor());
+        assert.equal(await x.evaluate(() => document.body.textContent.split('Nothing needs you.').length - 1), 1, `${what}: said once`);
+        const setup = x.locator('[data-setup]');
+        await within(x, `${what}: the setup line`, setup.waitFor());
+        assert.match(await within(x, `${what}: the setup line's link`, setup.getAttribute('href')), /workshop\/health\/strips\?row=not_wired$/);
+        const box = await within(x, `${what}: the setup line measured`, setup.boundingBox());
+        assert.ok(box && box.height >= least, `${what}: the setup line is ${box?.height} px tall, at least ${least}`);
+      }
       assert.equal(await tile.locator('[data-state="lighting"]').count(), 0, 'no glowing mark on the tile');
       await goto(p, `${own.url}/v2/workshop/views/wiring`);
       await within(p, "the Wiring view's porch badge, outlined", p.locator('[data-controller="porch"] [data-badge="outline"]').waitFor());
@@ -661,7 +673,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await dim(1);
       await within(d, 'the porch lighting', d.locator('li[data-controller="porch"][data-state="lighting"]').waitFor());
       assert.deepEqual(await lit(), ['porch'], 'only the controller the look reaches');
-      assert.match(await d.locator('li[data-controller="porch"]').innerText(), /Lighting 4 strips/);
+      assert.match(await within(d, "the porch's row's words", d.locator('li[data-controller="porch"]').innerText()), /Lighting 4 strips/);
       await within(p, "the Wiring view's porch badge, filled", p.locator('[data-controller="porch"] [data-badge="filled"]').waitFor());
       // The list's rows (not the house's badges or the key's sample): the porch's alone is filled.
       const filled = await p.locator('li[data-controller]').evaluateAll((els) => els.filter((e) => e.querySelector(':scope > button [data-badge="filled"]')).map((e) => e.dataset.controller));
@@ -674,12 +686,16 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
-  // FX3a, WS2: late frames that matter are a need. Its own server, on a copy of the large site whose porch controller
-  // is set to take 100,000 frames a second: no send can keep up, so every frame sent to it is late, at 40 frames a
-  // second (the loop's rate), and the share passes the threshold once enough are sent to judge. Nothing is seamed: the
-  // sender counts what it really does. The phone's Workshop: the headline is not "Nothing needs you.", a card names the
-  // porch, its tap opens Frames on the porch's row, and the tile's late figure is the porch's (the others count none).
-  test('FX3a, WS2: a controller fed slower than it takes frames is a need, its card opens Frames on its row', { skip }, async () => {
+  // FX3a, WS2: slow sends that matter are a need. Its own server, on a copy of the large site whose porch controller is
+  // set to take 100,000 frames a second, a frame period of 10 us. Every porch frame is several packets and the sender
+  // waits its packet gap (100 us) between them, so every send to it takes longer than its period by the sender's own
+  // construction, not by how busy the machine is: each is a slow send, and the share passes the threshold once 200 are
+  // sent (5 s at the loop's 40 a second; the bound below is 30 s). The phone's Workshop: the headline is not "Nothing
+  // needs you.", a card names the porch, its tap opens Frames on the porch's row.
+  // The comparisons are made at one health revision (review 1, M2): once the card is shown, every health topic the page
+  // is sent is that revision (its socket is routed here), and each rendered figure is compared with that revision's, never with a
+  // figure read at another moment. How many slow sends the real sender counted is reported, not asserted.
+  test('FX3a, WS2: a controller whose sends outlast its frame time is a need, its card opens Frames on its row', { skip }, async (t) => {
     const site = mkdtempSync(join(tmpdir(), 'glowstack-ws2-'));
     cpSync(join(ROOT, 'examples/fictional-large'), site, { recursive: true });
     const ctl = join(site, 'config', 'controllers.yaml');
@@ -689,25 +705,62 @@ describe('the Workshop', { concurrency: 1 }, () => {
     writeFileSync(ctl, quick);
     const own = await startGlowstack(site, { fakes: true, fps: 40 });
     const ctx = await browser.newContext(PHONE);
+    // The page's socket, through this process: the last health topic it was sent, and, once frozen, none newer.
+    let frozen = false;
+    let health = null;
+    await ctx.routeWebSocket(/\/api\/ui\/v1\/ws\?/, (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((m) => {
+        if (typeof m === 'string') {
+          const msg = JSON.parse(m);
+          if (msg.type === 'state' && msg.topics?.health) {
+            if (frozen) {
+              // The frozen revision again, whatever the server now says: a page that asks for health anew (Frames,
+              // opened from the card) is given the one revision every figure is compared with.
+              msg.topics.health = health;
+              m = JSON.stringify(msg);
+            } else {
+              health = msg.topics.health;
+            }
+          }
+        }
+        ws.send(m);
+      });
+    });
+    const n = (x) => x.toLocaleString('en-US');
     try {
       const page = await ctx.newPage();
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
       await goto(page, `${own.url}/v2/workshop`);
       const card = page.locator('[data-need="late_frames"]');
-      await within(page, "the porch's late-frames card", card.waitFor({ timeout: 0 }), 30_000);
+      await within(page, "the porch's slow-sends card", card.waitFor({ timeout: 0 }), 30_000);
+      frozen = true;
+      const at = health;
+      const porch = at.controllers.find((c) => c.id === 'porch');
+      assert.ok(at.needs.some((x) => x.kind === 'late_frames' && x.controller === 'porch'), 'the revision has the need');
+      t.diagnostic(`the real sender: ${porch.frames.late_hour} slow sends of ${porch.frames.sent_hour} sent to the porch`);
+      // Every figure on the screen settles on the frozen revision's, then is read.
+      const shows = (what, loc, text) => within(page, what, loc.filter({ hasText: text }).first().waitFor());
+      await shows("the card: the porch's figures", card, `${n(porch.frames.late_hour)} slow sends, `);
       assert.equal(await page.getByText('Nothing needs you.').count(), 0, 'the headline is not "Nothing needs you."');
-      assert.match(await card.innerText(), /Porch's frames are late[\s\S]*late, \d+% of [\d,]+ sent · more than is normal/);
-      // The tile and the row say one figure: the porch is the only controller with late frames.
-      const tileLine = await page.locator('a[aria-label^="Frames:"]').getAttribute('aria-label');
-      await card.click();
+      assert.match(await within(page, "the card's words", card.innerText()), /Porch's sends are slow[\s\S]*of [\d,]+ sent in about the last hour · it clears as that hour passes/);
+      // The tile: every controller's slow sends of that revision, the porch's and any other's alike.
+      const sum = at.controllers.reduce((a, c) => a + (c.frames?.late_hour ?? 0), 0);
+      const sent = at.controllers.reduce((a, c) => a + (c.frames?.sent_hour ?? 0), 0);
+      await within(page, 'the tile at the revision', page.waitForFunction((want) => document.querySelector('a[aria-label^="Frames:"]')?.getAttribute('aria-label')?.includes(want), `${n(sum)} slow sends, `));
+      assert.match(await within(page, "the tile's label", page.locator('a[aria-label^="Frames:"]').getAttribute('aria-label')), new RegExp(`of ${n(sent)} sent`));
+      await within(page, 'the card tapped', card.click());
       await within(page, "Frames, on the porch's row", page.waitForURL(/workshop\/health\/frames\?row=porch$/));
       const row = page.locator('[data-row="porch"]');
       await within(page, "the porch's row, open", row.locator('[data-help]').waitFor());
-      const late = Number(/(\d[\d,]*) late/.exec(await row.innerText())?.[1].replace(/,/g, ''));
-      const tileLate = Number(/(\d[\d,]*) late/.exec(tileLine ?? '')?.[1].replace(/,/g, ''));
-      assert.ok(late > 0 && tileLate > 0 && Math.abs(late - tileLate) <= 80, `tile ${tileLate}, row ${late}: one figure, read a moment apart at 40 a second`);
-      assert.match(await row.innerText(), /more than is normal/);
+      await shows("the porch's row at the revision", row, `${n(porch.frames.late_hour)} slow sends, `);
+      assert.match(await within(page, "the porch's row's words", row.innerText()), /enough to be a need/);
+      // Each controller's row says its own figure of that revision: the tile is their total, never another moment's.
+      for (const c of at.controllers.filter((x) => x.frames)) {
+        const words = c.frames.late_hour === 0 ? 'no slow sends' : `${n(c.frames.late_hour)} slow send`;
+        await shows(`${c.id}'s row at the revision`, page.locator(`[data-row="${c.id}"]`), words);
+      }
       assert.deepEqual(errors, []);
     } finally {
       await ctx.close();
@@ -741,9 +794,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await goto(page, `${own.url}/v2/${path}`);
         await within(page, `${what}: the sentence`, page.getByText(sentence, { exact: false }).first().waitFor());
         assert.equal(await times(page), 1, `${what}: said once`);
-        const words = await page.locator('main').innerText();
+        const words = await within(page, `${what}: its words`, page.locator('main').innerText());
         assert.doesNotMatch(words, /circled number/, `${what}: no mark that is not drawn`);
-        if (path.includes('views')) assert.match(words, /led_ma/, `${what}: the setting named`);
+        // The setting that supplies them, named on every screen, Health's Power included (review 1, S1).
+        assert.match(words, /led_ma[\s\S]*controllers\.yaml|controllers\.yaml[\s\S]*led_ma/, `${what}: the setting named`);
         await page.close();
       }
       assert.deepEqual(errors, []);
@@ -763,23 +817,23 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const { page, errors } = desk;
       const panel = page.locator('section[aria-label="The path"]');
       await within(page, "Yard sweep's panel", panel.getByRole('button', { name: 'Duplicate', exact: true }).waitFor());
-      await panel.getByRole('button', { name: 'Duplicate', exact: true }).click();
+      await within(page, 'Duplicate pressed', panel.getByRole('button', { name: 'Duplicate', exact: true }).click());
       await within(page, 'the copy chosen', page.waitForURL((u) => !!u.searchParams.get('path') && u.searchParams.get('path') !== 'yard-sweep'));
       const copy = new URL(page.url()).searchParams.get('path');
       const name = panel.locator('h2').first();
       await within(page, "the copy's panel", page.locator(`[data-path="${copy}"][data-chosen]`).waitFor());
-      const was = await name.innerText();
+      const was = await within(page, "the copy's name", name.innerText());
       const form = page.locator(`[data-rename-path="${copy}"]`);
-      await panel.getByRole('button', { name: 'Rename', exact: true }).click();
+      await within(page, 'Rename pressed', panel.getByRole('button', { name: 'Rename', exact: true }).click());
       await within(page, 'the rename form', form.waitFor());
-      await form.locator('input').fill('Spare sweep');
-      await form.locator('input').press('Escape');
+      await within(page, 'the new name typed', form.locator('input').fill('Spare sweep'));
+      await within(page, 'Escape pressed', form.locator('input').press('Escape'));
       await within(page, 'Escape: the form gone', form.waitFor({ state: 'detached' }));
-      assert.equal(await name.innerText(), was, 'Escape keeps the name');
-      await panel.getByRole('button', { name: 'Rename', exact: true }).click();
+      assert.equal(await within(page, 'the name after Escape', name.innerText()), was, 'Escape keeps the name');
+      await within(page, 'Rename pressed again', panel.getByRole('button', { name: 'Rename', exact: true }).click());
       await within(page, 'the rename form again', form.waitFor());
-      await form.locator('input').fill('Spare sweep');
-      await form.locator('input').press('Enter');
+      await within(page, 'the new name typed again', form.locator('input').fill('Spare sweep'));
+      await within(page, 'Enter pressed', form.locator('input').press('Enter'));
       await within(page, 'Enter: the name saved', panel.locator('h2', { hasText: 'Spare sweep' }).waitFor());
       assert.equal(await form.count(), 0, 'the form closes on its save');
       assert.deepEqual(errors, []);
@@ -822,19 +876,19 @@ describe('the Workshop', { concurrency: 1 }, () => {
       for (const [path, name] of [['workshop', 'Health'], ['workshop/health/frames', 'Frames'], ['workshop/travel', 'Travel paths']]) {
         await goto(page, `${gs.url}/v2/${path}`);
         await within(page, `${path}: its header`, header.waitFor());
-        assert.equal(await header.locator('h1').innerText(), name, `${path}: the name`);
+        assert.equal(await within(page, `${path}: the name read`, header.locator('h1').innerText()), name, `${path}: the name`);
         assert.equal(await header.locator('p').count(), 1, `${path}: one line of what it is for`);
-        assert.equal(await header.evaluate((h) => h.firstElementChild?.querySelector('h1') !== null), true, `${path}: the name first, no eyebrow`);
+        assert.equal(await within(page, `${path}: the header's order`, header.evaluate((h) => h.firstElementChild?.querySelector('h1') !== null)), true, `${path}: the name first, no eyebrow`);
       }
       // A detail: its total with its title; the way to Health and between the details.
       await goto(page, `${gs.url}/v2/workshop/health/frames`);
       const nav = page.locator('nav[aria-label="Health’s pages"]');
       await within(page, "the detail's own way between Health's pages", nav.waitFor());
       assert.deepEqual(await nav.locator('a').allInnerTexts(), ['Health', 'Frames', 'Power', 'Strips']);
-      assert.match(await header.innerText(), /^Frames\s+\d+ a second/, 'the total with its title');
-      await nav.getByRole('link', { name: 'Power', exact: true }).click();
+      assert.match(await within(page, "the detail's header read", header.innerText()), /^Frames\s+\d+ a second/, 'the total with its title');
+      await within(page, 'Power pressed', nav.getByRole('link', { name: 'Power', exact: true }).click());
       await within(page, 'to Power', page.waitForURL(/workshop\/health\/power$/));
-      await page.locator('nav[aria-label="Health’s pages"]').getByRole('link', { name: 'Health', exact: true }).click();
+      await within(page, 'Health pressed', page.locator('nav[aria-label="Health’s pages"]').getByRole('link', { name: 'Health', exact: true }).click());
       await within(page, 'back to Health', page.waitForURL(/\/v2\/workshop$/));
       // The Views page: no eyebrow either.
       await goto(page, `${gs.url}/v2/workshop/views/wiring`);
@@ -842,9 +896,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.equal(await page.getByText('View', { exact: true }).count(), 0, 'no "View" eyebrow');
       // WS17: a card's strips as rows with their outputs; pointing at one shows its card.
       const row = page.locator('[data-feed-strip]').first();
-      assert.match(await row.innerText(), /output \d|No output yet|no output/);
-      const sid = await row.getAttribute('data-feed-strip');
-      await row.locator('[data-point-strip]').hover();
+      assert.match(await within(page, "the first strip row's words", row.innerText()), /output \d|No output yet|no output/);
+      const sid = await within(page, "the first strip row's strip", row.getAttribute('data-feed-strip'));
+      await within(page, 'the strip row pointed at', row.locator('[data-point-strip]').hover());
       await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
       assert.deepEqual(errors, []);
     } finally {
@@ -870,29 +924,89 @@ describe('the Workshop', { concurrency: 1 }, () => {
           const r = document.querySelector(`[data-view-chip="${x}"]`)?.getBoundingClientRect();
           return !!r && r.left >= 0 && r.right <= window.innerWidth;
         }, v));
-        assert.equal(await inView(v), true);
+        assert.equal(await within(page, `${v}: its chip measured`, inView(v)), true);
       }
       // WS32: a strip chosen in Wiring, then each other view's chip in turn; the house is drawn each time.
-      const site = await (await fetch(`${gs.url}/api/ui/v1/site`)).json();
+      // The site read whole, its body included, inside one bound (review 1, M2).
+      const site = await within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
       const strip = site.strips.find((x) => x.condition === 'working').id;
       await goto(page, `${gs.url}/v2/workshop/views/wiring?strip=${strip}`);
       const drawn = (what) => within(page, what, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && !!document.querySelector('main canvas')));
       await drawn('Wiring: the house drawn');
       for (const v of ['travel', 'stretch', 'measured', 'places', 'power', 'wiring']) {
-        await page.locator(`[data-view-chip="${v}"]`).click();
+        await within(page, `${v}: its chip pressed`, page.locator(`[data-view-chip="${v}"]`).click());
         await within(page, `${v}: its address`, page.waitForURL(new RegExp(`workshop/views/${v}`)));
         await drawn(`${v}: the house drawn after the change of view`);
-        const box = await page.locator('main canvas').first().boundingBox();
+        const box = await within(page, `${v}: the house measured`, page.locator('main canvas').first().boundingBox());
         assert.ok(box && box.width > 100 && box.height > 100, `${v}: the house has room, ${JSON.stringify(box)}`);
         // Drawn is not blank: the model is the scene, and the picture's pixels are not one flat field (a blank canvas's
         // screenshot compresses to almost nothing).
         assert.equal(await page.evaluate(() => window.glowstack.house().scene()), 'model', `${v}: the model is drawn`);
-        const shot = await page.locator('main canvas').first().screenshot();
+        const shot = await within(page, `${v}: the house's picture`, page.locator('main canvas').first().screenshot());
         assert.ok(shot.length > 8000, `${v}: the picture has something in it (${shot.length} bytes)`);
       }
       assert.deepEqual(errors, []);
     } finally {
       await phone.ctx.close();
+    }
+  });
+
+  // FX3a review 1, S4: small reads at a desk, on pages the shared server already serves. WS19: a condition's long list
+  // is ordinary links grouped by place, each group in the house's order. WS27: Stretch and Travel name their two lengths
+  // apart. WS28: the picture none of the path shows from says so at its foot and draws no arrow or start. WS58: a zone
+  // card's figures are on their own line under its name, at a desk and at 1024.
+  test('FX3a review 1, S4: a condition\'s list, the two lengths, the side the path is behind, the zone cards', { skip }, async () => {
+    const desk = await open(DESK, 'workshop/health/strips?row=not_wired');
+    try {
+      const { page, errors } = desk;
+      const site = await within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+      const index = new Map(site.strips.map((x, i) => [x.id, i]));
+      // WS19.
+      const row = page.locator('[data-row="not_wired"]');
+      await within(page, 'the not-wired list', row.locator('a[href*="strip="]').first().waitFor());
+      const groups = await within(page, 'the list read', row.evaluate((r) => [...r.querySelectorAll('ul')].map((u) => [...u.querySelectorAll('a')].map((a) => ({ id: new URL(a.href).searchParams.get('strip'), weight: getComputedStyle(a).fontWeight, align: getComputedStyle(a).textAlign })))));
+      const wanted = site.strips.filter((x) => x.condition === 'not_wired').length;
+      assert.equal(groups.flat().length, wanted, 'every strip not wired, once');
+      assert.ok(groups.length > 1, `grouped by place: ${groups.length} groups`);
+      for (const g of groups) {
+        const at = g.map((x) => index.get(x.id));
+        assert.deepEqual(at, [...at].sort((x, y) => x - y), 'each group in the house\'s order');
+        for (const x of g) assert.ok(Number(x.weight) < 600 && x.align !== 'center', `${x.id}: an ordinary link, left-aligned (${x.weight}, ${x.align})`);
+      }
+      // WS27.
+      await goto(page, `${gs.url}/v2/workshop/views/stretch?path=yard-sweep`);
+      const two = page.locator('[data-two-lengths]');
+      await within(page, "Stretch's two lengths", two.waitFor());
+      assert.match(await within(page, "Stretch's line", two.textContent()), /^The path is .+ long.*, as Travel says; it reaches .+ of strip/);
+      await within(page, "Stretch's heading", page.locator('h2', { hasText: /The strip this path reaches · /i }).waitFor());
+      await goto(page, `${gs.url}/v2/workshop/views/travel?path=yard-sweep`);
+      await within(page, "Travel's title, its path's own length", page.locator('h2', { hasText: /The path, laid straight · .+ · (.+ long|one lap, .+)/i }).first().waitFor());
+      // WS28: the side none of the path shows from.
+      const none = page.locator('[data-none-shows]');
+      await within(page, 'the side the path is behind', none.waitFor());
+      const side = await within(page, 'that side read', none.evaluate((e) => {
+        const box = e.parentElement.getBoundingClientRect();
+        const r = e.getBoundingClientRect();
+        return { text: e.textContent, marks: e.parentElement.querySelectorAll('[data-path-arrow], [data-pin], [data-gap], [data-join]').length, foot: box.bottom - r.bottom };
+      }));
+      assert.match(side.text, /^None of this path shows from the .+: it is behind the house here\.$/);
+      assert.equal(side.marks, 0, 'no start, end, distance or arrow on that side');
+      assert.ok(side.foot >= 0 && side.foot < 40, `at the picture's foot (${side.foot} px above it)`);
+      assert.ok((await page.locator('[data-path-arrow]').count()) > 0, 'the other side draws its arrows');
+      // WS58, at the desk's width and at 1024.
+      for (const width of [1440, 1024]) {
+        await page.setViewportSize({ width, height: 900 });
+        await goto(page, `${gs.url}/v2/workshop/views/places`);
+        await within(page, `${width}: the zone cards`, page.locator('[data-zone] h2').first().waitFor());
+        const cards = await within(page, `${width}: the zone cards read`, page.locator('[data-zone] h2').evaluateAll((hs) => hs.map((h) => {
+          const [title, figures] = [h.querySelector('[class*="zoneTitle"]'), h.querySelector('[class*="zoneFigures"]')].map((e) => e.getBoundingClientRect());
+          return { name: h.textContent, below: figures.top - title.bottom, left: figures.left - title.left, inside: figures.right <= h.getBoundingClientRect().right + 0.5 };
+        })));
+        for (const c of cards) assert.ok(c.below >= -0.5 && c.inside, `${width}, ${c.name}: its figures on their own line under its name (${JSON.stringify(c)})`);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
     }
   });
 
