@@ -362,13 +362,15 @@ func (h *pathHouse) reasonOf(p int32) claim.Reason {
 		return 0
 	}
 	v := h.verdict(s)
+	// A strip that cannot light is that fact before anything its controller does (FX1, D6; WP21): its lights stay
+	// dark, and are never "not known" because a controller that would feed them is silent.
 	switch {
+	case v.cond != "":
+		return claim.StripNotWorking
 	case v.ctl == "not_answering":
 		return claim.NotAnswering
 	case v.ctl == "not_sent":
 		return claim.NotSent
-	case v.cond != "":
-		return claim.StripNotWorking
 	}
 	return 0
 }
@@ -481,11 +483,23 @@ func (h *pathHouse) notShowing(l lookPath) *NotShowing {
 	}
 	// Until a sample of the house as it is, nothing is said (never that
 	// it is dark).
-	if lit := h.lit(l); !lit.Known() || lit.Lit() > 0 {
+	lit := h.lit(l)
+	if lit.Lit() > 0 {
+		return nil
+	}
+	// Covered wherever its strips can light (WP21, F2): every light of it on a strip that can light is hidden by a
+	// look above, so that is why it shows nothing, whatever the rest's strips are; those lights are dark for their
+	// strips (FX1, D6) and are said after it. "No working strip shows it" is never "no working strip has it".
+	if t, ok := h.coveredWhereItCanLight(l); ok {
+		return &NotShowing{Step: stepLook, Cause: "covered", Text: t}
+	}
+	if !lit.Known() {
 		return nil
 	}
 	r := h.walk(l.input(), false)
-	if r.unknown > 0 && r.stopped[stepControllers] > 0 {
+	// Only a light on a strip that can light is not known for its silent controller: one on a strip that cannot is
+	// dark for that (WP21), and the controller is not its cause.
+	if r.unknown > 0 && r.stopped[stepControllers] > 0 && h.silentWhereItCanLight(l.lights) {
 		// Some of its lights are on a controller that does not answer or
 		// is not sent to: whether it shows is not known, and the line says
 		// that, not that it is dark (review 3 of WP2, M4).
@@ -504,6 +518,48 @@ func (h *pathHouse) notShowing(l lookPath) *NotShowing {
 	// ("isn't wired yet"), never that the light is dark.
 	step, cause := r.firstCause()
 	return &NotShowing{Step: step, Cause: cause, Text: h.shortText(l, r, step, cause, l.lights)}
+}
+
+// coveredWhereItCanLight is the amber line for a look hidden by looks above on every light of it whose strip can
+// light (WP21, F2), with the rest, on strips that cannot light, named after it; ok is false when some light of it on
+// a strip that can light is not covered (or none is on one: then its strips are the cause).
+func (h *pathHouse) coveredWhereItCanLight(l lookPath) (string, bool) {
+	can, covered, notWired, cannot := 0, 0, 0, 0
+	for k, p := range l.lights {
+		s := h.stripOf(p)
+		if s >= 0 && h.verdict(s).cond != "" {
+			cannot++
+			if h.verdict(s).cond == ConditionNotWired {
+				notWired++
+			}
+			continue
+		}
+		if s >= 0 && h.verdict(s).ctl != "" {
+			// A silent controller keeps what it last showed, which may be this look: not known, covered or not.
+			return "", false
+		}
+		can++
+		if l.rec.At(k) == atCovered {
+			covered++
+		}
+	}
+	if can == 0 || covered < can {
+		return "", false
+	}
+	return claim.CoveredWhereItCanLight(l.under(), cannot, notWired), true
+}
+
+// silentWhereItCanLight reports whether any of lights is on a strip that can light whose controller does not answer
+// or is not sent to.
+func (h *pathHouse) silentWhereItCanLight(lights []int32) bool {
+	for _, p := range lights {
+		if s := h.stripOf(p); s >= 0 {
+			if v := h.verdict(s); v.cond == "" && v.ctl != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // cantLight is a look's part that cannot show for a fact about the house

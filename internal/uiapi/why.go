@@ -124,6 +124,14 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	out.DarkStrips, out.UnknownStrips = path.stripsOf(lp.lights, lit)
 	out.Unknown = lit.NotKnown()
 	out.Shows, out.Says = claim.Kind(lit), claim.Summary(lit, blockingSteps(out.Steps), firstTitle(out), true, firstConfirmed(out))
+	// Covered wherever its strips can light (WP21, F2): the house's line says so, and the light path agrees: the look
+	// is the step marked first, and the summary is that line, never the strips that stop more of its lights.
+	if ns := hl.NotShowing; ns != nil && ns.Step == stepLook && ns.Cause == "covered" {
+		if k := slices.IndexFunc(out.Steps, func(s WhyStep) bool { return s.Step == stepLook && s.Status == "blocking" }); k >= 0 {
+			out.First = k
+			out.Says = claim.CoveredSays(ns.Text)
+		}
+	}
 	return out, true
 }
 

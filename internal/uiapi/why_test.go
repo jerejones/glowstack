@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"net/http"
 	"slices"
 	"strings"
@@ -507,5 +508,94 @@ func TestNoLookIsSaidOnceMeasured(t *testing.T) {
 	after, _ := u.whyStrip(u.gens.get(a), site.Strips[k].ID)
 	if after.Steps[0].Cause != "no_look" {
 		t.Errorf("after a sample: look step %s %s", after.Steps[0].Status, after.Steps[0].Cause)
+	}
+}
+
+// TestCoveredWhereItCanLight holds WP21's F2 and W1 on the large site: a look on the porch (its rail wired, its
+// steps, posts and hoops not) under a look on everything is said to be hidden under it wherever it could show, with
+// the rest on strips not wired yet, never that its places are not wired; a silent controller of strips that are not
+// wired changes neither that nor what their lights are (dark, not "not known"); a silent controller of a strip that
+// can light makes it not known; a look covered on every light is hidden; a dimmer at 0 changes none of it.
+func TestCoveredWhereItCanLight(t *testing.T) {
+	t.Parallel()
+	a := newSiteApp(t, "fictional-large")
+	u := mountedUI(t, a)
+	site := siteOf(t, a)
+	porch, err := a.Stack.Push(journal.API, stack.Layer{Target: "porch", Effect: "solid", Params: map[string]any{"color": "#ffffff"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rail, err := a.Stack.Push(journal.API, stack.Layer{Target: "porch-rail", Effect: "solid", Params: map[string]any{"color": "#0000ff"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Stack.Push(journal.API, stack.Layer{Target: site.Everything, Effect: "solid", Params: map[string]any{"color": "#00ff00"}}); err != nil {
+		t.Fatal(err)
+	}
+	measureNow(t, a, u)
+	_, paths := u.houseDetail()
+	pathOf := func(id string) lookPath {
+		k := slices.IndexFunc(paths, func(l lookPath) bool { return l.id == id })
+		if k < 0 {
+			t.Fatalf("no path for %s", id)
+		}
+		return paths[k]
+	}
+	strip := func(prefix string) []int {
+		var out []int
+		for i, s := range site.Strips {
+			if strings.HasPrefix(s.ID, prefix) {
+				out = append(out, i)
+			}
+		}
+		if len(out) == 0 {
+			t.Fatalf("no strip %s*", prefix)
+		}
+		return out
+	}
+	no := false
+	g := u.gens.get(a)
+	line := func(id string, change func(h *pathHouse)) (*NotShowing, *pathHouse) {
+		h := u.pathNow(g)
+		h.strips = slices.Clone(h.strips)
+		change(h)
+		return h.notShowing(h.at([]lookPath{pathOf(id)})[0]), h
+	}
+	over := pathOf(porch.ID).under()
+	for _, c := range []struct {
+		what, look        string
+		change            func(h *pathHouse)
+		step, cause, text string
+	}{
+		{"covered where it can light, the rest not wired", porch.ID, func(*pathHouse) {}, "look", "covered", "hidden under " + over + " wherever it could show; the rest is on strips not wired yet"},
+		{"the same, the hoops' controller silent", porch.ID, func(h *pathHouse) {
+			for _, i := range strip("porch-hoop") {
+				h.strips[i].Answers = &no
+			}
+		}, "look", "covered", "hidden under " + over + " wherever it could show; the rest is on strips not wired yet"},
+		{"the same, the house dimmed to nothing", porch.ID, func(h *pathHouse) { h.master = 0 }, "look", "covered", "hidden under " + over + " wherever it could show; the rest is on strips not wired yet"},
+		{"a strip that can light on a silent controller", porch.ID, func(h *pathHouse) { h.strips[strip("porch-rail-west")[0]].Answers = &no }, "controllers", "not_answering", ""},
+		{"covered on every light", rail.ID, func(*pathHouse) {}, "look", "covered", "hidden under " + pathOf(rail.ID).under()},
+	} {
+		ns, h := line(c.look, c.change)
+		if ns == nil || ns.Step != c.step || ns.Cause != c.cause || c.text != "" && ns.Text != c.text {
+			t.Errorf("%s: %+v, want %s/%s %q", c.what, ns, c.step, c.cause, c.text)
+		}
+		if c.what == "the same, the hoops' controller silent" {
+			hoop := site.Strips[strip("porch-hoop")[0]]
+			if r := h.reasonOf(int32(hoop.First)); r != claim.StripNotWorking {
+				t.Errorf("a hoop's light, its strip not wired and its controller silent: reason %v, want the strip's", r)
+			}
+		}
+	}
+	// Its light path says the same: the look marked first, and the summary is the line.
+	hd, ps := u.houseDetail()
+	w, ok := u.whyLookIn(g, hd, ps, porch.ID)
+	if !ok {
+		t.Fatal("no light path")
+	}
+	want := "It's on the house, but it's hidden under " + over + " wherever it could show; the rest is on strips not wired yet."
+	if w.First < 0 || w.Steps[w.First].Step != "look" || w.Says != want {
+		t.Errorf("the light path: first %d (%+v), says %q, want the look first and %q", w.First, w.Steps, w.Says, want)
 	}
 }

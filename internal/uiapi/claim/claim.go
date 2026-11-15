@@ -370,6 +370,24 @@ func CoveredShort(r LookRecord, over string) string {
 	return "nothing is over it"
 }
 
+// CoveredWhereItCanLight is the amber line for a look hidden by the looks above (over) on every light of it whose
+// strip can light (WP21, F2); cannot of its lights are on strips that cannot light, notWired of them not wired yet.
+func CoveredWhereItCanLight(over string, cannot, notWired int) string {
+	switch {
+	case cannot == 0:
+		return "hidden under " + over
+	case notWired == cannot:
+		return "hidden under " + over + " wherever it could show; the rest is on strips not wired yet"
+	}
+	return "hidden under " + over + " wherever it could show; the rest is on strips that can't light"
+}
+
+// CoveredSays is the light path's summary for a look hidden by the looks above wherever it could show (WP21, F2),
+// from its amber line (CoveredWhereItCanLight, CoveredShort): "It's on the house, but it's hidden under …".
+func CoveredSays(line string) string {
+	return "It's on the house, but it's " + line + "."
+}
+
 // NoLight is why the record has a look sending no light over a
 // selection (c): with it, what is sent is black (it darkens them), or
 // taking it off changes nothing sent. "These lights" only when it is so
