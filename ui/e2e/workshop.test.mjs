@@ -1371,6 +1371,57 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX6a: Wiring's controller cards at a desk hold their place while the controllers' first samples of what they are
+  // sent come in (each card's line goes from "… hasn't been measured lately", three lines, to what it shows, one): the
+  // cards' tops and their strips' rows are where they were in the first frame the cards were drawn, within the list at
+  // 1440 and 1024, and on the page at 1440. At 1024 the key above takes a line and gives it back (said below).
+  // It holds the page as it opens, on a server of its own for each width whose sampling is stopped until the first frame
+  // is read and then started (the page asks for the samples: a second page would find the first's still fresh); not a
+  // line longer than three lines in a card (none on this site).
+  test('FX6a: Wiring\'s cards at a desk stay put while the controllers\' first samples come in', { skip }, async () => {
+    for (const width of [1440, 1024]) {
+      const own = await startGlowstack(undefined, { fakes: true });
+      const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+      try {
+        await within(null, `${width}: sampling stopped`, own.toggleSampling());
+        await ctx.addInitScript(() => {
+          const tick = () => {
+            const cards = [...document.querySelectorAll('[data-controller]')];
+            if (cards.length && document.querySelector('[data-feed-strip]')) {
+              const at = () => ({ lately: cards.filter((c) => /measured lately/.test(c.textContent)).length, tops: cards.map((c) => Math.round(c.getBoundingClientRect().top + scrollY)), rows: [...document.querySelectorAll('[data-feed-strip]')].map((r) => Math.round(r.getBoundingClientRect().top + scrollY)), key: Math.round(document.querySelector('main ul[aria-label="Key"]').getBoundingClientRect().height), keyWords: document.querySelector('main ul[aria-label="Key"]').textContent, list: Math.round(cards[0].closest('ul').getBoundingClientRect().top + scrollY) });
+              window.__cardsFirst = at();
+              window.__cardsNow = at;
+              return;
+            }
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+        const page = await ctx.newPage();
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        await goto(page, `${own.url}/v2/workshop/views/wiring`);
+        await within(page, `${width}: the cards drawn`, page.waitForFunction(() => !!window.__cardsFirst));
+        await within(page, `${width}: the cards say they are not measured`, page.waitForFunction(() => window.__cardsNow().lately > 0));
+        await within(null, `${width}: sampling started`, own.toggleSampling());
+        await within(page, `${width}: every controller's sample in`, page.waitForFunction(() => window.__cardsNow().lately === 0 && window.glowstack.house()?.state === 'drawn'));
+        const [first, now] = await page.evaluate(() => [window.__cardsFirst, window.__cardsNow()]);
+        // Within the list, the cards and their rows hold at both widths.
+        const inList = (r) => ({ tops: r.tops.map((t) => t - r.list), rows: r.rows.map((t) => t - r.list) });
+        assert.deepEqual(inList(now), inList(first), `${width}: the cards' tops and their strips' rows held within the list`);
+        if (width === 1440) assert.deepEqual([now.list, now.key], [first.list, first.key], '1440: the list itself held, the key on one line');
+        // At 1024 the key's idle entry ("…, or what it is sent hasn't been measured lately") takes a second line while
+        // it is so and gives it back after: the list moves by that and by nothing else (a fault left: the key names what
+        // is on the screen, and holding a line for it is not this package's).
+        else assert.equal(first.list - now.list, first.key - now.key, `${width}: the list moved by the key's change only: ${JSON.stringify([first.list, now.list, first.key, now.key])}`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await ctx.close();
+        await own.stop();
+      }
+    }
+  });
+
   // FX3a review 1, S4: small reads at a desk, on pages the shared server already serves. WS19: a condition's long list
   // is ordinary links grouped by place, each group in the house's order. WS27: Stretch and Travel name their two lengths
   // apart. WS28: the picture none of the path shows from says so at its foot and draws no arrow or start. WS58: a zone

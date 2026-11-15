@@ -227,6 +227,9 @@
 .state {
   color: var(--t1);
   font-weight: var(--weight-semibold);
+  /* Three lines held: until a controller's first sample of what it is sent, its line says that it has not been measured
+     lately (three lines in a card), then what it shows (one); the cards and their strips' rows stay put (FX6a). */
+  min-height: 3lh;
 }
 
 .feeds {
