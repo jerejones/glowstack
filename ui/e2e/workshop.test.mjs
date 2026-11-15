@@ -1302,9 +1302,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
         const button = card.getByRole('button', { name: 'More below' });
         assert.equal(await button.count(), r.more ? 1 : 0, `${width}: "More below" exactly while the lines go on below: ${JSON.stringify(r)}`);
         for (let i = 0; i < 6 && r.more; i++) {
+          // The lines' smooth scroll is done at the body's own scrollend (not a pause between two frames, which comes
+          // partway through it).
+          await card.evaluate((c) => { const b = c.querySelector('[data-card-body]'); window.__cardScrolled = new Promise((res) => b.addEventListener('scrollend', () => res(b.scrollTop), { once: true })); });
           await within(page, `${width}: More below pressed`, button.click());
-          await within(page, `${width}: the lines moved`, page.waitForFunction((was) => document.querySelector('[data-card] [data-card-body]').scrollTop > was, await card.evaluate((c) => c.querySelector('[data-card-body]').scrollTop)));
-          await within(page, `${width}: the scroll settled`, page.waitForFunction(() => new Promise((res) => { const b = document.querySelector('[data-card] [data-card-body]'); const t = b.scrollTop; requestAnimationFrame(() => requestAnimationFrame(() => res(b.scrollTop === t))); })));
+          await within(page, `${width}: the lines scrolled`, page.evaluate(() => window.__cardScrolled));
           r = await within(page, `${width}: the card read again`, read());
         }
         assert.ok(r.showingIn, `${width}: "Showing now" whole in the card's view at the end: ${JSON.stringify(r)}`);
