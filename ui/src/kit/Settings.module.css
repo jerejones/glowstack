@@ -262,6 +262,28 @@
   align-self: flex-start;
 }
 
+/* Compact (K-dense): the units and "Type it in" on one line at a desk. On a phone the box is not drawn, and its parts
+   are the length's own, as regular (the button at its start). */
+.unitLine {
+  display: contents;
+}
+
+.unitLine > :last-child {
+  align-self: flex-start;
+}
+
+:global(html[data-shell='desktop']) .unitLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+:global(html[data-shell='desktop']) .unitLine > * {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 /* A word of the try-on sentence: outlined, in display type (desk.css's .tok, ui.css's 44 px form). */
 .token {
   display: inline-flex;
