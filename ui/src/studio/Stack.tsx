@@ -997,15 +997,14 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   const tops = rows.filter((r) => r.section === 'try');
   const onHouse = rows.filter((r) => r.section === 'house').length;
   const title = trying ? WORDS.theStack : WORDS.onTheHouse;
-  const waitingCount = trying ? WORDS.waitingCount(rows.filter((r) => r.section === 'try' || r.edit !== null).length) : null;
   // With the keyboard on the place names, the heading's line says how to reach the rows (S54: the stack is one Tab stop).
   const [onNames, setOnNames] = useState(false);
-  const line = onNames ? WORDS.namesKeys : trying ? `${waitingCount} · ${tryLine(rows, WORDS.tryLine)}` : WORDS.onHouseLine(onHouse, mostOf(rows.filter((r) => r.section === 'house').map((r) => ({ key: r.key, name: r.name, showing: r.id ? (houseLook.get(r.id)?.showing ?? null) : null })), result.map((c, ci) => ({ row: c.row, mark: c.mark, dark: c.row !== null && outOf(ci, c.row) <= 0 }))));
+  const line = onNames ? WORDS.namesKeys : trying ? tryLine(rows, WORDS.tryLine) : WORDS.onHouseLine(onHouse, mostOf(rows.filter((r) => r.section === 'house').map((r) => ({ key: r.key, name: r.name, showing: r.id ? (houseLook.get(r.id)?.showing ?? null) : null })), result.map((c, ci) => ({ row: c.row, mark: c.mark, dark: c.row !== null && outOf(ci, c.row) <= 0 }))));
   // While a look that is on is chosen and nothing waits, the line its first change brings is drawn unseen under the line
   // shown, so the stack's title is already as tall as the taller of the two and the first change moves nothing (FX2b
   // review 1, M2: the line changing its words changed the title's height, and the rows' window took a heading's room).
   const chosenRow = chosen !== null ? rows.find((r) => r.id === chosen) : undefined;
-  const firstLine = !trying && !onNames && chosenRow?.section === 'house' ? `${WORDS.waitingCount(1)} · ${WORDS.tryLine.change(chosenRow.name)}` : null;
+  const firstLine = !trying && !onNames && chosenRow?.section === 'house' ? WORDS.tryLine.change(chosenRow.name) : null;
   const hover = (ci: number | null) => onHot(ci, ci === null ? null : (cols[ci]?.place ?? null));
   const hoverRow = (r: Row | null) => {
     const on = r ? rows.find((x) => x.key === r.key) : null;

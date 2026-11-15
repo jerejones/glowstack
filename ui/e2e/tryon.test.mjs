@@ -1740,8 +1740,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         // S9 (FX2): the stack's heading names the place the typed look goes on, never "everything" for one place, and
         // says the edit changes in its place.
         const heading = await page.locator('[data-stack] header [data-shrinks]').innerText();
-        // After the count of changes waiting, which is the line's since FX2b's review 1 (M2: not the title's).
-        assert.match(heading, /^2 changes on this screen only · Hearth glow will go on Porch rail, (on top of .+ there|where nothing else is on)\. .+ will change in its place\.$/, `the try-on heading: ${heading}`);
+        assert.match(heading, /^Hearth glow will go on Porch rail, (on top of .+ there|where nothing else is on)\. .+ will change in its place\.$/, `the try-on heading: ${heading}`);
         const atEnter = sent.length;
         await page.keyboard.press('Enter');
         await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
@@ -4625,7 +4624,7 @@ describe('the try-on', { concurrency: 16 }, () => {
   // down to 0% from its row and not put on, its tryon.change unanswered (FX2b, review 1, M7: the edit's own command,
   // held; the read is taken after it reached the server and before the page has its answer): the row says the house's value and the value waiting, each with its word,
   // the cool color on the waiting value only, the try-on's heading just above it in the rows' window, the stack's line
-  // counting the change, and the house as it was. Then a look tried on beside it: the new row's heading is in view too.
+  // saying the change, and the house as it was. Then a look tried on beside it: the new row's heading is in view too.
   // Holds: a brightness edit, from the row's strip, at 1440. Not: a place edit (rowWords.test.ts's table has it).
   d1.test('FX2b SB4: an edit tried in its row says the value on the house and the value waiting, each worded, under the try-on\'s heading', { skip }, async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -4679,7 +4678,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(read.trying, `the row carries the try-on's mark: ${at}`);
       assert.equal(read.head, 'Trying on · this screen only', `the heading over it is the try-on's, not "On the house now": ${at}`);
       assert.ok(read.headIn, `and it is in the rows' window: ${at}`);
-      assert.match(read.title, /^1 change on this screen only · /i, `the stack's line counts the change (no longer its title: review 1, M2): ${at}`);
+      assert.match(read.title, / will change in its place\.$/, `the stack's line says the change waiting: ${at}`);
       assert.equal(JSON.stringify((await layers()).map((l) => [l.id, l.brightness])), house, 'the house as it was');
       // SB31: a look tried on beside it; the new row is under the try-on's heading, in view.
       // (Not Escape: on the row it drops the edit.) Add a look, from the panel, and try one on.
@@ -5019,13 +5018,18 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('[data-stack] [data-row="busy-01"]').click();
       const menu = page.locator('[data-stack] [data-row-line="busy-01"] [data-row-tools] button').first();
       await within(page, "busy-01's menu button", menu.waitFor());
-      // Settled first (the stack takes the room the chosen row's first change will need a frame or two after the
-      // choice): its figures unchanged over two frames.
+      // Settled first: the house measured (the newer look covers the older at its place, and the key names it once the
+      // record says so, a second or so in: the key then takes another line, which is the data's, not the hover's), and
+      // the stack's figures unchanged over thirty frames.
+      await within(page, 'the key names the covered look', page.locator('[data-stack-key] [data-key="covered"]').waitFor());
       await within(page, 'the stack settled', page.waitForFunction(async () => {
         const at = () => JSON.stringify([document.querySelector('[data-stack-rows]').scrollTop, document.querySelector('[data-studio]').getAttribute('style'), document.querySelector('section[data-stack] > header').getBoundingClientRect().height]);
         const a = at();
-        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        return a === at();
+        for (let i = 0; i < 30; i++) {
+          await new Promise((r) => requestAnimationFrame(r));
+          if (at() !== a) return false;
+        }
+        return true;
       }));
       const sample = () => page.evaluate(async () => {
         const out = [];
@@ -5042,8 +5046,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
       await within(page, 'its tip shown', page.locator('[data-menu-tip]').waitFor());
       const under = await sample();
-      const frames = { distinct: [...new Set([...before, ...under])], tipInRows: await page.evaluate(() => document.querySelector('[data-stack-rows]').contains(document.querySelector('[data-menu-tip]'))) };
-      assert.equal(frames.distinct.length, 1, `forty frames before the pointer and forty under it, one state: ${JSON.stringify({ before, under })}`);
+      const frames = { under, last: before.at(-1), tipInRows: await page.evaluate(() => document.querySelector('[data-stack-rows]').contains(document.querySelector('[data-menu-tip]'))) };
+      // Under the pointer one state, the one it came to before the pointer: the hover moves nothing. (Before it, the
+      // stack may still be taking its first change's room a frame late; that is not the hover's.)
+      assert.deepEqual(under, [before.at(-1)], `forty frames under the pointer, one state, as it was before: ${JSON.stringify({ before, under })}`);
       assert.equal(frames.tipInRows, false, "the tip is not inside the rows' window, whose size the stack reads");
       await menu.click({ timeout: 5000 });
       await within(page, 'the menu open', page.locator('[data-row-menu-open] [data-action]').first().waitFor());

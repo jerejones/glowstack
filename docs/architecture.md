@@ -2277,8 +2277,13 @@ Numbered by slice, so slices built side by side never collide.
   (`onNeed`: its content and the chosen row's whole height, with the
   first change's room counted) and keeps that room from the choice on:
   a hidden heading over the chosen row, the key's marks a first change
-  adds reserved (`data-key-reserved`), the count of changes in the
-  explain line rather than the title. While the row's tools hold focus
+  adds reserved (`data-key-reserved`), and the line a first change brings
+  ("{look} will change in its place") drawn unseen under the stack's line,
+  so the title is already as tall as either. The settings' foot before a
+  first change holds the height of the buttons that replace its note, and
+  its list, given all its room to the control just used, is not drawn:
+  the first change takes no more of the settings than the list gives
+  back. While the row's tools hold focus
   or a press (`kit/press.ts`'s `pressesWithin`), `bring()` does not
   scroll, and a layout effect puts the row back where it was on screen if
   anything above it moved. A row taller than the rows' window (at the
