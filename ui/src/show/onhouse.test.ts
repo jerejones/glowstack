@@ -45,7 +45,7 @@ test('the foot holds each thing once, in every state (FX4b, TB8)', () => {
   const button = { kind: 'button', busy: false };
   const why = (text: string) => ({ kind: 'why', text });
   const stated = (text: string) => ({ text, takeOff: 'l1' });
-  const none = { save: null, saveSaid: null, statement: null, put: button, putSaid: null, putsOnRoot: false };
+  const none = { save: null, saveSaid: null, statement: null, put: button, putSaid: null, putsOnRoot: false, putCovers: null };
   for (const [name, input, want] of [
     ['never saved: Save, and Put on waits in one quiet line', { ...f, saved: null, gate: fresh, save: 'Save Lamp parade' }, { ...none, save: 'Save Lamp parade', put: why(W.putAfterSave) }],
     ['saved, nothing changed, not on the house: Put on', f, none],
@@ -85,4 +85,20 @@ test('the statement says what the show covers on the house, from the house as pu
     const got = footOf({ ...f, looks, putSaid: crowded ? 'Refused.' : null } as Parameters<typeof footOf>[0]);
     assert.equal(got.statement?.text, want, name);
   }
+});
+
+test('before the press, Put on says what it will go over, from the house as published (FX4b, TB14)', () => {
+  const f = { ...base, gate: null, live: null, save: null, saveSaid: null, putSaid: null, inside: false };
+  const ww = { id: 'l2', name: 'Warm white' };
+  const em = { id: 'l3', name: 'Sparks' };
+  for (const [name, input, want] of [
+    ['nothing on the house: nothing said', { ...f, under: [] }, null],
+    ['one look under: named', { ...f, under: [ww] }, W.willCover('Warm white', 0)],
+    ['two: the top one named, then one more', { ...f, under: [ww, em] }, W.willCover('Warm white', 1)],
+    ['four: the top one named, then how many more', { ...f, under: [ww, em, { id: 'l4', name: 'Frost' }, { id: 'l5', name: 'Glow' }] }, W.willCover('Warm white', 3)],
+    ['its own older version under it: left out', { ...f, looks: [look('l1', 'lamp-parade', 'v1')], under: [{ id: 'l1', name: 'Lamp parade' }, ww] }, W.willCover('Warm white', 0)],
+    ['Put on waiting: nothing', { ...f, gate: { kind: 'unsaved' as const, text: 'Save first.' }, under: [ww] }, null],
+    ['Put on refused: its refusal, not this', { ...f, putSaid: 'Refused.', under: [ww] }, null],
+    ['Put on on its way: nothing', { ...f, pending: true, under: [ww] }, null],
+  ] as const) assert.equal(footOf(input as Parameters<typeof footOf>[0]).putCovers, want, name);
 });

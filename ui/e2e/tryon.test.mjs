@@ -5977,6 +5977,8 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.locator('[data-save] button').first().click();
           await within(page, 'saved', page.waitForFunction(() => !window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.unsaved, null, { timeout: 0 }));
           await at('saved');
+          // FX4b, TB14: before the press, what Put on will go over, from the house (the busy house has looks on).
+          if (w === 1440) assert.match(await page.locator('[data-put-show] [data-put-covers]').innerText(), /^Goes on top, over .+\.$/, 'what Put on will cover, said before the press');
           await page.getByRole('button', { name: 'Put the show on the house' }).click();
           await within(page, 'on the house', page.locator('[data-on-house]').waitFor({ timeout: 0 }));
           await at('put on');

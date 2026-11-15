@@ -72,6 +72,8 @@ export const ON_HOUSE_WORDS = {
   putAfterSave: 'Put the show on the house once it is saved.',
   // FX4b, TB14: what the show covers on the house, from the house as published (the studio's word: "covered").
   covers: (names: string) => ` It covers ${names}.`,
+  // Before the press: it goes on top, over what is there (the studio's try-on: "on top of everything and cover it").
+  willCover: (top: string, more: number) => `Goes on top, over ${top}${more ? ` and ${more} more` : ''}.`,
   /** Two named, then how many more: the statement stays within the foot's bound. */
   andMore: (two: readonly string[], more: number) => `${two.join(', ')} and ${more} more ${more === 1 ? 'look' : 'looks'}`,
 };
@@ -103,6 +105,8 @@ export interface FootOf extends Omit<FootWordsOf, 'gate'> {
   saveSaid: string | null;
   /** What the last press on Put on or Take it off said, or null. */
   putSaid: string | null;
+  /** The looks a show put on now would go over, top first, as the house publishes them (House.under_put_on). */
+  under?: readonly { id: string; name: string }[] | null;
   /** The editor is inside a show inside a show: Put on puts on the one opened. */
   inside: boolean;
 }
@@ -117,6 +121,8 @@ export interface Foot {
   /** Put on: the warm button, or one quiet line saying why it waits, in its place; null when it is not offered. */
   put: { kind: 'button'; busy: boolean } | { kind: 'why'; text: string } | null;
   putSaid: string | null;
+  /** Before the press, what Put on will go over, one quiet line under it; null when nothing (FX4b, TB14). */
+  putCovers: string | null;
   /** The line naming the show Put on puts on, inside a show inside a show (only beside the button). */
   putsOnRoot: boolean;
 }
@@ -152,7 +158,12 @@ export function footOf(f: FootOf, w = ON_HOUSE_WORDS): Foot {
   else if (f.gate === null) put = { kind: 'button', busy: false };
   else if (waitsForSave) put = same ? null : { kind: 'why', text: w.putAfterSave };
   else put = { kind: 'why', text: f.gate.text };
-  return { save: f.save, saveSaid: f.saveSaid, statement, put, putSaid: f.putSaid, putsOnRoot: f.inside && put?.kind === 'button' };
+  // Before the press, what it will go over: the house's own list, the show's own look left out (it is never under itself).
+  const mineIds = new Set(mine.map((l) => l.id));
+  const over = (f.under ?? []).filter((l) => !mineIds.has(l.id)).map((l) => l.name);
+  // One line: the top one named, then how many more (the foot keeps TB1's lines and Brightness whole).
+  const putCovers = put?.kind === 'button' && !put.busy && !f.putSaid && over.length ? w.willCover(over[0] as string, over.length - 1) : null;
+  return { save: f.save, saveSaid: f.saveSaid, statement, put, putSaid: f.putSaid, putsOnRoot: f.inside && put?.kind === 'button', putCovers };
 }
 
 /** joinAnd joins names as a sentence does: "A", "A and B", "A, B and C". */

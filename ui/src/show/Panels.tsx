@@ -737,6 +737,7 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
     saveSaid,
     putSaid: error,
     inside,
+    under: house?.under_put_on ?? [],
   });
   const onPlace = (house?.looks ?? []).find((l) => l.id === foot.statement?.takeOff)?.place.name ?? null;
   useEffect(() => {
@@ -853,6 +854,12 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
         >
           {W.putOn}
         </Button>
+      )}
+      {/* Before the press, what it will go over, from the house (FX4b, TB14). */}
+      {foot.putCovers && (
+        <p className={cx(text.m, styles.putWhy)} data-put-covers>
+          {foot.putCovers}
+        </p>
       )}
       {/* A Put on that cannot be pressed: one quiet line, in its place, saying why (FX4b, TB8). */}
       {foot.put?.kind === 'why' && (
