@@ -835,7 +835,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, 'the new name typed again', form.locator('input').fill('Spare sweep'));
       await within(page, 'Enter pressed', form.locator('input').press('Enter'));
       await within(page, 'Enter: the name saved', panel.locator('h2', { hasText: 'Spare sweep' }).waitFor());
-      assert.equal(await form.count(), 0, 'the form closes on its save');
+      // The form closes on the save's answer, which may come after the new name reaches the panel by the topic: waited
+      // for, never read at a moment (a chance failure of this read at cc2c02cd).
+      await within(page, 'the form closed on its save', form.waitFor({ state: 'detached' }));
       assert.deepEqual(errors, []);
     } finally {
       await desk.ctx.close();
