@@ -92,6 +92,8 @@ export const CONDITION_WORDS: Readonly<Record<Condition, string>> = {
 // ---- numbers as a person reads them ----
 
 const n = (x: number) => x.toLocaleString('en-US');
+/** perSecond is a rate of frames in words: "1 frame a second", else "N frames a second". */
+export const perSecond = (x: number) => `${n(x)} ${x === 1 ? 'frame' : 'frames'} a second`;
 
 /** amps writes a current: "2.4 A", "11 A", "0 A"; a tenth of an amp, no ".0". */
 export function amps(ma: number): string {
@@ -443,7 +445,7 @@ export function controllerLines(c: ControllerHealth, site: Site | null, now: num
     if (c.last) {
       const p = c.last.power;
       if (p?.known) out.push({ label: 'Power then', value: p.max_ma > 0 ? ampsOf(p.drawn_ma, p.max_ma) : amps(p.drawn_ma), quiet: true });
-      out.push({ label: 'Sending then', value: `${n(c.last.fps)} frames a second`, quiet: true });
+      out.push({ label: 'Sending then', value: perSecond(c.last.fps), quiet: true });
     }
   } else {
     if (c.power?.known && c.power.held) {
@@ -451,7 +453,7 @@ export function controllerLines(c: ControllerHealth, site: Site | null, now: num
     } else if (c.power?.known && c.power.max_ma > 0) {
       out.push({ label: 'Power', value: ampsOf(c.power.drawn_ma, c.power.max_ma) });
     }
-    out.push({ label: 'Sending', value: !c.sending ? 'Not sent to' : c.frames ? `${n(c.frames.fps)} frames a second` : 'Frames' });
+    out.push({ label: 'Sending', value: !c.sending ? 'Not sent to' : c.frames ? perSecond(c.frames.fps) : 'Frames' });
   }
   out.push({ label: 'Board', value: c.board || 'Not known yet' });
   out.push({ label: 'Reached at', value: c.host || 'No address in the config' });
@@ -577,7 +579,7 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
         value: { text: `${n(c.frames!.fps)} a second · ${c.frames!.late_hour === 0 ? 'no slow sends' : plural(c.frames!.late_hour, 'slow send', 'slow sends')}`, held: needy.has(c.id), then: false },
         lines: [
           // WS23: what a controller's rate is, against the most it takes.
-          { label: 'Sent', value: `${n(c.frames!.fps)} frames a second${c.frames!.max > 0 ? `, of the ${n(c.frames!.max)} it takes at most` : ''}` },
+          { label: 'Sent', value: `${perSecond(c.frames!.fps)}${c.frames!.max > 0 ? `, of the ${n(c.frames!.max)} it takes at most` : ''}` },
           { label: 'Slow sends, about the last hour', value: slowWords(c.frames!.late_hour, c.frames!.sent_hour, needy.has(c.id)) },
           { label: 'Slow sends mean', value: SLOW_MEANS, help: true },
           { label: 'Replaced by a newer one before sending', value: `${n(c.frames!.dropped)} since Glowstack started` },
@@ -589,7 +591,7 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
         tile, figure: `${n(t.fps)}`, word: 'a second', key: STATE_ORDER.filter((s) => sent.some((c) => c.state === s)), rows,
         // The house's own figures, named apart from the controllers' (WS2, WS23): the frames Glowstack draws a second against
         // the rate asked for, and how often its drawing ran over its frame time (review 1, M3); never a total of the rows.
-        last: rows.length === 0 ? { text: 'No controller is being sent frames.', to: null } : { text: `Glowstack draws ${n(h.frames.fps)} of ${n(h.frames.target)} frames a second for the whole house · ${overWords(h.frames.late_hour)}`, to: null },
+        last: rows.length === 0 ? { text: 'No controller is being sent frames.', to: null } : { text: `Glowstack draws ${n(h.frames.fps)} of ${n(h.frames.target)} ${h.frames.target === 1 ? 'frame' : 'frames'} a second for the whole house · ${overWords(h.frames.late_hour)}`, to: null },
       };
     }
     case 'power': {

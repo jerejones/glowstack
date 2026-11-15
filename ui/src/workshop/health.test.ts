@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from '../api/types.gen.ts';
-import { CONDITION_WHERE, POWER_SETTING, POWER_WHERE, WHERE_SET, keyWords, LEAVES, NOT_LATELY, rowWords, STRIP_LIST_PLAIN, stripList, setupLine, slowWords, overWords, SLOW_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
+import { CONDITION_WHERE, POWER_SETTING, POWER_WHERE, WHERE_SET, keyWords, LEAVES, NOT_LATELY, rowWords, STRIP_LIST_PLAIN, stripList, setupLine, slowWords, overWords, SLOW_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, perSecond, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
 
 const NOW = Date.parse('2026-11-14T21:41:00Z');
 const at = (minAgo: number) => new Date(NOW - minAgo * 60000).toISOString();
@@ -139,6 +139,12 @@ test('a controller held back by its supply leads with Power and its bar', () => 
   assert.equal(lines[0]!.label, 'Power');
   assert.deepEqual(lines[0]!.bar, { share: 1, held: true });
   assert.equal(lines[1]!.value, '20 frames a second');
+});
+
+test('a rate of frames in words: one frame, else frames; the open row says it so', () => {
+  for (const [x, words] of [[1, '1 frame a second'], [0, '0 frames a second'], [0.5, '0.5 frames a second'], [2, '2 frames a second'], [1500, '1,500 frames a second']] as const) assert.equal(perSecond(x), words);
+  const one = { ...porch, frames: { ...porch.frames!, fps: 1 } };
+  assert.equal(controllerLines(one, SITE, NOW).find((l) => l.label === 'Sending')!.value, '1 frame a second');
 });
 
 test('each detail: rows, order, figure, key, last row', () => {
