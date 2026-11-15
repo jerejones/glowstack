@@ -676,11 +676,11 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
           <div className={styles.pair}>
             <figure className={styles.view}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromStreet}</figcaption>
-              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} label={W.streetLabel} onKey={onStreetKey} />
+              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} cornerReset label={W.streetLabel} onKey={onStreetKey} />
             </figure>
             <figure className={styles.view}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromBack}</figcaption>
-              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} label={W.backLabel} side="back" onKey={onBackKey} />
+              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} cornerReset label={W.backLabel} side="back" onKey={onBackKey} />
             </figure>
           </div>
           <div className={styles.below}>

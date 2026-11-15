@@ -253,9 +253,15 @@ export interface HouseStageProps {
   onOverlay?: ((el: HTMLElement | null) => void) | undefined;
   /** Told the key's items as the picture draws them, where a screen draws the key itself (the show editor's, for both pictures). */
   onKey?: ((k: readonly KeyEntry[]) => void) | undefined;
+  /**
+   * Reset view on the picture's own corner once moved, for a picture with no key line where its screen asks for it
+   * (the show editor's two, FX4). Every other picture with no key line is as it was: no corner Reset (Calibrate's
+   * corner, a phone job whose controls are all 56 px; the Workshop's views, Places and Travel paths; the phone's Why).
+   */
+  cornerReset?: boolean;
 }
 
-export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay, onKey }: HouseStageProps) {
+export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay, onKey, cornerReset = false }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -679,8 +685,9 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
       </div>
       {/* After the picture, so what is drawn on it is above it: a press on it is its own, one beside it turns the picture. */}
       {onOverlay && drawn && <div ref={onOverlay} className={styles.handles} data-house-overlay />}
-      {/* With no key line of its own (the show editor's pictures), Reset view sits on the picture's corner once moved. */}
-      {!keyLine && moved && drawn && (
+      {/* With no key line of its own, where the screen asks (the show editor's pictures), Reset view sits on the
+          picture's corner once moved. */}
+      {cornerReset && !keyLine && moved && drawn && (
         <Button className={cx(text.m, styles.reset, styles.resetOn)} onPress={() => houseRef.current?.resetView()}>
           {WORDS.resetView}
         </Button>
