@@ -221,6 +221,12 @@ type Site struct {
 	// Groups are the groups, in their order: made in the app, or from
 	// the config files (Group.Config).
 	Groups []Group `json:"groups"`
+	// NewGroupAfter is the group a group made now would follow in
+	// Groups, or "" when it would be first (FX6c, WT2): the form that
+	// makes one says where it will be from this, never from a rule of its
+	// own. A new group is added after the groups made here; then the
+	// groups' order sorts them, where a group it does not list goes last.
+	NewGroupAfter string `json:"new_group_after"`
 	// Columns are the stack's columns for the whole house: every strip is
 	// in exactly one. Each zone lists the ones with strips in it
 	// (Zone.Columns); a strip in no zone is only here.

@@ -20,6 +20,7 @@ export interface Site {
   everything: string;
   places: Place[] | null;
   groups: Group[] | null;
+  new_group_after: string;
   columns: Column[] | null;
   zones: Zone[] | null;
   strips: Strip[] | null;
