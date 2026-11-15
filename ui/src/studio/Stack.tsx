@@ -627,8 +627,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           const h2 = el.querySelector('h2')?.getBoundingClientRect();
           const line = el.querySelector<HTMLElement>('[data-stack-line]');
           const lineR = line && line.offsetParent !== null ? line.getBoundingClientRect().right : (h2?.right ?? 0);
+          // The button's width from the title's own right edge, not where it is drawn now: a key too long has already
+          // pushed it past the stack's edge, under the column (WP9).
           const dims = [...el.querySelectorAll('button')].at(-1)?.getBoundingClientRect();
-          let left = (dims?.left ?? el.getBoundingClientRect().right) - Math.max(h2?.right ?? 0, lineR) - 2 * gap;
+          const edge = el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight) - (dims ? dims.width + gap : 0);
+          let left = edge - Math.max(h2?.right ?? 0, lineR) - 2 * gap;
           for (const [i, k] of kids.entries()) {
             left -= k.offsetWidth + (i > 0 ? 16 : 0);
             if (left < 0) k.setAttribute('data-out', '');
@@ -810,10 +813,16 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     },
     [lefts, scrollTo, edges.before],
   );
+  // When the chosen place becomes another, or the columns are laid again; not when the window leaves its start (the
+  // left pill's room remakes reveal), which would pull a pill's press back to the place (FX2d's column).
   const firstPlaceCol = placeCols[0];
+  const revealRef = useRef(reveal);
+  useLayoutEffect(() => {
+    revealRef.current = reveal; // published at the commit (decision 34)
+  });
   useEffect(() => {
-    if (firstPlaceCol !== undefined) reveal(firstPlaceCol);
-  }, [firstPlaceCol, reveal]);
+    if (firstPlaceCol !== undefined) revealRef.current(firstPlaceCol);
+  }, [firstPlaceCol, lefts]);
   // A handle's drag under way, and its note: the place line as it will read, under the handle.
   const [drag, setDrag] = useState<Drag | null>(null);
   const [note, setNote] = useState<(NameTip & { above?: boolean }) | null>(null);
@@ -863,7 +872,10 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const chosenRow = chosen !== null ? rows.find((r) => r.id === chosen) : undefined;
     const end = at.current + win.clientWidth;
     const mineAt = side === 'after' && chosenRow ? chosenRow.cells.findIndex((c, ci) => c.mark !== 'empty' && c.mark !== 'gap' && (lefts[ci] ?? -1) + COL > end + 0.5) : -1;
-    const target = mineAt >= 0 ? (lefts[mineAt] ?? 0) + COL - win.clientWidth : (nextZoneStart(zoneLefts, at.current, side) ?? width);
+    // Leaving the start brings the left pill, whose room (the same as the right pill's: 0 where the pills lie over the
+    // line) narrows the window from the left: the place is put whole against the edge of the window as it will be.
+    const room = at.current < 1 && mineAt >= 0 ? ((win.nextElementSibling as HTMLElement | null)?.offsetWidth ?? 0) : 0;
+    const target = mineAt >= 0 ? (lefts[mineAt] ?? 0) + COL - (win.clientWidth - room) : (nextZoneStart(zoneLefts, at.current, side) ?? width);
     const from = at.current;
     if (reducedMotion()) {
       scrollTo(target);

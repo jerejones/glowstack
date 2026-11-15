@@ -741,7 +741,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
     return () => removeEventListener('mousedown', down, true);
   }, []);
   useLayoutEffect(() => {
+    // The press that opened it, once: a press used by an opening or a closing is spent, so a column opened later by no
+    // press (a link, Back, a key) is not guarded at a point the pointer pressed before (WP9: the why panel's Close).
     const at = sideOpen ? lastPress.current : null;
+    lastPress.current = null;
     const column = document.querySelector('[data-column-panel]:not([hidden])')?.getBoundingClientRect();
     // Only where the column came under the pointer: a press left of its edge was on the stack, which did not change.
     setGuardAt(at && column && at.x >= column.left && at.x <= column.right && at.y >= column.top && at.y <= column.bottom ? at : null);

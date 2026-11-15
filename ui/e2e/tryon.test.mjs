@@ -3067,6 +3067,14 @@ describe('the try-on', { concurrency: 16 }, () => {
         const proposed = [];
         const heardChange = (r) => r.method() === 'POST' && r.url().endsWith('/do/tryon.change') && proposed.push(JSON.parse(r.postData()));
         page.on('request', heardChange);
+        // FX2d's column: the stack no longer scrolls sideways to follow a choice; with the look's place behind the pill, a
+        // press on the pill brings it whole against the column's edge (point 3), as a person brings it.
+        const pill = page.locator('[data-stack] button', { hasText: /this look on/ });
+        const handleOut = await page.evaluate(() => { const h = document.querySelector('[data-handle="left"]')?.getBoundingClientRect(); const w = document.querySelector('[data-stack-rows] [data-win]')?.getBoundingClientRect(); return !h || !w || h.left < w.left || h.right > w.right; });
+        if (handleOut && (await pill.count()) > 0) {
+          await pill.click();
+          await page.waitForFunction(() => { const h = document.querySelector('[data-handle="left"]')?.getBoundingClientRect(); const w = document.querySelector('[data-stack-rows] [data-win]')?.getBoundingClientRect(); return !!h && !!w && h.left >= w.left && h.right <= w.right; }, null, { timeout: 20_000 });
+        }
         const firstHeld = await commandAnswer(page, 'tryon.change', { unsent: true, hold: true });
         const twoHandles = await paused(page, async () => {
           const l1 = await page.locator('[data-handle="left"]').boundingBox();
@@ -5373,9 +5381,11 @@ describe('the try-on', { concurrency: 16 }, () => {
             const x = h.left + h.width / 2;
             if (x < win.left + 4 || x > Math.min(win.right, innerWidth) - 4) continue;
             const inward = end === 'right' ? -col : col;
-            const dx = cells.length > 1 ? inward : -inward;
-            if (x + dx < win.left + 4 || x + dx > Math.min(win.right, innerWidth) - 4) continue;
-            return { end, x, y: h.top + h.height / 2, dx };
+            // Inward first (a bar of one place can only grow); an end against the column's edge grows outward instead.
+            for (const dx of cells.length > 1 ? [inward, -inward] : [-inward]) {
+              if (x + dx < win.left + 4 || x + dx > Math.min(win.right, innerWidth) - 4) continue;
+              return { end, x, y: h.top + h.height / 2, dx };
+            }
           }
           return null;
         }, key);
@@ -5386,7 +5396,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           await roomSettled(page);
           plan = await planOf();
         }
-        assert.ok(plan, `an end of ${key}'s bar with its handle in the columns' window, ${at}`);
+        assert.ok(plan, `an end of ${key}'s bar with its handle in the columns' window, ${at}: ${JSON.stringify(await page.evaluate((k) => { const line = document.querySelector(`[data-row-line="${k}"]`); const w = line?.querySelector('[data-win]')?.getBoundingClientRect(); return { win: w && [Math.round(w.left), Math.round(w.right)], handles: [...(line?.querySelectorAll('[data-handle]') ?? [])].map((h) => [h.getAttribute('data-handle'), Math.round(h.getBoundingClientRect().left)]), pills: [...document.querySelectorAll('[data-stack] button')].filter((b) => / more/.test(b.textContent)).map((b) => b.textContent) }; }, key))}`);
         const before = await read();
         // The press from down to up on the page's own clock (no answer is held here, and nothing waits on the clock), read
         // while held.
