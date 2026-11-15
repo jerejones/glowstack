@@ -112,9 +112,13 @@ export function lightAt(s: Pick<Strip, 'first' | 'last' | 'lights' | 'reversed'>
 }
 
 /** placeLineWords is the line under a place's name: its strips (or how many), its lights, the zone it is part of. */
-export function aboutPlace(p: { lights: number; strips: readonly string[]; zone: string | null }): string {
+export function aboutPlace(p: { lights: number; strips: readonly string[]; zone: string | null; name?: string }): string {
   const parts: string[] = [];
-  if (p.strips.length > 0 && p.strips.length <= 2) parts.push(p.strips.join(' and '));
+  // One strip named as the place is: its name is the title already, said once (FX1c, PT35).
+  const same = p.strips.length === 1 && p.name !== undefined && p.strips[0]?.trim().toLowerCase() === p.name.trim().toLowerCase();
+  if (same) {
+    // nothing: the title names it
+  } else if (p.strips.length > 0 && p.strips.length <= 2) parts.push(p.strips.join(' and '));
   else if (p.strips.length > 2) parts.push(`${count(p.strips.length)} strips`);
   parts.push(`${p.lights.toLocaleString('en-US')} ${p.lights === 1 ? 'light' : 'lights'}`);
   if (p.zone) parts.push(`part of ${p.zone}`);

@@ -222,7 +222,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const zoneOfPlace = placeDoc?.zone ?? (isStrip ? strip?.zone : undefined);
   const isZone = site.zones?.some((z) => z.place === place) ?? false;
   const stripNames = placeDoc ? (placeDoc.strips ?? []).map((i) => site.strips?.[i]?.name ?? '').filter(Boolean) : [];
-  const about = lightInfo ? null : aboutPlace({ lights: placeDoc?.lights ?? strip?.lights ?? 0, strips: isStrip ? [] : stripNames, zone: !isZone && zoneOfPlace ? zoneName(zoneOfPlace) : null });
+  const about = lightInfo ? null : aboutPlace({ lights: placeDoc?.lights ?? strip?.lights ?? 0, strips: isStrip ? [] : stripNames, zone: !isZone && zoneOfPlace ? zoneName(zoneOfPlace) : null, name });
   const rows = sample(spans, house?.looks);
   const left = (id: string) => {
     const l = house?.looks?.find((x) => x.id === id);

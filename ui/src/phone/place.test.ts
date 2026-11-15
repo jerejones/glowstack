@@ -62,6 +62,10 @@ test('a light by its number along a strip, either way round', () => {
 test('the line under a place', () => {
   assert.equal(aboutPlace({ lights: 1290, strips: ['Arch', 'Window loop'], zone: 'Porch' }), 'Arch and Window loop · 1,290 lights · part of Porch');
   assert.equal(aboutPlace({ lights: 5, strips: ['a', 'b', 'c'], zone: null }), '3 strips · 5 lights');
+  // FX1c, PT35: one strip of the place's own name is not said again under the title.
+  assert.equal(aboutPlace({ lights: 640, strips: ['Den'], zone: null, name: 'Den' }), '640 lights');
+  assert.equal(aboutPlace({ lights: 640, strips: ['Den'], zone: 'Porch', name: 'Den' }), '640 lights · part of Porch');
+  assert.equal(aboutPlace({ lights: 640, strips: ['Den rail'], zone: null, name: 'Den' }), 'Den rail · 640 lights', 'a strip of another name is said');
 });
 
 test('a look\'s line on a place: underneath only when hidden there, and the counts said once (FX1, D28, D29)', () => {
