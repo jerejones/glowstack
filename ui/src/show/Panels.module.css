@@ -6,43 +6,83 @@
  * under it, and the foot with the one warm button, which never scrolls. */
 
 .head {
+  position: relative;
   flex: none;
-  padding: var(--space-14) 18px var(--space-10);
+  padding: var(--space-8) 18px var(--space-6);
   border-bottom: 1px solid var(--line); /* not text: under the head */
 }
 
+/* One short block (FX4b): the eyebrow, with the show's state or the way back to the show's panel at its end, then the
+   title, which has the head's whole width (review 1, M1: it no longer wraps beside Back). */
+.eyebrowLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-2);
+  min-width: 0;
+}
+
 .eyebrow {
-  margin: 0 0 var(--space-4);
-  color: var(--t2);
-}
-
-.title {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
-  color: var(--t1);
-  overflow-wrap: anywhere;
-}
-
-.aShow {
   color: var(--t2);
 }
 
-.status {
-  margin: var(--space-4) 0 0;
-  color: var(--warn);
+/* Under 1280 px, beside Back, the eyebrow is one line, cut with "…" and whole on its tip: the head gives its line to
+   the foot before the foot's buttons move (FX4b review 2, decision 3). */
+@media (max-width: 1279.98px) {
+  .eyebrowLine .eyebrow {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
 }
 
-.status[data-saved] {
-  color: var(--t2);
+.eyebrowLine .status {
+  margin: 0;
+  min-width: 0;
+}
+
+/* Back at the eyebrow's end, at the desk's 24 px (the kit's small button is 36: this line's own size). */
+.back {
+  flex: none;
+  margin-left: auto;
+}
+
+/* The title and Back on one line: the title wraps beside Back only when it must (a long name in a narrow panel). */
+.titleLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.titleLine .title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.head .titleLine .back button {
+  min-height: 24px;
+  padding-block: 0;
+}
+
+.eyebrowLine:has(.status) .eyebrow {
+  flex: none;
 }
 
 /* A panel that scrolls shows that it does (FX4, T6, T8): a fade at its foot while there is more below, gone at the end
    (the fade scrolls with the content, its cover stays). */
 .scroll {
   flex: 1 1 auto;
-  /* A usable body whatever the foot carries (review 1, M4): about three lines, never a sliver. Its content does not
-     size the panel (it scrolls), so the panel is as tall as this least and the foot whole. */
-  min-height: 100px;
+  /* The panel is the frame's height (FX4b, TB2): the body is what the head and the foot leave, and scrolls. Its
+     content never sizes the panel. */
+  min-height: 0;
   contain: size;
+  /* Its own stacking context: a control's fill drawn under its words (the kit's ::before) is then over this box's own
+     fade, not under it, in the body's last lines (FX4b; the sweep's "Holds" at 130%). */
+  isolation: isolate;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -52,14 +92,43 @@
     linear-gradient(var(--bg-clear), var(--line2)) bottom / 100% 28px no-repeat scroll; /* not text: there is more below */
 }
 
+/* d-show's line (FX4b, TB1): a label and its value side by side, 31 px with a 28 px field; every control still
+   above the desk's 24 px. A field's own message, when it has one, makes its line taller. */
 .line {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-12);
-  min-height: 44px;
-  padding: var(--space-4) 18px;
+  min-height: 31px;
+  padding: 1px 18px;
   border-bottom: 1px solid var(--line); /* not text: between lines */
+}
+
+/* The field in a line at the line's height (the kit's field is 40 px at a desk: its own size, every other screen's),
+   as wide as a time, its value at its right as d-show's are. A name's field keeps its own width. */
+.scroll .line .typed input {
+  min-height: 28px;
+  padding: 0 var(--space-10);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  text-align: right;
+}
+
+/* The field as wide as a time at the line's right; its message under it across the value's whole room. */
+.value > .typed {
+  display: block;
+  width: 100%;
+  text-align: right;
+}
+
+.value > .typed input {
+  width: 96px;
+  margin-left: auto;
+}
+
+.pair > .typed {
+  display: block;
+  width: 80px;
 }
 
 /* The editor's one field-label style, the settings panel's (FX2, S45; FX4, T16): the m size, semibold, the text's own
@@ -78,6 +147,7 @@
 }
 
 .value {
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   justify-content: flex-end;
@@ -98,7 +168,7 @@
 
 .select {
   max-width: 200px;
-  min-height: 36px;
+  min-height: 28px;
   padding: 0 var(--space-8);
   border-radius: var(--radius-10);
   background: var(--s3);
@@ -142,11 +212,12 @@
 }
 
 .foot {
+  position: relative; /* the names' tip opens above it, across its width (review 2, R2-M1) */
   flex: none;
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  padding: var(--space-8) var(--space-14) var(--space-10);
+  padding: var(--space-6) var(--space-14) var(--space-6);
   border-top: 1px solid var(--line); /* not text: above the foot */
 }
 
@@ -175,14 +246,14 @@
 /* Take it off at the line's end, floated, the line's words around it; its own words never broken (review 1, M4). */
 .onHouse {
   display: flow-root;
-  padding: var(--space-8) var(--space-10);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-10);
   border-radius: var(--radius-8);
   background: var(--real-bg);
 }
 
 .takeOff {
   float: right;
-  margin: 0 0 var(--space-4) var(--space-8);
+  margin: 0 0 0 var(--space-8);
 }
 
 .onHouse button {
@@ -233,7 +304,7 @@
 
 .oneLine [role='radio'] {
   min-width: 0;
-  padding-inline: var(--space-6);
+  padding-inline: var(--space-4);
   white-space: nowrap;
 }
 
@@ -268,4 +339,159 @@
 .typed[data-state='waiting'] input {
   outline: 1.5px dashed var(--screen-line);
   outline-offset: 1px;
+}
+
+/* Put on's place while it waits: one quiet line, never a button with a paragraph under it (FX4b, TB8). */
+.putWhy {
+  margin: 0;
+  color: var(--t2);
+}
+
+.putRefused {
+  margin: 0;
+  color: var(--bad);
+}
+
+.scroll .line .nameField .typed input {
+  text-align: left;
+}
+
+/* The one-line choice keeps its room when the body's scrollbar takes some (FX4b: the body scrolls at 130% text). */
+.block:has(.oneLine) {
+  padding-right: var(--space-8);
+  padding-left: var(--space-14);
+}
+
+/* The cue's Brightness under its six lines, as close as d-show draws it (FX4b, TB1). */
+.brightBlock {
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-6);
+}
+
+/* The show's length and what decides it, under its name (FX4b, TB12). */
+.lengthLine {
+  margin: 0;
+  padding: var(--space-6) 18px var(--space-8);
+  border-bottom: 1px solid var(--line); /* not text: between lines */
+  color: var(--t2);
+}
+
+/* "saved with the show": the show's own end and speed, apart from the rehearsal's (FX4b, TB18). */
+.savedWith {
+  color: var(--t2);
+  font-weight: var(--weight-regular);
+}
+
+/* What the name is, said at it (FX4b, TB20, TB15). */
+.nameSays {
+  margin: 0;
+  padding: var(--space-4) 18px var(--space-6);
+  border-bottom: 1px solid var(--line); /* not text: between lines */
+  color: var(--t1);
+}
+
+/* The count of the looks under the show, its names a tip away (FX4b review 1, M1): shown on hover and keyboard focus,
+   drawn over what is around it, never taking room in the foot. */
+/* The count is not the tip's box: the foot is, so the whole list opens across the foot's width, inside the panel
+   (FX4b review 2, R2-M1). */
+.overCount {
+  /* A control: the desk's 24 px target (the sweep's small controls), in the sentence's own line: its margins give
+     the line back what the target adds, so the foot is no taller for it (TB1's Brightness at 1440). */
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  margin-block: -4px;
+  vertical-align: middle;
+  color: var(--t1);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+.overCount:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.overNames {
+  position: absolute;
+  z-index: 30;
+  bottom: calc(100% + var(--space-6));
+  left: var(--space-14);
+  right: var(--space-14);
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-10);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  white-space: normal;
+  pointer-events: none;
+  display: none;
+}
+
+.overCount:focus-visible .overNames,
+.overCount:focus .overNames {
+  display: block;
+}
+
+@media (hover: hover) {
+  .overCount:hover .overNames {
+    display: block;
+  }
+}
+
+/* Take it off and Put on side by side, when both are offered (FX4b review 1, M1): Put on takes the rest of the row. */
+.controlRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-8);
+  margin-top: var(--space-6);
+}
+
+.controlRowOff {
+  flex: none;
+}
+
+.controlRowPut {
+  flex: 1 1 104px; /* beside Take it off where both fit on one line; under it where they do not */
+  min-width: 0;
+}
+
+/* The foot's short form (FX4b review 1, M1): its gaps and Put on smaller, so the body keeps its lines. */
+.foot[data-compact] {
+  gap: var(--space-4);
+}
+
+.foot[data-compact] .controlRow {
+  margin-top: var(--space-4);
+}
+
+/* Back on the title's line at a desk's width; on the eyebrow's under 1280 px, where the title needs the whole width
+   (FX4b review 1, M1). One of the two is drawn. */
+.backNarrow {
+  display: none;
+}
+
+@media (max-width: 1279.98px) {
+  .backWide {
+    display: none;
+  }
+
+  .backNarrow {
+    display: inline-flex;
+    flex: none;
+    margin-left: auto;
+  }
+
+  .eyebrowLine:has(.backNarrow) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+}
+
+.head .eyebrowLine .backNarrow button {
+  min-height: 24px;
+  padding-block: 0;
 }

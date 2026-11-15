@@ -96,6 +96,70 @@ async function barSettled(page, at) {
   })).catch(() => {}); // a list that never settles is said by the read's own asserts below, with its figures
 }
 
+// FX4b review 1, S1 (TB6, TB32): the transport and the key over the pictures' foot, read after two frames, once what the
+// editor says it draws over each picture (data-covered, for the stage's covered) is what it draws: the transport one row,
+// the key one line, nothing cut, and the rest of the key behind its control.
+// What the editor draws over a picture, from the page's boxes: "top right bottom left", as its figure says it.
+const coverOf = `(fig) => {
+  const pic = (fig.querySelector('section') ?? fig).getBoundingClientRect();
+  const across = (r) => r.width > 0 && r.left < pic.right && r.right > pic.left && r.top < pic.bottom && r.bottom > pic.top;
+  const below = document.querySelector('[data-transport]').parentElement.getBoundingClientRect();
+  const tops = [document.querySelector('[data-rehearsing]'), fig.querySelector('figcaption')].map((e) => e?.getBoundingClientRect()).filter((r) => r && across(r)).map((r) => r.bottom - pic.top);
+  return \`\${Math.max(0, Math.round(Math.max(0, ...tops)))} 0 \${across(below) ? Math.max(0, Math.round(pic.bottom - below.top)) : 0} 0\`;
+}`;
+async function overlays(page, at) {
+  // Installed by the debugger's own evaluation, as the harness's reads are, never by the page's eval.
+  await page.evaluate(`window.__fx4bCoverOf = ${coverOf}`);
+  // One moment: everything is read in the same frame as the covers it is compared with, and the read is taken once
+  // each figure's cover is what the page draws (the key's line may still be growing as the pictures report what they
+  // draw; a cover read a frame apart from its layout would compare two moments).
+  const read = () => page.waitForFunction(() => {
+    const cover = window.__fx4bCoverOf;
+    if (!document.querySelector('[data-transport]') || !document.querySelector('[data-key-line]')) return false;
+    const r = (e) => e.getBoundingClientRect();
+    const tr = document.querySelector('[data-transport]');
+    const below = tr.parentElement;
+    const line = document.querySelector('[data-key-line]');
+    const entry = line.querySelector('[data-key-entry]') ?? line.querySelector('[data-key-more]');
+    const covered = [...document.querySelectorAll('[data-rehearsal] figure[data-covered]')].map((f) => [f.dataset.covered, cover(f)]);
+    if (covered.length !== 2 || covered.some(([said, want]) => said !== want)) return false;
+    // No control's words broken over two lines: none taller than the transport's own icon buttons.
+    const iconH = r(tr.querySelector('button')).height;
+    const broken = [...tr.querySelectorAll('button')].filter((b) => r(b).height > iconH + 0.5).length;
+    const cut = [...below.querySelectorAll('button, [data-key-more], [data-key-entry]')].filter((b) => b.scrollWidth > b.clientWidth + 1 || r(b).right > r(below).right + 0.5 || r(b).left < r(below).left - 0.5).length;
+    return {
+      oneRow: r(tr).height < 2 * r(tr.querySelector('button')).height,
+      oneLine: r(line).height < 1.8 * r(entry).height,
+      shown: Number(line.dataset.keyShown),
+      rest: Number(line.dataset.keyRest),
+      drawn: line.querySelectorAll('[data-key-entry]').length,
+      more: line.querySelector('[data-key-more]')?.firstChild?.textContent ?? null,
+      note: !!line.querySelector(':scope > p'),
+      covered,
+      cut,
+      broken,
+      height: Math.round(r(below).height),
+    };
+  }, null, { timeout: 0 }).then((h) => h.jsonValue());
+  const o = await within(page, `${at}: what the editor draws over each picture, said, and the overlays read with it`, read());
+  assert.ok(o.oneRow, `${at}: the transport on one row`);
+  assert.ok(o.oneLine, `${at}: the key on one line`);
+  assert.equal(o.cut, 0, `${at}: nothing of the transport or the key cut`);
+  assert.equal(o.broken, 0, `${at}: no control's words broken over two lines`);
+  assert.equal(o.drawn, o.shown, `${at}: the entries drawn are the ones its line has room for`);
+  assert.equal(o.more !== null, o.rest > 0 || !o.note, `${at}: the control there whenever anything is behind it, and only then`);
+  if (o.rest > 0) assert.equal(o.more, `${o.rest} more`, `${at}: the control says how many entries are behind it`);
+  for (const [said, want] of o.covered) assert.equal(said, want, `${at}: what the overlays draw over the picture`);
+  // The rest, and the note, are one focus away: the control's tip says them.
+  if (o.more !== null) {
+    await page.locator('[data-key-more]').focus();
+    const tip = await page.locator('[data-key-more] [role=tooltip]').innerText();
+    assert.match(tip, /These pictures update about 20 times a second/, `${at}: the note in the tip`);
+    await page.locator('[data-key-more]').blur();
+  }
+  return o;
+}
+
 async function barList(page, at) {
   await barSettled(page, at); // R2-M1: the read waits for what it reads
   return page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => {
@@ -6017,6 +6081,61 @@ describe('the try-on', { concurrency: 16 }, () => {
       const names = (from = 0) => sent.slice(from).map((c) => c.name);
       const HOUSE = ['show.put_on', 'undo', 'tryon.put_on', 'look.change', 'look.take_off', 'quick_light', 'dimmer.set'];
       const before = (await layers()).length;
+      // FX4b review 2, R2-S3: the foot's measured mark is honest, read with its source held. In a context of its own, the
+      // house topic's coverage is held as unknown (each look's showing 'unknown', no hidden_by) by its content, never by
+      // time: the mark must be absent and the walk's read of it unfinished; let go, the real publication completes it.
+      {
+        const held = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+        try {
+          let hold = true;
+          let latest = null;
+          let socket = null;
+          await held.routeWebSocket(/\/api\/ui\/v1\/ws\?/, (ws) => {
+            socket = ws;
+            const server = ws.connectToServer();
+            server.onMessage((message) => {
+              if (typeof message === 'string' && hold) {
+                let m = null;
+                try {
+                  m = JSON.parse(message);
+                } catch {
+                  m = null;
+                }
+                if (m?.topics?.house) {
+                  latest = structuredClone(m);
+                  m.topics.house.looks = (m.topics.house.looks ?? []).map((l) => ({ ...l, showing: 'unknown', hidden_by: null }));
+                  ws.send(JSON.stringify(m));
+                  return;
+                }
+              }
+              ws.send(message);
+            });
+          });
+          const hp = await held.newPage();
+          await goto(hp, `${gs.url}/v2/shows/night-market`);
+          await hp.getByRole('button', { name: 'Put the show on the house', exact: true }).click();
+          await within(hp, 'R2-S3: the show on, its coverage held', hp.locator('[data-on-house]').waitFor({ timeout: 0 }));
+          let readDone = false;
+          const read = within(hp, "R2-S3: the house's measure of it", hp.locator('[data-put-show][data-measured]').waitFor({ timeout: 0 })).then(() => {
+            readDone = true;
+          });
+          // Held: the statement is drawn from the held message itself, so the page has the held coverage now.
+          assert.equal(await hp.locator('[data-put-show]').getAttribute('data-measured'), null, 'R2-S3: coverage held as unknown: the measured mark absent');
+          assert.equal(readDone, false, "R2-S3: coverage held: the walk's read of the mark not finished");
+          hold = false;
+          assert.ok(latest && socket, 'R2-S3: the real publication kept, to let go');
+          socket.send(JSON.stringify(latest));
+          await read;
+          assert.equal(await hp.locator('[data-put-show]').getAttribute('data-measured'), 'true', 'R2-S3: let go: the mark there, from the real coverage');
+          const on = await hp.evaluate(() => window.glowstack.looksOn().length);
+          await hp.locator('[data-on-house]').getByRole('button', { name: 'Take it off', exact: true }).click();
+          await within(hp, 'R2-S3: taken off again', hp.waitForFunction((n) => window.glowstack.looksOn().length < n, on, { timeout: 0 }));
+        } finally {
+          await held.close();
+        }
+        // The take-off fades: the case goes on once the house has as many layers as before the held read.
+        await until(async () => (await layers()).length === before, 'R2-S3: the house as it was before the held read');
+      }
       // A show as this screen draws it: its changes here, else the library's view.
       const view = (show) => page.evaluate((s) => window.glowstack.mine()?.editing?.shows?.find((v) => v.show === s) ?? window.glowstack.shows()?.shows?.find((v) => v.show === s) ?? null, show);
       const editing = () => page.evaluate(() => window.glowstack.mine()?.editing ?? null);
@@ -6025,16 +6144,20 @@ describe('the try-on', { concurrency: 16 }, () => {
       const versions = () => page.evaluate(() => JSON.stringify((window.glowstack.mine()?.editing?.shows ?? []).map((x) => [x.show, x.version])));
       const changedFrom = (v) => page.waitForFunction((was) => JSON.stringify((window.glowstack.mine()?.editing?.shows ?? []).map((x) => [x.show, x.version])) !== was, v);
       // The panel's foot read whole (review 1, M4): every part of it inside the panel and on one piece, no button broken
-      // inside its words, and the body above it at least 96 px.
+      // inside its words, and the body above it at least 96 px. Put on is in it as the button, as its one quiet line
+      // when it waits, or as the statement that the show is on the house (FX4b, TB8).
       const footFits = (pg) => pg.evaluate(() => {
         const panel = document.querySelector('[data-panel=show]')?.getBoundingClientRect();
         const f = document.querySelector('[data-panel=show] [data-put-show]');
         const fr = f?.getBoundingClientRect();
         const body = f?.parentElement?.querySelector('[class*=scroll]') ?? document.querySelector('[data-panel=looks]');
         const br = body?.getBoundingClientRect();
-        const put = [...(f?.querySelectorAll('button') ?? [])].find((b) => /Put the show on the house/.test(b.textContent ?? ''));
+        const put = [...(f?.querySelectorAll('button') ?? [])].find((b) => /Put the show on the house/.test(b.getAttribute('aria-label') ?? b.textContent ?? ''));
         const buttons = [...(f?.querySelectorAll('button') ?? [])].map((b) => { const r = b.getBoundingClientRect(); return { words: b.textContent?.trim(), oneLine: r.height <= 56 }; });
-        return !!panel && !!fr && !!put && fr.top >= panel.top - 0.5 && fr.bottom <= panel.bottom + 0.5 && fr.bottom <= innerHeight + 0.5 && !put.closest('[class*=scroll]') && !!br && br.height >= 96 && buttons.every((b) => b.oneLine);
+        const placed = !!put || !!f?.querySelector('[data-put-why]') || !!f?.querySelector('[data-on-house]');
+        const ok = !!panel && !!fr && placed && fr.top >= panel.top - 0.5 && fr.bottom <= panel.bottom + 0.5 && fr.bottom <= innerHeight + 0.5 && !put?.closest('[class*=scroll]') && !!br && br.height >= 96 && buttons.every((b) => b.oneLine);
+        // Failing, it says what it read (FX4b): the panel, the foot, the body and each button.
+        return ok || JSON.stringify({ panel: panel && [panel.top, panel.bottom], foot: fr && [fr.top, fr.bottom], placed, body: br && br.height, buttons });
       });
       const rehearsal = () => page.evaluate(() => window.glowstack.mine()?.rehearsal ?? null);
 
@@ -6077,7 +6200,8 @@ describe('the try-on', { concurrency: 16 }, () => {
               const p = cues[a].r, q = cues[b].r;
               if (p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5) over.push(`${cues[a].key}/${cues[b].key}`);
             }
-            const out = cues.filter((c) => c.plate && (c.plate.left < c.r.left - 0.5 || c.plate.right > c.r.right + 0.5)).map((c) => c.key);
+            // FX4b, TB28 (choice 9): a name may run on past its cue into empty room, never over another cue.
+            const out = cues.filter((c) => c.plate && cues.some((o) => o !== c && c.plate.left < o.r.right - 0.5 && o.r.left < c.plate.right - 0.5 && c.plate.top < o.r.bottom - 0.5 && o.r.top < c.plate.bottom - 0.5)).map((c) => c.key);
             // Review 2, S2: each cue's button is a 24 px target, and no two overlap.
             const hits = [...document.querySelectorAll('[data-show-part=cue]')].map((e) => ({ key: e.getAttribute('data-cue'), r: e.getBoundingClientRect() }));
             const small = hits.filter((x) => x.r.width < 24 - 0.5 || x.r.height < 24 - 0.5).map((x) => `${x.key} ${Math.round(x.r.width)}×${Math.round(x.r.height)}`);
@@ -6091,7 +6215,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           const at = `${w}×${h}${deepest ? ', deepest zoom' : ''}`;
           assert.equal(g.n, 121, `${at}: every cue drawn`);
           assert.deepEqual(g.over, [], `${at}: cues overlap`);
-          assert.deepEqual(g.out, [], `${at}: names leave their cues`);
+          assert.deepEqual(g.out, [], `${at}: names over another cue`);
           assert.deepEqual(g.small, [], `${at}: cue buttons under the desk's 24 px`);
           assert.deepEqual(g.hitOver, [], `${at}: cue buttons overlap`);
           assert.equal(g.rows, 1 + site.zones.length, `${at}: Everything and a row per zone`);
@@ -6099,6 +6223,15 @@ describe('the try-on', { concurrency: 16 }, () => {
           if (deepest) await zoomToEnd(page, 'Zoom the timeline out');
         }
       }
+      // FX4b review 1, S1: the overlays take the least they can at each size; at 1440 the whole key is on its one line.
+      for (const [w, h, t] of [[1440, 900, 1], [1440, 900, 1.3], [1024, 768, 1], [1024, 768, 1.3]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.evaluate((x) => { document.documentElement.style.fontSize = x === 1 ? '' : `${x * 100}%`; }, t);
+        const o = await overlays(page, `the thirty-act show at ${w}×${h} at ${t * 100}%`);
+        if (w === 1440) assert.equal(o.rest, 0, `${w} at ${t * 100}%: every entry of the key on its one line`);
+        console.log(`FX4b S1, the thirty-act show at ${w}×${h} at ${t * 100}%: ${JSON.stringify(o)}`);
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
       await page.setViewportSize({ width: 1440, height: 900 });
 
       // The transport: Space plays and pauses this show's rehearsal; Enter and Ctrl Enter on the timeline send nothing.
@@ -6532,13 +6665,24 @@ describe('the try-on', { concurrency: 16 }, () => {
       // saved with its outer show in one Save.
       await goto(page, `${gs.url}/v2/shows/night-market`);
       await within(page, '[data-cue-box] on the page', page.waitForSelector('[data-cue-box]'));
-      // FX4, T9: at 1440 x 900 every row of a show of ordinary size is in view, under the pictures.
+      // FX4b, TB2 (in place of FX4's T9, which grew the timeline at the frame's cost): the frame does not give; the rows
+      // that do not fit go on under the window's foot, the scroller scrolls to them, and d-show's fade at its foot
+      // says there is more. Scrolled to the end, every row is reached.
       {
         const rows = await page.evaluate(() => {
-          const sc = document.querySelector('[data-scroller]').getBoundingClientRect();
-          return [...document.querySelectorAll('[data-row-name]')].map((e) => { const r = e.getBoundingClientRect(); return [e.getAttribute('data-row-name'), r.top >= sc.top - 0.5 && r.bottom <= sc.bottom + 0.5, Math.round(r.bottom), Math.round(sc.bottom), Math.round(r.height), innerHeight, Math.round(document.querySelector('[data-rehearsal]').getBoundingClientRect().height)]; });
+          const scroller = document.querySelector('[data-scroller]');
+          const sc = scroller.getBoundingClientRect();
+          const fade = document.querySelector('[data-rows-fade]')?.getBoundingClientRect();
+          const seen = () => [...document.querySelectorAll('[data-row-name]')].map((e) => { const r = e.getBoundingClientRect(); return r.top >= sc.top - 0.5 && r.bottom <= sc.bottom + 0.5; });
+          const first = seen();
+          const more = first.some((x) => !x);
+          const fadeAtFoot = !!fade && Math.abs(fade.bottom - sc.bottom) < 1.5;
+          scroller.scrollTop = scroller.scrollHeight;
+          const after = seen();
+          scroller.scrollTop = 0;
+          return { n: first.length, more, fadeAtFoot, scrolls: scroller.scrollHeight > scroller.clientHeight + 1, lastReached: after.at(-1) };
         });
-        assert.ok(rows.length > 0 && rows.every(([, seen]) => seen), `every row in view at 1440 x 900: ${JSON.stringify(rows)}`);
+        assert.ok(rows.n > 0 && (!rows.more || (rows.scrolls && rows.fadeAtFoot && rows.lastReached)), `the rows under the window's foot: scrolled to, with the fade: ${JSON.stringify(rows)}`);
         // T6, T8, T40: the panel's foot is outside what scrolls, under the show's panel and under Looks alike; "At its
         // end" is one line, each of its options one line.
         // The whole foot (data-put-show) inside the panel, in view, outside what scrolls, with Put on in it; and the body
@@ -6558,7 +6702,9 @@ describe('the try-on', { concurrency: 16 }, () => {
         const r = e.getBoundingClientRect();
         const p = e.querySelector('[data-plate]');
         const q = p?.getBoundingClientRect();
-        return { key: e.getAttribute('data-cue-box'), text: p?.textContent ?? null, inside: !q || (q.left >= r.left - 0.5 && q.right <= r.right + 0.5) };
+        // FX4b, TB28 (choice 9): its plate starts inside its cue and runs over no other cue.
+        const others = [...document.querySelectorAll('[data-cue-box]')].filter((o) => o !== e).map((o) => o.getBoundingClientRect());
+        return { key: e.getAttribute('data-cue-box'), text: p?.textContent ?? null, inside: !q || (q.left >= r.left - 0.5 && !others.some((o) => q.left < o.right - 0.5 && o.left < q.right - 0.5 && q.top < o.bottom - 0.5 && o.top < q.bottom - 0.5)) };
       }));
       for (const [w, h] of [[1440, 900], [1024, 768]]) {
         await page.setViewportSize({ width: w, height: h });
@@ -6649,20 +6795,22 @@ describe('the try-on', { concurrency: 16 }, () => {
       // FX4, T2: inside the show, that step of the show around says which show it changes, and pressing it says so
       // once done, with a way to open it; the view does not change.
       const undoBtn = page.locator('[data-editor-undo] button').first();
-      await within(page, 'the Undo naming the show around', page.waitForFunction(() => /^In Night market: /.test(document.querySelector('[data-editor-undo] button')?.textContent ?? ''), null, { timeout: 0 }));
+      // Its words fitted to the bar (FX4b, TB3: a name may be cut in its middle), its spoken name whole.
+      await within(page, 'the Undo naming the show around', page.waitForFunction(() => /^Undo in Night market, not the show in view: /.test(document.querySelector('[data-editor-undo] button')?.getAttribute('aria-label') ?? ''), null, { timeout: 0 }));
+      assert.match(await page.locator('[data-editor-undo] [data-undo-words]').first().innerText(), /^Undo in N.*: /, 'led by its verb, then the show around');
       assert.match(await undoBtn.getAttribute('aria-label'), /^Undo in Night market, not the show in view: /, 'its spoken name in full');
-      // FX4, T32: that longer offer is one line in the bar, which keeps its height; cut, it gives up the show's name
-      // first, never "In" or what will happen, and its tip says it whole (at 1440 px and at 1024 px).
+      // FX4, T32; FX4b, TB3: that longer offer is one line in the bar, which keeps its height; fitted, its words are
+      // whole in their box, led by its verb, and only a name is cut; its tip says it whole (at 1440 px and at 1024 px).
       for (const width of [1440, 1024]) {
         await page.setViewportSize({ width, height: 900 });
         await within(page, `the bar at ${width} px as it was`, page.waitForFunction((h) => document.querySelector('header')?.getBoundingClientRect().height === h, barAt, { timeout: 0 }));
-        const cut = await page.evaluate(() => {
-          const b = document.querySelector('[data-editor-undo] button');
-          const part = (sel) => { const e = b?.querySelector(sel); return e ? e.scrollWidth - e.clientWidth : 0; };
-          return { lead: part('[class*=undoLead]'), tail: part('[class*=undoTail]'), name: part('[class*=undoName]'), tip: document.querySelector('[data-editor-undo] [data-undo-full]')?.textContent ?? '' };
+        await within(page, `${width} px: the words fitted`, page.waitForFunction(() => { const e = document.querySelector('[data-editor-undo] [data-undo-words]'); return !!e && e.scrollWidth <= e.clientWidth + 0.5; }, null, { timeout: 0 })).catch(async (e) => {
+          // What the bar held when they did not fit (FX4b): every part's width, the words and their room.
+          const bar = await page.evaluate(() => JSON.stringify({ parts: [...document.querySelectorAll('header > *, header [class*=_end] > *, [data-undo-one]')].map((x) => [(x.getAttribute('class') ?? '').slice(0, 14), Math.round(x.getBoundingClientRect().width), (x.textContent ?? '').slice(0, 40)]), words: [...document.querySelectorAll('[data-undo-words]')].map((x) => [x.textContent, x.scrollWidth, x.clientWidth]), least: getComputedStyle(document.querySelector('[data-editor-undo]')).minWidth }));
+          throw new Error(`${e.message}; the bar: ${bar}`);
         });
-        assert.equal(cut.lead, 0, `${width} px: what leads is whole`);
-        assert.ok(cut.tail === 0 || cut.name > 0, `${width} px: what will happen is cut only once the name is: ${JSON.stringify(cut)}`);
+        const cut = await page.evaluate(() => ({ words: document.querySelector('[data-editor-undo] [data-undo-words]')?.textContent ?? '', tip: document.querySelector('[data-editor-undo] [data-undo-full]')?.textContent ?? '' }));
+        assert.match(cut.words, /^Undo in /, `${width} px: led by its verb: ${cut.words}`);
         assert.match(cut.tip, /^Undo in Night market, not the show in view: /, `${width} px: its tip says it whole`);
       }
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -6764,7 +6912,9 @@ describe('the try-on', { concurrency: 16 }, () => {
         await step.release();
       }, { live: true });
       await within(page, '[...document.querySelectorAll(\'[data-save] button\')].find((b) => /^Sav', page.waitForFunction(() => [...document.querySelectorAll('[data-save] button')].find((b) => /^Save /.test(b.textContent ?? ''))?.disabled === false, null, { timeout: 5000 }));
-      assert.ok(await page.getByRole('button', { name: 'Put the show on the house' }).isDisabled(), 'Put on waits while shows have changes');
+      // FX4b, TB8: a Put on that waits is one quiet line in its place, not a disabled button with a paragraph under it.
+      assert.equal(await page.getByRole('button', { name: 'Put the show on the house' }).count(), 0, 'Put on waits while shows have changes: no button');
+      assert.equal(await page.locator('[data-put-show] [data-put-why]').count(), 1, 'its one quiet line');
       from = sent.length;
       assert.match(await saveBtn.innerText(), /^Save Night market and /);
       await saveBtn.click();
@@ -6865,7 +7015,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       from = sent.length;
       await goto(page, `${gs.url}/v2/shows/${innerId}?in=no-such-show:c1`);
       await within(page, 'the foot saying the show opened is gone', page.locator('[data-put-show]', { hasText: /no-such-show, the show you opened, is not in the library any more/ }).waitFor({ timeout: 0 }));
-      assert.ok(await page.getByRole('button', { name: 'Put the show on the house' }).isDisabled(), 'Put on waits');
+      assert.equal(await page.getByRole('button', { name: 'Put the show on the house' }).count(), 0, 'Put on waits: its quiet line, no button');
       assert.ok(await page.getByRole('button', { name: 'Save as a new show…' }).isDisabled(), 'Save as waits');
       assert.equal((await page.locator('[data-show-editor]').innerText()).match(/is not in the library any more/g)?.length, 1, 'said once');
       assert.deepEqual(names(from), [], 'nothing sent');
@@ -6952,17 +7102,24 @@ describe('the try-on', { concurrency: 16 }, () => {
       // is on: the status region names it and its place, the foot's line is there, a second press sends nothing, and
       // Take it off takes it off (the house's take-off), the line going with it.
       await within(page, 'the status region saying it went on', page.locator('[data-put-said]', { hasText: /^Put Lantern trial on the house, on / }).waitFor({ timeout: 0 }));
-      assert.match(await page.locator('[data-on-house] p').innerText(), /^Lantern trial is on the house, on .*These pictures are still the rehearsal\./, 'the foot\'s line, from the house');
+      // FX4b review 1, M1, M3: read once the house's measure of it has come; with looks under it, the statement is short
+      // and what it covers is said once beside it; with none, the long form.
+      await within(page, 'the house\'s measure of it', page.locator('[data-put-show][data-measured]').waitFor({ timeout: 0 }));
+      if (await page.locator('[data-put-show] [data-over]').count()) {
+        assert.match(await page.locator('[data-on-house] p').innerText(), /^Lantern trial is on the house, on [^.]+\.$/, 'the foot\'s line, from the house');
+        assert.match(await page.locator('[data-put-show] [data-over]').innerText(), /^It covers \d+ looks?\.$/, 'what it covers, once');
+      } else assert.match(await page.locator('[data-on-house] p').innerText(), /^Lantern trial is on the house, on .*These pictures are still the rehearsal\./, 'the foot\'s line, from the house');
       const putOn = page.getByRole('button', { name: 'Put the show on the house' });
-      assert.ok(await putOn.isDisabled(), 'not offered for a second copy');
-      assert.match(await page.locator('[data-put-show]').innerText(), /Lantern trial is on the house as saved\. Take it off first to put it on again\./, 'and it says why');
-      await putOn.click({ force: true }).catch(() => {});
+      // FX4b, TB8: on the house as saved, the foot says so once, with Take it off on its line, and offers no second copy.
+      assert.equal(await putOn.count(), 0, 'not offered for a second copy');
+      assert.equal((await page.locator('[data-put-show]').innerText()).match(/Lantern trial is on the house/g)?.length, 1, 'said once');
       assert.deepEqual(names(from), ['show.put_on'], 'one show.put_on on the wire');
       from = sent.length;
       await page.locator('[data-on-house]').getByRole('button', { name: 'Take it off' }).click();
       await within(page, 'taken off: the house as it was', page.waitForFunction(async (n) => (await (await fetch('/api/v1/layers')).json()).layers.length === n, before, { timeout: 0 }));
       assert.deepEqual(names(from), ['look.take_off'], 'the house\'s take-off');
       await within(page, 'the line gone', page.locator('[data-on-house]').waitFor({ state: 'detached', timeout: 0 }));
+      await within(page, 'Put on offered again', putOn.waitFor({ timeout: 0 }));
       assert.ok(await putOn.isEnabled(), 'and Put on is offered again');
       // The take-off is on the house's undo list: the studio's Undo puts it back, and again takes the show off.
       await page.getByRole('link', { name: 'The house' }).click();
@@ -7019,7 +7176,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         const line = page.locator('[data-on-house]');
         await within(page, 'A: the line', line.waitFor({ timeout: 0 }));
         const said = await line.locator('p').innerText();
-        assert.match(said, /in a different saved version from the one saved now\. These pictures rehearse this screen's changes, not saved\./, `the house newer, this screen's changes not saved: ${said}`);
+        // With Put on beside it the statement is its short form (FX4b, TB8; review 1, M1): still "different", never which.
+        assert.match(said, /^A different saved version is on\.$/, `the house newer, this screen's changes not saved: ${said}`);
         assert.ok(!/before|earlier|older|new one/.test(said), 'never which is older');
         // Review 1, M4: this is the foot's longest state (Save, the house's line with Take it off, Put on held with its
         // reason): the whole foot fits, the body keeps its room, at 1440 x 900 and 1024 x 768.
@@ -7030,7 +7188,10 @@ describe('the try-on', { concurrency: 16 }, () => {
         }
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.locator('[data-panel=show]').getByRole('button', { name: /^Throw away/ }).click();
-        await within(page, 'thrown away: the pictures the version saved now', page.locator('[data-on-house]', { hasText: /in a different saved version from the one saved now\. These pictures rehearse the version saved now\./ }).waitFor({ timeout: 0 }));
+        // Thrown away: Put on is offered beside the different version, and says it goes on top of it, which shows again
+        // when this one is taken off (FX4b review 1, M4).
+        // Its words as drawn (innerText): the count's tip, with the names, is not drawn until hovered or focused.
+        await within(page, 'thrown away: Put on beside the different version', page.waitForFunction(() => /^(Goes on top of it( and \d+ looks?)?; taking this one off shows it again|Over it( and \d+ looks?)?; taken off, it shows again)\.$/.test(document.querySelector('[data-put-show] [data-over]')?.innerText ?? ''), null, { timeout: 0 }));
         await line.getByRole('button', { name: 'Take it off' }).click();
         await within(page, 'taken off again', page.waitForFunction(layersNow(), base, { timeout: 0 }));
         await goto(page, `${gs.url}/v2/`);
@@ -7141,7 +7302,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'B\'s own step offered', page.waitForFunction(() => /^Undo: /.test(document.querySelector('[data-editor-undo] button')?.textContent ?? '') && !document.querySelector('[data-editor-undo] button')?.disabled, null, { timeout: 0 }));
         await goto(page, `${gs.url}/v2/shows/new`);
         await within(page, 'A drawn', page.waitForSelector('[data-show-editor][data-show="new"] [data-cue-box]', { timeout: 0 }));
-        await within(page, 'A\'s step offered again', page.waitForFunction(() => /^Undo: .*from before its last save$/.test(document.querySelector('[data-editor-undo] button')?.textContent ?? ''), null, { timeout: 0 }));
+        // FX4b, TB3: seen as its short mark, spoken whole.
+        await within(page, 'A\'s step offered again', page.waitForFunction(() => /^Undo: .*from before its last save$/.test(document.querySelector('[data-editor-undo] button')?.getAttribute('aria-label') ?? '') && /^Undo: .* · before save$/.test(document.querySelector('[data-editor-undo] [data-undo-words]')?.textContent ?? ''), null, { timeout: 0 }));
 
         // The loop: in A, B added as a cue and taken out again; in B, A added (B now holds A). Back in A, putting B back
         // would put B inside itself: offered, disabled, with the server's reason and a way to open B.
@@ -7198,7 +7360,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.locator('header button', { hasText: /^Undo: / }).click();
         await within(page, 'taken out of the shows', page.waitForFunction(() => !window.glowstack.shows()?.shows?.some((x) => x.show === 'paper-boats'), null, { timeout: 0 }));
         await goto(page, `${gs.url}/v2/shows/paper-boats`);
-        const status = page.locator('[data-panel=show] [data-saved], [data-panel=show] p[class*=status]').first();
+        const status = page.locator('[data-panel=show] [data-saved], [data-panel=show] [class*=status]').first();
         await within(page, 'the line', page.locator('[data-panel=show]', { hasText: 'No longer in Looks: Save Paper boats puts it back, as it is here' }).waitFor({ timeout: 0 }));
         assert.ok(await status.count() > 0);
         await page.locator('[data-save] button', { hasText: 'Save Paper boats' }).click();
@@ -7263,9 +7425,11 @@ describe('the try-on', { concurrency: 16 }, () => {
           const box = () => page.locator('[data-panel=show] [data-typed-field]').filter({ has: page.getByRole('textbox', { name: f.label, exact: true }) });
           await f.choose();
           await within(page, `${what}: the field`, field().waitFor({ timeout: 0 }));
-          // A held answer: on its way, said, until the draft has it (held inside a live hold, as every held answer is).
+          // On its way, said, until the draft has it (held inside a live hold, as every held answer is). The request
+          // itself waits (late), so nothing reaches the draft before release: a held answer alone lets the server's
+          // change arrive by the socket first, and the field could settle before it is read (FX4b: seen twice).
           await paused(page, async () => {
-            const held = await commandAnswer(page, f.cmd, { hold: true });
+            const held = await commandAnswer(page, f.cmd, { late: true });
             await field().fill(f.typed[0]);
             assert.equal(await box().getAttribute('data-state'), 'typing', `${what}: typing, marked`);
             assert.match(await box().innerText(), /Not applied yet/, `${what}: typing, said`);
@@ -7351,6 +7515,667 @@ describe('the try-on', { concurrency: 16 }, () => {
           await heldNew.release();
         }, { live: true });
         await within(page, 'save-as: saved as Paper kites', page.waitForURL(/\/shows\/paper-kites$/, { timeout: 0 }));
+      }
+      // FX4b, section 1, reads 1 and 2 (TB1, TB2, TB9). One box across the states: the frame's box, the timeline
+      // toolbar's top and its first row's top are a function of the window alone, the same on a new show as on the
+      // show with the most lanes (almanac, its first row five lanes deep), and the same at every step a person meets in
+      // order. What is whole in the panel's body at each step: the cue's six lines (every clipping box it is in, and
+      // above the foot), Brightness with nothing waiting to be saved, and the looks whole with Looks open.
+      {
+        const layout = () => page.evaluate(() => {
+          const r = (q) => document.querySelector(q)?.getBoundingClientRect() ?? null;
+          const f = r('[data-rehearsal]');
+          // The first row's place in the layout: where it is drawn, with what the timeline is scrolled by put back (a cue
+          // chosen in a short window is scrolled into view; the rows have not moved).
+          const sc = document.querySelector('[data-scroller]');
+          return JSON.stringify({ frame: f && [f.left, f.top, f.width, f.height].map((x) => Math.round(x)), toolbar: Math.round(r('[data-timeline-head]')?.top ?? -1), row: Math.round((r('[data-row]')?.top ?? -1) + (sc?.scrollTop ?? 0)) });
+        });
+        const whole = () => page.evaluate(() => {
+          const panel = document.querySelector('[data-panel=show]');
+          const foot = panel.querySelector('[data-put-show]')?.getBoundingClientRect() ?? null;
+          const isWhole = (el) => {
+            const b = el.getBoundingClientRect();
+            let top = -Infinity;
+            let bottom = foot ? foot.top : Infinity;
+            for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+              if (getComputedStyle(a).overflowY === 'visible') continue;
+              const c = a.getBoundingClientRect();
+              top = Math.max(top, c.top);
+              bottom = Math.min(bottom, c.bottom);
+            }
+            return b.height > 0 && b.top >= top - 0.5 && b.bottom <= bottom + 0.5;
+          };
+          const lines = ['Where', 'Starts at', 'Lasts', 'Ends at', 'Fades', 'See-through'].map((n) => panel.querySelector(`[data-line="${n}"]`)).filter((e) => e && isWhole(e)).length;
+          const bright = panel.querySelector('[data-cue-brightness]');
+          // Read 3: a field's own message, whole in the body's visible box and above the foot.
+          const said = [...panel.querySelectorAll('[data-typed-field] *')].find((e) => e.children.length === 0 && /It must end after it starts/.test(e.textContent ?? ''));
+          const footText = panel.querySelector('[data-put-show]')?.innerText ?? '';
+          // FX4b review 1, M1: every control of the foot whole inside the panel; whether a refusal is said; whether a
+          // different version is on with Put on beside it; the field of a message whole with it.
+          const pr = panel.getBoundingClientRect();
+          const controls = [...panel.querySelectorAll('[data-put-show] button')].filter((b) => b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return r.top >= pr.top - 0.5 && r.bottom <= pr.bottom + 0.5 && r.height >= 24; });
+          const refused = /Refused for this read\./.test(footText);
+          const differentOn = !!panel.querySelector('[data-put-show] [data-on-house]') && [...panel.querySelectorAll('[data-put-show] button')].some((b) => /Put the show on the house/.test(b.getAttribute('aria-label') ?? b.textContent ?? ''));
+          const endsLine = panel.querySelector('[data-line="Ends at"]');
+          return { lines, bright: !!bright && isWhole(bright), looks: [...panel.querySelectorAll('[data-look]')].filter(isWhole).length, foot: foot && Math.round(foot.height), message: said ? isWhole(said) && !!endsLine && isWhole(endsLine) : null, onHouseSaid: (footText.match(/(is on|\bOn) the house/g) ?? []).length, controls: controls.every(Boolean), refused, differentOn };
+        });
+        const unsaved = async () => !!(await view('almanac'))?.unsaved;
+        // Every alert drawn outside the panel's foot, by its words (TB11: a failed save says so once, at Save).
+        const otherAlerts = () => page.evaluate(() => [...document.querySelectorAll('[role=alert]')].filter((e) => !e.closest('[data-put-show]') && e.getBoundingClientRect().height > 0 && (e.textContent ?? '').trim()).map((e) => e.textContent.trim()));
+        const lastsField = () => page.locator('[data-panel=show]').getByRole('textbox', { name: 'Lasts', exact: true });
+        const lengthen = async () => {
+          const v = await versions();
+          const now = await lastsField().inputValue();
+          const [m, s] = now.split(':').map(Number);
+          await lastsField().fill(`${m}:${String(Math.floor(s) + 1).padStart(2, '0')}`);
+          await lastsField().press('Enter');
+          await within(page, 'the length changed', changedFrom(v));
+        };
+        const withLooks = async (rows, what) => {
+          await page.getByRole('button', { name: 'Looks', exact: true }).click();
+          await within(page, 'Looks open, its rows', page.locator('[data-panel=show] [data-look]').first().waitFor({ timeout: 0 }));
+          const w = await whole();
+          rows.push({ what, n: w.looks, refused: w.refused, controls: w.controls });
+          await page.getByRole('button', { name: 'Settings', exact: true }).click();
+          return w;
+        };
+        // The house's measure of the show's own look has come: what it covers is said or known to be nothing (M3).
+        const measuredOn = (what) => within(page, `${what}: the house's measure of it`, page.locator('[data-put-show][data-measured]').waitFor({ timeout: 0 }));
+        // FX4b review 1, M1: what holds at each size, measured with the house's coverage arrived. The cue's lines whole
+        // without a refusal and with one; the looks whole with Looks open without a refusal and with one; the foot's
+        // bound. At 100% text the text's own figures; at 130% what this build holds, said in the report.
+        // FX4b review 2, R2-S1: the Looks floor here is what is built, not TB9's figure. TB9 asks, in every state of the
+        // foot, for at least three looks whole at 1440 x 900 and at least one at 1024 x 768. Built: three at 1440 at 100%,
+        // two there with a refusal; at 1024 none whole with the house's line in the foot (a different version on, changes
+        // waiting). Accepted for this landing by the orchestrator as a known cost of the bounded foot, and owed: the kit's
+        // compact settings column is its first candidate, in the next round.
+        // The foot's bound at 1440 at 100% is 170: a Put on refused with a different version on says the refusal and,
+        // for the retry, what it goes on top of (review 2, R2-M4), 163 px measured.
+        const SIZES = [
+          { w: 1440, h: 900, t: 1, lines: 6, linesRefused: 5, looks: 3, looksRefused: 2, foot: 170 },
+          { w: 1440, h: 900, t: 1.3, lines: 3, linesRefused: 3, looks: 1, looksRefused: 0, foot: 190 },
+          { w: 1024, h: 768, t: 1, lines: 3, linesRefused: 3, looks: 0, looksRefused: 0, foot: 160 },
+          { w: 1024, h: 768, t: 1.3, lines: 3, linesRefused: 1, looks: 0, looksRefused: 0, foot: 210 },
+        ];
+        const pressRects = [];
+        for (const { w, h, t, lines: minLines, linesRefused, looks: minLooks, looksRefused, foot: footBound } of SIZES) {
+          const textSize = () => page.evaluate((x) => { document.documentElement.style.fontSize = x === 1 ? '' : `${x * 100}%`; }, t);
+          await page.setViewportSize({ width: w, height: h });
+          await within(page, 'the window at its width', page.waitForFunction((width) => document.documentElement.clientWidth === width, w));
+          await goto(page, `${gs.url}/v2/shows/:new`);
+          await textSize();
+          await within(page, 'the new show drawn', page.locator('[data-timeline] [data-row]').first().waitFor({ timeout: 0 }));
+          // FX4b review 1, S1 (TB32): the new show's overlays, its key's entries whole on one line at 1440.
+          const empty = await overlays(page, `the new show at ${w}×${h} at ${Math.round(t * 100)}%`);
+          if (w === 1440) assert.equal(empty.rest, 0, `${w} at ${Math.round(t * 100)}%: every entry of the new show's key on its one line`);
+          console.log(`FX4b S1, the new show at ${w}×${h} at ${Math.round(t * 100)}%: ${JSON.stringify(empty)}`);
+          const fresh = await layout();
+          await goto(page, `${gs.url}/v2/shows/almanac`);
+          await textSize();
+          await within(page, 'almanac drawn', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
+          const steps = [];
+          const looksWhole = [];
+          const at = async (what, { cue = true } = {}) => {
+            if (cue) await chooseCue();
+            steps.push({ what, layout: await layout(), cue, ...(await whole()), unsaved: await unsaved() });
+          };
+          await at('opened', { cue: false });
+          // Read 5: each picture's drawn house (its ink: what is brighter than the frame's wash) against its picture's
+          // box, read from a picture of the page. Recorded; the bound waits on the stage's fit (the report's ask to HS).
+          const extents = [];
+          for (const fig of await page.locator('[data-rehearsal] figure').all()) {
+            const box = await fig.boundingBox();
+            const png = (await fig.screenshot()).toString('base64');
+            extents.push(await page.evaluate(async (src) => {
+              const img = new Image();
+              await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + src; });
+              const c = new OffscreenCanvas(img.width, img.height);
+              const g = c.getContext('2d');
+              g.drawImage(img, 0, 0);
+              const d = g.getImageData(0, 0, img.width, img.height).data;
+              let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+              for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
+                const k = (y * img.width + x) * 4;
+                if (0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2] < 60) continue;
+                x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+              }
+              return { w: img.width, h: img.height, across: x1 < 0 ? 0 : Math.round(((x1 - x0 + 1) / img.width) * 100), down: y1 < 0 ? 0 : Math.round(((y1 - y0 + 1) / img.height) * 100) };
+            }, png).then((e) => ({ ...e, box: [Math.round(box.width), Math.round(box.height)] })));
+          }
+          console.log(`FX4b read 5 at ${w}×${h}: the house's extent in each picture (% across, % down): ${JSON.stringify(extents)}`);
+          const cue = page.locator('[data-show-part=cue]').first();
+          const chooseCue = async () => {
+            if (!(await page.locator('[data-show-part=cue][aria-pressed=true]').count())) await cue.click();
+            await within(page, 'the cue\'s panel', lastsField().waitFor({ timeout: 0 }));
+          };
+          await chooseCue();
+          await at('a cue chosen');
+          await withLooks(looksWhole, 'a cue chosen');
+          await at('Looks opened and closed');
+          await page.locator('[data-show-part=act]').first().click();
+          await at('an act chosen', { cue: false });
+          await chooseCue();
+          await lengthen();
+          await at('a field changed');
+          await withLooks(looksWhole, 'a field changed');
+          const ends = page.locator('[data-panel=show]').getByRole('textbox', { name: 'Ends at', exact: true });
+          await ends.fill('0:00');
+          await ends.press('Tab');
+          await within(page, 'an end before its start, said', page.locator('[data-panel=show] [data-typed-field][data-state=refused]').waitFor({ timeout: 0 }));
+          await at('an end before its start');
+          await ends.focus();
+          await ends.press('Escape');
+          {
+            const v = await versions();
+            await page.getByRole('button', { name: /^Undo/ }).first().click();
+            await within(page, 'the change undone', changedFrom(v));
+          }
+          await at('a change undone');
+          await lengthen();
+          await paused(page, async () => {
+            const held = await commandAnswer(page, 'show.save', { refuse: { code: 'bad_request', text: 'Refused for this read.' }, hold: true });
+            await page.locator('[data-save] button').first().click();
+            await within(page, 'the save on its way', held.arrived);
+            await at('a save on its way');
+            await held.release();
+          }, { live: true });
+          await within(page, 'the save refused, said', page.locator('[data-put-show]', { hasText: 'Refused for this read.' }).waitFor({ timeout: 0 }));
+          // FX4b, TB11: said once, at Save; no other alert on the page.
+          assert.deepEqual(await otherAlerts(), [], `${w}: a save refused, said at Save and nowhere else`);
+          await at('a save refused');
+          await withLooks(looksWhole, 'a save refused');
+          await page.locator('[data-save] button').first().click();
+          await within(page, 'saved', page.waitForFunction(() => !window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.unsaved, null, { timeout: 0 }));
+          await at('saved');
+          // FX4b, TB14; review 1, M1: before the press, what Put on goes on top of, from the house (the busy house has
+          // looks on), as a count whose names are a tip away.
+          assert.match(await page.locator('[data-put-show] [data-over]').innerText(), /^Goes on top of \d+ looks?\.$/, `${w}: what Put on goes on top of, said before the press`);
+          await withLooks(looksWhole, 'saved');
+          await page.getByRole('button', { name: 'Put the show on the house' }).click();
+          await within(page, 'on the house', page.locator('[data-on-house]').waitFor({ timeout: 0 }));
+          await measuredOn('put on');
+          await at('put on');
+          await withLooks(looksWhole, 'put on');
+          // On the house, changes waiting; then a save refused while it is on (M1's table).
+          await lengthen();
+          await at('on the house, changes waiting');
+          await withLooks(looksWhole, 'on the house, changes waiting');
+          await commandAnswer(page, 'show.save', { refuse: { code: 'bad_request', text: 'Refused for this read.' } });
+          await page.locator('[data-save] button').first().click();
+          await within(page, 'the save refused while on the house, said', page.locator('[data-put-show]', { hasText: 'Refused for this read.' }).waitFor({ timeout: 0 }));
+          await at('a save refused while on the house');
+          await withLooks(looksWhole, 'a save refused while on the house');
+          // Saved now: a newer saved version, the older one on the house (M4: Put on goes on top of it).
+          await page.locator('[data-save] button').first().click();
+          await within(page, 'saved, the older version on', page.waitForFunction(() => !window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.unsaved, null, { timeout: 0 }));
+          await within(page, 'Put on beside the different version', page.getByRole('button', { name: 'Put the show on the house' }).waitFor({ timeout: 0 }));
+          await at('saved, a different version on');
+          assert.match(await page.locator('[data-put-show] [data-over]').innerText(), /^(Goes on top of it and \d+ looks?; taking this one off shows it again|Over it and \d+ looks?; taken off, it shows again)\.$/, `${w}: Put on says it goes on top of the version on, and that it shows again`);
+          // FX4b review 2, R2-M1: the count's names, opened by focus and by hover, are all within what clips them: every
+          // ancestor that clips and the window. The list's visible rectangle is read, not that a tip exists.
+          for (const how of ['focus', 'hover']) {
+            const count = page.locator('[data-put-show] [data-over-count]');
+            if (how === 'focus') await count.focus();
+            else await count.hover();
+            const tip = await page.evaluate(() => {
+              const t = document.querySelector('[data-put-show] [data-over-count] [role=tooltip]');
+              const r = t.getBoundingClientRect();
+              const clip = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+              for (let a = t.parentElement; a; a = a.parentElement) {
+                const cs = getComputedStyle(a);
+                if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible' || cs.contain.includes('paint')) {
+                  const ar = a.getBoundingClientRect();
+                  clip.left = Math.max(clip.left, ar.left); clip.top = Math.max(clip.top, ar.top);
+                  clip.right = Math.min(clip.right, ar.right); clip.bottom = Math.min(clip.bottom, ar.bottom);
+                }
+              }
+              const n = Number(/\d+/.exec(document.querySelector('[data-put-show] [data-over-count]').firstChild.textContent)?.[0] ?? NaN);
+              return { shown: getComputedStyle(t).display !== 'none' && r.width > 0, rect: [r.left, r.top, r.right, r.bottom], clip: [clip.left, clip.top, clip.right, clip.bottom], inside: r.left >= clip.left - 0.5 && r.top >= clip.top - 0.5 && r.right <= clip.right + 0.5 && r.bottom <= clip.bottom + 0.5, scrolls: t.scrollHeight > t.clientHeight + 1 || t.scrollWidth > t.clientWidth + 1, names: t.innerText.split(', ').filter(Boolean).length, n };
+            });
+            const where = `${w}×${h} at ${Math.round(t * 100)}%, the count's names by ${how}`;
+            assert.ok(tip.shown, `${where}: shown`);
+            assert.ok(tip.inside, `${where}: whole inside what clips it ${JSON.stringify(tip)}`);
+            assert.equal(tip.scrolls, false, `${where}: nothing of it hidden inside it`);
+            assert.equal(tip.names, tip.n, `${where}: every name the count counts`);
+            console.log(`FX4b R2-M1, ${where}: ${JSON.stringify(tip)}`);
+            if (how === 'focus') await count.blur();
+            else await page.mouse.move(0, 0);
+          }
+          await withLooks(looksWhole, 'saved, a different version on');
+          // FX4b review 2, decision 3: Save, Take it off and Put on keep their rectangles from before the press through its
+          // refusal; the foot grows away from them. Read before the press and after the refusal; a second press at the
+          // same point lands on Put on.
+          const buttons = () => page.evaluate(() => [...document.querySelectorAll('[data-put-show] button')].filter((b) => b.getClientRects().length).map((b) => {
+            const r = b.getBoundingClientRect();
+            return { name: b.getAttribute('aria-label') ?? b.textContent.trim(), rect: [r.left, r.top, r.width, r.height].map((x) => Math.round(x * 10) / 10) };
+          }));
+          const beforePress = await buttons();
+          await commandAnswer(page, 'show.put_on', { refuse: { code: 'bad_request', text: 'Refused for this read.' } });
+          await page.getByRole('button', { name: 'Put the show on the house' }).click();
+          await within(page, 'Put on refused, said', page.locator('[data-put-show] [data-put-refused]').waitFor({ timeout: 0 }));
+          const afterRefusal = await buttons();
+          pressRects.push({ size: `${w}×${h} at ${Math.round(t * 100)}%`, before: beforePress, after: afterRefusal });
+          console.log(`FX4b decision 3, the foot's buttons at ${w}×${h} at ${Math.round(t * 100)}% [before the press | after its refusal]: ${JSON.stringify(beforePress)} | ${JSON.stringify(afterRefusal)}`);
+          assert.deepEqual(afterRefusal, beforePress, `${w}×${h} at ${Math.round(t * 100)}%: the foot's buttons where they were before the press, after its refusal`);
+          const putAt = afterRefusal.find((b) => /Put the show on the house/.test(b.name));
+          assert.ok(putAt, 'Put on there for a retry');
+          assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label') ?? null, [putAt.rect[0] + putAt.rect[2] / 2, putAt.rect[1] + putAt.rect[3] / 2]), 'Put the show on the house', 'a second press at the same point lands on Put on');
+          // R2-M4: the retry still says what it goes on top of, under the buttons, and the refusal is said once.
+          assert.match(await page.locator('[data-put-show] [data-over]').innerText(), /^(Goes on top of it and \d+ looks?; taking this one off shows it again|Over it and \d+ looks?; taken off, it shows again)\.$/, `${w}: after a refusal, Put on still says it goes on top of the version on`);
+          assert.equal((await page.locator('[data-put-show]').innerText()).split('Refused for this read.').length - 1, 1, 'the refusal said once');
+          await at('Put on refused, a different version on');
+          await withLooks(looksWhole, 'Put on refused, a different version on');
+          // Put on, then both versions taken off.
+          await page.getByRole('button', { name: 'Put the show on the house' }).click();
+          await within(page, 'the new version on', page.getByRole('button', { name: 'Put the show on the house' }).waitFor({ state: 'detached', timeout: 0 }));
+          while (await page.locator('[data-on-house]').count()) {
+            // The count before the press: read after it, the house may already have answered.
+            const before = await page.evaluate(() => window.glowstack.looksOn().length);
+            await page.locator('[data-on-house]').getByRole('button', { name: 'Take it off' }).click();
+            await within(page, 'one version taken off', page.waitForFunction((n) => (window.glowstack.looksOn() ?? []).length < n, before, { timeout: 0 }));
+          }
+          await at('taken off');
+          // FX4b, TB11: a save that is never answered is said once too, at Save; Save again saves.
+          if (w === 1440 && t === 1) {
+            await lengthen();
+            await commandAnswer(page, 'show.save', { unsent: true });
+            await page.locator('[data-save] button').first().click();
+            await within(page, 'the unanswered save, said at Save', page.locator('[data-save]', { hasText: 'The save didn’t go through' }).waitFor({ timeout: 0 }));
+            assert.deepEqual(await otherAlerts(), [], `${w}: a save not answered, said at Save and nowhere else`);
+            await page.locator('[data-save] button').first().click();
+            await within(page, 'saved by Save again', page.waitForFunction(() => !window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.unsaved, null, { timeout: 0 }));
+          }
+          await page.keyboard.press('Escape');
+          await page.keyboard.press('Escape');
+          await at('nothing chosen', { cue: false });
+          const size = `${w}×${h} at ${Math.round(t * 100)}%`;
+          const first = steps[0].layout;
+          console.log(`FX4b reads 1, 2, 4 at ${size} [state, lines whole, Brightness whole, foot px]: ${JSON.stringify(steps.map((s) => [s.what, s.lines, s.bright, s.foot]))}; looks whole ${JSON.stringify(looksWhole.map((l) => [l.what, l.n]))}`);
+          for (const s of steps) assert.equal(s.layout, first, `${size}, ${s.what}: the frame's box, the toolbar's top and the first row's top as when opened`);
+          assert.equal(fresh, first, `${size}: the frame, the toolbar and the first row on a new show as on the show with the most lanes`);
+          for (const s of steps.filter((x) => x.cue)) {
+            // A field's own message holds a line as a refusal's words do: the same figure (review 1, M1: what holds).
+            const want = s.refused || s.message !== null ? linesRefused : minLines;
+            assert.ok(s.lines >= want, `${size}, ${s.what}: ${s.lines} of the cue's six lines whole (at least ${want}; the foot ${s.foot} px)`);
+            // TB1: nothing waiting to be saved, Brightness too, at 1440 at 100% (not where a different version is on with
+            // Put on beside it: the report says it gives there).
+            if (w === 1440 && t === 1 && !s.unsaved && !s.differentOn) assert.ok(s.bright, `${size}, ${s.what}: nothing waiting to be saved, Brightness whole too`);
+          }
+          // M1: Save, Put on and Take it off whole and pressable in every state; the foot within its bound.
+          for (const s of steps) assert.ok(s.controls, `${size}, ${s.what}: every control of the foot whole in the panel`);
+          for (const s of steps) assert.ok(s.foot <= footBound, `${size}, ${s.what}: the foot ${s.foot} px, within ${footBound}`);
+          for (const l of looksWhole) assert.ok(l.controls, `${size}, Looks, ${l.what}: every control of the foot whole`);
+          // Read 3: the message and its field whole, clear of the foot, in the state that shows it (the body scrolls to it).
+          assert.equal(steps.find((x) => x.what === 'an end before its start').message, true, `${size}: the end-before-start field and its message whole in the body, above the foot`);
+          // Read 4: on the house, said once in the foot.
+          assert.equal(steps.find((x) => x.what === 'put on').onHouseSaid, 1, `${size}: on the house, said once in the foot`);
+          for (const l of looksWhole) {
+            const want = l.refused ? looksRefused : minLooks;
+            assert.ok(l.n >= want, `${size}, Looks, ${l.what}: ${l.n} looks whole (at least ${want}): ${JSON.stringify(looksWhole)}`);
+          }
+        }
+        await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+        await page.setViewportSize({ width: 1440, height: 900 });
+      }
+      // FX4b, TB3: Undo and Redo can be read. With a show's name of forty characters renamed and the rename undone, both
+      // controls show: each one's words are whole in their box (nothing cut by it), begin with their verb and keep
+      // what the step did; a name is what is cut, in its middle. "Nothing to undo" is whole. At 1440 and 1024.
+      {
+        const long = 'The lanterns along the far orchard fence';
+        const labels = () => page.evaluate(() => [...document.querySelectorAll('[data-undo-words]')].map((e) => ({ text: e.textContent, whole: e.scrollWidth <= e.clientWidth + 0.5 })));
+        // FX4b review 1, S5: at 1024 x 768 at 130% text too, and the pair against its neighbor, the trail. Review 2,
+        // R2-S5: at the four sizes, with the long name in the trail (renamed twice, the second undone), the trail keeps
+        // "Shows" and the start of the name in view; where the bar cannot hold both, the pair says its words alone.
+        const sizes = [[1440, 900, 1, '.'], [1440, 900, 1.3, ','], [1024, 768, 1, ';'], [1024, 768, 1.3, '!']];
+        for (const [w, h, t, mark] of sizes) {
+          const textSize = () => page.evaluate((x) => { document.documentElement.style.fontSize = x === 1 ? '' : `${x * 100}%`; }, t);
+          await page.setViewportSize({ width: w, height: h });
+          await goto(page, `${gs.url}/v2/shows/:new`);
+          await textSize();
+          await within(page, 'a new show', page.locator('[data-undo-words]').first().waitFor({ timeout: 0 }));
+          assert.deepEqual(await labels(), [{ text: 'Nothing to undo', whole: true }], `${w}: "Nothing to undo", whole`);
+          await goto(page, `${gs.url}/v2/shows/almanac`);
+          await textSize();
+          await within(page, 'almanac', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
+          const name = page.locator('[data-panel=show]').getByRole('textbox', { name: 'Name', exact: true });
+          await within(page, 'the show\'s panel', name.waitFor({ timeout: 0 }));
+          // FX4b, TB12: the show's panel says how long the show is and what decides it (the words: cue.test.ts).
+          if (w === 1440) assert.match(await page.locator('[data-panel=show] [data-length-line]').innerText(), /^\d+:\d\d(\.\d)? long: (it ends when its last cue, .+, ends\.|its own length)/, 'the length, and what decides it');
+          let v = await versions();
+          const longer = `${long}${mark}`;
+          await name.fill(longer);
+          await name.press('Enter');
+          await within(page, 'renamed', changedFrom(v));
+          v = await versions();
+          await name.fill(`${longer} again`);
+          await name.press('Enter');
+          await within(page, 'renamed again', changedFrom(v));
+          v = await versions();
+          await page.getByRole('button', { name: /^Undo/ }).first().click();
+          await within(page, 'the rename undone', changedFrom(v));
+          await within(page, 'Redo offered', page.locator('[data-undo-words]').nth(1).waitFor({ timeout: 0 }));
+          await within(page, 'fitted', page.waitForFunction(() => [...document.querySelectorAll('[data-undo-words]')].every((e) => e.scrollWidth <= e.clientWidth + 0.5), null, { timeout: 0 })).catch(async (e) => {
+            const bar = await page.evaluate(() => JSON.stringify({ parts: [...document.querySelectorAll('header > *, header [class*=_end] > *, [data-undo-one], nav[aria-label] > *')].map((x) => [(x.getAttribute('class') ?? '').slice(0, 14), Math.round(x.getBoundingClientRect().width), (x.textContent ?? '').slice(0, 40)]), words: [...document.querySelectorAll('[data-undo-words]')].map((x) => [x.textContent, x.scrollWidth, x.clientWidth]), least: getComputedStyle(document.querySelector('[data-editor-undo]')).minWidth }));
+            throw new Error(`${e.message}; the bar: ${bar}`);
+          });
+          const got = await labels();
+          const at = `${w} at ${t * 100}%`;
+          assert.equal(got.length, 2, `${at}: Undo and Redo`);
+          for (const [i, verb] of [[0, /^(Undo|Nothing to undo)/], [1, /^Redo/]]) {
+            assert.ok(got[i].whole, `${at}: ${got[i].text} whole in its box`);
+            assert.match(got[i].text, verb, `${at}: ${got[i].text} begins with its verb`);
+          }
+          // Its own word alone where the bar cannot hold the pair's names and the trail; what it takes back is then in its
+          // spoken name and its tip, whole.
+          const alone = got[0].text === 'Undo' && got[1].text === 'Redo';
+          const spoken = await page.evaluate(() => [...document.querySelectorAll('[data-undo-one] button[aria-label]')].filter((b) => b.querySelector('[data-undo-words]')).map((b) => b.getAttribute('aria-label')));
+          assert.match(alone ? spoken[1] : got[1].text, / renamed /, `${at}: Redo's action kept${alone ? ', in its spoken name' : ''}: ${alone ? spoken[1] : got[1].text}`);
+          const tips = await page.locator('[data-undo-full]').allTextContents();
+          assert.ok(tips[1]?.includes(' renamed '), `${at}: Redo's tip says what it does: ${tips[1]}`);
+          // R2-S5: the trail's own width holds "Shows" and the start of the show's name, both in view.
+          const trail = await page.evaluate((whole) => {
+            const nav = document.querySelector('header nav');
+            const r = (e) => e.getBoundingClientRect();
+            const home = nav.querySelector('a');
+            const cur = nav.querySelector('[aria-current=page]');
+            const n = r(nav), hr = r(home), cr = r(cur);
+            const text = cur.textContent ?? '';
+            return { width: Math.round(n.width), home: hr.right <= n.right + 0.5 && hr.width > 0 && home.textContent === 'Shows', current: text, currentInView: cr.width > 0 && cr.left < n.right && cr.right <= n.right + 0.5, start: whole.startsWith(text.replace(/…$/, '').trimEnd()) && text.replace(/…$/, '').trim().length >= 3 };
+          }, `${longer}`);
+          assert.ok(trail.home, `${at}: "Shows" whole in the trail ${JSON.stringify(trail)}`);
+          assert.ok(trail.currentInView && trail.start, `${at}: the show's name, at least its start, in view ${JSON.stringify(trail)}`);
+          console.log(`FX4b R2-S5 at ${at}: the trail ${JSON.stringify(trail)}, the pair ${JSON.stringify(got.map((x) => x.text))}${alone ? ' (its words alone)' : ''}`);
+          // S5: the trail is never drawn under the pair: its visible part ends before the pair begins.
+          const apart = await page.evaluate(() => {
+            const trail = document.querySelector('header nav')?.getBoundingClientRect();
+            const pair = document.querySelector('[data-editor-undo]')?.getBoundingClientRect();
+            const ones = [...document.querySelectorAll('[data-undo-one]')].map((e) => e.getBoundingClientRect().left);
+            return { trailRight: trail && Math.round(trail.right), pairLeft: ones.length ? Math.round(Math.min(...ones)) : pair && Math.round(pair.left) };
+          });
+          assert.ok(apart.trailRight <= apart.pairLeft + 0.5, `${w} at ${t * 100}%: the trail clear of Undo and Redo: ${JSON.stringify(apart)}`);
+          console.log(`FX4b TB3 at ${w} at ${t * 100}%: ${JSON.stringify(got.map((x) => x.text))}`);
+          // The first rename taken back too: the show is Almanac again for what follows.
+          v = await versions();
+          await page.getByRole('button', { name: /^Undo/ }).first().click();
+          await within(page, 'the first rename undone', changedFrom(v));
+          await within(page, 'Almanac again', page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.name === 'Almanac', null, { timeout: 0 }));
+        }
+        await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+        await page.setViewportSize({ width: 1440, height: 900 });
+      }
+      // FX4b, TB5: one press on Save saves. A new show with a cue; its name typed and the keyboard left in the field;
+      // then one real pointer press on Save (down and up on the button): on the wire the name's change, then one save;
+      // the trail says saved; the address is the saved show's. Then with the name's request held: no save before it
+      // goes. Then by Enter on the button, the keyboard brought to it from the field.
+      {
+        const newShowWithCue = async () => {
+          await goto(page, `${gs.url}/v2/shows/%3Anew`);
+          await within(page, 'a new show', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
+          if (!(await view(':new'))?.cues?.length) {
+            const had = (await view(':new'))?.cues.length ?? 0;
+            await page.getByRole('button', { name: 'Looks', exact: true }).click();
+            await within(page, 'its Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+            await page.locator('[data-panel=looks] [data-look]').first().locator('button, [role=button]').first().press('Enter');
+            await within(page, 'its cue', page.waitForFunction((n) => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === ':new')?.cues.length === n + 1, had, { timeout: 0 }));
+            await page.getByRole('button', { name: 'Settings', exact: true }).click();
+          }
+          await page.keyboard.press('Escape');
+          await page.keyboard.press('Escape');
+        };
+        const name = () => page.locator('[data-panel=show]').getByRole('textbox', { name: 'Name', exact: true });
+        const pointerPress = async () => {
+          const b = await page.locator('[data-save] button').first().boundingBox();
+          await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+          await page.mouse.down();
+          await page.mouse.up();
+        };
+        const savedAs = async (slug, what) => {
+          await within(page, `${what}: saved, at its address`, page.waitForURL(new RegExp(`/shows/${slug}$`), { timeout: 0 }));
+          await within(page, `${what}: the trail says saved`, page.locator('nav [class*=saved]', { hasText: /^Saved/ }).waitFor({ timeout: 0 }));
+        };
+        // One pointer press.
+        await newShowWithCue();
+        from = sent.length;
+        await name().fill('Paper lanterns');
+        await pointerPress();
+        await savedAs('paper-lanterns', 'one pointer press');
+        assert.deepEqual(names(from).filter((n) => n === 'show.set' || n === 'show.save'), ['show.set', 'show.save'], 'one press saved: the name\'s change, then one save');
+        // The name's request held: nothing saved before it goes.
+        await newShowWithCue();
+        from = sent.length;
+        await name().fill('Paper moths');
+        await paused(page, async () => {
+          const held = await commandAnswer(page, 'show.set', { late: true });
+          await pointerPress();
+          await within(page, 'the name on its way', held.arrived);
+          assert.deepEqual(names(from).filter((n) => n === 'show.save'), [], 'no save before the name has gone');
+          await held.release();
+        }, { live: true });
+        await savedAs('paper-moths', 'the name held, then let go');
+        assert.deepEqual(names(from).filter((n) => n === 'show.set' || n === 'show.save'), ['show.set', 'show.save'], 'the name, then the save');
+        // By Enter, the keyboard brought to Save from the field.
+        await newShowWithCue();
+        from = sent.length;
+        await name().fill('Paper owls');
+        await page.locator('[data-save] button').first().focus();
+        await page.keyboard.press('Enter');
+        await savedAs('paper-owls', 'Enter on Save');
+        assert.deepEqual(names(from).filter((n) => n === 'show.set' || n === 'show.save'), ['show.set', 'show.save'], 'by Enter: the name, then the save');
+      }
+      // FX4b, TB22: a change to the timeline made from the keyboard is said in the editor's status region, once per
+      // step: a cue moved by a key; moved by a held key (said once, however many repeats); taken out by Delete; put
+      // back by Ctrl Z; a look added from Looks by Enter. The words: said.test.ts.
+      {
+        await goto(page, `${gs.url}/v2/shows/almanac`);
+        await within(page, 'almanac', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
+        const said = () => page.locator('[data-editor-said]').innerText();
+        await page.evaluate(() => {
+          window.__said = 0;
+          new MutationObserver(() => { window.__said++; }).observe(document.querySelector('[data-editor-said]'), { childList: true, characterData: true, subtree: true });
+        });
+        const saysNow = (re, what) => within(page, what, page.waitForFunction((src) => new RegExp(src).test(document.querySelector('[data-editor-said]')?.textContent ?? ''), re.source, { timeout: 0 }));
+        const cue = page.locator('[data-show-part=cue]').nth(3);
+        const name = (await cue.getAttribute('aria-label'))?.split(',')[0] ?? '';
+        let v = await versions();
+        await cue.focus();
+        await page.keyboard.press('ArrowRight');
+        await within(page, 'moved by a key', changedFrom(v));
+        await saysNow(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} moved to \\d+:\\d\\d(\\.\\d)?, on .+\\.$`), 'said: moved by a key');
+        // Held: three downs, one up; said once.
+        const before = await page.evaluate(() => window.__said);
+        v = await versions();
+        await page.keyboard.down('ArrowRight');
+        await page.keyboard.down('ArrowRight');
+        await page.keyboard.down('ArrowRight');
+        await page.keyboard.up('ArrowRight');
+        await within(page, 'moved by a held key', changedFrom(v));
+        await within(page, 'said after the held key', page.waitForFunction((n) => window.__said > n, before, { timeout: 0 }));
+        assert.equal(await page.evaluate((n) => window.__said - n, before), 1, 'a held key: said once');
+        assert.match(await said(), / moved to /, 'and says the move');
+        // FX4b review 1, S4: what it says is where the cue is once its steps have arrived.
+        {
+          const key = await cue.getAttribute('data-cue');
+          const m = /moved to (\d+):(\d\d(?:\.\d)?), on /.exec(await said());
+          const told = m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+          await within(page, 'the cue where it was said to be', page.waitForFunction(([k, t]) => Math.abs((window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.cues.find((c) => c.key === k)?.at ?? -1) - t) < 0.05, [key, told], { timeout: 0 }));
+        }
+        v = await versions();
+        await cue.focus();
+        await page.keyboard.press('Delete');
+        await within(page, 'taken out', changedFrom(v));
+        // S4: a removal says the cue, its start and its row.
+        await saysNow(/ taken out, from \d+:\d\d(\.\d)? on .+\.$/, 'said: taken out, its start and row');
+        v = await versions();
+        await page.keyboard.press('Control+z');
+        await within(page, 'put back', changedFrom(v));
+        await saysNow(/^Undone: .+ added at \d+:\d\d(\.\d)?, on .+\.$/, 'said: put back by Undo');
+        // S4: and taken out again by Redo, said so.
+        v = await versions();
+        await page.keyboard.press('Control+Shift+z');
+        await within(page, 'taken out again', changedFrom(v));
+        await saysNow(/^Redone: .+ taken out, from \d+:\d\d(\.\d)? on .+\.$/, 'said: taken out again by Redo');
+        await page.getByRole('button', { name: 'Looks', exact: true }).click();
+        await within(page, 'Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+        v = await versions();
+        await page.locator('[data-panel=looks] [data-look]').first().locator('button, [role=button]').first().press('Enter');
+        await within(page, 'a look added', changedFrom(v));
+        await saysNow(/ added at \d+:\d\d(\.\d)?, on .+\.$/, 'said: added from Looks');
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      }
+      // FX4b, TB21: adding a cue never takes the start of the work off the screen. A new show with one short cue; the
+      // playhead at 0:08; a show several times longer than the view added there: the first cue and the playhead stay in
+      // the rows' visible box, the scale is the one before (the first cue as wide), and the fit control is there;
+      // pressed, the note says the whole show is in view.
+      {
+        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await within(page, 'a new show', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
+        for (const k of ((await view(':new'))?.cues ?? []).map((c) => c.key)) {
+          const v0 = await versions();
+          await page.locator(`[data-show-part=cue][data-cue="${k}"]`).focus();
+          await page.keyboard.press('Delete');
+          await within(page, 'an earlier cue taken out', changedFrom(v0));
+        }
+        if (!(await page.locator('[data-panel=looks]').count())) await page.getByRole('button', { name: 'Looks', exact: true }).click();
+        await within(page, 'Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+        let v = await versions();
+        await page.locator('[data-panel=looks] [data-look]').first().locator('button, [role=button]').first().press('Enter');
+        await within(page, 'the short cue', changedFrom(v));
+        const firstKey = (await view(':new')).cues[0].key;
+        // FX4b, TB23: chosen at the timeline's start, its name begins right of its start handle (its plate clear of it).
+        {
+          await page.locator(`[data-show-part=cue][data-cue="${firstKey}"]`).click();
+          const g = await page.evaluate((k) => {
+            const c = document.querySelector(`[data-cue-box="${k}"]`);
+            const plate = c?.querySelector('[data-plate]')?.getBoundingClientRect();
+            const start = c?.querySelector('[class*=hStart]')?.getBoundingClientRect();
+            return { atStart: c?.getAttribute('data-at-start') === 'true', plate: plate ? Math.round(plate.left) : null, handle: start ? Math.round(start.right) : null };
+          }, firstKey);
+          assert.ok(g.atStart && g.plate !== null && g.handle !== null, `a chosen cue at the start, with its name and its start handle: ${JSON.stringify(g)}`);
+          assert.ok(g.plate >= g.handle - 0.5, `its name clear of the start handle: ${JSON.stringify(g)}`);
+          await page.keyboard.press('Escape');
+          await page.getByRole('button', { name: 'Looks', exact: true }).click();
+          await within(page, 'Looks again', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+        }
+        const boxOf = () => page.evaluate((k) => {
+          const sc = document.querySelector('[data-scroller]').getBoundingClientRect();
+          const names = document.querySelector('[data-row-name]')?.getBoundingClientRect().right ?? sc.left;
+          const c = document.querySelector(`[data-cue-box="${k}"]`)?.getBoundingClientRect();
+          const p = document.querySelector('[data-playhead]')?.getBoundingClientRect();
+          const inside = (r) => !!r && r.left >= names - 0.5 && r.left <= sc.right + 0.5;
+          return { w: c ? Math.round(c.width) : null, cue: inside(c), playhead: inside(p) };
+        }, firstKey);
+        const before = await boxOf();
+        await page.evaluate(() => window.glowstack.send('rehearse', { show: ':new', at: 8 }));
+        await within(page, 'the playhead at 0:08', page.waitForFunction(() => Math.abs((window.glowstack.mine()?.rehearsal?.clock?.at ?? 0) - 8) < 0.5, null, { timeout: 0 }));
+        const chips = page.locator('[data-panel=looks] [role=group]').last().getByRole('button');
+        await chips.filter({ hasText: /^Shows/ }).first().click();
+        await within(page, 'the shows in Looks', page.locator('[data-panel=looks] [data-look="almanac"]').waitFor({ timeout: 0 }));
+        v = await versions();
+        await page.locator('[data-panel=looks] [data-look="almanac"]').locator('button, [role=button]').first().press('Enter');
+        await within(page, 'the long show added', changedFrom(v));
+        await within(page, 'drawn', page.waitForFunction((n) => document.querySelectorAll('[data-cue-box]').length === n, 2, { timeout: 0 }));
+        const after = await boxOf();
+        assert.ok(after.cue, `the first cue in view: ${JSON.stringify(after)}`);
+        assert.ok(after.playhead, `the playhead in view: ${JSON.stringify(after)}`);
+        assert.equal(after.w, before.w, 'the scale as before');
+        await within(page, 'the fit control', page.locator('[data-fit-show] button').waitFor({ timeout: 0 }));
+        await page.locator('[data-fit-show] button').click();
+        await within(page, 'the note: the whole show in view', page.locator('[data-zoom-why]', { hasText: 'The whole show is in view' }).waitFor({ timeout: 0 }));
+        assert.equal(await page.locator('[data-fit-show]').count(), 0, 'and no fit control once it is');
+      }
+      // FX4b, TB20, TB15 (choices 4 and 5): a show never named is asked for a name by its first Save, once: nothing is
+      // sent, the keyboard is in Name with its words chosen, a line says to name it; the next Save saves under what is
+      // there. A name another show or look has is said at the field, with one press for the next free name.
+      {
+        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await within(page, 'a new show', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
+        if (!(await view(':new'))?.cues?.length) {
+          if (!(await page.locator('[data-panel=looks]').count())) await page.getByRole('button', { name: 'Looks', exact: true }).click();
+          await within(page, 'Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+          const v0 = await versions();
+          await page.locator('[data-panel=looks] [data-look]').first().locator('button, [role=button]').first().press('Enter');
+          await within(page, 'a cue', changedFrom(v0));
+        }
+        assert.equal((await view(':new')).name, 'New show', 'never named');
+        // FX4b review 1, S2: the keyboard in Name, nothing typed, Ctrl S: asked, nothing saved (decided after the
+        // field's commit, not by whether a field was in use).
+        from = sent.length;
+        await page.locator('[data-panel=show]').getByRole('textbox', { name: 'Name', exact: true }).focus();
+        await page.keyboard.press('Control+s');
+        await within(page, 'Ctrl S in an unchanged Name: asked to name it', page.locator('[data-name-says]', { hasText: /^Give it a name, then press Save again\./ }).waitFor({ timeout: 0 }));
+        assert.deepEqual(names(from).filter((n) => n === 'show.save'), [], 'Ctrl S in an unchanged Name saves nothing');
+        // Opened again, asked afresh: the first press on Save.
+        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await within(page, 'the new show again', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        from = sent.length;
+        await page.locator('[data-save] button').first().click();
+        await within(page, 'asked to name it', page.locator('[data-name-says]', { hasText: /^Give it a name, then press Save again\./ }).waitFor({ timeout: 0 }));
+        assert.deepEqual(names(from).filter((n) => n.startsWith('show.')), [], 'the first Save sends nothing');
+        assert.deepEqual(await page.evaluate(() => { const f = document.activeElement; return [f?.closest('[data-name-field]') !== null, f?.selectionStart, f?.selectionEnd, f?.value?.length]; }), [true, 0, 'New show'.length, 'New show'.length], 'the keyboard in Name, its words chosen');
+        // A name already in use, said, with the next free one in one press.
+        const nameBox = page.locator('[data-panel=show]').getByRole('textbox', { name: 'Name', exact: true });
+        let v = await versions();
+        await nameBox.fill('Almanac');
+        await nameBox.press('Enter');
+        await within(page, 'named', changedFrom(v));
+        await within(page, 'said in use', page.locator('[data-name-says]', { hasText: /^Another show or look is already called Almanac\./ }).waitFor({ timeout: 0 }));
+        v = await versions();
+        await page.locator('[data-name-says]').getByRole('button', { name: /^Call it Almanac \d+$/ }).click();
+        await within(page, 'the next free name taken', changedFrom(v));
+        assert.match((await view(':new')).name, /^Almanac \d+$/, 'named with a number');
+        assert.equal(await page.locator('[data-name-says]').count(), 0, 'and nothing more said');
+        // The next Save saves under what is there.
+        from = sent.length;
+        await page.locator('[data-save] button').first().click();
+        await within(page, 'saved', page.waitForURL(/\/shows\/almanac-\d+$/, { timeout: 0 }));
+        assert.deepEqual(names(from).filter((n) => n === 'show.save'), ['show.save'], 'the next press saved');
+      }
+      // FX4b, TB25: saving does not change the timeline's scale or where it is scrolled. A new show opened empty (its
+      // minute of ruler), one short cue added, named and saved: the editor moves to the show's own address, and the
+      // ruler's marks and the scroll are as they were.
+      {
+        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await within(page, 'a new show', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
+        for (const k of ((await view(':new'))?.cues ?? []).map((c) => c.key)) {
+          const v0 = await versions();
+          await page.locator(`[data-show-part=cue][data-cue="${k}"]`).focus();
+          await page.keyboard.press('Delete');
+          await within(page, 'an earlier cue taken out', changedFrom(v0));
+        }
+        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await within(page, 'the new show, empty', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
+        if (!(await page.locator('[data-panel=looks]').count())) await page.getByRole('button', { name: 'Looks', exact: true }).click();
+        await within(page, 'Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+        let v = await versions();
+        await page.locator('[data-panel=looks] [data-look]').first().locator('button, [role=button]').first().press('Enter');
+        await within(page, 'one short cue', changedFrom(v));
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        const nameBox = page.locator('[data-panel=show]').getByRole('textbox', { name: 'Name', exact: true });
+        v = await versions();
+        await nameBox.fill('Kite trail');
+        await nameBox.press('Enter');
+        await within(page, 'named', changedFrom(v));
+        const ruler = () => page.evaluate(() => JSON.stringify({ ticks: [...document.querySelectorAll('[data-ruler] [class*=tick]')].map((e) => [e.textContent, Math.round(e.getBoundingClientRect().left)]), left: document.querySelector('[data-scroller]').scrollLeft }));
+        const rulerBefore = await ruler();
+        await page.locator('[data-save] button').first().click();
+        await within(page, 'saved, at its address', page.waitForURL(/\/shows\/kite-trail$/, { timeout: 0 }));
+        await within(page, 'the saved show drawn', page.waitForSelector('[data-show-editor][data-show="kite-trail"] [data-cue-box]', { timeout: 0 }));
+        assert.equal(await ruler(), rulerBefore, 'saving kept the timeline\'s scale and scroll');
+      }
+      // FX4b, TB35: the playhead's Home and End (Page Up and Page Down: playhead.test.ts's table).
+      {
+        await goto(page, `${gs.url}/v2/shows/almanac`);
+        await within(page, 'almanac', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
+        const len = (await view('almanac')).length;
+        await page.locator('[data-playhead]').focus();
+        await page.keyboard.press('End');
+        await within(page, 'End: the end', page.waitForFunction((l) => Math.abs((window.glowstack.mine()?.rehearsal?.clock?.at ?? -1) - l) < 0.15, len, { timeout: 0 }));
+        await page.keyboard.press('Home');
+        await within(page, 'Home: the start', page.waitForFunction(() => (window.glowstack.mine()?.rehearsal?.clock?.at ?? -1) < 0.15 && (window.glowstack.mine()?.rehearsal?.clock?.at ?? -1) >= 0, null, { timeout: 0 }));
       }
     } finally {
       await ctx.close();

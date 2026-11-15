@@ -40,7 +40,8 @@ import text from '../styles/type.module.css';
 import { actAdapter, actTimes, cueAdapter, cueTimes, momentAt, nudge, scrubAdapter, type CueDragValue, type ActCtx, type ActEdge, type ActTimes, type CueCtx, type CueEdge, type CueTimes, type ScrubCtx } from './drags.ts';
 import { baseOf, useActSender, useCuePresses, useCueSender, useScrubSender } from './send.ts';
 import { Subject } from '../kit/subject.ts';
-import { clockText, CUE_H, fit, LANE, layout, PLATE_PAD, reachOf, rowOf, type Layout, type RowDef, type SitePart } from './timeline.ts';
+import { playheadKey } from './playhead.ts';
+import { clockText, scrollToStart, CUE_H, fit, LANE, layout, PLATE_PAD, reachOf, rowOf, type Layout, type RowDef, type SitePart } from './timeline.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './Timeline.module.css';
 
@@ -171,7 +172,10 @@ function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, c
   // What is drawn is what was measured (review 1, M5): the plate's words, "a show" included, fitted to the cue as
   // drawn now, its width while a drag holds it too.
   // Scrolled partly under the row names, the name is fitted to the part in view and drawn from the names' edge (T44).
-  const label = setting.active ? fit(plateWords(cue, plays), w - 2 * PLATE_PAD, measure) : clip > 0 ? fit(plateWords(cue, plays), w - clip - 2 * PLATE_PAD, measure) : box.label;
+  // Chosen at the timeline's start, its start handle sits at its left edge: the name begins after it, fitted to the
+  // room left (FX4b, TB23), never under it.
+  const handleRoom = chosen && x < 6 ? HANDLE_ROOM : 0;
+  const label = setting.active ? fit(plateWords(cue, plays), w - 2 * PLATE_PAD - handleRoom, measure) : clip > 0 ? fit(plateWords(cue, plays), w - clip - 2 * PLATE_PAD, measure) : handleRoom ? fit(plateWords(cue, plays), w - 2 * PLATE_PAD - handleRoom, measure) : box.label;
   const tip = label.cut ? name : undefined;
   const showTip = (e: { currentTarget: Element }) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -179,6 +183,16 @@ function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, c
   };
   const hideTip = () => nameTip(null);
   useEffect(() => () => nameTip(null), [nameTip]);
+  // While the cue has the keyboard, its tip follows it (FX4b, TB31): moved by keys to another time or row, the tip is
+  // placed again at the cue and says its row now; a name that now fits has no tip.
+  const btn = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const b = btn.current;
+    if (!b || document.activeElement !== b) return;
+    if (tip) showTip({ currentTarget: b });
+    else nameTip(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [x, y, tip]);
   return (
     <Guarded guard={guard}>
       <div
@@ -192,6 +206,7 @@ function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, c
         <span className={styles.light} aria-hidden="true" />
         <button
           type="button"
+          ref={btn}
           className={styles.cueButton}
           data-show-part="cue"
           data-cue={cue.key}
@@ -530,10 +545,9 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
     const headH = head.current?.offsetHeight ?? 0;
     const left = sc.scrollLeft;
     const top = sc.scrollTop;
-    const x0 = chosenBox.x;
-    const x1 = chosenBox.x + Math.min(chosenBox.w, sc.clientWidth - NAMES_W - 32);
-    if (x0 < left + 16) sc.scrollLeft = Math.max(0, x0 - 16);
-    else if (NAMES_W + x1 > left + sc.clientWidth - 16) sc.scrollLeft = NAMES_W + x1 - sc.clientWidth + 16;
+    // Its start in view, what comes before it kept in sight; a cue longer than the view runs off the right (TB21).
+    const to = scrollToStart(chosenBox.x, left, sc.clientWidth - NAMES_W);
+    if (to !== null) sc.scrollLeft = to;
     const y0 = headH + chosenBox.y;
     const y1 = y0 + chosenBox.h;
     if (y0 < top + headH + 8) sc.scrollTop = Math.max(0, y0 - headH - 8);
@@ -638,7 +652,10 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
                   ) : null;
                 })}
               </div>
-              <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={focusPlayhead} knobRef={line} span={lay.span} width={lay.width} />
+              <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={focusPlayhead} knobRef={line} span={lay.span} width={lay.width} onKey={(key) => {
+                const at = playheadKey(key, timeNow(), Math.min(draft.length > 0 ? draft.length : lay.span, lay.span), draft.acts);
+                if (at !== null) scrubSetting.complete({ at: Math.round(at * 10) / 10 });
+              }} />
             </div>
           </div>
           <div className={styles.body}>
@@ -672,6 +689,9 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
             </div>
           </div>
           <Playhead reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={focusPlayhead} />
+          {/* The rows go on under the window's foot (FX4b, TB2: the frame does not give): d-show's fade says so. Held
+              at the scroller's foot while there is more below, it comes to rest under the last row at the end. */}
+          <div className={styles.moreBelow} aria-hidden="true" data-rows-fade />
         </div>
       </div>
       <span ref={after} id="after-timeline" tabIndex={-1} className={styles.probe} data-after-timeline>
@@ -736,9 +756,16 @@ function Handle({ part, edge, label, value, span, className, reason, onDown, ctx
   );
 }
 
+/** The room a chosen cue's start handle takes at the timeline's start (Timeline.module.css, .handle: 10 px, and a gap). */
+const HANDLE_ROOM = 12;
+
+/** A slider's own keys the playhead takes (FX4b, TB35: playhead.ts, playheadKey). */
+const SLIDER_KEYS = new Set(['Home', 'End', 'PageUp', 'PageDown']);
+
 /** The ruler: its marks, and a press on it scrubs the playhead (the one press, scrubAdapter). */
-function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span, width }: { ticks: Layout['ticks']; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void; knobRef: RefObject<HTMLDivElement | null>; span: number; width: number }) {
-  const { claim, guard, isDisabled } = useGated({ disabled: reason });
+function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span, width, onKey }: { ticks: Layout['ticks']; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void; knobRef: RefObject<HTMLDivElement | null>; span: number; width: number; /** A slider's own keys: Home, End, Page Up, Page Down (FX4b, TB35). */ onKey: (key: string) => void }) {
+  const { claim, guard, isDisabled, report, keyed } = useGated({ disabled: reason });
+  report('playheadKey', onKey);
   return (
     <Guarded guard={guard}>
       <div
@@ -763,6 +790,11 @@ function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span, width }: { t
           aria-valuemin={0}
           aria-valuemax={span}
           aria-disabled={isDisabled || undefined}
+          onKeyDown={(e) => {
+            if (e.ctrlKey || e.metaKey || e.altKey || !SLIDER_KEYS.has(e.key)) return;
+            e.preventDefault();
+            keyed(e, 'playheadKey', e.key);
+          }}
         />
         </span>
         {ticks.map((t, i) => (

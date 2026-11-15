@@ -1278,6 +1278,13 @@ type House struct {
 	// (placeshow.go; FX1, D2), in the site document's order. A place no
 	// look shows on is not listed.
 	Places []HousePlace `json:"places"`
+	// UnderPutOn are the looks a show put on now would go over (FX4b,
+	// TB14): every look whose place has a light where show.put_on puts a
+	// show (the whole house, on top), in the stack's order, top first. The
+	// show editor's foot says, before the press, what Put on will cover,
+	// leaving out the show's own look. Worked out with the looks' places,
+	// as each look's HiddenBy is; read-only.
+	UnderPutOn []LookName `json:"under_put_on"`
 	// Zones are each zone's own claim (FX1c, review 1, M1), in the site
 	// document's order: of the looks on the house, how many are on its
 	// lights, how many light some of them, and how many are known to light

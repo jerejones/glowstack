@@ -144,11 +144,23 @@
 }
 
 /* The editor's Undo and Redo, in the same box as the studio's (FX4, T32), their words cut to fit. */
+/* The show editor's Undo and Redo: they take the bar's free room, up to the trail, before a name in them is cut (FX4b,
+   TB3; the rule of FX2b's SB11). The trail keeps its own width and is cut only when that room is gone. */
 .undo {
-  width: clamp(228px, 24vw, 340px);
-  min-width: 0;
+  flex: 1 1 0; /* its width from the bar's free room, never from the words fitted into it */
+  min-width: max(228px, min-content); /* the pair's least: its labels with their names at their least */
   display: flex;
   justify-content: flex-end;
+}
+
+.end:has(> .undo) {
+  flex: 1 1000 0; /* the free room, and it gives way before the trail does; never sized by the fitted words */
+  min-width: min-content;
+  justify-content: flex-end;
+}
+
+.top:has(.undo) > .slot {
+  flex: 0 1 auto;
 }
 
 .undo > * {

@@ -179,6 +179,8 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		shows[i] = shownLook{id: h.Looks[i].ID, lights: cover[i].lights, covers: h.Looks[i].SeeThrough.Mode == "off"}
 	}
 	h.Places = placeShows(site, len(v.Layout.Pixels), shows)
+	// What a show put on now would go over: the whole house, on top (showPutOn; FX4b, TB14).
+	h.UnderPutOn = underPlace(nil, cover)
 	for i := range h.Looks {
 		hl, c := &h.Looks[i], cover[i]
 		lm := win.Look(path.ver, layers[i], c.lights)

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actAt, msToEnd, showTime, type ClockLine } from './playhead.ts';
+import { actAt, msToEnd, showTime, type ClockLine, playheadKey } from './playhead.ts';
 
 const since = '2026-11-14T10:00:00Z';
 const t0 = Date.parse(since);
@@ -47,4 +47,22 @@ test('a rehearsal reaches the end of a show that does not loop: then the transpo
   ] as const) {
     assert.equal(msToEnd(c, length, loops, now), want, name);
   }
+});
+
+test('the playhead\'s Home, End, Page Up and Page Down (FX4b, TB35)', () => {
+  const acts = [{ at: 0 }, { at: 30 }, { at: 75 }];
+  for (const [name, key, now, length, a, want] of [
+    ['Home: the start', 'Home', 42, 120, acts, 0],
+    ['End: the end', 'End', 42, 120, acts, 120],
+    ['Page Down: the next act', 'PageDown', 42, 120, acts, 75],
+    ['Page Down from an act\'s start: the one after', 'PageDown', 30, 120, acts, 75],
+    ['Page Down in the last act: the end', 'PageDown', 80, 120, acts, 120],
+    ['Page Up: the act it is in, from inside it', 'PageUp', 42, 120, acts, 30],
+    ['Page Up from an act\'s start: the act before', 'PageUp', 30, 120, acts, 0],
+    ['Page Up in the first act: the start', 'PageUp', 10, 120, acts, 0],
+    ['no acts: Page Down a tenth of the show, at least ten seconds', 'PageDown', 42, 300, [], 72],
+    ['no acts, short show: ten seconds', 'PageDown', 5, 40, [], 15],
+    ['no acts: Page Up, never before the start', 'PageUp', 4, 40, [], 0],
+    ['any other key: nothing', 'ArrowLeft', 42, 120, acts, null],
+  ] as const) assert.equal(playheadKey(key, now, length, a), want, name);
 });

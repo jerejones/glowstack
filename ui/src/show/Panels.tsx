@@ -13,7 +13,7 @@
 // See-through are the list's ("Mixes with it", "Off"), never "On" as
 // d-show draws (M2 review 2, note 4).
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode, type RefObject } from 'react';
 import type { ShowView, ShowViewAct, ShowViewCue, Site } from '../api/types.gen.ts';
 import { Button } from '../kit/Button.tsx';
 import { Choice } from '../kit/Choice.tsx';
@@ -28,9 +28,10 @@ import { SettingEditor } from '../app/SettingEditor.tsx';
 import { CUE_OWN, cueGaps, cueSeeThrough } from './cue.ts';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
-import { baseOf, useActPresses, useCueBrightnessSender, useCuePresses, useCueSettingsSender, useRootPresses, useShowPresses } from './send.ts';
+import { baseOf, editsSettled, useActPresses, useCueBrightnessSender, useCuePresses, useCueSettingsSender, useRootPresses, useShowPresses } from './send.ts';
 import { joinNames, type PutOnGate, type PutOnWhy } from './closure.ts';
-import { footWords, ON_HOUSE_WORDS } from './onhouse.ts';
+import { footOf, ON_HOUSE_WORDS } from './onhouse.ts';
+import { NAME_WORDS, type NameSays } from './name.ts';
 import { useTopic } from '../api/useTopic.ts';
 import type { Outcome } from '../api/commands.ts';
 import type { SendMeta } from '../kit/setting.ts';
@@ -45,6 +46,26 @@ import styles from './Panels.module.css';
  * saves only once it holds (true), or saves nothing (false: the field says why).
  */
 export const typedCommits = new WeakMap<Element, () => Promise<boolean>>();
+
+// The typed field last left toward Save, or toward nothing (a press's down on Save takes the keyboard out of the field
+// before the press is made): Save is not held for the edit leaving it sends, and the press applies it, waits for it,
+// then saves (FX4b, TB5). One for the page; cleared by the press, or when that field goes.
+let leftForSave: { el: Element; commit: () => Promise<boolean> } | null = null;
+const leftListeners = new Set<() => void>();
+function noteLeftForSave(next: typeof leftForSave): void {
+  if (next === leftForSave) return;
+  leftForSave = next;
+  for (const fn of leftListeners) fn();
+}
+function useLeftForSave(): (() => Promise<boolean>) | null {
+  return useSyncExternalStore(
+    (fn) => {
+      leftListeners.add(fn);
+      return () => leftListeners.delete(fn);
+    },
+    () => leftForSave?.commit ?? null,
+  );
+}
 
 /** A typed field's state, seen and heard (review 1, M1): typing, its value applied and on its way, or refused. */
 type FieldState = 'idle' | 'typing' | 'waiting' | 'refused';
@@ -136,7 +157,12 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
     if (!el) return;
     // The keyboard leaving the field, by any means (Tab, Shift Tab, a click elsewhere, another cue chosen).
     const away = (e: FocusEvent) => {
-      if (!(e.relatedTarget instanceof Node && el.contains(e.relatedTarget))) left('away');
+      if (e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) return;
+      // Toward Save, or toward nothing (a pointer's down on Save): noted for Save's press, before the value is sent.
+      const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+      const commit = typedCommits.get(el);
+      if (commit && (!to || to.closest('[data-save]'))) noteLeftForSave({ el, commit });
+      left('away');
     };
     el.addEventListener('focusout', away);
     // Ctrl S with the keyboard here: apply what is typed and wait for the subject to have it, or say why not.
@@ -150,6 +176,7 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
     return () => {
       el.removeEventListener('focusout', away);
       typedCommits.delete(el);
+      if (leftForSave?.el === el) noteLeftForSave(null);
     };
   }, [left, shown]);
   // The panel going: what was typed and reads goes to the subject it was typed for.
@@ -167,6 +194,22 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
   );
   const shownState: FieldState = state === 'idle' && typed !== null ? 'typing' : state === 'refused' && typed === null ? 'idle' : state;
   const sayId = useId();
+  // A field's own message is in view when the field is (FX4b, TB7; review 1, M1): said, the body scrolls to show the
+  // field and its whole message, never past the field's own top, and again while it is said whenever the body's room
+  // changes (the foot growing as Save comes, a larger text).
+  useLayoutEffect(() => {
+    if (!said) return undefined;
+    const line = box.current?.closest<HTMLElement>('[data-line]') ?? box.current;
+    if (!line) return undefined;
+    const show = () => line.scrollIntoView({ block: 'nearest' });
+    show();
+    let body: HTMLElement | null = line.parentElement;
+    while (body && !/(auto|scroll)/.test(getComputedStyle(body).overflowY)) body = body.parentElement;
+    if (!body) return undefined;
+    const ro = new ResizeObserver(show);
+    ro.observe(body);
+    return () => ro.disconnect();
+  }, [said]);
   const says = shownState === 'typing' ? W.typingNotApplied : shownState === 'waiting' ? W.applying : null;
   return (
     <span
@@ -208,7 +251,7 @@ function TimeField({ label, value, disabled, onSet, check }: { label: string; va
 
 function Line({ name, children, id }: { name: string; children: ReactNode; id?: string }) {
   return (
-    <div className={styles.line}>
+    <div className={styles.line} data-line={name}>
       <span className={cx(text.m, styles.name)} id={id}>
         {name}
       </span>
@@ -291,7 +334,7 @@ function CueBrightness({ draft, cue, reason }: { draft: ShowView; cue: ShowViewC
     send: (v, phase: Phase, meta) => s.set({ brightness: Math.round(v) / 100 }, phase, meta),
   });
   return (
-    <div className={styles.block} data-cue-brightness>
+    <div className={cx(styles.block, styles.brightBlock)} data-cue-brightness>
       <BrightnessStrip label={W.cueBrightness(cue.name)} heading={W.brightness} value={setting.value} disabled={reason} setting={setting} />
     </div>
   );
@@ -344,14 +387,26 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onB
   return (
     <>
       <div className={styles.head}>
-        <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
-          {W.backToShow}
-        </Button>
-        <p className={cx(text.cap, styles.eyebrow)}>{act ? W.cueIn(act) : W.cue}</p>
-        <h2 className={cx(text.d2, styles.title)} data-panel-title>
-          {cue.name}
-          {cue.is_show && <span className={cx(text.m, styles.aShow)}> {W.aShow}</span>}
-        </h2>
+        <div className={styles.eyebrowLine}>
+          <p className={cx(text.cap, styles.eyebrow)} title={act ? W.cueIn(act) : W.cue}>{act ? W.cueIn(act) : W.cue}</p>
+          <span className={styles.backNarrow}>
+            <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
+              {W.backToShow}
+            </Button>
+          </span>
+        </div>
+        {/* The title, and the way back to the show's panel at its end, on the title's own line (FX4b review 1, M1). */}
+        <div className={styles.titleLine}>
+          <h2 className={cx(text.d2, styles.title)} data-panel-title>
+            {cue.name}
+            {cue.is_show && <span className={cx(text.m, styles.aShow)}> {W.aShow}</span>}
+          </h2>
+          <span className={cx(styles.back, styles.backWide)}>
+            <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
+              {W.backToShow}
+            </Button>
+          </span>
+        </div>
       </div>
       <div className={styles.scroll}>
         <Line name={W.where} id={whereId}>
@@ -440,13 +495,25 @@ export function ActPanel({ draft, act, reason, onRemoved, onBack }: { draft: Sho
   return (
     <>
       <div className={styles.head}>
-        <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
-          {W.backToShow}
-        </Button>
-        <p className={cx(text.cap, styles.eyebrow)}>{W.actTitle}</p>
-        <h2 className={cx(text.d2, styles.title)} data-panel-title>
-          {act.name}
-        </h2>
+        <div className={styles.eyebrowLine}>
+          <p className={cx(text.cap, styles.eyebrow)}>{W.actTitle}</p>
+          <span className={styles.backNarrow}>
+            <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
+              {W.backToShow}
+            </Button>
+          </span>
+        </div>
+        {/* The title, and the way back to the show's panel at its end, on the title's own line (FX4b review 1, M1). */}
+        <div className={styles.titleLine}>
+          <h2 className={cx(text.d2, styles.title)} data-panel-title>
+            {act.name}
+          </h2>
+          <span className={cx(styles.back, styles.backWide)}>
+            <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
+              {W.backToShow}
+            </Button>
+          </span>
+        </div>
       </div>
       <div className={styles.scroll}>
         <Line name={W.actName}>
@@ -485,7 +552,7 @@ export interface SaveProps {
 }
 
 /** The show's own settings, with nothing chosen: its name, what it does at its end, its speed, Save, and throwing its changes away. */
-export function ShowPanel({ draft, reason, save, discard, savedName = null }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome>; savedName?: string | null }) {
+export function ShowPanel({ draft, reason, save, discard, savedName = null, lengthSays, nameSaid }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome>; savedName?: string | null; /** How long the show is and what decides it (FX4b, TB12; cue.ts, lengthLine). */ lengthSays: string; /** What the Name field says (FX4b, TB20, TB15; name.ts). */ nameSaid: NameSays }) {
   const [asNew, setAsNew] = useState('');
   const [asking, setAsking] = useState(false);
   // Save as a new show pressed with no name: said under it, until a name is typed.
@@ -543,13 +610,15 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null }: { 
   return (
     <>
       <div className={styles.head}>
-        <p className={cx(text.cap, styles.eyebrow)}>{W.showTitle}</p>
+        <p className={styles.eyebrowLine}>
+          <span className={cx(text.cap, styles.eyebrow)}>{W.showTitle}</span>
+          <span className={cx(text.m, styles.status)} data-saved={!draft.unsaved || undefined}>
+            {status}
+          </span>
+        </p>
         <h2 className={cx(text.d2, styles.title)} data-panel-title>
           {draft.name}
         </h2>
-        <p className={cx(text.m, styles.status)} data-saved={!draft.unsaved || undefined}>
-          {status}
-        </p>
       </div>
       <div className={styles.scroll}>
         {/* A saved show whose copy here differs from its save (an undo stepped it back, FX4 T2): what it is, and what
@@ -561,18 +630,34 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null }: { 
         )}
         {/* A line like a cue's: its label left, the field right (FX4, T6, T16). */}
         <Line name={W.name}>
-          <span className={styles.nameField}>
+          <span className={styles.nameField} data-name-field>
             <TypedField label={W.name} value={draft.name} format={(v) => v} parse={readName} apply={(v) => sp.setShow({ name: v })} disabled={reason} badWords={W.nameBlank} />
           </span>
         </Line>
+        {/* What the name is, said at it (FX4b, TB20, TB15): to name it, once asked; or a name already in use, with the
+            next free one in one press. Saving is never refused for it. */}
+        {nameSaid.line && (
+          <p className={cx(text.m, styles.nameSays)} data-name-says>
+            {nameSaid.line}{' '}
+            {nameSaid.offer && (
+              <Button tone="quiet" size="sm" disabled={reason} onPress={() => void sp.setShow({ name: nameSaid.offer as string })}>
+                {NAME_WORDS.useOffer(nameSaid.offer)}
+              </Button>
+            )}
+          </p>
+        )}
+        {/* Its length, and what decides it, in the engine's rule (FX4b, TB12). */}
+        <p className={cx(text.m, styles.lengthLine)} data-length-line>
+          {lengthSays}
+        </p>
         <div className={styles.block}>
           <p className={cx(text.m, styles.blockName)} aria-hidden="true">
-            {W.loopsAtEnd}
+            {W.loopsAtEnd} <span className={styles.savedWith}>· {W.savedWithIt}</span>
           </p>
           {/* Its three on one line, "Starts again" too (FX4, T40). */}
           <span className={styles.oneLine}>
             <Choice<End>
-            label={W.loopsAtEnd}
+            label={`${W.loopsAtEnd}, ${W.savedWithIt}`}
             options={[
               { id: 'loop', label: W.endLoop },
               { id: 'hold', label: W.endHold },
@@ -586,10 +671,10 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null }: { 
         </div>
         <div className={styles.block}>
           <p className={cx(text.m, styles.blockName)} aria-hidden="true">
-            {W.showSpeed}
+            {W.showSpeed} <span className={styles.savedWith}>· {W.savedWithIt}</span>
           </p>
           <Choice<string>
-            label={W.showSpeed}
+            label={`${W.showSpeed}, ${W.savedWithIt}`}
             options={['0.5', '1', '2'].map((s) => ({ id: s, label: W.speedShort(Number(s)) }))}
             equal
             value={String(draft.speed)}
@@ -644,7 +729,7 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null }: { 
  * why: which shows to save first. A refusal that comes anyway (changed,
  * unsaved, not_found) is said under it.
  */
-export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, live, save, fresh, saveRef }: {
+export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, live, save, fresh, saveRef, askName, looksOpen = false }: {
   gate: PutOnGate;
   rootId: string;
   rootName: string;
@@ -658,32 +743,105 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
   fresh: boolean;
   /** Ctrl S presses this Save (T21). */
   saveRef: RefObject<(() => void) | null>;
+  /** Before the first save of a show never named: asks for a name, once, and says whether it did (FX4b, TB20). */
+  askName?: () => boolean;
+  /** Looks is open in the panel: the foot takes its short form, so the list keeps its room (FX4b review 1, M1). */
+  looksOpen?: boolean;
 }) {
+  // The foot's short form (M1: a bound per size): Looks open, a window under 1280 px, or text larger than 100%. Read
+  // after layout, and again when the foot's own size changes (a change of text size changes it) or the window's.
+  const footEl = useRef<HTMLDivElement>(null);
+  const [tight, setTight] = useState(false);
+  useLayoutEffect(() => {
+    const read = () => setTight(window.innerWidth < 1280 || parseFloat(getComputedStyle(document.documentElement).fontSize) > 16.5);
+    read();
+    const ro = new ResizeObserver(read);
+    if (footEl.current) ro.observe(footEl.current);
+    window.addEventListener('resize', read);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', read);
+    };
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A press answered done: said in the status region, with the place the house shows, while it is on.
   const [put, setPut] = useState(false);
   const house = useTopic('house');
-  const words = footWords({ show: rootId, name: rootName, saved, unsaved, gate: live ?? (gate.ok ? null : gateWords(gate.why)), looks: house?.looks ?? [], pending: busy });
-  const onPlace = (house?.looks ?? []).find((l) => l.id === words.takeOff)?.place.name ?? null;
-  useEffect(() => {
-    if (!words.takeOff) setPut(false);
-  }, [words.takeOff]);
-  // The show the editor was opened for (its subject, `root`): what Put on puts on, at the saved version the gate gives.
-  const root = useRootPresses();
-  const [taking, setTaking] = useState(false);
-  // Save, in the fixed foot above Put on whatever is chosen (FX4, T4): the most prominent control while there is
-  // something to keep, never in the warm tone of what reaches the house.
+  // Save, at the top of the fixed foot whatever is chosen (FX4, T4): the most prominent control while there is
+  // something to keep, never in the warm tone of what reaches the house. A refusal is said under it, once, and Save
+  // is the way to try again (FX4b, TB8).
   const [saving, setSaving] = useState(false);
   const [saveSaid, setSaveSaid] = useState<string | null>(null);
   useEffect(() => {
     if (!save.held) setSaveSaid((w) => (w === W.waitToSave ? null : w));
   }, [save.held]);
+  // What the foot holds, from one pure function (FX4b, TB8; onhouse.ts, footOf).
+  const foot = footOf({
+    show: rootId,
+    name: rootName,
+    saved,
+    unsaved,
+    gate: gate.ok ? null : { kind: gate.why.kind, text: gateWords(gate.why) },
+    live,
+    looks: house?.looks ?? [],
+    pending: busy,
+    save: save.words ? (fresh ? W.saves(rootName) : save.words) : null,
+    saveSaid,
+    putSaid: error,
+    inside,
+    under: house?.under_put_on ?? [],
+    compact: looksOpen || tight,
+  });
+  const onLook = (house?.looks ?? []).find((l) => l.id === foot.statement?.takeOff) ?? null;
+  const onPlace = onLook?.place.name ?? null;
+  const measured = onLook !== null && onLook.showing !== 'unknown';
+  useEffect(() => {
+    if (!foot.statement) setPut(false);
+  }, [foot.statement]);
+  // The show the editor was opened for (its subject, `root`): what Put on puts on, at the saved version the gate gives.
+  const root = useRootPresses();
+  const [taking, setTaking] = useState(false);
+  // A press that leaves a typed field (FX4b, TB5): the field's value is applied, its answer waited for, then the save
+  // made, in one press, as Ctrl S does: the field the keyboard is in at the press, or the one Save took the keyboard
+  // from (Tab); meanwhile Save is not held for the edit that leaving the field sends.
+  const carrying = useLeftForSave();
   const pressSave = () => {
     if (saving || !save.words) return;
     setSaving(true);
     setSaveSaid(null);
-    void save.run(fresh ? rootName : undefined).then((o) => {
+    // The field the keyboard is in at the press (a pointer press leaves it there, as Ctrl S finds it), else the one
+    // Save took the keyboard from.
+    const inField = document.activeElement?.closest('[data-typed-field]');
+    const first = (inField ? typedCommits.get(inField) : undefined) ?? carrying;
+    // What the Name field holds at the press (a name being typed is that name), for the ask below (TB20; review 1, S2).
+    const typedName = document.querySelector<HTMLInputElement>('[data-panel=show] [data-name-field] input')?.value.trim();
+    noteLeftForSave(null);
+    // The typed value first: applied and arrived, or the field says why and nothing is saved.
+    const ready = first ? first().then((ok) => (ok ? editsSettled().then(() => true) : false)) : Promise.resolve(true);
+    void ready.then((ok) => {
+      if (!ok) {
+        setSaving(false);
+        return;
+      }
+      // Decided after the field's value is applied, not by whether a field was in use: a show still under the
+      // placeholder (its Name unchanged, or not typed in) is asked for a name, once, and nothing is saved (S2).
+      const named = !!typedName && typedName !== NAME_WORDS.placeholder;
+      if (!named && latest.current.askName?.()) {
+        setSaving(false);
+        return;
+      }
+      pressSaveNow();
+    });
+  };
+  // After the wait, the save as it is then (a new show's name is the one just applied), read from the last commit.
+  const latest = useRef({ save, fresh, rootName, askName });
+  useLayoutEffect(() => {
+    latest.current = { save, fresh, rootName, askName };
+  });
+  const pressSaveNow = () => {
+    const now = latest.current;
+    void now.save.run(now.fresh ? now.rootName : undefined).then((o) => {
       setSaving(false);
       if (o.kind === 'done') return;
       // A press that must still wait says why; a save that did not go through says the changes are still here (T36).
@@ -693,26 +851,41 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
   useLayoutEffect(() => {
     saveRef.current = pressSave;
   });
-  const failed = saveSaid !== null && saveSaid !== W.waitToSave && saveSaid !== save.held;
   return (
-    <div className={styles.foot} data-put-show>
-      {save.words && (
-        <div className={styles.saveRow} data-save data-waited={(saveSaid !== null && saveSaid === save.held) || undefined}>
-          <Button tone="gray" size="md" icon="check" block busy={saving} disabled={live ?? save.held} error={saveSaid} onPress={pressSave}>
-            {fresh ? W.saves(rootName) : save.words}
+    <div
+      ref={footEl}
+      className={styles.foot}
+      data-put-show
+      data-compact={looksOpen || tight || undefined}
+      // The house's measure of the show's own look has come (its showing, and so what it covers): a read waits for it
+      // (FX4b review 1, M3); absent while nothing of it is on the house.
+      data-measured={measured || undefined}
+    >
+      {/* What a press of Put on says of itself comes first, at the foot's top: the foot is held to the panel's foot, so
+          it grows upward and what is added above them never moves Save, Take it off or Put on from under the hand,
+          from before the press through its answer (FX4b review 2, decision 3). Its status, and its refusal, whole and
+          said once, with what a retry goes on top of still said under the buttons (R2-M4). */}
+      <p className={cx(text.m, styles.putSaid, foot.statement && styles.said)} role="status" data-put-said>
+        {put && onPlace ? ON_HOUSE_WORDS.put(rootName, onPlace) : busy ? ON_HOUSE_WORDS.putting : ''}
+      </p>
+      {foot.put?.kind === 'button' && foot.putSaid && (
+        <p className={cx(text.m, styles.putRefused)} role="alert" data-put-refused>
+          {foot.putSaid}
+        </p>
+      )}
+      {foot.save && (
+        <div
+          className={styles.saveRow}
+          data-save
+          data-waited={(saveSaid !== null && saveSaid === save.held) || undefined}
+        >
+          <Button tone="gray" size="sm" icon="save" block busy={saving} disabled={live ?? (carrying ? null : save.held)} error={foot.saveSaid} onPress={pressSave}>
+            {foot.save}
           </Button>
-          {failed && (
-            <Button tone="quiet" size="sm" onPress={pressSave}>
-              {W.tryAgain}
-            </Button>
-          )}
         </div>
       )}
-      {inside && <p className={cx(text.m, styles.putsOn)}>{W.putsOn(rootName)}</p>}
-      {words.line && (
-        <div className={styles.onHouse} data-on-house>
-          {/* Take it off at the line's end, its words flowing around it: no row of its own (review 1, M4). */}
-          <span className={styles.takeOff}>
+      {(() => {
+        const takeOffButton = (
           <Button
             tone="gray"
             size="sm"
@@ -720,9 +893,11 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
             changesLights
             disabled={live}
             onPress={() => {
-              if (!words.takeOff) return;
+              const off = foot.statement?.takeOff;
+              if (!off) return;
               setTaking(true);
-              void root.takeOff(words.takeOff).then((o) => {
+              setError(null);
+              void root.takeOff(off).then((o) => {
                 setTaking(false);
                 if (o.kind !== 'done') setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
               });
@@ -730,38 +905,96 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
           >
             {W.takeItOff}
           </Button>
-          </span>
-          <p className={cx(text.m, styles.onHouseLine)}>{words.line}</p>
-        </div>
+        );
+        const putButton = foot.put?.kind === 'button' && (
+          <Button
+            tone="primary"
+            icon="arrowup"
+            size={looksOpen || tight ? 'sm' : 'lg'}
+            label={W.putOn}
+            block
+            busy={foot.put.busy}
+            changesLights
+            onPress={() => {
+              if (!gate.ok) return;
+              setBusy(true);
+              setError(null);
+              setPut(false);
+              void root.putOn(gate.expect).then((o) => {
+                setBusy(false);
+                if (o.kind === 'done') setPut(true);
+                else setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
+              });
+            }}
+          >
+            {/* Short beside Take it off in the foot's short form; its spoken name whole (FX4b review 1, M1). */}
+            {looksOpen || tight ? W.putOnShort : W.putOn}
+          </Button>
+        );
+        return (
+          <>
+            {foot.statement && (
+              <div className={styles.onHouse} data-on-house>
+                {putButton ? (
+                  <>
+                    <p className={cx(text.m, styles.onHouseLine)}>{foot.statement.text}</p>
+                    {/* Take it off and Put on in one row: the foot gives no row to each (FX4b review 1, M1). */}
+                    <span className={styles.controlRow}>
+                      <span className={styles.controlRowOff}>{takeOffButton}</span>
+                      <span className={styles.controlRowPut}>{putButton}</span>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {/* Take it off at the line's end, its words flowing around it: no row of its own (review 1, M4). */}
+                    <span className={styles.takeOff}>{takeOffButton}</span>
+                    <p className={cx(text.m, styles.onHouseLine)}>{foot.statement.text}</p>
+                  </>
+                )}
+              </div>
+            )}
+            {foot.putsOnRoot && <p className={cx(text.m, styles.putsOn)}>{W.putsOn(rootName)}</p>}
+            {!foot.statement && putButton}
+            {/* The looks under the show, said once: what it covers, or what Put on goes on top of (FX4b review 1, M1, M4). */}
+            {foot.over && <OverLine text={foot.over.text} names={foot.over.names} />}
+          </>
+        );
+      })()}
+      {/* A Put on that cannot be pressed: one quiet line, in its place, saying why (FX4b, TB8). */}
+      {foot.put?.kind === 'why' && (
+        <p className={cx(text.m, styles.putWhy)} data-put-why>
+          {foot.put.text}
+        </p>
       )}
-      <Button
-        tone="primary"
-        icon="arrowup"
-        block
-        busy={words.busy}
-        changesLights
-        disabled={words.why}
-        error={error}
-        onPress={() => {
-          if (!gate.ok) return;
-          setBusy(true);
-          setError(null);
-          setPut(false);
-          void root.putOn(gate.expect).then((o) => {
-            setBusy(false);
-            if (o.kind === 'done') setPut(true);
-            else setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
-          });
-        }}
-      >
-        {W.putOn}
-      </Button>
-      {/* The editor's status region for what reaches the house: the press answered, announced (T1). */}
-      {/* Announced always; drawn only while the line from the house is not there to say it (review 1, M4). */}
-      <p className={cx(text.m, styles.putSaid, words.line && styles.said)} role="status" data-put-said>
-        {put && onPlace ? ON_HOUSE_WORDS.put(rootName, onPlace) : busy ? ON_HOUSE_WORDS.putting : ''}
-      </p>
+      {foot.put?.kind !== 'button' && foot.putSaid && (
+        <p className={cx(text.m, styles.putRefused)} role="alert">
+          {foot.putSaid}
+        </p>
+      )}
     </div>
+  );
+}
+
+/**
+ * OverLine: the one sentence about the looks under the show (FX4b review 1, M1), its count where {n} is, and the
+ * count's names a tip away: on hover and on keyboard focus, and in its spoken description.
+ */
+function OverLine({ text: words, names }: { text: string; names: readonly string[] }) {
+  const tipId = useId();
+  const [before, after = ''] = words.split('{n}');
+  return (
+    <p className={cx(text.m, styles.putWhy)} data-over>
+      {before}
+      {words.includes('{n}') && (
+        <span className={styles.overCount} tabIndex={0} aria-describedby={tipId} data-over-count>
+          {ON_HOUSE_WORDS.count(names.length)}
+          <span id={tipId} role="tooltip" className={styles.overNames}>
+            {names.join(', ')}
+          </span>
+        </span>
+      )}
+      {after}
+    </p>
   );
 }
 
