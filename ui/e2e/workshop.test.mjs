@@ -1105,6 +1105,73 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX6a, WT5: on the phone each view draws on the house every mark its key names, as the desk does. At 390x844, front
+  // and back, on the lights' fit: for each key entry drawn over the picture (Measured's dot and ring, Travel's arrow, start,
+  // gap and join, Stretch's middle, Places' names, Power's figures) at least one mark of it is on the picture, inside the
+  // canvas, or the key does not name it. Measured: one mark per corner of each strip, each at least CORNER px across, a
+  // measured corner's filled and an estimated one's not (the fill differs); and a strip's row says the count the house
+  // has for it (its "M of T": T marks, M of them measured). It holds the views as they open and after a side changes;
+  // not a strip chosen (its pill), and not the key's line kinds (a strip's own ink, the renderer's: dash, hair, line,
+  // ramp, a zone's color).
+  const CORNER = 8;
+  const OVER = { measured: '[data-corner="measured"]', estimated: '[data-corner="estimated"]', arrow: '[data-path-arrow]', pin: '[data-pin]', gap: '[data-gap]', join: '[data-join]', pill: '[data-place-name]', figure: '[data-mark="output"]', then: '[data-mark="output"]' };
+  test('FX6a, WT5: each phone view draws every mark its key names on the house; Measured a mark per corner, told apart by fill, a row\'s count the house\'s', { skip }, async () => {
+    const phone = await open(PHONE, 'workshop/views/measured');
+    try {
+      const { page, errors } = phone;
+      const fitted = async (what, after = -1) => (await within(page, what, page.waitForFunction((a) => {
+        const h = window.glowstack.house();
+        const f = h?.state === 'drawn' ? h.fitted() : null;
+        const c = document.querySelector('main canvas');
+        return !!f && !!c && f.home === '"lights"' && f.rev > a && f.drawn === f.rev && f.size[0] === c.clientWidth && f.size[1] === c.clientHeight && f.rev;
+      }, after))).jsonValue();
+      for (const v of ['measured', 'travel', 'stretch', 'places', 'power']) {
+        await goto(page, `${gs.url}/v2/workshop/views/${v}`);
+        let rev = -1;
+        for (const side of ['front', 'back']) {
+          if (side === 'back') await within(page, `${v}: the back`, page.getByRole('button', { name: 'From the back' }).click());
+          rev = await fitted(`${v}, ${side}: the lights fitted and drawn`, rev);
+          // The key's entries whose marks are drawn over the picture, and the marks that are, inside the canvas.
+          await within(page, `${v}, ${side}: the key`, page.locator('main [aria-label="Key"] li[data-key]').first().waitFor());
+          const read = await within(page, `${v}, ${side}: the marks read`, page.evaluate((over) => {
+            const c = document.querySelector('main canvas').getBoundingClientRect();
+            const inside = (e) => {
+              const r = e.getBoundingClientRect();
+              return r.width > 0 && r.left >= c.left - 0.5 && r.right <= c.right + 0.5 && r.top >= c.top - 0.5 && r.bottom <= c.bottom + 0.5;
+            };
+            const keys = [...document.querySelectorAll('main [aria-label="Key"] li[data-key]')].map((e) => e.dataset.key).filter((k) => over[k]);
+            const missing = keys.filter((k) => ![...document.querySelectorAll(`main ${over[k]}`)].some(inside));
+            const corners = [...document.querySelectorAll('main [data-corner]')].map((e) => {
+              const r = e.getBoundingClientRect();
+              return { strip: e.dataset.cornerStrip, measured: e.dataset.corner === 'measured', inside: inside(e), size: Math.min(r.width, r.height), fill: getComputedStyle(e).fill };
+            });
+            const rows = [...document.querySelectorAll('main li[data-strip]')].map((li) => {
+              const m = /^(\d+) of (\d+)$/.exec(li.querySelector(':scope > button [class*="value"]')?.textContent?.trim() ?? '');
+              return m ? { strip: li.dataset.strip, measured: Number(m[1]), total: Number(m[2]) } : null;
+            }).filter(Boolean);
+            return { keys, missing, corners, rows };
+          }, OVER));
+          assert.deepEqual(read.missing, [], `${v}, ${side}: every key entry drawn over the picture has a mark on it (key: ${read.keys.join(', ')})`);
+          if (v !== 'measured') continue;
+          assert.ok(read.rows.length > 0, 'Measured: strips with corners in the list');
+          for (const r of read.rows) {
+            const on = read.corners.filter((x) => x.strip === r.strip);
+            assert.equal(on.length, r.total, `Measured, ${side}: ${r.strip}'s row says ${r.total} corners; the house draws ${on.length}`);
+            assert.equal(on.filter((x) => x.measured).length, r.measured, `Measured, ${side}: ${r.strip}'s measured corners, the row's and the house's`);
+          }
+          for (const x of read.corners) {
+            assert.ok(x.inside && x.size >= CORNER, `Measured, ${side}: a corner's mark inside the card, at least ${CORNER} px: ${JSON.stringify(x)}`);
+          }
+          const fills = (m) => new Set(read.corners.filter((x) => x.measured === m).map((x) => x.fill));
+          for (const f of fills(true)) assert.ok(!fills(false).has(f), `Measured, ${side}: a measured corner's fill (${f}) is not an estimated one's`);
+        }
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+  });
+
   // FX3a review 1, S4: small reads at a desk, on pages the shared server already serves. WS19: a condition's long list
   // is ordinary links grouped by place, each group in the house's order. WS27: Stretch and Travel name their two lengths
   // apart. WS28: the picture none of the path shows from says so at its foot and draws no arrow or start. WS58: a zone
