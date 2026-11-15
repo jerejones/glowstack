@@ -5784,6 +5784,131 @@ describe('the try-on', { concurrency: 16 }, () => {
         }, { live: true });
         await within(page, 'save-as: saved as Paper kites', page.waitForURL(/\/shows\/paper-kites$/, { timeout: 0 }));
       }
+      // FX4b, section 1, reads 1 and 2 (TB1, TB2, TB9). One box across the states: the frame's box, the timeline
+      // toolbar's top and its first row's top are a function of the window alone, the same on a new show as on the
+      // show with the most lanes (almanac, its first row five lanes deep), and the same at every step a person meets in
+      // order. What is whole in the panel's body at each step: the cue's six lines (every clipping box it is in, and
+      // above the foot), Brightness with nothing waiting to be saved, and the looks whole with Looks open.
+      {
+        const layout = () => page.evaluate(() => {
+          const r = (q) => document.querySelector(q)?.getBoundingClientRect() ?? null;
+          const f = r('[data-rehearsal]');
+          return JSON.stringify({ frame: f && [f.left, f.top, f.width, f.height].map((x) => Math.round(x)), toolbar: Math.round(r('[data-timeline-head]')?.top ?? -1), row: Math.round(r('[data-row]')?.top ?? -1) });
+        });
+        const whole = () => page.evaluate(() => {
+          const panel = document.querySelector('[data-panel=show]');
+          const foot = panel.querySelector('[data-put-show]')?.getBoundingClientRect() ?? null;
+          const isWhole = (el) => {
+            const b = el.getBoundingClientRect();
+            let top = -Infinity;
+            let bottom = foot ? foot.top : Infinity;
+            for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+              if (getComputedStyle(a).overflowY === 'visible') continue;
+              const c = a.getBoundingClientRect();
+              top = Math.max(top, c.top);
+              bottom = Math.min(bottom, c.bottom);
+            }
+            return b.height > 0 && b.top >= top - 0.5 && b.bottom <= bottom + 0.5;
+          };
+          const lines = ['Where', 'Starts at', 'Lasts', 'Ends at', 'Fades', 'See-through'].map((n) => panel.querySelector(`[data-line="${n}"]`)).filter((e) => e && isWhole(e)).length;
+          const bright = panel.querySelector('[data-cue-brightness]');
+          return { lines, bright: !!bright && isWhole(bright), looks: [...panel.querySelectorAll('[data-look]')].filter(isWhole).length, foot: foot && Math.round(foot.height) };
+        });
+        const unsaved = async () => !!(await view('almanac'))?.unsaved;
+        const lastsField = () => page.locator('[data-panel=show]').getByRole('textbox', { name: 'Lasts', exact: true });
+        const lengthen = async () => {
+          const v = await versions();
+          const now = await lastsField().inputValue();
+          const [m, s] = now.split(':').map(Number);
+          await lastsField().fill(`${m}:${String(Math.floor(s) + 1).padStart(2, '0')}`);
+          await lastsField().press('Enter');
+          await within(page, 'the length changed', changedFrom(v));
+        };
+        const withLooks = async (rows) => {
+          await page.getByRole('button', { name: 'Looks', exact: true }).click();
+          await within(page, 'Looks open, its rows', page.locator('[data-panel=show] [data-look]').first().waitFor({ timeout: 0 }));
+          const w = await whole();
+          rows.push(w.looks);
+          await page.getByRole('button', { name: 'Settings', exact: true }).click();
+          return w;
+        };
+        for (const [w, h, minLines, minLooks] of [[1440, 900, 6, 3], [1024, 768, 3, 1]]) {
+          await page.setViewportSize({ width: w, height: h });
+          await within(page, 'the window at its width', page.waitForFunction((width) => document.documentElement.clientWidth === width, w));
+          await goto(page, `${gs.url}/v2/shows/:new`);
+          await within(page, 'the new show drawn', page.locator('[data-timeline] [data-row]').first().waitFor({ timeout: 0 }));
+          const fresh = await layout();
+          await goto(page, `${gs.url}/v2/shows/almanac`);
+          await within(page, 'almanac drawn', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
+          const steps = [];
+          const looksWhole = [];
+          const at = async (what, { cue = true } = {}) => steps.push({ what, layout: await layout(), cue, ...(await whole()), unsaved: await unsaved() });
+          await at('opened', { cue: false });
+          const cue = page.locator('[data-show-part=cue]').first();
+          const chooseCue = async () => {
+            if (!(await page.locator('[data-show-part=cue][aria-pressed=true]').count())) await cue.click();
+            await within(page, 'the cue\'s panel', lastsField().waitFor({ timeout: 0 }));
+          };
+          await chooseCue();
+          await at('a cue chosen');
+          await withLooks(looksWhole);
+          await at('Looks opened and closed');
+          await page.locator('[data-show-part=act]').first().click();
+          await at('an act chosen', { cue: false });
+          await chooseCue();
+          await lengthen();
+          await at('a field changed');
+          await withLooks(looksWhole);
+          const ends = page.locator('[data-panel=show]').getByRole('textbox', { name: 'Ends at', exact: true });
+          await ends.fill('0:00');
+          await ends.press('Tab');
+          await within(page, 'an end before its start, said', page.locator('[data-panel=show] [data-typed-field][data-state=refused]').waitFor({ timeout: 0 }));
+          await at('an end before its start');
+          await ends.focus();
+          await ends.press('Escape');
+          {
+            const v = await versions();
+            await page.getByRole('button', { name: /^Undo/ }).first().click();
+            await within(page, 'the change undone', changedFrom(v));
+          }
+          await at('a change undone');
+          await lengthen();
+          await paused(page, async () => {
+            const held = await commandAnswer(page, 'show.save', { refuse: { code: 'bad_request', text: 'Refused for this read.' }, hold: true });
+            await page.locator('[data-save] button').first().click();
+            await within(page, 'the save on its way', held.arrived);
+            await at('a save on its way');
+            await held.release();
+          }, { live: true });
+          await within(page, 'the save refused, said', page.locator('[data-put-show]', { hasText: 'Refused for this read.' }).waitFor({ timeout: 0 }));
+          await at('a save refused');
+          await withLooks(looksWhole);
+          await page.locator('[data-save] button').first().click();
+          await within(page, 'saved', page.waitForFunction(() => !window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.unsaved, null, { timeout: 0 }));
+          await at('saved');
+          await page.getByRole('button', { name: 'Put the show on the house' }).click();
+          await within(page, 'on the house', page.locator('[data-on-house]').waitFor({ timeout: 0 }));
+          await at('put on');
+          await withLooks(looksWhole);
+          await page.locator('[data-on-house]').getByRole('button', { name: 'Take it off' }).click();
+          await within(page, 'taken off', page.locator('[data-on-house]').waitFor({ state: 'detached', timeout: 0 }));
+          await at('taken off');
+          await page.keyboard.press('Escape');
+          await page.keyboard.press('Escape');
+          await at('nothing chosen', { cue: false });
+          const size = `${w}×${h}`;
+          const first = steps[0].layout;
+          for (const s of steps) assert.equal(s.layout, first, `${size}, ${s.what}: the frame's box, the toolbar's top and the first row's top as when opened`);
+          assert.equal(fresh, first, `${size}: the frame, the toolbar and the first row on a new show as on the show with the most lanes`);
+          for (const s of steps.filter((x) => x.cue)) {
+            assert.ok(s.lines >= minLines, `${size}, ${s.what}: ${s.lines} of the cue's six lines whole (at least ${minLines}; the foot ${s.foot} px)`);
+            if (w === 1440 && !s.unsaved) assert.ok(s.bright, `${size}, ${s.what}: nothing waiting to be saved, Brightness whole too`);
+          }
+          for (const n of looksWhole) assert.ok(n >= minLooks, `${size}: ${n} looks whole with Looks open (at least ${minLooks}): ${JSON.stringify(looksWhole)}`);
+          console.log(`FX4b reads 1, 2 at ${size}: ${JSON.stringify(steps.map((s) => [s.what, s.lines, s.bright, s.foot]))}; looks ${JSON.stringify(looksWhole)}`);
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+      }
     } finally {
       await ctx.close();
     }

@@ -761,7 +761,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
         </aside>
       </div>
       <section className={styles.lower} aria-label={W.timelineName}>
-        <div className={styles.timelineHead}>
+        <div className={styles.timelineHead} data-timeline-head>
           <h2 className={cx(text.cap, styles.timelineTitle)}>{W.timeline}</h2>
           {steps.length > 0 ? (
             <p className={cx(text.m, styles.timelineLine)}>

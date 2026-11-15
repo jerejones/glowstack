@@ -208,7 +208,7 @@ function TimeField({ label, value, disabled, onSet, check }: { label: string; va
 
 function Line({ name, children, id }: { name: string; children: ReactNode; id?: string }) {
   return (
-    <div className={styles.line}>
+    <div className={styles.line} data-line={name}>
       <span className={cx(text.m, styles.name)} id={id}>
         {name}
       </span>
