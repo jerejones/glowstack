@@ -5442,7 +5442,9 @@ describe('the try-on', { concurrency: 16 }, () => {
         const got = await page.evaluate(() => {
           const p = document.querySelector('[data-panel="looks"]');
           const b = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; };
-          return { panel: b(p), title: b(p.querySelector('#looks-title')), titleWords: p.querySelector('#looks-title')?.textContent ?? null, chips: b(p.querySelector('[role="group"], [class*="_chips_"]')), list: b(p.querySelector('ul')), foot: b(p.querySelector('[data-looks-foot]')), sentence: p.querySelector('[data-looks-foot] span')?.textContent ?? null };
+          // The foot by its mark, or by its class where it has none (main's panel, read against this one: the report).
+          const foot = p.querySelector('[data-looks-foot]') ?? p.querySelector('[class*="_foot_"]');
+          return { panel: b(p), title: b(p.querySelector('#looks-title')), titleWords: p.querySelector('#looks-title')?.textContent ?? null, chips: b(p.querySelector('[role="group"], [class*="_chips_"]')), list: b(p.querySelector('ul')), foot: b(foot), sentence: foot?.querySelector('span')?.textContent ?? null };
         });
         t.diagnostic(`${w}: ${JSON.stringify(got)}`);
         assert.equal(got.titleWords, 'Looks', `its title, ${w}`);
