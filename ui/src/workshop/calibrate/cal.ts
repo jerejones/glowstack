@@ -393,8 +393,18 @@ export function header(s: Session, site: Site | null, short = false): { title: s
   if (!c) return { title, sub: '' };
   // Which of the two the owner is in (FX3b, WS5): along a strip from progress by strip, or a corner measured again
   // alone; "again" only for a corner measured before this arrival at it (the walk moves on from one just confirmed).
-  const pass = s.pass && s.pass.run === t.run ? ' · measuring all again' : c.source === 'measured' ? ' · again' : s.origin === 'strip' ? ' · then this strip\u2019s next' : '';
+  const pass = s.pass && s.pass.run === t.run ? ' · measuring all again' : c.source === 'measured' ? ' · again' : s.origin === 'strip' ? ` · ${alongNext(s, c.number)}` : '';
   return { title, sub: `Corner ${c.number} of ${total}${pass}` };
+}
+
+/**
+ * alongNext says, along a strip from progress by strip (FX3b, WS5), what comes after this corner, in plain words
+ * (FX5b, WR18): the strip's next corner not measured ("corner 3 is next"), or that this is the strip's last and the
+ * list follows. As the server moves on (nextInStrip): the next not measured after this one, by number.
+ */
+export function alongNext(s: Session, number: number): string {
+  const next = (s.strip?.corners ?? []).filter((c) => c.number > number && c.source !== 'measured').sort((a, b) => a.number - b.number)[0];
+  return next ? `corner ${next.number} is next` : 'the strip\u2019s last, then the list';
 }
 
 /** standLine is the line under the locator: where to stand (strong) and what is known of the point. */

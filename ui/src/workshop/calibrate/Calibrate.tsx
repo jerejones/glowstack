@@ -52,7 +52,7 @@ function Head({ s, site, title, sub }: { s: Session; site: Site | null; title?: 
   const h = header(s, site, true);
   const lit = s.lighting || !!s.photo;
   return (
-    <header className={cx(styles.head, (title ?? h.title).length > 14 && styles.long)}>
+    <header className={cx(styles.head, (title ?? h.title).length > 14 && styles.long, lit && styles.lit)}>
       <AriaButton
         className={cx(styles.x, lit && styles.xStop)}
         aria-label={lit ? 'Stop calibrating: nothing is lit, nothing measured is lost' : 'Close Calibrate'}
@@ -259,7 +259,7 @@ function PointScreen({ s, site, practice, now }: { s: Session; site: Site | null
                   <Problems s={s} shell="phone" onCantSee={() => navigate('workshop/calibrate/problem')} />
                   {/* Along a strip from progress by strip, its list is one press away (FX3b, WS5). */}
                   {s.origin === 'strip' && s.target?.run && (
-                    <Button tone="quiet" size="lg" block className={cx(styles.big)} icon="left" onPress={() => navigate(`workshop/calibrate/strips?strip=${encodeURIComponent(s.target!.run!)}`)}>
+                    <Button tone="quiet" size="lg" block className={cx(styles.big, styles.backList)} icon="left" onPress={() => navigate(`workshop/calibrate/strips?strip=${encodeURIComponent(s.target!.run!)}`)}>
                       Back to the list
                     </Button>
                   )}

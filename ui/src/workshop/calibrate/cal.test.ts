@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, boxOf, calibrateIt, clockTime, savedNow, type SaveRef, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, header, calibrateIt, clockTime, savedNow, type SaveRef, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 import { CAL_THINGS, retryWords } from './cal.ts';
@@ -418,4 +418,16 @@ test('the idle sentence about the last stop is this arrival\'s, or carries its t
   assert.equal(aimed.lead, 'Nothing is lit.', 'a new aim from progress by strip: the stop carries its time');
   const lease = idleLine(session({ stopped: { ...stopped, by: 'Calibration', lease: true } }), { here: false });
   assert.ok(lease.rest.includes(`Stopped by itself at ${time}, 10 minutes after the last touch.`), lease.rest);
+});
+
+test('along a strip, the header says which corner comes next, or that the list follows (FX5b, WR18)', () => {
+  const corners = [
+    { node: 'shed-eave-a', number: 1, light: 120, index: 119, source: 'estimated' },
+    { node: 'shed-eave-b', number: 2, light: 300, index: 299, source: 'measured' },
+    { node: 'shed-eave-c', number: 3, light: 400, index: 399, source: 'estimated' },
+  ];
+  const along = (node: string) => session({ lighting: true, origin: 'strip', target: { kind: 'anchor', run: 'shed-eave', node }, strip: { run: 'shed-eave', name: 'Shed eave', corners } as never });
+  assert.equal(header(along('shed-eave-a'), site).sub, 'Corner 1 of 3 · corner 3 is next', 'past a corner measured, to the next not measured');
+  assert.equal(header(along('shed-eave-c'), site).sub, 'Corner 3 of 3 · the strip’s last, then the list');
+  for (const node of ['shed-eave-a', 'shed-eave-c']) assert.ok(!/this strip’s next/.test(header(along(node), site).sub));
 });

@@ -928,7 +928,8 @@ export function Progress({ s, site, practice, shell, onPoint, opened }: { s: Ses
       <div className={cx(styles.progressHead)}>
         <p className={cx(shell === 'phone' ? text.h : text.b, styles.progressTitle)}>{head.title}</p>
         <p className={cx(text.m, styles.progressSub)}>{head.sub}</p>
-        <WarmLine s={s} practice={practice} site={site} where="list" />
+        {/* On the phone the list's own warm line is beside its Stop (LitStop), once (FX5b, WR39); at a desk it is here. */}
+        {shell === 'desktop' && <WarmLine s={s} practice={practice} site={site} where="list" />}
       </div>
       {(rows.left.length > 0 || rows.gapsLeft.length > 0) && (
         <section aria-label="Left to do today">

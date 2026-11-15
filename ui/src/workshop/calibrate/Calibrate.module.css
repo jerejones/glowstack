@@ -81,6 +81,26 @@
   justify-content: center;
 }
 
+/* While lit, the strip's name is a line of its own under the row of Stop and the count, for a short name and a long
+   one alike, and it and the corner under it are one line each, cut with an ellipsis; the whole is spoken (FX5b, WR10). */
+.lit .headWords {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.lit .progressBtn {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.lit .title,
+.lit .sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+}
+
 /* While lit, the X stops the real lights and says so in a word beside its mark (FX3b, WS13). */
 .xStop {
   width: auto;
@@ -262,10 +282,11 @@
 }
 
 /* When the screen is taller than the window with the locator at 104 px (useRoom measures it): first the stand line's
-   second sentence goes, then the mark's light (FX3b, WS9; the design's room rule). */
+   second sentence goes, then "Back to the list", which is not in the design: the list is the count's menu's first row
+   (FX3b, WS9; FX5b, WR2, WR38). The mark's light is never on this list: it is what the pad moves. */
 .screen[data-tight='1'] .standRest,
 .screen[data-tight='2'] .standRest,
-.screen[data-tight='2'] .markLine {
+.screen[data-tight='2'] .backList {
   display: none;
 }
 
@@ -511,16 +532,10 @@
   gap: var(--space-8);
 }
 
-/* The mark's light under the ruler (WS11): quiet, and the first to go after where to stand's second sentence. */
+/* The mark's light under the ruler (WS11): quiet, and always drawn: it says which light the pad moves (FX5b, WR2). */
 .markLine {
   color: var(--t2);
   text-align: center;
-}
-
-@media (max-height: 640px) {
-  .markLine {
-    display: none;
-  }
 }
 
 .done {
