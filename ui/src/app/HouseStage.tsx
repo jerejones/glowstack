@@ -629,6 +629,32 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   }, [linkState, renderer]);
 
   const drawn = view.kind === 'drawn';
+
+  // The key's rows (FX1c, PT2): its entries are whole, so where its rows break comes from their measured widths and
+  // the key line's room (keyRows.ts), measured again whenever either changes size (a larger text setting, a turned phone).
+  const keyRef = useRef<HTMLUListElement>(null);
+  const [breaks, setBreaks] = useState<readonly number[]>([]);
+  const keyWords = key.join(' ');
+  useLayoutEffect(() => {
+    const ul = keyRef.current;
+    const line = ul?.parentElement;
+    if (!ul || !line || !drawn) return;
+    const entries = [...ul.querySelectorAll<HTMLElement>(':scope > li[data-entry]')];
+    const measure = () => {
+      const pad = getComputedStyle(line);
+      const room = line.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+      const gap = parseFloat(getComputedStyle(ul).columnGap) || 0;
+      const next = keyBreaks(entries.map((li) => li.getBoundingClientRect().width), room, gap);
+      setBreaks((was) => (was.length === next.length && was.every((b, i) => b === next[i]) ? was : next));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(line);
+    for (const li of entries) watch.observe(li);
+    return () => watch.disconnect();
+  }, [keyWords, drawn, legend === undefined]);
+
   const label = [named ?? WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
 
   const stage = (
@@ -683,12 +709,12 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
               {legend}
             </div>
           ) : (
-          <ul className={cx(styles.key, shell === 'phone' && styles.keyPhone)} aria-label={WORDS.key} hidden={!drawn}>
+          <ul ref={keyRef} className={cx(styles.key)} aria-label={WORDS.key} hidden={!drawn}>
             {key.map((k, i) => (
               <Fragment key={k}>
-                {/* Four or more go in two balanced rows, so no item is left alone on a line (FX1, D37). */}
-                {shell === 'phone' && keyBreaks(key.length).includes(i) && <li className={styles.keyBreak} aria-hidden="true" />}
-                <li className={cx(text.m, styles.entry)}>
+                {/* A new row where the measured widths put one: whole entries, none alone (FX1c, PT2; keyRows.ts). */}
+                {breaks.includes(i) && <li className={styles.keyBreak} aria-hidden="true" />}
+                <li className={cx(text.m, styles.entry)} data-entry={k}>
                   <KeyMark entry={k} />
                   {keyLinks?.[k] ? (
                     <Link to={keyLinks[k] as string} className={cx(styles.keyLink)}>

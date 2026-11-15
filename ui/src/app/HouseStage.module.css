@@ -212,6 +212,7 @@
   gap: var(--space-6);
   color: var(--t1); /* a line that carries state reads in the primary tone, outdoors at night (FX1b, P19) */
   white-space: nowrap;
+  flex: none; /* whole: its mark beside its words, never broken or squeezed (FX1c, PT2); the rows are keyRows.ts's */
 }
 
 
@@ -279,20 +280,6 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-
-/* On the phone each item's mark sits above its words, so three fit a row even in the try-on's frame (FX1 review 1,
-   S1): rows of three, never one alone (keyRows.ts). */
-.keyPhone {
-  column-gap: var(--space-8);
-}
-
-.keyPhone .entry {
-  flex: 0 1 30%;
-  flex-direction: column;
-  gap: var(--space-2);
-  white-space: normal;
-  text-align: center;
 }
 
 /* A key entry that leads to its light path (FX2, S1): the words underlined, a 24 px target. */
