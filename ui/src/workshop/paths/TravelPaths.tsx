@@ -437,7 +437,7 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
           lightInk={parts.lightInk}
           side={side}
           keyLine={false}
-          keysLabel="Ctrl and an arrow turn the picture. The path's handle takes the arrow keys."
+          keysLabel="Ctrl and an arrow turn the picture. The path’s handle takes the arrow keys."
           onReady={setStage}
           onOverlay={setOverlay}
           overlay={(project) => {
@@ -483,7 +483,7 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
 function SaveAsNew({ name, setName, bad, held, busy, onSave, onCancel }: { name: string; setName: (n: string | null) => void; bad: string | null; held: string | null; busy: boolean; onSave: () => void; onCancel?: () => void }) {
   return (
     <div className={styles.rename} data-save-as-new>
-      <TextField label="The new path's name" showLabel value={name} onChange={setName} error={bad} />
+      <TextField label="The new path’s name" showLabel value={name} onChange={setName} error={bad} />
       <ButtonRow>
         <Button tone="gray" size="sm" disabled={held ?? bad} busy={busy} onPress={onSave}>Save as a new path</Button>
         <Button tone="quiet" size="sm" onPress={onCancel ?? (() => setName(null))}>Cancel</Button>
