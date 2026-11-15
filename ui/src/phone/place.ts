@@ -112,9 +112,13 @@ export function lightAt(s: Pick<Strip, 'first' | 'last' | 'lights' | 'reversed'>
 }
 
 /** placeLineWords is the line under a place's name: its strips (or how many), its lights, the zone it is part of. */
-export function aboutPlace(p: { lights: number; strips: readonly string[]; zone: string | null }): string {
+export function aboutPlace(p: { lights: number; strips: readonly string[]; zone: string | null; name?: string }): string {
   const parts: string[] = [];
-  if (p.strips.length > 0 && p.strips.length <= 2) parts.push(p.strips.join(' and '));
+  // One strip named as the place is: its name is the title already, said once (FX1c, PT35).
+  const same = p.strips.length === 1 && p.name !== undefined && p.strips[0]?.trim().toLowerCase() === p.name.trim().toLowerCase();
+  if (same) {
+    // nothing: the title names it
+  } else if (p.strips.length > 0 && p.strips.length <= 2) parts.push(p.strips.join(' and '));
   else if (p.strips.length > 2) parts.push(`${count(p.strips.length)} strips`);
   parts.push(`${p.lights.toLocaleString('en-US')} ${p.lights === 1 ? 'light' : 'lights'}`);
   if (p.zone) parts.push(`part of ${p.zone}`);
@@ -122,19 +126,26 @@ export function aboutPlace(p: { lights: number; strips: readonly string[]; zone:
 }
 
 
+// The server's sentence for a look hidden whole under the looks above (claim.go), and the design's words for it.
+const HIDDEN = 'Hidden here under the looks above.';
+const UNDER_HIDDEN = 'Underneath, hidden for now.';
+
 /** Each look's line on a place, when its claim is in: the server's words, and how much of it shows. */
 type LookClaim = { shows: string; text: string } | null;
 
 /**
- * hereWords is a look's line on a place's screen (FX1, D28, D29): the
- * server's claim over its lights there, "Underneath · …" only for a look
- * that a look above it hides there (in whole or in part), never for one
- * that shows beside or through it; and for the place's one look, when the
- * place's own line says the counts, the short form, so they are said once.
+ * hereWords is a look's line on a place's screen (FX1, D28): the server's claim over its lights there,
+ * "Underneath · …" only for a look that a look above it hides there (in whole or in part), never for one that shows
+ * beside or through it. For the place's one look, when the place's own line is said under it, nothing: that line
+ * speaks for it, so nothing is said twice and the place's actions keep their room on its first screen (FX1c, PT3,
+ * PT6; before, D29's short form, "Not known here." over "What it shows is not known: …").
  */
-export function hereWords(index: number, here: Here, claim: LookClaim, placeSaysCounts: boolean): string {
+export function hereWords(index: number, here: Here, claim: LookClaim, placeSays: boolean): string {
   if (!claim) return 'Checking…';
-  const short: Record<string, string> = { all: 'Shows here.', part: 'Shows on part of it here.', none: 'Dark here.', unknown: 'Not known here.' };
-  const text = placeSaysCounts ? (short[claim.shows] ?? claim.text) : claim.text;
+  if (placeSays) return '';
+  const text = claim.text;
+  // Hidden whole under the looks above: the design's one line (FX1c, M4), "Underneath, hidden for now", with what the
+  // server adds after its sentence (lights that cannot light, or are not known) kept whole.
+  if (index > 0 && here === 'hidden' && text.startsWith(HIDDEN)) return `${UNDER_HIDDEN}${text.slice(HIDDEN.length)}`;
   return index > 0 && (here === 'hidden' || here === 'part') ? `Underneath · ${text}` : text;
 }

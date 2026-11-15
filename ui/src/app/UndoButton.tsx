@@ -14,13 +14,15 @@
 // a step in the label's form (E-words): the label on the button, the full
 // form, with where, on its tip and to assistive technology.
 //
-// The phone's form (layout "row", FX1b): Undo and, after an undo, Redo
-// under it, each its own row's button, full width, its words on up to two
-// lines and never cut (Fitted: a long name shortens in its middle), in one
-// row (data-undo) there while it has something to say. The same buttons,
-// presses, offers and questions as the desk's.
+// The phone's form (layout "row", FX1c, M4): one row of two fixed halves,
+// Undo the left and Redo the right, each its own bordered button with its
+// word on the first line and what it takes back whole under it (RowWords),
+// never cut or shortened; stacked, Undo over Redo, only where a word of
+// theirs is wider than a half. The row (data-undo) is there while it has
+// something to say. The same buttons, presses, offers and questions as the
+// desk's.
 
-import { Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { later } from './later.ts';
 import { act, useUndo } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
@@ -32,6 +34,7 @@ import { useLights } from './LightsGate.tsx';
 import { WORDS } from './tryWords.ts';
 import { answered, doneWords, fitLabel, IDLE, REDO_WORDS, UNDO_WORDS, undoCommand, undoLine, undoneShort, undoneText, type StepWords, type Undoing } from './undoing.ts';
 import { cx } from '../styles/cx.ts';
+import { useHeld } from './pressHold.ts';
 import styles from './UndoButton.module.css';
 import { Waiting } from './Shape.tsx';
 
@@ -82,18 +85,47 @@ export interface UndoButtonProps {
    * each button's words on up to two lines of a fixed height, never cut. 'bar' (the default) is the desk's top bar.
    */
   layout?: 'bar' | 'row';
+  /**
+   * The look the screen is showing, on a screen that cannot scroll (Eyes up; FX1c, M4, the orchestrator's answer): a
+   * step about it leaves its name out of the row (the screen's title says it), and a step about another look has that
+   * name cut in its middle until the words hold two lines. The spoken names stay whole.
+   */
+  look?: string | undefined;
+  /**
+   * The row's room kept with nothing in it to read or press (Eyes up while its change is on its way: FX1c, review 2,
+   * R2-M3): no older step and no Redo that change will discard is offered meanwhile.
+   */
+  veiled?: boolean | undefined;
 }
 
 export function UndoButton({ layout = 'bar', ...props }: UndoButtonProps = {}) {
-  const undo = useUndo();
+  // On a phone the row is as it was when a press began, until the lift (FX1c, review 2, R2-M2): a step arriving
+  // under a held finger changes the row's words, and so its height, only once the press is delivered.
+  const live = useUndo();
+  const held = useHeld(live);
+  const undo = layout === 'row' ? held : live;
   // While Undo says "Undone: …" the row is that one line, at Undo's height (FX1, D9); Redo comes under it after.
   const [undoSaying, setUndoSaying] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
+  // On a screen that cannot scroll (look): a half whose words cannot come to two lines, even cut, stacks the row, where
+  // a full width holds them; kept until the words change, so it never swings.
+  const words = `${undo.label ?? ''}|${undo.redo?.label ?? ''}`;
+  const [cramped, setCramped] = useState<string | null>(null);
+  const stacked = useStacked(rowRef) || cramped === words;
+  const onCramped = () => setCramped(words);
   if (layout === 'row') {
     // The row is there only while one of its buttons has something to say; each says nothing (null) otherwise.
+    // One row of two fixed halves (FX1c, M4, the council's arrangement): Undo always the left half, Redo always the
+    // right, each slot held (empty when it has nothing to say) so neither changes width or place when the other comes
+    // or goes, and a second press lands on the same control. No row when neither has a button.
     return (
-      <div className={cx(styles.row, props.className)} data-undo>
-        <StepButton {...props} className={undefined} row onSaying={setUndoSaying} w={UNDO_WORDS} label={undo.label} full={undo.full} step={undo.step} restarted={undo.restarted} />
-        {!undoSaying && <StepButton {...(props.onAsking ? { onAsking: props.onAsking } : {})} armAfter={props.armAfter ?? 0} row w={REDO_WORDS} label={undo.redo?.label ?? null} full={undo.redo?.full ?? null} step={undo.redo?.step ?? null} restarted={false} />}
+      <div ref={rowRef} className={cx(styles.row, props.veiled && styles.veiled, props.className)} data-undo data-stacked={stacked || undefined} data-veiled={props.veiled || undefined} aria-hidden={props.veiled || undefined}>
+        <div className={styles.half} data-undo-half="undo">
+          <StepButton {...props} className={undefined} row onSaying={setUndoSaying} onCramped={onCramped} w={UNDO_WORDS} label={undo.label} full={undo.full} step={undo.step} restarted={undo.restarted} />
+        </div>
+        <div className={styles.half} data-undo-half="redo">
+          {!undoSaying && <StepButton {...(props.onAsking ? { onAsking: props.onAsking } : {})} armAfter={props.armAfter ?? 0} look={props.look} onCramped={onCramped} row w={REDO_WORDS} label={undo.redo?.label ?? null} full={undo.redo?.full ?? null} step={undo.redo?.step ?? null} restarted={false} />}
+        </div>
       </div>
     );
   }
@@ -117,9 +149,11 @@ interface StepProps extends UndoButtonProps {
   row?: boolean;
   /** Told when its "Undone: …" begins and ends being said (the row's Undo: Redo waits under it until then). */
   onSaying?: (saying: boolean) => void;
+  /** Told when its words, cut as far as they go, still take more than two lines in a half (look). */
+  onCramped?: () => void;
 }
 
-function StepButton({ short = false, className, size = 'sm', onAsking, armAfter = 0, w, label, full, step, restarted, row = false, onSaying }: StepProps) {
+function StepButton({ short = false, className, size = 'sm', onAsking, armAfter = 0, w, label, full, step, restarted, row = false, onSaying, look, onCramped }: StepProps) {
   const [busy, setBusy] = useState(false);
   const [tip, setTip] = useState(false);
   const tipId = useId();
@@ -152,7 +186,7 @@ function StepButton({ short = false, className, size = 'sm', onAsking, armAfter 
     const outcome = w.command === 'redo' ? act('redo', sent.args, sent.opts).outcome : act('undo', sent.args, sent.opts).outcome;
     void outcome.then((out) => {
       setBusy(false);
-      // In the row, "Undone" falls back to the label without where when the full form cannot fit (Fitted's or).
+      // "Undone" names the label without where when the full form is not known.
       const short = w.command === 'redo' && out.kind === 'done' ? (out.reply.undo_label ?? label ?? undefined) : (label ?? undefined);
       setU(answered(sent.args.step, out, doneWords(w, out, pressed), Date.now(), w, short));
     });
@@ -207,7 +241,9 @@ function StepButton({ short = false, className, size = 'sm', onAsking, armAfter 
             if (!said && typeof pressed === 'string' && pressed) go(pressed, false);
           }}
         >
-          <Fitted text={words ?? WORDS.nothingToUndo} or={said ? undoneShort(u, Date.now(), w) : null} />
+          {/* "Undone" in the label's own words (without where), so saying it keeps the half's height (FX1, D9); its
+              full form stays its spoken name. */}
+          <RowWords text={(said ? undoneShort(u, Date.now(), w) : null) ?? words ?? WORDS.nothingToUndo} look={look} onCramped={onCramped} />
         </Button>
         {ask && (
           <Suspense fallback={<Waiting />}>
@@ -341,47 +377,110 @@ function useNames(places = true): string[] {
 }
 
 /**
- * Fitted is one button's words in the row: the whole label while it fits
- * two lines, else the label with its names (a look's, a place's)
- * shortened in their middles (fitLabel) until it does. When even its
- * names at their shortest leave more than two lines, the shorter form
- * `or` is fitted the same way ("Undone" without where, E-words' label in
- * place of its full form); past that, the words wrap, whole. The full
- * words stay the button's spoken name.
+ * RowWords are a half's words (FX1c, M4): its word on the first line ("Undo", "Redo", "Undone") and what it takes back
+ * whole on the lines under it, wrapping; never cut, never shortened, never in smaller type.
  */
-function Fitted({ text, or }: { text: string; or?: string | null | undefined }) {
+function RowWords({ text, look, onCramped }: { text: string; look?: string | undefined; onCramped?: (() => void) | undefined }) {
+  const at = text.indexOf(': ');
+  const head = at > 0 ? text.slice(0, at) : text;
+  const told = at > 0 ? text.slice(at + 2) : '';
+  // On the look's own screen (look): its name left out of a step about it ("Brightness 65%"); another look's kept,
+  // cut in its middle to two lines (TwoLines).
+  const own = look && told.startsWith(`${look} changed: `) ? told.slice(look.length + ' changed: '.length) : look && told.startsWith(`${look} `) ? capitalFirst(told.slice(look.length + 1)) : null;
+  const what = own ?? told;
+  // Each word its own box, so the row can measure its widest against a half's room (useStacked).
+  const words = (t: string) => t.split(' ').map((w, i) => (
+    <Fragment key={i}>
+      {i > 0 && ' '}
+      <span data-row-word>{w}</span>
+    </Fragment>
+  ));
+  return (
+    <span className={styles.rowWords}>
+      {/* One sentence as text ("Undo: …"), for whoever reads it so; drawn as the word on its own line, then what it
+          takes back: the break is the stylesheet's (not text), the colon is in the text and not drawn. */}
+      <span className={cx(styles.rowHead, what && styles.rowHeadBreak)}>
+        {words(head)}
+        {what && <i className={styles.joint}>:</i>}
+      </span>
+      {what && ' '}
+      {what && (look && own === null ? <TwoLines text={what} split={words} onCramped={onCramped} /> : <span className={styles.rowWhat} data-row-what>{words(what)}</span>)}
+    </span>
+  );
+}
+
+const capitalFirst = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/**
+ * TwoLines is another look's step on a screen that cannot scroll (Eyes up): its words whole while they hold two lines,
+ * else with the names in them (a look's, a place's) cut in their middles (fitLabel) until they do. The one place the
+ * phone's row has an ellipsis (FX1c, M4, the orchestrator's answer); the button's spoken name stays whole.
+ */
+function TwoLines({ text, split, onCramped }: { text: string; split: (t: string) => ReactNode; onCramped?: (() => void) | undefined }) {
   const names = useNames();
   const ref = useRef<HTMLSpanElement>(null);
-  const [fit, setFit] = useState<{ alt: boolean; budget: number }>({ alt: false, budget: Infinity });
-  const words = fit.alt && or ? or : text;
-  // Measured, as the cascade lays it out: a new label starts whole; while its words take more than two lines, the
-  // budget falls by a tenth (its names shortening in their middles, never under 8 characters), then the shorter
-  // form is tried. A new width or text size (a ResizeObserver) starts again.
-  useLayoutEffect(() => setFit({ alt: false, budget: Infinity }), [text, or]);
+  const [budget, setBudget] = useState(Infinity);
+  useLayoutEffect(() => setBudget(Infinity), [text]);
   useLayoutEffect(() => {
     const e = ref.current;
     if (!e) return;
     const line = parseFloat(getComputedStyle(e).lineHeight) || 20;
     if (e.getBoundingClientRect().height <= line * 2 + 1) return;
-    if (fitLabel(words, names, fit.budget) !== fitLabel(words, names, 0)) setFit((f) => ({ ...f, budget: Math.floor(Math.min(f.budget, words.length) * 0.9) }));
-    else if (or && !fit.alt) setFit({ alt: true, budget: Infinity });
+    if (fitLabel(text, names, budget) !== fitLabel(text, names, 0)) setBudget((b) => Math.floor(Math.min(b, text.length) * 0.9));
+    else onCramped?.();
   });
   useEffect(() => {
-    const e = ref.current;
+    const e = ref.current?.closest('button');
     if (!e || typeof ResizeObserver === 'undefined') return;
-    let w = e.clientWidth;
+    let wide = e.clientWidth;
     const o = new ResizeObserver(() => {
-      if (e.clientWidth !== w) {
-        w = e.clientWidth;
-        setFit({ alt: false, budget: Infinity });
+      if (e.clientWidth !== wide) {
+        wide = e.clientWidth;
+        setBudget(Infinity);
       }
     });
     o.observe(e);
     return () => o.disconnect();
   }, []);
   return (
-    <span ref={ref} className={styles.fit}>
-      {fitLabel(words, names, fit.budget)}
+    <span ref={ref} className={styles.rowWhat} data-row-what>
+      {split(fitLabel(text, names, budget))}
     </span>
   );
 }
+
+/**
+ * useStacked says whether the row's halves stack (FX1c, M4): only where a word of theirs is wider than a half's room
+ * (320 px wide at 130% text with a long name), so no word is ever broken. The room is a half's as if side by side,
+ * whichever way they stand now, so stacking never undoes itself.
+ */
+function useStacked(row: RefObject<HTMLDivElement | null>): boolean {
+  const [stacked, setStacked] = useState(false);
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const cs = getComputedStyle(el);
+      const gap = parseFloat(cs.columnGap) || 0;
+      const inner = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      const button = el.querySelector('button');
+      const bs = button ? getComputedStyle(button) : null;
+      const icon = button?.querySelector('svg, [aria-hidden="true"]')?.getBoundingClientRect().width ?? 0;
+      const used = bs ? (parseFloat(bs.paddingLeft) || 0) + (parseFloat(bs.paddingRight) || 0) + (parseFloat(bs.borderLeftWidth) || 0) * 2 + icon + (parseFloat(bs.columnGap) || 0) : 0;
+      const room = (inner - gap) / 2 - used;
+      const widest = Math.max(0, ...[...el.querySelectorAll('[data-row-word]')].map((w) => w.getBoundingClientRect().width));
+      setStacked(widest > room + 0.5);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    const words = new MutationObserver(measure);
+    words.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => {
+      watch.disconnect();
+      words.disconnect();
+    };
+  }, [row]);
+  return stacked;
+}
+

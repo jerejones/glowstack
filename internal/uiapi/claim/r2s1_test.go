@@ -38,15 +38,15 @@ func TestSummarySaysTheRestOnlyWhereThereIsARest(t *testing.T) {
 		want string
 	}{
 		{"lit, unwired, unanswered: no rest", lights(L, W, A),
-			"1 of its 3 lights are lit; 1 are on strips that aren't connected yet; what 1 show is not known."},
+			"1 of its 3 lights is lit; 1 stays dark, on strips that aren't connected yet; what 1 shows is not known."},
 		{"unanswered, unwired, lit: no rest", lights(A, W, L),
-			"1 of its 3 lights are lit; 1 are on strips that aren't connected yet; what 1 show is not known."},
+			"1 of its 3 lights is lit; 1 stays dark, on strips that aren't connected yet; what 1 shows is not known."},
 		{"lit, unwired, unanswered, dark: a rest", lights(L, W, A, D),
-			"1 of its 4 lights are lit; 1 are on strips that aren't connected yet; what 1 show is not known; the rest are dark because a controller isn't answering."},
+			"1 of its 4 lights is lit; 1 stays dark, on strips that aren't connected yet; what 1 shows is not known; 1 is dark because a controller isn't answering."},
 		{"dark, unanswered, unwired, lit: a rest", lights(D, A, W, L),
-			"1 of its 4 lights are lit; 1 are on strips that aren't connected yet; what 1 show is not known; the rest are dark because a controller isn't answering."},
+			"1 of its 4 lights is lit; 1 stays dark, on strips that aren't connected yet; what 1 shows is not known; 1 is dark because a controller isn't answering."},
 		{"lit and dark: a rest", lights(L, D),
-			"1 of its 2 lights are lit; the rest are dark because a controller isn't answering."},
+			"1 of its 2 lights is lit; 1 is dark because a controller isn't answering."},
 	} {
 		if got := Summary(c.l, 1, cause, true, false); got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)

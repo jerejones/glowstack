@@ -112,7 +112,7 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	default:
 		step.Status, step.Cause = "blocking", "covered"
 		over := joinAnd(lp.hiddenBy)
-		step.Title = "The look: " + claim.CoveredShort(lp.rec, over)
+		step.Title = "The look: " + claim.CoveredShort(lp.rec, lp.under())
 		step.Text += " " + claim.Covers(lp.rec, over, len(lp.hiddenBy))
 		step.Fix = &WhyFix{Text: "Take " + over + " off there, or put " + hl.Name + " on again on top.", AlsoLooks: []LookRef{}}
 	}
@@ -367,13 +367,35 @@ func blockingSteps(steps []WhyStep) int {
 // firstBlocking is the index of the first step that stops any light,
 // leaving out the house, which only says what the steps above did; -1
 // when none does.
+// firstBlocking is the step marked as the break: of the steps that stop some lights, the one that stops the most, a
+// fact about the house before a choice on a tie (FX1c, PT14; FX1, D6), as firstCause chooses. -1 for none.
 func firstBlocking(steps []WhyStep) int {
-	for i, s := range steps {
-		if s.Status == "blocking" && s.Step != stepHouse {
+	// Controllers that do not answer come after every confirmed cause (FX1, D11), as in firstCause.
+	rank := func(step string) int {
+		if i := slices.Index(factFirst, step); i >= 0 {
 			return i
 		}
+		return len(factFirst)
 	}
-	return -1
+	known := func(step string) bool { return step != stepControllers }
+	best := -1
+	for i, s := range steps {
+		if s.Status != "blocking" || s.Step == stepHouse {
+			continue
+		}
+		b := steps[max(best, 0)]
+		switch {
+		case best < 0:
+			best = i
+		case known(s.Step) != known(b.Step):
+			if known(s.Step) {
+				best = i
+			}
+		case s.Lights > b.Lights || s.Lights == b.Lights && rank(s.Step) < rank(b.Step):
+			best = i
+		}
+	}
+	return best
 }
 
 // noLightFix says what to do about a look that sends no light.

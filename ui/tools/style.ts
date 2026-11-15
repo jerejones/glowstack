@@ -468,6 +468,7 @@ export const MOTION_FILE = 'src/styles/motion.ts';
  * once per width, and changes the text size and reduced motion in place).
  */
 export const LAYOUT_READS: Record<string, string> = {
+  'src/phone/PlacePicker.tsx': "where a list of places opens is measured by app/listOpen.ts's holdOpen, again at each resize its ResizeObserver reports on the sheet, its head and the page while the list settles (the text size and the width among them), and never after the person takes over (FX1c, PT10)",
   'src/workshop/views/parts.tsx': "a place name's width is measured in the root's font size each time the names are placed, which is every render of the view's overlay (each camera move and resize the renderer reports, and each health or calibration update), so it follows the text size (WP16)",
   'src/workshop/views/DeskViews.tsx': "a view's overlay reads its picture's canvas size when it is drawn, and it is drawn again at every move the renderer reports (HouseStage's overlay, which a ResizeObserver on the canvas drives): where the place names go (WP16)",
   'src/workshop/paths/TravelPaths.tsx': "the path's overlay reads its picture's canvas size when it is drawn, again at every move the renderer reports (HouseStage's overlay, driven by a ResizeObserver on the canvas) (WP16)",

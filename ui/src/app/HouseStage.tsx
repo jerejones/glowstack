@@ -25,8 +25,9 @@
 // screens); the canvas's label says what it is.
 
 import { keyBreaks } from './keyRows.ts';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
+import { later } from './later.ts';
 import { Button as KitButton } from '../kit/Button.tsx';
 import { ListRow } from '../kit/ListRow.tsx';
 import { useLink } from '../api/connection.ts';
@@ -47,7 +48,7 @@ import { WORDS } from '../words.ts';
 import { addHouseDiag, type FrameNote } from './houseDiag.ts';
 import { accepts, createLoads, fromKey, LOAD_MS, loadKey, retryable, WHY_BARE, WHY_WORDS, type Outcome, type Token, type View, type Why } from './loads.ts';
 import type { Shell } from './routes.ts';
-import { HouseOutline } from './Shape.tsx';
+import { HouseOutline, Waiting } from './Shape.tsx';
 import styles from './HouseStage.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -102,30 +103,114 @@ async function sceneInput(site: Site, fresh = false): Promise<SceneInput> {
 
 /** The mark beside each word of the key: the shape the house draws for it. */
 
+// The whole key's sheet, loaded when it is first opened (the phone's sheets are their own chunk: app/ready.ts).
+const KeySheet = later(() => import('../kit/Sheet.tsx').then((m) => m.Sheet), () => null);
+
 /**
  * The picture's key: each item's mark and its words. HouseStage draws it under its picture; a screen with two pictures
  * draws one for both (the show editor, FX4 T53), with its own words for an item where the design gives them.
  */
-export function Key({ entries, shell, words, links, hidden = false, hold = false, className }: { entries: readonly KeyEntry[]; shell: 'phone' | 'desktop'; words?: Partial<Record<KeyEntry, string>> | undefined; links?: Partial<Record<KeyEntry, string>> | undefined; hidden?: boolean; /** Not shown, its room kept (the phone's Tonight while the house loads). */ hold?: boolean; className?: string | undefined }) {
+export function Key({ entries, shell, words, links, hidden = false, hold = false, className, kinds, oneLine = false }: { entries: readonly KeyEntry[]; shell: 'phone' | 'desktop'; words?: Partial<Record<KeyEntry, string>> | undefined; links?: Partial<Record<KeyEntry, string>> | undefined; hidden?: boolean; /** Not shown, its room kept (the phone's Tonight while the house loads). */ hold?: boolean; className?: string | undefined; /** Only these kinds of mark, in this order (a place's own strips', Tonight's commonest first: FX1c, M4); all, in the key's order, when absent. */ kinds?: readonly KeyEntry[] | undefined; /** One line (the phone, FX1c, M4): what does not fit is one 44 px control that opens the whole key in a sheet. */ oneLine?: boolean }) {
+  // Given kinds, those of them the picture draws, in the kinds' order (Tonight's commonest first); else every entry.
+  const shown = kinds ? kinds.filter((k) => entries.includes(k)) : entries;
+  // Its rows (FX1c, PT2): each entry whole, its mark beside its words, so where the rows break comes from the entries'
+  // measured widths and the room of the line it is on (keyRows.ts), measured again whenever either changes size (a
+  // larger text setting, a turned phone): one line while they fit, whole entries after, none alone. One line instead
+  // (oneLine): as many entries as fit beside the control for the rest, measured on a hidden copy of every entry.
+  const ref = useRef<HTMLUListElement>(null);
+  const measureRef = useRef<HTMLUListElement>(null);
+  const [breaks, setBreaks] = useState<readonly number[]>([]);
+  const [fit, setFit] = useState<number>(shown.length);
+  const [all, setAll] = useState(false);
+  const named = shown.join(' ');
+  useLayoutEffect(() => {
+    const ul = ref.current;
+    const line = ul?.parentElement;
+    if (!ul || !line || hidden) return;
+    const measure = () => {
+      const gap = parseFloat(getComputedStyle(ul).columnGap) || 0;
+      if (oneLine) {
+        const copy = measureRef.current;
+        if (!copy) return;
+        const widths = [...copy.querySelectorAll<HTMLElement>(':scope > li[data-key-copy]')].map((li) => li.getBoundingClientRect().width);
+        const more = copy.querySelector<HTMLElement>('[data-key-more-copy]')?.getBoundingClientRect().width ?? 0;
+        const room = ul.clientWidth;
+        let n = widths.length;
+        const span = (k: number) => widths.slice(0, k).reduce((t, w) => t + w, 0) + gap * Math.max(0, k - 1);
+        if (span(n) > room + 0.5) {
+          n = 0;
+          while (n < widths.length && span(n + 1) + gap + more <= room + 0.5) n++;
+        }
+        setFit(n);
+        return;
+      }
+      const pad = getComputedStyle(line);
+      const room = line.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+      const items = [...ul.querySelectorAll<HTMLElement>(':scope > li[data-key-entry]')];
+      const next = keyBreaks(items.map((li) => li.getBoundingClientRect().width), room, gap);
+      setBreaks((was) => (was.length === next.length && was.every((b, i) => b === next[i]) ? was : next));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(oneLine ? ul : line);
+    for (const li of (oneLine ? measureRef.current : ul)?.querySelectorAll(':scope > li') ?? []) watch.observe(li);
+    return () => watch.disconnect();
+  }, [named, hidden, oneLine]);
+  const entry = (k: KeyEntry, attrs: Record<string, string | true>) => (
+    <li className={cx(text.m, styles.entry)} {...attrs}>
+      <KeyMark entry={k} />
+      {links?.[k] && !attrs['data-key-copy'] ? (
+        <Link to={links[k] as string} className={cx(styles.keyLink)}>
+          {words?.[k] ?? WORDS.keys[k]}
+        </Link>
+      ) : (
+        (words?.[k] ?? WORDS.keys[k])
+      )}
+    </li>
+  );
+  const rest = oneLine ? shown.length - Math.min(fit, shown.length) : 0;
   return (
-    <ul className={cx(styles.key, shell === 'phone' && styles.keyPhone, className)} aria-label={WORDS.key} hidden={hidden} aria-hidden={hold || undefined} data-hold={hold || undefined} data-key>
-      {entries.map((k, i) => (
-        <Fragment key={k}>
-          {/* Four or more go in two balanced rows, so no item is left alone on a line (FX1, D37). */}
-          {shell === 'phone' && keyBreaks(entries.length).includes(i) && <li className={styles.keyBreak} aria-hidden="true" />}
-          <li className={cx(text.m, styles.entry)} data-key-entry={k}>
-            <KeyMark entry={k} />
-            {links?.[k] ? (
-              <Link to={links[k] as string} className={cx(styles.keyLink)}>
-                {words?.[k] ?? WORDS.keys[k]}
-              </Link>
-            ) : (
-              (words?.[k] ?? WORDS.keys[k])
-            )}
+    <>
+      <ul ref={ref} className={cx(styles.key, oneLine && styles.keyOneLine, className)} aria-label={WORDS.key} hidden={hidden} aria-hidden={hold || undefined} data-hold={hold || undefined} data-key data-shell-key={shell} data-key-one-line={oneLine || undefined}>
+        {(oneLine ? shown.slice(0, fit) : shown).map((k, i) => (
+          <Fragment key={k}>
+            {/* A new row where the measured widths put one: whole entries, none alone (FX1c, PT2; keyRows.ts). */}
+            {!oneLine && breaks.includes(i) && <li className={styles.keyBreak} aria-hidden="true" />}
+            {entry(k, { 'data-key-entry': k })}
+          </Fragment>
+        ))}
+        {rest > 0 && (
+          <li className={styles.moreSlot}>
+            <Button className={cx(text.m, styles.more)} onPress={() => setAll(true)} aria-label={WORDS.keyAll(rest)} data-key-more>
+              {WORDS.keyMore(rest)}
+            </Button>
           </li>
-        </Fragment>
-      ))}
-    </ul>
+        )}
+      </ul>
+      {/* Every entry, measured where nobody sees it: what fits on the one line comes from these (oneLine). */}
+      {oneLine && (
+        <ul ref={measureRef} className={cx(styles.key, styles.keyMeasure)} aria-hidden="true">
+          {shown.map((k) => (
+            <Fragment key={k}>{entry(k, { 'data-key-copy': true })}</Fragment>
+          ))}
+          <li className={cx(text.m, styles.more)} data-key-more-copy>
+            {WORDS.keyMore(shown.length)}
+          </li>
+        </ul>
+      )}
+      {all && (
+        <Suspense fallback={<Waiting />}>
+        <KeySheet title={WORDS.key} onClose={() => setAll(false)}>
+          <ul className={cx(styles.keyAll)} aria-label={WORDS.key}>
+            {shown.map((k) => (
+              <Fragment key={k}>{entry(k, { 'data-key-all': k })}</Fragment>
+            ))}
+          </ul>
+        </KeySheet>
+        </Suspense>
+      )}
+    </>
   );
 }
 
@@ -283,6 +368,8 @@ export interface HouseStageProps {
   keysLabel?: string | undefined;
   /** A key entry that leads somewhere: the desk's "Not wired yet" to the light path of those strips (FX2, S1). */
   keyLinks?: Partial<Record<KeyEntry, string>> | undefined;
+  /** Only these kinds of mark in its key, in this order (a place's own strips', Tonight's commonest first: FX1c, M4); every one drawn when absent. */
+  keyKinds?: readonly KeyEntry[] | undefined;
   /** Told the strip under the pointer, or null. */
   onHoverStrip?: (strip: number | null) => void;
   /** Given what the screen may ask of the picture, once it can answer (null when it no longer can). */
@@ -316,7 +403,7 @@ export interface HouseStageProps {
   cornerReset?: boolean;
 }
 
-export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', home = null, covered = null, overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay, onKey, cornerReset = false, place }: HouseStageProps) {
+export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', home = null, covered = null, overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, keyKinds, label: named, of, onOverlay, onKey, cornerReset = false, place }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -823,6 +910,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   }, [linkState, renderer]);
 
   const drawn = view.kind === 'drawn';
+
   const label = [named ?? WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
 
   const stage = (
@@ -884,7 +972,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
             </div>
           ) : (
           // On a phone its room is kept while the house loads, so nothing under it or above it moves when it draws (T-search).
-          <Key entries={key} shell={shell} links={keyLinks} hidden={!drawn && shell !== 'phone'} hold={!drawn && shell === 'phone'} />
+          <Key entries={key} shell={shell} links={keyLinks} hidden={!drawn && shell !== 'phone'} hold={!drawn && shell === 'phone'} kinds={keyKinds} oneLine={shell === 'phone'} />
           )}
           <div className={styles.end}>
             {keyExtra}

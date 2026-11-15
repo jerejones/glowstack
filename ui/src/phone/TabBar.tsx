@@ -16,6 +16,8 @@ import { WORDS } from '../words.ts';
 import { tabsFor, useDevice, type TabId } from '../app/device.ts';
 import styles from './TabBar.module.css';
 import { cx } from '../styles/cx.ts';
+import { useRef } from 'react';
+import { usePinnedHeight } from './pinned.ts';
 
 const TABS: Readonly<Record<TabId, { to: string; label: string; icon: IconName }>> = {
   tonight: { to: '', label: 'Tonight', icon: 'home' },
@@ -25,8 +27,11 @@ const TABS: Readonly<Record<TabId, { to: string; label: string; icon: IconName }
 
 export function TabBar({ current }: { current: TabId | undefined }) {
   const device = useDevice();
+  // Its height, measured, is what the bands pinned above it stand on (pinned.ts).
+  const ref = useRef<HTMLElement>(null);
+  usePinnedHeight(ref, '--tabs-h');
   return (
-    <nav className={styles.bar} aria-label={WORDS.tabs} data-tabs>
+    <nav ref={ref} className={styles.bar} aria-label={WORDS.tabs} data-tabs>
       {tabsFor(device).map((id) => ({ id, ...TABS[id] })).map((t) => (
         <Tab key={t.id} to={t.to} label={t.label} icon={t.icon} current={current === t.id} />
       ))}

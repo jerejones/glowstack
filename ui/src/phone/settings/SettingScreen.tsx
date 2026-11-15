@@ -33,6 +33,7 @@ import { useSubjectOf } from '../../kit/subject.ts';
 import styles from './SettingScreen.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
+import { Failed } from '../../app/Failed.tsx';
 
 
 /** SettingScreen is one setting of the look open here (its subject, decision 31), its name and band opened inside it. */
@@ -92,11 +93,8 @@ function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; su
   return (
     <Frame title={title} look={d.look.name} back={back} cool={cool} strip={strip}>
       {body}
-      {error && (
-        <p className={cx(text.m, styles.error)} role="alert">
-          {error}
-        </p>
-      )}
+      {/* Said here and in the phone's dock, in view and announced (FX1c, PT20). */}
+      <Failed className={styles.error}>{error}</Failed>
     </Frame>
   );
 }
