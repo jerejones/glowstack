@@ -7,7 +7,7 @@
 // last minute's line. Opening one sends nothing.
 
 import { useEffect, useState } from 'react';
-import { useWorkshopTopic } from '../../api/useTopic.ts';
+import { useTopic, useWorkshopTopic } from '../../api/useTopic.ts';
 import { serverNow } from '../../api/serverClock.ts';
 import type { Session } from './cal.ts';
 import { shown, useBack, useWaiting } from './readback.ts';
@@ -36,4 +36,10 @@ export function useNow(on: boolean): number {
     return () => clearInterval(t);
   }, [on]);
   return now;
+}
+
+/** useLooksOn is whether any look is on the house (the house topic), for what Calibrate says is lit (WP21, F1); null until it is known. */
+export function useLooksOn(): boolean | null {
+  const house = useTopic('house');
+  return house ? (house.looks ?? []).length > 0 : null;
 }

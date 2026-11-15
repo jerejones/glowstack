@@ -30,7 +30,7 @@ import { askedOf, othersOn, counts, header, idleLine, leftLine, mark, pathFor, p
 import { StartButton } from './Calibrate.tsx';
 import { Answers, DoneLine, GapControls, Locator, Photo, PointControls, Problems, Progress, useOutcome } from './Parts.tsx';
 import { useSessionActs } from './acts.ts';
-import { useCal, useNow } from './useCal.ts';
+import { useCal, useLooksOn, useNow } from './useCal.ts';
 import { SideList } from '../WorkshopPage.tsx';
 import desk from './DeskCalibrate.module.css';
 import shell from '../Desk.module.css';
@@ -96,16 +96,17 @@ function PanelFoot({ s }: { s: Session }) {
 /** The panel at the right: the start screen while idle; else the point, its answers, a gap, an end or wall photo mode. */
 function Panel({ s, practice, problem, query, now, onLight }: { s: Session; practice: boolean; problem: boolean; query: Readonly<Record<string, string>>; now: number; onLight: (light: number) => void }) {
   const room = usePanelRoom(); // the panel within its scroller's room, Stop in view (S4)
+  const looksOn = useLooksOn(); // what is lit besides Calibrate's own light is the house's (WP21, F1)
   const site = useSite();
   const screen = screenOf(s);
   if (screen === 'idle' || screen === 'finished') {
     const aim = startAim(s, site, askedOf(query));
     // A stop seen on this arrival, with nothing new aimed at, is told as now; else it carries its time (FX5b, WR3).
-    const idle = idleLine(s, { here: stoppedHere(), aimed: aimedSince(query) });
+    const idle = idleLine(s, { here: stoppedHere(), aimed: aimedSince(query), looksOn });
     return (
       <aside ref={room} className={desk.panel} aria-label="Calibrate" data-panel="idle">
         <div className={desk.panelBody}>
-          <p className={cx(text.cap, desk.kicker)}>Not lit</p>
+          <p className={cx(text.cap, desk.kicker)}>Not lighting</p>
           <h2 className={cx(text.d2, desk.panelTitle)}>{aim.what ?? SAY.title}</h2>
           <DoneLine s={s} now={now} shell="desktop" where="start" />
           <p className={cx(text.b, styles.stand)} data-idle-line>

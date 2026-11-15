@@ -34,7 +34,7 @@ import { fromOf, pointKey, targetOf, useCalActs, useSessionActs, type OpenedFrom
 import { askedOf, counts, header, idleLine, inSentence, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
 import { Answers, DoneLine, Foot, FootSlot, LitStop, ProgressPill, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
 import { useWaiting } from './readback.ts';
-import { useCal, useNow } from './useCal.ts';
+import { useCal, useLooksOn, useNow } from './useCal.ts';
 import { aimedSince, stoppedHere } from './visit.ts';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
@@ -55,7 +55,7 @@ function Head({ s, site, title, sub }: { s: Session; site: Site | null; title?: 
     <header className={cx(styles.head, (title ?? h.title).length > 14 && styles.long, lit && styles.lit)}>
       <AriaButton
         className={cx(styles.x, lit && styles.xStop)}
-        aria-label={lit ? 'Stop calibrating: nothing is lit, nothing measured is lost' : 'Close Calibrate'}
+        aria-label={lit ? 'Stop calibrating: its lights go off, nothing measured is lost' : 'Close Calibrate'}
         isPending={stop.busy}
         data-x={lit ? 'stop' : 'close'}
         onPress={() => (lit ? stop.run(acts.stop()) : navigate('workshop'))}
@@ -170,7 +170,8 @@ function Frame({ head, children, kind }: { head: ReactNode; children: ReactNode;
 function StartScreen({ s, site, practice, query, now }: { s: Session; site: Site | null; practice: boolean; query: Readonly<Record<string, string>>; now: number }) {
   const aim = startAim(s, site, askedOf(query));
   // A stop seen on this arrival, with nothing new aimed at, is told as now; else it carries its time (FX5b, WR3).
-  const idle = idleLine(s, { here: stoppedHere(), aimed: aimedSince(query) });
+  const looksOn = useLooksOn();
+  const idle = idleLine(s, { here: stoppedHere(), aimed: aimedSince(query), looksOn });
   return (
     <Frame kind="idle" head={<Head s={s} site={site} title={SAY.title} sub="" />}>
       <DoneLine s={s} now={now} shell="phone" where="start" />

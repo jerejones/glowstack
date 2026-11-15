@@ -3042,6 +3042,20 @@ describe('the Workshop', { concurrency: 1 }, () => {
             assert.doesNotMatch(one.line, /1 (step|measurement)s? (saved|kept)|nothing measured is lost/i, `nothing undone is counted as kept: ${one.line}`);
             assert.match(one.line, /Nothing was kept: the one step made was undone\./, one.line);
             assert.equal(one.after, one.before, 'the header\'s count is what it was before Start');
+            // WP21, F1: what is lit besides Calibrate's own light is the house's. A look put on while the stopped screen is
+            // up: it says the looks stay on, never that nothing is lit; taken off, nothing is lit again. No page load.
+            {
+              const layer = async (method, path, body) => {
+                const res = await fetch(`${gs.url}${path}`, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(5000) });
+                assert.ok(res.ok, `${method} ${path}: ${res.status}`);
+                return res.status === 204 ? null : res.json();
+              };
+              const idle = phone.page.locator('[data-idle-line]');
+              const { id } = await layer('POST', '/api/v1/layers', { target: 'porch-rail', effect: 'solid', params: { color: '#ff0000' } });
+              await within(phone.page, 'with a look on, the stopped line says the looks stay on', idle.filter({ hasText: /^Stopped\. Calibrate lights nothing now; the looks on the house stay on\./ }).waitFor());
+              await layer('DELETE', `/api/v1/layers/${id}`);
+              await within(phone.page, 'with nothing on, nothing is lit', idle.filter({ hasText: /^Stopped\. Nothing is lit\./ }).waitFor());
+            }
             // An earlier lighting's step, once the house is lit again on another strip, is the quiet row with its strip and
             // its time, one line tall, until this lighting's first step takes its place (FX5b, WR3).
             {

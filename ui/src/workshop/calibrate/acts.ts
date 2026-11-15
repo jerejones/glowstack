@@ -90,7 +90,7 @@ export function useCalActs() {
 /** useSessionActs are the presses on the session as a whole, which name no point. */
 export function useSessionActs() {
   return {
-    /** The X while lighting, and "Stop calibrating": nothing is lit; nothing measured is lost. */
+    /** The X while lighting, and "Stop calibrating": its lights go off; nothing measured is lost. */
     stop: (): Sent => act('cal.stop', {}),
     /** "Keep going" in the last minute. */
     keep: (): Sent => act('cal.keep', {}),

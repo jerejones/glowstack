@@ -35,8 +35,9 @@ export const SAY = {
   rulerOn: (strip: string) => `Calibrating · the ruler is on ${strip}`,
   practice: 'Practice mode · the real lights are not connected',
   blocks: 'The real house is lit in blocks',
-  // Calibration's own light, not the house's looks, which may be on (review 2, N2).
-  nothingLit: 'Nothing is lit yet.', // the design's first arrival (FX5b, WR37)
+  // Calibration's own light, not the house's looks, which may be on (review 2, N2). Whether anything else is lit is
+  // the house's (WP21, F1): litLine says it from whether looks are on.
+  nothingLit: 'Nothing is lit yet.', // the design's first arrival (FX5b, WR37), with nothing on the house
   nothingLitNow: 'Calibrate lights nothing now.',
   start: 'Start · lights the real house',
   confirm: 'It’s on the corner',
@@ -228,28 +229,40 @@ export function startAim(s: Session, site: Site | null, asked: Asked): StartAim 
   return { target: next.target, from: 'walk', label: SAY.start, what: next.what, cannot: null, ...extra };
 }
 
-/** idleLine is the start screen's first words (FX3b, WS10): after a stop, that it stopped and what was kept; else that nothing is lit yet. */
+/**
+ * litLine is what is lit while Calibrate lights nothing (WP21, F1): Calibrate knows only that its own light is off;
+ * whether the house is dark is the house's. looksOn: whether any look is on the house (null: not known yet). With
+ * looks on, they stay on (dimmed or not); with none, nothing is lit; not known, only Calibrate's own part is said.
+ */
+export function litLine(looksOn: boolean | null, first: boolean): string {
+  if (looksOn === false) return first ? SAY.nothingLit : 'Nothing is lit.';
+  const own = first ? 'Calibrate lights nothing yet.' : SAY.nothingLitNow;
+  return looksOn ? `${own.slice(0, -1)}; the looks on the house stay on.` : own;
+}
+
+/** idleLine is the start screen's first words (FX3b, WS10): after a stop, that it stopped and what was kept; else what is lit (litLine). */
 /**
  * here: the stop was seen on this arrival at Calibrate; aimed: the address aims the start screen at a point (a tap in
  * progress by strip). A stop seen here, with nothing new aimed at, is told as now; any other carries its time and
  * comes after what is left, so the aim below it is first (FX5b, WR3).
  */
-export function idleLine(s: Session, { here = true, aimed = false }: { here?: boolean; aimed?: boolean } = {}): { lead: string; rest: string } {
+export function idleLine(s: Session, { here = true, aimed = false, looksOn = null }: { here?: boolean; aimed?: boolean; looksOn?: boolean | null } = {}): { lead: string; rest: string } {
   // What is left today, and how many more wait for wiring, so the header's count of all corners adds up here (WS36).
   const waiting = counts(s).waiting;
   const left = `${leftLine(s)}.${waiting > 0 ? ` ${plural(waiting, 'more corner waits', 'more corners wait')} for wiring.` : ''}`;
   const st = s.stopped;
-  if (!st) return { lead: SAY.nothingLit, rest: left };
+  if (!st) return { lead: litLine(looksOn, true), rest: left };
+  const lit = litLine(looksOn, false);
   // The walk ended (nothing was left on it to light): the design's last screen, what is left and what was kept, in the
   // timed form; nobody stopped it, so never "Stopped." (FX5b, WR8).
-  if (st.walk) return { lead: 'Nothing is lit.', rest: `${left} The walk ended at ${clockTime(st.at)}. ${keptLine(st)}` };
+  if (st.walk) return { lead: lit, rest: `${left} The walk ended at ${clockTime(st.at)}. ${keptLine(st)}` };
   if (here && !aimed) {
-    const lead = st.lease ? 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.' : 'Stopped. Nothing is lit.';
+    const lead = st.lease ? `Stopped by itself, 10 minutes after the last touch. ${lit}` : `Stopped. ${lit}`;
     return { lead, rest: `${keptLine(st)} ${left}` };
   }
   const at = clockTime(st.at);
   const when = st.lease ? `Stopped by itself at ${at}, 10 minutes after the last touch.` : `Stopped at ${at}.`;
-  return { lead: 'Nothing is lit.', rest: `${left} ${when} ${keptLine(st)}` };
+  return { lead: lit, rest: `${left} ${when} ${keptLine(st)}` };
 }
 
 /**

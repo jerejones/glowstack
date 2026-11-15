@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, boxOf, header, leftLine, padButton, calibrateIt, clockTime, savedNow, type SaveRef, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, header, leftLine, litLine, padButton, calibrateIt, clockTime, savedNow, type SaveRef, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 import { CAL_THINGS, retryWords } from './cal.ts';
@@ -323,7 +323,7 @@ test('what the start screen aims at and says, from the session as it is now (FX3
     const a = startAim(ss, site, { strip: q.strip, corner: q.corner, end: q.end === '1', gap: q.gap });
     assert.equal(a.label, label, what);
     assert.equal(a.what, line, what);
-    assert.equal(idleLine(ss).lead, lead, what);
+    assert.equal(idleLine(ss, { looksOn: false }).lead, lead, what);
     // A measured point is never offered without "again".
     assert.ok(!a.target || a.target.kind !== 'anchor' || !/corner/.test(a.what ?? '') || /again/.test(a.what ?? '') || ss.strips?.find((p) => p.run === a.target!.run)?.corners?.find((c) => c.node === a.target!.node)?.source !== 'measured', what);
   }
@@ -332,7 +332,7 @@ test('what the start screen aims at and says, from the session as it is now (FX3
   assert.equal(all.note, 'Every corner of Shed eave is measured.');
   assert.equal(all.list, 'shed-eave');
   // What was kept after a stop.
-  assert.equal(idleLine(session({ stopped: { at: '', by: 'Phone', saved: 2, made: 2, undone: 0 } })).rest, '2 measurements kept; nothing measured is lost. 2 corners and 1 gap left to measure. 2 more corners wait for wiring.');
+  assert.equal(idleLine(session({ stopped: { at: '', by: 'Phone', saved: 2, made: 2, undone: 0 } }), { looksOn: false }).rest, '2 measurements kept; nothing measured is lost. 2 corners and 1 gap left to measure. 2 more corners wait for wiring.');
   // Nothing left: no Start; and the start screen and the Workshop's row read one source (WS60).
   assert.equal(startAim(session({ strips: measuredBoth, walk: [], gaps: [] }), site, {}).target, null);
   assert.equal(whatNext(session(), site)?.what, 'Shed eave, corner 2');
@@ -403,7 +403,7 @@ test('what the stopped screen says was kept is what is still held, from one func
     ['a step that changed nothing and held nothing', st(0, 1, 0), 'The one step made changed nothing.'],
   ];
   for (const [what, stopped, want] of table) {
-    const rest = idleLine(session({ stopped })).rest;
+    const rest = idleLine(session({ stopped }), { looksOn: false }).rest;
     assert.ok(rest.startsWith(want + ' '), `${what}: ${rest}`);
     // "Nothing measured is lost" only when it is the whole truth: never beside a count with an undone step.
     if (stopped.undone > 0) assert.ok(!/nothing measured is lost/i.test(rest), what);
@@ -442,14 +442,14 @@ test('the idle sentence about the last stop is this arrival\'s, or carries its t
   const at = '2026-01-02T03:04:00Z';
   const stopped = { at, by: 'Phone', saved: 1, made: 1, undone: 0 };
   const time = clockTime(at);
-  const here = idleLine(session({ stopped }), { here: true });
+  const here = idleLine(session({ stopped }), { here: true, looksOn: false });
   assert.equal(here.lead, 'Stopped. Nothing is lit.');
-  const later = idleLine(session({ stopped }), { here: false });
+  const later = idleLine(session({ stopped }), { here: false, looksOn: false });
   assert.equal(later.lead, 'Nothing is lit.');
   assert.equal(later.rest, `2 corners and 1 gap left to measure. 2 more corners wait for wiring. Stopped at ${time}. 1 measurement kept; nothing measured is lost.`);
-  const aimed = idleLine(session({ stopped }), { here: true, aimed: true });
+  const aimed = idleLine(session({ stopped }), { here: true, aimed: true, looksOn: false });
   assert.equal(aimed.lead, 'Nothing is lit.', 'a new aim from progress by strip: the stop carries its time');
-  const lease = idleLine(session({ stopped: { ...stopped, by: 'Calibration', lease: true } }), { here: false });
+  const lease = idleLine(session({ stopped: { ...stopped, by: 'Calibration', lease: true } }), { here: false, looksOn: false });
   assert.ok(lease.rest.includes(`Stopped by itself at ${time}, 10 minutes after the last touch.`), lease.rest);
 });
 
@@ -482,11 +482,24 @@ test('after a walk that lit and finished, the idle sentence says the walk ended,
   const time = clockTime(at);
   const walked = { at, by: 'Phone', saved: 3, made: 3, undone: 0, walk: true };
   for (const here of [true, false]) {
-    const all = idleLine(session({ walk: [], gaps: [], stopped: walked }), { here });
+    const all = idleLine(session({ walk: [], gaps: [], stopped: walked }), { here, looksOn: false });
     assert.equal(all.lead, 'Nothing is lit.', `here ${here}`);
     assert.equal(all.rest, `Everything that can light is measured. 2 more corners wait for wiring. The walk ended at ${time}. 3 measurements kept; nothing measured is lost.`.replace('Everything that can light is measured', leftLine(session({ walk: [], gaps: [] }))), `here ${here}`);
     assert.ok(!/yet|Stopped\./.test(all.lead + all.rest), `never the first arrival's words, never "Stopped." (here ${here})`);
   }
-  const left = idleLine(session({ stopped: walked }));
+  const left = idleLine(session({ stopped: walked }), { looksOn: false });
   assert.ok(left.rest.startsWith('2 corners and 1 gap left to measure.'), left.rest);
+});
+
+test('WP21, F1: what is lit while Calibrate lights nothing is the house\'s: nothing on, a look on (dimmed or not), not known', () => {
+  const stopped = { at: '', by: 'Phone', saved: 2, made: 2, undone: 0 };
+  for (const [what, looksOn, first, after] of [
+    ['nothing on the house', false, 'Nothing is lit yet.', 'Stopped. Nothing is lit.'],
+    ['a look on the house', true, 'Calibrate lights nothing yet; the looks on the house stay on.', 'Stopped. Calibrate lights nothing now; the looks on the house stay on.'],
+    ['the house not known yet', null, 'Calibrate lights nothing yet.', 'Stopped. Calibrate lights nothing now.'],
+  ] as const) {
+    assert.equal(idleLine(session({}), { looksOn }).lead, first, `first arrival, ${what}`);
+    assert.equal(idleLine(session({ stopped }), { here: true, looksOn }).lead, after, `after a stop, ${what}`);
+    assert.equal(litLine(looksOn, false), after.slice('Stopped. '.length), what);
+  }
 });
