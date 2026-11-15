@@ -2101,6 +2101,84 @@ describe('the controls kit', () => {
     }
   });
 
+  // PT22 (the council's third scoring of the phone): a sheet's title mark sits on the title's first line, before its
+  // words, at 100% and 130% text, with a title that wraps; on /kit's sheets and on the Dimmers sheet itself.
+  test("PT22: a sheet's title mark sits on its title's first line, before its words", { skip }, async () => {
+    const { ctx, page } = await open(PHONE);
+    try {
+      // The mark's box against the title's first line of words (a Range over its words: its first rect).
+      const read = (sel) => page.evaluate((sel) => [...document.querySelectorAll(sel)].map((h) => {
+        const icon = h.querySelector('svg');
+        const words = [...h.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+        const r = document.createRange();
+        r.selectNodeContents(words);
+        const lines = [...r.getClientRects()].filter((x) => x.width > 0);
+        const first = lines[0];
+        const i = icon.getBoundingClientRect();
+        return { title: words.textContent.trim(), lines: new Set(lines.map((x) => Math.round(x.top))).size, sharesLine: (i.top + i.bottom) / 2 >= first.top && (i.top + i.bottom) / 2 <= first.bottom, before: i.right <= first.left + 0.5 };
+      }), sel);
+      const check = async (what, sel, n) => {
+        for (const size of [1, 1.3]) {
+          await page.evaluate((t) => { document.documentElement.style.fontSize = t === 1 ? '' : `${t * 100}%`; }, size);
+          const got = await read(sel);
+          assert.equal(got.length, n, `${what}: ${n} titles with a mark`);
+          for (const g of got) {
+            assert.ok(g.sharesLine, `${what} at ${size * 100}%: "${g.title}"'s mark on its first line: ${JSON.stringify(g)}`);
+            assert.ok(g.before, `${what} at ${size * 100}%: "${g.title}"'s mark before its words: ${JSON.stringify(g)}`);
+          }
+          if (size === 1.3 && what === '/kit') assert.ok(got.some((g) => g.lines > 1), `a title that wraps is among them: ${JSON.stringify(got)}`);
+        }
+        await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      };
+      await page.locator('[data-kit-long-sheet]').scrollIntoViewIfNeeded();
+      await check('/kit', 'section[aria-labelledby="kit-sheets"] section h3', 2);
+      // The Dimmers sheet itself, opened at its route.
+      await goto(page, gs.url + '/v2/dimmers', { waitUntil: 'load' });
+      await within(page, 'the Dimmers sheet', page.locator('dialog[open] h2 svg').waitFor());
+      await check('the Dimmers sheet', 'dialog[open] h2', 1);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // PT17 (the council's third scoring of the phone), the kit's half: a menu opens against the control that opened it,
+  // its box touching the opener's (its right end on the opener's, below it or above it), with a heading that carries a
+  // mark of what it acts on and its title. On a phone and at a desk.
+  test('PT17: a menu opens touching its opener, with a heading that marks what it acts on', { skip }, async () => {
+    for (const options of [PHONE, { viewport: { width: 1440, height: 900 } }]) {
+      const { ctx, page } = await open(options);
+      try {
+        const opener = page.getByRole('button', { name: 'More for Hearth glow' });
+        await opener.scrollIntoViewIfNeeded();
+        await within(page, 'the menu opened', opener.click());
+        const menu = page.getByRole('menu', { name: 'More for Hearth glow' });
+        await within(page, 'the menu drawn', menu.waitFor());
+        await within(page, 'the menu placed', page.waitForFunction(() => {
+          const m = document.querySelector('[role="menu"]');
+          const p = m?.closest('[data-trigger]');
+          return !!p && p.getBoundingClientRect().height > 0 && !p.hasAttribute('data-entering');
+        }));
+        const at = await within(page, 'the boxes read', page.evaluate(() => {
+          const b = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+          const m = document.querySelector('[role="menu"]');
+          const op = [...document.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === 'More for Hearth glow');
+          const head = m.closest('[data-trigger]').querySelector('[data-menu-heading]');
+          return { pop: b(m.closest('[data-trigger]')), op: b(op), heading: head?.textContent.trim() ?? null, mark: !!head?.querySelector('svg') };
+        }));
+        const w = options.viewport.width;
+        const touches = Math.abs(at.pop.top - at.op.bottom) <= 1 || Math.abs(at.op.top - at.pop.bottom) <= 1;
+        assert.ok(touches, `at ${w} px, the menu's box touches its opener's: ${JSON.stringify(at)}`);
+        assert.ok(at.pop.left < at.op.right && at.pop.right > at.op.left, `at ${w} px, it overlaps its opener across (held inside the window where its end cannot be the opener's): ${JSON.stringify(at)}`);
+        assert.equal(at.heading, 'Hearth glow, on Porch', 'its heading: its title');
+        assert.ok(at.mark, 'and a mark of what it acts on');
+        await within(page, 'Escape', page.keyboard.press('Escape'));
+        await within(page, 'the menu closed', menu.waitFor({ state: 'detached' }));
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
   // K2c, after K2b review 1, M3 (reviewer-hands.ts, in the integration): the bands list's record of what it sent
   // (kit/members.ts) begins each interaction on its event (a press claimed inside it) and counts only what left. With
   // the harness's server holding its echoes (window.__k2Quiet), a tap on One more sends a list that never comes
