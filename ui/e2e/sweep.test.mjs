@@ -492,7 +492,9 @@ test("hiding owner tools says where This phone is, says it on Tonight with an Un
     const notice = page.getByText(/^Owner tools are hidden on this phone\. This phone, at the top of Tonight, brings them back\.$/);
     await within(page, 'Tonight, saying what happened', notice.waitFor({ timeout: 0 }));
     assert.equal(await page.getByRole('link', { name: 'Workshop' }).count(), 0, 'the Workshop tab hidden');
-    // This phone is where the sentences say: in Tonight's header, above the picture of the house.
+    // This phone is where the sentences say: in Tonight's header, above the picture of the house, once the picture (a
+    // lazy part: its gray outline holds its place until it comes) is there to measure against.
+    await within(page, "Tonight's picture", page.locator('section[data-house]').waitFor({ timeout: 0 }));
     const where = await page.evaluate(() => {
       const link = [...document.querySelectorAll('header a')].find((a) => a.textContent.trim() === 'This phone');
       const house = document.querySelector('section[data-house]');

@@ -111,7 +111,7 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
   useEffect(() => {
     if (site) deleting.saw(ids ? ids.split(' ') : []);
   }, [ids]); // site is read as it stands when its list of ids changes
-  if (!site) return <Shape kind="workshop" />;
+  if (!site) return <Shape kind="workshop" site />;
   const paths = listed(site);
   const chosen = chosenOf(paths, query.path);
   const path = chosen && 'travel' in chosen ? chosen.travel : null;

@@ -215,11 +215,11 @@ test('a load\'s key: a new generation, or the same generation under a new boot, 
  * for the generation and the boot the key holds, and nothing else.
  *  - One effect (React's useEffect) starts loads: its first lines bind
  *    const L = loads.current! and const { gen, boot } = fromKey(loadFor);
- *    it depends on [renderer, loadFor] exactly.
+ *    it depends on [renderer, loadFor] exactly, or with attempt (Try again, HS) after them.
  *  - Every L.start(…) in the file is in it, passes exactly that gen and
  *    that boot, and its token is a const that only L.deliver and load are
  *    handed (first).
- *  - load fetches loadSite(token.gen, token.boot) of its own token, every
+ *  - load fetches loadSite(token.gen, token.boot) of its own token (with its fresh, Try again's, HS), every
  *    time it fetches; its token is a parameter of type Token (loads.ts),
  *    and every use of it is token.gen or token.boot read as loadSite's
  *    arguments or in a comparison: never assigned, written to, spread,
@@ -297,7 +297,7 @@ export function houseLoadProblems(t: Tree): string[] {
   for (const e of effects) {
     const deps = unwrap(list(e, 'arguments')[1]);
     const names = list(deps, 'elements').map((x) => idText(x));
-    if (deps?.kind !== K.ArrayLiteralExpression || names.join(',') !== 'renderer,loadFor' || t.decl(unwrap(list(deps, 'elements')[1])!) !== loadFor[0]) out.push(`the load effect depends on [${names.join(', ')}], not [renderer, loadFor] exactly`);
+    if (deps?.kind !== K.ArrayLiteralExpression || !['renderer,loadFor', 'renderer,loadFor,attempt'].includes(names.join(',')) || t.decl(unwrap(list(deps, 'elements')[1])!) !== loadFor[0]) out.push(`the load effect depends on [${names.join(', ')}], not [renderer, loadFor] exactly (or with attempt)`);
   }
   // load fetches its own token's site
   const load = topFunctionIn(t, fn, 'load');
@@ -320,7 +320,10 @@ export function houseLoadProblems(t: Tree): string[] {
     for (const f of fetches) {
       const a = list(f, 'arguments');
       const prop = (x: Node | undefined, name: string) => { const u = unwrap(x); return u?.kind === K.PropertyAccessExpression && idText(field(u, 'name')) === name && t.decl(unwrap(field(u, 'expression'))!) === token; };
-      if (a.length !== 2 || !prop(a[0], 'gen') || !prop(a[1], 'boot')) out.push(`line ${t.line(f)}: load fetches loadSite(${a.map(flat).join(', ')}), not loadSite(token.gen, token.boot)`);
+      // A third argument is load's own fresh (Try again, HS): a parameter, never anything of the token's.
+      const third = unwrap(a[2]);
+      const freshOk = a.length === 2 || (a.length === 3 && third?.kind === K.Identifier && idText(third) === 'fresh' && t.decl(third)?.kind === K.Parameter);
+      if (a.length < 2 || !freshOk || !prop(a[0], 'gen') || !prop(a[1], 'boot')) out.push(`line ${t.line(f)}: load fetches loadSite(${a.map(flat).join(', ')}), not loadSite(token.gen, token.boot)`);
     }
   }
   return out;
@@ -354,12 +357,12 @@ test('houseLoadProblems: a load started for anything but the key\'s gen and boot
   red('    const token: Token = L.start(gen, boot);', '    const g2 = gen; const token: Token = L.start(g2, boot);');
   red('    const { gen, boot } = fromKey(loadFor);', '    const { gen, boot } = fromKey(loadKey(0, undefined));');
   red('    const { gen, boot } = fromKey(loadFor);', '    const { gen, boot: b0 } = fromKey(loadFor); const boot = b0 ?? undefined;');
-  red('}, [renderer, loadFor]);', '}, [renderer]);');
-  red('}, [renderer, loadFor]);', '}, [renderer, loadFor, gen]);');
+  red('}, [renderer, loadFor, attempt]);', '}, [renderer]);');
+  red('}, [renderer, loadFor, attempt]);', '}, [renderer, loadFor, gen]);');
   red('  const loadFor = loadKey(gen, boot);', '  const loadFor = loadKey(gen, undefined);');
   red("  const boot = useTopic('server')?.boot;", "  const boot = useTopic('server')?.boot ?? 'x';");
-  red('void load(token, renderer.house)', 'void load({ ...token, boot: undefined } as Token, renderer.house)');
-  red('site = await loadSite(token.gen, token.boot);', 'site = await loadSite(token.gen, undefined);');
+  red('void load(token, renderer.house, fresh)', 'void load({ ...token, boot: undefined } as Token, renderer.house, fresh)');
+  red('site = await loadSite(token.gen, token.boot, fresh);', 'site = await loadSite(token.gen, undefined, fresh);');
   red('site ?? (await loadSite(token.gen, token.boot)', 'site ?? (await loadSite(token.gen)');
   red('(site) => L.deliver(token,', '(site) => L.deliver(other as never,');
   // Review 2, finding 11: token.boot = undefined as load's first statement passed; the token was mutable.
@@ -367,7 +370,9 @@ test('houseLoadProblems: a load started for anything but the key\'s gen and boot
   for (const add of ['token.boot = undefined;', 'token = { ...token, boot: undefined };', 'Object.assign(token, { boot: undefined });', 'const { gen } = token; void gen;', 'keep(token);', '(token as { boot?: string }).boot = undefined;', 'delete (token as { boot?: string }).boot;', "token['boot'];"]) {
     red(first, first + '    ' + add + '\n');
   }
-  red('async function load(token: Token, h: House)', 'async function load(token: { gen: number; boot: string | undefined }, h: House)');
+  red('async function load(token: Token, h: House, fresh: boolean)', 'async function load(token: { gen: number; boot: string | undefined }, h: House, fresh: boolean)');
+  // HS: load's third argument to loadSite is its own fresh parameter, never anything else.
+  red('site = await loadSite(token.gen, token.boot, fresh);', 'site = await loadSite(token.gen, token.boot, true);');
 });
 
 /**

@@ -172,7 +172,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
   const setOpen = (next: Open) => setOwn({ addr, open: next });
   const openStrip = innermostStrip(rows, open);
 
-  if (!site || !input) return <Shape kind="picture" />;
+  if (!site || !input) return <Shape kind="picture" site={!site} />;
   const wiring = view === 'wiring';
   const openController = wiring && open[0]?.startsWith('c:') ? open[0].slice(2) || null : null;
   const ink = wiring ? inks(site, controllers, wireColors, openController) : parts?.ink ?? null;
@@ -269,10 +269,9 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
         onPick={(e) => {
           if (e.strip !== null) openStripRow(e.strip);
         }}
-        // Always an overlay, empty outside Wiring: the house keeps one shape of tree whatever the view, so a change of view
-        // never remounts its stage. HouseStage wraps the stage only when it has an overlay, and Wiring (an overlay) to
-        // Travel (none) left a fresh canvas the renderer was not bound to: blank (FX3a, WS32).
-        overlay={(project) => (wiring ? <WiringOverlay site={site} controllers={controllers} chosen={openController} project={project} position={stage?.position ?? null} /> : null)}
+        // Wiring's overlay alone: HouseStage keeps one stage whether a view gives an overlay or not (HS), so a change of
+        // view that drops it leaves the house drawn (FX3a's WS32, whose work-round here, an overlay always, is gone).
+        overlay={wiring ? (project) => <WiringOverlay site={site} controllers={controllers} chosen={openController} project={project} position={stage?.position ?? null} /> : undefined}
       />
       {/* The switch on the picture's own top edge, at its top left, as Travel paths' picture has it (WR13): no row of its own. */}
       <div className={styles.sides} role="group" aria-label="Which side of the house">
