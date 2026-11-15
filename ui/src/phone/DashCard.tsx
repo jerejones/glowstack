@@ -27,6 +27,7 @@ import { Subject } from '../kit/subject.ts';
 import { Suspense } from 'react';
 import { useLink } from '../api/connection.ts';
 import { useUndoRow } from '../app/undoRow.ts';
+import { lookRef } from '../app/lookRef.ts';
 import type { HouseLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { Link } from '../app/Link.tsx';
@@ -157,7 +158,7 @@ export function DashCard() {
             </h2>
             <div className={styles.favRow} role="group" aria-labelledby="card-favs">
               {row.looks.map((l) => (
-                <Link key={l.id} to={pathTo('try', {}, { look: l.id })} className={cx(text.m, styles.fv)} aria-label={SAY.tryOn(l.name)} {...outward}>
+                <Link key={l.id} to={pathTo('try', {}, lookRef(l))} className={cx(text.m, styles.fv)} aria-label={SAY.tryOn(l.name)} {...outward}>
                   <LookRibbon of={{ url: l.thumb }} width={32} height={32} />
                   {l.name}
                 </Link>

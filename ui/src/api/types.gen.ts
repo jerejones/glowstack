@@ -1443,6 +1443,7 @@ export interface HouseLook {
   name: string;
   look: string;
   pattern: string;
+  show_version?: string;
   place: Where;
   travel: string;
   travels?: string[];

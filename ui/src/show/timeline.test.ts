@@ -192,3 +192,33 @@ test('a new cue is named for its look, the first name free', async () => {
   assert.equal([...cueNameFor('x'.repeat(80), [])].length, 55);
   assert.equal(cueNameFor('...', []), 'Cue');
 });
+
+test('adding or taking out one cue moves no other cue to another lane (FX4, T23)', () => {
+  const lanes = (l: ReturnType<typeof layout>) => Object.fromEntries(l.cues.map((c) => [c.key, c.lane]));
+  const prevOf = (l: ReturnType<typeof layout>) => new Map(l.cues.map((c) => [c.key, { row: c.row, lane: c.lane }]));
+  const at = (cues: ReturnType<typeof cue>[], prev?: ReturnType<typeof prevOf>) => layout({ rows, site, length: 60, pps: 10, measure, cues, acts: [], prev });
+  // a and b overlap (two lanes); c after both, in the first lane.
+  const before = at([cue('a', 0, 20), cue('b', 5, 25), cue('c', 30, 40)]);
+  assert.deepEqual(lanes(before), { a: 0, b: 1, c: 0 });
+  // Added early and long: packed afresh it would push a, b and c down; remembered, each stays and the new cue goes below.
+  const added = at([cue('n', 0, 45), cue('a', 0, 20), cue('b', 5, 25), cue('c', 30, 40)], prevOf(before));
+  assert.deepEqual(lanes(added), { n: 2, a: 0, b: 1, c: 0 }, 'the others where they were');
+  assert.notEqual(JSON.stringify(lanes(at([cue('n', 0, 45), cue('a', 0, 20), cue('b', 5, 25), cue('c', 30, 40)]))), JSON.stringify(lanes(added)), 'packed afresh, they would move');
+  // a taken out: b stays in its lane, the one above left empty until the person next reorders.
+  const taken = at([cue('n', 0, 45), cue('b', 5, 25), cue('c', 30, 40)], prevOf(added));
+  assert.deepEqual(lanes(taken), { n: 2, b: 1, c: 0 }, 'b and c stay');
+  // A cue moved onto another's time takes the first lane free for it; the others stay.
+  const moved = at([cue('n', 0, 45), cue('b', 5, 25), cue('c', 6, 16)], prevOf(taken));
+  assert.deepEqual(lanes(moved), { n: 2, b: 1, c: 0 }, 'c, moved, fits its own lane still');
+  const clash = at([cue('n', 0, 45), cue('b', 5, 25), cue('c', 7, 17)], new Map([['n', { row: 'everything', lane: 2 }], ['b', { row: 'everything', lane: 1 }], ['c', { row: 'everything', lane: 1 }]]));
+  assert.deepEqual(lanes(clash), { n: 2, b: 1, c: 0 }, 'one that no longer fits its lane takes the first free');
+});
+
+test('a show is drawn at least as wide as the scale it opened with, its length or not (FX4, T22; review 1, M5)', () => {
+  const l = layout({ rows, site, length: 0, pps: 10, measure, cues: [cue('a', 0, 10)], acts: [], minSpan: 60 });
+  assert.equal(l.span, 60, 'the scale, not the cue and its tail');
+  assert.equal(layout({ rows, site, length: 0, pps: 10, measure, cues: [cue('a', 0, 50)], acts: [], minSpan: 60 }).span, 80, 'past it, the show and its tail');
+  const first = layout({ rows, site, length: 10, pps: 10, measure, cues: [cue('a', 0, 10)], acts: [], minSpan: 60 });
+  assert.deepEqual([first.span, first.width], [60, 600], 'a first cue of ten seconds: the scale, so the room after it takes a drop');
+  assert.equal(layout({ rows, site, length: 90, pps: 10, measure, cues: [], acts: [], minSpan: 60 }).span, 90, 'longer than the scale: its length');
+});

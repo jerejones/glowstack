@@ -58,7 +58,7 @@ export function Chip({ children, chosen, onChange, label, demo, ...gate }: ChipP
  * draws one line under the whole row: a disabled row always says why,
  * since a pressed chip and a disabled one look alike without it.
  */
-export function ChipRow({ label, reason, roving = false, children }: { label: string; reason?: string | null | undefined; /** One Tab stop, the chosen chip, and the arrows between chips (a desk's filters, S26). Its chips are single choice. */ roving?: boolean; children: ReactNode }) {
+export function ChipRow({ label, reason, roving = false, things, children }: { label: string; reason?: string | null | undefined; /** One Tab stop, the chosen chip, and the arrows between chips (a desk's filters, S26). Its chips are single choice. */ roving?: boolean; /** What the row's chips are, plural, for its scroll buttons' names: "More filters" (FX4, T42); else the label. */ things?: string | undefined; children: ReactNode }) {
   const scroller = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState({ left: false, right: false });
@@ -93,7 +93,7 @@ export function ChipRow({ label, reason, roving = false, children }: { label: st
     <Reasoned reason={reason ?? null} block>
       {(describedBy) => (
         <div ref={wrap} className={cx(styles.rowWrap)}>
-          {more.left && <IconButton icon="left" label={`Earlier ${label.toLowerCase()}`} className={cx(styles.arrow)} onPress={() => step(-1)} />}
+          {more.left && <IconButton icon="left" label={`Earlier ${(things ?? label).toLowerCase()}`} className={cx(styles.arrow)} onPress={() => step(-1)} />}
           <div
             ref={scroller}
             className={cx(styles.row)}
@@ -106,7 +106,7 @@ export function ChipRow({ label, reason, roving = false, children }: { label: st
           >
             <Roving.Provider value={roving}>{children}</Roving.Provider>
           </div>
-          {more.right && <IconButton icon="right" label={`More ${label.toLowerCase()}`} className={cx(styles.arrow)} onPress={() => step(1)} />}
+          {more.right && <IconButton icon="right" label={`More ${(things ?? label).toLowerCase()}`} className={cx(styles.arrow)} onPress={() => step(1)} />}
         </div>
       )}
     </Reasoned>

@@ -16,8 +16,9 @@
 //                  draft, and is refused `changed` if the library moved).
 //                  A cue's drag sends its end only (one step of the undo);
 //                  a key's step and a panel's field are one change each.
-//   show.undo      the editor's Undo (Ctrl Z there): its one list, across
-//                  every show, naming the list's version shown.
+//   show.undo      the editor's Undo (Ctrl Z there) and show.redo, its Redo:
+//                  the step the server offers for the show the editor was
+//                  opened for (decision 35), named with that show.
 //   show.discard   "Throw away the changes" of the show in view: an end of
 //                  private work, held as one (app/lock.ts, ending()),
 //                  naming the view's version; a step of the editor's undo.
@@ -40,6 +41,8 @@ import { useSubjectOf } from '../kit/subject.ts';
 import { act, pressAct } from '../api/client.ts';
 import type { Outcome, Pressed } from '../api/commands.ts';
 import { createSender, type Sender, type Values } from '../api/sender.ts';
+import type { Phase } from '../kit/setting.ts';
+import type { SendMeta } from '../kit/setting.ts';
 import type { Rehearse, ShowActAdd, ShowCueAdd, ShowCueChange, ShowSaveShown, ShowSet, ShowView } from '../api/types.gen.ts';
 import { ending, lockedFor } from '../app/lock.ts';
 import { abandonEverywhere } from '../kit/press.ts';
@@ -123,8 +126,23 @@ function editsMoved(): void {
   unsettledNow = now;
   for (const fn of unsettledListeners) fn();
 }
+/** How many edits this screen has sent: a line said after one (an undo elsewhere) goes with the next. */
+let sentCount = 0;
+const sentListeners = new Set<() => void>();
+/** useEditsSent is that count, as a render reads it. */
+export function useEditsSent(): number {
+  return useSyncExternalStore(
+    (fn) => {
+      sentListeners.add(fn);
+      return () => sentListeners.delete(fn);
+    },
+    () => sentCount,
+  );
+}
 /** edit counts a sent edit until its answer comes, whatever it is. */
 function edit(p: Promise<Outcome>): Promise<Outcome> {
+  sentCount++;
+  for (const fn of sentListeners) fn();
   unanswered++;
   editsMoved();
   return p.finally(() => {
@@ -137,6 +155,22 @@ export function editsUnsettled(): boolean {
   editsMoved();
   return unsettledNow;
 }
+/**
+ * editsSettled resolves once no edit of this screen is on its way (at once when none is): Ctrl S waits for it after
+ * committing a typed field, so Save's gate finds the field's edit answered (FX4, review 1, M1).
+ */
+export function editsSettled(): Promise<void> {
+  if (!editsUnsettled()) return Promise.resolve();
+  return new Promise((done) => {
+    const check = () => {
+      if (editsUnsettled()) return;
+      unsettledListeners.delete(check);
+      done();
+    };
+    unsettledListeners.add(check);
+  });
+}
+
 /** useEditsUnsettled is editsUnsettled as a render reads it. */
 export function useEditsUnsettled(): boolean {
   return useSyncExternalStore(
@@ -287,16 +321,34 @@ export function useRootPresses() {
       putOn(expect: string): Promise<Outcome> {
         return act('show.put_on', { show, expect }).outcome.then(heard);
       },
+      /**
+       * "Take it off": the house's take-off of the look that plays this show (FX4, T20), as the studio's is, on the
+       * house's undo list. look is that look's id, as the house shows it (onhouse.ts).
+       */
+      takeOff(look: string): Promise<Outcome> {
+        return act('look.take_off', { look }).outcome;
+      },
     }),
     [show],
   );
 }
 
-/** undoShow is the editor's Undo: the newest step of its one list, across every show, naming the list's version shown. */
-export function undoShow(expect: string): Promise<Outcome> {
+/**
+ * undoStep is the editor's Undo (and its Ctrl Z) on decision 35: the step the server offers for the show the editor
+ * was opened for (within), named by its id, as the offer was when the press went down. The server undoes exactly
+ * that step or refuses (changed, contains, too_many).
+ */
+export function undoStep(within: string, step: string): Promise<Outcome> {
   if (locked()) return NOTHING;
   abandonEverywhere(); // an undo can put back or take out cues and acts
-  return edit(act('show.undo', { expect }).outcome).then(heard);
+  return edit(act('show.undo', { within, step }).outcome).then(heard);
+}
+
+/** redoStep is the editor's Redo (FX4, T34): the step the server offers to put back for within, by its id. */
+export function redoStep(within: string, step: string): Promise<Outcome> {
+  if (locked()) return NOTHING;
+  abandonEverywhere();
+  return edit(act('show.redo', { within, step }).outcome).then(heard);
 }
 
 // ---- the drags: the one sender, a hook per subject ----
@@ -345,22 +397,50 @@ export function useCueSender(base: string): Sender {
   );
 }
 
+/**
+ * GroupedSender is a sender whose values may carry their adjustment (decision 36; kit/adjustment.ts): a stepped
+ * control's visit, its keys and taps, is one group, and the value's command carries it, so the show's undo joins them
+ * into one step (FX4 review 1, N1). A value keeps the group it was given when it entered the queue.
+ */
+export interface GroupedSender extends Sender {
+  set(values: Values, phase: Phase, meta?: SendMeta): void;
+}
+
+function grouped(make: (groupOf: WeakMap<Values, string>) => Sender): GroupedSender {
+  const groupOf = new WeakMap<Values, string>();
+  const s = make(groupOf);
+  return {
+    set(values, phase, meta) {
+      if (meta) groupOf.set(values, meta.group);
+      s.set(values, phase);
+    },
+    leave: () => s.leave(),
+    idle: () => s.idle(),
+  };
+}
+
+/** The options of a value's command: its adjustment's group, when it has one. */
+const groupOpts = (groupOf: WeakMap<Values, string>, v: Values) => {
+  const group = groupOf.get(v);
+  return group ? { group } : undefined;
+};
+
 /** useCueSettingsSender: a cue's pattern settings from its panel's controls, each gesture's end one show.cue.change. */
-export function useCueSettingsSender(base: string): Sender {
+export function useCueSettingsSender(base: string): GroupedSender {
   const subject = useSubjectOf(['show'], 'useCueSettingsSender');
   const part = useSubjectOf(['cue'], 'useCueSettingsSender');
   const show = subject.id;
   const cue = part.id;
-  return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, settings: v }), { outcome: heardOf })));
+  return useOwn(() => grouped((g) => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, settings: v }, groupOpts(g, v)), { outcome: heardOf }))));
 }
 
-/** useCueBrightnessSender: a cue's own brightness from its panel's strip (WP20b), each gesture's end one show.cue.change, for the cue of its subject. */
-export function useCueBrightnessSender(base: string): Sender {
+/** useCueBrightnessSender: a cue's own brightness from its panel's strip (WP20b), each gesture's end one show.cue.change, for the cue of its subject; a visit's keys and taps one group (N1). */
+export function useCueBrightnessSender(base: string): GroupedSender {
   const subject = useSubjectOf(['show'], 'useCueBrightnessSender');
   const part = useSubjectOf(['cue'], 'useCueBrightnessSender');
   const show = subject.id;
   const cue = part.id;
-  return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, brightness: v.brightness as number }), { outcome: heardOf })));
+  return useOwn(() => grouped((g) => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, brightness: v.brightness as number }, groupOpts(g, v)), { outcome: heardOf }))));
 }
 
 /** useActSender: an act's times as a drag's end, for the act of its subject. */
