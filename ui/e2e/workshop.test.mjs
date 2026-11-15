@@ -35,7 +35,7 @@ import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chrome, commandAnswer, failAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, routed, socketSwitch, startGlowstack, within } from './harness.mjs';
-import { ROUTES } from '../src/app/routes.ts';
+import { ROUTES, VIEWS } from '../src/app/routes.ts';
 import { CONFIRM_MS } from '../src/api/commands.ts';
 
 /** Past a command's confirm timer, on a stopped page clock (paused's runFor): no answer by then is unconfirmed. */
@@ -1315,6 +1315,54 @@ describe('the Workshop', { concurrency: 1 }, () => {
       } finally {
         await desk.ctx.close();
       }
+    }
+  });
+
+  // FX6a, WT10: at a desk (1440x900), on a copy of the large site where one controller is a stand-in (its strips have no
+  // controller yet). In Wiring, under the controllers, the strips no controller feeds are listed under the key's words,
+  // each once, in the house's order, each with its place, and each row chooses its strip (the card says "You chose" it).
+  // In every view the phone's field is there, one textbox named "Find a strip", and a strip's name typed and Enter
+  // chooses that strip as a click on it does. It holds each view as it opens with nothing chosen; not a strip found
+  // from the matches by the arrows, nor a name that finds nothing.
+  test('FX6a, WT10: at a desk the field finds and chooses a strip in every view; Wiring lists the strips no controller feeds, each row choosing its strip', { skip }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'glowstack-wt10-'));
+    execFileSync('go', ['run', './examples/fictional-large/gen', '-out', dir, '-stand-in', 'shed-side'], { cwd: ROOT, stdio: 'inherit' });
+    const own = await startGlowstack(dir, { fakes: true });
+    const desk = await open(DESK, 'workshop/views/wiring', { server: own });
+    try {
+      const { page, errors } = desk;
+      const site = await within(null, 'GET the site', fetch(`${own.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
+      const unwired = site.strips.filter((x) => site.controllers[x.controller]?.unassigned).map((x) => x.id);
+      assert.ok(unwired.length > 1, `strips with no controller on this site: ${unwired.length}`);
+      const list = page.locator('[data-unassigned]');
+      await within(page, 'the list of strips no controller feeds', list.locator('[data-point-strip]').first().waitFor());
+      const listed = await within(page, 'that list read', list.evaluate((l) => ({
+        words: l.querySelector('h1, h2, h3, [class*="cTitle"]').textContent,
+        rows: [...l.querySelectorAll('li')].map((li) => ({ id: li.querySelector('[data-point-strip]')?.dataset.pointStrip, place: li.lastElementChild.textContent })),
+      })));
+      assert.equal(listed.words, 'Not assigned to a controller', "under the key's words for them");
+      assert.deepEqual(listed.rows.map((r) => r.id), unwired, "each once, in the house's order");
+      for (const r of listed.rows) assert.ok(r.place.length > 0 && r.place !== r.id, `${r.id}: its place said (${r.place})`);
+      for (const id of unwired) {
+        await within(page, `${id}'s row pressed`, list.locator(`[data-point-strip="${id}"]`).click());
+        await within(page, `${id}: the card chose it`, page.locator(`[data-card="${id}"]`).filter({ hasText: 'You chose' }).waitFor());
+      }
+      // The field, in every view: a strip that is not chosen, found by its name.
+      const target = site.strips.find((x) => x.id === 'porch-rail-west');
+      for (const view of VIEWS) {
+        await goto(page, `${own.url}/v2/workshop/views/${view}`);
+        const field = page.getByRole('textbox', { name: 'Find a strip' });
+        await within(page, `${view}: the field`, field.waitFor());
+        assert.equal(await field.count(), 1, `${view}: one field`);
+        await within(page, `${view}: the name typed`, field.fill(target.name));
+        await within(page, `${view}: Enter`, field.press('Enter'));
+        await within(page, `${view}: the card chose ${target.id}`, page.locator(`[data-card="${target.id}"]`).filter({ hasText: 'You chose' }).waitFor());
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+      await own.stop();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
