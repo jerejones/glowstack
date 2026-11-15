@@ -391,6 +391,14 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // (S55): if what had it went away, it goes to the row that changed, the chosen row's, else the top row, where a look
   // put on goes; with no row, to the stack's place names.
   const wasPut = useRef(put.kind);
+  // A row let go (Escape, Close: FX2d's column, point 9) with the column closing under the keyboard: it goes to that
+  // row, never to the page; only if the keyboard was left on nothing.
+  const wasChosen = useRef(chosenID);
+  useEffect(() => {
+    const was = wasChosen.current;
+    wasChosen.current = chosenID;
+    if (was !== null && chosenID === null) requestAnimationFrame(() => keyboardHome(was));
+  }, [chosenID]);
   useEffect(() => {
     const was = wasPut.current;
     wasPut.current = put.kind;
