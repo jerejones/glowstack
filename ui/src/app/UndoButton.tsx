@@ -34,6 +34,7 @@ import { useLights } from './LightsGate.tsx';
 import { WORDS } from './tryWords.ts';
 import { answered, doneWords, fitLabel, IDLE, REDO_WORDS, UNDO_WORDS, undoCommand, undoLine, undoneShort, undoneText, type StepWords, type Undoing } from './undoing.ts';
 import { cx } from '../styles/cx.ts';
+import { useHeld } from './pressHold.ts';
 import styles from './UndoButton.module.css';
 import { Waiting } from './Shape.tsx';
 
@@ -90,10 +91,19 @@ export interface UndoButtonProps {
    * name cut in its middle until the words hold two lines. The spoken names stay whole.
    */
   look?: string | undefined;
+  /**
+   * The row's room kept with nothing in it to read or press (Eyes up while its change is on its way: FX1c, review 2,
+   * R2-M3): no older step and no Redo that change will discard is offered meanwhile.
+   */
+  veiled?: boolean | undefined;
 }
 
 export function UndoButton({ layout = 'bar', ...props }: UndoButtonProps = {}) {
-  const undo = useUndo();
+  // On a phone the row is as it was when a press began, until the lift (FX1c, review 2, R2-M2): a step arriving
+  // under a held finger changes the row's words, and so its height, only once the press is delivered.
+  const live = useUndo();
+  const held = useHeld(live);
+  const undo = layout === 'row' ? held : live;
   // While Undo says "Undone: …" the row is that one line, at Undo's height (FX1, D9); Redo comes under it after.
   const [undoSaying, setUndoSaying] = useState(false);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -109,7 +119,7 @@ export function UndoButton({ layout = 'bar', ...props }: UndoButtonProps = {}) {
     // right, each slot held (empty when it has nothing to say) so neither changes width or place when the other comes
     // or goes, and a second press lands on the same control. No row when neither has a button.
     return (
-      <div ref={rowRef} className={cx(styles.row, props.className)} data-undo data-stacked={stacked || undefined}>
+      <div ref={rowRef} className={cx(styles.row, props.veiled && styles.veiled, props.className)} data-undo data-stacked={stacked || undefined} data-veiled={props.veiled || undefined} aria-hidden={props.veiled || undefined}>
         <div className={styles.half} data-undo-half="undo">
           <StepButton {...props} className={undefined} row onSaying={setUndoSaying} onCramped={onCramped} w={UNDO_WORDS} label={undo.label} full={undo.full} step={undo.step} restarted={undo.restarted} />
         </div>

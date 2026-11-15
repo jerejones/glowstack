@@ -46,6 +46,11 @@
   display: none;
 }
 
+/* Its room kept, nothing in it seen, read or pressed (veiled). */
+.veiled {
+  visibility: hidden;
+}
+
 .half {
   display: flex;
   min-width: 0;

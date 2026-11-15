@@ -59,6 +59,7 @@ import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
 import { useFitStage } from './useFitStage.ts';
+import { useHeld } from '../app/pressHold.ts';
 import { houseKinds, kindStrips } from '../app/keyKinds.ts';
 import { usePinnedHeight } from './pinned.ts';
 import { tagText } from '../app/others.ts';
@@ -552,6 +553,26 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
 export function Tonight() {
   // The Undo row, from its first word on, kept so it can say "Undone" and offer Redo (app/undoRow.ts).
   const undoSeen = useUndoRow();
+  // The row's code, once it has come (a lazy part): the row arrives then, and, like every arrival that changes a
+  // height, waits for the lift while a pointer is down (FX1c, review 2, R2-M2; app/pressHold.ts).
+  const [undoReady, setUndoReady] = useState(false);
+  useEffect(() => {
+    if (!undoSeen || undoReady) return;
+    let live = true;
+    const load = async () => {
+      try {
+        await import('../app/UndoButton.tsx');
+      } finally {
+        // Come, or failed (its own fallback is drawn in the row's place).
+        if (live) setUndoReady(true);
+      }
+    };
+    void load().catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [undoSeen, undoReady]);
+  const undoRow = useHeld(undoSeen && undoReady);
   // Owner tools hidden from the Workshop a moment ago: said for this visit to Tonight (app/device.ts).
   const justHid = useJustHid();
   useEffect(() => () => forgetHidden(), []);
@@ -566,13 +587,23 @@ export function Tonight() {
   const site = useSite();
   const now = useNow();
   const stale = link.kind === 'lost';
-  const looks = house?.looks ?? null;
+  // The looks as they were when a press began, until the lift (R2-M2): which are on, in what order, where and in
+  // which form (a card or a line) is structure; each one's values (its brightness, its time) stay live.
+  const liveLooks = house?.looks ?? null;
+  const heldLooks = useHeld(liveLooks);
+  const looks =
+    heldLooks === liveLooks
+      ? liveLooks
+      : (heldLooks?.map((h) => {
+          const l = liveLooks?.find((x) => x.id === h.id);
+          return l ? { ...l, place: h.place, showing: h.showing, not_showing: h.not_showing, cant_light: h.cant_light, hidden_by: h.hidden_by } : h;
+        }) ?? null);
   const places = site?.places ?? null;
   const where = (l: HouseLook) => placeLine(l.place, { places });
   const { leaving, errors, takeOff } = useTakeOff(looks);
   const stripStates = useTopic('strips');
   // The one line under the house speaks for all that is on (FX1c, PT13), leading to the light path of the whole house.
-  const dark = houseDark(looks, site?.strips, stripStates?.strips, site?.places?.find((p) => p.everything)?.id);
+  const dark = useHeld(houseDark(looks, site?.strips, stripStates?.strips, site?.places?.find((p) => p.everything)?.id));
   // The newest two cards whole above the favorites, pinned above the tab bar (FX1c, PT8): the second card (or the only
   // one) is what must end above them.
   const { ref: screenRef, height: stageHeight } = useFitStage('[data-fit-end]', undefined, '[data-favs]');
@@ -629,7 +660,7 @@ export function Tonight() {
       </header>
       {/* Undo's own row, directly under the title, above everything else (FX1c, PT34), there only while it has something to say (FX1b, P23): loaded once there is
           something to undo, then kept, to say "Undone: …" (D14) and the server's Redo after it (decision 33). */}
-      {undoSeen ? (
+      {undoRow ? (
         <Suspense fallback={<Waiting />}>
           <UndoButton layout="row" />
         </Suspense>

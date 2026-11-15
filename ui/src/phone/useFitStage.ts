@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { askFit, fitDrawn, holdEnd, watchFirstScreen } from '../app/firstScreen.ts';
 import { barTopAtFirst, fitStage } from '../app/tonight.ts';
+import { isPressed, onPressChange } from '../app/pressHold.ts';
 
 /** The room left between a control made whole and the pinned band's top edge (fitStage's gap). */
 const GAP = 8;
@@ -34,8 +35,10 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
     const first = watchFirstScreen(() => measure());
     let unhold = holdEnd(el);
     // How many times the fit has changed the picture's height (data-fits), so a read can say none did during a press.
-    // The fit runs during a press too: a row that arrives above the picture while a finger is down (the Undo row) is
-    // paid by the picture, so what is under the finger stays (T-search). A press alone changes no layout.
+    // While a pointer is down the fit does not run (FX1c, review 2, R2-M2): what would change a height waits for the
+    // lift too (app/pressHold.ts), and at the lift both happen together, the fit measured once the press is
+    // delivered. A measure asked meanwhile is kept for then.
+    let waiting = false;
     let applied: number | undefined = undefined;
     let fits = 0;
     // What the cut step gave or took at the last measure with the page at its top.
@@ -46,6 +49,11 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
       setFit({ height: next, rev, screen });
     };
     const measure = () => {
+      if (isPressed()) {
+        waiting = true;
+        return;
+      }
+      waiting = false;
       const stage = el.querySelector('section[data-house]');
       const last = el.querySelector(end);
       const bar = document.querySelector('nav[data-tabs]');
@@ -179,6 +187,9 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
       measure();
     };
     el.addEventListener('transitionend', rested);
+    const lifted = onPressChange(() => {
+      if (!isPressed() && waiting) measure();
+    });
     el.dataset.fits = '0';
     watch();
     return () => {
@@ -187,6 +198,7 @@ export function useFitStage(end: string, least?: number, pinned?: string): { ref
       unhold();
       o.disconnect();
       el.removeEventListener('transitionend', rested);
+      lifted();
     };
   }, [el, end, least, pinned]);
   // The fit drawn: marked once the picture has its height (a layout effect runs after the commit that gives it).

@@ -58,6 +58,7 @@ import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { UndoButton } from '../app/UndoButton.tsx';
 import { useFitStage } from './useFitStage.ts';
 import { usePinnedHeight } from './pinned.ts';
+import { useHeld } from '../app/pressHold.ts';
 import { kindStrips, placeKinds } from '../app/keyKinds.ts';
 import { Failed } from '../app/Failed.tsx';
 import { useSite } from '../app/useSite.ts';
@@ -167,6 +168,8 @@ const PLACE_FLOOR = 72;
 export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { place?: string; strip?: string | undefined; pixel?: number | null }) {
   const site = useSite();
   const house = useTopic('house');
+  // The looks on the house as they were when a press began, until the lift (FX1c, review 2, R2-M2; app/pressHold.ts).
+  const heldLooks = useHeld(house?.looks);
   const library = useTopic('looks');
   const stripStates = useTopic('strips');
   const now = useNow();
@@ -181,7 +184,9 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   useTitle(typeof light === 'string' ? SAY.noLightTitle : lightTitle);
 
   // What the place gives is the server's claim for the house as it is now (claim.ts), never worked out here.
-  const claim = useClaim(site ? claimQuery(site, asked, pixel, light) : null);
+  // As it was when a press began, until the lift (FX1c, review 2, R2-M2; app/pressHold.ts): a claim's words change the
+  // looks' rows and the place's line, so their heights.
+  const claim = useHeld(useClaim(site ? claimQuery(site, asked, pixel, light) : null));
   // What must be whole above the tab bar as the sheet opens (FX1c, PT3), marked data-fit-end by PlaceActions: White
   // and Dark with a look on the place, "Choose a look" with none; one light's screen marks neither, and its picture
   // keeps its height. The picture's floor here is lower than Tonight's (PLACE_FLOOR).
@@ -230,7 +235,9 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const isZone = site.zones?.some((z) => z.place === place) ?? false;
   const stripNames = placeDoc ? (placeDoc.strips ?? []).map((i) => site.strips?.[i]?.name ?? '').filter(Boolean) : [];
   const about = lightInfo ? null : aboutPlace({ lights: placeDoc?.lights ?? strip?.lights ?? 0, strips: isStrip ? [] : stripNames, zone: !isZone && zoneOfPlace ? zoneName(zoneOfPlace) : null, name });
-  const rows = sample(spans, house?.looks);
+  // Which looks are on the place, in what order and how each is underneath: from the looks as they were when a press
+  // began, until the lift (R2-M2; heldLooks). What each says of its time stays live (left).
+  const rows = sample(spans, heldLooks);
   // The key lists only the kinds of mark this place's own strips draw (FX1c, M4): a light's strip, a strip's own, a
   // place's strips.
   const ownStrips = lightInfo ? (lightInfo.strip >= 0 ? [lightInfo.strip] : []) : placeDoc ? (placeDoc.strips ?? []) : strip ? [site.strips?.indexOf(strip) ?? -1].filter((i) => i >= 0) : [];
@@ -296,6 +303,9 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
   const { id: place } = useSubjectOf(['place'], 'PlaceActions');
   const [quickFor, setQuickFor] = useState<For>(lastFor);
   const [quick, setQuick] = useState<{ busy: 'white' | 'dark' | null; error: string | null }>({ busy: null, error: null });
+  // A take-off that did not take, said by the place, not by its row: a row whose look another hand took off leaves
+  // the screen with the answer still to say (FX1c, review 2, R2-M2).
+  const [offError, setOffError] = useState<string | null>(null);
   // The looks past the newest two, open in place (FX1c, M4).
   const [more, setMore] = useState(false);
   // The dock's height, what the screen's dock for a failure stands on (pinned.ts).
@@ -437,7 +447,7 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
                 // Each look's Take off here is that look's, in this place (both subjects open: the place, then the look).
                 <span className={cx(styles.takeOff)} data-fit-keep={i === 0 || undefined}>
                   <Subject kind="look" id={r.id}>
-                    <TakeOffHere lookName={r.name} placeName={name} />
+                    <TakeOffHere lookName={r.name} placeName={name} onAnswer={setOffError} />
                   </Subject>
                 </span>
               )}
@@ -454,6 +464,7 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
             </li>
           )}
         </ul>
+        <Failed className={styles.error}>{offError}</Failed>
         {lightInfo && lineHere}
 
         {lightInfo && <Details light={lightInfo} site={site} />}
@@ -526,27 +537,24 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
   );
 }
 
-/** Take off here: the look open here, taken off the place open around it; its line under it. */
-function TakeOffHere({ lookName, placeName }: { lookName: string; placeName: string }) {
+/** Take off here: the look open here, taken off the place open around it; what did not take is said by the place (onAnswer). */
+function TakeOffHere({ lookName, placeName, onAnswer }: { lookName: string; placeName: string; onAnswer: (error: string | null) => void }) {
   const { id: look } = useSubjectOf(['look'], 'TakeOffHere');
   const { id: place } = useSubjectOf(['place'], 'TakeOffHere');
-  const [off, setOff] = useState<{ busy: boolean; error: string }>({ busy: false, error: '' });
+  const [busy, setBusy] = useState(false);
   const takeOffHere = () => {
-    setOff({ busy: true, error: '' });
+    setBusy(true);
+    onAnswer(null);
     const sent = act('look.take_off', { look, place });
-    void sent.outcome.then((out) => setOff({ busy: false, error: out.kind === 'done' ? '' : words(out) }));
+    void sent.outcome.then((out) => {
+      setBusy(false);
+      onAnswer(out.kind === 'done' ? null : words(out));
+    });
   };
   return (
-    <>
-      {off.error && (
-        <span className={cx(text.m, styles.error)} role="alert">
-          {off.error}
-        </span>
-      )}
-      <Button tone="quiet" size="sm" changesLights busy={off.busy} label={SAY.takeOffHereOf(lookName, placeName)} onPress={takeOffHere}>
-        {SAY.takeOffHere}
-      </Button>
-    </>
+    <Button tone="quiet" size="sm" changesLights busy={busy} label={SAY.takeOffHereOf(lookName, placeName)} onPress={takeOffHere}>
+      {SAY.takeOffHere}
+    </Button>
   );
 }
 

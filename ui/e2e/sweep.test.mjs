@@ -811,7 +811,8 @@ test('the key is whole entries; a place\'s quick lights on its first screen with
         const w = b(/^White on /), d = b(/^Dark on /);
         const tabs = document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top;
         if (!w || !d || !tabs) return null;
-        // The state read (review 1, M2): every claim on the place measured at the house's version now, and the
+        // The state read (review 1, M2): every claim on the place returned at the house's version now (current, not
+        // necessarily measured: "Checking… not known" is such a claim, and this read holds in it too), and the
         // picture's fit done for the layout they make (useFitStage's data-fit).
         const version = window.glowstack.version();
         const claims = [...document.querySelectorAll('[data-place-actions] [data-claim]')];

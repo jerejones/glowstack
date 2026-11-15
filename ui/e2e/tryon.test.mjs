@@ -3994,7 +3994,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       }, [sel, gone]);
       const resized = (what) => within(page, what, page.evaluate(() => window.__resized));
       const holdAt = () => within(page, 'the page held for the scroll it is at', page.waitForFunction(() => document.querySelector('[data-hold-for]')?.dataset.holdFor === String(Math.round(scrollY))));
-      // Each in the form the server gives it once measured: hidden under the newest, or, on strips that cannot light,
+      // Each in a form the server gives it (its answer returned, not necessarily measured: these forms need no measured
+      // light record): hidden under the newest, or, on strips that cannot light,
       // "not wired yet", which FX1 D11 says first (FX1c's merge: the one change to this read).
       await within(page, "the older looks' forms in: each hidden under the newest or not wired", page.waitForFunction(() => { const older = [...document.querySelectorAll('ol li[data-look]')].slice(1); return older.length === 4 && older.every((l) => /Hidden under|not wired yet/.test(l.innerText)); }));
       await page.getByRole('button', { name: /^Undo: / }).waitFor();
@@ -4563,13 +4564,17 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.down();
         await undoChunk.release();
         await undoChunk.stop();
-        await within(page, 'the Undo row come during the press', page.locator('[data-undo]').waitFor({ timeout: 0 }));
+        // The row's code has come during the press; the row itself arrives at the lift (FX1c, review 2, R2-M2: while a
+        // pointer is down nothing arrives that changes a height, app/pressHold.ts).
+        await within(page, "the Undo row's code come during the press", page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => /\/UndoButton-[^/]*\.js$/.test(e.name) && e.responseEnd > 0), null, { timeout: 0 }));
         await geometry.release();
         await geometry.stop();
         const under = await stillUnder('the Undo row come during the press', at);
+        assert.equal(await page.locator('[data-undo]').count(), 0, 'the Undo row not drawn under the held press');
         await page.mouse.move(2, 2);
         await page.mouse.up();
         assert.equal(under, 'Places', 'Places still under the press once the house is drawn, the Undo row come during the press');
+        await within(page, 'the Undo row drawn at the lift', page.locator('[data-undo]').waitFor({ timeout: 0 }));
       }
       // The Undo row there before the press: the press lifts on Places, and the list opens.
       const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry(\?|$)/, { times: 0 });

@@ -765,7 +765,9 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
     await within(page, 'the history row', page.locator('[data-undo] button').first().waitFor({ timeout: 0 }));
   };
 
-  // A place's screen at rest: every claim measured at the house's version, the house drawn, the fit drawn.
+  // A place's screen at rest: every claim returned at the house's version (current, not necessarily measured: it may
+  // say "Checking… not known", a state of its own; a read that needs a measured final claim waits for one by name),
+  // the house drawn, the fit drawn.
   const placeAt = (page, what) =>
     within(page, `${what}: at rest`, page.waitForFunction(() => {
       const version = window.glowstack.version();
@@ -1223,6 +1225,70 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
             console.error(`M4, Eyes up, ${tag}, Undo and Redo: ${JSON.stringify(words)} ${JSON.stringify(both)}`);
             assert.deepEqual([both.inside, both.top], [true, true], `${tag}: Done whole with Undo and Redo: ${JSON.stringify(both)}`);
             assert.ok(both.lines.every((n) => n <= 2), `${tag}: each half's words in two lines or fewer: ${JSON.stringify(both)}`);
+            // R2-M3: every change is gated, not only the first. With the older Undo and the Redo both back, a second
+            // change held unsent: the row offers neither (veiled: its room kept, nothing to read or press). Released:
+            // this change's Undo, and no Redo (the change discarded it).
+            const rowNow = () => page.evaluate(() => {
+              const r = document.querySelector('[data-undo]');
+              return { there: !!r, veiled: !!r?.hasAttribute('data-veiled'), words: r ? [...r.querySelectorAll('button')].map((b) => b.textContent.replace(/\s+/g, ' ').trim()) : [] };
+            });
+            const second = async (form, what) => {
+              const was = await page.evaluate(() => `${window.glowstack.mine().undo_step}|${window.glowstack.mine().undo_label}|${window.glowstack.mine().redo_step}`);
+              const answer = await commandAnswer(page, 'look.change', form);
+              try {
+                await page.locator('[data-eyes-surface]').focus();
+                await page.keyboard.press('ArrowUp');
+                await answer.arrived;
+                const during = await rowNow();
+                console.error(`M4, Eyes up, ${tag}, a second change ${what}, on its way: ${JSON.stringify(during)}`);
+                if (form.late) {
+                  assert.ok(during.there && during.veiled, `${tag}: a second change on its way: the row veiled, no older step and no Redo offered: ${JSON.stringify(during)}`);
+                  await answer.release();
+                }
+              } finally {
+                await answer.stop();
+              }
+              await page.evaluate(() => document.activeElement?.blur());
+              return was;
+            };
+            const backToBoth = async () => {
+              await page.locator('[data-undo-half="undo"] button').click();
+              await within(page, `${tag}: Undone said`, page.waitForFunction(() => /^Undone: /.test(document.querySelector('[data-undo] button')?.innerText ?? ''), null, { timeout: 0 }));
+              await within(page, `${tag}: the older Undo and the Redo back`, page.waitForFunction(() => {
+                const t = [...document.querySelectorAll('[data-undo] button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim());
+                return !document.querySelector('[data-undo][data-veiled]') && t.length === 2 && /^Undo: /.test(t[0]) && /^Redo: /.test(t[1]);
+              }, null, { timeout: 0 }));
+            };
+            const wasSecond = await second({ late: true }, 'held unsent');
+            await within(page, `${tag}: the second change's state in`, page.waitForFunction((was) => { const m = window.glowstack.mine(); return `${m.undo_step}|${m.undo_label}|${m.redo_step}` !== was; }, wasSecond, { timeout: 0 }));
+            await within(page, `${tag}: the row says the second change`, page.waitForFunction(() => {
+              const r = document.querySelector('[data-undo]');
+              const t = r ? [...r.querySelectorAll('button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()) : [];
+              return r && !r.hasAttribute('data-veiled') && t.length === 1 && /^Undo: Brightness \d+%$/.test(t[0]);
+            }, null, { timeout: 0 }));
+            assert.equal(await page.evaluate(() => window.glowstack.mine().redo_step), null, `${tag}: the change discarded the Redo`);
+            // The same second change refused: the row goes back to what the server says now (the older Undo and the
+            // Redo, the change not made), the refusal said.
+            await backToBoth();
+            const before = (await rowNow()).words;
+            await second({ refuse: { code: 'busy', text: 'Glowstack could not change it: a test refusal.' } }, 'refused');
+            await within(page, `${tag}: the refusal said`, page.waitForFunction(() => document.querySelector('[role="alert"]'), null, { timeout: 0 }));
+            await within(page, `${tag}: refused, the row as the server says`, page.waitForFunction(() => !document.querySelector('[data-undo][data-veiled]'), null, { timeout: 0 }));
+            assert.deepEqual((await rowNow()).words, before, `${tag}: refused, the row back to the older Undo and the Redo`);
+            // Unanswered (its answer lost): the row goes back to what the server says now, the failure said.
+            await second({ lost: true }, 'unanswered');
+            await within(page, `${tag}: the unconfirmed change said`, page.waitForFunction(() => /couldn't confirm/.test(document.body.innerText), null, { timeout: 0 }));
+            await within(page, `${tag}: unanswered, the row as the server says`, page.waitForFunction(() => {
+              const r = document.querySelector('[data-undo]');
+              if (!r || r.hasAttribute('data-veiled')) return false;
+              // What it offers is the server's now: an Undo exactly when there is a step to undo, a Redo exactly when there
+              // is one to redo (its own look's name left out of its words: compared by what follows "changed: ").
+              const m = window.glowstack.mine();
+              const t = [...r.querySelectorAll('button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim());
+              const undo = t.find((w) => /^Undo: /.test(w));
+              const tail = (l) => (l ?? '').split(' changed: ').pop();
+              return !!undo === !!m.undo_step && (!undo || undo.endsWith(tail(m.undo_label))) && t.some((w) => /^Redo: /.test(w)) === !!m.redo_step;
+            }, null, { timeout: 0 }));
             // A change refused: the row keeps no step as if it were the change's.
             await open(page, `/v2/look/${look}/eyes-up`);
             const refused = await commandAnswer(page, 'look.change', { refuse: { code: 'busy', text: 'Glowstack could not change it: a test refusal.' } });
@@ -1238,6 +1304,172 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           } finally {
             await ctx.close();
           }
+        }
+      }
+    } finally {
+      await takeAllOff();
+    }
+  });
+
+  // R2-M2 (review 2; the orchestrator's rule): while a pointer is down on a phone screen nothing arrives that changes a
+  // height or covers what is under it, and the fit does not run; at the lift both happen, after the press has gone to
+  // the control it began on (app/pressHold.ts). The reviewer's schedules exactly: Tonight at 320x844 with 130% text
+  // and two looks, a press held on Places while this session's Undo row arrives; a place at 390x844 and at 320x844
+  // with 130% text and two looks (the picture at its floor), a press held on the newest look's Take off here while
+  // the Undo row arrives and its held claim comes back; the same at the picture's cap (one look, 390x844, 100%); and
+  // another hand taking off the look whose Take off here is held. Each: the control's rectangle the same while held,
+  // the original point hits it, the lift does its action (Places opens; the take-off is sent once, and nothing else),
+  // and after the lift the arrival is on screen and the fit has run.
+  // Holds: those. Does not hold: a press held by a keyboard (no pointer: nothing is held).
+  test('a held press keeps its control while rows and claims arrive (R2-M2), on Tonight and a place', { skip, timeout: 10 * 60_000 }, async () => {
+    const site = await get('/api/ui/v1/site');
+    const working = (p) => (p.strips ?? []).length > 0 && p.strips.every((i) => site.strips[i]?.condition === 'working');
+    const places = site.places.filter((p) => !p.everything && p.lights > 0 && working(p));
+    const place = [...places].sort((a, b) => a.lights - b.lights)[0];
+    const apart = places.find((p) => p.id !== place.id && !p.spans.some(([lo, hi]) => place.spans.some(([a, b]) => lo <= b && hi >= a)));
+    const zone = site.zones[0].id;
+    let level = 0.5;
+    // A control's place: its center, to a half pixel (a held button is drawn a little smaller around its center, the
+    // kit's pressed look), with its size before the press for where the finger aims.
+    const box = (page, sel) =>
+      within(page, `${sel} drawn`, page.waitForFunction((sel) => {
+        const r = document.querySelector(sel)?.getBoundingClientRect();
+        return r && r.width > 0 ? { cx: Math.round((r.left + r.width / 2) * 2) / 2, cy: Math.round((r.top + r.height / 2) * 2) / 2, w: r.width, h: r.height } : null;
+      }, sel, { timeout: 0 }).then((h) => h.jsonValue()));
+    const placeOf = (b) => ({ cx: b.cx, cy: b.cy });
+    const hits = (page, sel, at) => page.evaluate(([sel, at]) => {
+      const e = document.querySelector(sel);
+      const top = document.elementFromPoint(at.x, at.y);
+      return !!e && !!top && (e === top || e.contains(top));
+    }, [sel, at]);
+    const asked = (page) => page.evaluate(() => Number(document.querySelector('[data-fit-asked]')?.dataset.fitAsked ?? 0));
+    // The Undo row as drawn: its words, or null with none.
+    const undoWords = (page) => page.evaluate(() => (document.querySelector('[data-undo]') ? [...document.querySelectorAll('[data-undo] button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()).join(' / ') : null));
+    const sends = (page) => {
+      const out = [];
+      page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/ui\/v1\/do\//.test(r.url())) out.push(r.url().split('/do/')[1]); });
+      return out;
+    };
+    // The Undo row's state, made under the held finger: a dimmer this session changes (a new level each time).
+    const undoArrives = async (page) => {
+      level = level > 0.9 ? 0.41 : level + 0.07;
+      assert.equal((await page.evaluate(([z, l]) => window.glowstack.send('dimmer.set', { zone: z, level: l }), [zone, level])).kind, 'done');
+      await within(page, 'its step in the session', page.waitForFunction(() => window.glowstack.mine()?.undo_step, null, { timeout: 0 }));
+    };
+    try {
+      // Tonight, 320x844, 130%, two looks: a press held on Places.
+      {
+        await takeAllOff();
+        await putOn(place.id);
+        await putOn(apart.id);
+        const ctx = await phoneAt(320, 844, '130%');
+        try {
+          const page = await ctx.newPage();
+          await open(page, '/v2/');
+          await within(page, 'Tonight at rest', page.waitForFunction(() => window.__fitDone() && document.querySelector('section[data-house="drawn"]') && document.querySelectorAll('ol li[data-look]').length === 2, null, { timeout: 0 }));
+          const rowBefore = await undoWords(page);
+          const placesSel = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-house-keyline] button')].find((x) => x.textContent.trim() === 'Places'); b.dataset.testPlaces = ''; return '[data-test-places]'; });
+          const before = await box(page, placesSel);
+          const at = { x: before.cx, y: before.cy };
+          const fitBefore = await asked(page);
+          await page.mouse.move(at.x, at.y);
+          await page.mouse.down();
+          await undoArrives(page);
+          // The row's state is in and its code has come (its chunk fetched): nothing of it is drawn while the finger is down.
+          await within(page, "the Undo row's code fetched", page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => /\/UndoButton-[^/]*\.js$/.test(e.name) && e.responseEnd > 0), null, { timeout: 0 }));
+          const held = await box(page, placesSel);
+          assert.deepEqual(placeOf(held), placeOf(before), `Tonight, 320/130: Places where it was while held, the Undo row's state in: ${JSON.stringify({ before, held })}`);
+          assert.ok(await hits(page, placesSel, at), 'the original point still hits Places');
+          assert.equal(await undoWords(page), rowBefore, 'the Undo row is as it was under the finger');
+          await page.mouse.up();
+          await within(page, 'Places opened by the lift', page.waitForURL(/\/v2\/places$/, { timeout: 0 }));
+          // Places is a page of its own: back on Tonight, the row that arrived at the lift, and the fit made for it.
+          await page.goBack();
+          await within(page, 'the Undo row on Tonight, with the new step', page.waitForFunction((was) => { const t = document.querySelector('[data-undo]') ? [...document.querySelectorAll('[data-undo] button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()).join(' / ') : null; return t !== null && t !== was; }, rowBefore, { timeout: 0 }));
+          await within(page, 'the fit made for it', page.waitForFunction(() => window.__fitDone() && document.querySelector('[data-undo]'), null, { timeout: 0 }));
+          void fitBefore;
+        } finally {
+          await ctx.close();
+        }
+      }
+      // A place: two looks at 130% (the picture at its floor) at 390 and 320 px, and one look at 390/100% (at its
+      // cap). A press held on the newest look's Take off here while the Undo row arrives and its claim comes back.
+      for (const [width, scale, n] of [[390, '130%', 2], [320, '130%', 2], [390, '100%', 1]]) {
+        const tag = `a place, ${width} px, ${scale}, ${n} look${n === 1 ? '' : 's'}`;
+        await takeAllOff();
+        for (let i = 0; i < n; i++) await putOn(place.id);
+        const ctx = await phoneAt(width, 844, scale);
+        try {
+          const page = await ctx.newPage();
+          const sent = sends(page);
+          const claim = await holdAnswer(page, /\/api\/ui\/v1\/why\?/);
+          await goto(page, gs.url + `/v2/place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
+          await claim.arrived;
+          await within(page, `${tag}: its looks listed`, page.waitForFunction((n) => document.querySelectorAll('[data-place-actions] li[data-look]').length === n, n, { timeout: 0 }));
+          await within(page, `${tag}: the house drawn`, page.locator('section[data-house="drawn"]').waitFor({ timeout: 0 }));
+          await within(page, `${tag}: the fit done`, page.waitForFunction(() => window.__fitDone(), null, { timeout: 0 }));
+          const rowBefore = await undoWords(page);
+          const picture = await page.evaluate(() => Math.round(document.querySelector('section[data-house]').firstElementChild.getBoundingClientRect().height));
+          const take = '[data-place-actions] li[data-look] button';
+          const before = await box(page, take);
+          const at = { x: before.cx, y: before.cy };
+          const fitBefore = await asked(page);
+          await page.mouse.move(at.x, at.y);
+          await page.mouse.down();
+          await undoArrives(page);
+          // The claim's answer given to the page (release resolves once it has it): drawn only at the lift.
+          await claim.release();
+          const held = await box(page, take);
+          console.error(`R2-M2, ${tag}: picture ${picture}; Take off here ${JSON.stringify(before)} then ${JSON.stringify(held)}`);
+          assert.deepEqual(placeOf(held), placeOf(before), `${tag}: Take off here where it was while held: ${JSON.stringify({ before, held })}`);
+          assert.ok(await hits(page, take, at), `${tag}: the original point still hits Take off here`);
+          assert.equal(await undoWords(page), rowBefore, `${tag}: the Undo row is as it was under the finger`);
+          await page.mouse.up();
+          await within(page, `${tag}: the Undo row's new step at the lift`, page.waitForFunction((was) => { const t = document.querySelector('[data-undo]') ? [...document.querySelectorAll('[data-undo] button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()).join(' / ') : null; return t !== null && t !== was; }, rowBefore, { timeout: 0 }));
+          await within(page, `${tag}: the fit run after the lift`, page.waitForFunction((n) => Number(document.querySelector('[data-fit-asked]')?.dataset.fitAsked ?? 0) > n && window.__fitDone(), fitBefore, { timeout: 0 }));
+          await within(page, `${tag}: the look taken off`, page.waitForFunction((n) => document.querySelectorAll('[data-place-actions] li[data-look]').length === n - 1, n, { timeout: 0 }));
+          assert.deepEqual(sent.filter((x) => x === 'look.take_off'), ['look.take_off'], `${tag}: the take-off sent once: ${JSON.stringify(sent)}`);
+          await claim.stop();
+        } finally {
+          await ctx.close();
+        }
+      }
+      // Another hand takes off the look whose Take off here is held: the lift sends, once; the answer is said in words
+      // or is a no-op; nothing else is sent.
+      {
+        await takeAllOff();
+        await putOn(place.id);
+        const other = (await putOn(place.id)).id;
+        const ctx = await phoneAt(390, 844, '100%');
+        try {
+          const page = await ctx.newPage();
+          await open(page, `/v2/place/${encodeURIComponent(place.id)}`);
+          await placeAt(page, 'another hand: at rest');
+          const sent = sends(page);
+          const take = `[data-place-actions] li[data-look="${other}"] button`;
+          const before = await box(page, take);
+          const at = { x: before.cx, y: before.cy };
+          await page.mouse.move(at.x, at.y);
+          await page.mouse.down();
+          await within(null, 'another hand takes it off', fetch(gs.url + `/api/v1/layers/${other}`, { method: 'DELETE' }));
+          await within(page, 'the look gone from the house', page.waitForFunction((id) => !window.glowstack.looksOn().includes(id), other, { timeout: 0 }));
+          assert.deepEqual(placeOf(await box(page, take)), placeOf(before), 'its Take off here where it was while held');
+          assert.ok(await hits(page, take, at), 'the original point still hits it');
+          const answered = page.waitForResponse((r) => /\/api\/ui\/v1\/do\/look\.take_off$/.test(r.url()), { timeout: 0 });
+          await page.mouse.up();
+          const answer = await within(page, 'the take-off sent and answered', answered);
+          const reply = await answer.json().catch(() => null);
+          // A refusal is said in words, where failures are (the screen's dock); a no-op leaves the look gone, said by its row
+          // leaving.
+          const said = await within(page, 'its answer said', page.waitForFunction((ok) => {
+            const alert = [...document.querySelectorAll('[data-fail-dock] [role="alert"]')].map((a) => a.textContent.trim()).filter(Boolean)[0];
+            return ok ? { said: alert ?? null } : alert ? { said: alert } : null;
+          }, answer.ok(), { timeout: 0 }).then((h) => h.jsonValue()));
+          console.error(`R2-M2, another hand: sent ${JSON.stringify(sent)}; HTTP ${answer.status()} ${JSON.stringify(reply)}; said ${JSON.stringify(said)}`);
+          assert.deepEqual(sent, ['look.take_off'], `the take-off sent once and nothing else: ${JSON.stringify(sent)}`);
+          if (!answer.ok()) assert.ok(said.said, `the refusal said in words: ${JSON.stringify(said)}`);
+        } finally {
+          await ctx.close();
         }
       }
     } finally {

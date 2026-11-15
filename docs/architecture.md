@@ -5255,9 +5255,19 @@ and on the house: `About` in `house` and `looks`, built by
   On a screen that cannot scroll (Eyes up, `look`), a step about the
   screen's own look leaves its name out. Another look's name is cut in its
   middle to two lines, and the halves stack where that is not enough.
-  Eyes up shows the row once the state holding its change is in: until
-  then the session's Undo is the step before it, and its Redo one that
-  change discards.
+  On Eyes up the row is gated for each change (`UndoButton`'s `veiled`,
+  `useLookEdit`'s `answers`): from a change until its answer the row keeps
+  its room and offers nothing; a done answer comes with its state, so the
+  row then says that change.
+- **Nothing moves under a held press** (`app/pressHold.ts`, a view in
+  `tools/pointers.ts`). While a pointer is down, the parts whose arrival
+  would change a height read their value through `useHeld` (the Undo row,
+  Tonight's looks and its line under the house, a place's looks and its
+  claim, a failure's dock and line), and `useFitStage` does not measure.
+  The release is posted as a task of its own at the lift (a
+  `MessageChannel` message: no delay, no clock), so every event of that
+  lift, its click included, is dispatched first: the press is delivered
+  to the control it began on before anything moves.
 
 ### Calibration as a walk (slice E6)
 

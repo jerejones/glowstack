@@ -2593,10 +2593,21 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
     of the picture to be whole, where the floor allows. Where even the floor
     does not fit, the part above the dock scrolls; the dock does not move.
     The fit runs when a sheet comes to rest, a look is put on or taken off,
-    a row arrives, or the text size or the window changes. A press alone
-    asks for no fit; a row that arrives above the picture while a finger is
-    down is paid by the picture, so what is under the finger stays. The
-    house finishing its drawing and a claim arriving change no height.
+    a row arrives, or the text size or the window changes. The house
+    finishing its drawing and a claim arriving change no height.
+- **Nothing moves under a held press** (every phone screen, the
+  orchestrator's rule after review 2). While a pointer is down, nothing
+  arrives that changes a height or covers what is under it, and the
+  picture's fit does not run: a row coming or going (the Undo row, a look,
+  the fold's row), a claim's words changing their line count, a failure
+  surface appearing all wait. At the lift they arrive together, once the
+  press has gone to the control it began on (its lift and the click after
+  it). Values inside what is already drawn (a dimmer's number, a strip
+  following the finger) and a pinned band that keeps its rectangle are not
+  held. A long hold shows the house as it was at the press, structurally,
+  until the lift. A press on a look another hand took off meanwhile still
+  sends at the lift, and its answer ("That look isn't on any more.") is said
+  where failures are.
   - **The promise.** In every state, at both widths and both text sizes:
     the times, White and Dark are whole above the tab bar, the dock's
     rectangle the same in every state of one text size, hit-tested at their
@@ -2651,12 +2662,15 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
   that does not fit a half, the two stack, Undo over Redo, at full width.
   This is the one place the phone's row has an ellipsis, because this screen
   cannot scroll to make room. The spoken names stay whole. Both are
-  departures, the orchestrator's. The row appears once
-  the state that holds the change made there is in, saying that change:
-  while the change is on its way it shows nothing, never the step before it
-  nor a Redo the change will discard. A change refused or never answered
-  brings no state, so no row; the refusal is said where failures are. With
-  Undo and Redo both there, Done is whole inside the window at 130% text.
+  departures, the orchestrator's. Every change made there is gated, not
+  only the first: while a change is on its way the row keeps its room and
+  shows nothing, never the step before it nor a Redo the change will
+  discard; once its answer has come (a done answer comes with its state)
+  the row says what the server says now: this change's Undo and no Redo,
+  or, after a refusal or an answer that cannot be confirmed, the history as
+  it stands (no row if none was shown yet), with the failure said where
+  failures are. With Undo and Redo both there, Done is whole inside the
+  window at 130% text.
 - **The list of places** is the house in words: from Tonight a row opens
   that place; from a card's "Change where it is" a row moves the look on
   the house at once, under the warm line.
