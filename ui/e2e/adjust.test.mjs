@@ -453,6 +453,24 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
         assert.match(said, /Not wired yet|Needs repair|To be replaced|Can't light yet/, `${z.id}: says why, in the key's words: "${said}"`);
       }
       for (const z of able) assert.match(await line(z).innerText(), /showing/, `${z.id}: working strips, the look shows there`);
+      // FX1c, review 1, S2: each mark beside its words' first line, never on a line of its own, at 100% and 130% text.
+      for (const scale of [1, 1.3]) {
+        await page.evaluate((x) => { document.documentElement.style.fontSize = `${x * 100}%`; }, scale);
+        const marks = await page.evaluate(() => [...document.querySelectorAll('li[data-zone] svg[data-entry]')].map((m) => {
+          const sub = m.parentElement;
+          const r = m.getBoundingClientRect();
+          const walk = document.createTreeWalker(sub, NodeFilter.SHOW_TEXT);
+          let n = walk.nextNode();
+          while (n && !n.textContent.trim()) n = walk.nextNode();
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          const first = range.getClientRects()[0];
+          return { zone: m.closest('li[data-zone]').getAttribute('data-zone'), mid: (r.top + r.bottom) / 2, line: [first.top, first.bottom], left: r.right <= first.left + 1 };
+        }));
+        assert.ok(marks.length > 0, 'zones with a mark');
+        for (const m of marks) assert.ok(m.left && m.mid >= m.line[0] && m.mid <= m.line[1], `${m.zone} at ${scale * 100}%: its mark beside its words' first line: ${JSON.stringify(m)}`);
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
       // The first such zone's own place screen says the same of it.
       await goto(page, `${gs.url}/v2/place/${encodeURIComponent(unable[0].place)}`);
       await within(page, "that zone's place screen says why it is dark", page.getByText(/Not wired yet|Needs repair|To be replaced|Can't light yet/).first().waitFor());
