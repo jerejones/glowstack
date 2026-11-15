@@ -1385,7 +1385,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(sent.slice(opened), [], 'opening a row sends nothing');
       assert.equal(await page.evaluate(editOf, second.id), null, 'no edit before a change');
       assert.equal(await page.locator('[data-put-on]').count(), 0, 'nothing waits: no Put on');
-      assert.equal(await page.locator(`[data-row-name="${second.id}"]`).getByText('This screen only').count(), 0, 'its row as it was');
+      assert.equal(await page.locator(`[data-stack] [data-row="${second.id}"][data-row-trying]`).count(), 0, 'its row as it was, not marked');
       assert.equal(await page.locator('[data-house]').first().getAttribute('data-show'), 'house', 'the house shows what is on');
       const strip = page.locator('[data-panel="settings"] input[type=range]').first();
       assert.equal(await strip.isDisabled(), false, 'its controls are ready');
@@ -1416,7 +1416,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.mouse.move(sb.x + sb.width * 0.35, sb.y + sb.height / 2, { steps: 2 });
       await page.mouse.up();
       await page.waitForFunction((id) => { const l = (window.glowstack.mine()?.tryon?.looks ?? []).find((x) => x.edit === id && !x.gone); return l && l.brightness < 0.5; }, second.id);
-      await page.locator(`[data-row-name="${second.id}"]`).getByText('This screen only · Enter puts it on the house · Esc drops it').waitFor();
+      // The row marked, its value waiting beside the house's (FX2b-room: what it means is said in the panel's foot).
+      await within(page, 'the row marked, its value waiting', page.locator(`[data-stack] [data-row="${second.id}"][data-row-trying]`, { hasText: 'waiting' }).waitFor());
       const held19 = await holding();
       if (JSON.stringify(held19) !== JSON.stringify(unmoved)) {
         const foot = await page.evaluate(() => {
