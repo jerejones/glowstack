@@ -644,7 +644,7 @@ export function Tonight() {
   }
 
   return (
-    <div className={cx(styles.screen)} ref={screenRef}>
+    <div className={cx(styles.screen)} ref={screenRef} data-undo-ready={undoReady || undefined}>
       <header className={cx(styles.head)}>
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
         <span className={cx(styles.headEnd)}>

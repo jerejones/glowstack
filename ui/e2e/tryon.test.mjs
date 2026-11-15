@@ -719,6 +719,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(mine.filter((c) => c.name === 'look.take_off'), [], 'a drag took the look off');
       assert.equal(new Set(mine.filter((c) => c.name === 'look.change').map((c) => c.body.group)).size, 1, 'one drag, one undo group');
 
+      // The drag's lift brings what it held back (its Undo row; FX1c, review 2, R2-M2): the card is measured for the
+      // swipe once Tonight is at rest again, the row in and its fit drawn.
+      await within(page, 'Tonight at rest after the drag', page.waitForFunction(() => {
+        const el = document.querySelector('[data-fit-asked]');
+        return !!document.querySelector('[data-undo] button') && !!el && Number(el.dataset.fit ?? 0) >= Number(el.dataset.fitAsked);
+      }, null, { timeout: 0 }));
       // E7: a swipe on the card's title line takes it off; Undo puts it back, and the fake shows it again.
       // It starts on that line left of the card's own controls there (its menu, and its arrow to Adjust),
       // which take their own touches: a swipe never starts on one.
@@ -4566,7 +4572,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await undoChunk.stop();
         // The row's code has come during the press; the row itself arrives at the lift (FX1c, review 2, R2-M2: while a
         // pointer is down nothing arrives that changes a height, app/pressHold.ts).
-        await within(page, "the Undo row's code come during the press", page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => /\/UndoButton-[^/]*\.js$/.test(e.name) && e.responseEnd > 0), null, { timeout: 0 }));
+        await within(page, "the Undo row's code come during the press", page.locator('[data-undo-ready]').waitFor({ state: 'attached', timeout: 0 }));
         await geometry.release();
         await geometry.stop();
         const under = await stillUnder('the Undo row come during the press', at);

@@ -773,7 +773,9 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
       const version = window.glowstack.version();
       const claims = [...document.querySelectorAll('[data-place-actions] [data-claim]')];
       if (claims.some((c) => c.getAttribute('data-claim') === 'checking' || (c.hasAttribute('data-version') && c.getAttribute('data-version') !== version))) return null;
-      if (!document.querySelector('section[data-house="drawn"]') || !window.__fitDone()) return null;
+      // The house drawn, or not drawn at all where the rule leaves it out (data-fit-drop, R2-M1).
+      const dropped = document.querySelector('[data-fit-asked]')?.dataset.fitDrop === 'true';
+      if ((!dropped && !document.querySelector('section[data-house="drawn"]')) || !window.__fitDone()) return null;
       const box = (e) => {
         if (!e) return null;
         const q = e.getBoundingClientRect();
@@ -839,7 +841,8 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
       // In every state: the times, White and Dark whole above the tab bar, and what a hit test finds.
       assert.ok(at.white.b <= at.tabs.t && at.dark.b <= at.tabs.t && at.times.every((t) => t.t >= 0 && t.b <= at.tabs.t), `${tag}: the times, White and Dark end above the tab bar: ${JSON.stringify(at)}`);
       assert.ok(at.hits.every(Boolean), `${tag}: White, Dark and each time are what a hit test at their centers finds: ${JSON.stringify(at.hits)}`);
-      assert.ok(at.picture >= 72, `${tag}: the picture is 72 px or more: ${at.picture}`);
+      // 72 px or more, or not drawn at all where even its floor would leave what is promised short (R2-M1).
+      assert.ok(at.picture >= 72 || at.picture === 0, `${tag}: the picture is 72 px or more, or not drawn: ${at.picture}`);
       // A phone's browser with its bars (390x664): the dock and the tab bar take 260 px of it, and the newest look
       // ends under the dock with the picture at its floor. Printed, not held.
       if (short) return at;
@@ -1376,7 +1379,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           await page.mouse.down();
           await undoArrives(page);
           // The row's state is in and its code has come (its chunk fetched): nothing of it is drawn while the finger is down.
-          await within(page, "the Undo row's code fetched", page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => /\/UndoButton-[^/]*\.js$/.test(e.name) && e.responseEnd > 0), null, { timeout: 0 }));
+          await within(page, "the Undo row's code fetched", page.locator('[data-undo-ready]').waitFor({ state: 'attached', timeout: 0 }));
           const held = await box(page, placesSel);
           assert.deepEqual(placeOf(held), placeOf(before), `Tonight, 320/130: Places where it was while held, the Undo row's state in: ${JSON.stringify({ before, held })}`);
           assert.ok(await hits(page, placesSel, at), 'the original point still hits Places');
