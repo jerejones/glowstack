@@ -668,7 +668,15 @@ export function DoneLine({ s, now, shell, noBack = false, where = 'point' }: { s
     <div className={cx(styles.lines)}>
       {d && (
         <div className={cx(styles.done, shell === 'desktop' && styles.deskDone, d.quiet && styles.doneQuiet, !s.lighting && !s.photo && styles.doneIdle)} data-done data-quiet={d.quiet || undefined}>
-          <p className={cx(d.quiet ? text.m : text.b, styles.doneText)}>{d.text}</p>
+          {d.drawn ? (
+            <p className={cx(text.m, styles.doneText, styles.doneSplit)} data-done-drawn>
+              <span className={cx(styles.spoken)}>{d.text}</span>
+              <span className={cx(styles.doneLead)} aria-hidden="true" data-done-lead>{d.drawn.lead}</span>
+              <span className={cx(styles.doneTail)} aria-hidden="true">{d.drawn.tail}</span>
+            </p>
+          ) : (
+            <p className={cx(d.quiet ? text.m : text.b, styles.doneText)}>{d.text}</p>
+          )}
           {d.back && s.target && !noBack ? (
             <BackButton back={d.back} shell={shell} rev={s.rev} />
           ) : d.undo && d.step ? (

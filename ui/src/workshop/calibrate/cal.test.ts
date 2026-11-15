@@ -357,6 +357,16 @@ test('the line that says what was done is the design\'s while the walk is live, 
   assert.equal(idle.step, 3, 'its Undo stays');
   const photo = doneLine(session({ lighting: true, photo: { scope: 'strip' } as never, done }))!;
   assert.equal(photo.quiet, true, 'in wall photo mode it stays quiet');
+  // Lit, the quiet row is drawn with its strip and corner first and its time last, so a cut takes only the time; its
+  // whole words stay its text, the spoken name (FX6b, WT1). Idle and live, it is drawn as its text.
+  assert.deepEqual(photo.drawn, { lead: 'Corner 2 of Shed eave at light 140', tail: ` · ${clockTime(done.at)}` });
+  assert.match(photo.text, /^Earlier, at .+: Corner 2 of Shed eave measured at light 140$/);
+  const earlierLit = doneLine(session({ lighting: true, target: { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-b' }, done: { ...done, lit: false } }))!;
+  assert.equal(earlierLit.drawn?.lead, 'Corner 2 of Shed eave at light 140', 'a step of the lighting before, on a lit corner');
+  const undone = doneLine(session({ lighting: true, done: { ...done, text: 'Undone: corner 2 measured at light 140', lit: false } }))!;
+  assert.equal(undone.drawn?.lead, 'Undone: corner 2 of Shed eave at light 140');
+  assert.equal(idle.drawn, null);
+  assert.equal(live.drawn, null);
   assert.equal(clockTime(undefined), '');
 });
 

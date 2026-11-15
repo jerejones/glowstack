@@ -578,6 +578,42 @@
   text-overflow: clip;
 }
 
+/* Lit, the quiet row is one line: what was done, its strip and corner first, then its time (FX6b, WT1, as decided). The
+ * time gives way first, to nothing; where the rest cannot fit on one line it takes a second, and it is never cut (at
+ * 390 px beside Undo, "Corner 1 of Shed eave south at light 364" takes two at 100% and at 130% text). Its whole words are its spoken name (.spoken). */
+.doneQuiet .doneSplit {
+  position: relative; /* holds .spoken */
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.doneLead {
+  flex: none; /* never shrunk beside the time; wider than the row, it wraps within it */
+  max-width: 100%;
+  white-space: normal;
+}
+
+.doneTail {
+  flex: 0 1 auto; /* what is left of the row after the lead, down to nothing */
+  min-width: 0;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .deskDone {
   border-radius: var(--radius-14);
 }

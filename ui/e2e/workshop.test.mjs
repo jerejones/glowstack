@@ -2807,6 +2807,37 @@ describe('the Workshop', { concurrency: 1 }, () => {
       } finally {
         await desk.ctx.close();
       }
+      // Lit, the row about a step of the lighting before is one line: its strip and corner first, its time last, so a cut
+      // takes only the time; where one line cannot hold the rest it takes a second, never cut (at 390 px beside Undo a strip
+      // name of 15 letters already takes two, at 100% and 130% text). Its
+      // whole words are its spoken name (FX6b, WT1). Holds a lit corner after a stop; a gap and wall photo mode draw the
+      // same row (DoneLine).
+      {
+        await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+        const start = phone.page.getByRole('button', { name: /lights the real house$/ });
+        await within(phone.page, 'lit again: the Start', start.waitFor());
+        await start.click();
+        const row = phone.page.locator('[data-calibrate="corner"] [data-done-drawn]');
+        await within(phone.page, 'lit again: the row about the step before', row.waitFor());
+        const want = `Corner ${corner.number} of ${strip.name} at light ${light.toLocaleString('en-US')}`;
+        for (const size of ['', '130%']) {
+          await phone.page.evaluate((f) => { document.documentElement.style.fontSize = f; }, size);
+          await within(phone.page, `lit again at ${size || '100%'}: laid out`, phone.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+          const d = await drawnOf(row.locator('[data-done-lead]'));
+          assert.equal(d.text.replace(/\s+/g, ' ').trim(), want, `at ${size || '100%'}, the strip, the corner and the light drawn whole: ${JSON.stringify(d)}`);
+          assert.ok(!d.cut && d.lines <= 2, `at ${size || '100%'}, on two lines at most: ${JSON.stringify(d)}`);
+        }
+        await phone.page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+        const spoken = (await row.locator('span').first().textContent()) ?? '';
+        assert.ok(spoken.startsWith('Earlier, at ') && spoken.endsWith(`: Corner ${corner.number} of ${strip.name} measured at light ${light.toLocaleString('en-US')}`), `its whole words spoken: ${spoken}`);
+        await phone.page.locator('[data-x="stop"]').click();
+        await within(phone.page, 'lit again: stopped', (async () => {
+          for (;;) {
+            if (!(await cal()).lighting) return;
+            await new Promise((ok) => setTimeout(ok, 100));
+          }
+        })());
+      }
       assert.deepEqual(phone.errors, []);
     } finally {
       await phone.ctx.close();
