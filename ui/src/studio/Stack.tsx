@@ -1206,7 +1206,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         <h2 id="stack-title" className={cx(text.d2, styles.heading)}>
           {title}
         </h2>
-        <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} data-stack-line data-out={column || !(onNames ? lineFits.keys : lineFits.plain) ? '' : undefined} data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined} title={line}>
+        <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} data-stack-line data-shrinks data-out={column || !(onNames ? lineFits.keys : lineFits.plain) ? '' : undefined} data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined} title={line}>
           {/* Its words in a box of their own, so the line, where it goes (data-out), clips them as a hidden label does. */}
           <span>{line}</span>
         </p>
