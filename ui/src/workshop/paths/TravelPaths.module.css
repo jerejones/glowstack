@@ -358,3 +358,9 @@
   padding-top: var(--space-12);
   border-top: 1px solid var(--line); /* not text: the foot's hairline */
 }
+
+/* What this screen just deleted, above the panel of the path the page moved to (FX5a, WR6). */
+.deletedHere {
+  margin: 0;
+  color: var(--t1);
+}

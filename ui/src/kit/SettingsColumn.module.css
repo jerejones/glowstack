@@ -17,6 +17,11 @@
   padding-block: var(--space-16) var(--space-24);
 }
 
+/* Compact (K-dense), at a desk only: the rows 12 px apart. A phone draws the regular column whatever is passed. */
+:global(html[data-shell='desktop']) .compact .section {
+  gap: var(--space-12);
+}
+
 .section + .section {
   border-top: 1px solid var(--line);
 }

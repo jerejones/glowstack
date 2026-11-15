@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardForm, fitStage, houseDark, pictureSays, spansMeet, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
+import { barTopAtFirst, cardForm, fitStage, heldRoom, houseDark, pictureSays, spansMeet, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 
 test('up to three looks are full cards; beyond that the newest two, and the rest fold', () => {
@@ -104,4 +104,27 @@ test('the picture is named by what is on and what stays dark, in the line\'s wor
   const six = ['A', 'B', 'C', 'D', 'E', 'F'].map((name) => ({ name, where: 'Yard' }));
   assert.equal(pictureSays(six, null), 'The house, drawn from its lights. On it: A on Yard; B on Yard; C on Yard; D on Yard; and 2 more looks.');
   assert.match(pictureSays(six.slice(0, 5), null), /and 1 more look\.$/);
+});
+
+test("the tab bar's top on the first screen is the same however far Tonight is scrolled when it is measured (T-frame)", () => {
+  // A window 844 px tall, a bar 84 px tall stuck at its foot: 760 on the first screen, scrolled or not.
+  assert.equal(barTopAtFirst({ top: 760, height: 84 }, 0, 844), 760, 'at the top');
+  assert.equal(barTopAtFirst({ top: 760, height: 84 }, 343, 844), 760, 'scrolled 343 px, the bar still at the foot: never 760 + 343');
+  // A page that ends above the window's foot: the bar stands where the page ends.
+  assert.equal(barTopAtFirst({ top: 600, height: 84 }, 0, 844), 600, 'a short page, at the top');
+  assert.equal(barTopAtFirst({ top: 500, height: 84 }, 100, 844), 600, 'a short page, scrolled to its end');
+  assert.equal(barTopAtFirst(null, 343, 844), 844, 'no bar: the window\'s foot');
+});
+
+// A window 932 px tall, the screen from 0 with the tab bar's 84 px after it in the flow.
+const at = (scrollY: number, docHeight = 1003) => heldRoom({ scrollY, innerHeight: 932, screenTop: 0, after: 84, docHeight });
+
+test('the page is held as long as what is on screen needs, and no longer (T-frame, review 1, M3)', () => {
+  assert.equal(at(0), 848, 'at the top: the first screen, under the bar');
+  assert.equal(at(71), 919, "scrolled to the end: the screen keeps the page's end where the window ends");
+  // Another hand shortens the screen by 70 px: what holdEnd set at 71 keeps the page 1003 long, so the scroll stays.
+  assert.equal(at(71) + 84, 1003, 'the page as long as before');
+  assert.equal(at(30), 878, 'scrolling up gives the room back as it goes out of sight');
+  assert.equal(at(200), 919, 'past the end (an overscroll): no more than the end needs');
+  assert.equal(heldRoom({ scrollY: 0, innerHeight: 932, screenTop: 1000, after: 84, docHeight: 2000 }), 0, 'never below nothing');
 });

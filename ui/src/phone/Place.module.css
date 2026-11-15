@@ -9,6 +9,8 @@
   display: flex;
   flex-direction: column;
   flex: 1;
+  /* The page's end held where the window ends while scrolled (app/firstScreen.ts, holdEnd; T-frame). */
+  min-height: var(--held-room, 0px);
   padding-bottom: var(--space-24);
   /* A sheet in the design (FX1b, P39): it arrives sliding up, with a sheet's top edge and handle, so its down chevron
      closes something that reads as a sheet (off under reduced motion: --dur-sheet is 0s). */

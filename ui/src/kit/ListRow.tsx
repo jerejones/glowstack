@@ -34,9 +34,11 @@ export interface ListRowProps extends Gated {
   to?: string | undefined;
   onPress?: () => void;
   demo?: Demo | undefined;
+  /** 'compact' (K-dense): 40 px tall at a desk (--h-row-sm), growing with its words; a phone's row is as always. */
+  density?: 'regular' | 'compact' | undefined;
 }
 
-export function ListRow({ name, sub, picture, value, arrow = true, current = false, to, onPress, demo, ...gate }: ListRowProps) {
+export function ListRow({ name, sub, picture, value, arrow = true, current = false, to, onPress, demo, density, ...gate }: ListRowProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   const body = (
     <>
@@ -49,7 +51,7 @@ export function ListRow({ name, sub, picture, value, arrow = true, current = fal
       {arrow && <Icon name="right" size={18} className={cx(styles.arrow)} />}
     </>
   );
-  const cls = cx(styles.row, current && styles.current);
+  const cls = cx(styles.row, current && styles.current, density === 'compact' && styles.compact);
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) =>

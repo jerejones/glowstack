@@ -33,6 +33,7 @@ import { useSessionActs } from './acts.ts';
 import { useCal, useNow } from './useCal.ts';
 import { SideList } from '../WorkshopPage.tsx';
 import desk from './DeskCalibrate.module.css';
+import shell from '../Desk.module.css';
 import { aimedSince, stoppedHere } from './visit.ts';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
@@ -207,7 +208,7 @@ export default function DeskCalibrate({ title, match }: { title: string; match: 
     lastTarget.current = key;
   }, [key]);
   return (
-    <div className={desk.frame}>
+    <div className={cx(shell.frame, desk.frame)}>
       <SideList current="calibrate" />
       <div className={desk.page}>
         {/* The Workshop's one page header at a desk (FX3a, WS52): the name, then one line of what the page is for. Its

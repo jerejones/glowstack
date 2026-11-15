@@ -116,10 +116,15 @@ export interface Fed {
 }
 
 /** fedBy is what feeds a strip: its controller, its outputs and its lights as the controller numbers them, or null for none. */
-/** outputWords is the outputs a strip is fed by, in a list's words ("output 2", "output 1, output 2"): the phone's rows and the desk's cards (FX3a, WS17). */
+/**
+ * outputWords is the outputs a strip is fed by, in a list's words: "output 2"; on two or more, shortly, "outputs 1, 2"
+ * (FX5a, WR31), so a strip's name has its row's room. The phone's rows and the desk's cards (FX3a, WS17).
+ */
 export function outputWords(site: Site, strip: number): string {
   const fed = fedBy(site, strip);
-  return fed ? fed.outputs.map((o) => `output ${o.output}`).join(', ') || 'no output' : 'No output yet';
+  if (!fed) return 'No output yet';
+  const n = fed.outputs.map((o) => o.output);
+  return n.length === 0 ? 'no output' : n.length === 1 ? `output ${n[0]}` : `outputs ${n.join(', ')}`;
 }
 
 export function fedBy(site: Site, strip: number): Fed | null {

@@ -65,8 +65,8 @@ type conn struct {
 	epoch uint64
 	floor uint64 // the session's seq floor at attach (sessions.attach)
 
-	watch chan WatchMessage // the newest watch not yet acted on
-	acked atomic.Uint32     // the last frame the client acknowledged
+	watch chan queuedWatch // the newest watch not yet acted on, with what those it replaced let go
+	acked atomic.Uint32    // the last frame the client acknowledged
 	ackCh chan struct{}
 	// acks is told of each acknowledgment, for a takeover waiting for
 	// the frame on its way (answers); ackCh is the writer's.
@@ -157,7 +157,7 @@ func (u *ui) socket(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(1 << 16)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	c := &conn{ws: ws, ui: u, watch: make(chan WatchMessage, 1), ackCh: make(chan struct{}, 1), acks: make(chan struct{}, 1)}
+	c := &conn{ws: ws, ui: u, watch: make(chan queuedWatch, 1), ackCh: make(chan struct{}, 1), acks: make(chan struct{}, 1)}
 	// Read from the start, so a ping to this socket is answered while it
 	// waits for its session.
 	go c.read(ctx, cancel)
@@ -295,11 +295,16 @@ func (c *conn) read(ctx context.Context, cancel context.CancelFunc) {
 			if json.Unmarshal(data, &w) != nil {
 				continue
 			}
+			q := queuedWatch{w: w, topics: w.Topics}
 			select {
-			case <-c.watch: // a newer one replaces it
+			case old := <-c.watch: // a newer one replaces it, but what the older let go stays let go (T-corner)
+				q.replace(old)
 			default:
 			}
-			c.watch <- w
+			c.watch <- q
+			if hook := c.ui.hooks.watchQueued.Load(); hook != nil {
+				(*hook)()
+			}
 		case "ping":
 			var p PingMessage
 			if json.Unmarshal(data, &p) != nil {
@@ -405,7 +410,7 @@ func (c *conn) write(ctx context.Context) error {
 		pace    frames.Pacer
 		buf     []byte
 		last    []byte // the last frame sent, without its number and time
-		pending *WatchMessage
+		pending *queuedWatch
 	)
 	defer func() { u.feed.wantChange(sub.fps, 0) }()
 	watching := func() error {
@@ -426,10 +431,11 @@ func (c *conn) write(ctx context.Context) error {
 			default:
 			}
 		}
-		if w := pending; w != nil {
+		if q := pending; q != nil {
 			pending = nil
-			if w.Topics != nil {
-				topics = slices.DeleteFunc(slices.Clone(w.Topics), func(t string) bool { return !slices.Contains(watchable, t) && !slices.Contains(knownTopics, t) })
+			w := q.w
+			if q.topics != nil { // the newest explicit list, kept across a newer null (T-corner review 1, S1)
+				topics = slices.DeleteFunc(slices.Clone(q.topics), func(t string) bool { return !slices.Contains(watchable, t) && !slices.Contains(knownTopics, t) })
 				switch now := slices.Contains(topics, topicHealth); {
 				case now && !watchesHealth:
 					u.hub.healthWatchers.Add(1)
@@ -446,10 +452,12 @@ func (c *conn) write(ctx context.Context) error {
 					u.hub.scheduleWatchers.Add(-1)
 				}
 				watchesSchedule = slices.Contains(topics, topicSchedule)
-				for t := range st.topics {
-					if !slices.Contains(topics, t) {
-						delete(st.topics, t) // sent whole again if watched again
-					}
+			}
+			for t := range st.topics {
+				if !slices.Contains(topics, t) || q.letGo[t] {
+					// Sent whole again if watched again: also a topic a replaced watch let go, which the
+					// page forgot when it sent that watch, whatever the newest says (T-corner; review 1, S1).
+					delete(st.topics, t)
 				}
 			}
 			c.subscribe(&sub, w.Frames)
@@ -533,6 +541,9 @@ func (c *conn) write(ctx context.Context) error {
 			}
 			wake, timer = dueTimer(u.timers, u.app.Clock, asOf.Add(wait))
 		}
+		if hook := u.hooks.waiting.Load(); hook != nil {
+			(*hook)()
+		}
 		var done error
 		select {
 		case <-ctx.Done():
@@ -550,6 +561,41 @@ func (c *conn) write(ctx context.Context) error {
 		if done != nil {
 			return done
 		}
+	}
+}
+
+// queuedWatch is a watch waiting for the writer, with what the watches it
+// replaced before the writer took them said (T-corner). The page forgets a
+// Workshop topic when it sends a watch without it (store.drop), so a topic
+// one of them left out is sent whole again even when the newest names it
+// again: a route change that lets a topic go and asks for it again sends
+// the two together. What is kept is bounded by the topics there are
+// (review 1, S2): the newest explicit list (topics: a newer null keeps the
+// one before it, as a null means "keep them"; review 1, S1), and the known
+// topics left out at least once (letGo), never the lists themselves.
+type queuedWatch struct {
+	w      WatchMessage
+	topics []string
+	letGo  map[string]bool
+}
+
+// replace takes over what an older queued watch, replaced before the
+// writer took it, said: the topics its list left out are let go, and its
+// list stands while the newest is null.
+func (q *queuedWatch) replace(old queuedWatch) {
+	q.letGo = old.letGo
+	if old.topics != nil {
+		for _, t := range slices.Concat(knownTopics, watchable) { // every topic a socket can be sent
+			if !slices.Contains(old.topics, t) {
+				if q.letGo == nil {
+					q.letGo = map[string]bool{}
+				}
+				q.letGo[t] = true
+			}
+		}
+	}
+	if q.topics == nil {
+		q.topics = old.topics
 	}
 }
 

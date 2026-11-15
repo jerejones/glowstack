@@ -26,6 +26,7 @@ import { startRouter } from './app/router.ts';
 import { houseDiag, houseDiags } from './app/houseDiag.ts';
 import { keepTools, storedName } from './app/deviceStore.ts';
 import { followPage } from './app/pageEvents.ts';
+import { deleting } from './workshop/paths/deleting.ts';
 
 startRouter(document);
 // ?tools=off (or on) on the address the app was opened at is kept as this device's setting (This phone).
@@ -106,7 +107,7 @@ Object.defineProperty(window, 'glowstack', {
     v: () => store.getSnapshot().v,
     session: () => store.getSnapshot().session,
     epoch: () => store.getSnapshot().epoch,
-    /** The picture of the house on screen, read only (app/houseDiag.ts), or null. */
+    /** The picture of the house on screen (app/houseDiag.ts), or null: read only, but for its `home`, which HS2's reads give it. */
     house: () => houseDiag(),
     /** Whether the screen is its route's own, settled: the sweep's and the shots' one signal (app/ready.ts). */
     ready: () => whyNotReady(document, houseDiags()) === null,
@@ -117,12 +118,16 @@ Object.defineProperty(window, 'glowstack', {
     restart: () => restart(),
     /** This screen's private topic as the store holds it (its try-on), read only. */
     mine: () => store.getSnapshot().topics.mine ?? null,
+    /** How many of this screen's travel deletes have decided where the page goes after their answer (FX5a review 3). */
+    travelDeletes: () => deleting.decided(),
     /** The library's shows as published (the shows topic, while a screen watches it), read only. */
     shows: () => store.getSnapshot().topics.shows ?? null,
     /** The house's version now (house.version): a claim drawn at it is current (FX1c, review 1, M2), read only. */
     version: () => store.getSnapshot().topics.house?.version ?? null,
     /** Each zone's claim as published (house.zones; FX1c, review 1, M1), read only. */
     zones: () => store.getSnapshot().topics.house?.zones ?? null,
+    /** The power topic as the store holds it (the cards' bolt and "the house shows"), read only, or null until it has come. */
+    power: () => store.getSnapshot().topics.power ?? null,
     /** The ids of the looks on the house, sorted. */
     looksOn: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
     /** The looks on the house with their names and the travels they move along (WP16's Travel paths read). */

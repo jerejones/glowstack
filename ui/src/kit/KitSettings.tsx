@@ -304,6 +304,31 @@ export function GeneratedSettings() {
           />
         </div>
       )}
+      {site && p && (
+        // K-dense: the same column as the studio's panel draws it at a desk, compact and without its sections' titles (a
+        // phone draws it as the one above). /kit's reads hold the one above unchanged and this one's least sizes.
+        <div className={s.example} data-generated-compact data-pattern={p.id}>
+          <h3 className={s.name}>Compact, at a desk, without titles</h3>
+          <SettingsColumn
+            sections={secs}
+            values={values}
+            schema={schema}
+            perMeter={60}
+            palettes={site.palettes ?? []}
+            travels={site.travels ?? []}
+            reading={() => ({ leavesGaps: null })}
+            underneath="Hearth glow"
+            zero="0° points at the shed"
+            changesLights
+            density="compact"
+            titles={false}
+            onSet={(v: Record<string, unknown>, phase: Phase) => {
+              if (phase !== 'cancel' && phase !== 'claim') heard(set)(v);
+            }}
+            onOpen={setOpened}
+          />
+        </div>
+      )}
       {opened && site && (
         <Sheet title={opened.label} onClose={() => setOpened(null)}>
           <div className={s.sheetBody}>

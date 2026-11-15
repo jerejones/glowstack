@@ -394,10 +394,21 @@ test("Tonight's newest card and its slider against the tab bar; Done and Open on
     });
     await open(`/v2/look/${look}/eyes-up`);
     await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+    const stepBefore = await page.evaluate(() => window.glowstack.mine()?.undo_step ?? null);
     await page.locator('[data-eyes-surface]').focus();
     await page.keyboard.press('ArrowDown');
     await page.evaluate(() => document.activeElement?.blur());
-    await within(page, 'Eyes up: Undo after its change', page.locator('[data-undo] button').first().waitFor({ timeout: 0 }));
+    // Read once this change's own step is in (T-corner): the session's Undo is a step other than the one before the
+    // press, the Redo it discards is gone, and the row shows that Undo alone. Any Undo button is not enough: the row
+    // appears at the press, with the previous step's Undo and the pending Redo until the change's state comes, two
+    // buttons that pushed Done 14 px under the window (forced: slices/T-corner, "Eyes up's Done under the window").
+    // That moment is no longer read here; it is the phone's thread's (FX1c), whose read holds Eyes up with Undo and
+    // Redo both at 130% text and Done inside the window.
+    await within(page, "Eyes up: its own change's Undo", page.waitForFunction((before) => {
+      const m = window.glowstack.mine();
+      const row = [...document.querySelectorAll('[data-undo] button')].map((b) => b.textContent.trim());
+      return !!m && m.undo_step !== null && m.undo_step !== before && m.redo_step === null && row.length > 0 && row.every((t) => t.startsWith('Undo'));
+    }, stepBefore, { timeout: 0 }));
     const done = await onTop({ role: 'button', name: 'Done' });
     assert.deepEqual([done.inside, done.top], [true, true], `Eyes up's Done on screen and on top: ${JSON.stringify(done)}`);
     await open('/v2/card');
@@ -805,7 +816,8 @@ test('the key is whole entries; a place\'s quick lights on its first screen with
         const version = window.glowstack.version();
         const claims = [...document.querySelectorAll('[data-place-actions] [data-claim]')];
         if (!claims.length || claims.some((c) => c.getAttribute('data-claim') === 'checking' || (c.hasAttribute('data-version') && c.getAttribute('data-version') !== version))) return null;
-        if (document.querySelector('[data-place-actions]')?.closest('[data-fit]')?.getAttribute('data-fit') !== 'settled') return null;
+        // The fit drawn for the layout as it stands (T-frame's witness; data-fit-at: measured where the page stands).
+        if (!(() => { const el = document.querySelector('[data-fit-asked]'); if (!el || Number(el.dataset.fit ?? 0) < Number(el.dataset.fitAsked)) return false; const end = el.querySelector('[data-fit-end]'); const stage = el.querySelector('section[data-house]'); if (!end || !stage || !el.dataset.fitAt) return true; return el.dataset.fitAt === `${Math.round(stage.getBoundingClientRect().top + scrollY)}|${Math.round(end.getBoundingClientRect().bottom + scrollY)}`; })()) return null;
         return { white: Math.round(w.bottom), dark: Math.round(d.bottom), tabs: Math.round(tabs), picture: Math.round(document.querySelector('canvas[role="img"]')?.getBoundingClientRect().height ?? 0) };
       }, null, { timeout: 0 }).then((h) => h.jsonValue()));
       console.error(`section 3, ${state}: ${JSON.stringify(at)}`);

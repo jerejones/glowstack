@@ -543,7 +543,7 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
           const tabs = document.querySelector('nav[data-tabs]');
           if (rows.length !== n || !favs || !tabs || !document.querySelector('canvas[role="img"]')) return null;
           // The state read (review 1, M2): the house drawn and Tonight's fit done for the layout as it stands.
-          if (!document.querySelector('section[data-house="drawn"]') || favs.closest('[data-fit]')?.getAttribute('data-fit') !== 'settled') return null;
+          if (!document.querySelector('section[data-house="drawn"]') || !(() => { const el = document.querySelector('[data-fit-asked]'); if (!el || Number(el.dataset.fit ?? 0) < Number(el.dataset.fitAsked)) return false; const end = el.querySelector('[data-fit-end]'); const stage = el.querySelector('section[data-house]'); if (!end || !stage || !el.dataset.fitAt) return true; return el.dataset.fitAt === `${Math.round(stage.getBoundingClientRect().top + scrollY)}|${Math.round(end.getBoundingClientRect().bottom + scrollY)}`; })()) return null;
           return { rows: rows.length, newest: rows.slice(0, 2).map((r) => Math.round(r.getBoundingClientRect().bottom)), favs: [Math.round(favs.getBoundingClientRect().top), Math.round(favs.getBoundingClientRect().bottom)], tabs: Math.round(tabs.getBoundingClientRect().top), picture: Math.round(document.querySelector('canvas[role="img"]').getBoundingClientRect().height) };
         }, n, { timeout: 0 }).then((h) => h.jsonValue()));
       };
@@ -746,18 +746,9 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         document.documentElement.style.fontSize = sc;
       });
       // The fit done, for the layout as it stands now: marked settled, and measured where the page still stands.
-      window.__fitDone = () => {
-        const el = document.querySelector('[data-fit]');
-        if (!el || el.dataset.fit !== 'settled' || !el.dataset.fitAt) return false;
-        const end = el.querySelector('[data-fit-end]');
-        const stage = el.querySelector('section[data-house]');
-        const pin = el.querySelector('[data-quick-dock], [data-favs]');
-        const bar = document.querySelector('nav[data-tabs]');
-        if (!end || !stage) return true;
-        const y = window.scrollY;
-        const barTop = (bar?.getBoundingClientRect().top ?? innerHeight) + y - (pin?.getBoundingClientRect().height ?? 0);
-        return el.dataset.fitAt === `${Math.round(stage.getBoundingClientRect().top + y)}|${Math.round(end.getBoundingClientRect().bottom + y)}|${Math.round(barTop)}`;
-      };
+      // The fit done, for the layout as it stands now (T-frame's witness, one meaning for data-fit): the fit drawn is the
+      // last one asked for, and it was measured where the page still stands (data-fit-at).
+      window.__fitDone = () => (() => { const el = document.querySelector('[data-fit-asked]'); if (!el || Number(el.dataset.fit ?? 0) < Number(el.dataset.fitAsked)) return false; const end = el.querySelector('[data-fit-end]'); const stage = el.querySelector('section[data-house]'); if (!end || !stage || !el.dataset.fitAt) return true; return el.dataset.fitAt === `${Math.round(stage.getBoundingClientRect().top + scrollY)}|${Math.round(end.getBoundingClientRect().bottom + scrollY)}`; })();
     }, scale);
     return ctx;
   };
@@ -820,7 +811,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         cut,
         // The place's line, its words the claim's: printed, not held (its link may run under the dock's fade).
         lineLink: box(document.querySelector('[data-fit-unit] a')),
-        fitCut: document.querySelector('[data-fit]')?.dataset.fitCut ?? null,
+        fitCut: document.querySelector('[data-fit-asked]')?.dataset.fitCut ?? null,
         scroll: Math.round(scrollY),
       };
     }, null, { timeout: 0 }).then((h) => h.jsonValue()));
@@ -1275,7 +1266,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           cards: [...document.querySelectorAll('ol li[data-look], [data-place-actions] li[data-look]')].map(box),
           places: box([...document.querySelectorAll('[data-house-keyline] button')].find((b) => b.textContent.trim() === 'Places')),
           picture: Math.round(document.querySelector('section[data-house]')?.firstElementChild?.getBoundingClientRect().height ?? 0),
-          fitCut: document.querySelector('[data-fit]')?.dataset.fitCut ?? null,
+          fitCut: document.querySelector('[data-fit-asked]')?.dataset.fitCut ?? null,
           words: [...document.querySelectorAll('[data-place-actions] li[data-look], [data-fit-unit]')].map((e) => e.innerText.replace(/\s+/g, ' ').slice(0, 120)),
           tabs: Math.round(document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top ?? 0),
           scroll: scrollY,
@@ -1343,7 +1334,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           // A press on White, held, then lifted away from it (so it does nothing): the fit's count is the same through
           // the press and its release, and the dock is where it was.
           const w = await center(page, '[data-quick-dock] button[aria-label^="White on"]');
-          const fits = () => page.evaluate(() => Number(document.querySelector('[data-fit]')?.dataset.fits ?? 0));
+          const fits = () => page.evaluate(() => Number(document.querySelector('[data-fit-asked]')?.dataset.fits ?? 0));
           const count = await fits();
           await page.mouse.move(w.x, w.y);
           await page.mouse.down();
