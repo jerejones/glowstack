@@ -374,6 +374,9 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef }
   );
 }
 
+/** The timeline as it was, for a show just saved under a new address (FX4b, TB25): keyed by its new id, taken once. */
+const CARRIED = new Map<string, { scale: number; zoom: number; left: number; top: number }>();
+
 /** The px each fitted label keeps in hand (EditorUndo): the measure is fractional, the boxes whole pixels. */
 const MARGIN = 3;
 
@@ -497,13 +500,33 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const line = useShowLine();
   const capped = useShowCapped();
   const [chosen, setChosen] = useState<Chosen>(null);
-  const [zoom, setZoom] = useState(1);
+  const editorRef = useRef<HTMLDivElement>(null);
+  // A show just saved under a new address keeps the timeline as it was (FX4b, TB25): its scale, zoom and scroll,
+  // carried across the move and taken once.
+  const [carried] = useState(() => {
+    const c = CARRIED.get(draft.show) ?? null;
+    CARRIED.delete(draft.show);
+    return c;
+  });
+  const [zoom, setZoom] = useState(carried?.zoom ?? 1);
   const zoomWhyId = useId();
   const [room, setRoom] = useState(800);
   // The span the zoom is relative to (FX4, T22): the show's when the editor opened (a new or empty show's, a minute at
   // least, so there is room after its first cue), changed only by a fit; a cue added past the end scrolls, never squeezes.
   const showSpan = spanOf(draft.length, draft.cues, draft.acts);
-  const [scale, setScale] = useState(() => Math.max(showSpan, draft.length > 0 ? 0 : NEW_SPAN));
+  const [scale, setScale] = useState(() => carried?.scale ?? Math.max(showSpan, draft.length > 0 ? 0 : NEW_SPAN));
+  useLayoutEffect(() => {
+    if (!carried) return;
+    const sc = editorRef.current?.querySelector<HTMLElement>('[data-scroller]');
+    if (sc) {
+      sc.scrollLeft = carried.left;
+      sc.scrollTop = carried.top;
+    }
+  }, [carried]);
+  const scaleNow = useRef({ scale, zoom });
+  useLayoutEffect(() => {
+    scaleNow.current = { scale, zoom };
+  });
   const wholeInView = showSpan <= scale + 1e-6;
   // The zoom's two ends, for its disabled states (FX4, T57).
   const zoomLimits = useMemo(() => {
@@ -625,7 +648,6 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   // waits, saying why; at the press it asks again, and names the closure as last drawn (a ref: the press may have
   // gone down on an earlier render), so what it keeps is what the person sees.
   const unsettled = useEditsUnsettled();
-  const editorRef = useRef<HTMLDivElement>(null);
   // FX4b, TB22: a change to the timeline made from the keyboard is said in the editor's status region (said.ts): a
   // key on a cue (its arrows, Delete), Enter on a look in Looks, Ctrl Z or Ctrl Shift Z / Ctrl Y notes the cues as
   // they were; once no arrow is held and the cues have changed, the change is said, once.
@@ -709,7 +731,11 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       const shown = name && !now.some((v) => v.show === rootId) ? [...now, r] : now;
       return rootPresses.save(saveExpect(shown), name).then((o) => {
         // Kept as a new show: the editor goes to it. An ordinary save keeps the editor where it is.
-        if (o.kind === 'done' && name && o.reply.look) navigate(showPath(o.reply.look), { replace: true });
+        if (o.kind === 'done' && name && o.reply.look) {
+          const sc = editorRef.current?.querySelector<HTMLElement>('[data-scroller]');
+          CARRIED.set(o.reply.look, { ...scaleNow.current, left: sc?.scrollLeft ?? 0, top: sc?.scrollTop ?? 0 });
+          navigate(showPath(o.reply.look), { replace: true });
+        }
         return o;
       });
     },

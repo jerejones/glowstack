@@ -7282,11 +7282,16 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'the next free name taken', changedFrom(v));
         assert.match((await view(':new')).name, /^Almanac \d+$/, 'named with a number');
         assert.equal(await page.locator('[data-name-says]').count(), 0, 'and nothing more said');
-        // The next Save saves under what is there.
+        // The next Save saves under what is there. FX4b, TB25: saving, which moves the editor to the show's own address,
+        // keeps the timeline's scale and where it is scrolled (the ruler's marks, read before and after).
+        const ruler = () => page.evaluate(() => JSON.stringify({ ticks: [...document.querySelectorAll('[data-ruler] [class*=tick]')].map((e) => [e.textContent, Math.round(e.getBoundingClientRect().left)]), left: document.querySelector('[data-scroller]').scrollLeft }));
+        const rulerBefore = await ruler();
         from = sent.length;
         await page.locator('[data-save] button').first().click();
         await within(page, 'saved', page.waitForURL(/\/shows\/almanac-\d+$/, { timeout: 0 }));
         assert.deepEqual(names(from).filter((n) => n === 'show.save'), ['show.save'], 'the next press saved');
+        await within(page, 'the saved show drawn', page.waitForSelector('[data-show-editor]:not([data-show=":new"]) [data-cue-box]', { timeout: 0 }));
+        assert.equal(await ruler(), rulerBefore, 'saving kept the timeline\'s scale and scroll');
       }
       // FX4b, TB35: the playhead's Home and End (Page Up and Page Down: playhead.test.ts's table).
       {
