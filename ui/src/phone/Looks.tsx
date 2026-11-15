@@ -143,7 +143,7 @@ export function Looks({ forPlace, add = false, swap: swapItem }: { forPlace: str
       ) : (
         <>
           <div className={styles.chips}>
-            <ChipRow label={WORDS.showLooks}>
+            <ChipRow label={WORDS.showLooks} things={WORDS.filters}>
               {chips(looks, patterns.length).map((c) => (
                 <Chip key={c.key} chosen={c.key === filterKey(filter)} onChange={() => setChosen(c.filter)}>
                   {c.label}

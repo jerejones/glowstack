@@ -143,6 +143,8 @@ export const SHOW_WORDS = {
   containsThis: 'It contains this show',
   addHere: (row: string) => `Adds at the playhead on ${row}`,
   rowFor: 'Add to',
+  /** The rows' chips, for their scroll buttons' names (FX4, T42). */
+  rows: 'rows',
   layers: 'Its layer',
   layerUp: 'Up a layer',
   layerDown: 'Down a layer',

@@ -107,6 +107,8 @@ export const WORDS = {
   clearSearch: 'Clear the search',
   clearTheSearch: 'Clear the search',
   showLooks: 'Show',
+  /** The filter chips, for their scroll buttons' names (FX4, T42). */
+  filters: 'filters',
   noneHere: 'Nothing here yet',
   noLooksYet: 'No looks are kept yet',
   noLooksYetWhy: 'Looks is where every look is kept, to try on and put on the house. Start from a pattern: Build your own.',

@@ -692,7 +692,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
               hint={rowDef ? W.addHere(rowDef.name) : undefined}
               onTry={(l) => add(l, timeNow(), rowDef)}
               head={
-                <ChipRow label={W.rowFor}>
+                <ChipRow label={W.rowFor} things={W.rows}>
                   {rows.map((r) => (
                     <Chip key={r.id} chosen={r.id === row} onChange={() => setRow(r.id)}>
                       {r.name}

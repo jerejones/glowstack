@@ -5118,6 +5118,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       // FX4, T22: the timeline's scale is the one it opened with, a cue added or not: never squeezed by what the show holds.
       const ppsNow = async () => Number(await page.locator('[data-timeline]').getAttribute('data-pps'));
       const ppsAt = await ppsNow();
+      // FX4, T42: the chip rows' scroll buttons say what they bring into view.
+      const arrows = await page.locator('[data-panel=looks]').evaluate((p) => [...p.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? '').filter((n) => /^(More|Earlier) /.test(n)));
+      assert.ok(arrows.length > 0 && arrows.every((n) => /^(More|Earlier) (filters|rows)$/.test(n)), `the scroll buttons: ${JSON.stringify(arrows)}`);
       const look = page.locator('[data-panel=looks] [data-look]');
       await look.nth(0).locator('button, [role=button]').first().press('Enter');
       await page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === ':new')?.cues.length === 1);
