@@ -15,7 +15,8 @@ import type { Send } from './bar.ts';
 import { ending, leave, lockedFor } from '../app/lock.ts';
 import { currentLocation, navigate } from '../app/router.ts';
 import { openPanel } from './openPanel.ts';
-import { backFromTry } from './tryFrom.ts';
+import { backTo } from './tryFrom.ts';
+import { tryFrom } from './tryOrigin.ts';
 import { studio } from './state.ts';
 
 /** startTryOn starts trying a look on: a look in Looks pressed (or its Enter), or dropped on the house at a place. */
@@ -28,17 +29,19 @@ export function startTryOn(look: { look: string } | { pattern: string }, place: 
 }
 
 /**
- * discardTryOn drops everything waiting (app/lock.ts's leave: tryon.clear): Discard's press, or Escape (keys.ts); off
- * /try it goes back to the studio, or to where the try-on was begun when its address says (FX2c, TB10: from=shows,
- * Looks on the shows). The open panel's unsent steps are retired first; a change on its way, pressed before the clear,
- * makes nothing when it lands (the clear's mark, decision 28).
+ * discardTryOn drops everything waiting (app/lock.ts's leave: tryon.clear): Discard's press, or Escape (keys.ts). A
+ * try-on begun on the shows goes back to Looks on the shows, from wherever its panels and the address have gone
+ * meanwhile; any other leaves /try for the studio (FX2c, TB10; tryFrom.ts). Where is read at the press: the clear's
+ * answer has ended the origin with the try-on. The open panel's unsent steps are retired first; a change on its way,
+ * pressed before the clear, makes nothing when it lands (the clear's mark, decision 28).
  */
 export function discardTryOn(): void {
   studio.setHolding(false);
   openPanel.leave();
+  const from = tryFrom();
   leave(() => {
-    const at = currentLocation();
-    if (at.parts.length === 1 && at.parts[0] === 'try') navigate(backFromTry(at.search), { replace: true });
+    const to = backTo(from, currentLocation().parts, studio.get().place);
+    if (to !== null) navigate(to, { replace: true });
   });
 }
 

@@ -5456,42 +5456,172 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
+  // The chosen chip of Looks's row, and whether it is whole in the row's window and clear of the fade at each end that
+  // has more (kit/Chip.tsx: --fade-l, --fade-r): FX2c, TB17, and review 1, M3.
+  const chosenChip = (page) =>
+    page.evaluate(() => {
+      const c = document.querySelector('[data-panel="looks"] [role="group"] [aria-pressed="true"]');
+      const s = c?.closest('[role="group"]');
+      if (!c || !s) return null;
+      const fade = (k) => parseFloat(s.style.getPropertyValue(k)) || 0;
+      const row = s.getBoundingClientRect();
+      const r = c.getBoundingClientRect();
+      const [l, rr] = [row.left + fade('--fade-l'), row.right - fade('--fade-r')];
+      return { text: c.textContent.trim(), clear: r.left >= l - 0.5 && r.right <= rr + 0.5, chip: [Math.round(r.left), Math.round(r.right)], clearOf: [Math.round(l), Math.round(rr)], scroll: Math.round(s.scrollLeft), fonts: document.fonts.status };
+    });
+  // Looks on the shows, its Shows chip chosen, whole and clear of the fades (a bounded wait: it is the row's measured
+  // layout that brings it, so it holds once the layout has settled).
+  const onShows = async (page, what) => {
+    await within(page, `${what}: Looks on the shows`, page.waitForFunction(() => location.pathname.endsWith('/looks') && new URLSearchParams(location.search).get('only') === 'shows'));
+    await within(page, `${what}: a show's row in the list`, page.locator('[data-panel="looks"] [data-look]').first().waitFor());
+    await roomSettled(page);
+    await within(page, `${what}: the Shows chip chosen, whole and clear of the row's fades`, page.waitForFunction(() => {
+      const c = document.querySelector('[data-panel="looks"] [role="group"] [aria-pressed="true"]');
+      const s = c?.closest('[role="group"]');
+      if (!c || !s || c.textContent.trim() !== 'Shows') return false;
+      const fade = (k) => parseFloat(s.style.getPropertyValue(k)) || 0;
+      const row = s.getBoundingClientRect();
+      const r = c.getBoundingClientRect();
+      return r.left >= row.left + fade('--fade-l') - 0.5 && r.right <= row.right - fade('--fade-r') + 0.5;
+    }));
+  };
+  const nothingWaits = (page, what) => within(page, `${what}: nothing waiting`, page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => !l.gone)));
+  const tried = (page, what) => within(page, `${what}: tried on, at /try`, page.waitForFunction(() => location.pathname.endsWith('/try') && (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => !l.gone)));
+  const tryFirst = async (page, what) => {
+    await page.locator('[data-panel="looks"] [data-look] [data-try] button').first().click();
+    await tried(page, what);
+    await within(page, `${what}: its panel`, page.locator('[data-panel="settings"] [data-panel-scroll]').waitFor());
+  };
+  const discard = (page) => page.locator('[data-panel="settings"] button', { hasText: /^Discard$/ }).click();
+  // On the house's studio, All chosen: where a try-on that did not come from the shows goes back to.
+  const atStudio = async (page, what) => {
+    await within(page, `${what}: the studio, All chosen`, page.waitForFunction(() => location.pathname.endsWith('/v2/') && /^All/.test(document.querySelector('[data-panel="looks"] [role="group"] [aria-pressed="true"]')?.textContent.trim() ?? '')));
+  };
+
   // FX2c, item 2 (the show editor's TB10 and TB17): a try-on begun from Looks on the shows comes back to them. From
-  // /looks?only=shows the Shows chip is chosen and in view in its row; a show's row pressed tries it on at
-  // /try?from=shows; Discard comes back to /looks?only=shows, the Shows chip chosen and in view. Then the same by Escape.
-  // At 1440x900. Not: Put on (it goes to Tonight, as every try-on's Put on does), a try begun from the "All" list.
+  // /looks?only=shows the Shows chip is chosen and in view in its row; a show's row pressed tries it on at /try;
+  // Discard comes back to /looks?only=shows, the Shows chip chosen and in view. Then the same by Escape. At 1440x900.
+  // Not: Put on (it goes to the house, as every try-on's Put on does).
   d1.test('FX2c, item 2: a try-on begun from Looks on the shows comes back to the shows by Discard and by Escape', { skip }, async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {
       const page = await ctx.newPage();
-      const onShows = async (what) => {
-        await within(page, `${what}: Looks on the shows`, page.waitForFunction(() => location.pathname.endsWith('/looks') && new URLSearchParams(location.search).get('only') === 'shows'));
-        await within(page, `${what}: a show's row in the list`, page.locator('[data-panel="looks"] [data-look]').first().waitFor());
-        await roomSettled(page);
-        const chip = await page.evaluate(() => {
-          const c = [...document.querySelectorAll('[data-panel="looks"] [aria-pressed="true"]')].find((e) => e.textContent.trim() === 'Shows');
-          if (!c) return null;
-          // Its row: the ancestor that scrolls sideways.
-          let s = c.parentElement;
-          while (s && !(s.scrollWidth > s.clientWidth + 1 && getComputedStyle(s).overflowX !== 'visible')) s = s.parentElement;
-          const row = (s ?? c.parentElement).getBoundingClientRect();
-          const r = c.getBoundingClientRect();
-          return { inView: r.left >= row.left - 0.5 && r.right <= row.right + 0.5, chip: [Math.round(r.left), Math.round(r.right)], row: [Math.round(row.left), Math.round(row.right)], scroll: s?.scrollLeft ?? null };
-        });
-        assert.equal(chip?.inView, true, `${what}: the Shows chip chosen and in view in its row: ${JSON.stringify(chip)}`);
-      };
       for (const how of ['Discard', 'Escape']) {
         await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'load' });
         await live(page);
-        await onShows(`arriving (${how})`);
-        await page.locator('[data-panel="looks"] [data-look] [data-try] button').first().click();
-        await within(page, 'the show tried on, at /try?from=shows', page.waitForFunction(() => location.pathname.endsWith('/try') && new URLSearchParams(location.search).get('from') === 'shows'));
-        await within(page, 'its panel', page.locator('[data-panel="settings"] [data-panel-scroll]').waitFor());
-        if (how === 'Discard') await page.locator('[data-panel="settings"] button', { hasText: /^Discard$/ }).click();
+        await onShows(page, `arriving (${how})`);
+        await tryFirst(page, `the show (${how})`);
+        if (how === 'Discard') await discard(page);
         else await page.keyboard.press('Escape');
-        await within(page, 'nothing waiting', page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => !l.gone)));
-        await onShows(`after ${how}`);
+        await nothingWaits(page, how);
+        await onShows(page, `after ${how}`);
       }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // FX2c review 1, M1 and M2: where a try-on came from is the try-on's, set once by the press that began it, not the
+  // address's. At 1024x768, where the reviewer found each:
+  //   1. a setting opened (/try/time) and closed by Escape, then Discard: back on the shows;
+  //   2. a place chosen on the house while it waits (/looks?for=), then Discard: Looks on the shows, the place still
+  //      chosen (the address keeps its for=, which is the studio's chosen place: state.ts);
+  //   3. a reload with it waiting, then Discard: back on the shows (the tab's session keeps where it came from);
+  //   4. All after Shows: one from the shows discarded, All chosen, a look tried from All, Discard: the studio;
+  //   5. the old shared link /try?from=shows with nothing tried on, a look from All, Discard: the studio, not the shows.
+  d1.test('FX2c review 1, M1 and M2: a try-on keeps where it came from through a setting, a place and a reload, and a new one never inherits it', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+    try {
+      const page = await ctx.newPage();
+      const fromShows = async (what) => {
+        await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'load' });
+        await live(page);
+        await onShows(page, `${what}, arriving`);
+        await tryFirst(page, what);
+      };
+
+      await fromShows('1, a setting');
+      await page.locator('[data-panel="settings"]').getByRole('button', { name: 'until I take it off', exact: true }).click();
+      await within(page, '1: the time open, at /try/time', page.waitForFunction(() => location.pathname.endsWith('/try/time')));
+      await page.keyboard.press('Escape');
+      await within(page, '1: the time closed, at /try', page.waitForFunction(() => location.pathname.endsWith('/try')));
+      await discard(page);
+      await nothingWaits(page, '1');
+      await onShows(page, '1, after Discard');
+
+      await fromShows('2, a place');
+      await page.locator('canvas[tabindex]').first().focus();
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Enter');
+      await within(page, '2: a place chosen, at /looks?for=', page.waitForFunction(() => location.pathname.endsWith('/looks') && new URLSearchParams(location.search).has('for')));
+      const place = await page.evaluate(() => new URLSearchParams(location.search).get('for'));
+      assert.equal((await page.evaluate(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => !l.gone))), true, '2: the try-on still waits with the place chosen');
+      await discard(page);
+      await nothingWaits(page, '2');
+      await onShows(page, '2, after Discard');
+      assert.equal(await page.evaluate(() => new URLSearchParams(location.search).get('for')), place, '2: the place still chosen');
+
+      await fromShows('3, a reload');
+      await page.reload({ waitUntil: 'load' });
+      await live(page);
+      await within(page, '3: the try-on back after the reload', page.locator('[data-panel="settings"] [data-panel-scroll]').waitFor());
+      await discard(page);
+      await nothingWaits(page, '3');
+      await onShows(page, '3, after Discard');
+
+      await fromShows('4, from the shows');
+      await discard(page);
+      await nothingWaits(page, '4, the shows');
+      await onShows(page, '4, after the shows');
+      await page.locator('[data-panel="looks"] [role="group"] button', { hasText: /^All/ }).click();
+      await within(page, '4: All chosen', page.waitForFunction(() => /^All/.test(document.querySelector('[data-panel="looks"] [role="group"] [aria-pressed="true"]')?.textContent.trim() ?? '')));
+      await tryFirst(page, '4, from All');
+      await discard(page);
+      await nothingWaits(page, '4, All');
+      await atStudio(page, '4, after Discard');
+
+      await goto(page, `${gs.url}/v2/try?from=shows`, { waitUntil: 'load' });
+      await live(page);
+      await within(page, '5: the shared link, nothing tried on: All', page.waitForFunction(() => /^All/.test(document.querySelector('[data-panel="looks"] [role="group"] [aria-pressed="true"]')?.textContent.trim() ?? '')));
+      await nothingWaits(page, '5, the link');
+      await page.locator('[data-panel="looks"] [data-look] [data-try] button').first().click();
+      await within(page, '5: a look from All tried on', page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => !l.gone)));
+      await within(page, '5: its panel', page.locator('[data-panel="settings"] [data-panel-scroll]').waitFor());
+      await discard(page);
+      await nothingWaits(page, '5');
+      await atStudio(page, '5, after Discard');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // FX2c review 1, M3: the chosen chip kept in view by the row's measured layout, not by a guess at its timing.
+  //   1. The fonts held: the page drawn on the shows with its three fonts unanswered (the chips in the fallback face),
+  //      then let go; once they are loaded, the Shows chip whole and clear of the fades. The reviewer's schedule.
+  //   2. A resize: on the shows at 1440x900, the window made 1024x768 with nothing else done; the chip is brought in.
+  d1.test('FX2c review 1, M3: the Shows chip stays whole in its row when the fonts come late and when the window narrows', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+    try {
+      const page = await ctx.newPage();
+      // The fonts' answers held (harness.mjs: holdAnswer, every one until stop()).
+      const fonts = await holdAnswer(page, /\.woff2(?:\?|$)/, { times: 0 });
+      await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'domcontentloaded' });
+      await fonts.arrived;
+      await within(page, '1: the shows drawn, the fonts held', page.waitForFunction(() => document.querySelector('[data-panel="looks"] [role="group"] [aria-pressed="true"]')?.textContent.trim() === 'Shows' && document.fonts.status !== 'loaded'));
+      const before = await chosenChip(page);
+      await fonts.release();
+      await fonts.stop();
+      await within(page, '1: the fonts loaded', page.waitForFunction(() => document.fonts.status === 'loaded'));
+      await live(page);
+      await onShows(page, `1, the fonts arrived (before them: ${JSON.stringify(before)})`);
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'load' });
+      await live(page);
+      await onShows(page, '2, at 1440');
+      const wide = await chosenChip(page);
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await onShows(page, `2, narrowed to 1024 (at 1440: ${JSON.stringify(wide)})`);
     } finally {
       await ctx.close();
     }

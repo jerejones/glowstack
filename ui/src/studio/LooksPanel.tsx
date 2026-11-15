@@ -33,12 +33,16 @@ import { LookRibbon } from '../app/Thumb.tsx';
 import { Ribbon } from '../kit/Ribbon.tsx';
 import { Button } from '../kit/Button.tsx';
 import { Chip, ChipRow } from '../kit/Chip.tsx';
+import { startFor } from '../kit/chipRow.ts';
 import { ListRow } from '../kit/ListRow.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { WORDS } from './words.ts';
 import styles from './LooksPanel.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+
+/** The kit's chip row's fade at an edge with more (kit/Chip.tsx, --fade-l and --fade-r). */
+const CHIP_FADE = 44;
 
 /** No places: one array for every look that is not on. */
 const NONE: readonly string[] = [];
@@ -185,19 +189,45 @@ export const LooksPanel = memo(function LooksPanel({
   // A look pressed is tried with where it was pressed: the shows (FX2c, TB10). Each row's onTry is this one.
   const shows = filter.kind === 'shows';
   const tryHere = useCallback((l: LibraryLook) => onTry(l, shows ? 'shows' : undefined), [onTry, shows]);
-  // Arriving on the shows (an address with only=shows), its chosen chip in view in its row (FX2c, TB17), once the
-  // chips are drawn: the row scrolls sideways, and the shows' chip is far along it.
+  // The chosen chip is kept in view in its row (FX2c, TB17; review 1, M3), by the row's own measured layout, as the kit's
+  // ladder keeps its chosen rung (kit/Ladder.tsx, startFor): whole and clear of both fades, landing on a chip's start.
+  // Again whenever the layout changes: the panel's width (a window resized), any chip's size (the fonts arriving, the
+  // text size), and the row's own width, which its arrows change as it scrolls (kit/Chip.tsx), while the row is where
+  // this put it; a row the person has scrolled away is left there until the layout changes again. Never from under a
+  // chip the keyboard is on that is not the chosen one (a roving row's arrows move the keyboard, not the choice).
   const chipsRef = useRef<HTMLDivElement>(null);
   const drawn = library !== undefined;
-  // Twice: the row's own width changes as it scrolls (its More buttons come and go, kit/Chip.tsx), so the chip is
-  // brought in again once the row has measured itself, two frames on.
+  const chosenKey = filterKey(filter);
+  const rowKeys = useMemo(() => chips(looks, 0).map((c) => c.key).join('\n'), [looks]);
   useEffect(() => {
-    if (only !== 'shows' || !drawn) return;
-    const bring = () => chipsRef.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
-    bring();
-    let f = requestAnimationFrame(() => (f = requestAnimationFrame(bring)));
-    return () => cancelAnimationFrame(f);
-  }, [only, drawn]);
+    const box = chipsRef.current;
+    const scroller = box?.querySelector<HTMLElement>('[role="group"]');
+    if (!drawn || !box || !scroller) return;
+    let ours: number | null = null;
+    const show = () => {
+      const all = [...scroller.querySelectorAll<HTMLElement>('button')];
+      const at = all.findIndex((x) => x.getAttribute('aria-pressed') === 'true');
+      if (at < 0) return;
+      const a = document.activeElement;
+      if (a instanceof HTMLElement && scroller.contains(a) && a !== all[at]) return;
+      const v = scroller.getBoundingClientRect();
+      const chips = all.map((x) => {
+        const r = x.getBoundingClientRect();
+        return { start: r.left - v.left + scroller.scrollLeft, end: r.right - v.left + scroller.scrollLeft };
+      });
+      scroller.scrollLeft = startFor(chips, at, scroller.clientWidth, CHIP_FADE, CHIP_FADE);
+      ours = scroller.scrollLeft;
+    };
+    const away = () => ours !== null && Math.abs(scroller.scrollLeft - ours) > 1;
+    const sizes = new ResizeObserver((seen) => {
+      if (seen.some((e) => e.target !== scroller) || !away()) show();
+    });
+    sizes.observe(box);
+    sizes.observe(scroller);
+    for (const c of scroller.querySelectorAll('button')) sizes.observe(c);
+    show();
+    return () => sizes.disconnect();
+  }, [drawn, chosenKey, rowKeys]);
   // The panel's element: a look's menu opens inside it (S66).
   const [panelEl, setPanelEl] = useState<HTMLElement | null>(null);
   const [panelW, setPanelW] = useState(0);
