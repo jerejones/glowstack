@@ -65,6 +65,10 @@
 // swept again when the sweep's own inputs changed, or that route's pages'
 // did; the rest run under SWEEP_ROUTES. The sweep's own record holds the
 // route list, which proves nothing about a route: each has its own pass.
+// That list is the server's listing as the sweep reported it, and a page
+// of the file at no listed address (its other tests') is an input of the
+// sweep's own, never a route (sweepPages); a record without that listing
+// runs the whole sweep.
 //
 // What backs the selection up: a full run (GLOWSTACK_E2E_ALL=1) is made
 // once when a branch lands. A gap in the selection delays a failure until
@@ -384,14 +388,18 @@ export async function plan(files, { all, digests, root }) {
       if (!pass) out.why[file] = why;
       continue;
     }
-    if (!pass || !pass.routes) {
+    // Only the server's listing, as the sweep reported it (sweepPages), chooses routes: a list made any other way
+    // (before T-select, the first address of every page the file opened, its other tests' included) can name a
+    // route the site does not list, which the sweep refuses (filterRoutes).
+    const notListed = pass && !pass.listed && pass.routes ? 'its recorded route list is not the listing the sweep reported for this site, so every route runs' : null;
+    if (!pass || !pass.listed) {
       out.run.push(file);
-      out.why[file] = why ?? 'no route list recorded';
+      out.why[file] = why ?? notListed ?? 'no route list recorded';
       continue;
     }
     // The sweep's own inputs are as they were, so its routes are too: each by its pages.
-    const routes = { run: [], skip: [], all: pass.routes, why: {}, key: pass.key, passes: {} };
-    for (const r of pass.routes) {
+    const routes = { run: [], skip: [], all: pass.listed, why: {}, key: pass.key, passes: {} };
+    for (const r of pass.listed) {
       // The closure is over every route record of the generation; a candidate must also name this sweep pass.
       const all = passes(join(root, slot('routes', r)));
       const gen = await sameGeneration(all, file, (i) => digests.get(i));
@@ -440,6 +448,34 @@ export function traces(dir) {
 
 /** firstUrl is a page's first address in the app, as the sweep names a route (path and query). */
 const firstUrl = (page) => page.urls.find((u) => u && u !== '/') ?? null;
+
+/**
+ * sweepPages sorts the sweep file's pages by what they stand for. listed is
+ * the server's listing as the sweep reported it, before any filter: the
+ * only routes. byRoute: each listed route with a page at its address
+ * (loaded), every route sharing an address holding its pages. own: the
+ * pages at no listed address, which the file's other tests open (an Undo's
+ * prepared state, a place behind a prefix proxy, ...): they run whenever the
+ * file does, whatever routes are chosen, so they are the sweep's own
+ * inputs, never a route (T-select: taken as routes, five such pages were
+ * handed to the sweep, which refused them). loose: pages with no address
+ * in the app, counted for every route.
+ */
+export function sweepPages(pages, listed) {
+  const at = new Map();
+  for (const r of listed) at.set(loaded(r), [...(at.get(loaded(r)) ?? []), r]);
+  const byRoute = new Map();
+  const own = [];
+  const loose = [];
+  for (const page of pages) {
+    const u = firstUrl(page);
+    if (u === null) { loose.push(page); continue; }
+    const routes = at.get(u);
+    if (!routes) { own.push(page); continue; }
+    for (const r of routes) byRoute.set(r, [...(byRoute.get(r) ?? []), page]);
+  }
+  return { byRoute, own, loose };
+}
 
 /**
  * inputsOf lists one file's inputs from its trace (see the top of this
@@ -569,7 +605,8 @@ export const allowedSkip = (f, s, allowed = ALLOWED_SKIPS) =>
  * it must have measured every route it chose, the traced pages (traced: the
  * routes its pages were on, when given) must cover them, with full they
  * must be every route listed, and with chosen (the routes the plan chose)
- * exactly those. Returns { passed: [file], problems: [text] }.
+ * exactly those. Returns { passed: [file], problems: [text], stalled: [text],
+ * sweep: its report ({ listed, routes, measured }), or null }.
  */
 export function account(lines, files, { launched = null, full = false, chosen = null, traced = null, allowed = ALLOWED_SKIPS } = {}) {
   const per = new Map(files.map((f) => [f, { events: 0, ran: 0, allowed: 0, failed: 0, skips: [], todo: 0, notes: [] }]));
@@ -598,6 +635,7 @@ export function account(lines, files, { launched = null, full = false, chosen = 
   const passed = [];
   const problems = [];
   const stalled = [];
+  let sweep = null;
   for (const [f, r] of per) {
     const mine = [];
     const run = launched?.get(f);
@@ -617,11 +655,14 @@ export function account(lines, files, { launched = null, full = false, chosen = 
       }
       if (r.todo) mine.push(`has ${r.todo} todo test(s), which a full run does not allow`);
     }
-    if (f === SWEEP && r.ran) mine.push(...sweepProblems(r.notes, { full, chosen, traced }));
+    if (f === SWEEP && r.ran) {
+      mine.push(...sweepProblems(r.notes, { full, chosen, traced }));
+      sweep = sweepReport(r.notes);
+    }
     for (const m of mine) problems.push(`${short(f)}: ${m}`);
     if (!mine.length && (r.ran || r.allowed) && !r.failed) passed.push(f);
   }
-  return { passed, problems, stalled };
+  return { passed, problems, stalled, sweep };
 }
 
 /** uncleanWords says a slot left unclean (review 3, M3): the file, its survivors' pids, the files not started. */
@@ -643,18 +684,27 @@ export function stallWords(st) {
 /** said formats a skip ({ kind, name, why }) for printing only; account decides on its fields. */
 const said = (s) => `${s.kind === 'suite' ? 'the suite ' : ''}${s.name}: ${s.why}`;
 
+/**
+ * loaded is the address a listed route's page is traced at: a route's fragment (#now=, the Schedule's fixed now
+ * that the sweep gives its page; WP18b) is not in its address.
+ */
+const loaded = (r) => r.split('#')[0];
+
+/** sweepReport is the sweep's one report of its routes ({ listed, routes, measured }; sweep.test.mjs), or null. */
+function sweepReport(notes) {
+  const reports = notes.filter((n) => n.startsWith('glowstack: sweep '));
+  return reports.length === 1 ? JSON.parse(reports[0].slice('glowstack: sweep '.length)) : null;
+}
+
 /** sweepProblems checks the sweep's own report of its routes (see account). */
 function sweepProblems(notes, { full, chosen, traced }) {
-  const reports = notes.filter((n) => n.startsWith('glowstack: sweep '));
-  if (reports.length !== 1) return [`reported its routes ${reports.length} times, not once`];
-  const { listed, routes, measured } = JSON.parse(reports[0].slice('glowstack: sweep '.length));
+  const report = sweepReport(notes);
+  if (!report) return [`reported its routes ${notes.filter((n) => n.startsWith('glowstack: sweep ')).length} times, not once`];
+  const { listed, routes, measured } = report;
   const out = [];
   const missing = (want, have) => want.filter((r) => !have.includes(r));
   if (!listed.length) out.push('the server listed no route');
   if (missing(routes, measured).length) out.push(`measured no screen of ${missing(routes, measured).join(', ')}`);
-  // A traced page is the page loaded: a listed route's fragment (#now=, the Schedule's fixed now that the sweep
-  // gives its page; WP18b) is not in its address.
-  const loaded = (r) => r.split('#')[0];
   if (traced && missing(routes.map(loaded), traced).length) out.push(`no traced page was on ${routes.filter((r) => !traced.includes(loaded(r))).join(', ')}`);
   if (full && missing(listed, routes).length) out.push(`a full run swept ${routes.length} of the ${listed.length} routes listed (not ${missing(listed, routes).join(', ')})`);
   if (chosen && (missing(chosen, routes).length || missing(routes, chosen).length)) out.push(`swept ${routes.join(', ')}, not the routes chosen (${chosen.join(', ')})`);
@@ -1096,7 +1146,6 @@ async function main() {
     if (problems.length) throw new Error(`run.mjs: a full run (--all, GLOWSTACK_E2E_ALL=1) is the landing check and is never narrowed; unset what narrows it:\n  ${problems.join('\n  ')}`);
   }
   const root = store();
-  const userFilter = process.env.SWEEP_ROUTES !== undefined;
   const digests = new Digests(START_ENV);
   const p = await plan(files, { all: a.all, digests, root });
   for (const f of p.run) console.log(`end-to-end: runs ${short(f)}: ${p.why[f]}`);
@@ -1167,7 +1216,7 @@ async function main() {
     // A file passed only if its tests ran (account); the sweep, only if it measured the routes it had to.
     const traced = (byFile.get(SWEEP)?.pages ?? []).map(firstUrl).filter((r) => r !== null);
     const chosen = p.routes && p.run.includes(SWEEP) && !a.all ? p.routes.run : null;
-    const { passed: ok, problems, stalled } = account(existsSync(results) ? readFileSync(results, 'utf8') : '', p.run, { launched, full: a.all, chosen, traced });
+    const { passed: ok, problems, stalled, sweep: reported } = account(existsSync(results) ? readFileSync(results, 'utf8') : '', p.run, { launched, full: a.all, chosen, traced });
     if (process.env.GLOWSTACK_E2E_KEEP_RESULTS) writeFileSync(process.env.GLOWSTACK_E2E_KEEP_RESULTS, readFileSync(results));
     if (process.env.GLOWSTACK_E2E_KEEP_TRACE) execFileSync('cp', ['-r', trace, process.env.GLOWSTACK_E2E_KEEP_TRACE]);
     if (fingerprint() !== before) {
@@ -1192,24 +1241,15 @@ async function main() {
         recorded++;
         continue;
       }
-      // The sweep: its own inputs (no page), then each route's (its pages, plus those).
+      // The sweep: its own inputs (the pages of its other tests; sweepPages), then each route's (its pages, plus
+      // those). Its routes are the server's listing as the sweep reported it (account holds that it did, once).
       const skipEnv = CHOOSING;
+      const { byRoute, own: others, loose } = sweepPages(t.pages, reported.listed);
       const ownGen = await sameGeneration(passes(join(root, slot('files', f))), f, (i) => recDigests.get(i));
-      const own = await recDigests.record(merged(await inputsOf(t, [], { bins, sources, skipEnv }), ownGen), { file: f, ms });
-      const byRoute = new Map();
-      const loose = [];
-      for (const page of t.pages) {
-        const r = firstUrl(page);
-        if (r === null) loose.push(page);
-        else byRoute.set(r, [...(byRoute.get(r) ?? []), page]);
-      }
-      const swept = [...byRoute.keys()];
-      // The whole route list is known from a sweep with no filter, or from the pass this run's filter came
-      // from. It is a list only: it names the routes a plan looks at, each of which needs a pass of its own
-      // (revokeAttempt revoked those this run covered), so taking it from a revoked record proves nothing.
-      const ownFilter = p.routes && p.routes.run.length < p.routes.all.length;
-      const routes = ownFilter ? p.routes.all : userFilter ? (passes(join(root, slot('files', f))).find((x) => x.key === own.key)?.routes ?? null) : swept;
-      own.routes = routes;
+      const own = await recDigests.record(merged(await inputsOf(t, others, { bins, sources, skipEnv }), ownGen), { file: f, ms });
+      // It is a list only: it names the routes a plan looks at, each of which needs a pass of its own
+      // (revokeAttempt revoked those this run covered).
+      own.listed = reported.listed;
       // The route list holds only while the sweep's own inputs do: its routes' records name its key.
       for (const [r, pages] of byRoute) {
         const dir = join(root, slot('routes', r));
@@ -1218,14 +1258,13 @@ async function main() {
         keep(dir, await recDigests.record(merged(mine, gen), { route: r, sweep: own.key }));
       }
       // A filtered run keeps the routes it did not sweep: their records name the same key.
-      if (ownFilter) {
+      if (p.routes && p.routes.run.length < p.routes.all.length) {
         for (const r of p.routes.skip) {
           const old = p.routes.passes[r];
           if (old && old.sweep !== own.key) keep(join(root, slot('routes', r)), { ...old, sweep: own.key });
         }
       }
-      if (routes) keep(join(root, slot('files', f)), own);
-      else console.log('end-to-end: the sweep ran under your SWEEP_ROUTES, so its route list is not known; its routes are recorded, not the list');
+      keep(join(root, slot('files', f)), own);
       recorded++;
     }
     clock('recording');

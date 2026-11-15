@@ -16,7 +16,7 @@ import { join, relative } from 'node:path';
 import { buildDigestFrom, buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped, viteRead } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { account, ALLOWED_SKIPS, allowedSkip, checkShipped, Digests, fullRunProblems, carries, inFlight, IO, keep, lanes, LANE_ENV, line, merged, operations, parseArgs, PROCESS_IO, progressOf, passed, passes, plan, revoke, revokeAttempt, sameGeneration, STALL_MS, SWEEP } from './run.mjs';
+import { account, ALLOWED_SKIPS, allowedSkip, checkShipped, Digests, fullRunProblems, carries, inFlight, IO, keep, lanes, LANE_ENV, line, merged, operations, parseArgs, PROCESS_IO, progressOf, passed, passes, plan, revoke, revokeAttempt, sameGeneration, STALL_MS, SWEEP, sweepPages } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -376,7 +376,7 @@ test('the sweep runs the routes whose pages changed, and all of them when its ow
   const f = fixture();
   try {
     f.now.set('file:' + SWEEP, '1');
-    f.put('files', SWEEP, { key: 's1', inputs: { ...f.gen(SWEEP), 'file:sweep': '1' }, routes: ['/v2/a', '/v2/b', '/v2/c'] });
+    f.put('files', SWEEP, { key: 's1', inputs: { ...f.gen(SWEEP), 'file:sweep': '1' }, listed: ['/v2/a', '/v2/b', '/v2/c'] });
     f.put('routes', '/v2/a', { key: 'r1', sweep: 's1', inputs: { ...f.gen(SWEEP), 'file:sweep': '1', 'file:A': '1' } });
     f.put('routes', '/v2/b', { key: 'r2', sweep: 's1', inputs: { ...f.gen(SWEEP), 'file:sweep': '1', 'file:B': '1' } });
     // /v2/c has no pass of its own
@@ -396,6 +396,48 @@ test('the sweep runs the routes whose pages changed, and all of them when its ow
   } finally {
     f.done();
   }
+});
+
+// T-select: a selected check on another branch handed the sweep five routes its site does not list
+// (/v2/prefix/v2/place/tower and four more) and the sweep refused them. The recorder took the route list from the
+// first address of every page the sweep file opened, its other tests' too (an Undo's prepared state, a place behind
+// a prefix proxy), and each such page became a route with a record of its own.
+test("the sweep's route list is the listing it reported; a list recorded any other way runs the whole sweep", async () => {
+  const f = fixture();
+  try {
+    // A record as the recorder wrote it before: its routes the pages' addresses, with no listing beside them.
+    const opened = ['/v2/', '/v2/kit', '/prefix/v2/place/tower'];
+    f.put('files', SWEEP, { key: 's1', inputs: { ...f.gen(SWEEP) }, routes: opened });
+    for (const r of opened) f.put('routes', r, { key: 'r' + r.length, route: r, sweep: 's1', inputs: { ...f.gen(SWEEP), ['file:' + r]: '1' } });
+    f.now.set('file:/v2/', '1').set('file:/v2/kit', '1').set('file:/prefix/v2/place/tower', '2');
+    const p = await plan([SWEEP], { all: false, digests: f.digests, root: f.root });
+    assert.deepEqual(p.run, [SWEEP]);
+    assert.equal(p.routes, null, `the whole sweep, not SWEEP_ROUTES=${p.routes?.run.join(',')}`);
+    assert.match(p.why[SWEEP], /route list is not the listing the sweep reported for this site, so every route runs/);
+    // The same record with the listing the sweep reported chooses among the listed routes only.
+    f.put('files', SWEEP, { key: 's1', inputs: { ...f.gen(SWEEP) }, listed: ['/v2/', '/v2/kit'] });
+    f.now.set('file:/v2/kit', '2');
+    const listed = await plan([SWEEP], { all: false, digests: f.digests, root: f.root });
+    assert.deepEqual(listed.routes?.run, ['/v2/kit']);
+    assert.deepEqual(listed.routes?.all, ['/v2/', '/v2/kit']);
+  } finally {
+    f.done();
+  }
+});
+
+test("the sweep file's pages: a listed route's, by every route at its address; a page at no listed address is the sweep's own", () => {
+  const page = (...urls) => ({ urls });
+  const listed = ['/v2/', '/v2/workshop/schedule', '/v2/workshop/schedule#now=sunset'];
+  const tonight = page('/', '/v2/');
+  const schedule = page('/v2/workshop/schedule');
+  const proxied = page('/prefix/v2/place/tower');
+  const unlisted = page('/v2/place/shed');
+  const blank = page('/');
+  const { byRoute, own, loose } = sweepPages([tonight, schedule, proxied, unlisted, blank], listed);
+  assert.deepEqual([...byRoute.keys()].sort(), [...listed].sort(), 'only listed routes, each by its listed name');
+  assert.deepEqual(byRoute.get('/v2/workshop/schedule#now=sunset'), [schedule], 'a route with a fragment holds the page at its address');
+  assert.deepEqual(own, [proxied, unlisted]);
+  assert.deepEqual(loose, [blank]);
 });
 
 test('a pass keeps what every pass of its generation reached, the stronger kind winning', async () => {
@@ -443,7 +485,7 @@ test('an older pass holding fewer inputs than its generation needs is superseded
 
     // Routes: the same, inside one sweep pass.
     f.now.set('file:' + SWEEP, 's');
-    f.put('files', SWEEP, { key: 'sw', inputs: { ...f.gen(SWEEP) }, routes: ['/v2/house'] });
+    f.put('files', SWEEP, { key: 'sw', inputs: { ...f.gen(SWEEP) }, listed: ['/v2/house'] });
     f.put('routes', '/v2/house', { key: 'r-old', sweep: 'sw', inputs: { ...f.gen(SWEEP) } });
     f.put('routes', '/v2/house', { key: 'r-new', sweep: 'sw', inputs: { ...f.gen(SWEEP), 'file:ui/src/late-import.ts': 'L1' } });
     assert.deepEqual((await plan([SWEEP], { all: false, digests: f.digests, root: f.root })).routes.skip, ['/v2/house']);
@@ -769,7 +811,7 @@ test('a full sweep that fails or does not finish, then a filtered success, leave
   for (const how of ['fails', 'is interrupted']) {
     const f = fixture();
     const sweepGen = { ...f.gen(SWEEP) };
-    const own = { key: 's1', routes: ['/v2/a', '/v2/b'], inputs: { ...sweepGen } };
+    const own = { key: 's1', listed: ['/v2/a', '/v2/b'], inputs: { ...sweepGen } };
     const route = (r, key = 's1', inputs = {}) => ({ key: 'r' + r.length + key + Math.random().toString(36).slice(2, 6), route: r, sweep: key, inputs: { ...sweepGen, ['file:' + r]: '1', ...inputs } });
     try {
       f.now.set('file:/v2/a', '1').set('file:/v2/b', '1');
@@ -871,7 +913,7 @@ test('a run that fails or does not finish leaves no pass of its state to fall ba
 
     // the sweep: a route revoked runs; the sweep's own pass revoked runs the whole of it
     f.now.set('file:' + SWEEP, 's1');
-    f.put('files', SWEEP, { key: 'sw', inputs: { ...f.gen(SWEEP) }, routes: ['/v2/a', '/v2/b'] });
+    f.put('files', SWEEP, { key: 'sw', inputs: { ...f.gen(SWEEP) }, listed: ['/v2/a', '/v2/b'] });
     for (const r of ['/v2/a', '/v2/b']) f.put('routes', r, { key: 'r' + r.slice(-1), sweep: 'sw', inputs: { ...f.gen(SWEEP), ['file:' + r]: '1' } });
     f.now.set('file:/v2/a', '1').set('file:/v2/b', '1');
     const sweep = async () => plan([SWEEP], { all: false, digests: f.digests, root: f.root });
