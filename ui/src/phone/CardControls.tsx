@@ -41,6 +41,7 @@ import { WORDS } from '../app/tryWords.ts';
 import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+import { Failed } from '../app/Failed.tsx';
 
 const SAY = {
   more: (name: string) => `More for ${name}`,
@@ -93,11 +94,8 @@ export function CardStrip({ look, of, quiet = false }: { look: HouseLook; of: Th
           {lowered}
         </p>
       )}
-      {live.error && !quiet && (
-        <p className={cx(text.m, styles.error)} role="alert">
-          {live.error}
-        </p>
-      )}
+      {/* Said here and in the phone's dock, in view and announced (FX1c, PT20). */}
+      <Failed className={styles.error}>{!quiet && live.error}</Failed>
     </div>
   );
 }

@@ -26,6 +26,7 @@ import { KeyMark } from './KeyMark.tsx';
 import styles from './Dimmers.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+import { Failed } from './Failed.tsx';
 
 const SAY = {
   lead: "These turn whole parts of the house up and down, on top of each look's own brightness.",
@@ -62,11 +63,8 @@ function Row({ row }: { row: DimmerRow }) {
         </span>
       </div>
       <BrightnessStrip label={SAY.label(row.name)} value={live.value} noSun noNumber changesLights reasonElsewhere setting={live.setting} />
-      {live.error && (
-        <p className={cx(text.m, styles.error)} role="alert">
-          {live.error}
-        </p>
-      )}
+      {/* Said here and in the phone's dock, in view and announced (FX1c, PT20). */}
+      <Failed className={styles.error}>{live.error}</Failed>
     </li>
   );
 }

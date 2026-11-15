@@ -30,7 +30,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { listRoutes, sources } from '../tools/routes.ts';
-import { busy, chrome, goto, leave, paused, playwright, proxy, startGlowstack, within } from './harness.mjs';
+import { busy, chrome, commandAnswer, goto, leave, paused, playwright, proxy, startGlowstack, within } from './harness.mjs';
 import { appExpect, readHeld } from './sweep/app.mjs';
 import { named, threeHome } from '../tools/chunks.ts';
 import { NO_BOOT, WIDTHS, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
@@ -610,6 +610,39 @@ test("a card's menu names the look it acts on, with that look's own dots, as its
     assert.equal(read.first, true, 'the heading is the menu\'s first line');
     assert.ok(read.markLook && read.markLook === cardLook, `its mark is that look's own dots, the card's colors (${read.markLook} against ${cardLook})`);
     await within(page, 'Escape', page.keyboard.press('Escape'));
+  } finally {
+    await ctx.close();
+  }
+});
+
+// FX1c, PT20: a change that did not take is seen at that moment. Tonight at 390 px with Undo and Redo both showing (two
+// changes and an undo made through the server first); the next brightness change's answer lost through the harness
+// (commandAnswer, lost: the server does it, the page is never told); the newest card's brightness moved by a key. Read:
+// some text saying the change could not be confirmed has its box inside the window and above the tab bar, without a
+// scroll. Holds: a card's brightness on Tonight with both rows showing. Does not hold: every other screen that sends a
+// change (they draw the same Failed line, published to the same dock).
+test('a change not confirmed is said in view, above the tab bar, with Undo and Redo showing (FX1c, PT20), at 390 px', { skip, timeout: 2 * 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+    await within(page, 'Tonight at rest', page.waitForFunction(() => window.glowstack?.ready() && window.glowstack.stamp() !== null && window.glowstack.looksOn().length > 1, null, { timeout: 0 }));
+    const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
+    const id = await page.locator('ol li[data-look]').first().getAttribute('data-look');
+    for (const b of [0.33, 0.66]) assert.equal((await send('look.change', { look: id, settings: { brightness: b } })).kind, 'done');
+    assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done');
+    await within(page, 'Undo and Redo both showing', Promise.all([page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }), page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 })]));
+    await commandAnswer(page, 'look.change', { lost: true });
+    const slider = page.locator(`ol li[data-look="${id}"]`).getByRole('slider').first();
+    await slider.focus();
+    await page.keyboard.press('ArrowDown');
+    const said = await within(page, 'the change said not confirmed, in view', page.waitForFunction(() => {
+      const tabs = document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top ?? innerHeight;
+      const lines = [...document.querySelectorAll('p')].filter((p) => /couldn.t confirm the change/.test(p.textContent));
+      const seen = lines.map((p) => p.getBoundingClientRect()).filter((r) => r.height > 0 && r.top >= 0 && r.bottom <= tabs);
+      return lines.length ? { lines: lines.length, inView: seen.length, tabs: Math.round(tabs) } : null;
+    }, null, { timeout: 0 }).then((h) => h.jsonValue()));
+    assert.ok(said.inView > 0, `the words are in view, above the tab bar, without a scroll: ${JSON.stringify(said)}`);
   } finally {
     await ctx.close();
   }

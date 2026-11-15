@@ -31,6 +31,7 @@ import { WORDS } from '../words.ts';
 import styles from './PhoneShell.module.css';
 import text from '../styles/type.module.css';
 import { TabBar } from './TabBar.tsx';
+import { FailDock } from '../app/Failed.tsx';
 import { Tonight } from './Tonight.tsx';
 import { TryOnBar } from './TryOnBar.tsx';
 import { PracticeBar } from '../app/PracticeBar.tsx';
@@ -431,6 +432,8 @@ export function PhoneShell({ loc }: { loc: Location }) {
         </main>
       </GateRegion>
       {tabs && <TryOnBar />}
+      {/* A change that did not take, in view whatever the screen shows (FX1c, PT20): above the tab bar. */}
+      <FailDock />
       {tabs && <TabBar current={tab} />}
       {sheet}
     </div>

@@ -67,6 +67,7 @@ import { thumbFor } from './Tonight.tsx';
 import styles from './Adjust.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+import { Failed } from '../app/Failed.tsx';
 
 const SAY = {
   on: (place: string) => `on ${place}`,
@@ -197,11 +198,7 @@ function AdjustMenu({ look }: { look: HouseLook }) {
           }
         }}
       />
-      {error && (
-        <p className={cx(text.m, styles.menuError)} role="alert">
-          {error}
-        </p>
-      )}
+      <Failed className={styles.menuError}>{error}</Failed>
     </>
   );
 }
@@ -242,11 +239,8 @@ function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
           </Button>
         }
       />
-      {error && (
-        <p className={cx(text.m, styles.error)} role="alert">
-          {error}
-        </p>
-      )}
+      {/* Said here and in the phone's dock, in view and announced (FX1c, PT20). */}
+      <Failed className={styles.error}>{error}</Failed>
       {/* A sample up to half a second old (E3b): said as what the house shows, never as a number that moves with the thumb. */}
       {mine?.held && (
         <div className={styles.limit}>
@@ -283,11 +277,7 @@ function Main({ d, look }: { d: LookScreen; look: HouseLook }) {
               onOpen={(r) => navigate(pathTo('look-setting', { look: look.id }, { name: r.key }))}
             />
           )}
-          {errorFor(d.errors, row) && (
-            <p className={cx(text.m, styles.error)} role="alert">
-              {errorFor(d.errors, row)}
-            </p>
-          )}
+          <Failed className={styles.error}>{errorFor(d.errors, row)}</Failed>
         </section>
       ))}
     </>
@@ -472,11 +462,8 @@ export function StaysOnRows() {
           });
         }}
       />
-      {error && (
-        <p className={cx(text.m, styles.error)} role="alert">
-          {error}
-        </p>
-      )}
+      {/* Said here and in the phone's dock, in view and announced (FX1c, PT20). */}
+      <Failed className={styles.error}>{error}</Failed>
     </div>
   );
 }

@@ -1,0 +1,27 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The dock for a change that did not take (FX1c, PT20): above the tab bar, or at the window's foot where there are no
+   tabs, always in view; empty, it takes no room and draws nothing. */
+.dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  padding: 0 var(--space-16);
+  pointer-events: none;
+}
+
+.words {
+  margin: 0 0 var(--space-8);
+  padding: var(--space-10) var(--space-14);
+  border-radius: var(--radius-14);
+  background: var(--s3);
+  border: 1px solid var(--warn-line); /* not text: the notice's edge */
+  color: var(--t1);
+}
+
+/* With the tab bar shown (the phone's shell marks its column), the dock sits above it: the bar's 80 px. */
+:global([data-column][data-tabs]) .dock {
+  bottom: 80px;
+}
