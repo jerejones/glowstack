@@ -20,6 +20,13 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-8) var(--space-20);
+  /* The page's name and its days hold while the page scrolls (FX5c review 1, S2), on the page's own color, over what
+   * scrolls under them. */
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-bottom: var(--space-8);
+  background: var(--bg);
 }
 
 /* The header with whose clock the times are under it (FX3c, WS52). */
@@ -456,7 +463,8 @@
 @media (min-width: 1280px) {
   .panel {
     position: sticky;
-    top: var(--space-16);
+    /* Under the page's held header (--head-h, its height, measured). */
+    top: calc(var(--head-h, 0px) + var(--space-16));
   }
 }
 

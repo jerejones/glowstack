@@ -3291,6 +3291,50 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX5c review 1, S2: the Schedule's name and its days hold while the page scrolls, at 1024x768 (the page taller than
+  // the window), and at 1440x900 with a new timed look open the panel holds under them. Read: the page's scroller at
+  // its end, the header at its top and its day controls in view; the panel's top below the header's bottom. (States
+  // held: those two, this tip's shell; not held: FX5a's shell, which lands separately.)
+  test('FX5c review 1, S2: the Schedule’s header and days hold while the page scrolls', { skip }, async () => {
+    const desk = await open({ viewport: { width: 1024, height: 768 } }, 'workshop/schedule');
+    try {
+      const { page } = desk;
+      const head = page.locator('[data-schedule-head]');
+      await within(page, 'the Schedule', head.getByRole('button', { name: 'The day after' }).waitFor());
+      await within(page, 'the list drawn', page.locator('[data-timed]').first().waitFor());
+      const scrolled = () => within(page, 'the page scrolled to its end', page.evaluate(() => {
+        const h = document.querySelector('[data-schedule-head]');
+        let el = h?.parentElement ?? null;
+        while (el && !(el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+        const box = el ?? document.scrollingElement;
+        const room = box.scrollHeight - box.clientHeight;
+        box.scrollTop = box.scrollHeight;
+        const top = el ? el.getBoundingClientRect().top : 0;
+        const hb = h.getBoundingClientRect();
+        const day = h.querySelector('button[aria-label="The day after"]')?.getBoundingClientRect();
+        return { room, scrolled: box.scrollTop, top: Math.round(top), head: [Math.round(hb.top), Math.round(hb.bottom)], day: day ? [Math.round(day.top), Math.round(day.bottom)] : null, height: innerHeight };
+      }));
+      const read = await scrolled();
+      assert.ok(read.room > 200 && read.scrolled > 200, `the page scrolls at 1024x768: ${JSON.stringify(read)}`);
+      assert.ok(Math.abs(read.head[0] - read.top) <= 1, `the header at the scroller's top: ${JSON.stringify(read)}`);
+      assert.ok(read.day && read.day[0] >= read.top && read.day[1] <= read.height, `the day controls in view: ${JSON.stringify(read)}`);
+      await head.getByRole('button', { name: 'The day after' }).click();
+      await within(page, 'the next page, from the held header', page.locator('[data-page]').filter({ hasNotText: '' }).first().waitFor());
+      // 1440x900, a new timed look open: the panel holds under the header.
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await head.getByRole('button', { name: 'Add a timed look' }).click();
+      await within(page, 'a new timed look', page.locator('[data-timed-editor=":new"]').waitFor());
+      const wide = await scrolled();
+      const panel = await page.locator('aside[aria-label="The timed look"]').boundingBox();
+      assert.ok(Math.abs(wide.head[0] - wide.top) <= 1, `the header held at 1440: ${JSON.stringify(wide)}`);
+      assert.ok(panel.y >= wide.head[1] - 1, `the panel under the header: panel ${panel.y}, header ${wide.head}`);
+      await page.locator('[data-timed-editor=":new"]').getByRole('button', { name: 'Discard' }).click();
+      assert.deepEqual(desk.errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
   // FX5c review 1, M4: a save with no answer is checked against the server's own account (api/known.ts: the write
   // listed with this screen and the save's seq, once the screen is current), never by values, and never sent again by
   // itself. Three saves, each two ways: its answer held after the server did it, past the unconfirmed outcome, and let
@@ -3605,21 +3649,21 @@ describe('the Workshop', { concurrency: 1 }, () => {
         const offer = page.locator('[data-no-location]');
         await within(page, 'the offer', offer.getByRole('button', { name: 'Set where the house is' }).waitFor());
         const date = await page.locator('[data-page]').getAttribute('data-page');
-        const night = await (await fetch(`${small.url}/api/ui/v1/schedule/night?date=${date}`)).json();
+        const night = await within(page, 'the night read', fetch(`${small.url}/api/ui/v1/schedule/night?date=${date}`).then((r) => r.json()));
         const length = (Date.parse(night.to) - Date.parse(night.from)) / 60_000;
         // The line's place on its grid: past the names' column, by the fraction of the night (DeskSchedule.module.css).
-        const at = await page.evaluate(() => {
+        const at = await within(page, 'where the button is', page.evaluate(() => {
           const line = document.querySelector('[class*="nowLine"]');
           const grid = line.parentElement.getBoundingClientRect();
           const names = parseFloat(getComputedStyle(line.parentElement).getPropertyValue('--names'));
           const b = document.querySelector('[data-no-location] button').getBoundingClientRect();
           return (b.left + b.width / 2 - grid.left - names) / (grid.width - names);
-        });
+        }));
         under = Math.round(at * length);
       } finally {
         await probe.ctx.close();
       }
-      const crossings = (page) => page.evaluate(() => {
+      const crossings = (page, what) => within(page, what, page.evaluate(() => {
         const line = document.querySelector('[class*="nowLine"]');
         const offer = document.querySelector('[data-no-location]');
         const button = offer?.querySelector('button');
@@ -3647,8 +3691,16 @@ describe('the Workshop', { concurrency: 1 }, () => {
           nowOverOffer: n.left < o.right && n.right > o.left && n.top < o.bottom && n.bottom > o.top,
           offerOut: o.top < flags.top - 0.5 || o.bottom > flags.bottom + 0.5,
         };
-      });
-      const settled = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); // Flags measures, then lays
+      }));
+      // Laid out from the flags' sizes as they are now: each flag's width is the one its layout was made with
+      // (data-laid, DeskSchedule's Flags), so what is read is the layout of these sizes, never an earlier one.
+      const laid = (page, what) => within(page, what, page.waitForFunction(() => {
+        const box = document.querySelector('[data-flag-rows]');
+        const used = box?.getAttribute('data-laid');
+        if (!box || !used) return false;
+        const widths = new Map(JSON.parse(used));
+        return [...box.querySelectorAll('[data-flag]')].every((f) => widths.get(f.getAttribute('data-flag')) === f.offsetWidth);
+      }));
       for (const [name, minutes] of [['under the offer', under], ['clear of the offer', 60]]) {
         const desk = await open(DESK, `workshop/schedule#now=from+${minutes}`, { server: small });
         try {
@@ -3657,9 +3709,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await within(page, `${name}: the offer`, page.locator('[data-no-location] button').waitFor());
           for (const size of ['100%', '130%']) {
             if (size !== '100%') await page.evaluate((z) => (document.documentElement.style.fontSize = z), size);
-            await settled(page);
-            await settled(page);
-            const read = await crossings(page);
+            await laid(page, `${name}, ${size} text: the flags laid out at their sizes`);
+            const read = await crossings(page, `${name}, ${size} text: what is drawn down the line`);
             const what = `${name} (from+${minutes}), ${size} text: ${JSON.stringify(read)}`;
             assert.ok(!read.missing, what);
             if (name === 'under the offer' && size === '100%') assert.ok(read.inButton, `the Now line's x is in the button's box: ${what}`);
@@ -3703,7 +3754,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await ed.getByRole('textbox', { name: 'Until' }).fill(until);
       await ed.getByRole('textbox', { name: 'Until' }).press('Tab');
       await within(page, 'its check answered', page.locator('[data-timed-editor=":new"][data-checked="yes"]').waitFor());
-      await page.evaluate(() => window.scrollTo(0, 0));
+      await within(page, 'the page at its top', page.evaluate(() => window.scrollTo(0, 0)));
       await ed.getByRole('button', { name: 'Save' }).click();
       const saved = page.locator('[data-timed-editor]:not([data-timed-editor=":new"])');
       await within(page, 'the saved look’s panel', saved.getByRole('button', { name: 'Remove' }).waitFor());

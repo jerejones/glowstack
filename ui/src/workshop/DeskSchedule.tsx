@@ -165,7 +165,7 @@ interface FlagItem {
  */
 function Flags({ items, page }: { items: readonly FlagItem[]; page: number }) {
   const box = useRef<HTMLDivElement>(null);
-  const [lay, setLay] = useState<{ flags: readonly FlagOut[]; pitch: number }>({ flags: [], pitch: PITCH });
+  const [lay, setLay] = useState<{ flags: readonly FlagOut[]; pitch: number; widths: readonly (readonly [string, number])[] }>({ flags: [], pitch: PITCH, widths: [] });
   // A flag whose size changes (the text made larger or smaller on a page already drawn, a font arriving) is laid out
   // again: a layout kept from the old sizes draws the Now flag over the offer (FX5c, WR40).
   const [, setSized] = useState(0);
@@ -186,12 +186,13 @@ function Flags({ items, page }: { items: readonly FlagItem[]; page: number }) {
     // inside the flags' line, never over the day's first row.
     const pitch = Math.max(PITCH, ...drawn.map((f) => f.offsetHeight + PITCH_GAP));
     const flags = layFlags(items.map((f) => ({ key: f.key, x: f.at * page, width: widths.get(f.key) ?? 0, lead: f.lead, ...(f.fixed ? { fixed: true } : {}) })), page);
-    const next = { flags, pitch };
+    // widths: the sizes this layout was made from, said on the line (data-laid) so a reader can tell it is current.
+    const next = { flags, pitch, widths: [...widths] };
     setLay((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
   });
   const rows = Math.max(1, ...lay.flags.map((l) => l.row + 1));
   return (
-    <div ref={box} className={styles.flags} style={vars({ '--rows': rows, '--pitch': `${lay.pitch}px` })} data-flag-rows={rows}>
+    <div ref={box} className={styles.flags} style={vars({ '--rows': rows, '--pitch': `${lay.pitch}px` })} data-flag-rows={rows} data-laid={JSON.stringify(lay.widths)}>
       {items.map((f) => {
         const l = lay.flags.find((x) => x.key === f.key);
         return (
@@ -241,6 +242,16 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
   });
   const { night, failed: nightFailed } = useNight(topic, date);
   const track = useRef<HTMLDivElement>(null);
+  // The held header's height (S2), for what else holds under it (the panel at a wide desk): --head-h on the page.
+  const head = useRef<HTMLDivElement>(null);
+  const drawn = !!topic && !!site;
+  useLayoutEffect(() => {
+    const el = head.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => el.parentElement?.style.setProperty('--head-h', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [drawn]);
   const [width, setWidth] = useState(800);
   useLayoutEffect(() => {
     const el = track.current;
@@ -286,7 +297,7 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
       <div className={styles.page} data-schedule={night ? 'drawn' : 'loading'}>
         {/* The Workshop's one header (FX3c, WS52; FX3a's PageHeader): the name, no eyebrow, its line under it; whose
             clock its times are, the days and Add beside it. */}
-        <div className={styles.top}>
+        <div ref={head} className={styles.top} data-schedule-head>
           <div className={styles.headBox}>
             <PageHeader title={title} says={SCHEDULE.says} />
             <span className={cx(text.m, styles.zone)} data-zone-note>
