@@ -164,10 +164,11 @@ describe('the house', { concurrency: 1 }, () => {
         const cs = ps.map((p) => window.glowstack.house().colorAt(p)?.join(','));
         return cs.length > 0 && cs.every((c) => c && c === cs[0]);
       }, shedLit, { timeout: 15_000 });
-      // The states are read at the picture's size here, and again with the window 38 px shorter, the stack as tall as
-      // before: the picture as tall as the stack leaves it, 438 px here and 400 px before the still look's words arrived
-      // (the picture keeps its size while the same looks are on). At one of those sizes repair's tick was cut by the
-      // roof its strip lies on, and its gray ran into the roof's (FX2d): the read holds at both.
+      // The states are read at the picture's size here, and again with the window 38 px shorter: the picture as tall as
+      // the stack leaves it, which depends on whether the still look's words came with its row or after it (the picture
+      // keeps its size while the same looks are on: 414 or 438 px here), and smaller there (a new window size: the stack
+      // takes those words in too). At one picture size repair's tick was cut by the roof its strip lies on, and its gray
+      // ran into the roof's (FX2d): the read holds at both.
       try {
         for (const shorter of [0, 38]) {
           if (shorter) {
@@ -400,8 +401,12 @@ describe('the house', { concurrency: 1 }, () => {
               if (n >= 0 && !seen[n] && inside(n)) { seen[n] = 1; stack.push(n); }
             }
           }
-          let mx = 0, my = 0, top = 0, sum = 0, low = Infinity;
-          for (const k of px) { mx += k % W; my += (k - (k % W)) / W; top = Math.max(top, lum[k]); low = Math.min(low, lum[k]); sum += lum[k]; }
+          let mx = 0, my = 0, top = 0, sum = 0, low = Infinity, edge = false;
+          for (const k of px) {
+            const x = k % W, y = (k - x) / W;
+            mx += x; my += y; top = Math.max(top, lum[k]); low = Math.min(low, lum[k]); sum += lum[k];
+            if (x === 0 || y === 0 || x === W - 1 || y === H - 1) edge = true;
+          }
           mx /= px.length; my /= px.length;
           let sxx = 0, syy = 0, sxy = 0;
           for (const k of px) { const x = k % W - mx, y = (k - (k % W)) / W - my; sxx += x * x; syy += y * y; sxy += x * y; }
@@ -417,7 +422,7 @@ describe('the house', { concurrency: 1 }, () => {
             for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const m = at(x + dx, y + dy); if (m >= 0 && m !== k && lum[m] > lum[k]) isTop = false; }
             if (isTop) peaks++;
           }
-          out.push({ n, top: Math.round(top), mean: Math.round(sum / n), peaks, long: +long.toFixed(1), thin: +thin.toFixed(1) });
+          out.push({ n, top: Math.round(top), mean: Math.round(sum / n), peaks, long: +long.toFixed(1), thin: +thin.toFixed(1), edge });
         }
         return out;
       };
@@ -431,9 +436,14 @@ describe('the house', { concurrency: 1 }, () => {
       for (let k = 0; k < W * H; k++) if (ink(k)) { const x = k % W - mx, y = (k - (k % W)) / W - my; sxx += x * x; syy += y * y; sxy += x * y; }
       const tr = (sxx + syy) / (n || 1), det = (sxx * syy - sxy * sxy) / ((n || 1) * (n || 1));
       const spread = +Math.sqrt(Math.max(0, tr / 2 - Math.sqrt(Math.max(0, tr * tr / 4 - det)))).toFixed(2);
-      const thins = marks.map((m) => m.thin).sort((a, b) => a - b);
+      // A mark's form is read from the marks the clip does not cut: a dash cut by the clip's edge is a short piece of one,
+      // and read as rounder than it is (FX2d: at a picture size where the dashes fell across both edges, not wired's
+      // middle mark was a piece). Where every mark touches the edge (one dot filling the clip), all of them.
+      const whole = marks.filter((m) => !m.edge);
+      const formed = whole.length ? whole : marks;
+      const thins = formed.map((m) => m.thin).sort((a, b) => a - b);
       // Elongation: each mark's length over its width, the middle one (HS4: a dash is longer than it is wide; a dot is round).
-      const elongs = marks.map((m) => m.long / m.thin).sort((a, b) => a - b);
+      const elongs = formed.map((m) => m.long / m.thin).sort((a, b) => a - b);
       return {
         marks: marks.length, top: Math.max(0, ...marks.map((m) => m.top)), peaks: marks.reduce((t, m) => t + m.peaks, 0),
         thin: thins.length ? thins[Math.floor(thins.length / 2)] : 0, bars: bars.map((b) => b.mean), spread,
@@ -1723,14 +1733,16 @@ describe('the house', { concurrency: 1 }, () => {
               const { stride } = await stats(page);
               const shed = site.strips.filter((s) => s.zone === site.zones.find((z) => z.name === 'Shed')?.id && s.condition === 'working' && s.last - s.first >= 2 * stride)
                 .map((s) => s.first + Math.floor((mid(s) - s.first) / stride) * stride);
-              // The look's colors in, and the studio's page settled round it, by name. A look put on changes the studio's
-              // stack under the picture, and the picture, which takes the height the stack leaves, refits: once for the
-              // new look's row, and again when the server, after its next sample of the house, says why the look now
-              // under it is not showing (its row's words wrap to another line). The server says that only once it has
-              // that sample (internal/uiapi path.go, notShowing), so a frame or a time is not a state to wait for (T-house:
-              // under load the second step came after ten still frames). On this site the look under, Northern veil on the
-              // shed, is not showing because the shed's side does not answer (three of the fakes never do).
-              await within(page, 'the still look drawn, the look under it said not showing, the picture fitted again', page.waitForFunction((ps) => {
+              // The look's colors in, and the studio's page settled round it, by name. A look put on adds a row to the
+              // studio's stack under the picture, and the picture, which takes the height the stack leaves, gives way and
+              // refits. The server then says, after its next sample of the house, why the look now under it is not
+              // showing, and that row's words wrap to another line: the row grows inside the stack and the picture keeps
+              // its size (the picture keeps its size while the same looks are on: T-house's rule, the studio's half in
+              // FX2d). The server says that only once it has that sample (internal/uiapi path.go, notShowing), so a frame
+              // or a time is not a state to wait for (T-house: under load it came after ten still frames). On this site
+              // the look under, Northern veil on the shed, is not showing because the shed's side does not answer (three
+              // of the fakes never do).
+              await within(page, 'the still look drawn, the look under it said not showing, the picture fitted', page.waitForFunction((ps) => {
                 const h = window.glowstack.house();
                 const f = h.fitted();
                 const under = document.querySelector('a[aria-label="Why is Northern veil dark?"]')?.parentElement?.textContent ?? '';

@@ -1085,11 +1085,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       const stack = frame.current?.closest<HTMLElement>('section[data-stack]');
       const key = chosen !== null ? rows.find((r) => r.id === chosen)?.key : undefined;
       // The picture keeps its size while the same looks are on (the orchestrator's rule, from T-house's hunt): the stack's
-      // need is said again only when a row comes or goes (by its key), the chosen row changes, or the window's width, the
+      // need is said again only when a row comes or goes (by its key), the chosen row changes, or the window's size, the
       // text's size or the fonts change. A row whose words change their line count later (the server's next sample says
       // why a look underneath is not showing; a controller starts or stops answering) grows inside the stack, which
       // scrolls and counts at its edges, and the band's edge stays.
-      const latch = [key ?? '', rows.map((r) => r.key).join(','), innerWidth, getComputedStyle(document.documentElement).fontSize, document.fonts?.status ?? ''].join('|');
+      const latch = [key ?? '', rows.map((r) => r.key).join(','), `${innerWidth}x${innerHeight}`, getComputedStyle(document.documentElement).fontSize, document.fonts?.status ?? ''].join('|');
       if (latch === needFor.current || !b || !stack) return;
       needFor.current = latch;
       // Its parts outside the rows' window, as tall as they are whatever room the stack has now (its scroll height).
