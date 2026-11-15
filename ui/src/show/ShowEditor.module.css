@@ -157,6 +157,10 @@
 .keyMore {
   position: relative;
   flex: none;
+  /* A control: the desk's 24 px target (the sweep's small controls). */
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   padding: var(--space-2) var(--space-10);
   border-radius: var(--radius-12);
   background: var(--bg);
