@@ -136,6 +136,11 @@ test('each page has a name in each shell, and the document title says it', () =>
   assert.equal(name('device', 'phone'), 'This phone');
   assert.equal(name('device', 'desktop'), 'This device');
   assert.equal(name('workshop/views/wiring', 'phone'), 'Wiring');
+  // FX3a, WS53: Health's first screen has one title at each of its addresses at a desk; the phone's Controllers is a detail.
+  assert.equal(name('workshop', 'desktop'), 'Health');
+  assert.equal(name('workshop/health/controllers', 'desktop'), 'Health');
+  assert.equal(name('workshop/health/frames', 'desktop'), 'Frames');
+  assert.equal(name('workshop/health/controllers', 'phone'), 'Controllers');
   assert.equal(name('workshop/views/nope', 'phone'), 'Views');
   assert.equal(name('workshop/views/constructor', 'phone'), 'Views');
   assert.equal(name('workshop/views/__proto__', 'desktop'), 'Views');

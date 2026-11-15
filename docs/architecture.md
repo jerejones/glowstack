@@ -5237,8 +5237,8 @@ states.
   that. A controller `--output` leaves out is not checked at all.
 - **E5.3. The rule, and a controller not checked.** Not answering and no
   working strip, or marked: powered off (`why`). Not answering with a
-  working strip: not answering. Answering: lighting when frames go to a
-  working strip, else idle. A controller not checked yet, or never (left
+  working strip: not answering. Answering: lighting while Glowstack sends
+  at least one of its lights lit (`lit` > 0, W5b.4), else idle. A controller not checked yet, or never (left
   out by `--output`), reads by what Glowstack sends it, with `answers:
   null` and the note `not_sent` where nothing is sent; it is never an
   alert, so a start or `--output` makes no false card.
@@ -5261,15 +5261,17 @@ states.
 - **E5.6. Needs.** Not answering, then a supply at its limit (the power
   stage's need below 0.995 on a controller with a limit), then lights
   calibration recorded as out (anchors.yaml's `dead`; lights the config
-  files list as dead are known and not a card), then settings a check
+  files list as dead are known and not a card), then a controller's slow
+  sends over the window (`late_frames`, W5b.4), then settings a check
   found wrong. Each names the tile whose detail it opens.
 - **E5.7. Rates.** The health topic is read in the hub's once-a-second
   reread only while a socket watches it (`hub.healthWatchers`), and at
   once when one starts to, so its figures never raise the version the
   screens that don't watch it share. Once a second the hub calls `health.sample`, which
-  takes frames sent per controller over the second, the minute's late
-  frames and rate (an hour kept, a point a minute), and each answering
-  controller's figures as its last good ones. Rates are whole frames,
+  takes frames sent per controller over the second, each controller's
+  slow sends and frames sent and the house's overruns, frames drawn and
+  rate by the minute (the window, W5b.4), and each answering controller's
+  figures as its last good ones. Rates are whole frames,
   currents to 10 mA, so the topic is published only when a figure a
   person reads changes.
 
@@ -5362,9 +5364,8 @@ pages draw them.
   summed over its own lights after the limit, with their idle current
   (`PowerReport.Strips`; +49 µs a frame on 25,000 lights, no allocation,
   `BenchmarkPipeline` medians of five), said as an estimate. The DDP
-  sender counts a frame still being sent when the next was ready as late
-  for that controller (`Stats.Late`); the health topic carries both, and
-  late frames this hour by controller.
+  sender counts each controller's slow sends (`Stats.Late`, W5b.4); the
+  health topic carries both.
 - **W5b.3. A controller's last figures are kept at every round of checks**
   (T-power). The health topic's last figures for a controller that stops
   answering (Power's "then") are those of its last check that answered,
@@ -5377,6 +5378,67 @@ pages draw them.
   registered between rounds is told at once of the last finished round
   while no round's checks run, so the UI's registration, which starts
   beside the monitor, misses no answered round (T-power review 1).
+- **W5b.4. What Health says of lighting and frames, and from what**
+  (FX3a, WS1 and WS2; review 1). The health topic's fields:
+  - `lit` (a controller): how many of its working strips Glowstack sends
+    a light lit now, after the dimmers and the power limit. It is read as
+    a strip's card reads its lights (`claim.Window.LitAt`, the rule of
+    `Measured` over a `StripRecord`): lit when some sample of the window
+    drawn at the house's version now sent it lit, so a look that flashes
+    is lit on the controller as on the card. It is null, not known, when
+    no sample was drawn at the version now (a change before its first
+    sample) or when sampling has stopped (the newest sample unchanged
+    for `litStale`, ten of the hub's asks for one, 5 s). The strip's card
+    is not known then too, an open one included: while sampling has
+    stopped the power topic's `measured` ends `/not-lately` (the hub
+    marks it at the change, `samplingChanged`), and a screen with a claim
+    open asks for it again; the claim's reason is `NotLately` ("it hasn't
+    been measured lately"). Every surface says it in one phrase, "Answering;
+    what it is sent hasn't been measured lately": a controller's line, the
+    Controllers tile (counted apart from the idle ones) and the key's idle
+    entry, with no fifth shape. A controller is lighting only with
+    `lit` > 0. A test server stops sampling with SIGUSR2 under `--loopback`
+    (the harness's `toggleSampling`), changing nothing sent or on the
+    house (FX3a review 2, M4).
+  - `late`, `late_hour` and `sent_hour` (a controller's frames): its
+    slow sends since the start and over the window, and the frames sent
+    to it over the window. A slow send is a frame whose send took longer
+    than the controller's frame period (its `max_fps` gap, or with no cap
+    the time between the two frames it was last given), timed from the
+    send's start in the sender's own goroutine. Counting adds no wait and
+    changes no frame sent. It does not see a frame waiting for the
+    sender, a frame the house drew late, UDP delivery, or a receiver slow
+    to show what it gets; the screens say so, and never read none as no
+    stutter. A frame that merely arrives while another is going out is
+    not counted (WP16's counter counted those: a tenth to two fifths of
+    every frame on a healthy system).
+  - `late`, `late_hour`, `drawn_hour` (the house's frames) and each
+    minute's `drawn`: the times the frame loop's drawing ran over its
+    frame time (`clock.Ticker.Late`: one long overrun is one, however
+    many frame times it lost), and the frames drawn. It has no rule, so
+    the screens give it no verdict; it is never a total of the
+    controllers' slow sends.
+  - `named` (a ladder rung): a named place gives the rung its name, by
+    the place's id (a strip's own rung is the run's place); a one-strip
+    place named as its strip is told from that rung by this, never by
+    its name. The strip's card and Health's grouped lists read one rule
+    of it (`placeRung`).
+  - The window is the last 60 whole minutes and the minute under way
+    (`windowStart`). Every hour's figure is counted by the minute, each
+    minute with its start, part and whole aged together: a minute leaves
+    the window by its start, however long since the last sample, and
+    counts across a gap go to the minute before it.
+  - The fifth need, `late_frames` (tile `frames`): a controller's slow
+    sends over the window are more than `DefaultLateNeed` (2%) of the
+    frames sent to it, once `DefaultLateNeedMin` (200, about ten seconds
+    at 20 a second) are sent. The threshold is a provisional budget, not
+    one measured against what a person sees: on a healthy system the
+    sender counts none (measured on the fictional site at 30 and 40 a
+    second, 1,200 to 4,680 lights), so 2% is a controller persistently
+    fed slower than its period. It is the hour's history, not a reading
+    of now: about 72 seconds of every send slow is needed to pass it in
+    a full window, and a recovered controller keeps its card until the
+    burst's minutes leave the window. The card says so.
 - **W6b.1. A moved path is this screen's draft on the server.**
   `travel.draft {travel, def}` (private, through the page's one sender,
   `paths/usePathSender.ts`, under the path's subject) sets it whole; the
@@ -6841,8 +6903,11 @@ and reloads itself (`command.direct`).
 **7c. The Workshop's `health` topic** (E5.1 to E5.7). Sent only to a
 socket whose watch names it; its type is `WorkshopTopics.health`. Every
 controller the config has, in one of four states, never dark because it
-stopped answering; the needs-you cards; frames; power; strips by
-condition. It changes about once a second.
+stopped answering, with its lit strips (`lit`, null when not known); the
+needs-you cards (five kinds, `late_frames` the fifth); frames (each
+controller's slow sends and frames sent, the house's overruns and frames
+drawn, over the window); power; strips by condition. W5b.4 says what
+each figure is read from. It changes about once a second.
 
 **7d. The Workshop's `schedule` topic** (E8.1 to E8.9). Sent only to a
 socket whose watch names it; its type is `WorkshopTopics.schedule`: where

@@ -251,6 +251,11 @@ func TestHealthWithNothingWrong(t *testing.T) {
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional-large/data", data) // the east fence's controller carries the mark
 	r, _ := healthRig(t, data)
+	// Lighting is what Glowstack sends lit (FX3a, WS1): every strip a dim gray (lit, under every supply's limit), and a sample of it, so each controller with a
+	// working strip has one lit, whatever the site's own looks are doing at that moment.
+	r.clear()
+	r.push("everything", "#101010")
+	r.measured(1)
 	h := r.waitHealth("checked every controller", func(h Health) bool {
 		n := 0
 		for _, c := range h.Controllers {
@@ -686,5 +691,311 @@ func TestRegistrationKeepsTheAnsweredRoundAroundIt(t *testing.T) {
 				t.Fatalf("after the down round: state %s, last %+v; want the answered round's figures at %v", c.State, c.Last, *answered)
 			}
 		})
+	}
+}
+
+// FX3a, WS1: a controller is "lighting" only while Glowstack sends at least
+// one of its lights lit, after the dimmers and the power limit, read from
+// the newest sample of what is sent (the source of a strip's "None of its
+// lights is lit"). Sent frames alone are idle. The large site on its
+// fakes, each case read after a sample of what is sent now.
+func TestAControllerIsLightingOnlyWhileALightOfItIsSentLit(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional-large/data", data)
+	r, f := healthRig(t, data)
+	r.waitHealth("checked every started fake", checked)
+	sc := r.screen("Desk")
+	// A sample of the house as it is now, never the clock. Lit is not known while the house's version has no sample (a
+	// look taken off changes it again when its fade ends: FX3a review 1, M4), so the read is taken again until it has.
+	read := func(what string) Health {
+		t.Helper()
+		for {
+			r.measured(1)
+			h := r.health()
+			if !slices.ContainsFunc(h.Controllers, func(c ControllerHealth) bool { return c.Sending && c.Lit == nil }) {
+				return h
+			}
+		}
+	}
+	states := func(h Health) map[string]string {
+		out := map[string]string{}
+		for _, c := range h.Controllers {
+			out[c.ID] = c.State
+		}
+		return out
+	}
+	lighting := func(h Health) []string {
+		var out []string
+		for _, c := range h.Controllers {
+			if c.State == "lighting" {
+				out = append(out, c.ID)
+			}
+		}
+		return out
+	}
+
+	// Dark: nothing on the house. Every answering controller is sent frames, and none is lighting.
+	r.clear()
+	h := read("dark")
+	if got := lighting(h); len(got) != 0 {
+		t.Errorf("dark house: lighting %v", got)
+	}
+	porch := h.controller(t, "porch")
+	if porch.State != "idle" || porch.Lit == nil || *porch.Lit != 0 || !porch.Sending {
+		t.Errorf("dark house, porch: state %s, lit %v, sending %v; want idle, 0, sent to", porch.State, porch.Lit, porch.Sending)
+	}
+
+	// One look on the porch's rail: only the porch, with its four rail strips lit.
+	r.push("porch-rail", "#ff0000")
+	h = read("one look on")
+	if got := lighting(h); !slices.Equal(got, []string{"porch"}) {
+		t.Errorf("a look on the porch rail: lighting %v, want [porch]", got)
+	}
+	if p := h.controller(t, "porch"); p.Lit == nil || *p.Lit != 4 {
+		t.Errorf("porch lit strips %v, want 4 (the rail)", p.Lit)
+	}
+
+	// The same look with every zone's dimmer at 0: sent dark, so idle again.
+	for _, z := range r.site().Zones {
+		sc.do("dimmer.set", "", map[string]any{"zone": z.ID, "level": 0.0}).must(t)
+	}
+	if got := lighting(read("dimmed")); len(got) != 0 {
+		t.Errorf("every dimmer at 0: lighting %v", got)
+	}
+	for _, z := range r.site().Zones {
+		sc.do("dimmer.set", "", map[string]any{"zone": z.ID, "level": 1.0}).must(t)
+	}
+
+	// Lit and held at its supply's limit: everything at full white is still lighting where its lights are sent lit.
+	r.clear()
+	r.push("everything", "#ffffff")
+	h = read("everything white")
+	held := 0
+	for _, c := range h.Controllers {
+		if c.Power != nil && c.Power.Held && c.Working > 0 {
+			held++
+		}
+		if c.Power != nil && c.Power.Held && c.Working > 0 && c.State != "lighting" {
+			t.Errorf("%s held at its limit and sent lit: state %s, lit %v, working %d, sending %v, answers %v, power %+v", c.ID, c.State, c.Lit, c.Working, c.Sending, c.Answers, *c.Power)
+		}
+	}
+	if held == 0 {
+		t.Error("everything white held no controller with a working strip at its limit: the case reads nothing")
+	}
+	if got := lighting(h); !slices.Contains(got, "porch") || !slices.Contains(got, "awning") {
+		t.Errorf("everything white: lighting %v", got)
+	}
+
+	// Not answering, and no working strip, keep their states whatever is sent.
+	f.stop("awning")
+	h = r.waitHealth("awning found down", func(h Health) bool { return h.controller(t, "awning").State == "not_answering" })
+	if s := states(h); s["shed-side"] != "powered_off" {
+		t.Errorf("shed-side (no working strip): %s", s["shed-side"])
+	}
+}
+
+// FX3a, WS2: late frames are a need when a controller's share over the
+// window passes the model's threshold (DefaultLateNeed, a parameter), and
+// only once enough frames were sent to judge. The window's counts are set
+// on the model; what the sender counts as late is ddp's TestLateFrames.
+func TestLateFramesAreANeedAboveTheThreshold(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional-large/data", data)
+	// The hub's clock is manual, so no sample adds to the window's counts while the test has set them.
+	r, _ := healthRig(t, data, rigOptions{clock: clock.NewManual(time.Unix(1_790_000_000, 0))})
+	r.waitHealth("checked every started fake", checked)
+	u := r.uiOf()
+	for _, tc := range []struct {
+		name       string
+		late, sent uint64
+		need       bool
+	}{
+		{"a healthy controller counts none", 0, 4000, false},
+		{"at the threshold is not more than it", 80, 4000, false},
+		{"above the threshold is a need", 81, 4000, true},
+		{"too few sent to judge", 50, DefaultLateNeedMin - 1, false},
+	} {
+		u.health.mu.Lock()
+		u.health.ctlHour["porch"] = &frameHour{cur: minuteCount{at: u.health.now().Truncate(time.Minute), late: tc.late, sent: tc.sent}}
+		u.health.mu.Unlock()
+		h := u.healthTopic()
+		var got *Need
+		for i, n := range h.Needs {
+			if n.Kind == "late_frames" {
+				got = &h.Needs[i]
+			}
+		}
+		f := h.controller(t, "porch").Frames
+		if f == nil || f.LateHour != tc.late || f.SentHour != tc.sent {
+			t.Errorf("%s: porch's frames %+v", tc.name, f)
+		}
+		if (got != nil) != tc.need {
+			t.Errorf("%s: need %+v, want one: %v", tc.name, got, tc.need)
+		}
+		if got != nil && (got.Controller != "porch" || got.Tile != "frames") {
+			t.Errorf("%s: the need %+v, want porch's, opening Frames", tc.name, got)
+		}
+	}
+}
+
+// FX3a review 1, M5: a controller's hour is aged by each minute's start,
+// its late frames and the frames sent together. Minute by minute, a burst
+// is counted while its minute is one of the window's (the last 60 whole
+// minutes and the minute under way) and then not; across a gap of two
+// hours it is not counted at all.
+func TestAControllersHourAgesByTheMinute(t *testing.T) {
+	t0 := time.Unix(1_790_000_000, 0).Truncate(time.Minute)
+	var f frameHour
+	f.add(t0, 100, 4000) // the burst, in its minute
+	for k := 1; k <= 61; k++ {
+		at := t0.Add(time.Duration(k) * time.Minute)
+		f.add(at, 0, 2400)
+		f.prune(at)
+		late, sent := f.total(at)
+		want := uint64(0)
+		if k <= healthHour {
+			want = 100
+		}
+		if late != want {
+			t.Errorf("%d minutes on: %d late, want %d", k, late, want)
+		}
+		// The window's minutes: the burst's and k after it while it is in it, then the last 61 of 2,400 each.
+		wantSent := 4000 + uint64(k)*2400
+		if k > healthHour {
+			wantSent = (healthHour + 1) * 2400
+		}
+		if sent != wantSent {
+			t.Errorf("%d minutes on: %d sent, want %d", k, sent, wantSent)
+		}
+	}
+	var g frameHour
+	g.add(t0, 100, 4000)
+	later := t0.Add(2 * time.Hour)
+	if late, sent := g.total(later); late != 0 || sent != 0 {
+		t.Errorf("two hours on, before any sample: %d late of %d, want none", late, sent)
+	}
+	g.add(later, 0, 0)
+	g.prune(later)
+	if late, sent := g.total(later); late != 0 || sent != 0 || len(g.done) != 0 {
+		t.Errorf("two hours on: %d late of %d (%d minutes kept), want none", late, sent, len(g.done))
+	}
+}
+
+// FX3a review 1, M5, through the hub's sample: a burst that made a need,
+// then two hours with no sample (a process suspended). The first sample
+// after the gap neither keeps the burst nor counts what was sent during
+// the gap (the porch's frames, set as unseen) as in the window: they go to
+// the minute before the gap, more than an hour ago. No figure, no need.
+func TestALateBurstIsNotANeedAfterAGapOfTwoHours(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional-large/data", data)
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r, _ := healthRig(t, data, rigOptions{clock: clk})
+	r.waitHealth("checked every started fake", checked)
+	u := r.uiOf()
+	u.health.mu.Lock()
+	u.health.ctlHour["porch"] = &frameHour{cur: minuteCount{at: u.health.now().Truncate(time.Minute), late: 100, sent: 4000}}
+	u.health.mu.Unlock()
+	need := func(h Health) bool {
+		return slices.ContainsFunc(h.Needs, func(n Need) bool { return n.Kind == "late_frames" && n.Controller == "porch" })
+	}
+	if h := u.healthTopic(); !need(h) {
+		t.Fatalf("the burst: no need; porch's frames %+v", h.controller(t, "porch").Frames)
+	}
+	// Frames sent during the gap: the porch's sender has sent some, and the last sample before the gap saw none of them.
+	// A health answer is no barrier for a send (FX3a review 2, M5r): the sender's own count of frames whose send
+	// completed is waited for, bounded and named; it is rechecked every 20 ms, as waitHealth rechecks.
+	limit := time.After(30 * time.Second)
+	for healthOf(r.a)["porch"].Frames == 0 {
+		select {
+		case <-limit:
+			t.Fatal("the porch's sender: no completed send within 30 s")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	u.health.mu.Lock()
+	u.health.sent["porch"] = 0
+	u.health.mu.Unlock()
+	clk.Advance(2 * time.Hour)
+	u.health.sample()
+	h := u.healthTopic()
+	if f := h.controller(t, "porch").Frames; f == nil || f.LateHour != 0 || f.SentHour != 0 || need(h) {
+		t.Errorf("two hours on: porch's frames %+v, need %v; want none counted and no need", f, need(h))
+	}
+}
+
+// FX3a review 1, M4: a controller's lit strips are read from the samples
+// of the house at its version now, and are not known without one. On a
+// manual clock nothing is sampled but where the test asks (measureNow):
+// one look on the porch's rail is lit; taken off, before the next sample,
+// what is lit is not known (never the old version's light as now); a
+// sample of the dark house says none; and with no new sample for longer
+// than litStale (sampling stopped), not known again, on the strip's card
+// as in Health.
+func TestAControllersLitStripsAreOfTheHouseNowOrNotKnown(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{site: "fictional-large", quiet: true, clock: clk})
+	u := r.uiOf()
+	lit := func() *int {
+		t.Helper()
+		for _, c := range u.healthTopic().Controllers {
+			if c.ID == "porch" {
+				return c.Lit
+			}
+		}
+		t.Fatal("no porch")
+		return nil
+	}
+	say := func(p *int) string {
+		if p == nil {
+			return "not known"
+		}
+		return strconv.Itoa(*p)
+	}
+	card := func() string { // what the strip's card reads (why), of the strip in the porch's rail
+		w, ok := u.whyStrip(u.gens.get(r.a), "porch-rail-west")
+		if !ok {
+			t.Fatal("no porch-rail-west")
+		}
+		return w.Shows
+	}
+	r.clear()
+	r.push("porch-rail", "#ff0000")
+	measureNow(t, r.a, u)
+	if got := lit(); got == nil || *got == 0 || card() != "all" {
+		t.Fatalf("a look on the porch's rail: lit %s, the strip's card %q", say(got), card())
+	}
+	r.clear()
+	if got := lit(); got != nil {
+		t.Errorf("the look taken off, before a sample: lit %s, want not known", say(got))
+	}
+	measureNow(t, r.a, u)
+	if got := lit(); got == nil || *got != 0 {
+		t.Errorf("a sample of the dark house: lit %s, want 0", say(got))
+	}
+	measured := func() string { return u.powerTopic().Measured }
+	if m := measured(); strings.HasSuffix(m, "/not-lately") {
+		t.Errorf("sampling: measured %q", m)
+	}
+	clk.Advance(litStale + time.Second) // no frame is drawn, so no sample is taken
+	if got := lit(); got != nil || card() != "unknown" {
+		t.Errorf("no sample for %v: lit %s, the strip's card %q; want both not known", litStale+time.Second, say(got), card())
+	}
+	// Review 2, M4: an open card asks again when power's measured changes; it says sampling stopped, and the card's
+	// words say not lately, as Health's do (the hub publishes it at the change: the rendered read in workshop.test.mjs).
+	if m := measured(); !strings.HasSuffix(m, "/not-lately") {
+		t.Errorf("sampling stopped: measured %q, want it to say so", m)
+	}
+	if w, _ := u.whyStrip(u.gens.get(r.a), "porch-rail-west"); !strings.Contains(w.Says, "hasn't been measured lately") {
+		t.Errorf("sampling stopped: the card says %q", w.Says)
+	}
+	// Sampling again: known, on both, and measured no longer says stopped.
+	measureNow(t, r.a, u)
+	if got := lit(); got == nil || *got != 0 || card() != "none" || strings.HasSuffix(measured(), "/not-lately") {
+		t.Errorf("sampling again: lit %s, the strip's card %q, measured %q", say(got), card(), measured())
 	}
 }

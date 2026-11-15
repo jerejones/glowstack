@@ -878,6 +878,18 @@ func (ms *Store) Added() <-chan struct{} {
 	return c
 }
 
+// Latest is the newest snapshot kept for generation gen, unmeasured, or
+// nil: what tells a new sample from the last without the cost of
+// measuring it (FX3a review 1, M4).
+func (ms *Store) Latest(gen uint64) *Snap {
+	ms.mu.Lock()
+	defer ms.mu.Unlock()
+	if gen != ms.gen || len(ms.snap) == 0 {
+		return nil
+	}
+	return ms.snap[0]
+}
+
 // Window is the samples of generation gen, newest first, each measured
 // once; none for another generation.
 func (ms *Store) Window(gen uint64) Window {
@@ -939,6 +951,30 @@ func (w Window) At(ver app.HouseVersion) Window {
 	for _, m := range w.valid() {
 		if m.snap.ver == ver {
 			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// LitAt is, light by light, whether some sample of w drawn at the house
+// version ver sent it lit: its color after every step, the dimmers and the
+// power limit included, as the output stage sent it. It is the reading a
+// strip's claim makes of its lights (Measured of a StripRecord): the same
+// samples, over the same window, at the same version, so a controller's
+// "lighting" and its strips' cards say one thing, a look that flashes
+// included (FX3a review 1, M4). Nil when no sample of w was drawn at ver:
+// not known, as after a change before its first sample.
+func (w Window) LitAt(ver app.HouseVersion) []bool {
+	use := w.At(ver)
+	if len(use) == 0 {
+		return nil
+	}
+	out := slices.Clone(use[0].litPost)
+	for _, m := range use[1:] {
+		for p, lit := range m.litPost {
+			if lit && p < len(out) {
+				out[p] = true
+			}
 		}
 	}
 	return out

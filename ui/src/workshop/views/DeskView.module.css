@@ -6,6 +6,8 @@
  * by side from 1280 px (stacked under it), the key that wraps, the cards. */
 .frame {
   align-items: start;
+  /* The strip's card sits under the side list: wide enough that its six lines do not each wrap (FX3a, WS57). */
+  grid-template-columns: 248px minmax(0, 1fr);
 }
 
 .page {
@@ -186,7 +188,6 @@
   align-items: flex-start;
   gap: var(--space-4);
   width: 100%;
-  height: 100%;
   padding: var(--space-14) var(--space-16);
   border: 1px solid var(--line2); /* not text: the card's edge */
   border-radius: var(--radius-20);
@@ -223,6 +224,36 @@
 
 .feeds {
   overflow-wrap: anywhere;
+}
+
+/* A controller's card: its button, then its strips under it, in one column (FX3a, WS17). */
+.cardItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* A controller's strips under its card, each with its output (FX3a, WS17). */
+.feedRows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: var(--space-4) var(--space-12) var(--space-8);
+  list-style: none;
+}
+
+.feedRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--t1);
+}
+
+.feedOut {
+  color: var(--t2);
+  white-space: nowrap;
 }
 
 .card {

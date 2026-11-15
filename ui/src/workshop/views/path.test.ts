@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { PathView, Site } from '../../api/types.gen.ts';
 import {
-  cardFirst, keepApart, marks, mostSqueezed, mostStretched, OFF, oneIs, paintLevels, paintSteps, pathMeters, pathOf, ramp, rangeWords, scaleWords, stepMeters, stretchRange, stretchRows, times, TOP,
+  cardFirst, keepApart, twoLengths, noneShowsFrom, marks, mostSqueezed, mostStretched, OFF, oneIs, paintLevels, paintSteps, pathMeters, pathOf, ramp, rangeWords, scaleWords, stepMeters, stretchRange, stretchRows, times, TOP,
   type RGB,
 } from './path.ts';
 
@@ -107,4 +107,21 @@ test('a view opens on the path asked for, else the one chosen last here, else th
   assert.equal(pathOf(site, undefined, null)?.id, 'a');
   assert.equal(pathOf(site, 'broken', null)?.id, 'a');
   assert.equal(pathOf(site, 'each', null)?.id, 'a');
+});
+
+test('FX3a, WS27 and WS51: the path\'s length and the strip it reaches are named apart, and ×1 is said in the home unit', () => {
+  assert.deepEqual(twoLengths({ laps: false, lap: 0, to: 26, length: 40 }), {
+    path: '85.3 ft', strip: '131 ft',
+    line: 'The path is 85.3 ft long, as Travel says; it reaches 131 ft of strip, since several strips can be at one distance along it.',
+  });
+  assert.match(twoLengths({ laps: true, lap: 26, to: 26, length: 40 }).line, /^The path is 85\.3 ft long a lap, as Travel says/);
+  assert.match(oneIs(pv()), /^At ×1, one foot of the pattern is one foot on the house\./);
+});
+
+test('FX3a, WS28: a side says none of the path shows only when every piece is behind the house there (and then draws nothing of it)', () => {
+  const behind = (z: number) => z < 0;
+  assert.equal(noneShowsFrom([-1, -2], true, behind), true);
+  assert.equal(noneShowsFrom([-1, 2], true, behind), false, 'one piece in front: the path shows');
+  assert.equal(noneShowsFrom([-1, -2], false, behind), false, 'no other picture to tell behind by');
+  assert.equal(noneShowsFrom([], true, behind), false, 'no pieces: nothing to say');
 });

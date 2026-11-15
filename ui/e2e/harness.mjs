@@ -405,7 +405,16 @@ export async function startGlowstack(site = SITE, opts = {}) {
     child.kill('SIGUSR1');
     return logged(child.stderr, () => log, 'controllers checked now', seen);
   };
-  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices, stopFakes, checkControllers };
+  // toggleSampling stops the page's asks for a sample of what is sent, or starts them again (SIGUSR2, honoured only
+  // with --loopback, as here: FX3a review 2, M4), and resolves once Glowstack says it did. Nothing sent changes, and
+  // the house stays as it is. The wait is the caller's to bound (within).
+  const toggleSampling = () => {
+    if (!fake) throw new Error('toggleSampling: started without fakes (Glowstack honours the ask only with --loopback)');
+    const seen = count(() => log, 'sampling stopped or started');
+    child.kill('SIGUSR2');
+    return logged(child.stderr, () => log, 'sampling stopped or started', seen);
+  };
+  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices, stopFakes, checkControllers, toggleSampling };
 }
 
 /**

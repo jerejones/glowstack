@@ -29,7 +29,7 @@ import { Heading } from '../../app/Screens.tsx';
 import { Shape } from '../../app/Shape.tsx';
 import type { Site } from '../../api/types.gen.ts';
 import { Icon } from '../../kit/Icon.tsx';
-import { stateLineFor } from '../health.ts';
+import { notLately, stateLineFor } from '../health.ts';
 import { Badge } from './Badge.tsx';
 import { halo, pathTo, startOpen, toggle, type Open } from './list.ts';
 import { WiringOverlay } from './Overlay.tsx';
@@ -39,7 +39,7 @@ import { cardFirst, pathOf } from './path.ts';
 import { lastPath, remember } from './remember.ts';
 import { usePathView } from './usePathView.ts';
 import { useWiring } from './useWiring.ts';
-import { fedBy, inks, placeOf, stripName, unassignedOf, type CardLead, type WireController } from './wiring.ts';
+import { inks, outputWords, placeOf, stripName, unassignedOf, type CardLead, type WireController } from './wiring.ts';
 import styles from './Views.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
@@ -48,8 +48,7 @@ import { count } from '../../words.ts';
 /** wiringRows are Wiring's list: the controllers, lighting first, each opening to its strips, then the strips no controller feeds. */
 export function wiringRows(site: Site, controllers: readonly WireController[], health: Parameters<typeof stateLineFor>[0], now: number): PhoneRow[] {
   const strip = (k: number): PhoneRow => {
-    const fed = fedBy(site, k);
-    return { id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), sub: `${placeOf(site, k)} · ${(site.strips?.[k]?.lights ?? 0).toLocaleString('en-US')} lights`, value: fed ? fed.outputs.map((o) => `output ${o.output}`).join(', ') || 'no output' : 'No output yet' };
+    return { id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), sub: `${placeOf(site, k)} · ${(site.strips?.[k]?.lights ?? 0).toLocaleString('en-US')} lights`, value: outputWords(site, k) };
   };
   const rows: PhoneRow[] = controllers.map((c) => {
     const meta = site.controllers?.find((x) => x.id === c.id);
@@ -96,10 +95,13 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
   const { pv, error: pathError, retry: pathRetry } = usePathView(pathAsk, site?.gen ?? 0);
   const [paths, setPaths] = useState(false);
   useEffect(() => remember({ view }), [view]);
-  // The chosen chip in view in its row (the row scrolls sideways).
+  // The chosen chip in view in its row (the row scrolls sideways), whenever the screen opens or the view changes: once the
+  // chips are drawn, which is after the site arrives (FX3a, WS31: it ran before, on a screen still loading).
+  const drawn = site !== null && site !== undefined;
   useEffect(() => {
-    document.querySelector(`[data-view-chip="${view}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [view]);
+    if (!drawn) return;
+    document.querySelector(`[data-view-chip="${view}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [view, drawn]);
   useEffect(() => {
     if (pathAsk) remember({ path: pathAsk.path });
   }, [pathAsk?.path]);
@@ -207,7 +209,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
         side={side}
         chosen={chosenSpans}
         keysLabel="Arrows turn the picture. A tap on a strip opens its row in the list."
-        legend={wiring ? <WiringLegend unassigned={unassignedOf(site).length > 0} states={controllers.map((c) => c.state)} /> : parts?.key}
+        legend={wiring ? <WiringLegend unassigned={unassignedOf(site).length > 0} states={controllers.map((c) => c.state)} notLately={!!health?.controllers.some(notLately)} /> : parts?.key}
         onReady={setStage}
         onPick={(e) => {
           if (e.strip === null) return;
@@ -217,7 +219,10 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
           const id = site.strips?.[e.strip]?.id ?? '';
           requestAnimationFrame(() => document.querySelector(`[data-strip="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' }));
         }}
-        overlay={wiring ? (project) => <WiringOverlay site={site} controllers={controllers} chosen={openController} project={project} position={stage?.position ?? null} /> : undefined}
+        // Always an overlay, empty outside Wiring: the house keeps one shape of tree whatever the view, so a change of view
+        // never remounts its stage. HouseStage wraps the stage only when it has an overlay, and Wiring (an overlay) to
+        // Travel (none) left a fresh canvas the renderer was not bound to: blank (FX3a, WS32).
+        overlay={(project) => (wiring ? <WiringOverlay site={site} controllers={controllers} chosen={openController} project={project} position={stage?.position ?? null} /> : null)}
       />
       <div className={styles.sides} role="group" aria-label="Which side">
         {(['front', 'back'] as const).map((s, i) => (

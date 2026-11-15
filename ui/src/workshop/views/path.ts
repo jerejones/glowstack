@@ -15,7 +15,7 @@
 // is "over ×20".
 
 import type { PathView, Site, Travel } from '../../api/types.gen.ts';
-import { homeFigure, homeLength, homeWhole } from '../../kit/units.ts';
+import { HOME_UNIT, homeFigure, homeLength, homeWhole } from '../../kit/units.ts';
 
 export type RGB = readonly [number, number, number];
 
@@ -283,13 +283,37 @@ export function mostSqueezed(pv: PathView, n = 5): PathRow[] {
  * is ×1 everywhere says so, and says Travel marks what is lit together.
  */
 export function oneIs(pv: PathView): string {
-  const base = 'At ×1, one meter of the pattern is one meter on the house.';
+  // In the device's home unit, as every length a view writes (FX3a, WS51).
+  const unit = HOME_UNIT === 'ft' ? 'foot' : 'meter';
+  const base = `At ×1, one ${unit} of the pattern is one ${unit} on the house.`;
   const how = pv.kind === 'axis' || pv.kind === 'radial' || pv.kind === 'angular' ? ' Measured the way the pattern travels, not along the strip.' : '';
   let lap = '';
   if (pv.kind === 'angular') lap = ` One turn of this path is ${pathMeters(pv.lap)} of pattern, so it is even ${pathMeters(pv.lap / (2 * Math.PI))} from the middle.`;
   if (pv.kind === 'route' && pv.laps) lap = ` One lap of this route is ${pathMeters(pv.lap)} of pattern.`;
   const even = pv.even ? ' Nothing on this path is stretched or squeezed. Strips a pattern reaches all at once are marked in Travel.' : '';
   return base + how + lap + even;
+}
+
+/**
+ * noneShowsFrom is whether none of a path shows from one side (FX3a, WS28): every piece's middle is behind the house
+ * there. Only with a second picture to tell behind from in front (hasOther); a path with no pieces shows nothing to say.
+ */
+export function noneShowsFrom<P>(mids: readonly P[], hasOther: boolean, behind: (p: P) => boolean): boolean {
+  return hasOther && mids.length > 0 && mids.every(behind);
+}
+
+/**
+ * twoLengths names the two lengths a path has, each for what it is (FX3a, WS27): the path's own (Travel's figure: its
+ * end, or one lap) and the strip it reaches (Stretch's: every strip it reaches, end to end), with why they differ.
+ */
+export function twoLengths(pv: Pick<PathView, 'laps' | 'lap' | 'to' | 'length'>): { path: string; strip: string; line: string } {
+  const path = pathMeters(pv.laps ? pv.lap : pv.to);
+  const strip = homeWhole(pv.length);
+  return {
+    path,
+    strip,
+    line: `The path is ${path} long${pv.laps ? ' a lap' : ''}, as Travel says; it reaches ${strip} of strip, since several strips can be at one distance along it.`,
+  };
 }
 
 /** stepMeters are the meters of strip in each step, for the bar and its rows ("2 m"). */
