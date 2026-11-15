@@ -1051,6 +1051,12 @@ Numbered by slice, so slices built side by side never collide.
   24. The screen (`main`) and an open sheet's heading are inside the
       gate (`[data-gate]`); that the gate opens is the readiness wait's
       (guarantee 17). Rows: `ungated`.
+  25. A screen is read, not the owner-tools-off gate in its place:
+      the gate shown on a route that did not ask for it (`?tools=off`)
+      is a finding (FX3b: a setting kept on the device once showed the
+      gate where Calibrate was asked for, and the sweep read the gate as
+      Calibrate's screen). Every load starts in a fresh browser context, so no
+      setting is kept from one route to the next. Rows: `toolsGated`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
