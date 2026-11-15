@@ -86,6 +86,16 @@
   width: 356px;
 }
 
+/* The press guard over the column as it opens (Studio.tsx, point 7): its box, above it, taking no focus. */
+.columnShield {
+  position: absolute;
+  z-index: 4;
+  top: var(--space-8);
+  right: var(--space-16);
+  bottom: var(--space-12);
+  width: 356px;
+}
+
 .studio[data-column] .upper {
   padding-right: calc(var(--space-16) + var(--column-room));
 }
@@ -149,7 +159,8 @@
 
   /* Under 1280 px the column steps aside while the bar or the Dimmers are open, and returns after (the picture would be
      under 300 px wide otherwise). */
-  .studio[data-bar] .column {
+  .studio[data-bar] .column,
+  .studio[data-bar] .columnShield {
     display: none;
   }
 

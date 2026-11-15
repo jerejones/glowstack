@@ -726,6 +726,47 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const over = whyQuery !== null || lightPixel !== null;
   // The right-hand panel shows the light path while its address is open, over the settings (kept, hidden).
   const sideOpen = panelOpen || over;
+  // A press cannot land on what just appeared (FX2d's column, point 7): the column, as it opens under a press, is covered
+  // by a shield that takes the mouse's presses and does nothing with them, until the mouse has moved 8 px from where that
+  // press was (or presses 8 px or more from it, which the shield also takes). So no press of the same multi-click, and
+  // none from a pointer that has not moved, reaches Take off, Put on or a setting. Nothing is read from a clock; the
+  // keyboard is not affected (the shield takes no focus). The press's own pointer events are the kit's (decision 29):
+  // this hears the mouse's.
+  const lastPress = useRef<{ x: number; y: number } | null>(null);
+  const [guardAt, setGuardAt] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const down = (e: MouseEvent) => {
+      lastPress.current = { x: e.clientX, y: e.clientY };
+    };
+    addEventListener('mousedown', down, true);
+    return () => removeEventListener('mousedown', down, true);
+  }, []);
+  useLayoutEffect(() => {
+    setGuardAt(sideOpen ? lastPress.current : null);
+  }, [sideOpen]);
+  const far = (e: { clientX: number; clientY: number }) => guardAt !== null && Math.hypot(e.clientX - guardAt.x, e.clientY - guardAt.y) >= 8;
+  const shield = guardAt ? (
+    <div
+      className={styles.columnShield}
+      aria-hidden="true"
+      data-column-shield
+      onMouseMove={(e) => far(e) && setGuardAt(null)}
+      onMouseDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (far(e)) setGuardAt(null);
+      }}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    />
+  ) : null;
+  // The column closed: the next one opens on the look's own settings (FX2d's column, point 8 keeps the group only while it
+  // stays open).
+  useEffect(() => {
+    if (!panelOpen) studio.setGroup('own');
+  }, [panelOpen]);
   // Looks beside the panel while "Try another look with it" is open; it closes once nothing waits.
   const adding = st.adding && waiting && !over;
   useEffect(() => {
@@ -897,6 +938,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
           )}
         </div>
       </div>
+      {sideOpen && shield}
       {slot && cmd && createPortal(<BarField bar={bar} model={cmd} onEnter={runBar} />, slot)}
       {st.askSends && shown && site && (
         <SendsAsk

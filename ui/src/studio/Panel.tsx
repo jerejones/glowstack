@@ -403,7 +403,9 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   }, []);
   // The settings' group open (FX2d, SC2): the look's own (Brightness first) as the panel opens; another group opens in
   // its place at the top of the window, and nothing outside the window moves.
-  const [group, setGroup] = useState<Group>('own');
+  // The group open is the studio's (FX2d's column, point 8): another row chosen keeps it.
+  const group: Group = st.group;
+  const setGroup = studio.setGroup;
   // The look's travel changed while another group is open (its handles on the house, the command bar): the Travels group
   // opens, so the panel shows what changed and what it says of it (FX2d). Not as the panel opens.
   const travelNow = JSON.stringify(shown.values?.mapping ?? null);
