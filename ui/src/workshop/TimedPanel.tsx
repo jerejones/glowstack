@@ -40,7 +40,7 @@ import {
 import type { SaveAction } from './saveWords.ts';
 import { answerSave, newDraft, useSaveAnswer, type Done } from './answerSave.ts';
 import { begin, keepMine, list, remake, see, send as sendDraft, typed, useTheirs, type Draft } from './draft.ts';
-import { answerDraft, DraftBook, stateNow, useDrafts, type Apply } from './draftSave.ts';
+import { answerDraft, DraftBook, stateNow, useDraftBook, useDrafts, type Apply } from './draftSave.ts';
 import { saveWords } from './saveWords.ts';
 import { THEIRS_UNSURE } from './PlaceTree.tsx';
 import styles from './DeskSchedule.module.css';
@@ -283,15 +283,18 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
       const key = book.keyOf(token);
       if (key === null) return null;
       const next = book.apply(key, token)(fn);
-      // A look it made (a new one, or one kept as new after it was removed elsewhere): the draft and the panel go to it.
+      // A look it made (a new one, or one kept as new after it was removed elsewhere): the draft goes to it, and the panel
+      // with it only while the panel still shows this draft (review 4, M1: never another form's panel).
       if (next && !next.over && next.thing && key !== next.thing) {
+        const shown = book.showing(token);
         book.move(key, next.thing);
-        setPanel({ kind: 'timed', id: next.thing });
+        if (shown) setPanel({ kind: 'timed', id: next.thing });
       }
       return next;
     };
     answerDraft(act('schedule.save', saveOf(s.draft.value.form, id === ':new' ? null : { id, rev: s.draft.base ?? '' })), {
       apply, kind: 'timed', wrote: (r) => r.wrote?.rev || null, at: (r) => r.v, atNow: stateNow,
+      showing: () => book.showing(token),
       ended: (thing) => {
         if (thing !== bookKey) setPanel({ kind: 'timed', id: thing });
         onSaved(thing);
@@ -543,12 +546,15 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
   // The form is one draft, from when it opens to when it closes, on where the house was as it was filled from it:
   // what Save names (decision 19; review 1, M2). The zone offered is the server's own (review 1, M5).
   const fill = (l: SiteLocation | null | undefined, pasted = '') => ({ lat: l ? String(l.latitude) : '', lon: l ? String(l.longitude) : '', zone: l?.time_zone || topic.time_zone, pasted });
-  const [book] = useState(() => {
-    const b = new DraftBook<LocateValue, string>();
-    b.put('locate', begin(newDraft(), fill(topic.location), 'where', locationKey(topic.location)));
-    return b;
-  });
-  const d = useDrafts(book).get('locate') ?? null;
+  // Its book lives as the form does (useDraftBook, review 4, M1): when the form closes, a save of it still on the way
+  // closes nothing that opened since.
+  const book = useDraftBook<LocateValue, string>();
+  const [first] = useState(() => begin<LocateValue, string>(newDraft(), fill(topic.location), 'where', locationKey(topic.location)));
+  useLayoutEffect(() => {
+    if (!book.get('locate')) book.put('locate', first);
+  }, [book, first]);
+  const d = useDrafts(book).get('locate') ?? first;
+  useEffect(() => book.show(d.token), [book, d.token]);
   // The schedule drawn, told to the draft (draft.ts, rule 3).
   useEffect(() => {
     const cur = book.get('locate');
@@ -594,6 +600,7 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
     answerDraft<LocateValue, string>(act('schedule.locate', { location, expect: { location: base } }), {
       apply: (fn) => book.apply('locate', s.draft.token)(fn), kind: null, at: (r) => r.v, atNow: stateNow,
       wrote: (r) => (r.wrote ? locationKey(r.wrote.location) : null),
+      showing: () => book.showing(s.draft.token),
       ended: () => setPanel(null),
     });
   };
@@ -650,8 +657,12 @@ export function TimedPanel(props: PanelProps) {
   const t = panel?.kind === 'timed' ? (topic.timed ?? []).find((x) => x.id === panel.id) ?? null : null;
   // Its drafts (draft.ts), by timed look (':new' for a new one), kept here so that nothing another screen does (a
   // removal included) drops what was typed (review 2, R2-M1).
-  const [book] = useState(() => new DraftBook<TimedValue, string>());
+  // Its book lives as the Schedule's panel does (useDraftBook, review 4, M1).
+  const book = useDraftBook<TimedValue, string>();
   const drafts = useDrafts(book);
+  // The draft the panel shows now (its key's): a completion moves the panel only for it (review 4, M1).
+  const shownToken = (panel?.kind === 'new' ? drafts.get(':new') : panel?.kind === 'timed' ? drafts.get(panel.id) : undefined)?.token ?? null;
+  useEffect(() => book.show(shownToken), [book, shownToken]);
   // What the schedule drawn shows of each draft's look, told to the draft (draft.ts): compared only once it is past
   // the draft's own write (rule 3), at the state version the screen holds.
   useEffect(() => {

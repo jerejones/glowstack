@@ -42,7 +42,7 @@ import { PageHeader } from './PageHeader.tsx';
 import { Choose, RowList, THEIRS_UNSURE, useTreeFocus, type GroupEdit, type GroupValue, type RenameValue, type TreeContext } from './PlaceTree.tsx';
 import { newDraft } from './answerSave.ts';
 import { begin, keepMine, list, remake, see, send as sendDraft, typed, useTheirs } from './draft.ts';
-import { answerDraft, DraftBook, useDrafts, type Apply } from './draftSave.ts';
+import { answerDraft, useDraftBook, useDrafts, type Apply, type DraftBook } from './draftSave.ts';
 import { saveWords, type SaveAction } from './saveWords.ts';
 import { viewColors, ZoneMark } from './views/parts.tsx';
 import { zoneColors as viewZoneColors, zonesOf, type Shape as MarkShape } from './views/places.ts';
@@ -159,6 +159,7 @@ function GroupEditor({ site, edit, edits, onSaved, atNow }: { site: Site; edit: 
     answerDraft(act('place.group', id === ':new' ? { name, places } : { place: id, name, places, expect: s.draft.base ?? { name: '', places: [] } }), {
       apply, kind: 'group', at: (r) => r.wrote?.gen ?? 0, atNow,
       wrote: (r) => (r.wrote?.group ? { name: r.wrote.group.name, places: [...(r.wrote.group.places ?? [])] } : null),
+      showing: () => edits.showing(s.draft.token),
       ended: (thing) => onSaved(thing),
     });
   };
@@ -267,11 +268,14 @@ export default function DeskPlaces({ title }: { title: string }) {
   const [open, setOpen] = useState<Set<string> | null>(null);
   // The page's drafts (draft.ts), each kept in its book for this visit, outside every list's remount (review 1, M3):
   // the group being made or changed, names being typed, other names being typed, by place.
-  const [edits] = useState(() => new DraftBook<GroupValue, ShownGroup>());
+  // Each book lives as the page does (useDraftBook, review 4, M1): left, its drafts end, and a save still on the way
+  // changes nothing on a later visit.
+  const edits = useDraftBook<GroupValue, ShownGroup>();
   const editing = useDrafts(edits).get('group') ?? null;
-  const [renameBook] = useState(() => new DraftBook<RenameValue, string>());
+  useEffect(() => edits.show(editing?.token ?? null), [edits, editing?.token]);
+  const renameBook = useDraftBook<RenameValue, string>();
   const renames = useDrafts(renameBook);
-  const [otherBook] = useState(() => new DraftBook<string, string[]>());
+  const otherBook = useDraftBook<string, string[]>();
   const others = useDrafts(otherBook);
   // This visit of the page: what a press with no draft said is said only on it (answerSave.ts; review 2, S1).
   const [visit] = useState(newDraft);

@@ -51,12 +51,20 @@ export function booted(boot: string, undoNow: string | null): void {
   if (r) {
     lastRestart = r;
     restarts += 1;
+    for (const fn of [...restartListeners]) fn();
     if ((r.hadUndo || undoSeen) && !restarted) {
       restarted = true;
       changed();
     }
   }
   undoSeen = undoNow !== null;
+}
+
+const restartListeners = new Set<() => void>();
+/** onRestart tells fn of each restart of the server this screen sees (a new boot); the return lets go. */
+export function onRestart(fn: () => void): () => void {
+  restartListeners.add(fn);
+  return () => restartListeners.delete(fn);
 }
 
 /** restartsSeen is how many restarts of the server this screen has seen. */

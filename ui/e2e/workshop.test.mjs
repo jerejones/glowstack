@@ -4626,6 +4626,154 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX5c review 4, M1: a form's drafts live as the form does (useDraftBook): a save still on the way when its form left
+  // is followed for its outcome, but closes, clears or moves nothing that opened since. The reviewer's order on the
+  // location form (its save held; the panel changed; a new location form opened and typed in; the old answer let
+  // go: the new form stays, with its text), and its like on the timed look (a new look's save held; another look
+  // opened and typed in; the answer let go: the panel stays on that look, with its typing). (Plant: c0506104's and
+  // 184e4f19's forms: the old answer closed the new form; ended moved the panel.)
+  test('FX5c review 4, M1: a save still on the way never closes or moves a form opened since', { skip }, async () => {
+    const s = await review3('workshop/schedule#now=server', undefined, { width: 1024, height: 768 }, join(ROOT, 'examples/fictional'));
+    try {
+      const { page, link } = s;
+      await within(page, 'the Schedule', page.getByRole('button', { name: 'Add a timed look' }).first().waitFor());
+      await page.getByRole('button', { name: 'Set where the house is', exact: true }).first().click();
+      const ed = page.locator('[data-locate]');
+      await within(page, 'the location form', ed.waitFor());
+      await ed.getByLabel('Degrees north').fill('12');
+      await ed.getByLabel('Degrees east').fill('34');
+      await ed.getByLabel('Time zone').fill('UTC');
+      await paused(page, async () => {
+        link.holdState();
+        const h = await commandAnswer(page, 'schedule.locate', { hold: true });
+        await ed.getByRole('button', { name: 'Save', exact: true }).click();
+        await within(page, 'the old save at the server, its answer held', h.arrived);
+        await page.getByRole('button', { name: 'Add a timed look' }).first().click();
+        await within(page, 'another panel', page.locator('[data-timed-editor]').waitFor());
+        await page.getByRole('button', { name: 'Set where the house is', exact: true }).first().click();
+        await within(page, 'a new location form', ed.waitFor());
+        await ed.getByLabel('Both, pasted').fill('new visit unfinished text');
+        link.releaseState();
+        await within(page, 'the old answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'the old save’s outcome taken', page.waitForFunction(() => !document.querySelector('[data-locate] button[class*="_busy_"]')));
+      assert.equal(await ed.count(), 1, 'the old save does not close the new form');
+      assert.equal(await ed.getByLabel('Both, pasted').inputValue(), 'new visit unfinished text', 'its text is kept');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+    const t = await review3('workshop/schedule#now=server');
+    try {
+      const { page } = t;
+      const other = await freshAt(page, '9:00', '10:00');
+      await other.getByRole('button', { name: 'Save', exact: true }).click();
+      const otherPanel = page.locator('[data-timed-editor]:not([data-timed-editor=":new"])');
+      await within(page, 'one look saved', otherPanel.getByRole('button', { name: 'Remove' }).waitFor());
+      const otherId = await otherPanel.getAttribute('data-timed-editor');
+      const before = await page.locator('[data-timed]').count();
+      const ed = await freshAt(page, '11:00', '13:00');
+      await paused(page, async () => {
+        const h = await commandAnswer(page, 'schedule.save', { hold: true });
+        await ed.getByRole('button', { name: 'Save', exact: true }).click();
+        await within(page, 'the new look at the server, its answer held', h.arrived);
+        await ed.getByRole('textbox', { name: 'Until' }).fill('2:00 pm');
+        await ed.getByRole('textbox', { name: 'Until' }).press('Tab');
+        await page.locator(`[data-timed="${otherId}"]`).getByRole('button').first().click();
+        const op = page.locator(`[data-timed-editor="${otherId}"]`);
+        await within(page, 'the other look open', op.waitFor());
+        await op.getByRole('textbox', { name: 'Until' }).fill('10:30 am');
+        await op.getByRole('textbox', { name: 'Until' }).press('Tab');
+        await within(page, 'the answer let go', h.release());
+        await h.stop();
+      }, { live: true });
+      await within(page, 'the new look in the list', page.waitForFunction((n) => document.querySelectorAll('[data-timed]').length === n + 1, before));
+      const op = page.locator(`[data-timed-editor="${otherId}"]`);
+      assert.equal(await op.count(), 1, 'the panel stays on the look opened since');
+      assert.equal(await op.getByRole('textbox', { name: 'Until' }).inputValue(), '10:30 am', 'its typing is kept');
+      assert.deepEqual(t.errors, []);
+    } finally {
+      await t.close();
+    }
+  });
+
+  // FX5c review 4, M2: a list from a restarted Glowstack counts afresh: the draft is put against it (draft.ts, restart)
+  // and another screen's name in it is said, never ignored because the old process's count was higher. The reviewer's
+  // two orders: a carried rename (saved, typed on) across a restart, another screen then renaming it; and the same with
+  // a second save of it in flight across the restart (not known, its typing kept). (Plant: 184e4f19's unit ignored the
+  // new list.)
+  test('FX5c review 4, M2: after a restart, another screen’s change is said to a carried draft', { skip }, async () => {
+    for (const inflight of [false, true]) {
+      const first = await startGlowstack(undefined, { fakes: true, clock: '2026-11-10T10:30:00Z' });
+      let second = null;
+      const ctx = await browser.newContext(DESK);
+      await ctx.clock.install(); // the page's clock, stopped (paused) to hold a save unanswered
+      const link = await socketSwitch(ctx);
+      let b = null;
+      try {
+        const page = await ctx.newPage();
+        await goto(page, `${first.url}/v2/workshop/places`);
+        const row = page.locator('[data-row="zone:shed/shed-ridge"]');
+        await within(page, 'the Shed ridge row', row.waitFor());
+        const rename = async (pg, r, name) => {
+          await r.getByRole('button', { name: /^What to do with / }).first().click();
+          await pg.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+          const f = r.locator('[data-rename]');
+          await f.locator('input').fill(name);
+          await f.getByRole('button', { name: 'Save', exact: true }).click();
+          await within(pg, `renamed ${name}`, f.waitFor({ state: 'detached' }));
+        };
+        // Renames enough that the old process's count is above the new one's.
+        for (const name of ['Ridge one', 'Ridge two', 'Ridge three']) await rename(page, row, name);
+        await row.getByRole('button', { name: /^What to do with / }).first().click();
+        await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+        const ed = row.locator('[data-rename]');
+        await ed.locator('input').fill('Own saved');
+        await paused(page, async () => {
+          const h = await commandAnswer(page, 'place.rename', { hold: true });
+          await ed.getByRole('button', { name: 'Save', exact: true }).click();
+          await within(page, 'its save at the server', h.arrived);
+          await ed.locator('input').fill('Typed after save');
+          await within(page, 'the answer let go', h.release());
+          await h.stop();
+        }, { live: true });
+        await within(page, 'carried: saved as Own saved', ed.getByLabel('New name for Own saved').waitFor());
+        if (inflight) {
+          await paused(page, async () => {
+            const h = await commandAnswer(page, 'place.rename', { unsent: true, hold: true });
+            await ed.getByRole('button', { name: 'Save', exact: true }).click();
+            await within(page, 'a second save held, unsent', h.arrived);
+            await ed.locator('input').fill('Typed during restart');
+            await link.down();
+            await first.kill();
+            second = await startGlowstack(undefined, { fakes: true, clock: '2026-11-10T10:30:00Z', data: first.data, addr: new URL(first.url).host });
+            link.up();
+            await within(page, 'the request let go: it fails', h.release());
+            await h.stop();
+          }, { live: true });
+        } else {
+          await first.kill();
+          second = await startGlowstack(undefined, { fakes: true, clock: '2026-11-10T10:30:00Z', data: first.data, addr: new URL(first.url).host });
+        }
+        b = await browser.newContext(DESK);
+        const bp = await b.newPage();
+        await goto(bp, `${second.url}/v2/workshop/places`);
+        const brow = bp.locator('[data-row="zone:shed/shed-ridge"]');
+        await within(bp, 'the row there', brow.waitFor());
+        await rename(bp, brow, 'Other after restart');
+        const what = inflight ? 'a save in flight across the restart' : 'a carried draft across the restart';
+        await within(page, `${what}: another screen’s name said`, ed.locator('[data-rename-says]').filter({ hasText: 'Renamed to Other after restart on another screen' }).waitFor());
+        assert.equal(await ed.locator('input').inputValue(), inflight ? 'Typed during restart' : 'Typed after save', `${what}: what was typed is kept`);
+      } finally {
+        await b?.close();
+        await ctx.close();
+        if (second) await second.stop();
+        await first.stop();
+      }
+    }
+  });
+
   // FX5c review 2, B4 and S1: a completion is the completion of the draft that was sent: it clears that, and typing
   // made after the save stays as typing, on the saved thing (a new look's moves to the look it made: never a second
   // add), with Save and Discard. A new timed look, its answer held while a new end is typed and then let go (the

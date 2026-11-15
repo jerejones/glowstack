@@ -105,7 +105,7 @@ export function send<V, B>(d: Draft<V, B>): { draft: Draft<V, B>; send: boolean 
 
 /** noAnswer: the save has no answer; it is being checked. */
 export function noAnswer<V, B>(d: Draft<V, B>): Draft<V, B> {
-  return d.sent === null ? d : { ...d, checking: true };
+  return d.over || d.sent === null ? d : { ...d, checking: true };
 }
 
 /**
@@ -113,21 +113,35 @@ export function noAnswer<V, B>(d: Draft<V, B>): Draft<V, B> {
  * found done with no answer; at: where a list holds it. It ends the draft if the revision it sent is still the last.
  */
 export function saved<V, B>(d: Draft<V, B>, thing: string, wrote: B | null, at: At): Draft<V, B> {
-  if (d.sent === null) return d;
+  // Ended is final (review 4, S2): the save is still followed by its form for its outcome, but no draft comes back.
+  if (d.over || d.sent === null) return d;
   const ended = d.rev === d.sent;
   return { ...d, makes: false, thing, base: wrote, sent: null, checking: false, ownAt: at, listed: false, theirs: null, gone: false, outcome: null, over: ended };
 }
 
 /** refused: the server refused it; nothing was done. What was typed stays, and Save sends it again. */
 export function refused<V, B>(d: Draft<V, B>, text: string, fix?: string, code = 'refused'): Draft<V, B> {
-  if (d.sent === null) return d;
+  if (d.over || d.sent === null) return d;
   return { ...d, sent: null, checking: false, outcome: { kind: 'refused', code, text, ...(fix ? { fix } : {}) } };
 }
 
 /** notKnown: not answered and not found (or Glowstack restarted before it answered): not known, and it stays so. */
 export function notKnown<V, B>(d: Draft<V, B>, restarted = false): Draft<V, B> {
-  if (d.sent === null) return d;
-  return { ...d, sent: null, checking: false, outcome: restarted ? { kind: 'restarted' } : { kind: 'not_known' } };
+  if (d.over || d.sent === null) return d;
+  const out = { ...d, sent: null, checking: false, outcome: restarted ? ({ kind: 'restarted' } as const) : ({ kind: 'not_known' } as const) };
+  // A restart ended it: the old process's positions mean nothing to the new one (review 4, M2).
+  return restarted ? restart(out) : out;
+}
+
+/**
+ * restart: Glowstack restarted (a new boot): its lists are counted afresh, so the old process's position for the
+ * draft's own write means nothing (review 4, M2). The draft is put against the new process's next list from its own
+ * base: that version is no other screen's; any other is said (rule 2), its absence is gone; nothing is taken unchosen.
+ * A save in flight is not answered by it (notKnown(d, true) ends that, and comes here).
+ */
+export function restart<V, B>(d: Draft<V, B>): Draft<V, B> {
+  if (d.over || d.ownAt === null) return d;
+  return { ...d, ownAt: null, listed: true };
 }
 
 /**
@@ -152,19 +166,19 @@ export function list<V, B>(d: Draft<V, B>, at: At, version: B | null, same: Same
 
 /** useTheirs: the person takes the other version, its values replacing what they typed (value: the form filled from it). */
 export function useTheirs<V, B>(d: Draft<V, B>, value: V): Draft<V, B> {
-  if (d.theirs === null) return d;
+  if (d.over || d.theirs === null) return d;
   return { ...d, base: d.theirs, theirs: null, value, rev: d.rev + 1 };
 }
 
 /** keepMine: the person keeps what they typed, on the other version (Save names it). */
 export function keepMine<V, B>(d: Draft<V, B>): Draft<V, B> {
-  if (d.theirs === null) return d;
+  if (d.over || d.theirs === null) return d;
   return { ...d, base: d.theirs, theirs: null };
 }
 
 /** remake: the person chooses to make a thing that is gone again from what they typed: a new thing. */
 export function remake<V, B>(d: Draft<V, B>): Draft<V, B> {
-  if (!d.gone) return d;
+  if (d.over || !d.gone) return d;
   return { ...d, makes: true, thing: null, base: null, gone: false, ownAt: null, listed: true };
 }
 
