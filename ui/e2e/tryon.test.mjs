@@ -21,7 +21,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { rowOf, spanOf } from '../src/show/timeline.ts';
 import { movesOnOf } from '../src/show/around.ts';
-import { livePage, paused, routed, ROOT, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave, until, within } from './harness.mjs';
+import { livePage, paused, routed, ROOT, SITE_FPS, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave, until, within } from './harness.mjs';
 import { chooseShell, DESKTOP_MIN } from '../src/app/shell.ts';
 import { ROUTES } from '../src/app/routes.ts';
 
@@ -144,6 +144,9 @@ describe('the try-on', { concurrency: 16 }, () => {
   });
   // D6's (aiming travel on the house, job O5): the large site, nothing on, no output; its own, since it saves a travel.
   const d6 = ownServers(() => startGlowstack());
+  // The picture's size while the same looks are on (FX2d, T-house's hunt): the large site with its fakes, at the site's
+  // frame rate, so the server's later sample says why a look underneath is not showing, as on the hunt's runs.
+  const hk = ownServers(() => startGlowstack(undefined, { fakes: true, fps: SITE_FPS }));
   const gs = new Proxy({}, { get: (_, key) => { try { return c1.gs[key]; } catch { try { return y2.gs[key]; } catch { try { return d1.gs[key]; } catch { return d6.gs[key]; } } } } });
   let browser, site, small;
   const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
@@ -5987,6 +5990,60 @@ describe('the try-on', { concurrency: 16 }, () => {
       }
     } finally {
       await ctx.close();
+    }
+  });
+
+  // FX2d, the picture keeps its size while the same looks are on (the orchestrator's rule; T-house's hunt, HS4's report).
+  // Northern veil on the shed, then a look put over it, at 1440x900 and 1024x768. Every state of the server's after the
+  // first one that follows the put-on is held 1.5 s (the hunt's way: as a loaded machine may), so the new look's row
+  // comes first and the words saying why Northern veil is not showing come after. Holds: the look added, the picture
+  // gives way, as designed (its box changes); then, once Northern veil's row says "Not showing:", the picture's box and
+  // the band's bottom edge are what they were before those words came. Plant: the stack's need said again at any change
+  // of its rows' height (main's Stack.tsx latch, held only while trying) fails at "the picture the same".
+  hk.test('FX2d: the picture keeps its size while the same looks are on; it gives way when a look is added', { skip }, async () => {
+    const url = hk.gs.url;
+    const ctl = (...a) => execFileSync(glowctlBin(), ['--server', url, ...a], { stdio: ['ignore', 'ignore', 'inherit'] });
+    ctl('push', 'shed', 'northern-veil');
+    for (const [i, [w, h]] of [[1440, 900], [1024, 768]].entries()) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+      const hold = { on: false };
+      await ctx.routeWebSocket(/./, (ws) => {
+        const server = ws.connectToServer();
+        let passed = false;
+        server.onMessage((m) => {
+          const state = typeof m === 'string' && m.startsWith('{"type":"state"');
+          if (hold.on && passed && state) {
+            setTimeout(() => ws.send(m), 1500);
+            return;
+          }
+          if (hold.on && state) passed = true;
+          ws.send(m);
+        });
+        ws.onMessage((m) => server.send(m));
+      });
+      try {
+        const page = await ctx.newPage();
+        await goto(page, `${url}/v2/`, { waitUntil: 'load' });
+        await within(page, 'the house drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+        await within(page, "Northern veil's row", page.locator('[data-stack] [data-row-line]').first().waitFor());
+        await roomSettled(page);
+        const box = () => page.evaluate(() => { const c = document.querySelector('canvas[role="img"]').getBoundingClientRect(); const band = document.querySelector('[data-studio]').firstElementChild.getBoundingClientRect(); return [c.left, c.top, c.width, c.height, band.bottom].map((v) => Math.round(v * 10) / 10).join(','); });
+        const before = await box();
+        const id = `fx2d-over-${i}`;
+        hold.on = true;
+        ctl('push', '--id', id, 'shed', 'solid', 'color="#ffb040"', 'fade_in=0s', 'fade_out=0s');
+        await within(page, 'the new look\'s row', page.locator(`[data-stack] [data-row-line="${id}"]`).waitFor());
+        await roomSettled(page);
+        const added = await box();
+        assert.notEqual(added, before, `a look added: the picture gives way as designed, ${w}x${h}`);
+        await within(page, 'Northern veil said not showing, from the later sample', page.waitForFunction(() => (document.querySelector('a[aria-label="Why is Northern veil dark?"]')?.parentElement?.textContent ?? '').startsWith('Not showing:')));
+        await roomSettled(page);
+        assert.equal(await box(), added, `the picture the same and the band's edge where it was once the words under the new look came, ${w}x${h}`);
+        hold.on = false;
+        ctl('rm', id);
+      } finally {
+        await ctx.close();
+      }
     }
   });
 
