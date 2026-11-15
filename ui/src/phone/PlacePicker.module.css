@@ -43,10 +43,17 @@
   display: grid;
   grid-template-columns: 44px 1fr 44px;
   align-items: center;
-  gap: var(--space-8);
-  padding: var(--space-12) var(--space-16) var(--space-8);
+  gap: var(--space-4) var(--space-8);
+  /* As short as it can be while it stays pinned (FX1c, PT10): the rows under it are the list's. */
+  padding: var(--space-8) var(--space-16) var(--space-4);
   border-radius: var(--radius-28) var(--radius-28) 0 0;
   background: var(--s1);
+}
+
+/* The places that hold the chosen one, across the whole top under the form's line (FX1c, PT12). */
+.wider {
+  grid-column: 1 / -1;
+  min-width: 0;
 }
 
 /* The form's own line under the title, across the whole top (FX1b, P7). */
@@ -56,6 +63,11 @@
   justify-content: center;
 }
 
+/* The kit's line, its two lines balanced, so no word stands alone on the second (FX1c, PT29). */
+.formLine > p {
+  text-wrap: balance;
+}
+
 .title {
   min-width: 0;
   text-align: center;
@@ -63,12 +75,14 @@
 
 .heading {
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 .sub {
   margin: 0;
   color: var(--t2);
+  text-wrap: balance; /* no word alone on its second line (FX1c, PT29) */
 }
 
 .frame {
@@ -224,7 +238,8 @@
 
 .name {
   font-weight: var(--weight-semibold);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 .rowSub {
@@ -232,7 +247,8 @@
   align-items: center;
   gap: var(--space-6);
   color: var(--t2);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* a word broken only when it cannot fit a line alone (FX1c, PT29) */
+  text-wrap: pretty;
 }
 
 /* The not-wired mark: a short dashed line in the hatch color. */
@@ -254,12 +270,7 @@
   padding: 0 var(--space-20) var(--space-6);
 }
 
-/* Several looks, or one on part of the place: a swatch that is no one look's (FX1, D2), stripes of the text tones. */
-.mixed {
-  flex: none;
-  width: 40px;
-  height: 22px;
-  border-radius: 6px;
-  background: repeating-linear-gradient(135deg, var(--t2) 0 4px, transparent 4px 8px);
-  opacity: 0.6; /* not text: the stripes of a swatch that is no one look's */
+/* Room under the list, only as much as lets the chosen row's place start at the head's edge (FX1c, PT10; listOpen.ts). */
+.tail {
+  height: var(--tail, 0);
 }

@@ -19,7 +19,7 @@
 import { useLayoutEffect, useState } from 'react';
 import type { Outcome } from '../../api/commands.ts';
 import type { Phase } from '../../kit/setting.ts';
-import { visitGroup } from './visit.ts';
+import { changedIn, visitGroup } from './visit.ts';
 import { press } from '../../api/client.ts';
 import type { HouseLook } from '../../api/types.gen.ts';
 import { useTopic } from '../../api/useTopic.ts';
@@ -36,6 +36,12 @@ export interface LookEdit {
   errors: Record<string, string>;
   /** A step (false), the end of a gesture (true), or its abandonment ('cancel': nothing more is sent, and it is forgotten). */
   set(values: Values, end: Phase): void;
+  /**
+   * How many of its changes have had their answer (done, refused, unconfirmed, restarted). A done answer comes once
+   * its state is in (the client settles from state), so a screen waiting for its change's state counts these (Eyes
+   * up's Undo row, FX1c, review 2, R2-M3).
+   */
+  answers: number;
 }
 
 const WORDS = {
@@ -53,6 +59,7 @@ export function useLookEdit(): LookEdit {
   const house = useTopic('house');
   const look = house === undefined ? undefined : (house.looks?.find((l) => l.id === id) ?? null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [answers, setAnswers] = useState(0);
   const [sender] = useState(() => {
     // One undo step for the whole visit to this look's settings, across its screens (visit.ts).
     const group = visitGroup(id);
@@ -64,6 +71,9 @@ export function useLookEdit(): LookEdit {
   useLayoutEffect(() => () => sender.leave(), [sender]);
 
   const done = (key: string, out: Outcome) => {
+    setAnswers((n) => n + 1);
+    // A change made in the visit: Adjust offers its Undo from now on (FX1c, PT18).
+    if (out.kind === 'done') changedIn(id);
     setErrors((e) => {
       const { [key]: _, ...rest } = e;
       if (out.kind === 'refused') return { ...rest, [key]: out.fix ? `${out.text} ${out.fix}` : out.text };
@@ -78,5 +88,5 @@ export function useLookEdit(): LookEdit {
     sender.set(values, phase);
   };
 
-  return { look, values: look?.values ?? {}, errors, set };
+  return { look, values: look?.values ?? {}, errors, set, answers };
 }

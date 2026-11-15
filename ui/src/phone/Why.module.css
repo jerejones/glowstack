@@ -103,3 +103,8 @@
   flex: none;
   color: var(--t2);
 }
+
+/* The way from the opening sentence to the step that stops the light (FX1c, section 2). */
+.toBreak {
+  align-self: flex-start;
+}

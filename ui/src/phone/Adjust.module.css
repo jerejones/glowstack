@@ -148,3 +148,33 @@
   flex: none;
   color: var(--t2);
 }
+
+/* A sheet (FX1c, PT34; the design's rule): its down arrow closes what slid up and loses nothing, so it slides up as
+   one, with a sheet's top edge and handle, as a place does (FX1b, P39; off under reduced motion: --dur-sheet is 0s). */
+.screen {
+  position: relative;
+  margin-top: var(--space-8);
+  border-radius: var(--radius-28) var(--radius-28) 0 0;
+  background: var(--s1);
+  border-top: 1px solid var(--line2); /* not text: the sheet's top edge */
+  transition: transform var(--dur-sheet) var(--ease-out);
+  padding-top: var(--space-16); /* the handle clear of the top row */
+}
+
+@starting-style {
+  .screen {
+    transform: translateY(24px);
+  }
+}
+
+.screen::before {
+  content: '';
+  position: absolute;
+  top: var(--space-6);
+  left: 50%;
+  width: 36px;
+  height: 5px;
+  margin-left: -18px;
+  border-radius: var(--radius-4);
+  background: var(--grab); /* not text: the sheet's grab handle */
+}

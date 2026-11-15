@@ -41,6 +41,7 @@ const TOKENS: Record<string, string> = {
   '--house-top': 'rgb(42, 47, 56)',
   '--house-side': 'rgb(34, 38, 46)',
   '--house-edge': 'rgba(200, 210, 230, 0.4)',
+  '--chosen-band': 'rgba(232, 236, 244, 0.26)',
 };
 
 /** A canvas: an EventTarget with a size, and what OrbitControls asks of one. */

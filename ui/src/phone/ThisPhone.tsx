@@ -19,7 +19,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { useTopic } from '../api/useTopic.ts';
 import { store } from '../api/store.ts';
-import { MAX_NAME, renameScreen, setDevice, useDevice } from '../app/device.ts';
+import { MAX_NAME, renameScreen, setDevice, tryFirstSays, useDevice } from '../app/device.ts';
 import { Heading } from '../app/Screens.tsx';
 import { Button } from '../kit/Button.tsx';
 import { Switch } from '../kit/Switch.tsx';
@@ -41,10 +41,6 @@ const SAY = {
   savedLater: 'Saved on this phone. Other screens see it once Glowstack answers again.',
   tooLong: `A name is at most ${MAX_NAME} characters.`,
   tryFirst: 'Try changes on screen first',
-  tryFirstSays: (on: boolean) =>
-    on
-      ? 'A look’s arrow on Tonight tries it on this screen first; Put on sends it to the house.'
-      : 'Changes to a look that is on show on the house as you make them.',
 };
 
 export function ThisPhone() {
@@ -99,7 +95,7 @@ export function ThisPhone() {
       </section>
       <section className={styles.row}>
         <Switch label={SAY.tryFirst} on={settings.tryFirst} onChange={(on) => setDevice({ tryFirst: on })} />
-        <p className={cx(text.m, styles.says)}>{SAY.tryFirstSays(settings.tryFirst)}</p>
+        <p className={cx(text.m, styles.says)}>{tryFirstSays(settings.tryFirst)}</p>
       </section>
     </div>
   );

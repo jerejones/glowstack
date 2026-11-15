@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -371,21 +373,35 @@ func (h *pathHouse) reasonOf(p int32) claim.Reason {
 	return 0
 }
 
-// firstCause is the first step that stops any light, and its commonest
-// cause.
+// factFirst orders the confirmed causes for the first cause: a fact about the house (strips not working, the power
+// limit) before a choice (the look, the dimmers), so a tie goes to the fact (FX1, D6). Controllers that do not answer
+// are not among them: what their lights show is not known, and a confirmed cause leads what is not known (FX1, D11).
+var factFirst = []string{stepStrips, stepPower, stepLook, stepDimmers}
+
+// firstCause is the confirmed step that stops the most lights, a fact before a choice on a tie (FX1c, PT14: a small
+// covered part led over strips not wired that explain most of the dark), and its commonest cause; with none, the
+// controllers that do not answer. The light path keeps its six steps in their order; this is what is said first, and
+// which step is marked as the break.
 func (r pathResult) firstCause() (step, cause string) {
-	for _, s := range []string{stepLook, stepDimmers, stepPower, stepControllers, stepStrips} {
-		if r.stopped[s] > 0 {
-			best := 0
-			for c, n := range r.causes[s] {
-				if n > best || n == best && c < cause {
-					best, cause = n, c
-				}
-			}
-			return s, cause
+	most := 0
+	for _, s := range factFirst {
+		if r.stopped[s] > most {
+			most, step = r.stopped[s], s
 		}
 	}
-	return "", ""
+	if step == "" && r.stopped[stepControllers] > 0 {
+		step = stepControllers
+	}
+	if step == "" {
+		return "", ""
+	}
+	best := 0
+	for c, n := range r.causes[step] {
+		if n > best || n == best && c < cause {
+			best, cause = n, c
+		}
+	}
+	return step, cause
 }
 
 // lookPath is what the light path needs of a look on the house.
@@ -398,6 +414,7 @@ type lookPath struct {
 	rec        claim.LookRecord
 	ver        app.HouseVersion
 	hiddenBy   []string // names of the looks above that hide it, top first
+	hidLights  []int    // how many of its lights each of hiddenBy hid
 	brightness float64
 	strength   float64 // its See-through amount (the engine's opacity)
 }
@@ -410,7 +427,7 @@ func (h *pathHouse) at(paths []lookPath) []lookPath {
 	out := slices.Clone(paths)
 	for i := range out {
 		if out[i].ver != h.ver {
-			out[i].rec, out[i].hiddenBy, out[i].ver = claim.LookRecord{}, nil, h.ver
+			out[i].rec, out[i].hiddenBy, out[i].hidLights, out[i].ver = claim.LookRecord{}, nil, nil, h.ver
 		}
 	}
 	return out
@@ -460,7 +477,7 @@ func (h *pathHouse) notShowing(l lookPath) *NotShowing {
 		// (none cannot light, every controller answers): the look's own step
 		// is the first cause. Otherwise the walk says, and a strip that
 		// cannot light comes before any look over it (FX1, D6).
-		return &NotShowing{Step: stepLook, Cause: "covered", Text: claim.CoveredShort(l.rec, joinAnd(l.hiddenBy))}
+		return &NotShowing{Step: stepLook, Cause: "covered", Text: claim.CoveredShort(l.rec, l.under())}
 	}
 	// Until a sample of the house as it is, nothing is said (never that
 	// it is dark).
@@ -512,7 +529,7 @@ func (h *pathHouse) cantLight(l lookPath) *NotShowing {
 func (h *pathHouse) shortText(l lookPath, r pathResult, step, cause string, lights []int32) string {
 	switch cause {
 	case "covered":
-		return claim.CoveredShort(l.rec, joinAnd(l.hiddenBy))
+		return claim.CoveredShort(l.rec, l.under())
 	case "no_light":
 		return l.name + " " + l.noLight()
 	case "house_dimmer":
@@ -617,6 +634,9 @@ func capFirst(s string) string {
 // words it.
 func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookStep WhyStep, lookID, lookName string, brightness float64, raiseLights []int32) []WhyStep {
 	lights := len(walked)
+	if lookStep.Lights == 0 {
+		lookStep.Lights = r.stopped[stepLook] // how many lights the look step stops, as each step says (FX1c, PT14)
+	}
 	out := []WhyStep{lookStep}
 	// Dimmers.
 	d := WhyStep{Step: stepDimmers, Status: "fine", Title: "Dimmers", Lights: r.stopped[stepDimmers]}
@@ -641,6 +661,22 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 			d.Title = "Dimmers: " + h.zoneList(r) + " " + isAre(len(r.zonesDark)) + " at 0%"
 		}
 		d.Fix = h.raiseFix(raiseLights, lookID)
+	} else {
+		// A dimmer over these lights under 100% and above 0 lowers them: not "Fine" (FX1c, PT15). The step says which
+		// and to what, in a tone that is neither the break nor a fault (cause "lowered" on a fine step).
+		var lowered []string
+		for _, z := range h.v.Config.Zones {
+			if zl := h.x.zoneLights[z.ID]; len(zl) > 0 && h.touches(r, zl) && b.Zones[z.ID] < 1 {
+				lowered = append(lowered, h.u.app.PlaceWord(z.Area)+" at "+percentText(b.Zones[z.ID]))
+			}
+		}
+		if h.master < 1 {
+			lowered = append(lowered, "the whole house at "+percentText(h.master))
+		}
+		if len(lowered) > 0 {
+			d.Cause = "lowered"
+			d.Title = "Dimmers: " + capFirst(joinAnd(lowered))
+		}
 	}
 	out = append(out, d)
 	// Power: what the record says the limit did to these lights (review 5
@@ -992,4 +1028,133 @@ func dimmerFactors(look string, zones []zoneFactor, house string) string {
 		lines = append(lines, joinAnd(full)+" 100%")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// inPlaces is the share of a look's lights under which a look above it is
+// named only "in places": less than a tenth (FX1c, PT27).
+const inPlaces = 10
+
+// underWords names the looks above that hide a look (names, top first;
+// lights, how many of its `of` lights each hid): those that hide a tenth
+// of it or more as what it is under, and the rest after them "in places"
+// (FX1c, PT27: a look over a small part of it is not named as hiding it).
+// With none at a tenth, every one is named.
+func underWords(names []string, lights []int, of int) string {
+	var most, few []string
+	for i, n := range names {
+		if i < len(lights) && of > 0 && lights[i]*inPlaces < of {
+			few = append(few, n)
+		} else {
+			most = append(most, n)
+		}
+	}
+	if len(most) == 0 || len(few) == 0 {
+		return joinAnd(names)
+	}
+	return joinAnd(most) + ", and in places under " + joinAnd(few)
+}
+
+// under is underWords for the look's own lights.
+func (l lookPath) under() string {
+	return underWords(l.hiddenBy, l.hidLights, len(l.lights))
+}
+
+// zoneClaims are each zone's claim (HouseZone; FX1c, review 1, M1): for
+// each look on the house with lights in the zone, the record over those
+// lights counted as the light path counts them (claim.Measured, with the
+// path's reasons for a light that is not known), so a look on strips that
+// cannot light, under a dimmer at 0%, or sending black there is not said
+// to show; one whose lights there are not measured is not known.
+// zoneMemo keeps the zones' claims for the measurement they were worked out from.
+type zoneMemo struct {
+	mu  sync.Mutex
+	key string
+	val []HouseZone
+}
+
+// zoneKey is everything the zones' claims are worked out from: the site (its generation's), the house's version,
+// the samples read, what each strip's condition and answer say of its lights (reasonOf), and the looks with their
+// lights. Equal keys, equal claims.
+func (h *pathHouse) zoneKey(site *Site, looks []lookPath) string {
+	var b strings.Builder
+	sep := func(parts ...string) {
+		for _, p := range parts {
+			b.WriteString(p)
+			b.WriteByte('|')
+		}
+	}
+	sep(fmt.Sprintf("%p", site), h.ver.String(), strconv.FormatBool(h.practice), strconv.Itoa(len(h.win)))
+	if n := len(h.win); n > 0 {
+		sep(fmt.Sprintf("%p", h.win[0]), fmt.Sprintf("%p", h.win[n-1]))
+	}
+	for _, st := range h.strips {
+		a := "-"
+		if st.Answers != nil {
+			a = strconv.FormatBool(*st.Answers)
+		}
+		sep(st.Condition, a, strconv.FormatBool(st.Sending))
+	}
+	for _, l := range looks {
+		sep(l.id, strconv.Itoa(len(l.lights)), strconv.FormatBool(l.rec.OK()), l.ver.String())
+	}
+	return b.String()
+}
+
+func (h *pathHouse) zoneClaims(site *Site, looks []lookPath) []HouseZone {
+	key := h.zoneKey(site, looks)
+	m := &h.u.zoneMemo
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.key == key && m.val != nil {
+		return slices.Clone(m.val)
+	}
+	out := h.zoneClaimsOf(site, looks)
+	m.key, m.val = key, slices.Clone(out)
+	return out
+}
+
+// zoneClaimsOf works the zones' claims out (zoneClaims keeps them for their measurement).
+func (h *pathHouse) zoneClaimsOf(site *Site, looks []lookPath) []HouseZone {
+	out := make([]HouseZone, len(site.Zones))
+	for i, z := range site.Zones {
+		out[i].Zone = z.ID
+	}
+	looks = h.at(looks)
+	// Each look's lights sorted into its zones in one pass (the light index's zoneOf, built once per site), by their
+	// index in the look's, as Among gives them.
+	sel := make([][]int, len(site.Zones))
+	for _, l := range looks {
+		for i := range sel {
+			sel[i] = sel[i][:0]
+		}
+		for k, p := range l.lights {
+			if p < 0 || int(p) >= len(h.x.zoneOf) {
+				continue
+			}
+			for _, zi := range h.x.zoneOf[p] {
+				if int(zi) < len(sel) {
+					sel[zi] = append(sel[zi], k)
+				}
+			}
+		}
+		for i, in := range sel {
+			if len(in) == 0 {
+				continue
+			}
+			hz := &out[i]
+			hz.On++
+			if !l.rec.OK() {
+				hz.NotKnown++
+				continue
+			}
+			c := claim.Measured(l.rec.Sub(in), h.ver, h.reasonOf)
+			switch {
+			case c.Lit() > 0:
+				hz.Showing++
+			case !c.Known() || c.Unmeasured() > 0:
+				hz.NotKnown++
+			}
+		}
+	}
+	return out
 }

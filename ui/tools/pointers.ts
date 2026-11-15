@@ -112,6 +112,7 @@ export const OWNER: Record<string, string> = {
 /** View files: their pointer listeners move what is seen and change no light, and the file imports nothing that sends. */
 export const VIEWS: Record<string, string> = {
   'src/house/house.ts': "the house's orbit and hover: it moves the camera and names the strip a mouse points at; it sends nothing to the lights. A tap and a hold are a press's (house/tapHold.ts, app/HouseCanvas.tsx)",
+  'src/app/pressHold.ts': "whether a pointer is down on a phone screen, so what would change a height waits for the lift (FX1c, review 2, R2-M2): it holds what is seen, delivers nothing to a control and sends nothing; no kit part says that a press of any control is down (app/touching.ts counts drags, kit/gestures.ts keeps its record to the guard)",
 };
 
 /**

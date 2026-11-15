@@ -16,15 +16,27 @@
   min-height: var(--held-room, 0px);
 }
 
+/* The title is whole: where it and This phone do not fit one line (320 px at 130% text), This phone takes the next
+ * line, never a break inside "Tonight" (FX1c, review 1, S3). */
+/* With the favorites at its foot, the screen ends at the tab bar: they rest on the same line whether what is above
+   is short or long (FX1c, M4), as a place's dock does. */
+.screen:has([data-favs]) {
+  padding-bottom: 0;
+}
+
 .head {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8) var(--space-12);
-  padding: var(--space-16) var(--space-16) var(--space-8) var(--space-20);
+  padding: var(--space-12) var(--space-16) var(--space-8) var(--space-20);
 }
 
+.head > :first-child {
+  flex: none;
+  overflow-wrap: normal;
+}
 
 .cap {
   color: var(--t3);
@@ -42,6 +54,23 @@
   justify-content: space-between;
   gap: var(--space-8);
   padding: var(--space-2) 0 var(--space-8) var(--space-4);
+}
+
+/* The caption's whole words, measured where nobody sees them (StackHead). */
+.measure {
+  position: absolute;
+  visibility: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.between {
+  position: relative;
+}
+
+.pillSlot {
+  display: flex;
+  margin-left: auto;
 }
 
 .cards {
@@ -202,9 +231,27 @@
 }
 
 /* The favorites at the end: in thumb reach on a short screen, after the last card on a long one. */
+/* Pinned above the tab bar, so the favorites are on the first screen whatever is on (FX1c, PT8): on the page's own
+ * ground, so nothing shows through them; at the screen's end they stand where they are. */
 .favs {
+  position: sticky;
+  bottom: var(--tabs-h, 80px); /* the tab bar's measured height (phone/pinned.ts), so the two agree at any text size */
+  z-index: 1;
   margin-top: auto;
-  padding: var(--space-24) 0 var(--space-8) var(--space-16);
+  padding: var(--space-20) 0 var(--space-8) var(--space-16); /* at the page's end, 16 px or more under the last card (standing difference 2) */
+  background: var(--bg);
+}
+
+/* What scrolls behind the favorites fades at their top edge, as it does behind a place's dock (FX1c, M4). */
+.favs::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: var(--space-16);
+  background: linear-gradient(to bottom, var(--bg-clear), var(--bg)); /* not text: the fade over what scrolls behind the favorites */
+  pointer-events: none;
 }
 
 /* The row scrolls sideways and fades at its right edge, where there are
@@ -629,12 +676,18 @@
    what is unexpectedly wrong), its "Why?" underlined as the link it is (FX1, D27, D34). */
 .partDark {
   display: flex;
-  align-items: center;
+  align-items: flex-start; /* its mark on the text's first line, however many it takes (FX1c, PT33) */
   gap: var(--space-8);
   min-height: var(--hit-phone);
+  padding: calc((var(--hit-phone) - var(--type-b-line)) / 2) 0; /* one line centered in its 44 px */
   margin: 0 var(--space-16);
   color: var(--t2);
   text-decoration: none;
+}
+
+/* The key's mark, at the key's size, centered on the first line of the words beside it (FX1c, PT33). */
+.partDark > svg {
+  margin-top: calc((var(--type-b-line) - 16px) / 2);
 }
 
 .partDark .partDarkWhy {
@@ -714,4 +767,20 @@
   align-items: flex-start;
   gap: var(--space-8);
   padding: 0 var(--space-16) var(--space-8);
+}
+
+/* At 320 px wide, This phone is its icon (FX1c, M4): its words kept for a reader, out of sight, so "Tonight" is whole. */
+@media (max-width: 359px) {
+  .deviceWords {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .device {
+    padding: 0;
+  }
 }

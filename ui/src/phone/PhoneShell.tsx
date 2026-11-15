@@ -31,6 +31,7 @@ import { WORDS } from '../words.ts';
 import styles from './PhoneShell.module.css';
 import text from '../styles/type.module.css';
 import { TabBar } from './TabBar.tsx';
+import { FailSurface } from '../app/Failed.tsx';
 import { Tonight } from './Tonight.tsx';
 import { TryOnBar } from './TryOnBar.tsx';
 import { PracticeBar } from '../app/PracticeBar.tsx';
@@ -39,6 +40,7 @@ import { lazy } from 'react';
 import { leftFor } from './settings/visit.ts';
 import { useDevice } from '../app/device.ts';
 import { ToolsOff } from '../workshop/ToolsOff.tsx';
+import { ClearRows } from './ClearRows.tsx';
 
 // The settings screens of a look that is on (WP5), lazy: none is in the first load.
 const MoreSettings = lazy(() => import('./settings/MoreSettings.tsx'));
@@ -205,12 +207,14 @@ export function PhoneShell({ loc }: { loc: Location }) {
           sheet = (
             <Suspense fallback={<Waiting />}>
               <Sheet title={page.heading} onClose={close}>
+                <ClearRows>
                 <Suspense fallback={<Shape kind="list" />}>
                   {/* The sentence resolved (the one named, or the first), its boundary above what is typed (decision 31's addendum, item 2). */}
                   <TryItem named={m.query.item}>
                     <TimeRows />
                   </TryItem>
                 </Suspense>
+                </ClearRows>
               </Sheet>
             </Suspense>
           );
@@ -227,9 +231,11 @@ export function PhoneShell({ loc }: { loc: Location }) {
           sheet = (
             <Suspense fallback={<Waiting />}>
               <Sheet title={page.heading} onClose={close} big>
+                <ClearRows>
                 <Suspense fallback={<Shape kind="list" />}>
                   {m.route.name === 'calibrate-problem' ? <CalibrateProblem close={close} /> : <CalibrateMenu close={close} />}
                 </Suspense>
+                </ClearRows>
               </Sheet>
             </Suspense>
           );
@@ -251,11 +257,13 @@ export function PhoneShell({ loc }: { loc: Location }) {
             <IfOn look={id}>
               <Suspense fallback={<Waiting />}>
                 <Sheet title={page.heading} onClose={close}>
+                  <ClearRows>
                   <Suspense fallback={<Shape kind="list" />}>
                     <Subject kind="look" id={id}>
                       <StaysOnRows />
                     </Subject>
                   </Suspense>
+                  </ClearRows>
                 </Sheet>
               </Suspense>
             </IfOn>
@@ -268,6 +276,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
         sheet = (
           <Suspense fallback={<Waiting />}>
             <Sheet title={page.heading} icon={m.route.name === 'dimmers' ? 'dimmer' : undefined} onClose={close}>
+              <ClearRows>
               {m.route.name === 'dimmers' ? (
                 <Suspense fallback={<Shape kind="list" />}>
                   <Dimmers />
@@ -278,6 +287,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
                   <Shape kind={m.route.phoneShape} still />
                 </>
               )}
+              </ClearRows>
             </Sheet>
           </Suspense>
         );
@@ -425,12 +435,16 @@ export function PhoneShell({ loc }: { loc: Location }) {
     <div className={styles.column} data-column data-tabs={tabs || undefined}>
       <ConnectionBar shell="phone" />
       <PracticeBar />
-      <GateRegion>
-        <main id="main" className={styles.main}>
-          {screen}
-        </main>
-      </GateRegion>
-      {tabs && <TryOnBar />}
+      {/* The screen is a surface of its own: a change that did not take here is said in its dock, in view above the
+          tab bar (FX1c, PT20); a sheet over it has its own (ClearRows; review 1, M3). */}
+      <FailSurface>
+        <GateRegion>
+          <main id="main" className={styles.main}>
+            {screen}
+          </main>
+        </GateRegion>
+        {tabs && <TryOnBar />}
+      </FailSurface>
       {tabs && <TabBar current={tab} />}
       {sheet}
     </div>
