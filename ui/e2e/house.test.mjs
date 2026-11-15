@@ -579,6 +579,8 @@ describe('the house', { concurrency: 1 }, () => {
     const layout = async (n) => {
       await page.evaluate(() => { window.__foldsWas = null; });
       const h = await page.waitForFunction((k) => {
+        // At the page's end, where the favorites (pinned above the tab bar, FX1c, PT8) meet the last card.
+        window.scrollTo(0, document.scrollingElement.scrollHeight);
         const looks = [...document.querySelectorAll('main [data-look]')];
         const favs = document.querySelector('main section[aria-label="Favorites"] [role="group"], main section[aria-label="Looks"] [role="group"]');
         const last = looks.at(-1)?.getBoundingClientRect();

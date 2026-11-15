@@ -28,8 +28,13 @@ export function Failed({ children, className }: { children: string | null | unde
 export function FailDock() {
   const words = useSyncExternalStore(subscribeFailed, newestFailed);
   return (
-    <div className={cx(styles.dock)} role="alert" data-fail-dock>
-      {words && <p className={cx(text.m, styles.words)}>{words}</p>}
+    <div className={cx(styles.dock)} data-fail-dock>
+      {/* An alert only while it has words: announced as they are put in, and no empty alert on every screen. */}
+      {words && (
+        <p className={cx(text.m, styles.words)} role="alert">
+          {words}
+        </p>
+      )}
     </div>
   );
 }

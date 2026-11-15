@@ -143,9 +143,11 @@
   color: var(--t1); /* a line that carries state reads in the primary tone, outdoors at night (FX1b, P19) */
 }
 
-/* At the end of the place's sentence (FX1c, PT3): its words a link in the line, the icon set in the text. */
+/* At the end of the place's sentence (FX1c, PT3): its words a link in the line, the icon set in the text. Its target
+   is still a phone's 44 px: an inline box's padding above and below reaches past its line without moving it. */
 .why {
   display: inline;
+  padding: calc((var(--hit-phone) - 1em) / 2) 0; /* the box is the font's height, a little over 1em: 44 px or more */
   white-space: nowrap;
   color: var(--t1);
   text-decoration: underline; /* a link, never the look of a warning (FX1, D34) */

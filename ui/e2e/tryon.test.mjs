@@ -2546,7 +2546,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       const refusing = await commandAnswer(page, 'look.change', busyChange, { times: 0 });
       await bright.focus();
       await page.keyboard.press('ArrowRight');
-      await page.getByText('Another change to this look is still being made.').waitFor();
+      // Said where the change was made, and in the phone's dock as well (FX1c, PT20): read in the screen's own place.
+      await page.locator('#main').getByText('Another change to this look is still being made.').waitFor();
       await until(async () => /^40 percent/.test(await says()), "refused: the house's value shows");
       await refusing.stop();
       // A drag abandoned while its next step waits behind the command in flight (review 4, M1): its first
@@ -2572,7 +2573,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.up();
         assert.equal(posts.length, 1, 'only the first step was sent');
         await held.release();
-        await page.getByText('Held, then refused.').waitFor();
+        await page.locator('#main').getByText('Held, then refused.').waitFor();
       }, { live: true });
       page.off('request', post);
       await held.stop();
@@ -4236,7 +4237,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       ctl('push', 'everything', 'solid', 'color="#40ff80"');
       await goto(page, `${gs.url}/v2/`);
       const partLine = page.locator('[data-part-dark]');
-      await partLine.filter({ hasText: /wired yet, so part of .+ stays dark\. Why\?$/ }).waitFor();
+      // Its groups by condition, the largest first (FX1c, E9): what follows "wired yet" may be another cause.
+      await partLine.filter({ hasText: /wired yet\b.*, so part of .+ stays dark\. Why\?$/ }).waitFor();
       assert.match(await partLine.getAttribute('href'), /\/v2\/why\/place\/[^/]+$/, "the line leads to the whole house's light path (FX1c, PT13)");
       // D19 (FX1): the list of places finds the porch by another name it is given, and says so. The rule is places.test.ts's.
       await page.getByRole('button', { name: 'Places', exact: true }).click();

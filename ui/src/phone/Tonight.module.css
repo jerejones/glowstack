@@ -207,7 +207,7 @@
   bottom: 80px; /* the tab bar's height (Failed.module.css's dock stands on the same line) */
   z-index: 1;
   margin-top: auto;
-  padding: var(--space-8) 0 var(--space-8) var(--space-16);
+  padding: var(--space-20) 0 var(--space-8) var(--space-16); /* at the page's end, 16 px or more under the last card (standing difference 2) */
   background: var(--bg);
 }
 
