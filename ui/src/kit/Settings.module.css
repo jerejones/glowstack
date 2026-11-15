@@ -344,6 +344,11 @@
   display: contents;
 }
 
+/* A stepper's root for its adjustment (decision 36: Settings.tsx, Stepper): it draws nothing. */
+.adjusting {
+  display: contents;
+}
+
 /* A length in its other two units, smaller and quieter under the chosen one (FX1b, P27). */
 .otherUnits {
   margin: calc(var(--space-4) * -1) 0 0;

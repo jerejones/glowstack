@@ -231,12 +231,12 @@ func (e Entry) Skips(from Date, days int, s Site) []Skip {
 	return out
 }
 
-// skipWords says why the entry does not run over a stretch.
+// skipWords says why the entry does not run over a stretch: the reason
+// alone ("sunset is not before 8:00 pm"), no dates. A screen writes the
+// stretch's dates in its own words around it, from From and To (FX3c,
+// WS42: a span written twice, or a year's stretch written without its
+// years, read as a range that ends before it begins).
 func (e Entry) skipWords(k Skip) string {
-	span := "On " + k.From.Words()
-	if k.To != k.From {
-		span = "From " + k.From.Words() + " to " + k.To.Words()
-	}
 	switch k.Kind {
 	case KindAfterEnd:
 		start := "sunset"
@@ -244,15 +244,15 @@ func (e Entry) skipWords(k Skip) string {
 			start = offsetWords(o)
 		}
 		end, _ := ParseClock(e.End.At)
-		return fmt.Sprintf("%s %s is not before %s, so it does not run then", span, start, Words(time.Date(2000, 1, 1, end.Hour, end.Minute, 0, 0, time.UTC)))
+		return fmt.Sprintf("%s is not before %s", start, Words(time.Date(2000, 1, 1, end.Hour, end.Minute, 0, 0, time.UTC)))
 	case KindSameMoment:
-		return span + " a clock change makes its start and end the same moment, so it does not run then"
+		return "a clock change makes its start and end the same moment"
 	case KindNoSunset:
-		return span + " the sun doesn't set at the house, so it does not run then"
+		return "the sun doesn't set at the house"
 	case KindNoLocation:
-		return NoLocation
+		return "Glowstack doesn't know where the house is"
 	}
-	return span + " it does not run"
+	return "it does not run"
 }
 
 // offsetWords is a start relative to sunset: "30 min before sunset".

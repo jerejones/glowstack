@@ -103,9 +103,9 @@ function rig(opts: { onSend?: (v: number, phase: unknown) => void } = {}) {
     token,
     doc,
     win,
-    down(id = 1, x = 0, kind = 'touch', control: object = token) {
+    down(id = 1, x = 0, kind = 'touch', control: object = token, gives?: () => void) {
       fire('pointerdown', { pointerId: id, pointerType: kind, button: 0, buttons: 1, clientX: x, clientY: 0 });
-      return presses.claim(id, control, () => true, { adapter, ctx: null, settings: [setting] });
+      return presses.claim(id, control, () => true, { adapter, ctx: null, settings: [setting], ...(gives ? { gives } : {}) });
     },
     /** down with no control claiming it */
     downOnly(id = 1, x = 0, kind = 'touch') {
@@ -884,4 +884,24 @@ test("K2b, item 3: Escape at the document, a press live: the owner ends it and c
   r.doc.dispatchEvent(next);
   assert.equal(next.defaultPrevented, false);
   assert.deepEqual(beyond, ['heard']);
+});
+
+// K2e review 1, M1: a claim's gives is told once, just before the press's first value, and never for a press that
+// gives none: a touch the browser took for its scroll (its cancel, no value), a refused second pointer.
+test("gives: told once before the first value; never for a press that gives none", async () => {
+  const told: string[] = [];
+  const r = rig({ onSend: (v, phase) => told.push(`send ${v} ${String(phase)}`) });
+  const gives = () => told.push('gives');
+  assert.ok(r.down(1, 0, 'touch', r.token, gives));
+  assert.deepEqual(told.filter((x) => x === 'gives'), [], 'claimed: told nothing yet (the claim of the key is not a value)');
+  r.cancel(1); // the browser took it for its scroll
+  assert.deepEqual(told.filter((x) => x === 'gives'), [], 'a press that gave nothing is never told');
+  await r.settle();
+  told.length = 0;
+  assert.ok(r.down(2, 0, 'touch', r.token, gives));
+  assert.equal(r.down(3, 0, 'touch', r.token, gives), false, 'a second pointer takes nothing');
+  r.move(2, 10);
+  r.move(2, 20);
+  r.up(2, 30);
+  assert.deepEqual(told.filter((x) => x === 'gives' || /^send \d+ (false|true)$/.test(x)), ['gives', 'send 10 false', 'send 20 false', 'send 30 true'], 'told once, before the first value');
 });

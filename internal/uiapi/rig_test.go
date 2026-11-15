@@ -244,13 +244,24 @@ func newRig(t *testing.T, o rigOptions) *rig {
 // its HTTP side, which logs every request, on a test server.
 func serveFake(t *testing.T, cfg fakewled.Config) (*fakewled.Device, string) {
 	t.Helper()
+	return serveFakeOn(t, cfg, nil)
+}
+
+// serveFakeOn is serveFake with the fake's port wrapped by wrap, when set,
+// so a test sees every packet the port receives.
+func serveFakeOn(t *testing.T, cfg fakewled.Config, wrap func(net.PacketConn) net.PacketConn) (*fakewled.Device, string) {
+	t.Helper()
 	d, err := fakewled.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	var pc net.PacketConn
+	pc, err = net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if wrap != nil {
+		pc = wrap(pc)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

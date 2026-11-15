@@ -17,6 +17,7 @@
 // Disabled, the thumb goes flat and the number steps down; last known
 // (the link lost) is the same, with the gate's reason.
 
+import { useAdjustment } from './useAdjustment.ts';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { usePointerDrag } from './usePointerDrag.ts';
 import type { Point } from './arbiter.ts';
@@ -61,6 +62,8 @@ export function Dial({ label, value, setting, zero, demo, ...gate }: DialProps) 
     was.current = typing;
   }, [typing]);
   const deg = wrap(value);
+  // One visit's keys are one undo step (decision 36): the dial's field is its root; a turn is a drag of its own.
+  const adjust = useAdjustment(setting?.things ?? []);
 
   const at = (p: Point) => {
     const r = face.current!.getBoundingClientRect();
@@ -75,6 +78,8 @@ export function Dial({ label, value, setting, zero, demo, ...gate }: DialProps) 
     settings: setting ? [setting] : [],
     view: (v) => setDragging(v === 'dragging'),
     ended: () => setDragging(false),
+    // A turn or a tap that changes it ends its adjustment, told just before its first value (press.ts, gives).
+    gives: () => adjust.drag(),
     act: (a, p) => {
       const v = at(p);
       if (a === 'start') return { effects: [{ do: 'view', view: 'dragging' }, { do: 'give', value: v, end: false }] };
@@ -83,7 +88,7 @@ export function Dial({ label, value, setting, zero, demo, ...gate }: DialProps) 
     },
   });
 
-  const complete = report('complete', (v: number) => setting?.complete(v));
+  const complete = report('complete', (v: number) => setting?.complete(v, adjust.step()));
   const key = (e: KeyboardEvent) => {
     const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 15, PageDown: -15 }[e.key];
     const next = e.key === 'Home' ? 0 : step !== undefined ? wrap(deg + step) : null;
@@ -117,7 +122,7 @@ export function Dial({ label, value, setting, zero, demo, ...gate }: DialProps) 
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
       {(describedBy) => (
-        <div className={cx(styles.field, isDisabled && styles.off)}>
+        <div className={cx(styles.field, isDisabled && styles.off)} {...adjust.root}>
           <div
             ref={(node) => {
               face.current = node;

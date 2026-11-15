@@ -127,6 +127,12 @@ export interface ClaimSpec<S, C> {
   focus?: (() => void) | undefined;
   /** Told last, when the press has ended (to draw it ended). */
   ended?: ((how: How) => void) | undefined;
+  /**
+   * Told once, just before the press's first value is given to its settings: the adapter accepted a drag or a tap
+   * that changes the control. A claim refused, a second pointer, or a touch the browser took for its scroll gives no
+   * value and is never told (the control's adjustment ends here, decision 36; K2e review 1, M1).
+   */
+  gives?: (() => void) | undefined;
 }
 
 export type How = 'release' | 'abandon';
@@ -154,6 +160,8 @@ interface Press {
   timers: Set<unknown>;
   /** The element the owner captured the pointer on, once it has (its loss, while the press lives, abandons it). */
   captured: EventTarget | null;
+  /** It has given its settings a value (its claim's gives was told). */
+  gave?: boolean;
 }
 
 /** The page's events the owner hears, and its clock for a claim's timers. */
@@ -268,6 +276,11 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
       if (!c) return;
       switch (f.do) {
         case 'give':
+          if (!p.gave) {
+            p.gave = true;
+            c.spec.gives?.();
+            if (!live(p)) return; // what it was told ended the press: nothing is given
+          }
           c.bound[f.to ?? 0]?.give(f.value, f.end);
           break;
         case 'abandon':

@@ -36,7 +36,7 @@ test("a page that never answers its reading: within fails at its bound and the r
   assert.equal(w.state, 'pending', "just before the reading's bound");
   t.mock.timers.tick(1); // the reading's bound
   await flush();
-  assert.match(w.state, /^rejected: a stalled prerequisite: not within 1 s; the page then: "\(the page did not answer within 0\.5 s\)"$/);
+  assert.match(w.state, /^rejected: a stalled prerequisite: not within 1 s; the page then: "\(the page did not answer within 0\.5 s\)"; its requests unanswered: none$/);
 });
 
 test('a page that answers: within fails with what it showed, at its bound; a page that rejects or throws: with that', async (t) => {
@@ -46,7 +46,7 @@ test('a page that answers: within fails with what it showed, at its bound; a pag
   const throws = watch(within({ evaluate: () => { throw new Error('gone'); } }, 'the seed', never, 1000));
   t.mock.timers.tick(1000);
   await flush();
-  assert.match(shown.state, /^rejected: the seed: not within 1 s; the page then: \{"at":"\/v2\/try"\}$/);
+  assert.match(shown.state, /^rejected: the seed: not within 1 s; the page then: \{"at":"\/v2\/try"\}; its requests unanswered: none$/);
   assert.match(rejects.state, /the page could not be read: closed/);
   assert.match(throws.state, /the page could not be read: gone/);
 });
@@ -80,3 +80,24 @@ test("until: an attempt that never settles cannot hold its failure back; a condi
   assert.equal(n, 2);
 });
 
+
+// K2e review 2, S1r: what within waits for is named when the inner wait rejects first (its own timeout, a closed
+// page), with the inner error's words after the name and the error as its cause.
+test("an inner wait that fails first: within's failure names what it waited for, the inner words after", async () => {
+  const inner = new Error('page.waitForFunction: Timeout 20000ms exceeded.');
+  await assert.rejects(within(null, "the raced key's 96 drawn", Promise.reject(inner), 1000), (e) => {
+    assert.equal(e.message, "the raced key's 96 drawn: page.waitForFunction: Timeout 20000ms exceeded.");
+    assert.equal(e.cause, inner);
+    return true;
+  });
+});
+
+// The merge of S1r and T-unroute: an inner wait that fails first with a page: the operation's name, the inner words,
+// then what the page still waits for (its own reason and its requests unanswered), as at within's own bound.
+test("an inner wait that fails first, with a page: the name, the inner words, then what the page still waits for", async () => {
+  const page = { evaluate: async () => ({ at: '/v2/try', ready: false, notReady: "the try-on's lock holds" }) };
+  await assert.rejects(within(page, 'Put on drawn able', Promise.reject(new Error('page.waitForFunction: Timeout 20000ms exceeded.')), 1000), (e) => {
+    assert.match(e.message, /^Put on drawn able: page\.waitForFunction: Timeout 20000ms exceeded\.; the page then: .*the try-on's lock holds.*; its requests unanswered: /);
+    return true;
+  });
+});
