@@ -46,7 +46,7 @@ import { fixedNowOf } from './sweep/sweep.mjs';
 import { addDays, drawnStretches, mustDraw, sameStretches } from './stretches.mjs';
 import { REORDER } from '../src/workshop/places.ts';
 import { parseGeometry } from '../src/house/geometry.ts';
-import { doneLine, inUnit, lengthText, readLength, screenOf } from '../src/workshop/calibrate/cal.ts';
+import { clockTime, doneLine, inUnit, lengthText, readLength, screenOf } from '../src/workshop/calibrate/cal.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -2780,6 +2780,114 @@ describe('the Workshop', { concurrency: 1 }, () => {
     } finally {
       await phone.ctx.close();
       await desk.ctx.close();
+    }
+  });
+
+  // O2 on the test server's clock (FX5b review 1, S3; FX5c's seam): every time Calibrate says is read as it must be,
+  // on a clock the test sets and never waits on. A server of its own, its clock started at a made-up evening:
+  //  - a Stop at a set instant, then a later arrival: "Stopped at {that time}.";
+  //  - the lease's last minute, set to 40 s before stops_at: "Calibrate stops in N s" with Keep going, and Keep going
+  //    ends it;
+  //  - the lease's end, set past stops_at: the start screen says it stopped by itself, here; and on a later arrival,
+  //    "Stopped by itself at {that time}, 10 minutes after the last touch.";
+  //  - the walk's end, its last step at a set instant: "The walk ended at {that time}.".
+  // Each time is the server's, written by the app's clockTime: the page and the test share the machine's zone.
+  test('O2: on a set clock, the stop\'s, the lease\'s and the walk\'s end\'s times, and the last minute with Keep going', { skip }, async () => {
+    const minute = (h, m) => `2026-03-02T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:05Z`;
+    const gc = await startGlowstack(undefined, { fakes: true, clock: minute(20, 0) });
+    const cal = async () => (await fetch(`${gc.url}/api/v1/calibration`, { signal: AbortSignal.timeout(5000) })).json();
+    const post = async (path, body) => {
+      const res = await fetch(`${gc.url}/api/v1/calibration/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
+      const said = await res.text();
+      assert.ok(res.ok, `POST ${path}: ${res.status} ${said}`);
+      return JSON.parse(said);
+    };
+    const set = (at, what) => within(null, `the server's clock set to ${at} (${what})`, gc.setClock(at));
+    const phone = await open(PHONE, 'workshop/calibrate', { server: gc });
+    try {
+      const page = phone.page;
+      const until = (what, fn) => within(page, what, (async () => {
+        for (;;) {
+          if (await fn()) return;
+          await new Promise((ok) => setTimeout(ok, 100));
+        }
+      })());
+      const line = page.locator('[data-idle-line]');
+      const start = async (what) => {
+        const b = page.getByRole('button', { name: /lights the real house$/ });
+        await within(page, `${what}: the Start`, b.waitFor());
+        await b.click();
+        await until(`${what}: lit`, async () => (await cal()).lighting);
+      };
+      const stop = async (what) => {
+        const x = page.locator('[data-x="stop"], [data-lit-stop] button').first();
+        await within(page, `${what}: a Stop`, x.waitFor());
+        await x.click();
+        await until(`${what}: stopped`, async () => !(await cal()).lighting);
+      };
+      const laterArrival = async () => {
+        await goto(page, `${gc.url}/v2/workshop`);
+        await goto(page, `${gc.url}/v2/workshop/calibrate`);
+      };
+
+      // A Stop at a set instant; a later arrival says its time.
+      await start('a Stop at a set time');
+      const stoppedAt = minute(20, 14);
+      await set(stoppedAt, 'the Stop');
+      await stop('a Stop at a set time');
+      await laterArrival();
+      await within(page, 'the stop\'s time on a later arrival', line.filter({ hasText: `Stopped at ${clockTime(stoppedAt)}.` }).waitFor());
+
+      // The lease's last minute: 40 s before stops_at, the line and Keep going; Keep going ends it.
+      await start('the last minute');
+      const stopsAt = Date.parse((await cal()).stops_at);
+      await set(new Date(stopsAt - 40_000), 'the last minute');
+      const last = page.locator('[data-stops]');
+      await within(page, 'the last minute\'s line', last.filter({ hasText: /^Calibrate stops in \d+ s/ }).waitFor());
+      const left = Number(/stops in (\d+) s/.exec(await last.innerText())[1]);
+      assert.ok(left > 0 && left <= 40, `the seconds left, on the server's clock: ${left}`);
+      const keep = last.getByRole('button', { name: 'Keep going' });
+      await within(page, 'Keep going', keep.waitFor());
+      await keep.click();
+      await until('Keep going renewed the lease', async () => Date.parse((await cal()).stops_at) > stopsAt);
+      await within(page, 'the last minute\'s line gone', last.waitFor({ state: 'detached' }));
+      assert.ok((await cal()).lighting, 'Keep going keeps it lit');
+
+      // The lease's end: past stops_at, the light ends by itself; the start screen says so here, and with its time later.
+      const renewedTo = Date.parse((await cal()).stops_at);
+      const leaseAt = new Date(Math.ceil(renewedTo / 60_000) * 60_000 + 5_000); // past stops_at, at a minute's :05, so its minute is sure
+      await set(leaseAt, 'the lease\'s end');
+      await until('the lease ended the light', async () => !(await cal()).lighting);
+      const ended = (await cal()).stopped;
+      assert.ok(ended?.lease, `a stop of the lease's own: ${JSON.stringify(ended)}`);
+      await within(page, 'the start screen after the lease, here', line.filter({ hasText: /^Stopped by itself, 10 minutes after the last touch\. Nothing is lit\./ }).waitFor());
+      await laterArrival();
+      await within(page, 'the lease\'s time on a later arrival', line.filter({ hasText: `Stopped by itself at ${clockTime(ended.at)}, 10 minutes after the last touch.` }).waitFor());
+      assert.equal(clockTime(ended.at), clockTime(leaseAt.toISOString()), 'the lease ended at the time set');
+
+      // The walk's end at a set instant: every point but one measured through the server, the last on the phone.
+      for (let i = 0; i < 100; i++) {
+        const walk = (await cal()).walk ?? [];
+        if (walk.length <= 1) break;
+        await post('target', walk[0].target);
+        await post('confirm', walk[0].target.kind === 'gap' ? { length: '1.5 m' } : {});
+      }
+      await post('end', {});
+      await goto(page, `${gc.url}/v2/workshop/calibrate`);
+      // Set before Start: a move past the lease's ten minutes would end the light itself.
+      const walkAt = minute(21, 37);
+      await set(walkAt, 'the walk\'s last step');
+      await start('the walk\'s last point');
+      const main = page.locator('[data-calibrate] button').filter({ hasText: /^(It’s on the corner|It’s the last light|That’s the gap)/ }).first();
+      await within(page, 'the walk\'s last point lit', main.waitFor());
+      await main.click();
+      await until('the walk ended', async () => !(await cal()).lighting);
+      if (/\/strips/.test(page.url())) await goto(page, `${gc.url}/v2/workshop/calibrate`);
+      await within(page, 'the walk\'s end with its time', line.filter({ hasText: `The walk ended at ${clockTime(walkAt)}.` }).waitFor());
+      assert.deepEqual(phone.errors, []);
+    } finally {
+      await phone.ctx.close();
+      await gc.stop();
     }
   });
 
