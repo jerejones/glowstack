@@ -982,8 +982,15 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // Pointed at once the page is still: the cards' state lines and the house in (the rows move up as they come, and
       // a row that moves from under the pointer is no longer pointed at).
       await within(page, "the cards' state lines in, the house drawn", page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && document.querySelectorAll('[data-controller]').length > 0 && ![...document.querySelectorAll('[data-controller]')].some((c) => c.textContent.includes('Not known yet'))));
+      await page.evaluate(() => { window.__pointer = null; addEventListener('pointermove', (e) => { window.__pointer = [e.clientX, e.clientY]; }, { capture: true }); });
       await within(page, 'the strip row pointed at', row.locator('[data-point-strip]').hover());
-      await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
+      try {
+        await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
+      } catch (e) {
+        // What was under the pointer, and where the row was, when the card did not come (DIAG, FX6a).
+        const at = await page.evaluate((id) => { const b = document.querySelector(`[data-feed-strip="${id}"] [data-point-strip]`).getBoundingClientRect(); const p = window.__pointer; const u = p && document.elementFromPoint(p[0], p[1]); return { row: [b.x, b.y, b.width, b.height], pointer: p, under: u?.outerHTML.slice(0, 120), scrollY, card: document.querySelector('[data-card]')?.dataset.card }; }, sid);
+        throw new Error(`${e.message}; DIAG ${JSON.stringify(at)}`);
+      }
       assert.deepEqual(errors, []);
     } finally {
       await desk.ctx.close();
