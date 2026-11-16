@@ -619,7 +619,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   dotsBehindOff.renderOrder = 4;
   const lightScene = new Scene();
   lightScene.add(litDepth, dots, dotsOff, dotsBehind, dotsBehindOff);
-  const lightTarget = new WebGLRenderTarget(1, 1, { samples: 4, depthBuffer: true, stencilBuffer: true });
+  // Not multisampled: a light's edges are cut in its shader (its share and its disc), so samples would change a few
+  // hundred pixels by a few levels, at four times the layer's memory (FX9 review 1).
+  const lightTarget = new WebGLRenderTarget(1, 1, { samples: 0, depthBuffer: true, stencilBuffer: true });
   // The house's surfaces as depth alone, on the lights' layer, so a light behind one is drawn as one through the house.
   const occluder = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   const occluderScene = new Scene().add(new Mesh(new PlaneGeometry(1, 1), occluder));
