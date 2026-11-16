@@ -52,6 +52,11 @@
   justify-content: flex-end;
   padding: var(--space-4) var(--space-6) 0;
 }
+
+/* The chosen row's menu button, beside Close, while the studio's left column is laid over the stack (Stack.tsx, menuAt). */
+.menuSlot {
+  display: contents;
+}
 .scroll > .cannot {
   margin: 0;
   padding: 0 18px var(--space-6);

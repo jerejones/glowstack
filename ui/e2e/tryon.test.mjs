@@ -6252,6 +6252,72 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
+  // FX10, review 1, S1: hidden, a row chosen, the column laid over the stack's left. The chosen row's menu button is in
+  // the column's head, beside Close, where it is seen, and opens by the keyboard; the stack's names under the column are
+  // out of the keyboard's way. A walk with Tab through the whole page, and the arrows along the stack's names, never puts
+  // the keyboard on something the column covers (outside the column, the column drawn at its middle). The
+  // picture and the stack keep their boxes. Holds: 1440x900 and 1024x768. Plant: the menu button left at the row's end
+  // (menuAt never given) fails at "the menu button in the column's head".
+  d1.test('FX10, review 1, S1: with the column laid over the stack, its menu in the column\'s head and nothing under it reached', { skip }, async () => {
+    for (const [w, h] of [[1440, 900], [1024, 768]]) {
+      const at = `${w}x${h}`;
+      const { ctx, page } = await fx10Studio(w, h, null, true);
+      try {
+        const rest = await fx10Boxes(page);
+        const row = await fx10Row(page);
+        assert.ok(row, `a row whole in the rows' window, ${at}`);
+        await page.mouse.click(row.x, row.y);
+        await fx10Settled(page, true);
+        await chosenIs(page, row.key);
+        fx10Same(rest, await fx10Boxes(page), `a row chosen, hidden, ${at}`);
+        const menu = page.locator('[data-left-column="over"] [data-panel-close] [data-row-menu="over"] button');
+        assert.equal(await menu.count(), 1, `the menu button in the column's head, ${at}`);
+        assert.equal(await page.locator('[data-stack] [data-row-menu]').count(), 0, `no menu button left under the column, ${at}`);
+        const seen = (sel) => page.evaluate((sel) => {
+          const e = sel ? document.querySelector(sel) : document.activeElement;
+          if (!e || e === document.body) return { what: null, seen: true };
+          const b = e.getBoundingClientRect();
+          const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          // Under the column: outside it, with the column drawn at its middle (what the column holds is its own).
+          const col = document.querySelector('[data-left-column]');
+          const under = !col.contains(e) && !!hit && col.contains(hit);
+          return { what: `${e.tagName.toLowerCase()} ${e.getAttribute('aria-label') ?? e.textContent.trim().slice(0, 30)}`, seen: !under, inStack: !!e.closest('[data-stack]'), x: Math.round(b.left), y: Math.round(b.top) };
+        }, sel);
+        assert.ok((await seen('[data-left-column="over"] [data-row-menu="over"] button')).seen, `the menu button seen, ${at}`);
+        await menu.focus();
+        await page.keyboard.press('Enter');
+        await within(page, 'the row menu open', page.locator('[role="menu"]').first().waitFor());
+        await page.keyboard.press('Escape');
+        await within(page, 'the row menu closed', page.waitForFunction(() => !document.querySelector('[role="menu"]')));
+        assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-row-menu="over"]') !== null), true, `the keyboard back on the menu button, ${at}`);
+        // The whole page by Tab, from the top bar's button round to it again.
+        await page.locator('header [aria-controls="studio-left-column"]').focus();
+        const unseen = [];
+        let stack = 0;
+        for (let i = 0; i < 200; i++) {
+          await page.keyboard.press('Tab');
+          const f = await seen(null);
+          if (f.inStack) stack++;
+          if (!f.seen) unseen.push(f);
+          if (await page.evaluate(() => document.activeElement?.getAttribute('aria-controls') === 'studio-left-column')) break;
+        }
+        assert.ok(stack > 0, `the Tab walk reached the stack, ${at}`);
+        assert.deepEqual(unseen, [], `no Tab stop under the column, ${at}`);
+        // The arrows along the stack's names (its one Tab stop) and along the rows.
+        await page.locator('[data-stack-names] [data-stop][tabindex="0"]').focus();
+        for (const key of ['Home', ...Array(8).fill('ArrowRight'), 'Home', 'ArrowLeft', 'End', 'Home']) {
+          await page.keyboard.press(key);
+          const f = await seen(null);
+          if (!f.seen) unseen.push({ key, ...f });
+        }
+        assert.deepEqual(unseen, [], `no arrow's stop under the column, ${at}`);
+        fx10Same(rest, await fx10Boxes(page), `after the walks, ${at}`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
   // Read 3: a press cannot land on what just appeared (FX2d's column, point 7), where the column now comes under the
   // pointer: hidden, over the stack's left, a double click on a bar there sends nothing, nothing waits, the house is as
   // it was, and the guard is under the pointer; once the pointer has moved, a press in the column presses (a group).

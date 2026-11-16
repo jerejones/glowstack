@@ -482,6 +482,11 @@
   display: inline-flex;
 }
 
+/* In the left column's head while it is laid over the stack (Stack.tsx, menuAt): beside Close, at its size. */
+.rowMenuOver {
+  display: inline-flex;
+}
+
 .rowMenu .menuBtn {
   width: 28px;
   height: 28px;

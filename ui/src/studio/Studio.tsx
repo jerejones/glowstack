@@ -188,6 +188,14 @@ function Ghost({ kept, column }: { kept: RefObject<HTMLElement | null>; column: 
   return <span ref={at} hidden />;
 }
 
+/** underColumn says whether the left column is drawn at an element's middle, the element not its own (S1). */
+function underColumn(e: HTMLElement | undefined): boolean {
+  if (!e || !document.querySelector('[data-left-column="over"]')) return false;
+  const b = e.getBoundingClientRect();
+  const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+  return !!hit?.closest('[data-left-column]') && !e.closest('[data-left-column]');
+}
+
 /** LeftToggle hides and shows the studio's left column, always in the same place in the top bar (FX10, point 3a). */
 function LeftToggle({ shown, onSlide }: { shown: boolean; onSlide: () => void }) {
   return (
@@ -824,9 +832,16 @@ export default function Studio({ match, title }: { match: Match; title: string }
     const rows = [...document.querySelectorAll<HTMLElement>('[data-stack] [data-row]')];
     if (el.closest('[data-stack-names]')) {
       const i = stops.indexOf(el);
-      if (e.key === 'ArrowLeft') stops[Math.max(0, i - 1)]?.focus();
-      else if (e.key === 'ArrowRight') stops[Math.min(stops.length - 1, i + 1)]?.focus();
-      else if (e.key === 'ArrowDown') rows[0]?.focus();
+      const dir = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+      if (dir !== 0) {
+        // The next name, as it is drawn once its focus has brought it into the window; with the left column laid over
+        // the stack, on past a name the column covers (review 1, S1), and back where it was if every one on is.
+        for (let j = i + dir; j >= 0 && j < stops.length; j += dir) {
+          stops[j]?.focus();
+          if (!underColumn(stops[j])) return;
+        }
+        if (document.activeElement !== el) el.focus();
+      } else if (e.key === 'ArrowDown') rows[0]?.focus();
       return;
     }
     const i = rows.indexOf(el);
@@ -989,6 +1004,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // While the column slides at its button's press, the picture and the stack follow its edge; at the slide's end (its
   // transitions' end, as a state) they are laid out at once again, so a window resized later is not followed slowly.
   const [sliding, setSliding] = useState(false);
+  // The chosen row's settings' head, where its menu button is drawn while the column is laid over the stack (S1).
+  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
   // The slide starts from where things were, a frame after the press (FLIP): the press's own frame (the new layout,
   // the stack laid out once at its new width) is drawn with everything where it was, and the slide then runs its whole
   // course. Started at the press, a slow device spent the slide's time on that frame and its first step landed near the
@@ -1152,7 +1169,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
                 {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
                     look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
                 <Subject {...panelSubject(subject)}>
-                  <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(chosenSet))} putOnRef={putOnRef} house={{ el: bar.open || over ? null : overlay, stage: stageApi }} />
+                  <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(chosenSet))} putOnRef={putOnRef} menuSlot={setMenuSlot} house={{ el: bar.open || over ? null : overlay, stage: stageApi }} />
                 </Subject>
               </div>
             )}
@@ -1229,10 +1246,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
                 <span className={cx(text.m, styles.count)} data-walk aria-live="polite">
                   {WORDS.walkOn(walkStrip.ladder?.find((r) => !r.strip)?.name ?? walkStrip.name, walkSays && lookup ? lookup.name(walkSays.place) : walkStrip.name)}
                 </span>
-              ) : lit ? (
-                // While a try-on is drawn the count is not said, but keeps its room, so the key's line under the picture
-                // (under 1280 px) is as tall as at rest and the picture keeps its size (FX10, point 4).
-                <span className={cx(text.m, styles.count, waiting && styles.held)} data-lit-count={waiting ? undefined : ''} aria-hidden={waiting || undefined}>
+              ) : !waiting && lit ? (
+                <span className={cx(text.m, styles.count)} data-lit-count>
                   {lit}
                 </span>
               ) : null
@@ -1359,6 +1374,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
           // one arrangement of its title's row (one line, the key's marks as fit, the line's sentence the column's), and
           // nothing in it changes at a click on a look or a row.
           column={sideOpen || colState === 'shown'}
+          // Laid over the stack's left, the column carries the chosen row's menu button in its head (review 1, S1).
+          covered={colState === 'over'}
+          menuAt={colState === 'over' && !barShown && !adding ? menuSlot : null}
         />
       )}
     </div>

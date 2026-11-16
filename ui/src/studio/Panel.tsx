@@ -93,6 +93,8 @@ export interface PanelProps {
   onClose: () => void;
   /** Put on's button, so a pointer that starts a try-on can give it the keyboard. */
   putOnRef: Ref<HTMLButtonElement>;
+  /** Where the chosen row's menu button may be drawn, beside Close (the studio's left column laid over the stack: FX10, review 1, S1). */
+  menuSlot?: ((el: HTMLElement | null) => void) | undefined;
   /** The house's overlay and what the picture can be asked, for the travel's handles (D6); null until drawn. */
   house: { el: HTMLElement | null; stage: StageAPI | null };
 }
@@ -279,7 +281,7 @@ const GROUPS: readonly { id: Group; label: string }[] = [
   { id: 'every', label: WORDS.groupEvery },
 ];
 
-export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef, house: houseAt }: PanelProps) {
+export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef, menuSlot, house: houseAt }: PanelProps) {
   // Three parts, so a control's gesture reaches only the one sender (decision 27): the lines, the subject's
   // edit (its place and time), and the controls' path. One panel per subject (decision 31): the studio keys it by
   // its look, so its sender is this subject's alone.
@@ -614,6 +616,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           point 6; SC7): always in view, nothing drawn under it. */}
       {isEdit && (
         <div className={styles.closeBar} data-panel-close>
+          <span ref={menuSlot} className={styles.menuSlot} data-row-menu-slot />
           <IconButton icon="x" label={WORDS.close} onPress={onClose} />
         </div>
       )}

@@ -442,15 +442,15 @@ function Handles({ work, ...rest }: { work: RowWork; lockLine: string; cols: rea
  * panel is open; its brightness and its Take off are the panel's. The menu stays, because "Take off here" is only there
  * for a person who does not right-click.
  */
-function ChosenMenu({ work, buttonRef }: { work: RowWork; buttonRef: RefObject<HTMLButtonElement | null> }) {
+function ChosenMenu({ work, buttonRef, over = false }: { work: RowWork; buttonRef: RefObject<HTMLButtonElement | null>; /** In the left column's head (menuAt), not at the row's end. */ over?: boolean }) {
   const [tip, setTip] = useState<DOMRect | null>(null);
   return (
-    <span className={styles.rowMenu} data-row-menu>
+    <span className={over ? styles.rowMenuOver : styles.rowMenu} data-row-menu={over ? 'over' : ''}>
       {/* The dots' name is a tip under the pointer and on keyboard focus (FX2b, SB26), drawn on the page's top layer at the
           button's place, fixed, never inside the rows' window: inside it, it changed what the window could scroll, the row
           moved under the pointer, the tip went, and the rows went back and forth without end (review 1, M3). */}
       <span className={styles.tipped} onPointerEnter={(e) => setTip(e.currentTarget.getBoundingClientRect())} onPointerLeave={() => setTip(null)} onFocus={(e) => setTip(e.currentTarget.getBoundingClientRect())} onBlur={() => setTip(null)}>
-        <IconButton icon="more" label={WORDS.menuFor(work.name)} className={styles.menuBtn} buttonRef={buttonRef} onPress={work.onMenu} />
+        <IconButton icon="more" label={WORDS.menuFor(work.name)} className={over ? undefined : styles.menuBtn} buttonRef={buttonRef} onPress={work.onMenu} />
       </span>
       {tip &&
         createPortal(
@@ -540,6 +540,15 @@ export interface StackProps {
   /** The settings column is open over the stack's right end (FX2d's column): the title's row keeps the key's arrangement it
       had at rest, so the click that opened it moves nothing (the key's marks that no longer fit go under a fade). */
   column?: boolean;
+  /**
+   * The left column is laid over the stack's left (hidden, something open: FX10, point 3a): the names' column and the
+   * pill beside it, under the column, are out of the Tab order and the arrows' way, and the rows' counts are drawn
+   * right of it (Stack.module.css) (review 1, S1: the keyboard went to the menu button under the column, where its focus
+   * could not be seen).
+   */
+  covered?: boolean;
+  /** Where the chosen row's menu button is drawn while the column is laid over it: the column's head, where it is seen. */
+  menuAt?: HTMLElement | null;
 }
 
 /** RowLine is one look's line: its name and its cells. Someone else's change pulses it once and tags it for a minute. */
@@ -618,7 +627,7 @@ function textWidth(t: string, cs: CSSStyleDeclaration): number {
   return pen.measureText(t).width;
 }
 
-export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, places, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy, onNeed, folded = false, column = false }: StackProps) {
+export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, places, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy, onNeed, folded = false, column = false, covered = false, menuAt = null }: StackProps) {
   const { cols, zones, rows, result, key, trying } = model;
   // A new look tried on (not only an edit of a look that is on): the try-on's headings, its title and its line are its.
   const newTried = rows.some((r) => r.section === 'try');
@@ -1249,7 +1258,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         {/* The zones' names, then the places' names, over their columns, read by everyone (a cut one whole); the pills beside them are buttons. */}
         <div className={styles.line}>
           <div className={styles.names} />
-          <div className={styles.pill}>
+          <div className={styles.pill} inert={covered || undefined}>
             {edges.before > 0 && (
               <Button tone="pill" size="sm" icon="left" label={WORDS.morePlaces(edges.before, 'before')} onPress={() => move('before')}>
                 {WORDS.moreN(edges.before)}
@@ -1358,7 +1367,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                 <RowTag key={r.key} id={r.section === 'house' ? r.id : null}>
                   {(m) => (
                     <div className={cx(styles.line, isChosen && styles.chosenLine, m.pulse && styles.pulse)} data-row-line={r.key} data-pulse={m.pulse || undefined}>
-                      <div className={styles.names} data-row-name={r.key}>
+                      <div className={styles.names} data-row-name={r.key} inert={covered || undefined}>
                         <div className={styles.rowWords}>
                           <LookRow
                             name={r.name}
@@ -1375,7 +1384,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                           />
                           {/* The chosen row's menu button, at the end of its last line (FX2b-room, item 2). What an edit waiting
                               means ("This screen only · Enter puts it on the house · Esc drops it") is said once, in the panel's foot. */}
-                          {w && <ChosenMenu work={w} buttonRef={menuButton} />}
+                          {w && !menuAt && <ChosenMenu work={w} buttonRef={menuButton} />}
+                          {w && menuAt && createPortal(<ChosenMenu work={w} buttonRef={menuButton} over />, menuAt)}
                           {/* Its look does not show, some or all: why, a press away (S1). With its own panel open (the chosen row's
                               work), the panel says the same sentence beside it: one fact said once, where the person is working, so
                               the row draws none and the stack does not count it (FX2b, the orchestrator's choice (c) for SB2/SB5). */}

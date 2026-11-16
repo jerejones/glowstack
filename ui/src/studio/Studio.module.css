@@ -317,14 +317,25 @@
   white-space: nowrap;
 }
 
-.held {
-  visibility: hidden;
-}
-
 /* With the column over the picture's left (hidden, something open), what is said over the picture's left corner is
    said right of it. */
 .studio[data-left-panel='over'] :is(.tryOver, .placeWhyOver, .startError) {
   left: calc(var(--col-w) + var(--space-14));
+}
+
+/* Under 1280 px, where the key's line is under the picture: with the column laid over the picture's left, what the line
+   holds (the hold chip, the key, its links) starts right of the column, where it is seen and reached (review 1, S1).
+   The line is one line whatever it holds (HouseStage's keyOneLine), so it is no taller, and the canvas keeps its box. */
+@media (max-width: 1279.98px) {
+  .studio[data-left-panel='over'] .houseArea [data-house-keyline] {
+    padding-left: calc(var(--col-w) + var(--space-8));
+  }
+}
+
+/* The stack's counts of rows out of sight (Stack.module.css, .count: beside the names), with the column laid over the
+   stack's left: right of the column, where they are seen and reached (review 1, S1). The stack's left is the window's. */
+.studio[data-left-panel='over'] > section[data-stack] :is([data-rows-above], [data-rows-below]) {
+  left: calc(var(--space-16) + var(--col-w) + var(--space-8));
 }
 
 /* A chosen place's line over the picture's corner, while Looks is not shown (S1). */
