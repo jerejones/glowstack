@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-/* Why is it dark? in the studio's right-hand panel (D3b): its title and close, then the path, which scrolls. */
+/* Why is it dark? in the studio's left column (D3b; FX10): its title and close, then the path, which scrolls. */
 .panel {
   display: flex;
   flex-direction: column;

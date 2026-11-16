@@ -69,6 +69,12 @@ const SHAPES = {
       <path d="M12 7.5v14M10 3.5h4v2.5L12 8l-2-2z" />
     </>
   ),
+  panel: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+    </>
+  ),
   layers: <path d="M12 3l9 4.5-9 4.5-9-4.5z M3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5" />,
   eye: (
     <>

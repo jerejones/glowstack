@@ -19,6 +19,9 @@ export const WORDS = {
   /** A look on the house that a newer look covers everywhere (S38, the design's words). */
   onHidden: (under: string) => (under ? `On, hidden under ${under}` : 'On, hidden'),
   clickToTry: 'Click a look to try it on',
+  /** The studio's left column's button (FX10): what a press does. */
+  hideLeft: 'Hide the left panel',
+  showLeft: 'Show the left panel',
   clickToAdd: 'Click a look to try it on with the rest',
   /** The cool label on the house, and the heading of the try-on's rows. */
   tryingOnHere: 'Trying on · this screen only',

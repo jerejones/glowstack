@@ -482,6 +482,11 @@
   display: inline-flex;
 }
 
+/* In the left column's head while it is laid over the stack (Stack.tsx, menuAt): beside Close, at its size. */
+.rowMenuOver {
+  display: inline-flex;
+}
+
 .rowMenu .menuBtn {
   width: 28px;
   height: 28px;
@@ -898,26 +903,26 @@
   flex: none;
 }
 
-/* Under 1280 px with the settings column open (FX2d's column, point 5): the looks' names column is 200 px, and the pills
+/* Under 1280 px beside the left column (FX2d's column, point 5; from FX10 the stack's width whatever is open): the looks' names column is 200 px, and the pills
    are their narrowest, "N more" on one line (their name and tip say the rest), so more place columns are whole. They keep
    a room of their own: laid over the ends of the place-names line they covered the names there (the sweep's finding). */
 @media (max-width: 1279.98px) {
-  :global([data-studio][data-column]:not([data-bar])) .frame {
+  :global([data-studio][data-left-panel='shown']) .frame {
     --names: 200px;
     --pill-room: 6.5rem;
   }
 
-  :global([data-studio][data-column]:not([data-bar])) .pill {
+  :global([data-studio][data-left-panel='shown']) .pill {
     padding-left: var(--space-4);
     padding-right: var(--space-4);
   }
 
-  :global([data-studio][data-column]:not([data-bar])) .pill button {
+  :global([data-studio][data-left-panel='shown']) .pill button {
     min-width: 0;
     white-space: nowrap;
   }
 
-  :global([data-studio][data-column]:not([data-bar])) .pillMine {
+  :global([data-studio][data-left-panel='shown']) .pillMine {
     display: none;
   }
 }

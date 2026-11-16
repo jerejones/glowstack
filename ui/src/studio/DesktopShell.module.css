@@ -117,6 +117,11 @@
   min-width: 320px;
 }
 
+/* With the studio's left column's button before it (FX10), the slot holds that too. */
+.slot:has([data-command-bar]):has([aria-controls='studio-left-column']) {
+  min-width: calc(320px + 44px + var(--space-12));
+}
+
 /* The last button: the kit's small gray button (36 px, its label in m,
  * semibold), always 156 px wide (desk.css .tb-last), so Undo and who else
  * is here sit in the same place on every page whatever it says. */

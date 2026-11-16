@@ -10,7 +10,10 @@ test('stored settings: the defaults for anything missing or wrong', () => {
   assert.deepEqual(parse(null), DEFAULTS);
   assert.deepEqual(parse('not json'), DEFAULTS);
   assert.deepEqual(parse('[1]'), DEFAULTS);
-  assert.deepEqual(parse('{"tools":false,"name":"Porch tablet","tryFirst":true}'), { tools: false, name: 'Porch tablet', tryFirst: true });
+  assert.deepEqual(parse('{"tools":false,"name":"Porch tablet","tryFirst":true}'), { tools: false, name: 'Porch tablet', tryFirst: true, leftPanel: true });
+  // The studio's left column (FX10): shown unless it was hidden, and kept hidden across a reload.
+  assert.equal(parse('{"leftPanel":false}').leftPanel, false);
+  assert.equal(parse('{"leftPanel":"no"}').leftPanel, true);
   assert.deepEqual(parse('{"tools":"no","name":3}'), DEFAULTS);
   assert.equal(parse(JSON.stringify({ name: 'x'.repeat(100) })).name.length, MAX_NAME);
 });

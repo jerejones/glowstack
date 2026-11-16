@@ -29,11 +29,14 @@ export interface IconButtonProps extends Gated {
   demo?: Demo | undefined;
   className?: string | undefined;
   buttonRef?: Ref<HTMLButtonElement> | undefined;
+  /** For a button that shows and hides a part of the screen: whether it is shown, and that part's id. */
+  expanded?: boolean | undefined;
+  controls?: string | undefined;
   /** Out of the Tab order (a row's control in a list whose rows are one stop, the keys moving in it). */
   tabStop?: boolean;
 }
 
-export function IconButton({ icon, label, filled = false, on, dot = false, onPress, demo, className, buttonRef, tabStop = true, ...gate }: IconButtonProps) {
+export function IconButton({ icon, label, filled = false, on, dot = false, onPress, demo, className, buttonRef, tabStop = true, expanded, controls, ...gate }: IconButtonProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
@@ -45,6 +48,8 @@ export function IconButton({ icon, label, filled = false, on, dot = false, onPre
           isDisabled={isDisabled}
           excludeFromTabOrder={!tabStop}
           {...(on !== undefined ? { 'aria-pressed': on } : {})}
+          {...(expanded !== undefined ? { 'aria-expanded': expanded } : {})}
+          {...(controls !== undefined ? { 'aria-controls': controls } : {})}
           {...demoAttrs(demo)}
         >
           <Icon name={icon} filled={on === true} />

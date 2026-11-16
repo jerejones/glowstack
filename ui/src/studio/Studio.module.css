@@ -3,10 +3,10 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /* The studio, laid out to the window (d-studio, d-studio-1024, d-travel):
- * the upper band holds Looks (or, while trying on or with a row chosen,
- * the settings panel on the right) and the house; the stack takes what it
- * needs below, up to all but 240 px of house, and its rows scroll past
- * that. */
+ * the left column the whole height of the studio (Looks, or while trying
+ * on or with a row chosen that look's settings, in the same place: FX10),
+ * and to its right the house above the stack; the stack takes what it
+ * needs, up to all but 240 px of house, and its rows scroll past that. */
 
 .studio {
   /* What the stack needs at least: its title, the place names, a row and the result row, at the text's size. */
@@ -52,125 +52,145 @@
 
 /* The house never gets less than 240 px; the panels beside it take the band's height. */
 .upper {
-  /* Looks grows with the window at full width (S47, S60: names wrapped to three lines beside an empty picture). */
-  --looks-w: clamp(300px, 25vw, 380px);
-  position: relative;
+  /* Not a containing block: the left column inside it (first in the Tab order, after the screen's heading) is laid out
+     against the studio, the whole height of it. */
+  position: static;
   flex: 1 1 0;
   /* Half the studio at least for the house and Looks, however many looks are on (S34: the stack took most of the
      height and the house was drawn small); the stack's rows scroll past that, as the design has them. */
   min-height: max(280px, min(50%, 100% - var(--stack-least)));
   display: grid;
-  grid-template-columns: var(--looks-w) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  gap: var(--space-16);
-  padding: var(--space-8) var(--space-16) var(--space-12);
+  padding: var(--space-8) var(--space-16) var(--space-12) var(--left-room);
 }
 
 
-/* The settings column (FX2d's column, 2026-11-15; it departs from the design's "Settings open on the right" in the
- * band): with a look's settings, a place's or a time's choice, the light path or a light's card open, one box 356 px
- * wide at the right, from under the top bar to the studio's foot, over the stack's right end. The band and the stack
- * keep their one height rule, open or closed (the stack as tall as it draws, the picture its floor and half the studio):
- * opening it moves nothing left of its edge; the picture and the stack end at its left edge. With nothing open, the
- * studio is exactly as before. */
+/* The left column (FX10, 2026-11-16; it replaces FX2d's settings column at the right and the Looks panel in the band):
+ * one box, the whole height of the studio from under the top bar to its foot, at the left, of one width. It holds Looks
+ * at rest, the command bar's panel while the bar is open, and otherwise what is open: a look's settings, the light
+ * path, a light's card. What it holds changes in place: the picture and the stack are always to its right, with the
+ * same boxes whatever it holds, so a click on a look or a row moves neither (the owner's report: the swap of Looks for
+ * the settings moved the house 367 to 387 px). Its button in the top bar hides it (kept on the device): the picture
+ * and the stack then take its room, and while something is open it comes over their left, laid on top. It slides as
+ * it goes and comes (the owner: "Slide"); what it holds changing is a snap. Under 1280 px it is the settings' 356 px;
+ * from 1280 px a quarter of the window, from 356 to 380 px (Looks's width there, S47, S60). */
 .studio {
-  --column-room: calc(356px + var(--space-16) + var(--space-12));
+  --col-w: 356px;
+  --col-gap: var(--space-12);
+  /* What the column takes from the picture and the stack while shown: the window's edge, the column and the gap. */
+  --left-room: calc(var(--space-16) + var(--col-w) + var(--col-gap));
+  /* The stack's left edge: the picture's, the window's edge with the column hidden. */
+  --stack-left: var(--left-room);
+  /* The slide's time; 0 s in the press's own frame (Studio.tsx), and with motion reduced. */
+  --dur-slide: var(--dur-collapse);
+}
+
+.studio[data-left-panel='over'],
+.studio[data-left-panel='away'] {
+  --left-room: var(--space-16);
+  --stack-left: 0px;
+}
+
+@media (min-width: 1280px) {
+  .studio {
+    --col-w: clamp(356px, 25vw, 380px);
+    --col-gap: var(--space-16);
+  }
 }
 
 .column {
   position: absolute;
   z-index: 3;
   top: var(--space-8);
-  right: var(--space-16);
+  left: var(--space-16);
   bottom: var(--space-12);
-  width: 356px;
+  width: var(--col-w);
+  display: flex;
+  flex-direction: column;
+  transform: var(--held-col, none);
+  transition:
+    transform var(--dur-slide) var(--ease-out),
+    visibility 0s linear 0s;
 }
 
-/* The press guard where the column opened under the pointer (Studio.tsx, point 7): 16 px square over that point. */
-.columnShield {
-  position: fixed;
-  z-index: 4;
-  left: var(--gx);
-  top: var(--gy);
-  width: 16px;
-  height: 16px;
+/* Hidden with nothing open: out past the window's left edge, and, once there, out of the Tab order and the page's
+   names (visibility goes at the slide's end). */
+.column[data-left-column='away'] {
+  transform: var(--held-col, translateX(calc(-100% - var(--space-16) - 24px)));
+  visibility: var(--held-vis, hidden);
+  pointer-events: none;
+  transition:
+    transform var(--dur-slide) var(--ease-out),
+    visibility 0s linear var(--dur-slide);
 }
 
-.studio[data-column] .upper {
-  padding-right: calc(var(--space-16) + var(--column-room));
+/* Over the picture and the stack (hidden, something open): above what is drawn on them, with an edge of shadow. */
+.column[data-left-column='over'] {
+  z-index: 6;
 }
 
-.studio[data-column] :global(section[data-stack]) {
-  margin-right: var(--column-room);
+.column[data-left-column='over'] > .columnPart > * {
+  /* Opaque over the picture and the stack: the panel's fill on the page's own ground, so nothing shows through it. */
+  background: linear-gradient(var(--panel), var(--panel)), var(--bg);
+  box-shadow: 0 12px 32px var(--shadow); /* not text: the panel lifted over the picture */
 }
 
-.studio[data-side='settings'] .upper {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.studio[data-side='both'] .upper {
-  grid-template-columns: var(--looks-w) minmax(0, 1fr);
-}
-
-
-/* The command bar open (D4): its list has room for at least three rows at every width, so the band above the
- * stack grows to what the bar's panel needs while it is open, and the stack's rows scroll. */
-.studio[data-bar] .upper {
-  /* FX2d (R2-S2, choice 2): as tall as the bar's panel needs for what it holds, and no taller (its reading whole, its
-     list's rows, its foot; the upper's own 20 px of padding), so the stack under it keeps what that leaves; where the
-     panel needs more than the stack's title, names and result row leave, the band stops there and the stack's rows are
-     out of sight, counted. Until the panel has said, FX2b's band. */
-  flex: 0 0 auto;
-  height: max(280px, min(calc(var(--bar-need, 540px) + 20px), calc(100% - var(--stack-fixed, 0px))));
-  min-height: 0;
-}
-
-.left,
-.right {
+.columnPart {
+  flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
-.right[hidden] {
+.columnPart[hidden] {
   display: none;
 }
 
-.left > *,
-.right > * {
+.columnPart > * {
   flex: 1 1 auto;
 }
 
-/* The narrow arrangement: Looks is 264 px wide. */
-@media (max-width: 1279.98px) {
-  .upper {
-    grid-template-columns: 264px minmax(0, 1fr);
-    gap: var(--space-12);
-  }
+/* What a slide out carries (Studio.tsx, Ghost): where the part was, over what the column now holds, taking no press. */
+.column > [data-column-ghost] {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+}
 
-  .studio[data-side='settings'] .upper {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.column > [data-column-ghost] > * {
+  background: linear-gradient(var(--panel), var(--panel)), var(--bg);
+}
 
-  .studio[data-side='both'] .upper {
-    grid-template-columns: 264px minmax(0, 1fr);
-  }
+/* The picture and the stack follow the column's edge while it slides (a press of its button, not a window resized).
+   The press's own frame holds each where it was (Studio.tsx: --held-*, the slide's time at 0 s), and the slide then
+   runs from there. */
+.studio[data-sliding] .upper {
+  padding-left: var(--held-pad, var(--left-room));
+  transition: padding-left var(--dur-slide) var(--ease-out);
+}
 
-  /* Under 1280 px the column steps aside while the bar or the Dimmers are open, and returns after (the picture would be
-     under 300 px wide otherwise). */
-  .studio[data-bar] .column,
-  .studio[data-bar] .columnShield {
-    display: none;
-  }
+.studio[data-sliding] > section[data-stack] {
+  transform: var(--held-stack, none);
+  transition: transform var(--dur-slide) var(--ease-out);
+}
 
-  .studio[data-bar][data-column] .upper {
-    padding-right: var(--space-16);
-  }
+/* The button that hides and shows it, at the start of the top bar's slot, in one place either way. */
+.leftToggle {
+  flex: none;
+  margin-right: var(--space-12);
+}
 
-  .studio[data-bar][data-column] :global(section[data-stack]) {
-    margin-right: 0;
-  }
+/* The press guard where the column opened under the pointer (Studio.tsx, point 7): 16 px square over that point. */
+.columnShield {
+  position: fixed;
+  z-index: 7;
+  left: var(--gx);
+  top: var(--gy);
+  width: 16px;
+  height: 16px;
 }
 
 .houseArea {
@@ -182,19 +202,20 @@
   border-radius: var(--radius-24);
 }
 
-/* With the settings panel open, the frame's room is kept whether or not something is tried on, so the house does
-   not change size for a first change (S19). */
-.studio:is([data-side='settings'], [data-side='both']) .houseArea {
-  border: 1.5px dashed transparent;
-  padding: var(--space-8);
+/* The cool frame: this house is a try-on, on this screen only. Drawn over the picture's edge, taking no room, so a
+   first change moves and resizes nothing (S19; FX10, point 4: it took 9 px from each side when a try-on started). */
+.houseArea[data-try-frame] {
+  background: linear-gradient(to bottom, var(--screen-wash), var(--screen-wash-end));
 }
 
-/* The cool frame: this house is a try-on, on this screen only. */
-.houseArea[data-try-frame],
-.studio:is([data-side='settings'], [data-side='both']) .houseArea[data-try-frame] {
+.houseArea[data-try-frame]::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0;
   border: 1.5px dashed var(--screen-line);
-  background: linear-gradient(to bottom, var(--screen-wash), var(--screen-wash-end));
-  padding: var(--space-8);
+  border-radius: inherit;
+  pointer-events: none;
 }
 
 .houseArea > section {
@@ -221,12 +242,27 @@
   pointer-events: none;
 }
 
-.coolLabel,
-.nowLabel {
+/* What a try-on says on the picture (FX10, point 4): the cool label and, under it, the hold chip, over the picture's top
+   left corner, under the key where the key is laid over the picture's top (from 1280 px; Studio.tsx says where it
+   ends), so neither moves nor resizes the picture as a try-on starts and ends. */
+.tryOver {
   position: absolute;
   z-index: 2;
-  top: var(--space-14);
+  top: max(var(--space-14), calc(var(--key-over, 0px) + var(--space-8)));
   left: var(--space-14);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  pointer-events: none;
+}
+
+.tryOver > * {
+  pointer-events: auto;
+}
+
+.coolLabel,
+.nowLabel {
   display: inline-flex;
   align-items: center;
   gap: var(--space-6);
@@ -249,6 +285,11 @@
 }
 
 
+.holdOver {
+  border-radius: var(--radius-pill);
+  background: var(--bg); /* the page's dark under the chip, so the lit house behind never cuts its contrast */
+}
+
 .startError {
   position: absolute;
   z-index: 3;
@@ -268,6 +309,7 @@
    which scrolls (the orchestrator's rule, from T-house's hunt). Until it has said, what it draws. */
 .studio > section[data-stack] {
   flex: 0 1 var(--stack-content, auto);
+  margin-left: var(--stack-left);
 }
 
 .count {
@@ -275,9 +317,35 @@
   white-space: nowrap;
 }
 
-/* The key line under the picture is as tall with the hold chip in it as without (S19: the house keeps its size). */
-.studio:is([data-side='settings'], [data-side='both']) .houseArea [data-house-keyline] {
-  min-height: 40px;
+/* The keyboard walk's sentence (FX7) wraps within the key's line rather than run past it (review 2, R2-N1). */
+.count[data-walk] {
+  white-space: normal;
+}
+
+/* With the column over the picture's left (hidden, something open), what is said over the picture's left corner is
+   said right of it. */
+.studio[data-left-panel='over'] :is(.tryOver, .placeWhyOver, .startError) {
+  left: calc(var(--col-w) + var(--space-14));
+}
+
+/* The model's layers' Show (FX8, HouseStage's corner box): right of the column laid over the picture's left too. */
+.studio[data-left-panel='over'] .houseArea [data-layers-on] {
+  left: calc(var(--col-w) + var(--space-8));
+}
+
+/* Under 1280 px, where the key's line is under the picture: with the column laid over the picture's left, what the line
+   holds (the hold chip, the key, its links) starts right of the column, where it is seen and reached (review 1, S1).
+   The line is one line whatever it holds (HouseStage's keyOneLine), so it is no taller, and the canvas keeps its box. */
+@media (max-width: 1279.98px) {
+  .studio[data-left-panel='over'] .houseArea [data-house-keyline] {
+    padding-left: calc(var(--col-w) + var(--space-8));
+  }
+}
+
+/* The stack's counts of rows out of sight (Stack.module.css, .count: beside the names), with the column laid over the
+   stack's left: right of the column, where they are seen and reached (review 1, S1). The stack's left is the window's. */
+.studio[data-left-panel='over'] > section[data-stack] :is([data-rows-above], [data-rows-below]) {
+  left: calc(var(--space-16) + var(--col-w) + var(--space-8));
 }
 
 /* A chosen place's line over the picture's corner, while Looks is not shown (S1). */

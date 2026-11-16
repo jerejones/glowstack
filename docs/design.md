@@ -2302,13 +2302,36 @@ A view's path names it: `wiring`, `travel`, `stretch`, `measured`,
 The same house and the same looks as the phone, laid out for a desk, a
 pointer and a keyboard.
 
-- **Looks** on the left: chips, then every look with its colors, its name
-  and one line ("On the house now" for a look that is). Click a look to
-  try it on; drag one onto the house to try it on the place it was
-  dropped on (the smallest named place holding that strip).
+- **The left column**, the whole height of the studio under the top bar,
+  always in one place and of one width (356 px; from 1280 px a quarter
+  of the window, 356 to 380 px). At rest it holds **Looks**: chips, then
+  every look with its colors, its name and one line ("On the house now"
+  for a look that is). Click a look to try it on; drag one onto the
+  house to try it on the place it was dropped on (the smallest named
+  place holding that strip). While something is open it holds that
+  instead, in the same place: a look's settings (a try-on, a chosen
+  row), Why is it dark?, a light's card; while the command bar is open,
+  the bar's panel. What it holds changes in place, a snap: the house and
+  the stack are always to its right, with the same boxes whatever it
+  holds, so a click on a look or a row moves neither.
+- **Hiding the left column.** Its button at the start of the top bar
+  ("Hide the left panel" / "Show the left panel", always in the same
+  place, saying whether it is shown) hides it, and the choice is kept on
+  the device across reloads. Hidden, the house and the stack take its
+  room; while something is open the column comes over their left, laid
+  on top and casting a shadow, and they keep their boxes; it goes again
+  when that closes. Over the stack, what it covers is out of the
+  keyboard's way, the chosen row's menu button is in its head beside
+  Close, and the stack's counts of rows out of sight are right of it.
+  The button is the one press that moves the house and the stack: the
+  column slides out and in (`--dur-collapse`, `--ease-out`), the house
+  drawn at each width on the way, and the column laid over slides the
+  same way. A press during a slide starts the next from where everything
+  is drawn. With reduced motion every one of these is a snap.
 - **The house** gets the room. From 1280 px its key and the count of
   strips lit sit over its top right corner; narrower, on one line under
-  it. The count is measured from what is drawn: "24 of 71 strips lit ·
+  it, the key as many whole entries as fit and "N more" for the rest, so
+  the line is as tall whatever it holds. The count is measured from what is drawn: "24 of 71 strips lit ·
   11,976 of 27,711 lights".
 - **Choosing on the house.** A click on a strip chooses that strip
   alone, even where its place has other strips. Each further click on
@@ -2337,11 +2360,14 @@ pointer and a keyboard.
   it on focus and under the pointer. The columns scroll sideways under
   the names, with "N more" at an edge that moves one zone along. Hovering a column
   lights that place on the house; hovering a strip on the house marks
-  its column. Click a row to choose it: its settings open on the right.
+  its column. Click a row to choose it: its settings open in the left
+  column.
 - **Trying on** is this screen's own: the cool frame and "Trying on ·
   this screen only" on the house, the look under its own heading in the
-  stack, and "After you put it on" as the result row. The settings panel
-  opens on the right (Looks gives way): the sentence ("Put Quiet blue on
+  stack, and "After you put it on" as the result row; the frame and the
+  words are drawn over the house's box, which gives up only the room the
+  stack's new row takes. The settings panel opens in the left column, in
+  Looks' place: the sentence ("Put Quiet blue on
   Everything for until I take it off"), the brightness strip, then every
   setting, scrolling together; a setting that opens a list opens it in
   the panel, with its own address. The look's own choices come first; its
@@ -2465,7 +2491,7 @@ pointer and a keyboard.
 - **Dimmers** is a popover from the stack's "Dimmers" button: the whole
   house and each zone, acting on the house at once and leaving what is
   tried on alone; Enter or Escape closes it. **Why is it dark?** opens in
-  the right-hand panel, from a chosen row's amber line ("Why?"), with the
+  the left column, from a chosen row's amber line ("Why?"), with the
   house outlining the strips it names. A step that is fine is one line
   there; its words are its tip, and show under it when it has the
   keyboard's focus (Tab reaches it).

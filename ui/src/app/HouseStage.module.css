@@ -180,6 +180,34 @@
   min-width: 0;
 }
 
+/* The studio's key under its picture (under 1280 px; HouseStage's keyOneLine): one line, as the phone's, centered
+   between the line's ends, which keep their slots; the line as tall as its tallest control (the key's "more", 44 px)
+   whatever it holds, so what a try-on adds to it (its longer words, the hold chip, 32 px) takes nothing from the
+   picture (FX10, point 4). Its ends still wrap under each other where they do not fit beside each other. */
+.house[data-key-one-line] .keyline {
+  position: relative; /* the key's measured copy (.keyMeasure) is laid out here */
+  min-height: 44px;
+}
+
+.house[data-key-one-line] .keyline > .start {
+  flex: none;
+}
+
+/* Its end (the screen's words: the studio's count, its keyboard walk's sentence) on a line of its own when it does not fit
+   beside the key, and no wider than the line: words that may wrap wrap there, never past the window (review 2, R2-N1:
+   the walk's sentence ran 27 px past a 900 px window at 130% text). */
+.house[data-key-one-line] .keyline > .end {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.house[data-key-one-line] .keyline > .key {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+}
+
 .keyOneLine {
   flex-wrap: nowrap;
   justify-content: flex-start;

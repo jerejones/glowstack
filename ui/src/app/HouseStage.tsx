@@ -388,6 +388,12 @@ export interface HouseStageProps {
   keyBelow?: boolean;
   /** At the key line's start, before Reset view (the studio's hold chip). */
   keyStart?: ReactNode;
+  /**
+   * The key on one line, as the phone's (whole entries, then one control for the rest), where its line is under the
+   * picture: the studio under 1280 px, whose line is then as tall whatever the key says and whatever is at its start,
+   * so a try-on's longer words and its hold chip take nothing from the picture (FX10, point 4; review 1, M2).
+   */
+  keyOneLine?: boolean;
   /** The picture's spoken name, where a screen shows more than one (the show editor's two). */
   label?: string | undefined;
   /** Given the element over the drawn picture, its box the canvas's, for what a screen draws on the house (the studio's travel handles, D6); null when it goes. */
@@ -409,7 +415,7 @@ export interface HouseStageProps {
   layersMenu?: boolean;
 }
 
-export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', home = null, covered = null, overlay, legend, className, onPick, onMiss, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, keyKinds, label: named, of, onOverlay, onKey, cornerReset = false, place, layersMenu = false }: HouseStageProps) {
+export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', home = null, covered = null, overlay, legend, className, onPick, onMiss, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keyOneLine = false, keysLabel, keyLinks, keyKinds, label: named, of, onOverlay, onKey, cornerReset = false, place, layersMenu = false }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -967,7 +973,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
       {/* FX8: the model's layers, on the picture's own corner (as the show editor's Reset view is), out of every line's
           flow, so it moves nothing in any arrangement of the key line. */}
       {layersMenu && drawn && modelLayers && modelLayers.length > 0 && (
-        <div className={styles.layersOn}>
+        <div className={styles.layersOn} data-layers-on>
           <ShowLayers site={layerSite} layers={modelLayers} />
         </div>
       )}
@@ -986,7 +992,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   );
 
   return (
-    <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-fill={fill || undefined} data-key-below={keyBelow || undefined} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
+    <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-fill={fill || undefined} data-key-below={keyBelow || undefined} data-key-one-line={(keyOneLine && shell !== 'phone') || undefined} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
       {/* The stage is always this one element here, with its overlay inside it, and the list that stands in for the
           picture inside it too, over the canvas, which keeps its size: the renderer draws there again once a later
           site loads. */}
@@ -1011,7 +1017,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
             </div>
           ) : (
           // On a phone its room is kept while the house loads, so nothing under it or above it moves when it draws (T-search).
-          <Key entries={key} shell={shell} links={keyLinks} hidden={!drawn && shell !== 'phone'} hold={!drawn && shell === 'phone'} kinds={keyKinds} oneLine={shell === 'phone'} />
+          <Key entries={key} shell={shell} links={keyLinks} hidden={!drawn && shell !== 'phone'} hold={!drawn && shell === 'phone'} kinds={keyKinds} oneLine={shell === 'phone' || keyOneLine} />
           )}
           <div className={styles.end}>
             {keyExtra}

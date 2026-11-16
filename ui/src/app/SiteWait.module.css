@@ -31,9 +31,12 @@
   white-space: nowrap;
 }
 
-/* Said, not shown. */
+/* Said, not shown. At the top of its containing block: left at its own place, after the screen, it hung a pixel below
+   the window and the desk's page could scroll by that pixel, so a focus near the foot moved the whole studio (FX10). */
 .hidden {
   position: absolute;
+  top: 0;
+  left: 0;
   width: 1px;
   height: 1px;
   margin: 0;

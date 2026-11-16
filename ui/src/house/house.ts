@@ -427,6 +427,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let disposed = false;
   let lost = false;
   let raf = 0;
+  let drawing = false; // a draw is under way (resize: draw)
   // Under reduced motion a frame is drawn at most every SLOW_MS, the newest (pacer.ts).
   const pacer = createPacer<{ rgb: Uint8Array; ranges: readonly Range[]; still: () => boolean }>(
     (f) => apply(f.rgb, f.ranges, f.still),
@@ -717,6 +718,15 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   function draw() {
     raf = 0;
     if (disposed) return;
+    drawing = true;
+    try {
+      drawNow();
+    } finally {
+      drawing = false;
+    }
+  }
+
+  function drawNow() {
     // The screen's ratio changed with no notice of it yet (watchRatio's): the buffer follows it before this draw, and
     // the next draw is at the new ratio (HS4 review 1, M1).
     if (buffer && (buffer[2] !== pixelRatio() || buffer[3] !== screenRatio())) api.resize();
@@ -1576,11 +1586,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       rebuildStrips();
       paintInk();
       remark();
+      // Every program the picture uses is made before its first draw: the resize below draws at once where the size
+      // changed (FX10, review 1, N2), so before it.
+      renderer.compile(scene, camera);
       api.resize();
       startView();
       moved = false;
-      // Every program the picture uses is made before its first draw.
-      renderer.compile(scene, camera);
       emit('camera', { moved });
       invalidate();
     },
@@ -1698,7 +1709,13 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       projected = null;
       dashStale = true;
       emit('camera', { moved });
-      invalidate();
+      // Drawn now, not at the next frame: setting the buffer's size cleared it, and a resize noticed after layout (a
+      // ResizeObserver's) is painted before the next frame's draw, so each step of a resize (the studio's left column
+      // sliding, FX10, or a window dragged) showed an empty picture for a frame. Inside a draw (its ratio's catch-up),
+      // the draw under way paints it.
+      if (drawing) return invalidate();
+      if (raf) cancelAnimationFrame(raf);
+      draw();
     },
     pick,
     project(points) {

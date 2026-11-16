@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // One light's card at a desk (D3a): /light/{pixel}, in the studio's
-// right-hand panel, reached by pressing and holding a light on the house
+// left column (FX10), reached by pressing and holding a light on the house
 // (a click chooses its place). What it says is lightCard.ts's: what is
 // known of the light and what is on it, never what it shows; Why is it
 // dark? opens the light path for its strip, and Choose chooses its place.
