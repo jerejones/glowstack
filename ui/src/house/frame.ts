@@ -7,7 +7,7 @@
 // triple per light of the site, and a frame that changes nothing is not
 // drawn again. Pure, so node --test runs it and measures it.
 
-import { NO_STRIP } from './geometry.ts';
+import { NEXT, NO_STRIP, PREV } from './geometry.ts';
 
 /** A light whose brightest channel is below this is drawn as off. */
 export const LIT_MIN = 8;
@@ -96,5 +96,32 @@ export function inkColors(colors: Uint8Array, strip: Uint16Array, inks: readonly
     const s = strip[i]!;
     const c = s === NO_STRIP ? null : (drawn[s] ?? null);
     colors.set(c ?? NONE, i * 3);
+  }
+}
+
+/**
+ * loneGaps writes, for each lit light, how many dark lights stand between it and the nearest lit light along its strip,
+ * the fewer of the two sides (0 where a neighbor is lit; 255 where none is lit as far as 254 lights or the strip's end),
+ * and 0 for a dark light (FX9 review 1: a lone lit light is still seen far off, LIGHTS_VERTEX's aLone, but only one with
+ * dark lights about it, so lit and dark lights in turn mix as they are). near is neighbors()'s: which lights before and
+ * after are along the strip.
+ */
+export function loneGaps(colors: Uint8Array, near: Uint8Array, out: Uint8Array): void {
+  const n = out.length;
+  const on = (i: number) => colors[i * 3]! >= LIT_MIN || colors[i * 3 + 1]! >= LIT_MIN || colors[i * 3 + 2]! >= LIT_MIN;
+  // Forward: the dark lights just before each light.
+  let run = 255;
+  for (let i = 0; i < n; i++) {
+    if (!(near[i]! & PREV)) run = 255;
+    out[i] = run;
+    run = on(i) ? 0 : Math.min(255, run + 1);
+  }
+  // Back: the fewer of the two, for the lit lights.
+  run = 255;
+  for (let i = n - 1; i >= 0; i--) {
+    if (!(near[i]! & NEXT)) run = 255;
+    const lit = on(i);
+    out[i] = lit ? Math.min(out[i]!, run) : 0;
+    run = lit ? 0 : Math.min(255, run + 1);
   }
 }

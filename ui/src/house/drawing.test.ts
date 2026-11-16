@@ -180,14 +180,14 @@ test('several changes before an animation frame are one draw, at that frame', ()
     assert.equal(h.stats().renders, renders + 1);
   }));
 
-test('a frame sends each light\'s colors once, three bytes a light', () =>
+test('a frame sends each light\'s colors once, three bytes a light, and a byte for which lit lights stand alone (FX9)', () =>
   world(async (w) => {
     const { h, n } = await house(w, 12);
     const a = h.stats();
     h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
     const b = h.stats();
     assert.equal(b.pointsUploaded - a.pointsUploaded, n);
-    assert.equal(b.bytesUploaded - a.bytesUploaded, 3 * n);
+    assert.equal(b.bytesUploaded - a.bytesUploaded, 4 * n);
   }));
 
 test('a draw call per pass and per layer of the model, never per strip: 4 strips or 60 in every state, the same calls, 32 at most (the lights take six: lit and off, each in front and through the house, the lit lights\' depth, and their layer laid over the picture; and each layer of surfaces is drawn again as depth, FX9)', () =>

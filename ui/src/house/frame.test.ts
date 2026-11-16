@@ -4,8 +4,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyFrame, count, litStrips, LIT_MIN } from './frame.ts';
-import { NO_STRIP } from './geometry.ts';
+import { applyFrame, count, litStrips, LIT_MIN, loneGaps } from './frame.ts';
+import { NEXT, NO_STRIP, PREV } from './geometry.ts';
 
 test('a frame lands on its ranges, in order, and says it changed', () => {
   const colors = new Uint8Array(6 * 3);
@@ -68,4 +68,25 @@ test('a view paints each light in its strip ink, dims the strips not chosen, and
   assert.deepEqual([...colors], [200, 100, 0, 200, 100, 0, 30, 30, 30, 0, 0, 0, 0, 0, 0]);
   assert.equal(DIM, 0.3);
   assert.equal(inkOf(null), null);
+});
+
+test('loneGaps: a lit light\'s fewer dark lights to the next lit one along its strip; 0 beside a lit one or for a dark one; 255 to the end', () => {
+  // Two strips: 0..9 and 10..13 (light 9 and light 10 not neighbors).
+  const n = 14;
+  const near = new Uint8Array(n);
+  for (let i = 0; i < n; i++) near[i] = (i === 0 || i === 10 ? 0 : PREV) | (i === 9 || i === 13 ? 0 : NEXT);
+  const colors = new Uint8Array(n * 3);
+  const lit = [2, 5, 6, 9, 12];
+  for (const i of lit) colors[i * 3 + 1] = 200;
+  colors[11 * 3] = LIT_MIN - 1; // dark, though not black
+  const out = new Uint8Array(n);
+  loneGaps(colors, near, out);
+  // 2: 255 back to the strip's start (none lit), 2 on to 5: 2. 5 and 6 beside each other: 0. 9: 2 back, the end on: 2.
+  // 12: none lit on its own strip either way (9 is on the other): 255.
+  assert.deepEqual([...out], [0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 255, 0]);
+  // Lit and dark in turn: 1 each.
+  const alt = new Uint8Array(n * 3);
+  for (let i = 0; i < 10; i += 2) alt[i * 3] = 255;
+  loneGaps(alt, near, out);
+  assert.deepEqual([...out.subarray(0, 10)], [1, 0, 1, 0, 1, 0, 1, 0, 1, 0]);
 });

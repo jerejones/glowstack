@@ -46,7 +46,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseColor } from '../styles/color.ts';
 import { behind, boxAround, clearWindow, clipFor, corners, coveredEdges, coveredKey, DEFAULT_FOV, fitPoints, homeAlong, POLAR_MAX, POLAR_MIN, merge, planView, poseFor, ringLevel, turned, type Clear, type Covered, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
-import { applyFrame, inkColors, inkOf, litStrips, type Ink, type Range } from './frame.ts';
+import { applyFrame, inkColors, inkOf, litStrips, loneGaps, type Ink, type Range } from './frame.ts';
 import { bounds, neighbors, nextDead, NO_STRIP, placed, prevDead, spacing, type Box, type Geometry } from './geometry.ts';
 import { nearest } from './pick.ts';
 import { createPacer } from './pacer.ts';
@@ -437,6 +437,10 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // The colors and positions with one empty light before the first and after the last: each is read three ways, as
   // the light before, the light and the light after (buildLights). colors is the lights' own part of it.
   let colorBuf: InstancedInterleavedBuffer | null = null;
+  // Each lit light's fewer dark lights to the next lit one (frame.ts, loneGaps; LIGHTS_VERTEX: aLone), and which lights
+  // are neighbors along their strips (geometry.ts, neighbors).
+  let loneBuf: InstancedBufferAttribute | null = null;
+  let nearFlags: Uint8Array = new Uint8Array(0);
   // Each dashed segment's start carries on from the one before (1) or starts afresh (0).
   let dashCont = new Uint8Array(0);
   // The dashes are measured on the screen, so they are measured again when the view moves.
@@ -793,7 +797,10 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     lightGeo.setAttribute('aColorPrev', new InterleavedBufferAttribute(colorBuf, 3, 0, true));
     lightGeo.setAttribute('aColor', new InterleavedBufferAttribute(colorBuf, 3, 3, true));
     lightGeo.setAttribute('aColorNext', new InterleavedBufferAttribute(colorBuf, 3, 6, true));
-    lightGeo.setAttribute('aNear', new InstancedBufferAttribute(neighbors(g), 1));
+    nearFlags = neighbors(g);
+    lightGeo.setAttribute('aNear', new InstancedBufferAttribute(nearFlags, 1));
+    loneBuf = new InstancedBufferAttribute(new Uint8Array(g.count), 1);
+    lightGeo.setAttribute('aLone', loneBuf);
     const back = prevDead(g);
     const on = nextDead(g);
     const dead = new Float32Array(g.count * 2);
@@ -814,6 +821,11 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     // The buffer starts one light before the first (buildLights).
     if (ranges) for (const [a, b] of ranges) colorBuf.addUpdateRange((a + 1) * 3, (b - a + 1) * 3);
     colorBuf.needsUpdate = true;
+    // Which lit lights stand alone changes with any light about them: all of it again, a byte a light.
+    if (loneBuf) {
+      loneGaps(colors, nearFlags, loneBuf.array as Uint8Array);
+      loneBuf.needsUpdate = true;
+    }
   }
 
   /** conditionOf is a strip's condition: the strips topic's, else the site document's. */
@@ -1477,7 +1489,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     stats.framesApplied++;
     colorsChanged(ranges);
     stats.pointsUploaded += rgb.length / 3;
-    stats.bytesUploaded += rgb.length;
+    stats.bytesUploaded += rgb.length + (geo.count);
     litStrips(colors, geo.strip, geo.strips, lit);
     updateLooks();
     invalidate();

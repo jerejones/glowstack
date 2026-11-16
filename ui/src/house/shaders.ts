@@ -27,9 +27,10 @@
  * (uOnly), the off ones only where no lit one drew (house.ts, the stencil), so an off light's gray never mixes into a
  * lit pixel; where strips cross, the nearer lit one shows (a depth pass of the lit lights' cores, uPush, house.ts).
  *
- * A lone lit light, dark or no neighbor on both sides, is still seen far off: within its own share its strength is at
- * least uFloor of a whole pixel's however small the share (vLone, vLen); it reaches no further than its share, so a
- * dark stretch about a pixel long next to it stays dark. An off light's disc narrows to a line uLine across as the
+ * A lone lit light, with dark lights about it for a pixel or more each way (aLone: frame.ts, loneGaps), is still seen
+ * far off: within its own share its strength is at least uFloor of a whole pixel's however small the share (vLone,
+ * vLen); it reaches no further than its share, so a dark stretch about a pixel long next to it stays dark, and lit and
+ * dark lights in turn are not lone: they mix as they are. An off light's disc narrows to a line uLine across as the
  * lights close up, so a dark strip far off is a thin gray line. A dead light is never drawn, and the lights round it
  * stop at least uGap/2 short of it, so it stays a gap.
  *
@@ -60,6 +61,7 @@ attribute float aNear;
 attribute vec2 aDead;
 attribute float aKind;
 attribute float aMark;
+attribute float aLone;
 varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
@@ -129,7 +131,6 @@ void main() {
   float bn = 1e4;
   float pitch = 1e4;
   bool prevLit = litOf(aColorPrev) > 0.5;
-  bool nextLit = litOf(aColorNext) > 0.5;
   // The light before is in this run: a neighbor, not dead, and drawn in this pass (the same lit or off).
   bool prevIn = hp && aDead.x > 1.5 && (uMarkBit > 0.5 || uOnly < 0.5 || (prevLit == (lit > 0.5)));
   if (uClip > 0.5) {
@@ -161,8 +162,9 @@ void main() {
   vR = R;
   vPitch = pitch;
   vPrevIn = prevIn ? 1.0 : 0.0;
-  // A lone lit light: no lit neighbor on either side.
-  vLone = lit > 0.5 && uMarkBit < 0.5 && !(hp && prevLit) && !(hn && nextLit) ? 1.0 : 0.0;
+  // A lone lit light: dark lights about it for a pixel or more each way (aLone of them, the fewer side, pitch apart),
+  // coming in from half a pixel, so lit and dark lights in turn are never one (they mix as they are).
+  vLone = lit > 0.5 && uMarkBit < 0.5 ? smoothstep(0.5, 1.0, aLone * pitch) : 0.0;
   vLen = min(bp, R) + min(bn, R);
   vColor = aColor;
   vLit = lit;
@@ -248,7 +250,7 @@ void main() {
   col = mix(col, vec3(lum * 0.55), uGray);
   float cov = share();
   // A lone lit light whose share is under a pixel: at least uFloor of the pixel, within its own share only.
-  if (vLone > 0.5 && vLen < 1.0) cov = max(cov, min(1.0, uFloor * cov / max(vLen, 1e-3)));
+  if (vLone > 0.0 && vLen < 1.0) cov = mix(cov, max(cov, min(1.0, uFloor * cov / max(vLen, 1e-3))), vLone);
   float k = a * vAlpha * uFaint;
   float alpha = over(k, cov);
   if (uDepthOnly > 0.5) {

@@ -2110,9 +2110,11 @@ describe('the house', { concurrency: 1 }, () => {
     const count = geo.getUint32(8, true);
     const at = (i) => [geo.getFloat32(16 + i * 16, true), geo.getFloat32(20 + i * 16, true), geo.getFloat32(24 + i * 16, true)];
     const boxAt = (p, r) => [p[0] - r, p[1] - r, p[2] - r, p[0] + r, p[1] + r, p[2] + r];
-    const pushed = new Set();
-    const push = (id, place, ...args) => { glowctl(lit.url, 'push', '--id', id, place, ...args, 'fade_in=0s', 'fade_out=0s'); pushed.add(id); };
-    const rm = (...ids) => { for (const id of ids) if (pushed.delete(id)) glowctl(lit.url, 'rm', id); };
+    // Each push its own layer name (a name taken off is not free again at once), by the name the read gives it.
+    const pushed = new Map();
+    let pushes = 0;
+    const push = (id, place, ...args) => { const name = `${id}-${++pushes}`; glowctl(lit.url, 'push', '--id', name, place, ...args, 'fade_in=0s', 'fade_out=0s'); pushed.set(id, name); };
+    const rm = (...ids) => { for (const id of ids) { const name = pushed.get(id); if (name) { pushed.delete(id); glowctl(lit.url, 'rm', name); } } };
     const bands = (...b) => `bands=${JSON.stringify(b.map(([color, n]) => ({ color, width: `${n} px` })))}`;
     try {
       // Every light dark under what each read pushes (the case's other looks, the shed's, hidden).
@@ -2284,31 +2286,58 @@ describe('the house', { concurrency: 1 }, () => {
 
           // Crossing and close parallel runs of different colors: every strip red or green in turn, the whole house and
           // nearer: no pixel holds more than one light's worth (red and green never both full: their sum is at most a
-          // full light over what is under it), and pixels where the two meet are read (the read is not empty).
+          // full light over what is under it), and pixels where the two meet are read (the read is not empty). Only the
+          // pixels within 3 CSS px of a light are read (not the key over the picture), and not those within 10 of a strip
+          // ringed or ticked (not answering, to be repaired or replaced: marks in the warning's orange).
           const places = [...new Set(site.strips.map((s) => s.place))];
           places.forEach((p, k) => push(`fx9r-x${k}`, p, 'solid', `color="${k % 2 ? '#00ff00' : '#ff0000'}"`));
           await until('red and green on the strips', (a) => { const h = window.glowstack.house(); return (h.colorAt(a) ?? [0]).some((c) => c >= 200); }, midId);
           await settled(page);
-          for (const [what, home] of [['the whole house', undefined], ['middle', boxAt(at(midId), 4)]]) {
-            await zoom(what, home);
-            const { png } = await shot();
-            const res = await page.evaluate(async (png) => {
+          const marked = site.strips.filter((s, i) => s.condition === 'repair' || s.condition === 'replace' || looks[i]?.unanswered).flatMap((s) => Array.from({ length: s.last - s.first + 1 }, (_, k) => s.first + k));
+          // Nearer: a box 3 m across about the light nearest where the two met in the whole house.
+          let meetAt = null;
+          for (const what of ['the whole house', 'nearer']) {
+            await zoom(what, what === 'nearer' ? boxAt(at(meetAt), 1.5) : undefined);
+            const masks = (await project(marked)).filter((q) => q.visible).map((q) => [q.x, q.y]);
+            const placedIds = Array.from({ length: count }, (_, i) => i).filter((i) => Number.isFinite(at(i)[0]));
+            const pq = await project(placedIds);
+            const near = pq.filter((q) => q.visible).map((q) => [q.x, q.y]);
+            const { png, css } = await shot();
+            const res = await page.evaluate(async ([png, css, masks, near]) => {
               const img = new Image();
               await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
               const oc = new OffscreenCanvas(img.width, img.height);
               const g = oc.getContext('2d');
               g.drawImage(img, 0, 0);
               const px = g.getImageData(0, 0, img.width, img.height).data;
-              let worst = null, meet = 0;
-              for (let q = 0; q < px.length; q += 4) {
-                const [r, gg, b] = [px[q], px[q + 1], px[q + 2]];
-                if (r >= 60 && gg >= 60 && b < Math.min(r, gg) - 30) meet++;
-                // Over the sky or a face (each channel about 60 at most), a pixel's red and green add to a light's worth at most.
-                if (!worst || r + gg - b > worst[0] + worst[1] - worst[2]) worst = [r, gg, b];
+              const k = img.width / css;
+              const out = new Uint8Array(img.width * img.height).fill(1);
+              const N = Math.ceil(3 * k);
+              for (const [mx, my] of near) {
+                const cx = Math.round(mx * k), cy = Math.round(my * k);
+                for (let y = Math.max(0, cy - N); y <= Math.min(img.height - 1, cy + N); y++) for (let x = Math.max(0, cx - N); x <= Math.min(img.width - 1, cx + N); x++) out[y * img.width + x] = 0;
               }
-              return { worst, meet };
-            }, png);
+              const R = Math.ceil(10 * k);
+              for (const [mx, my] of masks) {
+                const cx = Math.round(mx * k), cy = Math.round(my * k);
+                for (let y = Math.max(0, cy - R); y <= Math.min(img.height - 1, cy + R); y++) for (let x = Math.max(0, cx - R); x <= Math.min(img.width - 1, cx + R); x++) out[y * img.width + x] = 1;
+              }
+              let worst = null, meet = 0, first = null;
+              for (let i = 0; i < out.length; i++) {
+                if (out[i]) continue;
+                const q = i * 4;
+                const [r, gg, b] = [px[q], px[q + 1], px[q + 2]];
+                if (r >= 60 && gg >= 60 && b < Math.min(r, gg) - 30 && meet++ === 0) first = [(i % img.width) / k, Math.floor(i / img.width) / k];
+                // Over the sky or a face (each channel about 60 at most), a pixel's red and green add to a light's worth at most.
+                if (!worst || r + gg - b > worst[0] + worst[1] - worst[2]) worst = [r, gg, b, +((i % img.width) / k).toFixed(1), +(Math.floor(i / img.width) / k).toFixed(1)];
+              }
+              return { worst, meet, first };
+            }, [png, css, masks, near]);
             assert.ok(res.meet >= 4, `${tag}, ${what}: pixels where red and green strips meet (${res.meet})`);
+            if (!meetAt) {
+              let best = Infinity;
+              pq.forEach((q, j) => { const d = q.visible ? Math.hypot(q.x - res.first[0], q.y - res.first[1]) : Infinity; if (d < best) { best = d; meetAt = placedIds[j]; } });
+            }
             const [r, g] = res.worst;
             assert.ok(r + g <= 255 + 70 && !(r >= 180 && g >= 180), `${tag}, ${what}: red and green strips mix and never add up to yellow (${res.worst})`);
           }
@@ -2346,10 +2375,12 @@ describe('the house', { concurrency: 1 }, () => {
             for (const [what, home] of [['the whole house', undefined], ['middle', boxAt(at(mid(behind[0])), 4)]]) {
               await zoom(what, home);
               const solid = await read(along, 1);
+              const dbg = process.env.FX9_DBG ? await (async () => { const sh = await shot(); (await import('node:fs')).writeFileSync(`${process.env.FX9_DBG}/behind-${ratio}-${state}-${what}-solid.png`, Buffer.from(sh.png, 'base64')); return true; })() : false;
               behind.forEach((s, k) => push(`fx9r-alt${k}`, s.place, 'bands', bands(['#ffffff', 1], ['#000000', 1])));
               await until('alternating lights', (i) => { const h = window.glowstack.house(); const a = h.colorAt(i), b = h.colorAt(i + 1); return !!a && !!b && a.join(',') !== b.join(','); }, behind[0].first + 10);
               await settled(page);
               const alt = await read(along, 1);
+              if (dbg) { const sh = await shot(); (await import('node:fs')).writeFileSync(`${process.env.FX9_DBG}/behind-${ratio}-${state}-${what}-alt.png`, Buffer.from(sh.png, 'base64')); console.error('FX9DBG', JSON.stringify((await project(along)).map((q, j) => [along[j], q.x.toFixed(1), q.y.toFixed(1)])), JSON.stringify(behind.map((b) => [b.id, b.first, b.last]))); }
               let n = 0;
               for (const [j, x] of alt.entries()) {
                 if (!x || !solid[j]) continue;
@@ -2418,7 +2449,7 @@ describe('the house', { concurrency: 1 }, () => {
         }
       }
     } finally {
-      rm(...pushed);
+      rm(...pushed.keys());
     }
   });
 
