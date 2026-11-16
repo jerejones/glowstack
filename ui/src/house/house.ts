@@ -619,6 +619,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const lightTarget = new WebGLRenderTarget(1, 1, { samples: 4, depthBuffer: true, stencilBuffer: true });
   // The house's surfaces as depth alone, on the lights' layer, so a light behind one is drawn as one through the house.
   const occluder = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const occluderScene = new Scene().add(new Mesh(new PlaneGeometry(1, 1), occluder));
   // The lights' layer laid over the picture, premultiplied.
   const lightsOver = new Mesh(
     new PlaneGeometry(2, 2),
@@ -1587,8 +1588,11 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       paintInk();
       remark();
       // Every program the picture uses is made before its first draw: the resize below draws at once where the size
-      // changed (FX10, review 1, N2), so before it.
+      // changed (FX10, review 1, N2), so before it: the picture's, the lights' own layer's (FX9), and the surfaces' as
+      // depth on that layer (occluderScene: a mesh of the occluder material, so its program is made).
       renderer.compile(scene, camera);
+      renderer.compile(lightScene, camera);
+      renderer.compile(occluderScene, camera);
       api.resize();
       startView();
       moved = false;
@@ -1773,6 +1777,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       });
       lightScene.traverse((o) => ((o as Mesh).material as ShaderMaterial | undefined)?.dispose());
       lightsOver.geometry.dispose();
+      occluderScene.traverse((o) => (o as Mesh).geometry?.dispose());
       occluder.dispose();
       lightTarget.dispose();
       renderer.dispose();
