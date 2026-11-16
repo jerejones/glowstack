@@ -1618,7 +1618,12 @@ Numbered by slice, so slices built side by side never collide.
   from `runsBack`), each stood off by as much as its own strip goes off in depth across a
   pixel and a half, 5 mm at least and 0.5 m at most, so a strip nearer by
   more than that hides one behind it however little nearer; within that
-  the two mix by their shares, the same in either order. A strip that
+  the two mix by their shares, the same in either order. That is a
+  stated limit (FX9 review 3, R3-M1): a farther strip inside the
+  allowance is mixed in at about half, not hidden, and the order never
+  decides. The depth pass holds one depth a pixel and no strip's
+  identity, and the allowance is what lets a steep strip's own lights add
+  over its own depth. A strip that
   goes off in depth by more than 0.5 m across a pixel and a half (end-on,
   say) has hidden its own lights beyond it in the pixel, so those left
   carry the share it hid (the depth across a pixel and a half over 0.5
