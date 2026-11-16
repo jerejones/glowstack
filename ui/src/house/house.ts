@@ -780,7 +780,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     renderer.autoClear = false;
     // Cleared to nothing, each draw: a context lost and restored forgets the clear color (it came back opaque black,
     // and the lights' layer, laid over the picture, hid all of it).
-    renderer.setClearColor(0x000000, 0);
+    renderer.setClearAlpha(0);
     let calls = 0;
     if (!layerless) {
       renderer.setRenderTarget(lightTarget);
