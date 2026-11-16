@@ -236,14 +236,6 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const [barNeed, setBarNeed] = useState<number | null>(null);
   // The strip under the pointer on the picture: the place a click there chooses, its name, and where to say it (SB30).
   const houseArea = useRef<HTMLDivElement>(null);
-  // The key's line under the picture (under 1280 px) as tall as it was at rest while a try-on is drawn (FX10, point 4):
-  // its words change with what is drawn ("Not wired yet" becomes "Not wired yet, tried on") and wrapped to another
-  // height, which the picture paid for (6 px at 1024x768 on the large site). Taller if a try-on's key needs it.
-  const keyRest = useRef(0);
-  useLayoutEffect(() => {
-    const line = houseArea.current?.querySelector<HTMLElement>('[data-house-keyline]');
-    if (line && !line.closest('[data-try-frame]')) keyRest.current = line.getBoundingClientRect().height;
-  });
   // Where the key laid over the picture's top (from 1280 px) ends, for what a try-on says under it at the left
   // (Studio.module.css, .tryOver): set on the house's box, kept as the key's line changes size.
   useLayoutEffect(() => {
@@ -1190,7 +1182,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
               </div>
             )}
         </div>
-        <div ref={houseArea} className={styles.houseArea} style={vars(waiting && keyRest.current > 0 ? { '--key-rest': `${keyRest.current}px` } : {})} data-try-frame={waiting || undefined} data-pointing={pointing ? '' : undefined} onDrop={onDrop} onDragOver={onDragOver}>
+        <div ref={houseArea} className={styles.houseArea} data-try-frame={waiting || undefined} data-pointing={pointing ? '' : undefined} onDrop={onDrop} onDragOver={onDragOver}>
           {pointing && pointSays && pointing.x !== null && pointing.y !== null && (
             <span className={cx(text.m, styles.pointTag)} style={vars({ '--x': `${pointing.x}px`, '--y': `${pointing.y}px` })} role="status" data-point-tag data-point-does={pointSays.does}>
               {pointWords}
@@ -1217,10 +1209,12 @@ export default function Studio({ match, title }: { match: Match; title: string }
             fill
             show={show}
             // The key in one place whatever is open or tried on (FX10, point 4): from 1280 px over the picture's top right
-            // corner, the hold chip under the cool label at the top left; under 1280 px under the picture, the chip at the
-            // start of its line (over a picture that small it covered what was tried on), the line as tall as at rest
-            // unless the chip and the try-on's key need a line more.
+            // corner, the hold chip under the cool label at the top left; under 1280 px under the picture, on one line
+            // whatever it says, the chip at that line's start (over a picture that small it covered what was tried on):
+            // the line is as tall at rest and trying on (review 1, M2: a try-on's key wrapped to a line more, and the
+            // picture paid 30 px for it at 1024x768).
             keyStart={wide ? null : holdChip}
+            keyOneLine={!wide}
             onFrame={
               waiting
                 ? undefined

@@ -321,13 +321,6 @@
   visibility: hidden;
 }
 
-/* Under 1280 px, where the key's line is under the picture: while a try-on is drawn, as tall as at rest (Studio.tsx). */
-@media (max-width: 1279.98px) {
-  .houseArea[data-try-frame] [data-house-keyline] {
-    min-height: var(--key-rest, 36px);
-  }
-}
-
 /* With the column over the picture's left (hidden, something open), what is said over the picture's left corner is
    said right of it. */
 .studio[data-left-panel='over'] :is(.tryOver, .placeWhyOver, .startError) {

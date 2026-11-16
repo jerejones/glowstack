@@ -5993,12 +5993,10 @@ describe('the try-on', { concurrency: 16 }, () => {
     const r = (e) => { const b = e.getBoundingClientRect(); return { left: Math.round(b.left * 10) / 10, width: Math.round(b.width * 10) / 10, top: Math.round(b.top * 10) / 10, bottom: Math.round(b.bottom * 10) / 10 }; };
     const canvas = r(document.querySelector('section[data-house] canvas'));
     const stack = r(document.querySelector('[data-studio] > section[data-stack]'));
-    // The key's line under the picture (under 1280 px; over its corner from 1280 px, taking no room): a try-on's key may
-    // need a line more than the key at rest (its words longer), which the picture gives (the report: the one difference
-    // left that is not the stack's). The room between the picture and the stack is read without it.
-    const line = document.querySelector('section[data-house] [data-house-keyline]');
-    const key = line && getComputedStyle(line).position !== 'absolute' ? line.getBoundingClientRect().height : 0;
-    return { canvas, stack, gap: Math.round((stack.top - canvas.bottom - key) * 10) / 10, key: Math.round(key * 10) / 10, column: document.querySelector('[data-left-column]')?.getAttribute('data-left-column') ?? null };
+    // The room between the canvas and the stack, all of it: the key's line under the picture (under 1280 px) is in it,
+    // and whatever it gains the picture would pay for (review 1, M2: the read once took the key's height out of it, and
+    // so let a try-on's key take 30 px of the picture that were not the stack's).
+    return { canvas, stack, gap: Math.round((stack.top - canvas.bottom) * 10) / 10, column: document.querySelector('[data-left-column]')?.getAttribute('data-left-column') ?? null };
   });
   const fx10Same = (a, b, what) => {
     const pick = (x) => ({ canvasLeft: x.canvas.left, canvasWidth: x.canvas.width, canvasTop: x.canvas.top, stackLeft: x.stack.left, stackWidth: x.stack.width, gap: x.gap });
