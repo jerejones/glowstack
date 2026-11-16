@@ -2895,8 +2895,11 @@ describe('the house', { concurrency: 1 }, () => {
       const geo = new DataView(await (await fetch(gs.url + '/api/ui/v1/geometry')).arrayBuffer());
       const at = (i) => [geo.getFloat32(16 + i * 16, true), geo.getFloat32(20 + i * 16, true), geo.getFloat32(24 + i * 16, true)];
       const rows = [];
-      for (const ratio of [1, 3]) {
+      // On the layer of half floats; and on the 8-bit layer (half floats refused), which must leave no hole but whose
+      // color is its stated limit (its steps add up over many lights): read and given, not held.
+      for (const [layer, ratio] of [['half-float', 1], ['half-float', 3], ['8-bit', 1], ['8-bit', 3]]) {
         const ctx = await browser.newContext({ ...DESK, deviceScaleFactor: ratio });
+        if (layer === '8-bit') await ctx.addInitScript(() => { const get = WebGL2RenderingContext.prototype.getExtension; WebGL2RenderingContext.prototype.getExtension = function (n) { return /^EXT_color_buffer_(half_)?float$/.test(n) ? null : get.call(this, n); }; });
         try {
           const page = await ctx.newPage();
           await goto(page, `${gs.url}/v2/`);
@@ -2904,7 +2907,7 @@ describe('the house', { concurrency: 1 }, () => {
           await diag(page, (h) => h.covered(null));
           const strips = runs.map((r) => site.strips.find((s) => s.id === r.id));
           await within(page, `ratio ${ratio}: the lights as pushed`, page.waitForFunction(([ids, c]) => ids.every((i) => { const v = window.glowstack.house().colorAt(i); return !!v && v.every((x, j) => Math.abs(x - c[j]) <= 2); }), [strips.map((s) => Math.round((s.first + s.last) / 2)), C]));
-          assert.equal(await diag(page, (h) => h.stats().lightLayerType), 'half-float', `ratio ${ratio}: drawn on the layer of half floats`);
+          assert.equal(await diag(page, (h) => h.stats().lightLayerType), layer, `ratio ${ratio}: drawn on the ${layer} layer`);
           for (const s of strips) {
             const ids = Array.from({ length: s.last - s.first + 1 }, (_, k) => s.first + k);
             const ps = ids.map(at);
@@ -2947,10 +2950,10 @@ describe('the house', { concurrency: 1 }, () => {
                 }
                 return { n, worst, worstAt, least, leastAt, mean: sum / Math.max(1, n), B, apart: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) };
               }, [shot, C]);
-              rows.push(`ratio ${ratio} ${s.id} ${what} (${got.apart.toFixed(3)} CSS px apart): ${got.n} read, worst ${got.worst}${got.worstAt ? ` at ${got.worstAt.c}` : ''}, least share ${got.least.toFixed(2)}${got.leastAt ? ` at ${got.leastAt.c}` : ''}, mean ${got.mean.toFixed(2)}`);
+              rows.push(`${layer}, ratio ${ratio} ${s.id} ${what} (${got.apart.toFixed(3)} CSS px apart): ${got.n} read, worst ${got.worst}${got.worstAt ? ` at ${got.worstAt.c}` : ''}, least share ${got.least.toFixed(2)}${got.leastAt ? ` at ${got.leastAt.c}` : ''}, mean ${got.mean.toFixed(2)}`);
               if (got.n < 20) bad.push(`ratio ${ratio}, ${s.id}, ${what}: the strip's lights on the picture (${got.n})`);
-              if (got.worst > 8) bad.push(`ratio ${ratio}, ${s.id}, ${what}: about each light the picture is the strip's color over what is behind it (worst ${got.worst} off, ${JSON.stringify(got.worstAt)})`);
-              if (got.least < 0.5) bad.push(`ratio ${ratio}, ${s.id}, ${what}: no hole: about each light the strip shows (least share ${got.least.toFixed(2)}, ${JSON.stringify(got.leastAt)})`);
+              if (layer === 'half-float' && got.worst > 8) bad.push(`ratio ${ratio}, ${s.id}, ${what}: about each light the picture is the strip's color over what is behind it (worst ${got.worst} off, ${JSON.stringify(got.worstAt)})`);
+              if (got.least < 0.5) bad.push(`${layer}, ratio ${ratio}, ${s.id}, ${what}: no hole: about each light the strip shows (least share ${got.least.toFixed(2)}, ${JSON.stringify(got.leastAt)})`);
             }
           }
         } finally {
