@@ -3306,6 +3306,21 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('Escape'); // Discard
       await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
 
+      // WP21: on a light path the screen's heading (the h1 a screen reader starts at) and the tab's title are the panel's
+      // own, which follows the state (FX1, D11): "Why is X dark?", the route's own name, said a partly lit look was
+      // dark. Read once the panel has answered; the headings it gave, to hold that one is not the route's name.
+      const asked = [];
+      const headsAgree = async (what) => {
+        const r = await within(page, `${what}: the screen's heading and title are the panel's`, page.waitForFunction(() => {
+          const panel = document.querySelector('[data-panel="why"]');
+          if (!panel?.querySelector('[data-step]')) return null;
+          const said = panel.querySelector('#why-title')?.textContent ?? '';
+          const h1 = document.querySelector('main [data-heading]')?.textContent ?? '';
+          return h1 === said && document.title === `${said} · Glowstack` ? said : null;
+        }, null, { timeout: 0 }).then((h) => h.jsonValue()));
+        asked.push(r);
+      };
+
       // E9: another hand turns the shed down; the chosen row's amber line, Why?, the path, its raise.
       const shed = site.zones.find((z) => z.name === 'Shed').id;
       const api = (cmd, args) => fetch(`${gs.url}/api/ui/v1/do/${cmd}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args) });
@@ -3329,6 +3344,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('Enter');
       await within(page, "the bar's why opens the light path", page.waitForSelector('[data-panel="why"] [data-step="dimmers"][data-status="blocking"]'));
       assert.ok(page.url().endsWith('/why/look/busy-09'), page.url());
+      await headsAgree('busy-09');
       await page.locator('[data-panel="why"]').getByRole('button', { name: 'Close' }).click();
       // S44 (FX2): a look on several zones: the dimmer step names each zone's factors on its own, not one chain.
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'why/look/busy-01');
@@ -3338,6 +3354,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // A fine step is its one line at a desk (SB9): its words are its tip.
       const dimSaid = (await dimStep.getAttribute('title')) ?? (await dimStep.innerText());
       assert.match(dimSaid, /Look \d+% × (.+ \d+% each × Whole house \d+%\.|its zone × Whole house \d+%:\n.+ \d+%)/, `one sentence for zones alike, else one line a zone: ${dimSaid}`);
+      await headsAgree('busy-01');
       await page.locator('[data-panel="why"]').getByRole('button', { name: 'Close' }).click();
       // The shed chosen as a place (its name, or its strips on the house): where the choice is shown, a line says how many
       // of its strips are dark, from the frame, with Why?.
@@ -3350,9 +3367,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       await placeWhy.getByRole('link', { name: /^Why is / }).click();
       await within(page, "the shed's light path in the panel", page.locator('[data-panel="why"] [data-step]').first().waitFor());
       assert.match(new URL(page.url()).pathname, /\/why\/place\//);
+      await headsAgree('the shed');
       await page.locator('[data-panel="why"]').getByRole('button', { name: 'Close' }).click();
       await page.getByRole('link', { name: /^Not wired yet/ }).click();
       await within(page, "the whole house's light path from the key", page.waitForFunction(() => /\/why\/place\//.test(location.pathname) && document.querySelector('[data-panel="why"] [data-step]')));
+      await headsAgree('the whole house');
+      assert.ok(asked.some((t) => !/^Why is .+ dark\?$/.test(t) || /^Why is part of /.test(t)), `one of the light paths read is not the route's own name (partly lit, lit or not known): ${JSON.stringify(asked)}`);
       await page.locator('[data-panel="why"]').getByRole('button', { name: 'Close' }).click();
       // S65, S37 (FX2): the chosen place's band is one unbroken band from its name down to the result row, in each column.
       const gaps = await page.evaluate(() => {

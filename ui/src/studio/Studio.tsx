@@ -49,7 +49,7 @@ import { closeTo, hrefFor, navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
 import { Link } from '../app/Link.tsx';
 import { serverNow } from '../api/serverClock.ts';
-import { Heading } from '../app/Screens.tsx';
+import { Heading, useTitle } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { useSeed } from '../app/useSeed.ts';
 import { SeedQuestion } from '../app/SeedQuestion.tsx';
@@ -75,6 +75,7 @@ import { placeLine as lineOf } from '../app/placeLine.ts';
 import { DimmersPopover } from './DimmersPopover.tsx';
 import { WhyPanel } from './WhyPanel.tsx';
 import { useClaim } from '../app/claim.ts';
+import { whyHeading } from '../app/why.ts';
 import { outlineOf } from '../app/WhyPath.tsx';
 import type { RowWork, StackNeed } from './Stack.tsx';
 import { WORDS } from './words.ts';
@@ -784,7 +785,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
   useEffect(() => {
     if (st.adding && !waiting) studio.setAdding(false);
   }, [st.adding, waiting]);
-  const heading = title;
+  // On a light path the heading and the document's title follow the state (FX1, D11's whyHeading: lit, part, dark,
+  // not known), as the panel's and the phone's do: the route's own name, "Why is X dark?", asked of a look that is
+  // partly lit said it was dark (WP21).
+  const heading = whyQuery !== null && claim.kind === 'ok' ? whyHeading(claim.why.name, claim.why) : title;
+  useTitle(whyQuery !== null && claim.kind === 'ok' ? heading : null);
 
   // Loading: the studio's own shape in gray (the kit's shapes, as the phone's screens load), until the house and the site have come.
   if (house === undefined || mine === undefined || site === null) {
