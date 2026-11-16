@@ -3581,34 +3581,20 @@ describe('the try-on', { concurrency: 16 }, () => {
         // where it is still there, else on the screen's heading.
         const closedBy = async (what) => {
           await within(page, `the whole key closed: ${what}`, page.waitForFunction(() => !document.querySelector('[data-stack-key-all]')));
-          await within(page, `the keyboard on "N more" or the heading: ${what}`, page.waitForFunction(() => {
+          const on = await within(page, `the keyboard on "N more" or the heading: ${what}`, page.waitForFunction(() => {
             const a = document.activeElement;
-            return !!a && (a.hasAttribute('data-key-more') || a.hasAttribute('data-heading'));
-          }));
+            return a && (a.hasAttribute('data-key-more') || a.hasAttribute('data-heading')) ? a.outerHTML.slice(0, 80) : null;
+          }).then((h) => h.jsonValue()));
+          console.log(`# M3 ${what}: the keyboard on ${on}`);
         };
         // Another screen within the studio, the stack still drawn under it.
         const pathWas = await page.evaluate(() => location.pathname);
         await more.click();
         await within(page, 'the whole key open again', page.locator('[data-stack-key-all]').waitFor());
-        await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, /\/looks$/.test(pathWas) ? 'dimmers' : 'looks');
+        await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, /\/looks$/.test(pathWas) ? `look/${keyRow}` : 'looks');
         await closedBy('another screen');
         await page.evaluate(() => { history.back(); });
         await within(page, 'back where it was', page.waitForFunction((p) => location.pathname === p, pathWas));
-        await within(page, 'Dimmers closed', page.waitForFunction(() => !document.querySelector('[data-dimmers-popover]')));
-        // The chosen row going: a look tried on, its row chosen, the whole key open, and the try-on cleared.
-        const lib0 = (await (await fetch(`${gs.url}/api/v1/presets`)).json()).presets[0].id;
-        const started = await page.evaluate((l) => window.glowstack.send('tryon.start', { look: l, place: { targets: ['everything'], except: [] } }), lib0);
-        assert.equal(started.kind, 'done', `a look tried on: ${JSON.stringify(started)}`);
-        await within(page, 'its row', page.locator('[data-stack] [data-section="try"]').waitFor());
-        const tryRow = page.locator('[data-stack] [data-row-line] [data-row]').first();
-        await tryRow.click();
-        await within(page, 'the tried row chosen', page.waitForFunction(() => document.querySelector('[data-stack] [data-row-line] [data-row]')?.getAttribute('aria-current') === 'true'));
-        await page.evaluate(() => window.__keySettle());
-        await more.click();
-        await within(page, 'the whole key open on the chosen tried row', page.locator('[data-stack-key-all]').waitFor());
-        await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
-        await closedBy('the chosen row gone');
-        await within(page, 'the try-on gone', page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length && !document.querySelector('[data-stack] [data-section="try"]')));
         await letGo();
       };
       const keyStates = [];
@@ -5565,6 +5551,29 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.ok((await layers()).some((l) => l.id === 'busy-03'), 'refused, the look stays on the house');
         await refuse.stop();
         await page.keyboard.press('Escape');
+      }
+      // T-main review 1, M3: the whole key's sheet closes when its chosen row goes. At 1024x768, busy-12 chosen, the key's
+      // "N more" opened, and busy-12 taken off by another hand: the sheet closes, and the keyboard is on "N more" if it
+      // is still there, else on the screen's heading.
+      {
+        await page.setViewportSize({ width: 1024, height: 768 });
+        await page.locator('[data-stack] [data-row="busy-12"]').click();
+        await within(page, 'busy-12 chosen', page.locator('[data-stack] [data-row="busy-12"][aria-current="true"]').waitFor());
+        const more = page.locator('[data-stack-key] [data-key-more]');
+        await within(page, '"N more" drawn', more.waitFor());
+        await more.click();
+        await within(page, 'the whole key open', page.locator('[data-stack-key-all]').waitFor());
+        const off = await fetch(`${gs.url}/api/ui/v1/do/look.take_off`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ look: 'busy-12' }) });
+        assert.equal(off.status, 200, 'busy-12 taken off by another hand');
+        await within(page, "busy-12's row gone", page.waitForFunction(() => !document.querySelector('[data-stack] [data-row="busy-12"]')));
+        await within(page, 'the whole key closed with its row', page.waitForFunction(() => !document.querySelector('[data-stack-key-all]')));
+        const on = await within(page, 'the keyboard on "N more" or the heading', page.waitForFunction(() => {
+          const a = document.activeElement;
+          return a && (a.hasAttribute('data-key-more') || a.hasAttribute('data-heading')) ? a.outerHTML.slice(0, 60) : null;
+        }).then((h) => h.jsonValue()));
+        console.log(`# M3 the chosen row gone: the keyboard on ${on}`);
+        await page.keyboard.press('Escape');
+        await page.setViewportSize({ width: 1440, height: 900 });
       }
       const key = 'busy-02';
       const name = await nameOf(key);
