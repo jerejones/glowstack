@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Outcome } from '../api/commands.ts';
 import type { UndoState } from '../api/client.ts';
-import { answered, doneWords, fitLabel, keyPress, lineStands, offerOf, REDO_WORDS, UNDO_WORDS, undoCommand } from './undoing.ts';
+import { answered, doneWords, fitLabel, keyPress, lineStands, offerOf, offerOfReply, REDO_WORDS, UNDO_WORDS, undoCommand } from './undoing.ts';
 import { WORDS } from './tryWords.ts';
 
 const none: UndoState = { text: null, step: null, restarted: false, label: null, full: null, redo: null };
@@ -71,6 +71,19 @@ test("the line stands until this screen's undo list changes: a new step, a joine
   assert.equal(lineStands(offerOf({ ...one, redo: { label: 'a', full: 'b', step: 'r1' } }), at), false, 'its redo list emptied');
   assert.equal(lineStands(offerOf(none), offerOf({ ...none, restarted: true })), false, 'a restart');
   assert.equal(lineStands(offerOf(none), offerOf(none)), true, '"Nothing to undo" stands while there is nothing');
+});
+
+// FX11 review 1, M1: a done answer's line stands with the list the action itself left (its reply's), never the list
+// the screen holds when the answer lands: the same list, read from the reply and from the screen, is the same offer.
+test("a done answer's list, from its reply, is the screen's offer for the same list; a later change of this screen's is another", () => {
+  const reply = { undo: 'Set Porch back to 70%', undo_step: 's8', undo_label: 'Porch set to 30%', undo_full: 'Porch set to 30%', redo: 'Set Porch to 41%', redo_step: 'r3', redo_label: 'Porch set to 41%', redo_full: 'Porch set to 41%' };
+  const screen: UndoState = { text: 'Set Porch back to 70%', step: 's8', restarted: false, label: 'Porch set to 30%', full: 'Porch set to 30%', redo: { label: 'Porch set to 41%', full: 'Porch set to 41%', step: 'r3' } };
+  assert.equal(offerOfReply(reply), offerOf(screen));
+  assert.equal(offerOfReply({ undo: null, undo_step: null }), offerOf(none), 'nothing left either way');
+  const { undo_label: _l, undo_full: _f, redo_full: _r, ...older } = reply;
+  assert.equal(offerOfReply(older), offerOf({ ...screen, label: 'Set Porch back to 70%', full: 'Set Porch back to 70%', redo: { label: 'Porch set to 41%', full: 'Porch set to 41%', step: 'r3' } }), "an older server's words: the same fallbacks");
+  const later: UndoState = { text: 'Set Porch back to 41%', step: 's9', restarted: false, label: 'Porch set to 73%', full: 'Porch set to 73%', redo: null };
+  assert.equal(lineStands(offerOfReply(reply), offerOf(later)), false, 'this screen changed again before the answer landed: the line is not shown');
 });
 
 test('a long line shortens its names in their middles, the longest first, never the words between them (FX1b, P4; E-words)', () => {

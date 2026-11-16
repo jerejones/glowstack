@@ -100,6 +100,19 @@ export function offerOf(u: UndoState): string {
 }
 
 /**
+ * offerOfReply is the list as a done command's reply says it left it, in offerOf's form (useUndo's fallbacks): the
+ * action's own boundary. A line said for that action stands only while the screen's list is this one, so an answer
+ * that arrives after this screen has changed again (its own next change already shown) says nothing (FX11 review 1, M1).
+ */
+export function offerOfReply(r: { undo: string | null; undo_step: string | null; undo_label?: string; undo_full?: string; redo?: string; redo_step?: string; redo_label?: string; redo_full?: string }): string {
+  const label = r.undo === null ? null : (r.undo_label ?? r.undo);
+  const full = label === null ? null : (r.undo_full ?? label);
+  const redoLabel = r.redo_label ?? r.redo ?? null;
+  const redo = r.redo_step && redoLabel ? { step: r.redo_step, full: r.redo_full ?? redoLabel } : null;
+  return [r.undo_step ?? '', full ?? '', redo?.step ?? '', redo?.full ?? '', ''].join('\n');
+}
+
+/**
  * lineStands says whether a line said against the list `at` still stands with the list `now`: until this screen's
  * next change, which puts a new step on its list (or joins its newest and changes its words) and empties its redo
  * list. Another screen's change leaves this screen's list as it was, and the line with it.

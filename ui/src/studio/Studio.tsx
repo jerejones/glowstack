@@ -734,10 +734,12 @@ export default function Studio({ match, title }: { match: Match; title: string }
         : null,
     [st.menu, chosenID, chosenRow, chosen, lookup, site, model, forPlace, house, mine],
   );
-  // The menu closes when the link is lost (an inert menu reports nothing, so it could not close itself).
+  // The menu closes when the link is lost (an inert menu reports nothing, so it could not close itself). Only then: a
+  // moment of Checking (no pong for 3 s, on a loaded machine) leaves it open and inert, and it acts again when the link
+  // answers (FX11, review 1, M5: a right-clicked menu that closed in such a moment never came back).
   useEffect(() => {
-    if (!lights.live && studio.get().menu) studio.setMenu(null);
-  }, [lights.live]);
+    if (lights.stale && studio.get().menu) studio.setMenu(null);
+  }, [lights.stale]);
   const closeMenu = () => {
     studio.setMenu(null);
     // The keyboard goes back to the row it was about, never to the page.

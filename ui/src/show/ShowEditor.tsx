@@ -547,14 +547,16 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   // gone down on an earlier render), so what it keeps is what the person sees.
   const unsettled = useEditsUnsettled();
   // FX4b, TB22: a change to the timeline made from the keyboard is said in the editor's status region (said.ts): a
-  // key on a cue (its arrows, Delete), Enter on a look in Looks, Ctrl Z or Ctrl Shift Z / Ctrl Y notes the cues as
-  // they were; once no arrow is held and the cues have changed, the change is said, once.
+  // key on a cue (its arrows, Delete) or Enter on a look in Looks notes the cues as they were; once no arrow is held
+  // and the cues have changed, the change is said, once. Ctrl Z, Ctrl Shift Z and Ctrl Y are said by the top bar's
+  // line (EditorLine), so a key is heard once: this region stays silent for them (FX11, the orchestrator's answer 5).
+  // A key's own change still pending when one of them comes is theirs now, and not said here either.
   const spots = useMemo(() => draft.cues.map((c) => ({ key: c.key, name: c.name, at: c.at, row: site ? (rows.find((r) => r.id === rowOf(site, c.place))?.name ?? '') : '' })), [draft.cues, rows, site]);
   const spotsRef = useRef(spots);
   useLayoutEffect(() => {
     spotsRef.current = spots;
   });
-  const intent = useRef<{ by: 'key' | 'undo' | 'redo'; before: CueSpot[] } | null>(null);
+  const intent = useRef<{ by: 'key'; before: CueSpot[] } | null>(null);
   const arrowHeld = useRef(false);
   const [keySaid, setKeySaid] = useState('');
   const sayIfDone = useCallback(() => {
@@ -571,12 +573,15 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       const by = mod && k === 'z' ? (e.shiftKey ? 'redo' : 'undo') : mod && k === 'y' ? 'redo' : null;
+      if (by) {
+        if (!t?.closest('[data-typed-field]')) intent.current = null;
+        return;
+      }
       const onCue = !!t?.closest('[data-show-part=cue]') && (e.key.startsWith('Arrow') || e.key === 'Delete' || e.key === 'Backspace');
       const onLook = !!t?.closest('[data-panel=looks] [data-look]') && (e.key === 'Enter' || e.key === ' ');
-      if (!by && !onCue && !onLook) return;
+      if (!onCue && !onLook) return;
       if (t?.closest('[data-typed-field]')) return;
-      const kind = by ?? 'key';
-      if (!intent.current || intent.current.by !== kind) intent.current = { by: kind, before: spotsRef.current };
+      if (!intent.current) intent.current = { by: 'key', before: spotsRef.current };
       if (onCue && e.key.startsWith('Arrow')) arrowHeld.current = true;
     };
     const up = (e: KeyboardEvent) => {

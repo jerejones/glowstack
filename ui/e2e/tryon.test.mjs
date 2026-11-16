@@ -1281,7 +1281,8 @@ describe('the try-on', { concurrency: 16 }, () => {
           assert.equal(said.out, 0, `${what}: every control of the top bar on the screen: ${JSON.stringify(said)}`);
           assert.equal(said.h, worstBar, `${what}: the bar keeps its height`);
           assert.ok(said.lineH <= 32, `${what}: the line is one line: ${JSON.stringify(said)}`);
-          if (said.shown !== said.said) assert.equal(said.tip, said.said, `${what}: cut, its tip says it whole`);
+          // Cut by a name's middle or by the line's own ellipsis alike, its tip says it whole (FX11 review 1, M2).
+          if (said.shown !== said.said || said.cut) assert.equal(said.tip, said.said, `${what}: cut, its tip says it whole`);
           const pieces = said.shown.split('…').map((x) => x.trim()).filter(Boolean);
           let from = 0;
           const inOrder = pieces.every((x) => { const at = said.said.indexOf(x, from); if (at < 0) return false; from = at + x.length; return true; });
@@ -1335,7 +1336,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           await within(page, 'the look back on the house, as the undo found it', until(async () => (await layers()).some((l) => l.preset === 'quiet-blue' && l.params?.brightness === 0.35), 'put back'));
           // The cut line's tip: whole under the pointer, on the screen; gone with the pointer (FX2b, SB12).
           const cut = await header();
-          if (cut.shown !== cut.said) {
+          if (cut.shown !== cut.said || cut.cut) {
             await page.locator('header [data-house-steps]').hover();
             await within(page, "the line's words whole under the pointer", page.waitForFunction(() => getComputedStyle(document.querySelector('header [data-step-full]')).visibility === 'visible'));
             const tipBox = await page.locator('header [data-step-full]').evaluate((e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right }; });
@@ -2014,6 +2015,82 @@ describe('the try-on', { concurrency: 16 }, () => {
         await dimUndone;
         // The dimmer change undone, said in the top bar's line (FX11).
         await lineSays(/^Undone: /, 'the dimmer change undone');
+      }
+
+      // FX11 review 1, M1: an answer that comes after this screen has changed again says nothing. For Undo and for Redo:
+      // the key's answer held after the server has done it; this screen's next change (a dimmer) made and shown; the
+      // answer let go. The line never says the old step (every text its live region takes is recorded), and the next key,
+      // which does nothing while an answer is outstanding, says "Nothing to redo" once that answer has been taken.
+      {
+        const zone = site.zones[0].id;
+        // Read from the test's side (until): inside paused the page's own timers are stopped.
+        const set = async (level) => {
+          const out = await page.evaluate(([z, l]) => window.glowstack.send('dimmer.set', { zone: z, level: l }), [zone, level]);
+          assert.equal(out.kind, 'done', `dimmer.set ${level}: ${JSON.stringify(out)}`);
+          await within(page, `the set to ${level} shown`, until(() => page.evaluate((r) => (window.glowstack.mine()?.undo_full ?? null) === r.undo_full && window.glowstack.v() >= r.v, out.reply), `the set to ${level} shown`));
+        };
+        await page.evaluate(() => {
+          window.__lineLog = [];
+          const region = document.querySelector('header [data-house-steps] [role="status"]');
+          new MutationObserver(() => window.__lineLog.push(region.textContent ?? '')).observe(region, { childList: true, characterData: true, subtree: true });
+        });
+        for (const which of ['undo', 'redo']) {
+          await set(0.41);
+          if (which === 'redo') {
+            assert.equal((await page.evaluate(() => window.glowstack.send('undo', { step: window.glowstack.mine().undo_step }, { confirm: true }))).kind, 'done', 'undone, so a redo waits');
+            await within(page, 'a redo offered', page.waitForFunction(() => !!window.glowstack.mine()?.redo_step));
+          }
+          const before = await page.evaluate(() => JSON.stringify([window.glowstack.mine()?.undo_step, window.glowstack.mine()?.redo_step]));
+          await blur();
+          await paused(page, async () => {
+            const held = await commandAnswer(page, which, { hold: true });
+            try {
+              await page.keyboard.press(which === 'undo' ? 'Control+z' : 'Control+Shift+z');
+              await held.arrived;
+              // The server has done it: the screen's list has moved.
+              await within(page, `${which}: done at the server, its answer held`, until(() => page.evaluate((b) => JSON.stringify([window.glowstack.mine()?.undo_step, window.glowstack.mine()?.redo_step]) !== b, before), 'the list moved'));
+              await set(0.73);
+              await page.evaluate(() => { window.__lineLog.length = 0; });
+              await held.release();
+            } finally {
+              await held.stop();
+            }
+          }, { live: true });
+          await page.keyboard.press('Control+Shift+z');
+          await lineSays(/^Nothing to redo$/, `${which}: the next key, once the held answer was taken`);
+          const log = await page.evaluate(() => window.__lineLog);
+          assert.ok(!log.some((t) => /^(Undone|Redone): /.test(t)), `${which}: a late answer says nothing once this screen has changed again: ${JSON.stringify(log)}`);
+        }
+      }
+
+      // FX11 review 1, M2: the commonest line, a whole-house dimmer change undone, at 1024 px: whole with 100% text; with
+      // 130% text cut by the box's own ellipsis alone (no name in it to shorten), and its tip says it whole, as it does
+      // whenever the words are in fact cut; whole, no tip. Words only: nothing to press.
+      {
+        const lineNow = () => page.evaluate(() => {
+          const box = document.querySelector('header [data-house-steps]');
+          const w = box.querySelector('[data-step-words]');
+          return { said: box.querySelector('[role="status"]')?.textContent ?? '', shown: w.textContent, cut: w.scrollWidth > w.clientWidth + 1, tip: box.querySelector('[data-step-full]')?.textContent ?? null, presses: box.querySelectorAll('button, a, input, [tabindex]').length, width: Math.round(box.getBoundingClientRect().width) };
+        });
+        for (const [w, h, scale] of [[1024, 768, ''], [1024, 768, '130%'], [1440, 900, '']]) {
+          await page.setViewportSize({ width: w, height: h });
+          await page.evaluate((sc) => { document.documentElement.style.fontSize = sc; }, scale);
+          const out = await page.evaluate(() => window.glowstack.send('dimmer.set', { zone: '', level: 0.38 }));
+          assert.equal(out.kind, 'done', JSON.stringify(out));
+          await within(page, 'the whole house set, shown', page.waitForFunction((r) => (window.glowstack.mine()?.undo_full ?? null) === r.undo_full && window.glowstack.v() >= r.v, out.reply));
+          await blur();
+          await page.keyboard.press('Control+z');
+          const at = `${w} px${scale ? ` and ${scale}` : ''}`;
+          await lineSays(/^Undone: The whole house set to \d+%$/, `the whole house's change undone, at ${at}`);
+          const l = await lineNow();
+          console.log(`FX11 review 1, M2: at ${at}, the line ${JSON.stringify(l)}`);
+          assert.equal(l.presses, 0, 'the line: nothing to press');
+          if (scale) assert.ok(l.cut && l.shown === l.said, `at ${at} the line is cut by its box alone: ${JSON.stringify(l)}`);
+          if (l.cut || l.shown !== l.said) assert.equal(l.tip, l.said, `at ${at}, cut, its tip says it whole: ${JSON.stringify(l)}`);
+          else assert.equal(l.tip, null, `at ${at}, whole: no tip`);
+        }
+        await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+        await page.setViewportSize({ width: 1440, height: 900 });
       }
 
       // Review 2, M2: the bar's sets are under the one hold. A row's edit waits; Discard, its answer held; the bar opened
@@ -2865,6 +2942,32 @@ describe('the try-on', { concurrency: 16 }, () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {
       const page = await ctx.newPage();
+      // starve (FX11, review 1, M5): the page drops the pongs its socket brings until its gate shuts (Checking), then
+      // takes them again; it resolves to what the screen held as the gate shut.
+      await page.addInitScript(() => {
+        let drop = false;
+        const Real = window.WebSocket;
+        window.WebSocket = class extends Real {
+          set onmessage(fn) {
+            super.onmessage = fn && ((ev) => {
+              if (drop && typeof ev.data === 'string' && JSON.parse(ev.data)?.type === 'pong') return;
+              fn.call(this, ev);
+            });
+          }
+          get onmessage() { return super.onmessage; }
+        };
+        window.__starve = () => new Promise((done) => {
+          const gate = document.querySelector('[data-gate]');
+          const seen = new MutationObserver(() => {
+            if (gate.getAttribute('data-live') !== 'false') return;
+            seen.disconnect();
+            drop = false;
+            done({ menu: !!document.querySelector('[data-row-menu-open]'), off: !!document.querySelector('[data-row-menu-open] [data-action^="takeOffHere"]:disabled'), stale: gate.hasAttribute('data-stale') });
+          });
+          seen.observe(gate, { attributes: true, attributeFilter: ['data-live'] });
+          drop = true;
+        });
+      });
       const sent = [];
       page.on('request', (r) => { const m = /\/api\/ui\/v1\/do\/([^?]+)$/.exec(r.url()); if (m) sent.push(m[1]); });
       const seen = watch(page);
@@ -3070,7 +3173,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       const cell = page.locator('[data-stack] [data-row-line="busy-03"] [data-cell] [data-mark="lit"], [data-stack] [data-row-line="busy-03"] [data-cell] [data-mark="covered"]').first();
       const at = (await cell.evaluate((e) => e.closest('[data-cell]').getAttribute('data-cell'))).split(':')[1];
       await cell.click({ button: 'right' });
-      await page.locator('[data-row-menu-open] [data-action^="takeOffHere"]').click();
+      const here = page.locator('[data-row-menu-open] [data-action^="takeOffHere"]');
+      await within(page, "busy-03's menu open at the right-click", here.waitFor());
+      // FX11, review 1, M5: a moment of Checking (no pong for 3 s, as a loaded machine gives) leaves the menu open and
+      // inert, and it acts again when the link answers; it closes only when the link is lost. Forced here: the page
+      // drops its pongs until its gate shuts, and no longer (starve, above), so the link answers well before Lost.
+      const checked = await within(page, 'a moment of Checking with the menu open', page.evaluate(() => window.__starve()), 15_000);
+      assert.deepEqual(checked, { menu: true, off: true, stale: false }, 'Checking: the menu open, inert');
+      await live(page);
+      await within(page, 'the menu acts again once the link answers', page.locator('[data-row-menu-open] [data-action^="takeOffHere"]:not(:disabled)').waitFor());
+      await here.click();
       await until(async () => (await layer('busy-03'))?.except?.includes(at), `busy-03 taken off ${at} alone`);
       assert.ok(await layer('busy-03'), 'and still on the rest');
 
@@ -9454,8 +9566,9 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.deepEqual(names(from).filter((n) => n === 'show.set' || n === 'show.save'), ['show.set', 'show.save'], 'by Enter: the name, then the save');
       }
       // FX4b, TB22: a change to the timeline made from the keyboard is said in the editor's status region, once per
-      // step: a cue moved by a key; moved by a held key (said once, however many repeats); taken out by Delete; put
-      // back by Ctrl Z; a look added from Looks by Enter. The words: said.test.ts.
+      // step: a cue moved by a key; moved by a held key (said once, however many repeats); taken out by Delete; a look
+      // added from Looks by Enter. The words: said.test.ts. Put back by Ctrl Z and taken out again by Ctrl Shift Z,
+      // each is said once, by the top bar's line, and the region stays silent (FX11, the orchestrator's answer 5).
       {
         await goto(page, `${gs.url}/v2/shows/almanac`);
         await within(page, 'almanac', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
@@ -9496,15 +9609,20 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'taken out', changedFrom(v));
         // S4: a removal says the cue, its start and its row.
         await saysNow(/ taken out, from \d+:\d\d(\.\d)? on .+\.$/, 'said: taken out, its start and row');
+        const line = (re, what) => within(page, what, page.waitForFunction((src) => new RegExp(src).test(document.querySelector('[data-editor-undo] [role="status"]')?.textContent ?? ''), re.source, { timeout: 0 }));
+        let quiet = await page.evaluate(() => window.__said);
         v = await versions();
         await page.keyboard.press('Control+z');
         await within(page, 'put back', changedFrom(v));
-        await saysNow(/^Undone: .+ added at \d+:\d\d(\.\d)?, on .+\.$/, 'said: put back by Undo');
-        // S4: and taken out again by Redo, said so.
+        await line(/^Undone/, 'said by the line: put back by Ctrl Z');
+        assert.equal(await page.evaluate(() => window.__said), quiet, 'Ctrl Z: the region silent, the line says it');
+        // S4: and taken out again by Redo, said so, by the line alone.
+        quiet = await page.evaluate(() => window.__said);
         v = await versions();
         await page.keyboard.press('Control+Shift+z');
         await within(page, 'taken out again', changedFrom(v));
-        await saysNow(/^Redone: .+ taken out, from \d+:\d\d(\.\d)? on .+\.$/, 'said: taken out again by Redo');
+        await line(/^Redone/, 'said by the line: taken out again by Ctrl Shift Z');
+        assert.equal(await page.evaluate(() => window.__said), quiet, 'Ctrl Shift Z: the region silent, the line says it');
         await page.getByRole('button', { name: 'Looks', exact: true }).click();
         await within(page, 'Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
         v = await versions();

@@ -30,7 +30,7 @@ import { useMine } from '../api/mine.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useSiteStatus } from '../app/useSite.ts';
 import { useLights } from '../app/LightsGate.tsx';
-import { answered, fitLabel, keyPress, lineStands, offerOf, REDO_WORDS, UNDO_WORDS, undoCommand, type Ask, type StepWords } from '../app/undoing.ts';
+import { answered, fitLabel, keyPress, lineStands, offerOf, offerOfReply, REDO_WORDS, UNDO_WORDS, undoCommand, type Ask, type StepWords } from '../app/undoing.ts';
 import { keyFor, type Context } from './keys.ts';
 import { keyOf, whereNow } from './useKeys.ts';
 import { Waiting } from '../app/Shape.tsx';
@@ -71,12 +71,19 @@ export function HouseSteps({ className }: { className?: string | undefined }) {
   const busy = useRef(false);
   const count = useRef(0);
   const offerNow = offerOf(undo);
-  const say = (text: string) => setSaid({ text, at: null, n: ++count.current });
+  // The list as committed, for a key's answer to compare with (decision 34: what the screen shows, never a render's own).
+  const offerRef = useRef(offerNow);
+  useLayoutEffect(() => {
+    offerRef.current = offerNow;
+  });
+  // at: the list the line stands with; null takes it as the screen next draws it.
+  const say = (text: string, at: string | null = null) => setSaid({ text, at, n: ++count.current });
   const go = (w: StepWords, step: string, full: string, confirm: boolean) => {
     const sent = undoCommand(step, confirm);
     if (!sent) return;
     busy.current = true;
     setSaid(null);
+    const sentAt = offerRef.current;
     // Settled: what the line says is said against the state that holds the answer (api/settle.ts).
     const outcome = w.command === 'redo' ? act('redo', sent.args, sent.opts).outcome : act('undo', sent.args, sent.opts).outcome;
     void outcome.then(async (out) => {
@@ -85,6 +92,12 @@ export function HouseSteps({ className }: { className?: string | undefined }) {
       if (out.kind === 'refused' && out.code === 'changed') await whenCurrent(Date.now(), { within: 5000 });
       busy.current = false;
       if ('ask' in a) setAsk({ ask: a.ask, w, full });
+      // The line stands with the list as the action itself left it (FX11 review 1, M1): done, the reply's; refused, the
+      // list as it was at the key, which a refusal does not change. An answer that comes after this screen has changed
+      // again is then never shown: its list is already another. Otherwise (changed, unconfirmed, restarted), the list
+      // as the screen next draws it.
+      else if (out.kind === 'done') say(a.say, offerOfReply(out.reply));
+      else if (out.kind === 'refused' && out.code !== 'changed') say(a.say, sentAt);
       else say(a.say);
     });
   };
@@ -159,10 +172,15 @@ export function SaidLine({ text, n, names, className, ...data }: { text: string 
   const ref = useRef<HTMLSpanElement>(null);
   const [budget, setBudget] = useState(Infinity);
   const [tip, setTip] = useState(false);
+  // Whether the words as drawn run past the box (the line's own ellipsis): cut there too, so the tip says them whole
+  // (FX11 review 1, M2: words with no name to shorten were cut by the ellipsis alone, with no tip).
+  const [over, setOver] = useState(false);
   useLayoutEffect(() => setBudget(Infinity), [text]);
   useLayoutEffect(() => {
     const e = ref.current;
-    if (!e || !text || e.scrollWidth <= e.clientWidth + 1) return;
+    const cut = !!e && !!text && e.scrollWidth > e.clientWidth + 1;
+    if (cut !== over) setOver(cut);
+    if (!e || !text || !cut) return;
     if (fitLabel(text, names, budget) !== fitLabel(text, names, 0)) setBudget((b) => Math.floor(Math.min(b, text.length) * 0.92));
   });
   useEffect(() => {
@@ -188,7 +206,7 @@ export function SaidLine({ text, n, names, className, ...data }: { text: string 
       <span className={styles.heard} role="status" data-step-said={text ?? undefined}>
         {text && <span key={n}>{text}</span>}
       </span>
-      {text && fitted !== text && (
+      {text && (fitted !== text || over) && (
         <span className={styles.full} aria-hidden="true" data-step-full>
           {text}
         </span>

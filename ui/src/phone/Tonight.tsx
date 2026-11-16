@@ -639,7 +639,10 @@ export function Tonight() {
   // older card below the end taken off (T-frame: scrolled, nothing moves under the thumb for a change below the end).
   const cards = looks ? stack(withLeaving(looks, leaving), (a, b) => spansMeet(a.place.spans, b.place.spans)) : [];
   const drawn = cards.slice(0, FULL).map((c) => c.look.id).join(' ');
-  const { ref: screenRef, height: stageHeight } = useFitStage('[data-fit-end]', undefined, '[data-favs]', { set: drawn });
+  // The screen's dock for failures, while it shows, is pinned as the favorites are (cover): the fit is made again
+  // against both when it comes, so the card a failure grew never leaves the one under it cut at the band's edge
+  // (FX11, the orchestrator's answer 2: content covered is a fault).
+  const { ref: screenRef, height: stageHeight } = useFitStage('[data-fit-end]', undefined, '[data-favs]', { set: drawn, cover: '[data-fail-dock="screen"]' });
 
   let body;
   if (!house) {

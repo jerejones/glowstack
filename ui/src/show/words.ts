@@ -111,8 +111,6 @@ export const SHOW_WORDS = {
   name: 'Name',
   newName: 'The new show’s name',
   newShow: 'New show',
-  undoWhat: (what: string) => `Undo: ${what}`,
-  nothingToUndo: 'Nothing to undo',
   notFound: 'There is no show by that name.',
   cue: 'Cue',
   cueIn: (act: string) => `Cue · ${act}`,

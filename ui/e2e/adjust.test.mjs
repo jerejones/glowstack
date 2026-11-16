@@ -1211,7 +1211,13 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         return { t: Math.round(q.top), b: Math.round(q.bottom) };
       };
       const favs = document.querySelector('[data-favs]');
-      const ft = favs?.getBoundingClientRect().top ?? innerHeight;
+      // The pinned band's top edge: the favorites', or the screen's dock for failures while it shows (it is pinned above
+      // them, and the fit is made against both: FX11, the orchestrator's answer 2). The fit is taken as made only once
+      // it was made against that edge (data-fit-edge): a dock that has just come is not yet measured.
+      const dock = document.querySelector('[data-fail-dock="screen"]')?.getBoundingClientRect();
+      const favTop = favs?.getBoundingClientRect().top ?? innerHeight;
+      const ft = dock && dock.height > 0 ? Math.min(favTop, dock.top) : favTop;
+      if (scrollY === 0 && document.querySelector('[data-fit-asked]')?.dataset.fitEdge !== String(Math.round(ft))) return null;
       const cards = [...document.querySelectorAll('ol li[data-look]')].slice(0, 2);
       const first = cards[0];
       const cut = [...document.querySelectorAll('main button, main a, main input[type=range]')]
