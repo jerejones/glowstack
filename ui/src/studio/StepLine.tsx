@@ -28,7 +28,7 @@ import { act, useUndo } from '../api/client.ts';
 import { whenCurrent } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { useSite } from '../app/useSite.ts';
+import { useSiteStatus } from '../app/useSite.ts';
 import { useLights } from '../app/LightsGate.tsx';
 import { answered, fitLabel, keyPress, lineStands, offerOf, REDO_WORDS, UNDO_WORDS, undoCommand, type Ask, type StepWords } from '../app/undoing.ts';
 import { keyFor, type Context } from './keys.ts';
@@ -136,12 +136,16 @@ export function HouseSteps({ className }: { className?: string | undefined }) {
   );
 }
 
-/** The names a line can hold, from what this screen knows: the looks' (the house's, the library's, its own try-on's) and the places'. */
+/**
+ * The names a line can hold, from what this screen knows: the looks' (the house's, the library's, its own try-on's) and
+ * the places', from the site document as this page already has it. It asks for none itself: the line is on every desk
+ * page, and a page that waits on the document (Places) owns its request, its failure and its Retry (WP18c).
+ */
 function useNames(): string[] {
   const house = useTopic('house');
   const library = useTopic('looks');
   const mine = useMine();
-  const site = useSite();
+  const { site } = useSiteStatus();
   return [...(house?.looks ?? []).map((l) => l.name), ...(library?.looks ?? []).map((l) => l.name), ...(mine?.tryon?.looks ?? []).map((l) => l.name), ...(site?.places ?? []).map((p) => p.name)];
 }
 

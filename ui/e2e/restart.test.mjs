@@ -243,10 +243,9 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     assert.match(await connBar.innerText(), /^Reconnecting to Glowstack…\s+This is how the house looked at \d{1,2}:\d\d [ap]m\.\s+Nothing can be changed from this phone until it is back\.$/, 'the bar while the server is gone');
     await page.waitForSelector('[data-house][data-link="lost"]');
     assert.equal(await strip.isDisabled(), true, 'the brightness is off while the server is gone');
-    // and says why: the gate's reason, linked to it
-    const why = await strip.getAttribute('aria-describedby');
-    assert.ok(why, 'the reason is linked to the brightness');
-    assert.match(await page.locator(`[id="${why}"]`).innerText(), /Reconnecting to Glowstack…/);
+    // and says why once, in the reconnecting bar above (a card's brightness says it there, not on every card:
+    // reasonElsewhere). The reason linked to the control itself was Undo's, which the phone no longer has (FX11).
+    assert.equal(await strip.getAttribute('aria-describedby'), null, 'the brightness leaves its reason to the bar');
     // The house is frozen and painted gray, and says when it was as shown.
     assert.equal(await colored(page), 0, 'nothing but gray while the server is gone');
     assert.match(await page.locator('canvas[role="img"]').getAttribute('aria-label'), /As it looked at \d{1,2}:\d\d [ap]m\./);
@@ -325,12 +324,9 @@ test('a try-on kept across screens; the server stopped and started again', { ski
       }
       link.up();
       await page.evaluate(() => dispatchEvent(new Event('online'))); // try now rather than at the end of the wait
-      // The refusal arrives as the gate's reason under a card's brightness (LightsGate), the same words.
-      await page.waitForFunction(() => {
-        const b = [...document.querySelectorAll('input[type="range"]')].find((x) => /^Brightness of Warm white/.test(x.getAttribute('aria-label') ?? ''));
-        const id = b?.getAttribute('aria-describedby');
-        return !!id && /already open on 16 screens/.test(document.getElementById(id)?.textContent ?? '');
-      }, null, { timeout: 15_000 });
+      // The refusal arrives as the gate's reason, in the reconnecting bar (LightsGate), a card's brightness still off.
+      await page.waitForFunction(() => /already open on 16 screens/.test(document.querySelector('[role="status"][data-shell]')?.textContent ?? ''), null, { timeout: 15_000 });
+      assert.equal(await strip.isDisabled(), true, 'the brightness is off at the server\'s limit of screens');
       assert.match(await connBar.innerText(), /^Reconnecting to Glowstack…\s+This is how the house looked at \d{1,2}:\d\d [ap]m\.\s+Glowstack is already open on 16 screens, the most it serves at once\. Close it on another screen; this one keeps trying\.$/, 'the bar at the server\'s limit of screens');
       assert.equal(await page.locator('[data-gate]').first().getAttribute('data-live'), 'false', 'controls stay off');
       others.pop().close();

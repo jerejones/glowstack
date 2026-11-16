@@ -1982,7 +1982,8 @@ Numbered by slice, so slices built side by side never collide.
     held, a key held across the cut, a part at its own limit, a permit's
     age). Why a control is disabled is `reasonOff`'s (`gestures.test.ts`);
     that a control which changes the lights is told the link is lost is
-    `restart.test.mjs`'s (Undo off while the server is gone). That every
+    `restart.test.mjs`'s (a card's brightness off while the server is gone,
+    its reason in the reconnecting bar). That every
     control in `ui/src/kit` is wired through its guard is
     `tools/style.ts`'s `guardProblems`, which fails closed: a control is
     one of the kit's own gated components, sits inside a placed guard in
@@ -3034,8 +3035,8 @@ Numbered by slice, so slices built side by side never collide.
 - **P3a.4. Put on, and what Back does after.** Done and settled (P3b.3),
   the screen goes to Tonight in the try-on's own history entry (a
   replace), so Back from
-  Tonight never returns to a try-on that is gone, and Tonight's Undo
-  takes it back. "Put on, and take everything else off" is in the menu
+  Tonight never returns to a try-on that is gone, and the session's undo
+  (Ctrl Z at a desk; the phone has none, FX11) takes it back. "Put on, and take everything else off" is in the menu
   beside the button; holding the button for it is not built.
 - **P3b.1. Could not confirm, then the truth.** With no reply (5 s, or an
   answer that says nothing), the red line says "We couldn't confirm
@@ -3050,12 +3051,13 @@ Numbered by slice, so slices built side by side never collide.
   deadline, so the try-on still there means it did not go on. Then "Try
   again" sends the same id once; gone means it went on. A restart gives
   `restarted` and the restart's line, never "Try again".
-- **P3b.2. Undo's words are the server's** (`mine.undo`), so a reload
-  keeps them. After a restart the button reads "Nothing to undo",
-  disabled with the restart's line, until the next change. A try-on lost
-  with the session is said once, by name, in the bar above the tabs
-  until dismissed (`api/mine.ts`, `useLostTryOn`). Undo's button is busy
-  until its answer is settled (P3b.3).
+- **P3b.2. Undo's words are the server's** (`mine.undo`, `undo_full`),
+  so a reload keeps them. After a restart Ctrl Z says the restart's line
+  (`restartedUndo`) until the next change. A try-on lost with the session
+  is said once, by name, in the bar above the tabs until dismissed
+  (`api/mine.ts`, `useLostTryOn`). A key pressed while an earlier key's
+  answer is unsettled (P3b.3) does nothing; that answer is said when it
+  comes.
 - **P3b.3. One rule: what is shown at the press is what the command does,
   and the screen says on only what the house confirmed** (WP3 reviews 1
   to 4; the build's decision 19).
@@ -3145,7 +3147,8 @@ Numbered by slice, so slices built side by side never collide.
   `useSeed.ts`, `useBrightness.ts`), its sentence and words (`tryon.ts`,
   `tryWords.ts`), Looks' filters (`looks.ts`), the list of places
   (`places.ts`), Tonight's figures (`tonight.ts`), `useSite`, `later()`,
-  Undo (`UndoButton.tsx`, which the studio's Ctrl Z presses) and one
+  Undo's rules (`undoing.ts`: what a key sends or says, and how long its
+  line stands; the desk's keys and line are `studio/StepLine.tsx`) and one
   setting's editor (`SettingEditor.tsx`, the phone's setting screen and
   the studio's panel). The shells differ; the meaning does not.
 - **WP8.3. At a desk an edit is tried on first, made by its first change**
@@ -3262,7 +3265,8 @@ Numbered by slice, so slices built side by side never collide.
   `studio/useKeys.ts`; the build's decisions, section 4). Enter puts on
   what is waiting only where it has no other job (a slider, the house,
   no control); Ctrl Enter from anywhere but an open menu or dialog; Ctrl
-  Z presses Undo except in a text field; Escape closes the innermost
+  Z undoes and Ctrl Shift Z or Ctrl Y redo except in a text field
+  (`pressUndo`, `pressRedo`: the top bar's line says what they did, FX11); Escape closes the innermost
   thing (a hold, an open setting, then everything waiting, then the
   chosen row); Space held shows what is on now from the house or no
   control. Put on has one rule, `putOnReady`: something waiting, Put on
@@ -3381,7 +3385,7 @@ Numbered by slice, so slices built side by side never collide.
   `barGate`: the reading resolved, the slot written by the bar's newest
   press, the bar's sender idle, nothing waiting unanswered, no Put on
   unanswered, the link live. The bar closes on the Put on's own outcome.
-  Take off is `look.take_off`, Dim `dimmer.set`, Undo the top bar's Undo:
+  Take off is `look.take_off`, Dim `dimmer.set`, Undo Ctrl Z's (`pressUndo`):
   one command each at Enter (`studio/actions.ts`, `runCommand`). An older
   clear arriving after a newer set (WP8 review 5) removes the bar's look;
   the gate then finds no slot written by the newest press and Enter stays
@@ -3481,7 +3485,8 @@ Numbered by slice, so slices built side by side never collide.
   the keyboard is on (Shift ten seconds, Alt a tenth); Escape lets go,
   then backs out of a show inside a show; Enter opens a chosen show
   inside the show; Ctrl Enter does nothing. No key puts anything on.
-  The top bar's Undo is the editor's there (`studio/editorSlot.ts`).
+  The top bar's line is the editor's there (`studio/editorSlot.ts`,
+  `EditorLine`).
   A held key's sequence is the kit's rule (`kit/heldKey.ts`,
   `listenHeld`: over on any focus movement); the dispatcher listens after
   it on the document's capture and keeps no record of its own.
@@ -3515,12 +3520,14 @@ Numbered by slice, so slices built side by side never collide.
   same version as saved now, or "a different saved version", since two
   versions' ids say they differ, never which is older (review 1, M3).
 - **FX4. The editor's Undo and Redo are decision 35's**
-  (`show/undo.ts`, `ShowEditor.tsx`'s `EditorUndo`): they read
+  (`show/undo.ts`, `ShowEditor.tsx`'s `EditorLine`): they read
   `mine.editing.offers[root]` for the show the editor was opened for and
-  send `show.undo` / `show.redo {within: root, step}`; the keys (Ctrl Z;
-  Ctrl Shift Z, Ctrl Y: the table's `Redo`, `SHOW_TABLE`) press the same
-  buttons, so their line said, refusal and Open it are one path, and a
-  text field keeps both keys (review 1, M2).
+  send `show.undo` / `show.redo {within: root, step}`. Since FX11 they
+  are keys only (Ctrl Z; Ctrl Shift Z, Ctrl Y: the table's `Redo`,
+  `SHOW_TABLE`), and a text field keeps both (review 1, M2). The top
+  bar's line (`SaidLine`, `studio/StepLine.tsx`) says what a key did, a
+  refusal, or why it did nothing (`undoControl`'s `why`: nothing to
+  undo, a loop), and stands while no edit has been sent since.
 - **FX4. The panel's foot** (`show/Panels.tsx`, `Foot`) is fixed below
   what scrolls, under the settings and under Looks: Save, the line from
   the house with Take it off (`look.take_off`), Put on and its reason,
@@ -3751,8 +3758,8 @@ Numbered by slice, so slices built side by side never collide.
   of each dimmer the step shows (`WhyFix.raises`, from the same
   calculation `dimmer.raise` makes). So nothing read or changed after the
   press can change what it does, and no screen locks its editing while a
-  command is unanswered. Undo, which acts on what the server holds, is
-  WP3's button and names the step it shows (decision 19, item 1).
+  command is unanswered. Undo, which acts on what the server holds,
+  names the step the screen offers at the key (decision 19, item 1).
 - **P4b.1. Other hands** (`app/others.ts`, `app/useOthers.ts`; moved from `phone/` by WP9, which shares them with the desk). A
   listed change by anyone but this screen (`by.screen`) marks each look
   or dimmer it names: `change`, `put_on` and `put_back` mark looks,
@@ -3896,8 +3903,8 @@ Numbered by slice, so slices built side by side never collide.
 - **P6a.2. One visit, one step.** Every command of every screen of a
   look's visit carries the visit's group (`settings/visit.ts`, WP5.3):
   brightness, each setting, the travel, the place chosen from Adjust's
-  title, Stays on, Put mine back and Take off. Tonight's Undo then takes
-  the whole visit back. The visit's module loads with those screens; the
+  title, Stays on, Put mine back and Take off. One undo (Ctrl Z at a
+  desk; the phone has no Undo, FX11) then takes the whole visit back. The visit's module loads with those screens; the
   shell tells it of every move with a dynamic import, in order.
 - **P6a.3. What More settings leaves out** is `shownOnAdjust`: Adjust's
   own (brightness, mapping, blend, opacity) and the look's main settings.
@@ -3968,16 +3975,10 @@ Numbered by slice, so slices built side by side never collide.
   read, with Try again, and never that the look has no speed.
 - **P6b.3. Nothing but the mode's own controls changes the lights**
   (review 1, R1). The surface hears only its own events (a dialog in a
-  portal is under it in React's tree, not in the page), and is inert by
-  the kit's one predicate while Undo's question is open, which cancels a
-  drag under way and voids its permit. Its guard records gestures and
-  judges no click, so the question, drawn elsewhere, stays answerable.
-  The kit's `ConfirmDialog` takes `armAfter`: its confirm is inert for
-  that long after it opens, so neither the touch under way nor a stray
-  one can answer it; only a press begun after it is able acts (F6.12).
-  Eyes up's Undo arms at 800 ms; the confirm sits in the middle of the
-  screen, away from the Undo at its foot, and changes the lights through
-  the gate.
+  portal is under it in React's tree, not in the page). Its guard records
+  gestures and judges no click. Eyes up has no Undo since FX11, so no
+  question opens over it, and the kit's `ConfirmDialog` lost the
+  `armAfter` it had for one.
 - **P6b.4. What did not take is said in the mode's own line** (S1): a
   refused, unconfirmed or restarted change replaces the instructions,
   in the night palette's bright words, announced, until the next change
@@ -3994,7 +3995,7 @@ Numbered by slice, so slices built side by side never collide.
   Tonight's cards and dimmers and the try-on's brightness (`useLive`).
   Every ending but a release reaches the sender in the same task as its
   event, by the press's one ending: a system cancel, the window blurred,
-  the link lost or the control inert (Undo's question), the control gone,
+  the link lost or the control inert, the control gone,
   the same pointer down again. A pointer's release gives the adapter its
   last word first, in the same listener. A stepper's press-and-repeat
   stops on the same endings and needs a fresh press to go on
@@ -4098,7 +4099,7 @@ Numbered by slice, so slices built side by side never collide.
   card's id, a completed value whose key is that id, with no gesture
   carried through the sender to another look (K2 review 1, N1). Commands
   that name nothing that can change under a mounted instance are listed in
-  `COMMANDS`: Undo (the step shown), Put on (the try-on shown, by
+  `COMMANDS`: Undo (the step offered at the key), Put on (the try-on shown, by
   version), the route's start, the studio's presses and drops on a look,
   the command bar's, Why's raise. Of the six identity cells of review 7,
   three were deleted; the three that hold guards decision 31 keeps (the
@@ -4226,7 +4227,7 @@ Numbered by slice, so slices built side by side never collide.
       kit's ending (`store.onLinkDown`, one slot) when its status leaves
       open, before it tells any subscriber.
     - Inert from a render (a control's own `disabled`, `busy` or
-      `readOnly`, Undo's question on Eyes up, a stepper's limit): at that
+      `readOnly`, a stepper's limit): at that
       render's commit (decision 34, which corrects decision 29 here: a
       render React abandons must not void a permit the screen still draws
       as able). The guard voids the press's permit in the layout effect that
@@ -4304,8 +4305,9 @@ Numbered by slice, so slices built side by side never collide.
   is tagged "Changed here" and has Restore original. Delete and Restore
   original ask first; each says what stays on the house (decision 17:
   the library never changes the lights). Every command names the look
-  by id and carries its whole meaning (decision 19, item 4). Undo sits
-  at the screen's foot. The star is "Favorite, on/off: {name}".
+  by id and carries its whole meaning (decision 19, item 4). At a desk
+  Ctrl Z takes a delete back, and the question says so; on the phone
+  nothing does (FX11). The star is "Favorite, on/off: {name}".
 - **P9a.2. Saving a try-on's look.** Each sentence of a try-on has a
   menu: "Save as a look" (`looks.save {item, name}`), and for a look from
   the library "Save the changes to {name}" (`looks.save {item, replace}`).
@@ -4374,13 +4376,15 @@ Numbered by slice, so slices built side by side never collide.
 - **P10b.1. The dashboard card** (`/card`, `phone/DashCard.tsx`): Tonight's
   cards and lines (`InCard` in `phone/Tonight.tsx` turns their arrows
   into ↗ links that open Glowstack in a window of its own, and the card
-  menu into Take off and Open in Glowstack), Undo, Open, the Dimmers pill
-  and the favorites, each ↗. No house and no three.js. Reconnecting, it
-  says so on its own line; its strips and Undo are off and Open stays.
+  menu into Take off and Open in Glowstack), Open, the Dimmers pill
+  and the favorites, each ↗. No Undo (FX11). No house and no three.js.
+  Reconnecting, it says so on its own line; its strips are off and Open
+  stays. After a take-off that leaves nothing on, the keyboard goes to
+  the line that says the house is dark (`data-house-dark`).
   The WP7 case in `ui/e2e/tryon.test.mjs` reads it inside an iframe of a
   page at another origin on the same machine (Chrome's local network
   checks refuse a loopback frame in a page that is not): Take off from its
-  menu, Undo, and the lost link.
+  menu, the keyboard after it, no Undo, and the lost link.
 - **P10b.2. This phone** (`/device`, `phone/ThisPhone.tsx`,
   `app/device.ts`, `app/deviceStore.ts`): owner tools (on for a new
   phone; `?tools=off` or `on` on any address is kept), this screen's name
@@ -5269,7 +5273,7 @@ and on the house: `About` in `house` and `looks`, built by
   so, never "showing".
 - **A look's list of places chooses live.** Its ladder and its picture
   send the same `look.change` (place) a row sends, in the visit's group,
-  so one Undo takes back the visit. On a try-on's list they make the
+  so one undo takes back the visit. On a try-on's list they make the
   try-on's own change, on the screen only.
 - **A failure is said once, in the surface the person is using**
   (`app/Failed.tsx`). The phone's screen and each sheet over it are
@@ -5306,20 +5310,17 @@ and on the house: `About` in `house` and `looks`, built by
     done only while the page still stands there);
   - `data-fits` (how many times it changed the picture);
   - `data-fit-cut` (what the cut step did).
-- **Undo and Redo on a phone** (`app/UndoButton.tsx`, layout `row`) are two
-  fixed halves. Each half's text is one sentence ("Undo: Brightness 40%").
-  The word's line break and the colon's absence are drawn, not written.
-  On a screen that cannot scroll (Eyes up, `look`), a step about the
-  screen's own look leaves its name out. Another look's name is cut in its
-  middle to two lines, and the halves stack where that is not enough.
-  On Eyes up the row is gated for each change (`UndoButton`'s `veiled`,
-  `useLookEdit`'s `answers`): from a change until its answer the row keeps
-  its room and offers nothing; a done answer comes with its state, so the
-  row then says that change.
+- **No Undo on a phone** (FX11). The row (`UndoButton.tsx`, `undoRow.ts`)
+  and the sheets' edge it set (`ClearRows`, `sheetEdge.ts`) are gone; a
+  sheet's failures are its `FailSurface`. Tonight's take-off sends the
+  keyboard to the next card's control, or with none left to the line
+  that says the house is dark (`keepFocus`, `[data-house-dark]`). A
+  phone-sized window has no Undo keys (`useStepKeys` runs only in the
+  desktop shell).
 - **Nothing moves under a held press** (`app/pressHold.ts`, a view in
   `tools/pointers.ts`). While a pointer is down, the parts whose arrival
-  would change a height read their value through `useHeld` (the Undo row,
-  Tonight's looks and its line under the house, a place's looks and its
+  would change a height read their value through `useHeld` (Tonight's
+  looks and its line under the house, a place's looks and its
   claim, a failure's dock and line), and `useFitStage` does not measure.
   The release is posted as a task of its own at the lift (a
   `MessageChannel` message: no delay, no clock), so every event of that
@@ -7101,6 +7102,42 @@ map and `/api/v1/` unchanged.
   line (`HouseStage`'s `keyOneLine`: whole entries, then "N more"; the
   line 44 px whatever it holds), the hold chip at its start, so a
   try-on's longer key words and the chip take no height.
+
+### Undo and Redo as keys (FX11)
+
+- **FX11.1. No control; the keys and one line.** The owner's decision:
+  Undo and Redo have no button or row anywhere. At a desk Ctrl Z undoes
+  and Ctrl Shift Z or Ctrl Y redo, where the studio's table has them
+  (`studio/keys.ts`, unchanged): in the studio through `useKeys.ts`, in
+  the show editor through `useShowKeys.ts`, on the other desk screens
+  (the Workshop's pages, a page not found) through the
+  shell's `useStepKeys` with a neutral context. Each calls `pressUndo` or
+  `pressRedo` (`studio/StepLine.tsx`), which press the line on screen.
+  The phone's shell has none of them.
+- **FX11.2. What a key does** is `app/undoing.ts`'s `keyPress`: nothing
+  while an earlier key's answer or question is open; the link's reason
+  while it is not live; else the step the screen offers
+  (`undo_step` / `redo.step`, read as committed) is sent through `act`,
+  so its answer is settled. With no step it says "Nothing to undo",
+  "Nothing to redo", or after a restart `restartedUndo`. `answered`
+  turns the outcome into the line's words in the server's (`undo_full`):
+  done, refused (`changed` is said once its state is current, so that
+  state does not end the line), unconfirmed, restarted; `needs_confirm`
+  opens the kit's `ConfirmDialog` from the key, with the keyboard in it
+  and Escape answering no, and its confirm sends the same step with
+  `confirm`.
+- **FX11.3. The line** (`HouseSteps`, `SaidLine`) stands in the top bar
+  where the buttons stood, in a box of one width at every state
+  (`DesktopShell.module.css`'s `.steps`), so nothing in the bar moves
+  when a step or the line comes or goes. Its words are on one line, cut
+  in the middle of the names they hold (`fitLabel`) and then by an
+  ellipsis; the whole is on its tip (the pointer over it) and in a live
+  region (`role="status"`), said again for each key even in the same
+  words. It is said against this screen's undo list as first drawn
+  (`offerOf`) and stands while that list is the same (`lineStands`): the
+  screen's next change, an undo or redo, or a restart ends it; another
+  screen's change does not. The show editor's line is the same
+  `SaidLine`, standing while no edit has been sent since.
 
 ### Looks that start themselves (slice E8)
 
