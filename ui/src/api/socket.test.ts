@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { parseFrame } from './frames.ts';
 import { createStore } from './store.ts';
 import type { SessionReply } from './types.gen.ts';
-import { createCommands, NOT_SENT } from './commands.ts';
+import { createCommands, LOOK_GONE_NOT_SENT, NOT_SENT, subjectGone, TRYON_GONE_NOT_SENT } from './commands.ts';
 import { createSender, under, type Lease } from './sender.ts';
 
 test('the socket is beside the API, ws for http and wss for https, prefix kept', () => {
@@ -808,7 +808,8 @@ test('WP21 review 1, M1: with no answer, a waiting press is refused at the first
 // sender takes it for in flight. Asked again just before it is posted, it goes only if it was made the end or its
 // gesture still lives. Each order forced on the real sender, commands and connection: the page could not run for
 // 3.5 s, a step is given, then the gesture or screen ends, then the link answers.
-const waitingRig = async () => {
+type Topics = Parameters<typeof subjectGone>[2];
+const waitingRig = async (topics?: Topics) => {
   const r = rig();
   await r.settle();
   const s = r.sockets[0]!;
@@ -818,6 +819,7 @@ const waitingRig = async () => {
   let ids = 0;
   const cmds = createCommands({
     base: 'https://h/api/', stamp: () => r.conn.stamp(), stampAfter: () => r.conn.stampAfter(),
+    ...(topics ? { gone: (name: string, args: unknown) => subjectGone(name, args, topics) } : {}),
     session: () => ({ session: 'S1', epoch: 1, boot: 'B1' }), now: r.now, newID: () => 'p' + ++ids,
     fetch: async (url, init) => {
       posts.push({ cmd: url.split('/').at(-1), ...JSON.parse(init.body) });
@@ -891,4 +893,43 @@ test('WP21 review 1, M2: a completed change waiting when its screen leaves still
   await w.answer();
   await Promise.all([a.outcome, b.outcome]);
   assert.deepEqual(w.posts.slice(1).map((p) => p.cmd), ['tryon.put_on', 'tryon.clear'], 'in their order');
+});
+
+// WP21 review 1: a press whose subject goes while it waits for the link is refused at the moment it would be posted,
+// said, and never posted: a look's change whose look another device takes off, Put on whose try-on is discarded. The
+// screen's topics are what the gone check reads, as main.tsx gives it the store's.
+test('WP21 review 1: a look\'s change waiting when another device takes the look off is refused, said, never posted', async () => {
+  const topics = { house: { looks: [{ id: 'L1' }] }, mine: { tryon: null } };
+  const w = await waitingRig(topics);
+  const sent = w.cmds.send('look.change', { look: 'L1', settings: { brightness: 0.4 } } as never);
+  topics.house.looks = []; // taken off by another device: the state that says so has come
+  await w.answer();
+  assert.deepEqual(await sent.outcome, LOOK_GONE_NOT_SENT);
+  assert.deepEqual(w.posts, [], 'never posted');
+  // The look still on: posted as ever.
+  topics.house.looks = [{ id: 'L1' }];
+  w.r.tick(GATE_MS + 500);
+  const again = w.cmds.send('look.change', { look: 'L1', settings: { brightness: 0.5 } } as never);
+  await w.answer();
+  assert.equal((await again.outcome).kind, 'done');
+  assert.equal(w.posts.length, 1);
+});
+
+test('WP21 review 1: Put on waiting when its try-on is discarded is refused, said, never posted', async () => {
+  const topics: { house: { looks: { id: string }[] }; mine: { tryon: { looks: unknown[] } | null } } = { house: { looks: [] }, mine: { tryon: { looks: [{}] } } };
+  const w = await waitingRig(topics);
+  const sent = w.cmds.send('tryon.put_on', {} as never);
+  topics.mine.tryon = null; // discarded (on this screen's other tab, or by its own Discard first)
+  await w.answer();
+  assert.deepEqual(await sent.outcome, TRYON_GONE_NOT_SENT);
+  assert.deepEqual(w.posts, [], 'never posted');
+});
+
+test('WP21 review 1: subjectGone judges only what it knows: none before the topics come, none for other commands', () => {
+  assert.equal(subjectGone('look.change', { look: 'L1' }, {}), null, 'no house yet: the server judges');
+  assert.equal(subjectGone('tryon.put_on', {}, {}), null, 'no mine yet: the server judges');
+  assert.equal(subjectGone('tryon.start', {}, { mine: { tryon: null } }), null, 'a try-on begun: never gone');
+  assert.equal(subjectGone('looks.save', { look: 'L9' }, { house: { looks: [] } }), null, "the library's commands: the server's");
+  assert.deepEqual(subjectGone('look.take_off', { look: 'L9' }, { house: { looks: [] } }), LOOK_GONE_NOT_SENT);
+  assert.deepEqual(subjectGone('tryon.drop', { item: 'x' }, { mine: { tryon: { looks: [] } } }), TRYON_GONE_NOT_SENT);
 });

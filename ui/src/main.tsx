@@ -13,7 +13,7 @@ import './styles/base.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { pageAPIBase } from './api/base.ts';
-import { createCommands, type CommandArgs, type SendOptions } from './api/commands.ts';
+import { createCommands, subjectGone, type CommandArgs, type SendOptions } from './api/commands.ts';
 import { booted, provideCommands, restart, send } from './api/client.ts';
 import { feed } from './api/feed.ts';
 import { connect } from './api/socket.ts';
@@ -49,6 +49,7 @@ const commands = createCommands({
   storage: storage(),
   stamp: () => connection.stamp(),
   stampAfter: () => connection.stampAfter(),
+  gone: (name, args) => subjectGone(name, args, store.getSnapshot().topics),
   session: () => {
     const s = store.getSnapshot();
     return { session: s.session, epoch: s.epoch, boot: s.topics.server?.boot ?? '' };

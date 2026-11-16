@@ -171,6 +171,39 @@ export interface Pressed {
   fire(still?: () => boolean): Sent;
 }
 
+/** A press that waited for the link and whose look went meanwhile (subjectGone): nothing was sent, and it is said. */
+export const LOOK_GONE_NOT_SENT: Outcome = {
+  kind: 'refused', code: 'gone',
+  text: 'That look is no longer on, so nothing was sent.',
+};
+
+/** A press on a try-on that waited for the link and whose try-on went meanwhile (subjectGone). */
+export const TRYON_GONE_NOT_SENT: Outcome = {
+  kind: 'refused', code: 'gone',
+  text: 'That try-on was discarded, so nothing was sent.',
+};
+
+/** The commands that act on the try-on the screen has (not those that begin one). */
+const ON_TRYON: readonly string[] = ['tryon.change', 'tryon.drop', 'tryon.put_on'];
+
+/**
+ * subjectGone is, for a press that waited for the link's evidence (WP21 review 1), its refusal when what it acts on is
+ * gone from the state the screen has now: a look's command (look.*) whose look is no longer on the house (taken off,
+ * by this screen or another), or a press on the try-on (its change, a look dropped from it, Put on) whose try-on was
+ * discarded or put on meanwhile. Null otherwise, and for every other command: the server judges those as it judges any.
+ * Read at the moment before posting, never at the press.
+ */
+export function subjectGone(name: string, args: unknown, topics: { house?: { looks?: readonly { id: string }[] | null } | null; mine?: { tryon?: { looks?: readonly unknown[] | null } | null } | null }): Outcome | null {
+  const a = args as { look?: unknown } | null;
+  if (name.startsWith('look.') && typeof a?.look === 'string' && topics.house) {
+    return (topics.house.looks ?? []).some((l) => l.id === a.look) ? null : LOOK_GONE_NOT_SENT;
+  }
+  if (ON_TRYON.includes(name) && topics.mine !== undefined) {
+    return (topics.mine?.tryon?.looks ?? []).length > 0 ? null : TRYON_GONE_NOT_SENT;
+  }
+  return null;
+}
+
 /** The outcome of a step withdrawn before it was posted (Pressed.fire's still): nothing was sent, and it is not said. */
 export const WITHDRAWN: Outcome = {
   kind: 'refused', code: 'withdrawn',
@@ -256,6 +289,11 @@ export interface CommandsOptions {
    * sent then; one that gets null is not sent (NOT_SENT). Without it such a press is not sent.
    */
   stampAfter?(): Promise<Freshness | null>;
+  /**
+   * gone is asked at the moment before posting a press that waited for the link (stampAfter): a refusal when what it
+   * acts on has gone meanwhile (subjectGone, with the screen's topics then), and nothing is sent; null to send it.
+   */
+  gone?(name: string, args: unknown): Outcome | null;
   /** This screen's session, its socket's epoch and the server's boot, now. */
   session(): { session: string; epoch: number; boot: string };
   /** sessionStorage, or null where there is none. */
@@ -437,6 +475,9 @@ export function createCommands(o: CommandsOptions): Commands {
                 // Still wanted, asked now, before anything is posted: a step whose gesture ended or whose screen
                 // went while it waited is withdrawn (WP21 review 1, M2).
                 if (still && !still()) return WITHDRAWN;
+                // What it acts on, asked now: a look taken off or a try-on discarded while it waited (WP21 review 1).
+                const left = o.gone?.(name, args);
+                if (left) return left;
                 return post(name, id, bodyOf(f), now());
               })
               : Promise.resolve(NOT_SENT),
