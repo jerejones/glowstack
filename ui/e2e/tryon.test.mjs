@@ -2146,24 +2146,32 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.waitForFunction(() => document.documentElement.clientWidth === 1440);
 
-      // WP10, D5: walking the strips on the house (walk.ts's step and wider are walk.test.ts's; the table's house row
-      // keys.test.ts's): an arrow puts the keyboard on a strip, Enter chooses its place, Escape widens it one rung
-      // of the strip's ladder at a time, then lets go of it, then stops the walk.
+      // WP10, D5, and FX7's G: walking the strips on the house (walk.ts's step and wider are walk.test.ts's, the choice
+      // choice.test.ts's; the table's house row keys.test.ts's): an arrow puts the keyboard on a strip, Enter on it is a
+      // plain click (the strip alone, then the next rung), Shift Enter a Shift click (here, inside its chosen place,
+      // the strip excepted, and again back in); Escape widens one rung of the strip's ladder at a time, then lets go
+      // of it, then stops the walk.
       await page.locator('[data-house] canvas').focus();
       await page.keyboard.press('ArrowRight');
       const walked = page.locator('[data-walk]');
       await walked.waitFor();
-      // S39 (FX2): a strip is read by the nearest named place that holds it, and Enter chooses that place: never the
-      // strip's own name or id (the site's strips are named by their files).
-      const placeName = /^On a strip of (.*) · Enter chooses /.exec(await walked.innerText())?.[1];
+      // S39 (FX2): the strip is read by the nearest named place that holds it; what Enter chooses is the strip (FX7).
+      const [, placeName, chooses] = /^On a strip of (.*) · Enter chooses (.*) · Esc stops$/.exec(await walked.innerText()) ?? [];
       const named = (x) => x.ladder.findIndex((r) => !r.strip);
-      const walkedStrip = site.strips.find((x) => x.ladder[named(x)]?.name === placeName);
-      assert.ok(walkedStrip, `the walk names a place that holds a strip: ${placeName}`);
-      assert.ok(!site.strips.some((x) => x.name === placeName && x.ladder[named(x)]?.name !== placeName), `not a strip's own name: ${placeName}`);
-      const k = named(walkedStrip);
+      const walkedStrip = site.strips.find((x) => x.ladder[named(x)]?.name === placeName && x.name === chooses);
+      assert.ok(walkedStrip, `the walk names a place that holds the strip, and Enter chooses the strip: ${placeName}, ${chooses}`);
+      const forIs = (p, what) => within(page, what, page.waitForFunction((w) => new URLSearchParams(location.search).get('for') === w, p));
       await page.keyboard.press('Enter');
-      await within(page, 'the walked place chosen', page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder[k].place));
-      await within(page, 'Looks for the walked place', page.locator('#looks-title').getByText(`Looks for ${placeName}`).waitFor());
+      await forIs(walkedStrip.place, 'the walked strip chosen alone');
+      await within(page, 'Looks for the walked strip', page.locator('#looks-title').getByText(`Looks for ${chooses}`).waitFor());
+      const k = named(walkedStrip);
+      await within(page, 'the walk says Enter now climbs', page.waitForFunction((w) => document.querySelector('[data-walk]')?.textContent?.includes(`Enter chooses ${w}`), walkedStrip.ladder[k].name));
+      await page.keyboard.press('Enter');
+      await forIs(walkedStrip.ladder[k].place, 'Enter again: the place it belongs to');
+      await page.keyboard.press('Shift+Enter');
+      await forIs(`${walkedStrip.ladder[k].place},!${walkedStrip.place}`, 'Shift Enter: the strip taken out of its place');
+      await page.keyboard.press('Shift+Enter');
+      await forIs(walkedStrip.ladder[k].place, 'Shift Enter again: back in');
       await page.keyboard.press('Escape');
       await within(page, 'the next rung chosen', page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder[k + 1].place));
       for (let i = k + 2; i < walkedStrip.ladder.length; i++) await page.keyboard.press('Escape');
