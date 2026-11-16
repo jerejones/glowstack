@@ -374,12 +374,6 @@ const heardOf = (_k: string, _v: Values, out: Outcome) => {
   queueMicrotask(editsMoved); // the sender takes the answer in after this: idle then, or sending what waited
 };
 
-/** movedOf: a step withdrawn unposted (api/sender.ts, WP21 review 1, M2) is no outcome to say, but the sender moved. */
-const movedOf = () => {
-  editsMoved();
-  queueMicrotask(editsMoved);
-};
-
 /** useOwn keeps one sender for the instance's life (its one subject), and leaves it at layout cleanup. */
 function useOwn(make: () => Sender, edits = true): Sender {
   const ref = useRef<Sender | null>(null);
@@ -406,7 +400,7 @@ export function useCueSender(base: string): Sender {
     guard(
       createSender(
         (v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, at: v.at as number, for: v.for as number, fade_in: v.fade_in as number, fade_out: v.fade_out as number, place: v.place as string }),
-        { outcome: heardOf, withdrawn: movedOf },
+        { outcome: heardOf },
       ),
     ),
   );
@@ -446,7 +440,7 @@ export function useCueSettingsSender(base: string): GroupedSender {
   const part = useSubjectOf(['cue'], 'useCueSettingsSender');
   const show = subject.id;
   const cue = part.id;
-  return useOwn(() => grouped((g) => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, settings: v }, groupOpts(g, v)), { outcome: heardOf, withdrawn: movedOf }))));
+  return useOwn(() => grouped((g) => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, settings: v }, groupOpts(g, v)), { outcome: heardOf }))));
 }
 
 /** useCueBrightnessSender: a cue's own brightness from its panel's strip (WP20b), each gesture's end one show.cue.change, for the cue of its subject; a visit's keys and taps one group (N1). */
@@ -455,7 +449,7 @@ export function useCueBrightnessSender(base: string): GroupedSender {
   const part = useSubjectOf(['cue'], 'useCueBrightnessSender');
   const show = subject.id;
   const cue = part.id;
-  return useOwn(() => grouped((g) => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, brightness: v.brightness as number }, groupOpts(g, v)), { outcome: heardOf, withdrawn: movedOf }))));
+  return useOwn(() => grouped((g) => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, brightness: v.brightness as number }, groupOpts(g, v)), { outcome: heardOf }))));
 }
 
 /** useActSender: an act's times as a drag's end, for the act of its subject. */
@@ -464,12 +458,12 @@ export function useActSender(base: string): Sender {
   const part = useSubjectOf(['act'], 'useActSender');
   const show = subject.id;
   const actKey = part.id;
-  return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('show.act.change', { show, ...(base ? { base } : {}), act: actKey, at: v.at as number, for: v.for as number }), { outcome: heardOf, withdrawn: movedOf })));
+  return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('show.act.change', { show, ...(base ? { base } : {}), act: actKey, at: v.at as number, for: v.for as number }), { outcome: heardOf })));
 }
 
 /** useScrubSender: the playhead's moments to the rehearsal of the show of its subject, paced, the newest winning, the end once. */
 export function useScrubSender(): Sender {
   const subject = useSubjectOf(['show'], 'useScrubSender');
   const show = subject.id;
-  return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('rehearse', { show, at: v.at as number }), { outcome: heardOf, withdrawn: movedOf })), false);
+  return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('rehearse', { show, at: v.at as number }), { outcome: heardOf })), false);
 }

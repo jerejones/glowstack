@@ -160,55 +160,11 @@ export interface Sent {
   outcome: Promise<Outcome>;
 }
 
-/**
- * A press: stamped when made, sent by fire (once). still, when given, is asked at the moment before posting a press
- * that waited for the link's evidence (Connection.stampAfter, WP21): false, and nothing is posted (WITHDRAWN). A
- * gesture's step is withdrawn so when its gesture is over or its screen gone while it waited (newest, sender.ts; WP21
- * review 1, M2); an end, and a completed press, are never given one: they go, or are refused and said.
- */
+/** A press: stamped when made, sent by fire (once). */
 export interface Pressed {
   id: string;
-  fire(still?: () => boolean): Sent;
+  fire(): Sent;
 }
-
-/** A press that waited for the link and whose look went meanwhile (subjectGone): nothing was sent, and it is said. */
-export const LOOK_GONE_NOT_SENT: Outcome = {
-  kind: 'refused', code: 'gone',
-  text: 'That look is no longer on, so nothing was sent.',
-};
-
-/** A press on a try-on that waited for the link and whose try-on went meanwhile (subjectGone). */
-export const TRYON_GONE_NOT_SENT: Outcome = {
-  kind: 'refused', code: 'gone',
-  text: 'That try-on was discarded, so nothing was sent.',
-};
-
-/** The commands that act on the try-on the screen has (not those that begin one). */
-const ON_TRYON: readonly string[] = ['tryon.change', 'tryon.drop', 'tryon.put_on'];
-
-/**
- * subjectGone is, for a press that waited for the link's evidence (WP21 review 1), its refusal when what it acts on is
- * gone from the state the screen has now: a look's command (look.*) whose look is no longer on the house (taken off,
- * by this screen or another), or a press on the try-on (its change, a look dropped from it, Put on) whose try-on was
- * discarded or put on meanwhile. Null otherwise, and for every other command: the server judges those as it judges any.
- * Read at the moment before posting, never at the press.
- */
-export function subjectGone(name: string, args: unknown, topics: { house?: { looks?: readonly { id: string }[] | null } | null; mine?: { tryon?: { looks?: readonly unknown[] | null } | null } | null }): Outcome | null {
-  const a = args as { look?: unknown } | null;
-  if (name.startsWith('look.') && typeof a?.look === 'string' && topics.house) {
-    return (topics.house.looks ?? []).some((l) => l.id === a.look) ? null : LOOK_GONE_NOT_SENT;
-  }
-  if (ON_TRYON.includes(name) && topics.mine !== undefined) {
-    return (topics.mine?.tryon?.looks ?? []).length > 0 ? null : TRYON_GONE_NOT_SENT;
-  }
-  return null;
-}
-
-/** The outcome of a step withdrawn before it was posted (Pressed.fire's still): nothing was sent, and it is not said. */
-export const WITHDRAWN: Outcome = {
-  kind: 'refused', code: 'withdrawn',
-  text: 'Nothing was sent: the change was let go before the link answered.',
-};
 
 // The answers of presses, by id, for one who did not fire them (kit/setting.ts, S50): a completed change shows its
 // value until its own command is answered. Whoever makes a press through a sender (a queue that fires it later, a
@@ -283,17 +239,6 @@ export interface CommandsOptions {
   base: string;
   /** The stamp at the press: Connection.stamp(). */
   stamp(): Freshness | null;
-  /**
-   * The stamp for a press stamp() had none for, while the screen was not Lost: Connection.stampAfter (WP21). A press
-   * made on a page too busy to read the link (its gate still drawn open) is stamped when the link next answers, and
-   * sent then; one that gets null is not sent (NOT_SENT). Without it such a press is not sent.
-   */
-  stampAfter?(): Promise<Freshness | null>;
-  /**
-   * gone is asked at the moment before posting a press that waited for the link (stampAfter): a refusal when what it
-   * acts on has gone meanwhile (subjectGone, with the screen's topics then), and nothing is sent; null to send it.
-   */
-  gone?(name: string, args: unknown): Outcome | null;
   /** This screen's session, its socket's epoch and the server's boot, now. */
   session(): { session: string; epoch: number; boot: string };
   /** sessionStorage, or null where there is none. */
@@ -446,42 +391,22 @@ export function createCommands(o: CommandsOptions): Commands {
         },
       };
     }
-    const bodyOf = (f: Freshness) => JSON.stringify({
-      ...args, boot: at.boot, session: at.session, epoch: at.epoch, fresh: f, seq: seqNow, id,
+    const body = fresh && JSON.stringify({
+      ...args, boot: at.boot, session: at.session, epoch: at.epoch, fresh, seq: seqNow, id,
       ...(opts.group ? { group: opts.group } : {}),
       ...(opts.confirm ? { confirm: true } : {}),
     });
-    const body = fresh && bodyOf(fresh);
-    // No evidence at the press, and the screen not Lost (WP21): stamped when the link next answers, and sent then,
-    // under the session it was pressed in; a restart or a new socket meanwhile ends it as any would.
-    const awaited = !fresh && o.stampAfter ? o.stampAfter() : null;
     return {
       id,
-      fire(still) {
+      fire() {
         // Pressed before a restart and fired after (a drag's held value):
         // nothing more comes of it.
         if (sent) return sent;
         if (dead.has(id) || (boot !== null && at.boot !== boot)) {
           sent = { id, outcome: Promise.resolve<Outcome>({ kind: 'restarted' }) };
         } else {
-          if (body || awaited) sentIDs.add(id);
-          sent = {
-            id,
-            outcome: body ? post(name, id, body, pressed)
-              : awaited ? awaited.then((f) => {
-                const now2 = o.session();
-                if (dead.has(id) || (boot !== null && now2.boot !== boot)) return { kind: 'restarted' } as Outcome;
-                if (!f || now2.session !== at.session || now2.epoch !== at.epoch) return NOT_SENT;
-                // Still wanted, asked now, before anything is posted: a step whose gesture ended or whose screen
-                // went while it waited is withdrawn (WP21 review 1, M2).
-                if (still && !still()) return WITHDRAWN;
-                // What it acts on, asked now: a look taken off or a try-on discarded while it waited (WP21 review 1).
-                const left = o.gone?.(name, args);
-                if (left) return left;
-                return post(name, id, bodyOf(f), now());
-              })
-              : Promise.resolve(NOT_SENT),
-          };
+          if (body) sentIDs.add(id);
+          sent = { id, outcome: body ? post(name, id, body, pressed) : Promise.resolve(NOT_SENT) };
         }
         firedNow(id, sent.outcome);
         return sent;
@@ -553,24 +478,16 @@ export interface Newest<T> {
  * yet sent is kept behind the steps after it until they are sent or
  * retired (WP5 review 4, M1).
  */
-export function newest<T>(press: (value: T) => Pressed, onOutcome?: (value: T, out: Outcome) => void, alive?: (value: T) => boolean, onWithdrawn?: (value: T) => void): Newest<T> {
+export function newest<T>(press: (value: T) => Pressed, onOutcome?: (value: T, out: Outcome) => void, alive?: (value: T) => boolean): Newest<T> {
   type Entry = { value: T; pressed: Pressed; end: boolean };
   let busy = false;
-  // The entry fired and not yet answered: a step there may still be waiting for the link's evidence, unposted.
-  let flying: Entry | null = null;
   let waiting: Entry | null = null;
   // The newest end not yet sent, when a step waits in front of it.
   let behind: Entry | null = null;
   const go = (e: Entry) => {
     busy = true;
-    flying = e;
-    // A step fired while the link's evidence was old waits for it inside fire (WP21), unposted: asked again just before
-    // it is posted, it goes only if it has been made the end or its gesture still lives (WP21 review 1, M2). An end
-    // always goes.
-    const still = alive ? () => e.end || alive(e.value) : undefined;
-    void e.pressed.fire(still).outcome.then((out) => {
+    void e.pressed.fire().outcome.then((out) => {
       busy = false;
-      flying = null;
       let next = waiting;
       const after = behind;
       waiting = null;
@@ -579,10 +496,8 @@ export function newest<T>(press: (value: T) => Pressed, onOutcome?: (value: T, o
       // pushed back behind it goes in its place (sender.ts, decision 29).
       if (next && !next.end && alive && !alive(next.value)) next = after;
       if (next) go(next);
-      // Told after the next is sent, so idle() says whether anything is still to come. A step withdrawn unposted is
-      // not an outcome to say (its gesture is over): onWithdrawn is told instead.
-      if (out === WITHDRAWN) onWithdrawn?.(e.value);
-      else onOutcome?.(e.value, out);
+      // Told after the next is sent, so idle() says whether anything is still to come.
+      onOutcome?.(e.value, out);
     });
   };
   const send = ((value: T, end = false) => {
@@ -599,12 +514,6 @@ export function newest<T>(press: (value: T) => Pressed, onOutcome?: (value: T, o
   };
   send.idle = () => !busy && !waiting;
   send.ended = () => {
-    // Nothing waiting: the value let go of is the one fired, which may still wait for the link's evidence, unposted;
-    // marked the end, it goes whatever becomes of its gesture (WP21 review 1, M2).
-    if (!waiting && flying && !flying.end) {
-      flying.end = true;
-      return;
-    }
     if (!waiting || waiting.end) return;
     // The newest end, as a later end does: an older end pushed back behind it is superseded.
     waiting = { ...waiting, end: true };

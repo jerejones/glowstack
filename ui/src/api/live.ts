@@ -91,11 +91,6 @@ export function createLive(o: LiveOptions): Live {
       o.changed();
       settle();
     },
-    // A step withdrawn unposted (WP21 review 1, M2): nothing to say, but the sender may be idle now.
-    withdrawn() {
-      o.changed();
-      settle();
-    },
   });
   const settle = () => {
     if (released === null || !sender.idle()) return;

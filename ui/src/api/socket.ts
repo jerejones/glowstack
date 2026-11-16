@@ -147,17 +147,6 @@ export interface Connection {
    */
   stamp(): Freshness | null;
   /**
-   * stampAfter is the stamp for a press stamp() found no evidence for while the screen was not Lost (WP21): a page
-   * whose own work or a busy device kept it from pinging and from reading its pongs for 3 s has old evidence at the
-   * press, though the screen still showed the link open and the link may be fine. It pings now and resolves with the
-   * stamp the answer to that ping (or a later one) gives, at the moment it is counted, so its ago is from that ping
-   * to then; or null as soon as the link is Lost, its socket ends or the connection is closed, or once CHECKING_MS
-   * have passed since the press (its deadline, fixed at the press: a later ping does not renew it, and a pong read
-   * after it, by a page that could not run, is too late; WP21 review 1, M1): then nothing may be sent, and the press
-   * is said not sent. The hub's rule (F3b.10) judges a stamp given within it as it judges any.
-   */
-  stampAfter(): Promise<Freshness | null>;
-  /**
    * pingNow sends the socket's ordinary ping at once, outside the page's own pinging (for the end-to-end tests'
    * paused holds: the page's clock is stopped there, so it sends none of its own; harness.mjs, paused). Its pong is
    * taken as any pong is. It changes nothing a person sees and nothing about when the app itself pings.
@@ -236,28 +225,6 @@ export function connect(o: ConnectOptions): Connection {
   let closed = false;
   let asking: AbortController | null = null; // the request for a session under way
   let cur: Liveness | null = null; // the current socket's evidence
-  // Presses waiting for evidence (stampAfter), each with the socket it was made on and its deadline: CHECKING_MS
-  // after the press, on the monotonic clock, fixed then. No later ping or pong moves it (WP21 review 1, M1).
-  const waiting = new Set<{ lv: Liveness; until: number; done: (s: Freshness | null) => void }>();
-  // settleWaiting answers each press waiting that can be answered now, in the order they were pressed: null once its
-  // socket is no longer current, the link is Lost or its deadline has passed, whatever has come meanwhile (a pong read
-  // after a page that could not run is read at the time it is read); its stamp once the gate is open, within it. It is
-  // run wherever a waiting press can end: a pong, the watchdog's every check, Lost, a socket gone, close.
-  const settleWaiting = () => {
-    for (const w of [...waiting]) {
-      const t = mono();
-      const gone = closed || cur !== w.lv || ws !== w.lv.sock || !ready || o.store.getSnapshot().status.kind === 'lost' || t > w.until;
-      const s = gone ? null : stampOf(w.lv, t);
-      if (!gone && s === null) continue;
-      waiting.delete(w);
-      w.done(s);
-    }
-  };
-  // stampOf is the stamp lv gives at t, or null while its gate is shut.
-  const stampOf = (lv: Liveness, t: number): Freshness | null => {
-    if (!live(lv, t) || lv.counted === null) return null;
-    return { n: lv.counted.n, at: lv.counted.at, ago: Math.round(t - lv.counted.sent) };
-  };
 
   const retry = (ms?: number, tooMany?: string) => {
     if (closed) return;
@@ -267,7 +234,6 @@ export function connect(o: ConnectOptions): Connection {
     // The time of day the bar shows: the one wall-clock reading.
     const since = was.kind === 'lost' ? was.since : wall();
     o.store.setStatus(tooMany ? { kind: 'lost', since, tooMany } : { kind: 'lost', since });
-    settleWaiting();
     timer = later(start, wait);
   };
 
@@ -277,7 +243,6 @@ export function connect(o: ConnectOptions): Connection {
       ws = null;
       ready = false;
       cur = null;
-      settleWaiting();
     }
   };
 
@@ -340,7 +305,6 @@ export function connect(o: ConnectOptions): Connection {
         o.store.setStatus({ kind: 'open' });
       }
     }
-    settleWaiting();
   };
 
   async function start() {
@@ -404,8 +368,6 @@ export function connect(o: ConnectOptions): Connection {
       observe(lv, t);
       if (t - lv.lastPing >= PING_MS) ping(lv, t);
       if (!live(lv, t)) checking(lv, t);
-      // A press past its deadline is refused at the first check that sees it, answer or none.
-      if (waiting.size > 0) settleWaiting();
       const unanswered = lv.checkingSince === null ? 0 : t - lv.checkingSince;
       if (unanswered >= CHECKING_MS + RESTART_MS) {
         // Lost, and still no answer on this socket: start again.
@@ -418,7 +380,6 @@ export function connect(o: ConnectOptions): Connection {
         // Lost: the house grays and the bar says so. The socket keeps
         // asking; a counted pong opens it again.
         o.store.setStatus({ kind: 'lost', since: wall() });
-        settleWaiting();
       }
       later(check, WATCHDOG_MS);
     };
@@ -523,19 +484,8 @@ export function connect(o: ConnectOptions): Connection {
       if (closed || !lv || ws !== lv.sock || !ready) return null;
       const t = mono();
       observe(lv, t); // a press after a sleep or a clock jump proves nothing
-      if (o.store.getSnapshot().status.kind !== 'open') return null;
-      return stampOf(lv, t);
-    },
-    stampAfter() {
-      const lv = cur;
-      if (closed || !lv || ws !== lv.sock || !ready || !lv.first || o.store.getSnapshot().status.kind === 'lost') return Promise.resolve(null);
-      const t = mono();
-      observe(lv, t);
-      return new Promise((done) => {
-        waiting.add({ lv, until: t + CHECKING_MS, done });
-        ping(lv, t); // its answer is the evidence; an older ping's still counts if it is under 3 s old when read
-        settleWaiting();
-      });
+      if (!live(lv, t) || o.store.getSnapshot().status.kind !== 'open' || lv.counted === null) return null;
+      return { n: lv.counted.n, at: lv.counted.at, ago: Math.round(t - lv.counted.sent) };
     },
     pingNow() {
       const lv = cur;
@@ -549,7 +499,6 @@ export function connect(o: ConnectOptions): Connection {
     nudge,
     close() {
       closed = true;
-      settleWaiting();
       asking?.abort();
       if (timer !== null) cancel(timer);
       const s = ws;

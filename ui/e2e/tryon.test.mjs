@@ -3135,18 +3135,14 @@ describe('the try-on', { concurrency: 16 }, () => {
         const other = await bctx.newPage();
         await goto(other, `${gs.url}/v2/`, { waitUntil: 'load' });
         await live(other);
-        const fromB = async (look, targets, { stalled = false } = {}) => {
-          const out = await other.evaluate(([l, t, st]) => {
-            if (st) {
-              // stalled (WP21): B's main thread busy for 3.5 s and the press made in the same task, as a tap on a
-              // page that could not run: no ping went and no pong was read, so the evidence is old while the gate is
-              // drawn open. The press waits for the link's next answer and is sent then.
-              const t0 = performance.now();
-              while (performance.now() - t0 < 3500);
-              if (window.glowstack.stamp() !== null || document.querySelector('[data-gate]')?.getAttribute('data-live') !== 'true') return { kind: 'not stalled' };
-            }
-            return window.glowstack.send('look.change', { look: l, place: { targets: t, except: [] } });
-          }, [look, targets, stalled]);
+        // B's press is made with fresh evidence (decision F3b.10): it waits, in B's page, for the state its gate reads
+        // (stamp() not null), and presses in the same task, so a machine that starves B between the two cannot make it
+        // a press on old evidence. A press on old evidence is refused, said and never posted: the stalled case below.
+        const fromB = async (look, targets) => {
+          const out = await other.evaluate(([l, t]) => new Promise((done) => {
+            const go = () => (window.glowstack.stamp() === null ? setTimeout(go, 50) : done(window.glowstack.send('look.change', { look: l, place: { targets: t, except: [] } })));
+            go();
+          }), [look, targets]);
           assert.equal(out.kind, 'done', `screen B moved ${look} to ${targets}: ${JSON.stringify(out)}`);
         };
         const columns = await page.evaluate(() => [...document.querySelectorAll('[data-stack-names] [data-place]')].filter((e) => Number(e.getAttribute('data-stop')) % 2 === 1).map((e) => e.getAttribute('data-place')));
@@ -3173,7 +3169,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.move(lb.x - 64, lb.y + lb.height / 2, { steps: 3 });
         await page.waitForSelector('[data-end-note]');
         const held = sent.length;
-        await fromB('busy-06', [mid], { stalled: true });
+        await fromB('busy-06', [mid]);
         await drawnOn('busy-06', [mid]);
         assert.equal(await page.locator('[data-end-note]').count(), 0, "the drag ends when B's place replaces the one it began on");
         await page.mouse.up();
@@ -3264,6 +3260,35 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
         await settledPanel();
         await page.keyboard.press('Escape'); // the row let go
+
+        // WP21, step 1, the first failure (a cost of decision F3b.10, said, not a fault): a press made on a page that
+        // could not run. B's main thread is held 3.5 s and its Undo pressed at the end of that same task: no ping went
+        // and no pong was read, so the evidence is old while the gate is still drawn open. The press is refused, the
+        // screen says nothing was sent and to try again, nothing is posted, and the page pings at its first chance:
+        // the link is live again with no press of B's.
+        const bUndo = other.locator('header [data-step-button="undo"] button');
+        await within(other, "B's Undo offers its own last move", other.waitForFunction(() => (document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '').startsWith('Undo: ')));
+        await within(other, "B's evidence fresh before the stall", other.waitForFunction(() => window.glowstack.stamp() !== null));
+        const bPosts = [];
+        const heardB = (r) => r.method() === 'POST' && r.url().includes('/do/') && bPosts.push(r.url());
+        other.on('request', heardB);
+        const where11 = JSON.stringify((await layer('busy-11')).targets);
+        const stall = await other.evaluate(() => {
+          const t0 = performance.now();
+          while (performance.now() - t0 < 3500);
+          const at = { stamp: window.glowstack.stamp(), gate: document.querySelector('[data-gate]')?.getAttribute('data-live') ?? null };
+          document.querySelector('header [data-step-button="undo"] button').click();
+          return at;
+        });
+        assert.deepEqual(stall, { stamp: null, gate: 'true' }, 'the stall left old evidence under a gate still drawn open');
+        const said = other.locator('[role="alert"]', { hasText: 'nothing was sent' });
+        await within(other, 'B says the press was not sent', said.waitFor());
+        assert.match(await said.textContent(), /nothing was sent\..*try again/, 'it says nothing was sent, and to try again');
+        await within(other, 'B pings by itself and is live again', other.waitForFunction(() => window.glowstack.stamp() !== null));
+        other.off('request', heardB);
+        assert.deepEqual(bPosts, [], 'nothing of the refused press was posted');
+        assert.equal(JSON.stringify((await layer('busy-11')).targets), where11, 'the house is as it was');
+        assert.ok(await bUndo.count() === 1, "B's Undo is still there to press again");
       } finally {
         await bctx.close();
       }

@@ -277,32 +277,3 @@ test('S50: the presses a send made are collected by id, and the answer of one is
   gone.cancel();
   assert.deepEqual(got, ['first done', 'last refused']);
 });
-
-test('WP21: with no stamp at the press and a later one from the link, it is sent with that one; given null, nothing is sent', async () => {
-  const bodies: Record<string, unknown>[] = [];
-  let answer: (f: Freshness | null) => void = () => {};
-  const cmds = createCommands({
-    base: 'http://h/p/api/ui/v1/',
-    stamp: () => null,
-    stampAfter: () => new Promise((ok) => (answer = ok)),
-    session: () => ({ session: 'S1', epoch: 3, boot: 'B1' }),
-    newID: () => 'x',
-    now: () => 7,
-    fetch: async (_url, init) => {
-      bodies.push(JSON.parse(init.body) as Record<string, unknown>);
-      return { ok: true, status: 200, json: async () => ({ v: 9, undo: null }) };
-    },
-    setTimeout: () => 0,
-    clearTimeout: () => {},
-  });
-  const sent = cmds.send('quick_light', { place: 'porch', color: 'white' });
-  await new Promise((ok) => setTimeout(ok, 0));
-  assert.equal(bodies.length, 0, 'nothing goes before the link answers');
-  answer({ n: 8, at: 5000, ago: 12 });
-  assert.equal((await sent.outcome).kind, 'done');
-  assert.deepEqual(bodies[0]!.fresh, { n: 8, at: 5000, ago: 12 }, 'stamped by the later answer');
-  const none = cmds.send('quick_light', { place: 'porch', color: 'white' });
-  answer(null);
-  assert.deepEqual(await none.outcome, NOT_SENT);
-  assert.equal(bodies.length, 1);
-});
