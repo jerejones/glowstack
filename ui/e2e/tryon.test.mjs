@@ -9,7 +9,7 @@
 // changing every part of the sentence through its own control (one change
 // refused, and shown so), while nothing reaches the fakes, the house or the
 // first phone. Put on puts on exactly the sentence shown, the fakes show it,
-// the first phone follows, and Undo takes it back. Every request of both
+// the first phone follows, and Take off takes it off. Every request of both
 // stays under the prefix. The rules behind each step are unit and Go tests'
 // (putting.test.ts, router, shell.test.ts, pageEvents.test.ts,
 // internal/uiapi); this holds that the page wires them, once.
@@ -320,7 +320,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     }, what, 30_000);
   };
 
-  c1.test('two phones under a prefix: a try-on built part by part reaches nothing; Put on reaches the fakes and the other phone; Undo takes it back', { skip }, async () => {
+  c1.test('two phones under a prefix: a try-on built part by part reaches nothing; Put on reaches the fakes and the other phone; Take off takes it off', { skip }, async () => {
     const base = gs.px.url + '/prefix/v2/';
     const { ctx, page, plans } = await phone();
     await ctx.clock.install(); // this phone's clock, so a read can stop it (paused)
@@ -527,7 +527,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForURL(base, { timeout: 15_000 });
       await until(async () => warm(await ridge()), 'the eave turns warm white on the fake');
       assert.deepEqual(await applied(stackBefore), atPress, 'what went on is the sentence shown at the press');
-      // The other phone follows; Undo says what it takes back.
+      // The other phone follows.
       await other.page.getByText('Warm white on Shed eave').waitFor({ timeout: 10_000 });
       // A task screen (a look's own, Adjust: WP6), moved to in the same document: named by the look, the
       // column to itself, one Close, and Close leads back.
@@ -538,25 +538,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await page.getByRole('button', { name: 'Close' }).count(), 1, 'a task screen has one Close');
       await page.getByRole('button', { name: 'Close' }).click();
       await page.waitForURL(base);
-      const undo = page.getByRole('button', { name: /^Undo: Warm white put on/ });
-      await undo.waitFor();
-      // Undo's answers, drawn in its line (UndoButton's error; the words are undoing.ts's; review 9, finding 10):
-      // a "changed" refusal says "That changed."; an undo whose request never arrives says it could not be
-      // confirmed. Each read once Undo is no longer busy (its answer and its line are one commit). Then the real one.
-      const undoLine = async () => {
-        await page.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Undo: /.test(x.getAttribute('aria-label') ?? x.textContent.trim())); return !!b && !b.hasAttribute('data-pending'); });
-        const id = await undo.getAttribute('aria-describedby');
-        return id ? page.locator(`[id="${id}"]`).innerText() : '';
-      };
-      await commandAnswer(page, 'undo', { refuse: { code: 'changed', text: 'That changed.' } });
-      // Each from the press to its line with the page's clock stopped: the staged answer comes before the
-      // command's 5 s confirm timer however long this process takes to give it (review 10, finding 2).
-      const changedLine = await paused(page, async () => { await undo.click(); return undoLine(); }, { live: true });
-      await commandAnswer(page, 'undo', { unsent: true });
-      const lostLine = await paused(page, async () => { await undo.click(); return undoLine(); }, { live: true });
-      assert.equal(changedLine, 'That changed.', 'Undo refused as changed: its line');
-      assert.equal(lostLine, "We couldn't confirm the undo. Check what is on before you undo again.", 'Undo unanswered: its line');
-      await undo.click();
+      // FX11: a phone has no Undo, in any state: no row and no button of it after Put on. The look comes off by its
+      // card's Take off, and the lights follow as they did for Undo.
+      await page.getByRole('button', { name: /^More for / }).first().waitFor();
+      assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row on Tonight');
+      assert.equal(await page.getByRole('button', { name: /^(Undo|Redo|Undone|Redone)\b/ }).count(), 0, 'no Undo or Redo on Tonight');
+      await page.getByRole('button', { name: /^More for / }).first().click();
+      await page.getByRole('menuitem', { name: /^Take off/ }).click();
       await until(async () => (await layers()).length === stackBefore.length, 'the look is taken off');
       await until(async () => !warm(await ridge()), 'the eave is no longer lit');
       for (const [who, w, drawn] of [['this phone', seen, plans], ['the other phone', otherSeen, other.plans]]) {
@@ -727,7 +715,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const o = (Math.floor((strip.first + strip.last) / 2) - c.first) * ch;
       return [b[o] ?? 0, b[o + 1] ?? 0, b[o + 2] ?? 0];
     };
-    const id = /pushed layer (\S+):/.exec(ctl4('push', 'shed', 'solid', 'color="#ff9a40"', 'fade_in=0', 'fade_out=0'))?.[1];
+    let id = /pushed layer (\S+):/.exec(ctl4('push', 'shed', 'solid', 'color="#ff9a40"', 'fade_in=0', 'fade_out=0'))?.[1];
     assert.ok(id, 'glowctl said which layer');
     const zone = small.zones.find((z) => z.place === 'everything' || z.id === 'front');
     const ctx = await browser.newContext(VIEWPORTS[0]);
@@ -780,7 +768,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     try {
       await goto(page, g.url + '/v2/', { waitUntil: 'load' });
       await live(page);
-      const card = page.locator(`li[data-look="${id}"]`);
+      let card = page.locator(`li[data-look="${id}"]`);
       const strip = card.getByRole('slider', { name: /^Brightness of / });
       await strip.waitFor();
 
@@ -801,13 +789,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(mine.filter((c) => c.name === 'look.take_off'), [], 'a drag took the look off');
       assert.equal(new Set(mine.filter((c) => c.name === 'look.change').map((c) => c.body.group)).size, 1, 'one drag, one undo group');
 
-      // The drag's lift brings what it held back (its Undo row; FX1c, review 2, R2-M2): the card is measured for the
-      // swipe once Tonight is at rest again, the row in and its fit drawn.
+      // The card is measured for the swipe once Tonight is at rest again after the drag, its fit drawn.
       await within(page, 'Tonight at rest after the drag', page.waitForFunction(() => {
         const el = document.querySelector('[data-fit-asked]');
-        return !!document.querySelector('[data-undo] button') && !!el && Number(el.dataset.fit ?? 0) >= Number(el.dataset.fitAsked);
+        return !!el && Number(el.dataset.fit ?? 0) >= Number(el.dataset.fitAsked);
       }, null, { timeout: 0 }));
-      // E7: a swipe on the card's title line takes it off; Undo puts it back, and the fake shows it again.
+      // E7: a swipe on the card's title line takes it off. A phone has no Undo (FX11): nothing on Tonight offers to put
+      // it back; it goes on again from the command line, and the fake shows it again.
       // It starts on that line left of the card's own controls there (its menu, and its arrow to Adjust),
       // which take their own touches: a swipe never starts on one.
       const title = await card.getByText('Solid', { exact: true }).first().boundingBox();
@@ -816,8 +804,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       const controls = await card.locator('[data-own-touch] a, [data-own-touch] button').evaluateAll((els, y) => Math.min(...els.map((e) => e.getBoundingClientRect()).filter((r) => r.top <= y && r.bottom >= y).map((r) => r.left)), ty);
       await drag(Math.min(cardBox.x + cardBox.width - 90, controls - 16), ty, cardBox.x + 30, ty);
       await until(async () => !(await on()).some((l) => l.id === id), 'the swipe takes the look off');
-      await page.getByRole('button', { name: /^Undo: / }).click();
-      await until(async () => (await on()).some((l) => l.id === id), 'Undo puts it back');
+      assert.equal(await page.getByRole('button', { name: /^(Undo|Redo|Undone|Redone)\b/ }).count(), 0, 'no Undo after a take-off on a phone');
+      id = /pushed layer (\S+):/.exec(ctl4('push', 'shed', 'solid', 'color="#ff9a40"', 'fade_in=0', 'fade_out=0'))?.[1];
+      card = page.locator(`li[data-look="${id}"]`);
+      await until(async () => (await on()).some((l) => l.id === id), 'it is on again');
+      await card.waitFor();
       await until(async () => warm(await eave()), 'the fake shows it again');
 
       // M2 (review 3, S3): a swipe begun live, in flight when the link drops, released once it is back, takes
@@ -1169,6 +1160,33 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.waitForFunction(() => document.documentElement.clientWidth === 1440);
 
+      // FX11: Undo and Redo have no control at a desk; the keys stay, and one line in the top bar says what a key did.
+      // The bar's controls, and the line's box, by where they are drawn: the same with and without a step to undo,
+      // and with and without the line saying something.
+      const barPlaces = () => page.evaluate(() => [...document.querySelectorAll('header button, header input, header a, header [data-step-line]')].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(','); }).join(' '));
+      // No Undo or Redo control in the bar: no button, link or step of either, whatever its words.
+      const noStepControl = async (what) => assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('header button, header a, header [role="button"], header [data-step-button]')].map((b) => b.getAttribute('aria-label') ?? b.textContent.trim()).filter((t) => /^(Undo|Redo|Undone|Redone|Nothing to)\b/.test(t))), [], `${what}: no Undo or Redo control in the top bar`);
+      // What the line says, as assistive technology hears it (its live region), and what it draws.
+      const lineSaid = () => page.evaluate(() => document.querySelector('header [data-house-steps] [role="status"]')?.textContent ?? null);
+      const lineSays = (re, what) => within(page, `the line says ${what}`, page.waitForFunction((src) => new RegExp(src).test(document.querySelector('header [data-house-steps] [role="status"]')?.textContent ?? ''), re.source));
+      let quietPlaces = '';
+      const lineGone = (what) => within(page, `the line gone: ${what}`, page.waitForFunction(() => document.querySelector('header [data-house-steps] [role="status"]')?.textContent === '' && document.querySelector('header [data-house-steps] [data-step-words]')?.textContent === ''));
+      {
+        await page.waitForFunction(() => document.querySelector('header [data-house-steps] [role="status"]') !== null);
+        await noStepControl('nothing done yet');
+        const places = await barPlaces();
+        quietPlaces = places;
+        // A key that can do nothing says so, and the keyboard stays where it was (the live region speaks).
+        await blur();
+        await page.keyboard.press('Control+z');
+        await lineSays(/^Nothing to undo$/, '"Nothing to undo"');
+        assert.equal(await page.evaluate(() => document.activeElement === document.body), true, 'the key moved no focus');
+        assert.equal(await page.locator('header [data-house-steps] [data-step-words]').innerText(), 'Nothing to undo', 'drawn as it is said');
+        await page.keyboard.press('Control+Shift+z');
+        await lineSays(/^Nothing to redo$/, '"Nothing to redo"');
+        assert.equal(await barPlaces(), places, 'the line said moves nothing in the bar');
+      }
+
       // E1 and E10: click a look; the keyboard goes to Put on (Studio.tsx, WP8.5), so the hold chip has no Space
       // cap and Put on shows Enter (keys.ts's holdHint and enterHint); the stack shows the try-on and "After you
       // put it on"; nothing on the house changed. Enter puts it on, on top; Ctrl Z takes it back.
@@ -1189,29 +1207,31 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => !document.querySelector('[data-panel="settings"]'));
       await blur();
       await page.waitForFunction(() => window.glowstack.mine()?.undo);
-      // S11 (FX2, with FX1's one-line Undo): with an undo waiting, at 1024 px and 130% text, the top bar keeps its height
-      // and every control stays on the screen; the Undo's words, cut, show whole under the pointer.
+      // FX11: with a step to undo, at 1440 px and at 1024 px with 130% text, still no control of it, and the bar's
+      // controls where they were with nothing to undo; the line said before ("Nothing to redo") gone with this change.
+      await lineGone('the change after "Nothing to redo"');
       {
+        await noStepControl('a step waiting');
+        const plainPlaces = await barPlaces();
+        assert.equal(plainPlaces, quietPlaces, 'the bar\'s controls where they were with nothing to undo');
         const bar = () => page.evaluate(() => {
           const h = document.querySelector('header');
-          return { h: Math.round(h.getBoundingClientRect().height), out: [...h.querySelectorAll('button, input, a')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5 || e.getBoundingClientRect().left < -0.5).length, undo: [...h.querySelectorAll('button')].find((b) => /^Undo/.test(b.getAttribute('aria-label') ?? b.textContent))?.getBoundingClientRect().height ?? null };
+          return { h: Math.round(h.getBoundingClientRect().height), out: [...h.querySelectorAll('button, input, a')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5 || e.getBoundingClientRect().left < -0.5).length };
         });
         const plain = await bar();
         await page.setViewportSize({ width: 1024, height: 768 });
         await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
         try {
           const narrow = await bar();
-          assert.ok(narrow.undo !== null && narrow.undo <= 48, `Undo is one line: ${JSON.stringify(narrow)}`);
           assert.equal(narrow.out, 0, `every control of the top bar on the screen: ${JSON.stringify(narrow)}`);
-          await page.locator('header button[aria-label^="Undo"]').hover();
-          await within(page, "the Undo's words whole under the pointer", page.waitForFunction(() => getComputedStyle(document.querySelector('[data-undo-full]')).visibility === 'visible'));
-          await page.mouse.move(600, 400);
-          await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
-          assert.equal((await bar()).h, plain.h, 'the top bar keeps its height with the words cut');
+          await noStepControl('a step waiting, at 1024 px and 130% text');
         } finally {
           await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
           await page.setViewportSize({ width: 1440, height: 900 });
         }
+        await page.waitForFunction(() => document.documentElement.clientWidth === 1440);
+        assert.equal((await bar()).h, plain.h, 'the top bar keeps its height');
+        assert.equal(await barPlaces(), plainPlaces, 'the bar as it was');
       }
       // The house's stack version (gen.stack.dimmers) before Ctrl Z: the look taken off fades out (the site's 500 ms), and
       // the fade's end moves the stack's version again with no command, so a try-on's version read before it ends is
@@ -1221,14 +1241,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       const stack0 = await stackAt();
       await page.keyboard.press('Control+z');
       await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(before), 'Ctrl Z took it back');
+      // The line says it in the server's words for the step (its full form, with where), and moves nothing.
+      await lineSays(/^Undone: Quiet blue put on /, 'what the put-on undone was');
+      assert.equal(await barPlaces(), quietPlaces, 'the line said moves nothing in the bar');
       await within(page, 'the look taken off has faded out', until(async () => (await stackAt()) >= stack0 + 2, `the stack's version past the fade: ${stack0}`));
 
-      // E-words and decision 33 at the desk: Undo and Redo in the top bar, each saying a step as what was done (the
-      // server's labels), with names at their limits (a look of 60 characters, a place of 40) at 1024 px and 130% text.
-      // A label has no fixed length: the top bar copes by S11's rule (each one line, cut, its words whole on its tip and
-      // in its name), after a change, after a confirmed undo that is not exact (another hand changed the look since),
-      // after its Redo by Ctrl Shift Z, and after Ctrl Z and Ctrl Y. Done lines ("Undone: …", "Redone: …") are read with
-      // the page's clock stopped, so their reading time cannot end under the read.
+      // E-words and decision 33 at the desk (FX11: the keys and the top bar's line): each key's line says the step in the
+      // server's words, with names at their limits (a look of 60 characters, a place of 40) at 1024 px and 130% text. A
+      // label has no fixed length: the line is one line, cut to its box in a look's name, its words whole on its tip and
+      // in its live region, after a confirmed undo that is not exact (another hand changed the look since), after its
+      // redo by Ctrl Shift Z, and after Ctrl Z and Ctrl Y. Nothing in the bar moves for it.
       {
         const L60 = 'Quiet blue, slow and long, over every gate and the low walls';
         const P40 = 'Porch rail, steps and the long side path';
@@ -1240,31 +1262,36 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.equal((await send('looks.rename', { look: 'quiet-blue', name: L60 })).kind, 'done', 'the look named at its limit');
         const porchName = 'Porch'; // the fictional site's
         assert.equal((await send('place.rename', { place: 'porch', name: place40 })).kind, 'done', 'the place named at its limit');
-        // The top bar at its worst: one line each, every control on the screen, its height kept, each step's whole
-        // words in its name and on its tip.
+        // The line at its worst: one line, every control on the screen, the bar's height kept, its whole words heard and
+        // on its tip, what shows its words cut in a name if anywhere (its pieces in order in the whole).
         const header = () => page.evaluate(() => {
           const h = document.querySelector('header');
-          const steps = [...h.querySelectorAll('[data-step-button]')].map((w) => {
-            const b = w.querySelector('button');
-            const words = b.querySelector('span:last-child');
-            return { kind: w.getAttribute('data-step-button'), name: b.getAttribute('aria-label') ?? '', shown: b.textContent.trim(), tip: w.querySelector('[data-undo-full]')?.textContent ?? '', h: Math.round(b.getBoundingClientRect().height), cut: words ? words.scrollWidth > words.clientWidth : false };
-          });
-          return { h: Math.round(h.getBoundingClientRect().height), out: [...h.querySelectorAll('button, input, a')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5 || e.getBoundingClientRect().left < -0.5).length, steps };
+          const box = h.querySelector('[data-house-steps]');
+          const words = box.querySelector('[data-step-words]');
+          const r = box.getBoundingClientRect();
+          return {
+            h: Math.round(h.getBoundingClientRect().height), out: [...h.querySelectorAll('button, input, a')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5 || e.getBoundingClientRect().left < -0.5).length,
+            said: box.querySelector('[role="status"]')?.textContent ?? '', shown: words.textContent, tip: box.querySelector('[data-step-full]')?.textContent ?? null,
+            lineH: Math.round(words.getBoundingClientRect().height), cut: words.scrollWidth > words.clientWidth, box: [Math.round(r.left), Math.round(r.width)].join(','),
+          };
         });
+        const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        let boxAt = null;
         const worst = (said, what) => {
           assert.equal(said.out, 0, `${what}: every control of the top bar on the screen: ${JSON.stringify(said)}`);
-          for (const st of said.steps) {
-            assert.ok(st.h <= 48, `${what}: ${st.kind} is one line: ${JSON.stringify(st)}`);
-            assert.equal(st.tip, st.name, `${what}: ${st.kind}'s tip says its whole name`);
-            // What shows is its words, cut in a look's name if anywhere (FX2b, SB11): its pieces in order in its name.
-            const pieces = st.shown.split('…').map((x) => x.trim()).filter(Boolean);
-            let from = 0;
-            const inOrder = pieces.every((x) => { const at = st.name.indexOf(x, from); if (at < 0) return false; from = at + x.length; return true; });
-            assert.ok((inOrder && st.name.startsWith(pieces[0] ?? '')) || st.cut, `${what}: what shows is its words, its act first: ${JSON.stringify(st)}`);
-          }
+          assert.equal(said.h, worstBar, `${what}: the bar keeps its height`);
+          assert.ok(said.lineH <= 32, `${what}: the line is one line: ${JSON.stringify(said)}`);
+          if (said.shown !== said.said) assert.equal(said.tip, said.said, `${what}: cut, its tip says it whole`);
+          const pieces = said.shown.split('…').map((x) => x.trim()).filter(Boolean);
+          let from = 0;
+          const inOrder = pieces.every((x) => { const at = said.said.indexOf(x, from); if (at < 0) return false; from = at + x.length; return true; });
+          assert.ok((inOrder && said.said.startsWith(pieces[0] ?? '')) || said.cut, `${what}: what shows is its words, its act first: ${JSON.stringify(said)}`);
+          boxAt ??= said.box;
+          assert.equal(said.box, boxAt, `${what}: the line's box where it was`);
         };
         await page.setViewportSize({ width: 1024, height: 768 });
         await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+        const worstBar = await page.evaluate(() => Math.round(document.querySelector('header').getBoundingClientRect().height));
         try {
           // After a change: the look put on, its label at its limit.
           const tried = await send('tryon.start', { look: 'quiet-blue', place: { targets: ['porch'], except: [] } });
@@ -1275,99 +1302,64 @@ describe('the try-on', { concurrency: 16 }, () => {
           const version = await page.evaluate(() => window.glowstack.mine()?.tryon?.version);
           const putOnRead = await send('tryon.put_on', { expect: version });
           assert.equal(putOnRead.kind, 'done', `put on: ${JSON.stringify(putOnRead)}`);
-          await within(page, 'Undo says the look put on', page.locator('header [data-step-button="undo"] button', { hasText: /^Undo: / }).waitFor());
-          const afterChange = await header();
-          worst(afterChange, 'after a change');
-          const undoName = afterChange.steps.find((x) => x.kind === 'undo')?.name;
-          assert.equal(undoName, `Undo: ${L60} put on ${place40}`, 'the full form, with where, names at their limits');
-          await page.locator('header [data-step-button="undo"] button').hover();
-          await within(page, "Undo's words whole under the pointer", page.waitForFunction(() => getComputedStyle(document.querySelector('header [data-step-button="undo"] [data-undo-full]')).visibility === 'visible'));
-          const tipBox = await page.locator('header [data-step-button="undo"] [data-undo-full]').evaluate((e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right }; });
-          assert.ok(tipBox.left >= 0 && tipBox.right <= 1024, `the tip on the screen: ${JSON.stringify(tipBox)}`);
-          await page.mouse.move(600, 400);
-          // FX2b, SB12: the pointer gone, the tip is gone, never left over the panel.
-          await within(page, "Undo's tip gone with the pointer", page.waitForFunction(() => getComputedStyle(document.querySelector('header [data-step-button="undo"] [data-undo-full]')).visibility === 'hidden'));
-          // Another hand changes the look: the undo is not exact, and asks first.
+          await lineGone('a change after the line');
+          await noStepControl('names at their limits');
+          // Another hand changes the look: the undo is not exact, and asks first, from the key.
           const on = (await layers()).find((l) => l.preset === 'quiet-blue' && !before.includes(l.id));
           const other = await fetch(`${gs.url}/api/ui/v1/do/look.change`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ look: on.id, settings: { brightness: 0.35 } }) });
           assert.equal(other.status, 200, `another hand's change: ${await other.text()}`);
-          await page.locator('header [data-step-button="undo"] button').click();
-          const confirm = page.getByRole('alertdialog').or(page.getByRole('dialog')).getByRole('button', { name: /anyway/ });
+          await blur();
+          const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+          const confirm = dialog.getByRole('button', { name: /anyway/ });
+          // The question, from the key: the keyboard in it, Escape answering no, nothing undone.
+          await page.keyboard.press('Control+z');
           await within(page, 'the undo asks first', confirm.waitFor());
           await refusedHere('undo', 'it asks first: needs_confirm');
-          const undone = await paused(page, async () => {
-            await confirm.click();
-            await within(page, 'Undone, said', page.locator('header [data-step-button="undo"] button', { hasText: /^Undone: / }).waitFor());
-            await within(page, 'Redo offered', page.locator('header [data-step-button="redo"] button', { hasText: /^Redo: / }).waitFor());
-            return header();
-          }, { live: true });
-          worst(undone, 'after a confirmed undo');
-          const undoneName = undone.steps.find((x) => x.kind === 'undo')?.name;
-          assert.equal(undoneName, `Undone: ${L60} put on ${place40}`, 'Undone says the step it took back, whole');
-          const redoName = undone.steps.find((x) => x.kind === 'redo')?.name ?? '';
-          assert.ok(redoName.startsWith('Redo: ') && redoName.includes(L60), `Redo says what it will apply, the name whole: ${redoName}`);
+          await within(page, 'the keyboard in the question', page.waitForFunction(() => document.activeElement?.closest('[role="dialog"], [role="alertdialog"]') !== null));
+          await page.keyboard.press('Escape');
+          await within(page, 'Escape answered no', dialog.waitFor({ state: 'detached' }));
+          assert.ok((await layers()).some((l) => l.id === on.id), 'Escape: nothing undone');
+          await page.keyboard.press('Control+z');
+          await within(page, 'the undo asks again', confirm.waitFor());
+          await refusedHere('undo', 'it asks first again: needs_confirm');
+          await confirm.focus();
+          await page.keyboard.press('Enter');
+          await lineSays(new RegExp(`^Undone: ${esc(L60)} put on ${esc(place40)}$`), 'the step it took back, whole');
+          worst(await header(), 'after a confirmed undo');
           assert.ok(!(await layers()).some((l) => l.id === on.id), 'taken off');
-          // Its Redo by Ctrl Shift Z: the look back, with the other hand's brightness (what the undo replaced).
-          await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-          const redone = await paused(page, async () => {
-            await page.keyboard.press('Control+Shift+z');
-            await within(page, 'Redone, said from the reply', page.locator('header [data-step-button="redo"] button', { hasText: /^Redone: / }).waitFor());
-            return header();
-          }, { live: true });
-          worst(redone, 'after its redo');
-          const redoneName = redone.steps.find((x) => x.kind === 'redo')?.name ?? '';
-          assert.ok(redoneName.startsWith('Redone: ') && redoneName.includes(L60), `Redone says what the redo did: ${redoneName}`);
+          // Its redo by Ctrl Shift Z: the look back, with the other hand's brightness (what the undo replaced).
+          await blur();
+          await page.keyboard.press('Control+Shift+z');
+          await lineSays(new RegExp(`^Redone: .*${esc(L60)}`), 'what the redo did, from the reply');
+          worst(await header(), 'after its redo');
           await within(page, 'the look back on the house, as the undo found it', until(async () => (await layers()).some((l) => l.preset === 'quiet-blue' && l.params?.brightness === 0.35), 'put back'));
-          // Each key is pressed once its control offers what it will do, by its committed state (FX2 review 2, B5): the
-          // button not busy (its answer taken), and its name the step the key will name. Never on the server's effect.
-          const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const control = (kind, re) => within(page, `the ${kind} control offers ${re.source}`, page.waitForFunction(([k, src]) => {
-            const b = document.querySelector(`header [data-step-button="${k}"] button`);
-            return !!b && !b.hasAttribute('data-pending') && new RegExp(src).test(b.getAttribute('aria-label') ?? '');
-          }, [kind, re.source]));
-          const lookPutOn = new RegExp(`^Undo: ${esc(L60)} put on`);
+          // The cut line's tip: whole under the pointer, on the screen; gone with the pointer (FX2b, SB12).
+          const cut = await header();
+          if (cut.shown !== cut.said) {
+            await page.locator('header [data-house-steps]').hover();
+            await within(page, "the line's words whole under the pointer", page.waitForFunction(() => getComputedStyle(document.querySelector('header [data-step-full]')).visibility === 'visible'));
+            const tipBox = await page.locator('header [data-step-full]').evaluate((e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right }; });
+            assert.ok(tipBox.left >= 0 && tipBox.right <= 1024, `the tip on the screen: ${JSON.stringify(tipBox)}`);
+            await page.mouse.move(600, 400);
+            await within(page, 'the tip gone with the pointer', page.waitForFunction(() => getComputedStyle(document.querySelector('header [data-step-full]')).visibility === 'hidden'));
+          } else assert.fail(`at 1024 px and 130% text a line with a 60-character name is cut: ${JSON.stringify(cut)}`);
+          // Each key is pressed once the screen offers what it will do (FX2 review 2, B5): the line said for the key
+          // before, which is said only once its answer is in, and the step the key will name in the page's state.
+          const offers = (field, re) => within(page, `the screen offers ${re.source}`, page.waitForFunction(([f, src]) => new RegExp(src).test(window.glowstack.mine()?.[f] ?? ''), [field, re.source]));
           // Ctrl Z takes the redo back; Ctrl Y puts it back again.
-          await control('undo', lookPutOn);
+          await offers('undo_full', new RegExp(`^${esc(L60)} put on`));
           await page.keyboard.press('Control+z');
-          await control('redo', new RegExp(`^Redo: ${esc(L60)}`));
+          await lineSays(new RegExp(`^Undone: ${esc(L60)} put on`), 'the redo taken back');
           await within(page, 'Ctrl Z took the redo back', until(async () => !(await layers()).some((l) => l.preset === 'quiet-blue' && !before.includes(l.id)), 'off again'));
-          const redoneAgain = await paused(page, async () => {
-            await page.keyboard.press('Control+y');
-            await within(page, 'Redone again, said', page.locator('header [data-step-button="redo"] button', { hasText: /^Redone: / }).waitFor());
-            return header();
-          }, { live: true });
+          await offers('redo_full', new RegExp(esc(L60)));
+          await page.keyboard.press('Control+y');
+          await lineSays(new RegExp(`^Redone: .*${esc(L60)}`), 'Ctrl Y');
           await within(page, 'Ctrl Y put it back', until(async () => (await layers()).some((l) => l.preset === 'quiet-blue' && !before.includes(l.id)), 'on again'));
-          worst(redoneAgain, 'after Ctrl Z and Ctrl Y');
-          // The redo is the newest step: Undo offers it before Ctrl Z takes it back (a key presses the step shown).
-          await control('undo', lookPutOn);
+          worst(await header(), 'after Ctrl Z and Ctrl Y');
+          await offers('undo_full', new RegExp(`^${esc(L60)} put on`));
           await page.keyboard.press('Control+z');
-          await control('redo', new RegExp(`^Redo: ${esc(L60)}`));
+          await lineSays(new RegExp(`^Undone: ${esc(L60)} put on`), 'the redo taken back again');
           await within(page, 'the house as before', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(before), 'as before'));
-          // FX2 review 2, B4: a held Redo does what it showed at its down. The pointer held on Redo (the look's entry);
-          // Ctrl Z undoes an older step (the place's rename), so Redo now offers that one; the release attempts the step
-          // pressed, which the server refuses, since it is no longer the newest, or sends nothing. Never the new one.
-          const pressedStep = await page.evaluate(() => window.glowstack.mine()?.redo_step);
-          const redoBodies = [];
-          const onRedo = (r) => r.method() === 'POST' && r.url().endsWith('/do/redo') && redoBodies.push(JSON.parse(r.postData() ?? '{}'));
-          page.on('request', onRedo);
-          try {
-            const box = await page.locator('header [data-step-button="redo"] button').boundingBox();
-            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-            await page.mouse.down();
-            await control('undo', /^Undo: /);
-            await page.keyboard.press('Control+z');
-            await within(page, 'Redo offers another step under the held pointer', page.waitForFunction((st) => { const m = window.glowstack.mine(); return !!m?.redo_step && m.redo_step !== st; }, pressedStep));
-            await control('redo', new RegExp(`^Redo: (?!${esc(L60)})`));
-            await page.mouse.up();
-            // This screen's Redo attempts the step pressed (its offer, kept at the down).
-            await within(page, 'the release sent its redo', until(async () => redoBodies.length === 1, 'one redo'));
-            assert.equal(redoBodies[0].step, pressedStep, `the release names the step pressed, never the new one (${JSON.stringify(redoBodies)})`);
-            await within(page, 'its answer taken', page.waitForFunction(() => !document.querySelector('header [data-step-button="redo"] button[data-pending]')));
-            await refusedHere('redo', 'the step pressed is no longer the newest');
-            assert.equal(JSON.stringify((await layers()).map((l) => l.id)), JSON.stringify(before), 'the house unchanged by the release');
-          } finally {
-            page.off('request', onRedo);
-          }
         } finally {
           await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
           await page.setViewportSize({ width: 1440, height: 900 });
@@ -1595,16 +1587,18 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(after.map((l) => l.id), stack.map((l) => l.id), 'it kept its place');
       assert.ok(after[1].params?.brightness < 0.5, `the dragged brightness went on: ${after[1].params?.brightness}`);
       await blur();
-      // Ctrl Z presses the Undo the screen shows: once it offers this change (FX2b: a run met Ctrl Z taking nothing back
-      // here; the label and the layer are said if it happens again).
-      await within(page, 'Undo offers the brightness put on', page.waitForFunction(() => /Brightness/.test(document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '')));
-      const undoSaid = await page.evaluate(() => document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label'));
+      // Ctrl Z takes back the step the screen offers: once it offers this change (FX2b: a run met Ctrl Z taking nothing
+      // back here; the offer and the layer are said if it happens again). The line says the tweak undone, in the
+      // server's words (FX11).
+      await within(page, 'the screen offers the brightness put on', page.waitForFunction(() => /Brightness/.test(window.glowstack.mine()?.undo_full ?? '')));
+      const undoSaid = await page.evaluate(() => window.glowstack.mine()?.undo_full);
       const undone = page.waitForResponse((r) => r.url().endsWith('/api/ui/v1/do/undo')); // answered before the page is loaded again (S3)
       await page.keyboard.press('Control+z');
       await until(async () => (await layers())[1].params?.brightness === stack[1].params?.brightness, 'Ctrl Z took the edit back').catch(async (e) => {
-        assert.fail(`${e.message}; Undo said ${JSON.stringify(undoSaid)}; the layer: ${JSON.stringify((await layers())[1])}; the keyboard on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}`);
+        assert.fail(`${e.message}; the offer was ${JSON.stringify(undoSaid)}; the layer: ${JSON.stringify((await layers())[1])}; the keyboard on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}`);
       });
       await undone;
+      await lineSays(new RegExp(`^Undone: ${undoSaid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), 'the tweak undone, in the words offered');
       const leaving = sent.length;
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !/\/look\//.test(location.pathname));
@@ -2018,6 +2012,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         const dimUndone = page.waitForResponse((r) => r.url().endsWith('/api/ui/v1/do/undo'));
         await page.keyboard.press('Control+z');
         await dimUndone;
+        // The dimmer change undone, said in the top bar's line (FX11).
+        await lineSays(/^Undone: /, 'the dimmer change undone');
       }
 
       // Review 2, M2: the bar's sets are under the one hold. A row's edit waits; Discard, its answer held; the bar opened
@@ -2719,7 +2715,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     // answered(press) presses, then waits for the page's own look.change to be answered and its body read. The
     // house has the value as soon as the server commits, before the page has read the reply, so a full page
     // load made once the house shows it can cut that request off (net::ERR_ABORTED): every press here that a
-    // goto follows waits for its own reply first, as Undo's do.
+    // goto follows waits for its own reply first.
     const answered = async (press) => {
       const reply = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/do/look.change'));
       await press();
@@ -2751,9 +2747,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('button', { name: 'Close' }).click();
       await bright.waitFor();
       await goto(page, `${gs.url}/v2/`);
-      const undone = page.waitForResponse((r) => r.url().includes('/do/undo'));
-      await page.getByRole('button', { name: /^Undo: / }).click();
-      await (await undone).finished(); // its answer read before the screen moves on, so the request is not cut off
+      // FX11: a phone has no Undo, but its session keeps the visit as one step (the server's undo list, unchanged):
+      // the session's own undo of its newest step, sent by the page's command path, restores both.
+      await live(page);
+      await page.waitForFunction(() => window.glowstack.mine()?.undo_step);
+      assert.equal(await page.getByRole('button', { name: /^(Undo|Redo|Undone|Redone)\b/ }).count(), 0, 'no Undo on Tonight after a visit');
+      assert.equal((await page.evaluate(() => window.glowstack.send('undo', { step: window.glowstack.mine()?.undo_step ?? '' }))).kind, 'done', 'the session\'s undo');
       await until(async () => {
         const p = await params();
         return p.color === '#ff0000' && p.brightness === 0.5;
@@ -2823,7 +2822,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await api('PATCH', `/api/v1/layers/${id}`, { params: { blend: 'add', opacity: 0.7 } });
       await page.getByRole('radio', { name: /^Adds its light/, checked: true }).waitFor();
       // A look whose palette is its own stops (review 4, N1): its row shows its strip and a plain name, the
-      // palette list offers the named ones, and a named one chosen, then Undo, gives back the exact stops
+      // palette list offers the named ones, and a named one chosen, then undone, gives back the exact stops
       // (settings.test.ts holds the read).
       const OWN = [[0, '#401000'], [0.5, '#ff6a00'], [1, '#ffd27a']];
       const own = (await api('POST', '/api/v1/layers', { effect: 'gradient', target: 'porch', params: { palette: OWN, span: '5 m' } })).id;
@@ -2841,11 +2840,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('radio', { name: "This look's own colors", checked: true }).waitFor();
       await answered(() => page.getByRole('radio', { name: 'Ember', exact: true }).click());
       await until(async () => (await palette()) === 'ember' || (await palette()) === 'Ember', 'Ember on the house');
-      await goto(page, `${gs.url}/v2/`);
-      const back = page.waitForResponse((r) => r.url().includes('/do/undo'));
-      await page.getByRole('button', { name: /^Undo: / }).click();
-      await (await back).finished();
-      await until(async () => JSON.stringify(await palette()) === JSON.stringify(OWN), `Undo gives back the exact stops (now ${JSON.stringify(await palette())})`);
+      // The session's undo of that step (no Undo on a phone, FX11; the desk's Ctrl Z sends the same) gives back the
+      // exact stops.
+      await within(page, 'the session offers the palette change', page.waitForFunction(() => /ember/i.test(window.glowstack.mine()?.undo_full ?? '')));
+      assert.equal((await page.evaluate(() => window.glowstack.send('undo', { step: window.glowstack.mine()?.undo_step ?? '' }))).kind, 'done', 'the session\'s undo');
+      await until(async () => JSON.stringify(await palette()) === JSON.stringify(OWN), `the undo gives back the exact stops (now ${JSON.stringify(await palette())})`);
       // the two answers staged above, each reported once as an error and once as a response
       assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/look\.change|http 503: .*\/api\/ui\/v1\/site|console: Failed to load resource: the server responded with a status of (409 \(Conflict\)|503 \(Service Unavailable\)))$/.test(e)), []);
     } finally {
@@ -3024,10 +3023,27 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('Delete');
       assert.ok(!sent.includes('look.take_off'), 'Delete in the bar or on a row not chosen takes nothing off');
       await page.keyboard.press('ArrowUp');
+      const stepBefore12 = await page.evaluate(() => window.glowstack.mine()?.undo_step ?? '');
       await page.keyboard.press('Delete');
       await until(async () => (await layer('busy-12')) === null, 'Delete on its chosen row takes busy-12 off');
       await page.waitForFunction(() => !document.querySelector('[data-stack] [data-row="busy-12"]')); // and the page has drawn it gone
       assert.ok(await layer('busy-11'), 'and nothing else');
+      // FX11: Ctrl Z takes the take-off back and the top bar's line says so, in the server's words for the step; Ctrl
+      // Shift Z takes it off again, said the same way. Each key once the screen offers what it will do.
+      {
+        const said = (re, what) => within(page, `the line says ${what}`, page.waitForFunction((src) => new RegExp(src).test(document.querySelector('header [data-house-steps] [role="status"]')?.textContent ?? ''), re.source));
+        await within(page, 'the take-off offered', page.waitForFunction((was) => { const n = window.glowstack.mine()?.undo_step ?? ''; return n !== '' && n !== was; }, stepBefore12));
+        const offered = await page.evaluate(() => window.glowstack.mine()?.undo_full);
+        await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+        await page.keyboard.press('Control+z');
+        await until(async () => (await layer('busy-12')) !== null, 'Ctrl Z put busy-12 back');
+        await said(new RegExp(`^Undone: ${offered.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), 'the take-off undone');
+        await within(page, 'the take-off offered to redo', page.waitForFunction(() => window.glowstack.mine()?.redo_step));
+        await page.keyboard.press('Control+Shift+z');
+        await until(async () => (await layer('busy-12')) === null, 'Ctrl Shift Z took busy-12 off again');
+        await said(/^Redone: /, 'the take-off redone');
+        await page.waitForFunction(() => !document.querySelector('[data-stack] [data-row="busy-12"]'));
+      }
 
       // E8 by the keys: the names are the stack's Tab stop; Down to the rows, Enter chooses, Right the bar's first place, the menu key, Enter on Take off here.
       await page.locator('[data-stack-names] [data-stop][tabindex="0"]').focus();
@@ -3126,12 +3142,12 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'Put on pressable', page.locator('[data-put-on] button:not([disabled])').waitFor());
         const putAt = sent.length;
         const houseBefore = JSON.stringify((await layers()).map((l) => l.id));
-        const undoWasSB38 = await page.evaluate(() => document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '');
+        const undoWasSB38 = await page.evaluate(() => window.glowstack.mine()?.undo_step ?? '');
         await page.locator('[data-put-on] button').click();
         await within(page, 'put on', until(async () => sent.slice(putAt).includes('tryon.put_on') && !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits'));
         await within(page, 'the address names the chosen place', page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, here));
         assert.equal(await page.evaluate(() => document.querySelector('[data-stack-names] [aria-current="true"]')?.getAttribute('data-place')), here, 'and the place is still chosen');
-        await within(page, 'Undo offers the look put on', page.waitForFunction((was) => { const b = document.querySelector('header [data-step-button="undo"] button'); const n = b?.getAttribute('aria-label') ?? ''; return !!b && !b.hasAttribute('data-pending') && n.startsWith('Undo: ') && n !== was; }, undoWasSB38));
+        await within(page, 'the screen offers the look put on', page.waitForFunction((was) => { const n = window.glowstack.mine()?.undo_step ?? ''; return n !== '' && n !== was; }, undoWasSB38));
         await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
         await page.keyboard.press('Control+z');
         await within(page, 'the look put on taken back', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === houseBefore, 'the house as before'));
@@ -3306,7 +3322,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.keyboard.press('Escape'); // the row let go
 
         // WP21, step 1, the first failure (a cost of decision F3b.10, said, not a fault): a press made on a page that
-        // could not run. Enter on B's Undo (trusted input, as the kit requires), its keyup held 3.5 s at the window: a
+        // could not run. Enter on B's Take off (trusted input, as the kit requires), its keyup held 3.5 s at the window: a
         // key's press is made in its keyup (React Aria's usePress, a capture listener on the document, which a window
         // capture listener runs before), so the press comes in that same task. No ping went and no pong was read, so
         // the evidence is old while the gate is still drawn open. Held at the keydown instead, the watchdog's check
@@ -3314,8 +3330,12 @@ describe('the try-on', { concurrency: 16 }, () => {
         // 3fee0d3c). The press is refused, the screen says nothing was
         // sent and to try again, nothing is posted, and the page pings at its first chance: the link is live again
         // with no press of B's.
-        const bUndo = other.locator('header [data-step-button="undo"] button');
-        await within(other, "B's Undo offers its own last move", other.waitForFunction(() => (document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '').startsWith('Undo: ')));
+        // (FX11: B's Undo was the control; with no Undo control at a desk, its chosen row's Take off, a press that
+        // changes the lights as Undo's did.)
+        await other.locator('[data-stack] [data-row="busy-11"]').first().click();
+        await within(other, "B's row chosen", other.waitForSelector('[data-stack] [data-row="busy-11"][aria-current="true"]'));
+        const bUndo = other.locator('[data-panel="settings"] [data-take-off] button');
+        await within(other, "B's Take off offered", bUndo.waitFor());
         await within(other, "B's evidence fresh before the stall", other.waitForFunction(() => window.glowstack.stamp() !== null));
         const bPosts = [];
         const heardB = (r) => r.method() === 'POST' && r.url().includes('/do/') && bPosts.push(r.url());
@@ -3342,7 +3362,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         try {
           await within(other, 'B says the press was not sent', said.waitFor());
         } catch (e) {
-          const seen = await other.evaluate(() => ({ took: window.__took, focus: document.activeElement?.outerHTML?.slice(0, 200), undo: document.querySelector('header [data-step-button="undo"]')?.outerHTML?.slice(0, 600), dialog: document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')?.textContent?.slice(0, 200) ?? null, alerts: [...document.querySelectorAll('[role="alert"]')].map((a) => a.textContent.trim()).filter(Boolean) }));
+          const seen = await other.evaluate(() => ({ took: window.__took, focus: document.activeElement?.outerHTML?.slice(0, 200), takeOff: document.querySelector('[data-take-off]')?.outerHTML?.slice(0, 600), dialog: document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')?.textContent?.slice(0, 200) ?? null, alerts: [...document.querySelectorAll('[role="alert"]')].map((a) => a.textContent.trim()).filter(Boolean) }));
           throw new Error(`${e.message}; B saw: ${JSON.stringify({ ...seen, posts: bPosts })}`);
         }
         assert.match(await said.textContent(), /nothing was sent\..*try again/, 'it says nothing was sent, and to try again');
@@ -3350,7 +3370,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         other.off('request', heardB);
         assert.deepEqual(bPosts, [], 'nothing of the refused press was posted');
         assert.equal(JSON.stringify((await layer('busy-11')).targets), where11, 'the house is as it was');
-        assert.ok(await bUndo.count() === 1, "B's Undo is still there to press again");
+        assert.ok(await bUndo.count() === 1, "B's Take off is still there to press again");
       } finally {
         await bctx.close();
       }
@@ -3610,12 +3630,12 @@ describe('the try-on', { concurrency: 16 }, () => {
           await asks('Ctrl Enter', () => page.keyboard.press('Control+Enter'));
           assert.equal(putOns(), before, 'nothing sent by any of them');
           // Only the question's own Put on sends: everything it listed, once.
-          const undoWasFive = await page.evaluate(() => document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '');
+          const undoWasFive = await page.evaluate(() => window.glowstack.mine()?.undo_step ?? '');
           await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Put on the house' }).click();
           await within(page, 'put on from the question', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits'));
           assert.equal(putOns(), before + 1, 'one Put on, from the question');
           // Undo offers the Put on (the screen has the step) before Ctrl Z takes it back.
-          await within(page, 'Undo offers the five put on', page.waitForFunction((was) => { const b = document.querySelector('header [data-step-button="undo"] button'); const n = b?.getAttribute('aria-label') ?? ''; return !!b && !b.hasAttribute('data-pending') && n.startsWith('Undo: ') && n !== was; }, undoWasFive));
+          await within(page, 'the screen offers the five put on', page.waitForFunction((was) => { const n = window.glowstack.mine()?.undo_step ?? ''; return n !== '' && n !== was; }, undoWasFive));
           await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
           await page.keyboard.press('Control+z');
           await within(page, 'one Undo takes back the five', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === onBefore, 'the house as before the five'));
@@ -3707,7 +3727,7 @@ describe('the try-on', { concurrency: 16 }, () => {
             await within(page, 'the question again, six', page.locator('[data-sends-ask] [data-sends="6"]').waitFor());
             if (by < 0) await page.setViewportSize({ width: 1024, height: 768 }); // the question's room: all six seen
             const atSix = JSON.stringify((await layers()).map((l) => l.id));
-            const undoWasSix = await page.evaluate(() => document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '');
+            const undoWasSix = await page.evaluate(() => window.glowstack.mine()?.undo_step ?? '');
             await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Put on the house' }).click();
             await within(page, 'put on from the question, the bar finished', page.locator('[data-command-panel]').waitFor({ state: 'detached' }));
             await within(page, 'nothing waits', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits'));
@@ -3716,7 +3736,7 @@ describe('the try-on', { concurrency: 16 }, () => {
             const added = (await layers()).filter((l) => !JSON.parse(atSix).includes(l.id));
             assert.equal(added.length, 6, `six put on: ${JSON.stringify(added.map((l) => l.name))}`);
             assert.ok(added.some((l) => l.name === 'White'), "the bar's White among them");
-            await within(page, 'Undo offers the six put on', page.waitForFunction((was) => { const b = document.querySelector('header [data-step-button="undo"] button'); const n = b?.getAttribute('aria-label') ?? ''; return !!b && !b.hasAttribute('data-pending') && n.startsWith('Undo: ') && n !== was; }, undoWasSix));
+            await within(page, 'the screen offers the six put on', page.waitForFunction((was) => { const n = window.glowstack.mine()?.undo_step ?? ''; return n !== '' && n !== was; }, undoWasSix));
             await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
             await page.keyboard.press('Control+z');
             await within(page, 'one Undo takes back the six', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === onBefore, 'the house as before the six'));
@@ -3755,7 +3775,7 @@ describe('the try-on', { concurrency: 16 }, () => {
               await page.keyboard.press('End');
               await within(page, 'the list read to its end', page.locator('[data-sends-ask][data-seen]').waitFor());
               await within(page, 'Put on pressable', page.waitForFunction(() => { const b = [...document.querySelectorAll('[role="dialog"] button')].find((x) => x.textContent === 'Put on the house'); return !!b && !b.disabled; }));
-              const undoWasTen = await page.evaluate(() => document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '');
+              const undoWasTen = await page.evaluate(() => window.glowstack.mine()?.undo_step ?? '');
               await confirmTen.click();
               await within(page, 'nothing waits after the ten', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits')).catch(async (e) => {
                 const at = await page.evaluate(() => ({ ask: document.querySelector('[role="dialog"]')?.innerText.slice(-200) ?? null, seen: !!document.querySelector('[data-sends-ask][data-seen]'), foot: document.querySelector('[data-panel="settings"] [data-foot-more]')?.innerText.slice(0, 300) ?? null, waiting: (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone).length }));
@@ -3763,7 +3783,7 @@ describe('the try-on', { concurrency: 16 }, () => {
               });
               assert.equal(putOns(), atTen + 1, 'one Put on, of what it listed');
               assert.equal((await layers()).filter((l) => !JSON.parse(tenBefore).includes(l.id)).length, 10, 'the ten on');
-              await within(page, 'Undo offers the ten', page.waitForFunction((was) => { const b = document.querySelector('header [data-step-button="undo"] button'); const n = b?.getAttribute('aria-label') ?? ''; return !!b && !b.hasAttribute('data-pending') && n.startsWith('Undo: ') && n !== was; }, undoWasTen));
+              await within(page, 'the screen offers the ten', page.waitForFunction((was) => { const n = window.glowstack.mine()?.undo_step ?? ''; return n !== '' && n !== was; }, undoWasTen));
               await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
               await page.keyboard.press('Control+z');
               await within(page, 'one Undo takes back the ten', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === tenBefore, 'the house as before the ten'));
@@ -3903,14 +3923,13 @@ describe('the try-on', { concurrency: 16 }, () => {
 
   // WP6's Adjust and Eyes up, on a phone, once: the screens wire what unit and Go tests hold (phone/adjust.ts,
   // phone/eyesup.ts, settings/visit.ts; internal/uiapi's conflict_version_test.go) to the house. Opened by a card's
-  // arrow, a visit (a key's step, a travel, a bigger place from the title, Stays on) is one step of Tonight's Undo
-  // (jobs E3, E6). Put mine back names the conflict shown (review 1, R2). On Eyes up: the surface takes every
+  // arrow, a visit (a key's step, a travel, a bigger place from the title, Stays on) is one step of the session's
+  // undo list, though a phone has no Undo (jobs E3, E6; FX11). Put mine back names the conflict shown (review 1, R2). On Eyes up: the surface takes every
   // touch and the column its mockup height (computed); an up drag is brighter; a refusal is said in the mode's own
-  // line (S1); Undo's question, open, takes no drag and no early tap, and answers a fresh press once armed (R1:
-  // its touches reach the surface through React's tree from a portal, which only a browser shows). The site
+  // line (S1); no Undo there, before a change or after (FX11). The site
   // document refused is said with Try again on Adjust and Eyes up (S2); a look not on is said; and "Try it on this
   // screen first" makes the look this screen's try-on.
-  y2.test('Adjust and Eyes up on a phone: a visit one undo, a conflict named, the Undo question inert, what did not take said', { skip }, async () => {
+  y2.test('Adjust and Eyes up on a phone: a visit one undo step, a conflict named, no Undo, what did not take said', { skip }, async () => {
     const api = async (method, path, body) => {
       const r = await fetch(gs.url + path, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
       if (!r.ok) throw new Error(`${method} ${path}: ${await r.text()}`);
@@ -3941,7 +3960,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await cdp.detach();
     };
     try {
-      // A visit from Tonight's card arrow, then one Undo (E3, E6).
+      // A visit from Tonight's card arrow, one step of the session's undo list (E3, E6).
       const { id } = await api('POST', '/api/v1/layers', { effect: 'chase', target: 'porch-rail', params: { speed: '0.6 m/s', brightness: 0.5 } });
       await goto(page, `${gs.url}/v2/`);
       await live(page);
@@ -3963,28 +3982,17 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual([changed.params.brightness, changed.params.mapping, changed.target, Boolean(changed.lifetime)], [0.51, 'from-the-tower', 'porch', true], 'the visit reached the house');
       await page.getByRole('button', { name: 'Close' }).first().click();
       await page.locator('main h1', { hasText: 'Tonight' }).waitFor();
-      // Done, the button says what it undid before it offers anything older, and a second tap then undoes nothing
-      // (FX1, D14), read with the page's clock stopped so the reading time cannot run out under the read.
-      const undoPosts = [];
-      const onUndo = (r) => r.method() === 'POST' && r.url().endsWith('/do/undo') && undoPosts.push(r.url());
-      page.on('request', onUndo);
-      // Undo's row keeps its height, Undo and Undone alike (FX1, D9), its words whole (FX1b, P4: wrapped, never cut).
-      const undoRow = page.locator('[data-undo]');
-      const rowAt = await undoRow.evaluate((e) => e.getBoundingClientRect().height);
-      assert.ok(await page.getByRole('button', { name: /^Undo: / }).evaluate((b) => [...b.querySelectorAll('span')].every((w) => w.scrollWidth <= w.clientWidth + 1 && w.scrollHeight <= w.clientHeight + 1)), 'Undo\'s words are whole');
-      await paused(page, async () => {
-        await answered(() => page.getByRole('button', { name: /^Undo: / }).click(), 'undo');
-        const doneButton = page.getByRole('button', { name: /^Undone: / });
-        await doneButton.waitFor();
-        assert.equal(await undoRow.evaluate((e) => e.getBoundingClientRect().height), rowAt, 'the row did not change height');
-        await doneButton.click();
-      }, { live: true });
-      page.off('request', onUndo);
-      assert.equal(undoPosts.length, 1, 'a tap on "Undone" undoes nothing more');
+      // FX11: a phone has no Undo: none on Tonight after the visit, nor on Adjust. The visit is still one step of the
+      // session's undo list (the server's, unchanged, which a desk's Ctrl Z would send): the session's undo of its
+      // newest step, by the page's command path, takes back the whole visit.
+      await page.waitForFunction(() => window.glowstack.mine()?.undo_step);
+      assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row on Tonight');
+      assert.equal(await page.getByRole('button', { name: /^(Undo|Redo|Undone|Redone)\b/ }).count(), 0, 'no Undo or Redo on Tonight');
+      assert.equal((await page.evaluate(() => window.glowstack.send('undo', { step: window.glowstack.mine()?.undo_step ?? '' }))).kind, 'done', 'the session\'s undo');
       await until(async () => {
         const l = await layer(id);
         return l.params.brightness === 0.5 && !l.params.mapping && l.target === 'porch-rail' && !l.lifetime;
-      }, 'one Undo takes back the whole visit');
+      }, 'one undo takes back the whole visit');
 
       // S50 (FX2, review 1, M1): a key's step is shown until its own command is answered, so the next key steps from
       // it; another hand's write inside the run is shown at once, and the next key steps from that. Whose a value is
@@ -4082,8 +4090,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await goto(page, `${gs.url}/v2/look/${crawl}/eyes-up`);
       await page.getByText('Drag anywhere on the screen.').waitFor();
       const eyesWords = await page.locator('#eyes-speed').innerText();
-      // Before a change here, Eyes up offers no Undo (FX1, D5): a bare "Undo" there took the look off the house.
-      assert.equal(await page.getByRole('button', { name: /^Undo/ }).count(), 0, 'no Undo on Eyes up before a change there');
+      // Eyes up has no Undo (FX11), before a change there or after.
+      assert.equal(await page.getByRole('button', { name: /^(Undo|Redo)/ }).count(), 0, 'no Undo on Eyes up before a change there');
       assert.match(spokenAdjust, /^1 inch every \d+ seconds, forward$/, `Adjust says the crawl (${spokenAdjust})`);
       assert.equal(eyesWords, `1 in every ${spokenAdjust.match(/every (\d+)/)[1]} s`, 'Eyes up says the speed Adjust says');
       assert.ok(thumb >= 0.05, `the thumb stands off Stopped (${thumb})`);
@@ -4131,7 +4139,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await until(async () => seen.errors.includes(goneWhy), `the light path of a look taken off is answered 404: ${seen.errors}`).catch(() => {});
       assert.ok(seen.errors.includes(goneWhy), `the light path of a look taken off is answered 404: ${seen.errors}`);
 
-      // Eyes up: computed values, a drag, a refusal said, and Undo's question.
+      // Eyes up: computed values, a drag, a refusal said, and no Undo after a change (FX11).
       const { id: eyes } = await api('POST', '/api/v1/layers', { effect: 'chase', target: 'porch', params: { speed: '0.6 m/s', brightness: 0.5 } });
       await goto(page, `${gs.url}/v2/look/${eyes}/eyes-up`);
       const surface = page.locator('[data-eyes-surface]');
@@ -4148,8 +4156,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.up();
       });
       await until(async () => (await layer(eyes)).params.brightness > up.params.brightness + 0.1, 'an up drag is brighter');
-      // After one, its words say what it takes back, in full (FX1, D5).
-      assert.match(await page.getByRole('button', { name: /^Undo/ }).innerText(), /^Undo: \S/, 'the Undo on Eyes up says what it undoes');
+      assert.equal(await page.getByRole('button', { name: /^(Undo|Redo|Undone|Redone)\b/ }).count(), 0, 'no Undo on Eyes up after a change there');
+      assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row on Eyes up');
       const late = await commandAnswer(page, 'look.change', { refuse: { code: 'stale', text: 'That change arrived too late.', fix: 'Please try it again.' } }, { times: 0 });
       await surface.focus();
       await page.keyboard.press('ArrowUp');
@@ -4174,30 +4182,6 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(stepped.map((b) => Math.round(b * 100)), [35, 40], `two repeats with a committed echo between them send two values: ${JSON.stringify(stepped)}`);
       await api('PATCH', `/api/v1/layers/${eyes}`, { params: { brightness: 0.3 } });
       await until(async () => (await page.locator('#eyes-now').innerText()).startsWith('30'), 'back to 30 from elsewhere');
-      const posts = [];
-      const post = (r) => r.method() === 'POST' && r.url().includes('/do/look.change') && posts.push(r.postData());
-      page.on('request', post);
-      const dialog = page.getByRole('dialog');
-      const confirm = dialog.getByRole('button').last();
-      // Pressed with the page's clock stopped (paused moves it on as it stops it): the question opens on it.
-      await paused(page, async () => {
-        await answered(() => page.getByRole('button', { name: /^Undo/ }).tap(), 'undo');
-        await dialog.waitFor();
-        assert.equal(await confirm.isDisabled(), true, 'the question opens inert');
-        await page.clock.runFor(799);
-        assert.equal(await confirm.isDisabled(), true, 'still inert just before it is armed');
-        const box = await dialog.boundingBox();
-        await touchDrag(box.x + box.width / 2, box.y + 16, box.x + box.width / 2, box.y + box.height - 16);
-        await page.clock.runFor(1);
-        await until(async () => !(await confirm.isDisabled()), 'armed');
-      }, { live: true });
-      assert.deepEqual(posts, [], 'a drag over the question changes nothing');
-      assert.equal((await layer(eyes)).params.brightness, 0.3, 'the house is as the other source left it');
-      page.off('request', post);
-      await answered(() => confirm.tap(), 'undo');
-      // The whole visit to Eyes up was one step: the house is as it was before it.
-      await until(async () => (await layer(eyes)).params.brightness === 0.5, 'a fresh press, once armed, undoes the visit');
-
       // A touch the system cancels abandons the drag (review 2, M1): on Sparkle's decay, which goes only on
       // release, a sideways drag the slider owns and then a system cancel send nothing, on Adjust's slider
       // and on Eyes up's surface; the house keeps its decay.
@@ -4327,7 +4311,6 @@ describe('the try-on', { concurrency: 16 }, () => {
       // light record): hidden under the newest, or, on strips that cannot light,
       // "not wired yet", which FX1 D11 says first (FX1c's merge: the one change to this read).
       await within(page, "the older looks' forms in: each hidden under the newest or not wired", page.waitForFunction(() => { const older = [...document.querySelectorAll('ol li[data-look]')].slice(1); return older.length === 4 && older.every((l) => /Hidden under|not wired yet/.test(l.innerText)); }));
-      await page.getByRole('button', { name: /^Undo: / }).waitFor();
       await within(page, 'the power topic in', page.waitForFunction(() => window.glowstack.power() !== null));
       await within(page, 'Tonight at rest at the top', page.waitForFunction(() => window.glowstack.ready() && scrollY === 0));
       await fitDrawn('the fit of all that drawn');
@@ -4397,10 +4380,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Tonight at rest before the finger goes down (review 1, M2: its state, not frames): then the card scrolled to
       // the middle and its box read, nothing left to move it.
       await within(page, "Tonight at rest", page.waitForFunction((() => {
-        // The state read (review 1, M2): the house drawn, the Undo row there when this session has a step to undo, and
-        // Tonight's fit done for the layout as it stands (useFitStage's data-fit).
+        // The state read (review 1, M2): the house drawn, and Tonight's fit done for the layout as it stands
+        // (useFitStage's data-fit).
         if (!document.querySelector('section[data-house="drawn"]')) return false;
-        if (window.glowstack.mine()?.undo_step && !document.querySelector('[data-undo] button')) return false;
         return (() => { const el = document.querySelector('[data-fit-asked]'); if (!el || Number(el.dataset.fit ?? 0) < Number(el.dataset.fitAsked)) return false; const end = el.querySelector('[data-fit-end]'); const stage = el.querySelector('section[data-house]'); if (!end || !stage || !el.dataset.fitAt) return true; return el.dataset.fitAt === `${Math.round(stage.getBoundingClientRect().top + scrollY)}|${Math.round(end.getBoundingClientRect().bottom + scrollY)}`; })();
       }), null, { timeout: 0 }));
       await card.evaluate((e) => e.scrollIntoView({ block: 'center' }));
@@ -4436,10 +4418,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       await live(page);
       // At rest before the finger goes down, as the drag above: then the card scrolled to the middle and its boxes read.
       await within(page, 'Tonight at rest', page.waitForFunction((() => {
-        // The state read (review 1, M2): the house drawn, the Undo row there when this session has a step to undo, and
-        // Tonight's fit done for the layout as it stands (useFitStage's data-fit).
+        // The state read (review 1, M2): the house drawn, and Tonight's fit done for the layout as it stands
+        // (useFitStage's data-fit).
         if (!document.querySelector('section[data-house="drawn"]')) return false;
-        if (window.glowstack.mine()?.undo_step && !document.querySelector('[data-undo] button')) return false;
         return (() => { const el = document.querySelector('[data-fit-asked]'); if (!el || Number(el.dataset.fit ?? 0) < Number(el.dataset.fitAsked)) return false; const end = el.querySelector('[data-fit-end]'); const stage = el.querySelector('section[data-house]'); if (!end || !stage || !el.dataset.fitAt) return true; return el.dataset.fitAt === `${Math.round(stage.getBoundingClientRect().top + scrollY)}|${Math.round(end.getBoundingClientRect().bottom + scrollY)}`; })();
       }), null, { timeout: 0 }));
       await swipeCard.evaluate((e) => e.scrollIntoView({ block: 'center' }));
@@ -4871,11 +4852,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       ctl('push', 'everything', 'solid', 'color="#40ff80"');
       // T-search: a press on Places held across the house's first drawing opens the list. Nothing above Places or in its
       // line may move it as the house draws: the key, none while the house loads, keeps its room on the phone, and the
-      // picture is fitted once (HouseStage.module.css; FX1c's de79b36c). Held in both orders of the Undo row (64 px,
-      // above the picture; app/UndoButton.tsx, a lazy part): arriving during the press (main's order, where the read
-      // first passed by a coincidence, +64 px from the row against -54 px from the picture's refit, HS review 2's
-      // merge) and there before the press (where the refit alone moved Places 54 px). The house's light table is held,
-      // so the picture is still loading at each press.
+      // picture is fitted once (HouseStage.module.css; FX1c's de79b36c), where the refit alone once moved Places 54 px.
+      // (The case of an Undo row arriving during the press went with the row: FX11.) The house's light table is held,
+      // so the picture is still loading at the press.
       const center = (b) => [b.x + b.width / 2, b.y + b.height / 2];
       const stillUnder = async (what, xy) => {
         await within(page, `${what}: the house drawn under a held press on Places`, page.locator('section[data-house="drawn"]').waitFor({ timeout: 0 }));
@@ -4884,40 +4863,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       };
       const partLine = page.locator('[data-part-dark]');
       const places = page.getByRole('button', { name: 'Places', exact: true });
-      {
-        // The Undo row arriving during the press: its chunk held until the press is down. The press then moves away
-        // before it lifts, so it acts on nothing.
-        const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry(\?|$)/, { times: 0 });
-        const undoChunk = await holdAnswer(page, /\/UndoButton-[^/]*\.js$/, { times: 0 });
-        await goto(page, `${gs.url}/v2/`);
-        await partLine.filter({ hasText: /(wired yet\b.*|can't light), so part of .+ stays dark\. Why\?$/ }).waitFor();
-        await within(page, 'Places, the Undo row not yet come', places.waitFor({ timeout: 0 }));
-        assert.equal(await page.locator('[data-undo]').count(), 0, 'the Undo row not yet there at the press');
-        assert.equal(await page.locator('section[data-house]').getAttribute('data-house'), 'loading', 'the house still loading at the press');
-        const at = center(await places.boundingBox());
-        await page.mouse.move(...at);
-        await page.mouse.down();
-        await undoChunk.release();
-        await undoChunk.stop();
-        // The row's code has come during the press; the row itself arrives at the lift (FX1c, review 2, R2-M2: while a
-        // pointer is down nothing arrives that changes a height, app/pressHold.ts).
-        await within(page, "the Undo row's code come during the press", page.locator('[data-undo-ready]').waitFor({ state: 'attached', timeout: 0 }));
-        await geometry.release();
-        await geometry.stop();
-        const under = await stillUnder('the Undo row come during the press', at);
-        assert.equal(await page.locator('[data-undo]').count(), 0, 'the Undo row not drawn under the held press');
-        await page.mouse.move(2, 2);
-        await page.mouse.up();
-        assert.equal(under, 'Places', 'Places still under the press once the house is drawn, the Undo row come during the press');
-        await within(page, 'the Undo row drawn at the lift', page.locator('[data-undo]').waitFor({ timeout: 0 }));
-      }
-      // The Undo row there before the press: the press lifts on Places, and the list opens.
+      // The press lifts on Places, and the list opens.
       const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry(\?|$)/, { times: 0 });
       await goto(page, `${gs.url}/v2/`);
       // Its groups by condition, the largest first (FX1c, E9): what follows "wired yet" may be another cause.
       await partLine.filter({ hasText: /(wired yet\b.*|can't light), so part of .+ stays dark\. Why\?$/ }).waitFor();
       assert.match(await partLine.getAttribute('href'), /\/v2\/why\/place\/[^/]+$/, "the line leads to the whole house's light path (FX1c, PT13)");
-      await within(page, 'Places, the Undo row there', page.locator('[data-undo]').waitFor({ timeout: 0 }));
       await within(page, 'Places', places.waitFor({ timeout: 0 }));
       assert.equal(await page.locator('section[data-house]').getAttribute('data-house'), 'loading', 'the house still loading at the press');
       const at = center(await places.boundingBox());
@@ -4925,9 +4876,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.mouse.down();
       await geometry.release();
       await geometry.stop();
-      const under = await stillUnder('the Undo row there before the press', at);
+      const under = await stillUnder('the house drawn under the press', at);
       await page.mouse.up();
-      assert.equal(under, 'Places', 'Places still under the press once the house is drawn, the Undo row there before the press');
+      assert.equal(under, 'Places', 'Places still under the press once the house is drawn');
       // D19 (FX1): the list of places finds the porch by another name it is given, and says so. The rule is places.test.ts's.
       // Bounded and said (FX2b, review 1, M7): two runs waited out Playwright's 30 s here with nothing said of the page.
       await within(page, 'the list of places, with its search', page.getByRole('textbox', { name: 'Search places' }).waitFor());
@@ -5067,7 +5018,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // The card in a frame, as a dashboard holds it: the dashboard's page served by this test at an origin of its
       // own on this machine (Chrome lets only a page on this machine frame one on it), the card at the server's.
-      // Take off from its menu, then Undo, then its link lost.
+      // Take off from its menu by the keyboard, then its link lost.
       const dashboard = createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><title>Home</title><link rel="icon" href="data:,"><iframe src="${gs.url}/v2/card" style="width:380px;height:900px;border:0"></iframe>`));
       await new Promise((ok) => dashboard.listen(0, '127.0.0.1', ok));
       cleanup.push(() => dashboard.close());
@@ -5077,10 +5028,18 @@ describe('the try-on', { concurrency: 16 }, () => {
       await frame.getByRole('link', { name: 'Open Glowstack' }).waitFor();
       assert.equal(await frame.getByRole('link', { name: 'Open Glowstack' }).getAttribute('target'), '_blank');
       assert.equal(await frame.evaluate(() => typeof window.__THREE__), 'undefined', 'the card loads no three.js');
-      await frame.getByRole('button', { name: /^More for / }).first().click();
-      await answered(() => frame.getByRole('menuitem', { name: /^Take off/ }).click(), 'look.take_off');
+      // Taken off by the keyboard, from its menu: the card says the house is dark, and with no card left and no Undo
+      // to go to (FX11), the keyboard is on those words, named, never on the page.
+      await frame.getByRole('button', { name: /^More for / }).first().focus();
+      await page.keyboard.press('Enter');
+      await frame.getByRole('menuitem', { name: /^Take off/ }).focus();
+      await answered(() => page.keyboard.press('Enter'), 'look.take_off');
       await frame.getByText('The house is dark.').waitFor();
-      await answered(() => frame.getByRole('button', { name: /^Undo/ }).click(), 'undo');
+      await within(page, 'the keyboard on "The house is dark"', frame.waitForFunction(() => document.activeElement?.hasAttribute('data-house-dark')));
+      assert.equal(await frame.getByRole('button', { name: /^(Undo|Redo|Undone|Redone)\b/ }).count(), 0, 'no Undo on the card');
+      assert.equal(await frame.locator('[data-undo]').count(), 0, 'no Undo row on the card');
+      // Back on by the session's own undo (the card has none to press), for the reads below.
+      assert.equal((await frame.evaluate(() => window.glowstack.send('undo', { step: window.glowstack.mine()?.undo_step ?? '' }))).kind, 'done', 'the session\'s undo');
       const strip = frame.getByRole('slider', { name: /^Brightness of / }).first();
       await strip.waitFor();
       await link.down();
@@ -6641,18 +6600,20 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
-  // FX2d, SC4: the command bar beside Undo and Redo. A take-off of the long-named look on the long-named place and an
-  // undo of it (Redo showing, its label as long as the site's), at 1440x900 and 1024x768: the command bar 320 px or
-  // more, its hint whole in the field's room (by the field's font), and the header not overflowing. Plant: the steps'
-  // box of a fixed width (.end not giving way) fails at "the bar 320 px or more" at 1440.
-  d1.test('FX2d, SC4: the command bar never narrower than 320 px beside Undo and Redo, its hint whole', { skip }, async () => {
+  // FX2d, SC4: the command bar beside the keys' line (FX11). A take-off of the long-named look on the long-named place
+  // and Ctrl Z (the line saying it, as long as the site's labels are), at 1440x900 and 1024x768: the command bar 320 px
+  // or more, its hint whole in the field's room (by the field's font), and the header not overflowing. Plant: the
+  // line's box of a fixed width (.end not giving way) fails at "the bar 320 px or more".
+  d1.test('FX2d, SC4: the command bar never narrower than 320 px beside the keys\' line, its hint whole', { skip }, async () => {
     const { ctx, page } = await colStudio(1440, 900);
     try {
       const said = await page.evaluate(async () => (await window.glowstack.send('look.take_off', { look: 'busy-01', place: 'far-west-fence-sections-past-the-cart-gate' }))?.kind);
       assert.equal(said, 'done', 'busy-01 taken off one place');
-      await within(page, 'Undo offered', page.locator('header [data-step-button="undo"] button:not([data-pending])').waitFor());
-      await page.locator('header [data-step-button="undo"] button').click();
-      await within(page, 'Redo offered', page.locator('header [data-step-button="redo"] button:not([data-pending])').waitFor());
+      // Ctrl Z, once the screen offers the take-off: the top bar's line says its long words (FX11).
+      await within(page, 'the take-off offered', page.waitForFunction(() => /far west fence/i.test(window.glowstack.mine()?.undo_full ?? '')));
+      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+      await page.keyboard.press('Control+z');
+      await within(page, 'the line says the take-off undone', page.waitForFunction(() => /^Undone: /.test(document.querySelector('header [data-house-steps] [role="status"]')?.textContent ?? '')));
       for (const [w, h] of [[1440, 900], [1024, 768]]) {
         await page.setViewportSize({ width: w, height: h });
         await roomSettled(page);
@@ -7432,8 +7393,9 @@ describe('the try-on', { concurrency: 16 }, () => {
   });
 
   // FX2b, SB13 (S11's read, in a state it did not reach): during a reconnect the top bar keeps its height and every
-  // control its place; Undo and Redo are disabled in place, their reason on their tip and in their spoken description,
-  // never a paragraph under each. The link dropped through the harness (socketSwitch), with Undo and Redo both showing.
+  // control its place. FX11: Undo and Redo have no control; Ctrl Z while the link is down sends nothing, and the
+  // keys' line says why, in its box, never a paragraph that grows the bar. The link dropped through the harness
+  // (socketSwitch), with a step to redo and the line saying the undo.
   d1.test('FX2b SB13: the top bar keeps its height and its controls their places during a reconnect', { skip }, async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const link = await socketSwitch(ctx);
@@ -7441,33 +7403,34 @@ describe('the try-on', { concurrency: 16 }, () => {
       const page = await ctx.newPage();
       await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
       await live(page);
-      // Undo and Redo both: a look taken off, then that undone (Redo offers the take-off again).
+      // A look taken off, then that undone by Ctrl Z (a redo waiting, the line saying the undo).
       const top = (await layers())[0].id;
       await page.evaluate((id) => window.glowstack.send('look.take_off', { look: id }), top);
-      await within(page, 'Undo offers the take-off', page.waitForFunction(() => /^Undo: /.test(document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '')));
+      await within(page, 'the screen offers the take-off', page.waitForFunction(() => window.glowstack.mine()?.undo_step));
       await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
       await page.keyboard.press('Control+z');
-      await within(page, 'Redo shows', page.locator('header [data-step-button="redo"] button').waitFor());
+      const said = () => page.evaluate(() => document.querySelector('header [data-house-steps] [role="status"]')?.textContent ?? '');
+      await within(page, 'the line says the undo', page.waitForFunction(() => /^Undone: /.test(document.querySelector('header [data-house-steps] [role="status"]')?.textContent ?? '')));
       await within(page, 'live again after the undo', page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true'));
       const bar = () => page.evaluate(() => {
         const h = document.querySelector('header');
         const r = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
-        return JSON.stringify({ h: Math.round(h.getBoundingClientRect().height), controls: [...h.querySelectorAll('button, input, a')].map(r) });
+        return JSON.stringify({ h: Math.round(h.getBoundingClientRect().height), controls: [...h.querySelectorAll('button, input, a, [data-step-line]')].map(r) });
       });
       const before = await bar();
       await link.down();
       await within(page, 'the link dropped', page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false'));
       assert.equal(await bar(), before, 'the top bar the same height, every control in its place');
-      // Disabled in place, the reason on its tip and in its description.
-      const undo = page.locator('header [data-step-button="undo"] button');
-      assert.equal(await undo.isDisabled(), true, 'Undo disabled while the link is down');
-      const described = await undo.evaluate((b) => (b.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' '));
-      assert.ok(described.trim().length > 0, `its reason is its description: ${JSON.stringify(described)}`);
-      await page.locator('header [data-step-button="undo"]').hover();
-      await within(page, "Undo's reason on its tip", page.waitForFunction(() => {
-        const t = document.querySelector('header [data-step-button="undo"] [data-undo-full]');
-        return !!t && t.hasAttribute('data-undo-why') && getComputedStyle(t).visibility === 'visible';
-      }));
+      // Ctrl Z with the link down: nothing sent, and the line says why, in its place.
+      const undos = [];
+      const onUndo = (r) => r.method() === 'POST' && /\/do\/(undo|redo)$/.test(r.url()) && undos.push(r.url());
+      page.on('request', onUndo);
+      await page.keyboard.press('Control+z');
+      await within(page, 'the line says why the key did nothing', page.waitForFunction(() => { const t = document.querySelector('header [data-house-steps] [role="status"]')?.textContent ?? ''; return t !== '' && !/^Undone: /.test(t); }));
+      page.off('request', onUndo);
+      assert.deepEqual(undos, [], 'nothing sent while the link is down');
+      assert.ok(!/^(Undone|Redone|Nothing to)/.test(await said()), `the link's reason: ${await said()}`);
+      assert.equal(await bar(), before, 'the line said moves nothing');
       link.up();
       await page.evaluate(() => dispatchEvent(new Event('online')));
       await live(page);
@@ -8297,52 +8260,48 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('Control+z');
       await within(page, 'the change answered', changedFrom(v));
       assert.equal((await editing()).offers['night-market'].undo.show, 'night-market', 'the next step back offered, for the show opened, is the outer show\'s');
-      // FX4, T2: inside the show, that step of the show around says which show it changes, and pressing it says so
-      // once done, with a way to open it; the view does not change.
-      const undoBtn = page.locator('[data-editor-undo] button').first();
-      // Its words fitted to the bar (FX4b, TB3: a name may be cut in its middle), its spoken name whole.
-      await within(page, 'the Undo naming the show around', page.waitForFunction(() => /^Undo in Night market, not the show in view: /.test(document.querySelector('[data-editor-undo] button')?.getAttribute('aria-label') ?? ''), null, { timeout: 0 }));
-      assert.match(await page.locator('[data-editor-undo] [data-undo-words]').first().innerText(), /^Undo in N.*: /, 'led by its verb, then the show around');
-      assert.match(await undoBtn.getAttribute('aria-label'), /^Undo in Night market, not the show in view: /, 'its spoken name in full');
-      // FX4, T32; FX4b, TB3: that longer offer is one line in the bar, which keeps its height; fitted, its words are
-      // whole in their box, led by its verb, and only a name is cut; its tip says it whole (at 1440 px and at 1024 px).
-      for (const width of [1440, 1024]) {
-        await page.setViewportSize({ width, height: 900 });
-        await within(page, `the bar at ${width} px as it was`, page.waitForFunction((h) => document.querySelector('header')?.getBoundingClientRect().height === h, barAt, { timeout: 0 }));
-        await within(page, `${width} px: the words fitted`, page.waitForFunction(() => { const e = document.querySelector('[data-editor-undo] [data-undo-words]'); return !!e && e.scrollWidth <= e.clientWidth + 0.5; }, null, { timeout: 0 })).catch(async (e) => {
-          // What the bar held when they did not fit (FX4b): every part's width, the words and their room.
-          const bar = await page.evaluate(() => JSON.stringify({ parts: [...document.querySelectorAll('header > *, header [class*=_end] > *, [data-undo-one]')].map((x) => [(x.getAttribute('class') ?? '').slice(0, 14), Math.round(x.getBoundingClientRect().width), (x.textContent ?? '').slice(0, 40)]), words: [...document.querySelectorAll('[data-undo-words]')].map((x) => [x.textContent, x.scrollWidth, x.clientWidth]), least: getComputedStyle(document.querySelector('[data-editor-undo]')).minWidth }));
-          throw new Error(`${e.message}; the bar: ${bar}`);
-        });
-        const cut = await page.evaluate(() => ({ words: document.querySelector('[data-editor-undo] [data-undo-words]')?.textContent ?? '', tip: document.querySelector('[data-editor-undo] [data-undo-full]')?.textContent ?? '' }));
-        assert.match(cut.words, /^Undo in /, `${width} px: led by its verb: ${cut.words}`);
-        assert.match(cut.tip, /^Undo in Night market, not the show in view: /, `${width} px: its tip says it whole`);
-      }
-      await page.setViewportSize({ width: 1440, height: 900 });
+      // FX4, T2; FX11: the editor's Undo and Redo have no control, only their keys; the top bar's line says what a key
+      // did, and a step of the show around says which show it changed; the view does not change.
+      const editorSaid = () => page.evaluate(() => document.querySelector('[data-editor-undo] [role="status"]')?.textContent ?? null);
+      const editorSays = (re, what) => within(page, `the editor's line says ${what}`, page.waitForFunction((src) => new RegExp(src).test(document.querySelector('[data-editor-undo] [role="status"]')?.textContent ?? ''), re.source, { timeout: 0 }));
+      assert.equal(await page.locator('[data-editor-undo] button, [data-editor-undo] a').count(), 0, 'no Undo or Redo control in the editor\'s top bar');
+      assert.equal(await page.locator('header').getByRole('button', { name: /^(Undo|Redo|Nothing to)/ }).count(), 0, 'nor anywhere in the bar');
       const inInner = (await view(innerId)).version;
       const here = page.url();
       v = await versions();
-      await undoBtn.click();
+      await page.locator('[data-scroller]').focus();
+      await page.keyboard.press('Control+z');
       await within(page, 'the change answered', changedFrom(v));
-      await within(page, 'the line saying it was undone in the show around', page.locator('[data-undo-said]', { hasText: /^Undone in Night market: .* · Open it$/ }).waitFor({ timeout: 0 }));
+      await editorSays(/^Undone in Night market: /, 'that it was undone in the show around');
       assert.equal(page.url(), here, 'the view did not change');
       assert.equal((await view(innerId)).version, inInner, 'nor the show in view');
       assert.deepEqual(names(from), ['show.undo', 'show.undo']);
       const { within: w, step, expect } = sent.at(-1).body;
       assert.deepEqual([w, /^step-/.test(step), expect], ['night-market', true, undefined], 'naming the show opened and the offered step, never the old expect');
-      // FX4, review 1, M2: the keys press the same buttons. Ctrl Shift Z on the timeline puts that step back and says so
-      // with Open it; Ctrl Z takes it back again and says so; in a text field both are the field's own, nothing sent.
+      // FX4, T32: the line is one line in the bar, which keeps its height, at 1440 px and at 1024 px; cut, its tip
+      // says it whole.
+      for (const width of [1440, 1024]) {
+        await page.setViewportSize({ width, height: 900 });
+        await within(page, `the bar at ${width} px as it was`, page.waitForFunction((h) => document.querySelector('header')?.getBoundingClientRect().height === h, barAt, { timeout: 0 }));
+        const line = await page.evaluate(() => { const e = document.querySelector('[data-editor-undo] [data-step-words]'); return { shown: e?.textContent ?? '', h: Math.round(e?.getBoundingClientRect().height ?? 0), tip: document.querySelector('[data-editor-undo] [data-step-full]')?.textContent ?? null }; });
+        assert.ok(line.h <= 32, `${width} px: one line: ${JSON.stringify(line)}`);
+        assert.match(line.shown, /^Undone in /, `${width} px: led by its verb: ${JSON.stringify(line)}`);
+        if (line.shown !== (await editorSaid())) assert.equal(line.tip, await editorSaid(), `${width} px: cut, its tip says it whole`);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      // FX4, review 1, M2: Ctrl Shift Z on the timeline puts that step back and says so; Ctrl Z takes it back again and
+      // says so; in a text field both are the field's own, nothing sent.
       {
         await page.locator('[data-scroller]').focus();
         from = sent.length;
         v = await versions();
         await page.keyboard.press('Control+Shift+z');
         await within(page, 'Ctrl Shift Z: redone', changedFrom(v));
-        await within(page, 'the line by the key, as by the button', page.locator('[data-undo-said]', { hasText: /^Redone in Night market: .* · Open it$/ }).waitFor({ timeout: 0 }));
+        await editorSays(/^Redone in Night market: /, 'the redo');
         v = await versions();
         await page.keyboard.press('Control+z');
         await within(page, 'Ctrl Z: undone', changedFrom(v));
-        await within(page, 'its line', page.locator('[data-undo-said]', { hasText: /^Undone in Night market: .* · Open it$/ }).waitFor({ timeout: 0 }));
+        await editorSays(/^Undone in Night market: /, 'the undo again');
         assert.deepEqual(names(from), ['show.redo', 'show.undo'], 'one redo and one undo, by the keys');
         assert.equal(page.url(), here, 'the view did not change');
         await page.locator('[data-panel=show]').getByRole('textbox', { name: 'Name', exact: true }).focus();
@@ -8626,12 +8585,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       await within(page, 'the line gone', page.locator('[data-on-house]').waitFor({ state: 'detached', timeout: 0 }));
       await within(page, 'Put on offered again', putOn.waitFor({ timeout: 0 }));
       assert.ok(await putOn.isEnabled(), 'and Put on is offered again');
-      // The take-off is on the house's undo list: the studio's Undo puts it back, and again takes the show off.
+      // The take-off is on the house's undo list: the studio's Ctrl Z puts it back, and again takes the show off (FX11:
+      // the keys; each pressed once the line has said the one before, its answer in).
       await page.getByRole('link', { name: 'The house' }).click();
-      await page.locator('header button', { hasText: /^Undo: / }).click();
+      await within(page, 'the studio, its step offered', page.waitForFunction(() => document.querySelector('[data-studio]:not([data-loading])') && document.querySelector('header [data-house-steps]') && window.glowstack.mine()?.undo_step, null, { timeout: 0 }));
+      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+      await page.keyboard.press('Control+z');
       // Read by the show itself on the house, not by a count the busy looks' own ends can also meet (review 1).
       await within(page, 'the take-off undone', page.waitForFunction(async () => (await (await fetch('/api/v1/layers')).json()).layers.some((l) => l.effect === 'lantern-trial'), null, { timeout: 0 }));
-      await page.locator('header button', { hasText: /^Undo: / }).click();
+      await within(page, 'the line says it', page.waitForFunction(() => /^Undone: /.test(document.querySelector('header [data-house-steps] [role="status"]')?.textContent ?? ''), null, { timeout: 0 }));
+      await page.keyboard.press('Control+z');
       await within(page, 'the put on undone', page.waitForFunction(async () => !(await (await fetch('/api/v1/layers')).json()).layers.some((l) => l.effect === 'lantern-trial'), null, { timeout: 0 }));
 
       // FX4, review 1, M3: the line never says which saved version is older. Lantern trial (v1) put on; changed and saved
@@ -8672,8 +8635,10 @@ describe('the try-on', { concurrency: 16 }, () => {
         await ctxB.close();
         await page.getByRole('link', { name: 'The house' }).click();
         await within(page, '[data-studio]:not([data-loading]) on the page', page.waitForSelector('[data-studio]:not([data-loading])'));
-        // The studio's Undo of this screen's save: the library no longer has v2 (it takes the save back, decision 32).
-        await page.locator('header button', { hasText: /^Undo: Lantern trial saved/ }).click();
+        // The studio's Ctrl Z of this screen's save: the library no longer has v2 (it takes the save back, decision 32).
+        await within(page, 'the save offered', page.waitForFunction(() => /^Lantern trial saved/.test(window.glowstack.mine()?.undo_full ?? window.glowstack.mine()?.undo_label ?? ''), null, { timeout: 0 }));
+        await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+        await page.keyboard.press('Control+z');
         await within(page, 'the save taken back', page.waitForFunction((v) => !!document.querySelector('dialog[open]') || window.glowstack.shows()?.shows?.find((x) => x.show === 'lantern-trial')?.saved?.version !== v, v2, { timeout: 0 }));
         if (await page.locator('dialog[open]').count()) await page.locator('dialog[open] button').last().click();
         await within(page, 'the library without v2', page.waitForFunction((v) => window.glowstack.shows()?.shows?.find((x) => x.show === 'lantern-trial')?.saved?.version !== v, v2, { timeout: 0 }));
@@ -8773,10 +8738,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       }
 
       // FX4, T2 (decision 35): an editor offers only steps of the show it was opened for or of a show inside it. A
-      // ("New") changed and saved; B, a show this session has no step of: its Undo is disabled, naming B, and Ctrl Z
-      // sends nothing; B changed: its own step offered; A opened again: A's step offered again.
+      // ("New") changed and saved; B, a show this session has no step of: Ctrl Z sends nothing and the line says
+      // there is nothing to undo in B (FX11); B changed: its own step offered; A opened again: A's step offered again.
       {
-        const undoBtn = page.locator('[data-editor-undo] button').first();
+        const editorSays = (re, what) => within(page, `the editor's line says ${what}`, page.waitForFunction((src) => new RegExp(src).test(document.querySelector('[data-editor-undo] [role="status"]')?.textContent ?? ''), re.source, { timeout: 0 }));
+        const offered = (show) => page.evaluate((r) => window.glowstack.mine()?.editing?.offers?.[r]?.undo ?? null, show);
         // A sure change of a show: its own speed, in its panel (a cue may already reach the end, so a nudge can do nothing).
         const nudge = async (show) => {
           const v0 = await versions();
@@ -8794,24 +8760,27 @@ describe('the try-on', { concurrency: 16 }, () => {
         // B: the new show, which this session has no step of (the earlier new shows were saved as shows of their own).
         await goto(page, `${gs.url}/v2/shows/%3Anew`);
         await within(page, 'B drawn', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
-        assert.ok(await undoBtn.isDisabled(), 'B\'s Undo offers nothing of A');
-        assert.equal(await undoBtn.getAttribute('aria-label'), 'Nothing to undo in New show', 'and says so of B');
+        assert.equal(await offered(':new'), null, 'B offers nothing of A');
+        await live(page);
         from = sent.length;
+        await page.locator('[data-scroller]').focus();
         await page.keyboard.press('Control+z');
-        await page.evaluate(() => 0);
+        await editorSays(/^Nothing to undo in New show$/, 'so, of B');
         assert.deepEqual(names(from).filter((n) => n.startsWith('show.')), [], 'Ctrl Z sends nothing');
         const vb = await versions();
         await within(page, 'B\'s Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
         await page.locator('[data-panel=looks] [data-look]').first().locator('button, [role=button]').first().press('Enter');
         await within(page, 'B changed', changedFrom(vb));
-        await within(page, 'B\'s own step offered', page.waitForFunction(() => /^Undo: /.test(document.querySelector('[data-editor-undo] button')?.textContent ?? '') && !document.querySelector('[data-editor-undo] button')?.disabled, null, { timeout: 0 }));
+        await within(page, 'B\'s own step offered', page.waitForFunction(() => { const o = window.glowstack.mine()?.editing?.offers?.[':new']?.undo; return !!o && o.show === ':new' && !o.refused; }, null, { timeout: 0 }));
+        // B's change ended the line that said there was nothing (it stays until the next change).
+        await within(page, 'the line gone with B\'s change', page.waitForFunction(() => document.querySelector('[data-editor-undo] [role="status"]')?.textContent === '', null, { timeout: 0 }));
         await goto(page, `${gs.url}/v2/shows/new`);
         await within(page, 'A drawn', page.waitForSelector('[data-show-editor][data-show="new"] [data-cue-box]', { timeout: 0 }));
-        // FX4b, TB3: seen as its short mark, spoken whole.
-        await within(page, 'A\'s step offered again', page.waitForFunction(() => /^Undo: .*from before its last save$/.test(document.querySelector('[data-editor-undo] button')?.getAttribute('aria-label') ?? '') && /^Undo: .* · before save$/.test(document.querySelector('[data-editor-undo] [data-undo-words]')?.textContent ?? ''), null, { timeout: 0 }));
+        await within(page, 'A\'s step offered again, from before its last save', page.waitForFunction(() => { const o = window.glowstack.mine()?.editing?.offers?.new?.undo; return !!o && o.show === 'new' && o.saved === true; }, null, { timeout: 0 }));
 
         // The loop: in A, B added as a cue and taken out again; in B, A added (B now holds A). Back in A, putting B back
-        // would put B inside itself: offered, disabled, with the server's reason and a way to open B.
+        // would put B inside itself: Ctrl Z sends nothing and the line says the server's reason (FX11: words only, no
+        // Open beside it; the trail and Looks open B).
         const looks = async () => {
           if (!(await page.locator('[data-panel=looks]').count())) await page.getByRole('button', { name: 'Looks', exact: true }).click();
           await within(page, 'the editor\'s Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
@@ -8835,12 +8804,13 @@ describe('the try-on', { concurrency: 16 }, () => {
         await addShow('new');
         await goto(page, `${gs.url}/v2/shows/new`);
         await within(page, 'A drawn again', page.waitForSelector('[data-show-editor][data-show="new"] [data-cue-box]', { timeout: 0 }));
-        await within(page, 'the refused step offered, disabled', page.waitForFunction(() => document.querySelector('[data-editor-undo] button')?.disabled === true && /inside itself/.test(document.querySelector('[data-editor-undo]')?.textContent ?? '') || /inside itself/.test(document.querySelector('[data-editor-undo] [title]')?.getAttribute('title') ?? '') || /inside itself/.test(document.body.textContent ?? ''), null, { timeout: 0 }));
-        assert.ok(await undoBtn.isDisabled(), 'the loop is refused before it is pressed');
-        const openB = page.locator('[data-editor-undo]').getByRole('button', { name: `Open ${b.name}` });
-        assert.equal(await openB.count(), 1, 'and a way to open the show its reason names');
-        await openB.click();
-        await within(page, 'B opened from the refusal', page.waitForSelector(`[data-show-editor][data-show="${b.show}"]`, { timeout: 0 }));
+        await within(page, 'the refused step offered', page.waitForFunction(() => window.glowstack.mine()?.editing?.offers?.new?.undo?.refused?.code === 'contains', null, { timeout: 0 }));
+        await live(page);
+        from = sent.length;
+        await page.locator('[data-scroller]').focus();
+        await page.keyboard.press('Control+z');
+        await editorSays(/inside itself/, 'the server\'s reason for the loop');
+        assert.deepEqual(names(from).filter((n) => n.startsWith('show.')), [], 'the loop is refused before it is sent');
       }
       // FX4, review 1, S2: a new show saved, its save undone from the studio (taken out of Looks, its cues kept here): the
       // line says what the Save beside it does, and that Save puts it back with its cue.
@@ -8862,7 +8832,10 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'saved', page.waitForURL(/\/shows\/paper-boats$/, { timeout: 0 }));
         await page.getByRole('link', { name: 'The house' }).click();
         await within(page, 'the studio', page.waitForSelector('[data-studio]:not([data-loading])', { timeout: 0 }));
-        await page.locator('header button', { hasText: /^Undo: / }).click();
+        // Ctrl Z in the studio (FX11: the keys, no Undo control) takes the save back.
+        await within(page, 'the save offered', page.waitForFunction(() => window.glowstack.mine()?.undo_step));
+        await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+        await page.keyboard.press('Control+z');
         await within(page, 'taken out of the shows', page.waitForFunction(() => !window.glowstack.shows()?.shows?.some((x) => x.show === 'paper-boats'), null, { timeout: 0 }));
         await goto(page, `${gs.url}/v2/shows/paper-boats`);
         const status = page.locator('[data-panel=show] [data-saved], [data-panel=show] [class*=status]').first();
@@ -9193,7 +9166,9 @@ describe('the try-on', { concurrency: 16 }, () => {
           await ends.press('Escape');
           {
             const v = await versions();
-            await page.getByRole('button', { name: /^Undo/ }).first().click();
+            // Ctrl Z (FX11: the editor's Undo is its key), with the keyboard off the field.
+            await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+            await page.keyboard.press('Control+z');
             await within(page, 'the change undone', changedFrom(v));
           }
           await at('a change undone');
@@ -9343,23 +9318,31 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
         await page.setViewportSize({ width: 1440, height: 900 });
       }
-      // FX4b, TB3: Undo and Redo can be read. With a show's name of forty characters renamed and the rename undone, both
-      // controls show: each one's words are whole in their box (nothing cut by it), begin with their verb and keep
-      // what the step did; a name is what is cut, in its middle. "Nothing to undo" is whole. At 1440 and 1024.
+      // FX4b, TB3; FX11: what the editor's keys did can be read. With a show's name of forty characters renamed and the
+      // rename undone by Ctrl Z, the top bar's line says it: one line, its verb first, cut (if at all) to its box with
+      // its words whole on its tip and in its live region. "Nothing to undo in …" is said for a key with nothing to
+      // take back. At 1440 and 1024.
       {
         const long = 'The lanterns along the far orchard fence';
-        const labels = () => page.evaluate(() => [...document.querySelectorAll('[data-undo-words]')].map((e) => ({ text: e.textContent, whole: e.scrollWidth <= e.clientWidth + 0.5 })));
-        // FX4b review 1, S5: at 1024 x 768 at 130% text too, and the pair against its neighbor, the trail. Review 2,
+        const line = () => page.evaluate(() => { const e = document.querySelector('[data-editor-undo] [data-step-words]'); return { said: document.querySelector('[data-editor-undo] [role="status"]')?.textContent ?? '', shown: e?.textContent ?? '', h: Math.round(e?.getBoundingClientRect().height ?? 0), tip: document.querySelector('[data-editor-undo] [data-step-full]')?.textContent ?? null }; });
+        const says = (re, what) => within(page, `the line says ${what}`, page.waitForFunction((src) => new RegExp(src).test(document.querySelector('[data-editor-undo] [role="status"]')?.textContent ?? ''), re.source, { timeout: 0 }));
+        const key = async (k) => {
+          await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+          await page.keyboard.press(k);
+        };
+        // FX4b review 1, S5: at 1024 x 768 at 130% text too, and the line against its neighbor, the trail. Review 2,
         // R2-S5: at the four sizes, with the long name in the trail (renamed twice, the second undone), the trail keeps
-        // "Shows" and the start of the name in view; where the bar cannot hold both, the pair says its words alone.
+        // "Shows" and the start of the name in view.
         const sizes = [[1440, 900, 1, '.'], [1440, 900, 1.3, ','], [1024, 768, 1, ';'], [1024, 768, 1.3, '!']];
         for (const [w, h, t, mark] of sizes) {
           const textSize = () => page.evaluate((x) => { document.documentElement.style.fontSize = x === 1 ? '' : `${x * 100}%`; }, t);
           await page.setViewportSize({ width: w, height: h });
           await goto(page, `${gs.url}/v2/shows/:new`);
           await textSize();
-          await within(page, 'a new show', page.locator('[data-undo-words]').first().waitFor({ timeout: 0 }));
-          assert.deepEqual(await labels(), [{ text: 'Nothing to undo', whole: true }], `${w}: "Nothing to undo", whole`);
+          await within(page, 'a new show', page.locator('[data-editor-undo]').waitFor({ timeout: 0 }));
+          await live(page);
+          await key('Control+z');
+          await says(/^Nothing to undo in /, '"Nothing to undo"');
           await goto(page, `${gs.url}/v2/shows/almanac`);
           await textSize();
           await within(page, 'almanac', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
@@ -9377,27 +9360,15 @@ describe('the try-on', { concurrency: 16 }, () => {
           await name.press('Enter');
           await within(page, 'renamed again', changedFrom(v));
           v = await versions();
-          await page.getByRole('button', { name: /^Undo/ }).first().click();
+          await within(page, 'the rename offered', page.waitForFunction(() => / renamed /.test(window.glowstack.mine()?.editing?.offers?.almanac?.undo?.text ?? ''), null, { timeout: 0 }));
+          await key('Control+z');
           await within(page, 'the rename undone', changedFrom(v));
-          await within(page, 'Redo offered', page.locator('[data-undo-words]').nth(1).waitFor({ timeout: 0 }));
-          await within(page, 'fitted', page.waitForFunction(() => [...document.querySelectorAll('[data-undo-words]')].every((e) => e.scrollWidth <= e.clientWidth + 0.5), null, { timeout: 0 })).catch(async (e) => {
-            const bar = await page.evaluate(() => JSON.stringify({ parts: [...document.querySelectorAll('header > *, header [class*=_end] > *, [data-undo-one], nav[aria-label] > *')].map((x) => [(x.getAttribute('class') ?? '').slice(0, 14), Math.round(x.getBoundingClientRect().width), (x.textContent ?? '').slice(0, 40)]), words: [...document.querySelectorAll('[data-undo-words]')].map((x) => [x.textContent, x.scrollWidth, x.clientWidth]), least: getComputedStyle(document.querySelector('[data-editor-undo]')).minWidth }));
-            throw new Error(`${e.message}; the bar: ${bar}`);
-          });
-          const got = await labels();
+          await says(/^Undone: .* renamed /, 'the rename undone');
+          const got = await line();
           const at = `${w} at ${t * 100}%`;
-          assert.equal(got.length, 2, `${at}: Undo and Redo`);
-          for (const [i, verb] of [[0, /^(Undo|Nothing to undo)/], [1, /^Redo/]]) {
-            assert.ok(got[i].whole, `${at}: ${got[i].text} whole in its box`);
-            assert.match(got[i].text, verb, `${at}: ${got[i].text} begins with its verb`);
-          }
-          // Its own word alone where the bar cannot hold the pair's names and the trail; what it takes back is then in its
-          // spoken name and its tip, whole.
-          const alone = got[0].text === 'Undo' && got[1].text === 'Redo';
-          const spoken = await page.evaluate(() => [...document.querySelectorAll('[data-undo-one] button[aria-label]')].filter((b) => b.querySelector('[data-undo-words]')).map((b) => b.getAttribute('aria-label')));
-          assert.match(alone ? spoken[1] : got[1].text, / renamed /, `${at}: Redo's action kept${alone ? ', in its spoken name' : ''}: ${alone ? spoken[1] : got[1].text}`);
-          const tips = await page.locator('[data-undo-full]').allTextContents();
-          assert.ok(tips[1]?.includes(' renamed '), `${at}: Redo's tip says what it does: ${tips[1]}`);
+          assert.ok(got.h <= 32 * t, `${at}: one line: ${JSON.stringify(got)}`);
+          assert.match(got.shown, /^Undone/, `${at}: led by its verb: ${JSON.stringify(got)}`);
+          if (got.shown !== got.said) assert.equal(got.tip, got.said, `${at}: cut, its tip says it whole`);
           // R2-S5: the trail's own width holds "Shows" and the start of the show's name, both in view.
           const trail = await page.evaluate((whole) => {
             const nav = document.querySelector('header nav');
@@ -9410,19 +9381,13 @@ describe('the try-on', { concurrency: 16 }, () => {
           }, `${longer}`);
           assert.ok(trail.home, `${at}: "Shows" whole in the trail ${JSON.stringify(trail)}`);
           assert.ok(trail.currentInView && trail.start, `${at}: the show's name, at least its start, in view ${JSON.stringify(trail)}`);
-          console.log(`FX4b R2-S5 at ${at}: the trail ${JSON.stringify(trail)}, the pair ${JSON.stringify(got.map((x) => x.text))}${alone ? ' (its words alone)' : ''}`);
-          // S5: the trail is never drawn under the pair: its visible part ends before the pair begins.
-          const apart = await page.evaluate(() => {
-            const trail = document.querySelector('header nav')?.getBoundingClientRect();
-            const pair = document.querySelector('[data-editor-undo]')?.getBoundingClientRect();
-            const ones = [...document.querySelectorAll('[data-undo-one]')].map((e) => e.getBoundingClientRect().left);
-            return { trailRight: trail && Math.round(trail.right), pairLeft: ones.length ? Math.round(Math.min(...ones)) : pair && Math.round(pair.left) };
-          });
-          assert.ok(apart.trailRight <= apart.pairLeft + 0.5, `${w} at ${t * 100}%: the trail clear of Undo and Redo: ${JSON.stringify(apart)}`);
-          console.log(`FX4b TB3 at ${w} at ${t * 100}%: ${JSON.stringify(got.map((x) => x.text))}`);
+          console.log(`FX4b R2-S5 at ${at}: the trail ${JSON.stringify(trail)}, the line ${JSON.stringify(got.shown)}`);
+          // S5: the trail is never drawn under the line: its visible part ends before the line's box begins.
+          const apart = await page.evaluate(() => ({ trailRight: Math.round(document.querySelector('header nav')?.getBoundingClientRect().right ?? 0), lineLeft: Math.round(document.querySelector('[data-editor-undo]')?.getBoundingClientRect().left ?? 0) }));
+          assert.ok(apart.trailRight <= apart.lineLeft + 0.5, `${at}: the trail clear of the line: ${JSON.stringify(apart)}`);
           // The first rename taken back too: the show is Almanac again for what follows.
           v = await versions();
-          await page.getByRole('button', { name: /^Undo/ }).first().click();
+          await key('Control+z');
           await within(page, 'the first rename undone', changedFrom(v));
           await within(page, 'Almanac again', page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'almanac')?.name === 'Almanac', null, { timeout: 0 }));
         }

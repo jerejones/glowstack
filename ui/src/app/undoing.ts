@@ -12,7 +12,7 @@
 // that took this screen's steps. The line stays until this screen's undo
 // list next changes (lineStands), then goes.
 
-import type { Outcome } from '../api/commands.ts';
+import { NOT_SENT, type Outcome } from '../api/commands.ts';
 import type { UndoState } from '../api/client.ts';
 import { WORDS } from './tryWords.ts';
 
@@ -49,7 +49,7 @@ export function offered(w: StepWords, u: UndoState): { step: string; full: strin
  */
 export function keyPress(w: StepWords, u: UndoState, link: { live: boolean; reason: string | null }, busy: boolean): { send: string; full: string } | { say: string } | null {
   if (busy) return null;
-  if (!link.live) return { say: link.reason ?? WORDS.restartedUndo };
+  if (!link.live) return { say: link.reason ?? (NOT_SENT.kind === 'refused' ? NOT_SENT.text : '') };
   const o = offered(w, u);
   if (o) return { send: o.step, full: o.full };
   if (w.command === 'undo' && u.restarted) return { say: WORDS.restartedUndo };

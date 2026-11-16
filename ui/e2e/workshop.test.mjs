@@ -1887,7 +1887,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await goneFromList('4', x.id);
           await within(page, '4: the offer speaks', page.getByText(`You deleted ${x.name} on this screen.`).waitFor());
           never(await words('4, before Undo'), '4, before Undo');
-          await within(page, '4: Undo pressed', page.locator('header').getByRole('button', { name: /^Undo/ }).first().click());
+          // Ctrl Z (FX11: a desk's Undo is its key, the Workshop's pages included), the keyboard off any field.
+          await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+          await page.keyboard.press('Control+z');
           await within(page, '4: the copy back', panel.locator('h2', { hasText: x.name }).waitFor());
           await held.release();
         }, { live: true });
@@ -1954,7 +1956,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await h1.arrived;
           await goneFromList('7, first', x.id);
           await offerOf('7, first', x.id);
-          await within(page, '7: Undo pressed', page.locator('header').getByRole('button', { name: /^Undo/ }).first().click());
+          await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+          await page.keyboard.press('Control+z');
           await within(page, '7: the copy back', panel.locator('h2', { hasText: x.name }).waitFor());
           const h2 = await commandAnswer(page, 'travel.delete', { hold: true });
           await del('7, second');
@@ -2000,7 +2003,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
             await r1.arrived;
             await within(other.page, '8: the other screen deletes it', op.getByRole('button', { name: 'Delete', exact: true }).click());
             await goneFromList('8, the other screen deleted it', x.id);
-            await within(other.page, "8: the other screen's Undo", other.page.locator('header').getByRole('button', { name: /^Undo/ }).first().click());
+            // FX11: the other screen's Ctrl Z (no Undo control at a desk), its line saying what it undid.
+            await within(other.page, "8: the other screen's keyboard off any field", other.page.evaluate(() => document.activeElement?.blur()));
+            await within(other.page, "8: the other screen's Ctrl Z", other.page.keyboard.press('Control+z'));
+            await within(other.page, "8: its line says it", other.page.locator('[data-house-steps] [data-step-said^="Undone: "]').waitFor());
             await within(page, '8: saved again', page.locator(`[data-path="${x.id}"][data-chosen]`).waitFor());
             await del('8, second');
             await goneFromList('8, second', x.id);
@@ -4842,7 +4848,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
       } else await page.keyboard.press('Escape');
 
       // FX5c, WR11: a group made with the tree scrolled to its end. After Save group its row is inside the tree's box,
-      // chosen, and has the keyboard. Deleted, and brought back by the top bar's Undo: its row is in view again.
+      // chosen, and has the keyboard. Deleted, and brought back by Ctrl Z (FX11: the top bar's line says so): its row is
+      // in view again.
       const inTree = async (row) => {
         const [t, r] = [await tree.boundingBox(), await row.boundingBox()];
         return !!r && r.y >= t.y - 1 && r.y + r.height <= t.y + t.height + 1;
@@ -4878,7 +4885,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await page.getByRole('group', { name: 'Delete Side lane' }).getByRole('button', { name: 'Delete group' }).click();
       await within(page, 'the group gone', made.waitFor({ state: 'detached' }));
       await tree.evaluate((e) => { e.scrollTop = e.scrollHeight; });
-      await page.locator('button', { hasText: /^Undo: / }).first().click();
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.press('Control+z');
+      await within(page, 'the line says the undo', page.locator('[data-house-steps] [data-step-said^="Undone: "]').waitFor());
       await within(page, 'the group back', made.waitFor());
       await within(page, 'its row in view', page.waitForFunction(() => {
         const t = document.querySelector('[data-tree]')?.getBoundingClientRect();
@@ -6008,7 +6017,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await p.getByRole('button', { name: 'New group', exact: true }).click();
       await within(p, 'a new draft', p.locator('[data-editor-dock]').waitFor());
       await p.locator('[data-editor-dock]').getByRole('textbox', { name: 'Name', exact: true }).fill('Another task');
-      await other.page.locator('button', { hasText: /^Undo: / }).first().click();
+      // The other screen's Ctrl Z (FX11), the keyboard off any field there.
+      await within(other.page, 'the delete offered there', other.page.waitForFunction(() => window.glowstack.mine()?.undo_step));
+      await other.page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+      await other.page.keyboard.press('Control+z');
       // While a group is made the tree leaves the groups out (FX6c, WT3): Race lane is back on the other screen, and
       // here once the draft is cancelled, not chosen.
       await within(other.page, 'Race lane back there', other.page.locator('[data-tree] [data-name]', { hasText: /^Race lane$/ }).waitFor());

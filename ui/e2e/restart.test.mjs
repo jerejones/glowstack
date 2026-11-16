@@ -8,8 +8,8 @@
 // as the cool bar above the tabs and comes back whole. With the server
 // stopped the house freezes and is painted gray, the screen goes stale,
 // the bar says it is reconnecting and stays in view when the screen is
-// scrolled, no control that changes the lights can be used (Undo says
-// the gate's reason), and the tabs still move, to a screen loaded after
+// scrolled, no control that changes the lights can be used (a card's
+// brightness says the gate's reason), and the tabs still move, to a screen loaded after
 // the first paint too. Widened to a desk's width while the server answers,
 // a Workshop page has the top bar, its skip link first, and its last
 // button where the mockup puts it, and a page that is not there says so
@@ -17,9 +17,9 @@
 // and a page that is not there and a desk job each say so and lead back
 // (what the shells file held; every other way a shell draws a page is the
 // sweep's). After the restart the house is in color again
-// without a reload, nothing that changes the lights is sent, Undo reads
-// "Nothing to undo" with the restart's line, and the try-on says it was
-// lost. The reconnecting bar says nothing while connected, says in full
+// without a reload, nothing that changes the lights is sent, the phone
+// has no Undo to say anything of the restart (FX11), and the try-on says
+// it was lost. The reconnecting bar says nothing while connected, says in full
 // how the house looked and why while lost, and gives the server's own
 // words when it comes back serving as many screens as it can (the deleted
 // socket case's sixteen others); the page reports no error of its own.
@@ -117,13 +117,16 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     const connBar = page.locator('[role="status"][data-shell]').first();
     const sent = [];
     page.on('request', (r) => { if (r.method() !== 'GET') sent.push(new URL(r.url()).pathname); });
-    // Put one look on, so Undo has a step.
+    // Put one look on: a step on the session's undo list (a phone shows no Undo of it: FX11).
     await goto(page, gs.url + '/v2/try?look=warm-white&on=porch', { waitUntil: 'load' });
     await live(page);
     await page.getByRole('button', { name: /^Porch/ }).waitFor();
     await reach(page, () => page.getByRole('button', { name: /^Put on (the house|\(practice\))$/ }).click({ timeout: 2_000 }), tonight);
-    const undo = page.getByRole('button', { name: /^Undo: Warm white put on/ });
-    await undo.waitFor();
+    // The card's brightness: a control that changes the lights, read below while the server is gone.
+    const strip = page.getByRole('slider', { name: /^Brightness of Warm white/ }).first();
+    await strip.waitFor();
+    await page.waitForFunction(() => window.glowstack.mine()?.undo_step);
+    assert.equal(await page.getByRole('button', { name: /^(Undo|Redo|Undone|Redone)\b/ }).count(), 0, 'no Undo on the phone');
 
     // Try another on, leave it for Tonight: the cool bar keeps it, and brings it back.
     await goto(page, gs.url + '/v2/try?look=candy-stripes&on=shed', { waitUntil: 'load' });
@@ -136,7 +139,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await page.getByRole('button', { name: /^Candy stripes/ }).waitFor();
     await leave(page, () => page.goBack());
     await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
-    await undo.waitFor();
+    await strip.waitFor();
     // The frame applied last is drawn (houseDrawn.mjs), whether its render came before this look or comes
     // after: the screenshot is of a frame drawn with its colors.
     await page.waitForFunction(appliedDrawnInPage, null, { timeout: 30_000 });
@@ -230,19 +233,19 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     // On the phone: a place that is not there, and a desk job (the deleted not-found and desk-job cases).
     await wayBack(page, 'place/no-such-place', 'There’s no such place', /“no-such-place” isn’t a place on this house/, 'Go to Tonight', 'Tonight');
     await wayBack(page, 'shows/1', 'Show editor', /This is done at a desk\./, 'Back to Tonight', 'Tonight');
-    await undo.waitFor();
+    await strip.waitFor();
     assert.equal(await connBar.innerText(), '', 'the reconnecting bar says nothing while connected');
 
-    // Stopped: the house grays, the bar says so, and Undo cannot be used.
+    // Stopped: the house grays, the bar says so, and a control that changes the lights cannot be used.
     await gs.kill();
     await page.getByText('Reconnecting to Glowstack…', { exact: false }).first().waitFor({ timeout: 15_000 });
     // In full: when the house was as shown (this page has had it), and the phone's words for why.
     assert.match(await connBar.innerText(), /^Reconnecting to Glowstack…\s+This is how the house looked at \d{1,2}:\d\d [ap]m\.\s+Nothing can be changed from this phone until it is back\.$/, 'the bar while the server is gone');
     await page.waitForSelector('[data-house][data-link="lost"]');
-    assert.equal(await undo.isDisabled(), true, 'Undo is off while the server is gone');
+    assert.equal(await strip.isDisabled(), true, 'the brightness is off while the server is gone');
     // and says why: the gate's reason, linked to it
-    const why = await undo.getAttribute('aria-describedby');
-    assert.ok(why, 'the reason is linked to Undo');
+    const why = await strip.getAttribute('aria-describedby');
+    assert.ok(why, 'the reason is linked to the brightness');
     assert.match(await page.locator(`[id="${why}"]`).innerText(), /Reconnecting to Glowstack…/);
     // The house is frozen and painted gray, and says when it was as shown.
     assert.equal(await colored(page), 0, 'nothing but gray while the server is gone');
@@ -322,9 +325,9 @@ test('a try-on kept across screens; the server stopped and started again', { ski
       }
       link.up();
       await page.evaluate(() => dispatchEvent(new Event('online'))); // try now rather than at the end of the wait
-      // The refusal arrives as the gate's reason under Undo (LightsGate), the same words.
+      // The refusal arrives as the gate's reason under a card's brightness (LightsGate), the same words.
       await page.waitForFunction(() => {
-        const b = [...document.querySelectorAll('button')].find((x) => /^Undo/.test(x.getAttribute('aria-label') ?? x.textContent));
+        const b = [...document.querySelectorAll('input[type="range"]')].find((x) => /^Brightness of Warm white/.test(x.getAttribute('aria-label') ?? ''));
         const id = b?.getAttribute('aria-describedby');
         return !!id && /already open on 16 screens/.test(document.getElementById(id)?.textContent ?? '');
       }, null, { timeout: 15_000 });
@@ -345,10 +348,8 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     // The bar reads the same link as the stale mark, in the same render: gone with it.
     assert.equal(await connBar.innerText(), '', 'the reconnecting bar is gone once the link is back');
     assert.equal(await page.evaluate(() => window.__sameDocument), true, 'no reload');
-    const nothing = page.getByRole('button', { name: /^Nothing to undo/ });
-    await nothing.waitFor({ timeout: 10_000 });
-    assert.equal(await nothing.isDisabled(), true);
-    await page.getByText("Glowstack restarted. Undo can't take back changes made before that.").waitFor();
+    // A phone has no Undo (FX11): nothing says what a restart took from it.
+    assert.equal(await page.getByRole('button', { name: /^(Undo|Redo|Nothing to undo)/ }).count(), 0, 'no Undo after the restart');
     // The look that was put on is still on (the stack survives a restart); the try-on does not.
     await page.getByText('Warm white on Porch').waitFor();
     assert.equal(await page.getByRole('link', { name: /^Trying on/ }).count(), 0);

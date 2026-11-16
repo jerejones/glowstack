@@ -100,18 +100,16 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
   for (const l of tonight) assert.deepEqual([l.landmarks?.navigation, l.landmarks?.['navigation:Tabs']], [1, 1], `Tonight loaded at ${l.width} px: [navigation landmarks, named Tabs] by Playwright's role and name, not one and one`);
 });
 
-// FX1b: every screen that shows Undo, read at its words' worst (E-words review 2, N1): a look named with the most
-// a name may have (60 characters) on a place renamed to the most a place's name may have (40), both invented, and
-// read in three states, each made by the page's own session (through the server: window.glowstack.send) before the
-// screen is measured: after a change ("Undo: … changed: Brightness …"); after an undo that asked first, because
-// another source changed the look since, and was confirmed, so Redo says what it will apply; and after that redo,
-// so Undo says what the redo did. On Eyes up, whose Undo comes only with a change made there (FX1's D5), the change
-// is one key on its surface. At 390 px, at 100% and 130% text with and without reduced motion, every check of the
-// sweep and reach's (sweep.mjs): no control past the screen's or its card's edge, none under another at its center,
-// the words not cut. The screens are the code's: Tonight, a place, one light, Manage looks, Eyes up and the
-// dashboard card (every phone screen that draws app/UndoButton.tsx). A label has no fixed bound (E-words), so the
-// row copes by its own rule (UndoButton's Fitted and undoing.ts's fitLabel).
-test('every screen that shows Undo, its words at their longest, after a change, a confirmed inexact undo and its redo, at 390 px', { skip, timeout: 10 * 60_000 }, async () => {
+// FX11: a phone has no Undo. Every phone screen that drew the Undo row (Tonight, a place, one light, Manage looks,
+// Eyes up and the dashboard card) is read with names at their worst (E-words review 2, N1: a look named with the
+// most a name may have, 60 characters, on a place renamed to the most a place's name may have, 40, both invented)
+// in each state the row once had something to say in, each made by the page's own session (through the server:
+// window.glowstack.send) before the screen is measured: after a change; after an undo that asked first, because
+// another source changed the look since, and was confirmed, so a redo is offered; and after that redo. In each, no
+// Undo row and no Undo or Redo control; at 390 px, at 100% and 130% text with and without reduced motion, every
+// check of the sweep and reach's (sweep.mjs): no control past the screen's or its card's edge, none under another
+// at its center. On Eyes up the change is one key on its surface.
+test('no phone screen draws Undo or Redo, with names at their longest, after a change, a confirmed inexact undo and its redo, at 390 px', { skip, timeout: 10 * 60_000 }, async () => {
   // Every raw request and every send is bounded and named (within; FX1b review 1, M2).
   const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
   const before = await get('/api/ui/v1/site');
@@ -125,7 +123,7 @@ test('every screen that shows Undo, its words at their longest, after a change, 
     return text ? JSON.parse(text) : {};
   }));
   // The rename is a screen's command, sent from a page of its own kept open to the end, which takes it back by its
-  // own Undo: a rename back could not, since the site's own longest name may be longer than a rename allows.
+  // session's undo: a rename back could not, since the site's own longest name may be longer than a rename allows.
   const renamer = await browser.newContext();
   const renamePage = await renamer.newPage();
   await goto(renamePage, gs.url + '/v2/', { waitUntil: 'load' });
@@ -167,8 +165,11 @@ test('every screen that shows Undo, its words at their longest, after a change, 
         assert.equal(redo.kind, 'done', `the redo was made: ${JSON.stringify(redo)}`);
       }
     }
-    await page.locator('[data-undo] button').first().waitFor({ timeout: 20_000 });
-    if (state === 'redo') await page.getByRole('button', { name: /^Redo: / }).waitFor({ timeout: 20_000 });
+    await page.waitForFunction((st) => (st === 'redo' ? window.glowstack.mine()?.redo_step : window.glowstack.mine()?.undo_step), state, { timeout: 20_000 });
+    // FX11: whatever the session's list holds, the screen has no Undo of it.
+    await page.waitForFunction(() => window.glowstack.ready?.() ?? true, null, { timeout: 20_000 });
+    assert.equal(await page.locator('[data-undo]').count(), 0, `${route}, ${state}: no Undo row`);
+    assert.equal(await page.getByRole('button', { name: /^(Undo|Redo|Undone|Redone)\b/ }).count(), 0, `${route}, ${state}: no Undo or Redo control`);
     // What the change set moving (a screen's own response to it) has finished before anything is measured.
     await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity), null, { timeout: 20_000 });
   };
@@ -181,34 +182,6 @@ test('every screen that shows Undo, its words at their longest, after a change, 
       const text = report(result);
       console.log(`${state}:\n${text}`);
       assert.equal(findings(result).length, 0, `${state}:\n` + text);
-    }
-    // "Undone: …" says the full form, with the place, for a few seconds after a press (FX1's D14): read with the
-    // page's clock stopped, at 390 px and 130% text, its words whole and its row the height Undo's was.
-    const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
-    try {
-      const page = await ctx.newPage();
-      await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
-      await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
-      await page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().length > 0, null, { timeout: 20_000 });
-      const out = await within(page, 'the change answered', page.evaluate((id) => window.glowstack.send('look.change', { look: id, settings: { brightness: 0.37 } }), look));
-      assert.equal(out.kind, 'done', `the change was made: ${JSON.stringify(out)}`);
-      const full = await page.evaluate(() => window.glowstack.mine()?.undo_full);
-      assert.ok(full.includes(NAME) && full.includes(PLACE), `the full form names the look and the place: ${full}`);
-      const row = page.locator('[data-undo]');
-      await page.getByRole('button', { name: /^Undo: / }).waitFor({ timeout: 20_000 });
-      const whole = (b) => [...b.querySelectorAll('span')].every((w) => w.scrollWidth <= w.clientWidth + 1 && w.scrollHeight <= w.clientHeight + 1);
-      const height = await row.evaluate((e) => e.getBoundingClientRect().height);
-      const undone = await paused(page, async () => {
-        await page.getByRole('button', { name: /^Undo: / }).click();
-        const b = page.getByRole('button', { name: /^Undone: / });
-        await within(page, 'Undone said', b.waitFor({ timeout: 0 }));
-        return { words: await b.innerText(), whole: await b.evaluate(whole), height: await row.evaluate((e) => e.getBoundingClientRect().height), inside: await b.evaluate((e) => e.getBoundingClientRect().right <= innerWidth) };
-      }, { live: true });
-      console.log('Undone at 390 px, 130% text:', JSON.stringify(undone));
-      assert.deepEqual([undone.whole, undone.inside], [true, true], `"Undone" is whole and on the screen: ${JSON.stringify(undone)}`);
-      assert.ok(undone.height <= height + 1, `"Undone" keeps Undo's row height or less (${undone.height} > ${height})`);
-    } finally {
-      await ctx.close();
     }
   } finally {
     await within(null, 'DELETE the look', fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' }));
@@ -233,87 +206,10 @@ test('the try-on routes with their seed held, at 390 px', { skip, timeout: 5 * 6
   }
 });
 
-// A held press on the phone's Redo does what Redo showed at its down (decision 34; the desk's read is FX2's, B4):
-// the page's session makes three changes and undoes the newest, so Redo offers it; the pointer held on Redo, an older
-// step is undone, so Redo offers another; the release names the step pressed, which the server refuses since it is
-// no longer the newest. Never the step offered since. The same holds for Undo (the same button, its offer the step).
-test("the phone's Redo, held while what it offers changes, sends the step pressed", { skip, timeout: 2 * 60_000 }, async () => {
-  const look = (await (await fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: (await (await fetch(gs.url + '/api/ui/v1/site')).json()).places.find((p) => !p.everything && p.lights > 0).id, params: { color: '#40a0ff' } }) })).json()).id;
-  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
-  try {
-    const page = await ctx.newPage();
-    await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
-    await within(page, 'the page live, the look on', page.waitForFunction((id) => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().includes(id), look, { timeout: 0 }));
-    const send = (name, args, opts) => page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]);
-    // Three changes: after the two undos below an older step is still offered, so Undo stays and Redo stays under the
-    // held pointer (were Undo to go, Redo would move up from under it, and a release off it presses nothing).
-    for (const b of [0.27, 0.31, 0.62]) assert.equal((await send('look.change', { look, settings: { brightness: b } })).kind, 'done', `the change to ${b}`);
-    assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done', 'the newer change undone');
-    const redo = page.locator('[data-undo] button', { hasText: /^Redo: / });
-    await within(page, 'Redo offered, its answer taken', redo.and(page.locator(':not([data-pending])')).waitFor({ timeout: 0 }));
-    const pressed = await page.evaluate(() => window.glowstack.mine().redo_step);
-    const bodies = [];
-    const onRedo = (r) => r.method() === 'POST' && r.url().endsWith('/do/redo') && bodies.push(JSON.parse(r.postData() ?? '{}'));
-    page.on('request', onRedo);
-    try {
-      const box = await redo.boundingBox();
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.down();
-      // An older step undone under the held pointer: Redo now offers it.
-      assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done', 'the older change undone');
-      await within(page, 'Redo offers another step under the held pointer', page.waitForFunction((st) => { const m = window.glowstack.mine(); return !!m?.redo_step && m.redo_step !== st; }, pressed, { timeout: 0 }));
-      const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/do/redo'), { timeout: 0 });
-      await page.mouse.up();
-      await within(page, 'the release sent its redo', sent);
-      assert.equal(bodies.length, 1, 'one redo sent');
-      assert.equal(bodies[0].step, pressed, `the release names the step pressed, never the one offered since (${JSON.stringify(bodies)})`);
-    } finally {
-      page.off('request', onRedo);
-    }
-  } finally {
-    await ctx.close();
-    await fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' });
-  }
-});
-
-// FX1b review 1, M4: on the dashboard card, the only step undone, the row stays: "Undone" said, then Redo offered;
-// and opened again with a redo and no undo (a reload), Redo is there. The other parents mount the row by the same rule
-// (app/undoRow.ts): a place and a light always, Tonight and Manage looks from its first word on, Eyes up after a
-// change made there (D5).
-test('the card keeps its Undo row after its only step is undone: Undone, then Redo, and Redo again after a reload', { skip, timeout: 2 * 60_000 }, async () => {
-  const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
-  const look = (await (await fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: site.places.find((p) => !p.everything && p.lights > 0).id, params: { color: '#60c0a0' } }) })).json()).id;
-  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
-  try {
-    const page = await ctx.newPage();
-    await goto(page, gs.url + '/v2/card', { waitUntil: 'load' });
-    await within(page, 'the card live, the look on', page.waitForFunction((id) => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().includes(id), look, { timeout: 0 }));
-    const out = await within(page, 'the first change answered', page.evaluate((id) => window.glowstack.send('look.change', { look: id, settings: { brightness: 0.41 } }), look));
-    assert.equal(out.kind, 'done', `the change: ${JSON.stringify(out)}`);
-    const undo = page.locator('[data-undo] button', { hasText: /^Undo: / });
-    await within(page, 'Undo offered, its answer taken', undo.and(page.locator(':not([data-pending])')).waitFor({ timeout: 0 }));
-    const said = await paused(page, async () => {
-      await undo.click();
-      const done = page.locator('[data-undo] button', { hasText: /^Undone: / });
-      await within(page, '"Undone" said after the only step', done.waitFor({ timeout: 0 }));
-      return done.innerText();
-    }, { live: true });
-    assert.match(said, /^Undone: /, 'the row says what it undid');
-    const redo = page.locator('[data-undo] button', { hasText: /^Redo: / });
-    await within(page, 'Redo offered after the only step is undone', redo.waitFor({ timeout: 0 }));
-    assert.equal(await page.locator('[data-undo] button', { hasText: /^Undo: / }).count(), 0, 'no undo left');
-    await leave(page, () => page.reload({ waitUntil: 'load' }));
-    await within(page, 'after a reload with a redo and no undo, Redo is there', redo.waitFor({ timeout: 0 }));
-  } finally {
-    await ctx.close();
-    await fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' });
-  }
-});
-
-// FX1b review 1, S1: what Tonight promises of its newest card, in one rendered read against the tab bar. At 100% text
-// after one change (Undo alone), the newest card and its slider are whole above the tabs on the first screen (the
+// FX1b review 1, S1: what Tonight promises of its newest card, in one rendered read against the tab bar (FX11: with
+// no Undo row above the house). At 100% text after one change, the newest card and its slider are whole above the tabs on the first screen (the
 // picture gives up height down to its floor, fitStage). At the worst state (130% text, a look named at 60 characters
-// on the site's longest-named place, Redo under Undo) the picture is at its floor and that cannot hold: the promise
+// on the site's longest-named place, a redo waiting on the session's list) the picture is at its floor and that cannot hold: the promise
 // there is that nothing is cut under the tabs: the newest card's slider, scrolled into view, is clear of them, and the
 // page's end clears them. Eyes up's Done and the card's Open, on screens that do not scroll, are on screen and on top
 // at their centers in that worst state.
@@ -357,24 +253,26 @@ test("Tonight's newest card and its slider against the tab bar; Done and Open on
       };
       requestAnimationFrame(f);
     }), null, { timeout: 0 }));
-    // (a) 100% text, one change: Undo alone.
+    // (a) 100% text, one change.
     await open('/v2/');
     assert.equal((await send('look.change', { look, settings: { brightness: 0.45 } })).kind, 'done');
-    await within(page, 'Undo shown', page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }));
+    await within(page, 'the step in', page.waitForFunction(() => window.glowstack.mine()?.undo_step, null, { timeout: 0 }));
+    assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row');
     await within(page, 'Tonight at rest', page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 0 }));
     await settled();
     const a = await rects();
-    console.log('S1 (a) 100%, Undo alone:', JSON.stringify(a));
+    console.log('S1 (a) 100%, one change:', JSON.stringify(a));
     assert.ok(a.slider && a.tabs && a.slider.bottom <= a.tabs.top, `the newest card's slider whole above the tabs on the first screen: ${JSON.stringify(a)}`);
-    // (b) 130% text, Redo under Undo.
+    // (b) 130% text, a step to undo and one to redo.
     assert.equal((await send('look.change', { look, settings: { brightness: 0.55 } })).kind, 'done');
     assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done');
     await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
-    await within(page, 'Undo and Redo shown', Promise.all([page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }), page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 })]));
+    await within(page, 'a redo waiting', page.waitForFunction(() => window.glowstack.mine()?.redo_step, null, { timeout: 0 }));
+    assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row with a redo waiting');
     await within(page, 'Tonight at rest at 130%', page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 0 }));
     await settled();
     const b = await rects();
-    console.log('S1 (b) 130%, Undo and Redo, first screen:', JSON.stringify(b));
+    console.log('S1 (b) 130%, a redo waiting, first screen:', JSON.stringify(b));
     await page.locator('ol li[data-look]').first().getByRole('slider').first().scrollIntoViewIfNeeded();
     await settled();
     const b2 = await rects();
@@ -398,22 +296,19 @@ test("Tonight's newest card and its slider against the tab bar; Done and Open on
     await page.locator('[data-eyes-surface]').focus();
     await page.keyboard.press('ArrowDown');
     await page.evaluate(() => document.activeElement?.blur());
-    // Read once this change's own step is in (T-corner): the session's Undo is a step other than the one before the
-    // press, the Redo it discards is gone, and the row shows that Undo alone. Any Undo button is not enough: the row
-    // appears at the press, with the previous step's Undo and the pending Redo until the change's state comes, two
-    // buttons that pushed Done 14 px under the window (forced: slices/T-corner, "Eyes up's Done under the window").
-    // That moment is no longer read here; it is the phone's thread's (FX1c), whose read holds Eyes up with Undo and
-    // Redo both at 130% text and Done inside the window.
-    await within(page, "Eyes up: its own change's Undo", page.waitForFunction((before) => {
+    // Read once this change's own step is in (T-corner): the session's newest step is one other than the one before
+    // the press, and the redo it discards is gone. Eyes up has no Undo row (FX11) to push Done down.
+    await within(page, "Eyes up: its own change's step", page.waitForFunction((before) => {
       const m = window.glowstack.mine();
-      const row = [...document.querySelectorAll('[data-undo] button')].map((b) => b.textContent.trim());
-      return !!m && m.undo_step !== null && m.undo_step !== before && m.redo_step === null && row.length > 0 && row.every((t) => t.startsWith('Undo'));
+      return !!m && m.undo_step !== null && m.undo_step !== before && m.redo_step === null;
     }, stepBefore, { timeout: 0 }));
+    assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row on Eyes up');
     const done = await onTop({ role: 'button', name: 'Done' });
     assert.deepEqual([done.inside, done.top], [true, true], `Eyes up's Done on screen and on top: ${JSON.stringify(done)}`);
     await open('/v2/card');
     await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
-    await within(page, 'the card: Undo shown', page.locator('[data-undo] button').first().waitFor({ timeout: 0 }));
+    await within(page, 'the card at rest', page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 0 }));
+    assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row on the card');
     const openLink = await onTop({ role: 'link', name: 'Open Glowstack' });
     assert.deepEqual([openLink.inside, openLink.top], [true, true], `the card's Open on screen and on top: ${JSON.stringify(openLink)}`);
   } finally {
@@ -637,11 +532,11 @@ test("a card's menu names the look it acts on, with that look's own dots, as its
 });
 
 // FX1c, review 1, M3: a failure is said once, in the surface the person is using. On the phone at 390 px, Tonight with
-// Undo and Redo both showing behind it, the Dimmers sheet open: a change on its lowest zone refused (commandAnswer,
+// a step and a redo waiting behind it (no Undo row: FX11), the Dimmers sheet open: a change on its lowest zone refused (commandAnswer,
 // refuse). Read: the refusal's words are in an alert inside the open sheet, and hit-testing that alert's middle finds
 // the alert itself (on top, not a row of the sheet nor anything under it). At a desk at 1440 px, the same refusal in
 // the Dimmers popover: an alert holds the words, and it is what is on top at its middle. Holds: Dimmers at both.
-// Does not hold: the other sheets (Stays on, the try-on's time sheet: the same surface, ClearRows), the screen's own
+// Does not hold: the other sheets (Stays on, the try-on's time sheet: the same surface, FailSurface), the screen's own
 // dock (PT20's read, below).
 test('a failure is said in the surface in use: the sheet over the screen, an alert at a desk (FX1c, review 1, M3)', { skip, timeout: 2 * 60_000 }, async () => {
   const refusal = { refuse: { code: 'conflict', text: 'Refused for this read.', fix: 'Try again.' } };
@@ -663,7 +558,9 @@ test('a failure is said in the surface in use: the sheet over the screen, an ale
     const id = await page.locator('ol li[data-look]').first().getAttribute('data-look');
     for (const b of [0.42, 0.71]) assert.equal((await send('look.change', { look: id, settings: { brightness: b } })).kind, 'done');
     assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done');
-    await within(page, 'Undo and Redo both showing', Promise.all([page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }), page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 })]));
+    // A step to undo and one to redo on the session's list, and no Undo row for them (FX11).
+    await within(page, 'a step and a redo waiting', page.waitForFunction(() => window.glowstack.mine()?.undo_step && window.glowstack.mine()?.redo_step, null, { timeout: 0 }));
+    assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row');
     await page.getByRole('button', { name: /^Dimmers/ }).first().click();
     const last = page.locator('dialog[open] li[data-zone]').last();
     await within(page, 'the Dimmers sheet', last.waitFor());
@@ -704,13 +601,13 @@ test('a failure is said in the surface in use: the sheet over the screen, an ale
   }
 });
 
-// FX1c, PT20: a change that did not take is seen at that moment. Tonight at 390 px with Undo and Redo both showing (two
-// changes and an undo made through the server first); the next brightness change's answer lost through the harness
+// FX1c, PT20: a change that did not take is seen at that moment. Tonight at 390 px with a step and a redo waiting (two
+// changes and an undo made through the server first; no Undo row: FX11); the next brightness change's answer lost through the harness
 // (commandAnswer, lost: the server does it, the page is never told); the newest card's brightness moved by a key. Read:
 // some text saying the change could not be confirmed has its box inside the window and above the tab bar, without a
 // scroll. Holds: a card's brightness on Tonight with both rows showing. Does not hold: every other screen that sends a
 // change (they draw the same Failed line, published to the same dock).
-test('a change not confirmed is said in view, above the tab bar, with Undo and Redo showing (FX1c, PT20), at 390 px', { skip, timeout: 2 * 60_000 }, async () => {
+test('a change not confirmed is said in view, above the tab bar, with a step and a redo waiting (FX1c, PT20), at 390 px', { skip, timeout: 2 * 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
   try {
     const page = await ctx.newPage();
@@ -720,7 +617,9 @@ test('a change not confirmed is said in view, above the tab bar, with Undo and R
     const id = await page.locator('ol li[data-look]').first().getAttribute('data-look');
     for (const b of [0.33, 0.66]) assert.equal((await send('look.change', { look: id, settings: { brightness: b } })).kind, 'done');
     assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done');
-    await within(page, 'Undo and Redo both showing', Promise.all([page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }), page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 })]));
+    // A step to undo and one to redo on the session's list, and no Undo row for them (FX11).
+    await within(page, 'a step and a redo waiting', page.waitForFunction(() => window.glowstack.mine()?.undo_step && window.glowstack.mine()?.redo_step, null, { timeout: 0 }));
+    assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row');
     await commandAnswer(page, 'look.change', { lost: true });
     const slider = page.locator(`ol li[data-look="${id}"]`).getByRole('slider').first();
     await slider.focus();
@@ -737,19 +636,19 @@ test('a change not confirmed is said in view, above the tab bar, with Undo and R
   }
 });
 
-// FX1c, section 3 (PT2, PT3, PT19, PT31, PT10), with the Undo sweep's state: a change made through the server before
+// FX1c, section 3 (PT2, PT3, PT19, PT31, PT10), with the no-Undo sweep's state: a change made through the server before
 // each route is read, at 390x844 and 100% text, on the large fictional site with its twelve looks on.
 // Reads: on Tonight, a place, the try-on, one light and both lists of places, each key entry's text is one line, its
 // mark beside its words, and its box inside the key's and clear of every control (the key's rows are keyRows.test.ts's). On a place with one
-// look on and an undo waiting, White's and Dark's boxes end above the tab bar's top; with that undo taken, so Redo
-// shows, still. On a look's list of places as it opens (at rest: data-opening gone), no text's box crosses the pinned
+// look on and an undo waiting, White's and Dark's boxes end above the tab bar's top; with that undo taken, so a redo
+// waits, still. On a look's list of places as it opens (at rest: data-opening gone), no text's box crosses the pinned
 // head's lower edge, and the whole rows in view under it are at least 11: 14 at ac6705a4 on this screen (measured by
 // FX1c's probe, slices/FX1/fx1c-logs/s3-ac6705a4.log, from its screenshot), which had no pinned head; the head, 170
 // px with P7's title, Close and line and PT12's ladder, is three of its 54 px rows. PT12: the ladder of the places
 // that hold the look's place is in the head, in view, ending at Everything.
 // Holds: these screens at 100% text. Does not hold: 130% text (White is below the fold there, the picture at its
 // floor), a place with more looks than fold leaves room for (five: White at 927 px), the key's rows at other widths.
-test('the key is whole entries; a place\'s quick lights on its first screen with Undo, then Redo; a list opens on a whole row (FX1c, section 3), at 390 px', { skip, timeout: 4 * 60_000 }, async () => {
+test('the key is whole entries; a place\'s quick lights on its first screen with a step, then a redo, waiting; a list opens on a whole row (FX1c, section 3), at 390 px', { skip, timeout: 4 * 60_000 }, async () => {
   const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
   const site = await get('/api/ui/v1/site');
   const layers = (await get('/api/v1/layers')).layers ?? [];
@@ -825,13 +724,14 @@ test('the key is whole entries; a place\'s quick lights on its first screen with
       assert.ok(at.white <= at.tabs && at.dark <= at.tabs, `${state}: White and Dark end above the tab bar: ${JSON.stringify(at)}`);
     };
     await change(lookHere);
-    await within(page, 'Undo showing', page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }));
+    await within(page, 'a step waiting', page.waitForFunction(() => window.glowstack.mine()?.undo_step, null, { timeout: 0 }));
     await open(`/v2/place/${encodeURIComponent(one.id)}`);
-    await within(page, 'Undo showing as the sheet opens', page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }));
-    await quick('one look on, an undo waiting');
+    assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row as the sheet opens');
+    await quick('one look on, a step waiting');
     assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) }, { confirm: true })).kind, 'done');
-    await within(page, 'Redo showing', page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 }));
-    await quick('one look on, Redo showing');
+    await within(page, 'a redo waiting', page.waitForFunction(() => window.glowstack.mine()?.redo_step, null, { timeout: 0 }));
+    assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row with a redo waiting');
+    await quick('one look on, a redo waiting');
     // One light, the try-on, the house's list of places: the key.
     await open(`/v2/light/${one.spans[0][0]}`);
     await key('one light');
@@ -864,115 +764,6 @@ test('the key is whole entries; a place\'s quick lights on its first screen with
       return group ? { rungs: [...group.querySelectorAll('[role="radio"]')].map((b) => b.textContent.trim()), inView: r.top >= 0 && r.bottom <= innerHeight } : null;
     });
     assert.ok(ladder && ladder.inView && ladder.rungs.length >= 2 && ladder.rungs.at(-1) === 'Everything', `the places that hold the look's place, in view above the rows: ${JSON.stringify(ladder)}`);
-  } finally {
-    await ctx.close();
-  }
-});
-
-// FX1c, PT31 and PT34, at 390x844 with Undo and Redo both showing (two changes, the newest undone). PT34: on Tonight,
-// a place and Manage looks, Undo's row is the next thing after the screen's own top row (its title, or its Close).
-// PT31: with Dimmers open over Tonight, the sheet's top edge is at or above the rows' top or at or below their bottom
-// (app/sheetEdge.ts; phone/ClearRows.tsx). Holds: these three screens and the Dimmers sheet. Does not hold: the other
-// sheets wrapped the same way (Stays on over Adjust, the try-on's time sheet), Eyes up (Undo above Done: it has no
-// top row), the dashboard card.
-test('Undo directly under the top row (PT34); a sheet covers the Undo and Redo rows or clears them (PT31), at 390 px', { skip, timeout: 2 * 60_000 }, async () => {
-  const site = await within(null, 'GET the site', fetch(gs.url + '/api/ui/v1/site').then((r) => r.json()));
-  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
-  try {
-    const page = await ctx.newPage();
-    const open = async (path) => {
-      await goto(page, gs.url + path, { waitUntil: 'load' });
-      await within(page, `${path} at rest`, page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.ready(), null, { timeout: 0 }));
-    };
-    await open('/v2/');
-    await within(page, 'two looks on', page.waitForFunction(() => window.glowstack.looksOn().length > 1, null, { timeout: 0 }));
-    const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
-    const id = await page.locator('ol li[data-look]').first().getAttribute('data-look');
-    for (const b of [0.31, 0.62]) assert.equal((await send('look.change', { look: id, settings: { brightness: b } })).kind, 'done');
-    assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done');
-    const both = () => within(page, 'Undo and Redo both showing', Promise.all([page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }), page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 })]));
-    const place = site.places.find((p) => !p.everything && p.lights > 0);
-    for (const path of ['/v2/', `/v2/place/${encodeURIComponent(place.id)}`, '/v2/looks/manage']) {
-      await open(path);
-      await both();
-      const before = await page.evaluate(() => {
-        const prev = document.querySelector('[data-undo]')?.previousElementSibling;
-        return prev ? { tag: prev.tagName.toLowerCase(), heading: !!prev.querySelector('h1, h2, [data-heading]'), close: !!prev.querySelector('button[aria-label="Close"], a[aria-label="Close"]') } : null;
-      });
-      assert.ok(before && (before.heading || before.close), `${path}: Undo's row comes right after the screen's top row: ${JSON.stringify(before)}`);
-    }
-    // The sheet's edge, done (review 1, M2): its slide over and ClearRows' measure of the sheet as it stands changing
-    // nothing (data-edge).
-    const sheetAt = (where) => within(page, `the Dimmers sheet at rest, ${where}`, page.waitForFunction(() => {
-      const panel = document.querySelector('dialog[open]')?.firstElementChild;
-      const rows = [...document.querySelectorAll('[data-undo]')].filter((r) => !panel?.contains(r)).map((r) => r.getBoundingClientRect()).filter((r) => r.height > 0);
-      if (!panel || !rows.length || getComputedStyle(panel).transform !== 'none' && getComputedStyle(panel).transform !== 'matrix(1, 0, 0, 1, 0, 0)') return null;
-      const own = panel.querySelector('[data-clear-rows]');
-      if (own?.getAttribute('data-edge') !== 'settled') return null;
-      // Measured against the window and the rows as they stand now (data-edge-at), not before a resize.
-      if (own.getAttribute('data-edge-at') !== `${innerHeight}|${Math.round(Math.min(...rows.map((r) => r.top)))}|${Math.round(Math.max(...rows.map((r) => r.bottom)))}`) return null;
-      const v = { top: Math.round(panel.getBoundingClientRect().top), rowsTop: Math.round(Math.min(...rows.map((r) => r.top))), rowsBottom: Math.round(Math.max(...rows.map((r) => r.bottom))), natural: Math.round(panel.scrollHeight - (own ? parseFloat(getComputedStyle(own).paddingBottom) || 0 : 0)) };
-      return v;
-    }, null, { timeout: 0 }).then((h) => h.jsonValue()));
-    const covers = (e, where) => assert.ok(e.top <= e.rowsTop || e.top >= e.rowsBottom, `${where}: the sheet's top edge covers the rows or clears them, never cuts them: ${JSON.stringify(e)}`);
-    await open('/v2/dimmers');
-    await both();
-    const at844 = await sheetAt('844 px tall');
-    console.error(`PT31, the Dimmers sheet over Undo and Redo, 844 px tall: ${JSON.stringify(at844)}`);
-    covers(at844, '844 px tall');
-    // A window as tall as puts the sheet's own top across the middle of the rows (on this site its list is long enough
-    // that at 844 px it reaches its 88% and covers them anyway): it must grow to cover them, or clear them.
-    const tall = Math.round(at844.natural + (at844.rowsTop + at844.rowsBottom) / 2);
-    await page.setViewportSize({ width: WIDTHS[0].width, height: tall });
-    const across = await sheetAt(`${tall} px tall`);
-    console.error(`PT31, ${tall} px tall: ${JSON.stringify(across)}`);
-    covers(across, `${tall} px tall`);
-  } finally {
-    await ctx.close();
-  }
-});
-
-// PT31 when the rows come after the sheet (WP21): Tonight's Undo row comes once the screen's own topic has a step and
-// its lazy part has loaded, so on a slow phone the Dimmers sheet can be drawn first. Forced: the row's part held until
-// the sheet's content is in the page. The sheet must still fit its edge to the rows when they come: covered or
-// cleared, measured against them (data-edge-at), never left as measured with no rows.
-test('PT31 with the Undo and Redo rows arriving after the Dimmers sheet: the sheet fits its edge to them when they come, at 390 px', { skip, timeout: 2 * 60_000 }, async () => {
-  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
-  try {
-    const page = await ctx.newPage();
-    const open = async (path) => {
-      await goto(page, gs.url + path, { waitUntil: 'load' });
-      await within(page, `${path} at rest`, page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.ready(), null, { timeout: 0 }));
-    };
-    await open('/v2/');
-    await within(page, 'two looks on', page.waitForFunction(() => window.glowstack.looksOn().length > 1, null, { timeout: 0 }));
-    const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
-    const id = await page.locator('ol li[data-look]').first().getAttribute('data-look');
-    for (const b of [0.33, 0.66]) assert.equal((await send('look.change', { look: id, settings: { brightness: b } })).kind, 'done');
-    assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done');
-    // The row's part held until the sheet's content is in the page (routing turns the cache off: it is asked again).
-    const held = await holdAnswer(page, /\/assets\/UndoButton-[^/]*\.js$/);
-    await goto(page, gs.url + '/v2/dimmers', { waitUntil: 'load' });
-    await within(page, "the row's part asked for", held.arrived);
-    // The screen at rest (its own content done, so nothing of the sheet resizes after), the sheet measured with no rows
-    // under it (its edge-at ends "-"), and the rows not come: then they come, and nothing but their coming changes.
-    await within(page, 'the sheet settled with no rows under it, the screen at rest, the rows not yet', page.waitForFunction(() => {
-      const own = document.querySelector('dialog[open] [data-clear-rows]');
-      return window.glowstack.ready() && own?.getAttribute('data-edge') === 'settled' && (own.getAttribute('data-edge-at') ?? '').endsWith('|-') && ![...document.querySelectorAll('[data-undo]')].some((r) => !r.closest('dialog'));
-    }, null, { timeout: 0 }));
-    await held.release();
-    await within(page, 'Undo and Redo both showing', Promise.all([page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }), page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 })]));
-    const e = await within(page, 'the Dimmers sheet at rest, measured against the rows that came after it', page.waitForFunction(() => {
-      const panel = document.querySelector('dialog[open]')?.firstElementChild;
-      const rows = [...document.querySelectorAll('[data-undo]')].filter((r) => !panel?.contains(r)).map((r) => r.getBoundingClientRect()).filter((r) => r.height > 0);
-      if (!panel || !rows.length || getComputedStyle(panel).transform !== 'none' && getComputedStyle(panel).transform !== 'matrix(1, 0, 0, 1, 0, 0)') return null;
-      const own = panel.querySelector('[data-clear-rows]');
-      if (own?.getAttribute('data-edge') !== 'settled') return null;
-      if (own.getAttribute('data-edge-at') !== `${innerHeight}|${Math.round(Math.min(...rows.map((r) => r.top)))}|${Math.round(Math.max(...rows.map((r) => r.bottom)))}`) return null;
-      return { top: Math.round(panel.getBoundingClientRect().top), rowsTop: Math.round(Math.min(...rows.map((r) => r.top))), rowsBottom: Math.round(Math.max(...rows.map((r) => r.bottom))) };
-    }, null, { timeout: 0 }).then((h) => h.jsonValue()));
-    console.error(`PT31, the rows after the sheet: ${JSON.stringify(e)}`);
-    assert.ok(e.top <= e.rowsTop || e.top >= e.rowsBottom, `the sheet's top edge covers the rows or clears them, never cuts them: ${JSON.stringify(e)}`);
   } finally {
     await ctx.close();
   }
