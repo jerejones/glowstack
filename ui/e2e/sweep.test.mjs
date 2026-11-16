@@ -954,7 +954,12 @@ test('PT31 with the Undo and Redo rows arriving after the Dimmers sheet: the she
     const held = await holdAnswer(page, /\/assets\/UndoButton-[^/]*\.js$/);
     await goto(page, gs.url + '/v2/dimmers', { waitUntil: 'load' });
     await within(page, "the row's part asked for", held.arrived);
-    await within(page, "the sheet's content in the page, the rows not yet", page.waitForFunction(() => document.querySelector('dialog[open] [data-clear-rows]') !== null && ![...document.querySelectorAll('[data-undo]')].some((r) => !r.closest('dialog')), null, { timeout: 0 }));
+    // The screen at rest (its own content done, so nothing of the sheet resizes after), the sheet measured with no rows
+    // under it (its edge-at ends "-"), and the rows not come: then they come, and nothing but their coming changes.
+    await within(page, 'the sheet settled with no rows under it, the screen at rest, the rows not yet', page.waitForFunction(() => {
+      const own = document.querySelector('dialog[open] [data-clear-rows]');
+      return window.glowstack.ready() && own?.getAttribute('data-edge') === 'settled' && (own.getAttribute('data-edge-at') ?? '').endsWith('|-') && ![...document.querySelectorAll('[data-undo]')].some((r) => !r.closest('dialog'));
+    }, null, { timeout: 0 }));
     await held.release();
     await within(page, 'Undo and Redo both showing', Promise.all([page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }), page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 })]));
     const e = await within(page, 'the Dimmers sheet at rest, measured against the rows that came after it', page.waitForFunction(() => {
