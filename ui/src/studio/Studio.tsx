@@ -853,6 +853,45 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // While the column slides at its button's press, the picture and the stack follow its edge; at the slide's end (its
   // transitions' end, as a state) they are laid out at once again, so a window resized later is not followed slowly.
   const [sliding, setSliding] = useState(false);
+  // The slide starts from where things were, a frame after the press (FLIP): the press's own frame (the new layout,
+  // the stack laid out once at its new width) is drawn with everything where it was, and the slide then runs its whole
+  // course. Started at the press, a slow device spent the slide's time on that frame and its first step landed near the
+  // end, a jump (measured at a fourth of this machine's speed: the first step at 90%). The stack follows by its
+  // transform, laid out once and not at each step; the picture is laid out and drawn at each width.
+  const slideFrom = useRef<{ stack: number | null; pad: string; col: string } | null>(null);
+  const upperEl = useRef<HTMLDivElement>(null);
+  const stackEl = () => document.querySelector<HTMLElement>('[data-studio] > section[data-stack]');
+  const startSlide = useCallback(() => {
+    const col = columnEl.current;
+    // With motion reduced (the tokens at 0 s) there is no slide: nothing is marked as sliding.
+    if (!col || getComputedStyle(col).transitionDuration.split(',').every((d) => parseFloat(d) === 0)) return;
+    slideFrom.current = { stack: stackEl()?.getBoundingClientRect().left ?? null, pad: upperEl.current ? getComputedStyle(upperEl.current).paddingLeft : '', col: getComputedStyle(col).transform };
+    setSliding(true);
+  }, []);
+  useLayoutEffect(() => {
+    const from = slideFrom.current;
+    slideFrom.current = null;
+    const stack = stackEl();
+    const upper = upperEl.current;
+    const col = columnEl.current;
+    if (!from || !stack || !upper || !col) return;
+    const dx = from.stack === null ? 0 : from.stack - stack.getBoundingClientRect().left;
+    const held: [HTMLElement, Partial<CSSStyleDeclaration>][] = [
+      [stack, { transform: `translateX(${dx}px)` }],
+      [upper, { paddingLeft: from.pad }],
+      [col, { transform: from.col, visibility: 'visible' }],
+    ];
+    for (const [el, st] of held) Object.assign(el.style, { transition: 'none', ...st });
+    let raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => {
+        for (const [el, st] of held) for (const k of ['transition', ...Object.keys(st)]) el.style.removeProperty(k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`));
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      for (const [el, st] of held) for (const k of ['transition', ...Object.keys(st)]) el.style.removeProperty(k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`));
+    };
+  }, [leftShown]);
   useLayoutEffect(() => {
     if (colState !== 'away' && columnEl.current) dropGhosts(columnEl.current);
   }, [colState]);
@@ -884,7 +923,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
       data-sliding={sliding || undefined}
       onTransitionEnd={(e) => {
         const t = e.target as HTMLElement;
-        if (sliding && (e.propertyName === 'padding-left' || e.propertyName === 'margin-left') && (t.matches('section[data-stack]') || t.parentElement === e.currentTarget)) setSliding(false);
+        if (sliding && t.parentElement === e.currentTarget && (e.propertyName === 'padding-left' || (e.propertyName === 'transform' && t.matches('section[data-stack]')))) setSliding(false);
       }}
       // What the stack needs (FX2b, SB5, SB2): the band above it has the rest, down to the house's floor.
       // While a panel is open the stack is as tall as what it draws and no taller (FX2d, SC3): its least height stands
@@ -911,7 +950,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
           if (e.target === e.currentTarget && e.propertyName === 'transform') dropGhosts(e.currentTarget);
         }}
       >
-          {colState !== 'away' && barShown && cmd && (
+          {barShown && cmd && (
             <div className={styles.columnPart} data-column-bar>
             <Ghost away={away} column={columnEl} />
             <BarPanel
@@ -936,9 +975,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
             />
             </div>
           )}
-          {colState !== 'away' && !barShown && (!sideOpen || adding) && (
+          {/* Looks stays in the column while it is away (hidden, nothing open), so it slides back in as it was. */}
+          {!barShown && (!sideOpen || adding) && (
             <div className={styles.columnPart} data-column-looks>
-              <Ghost away={away} column={columnEl} />
               <LooksPanel forName={forName} manage={routeName === 'looks-manage'} placeWhy={placeWhy} onTry={onTryLook} disabled={lights.live ? null : lights.reason} adding={adding} onDoneAdding={doneAdding} onEdit={editShow} onNew={newShow} only={match.route.name === 'looks' && match.query.only === 'shows' ? 'shows' : undefined} />
             </div>
           )}
@@ -981,7 +1020,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
             </div>
           )}
       </div>
-      <div className={styles.upper}>
+      <div ref={upperEl} className={styles.upper}>
         <div ref={houseArea} className={styles.houseArea} data-try-frame={waiting || undefined} data-pointing={pointing ? '' : undefined} onDrop={onDrop} onDragOver={onDragOver}>
           {pointing && pointing.x !== null && pointing.y !== null && (
             <span className={cx(text.m, styles.pointTag)} style={vars({ '--x': `${pointing.x}px`, '--y': `${pointing.y}px` })} role="status" data-point-tag>
@@ -1101,7 +1140,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         cmd &&
         createPortal(
           <>
-            <LeftToggle shown={leftShown} onSlide={() => setSliding(true)} />
+            <LeftToggle shown={leftShown} onSlide={startSlide} />
             <BarField bar={bar} model={cmd} onEnter={runBar} />
           </>,
           slot,

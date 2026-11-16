@@ -147,11 +147,16 @@
   flex: 1 1 auto;
 }
 
-/* What a slide out carries (Studio.tsx, Ghost): where the part was, taking no press. */
+/* What a slide out carries (Studio.tsx, Ghost): where the part was, over what the column now holds, taking no press. */
 .column > [data-column-ghost] {
   position: absolute;
+  z-index: 1;
   inset: 0;
   pointer-events: none;
+}
+
+.column > [data-column-ghost] > * {
+  background: linear-gradient(var(--panel), var(--panel)), var(--bg);
 }
 
 /* The picture and the stack follow the column's edge while it slides (a press of its button, not a window resized). */
@@ -160,7 +165,7 @@
 }
 
 .studio[data-sliding] > section[data-stack] {
-  transition: margin-left var(--dur-collapse) var(--ease-out);
+  transition: transform var(--dur-collapse) var(--ease-out);
 }
 
 /* The button that hides and shows it, at the start of the top bar's slot, in one place either way. */
