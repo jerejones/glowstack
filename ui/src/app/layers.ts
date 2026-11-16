@@ -137,22 +137,24 @@ export function setChoice(site: string, choice: Choice): void {
   for (const fn of listeners) fn();
 }
 
+// One storage listener for every picture and list on the page, and one subscribe React keeps: a subscribe made afresh
+// each render was taken off and put back while a storage event was being told (another setting's handler drew the page
+// again then), and a listener taken off during an event is not told it, so another window's change was missed.
+function onStorage(e: StorageEvent) {
+  if (e.key !== DEVICE_KEY && e.key !== null) return;
+  all = null;
+  for (const fn of [...listeners]) fn();
+}
+function subscribe(fn: () => void): () => void {
+  if (listeners.size === 0) window.addEventListener('storage', onStorage);
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+    if (listeners.size === 0) window.removeEventListener('storage', onStorage);
+  };
+}
+
 /** useChoice is this device's choice on a site, drawn again when it changes here or in another window. */
 export function useChoice(site: string): Choice {
-  return useSyncExternalStore(
-    (fn) => {
-      listeners.add(fn);
-      const other = (e: StorageEvent) => {
-        if (e.key !== DEVICE_KEY && e.key !== null) return;
-        all = null;
-        fn();
-      };
-      window.addEventListener('storage', other);
-      return () => {
-        listeners.delete(fn);
-        window.removeEventListener('storage', other);
-      };
-    },
-    () => choiceFor(site),
-  );
+  return useSyncExternalStore(subscribe, () => choiceFor(site));
 }

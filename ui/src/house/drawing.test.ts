@@ -330,7 +330,7 @@ test('FX8: the model\'s layers a device draws: one the config hides is loaded an
     await other.h.setSite(g, scene, { ...info, layers });
     w.frame();
     assert.deepEqual(other.h.stats().layers, []);
-    assert.equal(JSON.stringify(other.h.project(probe)), view0);
+    assert.equal(JSON.stringify(other.h.project(probe)), view0, 'framed as the house that hid nothing');
     // Kept for a site committed after: a layer the choice does not name is as the config marks it.
     h.setLayers({ [surf]: true });
     await h.setSite(g, scene, { ...info, layers: layers.map((l) => (l.name === line ? { ...l, visible: true } : l)) });
