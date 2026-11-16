@@ -164,13 +164,18 @@ describe('the house', { concurrency: 1 }, () => {
         const cs = ps.map((p) => window.glowstack.house().colorAt(p)?.join(','));
         return cs.length > 0 && cs.every((c) => c && c === cs[0]);
       }, shedLit, { timeout: 15_000 });
-      // The states are read at the picture's size here, and again with the window 38 px shorter: the picture as tall as
-      // the stack leaves it, which depends on whether the still look's words came with its row or after it (the picture
-      // keeps its size while the same looks are on: 414 or 438 px here), and smaller there (a new window size: the stack
-      // takes those words in too). At one picture size repair's tick was cut by the roof its strip lies on, and its gray
-      // ran into the roof's (FX2d): the read holds at both.
+      // The still look covers Northern veil on the shed: the server's answer takes Northern veil's row's line away (a
+      // covered look's row has none; WP21, F2), so the stack is 46 px shorter once it has come. Waited for, so the reads
+      // below do not depend on whether it came with the still look's row or after it.
+      await within(page, "Northern veil's row covered: its line gone", page.waitForFunction(() => !!document.querySelector('[data-stack] [data-row-line]') && !document.querySelector('a[aria-label="Why is Northern veil dark?"]'), null, { timeout: 0 }));
+      // The states are read at the picture's size here, and again with the window 84 px shorter: the picture as tall as
+      // the stack left it when the still look's row came (the picture keeps its size while the same looks are on: 414 px
+      // here, whether or not Northern veil's line had gone by then), and smaller there (a new window size: the stack
+      // takes in what it gave up; with the line gone after the fit, 38 px shorter gave the picture 8 px more, WP21, so
+      // the window outruns the line: 38 px and its 46). At one picture size repair's tick was cut by the roof its strip
+      // lies on, and its gray ran into the roof's (FX2d): the read holds at both.
       try {
-        for (const shorter of [0, 38]) {
+        for (const shorter of [0, 84]) {
           if (shorter) {
             const was = (await canvas.boundingBox()).height;
             const drawn = (await stats(page)).renders;
