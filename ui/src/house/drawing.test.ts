@@ -196,7 +196,7 @@ test('a frame sends each light\'s colors once, three bytes a light and a byte fo
     h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
     const b = h.stats();
     assert.equal(b.pointsUploaded - a.pointsUploaded, n);
-    assert.equal(b.bytesUploaded - a.bytesUploaded, 4 * n);
+    assert.equal(b.bytesUploaded - a.bytesUploaded, 6 * n, 'three bytes a light, a byte for the lone lights, two for the lights before each (the depth pass counts them)');
   }));
 
 test('a draw call per pass and per layer of the model, never per strip: 4 strips or 60 in every state, the same calls, 32 at most (the lights take six: lit and off, each in front and through the house, the lit lights\' depth, and their layer laid over the picture; and each layer of surfaces is drawn again as depth, FX9)', () =>

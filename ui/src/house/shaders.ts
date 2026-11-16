@@ -316,11 +316,11 @@ void main() {
   if (vLone > 0.0 && vLen < 1.0) cov = mix(cov, max(cov, min(1.0, uFloor * cov / max(vLen, 1e-3))), vLone);
   cov = min(1.0, cov * vBoost);
   float k = a * vAlpha * uFaint;
-  // The depth pass: a core whole across the strip, where the pixel's middle is inside its own share. The shares tile a
-  // strip, so each pixel along it gets the depth of the light at it, never of one that only reaches into its edge and
-  // would hide the rest of its own strip there (FX9 after review 3).
+  // The depth pass: a core whole across the strip, where it and the lights before it in its run cover the pixel whole
+  // (over(), from runsBack): so each pixel along a strip gets the depth of the light that fills it, never of one that
+  // only reaches into its edge and would hide the rest of its own strip there (FX9 after review 3).
   if (uDepthOnly > 0.5) {
-    if (k < 0.98 || vB.x - dot(vQ, vUp) <= 0.0 || vB.y - dot(vQ, vUn) <= 0.0) discard;
+    if (k < 0.98 || cov <= 0.0 || over(k, cov) < 0.98) discard;
     gl_FragColor = vec4(0.0);
     return;
   }

@@ -937,7 +937,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   /** backsChanged works out runsBack's bytes again: wanted only on a layer of bytes (toBytes). */
   function backsChanged() {
-    if (!backBuf || layerType !== '8-bit') return;
+    if (!backBuf) return;
     runsBack(colors, nearFlags, backBuf.array as Uint8Array);
     backBuf.needsUpdate = true;
   }
@@ -1603,7 +1603,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     stats.framesApplied++;
     colorsChanged(ranges);
     stats.pointsUploaded += rgb.length / 3;
-    stats.bytesUploaded += rgb.length + (layerType === '8-bit' ? 3 : 1) * geo.count;
+    stats.bytesUploaded += rgb.length + 3 * geo.count;
     litStrips(colors, geo.strip, geo.strips, lit);
     updateLooks();
     invalidate();

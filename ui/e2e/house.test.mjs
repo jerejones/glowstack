@@ -2804,7 +2804,9 @@ describe('the house', { concurrency: 1 }, () => {
       try {
         for (const px of [1 / 3, 0.1]) {
           const [layer, bytes, without] = ['half', 'bytes', 'none'].map((k) => shotsOf[`${k}@${px}`]);
-          const got = await page.evaluate(async ([shots, pts]) => Promise.all(shots.map(async ({ png, css }) => {
+          // Each shot read at its own lights' places: each context fits its own box (the same lights, a hair apart).
+          const apart = Math.max(...[bytes, without].flatMap((s) => s.pts.map((p, k) => Math.hypot(p.x - layer.pts[k].x, p.y - layer.pts[k].y))));
+          const got = await page.evaluate(async (shots) => Promise.all(shots.map(async ({ png, css, pts }) => {
             const img = new Image();
             await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
             const oc = new OffscreenCanvas(img.width, img.height);
@@ -2813,7 +2815,7 @@ describe('the house', { concurrency: 1 }, () => {
             const px = g.getImageData(0, 0, img.width, img.height).data;
             const k = img.width / css;
             return pts.map((p) => { const q = (Math.floor(p.y * k) * img.width + Math.floor(p.x * k)) * 4; return [px[q], px[q + 1], px[q + 2]]; });
-          })), [[layer, bytes, without], layer.pts]);
+          })), [layer, bytes, without]);
           let read = 0;
           const primary = (w) => { const sorted = [...w].sort((a, b) => b - a); return sorted[0] >= 100 && sorted[1] <= 0.25 * sorted[0]; };
           for (const [k, l] of got[0].entries()) {
@@ -2828,7 +2830,7 @@ describe('the house', { concurrency: 1 }, () => {
             assert.ok(got[1][k].every((v, j) => Math.abs(v - l[j]) <= 12), `on the 8-bit layer, lights ${px.toFixed(2)} CSS px apart: the layer's mixture (${got[1][k]} against ${l})`);
           }
           assert.ok(read >= 20, `lights ${px.toFixed(2)} CSS px apart: the eave's pixels read (${read})`);
-          console.error(`house: FX9 review 2, lights ${px.toFixed(2)} CSS px apart, on half floats / 8 bits / no layer: ${got[0].slice(18, 24).map((l, k) => `${l} / ${got[1][18 + k]} / ${got[2][18 + k]}`).join('; ')}`);
+          console.error(`house: FX9 review 2, lights ${px.toFixed(2)} CSS px apart (the three fits ${apart.toFixed(2)} CSS px apart at most), on half floats / 8 bits / no layer: ${got[0].slice(18, 24).map((l, k) => `${l} / ${got[1][18 + k]} / ${got[2][18 + k]}`).join('; ')}`);
         }
       } finally {
         await page.context().close();
