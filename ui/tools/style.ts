@@ -452,7 +452,6 @@ export const KIT_TIMERS: Record<string, string> = {
   'src/kit/pressRepeat.ts:HOLD_MS': "a stepper's hold, the design's 450 ms: when a held press claims the touch, not motion drawn",
   'src/kit/pressRepeat.ts:REPEAT_MS': "a stepper's repeat, the design's 80 ms: how fast a held press steps, not motion drawn",
   'src/kit/Settings.tsx:ms': "the page's clock handed to createPressRepeat: the delays are pressRepeat.ts's, checked there",
-  'src/kit/Overlays.tsx:armAfter': "a question's confirm waits this long before it can be pressed (WP6, Eyes up): time to read it and a stray touch's end, not motion drawn",
   'src/kit/press.ts:ms': "a press's own timer (a held stepper's hold and repeats), on the clock it is given: the delays are pressRepeat.ts's, checked there, not motion drawn",
   'src/kit/setting.ts:GIVEN_MS': "how long a completed step's value is shown while the server's has not moved (FX2, S50): about a command's deadline, a fallback for a step refused or lost, not motion drawn",
 };

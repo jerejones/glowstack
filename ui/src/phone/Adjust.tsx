@@ -7,7 +7,8 @@
 // every change goes to the house as it is made, and the warm line at the
 // top says so. The whole visit, here and on every screen it opens (More
 // settings, a setting's own screen, the place list, Stays on, Eyes up),
-// is one step for Undo (phone/settings/visit.ts).
+// is one step on the house's undo list (phone/settings/visit.ts), which a
+// desk's Ctrl Z takes back; a phone has no Undo (FX11).
 //
 // Top to bottom, by how often each is used: brightness, with the power
 // limit's line under it when the supply holds the look back; the look's
@@ -24,7 +25,7 @@
 // the house the same way.
 
 import { useValueThings } from '../kit/members.ts';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { act } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import type { HouseLook, Setting } from '../api/types.gen.ts';
@@ -61,8 +62,7 @@ import { mainSettings, moreWords, shownOnAdjust, stayWords, TRAVEL_ICON, travelT
 import { SaveDialog } from './CardControls.tsx';
 import { Gone, Waiting } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
-import { changedIn, onVisit, visitChanged, visitGroup } from './settings/visit.ts';
-import { UndoButton } from '../app/UndoButton.tsx';
+import { visitGroup } from './settings/visit.ts';
 import { Conflict } from '../app/Conflict.tsx';
 import { thumbFor } from './Tonight.tsx';
 import styles from './Adjust.module.css';
@@ -110,7 +110,6 @@ export function Adjust() {
 
 function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
   const id = look.id;
-  const changed = useSyncExternalStore(onVisit, () => visitChanged(id));
   const close = () => closeTo('');
   return (
     <div className={styles.screen}>
@@ -121,9 +120,6 @@ function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
         sub={<PlaceButton look={look} />}
         end={<AdjustMenu look={look} />}
       />
-      {/* After a change made here or from a screen over it (a setting, the list of places), the visit's one Undo step,
-          directly under the top row (FX1c, PT18, PT34), as Eyes up offers it after a change there (FX1's D5). */}
-      {changed && <UndoButton layout="row" />}
       <div className={styles.context}>
         <ContextLine />
       </div>
@@ -462,7 +458,6 @@ export function StaysOnRows() {
           setError(null);
           void act('look.change', { look: id, lifetime: t.lifetime ?? {} }, { group: visitGroup(id) }).outcome.then((out) => {
             setAsked(null);
-            if (out.kind === 'done') changedIn(id);
             if (out.kind === 'done') closeTo(pathTo('look', { look: id }));
             else setError(outcomeWords(out));
           });

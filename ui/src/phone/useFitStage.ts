@@ -86,7 +86,14 @@ export function useFitStage(
     const edgeAt = (y: number, screen: number) => {
       const bar = document.querySelector('nav[data-tabs]')?.getBoundingClientRect();
       const pin = pinned ? el.querySelector(pinned) : null;
-      const over = (pin?.getBoundingClientRect().height ?? 0) + (cover ? (document.querySelector(cover)?.getBoundingClientRect().height ?? 0) : 0);
+      // What covers the screen above the bar: from the highest top of what is pinned to the bar's top, as drawn (both
+      // stand at the window's foot), so a gap between them counts too (FX11: Tonight's failure dock stands 8 px above
+      // the favorites, and a part in that gap was read as clear of both); never less than their heights.
+      const pr = pin?.getBoundingClientRect();
+      const cr = cover ? document.querySelector(cover)?.getBoundingClientRect() : undefined;
+      const tops = [pr, cr].filter((r): r is DOMRect => !!r && r.height > 0).map((r) => r.top);
+      const heights = (pr?.height ?? 0) + (cr?.height ?? 0);
+      const over = bar && tops.length ? Math.max(heights, bar.top - Math.min(...tops)) : heights;
       return barTopAtFirst(bar ? { top: bar.top, height: bar.height } : null, y, screen) - over;
     };
     // What the fit last ran for (with a set given): the set, the window's size and the text size (T-house). A part
@@ -174,6 +181,9 @@ export function useFitStage(
       const c = last.getBoundingClientRect();
       const pin = pinned ? el.querySelector(pinned) : null;
       const barTop = edgeAt(y, screen);
+      // The band's edge this fit was made against, in the page (data-fit-edge): a reader takes a fit as made for what is
+      // pinned now only while it is the same (a dock that has just come is not yet measured).
+      el.dataset.fitEdge = String(Math.round(barTop));
       // Where the layout stood at this measure (data-fit-at): the picture's top and the end's bottom, in the page. A reader takes the fit as done only while the page still stands there, so a change laid out but not
       // yet measured (the key's marks arriving, say) is never read as fitted.
       el.dataset.fitAt = `${Math.round(s.top + y)}|${Math.round(c.bottom + y)}`;
@@ -275,6 +285,23 @@ export function useFitStage(
     // a card added, the text size). Each part is watched, and the list of parts as it changes.
     // A part with no box of its own (display: contents, as a place's actions are) is never resized: its parts are watched.
     const o = new ResizeObserver(() => measure());
+    // The bars above the screen, outside it (the practice bar, the reconnecting bar): one that changes its height
+    // moves the picture's top, and everything under it, without any part of the screen resizing. That is no part
+    // growing (T-house), so it runs the fit whatever the set (FX11: the practice bar settles a pixel shorter after the
+    // first fit; with no Undo row arriving later to measure again, the next fit, for a card another hand took off
+    // while the page was scrolled, moved the strip under the thumb).
+    // Each bar's height as the fit last read it: a note that differs from it (the first note included, since a bar
+    // can change between being watched and its first note) is a change.
+    const aboveAt = new Map<Element, number>();
+    const above = new ResizeObserver((notes) => {
+      let changed = false;
+      for (const n of notes) {
+        const h = n.borderBoxSize?.[0]?.blockSize ?? n.target.getBoundingClientRect().height;
+        if (Math.abs(h - (aboveAt.get(n.target) ?? h)) > 0.01) changed = true;
+        aboveAt.set(n.target, h);
+      }
+      if (changed) measure(true);
+    });
     const parts = new MutationObserver(() => watch());
     const watch = () => {
       o.disconnect();
@@ -294,9 +321,21 @@ export function useFitStage(
       };
       o.observe(el);
       walk(el);
-      // What else is pinned while it shows (cover) lives outside the screen: watched as it comes and goes.
+      above.disconnect();
+      aboveAt.clear();
+      for (const b of document.querySelectorAll('[data-practice], [role="status"][data-shell]')) {
+        if (el.contains(b)) continue;
+        aboveAt.set(b, b.getBoundingClientRect().height);
+        above.observe(b, { box: 'border-box' });
+      }
+      // What else is pinned while it shows (cover) lives outside the screen, as the bars above do: watched with them,
+      // so its coming and going runs the fit whatever the set (FX11: on Tonight a failure's dock, the card the failure
+      // grew pushing the one under it into the band's edge).
       const covering = cover ? document.querySelector(cover) : null;
-      if (covering) o.observe(covering);
+      if (covering) {
+        aboveAt.set(covering, covering.getBoundingClientRect().height);
+        above.observe(covering, { box: 'border-box' });
+      }
       measure(true);
     };
     // A sheet's slide moves it without resizing it: measured where it comes to rest.
@@ -322,6 +361,7 @@ export function useFitStage(
       first.stop();
       unhold();
       o.disconnect();
+      above.disconnect();
       el.removeEventListener('transitionend', rested);
       el.removeEventListener('transitioncancel', rested);
       lifted();

@@ -1434,12 +1434,24 @@ layer:
   nothing and says so, and a screen never sends one again by itself.
   Undo takes back this screen's own last change and nothing else; a
   drag is one step. If someone else changed the same look or dimmer
-  since, it says so first. Changing where a WLED device's look is makes
+  since, it asks first. Changing where a WLED device's look is makes
   it the screen's.
 
-  Undo and Redo say what was done, the thing first: "Undo: Warm white
-  put on", then "Undone: Warm white put on Porch"; "Undo: Porch set to
-  70%". A redo says what it will apply. One adjustment of one control is one
+  Undo and Redo are keys, at a desk only (FX11, the owner's decision):
+  Ctrl Z undoes; Ctrl Shift Z and Ctrl Y redo, where the studio's keys
+  are (not in a text field, a menu or a dialog). There is no Undo or
+  Redo control anywhere, and a phone has no Undo at all. After a key,
+  one line in the top bar says what it did, in the server's words for
+  the step: "Undone: Warm white put on Porch", "Redone: Set Porch to
+  70%". A key that can do nothing says so: "Nothing to undo", "Nothing
+  to redo", or that Glowstack restarted and earlier changes can't be
+  taken back. The line stands in a box of one size, so its coming and
+  going moves nothing; a line too long for it is cut in the middle of
+  its names, and is whole on its tip and to a screen reader (it is a
+  live region). It stays until this screen's next change, then goes.
+  When someone else changed the thing since, the key opens the question
+  ("Undo it anyway?"), with the keyboard in it and Escape answering no;
+  the line then says what the answer did. A redo says what it applied. One adjustment of one control is one
   step: the screen says which commands belong to it, as it does for a
   drag (decision 36), and a command it does not group is a step of its
   own.
@@ -2150,8 +2162,9 @@ says how it is built.
 - **The desktop is a studio** for a house you cannot see. Every desktop
   screen has the same top bar: the brand, the screen's own slot (the
   command bar in the studio; where you are elsewhere, such as "Workshop ·
-  The owner's tools"), then Undo, who else is here and one last button,
-  each always in the same place. The last button leads to the Workshop
+  The owner's tools"), then the line that says what Ctrl Z or Ctrl Shift
+  Z did (there is no Undo button, FX11), who else is here and one last
+  button, each always in the same place. The last button leads to the Workshop
   from the studio and back to **The house** from everywhere else.
 - **Widths.** Below 900 px a window gets the phone shell: a column at
   most 480 px wide, centered on the page background, with a hairline at
@@ -2281,8 +2294,8 @@ A view's path names it: `wiring`, `travel`, `stretch`, `measured`,
   on: "The house is dark" and the favorites. The favorites (or, with
   none, the first six looks) end the screen.
   Every change from anywhere (`glowctl`, a WLED device, another screen)
-  shows at once. **Undo** says what it takes back ("Undo: Take Quiet
-  blue off Shed ridge") and asks first if someone else changed it since.
+  shows at once. There is no Undo here (FX11): a change is shown by what
+  the screen shows, and the desk's keys undo it.
 - **Looks** is the wall of moving thumbnails, with a search (by name and
   tag), chips by mood and occasion, Shows, and Build your own (the raw
   patterns). "Looks for {place}" carries the place into the try-on.
@@ -2576,12 +2589,14 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
   beside anything else (and in the narrow window, at large text, and
   with Looks open), and a refusal's words take the place of the sentence
   about what Put on goes over.
-- **Undo and Redo** in the top bar are the editor's own, for the show you
-  opened and the shows inside it, never another show's and never the
-  house's. A step of a show other than the one in view says which ("In
-  Night market: …"), and once done says so with Open it; Ctrl Z, Ctrl
-  Shift Z and Ctrl Y press the same buttons, and in a text field they are
-  the field's.
+- **Undo and Redo** are the editor's own keys, for the show you opened
+  and the shows inside it, never another show's and never the house's:
+  Ctrl Z, Ctrl Shift Z and Ctrl Y, which in a text field are the
+  field's. There are no buttons (FX11). The top bar's line, where the
+  house's says itself on other screens, says what a key did ("Undone in
+  Night market: …" for a step of a show other than the one in view), or
+  why it did nothing ("Nothing to undo in New show"), until the next
+  edit.
 - **A show inside a show** opens by a double-click, Enter, or Open. The
   row "The show around" above the ruler shows where it plays in the show
   around; Back out or Escape goes back. Undo is one list inside and out.
@@ -2602,8 +2617,8 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
   disabled with one line naming it; then See-through, Stays on and More
   settings; Save as a look and Take off at the foot. The place under the
   name opens the list of places; choosing one moves the look at once.
-  Leaving Adjust and pressing Undo on Tonight takes back everything
-  changed on Adjust and on every screen it opened, in one step.
+  Everything changed on Adjust and on every screen it opened is one
+  step on the session's list (the phone has no Undo, FX11).
 - **Someone else changes the look** while Adjust is open: "Changed on
   {source}", with **Keep theirs** and **Put mine back**.
 - **Try it on this screen first** (Adjust's menu) makes the look this
@@ -2683,8 +2698,8 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
 - **Nothing moves under a held press** (every phone screen, the
   orchestrator's rule after review 2). While a pointer is down, nothing
   arrives that changes a height or covers what is under it, and the
-  picture's fit does not run: a row coming or going (the Undo row, a look,
-  the fold's row), a claim's words changing their line count, a failure
+  picture's fit does not run: a row coming or going (a look, the fold's
+  row), a claim's words changing their line count, a failure
   surface appearing all wait. At the lift they arrive together, once the
   press has gone to the control it began on (its lift and the click after
   it). Values inside what is already drawn (a dimmer's number, a strip
@@ -2700,11 +2715,9 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
     whole above the dock, at 390 and 320 px wide; at 390 the second look is
     too. With nothing on, "Choose a look" is. At 130% text: the newest
     look's name and its "Take off here" are whole above the dock; the second
-    look is reached by scrolling. Where the Undo row is showing at 320 px
-    wide, the newest look's words may run under the dock's fade; its name
-    and its button do not. Narrowed further (the orchestrator's, after
+    look is reached by scrolling. Narrowed further (the orchestrator's, after
     review 2): on the crowded place (a long place name, a long look name
-    newest, Undo and Redo) at 320x844 and at 390x664 with 130% text, even
+    newest) at 320x844 and at 390x664 with 130% text, even
     with no picture, the newest look's Take off here is on the first screen
     with its center uncovered and pressable, its name is begun there and
     read whole by scrolling, and with nothing on Choose a look is reached by
@@ -2718,16 +2731,13 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
     "Nothing is ever half under the tab bar" now reads "nothing promised is
     ever cut": a list that scrolls under a pinned band is always cut
     somewhere.
-- **Undo and Redo on a phone** are one row of two fixed halves under the
-  screen's top row: Undo always the left half, Redo always the right, each
-  its own bordered button of 44 px or more, its word on the first line and
-  what it takes back whole under it, never cut, shortened or in smaller
-  type. Neither changes width or place when the other comes or goes; with
-  nothing to redo the right half is empty. A longer description takes
-  another line, and the row is as tall as its taller half. Only where a
-  word cannot fit a half (320 px wide at 130% text with a long name) do the
-  two stack, Undo over Redo. A departure from FX1b's "never beside another
-  control": no words are cut here, and Redo's arrival moves nothing.
+- **No Undo on a phone** (FX11, the owner's decision). No phone screen
+  draws an Undo or Redo row, in any state: not Tonight, a place, Adjust,
+  Eyes up, Manage looks or a card, and a phone-sized window has no keys
+  for them either. Its room is given back to what is under it. A change
+  is confirmed by what the screen shows; after a take-off on Tonight
+  that leaves nothing on, the keyboard goes to the line that says the
+  house is dark.
 - **Tonight's first screen** (FX1c, after the same council). The key is
   one line with **Places** at its end, in a slot that is the same before
   the key's marks arrive and after; "On the house · N looks" and
@@ -2743,7 +2753,7 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
   "Why?" opens.
   - **The promise.** At 390 px wide with 100% text, the newest two cards
     are whole 8 px or more above the favorites, and the favorites are whole
-    above the tab bar, with Undo and Redo both showing. At 130% text, at
+    above the tab bar. At 130% text, at
     both widths, the newest card's name and its top row of controls are
     whole above the favorites, and its brightness strip is too at 390 px;
     the second card is reached by scrolling. At 320 px the newest card's
@@ -2754,23 +2764,10 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
     and the favorites are whole above the tab bar; the newest card's lower
     words and its strip may run under the favorites' fade, and the second
     card is reached by scrolling.
-- **Eyes up's Undo row** is the same row of two halves, each its word and
-  at most two lines, since Eyes up cannot scroll and Done must stay whole.
-  A step about the look on the screen leaves the look's name out (the
-  screen's title says it): "Undo" / "Brightness 65%". A step about another
-  look keeps that name, cut in its middle to hold two lines, and where even
-  that does not fit a half, the two stack, Undo over Redo, at full width.
-  This is the one place the phone's row has an ellipsis, because this screen
-  cannot scroll to make room. The spoken names stay whole. Both are
-  departures, the orchestrator's. Every change made there is gated, not
-  only the first: while a change is on its way the row keeps its room and
-  shows nothing, never the step before it nor a Redo the change will
-  discard; once its answer has come (a done answer comes with its state)
-  the row says what the server says now: this change's Undo and no Redo,
-  or, after a refusal or an answer that cannot be confirmed, the history as
-  it stands (no row if none was shown yet), with the failure said where
-  failures are. With Undo and Redo both there, Done is whole inside the
-  window at 130% text.
+- **Eyes up** has no Undo row (FX11). Every change made there is still
+  gated: while one is on its way nothing is sent after it, and a refusal
+  or an answer that cannot be confirmed is said where failures are. Done
+  is whole inside the window at 130% text.
 - **The list of places** is the house in words: from Tonight a row opens
   that place; from a card's "Change where it is" a row moves the look on
   the house at once, under the warm line.
@@ -3143,7 +3140,7 @@ the house it says so: that save changes how its light moves at once.
 What the page says of a path that is not saved comes from what the
 server says now, never from what the screen remembers: "You deleted
 Yard drift on this screen." is said exactly while this screen's Undo is
-that deletion, with "Undo, at the top of the page, brings it back."; while
+that deletion, with "Ctrl Z brings it back."; while
 this screen's delete is still unanswered, only that it asked; otherwise
 only "No saved path is at this address." Nothing says another screen
 deleted it, which no screen can know. After this screen's delete is

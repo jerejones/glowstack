@@ -8,7 +8,7 @@
 //
 // Three things work in place: a look's brightness, Take off (a swipe, or
 // the card's menu, which is the way inside a dashboard that swipes between
-// its own pages) and Undo. Everything else opens Glowstack itself, in a
+// its own pages). It has no Undo (FX11: on a phone there is none). Everything else opens Glowstack itself, in a
 // window of its own, and says so with the arrow that points up and out:
 // "Open", each look's arrow, the Dimmers pill and the favorites (whose
 // heading says "try on in Glowstack"; a favorite opens the try-on with
@@ -19,14 +19,12 @@
 // house is dark. Nothing is on.", then the favorites); more than three
 // looks (the newest two as cards, the rest one line each, the card growing
 // rather than scrolling inside itself); reconnecting (the stale treatment
-// over the whole card, "Reconnecting…" at the top, Undo and the strips
-// off, Open still live); practice mode (the cool bar under its first
+// over the whole card, "Reconnecting…" at the top, the strips off,
+// Open still live); practice mode (the cool bar under its first
 // line). No three.js: this module and what it imports draw no house.
 
 import { Subject } from '../kit/subject.ts';
-import { Suspense } from 'react';
 import { useLink } from '../api/connection.ts';
-import { useUndoRow } from '../app/undoRow.ts';
 import { lookRef } from '../app/lookRef.ts';
 import type { HouseLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -35,13 +33,12 @@ import { PracticeBar } from '../app/PracticeBar.tsx';
 import { placeLine } from '../app/placeLine.ts';
 import { pathTo } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
-import { Shape, Waiting } from '../app/Shape.tsx';
+import { Shape } from '../app/Shape.tsx';
 import { LookRibbon } from '../app/Thumb.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { WORDS } from '../words.ts';
 import { InCard, LookCard, LookLine, outward, Over, thumbFor, useNow, useTakeOff, withLeaving, type Acts } from './Tonight.tsx';
 import { cardForm, favoritesRow, onTheHouse, percent, stack } from '../app/tonight.ts';
-import { UndoButton } from '../app/UndoButton.tsx';
 import { useSite } from '../app/useSite.ts';
 import styles from './DashCard.module.css';
 import text from '../styles/type.module.css';
@@ -68,7 +65,6 @@ export function DashCard() {
   const library = useTopic('looks');
   const dimmers = useTopic('dimmers');
   const link = useLink();
-  const undoRow = useUndoRow();
   const site = useSite();
   const now = useNow();
   const stale = link.kind === 'lost';
@@ -83,7 +79,8 @@ export function DashCard() {
     body = <Shape kind="card" />;
   } else if (!looks || looks.length === 0) {
     body = (
-      <p className={cx(text.b, styles.dark)}>
+      // Where the keyboard goes when it took the last look off (Tonight's keepFocus): what the house is now.
+      <p className={cx(text.b, styles.dark)} tabIndex={-1} data-house-dark>
         <strong>{SAY.dark}</strong> {SAY.nothing}
       </p>
     );
@@ -133,13 +130,6 @@ export function DashCard() {
             </Link>
           </span>
         </header>
-        {/* The first row is the name and Open, always; Undo is the row under it (FX1b, P1). */}
-        {/* Kept from its first word on, so after the only step is undone it still says "Undone" and offers Redo (M4). */}
-        {undoRow && (
-          <Suspense fallback={<Waiting />}>
-            <UndoButton layout="row" className={styles.undo} />
-          </Suspense>
-        )}
         <PracticeBar />
         {house && looks && looks.length > 0 && (
           <div className={styles.between}>

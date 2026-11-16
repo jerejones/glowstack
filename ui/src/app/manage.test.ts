@@ -41,9 +41,11 @@ test('an open row says why', () => {
 });
 
 test('the dialogs and the counts', () => {
-  assert.equal(deleteLine('Tide', []), 'It goes from Looks; Undo brings it back.');
-  assert.match(deleteLine('Tide', ['Porch']), /^Tide is on Porch now\. Deleting it here leaves it on the house/);
-  assert.match(restoreLine(['Porch']), /keeps what it is wearing on Porch/);
+  assert.equal(deleteLine('Tide', [], true), 'It goes from Looks; Ctrl Z brings it back.');
+  assert.equal(deleteLine('Tide', [], false), 'It goes from Looks.', 'a phone has no Undo (FX11): nothing says it does');
+  assert.match(deleteLine('Tide', ['Porch'], true), /^Tide is on Porch now\. Deleting it here leaves it on the house/);
+  assert.match(restoreLine(['Porch'], true), /keeps what it is wearing on Porch\. Ctrl Z brings the change back\.$/);
+  assert.ok(!/Undo|Ctrl Z/.test(restoreLine(['Porch'], false)), 'a phone: nothing says it can be undone');
   assert.equal(countLine(31, 2), '31 looks · 2 on the house');
   assert.equal(countLine(1, 0), '1 look');
   assert.equal(starLabel('Tide', true), 'Favorite, on: Tide');

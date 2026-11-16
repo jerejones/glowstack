@@ -83,16 +83,19 @@ export function reasonLine(l: Pick<LibraryLook, 'source' | 'shadows' | 'show' | 
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
-/** deleteLine is what the delete dialog says: where it is on and that it stays there, or that Undo brings it back. */
-export function deleteLine(name: string, on: readonly string[]): string {
+/**
+ * deleteLine is what the delete dialog says: where it is on and that it stays there, and at a desk that Ctrl Z brings
+ * it back (FX11: the desk's Undo is its key; a phone has none, so there it says only what goes).
+ */
+export function deleteLine(name: string, on: readonly string[], desk: boolean): string {
   const where = on.length > 0 ? `${name} is on ${joinNames(on)} now. Deleting it here leaves it on the house until you take it off. ` : '';
-  return `${where}It goes from Looks; Undo brings it back.`;
+  return `${where}It goes from Looks${desk ? '; Ctrl Z brings it back' : ''}.`;
 }
 
-/** restoreLine is what the restore dialog says. */
-export function restoreLine(on: readonly string[]): string {
+/** restoreLine is what the restore dialog says; at a desk, that Ctrl Z brings the change back (deleteLine). */
+export function restoreLine(on: readonly string[], desk: boolean): string {
   const house = on.length > 0 ? ` The house keeps what it is wearing on ${joinNames(on)}.` : '';
-  return `Looks gets the built-in version back, and what was changed here goes.${house} Undo brings the change back.`;
+  return `Looks gets the built-in version back, and what was changed here goes.${house}${desk ? ' Ctrl Z brings the change back.' : ''}`;
 }
 
 /** starLabel is the star's spoken name, with its state: "Favorite, on: Aurora". */

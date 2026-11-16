@@ -5,10 +5,9 @@
 // The desktop shell: a studio for a house you cannot see. Every desktop
 // screen has the same top bar (the design's "Desktop"): Glowstack, then
 // the screen's own slot (the command bar in the studio, where you are
-// elsewhere), then Undo, who else is here, and one last button, each in
-// the same place every time. Undo, the command bar and who else is here
-// arrive with the slices that build them; until then their places are
-// empty, and the last button is there only where it leads somewhere built.
+// elsewhere), then the line that says what Ctrl Z or Ctrl Shift Z did (FX11:
+// Undo and Redo have no control, only their keys), who else is here, and one
+// last button, each in the same place every time.
 //
 // The desktop is laid out to the window: the top bar, the state bars
 // under it (Reconnecting, Practice mode), then the screen, which takes
@@ -27,7 +26,7 @@ import { BarSlot } from './barSlot.ts';
 import { EditorSlot } from './editorSlot.ts';
 import { cameFrom, SHOWS } from '../show/route.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { RedoButton, UndoButton } from '../app/UndoButton.tsx';
+import { HouseSteps, useStepKeys } from './StepLine.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import Studio from './Studio.tsx';
 import { WhoElse } from './WhoElse.tsx';
@@ -117,6 +116,8 @@ export default function DesktopShell({ loc }: { loc: Location }) {
   // The show editor's: its trail in the slot, its own Undo where the house's stands (editorSlot.ts).
   const inEditor = route?.desk === 'editor';
   const [undoSlot, setUndoSlot] = useState<HTMLDivElement | null>(null);
+  // The house's keys on the desk screens with no dispatcher of their own (the studio's is useKeys, the editor's its own).
+  useStepKeys(!inStudio && !inEditor);
 
   return (
     <div className={styles.desk}>
@@ -137,12 +138,8 @@ export default function DesktopShell({ loc }: { loc: Location }) {
           {inEditor ? (
             <div className={styles.undo} ref={setUndoSlot} />
           ) : (
-            // Undo and Redo share one box of a fixed width, so neither moves another control as it comes and goes; each is
-            // one line, cut to its share, and says its words whole on its tip (S11).
-            <div className={styles.steps}>
-              <UndoButton className={styles.step} />
-              <RedoButton className={styles.step} />
-            </div>
+            // The keys' line, in a box of one width whatever it says, so nothing else moves as it comes and goes (FX11).
+            <HouseSteps className={styles.steps} />
           )}
           <WhoElse />
           {inStudio ? (

@@ -31,6 +31,7 @@ export const WORDS = {
   ...SHARED,
   restartedPending: "Glowstack restarted before it answered. This is what's on now.",
   nothingToUndo: 'Nothing to undo',
+  nothingToRedo: 'Nothing to redo',
   notOnYet: 'Not on the house yet',
   leaveTryOn: 'Leave, and drop the try-on',
   holdToSee: "Hold to see what's on now",
@@ -79,7 +80,8 @@ export const WORDS = {
   putOnTop: 'Put on top',
   putOnTopSays: 'What is on stays, underneath it.',
   putOnOnly: 'Put on, and take everything else off',
-  putOnOnlySays: 'Undo puts everything back.',
+  /** A phone has no Undo (FX11): it says what goes, not what brings it back. */
+  putOnOnlySays: 'Every other look on the house comes off.',
   waitForIt: 'Wait for the house to answer.',
   waitForEnd: "Wait a moment: this screen's try-on is being started or discarded.",
   waitForChange: 'Wait for your last change to reach Glowstack.',
@@ -104,17 +106,17 @@ export const WORDS = {
   hideStrips: (place: string) => `Hide the strips of ${place}`,
   stripsOf: (place: string) => `The strips of ${place}`,
   searchPlaces: 'Search places',
-  /** Undo (the build's plan, P3b): the kit's quiet button, "Undo: {what}". */
-
-  undoWhat: (what: string) => `Undo: ${what}`,
+  /** Undo at a desk (FX11): no control; Ctrl Z, then one line that says what it did, "Undone: {what}". */
   undone: (what: string) => `Undone: ${what}`,
   redoAskTitle: 'Someone else changed it since your undo',
   undoAskTitle: 'Someone else changed it since',
   undoAnyway: 'Undo anyway',
   /** A command that named what was on screen, refused because it changed before the press arrived (decision 19). */
   undoUnconfirmed: "We couldn't confirm the undo. Check what is on before you undo again.",
-  /** Redo (decision 33; the desk's, beside Undo): what it will apply, then "Redone: {what it did}". */
-  redoWhat: (what: string) => `Redo: ${what}`,
+  /** A key's step refused because the newest step changed before it arrived (decision 19): nothing was done. */
+  undoChanged: 'That changed just now, so nothing was undone.',
+  redoChanged: 'That changed just now, so nothing was redone.',
+  /** Redo at a desk (decision 33; FX11): Ctrl Shift Z or Ctrl Y, then "Redone: {what it did}". */
   redone: (what: string) => `Redone: ${what}`,
   redoAnyway: 'Redo anyway',
   redoUnconfirmed: "We couldn't confirm the redo. Check what is on before you redo again.",

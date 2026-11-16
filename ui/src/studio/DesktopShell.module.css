@@ -88,7 +88,7 @@
   column-gap: var(--space-16);
 }
 
-/* Undo, who else is here, and the last button, from the right. */
+/* The keys' line, who else is here, and the last button, from the right. */
 .end {
   flex: none;
   display: flex;
@@ -96,7 +96,7 @@
   gap: var(--space-12);
 }
 
-/* Where it holds Undo and Redo's box (the studio's top bar, not the show editor's), only that box gives way in it
+/* Where it holds the keys' line (the house's, not the show editor's), only that box gives way in it
    (FX2d, SC4): who else is here and the last button keep their width. */
 .end:has(> .steps) {
   flex: 0 1 auto;
@@ -111,8 +111,8 @@
   flex-shrink: 1;
 }
 
-/* The command bar is never narrower than the design's narrow bar (FX2d, SC4): Undo and Redo give way first, each cut at
-   its end with its words whole on its tip, and the bar's hint is the short one where the long one does not fit. */
+/* The command bar is never narrower than the design's narrow bar (FX2d, SC4): the keys' line gives way first, cut with
+   its words whole on its tip, and the bar's hint is the short one where the long one does not fit. */
 .slot:has([data-command-bar]) {
   min-width: 320px;
 }
@@ -123,8 +123,8 @@
 }
 
 /* The last button: the kit's small gray button (36 px, its label in m,
- * semibold), always 156 px wide (desk.css .tb-last), so Undo and who else
- * is here sit in the same place on every page whatever it says. */
+ * semibold), always 156 px wide (desk.css .tb-last), so the keys' line and who
+ * else is here sit in the same place on every page whatever it says. */
 .last {
   width: 156px;
   min-height: 36px;
@@ -169,12 +169,11 @@
   flex-direction: column;
 }
 
-/* The editor's Undo and Redo, in the same box as the studio's (FX4, T32), their words cut to fit. */
-/* The show editor's Undo and Redo: they take the bar's free room, up to the trail, before a name in them is cut (FX4b,
-   TB3; the rule of FX2b's SB11). The trail keeps its own width and is cut only when that room is gone. */
+/* The show editor's line, where the house's stands (FX11): the bar's free room, up to the trail (FX4b, TB3). The trail
+   keeps its own width and is cut only when that room is gone. */
 .undo {
   flex: 1 1 0; /* its width from the bar's free room, never from the words fitted into it */
-  min-width: max(228px, min-content); /* the pair's least: its labels with their names at their least */
+  min-width: 228px; /* the house's line's least, whatever it says */
   display: flex;
   justify-content: flex-end;
 }
@@ -190,38 +189,14 @@
 }
 
 .undo > * {
-  max-width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
-/* Undo and Redo (decision 33), in one box of a fixed width, so neither moves another control as it comes and goes.
-   Each is one line, cut to its share of the box, and says its words whole on its tip (S11's rule); a label has no
-   fixed length (E-words). Undo, the one more often there, takes the larger share. */
-/* With Redo showing, the pair takes the bar's free room before either is cut (FX2b, SB11): the command bar narrows. */
-.steps:has([data-step-button='redo']) {
-  width: clamp(300px, 46vw - 130px, 620px);
-}
-
+/* The keys' line (FX11): one box of one width, said in or empty, so nothing in the bar moves as it comes and goes. */
 .steps {
   width: clamp(228px, 24vw, 340px);
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-6);
   min-width: 0;
-}
-
-.step {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-.step:first-child {
-  flex-grow: 2;
-  flex-shrink: 1;
-}
-
-/* Both showing: an even share each, so each says its act and enough of its name. */
-.steps:has([data-step-button='redo']) .step {
-  flex: 1 1 0;
 }
 
 .practice {

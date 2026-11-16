@@ -399,7 +399,7 @@ export function deleteQuestion(group: { id: string; name: string }, timed: reado
   const looks = 'Looks that are on keep the places they are on.';
   if (naming.length === 0) return `Delete ${group.name}? Nothing else names it. ${looks}`;
   const who = naming.length === 1 ? `${naming[0]}, a timed look, names ${group.name}` : `${joinNames(naming)}, timed looks, name ${group.name}`;
-  return `Delete ${group.name}? ${who}; it has no place then, and its starts are missed until it is given one. ${looks} Undo brings the group back.`;
+  return `Delete ${group.name}? ${who}; it has no place then, and its starts are missed until it is given one. ${looks} Ctrl Z brings the group back.`;
 }
 
 /** isAppGroupId: the group was made here (its places can be changed and it can be deleted). */

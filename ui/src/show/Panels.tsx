@@ -216,7 +216,25 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
     if (!body) return undefined;
     const ro = new ResizeObserver(show);
     ro.observe(body);
-    return () => ro.disconnect();
+    // The keyboard moved on to another field in the body (Tab): the browser scrolls that field to the body's middle when
+    // it was out of view, which can carry this line past the body's top. The line is shown again, and then the field
+    // with the keyboard, which keeps its place where the body has room for only one (FX11 landing run, FX4b TB7).
+    const inBody = body;
+    const moved = (e: FocusEvent) => {
+      const to = e.target instanceof HTMLElement ? e.target : null;
+      if (!to || line.contains(to)) return;
+      const both = () => {
+        show();
+        to.scrollIntoView({ block: 'nearest' });
+      };
+      both();
+      requestAnimationFrame(both);
+    };
+    inBody.addEventListener('focusin', moved);
+    return () => {
+      ro.disconnect();
+      inBody.removeEventListener('focusin', moved);
+    };
   }, [said]);
   const says = shownState === 'typing' ? W.typingNotApplied : shownState === 'waiting' ? W.applying : null;
   return (

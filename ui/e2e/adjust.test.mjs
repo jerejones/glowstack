@@ -597,35 +597,36 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
     }
   });
 
-  // FX1c, PT18 and PT37: a change made from Adjust is said, and can be taken back, on Adjust. One look on; at 390 px:
-  // Adjust before any change shows no Undo; a key on its brightness, and the Undo row is directly under its top row,
-  // saying what it will undo. Then (a page of its own, a new visit) the look's list of places: a tap on another place
-  // moves the look and lands on Adjust, with the Undo row and the new place. Holds: a change on Adjust, a move from the
-  // list. Does not hold: a setting's own screen (the same mark, settings/useLookEdit.ts), Stays on.
-  test("a change on Adjust or from its list of places is undone on Adjust (FX1c, PT18, PT37), at 390 px", { skip }, async () => {
+  // FX1c, PT18 and PT37, as FX11 leaves them: a change made from Adjust is said on Adjust by what Adjust shows, and the
+  // phone has no Undo (FX11, B). One look on; at 390 px: a key on its brightness is a step on this session's list, and
+  // Adjust draws no Undo or Redo before or after it. Then (a page of its own, a new visit) the look's list of places: a
+  // tap on another place moves the look and lands on Adjust, which names the new place, with no Undo. Holds: a change
+  // on Adjust, a move from the list. Does not hold: a setting's own screen (settings/useLookEdit.ts), Stays on.
+  test("a change on Adjust or from its list of places is shown on Adjust, with no Undo (FX1c, PT18, PT37; FX11), at 390 px", { skip }, async () => {
     const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
     const site = await get('/api/ui/v1/site');
     const [first, second] = site.places.filter((p) => !p.everything && p.lights > 0 && p.zone);
     const made = await within(null, 'a look on', fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: first.id, params: { color: '#f0a040' } }) }).then((r) => r.json()));
     const { name: _phone, ...phone } = VIEWPORTS.find((v) => v.name === 'phone');
-    const undoRow = (page) => page.evaluate(() => {
-      const row = document.querySelector('[data-undo]');
-      const b = row?.querySelector('button');
-      const prev = row?.previousElementSibling;
-      return b ? { words: b.textContent.trim(), underTop: !!prev && !!prev.querySelector('h1, h2, [data-heading]') && !!prev.querySelector('button[aria-label="Close"], a[aria-label="Close"]') } : null;
-    });
+    const noUndo = async (page, when) => {
+      const n = await page.evaluate(() => document.querySelectorAll('[data-undo], [data-undo-half], [data-step-button]').length);
+      assert.equal(n, 0, `${when}: no Undo row`);
+      assert.equal(await page.getByRole('button', { name: /^(Undo|Redo)\b/ }).count(), 0, `${when}: no Undo or Redo control`);
+    };
     let ctx = await browser.newContext(phone);
     try {
       let page = await ctx.newPage();
       await goto(page, `${gs.url}/v2/look/${made.id}`);
       const slider = page.getByRole('slider').first();
       await within(page, 'Adjust', slider.waitFor());
-      assert.equal(await undoRow(page), null, 'before a change, Adjust offers no Undo');
+      await within(page, 'the session read', page.waitForFunction(() => !!window.glowstack?.mine()));
+      await noUndo(page, 'before a change');
+      const was = await slider.inputValue();
       await slider.focus();
       await page.keyboard.press('ArrowDown');
-      await within(page, 'the Undo row on Adjust', page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }));
-      const changed = await undoRow(page);
-      assert.ok(changed?.underTop && /^Undo: /.test(changed.words), `after a change on Adjust, the Undo row, directly under its top row: ${JSON.stringify(changed)}`);
+      await within(page, 'the change a step on the list', page.waitForFunction(() => !!window.glowstack.mine()?.undo_step, null, { timeout: 0 }));
+      await within(page, 'the change drawn', until(async () => (await slider.inputValue()) !== was, 'the slider moved'));
+      await noUndo(page, 'after a change on Adjust');
       await ctx.close();
       ctx = await browser.newContext(phone);
       page = await ctx.newPage();
@@ -633,10 +634,9 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
       const row = page.locator('[data-row-line] button', { hasText: second.name }).first();
       await within(page, 'the list of places', row.waitFor());
       await row.click();
-      await within(page, 'landed on Adjust, its Undo row there', page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }));
-      const moved = await undoRow(page);
-      assert.ok(moved?.underTop, `after a move from the list, Adjust's Undo row is under its top row: ${JSON.stringify(moved)}`);
       await within(page, "Adjust names the new place", page.getByRole('button', { name: new RegExp(second.name) }).first().waitFor({ timeout: 0 }));
+      await within(page, 'the move a step on the list', page.waitForFunction(() => !!window.glowstack.mine()?.undo_step, null, { timeout: 0 }));
+      await noUndo(page, 'after a move from the list');
     } finally {
       await ctx.close();
       await fetch(gs.url + `/api/v1/layers/${made.id}`, { method: 'DELETE' });
@@ -708,11 +708,11 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
 // White and Dark are whole above the tab bar and are what a hit test at their centers finds, and the dock's rectangle
 // is the same in every state of one text size. At 100% text the newest look and its Take off here are whole above the
 // dock, at 390 and 320 px; at 390 the second look is too; with nothing on, Choose a look is. At 130% text the newest
-// look's name and its Take off here are whole above the dock; the second look is reached by scrolling, and where the
-// Undo row shows at 320 px the newest look's words may run under the dock's fade. No control is cut at its middle by
-// the dock with the page at its top. The picture is 72 px or more.
-// Holds: those, on the large fictional site, nothing to five looks on one place, no history, an undo waiting, Undo and
-// Redo. Does not hold: at 390x664 (a phone's browser with its bars) the looks (the dock and White hold; the rest is
+// look's name and its Take off here are whole above the dock; the second look is reached by scrolling. No control is
+// cut at its middle by the dock with the page at its top. The picture is 72 px or more. The phone draws no Undo row
+// (FX11, B), so the session's history is held and nothing is drawn for it.
+// Holds: those, on the large fictional site, nothing to five looks on one place, no history, an undo waiting, an undo
+// and a redo waiting. Does not hold: at 390x664 (a phone's browser with its bars) the looks (the dock and White hold; the rest is
 // printed), the second look at 130% text (said above), one light's screen (it has no dock), the crowded
 // state of read 5 (a place name of three lines in its ladder: the newest look ends under the dock there, printed), the
 // place's line past its held two lines (its words the claim's: they and its Why link may run under the dock's fade;
@@ -757,12 +757,24 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
     await within(page, `${path} at rest`, page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.ready(), null, { timeout: 0 }));
   };
   const send = (page, name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
-  // History of the session's own: two dimmer changes (an undo waiting), and one undone (Redo showing).
+  // History of the session's own: two dimmer changes (an undo waiting), and one undone (a redo waiting). The phone
+  // draws none of it (FX11, B): the screen holds the list, and no Undo row is drawn for it.
+  // Each history's own two levels, never one an earlier case left the dimmer at: a set to the level it already has
+  // makes no step, and the undo then left nothing to undo (FX11: the Undo row, shown for a redo alone, hid that).
+  let histories = 0;
   const history = async (page, hist, zone) => {
     if (hist === 'none') return;
-    for (const level of [0.91, 0.82]) assert.equal((await send(page, 'dimmer.set', { zone, level })).kind, 'done');
+    const k = histories++;
+    for (const level of [0.95 - k * 0.01, 0.55 - k * 0.01]) assert.equal((await send(page, 'dimmer.set', { zone, level: Math.round(level * 100) / 100 })).kind, 'done');
     if (hist === 'redo') assert.equal((await send(page, 'undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) }, { confirm: true })).kind, 'done');
-    await within(page, 'the history row', page.locator('[data-undo] button').first().waitFor({ timeout: 0 }));
+    await historyHeld(page, hist);
+  };
+  /** The screen holds the session's history (an undo waiting; with 'redo', a redo too), and draws no Undo or Redo for it. */
+  const historyHeld = async (page, hist) => {
+    await within(page, `the ${hist} history held`, page.waitForFunction((hist) => { const m = window.glowstack.mine(); return !!m?.undo_step && (hist !== 'redo' || !!m.redo_step); }, hist, { timeout: 0, polling: 100 })).catch(async (e) => {
+      throw new Error(`${e.message}; the session's list then: ${JSON.stringify(await page.evaluate(() => { const m = window.glowstack.mine(); return m && { undo: m.undo, undo_step: m.undo_step, redo: m.redo, redo_step: m.redo_step }; }))}`);
+    });
+    assert.equal(await page.evaluate(() => document.querySelectorAll('[data-undo], [data-undo-half], [data-step-button]').length), 0, `${hist}: no Undo row on the phone`);
   };
 
   // A place's screen at rest: every claim returned at the house's version (current, not necessarily measured: it may
@@ -816,7 +828,6 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         times: times.map((t) => box(t)),
         looks,
         choose: box(document.querySelector('[data-choose]')),
-        undo: box(document.querySelector('[data-undo]')),
         cut,
         // The place's line, its words the claim's: printed, not held (its link may run under the dock's fade).
         lineLink: box(document.querySelector('[data-fit-unit] a')),
@@ -839,7 +850,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
       await takeAllOff();
       for (let i = 0; i < n; i++) await putOn(place.id);
       await open(page, `/v2/place/${encodeURIComponent(place.id)}`);
-      if (hist !== 'none') await within(page, 'the history row', page.locator('[data-undo] button').first().waitFor({ timeout: 0 }));
+      if (hist !== 'none') await historyHeld(page, hist);
       await within(page, `${n} looks listed`, page.waitForFunction((n) => document.querySelectorAll('[data-place-actions] li[data-look]').length === Math.min(n, 2), n, { timeout: 0 }));
       const at = await placeAt(page, `${width} px, ${scale}, ${hist}, ${n} looks`);
       const tag = `${width} px, ${scale}, ${hist}, ${n} look${n === 1 ? '' : 's'}`;
@@ -1072,14 +1083,13 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
     }
   });
 
-  // Read 4: nothing moves under the hand, at 390 px, 100% and 130% text. Pressing Undo brings Redo and moves nothing
-  // (the row's height, the dock's, White's and the cards' rectangles); Undo twice then Redo twice, each press landing
-  // on the same control; a claim held, then released: White's and the looks' tops the same; the dock's rectangle
-  // through a press on White, the claim and Undo arriving; the fit's count during a press and release over White is
+  // Read 4: nothing moves under the hand, at 390 px, 100% and 130% text. The session's undo twice then its redo twice
+  // (its own commands: the phone has no Undo, FX11) move nothing (the dock's, White's, Places' and the cards'
+  // rectangles) and draw no row; a claim held, then released: White's and the looks' tops the same; the dock's
+  // rectangle through a press on White, the claim and its step arriving; the fit's count during a press and release over White is
   // 0; Places' rectangle and every
   // control's outside the picture the same before the house draws and after; job E2 from a place's opening.
-  // Holds: those, on the large fictional site. Does not hold: 320 px (the halves stack where a word cannot fit one); a
-  // row arriving while a finger is down is paid by the picture then and there (T-search's read), not held off.
+  // Holds: those, on the large fictional site. Does not hold: 320 px (read 1 holds the dock there).
   // Read 5, a place: the crowded place (the longest place name among places with a strip that cannot light, a look
   // there that cannot show all of itself, the library's longest look newest over it, Undo and Redo), calm, with a
   // refused quick light's words in the screen's dock, and with nothing on; at 390x844 and 320x844 with 130% text and
@@ -1201,7 +1211,13 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         return { t: Math.round(q.top), b: Math.round(q.bottom) };
       };
       const favs = document.querySelector('[data-favs]');
-      const ft = favs?.getBoundingClientRect().top ?? innerHeight;
+      // The pinned band's top edge: the favorites', or the screen's dock for failures while it shows (it is pinned above
+      // them, and the fit is made against both: FX11, the orchestrator's answer 2). The fit is taken as made only once
+      // it was made against that edge (data-fit-edge): a dock that has just come is not yet measured.
+      const dock = document.querySelector('[data-fail-dock="screen"]')?.getBoundingClientRect();
+      const favTop = favs?.getBoundingClientRect().top ?? innerHeight;
+      const ft = dock && dock.height > 0 ? Math.min(favTop, dock.top) : favTop;
+      if (scrollY === 0 && document.querySelector('[data-fit-asked]')?.dataset.fitEdge !== String(Math.round(ft))) return null;
       const cards = [...document.querySelectorAll('ol li[data-look]')].slice(0, 2);
       const first = cards[0];
       const cut = [...document.querySelectorAll('main button, main a, main input[type=range]')]
@@ -1219,7 +1235,6 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         tabs: box(document.querySelector('nav[data-tabs]')),
         keyLines: key ? new Set([...key.querySelectorAll(':scope > li')].filter((li) => li.getBoundingClientRect().height > 0).map((li) => Math.round(li.getBoundingClientRect().top))).size : 0,
         cut,
-        undo: box(document.querySelector('[data-undo]')),
       };
     }, null, { timeout: 0 }).then((h) => h.jsonValue()));
 
@@ -1282,7 +1297,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         for (let i = 0; i < 5; i++) await putOn(apart[i].id);
         await open(page, '/v2/');
         const at = await tonightAt(page, '390x664');
-        console.error(`M4 read 2, 390x664, 100%, Undo and Redo, 5 looks: ${JSON.stringify(at)}`);
+        console.error(`M4 read 2, 390x664, 100%, an undo and a redo waiting, 5 looks: ${JSON.stringify(at)}`);
         assert.ok(at.cards[0].b <= at.favs.t && at.favs.b <= at.tabs.t, `390x664: the newest card and the favorites whole: ${JSON.stringify(at)}`);
       } finally {
         await ctx.close();
@@ -1294,7 +1309,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
   });
 
   // Read 5, Tonight: the crowded state once, at 390 px with 130% text: the library's longest look name newest, a look
-  // that cannot show all of itself under it, Undo and Redo, and a brightness change refused, its words in the
+  // that cannot show all of itself under it, an undo and a redo waiting, and a brightness change refused, its words in the
   // screen's dock for failures. Asserts the narrowed promise (the newest card's name, top row and strip whole above
   // the favorites, the favorites whole above the tab bar, no control cut at its middle) and that the failure's dock
   // stands above the favorites without covering them; prints the rest.
@@ -1340,14 +1355,14 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
     }
   });
 
-  // Eyes up (T-corner's finding, taken into M4, with the orchestrator's answer): its Undo row is the phone's row of two
-  // fixed halves, each its word and at most two lines: a step about the look on the screen leaves the look's name out
-  // (the title says it), and a step about another look has that name cut in its middle. Done is whole inside the
-  // window at 390 and 320 px, 100% and 130% text, with Undo alone and with Undo and Redo, with the library's longest
-  // names. While a change made there is on its way (its command held unsent) the row shows nothing; it appears once the
-  // change's state is in, saying that change. Refused, the change brings no state and the row stays away.
-  // Holds: those. Does not hold: a change never answered at all (no state, as refused: no row; not read).
-  test('Eyes up: Done whole with Undo and Redo, and no stale step while its change is on its way', { skip, timeout: 10 * 60_000 }, async () => {
+  // Eyes up (T-corner's finding, taken into M4, as FX11 leaves it): the phone has no Undo (FX11, B), so Eyes up draws
+  // none in any state. Done is whole inside the window and the top layer at its center at 390 and 320 px, 100% and
+  // 130% text, with the library's longest names, with an undo waiting and with an undo and a redo waiting (the
+  // session's own undo, as its commands send it). A change made there, its command held unsent, then let go: its
+  // state comes in, and no row is drawn while it is on its way or after. A second change refused, and one whose
+  // answer is lost: each said, and still no row.
+  // Holds: those. Does not hold: a change never answered at all (not read).
+  test('Eyes up: Done whole, and no Undo in any state, while a change is on its way and once it is in (FX11)', { skip, timeout: 10 * 60_000 }, async () => {
     const site = await get('/api/ui/v1/site');
     const presets = (await get('/api/v1/presets')).presets ?? [];
     const [longest, next] = [...presets].sort((a, b) => (b.name ?? '').length - (a.name ?? '').length);
@@ -1364,130 +1379,62 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           try {
             const page = await ctx.newPage();
             await open(page, '/v2/');
-            // A step about another look first, so the next older step after an Undo on Eyes up is that look's.
+            // A step about another look first, so after the session's undo below an older step is still waiting.
             assert.equal((await send(page, 'look.change', { look: other, settings: { brightness: 0.45 } })).kind, 'done');
             await open(page, `/v2/look/${look}/eyes-up`);
-            const row = () => page.evaluate(() => [...document.querySelectorAll('[data-undo] button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()));
+            const noRow = async (when) => assert.equal(await page.evaluate(() => document.querySelectorAll('[data-undo], [data-undo-half], [data-step-button]').length + [...document.querySelectorAll('button')].filter((b) => /^(Undo|Redo)\b/.test(b.textContent.trim())).length), 0, `${tag}: ${when}: no Undo or Redo on Eyes up`);
             const done = () => page.getByRole('button', { name: 'Done', exact: true }).first().evaluate((e) => {
               const r = e.getBoundingClientRect();
               const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-              const lines = [...document.querySelectorAll('[data-undo] button')].map((b) => {
-                const what = b.querySelector('[data-row-what]');
-                const lh = what ? parseFloat(getComputedStyle(what).lineHeight) : 0;
-                return what && lh ? Math.round(what.getBoundingClientRect().height / lh) : 0;
-              });
-              return { inside: r.top >= 0 && r.bottom <= innerHeight, top: !!hit && (hit === e || e.contains(hit)), rect: [Math.round(r.top), Math.round(r.bottom)], lines, stacked: !!document.querySelector('[data-undo][data-stacked]') };
+              return { inside: r.top >= 0 && r.bottom <= innerHeight, top: !!hit && (hit === e || e.contains(hit)), rect: [Math.round(r.top), Math.round(r.bottom)] };
             });
+            await within(page, `${tag}: Eyes up`, page.getByRole('button', { name: 'Done', exact: true }).first().waitFor());
+            await noRow('an undo waiting');
             // The change, its command held unsent (late): the server has not had it, so no state holds it yet.
             const was = await page.evaluate(() => `${window.glowstack.mine().undo_step}|${window.glowstack.mine().undo_label}`);
             const held = await commandAnswer(page, 'look.change', { late: true });
             await page.locator('[data-eyes-surface]').focus();
             await page.keyboard.press('ArrowDown');
             await held.arrived;
-            const whileHeld = await row();
+            await noRow('a change on its way');
             await held.release();
             await within(page, `${tag}: the change's state in`, page.waitForFunction((was) => {
               const m = window.glowstack.mine();
               return m && `${m.undo_step}|${m.undo_label}` !== was;
             }, was, { timeout: 0 }));
-            await within(page, `${tag}: the row with the change`, page.locator('[data-undo-half="undo"] button').waitFor({ timeout: 0 }));
-            const own = await row();
+            assert.match(await page.evaluate(() => window.glowstack.mine().undo_label ?? ''), /changed: Brightness \d+%$/, `${tag}: the change is the session's newest step`);
+            await noRow('the change in');
             const one = await done();
-            console.error(`M4, Eyes up, ${tag}: while held ${JSON.stringify(whileHeld)}; once in ${JSON.stringify(own)} ${JSON.stringify(one)}`);
-            assert.deepEqual(whileHeld, [], `${tag}: no step shown while the change is on its way`);
-            assert.ok(own.length === 1 && /^Undo: Brightness \d+%$/.test(own[0]), `${tag}: the row says this change, without the look's name the title says: ${JSON.stringify(own)}`);
-            assert.deepEqual([one.inside, one.top], [true, true], `${tag}: Done whole with Undo: ${JSON.stringify(one)}`);
-            // Undo taken here: Redo (this look's step) and Undo (now the other look's, its name cut to two lines).
+            assert.deepEqual([one.inside, one.top], [true, true], `${tag}: Done whole with an undo waiting: ${JSON.stringify(one)}`);
+            // The session's own undo (no control on the phone): an undo and a redo waiting, and still none drawn.
             await page.evaluate(() => document.activeElement?.blur());
-            await page.locator('[data-undo-half="undo"] button').click();
-            // Its answer says "Undone: …" for its reading time, Redo waiting under it; then the next older step and Redo.
-            await within(page, `${tag}: Undone said`, page.waitForFunction(() => /^Undone: /.test(document.querySelector('[data-undo] button')?.innerText ?? ''), null, { timeout: 0 }));
-            await within(page, `${tag}: Undo and Redo on Eyes up`, page.waitForFunction(() => {
-              const t = [...document.querySelectorAll('[data-undo] button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim());
-              return t.length === 2 && /^Undo: /.test(t[0]) && /^Redo: /.test(t[1]);
-            }, null, { timeout: 0 }));
+            assert.equal((await send(page, 'undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) }, { confirm: true })).kind, 'done');
+            await within(page, `${tag}: an undo and a redo held`, page.waitForFunction(() => { const m = window.glowstack.mine(); return !!m?.undo_step && !!m.redo_step; }, null, { timeout: 0 }));
+            await noRow('an undo and a redo waiting');
             const both = await done();
-            const words = await row();
-            console.error(`M4, Eyes up, ${tag}, Undo and Redo: ${JSON.stringify(words)} ${JSON.stringify(both)}`);
-            assert.deepEqual([both.inside, both.top], [true, true], `${tag}: Done whole with Undo and Redo: ${JSON.stringify(both)}`);
-            assert.ok(both.lines.every((n) => n <= 2), `${tag}: each half's words in two lines or fewer: ${JSON.stringify(both)}`);
-            // R2-M3: every change is gated, not only the first. With the older Undo and the Redo both back, a second
-            // change held unsent: the row offers neither (veiled: its room kept, nothing to read or press). Released:
-            // this change's Undo, and no Redo (the change discarded it).
-            const rowNow = () => page.evaluate(() => {
-              const r = document.querySelector('[data-undo]');
-              return { there: !!r, veiled: !!r?.hasAttribute('data-veiled'), words: r ? [...r.querySelectorAll('button')].map((b) => b.textContent.replace(/\s+/g, ' ').trim()) : [] };
-            });
-            // answering makes the change's answer as each case asks (its form written where it is made).
-            const second = async (answering, what, late = false) => {
-              const was = await page.evaluate(() => `${window.glowstack.mine().undo_step}|${window.glowstack.mine().undo_label}|${window.glowstack.mine().redo_step}`);
-              const answer = await answering();
-              try {
-                await page.locator('[data-eyes-surface]').focus();
-                await page.keyboard.press('ArrowUp');
-                await answer.arrived;
-                const during = await rowNow();
-                console.error(`M4, Eyes up, ${tag}, a second change ${what}, on its way: ${JSON.stringify(during)}`);
-                if (late) {
-                  assert.ok(during.there && during.veiled, `${tag}: a second change on its way: the row veiled, no older step and no Redo offered: ${JSON.stringify(during)}`);
-                  await answer.release();
-                }
-              } finally {
-                await answer.stop();
-              }
-              await page.evaluate(() => document.activeElement?.blur());
-              return was;
-            };
-            const backToBoth = async () => {
-              await page.locator('[data-undo-half="undo"] button').click();
-              await within(page, `${tag}: Undone said`, page.waitForFunction(() => /^Undone: /.test(document.querySelector('[data-undo] button')?.innerText ?? ''), null, { timeout: 0 }));
-              await within(page, `${tag}: the older Undo and the Redo back`, page.waitForFunction(() => {
-                const t = [...document.querySelectorAll('[data-undo] button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim());
-                return !document.querySelector('[data-undo][data-veiled]') && t.length === 2 && /^Undo: /.test(t[0]) && /^Redo: /.test(t[1]);
-              }, null, { timeout: 0 }));
-            };
-            const wasSecond = await second(() => commandAnswer(page, 'look.change', { late: true }), 'held unsent', true);
-            await within(page, `${tag}: the second change's state in`, page.waitForFunction((was) => { const m = window.glowstack.mine(); return `${m.undo_step}|${m.undo_label}|${m.redo_step}` !== was; }, wasSecond, { timeout: 0 }));
-            await within(page, `${tag}: the row says the second change`, page.waitForFunction(() => {
-              const r = document.querySelector('[data-undo]');
-              const t = r ? [...r.querySelectorAll('button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()) : [];
-              return r && !r.hasAttribute('data-veiled') && t.length === 1 && /^Undo: Brightness \d+%$/.test(t[0]);
-            }, null, { timeout: 0 }));
-            assert.equal(await page.evaluate(() => window.glowstack.mine().redo_step), null, `${tag}: the change discarded the Redo`);
-            // The same second change refused: the row goes back to what the server says now (the older Undo and the
-            // Redo, the change not made), the refusal said.
-            await backToBoth();
-            const before = (await rowNow()).words;
-            await second(() => commandAnswer(page, 'look.change', { refuse: { code: 'busy', text: 'Glowstack could not change it: a test refusal.' } }), 'refused');
-            await within(page, `${tag}: the refusal said`, page.waitForFunction(() => document.querySelector('[role="alert"]'), null, { timeout: 0 }));
-            await within(page, `${tag}: refused, the row as the server says`, page.waitForFunction(() => !document.querySelector('[data-undo][data-veiled]'), null, { timeout: 0 }));
-            assert.deepEqual((await rowNow()).words, before, `${tag}: refused, the row back to the older Undo and the Redo`);
-            // Unanswered (its answer lost): the row goes back to what the server says now, the failure said.
-            await second(() => commandAnswer(page, 'look.change', { lost: true }), 'unanswered');
-            await within(page, `${tag}: the unconfirmed change said`, page.waitForFunction(() => /couldn't confirm/.test(document.body.innerText), null, { timeout: 0 }));
-            await within(page, `${tag}: unanswered, the row as the server says`, page.waitForFunction(() => {
-              const r = document.querySelector('[data-undo]');
-              if (!r || r.hasAttribute('data-veiled')) return false;
-              // What it offers is the server's now: an Undo exactly when there is a step to undo, a Redo exactly when there
-              // is one to redo (its own look's name left out of its words: compared by what follows "changed: ").
-              const m = window.glowstack.mine();
-              const t = [...r.querySelectorAll('button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim());
-              const undo = t.find((w) => /^Undo: /.test(w));
-              const tail = (l) => (l ?? '').split(' changed: ').pop();
-              return !!undo === !!m.undo_step && (!undo || undo.endsWith(tail(m.undo_label))) && t.some((w) => /^Redo: /.test(w)) === !!m.redo_step;
-            }, null, { timeout: 0 }));
-            // A change refused: the row keeps no step as if it were the change's.
-            await open(page, `/v2/look/${look}/eyes-up`);
-            const refused = await commandAnswer(page, 'look.change', { refuse: { code: 'busy', text: 'Glowstack could not change it: a test refusal.' } });
+            console.error(`M4, Eyes up, ${tag}: ${JSON.stringify({ one, both })}`);
+            assert.deepEqual([both.inside, both.top], [true, true], `${tag}: Done whole with an undo and a redo waiting: ${JSON.stringify(both)}`);
+            // A second change refused, then one whose answer is lost: each said, and no row.
+            const refusedNow = await commandAnswer(page, 'look.change', { refuse: { code: 'busy', text: 'Glowstack could not change it: a test refusal.' } });
             try {
               await page.locator('[data-eyes-surface]').focus();
-              await page.keyboard.press('ArrowDown');
-              await refused.arrived;
-              await within(page, 'the refusal said', page.waitForFunction(() => document.querySelector('[role="alert"]'), null, { timeout: 0 }));
+              await page.keyboard.press('ArrowUp');
+              await refusedNow.arrived;
+              await within(page, `${tag}: the refusal said`, page.waitForFunction(() => document.querySelector('[role="alert"]'), null, { timeout: 0 }));
             } finally {
-              await refused.stop();
+              await refusedNow.stop();
             }
-            assert.deepEqual(await row(), [], `${tag}: refused, the row shows no step`);
+            await noRow('a change refused');
+            const lost = await commandAnswer(page, 'look.change', { lost: true });
+            try {
+              await page.locator('[data-eyes-surface]').focus();
+              await page.keyboard.press('ArrowUp');
+              await lost.arrived;
+              await within(page, `${tag}: the unconfirmed change said`, page.waitForFunction(() => /couldn't confirm/.test(document.body.innerText), null, { timeout: 0 }));
+            } finally {
+              await lost.stop();
+            }
+            await noRow('a change unanswered');
           } finally {
             await ctx.close();
           }
@@ -1501,14 +1448,15 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
   // R2-M2 (review 2; the orchestrator's rule): while a pointer is down on a phone screen nothing arrives that changes a
   // height or covers what is under it, and the fit does not run; at the lift both happen, after the press has gone to
   // the control it began on (app/pressHold.ts). The reviewer's schedules exactly: Tonight at 320x844 with 130% text
-  // and two looks, a press held on Places while this session's Undo row arrives; a place at 390x844 and at 320x844
-  // with 130% text and two looks (the picture at its floor), a press held on the newest look's Take off here while
-  // the Undo row arrives and its held claim comes back; the same at the picture's cap (one look, 390x844, 100%); and
-  // another hand taking off the look whose Take off here is held. Each: the control's rectangle the same while held,
-  // the original point hits it, the lift does its action (Places opens; the take-off is sent once, and nothing else),
-  // and after the lift the arrival is on screen and the fit has run.
+  // and two looks, a press held on Places while this session makes a step (which once brought the Undo row; the
+  // phone has none now, FX11, so nothing of it is drawn, under the finger or after); a place at 390x844 and at
+  // 320x844 with 130% text and two looks (the picture at its floor), a press held on the newest look's Take off here
+  // while the session makes a step and the place's held claim comes back; the same at the picture's cap (one look,
+  // 390x844, 100%); and another hand taking off the look whose Take off here is held. Each: the control's rectangle
+  // the same while held, the original point hits it, the lift does its action (Places opens; the take-off is sent
+  // once, and nothing else), and after the lift the claim is on screen and the fit has run.
   // Holds: those. Does not hold: a press held by a keyboard (no pointer: nothing is held).
-  test('a held press keeps its control while rows and claims arrive (R2-M2), on Tonight and a place', { skip, timeout: 10 * 60_000 }, async () => {
+  test('a held press keeps its control while steps and claims arrive (R2-M2), on Tonight and a place', { skip, timeout: 10 * 60_000 }, async () => {
     const site = await get('/api/ui/v1/site');
     const working = (p) => (p.strips ?? []).length > 0 && p.strips.every((i) => site.strips[i]?.condition === 'working');
     const places = site.places.filter((p) => !p.everything && p.lights > 0 && working(p));
@@ -1530,14 +1478,14 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
       return !!e && !!top && (e === top || e.contains(top));
     }, [sel, at]);
     const asked = (page) => page.evaluate(() => Number(document.querySelector('[data-fit-asked]')?.dataset.fitAsked ?? 0));
-    // The Undo row as drawn: its words, or null with none.
-    const undoWords = (page) => page.evaluate(() => (document.querySelector('[data-undo]') ? [...document.querySelectorAll('[data-undo] button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()).join(' / ') : null));
+    // No Undo row drawn, in any state (FX11, B).
+    const noRow = async (page, what) => assert.equal(await page.evaluate(() => document.querySelectorAll('[data-undo], [data-undo-half], [data-step-button]').length), 0, `${what}: no Undo row`);
     const sends = (page) => {
       const out = [];
       page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/ui\/v1\/do\//.test(r.url())) out.push(r.url().split('/do/')[1]); });
       return out;
     };
-    // The Undo row's state, made under the held finger: a dimmer this session changes (a new level each time).
+    // A step of this session's, made under the held finger: a dimmer it changes (a new level each time).
     const undoArrives = async (page) => {
       level = level > 0.9 ? 0.41 : level + 0.07;
       assert.equal((await page.evaluate(([z, l]) => window.glowstack.send('dimmer.set', { zone: z, level: l }), [zone, level])).kind, 'done');
@@ -1554,7 +1502,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           const page = await ctx.newPage();
           await open(page, '/v2/');
           await within(page, 'Tonight at rest', page.waitForFunction(() => window.__fitDone() && document.querySelector('section[data-house="drawn"]') && document.querySelectorAll('ol li[data-look]').length === 2, null, { timeout: 0 }));
-          const rowBefore = await undoWords(page);
+          await noRow(page, 'Tonight before the press');
           const placesSel = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-house-keyline] button')].find((x) => x.textContent.trim() === 'Places'); b.dataset.testPlaces = ''; return '[data-test-places]'; });
           const before = await box(page, placesSel);
           const at = { x: before.cx, y: before.cy };
@@ -1562,25 +1510,23 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           await page.mouse.move(at.x, at.y);
           await page.mouse.down();
           await undoArrives(page);
-          // The row's state is in and its code has come (its chunk fetched): nothing of it is drawn while the finger is down.
-          await within(page, "the Undo row's code fetched", page.locator('[data-undo-ready]').waitFor({ state: 'attached', timeout: 0 }));
           const held = await box(page, placesSel);
-          assert.deepEqual(placeOf(held), placeOf(before), `Tonight, 320/130: Places where it was while held, the Undo row's state in: ${JSON.stringify({ before, held })}`);
+          assert.deepEqual(placeOf(held), placeOf(before), `Tonight, 320/130: Places where it was while held, the step in: ${JSON.stringify({ before, held })}`);
           assert.ok(await hits(page, placesSel, at), 'the original point still hits Places');
-          assert.equal(await undoWords(page), rowBefore, 'the Undo row is as it was under the finger');
+          await noRow(page, 'Tonight under the finger');
           await page.mouse.up();
           await within(page, 'Places opened by the lift', page.waitForURL(/\/v2\/places$/, { timeout: 0 }));
-          // Places is a page of its own: back on Tonight, the row that arrived at the lift, and the fit made for it.
+          // Places is a page of its own: back on Tonight, at rest, and still no row.
           await leave(page, () => page.goBack());
-          await within(page, 'the Undo row on Tonight, with the new step', page.waitForFunction((was) => { const t = document.querySelector('[data-undo]') ? [...document.querySelectorAll('[data-undo] button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()).join(' / ') : null; return t !== null && t !== was; }, rowBefore, { timeout: 0 }));
-          await within(page, 'the fit made for it', page.waitForFunction(() => window.__fitDone() && document.querySelector('[data-undo]'), null, { timeout: 0 }));
+          await within(page, 'Tonight at rest again', page.waitForFunction(() => window.__fitDone() && document.querySelectorAll('ol li[data-look]').length === 2, null, { timeout: 0 }));
+          await noRow(page, 'Tonight after the lift');
           void fitBefore;
         } finally {
           await ctx.close();
         }
       }
       // A place: two looks at 130% (the picture at its floor) at 390 and 320 px, and one look at 390/100% (at its
-      // cap). A press held on the newest look's Take off here while the Undo row arrives and its claim comes back.
+      // cap). A press held on the newest look's Take off here while a step is made and the claim comes back.
       for (const [width, scale, n] of [[390, '130%', 2], [320, '130%', 2], [390, '100%', 1]]) {
         const tag = `a place, ${width} px, ${scale}, ${n} look${n === 1 ? '' : 's'}`;
         await takeAllOff();
@@ -1595,7 +1541,8 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           await within(page, `${tag}: its looks listed`, page.waitForFunction((n) => document.querySelectorAll('[data-place-actions] li[data-look]').length === n, n, { timeout: 0 }));
           await within(page, `${tag}: the house drawn`, page.locator('section[data-house="drawn"]').waitFor({ timeout: 0 }));
           await within(page, `${tag}: the fit done`, page.waitForFunction(() => window.__fitDone(), null, { timeout: 0 }));
-          const rowBefore = await undoWords(page);
+          await noRow(page, `${tag}: before the press`);
+          const claimBefore = await page.evaluate(() => [...document.querySelectorAll('[data-place-actions] [data-claim]')].map((c) => c.getAttribute('data-claim')).join(','));
           const picture = await page.evaluate(() => Math.round(document.querySelector('section[data-house]').firstElementChild.getBoundingClientRect().height));
           const take = '[data-place-actions] li[data-look] button';
           const before = await box(page, take);
@@ -1610,9 +1557,10 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           console.error(`R2-M2, ${tag}: picture ${picture}; Take off here ${JSON.stringify(before)} then ${JSON.stringify(held)}`);
           assert.deepEqual(placeOf(held), placeOf(before), `${tag}: Take off here where it was while held: ${JSON.stringify({ before, held })}`);
           assert.ok(await hits(page, take, at), `${tag}: the original point still hits Take off here`);
-          assert.equal(await undoWords(page), rowBefore, `${tag}: the Undo row is as it was under the finger`);
+          await noRow(page, `${tag}: under the finger`);
           await page.mouse.up();
-          await within(page, `${tag}: the Undo row's new step at the lift`, page.waitForFunction((was) => { const t = document.querySelector('[data-undo]') ? [...document.querySelectorAll('[data-undo] button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()).join(' / ') : null; return t !== null && t !== was; }, rowBefore, { timeout: 0 }));
+          await within(page, `${tag}: the claim drawn at the lift`, page.waitForFunction((was) => [...document.querySelectorAll('[data-place-actions] [data-claim]')].map((c) => c.getAttribute('data-claim')).join(',') !== was, claimBefore, { timeout: 0 }));
+          await noRow(page, `${tag}: after the lift`);
           await within(page, `${tag}: the fit run after the lift`, page.waitForFunction((n) => Number(document.querySelector('[data-fit-asked]')?.dataset.fitAsked ?? 0) > n && window.__fitDone(), fitBefore, { timeout: 0 }));
           await within(page, `${tag}: the look taken off`, page.waitForFunction((n) => document.querySelectorAll('[data-place-actions] li[data-look]').length === n - 1, n, { timeout: 0 }));
           assert.deepEqual(sent.filter((x) => x === 'look.take_off'), ['look.take_off'], `${tag}: the take-off sent once: ${JSON.stringify(sent)}`);
@@ -1677,9 +1625,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           return [Math.round(q.left), Math.round(q.top), Math.round(q.width), Math.round(q.height)];
         };
         return {
-          undoRow: box(document.querySelector('[data-undo]'))?.[3] ?? 0,
-          undo: box(document.querySelector('[data-undo-half="undo"]')),
-          redo: box(document.querySelector('[data-undo-half="redo"]')),
+          undoRow: document.querySelectorAll('[data-undo], [data-undo-half], [data-step-button]').length,
           dock: box(document.querySelector('[data-quick-dock]')),
           white: box([...document.querySelectorAll('button')].find((x) => /^White on /.test(x.getAttribute('aria-label') ?? ''))),
           cards: [...document.querySelectorAll('ol li[data-look], [data-place-actions] li[data-look]')].map(box),
@@ -1710,34 +1656,22 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
             await open(page, path);
             const rest = () => (path === '/v2/' ? within(page, `${tag} at rest`, page.waitForFunction(() => window.__fitDone() && document.querySelector('section[data-house="drawn"]'), null, { timeout: 0 })) : placeAt(page, tag));
             await rest();
-            // Undo twice, then Redo twice, each press at the same point, each landing on the same control.
-            const u = await center(page, '[data-undo-half="undo"] button');
+            // The session's undo twice, then its redo twice (its own commands: the phone has no Undo, FX11): after each,
+            // nothing on the screen has moved, and no Undo or Redo is drawn.
             const before = await rects(page);
-            // A half that can take a press now: not saying what it did, not waiting for an answer, not held off.
-            const pressable = (half) => within(page, `${tag}: ${half} pressable`, page.waitForFunction((h) => {
-              const b = document.querySelector(`[data-undo-half="${h}"] button`);
-              return !!b && !document.querySelector('dialog[open]') && !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !b.hasAttribute('data-pending') && !/^Undone|^Redone/.test(b.textContent ?? '');
-            }, half, { timeout: 0 }));
-            for (let i = 0; i < 2; i++) {
-              await pressable('undo');
-              assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-undo-half]')?.dataset.undoHalf, u), 'undo', `${tag}: Undo press ${i + 1} lands on Undo`);
-              const step = await page.evaluate(() => window.glowstack.mine().undo_step);
-              await page.mouse.click(u.x, u.y);
-              await within(page, `${tag}: Undo ${i + 1} done`, page.waitForFunction((s) => window.glowstack.mine().undo_step !== s && document.querySelector('[data-undo-half="redo"] button') && !/^Undone/.test(document.querySelector('[data-undo-half="undo"] button')?.textContent ?? ''), step, { timeout: 0 }));
+            const sendStep = async (which, i) => {
+              const field = which === 'undo' ? 'undo_step' : 'redo_step';
+              const step = await page.evaluate((f) => window.glowstack.mine()[f], field);
+              assert.ok(step, `${tag}: a ${which} waiting before ${which} ${i + 1}`);
+              assert.equal((await send(page, which, { step }, { confirm: true })).kind, 'done', `${tag}: ${which} ${i + 1}`);
+              await within(page, `${tag}: ${which} ${i + 1} held`, page.waitForFunction(([f, s]) => window.glowstack.mine()[f] !== s, [field, step], { timeout: 0 }));
               await rest();
               const now = await rects(page);
-              // Redo arriving (and each later undo) moves nothing.
-              assert.deepEqual({ ...now, redo: null, words: null }, { ...before, redo: null, words: null }, `${tag}: after Undo ${i + 1}, nothing has moved: ${JSON.stringify({ before, now })}`);
-            }
-            await pressable('redo');
-            const r = await center(page, '[data-undo-half="redo"] button');
-            for (let i = 0; i < 2; i++) {
-              await pressable('redo');
-              assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-undo-half]')?.dataset.undoHalf, r), 'redo', `${tag}: Redo press ${i + 1} lands on Redo`);
-              const step = await page.evaluate(() => window.glowstack.mine().undo_step);
-              await page.mouse.click(r.x, r.y);
-              await within(page, `${tag}: Redo ${i + 1} done`, page.waitForFunction((s) => window.glowstack.mine().undo_step !== s, step, { timeout: 0 }));
-            }
+              assert.deepEqual({ ...now, words: null }, { ...before, words: null }, `${tag}: after ${which} ${i + 1}, nothing has moved: ${JSON.stringify({ before, now })}`);
+              assert.equal(now.undoRow, 0, `${tag}: no Undo row`);
+            };
+            for (let i = 0; i < 2; i++) await sendStep('undo', i);
+            for (let i = 0; i < 2; i++) await sendStep('redo', i);
           }
           // A claim held, then released (M2's probe): White's and the looks' tops the same in both.
           // The place arrives sliding up (a sheet, FX1b, P39), and its slide is held at its tail, under a pixel from rest,
@@ -1770,6 +1704,10 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
             }, true);
           });
           await page.evaluate(() => sessionStorage.setItem('fx1d-slide-tail', '1'));
+          // The house measured at its version now (the power topic's measured), so the place's claim is asked once as
+          // it loads: a claim is asked again when what is measured changes (app/claim.ts), and the hold is for the one
+          // request. The session's undos and redos above leave the measure a step behind for a moment.
+          await within(page, 'the house measured at its version', page.waitForFunction(() => { const v = window.glowstack.version(); const m = window.glowstack.power()?.measured; return !!v && typeof m === 'string' && m.startsWith(`${v}/`); }, null, { timeout: 0, polling: 100 }));
           const held = await holdAnswer(page, /\/api\/ui\/v1\/why\?/);
           await goto(page, gs.url + placePath, { waitUntil: 'load' });
           await held.arrived;
@@ -1802,24 +1740,29 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           assert.equal(await fits(), count, `${scale}: no fit for a press and release over White`);
           assert.deepEqual((await rects(page)).dock, checking.dock, `${scale}: the dock is where it was after the press`);
           const still = await fits();
+          const stepBeforeWhite = await page.evaluate(() => window.glowstack.mine()?.undo_step ?? null);
           await page.mouse.click(w.x, w.y - 0, { delay: 120 }).catch(() => undefined);
-          // That press put on a quick light: White kept its place through the press, its answer and Undo arriving.
+          // That press put on a quick light: White kept its place through the press, its answer and its step arriving.
           await within(page, 'the quick light listed', page.waitForFunction(() => document.querySelector('[data-place-actions] li[data-look] [data-left]'), null, { timeout: 0 }));
-          await within(page, 'its Undo', page.locator('[data-undo-half="undo"] button', { hasText: /quick|White|Undo/ }).first().waitFor({ timeout: 0 }));
+          await within(page, 'its step on the list', page.waitForFunction((was) => { const s = window.glowstack.mine()?.undo_step; return !!s && s !== was; }, stepBeforeWhite, { timeout: 0 }));
           await placeAt(page, `${scale}: after White`);
-          assert.deepEqual((await rects(page)).dock, checking.dock, `${scale}: the dock where it was through White, its row and Undo`);
+          assert.deepEqual((await rects(page)).dock, checking.dock, `${scale}: the dock where it was through White, its row and its step`);
+          assert.equal((await rects(page)).undoRow, 0, `${scale}: no Undo row after White`);
           assert.ok((await fits()) >= still, 'the count only grows');
-          // Job E2 from a place's opening: ten minutes as it opens, White, the row that says so, Undo, Redo, White still reached.
+          // Job E2 from a place's opening: ten minutes as it opens, White, the row that says so, the session's undo and
+          // redo (no control on the phone, FX11), White still reached.
           await takeAllOff();
           await putOn(place.id);
           await open(page, placePath);
           await placeAt(page, `${scale}: E2 opening`);
           assert.equal(await page.locator('[data-quick-dock] [role="radio"][aria-checked="true"]').textContent().then((t) => t.trim()), '10 minutes', 'ten minutes as it opens');
+          const stepBeforeE2 = await page.evaluate(() => window.glowstack.mine()?.undo_step ?? null);
           await page.locator('[data-quick-dock] button[aria-label^="White on"]').click();
           await within(page, 'E2: the row says ten minutes', page.waitForFunction(() => /min/.test(document.querySelector('[data-place-actions] li[data-look] [data-left]')?.textContent ?? ''), null, { timeout: 0 }));
-          await page.locator('[data-undo-half="undo"] button').click();
-          await within(page, 'E2: Redo', page.locator('[data-undo-half="redo"] button').waitFor({ timeout: 0 }));
-          await page.locator('[data-undo-half="redo"] button').click();
+          await within(page, 'E2: its step on the list', page.waitForFunction((was) => { const s = window.glowstack.mine()?.undo_step; return !!s && s !== was; }, stepBeforeE2, { timeout: 0 }));
+          assert.equal((await send(page, 'undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) }, { confirm: true })).kind, 'done', 'E2: undone');
+          await within(page, 'E2: the quick light gone', page.waitForFunction(() => !document.querySelector('[data-place-actions] li[data-look] [data-left]') && window.glowstack.mine()?.redo_step, null, { timeout: 0 }));
+          assert.equal((await send(page, 'redo', { step: await page.evaluate(() => window.glowstack.mine().redo_step) }, { confirm: true })).kind, 'done', 'E2: redone');
           await within(page, 'E2: the quick light back', page.waitForFunction(() => document.querySelector('[data-place-actions] li[data-look] [data-left]'), null, { timeout: 0 }));
           await placeAt(page, `${scale}: E2 done`);
           const e2 = await page.evaluate(() => {

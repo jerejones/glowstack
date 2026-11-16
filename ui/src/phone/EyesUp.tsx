@@ -40,9 +40,6 @@ import { eyesAdapter, problemLine, mainRate, rateLine, rateValue, rateWords, ste
 import { Gone } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
 import { thumbFor } from './Tonight.tsx';
-import { UndoButton } from '../app/UndoButton.tsx';
-import { useMine } from '../api/mine.ts';
-import { useHeld } from '../app/pressHold.ts';
 import styles from './EyesUp.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -61,7 +58,6 @@ const SAY = {
   faster: 'Faster',
   speedName: 'Speed',
   done: 'Done',
-  answerFirst: 'Answer the question first.',
   siteFailed: (why: string) => `Speed could not be read: the house's settings did not load. ${why}`,
   tryAgain: 'Try again',
   surface: (name: string) => `Dimmer for ${name}: drag up or down for brightness, left or right for speed`,
@@ -77,47 +73,12 @@ export function EyesUp() {
   return <Screen d={d} look={d.look} />;
 }
 
-/**
- * Screen is Eyes up's window: the surface, then Undo and Done. The two
- * buttons are outside the surface, so Undo's question (a dialog drawn
- * elsewhere in the page) is not under the surface in React's tree either,
- * and the surface's guard judges only what is on it. While the question
- * is open the surface is inert (asking).
- */
+/** Screen is Eyes up's window: the surface, then Done (FX11: a phone has no Undo, so nothing stands between them). */
 function Screen({ d, look }: { d: LookScreen; look: HouseLook }) {
-  const [asking, setAsking] = useState(false);
-  // Undo is offered here once a change has been made here, and says in full what it takes back (FX1, D5): it is
-  // the visit's one step (settings/visit.ts), which a change on Adjust before may share, so its words say all of
-  // it. Before a change here it is not offered: the eyes are on the house, and a bare "Undo" took the look off.
-  //
-  // For each change made here, the row waits for that change's answer (FX1c, review 2, R2-M3): until then the
-  // session's Undo is the step before it and its Redo one the change is about to discard. So each new change (a
-  // gesture, or a key) notes the session's Undo as it stood and the answers so far, and the row is veiled (its room
-  // kept, nothing said, nothing to press) until an answer comes. A done answer comes once its state is in (the client
-  // settles from state): the row then says this change's step, with no Redo. A refusal, or an answer that cannot be
-  // confirmed, brings no new step: the row goes back to what the server says now (absent if it was not shown yet),
-  // and the failure is said where it is said. The row's arrival, like any, waits for a lift (app/pressHold.ts).
-  const mine = useMine();
-  const now = `${mine?.undo_step ?? ''}|${mine?.undo_label ?? ''}`;
-  const [pending, setPending] = useState<{ answers: number; was: string } | null>(null);
-  const [gesture, setGesture] = useState(false);
-  const [shown, setShown] = useState(false);
-  if (pending !== null && d.answers > pending.answers) {
-    setPending(null);
-    if (!shown && now !== pending.was) setShown(true);
-  }
-  const markChanged = (end: unknown) => {
-    // A gesture's later steps are the same change: only its first notes it.
-    if (!gesture) setPending((p) => p ?? { answers: d.answers, was: now });
-    setGesture(end === false);
-  };
-  const row = useHeld(shown);
   return (
     <div className={styles.screen}>
       <div className={styles.frame}>
-        <Dimmer d={d} look={look} asking={asking} markChanged={markChanged} />
-        {/* Undo its own row above Done, which keeps its full width and place (FX1b, P2). */}
-        {row && <UndoButton layout="row" className={styles.undo} onAsking={setAsking} armAfter={ARM_MS} look={look.name} veiled={pending !== null} />}
+        <Dimmer d={d} look={look} />
         <div className={styles.buttons}>
           <Done onPress={() => closeTo(pathTo('look', { look: look.id }))} />
         </div>
@@ -126,39 +87,29 @@ function Screen({ d, look }: { d: LookScreen; look: HouseLook }) {
   );
 }
 
-function Dimmer({ d, look, asking, markChanged }: { d: LookScreen; look: HouseLook; asking: boolean; markChanged: (end: unknown) => void }) {
+function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
   // The whole surface is one control through the kit's guard: a gesture's right to act is decided when it
   // starts, and none acts while the surface is inert (the link not live), the one predicate for it.
-  // While Undo's question is open the surface is inert, by the same predicate: the question owns the screen.
-  const gate = useGated({ changesLights: true, disabled: asking ? SAY.answerFirst : null });
+  const gate = useGated({ changesLights: true });
   const library = useTopic('looks');
   const practice = useTopic('server')?.practice ?? false;
   const sprite = useSprite(thumbFor(look, library?.looks));
   const rate = d.site ? mainRate(look.main, d.schema) : null;
   // What each shows, and what each sends (kit/setting.ts): the server's value except during a press's own
   // values, its steps sent (a rate that goes only on release, its end alone), and what waits retired when the
-  // press ends by any route (press.ts): the link lost, the window blurred, the screen left, or Undo's
-  // question open (inert).
+  // press ends by any route (press.ts): the link lost, the window blurred, the screen left.
   const brightnessThings = useValueThings('brightness');
   const hb = useSetting(Math.round(Number(d.values.brightness ?? look.brightness) * 100), {
-    send: (pct: number, end) => {
-      markChanged(end);
-      d.set({ brightness: pct / 100 }, end);
-    },
-    inert: asking,
+    send: (pct: number, end) => d.set({ brightness: pct / 100 }, end),
     things: brightnessThings,
   });
   const rateThings = useValueThings(rate?.key ?? []);
   const hr = useSetting<number | null>(rate && d.perMeter !== null ? rateValue(rate, d.values, d.schema, d.perMeter) : null, {
     things: rateThings,
     send: (x, end) => {
-      if (rate && x !== null) {
-        markChanged(end);
-        d.set({ [rate.key]: writeRateValue(rate, x) }, end);
-      }
+      if (rate && x !== null) d.set({ [rate.key]: writeRateValue(rate, x) }, end);
     },
     release: rate?.release ?? false,
-    inert: asking,
   });
   const bright = hb.value;
   const rateNow = hr.value;
@@ -297,14 +248,11 @@ function Dimmer({ d, look, asking, markChanged }: { d: LookScreen; look: HouseLo
           {bright}
           <span className={styles.pct}>%</span>
         </p>
-        {!live && !asking && <p className={cx(text.b, styles.reason)}>{gate.why}</p>}
+        {!live && <p className={cx(text.b, styles.reason)}>{gate.why}</p>}
       </div>
     </Guarded>
   );
 }
-
-/** How long Undo's question waits before it can be confirmed: longer than a drag's last move and a stray tap. */
-const ARM_MS = 800;
 
 /** own says whether an event came from the surface itself, not from a dialog drawn elsewhere in the page. */
 function own(e: { currentTarget: EventTarget; target: EventTarget }): boolean {
