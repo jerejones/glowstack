@@ -3262,10 +3262,11 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.keyboard.press('Escape'); // the row let go
 
         // WP21, step 1, the first failure (a cost of decision F3b.10, said, not a fault): a press made on a page that
-        // could not run. B's main thread is held 3.5 s and its Undo pressed at the end of that same task: no ping went
-        // and no pong was read, so the evidence is old while the gate is still drawn open. The press is refused, the
-        // screen says nothing was sent and to try again, nothing is posted, and the page pings at its first chance:
-        // the link is live again with no press of B's.
+        // could not run. Enter on B's Undo (trusted input, as the kit requires; a button's Enter acts in its keydown's
+        // own task) is held 3.5 s at the window and then goes on in that task: no ping went and no pong was read, so
+        // the evidence is old while the gate is still drawn open. The press is refused, the screen says nothing was
+        // sent and to try again, nothing is posted, and the page pings at its first chance: the link is live again
+        // with no press of B's.
         const bUndo = other.locator('header [data-step-button="undo"] button');
         await within(other, "B's Undo offers its own last move", other.waitForFunction(() => (document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '').startsWith('Undo: ')));
         await within(other, "B's evidence fresh before the stall", other.waitForFunction(() => window.glowstack.stamp() !== null));
@@ -3273,14 +3274,19 @@ describe('the try-on', { concurrency: 16 }, () => {
         const heardB = (r) => r.method() === 'POST' && r.url().includes('/do/') && bPosts.push(r.url());
         other.on('request', heardB);
         const where11 = JSON.stringify((await layer('busy-11')).targets);
-        const stall = await other.evaluate(() => {
-          const t0 = performance.now();
-          while (performance.now() - t0 < 3500);
-          const at = { stamp: window.glowstack.stamp(), gate: document.querySelector('[data-gate]')?.getAttribute('data-live') ?? null };
-          document.querySelector('header [data-step-button="undo"] button').click();
-          return at;
+        await other.evaluate(() => {
+          const hold = (e) => {
+            if (e.key !== 'Enter') return;
+            window.removeEventListener('keydown', hold, true);
+            const t0 = performance.now();
+            while (performance.now() - t0 < 3500);
+            window.__stalled = { stamp: window.glowstack.stamp(), gate: document.querySelector('[data-gate]')?.getAttribute('data-live') ?? null };
+          };
+          window.addEventListener('keydown', hold, true);
         });
-        assert.deepEqual(stall, { stamp: null, gate: 'true' }, 'the stall left old evidence under a gate still drawn open');
+        await bUndo.focus();
+        await other.keyboard.press('Enter');
+        assert.deepEqual(await other.evaluate(() => window.__stalled ?? null), { stamp: null, gate: 'true' }, 'the stall left old evidence under a gate still drawn open');
         const said = other.locator('[role="alert"]', { hasText: 'nothing was sent' });
         await within(other, 'B says the press was not sent', said.waitFor());
         assert.match(await said.textContent(), /nothing was sent\..*try again/, 'it says nothing was sent, and to try again');
