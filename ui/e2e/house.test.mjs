@@ -2459,10 +2459,15 @@ describe('the house', { concurrency: 1 }, () => {
                   for (let y = Math.max(0, cy - R); y <= Math.min(img.height - 1, cy + R); y++) for (let x = Math.max(0, cx - R); x <= Math.min(img.width - 1, cx + R); x++) out[y * img.width + x] = 1;
                 }
                 let worst = null, meet = 0, first = null;
+                // Only the picture's own pixels: a page element over the canvas (the power limit's bolt, say) is in the shot.
+                const cv = document.querySelector('canvas[role="img"]');
+                const box = cv.getBoundingClientRect();
+                const ours = (i) => document.elementFromPoint(box.x + (i % img.width) / k, box.y + Math.floor(i / img.width) / k) === cv;
                 for (let i = 0; i < out.length; i++) {
                   if (out[i]) continue;
                   const q = i * 4;
                   const [r, gg, b] = [px[q], px[q + 1], px[q + 2]];
+                  if (r + gg > 255 && !ours(i)) continue;
                   if (r >= 60 && gg >= 60 && b < Math.min(r, gg) - 30 && meet++ === 0) first = [(i % img.width) / k, Math.floor(i / img.width) / k];
                   // Over the sky or a face (each channel about 60 at most), a pixel's red and green add to a light's worth at most.
                   if (!worst || r + gg - b > worst[0] + worst[1] - worst[2]) worst = [r, gg, b, +((i % img.width) / k).toFixed(1), +(Math.floor(i / img.width) / k).toFixed(1)];
