@@ -647,7 +647,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   const [wrapKey, setWrapKey] = useState(false);
   // The wrap as the fit last set it (it keeps it while a column is open), read by the fit.
   const wrapNow = useRef(wrapKey);
-  wrapNow.current = wrapKey;
+  useLayoutEffect(() => {
+    wrapNow.current = wrapKey;
+  });
   // Whether the title's line fits whole saying its sentence, and saying the keys' line (the title's fit, below).
   const [lineFits, setLineFits] = useState({ plain: true, keys: true });
   // The title line's sentence as it is now (published at the commit, below) and the title's fit, run again when it changes.
@@ -689,7 +691,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   const dimsFull = dimmersSay(dimmers, percent);
   const dimsShort = dimsFull.split(' · ').slice(0, 2).join(' · ');
   const dimsWords = useRef({ full: dimsFull, short: dimsShort });
-  dimsWords.current = { full: dimsFull, short: dimsShort };
+  useLayoutEffect(() => {
+    dimsWords.current = { full: dimsFull, short: dimsShort };
+  });
   const keyDrawn = keyFit ? keyShown.slice(0, keyFit.marks) : keyShown;
   const keyRest = keyShown.length - keyDrawn.length;
   const reservedDrawn = keyFit ? keyReserved.slice(0, keyFit.reserved) : keyReserved;
