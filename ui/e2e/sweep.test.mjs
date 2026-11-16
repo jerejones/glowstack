@@ -932,6 +932,50 @@ test('Undo directly under the top row (PT34); a sheet covers the Undo and Redo r
   }
 });
 
+// PT31 when the rows come after the sheet (WP21): Tonight's Undo row comes once the screen's own topic has a step and
+// its lazy part has loaded, so on a slow phone the Dimmers sheet can be drawn first. Forced: the row's part held until
+// the sheet's content is in the page. The sheet must still fit its edge to the rows when they come: covered or
+// cleared, measured against them (data-edge-at), never left as measured with no rows.
+test('PT31 with the Undo and Redo rows arriving after the Dimmers sheet: the sheet fits its edge to them when they come, at 390 px', { skip, timeout: 2 * 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    const open = async (path) => {
+      await goto(page, gs.url + path, { waitUntil: 'load' });
+      await within(page, `${path} at rest`, page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.ready(), null, { timeout: 0 }));
+    };
+    await open('/v2/');
+    await within(page, 'two looks on', page.waitForFunction(() => window.glowstack.looksOn().length > 1, null, { timeout: 0 }));
+    const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
+    const id = await page.locator('ol li[data-look]').first().getAttribute('data-look');
+    for (const b of [0.33, 0.66]) assert.equal((await send('look.change', { look: id, settings: { brightness: b } })).kind, 'done');
+    assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done');
+    // The row's part held until the sheet's content is in the page (routing turns the cache off: it is asked again).
+    let held = 0;
+    await page.route(/\/assets\/UndoButton-[^/]*\.js$/, async (route) => {
+      held++;
+      await page.waitForSelector('[data-clear-rows]', { state: 'attached', timeout: 0 });
+      await route.continue();
+    });
+    await goto(page, gs.url + '/v2/dimmers', { waitUntil: 'load' });
+    await within(page, 'Undo and Redo both showing', Promise.all([page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }), page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 })]));
+    assert.ok(held > 0, "the row's part was held until the sheet was in the page");
+    const e = await within(page, 'the Dimmers sheet at rest, measured against the rows that came after it', page.waitForFunction(() => {
+      const panel = document.querySelector('dialog[open]')?.firstElementChild;
+      const rows = [...document.querySelectorAll('[data-undo]')].filter((r) => !panel?.contains(r)).map((r) => r.getBoundingClientRect()).filter((r) => r.height > 0);
+      if (!panel || !rows.length || getComputedStyle(panel).transform !== 'none' && getComputedStyle(panel).transform !== 'matrix(1, 0, 0, 1, 0, 0)') return null;
+      const own = panel.querySelector('[data-clear-rows]');
+      if (own?.getAttribute('data-edge') !== 'settled') return null;
+      if (own.getAttribute('data-edge-at') !== `${innerHeight}|${Math.round(Math.min(...rows.map((r) => r.top)))}|${Math.round(Math.max(...rows.map((r) => r.bottom)))}`) return null;
+      return { top: Math.round(panel.getBoundingClientRect().top), rowsTop: Math.round(Math.min(...rows.map((r) => r.top))), rowsBottom: Math.round(Math.max(...rows.map((r) => r.bottom))) };
+    }, null, { timeout: 0 }).then((h) => h.jsonValue()));
+    console.error(`PT31, the rows after the sheet: ${JSON.stringify(e)}`);
+    assert.ok(e.top <= e.rowsTop || e.top >= e.rowsBottom, `the sheet's top edge covers the rows or clears them, never cuts them: ${JSON.stringify(e)}`);
+  } finally {
+    await ctx.close();
+  }
+});
+
 // FX1c, PT7: the mark that opens a place's strips, on Tonight's list of places at 390 px: a chevron to the side while
 // closed and down while open (its spoken name says which), never "add", and drawn unlike the sheet's Close, a down
 // arrow in a filled disc. Holds: the first place with strips. Does not hold: the look's and the try-on's lists (the

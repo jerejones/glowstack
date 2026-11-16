@@ -50,12 +50,39 @@ export function ClearRows({ children }: { children: ReactNode }) {
     let confirm = 0;
     const watch = new ResizeObserver(measure);
     watch.observe(el);
-    for (const r of document.querySelectorAll('[data-undo]')) watch.observe(r);
+    // The rows watched, and those that come or go after the sheet (WP21): Tonight's row comes once its topic has a step
+    // and its lazy part has loaded, which on a slow phone is after the sheet is drawn. A row that comes is watched and
+    // measured against, so the edge is never left as measured with no rows.
+    const watched = new Set<Element>();
+    const track = () => {
+      let moved = false;
+      for (const r of document.querySelectorAll('[data-undo]')) {
+        if (!watched.has(r)) {
+          watched.add(r);
+          watch.observe(r);
+          moved = true;
+        }
+      }
+      for (const r of watched) {
+        if (!r.isConnected) {
+          watched.delete(r);
+          watch.unobserve(r);
+          moved = true;
+        }
+      }
+      return moved;
+    };
+    track();
+    const arrivals = new MutationObserver(() => {
+      if (track()) measure();
+    });
+    arrivals.observe(document.body, { childList: true, subtree: true });
     // A taller or shorter window moves the sheet's top (and its 88% cap) without resizing anything watched.
     window.addEventListener('resize', measure);
     measure();
     return () => {
       cancelAnimationFrame(confirm);
+      arrivals.disconnect();
       watch.disconnect();
       window.removeEventListener('resize', measure);
     };
