@@ -467,7 +467,13 @@ describe('the house', { concurrency: 1 }, () => {
       const formed = whole.length ? whole : marks;
       const thins = formed.map((m) => m.thin).sort((a, b) => a - b);
       // Elongation: each mark's length over its width, the middle one (HS4: a dash is longer than it is wide; a dot is round).
-      const elongs = formed.map((m) => m.long / m.thin).sort((a, b) => a - b);
+      // Read from each mark's body, the ink at least halfway from the ink line to the brightest in the clip, not its
+      // antialiased edge (FX9: with the canvas composited as drawn, a dash's half-covered edge pixels over the dark
+      // rise above the ink line and made a 5 px dash read about as wide as long; the old compositing, at alpha², hid them).
+      const body = Math.max(INK, (INK + Math.max(0, ...marks.map((m) => m.top))) / 2);
+      const bodies = patches((k) => lum[k] >= body).filter((m) => m.n >= 2);
+      const bodied = bodies.filter((m) => !m.edge).length ? bodies.filter((m) => !m.edge) : bodies;
+      const elongs = bodied.map((m) => m.long / m.thin).sort((a, b) => a - b);
       return {
         marks: marks.length, top: Math.max(0, ...marks.map((m) => m.top)), peaks: marks.reduce((t, m) => t + m.peaks, 0),
         thin: thins.length ? thins[Math.floor(thins.length / 2)] : 0, bars: bars.map((b) => b.mean), spread,
