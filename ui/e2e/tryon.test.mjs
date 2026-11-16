@@ -4095,7 +4095,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       // A look taken off while its light path is being asked for (WP21; a landing run under load met it by chance):
       // the question reaches the server after the look has gone, and its answer is a 404. The screen says the look is
       // no longer on, which is so; that 404 is the one allowed below. The order is forced: the page's why is held
-      // until the look is off. One page load.
+      // until the look is off. No page load: the light path open above asks again, as it does when its look changes
+      // (claim.ts), and that question is held. (A page load here once let the request held be the old document's, a
+      // question of its own the load then cut off, and the new document, the look gone from the house when it came,
+      // never asked: no 404, an empty list; FX10 forced it, the old document made to ask just before the load.)
       let letWhyGo;
       const whyHeld = new Promise((ok) => (letWhyGo = ok));
       let whyAsked;
@@ -4105,8 +4108,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         await whyHeld;
         await r.fallback();
       });
-      await goto(page, `${gs.url}/v2/why/look/${crawl}`);
-      await within(page, 'the light path asked for, held', whyArrived);
+      await api('PATCH', `/api/v1/layers/${crawl}`, { params: { brightness: 0.4 } });
+      await within(page, 'the light path asked for again, held', whyArrived);
       await api('DELETE', `/api/v1/layers/${crawl}`);
       letWhyGo();
       await page.locator('main h1', { hasText: 'That look is no longer on' }).waitFor();
