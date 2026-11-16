@@ -294,10 +294,13 @@ void main() {
     // A lit light reads at a glance at the studio's zoom (FX2, S23): a full core and a glow, never weaker than a
     // try-on's preview of the same look, which draws the same way. As the lights close up into a line the glow goes, so
     // a strip far off is its lights' cores side by side, as bright as one is near.
-    // Closed up into a line, a core is whole along the strip to its share's ends (share() cuts it) and round only across
-    // it, so the shares of a run's lights add up to the whole pixel where they meet (FX9 after review 3: added, two
-    // round edges left a dip at each meeting).
-    float core = 1.0 - smoothstep(0.28, 0.38, mix(abs(vQ.y), r, near) / vR);
+    // Closed up into a line with the lights a pixel or more apart, a core is whole along the strip within its own share
+    // and round past its ends, measured from them: so the shares of a run's lights add up to the whole pixel where they
+    // meet (FX9 after review 3: added, two round edges left a dip at each meeting). Under a pixel apart it is round, as
+    // before: so a dark stretch a pixel long stays dark.
+    float beyond = max(0.0, max(dot(vQ, vUp) - vB.x, dot(vQ, vUn) - vB.y));
+    float whole = (1.0 - near) * clamp(vPitch - 1.0, 0.0, 1.0);
+    float core = 1.0 - smoothstep(0.28, 0.38, mix(r, length(vec2(beyond, vQ.y)), whole) / vR);
     float glow = exp(-d * d * 6.0) * 0.75 * uGlow * (1.0 - uGray) * near;
     col = vColor;
     a = max(core, glow);

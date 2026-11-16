@@ -2556,19 +2556,18 @@ describe('the house', { concurrency: 1 }, () => {
               await zoom(what, home);
               const step = Math.max(1, Math.round((strip.last - strip.first) / 40));
               const pts = Array.from({ length: Math.floor((strip.last - strip.first - 2) / step) }, (_, k) => strip.first + 1 + k * step);
-              const pr = await project(pts.flatMap((i) => [i - 1, i, i + 1]));
-              const beside = [];
-              for (let k = 0; k < pts.length; k++) {
+              /** besideOf is, for each light read, the two places three CSS px to either side of the strip (null where not on the picture). */
+              const besideOf = (pr) => pts.flatMap((_, k) => {
                 const [a, c, b] = pr.slice(3 * k, 3 * k + 3);
-                if (!c.visible) continue;
                 const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
-                if (len < 1e-6) continue;
-                for (const side of [-3, 3]) beside.push({ x: c.x - (dy / len) * side, y: c.y + (dx / len) * side });
-              }
+                if (!c.visible || len < 1e-6) return [null, null];
+                return [-3, 3].map((side) => ({ x: c.x - (dy / len) * side, y: c.y + (dx / len) * side }));
+              });
+              let pr = null;
               const sample = async () => {
-                // Read at the places projected above: the view the same in the shot (an assertion, not a retake).
-                const { png, css, pts: again } = await shot(() => project(pts.flatMap((i) => [i - 1, i, i + 1])));
-                assert.deepEqual(again, pr, `${tag}, ${what}: the view unchanged between reads`);
+                // The places projected in the same steady shot (pushing a look can change the key, and the view refits).
+                const { png, css, pts: now } = await shot(() => project(pts.flatMap((i) => [i - 1, i, i + 1])));
+                pr = now;
                 return page.evaluate(async ([png, css, pts]) => {
                   const img = new Image();
                   await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
@@ -2578,12 +2577,13 @@ describe('the house', { concurrency: 1 }, () => {
                   const px = g.getImageData(0, 0, img.width, img.height).data;
                   const k = img.width / css;
                   return pts.map((p) => {
+                    if (!p) return null;
                     const x = Math.floor(p.x * k), y = Math.floor(p.y * k);
                     if (x < 0 || y < 0 || x >= img.width || y >= img.height) return null;
                     const q = (y * img.width + x) * 4;
                     return 0.2126 * px[q] + 0.7152 * px[q + 1] + 0.0722 * px[q + 2];
                   });
-                }, [png, css, beside]);
+                }, [png, css, besideOf(now)]);
               };
               const before = await sample();
               // The pointer over the strip's light nearest the middle of the picture's part of it, as a person would.
