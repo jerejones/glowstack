@@ -4077,6 +4077,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('main h1', { hasText: 'That look is no longer on' }).waitFor();
       await lateWhy.stop();
       const goneWhy = `http 404: ${gs.url}/api/ui/v1/why?look=${crawl}`;
+      // The heading comes from the house topic, which can arrive before the held request's answer is logged (FX7's
+      // landing run): the 404 is waited for as a state, bounded.
+      await until(async () => seen.errors.includes(goneWhy), `the light path of a look taken off is answered 404: ${seen.errors}`).catch(() => {});
       assert.ok(seen.errors.includes(goneWhy), `the light path of a look taken off is answered 404: ${seen.errors}`);
 
       // Eyes up: computed values, a drag, a refusal said, and Undo's question.
