@@ -107,8 +107,16 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
   // has typed since, which stays, as typing (review 2, R2-M2: text typed while an earlier edit was arriving is kept).
   useEffect(() => {
     const was = sent.current;
-    const now = shown().typed;
+    const committed = shown();
+    const now = committed.typed;
     sent.current = null;
+    // A refusal of what was typed here and never sent (an end before its start) stands when the value arrives: the
+    // echo of this screen's own change to another field (Lasts moving the cue's end) is not a change to this one, and
+    // the person was told nothing went (WP21, WP20's read 3). Typing, leaving again and Escape withdraw it, as before.
+    if (committed.state === 'refused' && was === null) {
+      settle(true, was);
+      return;
+    }
     setSaid(null);
     setState('idle');
     if (now === null || now === was) setTyped(null);

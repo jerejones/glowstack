@@ -6774,6 +6774,67 @@ describe('the try-on', { concurrency: 16 }, () => {
   // (Escape during a drag, a held key, a look's drag ended any other way); the studio's picture unchanged by what is
   // left behind; a show inside a show opened, changed, undone and saved with its outer; then job O4 from the studio,
   // in which only "Put the show on the house" reaches the house.
+  // WP21 (WP20's read 3 at 1024 x 768 at 130%, failed in the round at 4fcb5d55 and the landing run at 66c54ee1 with
+  // nothing said): an end before its start, refused, stays said when the echo of this screen's own change before it
+  // arrives after. Forced order: Lasts lengthened with its change held unsent (so its value, and the cue's end with it,
+  // comes later); the end before its start said; then the change let go, and the cue's end arrives changed. The
+  // refusal is still said, the message and its field whole in the body above the foot, and after Tab moves on.
+  d1.test('an end before its start stays refused and said when the echo of this screen\'s change before it arrives after, and when Tab moves on, at 1024 x 768 at 130% (FX4b TB7)', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+    try {
+      const page = await ctx.newPage();
+      await goto(page, `${gs.url}/v2/shows/almanac`);
+      await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+      await within(page, 'almanac drawn', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
+      await page.locator('[data-show-part=cue]').first().click();
+      const ends = page.locator('[data-panel=show]').getByRole('textbox', { name: 'Ends at', exact: true });
+      await within(page, "the cue's panel", ends.waitFor({ timeout: 0 }));
+      const lasts = page.locator('[data-panel=show]').getByRole('textbox', { name: 'Lasts', exact: true });
+      const held = await commandAnswer(page, 'show.cue.change', { late: true });
+      const [m, sec] = (await lasts.inputValue()).split(':').map(Number);
+      await lasts.fill(`${m}:${String(Math.floor(sec) + 1).padStart(2, '0')}`);
+      await lasts.press('Enter');
+      await within(page, "Lasts' answer held", held.arrived);
+      await within(page, 'Lasts says Applying…', page.locator('[data-line="Lasts"] [data-field-says="waiting"]').waitFor({ timeout: 0 }));
+      await ends.fill('0:00');
+      await ends.press('Enter');
+      await within(page, 'an end before its start, said', page.locator('[data-panel=show] [data-line="Ends at"] [data-typed-field][data-state=refused]').waitFor({ timeout: 0 }));
+      await held.release();
+      await within(page, "Lasts' change arrived (its line without Applying…)", page.waitForFunction(() => document.querySelector('[data-line="Lasts"] [data-field-says]')?.textContent === '', null, { timeout: 0 }));
+      const whole = () => page.evaluate(() => {
+        const panel = document.querySelector('[data-panel=show]');
+        const foot = panel.querySelector('[data-put-show]')?.getBoundingClientRect() ?? null;
+        const isWhole = (el) => {
+          const b = el.getBoundingClientRect();
+          let top = -Infinity;
+          let bottom = foot ? foot.top : Infinity;
+          for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+            if (getComputedStyle(a).overflowY === 'visible') continue;
+            const c = a.getBoundingClientRect();
+            top = Math.max(top, c.top);
+            bottom = Math.min(bottom, c.bottom);
+          }
+          return b.height > 0 && b.top >= top - 0.5 && b.bottom <= bottom + 0.5;
+        };
+        const said = [...panel.querySelectorAll('[data-typed-field] *')].find((e) => e.children.length === 0 && /It must end after it starts/.test(e.textContent ?? ''));
+        const line = panel.querySelector('[data-line="Ends at"]');
+        return { said: !!said, whole: !!said && isWhole(said) && !!line && isWhole(line), focus: document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName };
+      });
+      // Read once the page has drawn the change (two frames, each a paint: what a person sees).
+      const drawn = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      await drawn();
+      const w = await whole();
+      assert.ok(w.said && w.whole, `the message and its field whole in the body, above the foot, once Lasts' line changed: ${JSON.stringify(w)}`);
+      await ends.press('Tab');
+      await within(page, 'the keyboard moved on', page.waitForFunction(() => !document.activeElement?.closest('[data-line="Ends at"]')));
+      await drawn();
+      const t = await whole();
+      assert.ok(t.said && t.whole, `the message and its field whole in the body, above the foot, after Tab: ${JSON.stringify(t)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   d1.test('WP20: the show editor draws a show with nothing sent, lays out the thirty-act show, changes only this screen\'s copy, opens a show inside a show, and a new show is made, rehearsed, saved, put on and undone', { skip }, async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {
@@ -8402,6 +8463,10 @@ describe('the try-on', { concurrency: 16 }, () => {
           await ends.fill('0:00');
           await ends.press('Tab');
           await within(page, 'an end before its start, said', page.locator('[data-panel=show] [data-typed-field][data-state=refused]').waitFor({ timeout: 0 }));
+          // Read 3 waits for its state (WP21: failed twice in whole runs as a snapshot taken the moment the field turned
+          // refused, with the same geometry as when it passes): the message and its field whole in the body, above the
+          // foot. Never met, it fails below with its report (each part's clip and the ancestor that gives it).
+          await until(async () => (await whole()).message === true, 'the end-before-start field and its message whole in the body').catch(() => {});
           await at('an end before its start');
           // What read 3 measured against, kept for its report (the final round at 4fcb5d55 failed it once at 1024 x 768
           // at 130% with nothing more than false): the body, its scroll, the field's line, the message and the foot.
@@ -8412,7 +8477,7 @@ describe('the try-on', { concurrency: 16 }, () => {
             let body = line?.parentElement;
             while (body && !/(auto|scroll)/.test(getComputedStyle(body).overflowY)) body = body.parentElement;
             const said = [...panel.querySelectorAll('[data-typed-field] *')].find((e) => e.children.length === 0 && /It must end after it starts/.test(e.textContent ?? ''));
-            return { scroll: body?.scrollTop, body: r(body), ends: r(line), said: r(said), foot: r(panel.querySelector('[data-put-show]')), focus: document.activeElement?.getAttribute('aria-label') ?? null, says: [...panel.querySelectorAll('[data-field-says]')].map((e) => e.textContent).filter(Boolean) };
+            const nameEl = line?.querySelector(':scope > span'); const foot0 = panel.querySelector('[data-put-show]')?.getBoundingClientRect() ?? null; const clip = (el) => { if (!el) return null; let top = -Infinity, bottom = foot0 ? foot0.top : Infinity, by = []; for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) { if (getComputedStyle(a).overflowY === 'visible') continue; const c = a.getBoundingClientRect(); if (c.top > top) { top = c.top; by[0] = (a.getAttribute('class') ?? a.tagName).slice(0, 40); } if (c.bottom < bottom) { bottom = c.bottom; by[1] = (a.getAttribute('class') ?? a.tagName).slice(0, 40); } } const b = el.getBoundingClientRect(); return { el: [Math.round(b.top * 10) / 10, Math.round(b.bottom * 10) / 10, Math.round(b.height * 10) / 10], clip: [Math.round(top * 10) / 10, Math.round(bottom * 10) / 10], by }; }; const clips = { line: clip(line), input: clip(line?.querySelector('input')), name: clip(nameEl), said: clip(said) }; return { clips, scroll: body?.scrollTop, body: r(body), ends: r(line), input: r(line?.querySelector('input')), name: r(nameEl), nameText: nameEl?.textContent ?? null, nameShown: nameEl ? getComputedStyle(nameEl).display + '/' + getComputedStyle(nameEl).visibility : null, said: r(said), foot: r(panel.querySelector('[data-put-show]')), focus: document.activeElement?.getAttribute('aria-label') ?? null, says: [...panel.querySelectorAll('[data-field-says]')].map((e) => e.textContent).filter(Boolean) };
           });
           await ends.focus();
           await ends.press('Escape');
