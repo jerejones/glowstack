@@ -96,6 +96,19 @@ import { vars } from '../styles/vars.ts';
 const ROW_ROUTES = new Set(['look', 'look-more', 'look-setting', 'look-place', 'look-time', 'eyes-up']);
 
 
+/** The full arrangement (from 1280 px), where the key is laid over the picture's top right corner. */
+const WIDE = '(min-width: 1280px)';
+function useWide(): boolean {
+  return useSyncExternalStore(
+    (fn) => {
+      const m = matchMedia(WIDE);
+      m.addEventListener('change', fn);
+      return () => m.removeEventListener('change', fn);
+    },
+    () => matchMedia(WIDE).matches,
+  );
+}
+
 /** The left column's id: its button in the top bar says it controls it. */
 const COLUMN_ID = 'studio-left-column';
 
@@ -806,8 +819,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
   };
 
   const holding = st.holding && waiting;
+  const wide = useWide();
   const show = waiting && !holding ? 'mine' : 'house';
   const cap = holdHint(st.where, { ...context, holding: st.holding });
+  const holdChip = waiting ? <HoldChip cap={cap} onHold={(on) => studio.setHolding(on)} /> : null;
   const panelOpen = subject !== null && site !== null;
   // One light's card (D3a), at /light/{pixel}: in the right-hand panel, over the settings (kept, hidden), as the light path is.
   const lightPixel = match.route.name === 'light' && /^\d+$/.test(match.params.pixel ?? '') ? Number(match.params.pixel) : null;
@@ -1071,7 +1086,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
             fill
             show={show}
             // The key in one place whatever is open or tried on (FX10, point 4): from 1280 px over the picture's top right
-            // corner, the hold chip beside it there; under 1280 px under the picture, its line as tall with the chip as without.
+            // corner, the hold chip under the cool label at the top left; under 1280 px under the picture, the chip at the
+            // start of its line (over a picture that small it covered what was tried on), the line as tall as at rest
+            // unless the chip and the try-on's key need a line more.
+            keyStart={wide ? null : holdChip}
             onFrame={
               waiting
                 ? undefined
@@ -1131,14 +1149,14 @@ export default function Studio({ match, title }: { match: Match; title: string }
             // (FX10, point 4): the cool label and the hold chip, drawn over the picture, move and resize nothing as a try-on
             // starts and ends. The chip took a line of its own in the key's line under the picture, and the label, at the
             // top left, ran into the key over the top right corner where the key is long.
-            <div className={styles.tryOver} data-try-over>
-              <p className={cx(text.m, holding ? styles.nowLabel : styles.coolLabel)} data-house-label>
+            // The picture's note, all of it (data-house-label): a travel's label on the picture goes where it would be under it
+            // (Handles.tsx), the hold chip as much as the words.
+            <div className={styles.tryOver} data-try-over data-house-label>
+              <p className={cx(text.m, holding ? styles.nowLabel : styles.coolLabel)}>
                 <Icon name={holding ? 'home' : 'eye'} size={18} />
                 {holding ? WORDS.whatsOnNow : WORDS.tryingOnHere}
               </p>
-              <span className={styles.holdOver}>
-                <HoldChip cap={cap} onHold={(on) => studio.setHolding(on)} />
-              </span>
+              {wide && <span className={styles.holdOver}>{holdChip}</span>}
             </div>
           )}
           {seed.ask && (
