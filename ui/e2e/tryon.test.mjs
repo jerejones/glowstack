@@ -1213,8 +1213,15 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.setViewportSize({ width: 1440, height: 900 });
         }
       }
+      // The house's stack version (gen.stack.dimmers) before Ctrl Z: the look taken off fades out (the site's 500 ms), and
+      // the fade's end moves the stack's version again with no command, so a try-on's version read before it ends is
+      // refused below as changed (FX10 forced it: the page's version t3.h16 then t3.h17, nothing sent). Its end is waited
+      // for as a state: the take-off, then the fade's end.
+      const stackAt = () => page.evaluate(() => Number(String(window.glowstack.version() ?? '').split('.')[1] ?? NaN));
+      const stack0 = await stackAt();
       await page.keyboard.press('Control+z');
       await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(before), 'Ctrl Z took it back');
+      await within(page, 'the look taken off has faded out', until(async () => (await stackAt()) >= stack0 + 2, `the stack's version past the fade: ${stack0}`));
 
       // E-words and decision 33 at the desk: Undo and Redo in the top bar, each saying a step as what was done (the
       // server's labels), with names at their limits (a look of 60 characters, a place of 40) at 1024 px and 130% text.
