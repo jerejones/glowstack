@@ -6127,6 +6127,133 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
+  // FX10, point 3b, interrupted (review 1, M1): a press during a slide, or during the frame a slide holds at its start,
+  // starts the next slide from where everything is drawn at that moment, to the new layout; it never draws the stack a
+  // column away. The schedule is forced, never timed: the page's animation callbacks held (the hold's frames), and its
+  // animations' clock stopped (CDP, a playback rate of 0) while a slide is under way, so "where it is drawn" before a
+  // press and after it are the same moment of the slide. Each read compares those, and every one ends at the boxes of a
+  // plain press. Holds: 1440x900. Plant: the slide's "motion reduced" read back to the column's own transition time
+  // (still(col)) fails at "Show in Hide's held frame: the stack where it was drawn" (the stack at 784).
+  d1.test('FX10, point 3b: a press during a slide, or in its held first frame, slides from where things are drawn', { skip }, async () => {
+    const { ctx, page } = await fx10Studio(1440, 900, null, false);
+    const cdp = await ctx.newCDPSession(page);
+    const clock = (rate) => cdp.send('Animation.setPlaybackRate', { playbackRate: rate });
+    try {
+      const button = page.locator('header [aria-controls="studio-left-column"]');
+      // Drawn now: the canvas's and the stack's boxes (their transforms in them), the column's translation, its state.
+      const drawn = () => page.evaluate(() => {
+        const r = (e) => { const b = e.getBoundingClientRect(); return { left: Math.round(b.left * 10) / 10, width: Math.round(b.width * 10) / 10 }; };
+        const col = document.querySelector('[data-left-column]');
+        return { canvas: r(document.querySelector('section[data-house] canvas')), stack: r(document.querySelector('[data-studio] > section[data-stack]')), col: Math.round(new DOMMatrix(getComputedStyle(col).transform).e * 10) / 10, state: col.getAttribute('data-left-column'), ghosts: col.querySelectorAll('[data-column-ghost]').length };
+      });
+      // Where each is drawn: the stack's width is compared only where a slide is over (during one it is laid out at its
+      // new width and moved by its transform).
+      const near = (a, b, what, { col = true, width = true } = {}) => {
+        const d = Math.max(Math.abs(a.canvas.left - b.canvas.left), Math.abs(a.canvas.width - b.canvas.width), Math.abs(a.stack.left - b.stack.left), width ? Math.abs(a.stack.width - b.stack.width) : 0, col ? Math.abs(a.col - b.col) : 0);
+        assert.ok(d <= 0.5, `${what}: ${JSON.stringify(a)} -> ${JSON.stringify(b)}`);
+      };
+      // A slide under way: a transition of the picture's room, the stack's or the column's transform, running.
+      const moving = (what) => within(page, what, page.waitForFunction(() => {
+        const at = [document.querySelector('[data-studio] > div'), document.querySelector('[data-studio] > section[data-stack]'), document.querySelector('[data-left-column]')];
+        return document.getAnimations().some((a) => a.playState === 'running' && at.includes(a.effect?.target) && a.currentTime > 0);
+      }));
+      // The slide over, as a state: nothing sliding, no transition of the three running, nothing carried.
+      const over = async (what) => {
+        await within(page, what, page.waitForFunction(() => {
+          const at = [document.querySelector('[data-studio] > div'), document.querySelector('[data-studio] > section[data-stack]'), document.querySelector('[data-left-column]')];
+          return !document.querySelector('[data-studio][data-sliding]') && !document.querySelector('[data-column-ghost]') && !document.getAnimations().some((a) => a.playState === 'running' && at.includes(a.effect?.target));
+        }));
+        await roomSettled(page);
+      };
+      const hold = () => page.evaluate(() => {
+        window.fx10Raf = [requestAnimationFrame, cancelAnimationFrame];
+        window.fx10Held = new Map();
+        let n = 1e6;
+        window.requestAnimationFrame = (cb) => { window.fx10Held.set(++n, cb); return n; };
+        window.cancelAnimationFrame = (id) => { if (!window.fx10Held.delete(id)) window.fx10Raf[1].call(window, id); };
+      });
+      const letGo = () => page.evaluate(() => {
+        [window.requestAnimationFrame, window.cancelAnimationFrame] = window.fx10Raf;
+        for (const cb of window.fx10Held.values()) requestAnimationFrame(cb);
+        window.fx10Held.clear();
+      });
+      const shown = await drawn();
+      await button.click();
+      await over('hidden');
+      const hidden = await drawn();
+      await button.click();
+      await over('shown');
+      near(shown, await drawn(), 'shown again');
+
+      // 1. Hide, then Show in Hide's held frame (the reviewer's schedule): the stack never a column to the right.
+      await hold();
+      await button.click();
+      near(shown, await drawn(), "Hide's held frame: everything where it was", { width: false });
+      await button.click();
+      const reversed = await drawn();
+      near(shown, reversed, "Show in Hide's held frame: the stack where it was drawn");
+      assert.ok(reversed.stack.left + reversed.stack.width <= 1440.5, `the stack inside the window: ${JSON.stringify(reversed)}`);
+      await letGo();
+      await over('nothing to slide after the reversal');
+      near(shown, await drawn(), 'after the reversal, as shown');
+
+      // 2. Hide, Show and Hide again, each press during the slide before it, the clock stopped at each press.
+      await button.click();
+      await moving('the slide out under way');
+      await clock(0);
+      const a = await drawn();
+      await button.click();
+      near(a, await drawn(), 'Show during the slide out: from where it is drawn', { width: false });
+      await clock(1);
+      await moving('the slide back under way');
+      await clock(0);
+      const b = await drawn();
+      await button.click();
+      near(b, await drawn(), 'Hide during the slide back: from where it is drawn', { width: false });
+      await clock(1);
+      await over('hidden after three presses');
+      near(hidden, await drawn(), 'after three presses, as hidden');
+
+      // 3. Hidden, the settings come over the picture's left, and go and come again before each slide's end; the copy
+      //    the slide out carries goes as soon as they come back, and at the slide's end.
+      const row = await fx10Row(page);
+      assert.ok(row, 'a row whole in the rows\' window');
+      await page.mouse.click(row.x, row.y);
+      await moving('the settings sliding in');
+      await clock(0);
+      const c = await drawn();
+      assert.equal(c.state, 'over');
+      await page.locator('[data-panel="settings"] [data-groups] [aria-checked="true"]').focus();
+      await page.keyboard.press('Escape');
+      const d = await drawn();
+      assert.equal(d.state, 'away');
+      assert.equal(d.ghosts, 1, 'the slide out carries what was open');
+      near(c, d, 'Escape during the slide in: from where it is drawn');
+      await clock(1);
+      await moving('the settings sliding out');
+      await clock(0);
+      const e = await drawn();
+      await page.mouse.move(row.x, row.y);
+      await page.mouse.click(row.x, row.y);
+      await within(page, 'the settings again', page.locator('[data-left-column="over"] [data-column-panel]:not([hidden]) [data-panel="settings"]').waitFor());
+      const f = await drawn();
+      assert.equal(f.ghosts, 0, 'the copy gone as the settings come back');
+      near(e, f, 'a row during the slide out: from where it is drawn');
+      await clock(1);
+      await over('the settings over the picture');
+      near(hidden, await drawn(), 'the settings over: the picture and the stack as hidden', { col: false });
+      await page.locator('[data-panel="settings"] [data-groups] [aria-checked="true"]').focus();
+      await page.keyboard.press('Escape');
+      await over('the settings gone, and their copy');
+      const g = await drawn();
+      near(hidden, g, 'all gone: as hidden');
+      assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('[data-left-column]')).visibility), 'hidden', 'the column away, out of the Tab order');
+    } finally {
+      await clock(1).catch(() => {});
+      await ctx.close();
+    }
+  });
+
   // Read 3: a press cannot land on what just appeared (FX2d's column, point 7), where the column now comes under the
   // pointer: hidden, over the stack's left, a double click on a bar there sends nothing, nothing waits, the house is as
   // it was, and the guard is under the pointer; once the pointer has moved, a press in the column presses (a group).

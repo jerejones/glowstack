@@ -59,6 +59,7 @@ import { Notice } from '../kit/Notes.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { setDevice, useDevice } from '../app/device.ts';
+import { collapseMs } from '../styles/motion.ts';
 import { holdHint, putOnReady } from './keys.ts';
 import { litCount, litWords, placeDark } from './lit.ts';
 import { LOOK_DRAG, LooksPanel } from './LooksPanel.tsx';
@@ -149,9 +150,14 @@ function dropGhosts(column: HTMLElement): void {
   for (const g of column.querySelectorAll(':scope > [data-column-ghost]')) g.remove();
 }
 
-/** stillness says whether an element's transitions take no time (motion reduced: the tokens at 0 s). */
-function still(el: Element): boolean {
-  return getComputedStyle(el).transitionDuration.split(',').every((d) => parseFloat(d) === 0);
+/**
+ * still says whether the column's slides take no time: motion reduced, its token at 0 s (styles/motion.ts). The token,
+ * not the column's own transition: a slide's first frame holds that at 0 s too (--dur-slide), and a press then is no
+ * press under reduced motion (review 1, M1: read so, a second press in that frame took no start, and the stack drew a
+ * column to the right of where it was).
+ */
+function still(): boolean {
+  return collapseMs() === 0;
 }
 
 /**
@@ -168,7 +174,7 @@ function Ghost({ kept, column }: { kept: RefObject<HTMLElement | null>; column: 
     return () => {
       const col = column.current;
       // Only from over the picture: shown, the column stays where it is when what it holds changes.
-      if (!part || !col || part.hidden || !part.isConnected || col.getAttribute('data-left-column') !== 'over' || still(col)) return;
+      if (!part || !col || part.hidden || !part.isConnected || col.getAttribute('data-left-column') !== 'over' || still()) return;
       const g = part.cloneNode(true) as HTMLElement;
       for (const e of [g, ...g.querySelectorAll('*')]) {
         for (const a of [...e.attributes]) if (a.name === 'id' || a.name.startsWith('data-') || a.name.startsWith('aria-')) e.removeAttribute(a.name);
@@ -996,13 +1002,16 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // course. Started at the press, a slow device spent the slide's time on that frame and its first step landed near the
   // end, a jump (measured at a fourth of this machine's speed: the first step at 90%). The stack follows by its
   // transform, laid out once and not at each step; the picture is laid out and drawn at each width.
+  // A press during a slide (or during its held first frame) starts the next from where everything is drawn at that
+  // moment, to the new layout as laid out, untransformed (review 1, M1).
   const slideFrom = useRef<{ stack: number | null; pad: string; col: string } | null>(null);
   const upperEl = useRef<HTMLDivElement>(null);
   const stackEl = () => document.querySelector<HTMLElement>('[data-studio] > section[data-stack]');
   const startSlide = useCallback(() => {
     const col = columnEl.current;
-    // With motion reduced (the tokens at 0 s) there is no slide: nothing is marked as sliding.
-    if (!col || still(col)) return;
+    // With motion reduced there is no slide: nothing is marked as sliding.
+    if (!col || still()) return;
+    // As drawn now: a running transition's values are what the computed style says, a held frame's are the held ones.
     slideFrom.current = { stack: stackEl()?.getBoundingClientRect().left ?? null, pad: upperEl.current ? getComputedStyle(upperEl.current).paddingLeft : '', col: getComputedStyle(col).transform };
     setSliding(true);
   }, []);
@@ -1011,12 +1020,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
     slideFrom.current = null;
     const stack = stackEl();
     const col = columnEl.current;
-    if (!from || !stack || !col) return;
-    const dx = from.stack === null ? 0 : from.stack - stack.getBoundingClientRect().left;
+    const studioEl = col?.closest<HTMLElement>('[data-studio]');
+    if (!from || !stack || !col || !studioEl) return;
+    // The stack's new place as laid out: its offset in the studio (a transform, held or running, moves none of it).
+    const laid = studioEl.getBoundingClientRect().left + studioEl.clientLeft + stack.offsetLeft;
+    const dx = from.stack === null ? 0 : from.stack - laid;
     // What each had at the press, held by the studio's custom properties (Studio.module.css: --held-*), with the slide's
     // time at 0 s until it starts.
-    const studioEl = col.closest<HTMLElement>('[data-studio]');
-    if (!studioEl) return;
     const st = studioEl.style;
     st.setProperty('--dur-slide', '0s');
     st.setProperty('--held-stack', `translateX(${dx}px)`);
@@ -1026,8 +1036,17 @@ export default function Studio({ match, title }: { match: Match; title: string }
     const letGo = () => {
       for (const k of ['--dur-slide', '--held-stack', '--held-pad', '--held-col', '--held-vis']) st.removeProperty(k);
     };
+    // Let go, the slide runs from there; where nothing has anywhere to go (a press undone in its own held frame), no
+    // transition starts and none will end, so the slide is over now.
+    const release = () => {
+      letGo();
+      const moving = [upperEl.current, stack, col].some((e) =>
+        e?.getAnimations?.().some((a) => a instanceof CSSTransition && (a.transitionProperty === 'padding-left' || a.transitionProperty === 'transform')),
+      );
+      if (!moving) setSliding(false);
+    };
     let raf = requestAnimationFrame(() => {
-      raf = requestAnimationFrame(letGo);
+      raf = requestAnimationFrame(release);
     });
     return () => {
       cancelAnimationFrame(raf);
