@@ -228,7 +228,7 @@ const atLimit = 0.995
 func lookPower(p *powerSample, cannot []bool) map[string]lookFigures {
 	type acc struct {
 		alone, held      int
-		cannot           int // lights it alone set on strips that cannot light
+		cannot           int     // lights it alone set on strips that cannot light
 		low              float64 // lowest figure on a light it alone set
 		heldLow, heldAsk float64 // lowest figure held back, and what was asked there
 		heldSame         bool    // every held light shows heldLow, asked heldAsk

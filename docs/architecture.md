@@ -4998,6 +4998,14 @@ and on the house: `About` in `house` and `looks`, built by
      measurement and never decide it. For a strip, a light with no look on
      it is `no_look` ("No look covers this"); a light no sample lit is
      `no_light`, naming the topmost look nothing hid there.
+     One light is neither (WP21, R2-M3): one the look covers, nothing
+     hides and the house is sent lit, where removing the look changes
+     nothing because what is under it gives the same light (the same look
+     twice). By removal it is no contribution, and it is not darkness: the
+     look shows there. It stops nothing at this step, its claim counts it
+     lit, the house step never counts it dark, and the step and a place's
+     line say it shows "the same as the look under it". The look under it
+     is `covered`, as before.
   2. **Dimmers**: the whole house at 0% (`house_dimmer`), or a zone at
      0% holding the light (`zone_dimmer`). The text multiplies them out
      ("Look 80% × Porch 0% × Whole house 100%.").

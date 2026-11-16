@@ -85,7 +85,7 @@ type Entry interface {
 }
 
 func (r LookRecord) entry() ([]int32, func(int) bool, Window, bool, bool) {
-	return r.lights, func(k int) bool { return r.at[k] == AtLit }, r.use, r.ok, r.stale
+	return r.lights, func(k int) bool { return r.at[k] == AtLit || r.at[k] == atSame }, r.use, r.ok, r.stale
 }
 
 func (r StripRecord) entry() ([]int32, func(int) bool, Window, bool, bool) {
@@ -567,7 +567,12 @@ func checkingOf(l Lights) string {
 // is on (l, its claim over exactly those lights; covered, how many of its
 // dark ones the record has under looks above): where it shows, part, none,
 // or not known, by DegreeOf, with the counts.
-func LookHere(l Lights, covered int) string {
+func LookHere(l Lights, covered int) string { return LookHereSame(l, covered, 0) }
+
+// LookHereSame is LookHere with same, how many of its lit lights it shows
+// the same as the look under it (atSame; WP21, R2-M3): where every light it
+// shows is so, it says it, as the light path's look step does (SameAsUnder).
+func LookHereSame(l Lights, covered, same int) string {
 	lit, unwired, unmeasured := l.Lit(), l.Unwired(), l.Unmeasured()
 	isAre := func(n int) string { return map[bool]string{true: "is", false: "are"}[n == 1] }
 	// Each group of the lights not known said once, with its own reason (FX2b, review 1, M6; FX1c, PT5): those on
@@ -589,8 +594,14 @@ func LookHere(l Lights, covered int) string {
 	case "unknown":
 		return checkingOf(l)
 	case "all":
+		if same > 0 && same == lit {
+			return "Shows here, the same as the look under it."
+		}
 		return "Shows here."
 	case "part":
+		if same > 0 && same == lit {
+			return fmt.Sprintf("Shows on %s of its %s lights here, the same as the look under it.", Count(lit), Count(l.n)) + tail
+		}
 		return fmt.Sprintf("Shows on %s of its %s lights here.", Count(lit), Count(l.n)) + tail
 	}
 	if l.n == 0 {
@@ -600,6 +611,19 @@ func LookHere(l Lights, covered int) string {
 		return "Hidden here under the looks above." + tail
 	}
 	return "Dark here." + tail
+}
+
+// SameAsUnder is the light path's look step's sentence for a look that shows
+// lights (lit, of them) the same as the look under it (same): taking it off
+// would not change what is sent there, which is not darkness (WP21, R2-M3).
+func SameAsUnder(same, lit int) string {
+	if same <= 0 {
+		return ""
+	}
+	if same >= lit {
+		return "It shows the same as the look under it: taking it off would not change what is sent."
+	}
+	return fmt.Sprintf("On %s of its lights it shows the same as the look under it: taking it off would not change what is sent there.", Count(same))
 }
 
 // Summary is the light path's opening line: what the lights asked about

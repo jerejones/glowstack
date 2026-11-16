@@ -2158,4 +2158,75 @@ describe('the house', { concurrency: 1 }, () => {
       await fetch(lit.url + `/api/v1/layers/${look.id}`, { method: 'DELETE' });
     }
   });
+
+  // WP21, R2-M3: the same look twice on a place. The top changes nothing sent (the one under it gives the same light),
+  // so by removal it adds nothing of its own, and the one under it is covered; but its lights are sent lit, so it
+  // shows, and no screen says it is dark. The bytes are internal/uiapi's TestTheSameLookTwiceShowsOnTop; this is one
+  // rendered line of it on the phone (the place's row, Tonight's card) and at a desk (the stack's row, its Why).
+  test('the same look twice: the top one shows, the same as the look under it, on the phone and at a desk (WP21, R2-M3)', { skip }, async () => {
+    const place = site.places.filter((p) => !p.everything && (p.strips ?? []).length > 0 && p.strips.every((i) => site.strips[i].condition === 'working')).sort((a, b) => b.lights - a.lights)[0];
+    const putOn = () => fetch(lit.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: place.id, params: { color: '#ff2020', fade_in: '0 s', fade_out: '0 s' } }) }).then((r) => r.json());
+    const under = await within(null, 'the look under', putOn());
+    const top = await within(null, 'the same look on top', putOn());
+    const SAME = 'the same as the look under it';
+    try {
+      // Measured: the server's light path for the top says every light lit (a state, asked until it holds).
+      const w = await within(null, "the top's light path measured lit", (async () => {
+        for (;;) {
+          const r = await (await fetch(`${lit.url}/api/ui/v1/why?look=${encodeURIComponent(top.id)}`)).json();
+          // Lit in every light, and the window past any sample from before the top was on top (a sample in which it
+          // changed what was sent counts it as lighting them).
+          if (r.shows === 'all' && /It shows the same as the look under it/.test(r.steps?.[0]?.text ?? '')) return r;
+          await new Promise((ok) => setTimeout(ok, 100));
+        }
+      })());
+      assert.match(w.steps[0].text, /It shows the same as the look under it/, `the look step: ${w.steps[0].text}`);
+      assert.doesNotMatch(w.says, /\bdark because\b|sends no light/, `the summary: ${w.says}`);
+      // The phone: the place's row for the top says it shows, the same as the look under it; Tonight's card says no
+      // "Not showing".
+      {
+        const { ctx, page } = await open(lit, PHONE, `place/${encodeURIComponent(place.id)}`);
+        try {
+          const row = page.locator(`li[data-look="${top.id}"] [data-claim]`);
+          await within(page, "the top's row on the place says it shows", page.waitForFunction((id) => document.querySelector(`li[data-look="${CSS.escape(id)}"] [data-claim]`)?.getAttribute('data-claim') === 'all', top.id));
+          const said = (await row.innerText()).trim();
+          assert.ok(said.startsWith('Shows here') && said.includes(SAME), `the top's row on the place: ${said}`);
+          assert.doesNotMatch(await page.locator('body').innerText(), /Dark here|sends no light/, 'nothing on the place says the top is dark');
+          console.error(`house: R2-M3, the phone's place row: "${said}"`);
+        } finally {
+          await ctx.close();
+        }
+        const { ctx: tctx, page: tonight } = await open(lit, PHONE);
+        try {
+          const card = tonight.locator(`[data-look="${top.id}"]`).first();
+          await within(tonight, "the top's card on Tonight", card.waitFor());
+          assert.doesNotMatch(await card.innerText(), /Not showing|sends no light/, "the top's card on Tonight");
+        } finally {
+          await tctx.close();
+        }
+      }
+      // A desk: the stack's row for the top has no "Not showing" line; its Why says it shows the same as the one under.
+      {
+        const { ctx, page } = await open(lit, DESK);
+        try {
+          await within(page, "the top's row in the stack", page.locator(`[data-stack] [data-row-line="${top.id}"]`).first().waitFor());
+          assert.equal(await page.locator(`[data-row-why="${top.id}"]`).count(), 0, "the top's row has no line of not showing");
+          await goto(page, `${lit.url}/v2/why/look/${encodeURIComponent(top.id)}`);
+          const step = page.locator('[data-step="look"]').first();
+          await within(page, "the top's Why, its look step", step.waitFor());
+          await within(page, 'the look step says it shows the same as the look under it', page.waitForFunction(() => {
+            const s = document.querySelector('[data-step="look"]');
+            return !!s && ((s.getAttribute('title') ?? '') + s.textContent).includes('It shows the same as the look under it');
+          }));
+          const text = await page.locator('body').innerText();
+          assert.doesNotMatch(text, /sends no light|Dark on th/, `the top's Why at a desk says nothing dark of it: ${text.slice(0, 300)}`);
+        } finally {
+          await ctx.close();
+        }
+      }
+    } finally {
+      await fetch(lit.url + `/api/v1/layers/${top.id}`, { method: 'DELETE' });
+      await fetch(lit.url + `/api/v1/layers/${under.id}`, { method: 'DELETE' });
+    }
+  });
 });

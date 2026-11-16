@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
@@ -186,7 +187,10 @@ func measureNow(t testing.TB, a *app.App, u *ui) {
 // runs before the sampler's) is taken whole from the next frame, never
 // from the one already drawn without its covered lights (review 3 of
 // WP2, M2): with two identical white looks on the porch, the top changes
-// nothing sent, so it lights nothing.
+// nothing sent: the base under it gives the same light. It shows, the same
+// as the look under it (WP21, R2-M3), and the base is covered. A sample of
+// the frame drawn without its covered lights has no base under the top, so
+// the top would light the porch by itself and be said to.
 func TestASampleIsAWholeFrame(t *testing.T) {
 	t.Parallel()
 	a, err := app.New(app.Options{ConfigDir: "../../examples/fictional/config", Log: slog.New(slog.DiscardHandler)})
@@ -217,8 +221,11 @@ func TestASampleIsAWholeFrame(t *testing.T) {
 		t.Fatal("the observer did not ask")
 	}
 	w, ok := u.whyLook(u.gens.get(a), "top")
-	if !ok || w.Lit != 0 || w.Unknown != 0 {
-		t.Errorf("the top look: %d lit, %d unknown (%v)", w.Lit, w.Unknown, ok)
+	if !ok || w.Lit != w.Lights || w.Lights == 0 || w.Unknown != 0 {
+		t.Errorf("the top look: %d of %d lit, %d unknown (%v)", w.Lit, w.Lights, w.Unknown, ok)
+	}
+	if len(w.Steps) == 0 || !strings.Contains(w.Steps[0].Text, "It shows the same as the look under it") {
+		t.Errorf("the top look's step does not say it shows the same as the look under it: %+v", w.Steps)
 	}
 	if w, _ := u.whyLook(u.gens.get(a), "base"); w.Lit != 0 {
 		t.Errorf("the base: %d lit", w.Lit)

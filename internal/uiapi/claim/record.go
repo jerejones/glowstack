@@ -66,6 +66,14 @@ const (
 	AtUnmeasured
 )
 
+// atSame is a light the look covers and the house is sent lit, where taking
+// the look off would not change what is sent: what is under it gives the same
+// light (the same look twice; WP21, R2-M3). It is no contribution by removal
+// (E3c.1), so Contribution never counts it, but it is not dark: At reads it
+// as AtLit, and a look's claim counts it lit where it is sent lit. It is a
+// record's own value, never At's.
+const atSame uint8 = 255
+
 // Flags of one look's entry on one light.
 const (
 	entryChanged uint8 = 1 << iota
@@ -536,6 +544,16 @@ func (m *Sample) indexOf(l stack.Layer) int16 {
 	return -1
 }
 
+// covers reports whether look i's entry on light p covers it (render.Covers): nothing under it is drawn or sent.
+func (m *Sample) covers(i int16, p int32) bool {
+	for k := m.start[p]; k < m.start[p+1]; k++ {
+		if m.look[k] == i {
+			return m.covering[k]
+		}
+	}
+	return false
+}
+
 // Window is the samples a reading is made from, newest first.
 type Window []*Sample
 
@@ -593,15 +611,22 @@ func (w Window) Look(ver app.HouseVersion, l stack.Layer, lights []int32) LookRe
 			}
 			lit := set != nil && set[p/64]&(1<<(p%64)) != 0
 			hidden := m.hider[p] >= 0 && m.hider[p] < i
+			// The look covers the light (nothing under it is drawn) and is not hidden, the light is sent lit, yet
+			// taking it off changes nothing: what is under it gives the same light (atSame).
+			same := !lit && !hidden && m.covers(i, p) && int(p) < len(m.litPost) && m.litPost[p]
 			switch {
 			case first && lit:
 				out.at[k] = AtLit
 			case first && hidden:
 				out.at[k], out.hider[k] = AtCovered, m.hider[p]
+			case first && same:
+				out.at[k] = atSame
 			case first:
 				out.at[k] = AtNoLight
 			case lit:
 				out.at[k] = AtLit
+			case same && out.at[k] != AtLit:
+				out.at[k] = atSame
 			case out.at[k] == AtCovered && !hidden:
 				out.at[k] = AtNoLight
 			}
@@ -697,8 +722,15 @@ func (r LookRecord) At(k int) uint8 {
 	if !r.ok || k >= len(r.at) {
 		return AtUnmeasured
 	}
+	if r.at[k] == atSame {
+		return AtLit
+	}
 	return r.at[k]
 }
+
+// Same reports whether the k-th light is one the look decides and the house
+// shows the same without it: what is under it gives the same light (atSame).
+func (r LookRecord) Same(k int) bool { return r.ok && k < len(r.at) && r.at[k] == atSame }
 
 // Ats is At for every light, a copy.
 func (r LookRecord) Ats() []uint8 {

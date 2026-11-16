@@ -804,3 +804,111 @@ func TestCoveredShownIsWhatTheHouseSends(t *testing.T) {
 		}
 	}
 }
+
+// The same look twice (WP21, R2-M3): the top changes nothing sent, since the
+// look under it gives the same light, so by removal it contributes nothing
+// (E3c.1), and the one under it is covered. But the top's lights are sent
+// lit: the top shows, and nothing says it is dark. Its light path, the
+// house's line for it, its line on the place and the house step agree with
+// the bytes sent, at ordinary brightness and with the power limit holding
+// the lights back (and still lit).
+func TestTheSameLookTwiceShowsOnTop(t *testing.T) {
+	t.Parallel()
+	red := map[string]any{"color": "#ff0000", "brightness": 1.0}
+	for _, cond := range []string{"as it is", "the power limit holding it back"} {
+		t.Run(cond, func(t *testing.T) {
+			t.Parallel()
+			div := 1
+			if cond == "the power limit holding it back" {
+				div = 2
+			}
+			a, u, w := powerApp(t, div)
+			site := siteOf(t, a)
+			const place = "porch-rail"
+			under, err := a.Stack.Push(journal.API, stack.Layer{Target: place, Effect: "solid", Params: red})
+			if err != nil {
+				t.Fatal(err)
+			}
+			top, err := a.Stack.Push(journal.API, stack.Layer{Target: place, Effect: "solid", Params: red})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sample(t, a, u, later())
+			g := u.gens.get(a)
+			hd, ps := u.houseDetail()
+			k := slices.IndexFunc(ps, func(l lookPath) bool { return l.id == top.ID })
+			if k < 0 {
+				t.Fatal("no path for the top look")
+			}
+			lp := ps[k]
+			canLight := func(p int32) bool {
+				for _, s := range site.Strips {
+					if p >= s.First && p <= s.Last {
+						return s.Condition == ConditionWorking
+					}
+				}
+				return false
+			}
+			// The oracle: the top's lights on strips that can light, and which of them are sent lit.
+			working, sentLit, held := 0, 0, false
+			for _, p := range lp.lights {
+				if !canLight(p) {
+					continue
+				}
+				working++
+				if r := w.red(t, a, p); r > 0 {
+					sentLit++
+					held = held || r < 0.99
+				}
+			}
+			if sentLit == 0 || sentLit != working {
+				t.Fatalf("%d of %d working lights sent lit: the case is not reached", sentLit, working)
+			}
+			if cond == "the power limit holding it back" && !held {
+				t.Fatalf("no light held back by the limit and still lit: the case is not reached")
+			}
+			wy, ok := u.whyLookIn(g, hd, ps, top.ID)
+			if !ok {
+				t.Fatal("no light path")
+			}
+			if wy.Lit != sentLit {
+				t.Errorf("the light path says %d lit, the house is sent %d lit", wy.Lit, sentLit)
+			}
+			house := wy.Steps[len(wy.Steps)-1]
+			if dark := wy.Lights - wy.Lit - wy.Unknown; house.Lights != dark || dark != 0 {
+				t.Errorf("the house step counts %d dark (%d of %d dark): %q", house.Lights, dark, wy.Lights, house.Text)
+			}
+			for _, s := range wy.Steps {
+				if s.Cause == "no_light" || strings.Contains(s.Title, "sends no light") {
+					t.Errorf("a step says it sends no light: %+v", s)
+				}
+			}
+			if strings.Contains(wy.Says, "dark") && !strings.Contains(wy.Says, "isn't dark") {
+				t.Errorf("the summary says dark: %q", wy.Says)
+			}
+			if !strings.Contains(wy.Steps[0].Text, "It shows the same as the look under it") {
+				t.Errorf("the look step does not say it shows the same as the look under it: %q", wy.Steps[0].Text)
+			}
+			// The house's line for it (the stack's row, the phone's card): it shows, and no "Not showing".
+			hk := slices.IndexFunc(hd.Looks, func(l HouseLook) bool { return l.ID == top.ID })
+			if hl := hd.Looks[hk]; hl.NotShowing != nil || (hl.Showing != "all" && hl.Showing != "part") {
+				t.Errorf("the house says of the top: showing %q, not showing %+v", hl.Showing, hl.NotShowing)
+			}
+			// The one under it is covered.
+			uk := slices.IndexFunc(ps, func(l lookPath) bool { return l.id == under.ID })
+			if c := ps[uk].rec.Covered(); c != len(ps[uk].lights) {
+				t.Errorf("the look under it: %d of %d covered", c, len(ps[uk].lights))
+			}
+			// Its line on the place.
+			pw, ok := u.whyPlace(g, place)
+			if !ok {
+				t.Fatal("no light path for the place")
+			}
+			lk := slices.IndexFunc(pw.Looks, func(l WhyLook) bool { return l.ID == top.ID })
+			if lk < 0 || !strings.HasPrefix(pw.Looks[lk].Text, "Shows ") || !strings.Contains(pw.Looks[lk].Text, "the same as the look under it") {
+				t.Errorf("the top's line on the place: %+v", pw.Looks)
+			}
+			t.Logf("%s: %d sent lit; look step %q; says %q; house step %q; place line %q", cond, sentLit, wy.Steps[0].Text, wy.Says, house.Text, pw.Looks[lk].Text)
+		})
+	}
+}

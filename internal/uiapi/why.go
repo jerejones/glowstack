@@ -98,6 +98,9 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	case step.Lights == 0:
 		if len(lp.hiddenBy) == 0 {
 			step.Text += " Nothing is over it."
+			if t := claim.SameAsUnder(sameShown(lp, path.lit(lp)), path.lit(lp).Lit()); t != "" {
+				step.Text += " " + t
+			}
 		} else if lp.rec.Covered() > 0 {
 			// Over lights that cannot light: where the other looks are, as a fact, and no
 			// advice to take them off, which cannot light it (FX1, D6).
@@ -357,9 +360,21 @@ func (u *ui) whySelIn(g *genData, h House, paths []lookPath, kind, id, name stri
 			}
 		}
 		out.Looks = append(out.Looks, WhyLook{ID: h.Looks[i].ID, Name: h.Looks[i].Name, Lights: len(sel), Lit: mine.Lit(), Unknown: mine.NotKnown(),
-			Shows: claim.Kind(mine), Text: claim.LookHere(mine, covered)})
+			Shows: claim.Kind(mine), Text: claim.LookHereSame(mine, covered, sameShown(lookPath{rec: rec}, mine))})
 	}
 	return out
+}
+
+// sameShown is how many of a look's lights the house shows lit (lit, its
+// claim) that it shows the same as the look under it (claim.LookRecord.Same).
+func sameShown(lp lookPath, lit claim.Lights) int {
+	n := 0
+	for k := range lp.rec.Len() {
+		if lp.rec.Same(k) && lit.LitAt(k) {
+			n++
+		}
+	}
+	return n
 }
 
 // firstTitle is the title of the first step that stops any light, or "".
