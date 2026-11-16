@@ -46,7 +46,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseColor } from '../styles/color.ts';
 import { behind, boxAround, clearWindow, clipFor, corners, coveredEdges, coveredKey, DEFAULT_FOV, fitPoints, homeAlong, POLAR_MAX, POLAR_MIN, merge, planView, poseFor, ringLevel, turned, type Clear, type Covered, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
-import { applyFrame, inkColors, inkOf, litStrips, loneGaps, type Ink, type Range } from './frame.ts';
+import { applyFrame, inkColors, inkOf, litStrips, loneGaps, runsBack, type Ink, type Range } from './frame.ts';
 import { bounds, neighbors, nextDead, NO_STRIP, placed, prevDead, spacing, type Box, type Geometry } from './geometry.ts';
 import { nearest } from './pick.ts';
 import { createPacer } from './pacer.ts';
@@ -164,6 +164,8 @@ export interface HouseStats {
   lights: number;
   /** The WebGL renderer's name, as the browser reports it. */
   renderer: string;
+  /** The link as last told (setLink): lost draws everything in gray. */
+  link: LinkState;
   /** Whether it was told reduced motion is asked for (at creation, or since by setReducedMotion): it then draws at most a frame every SLOW_MS. */
   reducedMotion: boolean;
 }
@@ -287,8 +289,13 @@ const DOT_PX = 3;
 const DEAD_GAP_PX = 6;
 /** The least strength of a lone lit light whose share is under a pixel, within its share (LIGHTS_FRAGMENT: uFloor). */
 const LONE_FLOOR = 0.75;
-/** How far off along its ray the depth pass stands each lit light's core, in meters (LIGHTS_VERTEX: uPush). */
+/**
+ * How far off along its ray the depth pass stands each lit light's core, in meters, at most (LIGHTS_VERTEX: uPush): as
+ * far as its strip goes off in depth across a pixel and a half about it, and DEPTH_STEP_M more.
+ */
 const DEPTH_SLACK_M = 0.5;
+/** The least of it, over the depth buffer's own steps (LIGHTS_VERTEX: uPushMin). */
+const DEPTH_STEP_M = 0.005;
 /** The hover halo's strength: a band, the same once its discs join (shaders.ts, HALO_FRAGMENT). */
 const HOVER_STRENGTH = 0.22;
 /** One dash and its gap, in CSS pixels. */
@@ -444,6 +451,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // Each lit light's fewer dark lights to the next lit one (frame.ts, loneGaps; LIGHTS_VERTEX: aLone), and which lights
   // are neighbors along their strips (geometry.ts, neighbors).
   let loneBuf: InstancedBufferAttribute | null = null;
+  // Which of the lights before each are as it is, lit or off, and how many so without a break (frame.ts, runsBack;
+  // LIGHTS_VERTEX: aBack).
+  let backBuf: InstancedBufferAttribute | null = null;
   let nearFlags: Uint8Array = new Uint8Array(0);
   // Each dashed segment's start carries on from the one before (1) or starts afresh (0).
   let dashCont = new Uint8Array(0);
@@ -472,7 +482,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // share of its strip, which mark it draws (0: the lights themselves), and which lights (0 all, 1 the lit, 2 the off).
   const lightUniforms = (extent: number, clip: number, bit: number, only = 0) => ({
     uSize, uView, uGap, uTryOn, uAnyChosen, uGray,
-    uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit }, uOnly: { value: only }, uPush: { value: 0 },
+    uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit }, uOnly: { value: only }, uPush: { value: 0 }, uPushMin: { value: DEPTH_STEP_M },
   });
   // The lights are drawn on a layer of their own (lightTarget), empty to start with, and that layer is laid over the
   // picture where the lights were drawn before (lightsOver). On it each light's mark goes under what is already there,
@@ -486,13 +496,16 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const UNDER = { blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneMinusDstAlphaFactor, blendDst: OneFactor, blendSrcAlpha: OneMinusDstAlphaFactor, blendDstAlpha: OneFactor } as const;
   // The hover halo is one color: blended over the picture with the same strengths it comes out as an even band.
   const OVER = { blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor } as const;
+  // 1: each light's strength makes up for what the lights before it covered (shaders.ts, over), true only on an empty
+  // layer of the lights' own; 0 without it (withoutLayer).
+  const uCompensate = { value: 1 };
   const dotsMaterial = (faint: number, behind: boolean, only: 1 | 2, depthOnly = false) => {
     const bit = behind ? 4 : 2;
     return new ShaderMaterial({
       vertexShader: S.LIGHTS_VERTEX,
       fragmentShader: S.LIGHTS_FRAGMENT,
       uniforms: {
-        ...lightUniforms(1.5, 1, 0, only), uLine, uFloor: { value: LONE_FLOOR }, uDepthOnly: { value: depthOnly ? 1 : 0 },
+        ...lightUniforms(1.5, 1, 0, only), uLine, uFloor: { value: LONE_FLOOR }, uDepthOnly: { value: depthOnly ? 1 : 0 }, uCompensate,
         uOff: { value: T.off.rgb }, uFaint: { value: faint }, uGlow: { value: behind ? 0.5 : 1 },
       },
       transparent: true,
@@ -636,13 +649,18 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     }),
   );
   lightsOver.renderOrder = 5;
-  // Without the layer (draw: the device would not make it), the lights are drawn in the picture, each over what is
-  // there by its share, where they were before FX9 review 1: through the house first, the lit lights' depth, then in front.
+  // Without the layer (draw: the device would not make it), the lights are drawn in the picture where they were before
+  // FX9 review 1: through the house first, the lit lights' depth, then in front. Each is blended over what is there by
+  // its share alone (uCompensate 0): over a picture, not an empty layer, making up for the lights before would let the
+  // last of them stand for all (review 2, R2-M2). A pixel shared by lights is so a mixture leaning to the last drawn,
+  // each light at most its share: no channel more than the mixture's, and none of its lights there whole. Once chosen
+  // it is kept for the renderer's life, a restored context too.
   let layerless = false;
   function withoutLayer() {
     if (layerless) return;
     layerless = true;
     stats.lightLayer = false;
+    uCompensate.value = 0;
     lightsOver.visible = false;
     const order: [Mesh, number][] = [[dotsBehind, 1], [dotsBehindOff, 1.1], [litDepth, 4.9], [dots, 5], [dotsOff, 5.1]];
     for (const [m, o] of order) {
@@ -846,6 +864,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     lightGeo.setAttribute('aNear', new InstancedBufferAttribute(nearFlags, 1));
     loneBuf = new InstancedBufferAttribute(new Uint8Array(g.count), 1);
     lightGeo.setAttribute('aLone', loneBuf);
+    backBuf = new InstancedBufferAttribute(new Uint8Array(g.count * 2), 2);
+    lightGeo.setAttribute('aBack', backBuf);
     const back = prevDead(g);
     const on = nextDead(g);
     const dead = new Float32Array(g.count * 2);
@@ -866,10 +886,15 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     // The buffer starts one light before the first (buildLights).
     if (ranges) for (const [a, b] of ranges) colorBuf.addUpdateRange((a + 1) * 3, (b - a + 1) * 3);
     colorBuf.needsUpdate = true;
-    // Which lit lights stand alone changes with any light about them: all of it again, a byte a light.
+    // Which lit lights stand alone, and which lights before each are as it is, change with any light about them: all of
+    // it again, three bytes a light.
     if (loneBuf) {
       loneGaps(colors, nearFlags, loneBuf.array as Uint8Array);
       loneBuf.needsUpdate = true;
+    }
+    if (backBuf) {
+      runsBack(colors, nearFlags, backBuf.array as Uint8Array);
+      backBuf.needsUpdate = true;
     }
   }
 
@@ -1534,7 +1559,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     stats.framesApplied++;
     colorsChanged(ranges);
     stats.pointsUploaded += rgb.length / 3;
-    stats.bytesUploaded += rgb.length + (geo.count);
+    stats.bytesUploaded += rgb.length + 3 * geo.count;
     litStrips(colors, geo.strip, geo.strips, lit);
     updateLooks();
     invalidate();
@@ -1837,7 +1862,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       return { chosen: chosenN, highlight: lit };
     },
     stats() {
-      return { ...stats, lost, pending: raf !== 0, lights: geo?.count ?? 0, renderer: rendererName, reducedMotion: reduced, layers: layersDrawn() };
+      return { ...stats, lost, pending: raf !== 0, lights: geo?.count ?? 0, renderer: rendererName, reducedMotion: reduced, layers: layersDrawn(), link };
     },
     looks: () => looks,
     key: () => key,

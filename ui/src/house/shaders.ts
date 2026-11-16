@@ -51,6 +51,7 @@ uniform float uAnyChosen;
 uniform float uMarkBit;
 uniform float uOnly;
 uniform float uPush;
+uniform float uPushMin;
 attribute vec3 aPrev;
 attribute vec3 aCenter;
 attribute vec3 aNext;
@@ -62,6 +63,7 @@ attribute vec2 aDead;
 attribute float aKind;
 attribute float aMark;
 attribute float aLone;
+attribute vec2 aBack;
 varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
@@ -72,6 +74,9 @@ varying vec2 vB;
 varying float vR;
 varying float vPitch;
 varying float vPrevIn;
+varying float vMask;
+varying float vRun;
+varying float vStep;
 varying float vLone;
 varying float vLen;
 float litOf(vec3 c) { return step(8.0 / 255.0, max(c.r, max(c.g, c.b))); }
@@ -98,12 +103,6 @@ void main() {
   // A dead light is a gap: never drawn.
   if (aDead.y < 0.5 || alpha <= 0.0) { cull(); return; }
   vec4 mv = modelViewMatrix * vec4(aCenter, 1.0);
-  // uPush: the depth pass of the lit cores stands each a little further off along its ray, so the lights of one run
-  // (a few centimeters apart in depth) never hide each other, and a strip in front of another still hides it.
-  if (uPush > 0.0) {
-    if (projectionMatrix[2][3] != 0.0) mv.xyz *= 1.0 + uPush / max(length(mv.xyz), 1e-6);
-    else mv.z -= uPush;
-  }
   vec4 c = projectionMatrix * mv;
   if (c.w <= 0.0) { cull(); return; }
   vec2 s = onScreen(c);
@@ -130,9 +129,16 @@ void main() {
   float bp = 1e4;
   float bn = 1e4;
   float pitch = 1e4;
-  bool prevLit = litOf(aColorPrev) > 0.5;
-  // The light before is in this run: a neighbor, not dead, and drawn in this pass (the same lit or off).
-  bool prevIn = hp && aDead.x > 1.5 && (uMarkBit > 0.5 || uOnly < 0.5 || (prevLit == (lit > 0.5)));
+  // The light before is a neighbor and not dead. Which of the lights before are drawn in this pass (aBack: frame.ts,
+  // runsBack): the eight before, a bit each (set where the light is as this one, lit or off), and how many before are
+  // so without a break; only as far back as a dead light. The halo passes draw a strip's marked lights as one run.
+  bool prevIn = hp && aDead.x > 1.5;
+  float back = max(aDead.x - 1.0, 0.0);
+  float mask = aBack.x;
+  float runBack = aBack.y;
+  if (uMarkBit > 0.5 || uOnly < 0.5) { mask = 255.0; runBack = 255.0; }
+  if (back < 8.0) mask = mod(mask, exp2(back));
+  runBack = min(runBack, back);
   if (uClip > 0.5) {
     if (hp) { bp = pp * 0.5; pitch = pp; }
     if (hn) { bn = pn * 0.5; pitch = min(pitch, pn); }
@@ -152,8 +158,25 @@ void main() {
   float along = position.x < 0.0 ? -aLo - 1.0 : aHi + 1.0;
   float across = position.y * R;
   vec2 off = dir * along + perp * across;
-  gl_Position = c;
-  gl_Position.xy += off / (uView * 0.5) * c.w;
+  // uPush: the depth pass of the lit cores stands each a little further off along its ray, by as much as its own strip
+  // goes off in depth across a pixel and a half of the screen about it (and uPushMin, for the depth buffer's steps),
+  // at most uPush: so lights of one run that share a pixel never hide each other, and a strip in front of another,
+  // nearer by more than that, hides it however little nearer (review 2, R2-M1).
+  vec4 cz = c;
+  if (uPush > 0.0) {
+    bool persp = projectionMatrix[2][3] != 0.0;
+    float z = persp ? length(mv.xyz) : -mv.z;
+    float slope = 0.0;
+    if (hp) { vec4 m = modelViewMatrix * vec4(aPrev, 1.0); slope = max(slope, abs((persp ? length(m.xyz) : -m.z) - z) / max(pp, 1e-3)); }
+    if (hn) { vec4 m = modelViewMatrix * vec4(aNext, 1.0); slope = max(slope, abs((persp ? length(m.xyz) : -m.z) - z) / max(pn, 1e-3)); }
+    float push = min(uPush, uPushMin + 1.5 * slope);
+    vec4 m = mv;
+    if (persp) m.xyz *= 1.0 + push / max(z, 1e-6);
+    else m.z -= push;
+    cz = projectionMatrix * m;
+  }
+  gl_Position = cz;
+  gl_Position.xy += off / (uView * 0.5) * cz.w;
   vQ = vec2(along, across);
   // The bounds' directions in the quad's own frame (along, across), and their distances.
   vUp = vec2(dot(up, dir), dot(up, perp));
@@ -162,6 +185,9 @@ void main() {
   vR = R;
   vPitch = pitch;
   vPrevIn = prevIn ? 1.0 : 0.0;
+  vMask = mask;
+  vRun = runBack;
+  vStep = pp;
   // A lone lit light: dark lights about it for a pixel or more each way (aLone of them, the fewer side, pitch apart),
   // coming in from half a pixel, so lit and dark lights in turn are never one (they mix as they are).
   vLone = lit > 0.5 && uMarkBit < 0.5 ? smoothstep(0.5, 1.0, aLone * pitch) : 0.0;
@@ -176,16 +202,34 @@ void main() {
  * share() is how much of the pixel lies inside the light's own share of the strip: how far the pixel's middle is inside
  * each bound (vB, toward vUp and vUn), each counted up to half a pixel. Along a straight run that is the overlap of the
  * pixel's width with the share, so the shares of a run's lights in a pixel add up to what of it the run covers.
- * before() is how much of the pixel lies beyond the bound toward the light before (vPrevIn: in this run), what the run's
- * earlier lights cover. over(k) is the strength to blend a mark of strength k over what is there so that a run's lights
+ * before() is how much of the pixel the lights before it in this pass cover: each of the eight before whose bit is set
+ * (vMask) its step's length (vStep) of the pixel beyond the bound, in turn, and past them as far as the lights so without
+ * a break reach (vRun). A dark stretch between is not counted (review 2, R2-M3), and lit lights in turn with dark ones
+ * count each other (N1). over(k) is the strength to blend a mark of strength k over what is there so that the lights
  * come out as their share-weighted mixture: its share of the pixel, divided by what the earlier ones left uncovered.
+ * uCompensate 0 (no layer of their own, house.ts) blends each by its share alone: dimmer, never more than the mixture.
  */
 const COVER = /* glsl */ `
 float share() {
   return clamp(min(vB.x - dot(vQ, vUp), 0.5) + min(vB.y - dot(vQ, vUn), 0.5), 0.0, 1.0);
 }
 float before() {
-  return vPrevIn * clamp(dot(vQ, vUp) + 0.5 - vB.x, 0.0, 1.0);
+  if (vPrevIn < 0.5) return 0.0;
+  float t = dot(vQ, vUp);
+  float lo = t - 0.5;
+  float hi = t + 0.5;
+  float p = max(vStep, 1e-4);
+  float m = floor(vMask + 0.5);
+  float sum = 0.0;
+  for (int j = 0; j < 8; j++) {
+    float a = vB.x + float(j) * p;
+    float bit = mod(m, 2.0);
+    m = floor(m * 0.5);
+    sum += bit * clamp(min(hi, a + p) - max(lo, a), 0.0, p);
+  }
+  float r = floor(vRun + 0.5);
+  if (r > 8.0) sum += clamp(min(hi, vB.x + r * p) - max(lo, vB.x + 8.0 * p), 0.0, 1.0);
+  return clamp(sum, 0.0, 1.0);
 }
 float over(float k, float cov) {
   return clamp(k * cov / max(1.0 - k * before(), 1e-3), 0.0, 1.0);
@@ -199,6 +243,9 @@ varying vec2 vUn;
 varying vec2 vB;
 varying float vR;
 varying float vPrevIn;
+varying float vMask;
+varying float vRun;
+varying float vStep;
 `;
 
 /**
@@ -214,6 +261,7 @@ uniform float uSize;
 uniform float uLine;
 uniform float uFloor;
 uniform float uDepthOnly;
+uniform float uCompensate;
 varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
@@ -252,7 +300,7 @@ void main() {
   // A lone lit light whose share is under a pixel: at least uFloor of the pixel, within its own share only.
   if (vLone > 0.0 && vLen < 1.0) cov = mix(cov, max(cov, min(1.0, uFloor * cov / max(vLen, 1e-3))), vLone);
   float k = a * vAlpha * uFaint;
-  float alpha = over(k, cov);
+  float alpha = uCompensate > 0.5 || uDepthOnly > 0.5 ? over(k, cov) : clamp(k * cov, 0.0, 1.0);
   if (uDepthOnly > 0.5) {
     if (alpha < 0.98) discard;
     gl_FragColor = vec4(0.0);

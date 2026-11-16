@@ -125,3 +125,35 @@ export function loneGaps(colors: Uint8Array, near: Uint8Array, out: Uint8Array):
     run = lit ? 0 : Math.min(255, run + 1);
   }
 }
+
+/**
+ * runsBack writes, for each light, two bytes: which of the eight lights before it along its strip are as it is, lit or
+ * off (bit j-1 for the light j before; none past a break in the strip), and how many lights before it are so without a
+ * break, at most 255 (FX9 review 2, R2-M3: a light's blend counts only what the lights before it in its pass covered,
+ * LIGHTS_VERTEX's aBack, not a dark stretch between). near is neighbors()'s.
+ */
+export function runsBack(colors: Uint8Array, near: Uint8Array, out: Uint8Array): void {
+  const n = out.length >> 1;
+  const on = (i: number) => colors[i * 3]! >= LIT_MIN || colors[i * 3 + 1]! >= LIT_MIN || colors[i * 3 + 2]! >= LIT_MIN;
+  let had = 0; // how many lights before are along the strip, at most 8
+  let mask = 0;
+  let run = 0;
+  let was = false;
+  for (let i = 0; i < n; i++) {
+    const now = on(i);
+    if (!(near[i]! & PREV) || i === 0) {
+      had = 0;
+      mask = 0;
+      run = 0;
+    } else {
+      const same = now === was;
+      // The bits were the light before's (as it is); as this one is, they stand or turn over, one further back each.
+      mask = (((same ? mask : ~mask) << 1) | (same ? 1 : 0)) & ((1 << Math.min(8, had + 1)) - 1);
+      had = Math.min(8, had + 1);
+      run = same ? Math.min(255, run + 1) : 0;
+    }
+    out[i * 2] = mask;
+    out[i * 2 + 1] = run;
+    was = now;
+  }
+}

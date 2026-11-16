@@ -26,7 +26,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT, SITE_FPS, busy, chrome, glowctlBin, playwright, routed, startGlowstack, goto, leave, within } from './harness.mjs';
@@ -1919,6 +1919,8 @@ describe('the house', { concurrency: 1 }, () => {
     try {
       await goto(page, `${lit.url}/v2/`);
       await within(page, 'drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      // Framed as if nothing were drawn over it: the key over its corner changes with the looks on (HS3 would refit).
+      await diag(page, (d) => d.covered(null));
       // The longest working strip whose controller answers (a strip whose controller does not is ringed, and far off
       // its rings cover it), its place the strip's own.
       await settled(page);
@@ -1962,10 +1964,13 @@ describe('the house', { concurrency: 1 }, () => {
       }, [strip.first, strip.last]);
       const at = (i) => pos[i - strip.first];
       const boxAt = (p, r) => [p[0] - r, p[1] - r, p[2] - r, p[0] + r, p[1] + r, p[2] + r];
-      /** zoom fits a home (a box, or undefined for the screen's own view: the whole house) and waits for it drawn. */
+      /**
+       * zoom fits a home (a box, or undefined for the screen's own view: the whole house) and waits for it drawn: that
+       * box fitted (it reaches the renderer at the screen's next render; until then the old one is) and drawn.
+       */
       const zoom = async (what, home) => {
         await page.evaluate((h) => window.glowstack.house().home(h ?? undefined), home ?? null);
-        await within(page, `${what}: drawn`, page.waitForFunction(() => { const v = window.glowstack.house().fitted(); return !!v && v.drawn === v.rev && !window.glowstack.house().stats().pending; }));
+        await within(page, `${what}: drawn`, page.waitForFunction((want) => { const v = window.glowstack.house().fitted(); return !!v && (want === null ? !v.home.startsWith('[') : v.home === want) && v.covered === '' && v.drawn === v.rev && !window.glowstack.house().stats().pending; }, home ? JSON.stringify(home) : null));
       };
       /** pitch is the distance on the screen between neighboring lights about light i, in CSS px. */
       const pitch = async (i) => {
@@ -2162,32 +2167,53 @@ describe('the house', { concurrency: 1 }, () => {
         try {
           await goto(page, `${lit.url}/v2/`);
           await within(page, `${tag}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+          // The picture framed as if nothing were drawn over it: the key over its corner changes with the looks on, and
+          // the picture would refit to what it leaves clear (HS3) between the reads compared.
+          await diag(page, (d) => d.covered(null));
           await settled(page);
           const looks = await diag(page, (d) => d.looks());
           const working = site.strips.filter((s, i) => s.condition === 'working' && looks[i] && !looks[i].unanswered);
           const strip = [...working].sort((a, b) => (b.last - b.first) - (a.last - a.first))[0];
           const midId = mid(strip);
+          // Drawn once the picture has the box asked for (the home goes to the renderer at the screen's next render: until
+          // then the old one is fitted and drawn), and no other: the screen's own where none is given.
           const zoom = async (what, home) => {
             await page.evaluate((h) => window.glowstack.house().home(h ?? undefined), home ?? null);
-            await within(page, `${tag}, ${what}: drawn`, page.waitForFunction(() => { const v = window.glowstack.house().fitted(); return !!v && v.drawn === v.rev && !window.glowstack.house().stats().pending; }));
+            await within(page, `${tag}, ${what}: drawn`, page.waitForFunction((want) => { const v = window.glowstack.house().fitted(); return !!v && (want === null ? !v.home.startsWith('[') : v.home === want) && v.covered === '' && v.drawn === v.rev && !window.glowstack.house().stats().pending; }, home ? JSON.stringify(home) : null));
           };
           const project = (ids) => diag(page, (d, ps) => d.project(ps), ids.map(at));
           const pitch = async (i) => { const [a, b] = await project([i, i + 1]); return Math.hypot(a.x - b.x, a.y - b.y); };
-          /** far zooms so that neighboring lights about the strip's middle are `px` CSS px apart. */
-          const far = async (px) => {
-            let r = 4;
-            for (let k = 0; k < 3; k++) {
-              await zoom(`a box ${(2 * r).toFixed(1)} m across`, boxAt(at(midId), r));
-              r *= (await pitch(midId)) / px;
+          /**
+           * far zooms so that neighboring lights about the strip's middle are `px` CSS px apart, its box moved `shift`
+           * lights along the strip (the lights then fall otherwise against the pixels: `shift` of `px` of a pixel).
+           */
+          const farBox = new Map();
+          const far = async (px, shift = 0) => {
+            let r = farBox.get(px);
+            if (r === undefined) {
+              r = 4;
+              for (let k = 0; k < 3; k++) {
+                await zoom(`a box ${(2 * r).toFixed(1)} m across`, boxAt(at(midId), r));
+                r *= (await pitch(midId)) / px;
+              }
+              farBox.set(px, r);
             }
-            await zoom(`a box ${(2 * r).toFixed(1)} m across`, boxAt(at(midId), r));
+            const [a, b] = [at(midId), at(midId + 1)];
+            await zoom(`a box ${(2 * r).toFixed(1)} m across, moved ${shift} lights`, boxAt(a.map((v, j) => v + shift * (b[j] - v)), r));
             return pitch(midId);
           };
-          /** shot is the canvas as composited into the page, in its device pixels, with a scale from CSS px. */
+          /**
+           * shot is the canvas as composited into the page, in its device pixels, with a scale from CSS px. Taken with the
+           * link live, as it was when the shot was done: a link lost (a busy machine's late frames) draws the house in gray.
+           */
+          const live = () => within(page, `${tag}: the link live`, page.waitForFunction(() => window.glowstack.house()?.stats().link === 'live', null, { timeout: 0 }));
           const shot = async () => {
-            const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
-            const css = (await page.locator('canvas[role="img"]').boundingBox()).width;
-            return { png, css };
+            for (;;) {
+              await live();
+              const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+              const css = (await page.locator('canvas[role="img"]').boundingBox()).width;
+              if (await page.evaluate(() => window.glowstack.house()?.stats().link === 'live')) return { png, css };
+            }
           };
           /**
            * read projects lights and reads the canvas round each, within r CSS px: the brightest pixel and the darkest
@@ -2249,50 +2275,101 @@ describe('the house', { concurrency: 1 }, () => {
             for (const x of mixed) assert.ok(Math.max(...x.hi) <= 150, `${tag}, lights ${p4.toFixed(2)} px apart: alternating primaries mix and never brighten (${x.hi}; all: ${JSON.stringify(mixed.map((y) => y.hi))})`);
             rm('fx9r-rgb');
 
-            // A dark stretch of 8, 10 and 16 lights with eight lights to a CSS pixel, after 72, 70 and 64 white: the
-            // darkest pixel about each stretch's middle is nearer the dark strip than the white one (16: well under half),
-            // at every stretch along the strip, so wherever it falls against the grid.
-            const p8 = await far(0.125);
-            const refs = {};
-            for (const [id, color] of [['fx9r-white', '#ffffff'], ['fx9r-black', '#000000']]) {
-              push(id, strip.place, 'solid', `color="${color}"`);
-              const v = color === '#ffffff' ? 255 : 0;
-              await colored([midId, midId + 7], [[v, v, v], [v, v, v]]);
-              refs[color] = await read(Array.from({ length: strip.last - strip.first + 1 }, (_, k) => strip.first + k), 0);
-              rm(id);
-            }
-            for (const n of [8, 10, 16]) {
-              push('fx9r-gap', strip.place, 'bands', bands(['#ffffff', 80 - n], ['#000000', n]));
-              const starts = await until(`dark stretches of ${n}`, ([a, b, n]) => {
-                const h = window.glowstack.house();
-                const dark = (i) => (h.colorAt(i) ?? [255]).every((c) => c < 8);
-                const white = (i) => (h.colorAt(i) ?? [0]).every((c) => c >= 250);
-                const out = [];
-                for (let i = a + 1; i + n < b; i++) {
-                  if (!white(i - 1) || !dark(i) || !white(i + n)) continue;
-                  let ok = true;
-                  for (let k = 1; k < n && ok; k++) ok = dark(i + k);
-                  if (ok) out.push(i);
-                }
-                return out.length >= 4 ? out : false;
-              }, [strip.first, strip.last, n]);
-              const s0 = await starts.jsonValue();
-              const centres = s0.map((i) => i + Math.floor(n / 2));
-              const got = await read(centres, 0.75);
-              let seen = 0;
-              for (const [j, x] of got.entries()) {
-                const w = refs['#ffffff'][centres[j] - strip.first], d = refs['#000000'][centres[j] - strip.first];
-                // Read only where the strip is the brightest thing about it: white well above dark there.
-                if (!x || !w || !d || Math.max(...w.hi) < Math.max(...d.hi) + 100) continue;
-                seen++;
-                const lo = Math.max(...x.lo), dk = Math.max(...d.hi), wh = Math.max(...w.hi);
-                const most = n >= 16 ? 0.35 : 0.6;
-                assert.ok(lo <= dk + most * (wh - dk), `${tag}, lights ${p8.toFixed(3)} px apart: the dark stretch of ${n} at ${s0[j]} (${(n * p8).toFixed(2)} CSS px) stays dark: its darkest pixel ${x.lo} against dark ${d.hi} and white ${w.hi}`);
+            // A dark stretch of 8, 10 and 16 lights with eight lights to a CSS pixel, after 72, 70 and 64 white, with the
+            // view moved by each eighth of a pixel along the strip (review 2, R2-M3: so at every place against the
+            // pixels): read along the strip's core, the pixels that are white with every light lit, within a pixel of
+            // each stretch's middle. Their darkest is nearer the dark strip's pixel there than the white one (16: well
+            // under half): a pixel dark beside the line is not a dark stretch in it.
+            const PHASES = 8;
+            const views = Array.from({ length: PHASES }, (_, k) => k);
+            const shots = {};
+            let p8 = 0;
+            for (const look of ['#ffffff', '#000000', 8, 10, 16]) {
+              if (typeof look === 'string') {
+                push('fx9r-ref', strip.place, 'solid', `color="${look}"`);
+                const v = look === '#ffffff' ? 255 : 0;
+                await colored([midId, midId + 7], [[v, v, v], [v, v, v]]);
+              } else {
+                push('fx9r-ref', strip.place, 'bands', bands(['#ffffff', 80 - look], ['#000000', look]));
+                const s0 = await (await until(`dark stretches of ${look}`, ([a, b, n]) => {
+                  const h = window.glowstack.house();
+                  const dark = (i) => (h.colorAt(i) ?? [255]).every((c) => c < 8);
+                  const white = (i) => (h.colorAt(i) ?? [0]).every((c) => c >= 250);
+                  const out = [];
+                  for (let i = a + 1; i + n < b; i++) {
+                    if (!white(i - 1) || !dark(i) || !white(i + n)) continue;
+                    let ok = true;
+                    for (let k = 1; k < n && ok; k++) ok = dark(i + k);
+                    if (ok) out.push(i);
+                  }
+                  return out.length >= 4 ? out : false;
+                }, [strip.first, strip.last, look])).jsonValue();
+                shots[`starts${look}`] = s0;
               }
-              assert.ok(seen >= 3, `${tag}: at least three dark stretches of ${n} read (${seen} of ${centres.length})`);
-              rm('fx9r-gap');
+              for (const k of views) {
+                p8 = await far(0.125, k);
+                // Each with the canvas's size and, for a stretch, its middles as projected then (the canvas is another
+                // size with no look on).
+                const at = { ...(await shot()), size: (await diag(page, (d) => d.fitted().size)).join('x') };
+                if (typeof look === 'number') {
+                  const s0 = shots[`starts${look}`];
+                  // A stretch's middle: halfway between its two middle lights (n even).
+                  const ends = await project(s0.flatMap((i) => [i + look / 2 - 1, i + look / 2]));
+                  at.pts = s0.map((_, j) => { const [a, b] = [ends[2 * j], ends[2 * j + 1]]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, visible: a.visible && b.visible }; });
+                }
+                shots[`${look}@${k}`] = at;
+              }
+              rm('fx9r-ref');
             }
-
+            /** core reads, about each point, the pixels within a CSS px that are white in `w`: the darkest of them in `g`, and in `w` and `d` there. */
+            const core = (pts, shots) => page.evaluate(async ([pts, shots]) => {
+              const decode = async ({ png }) => {
+                const img = new Image();
+                await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
+                const oc = new OffscreenCanvas(img.width, img.height);
+                const g = oc.getContext('2d');
+                g.drawImage(img, 0, 0);
+                return { w: img.width, h: img.height, px: g.getImageData(0, 0, img.width, img.height).data };
+              };
+              const [W, G, D] = await Promise.all(shots.map(decode));
+              const k = W.w / shots[0].css;
+              const R = Math.max(1, Math.round(k));
+              const at = (im, x, y) => { const q = (y * im.w + x) * 4; return Math.max(im.px[q], im.px[q + 1], im.px[q + 2]); };
+              return pts.map((p) => {
+                if (!p.visible) return null;
+                let best = null;
+                let cores = 0;
+                const cx = Math.floor(p.x * k), cy = Math.floor(p.y * k);
+                for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+                  const x = cx + dx, y = cy + dy;
+                  if (x < 0 || y < 0 || x >= W.w || y >= W.h || at(W, x, y) < 240) continue;
+                  cores++;
+                  const v = { g: at(G, x, y), w: at(W, x, y), d: at(D, x, y), x, y };
+                  if (!best || v.g < best.g) best = v;
+                }
+                return best && { ...best, cores };
+              });
+            }, [pts, shots]);
+            for (const n of [8, 10, 16]) {
+              const s0 = shots[`starts${n}`];
+              let seen = 0;
+              let worst = null;
+              for (const k of views) {
+                const three = [shots[`#ffffff@${k}`], shots[`${n}@${k}`], shots[`#000000@${k}`]];
+                assert.ok(three.every((x) => x.size === three[0].size), `${tag}: the three pictures compared the same size (${three.map((x) => x.size)})`);
+                const got = await core(three[1].pts, three.map(({ png, css }) => ({ png, css })));
+                for (const [j, x] of got.entries()) {
+                  if (!x) continue;
+                  seen++;
+                  const share = (x.g - x.d) / Math.max(1, x.w - x.d);
+                  if (!worst || share > worst.share) worst = { share, ...x, k, at: s0[j] };
+                  const most = n >= 16 ? 0.35 : 0.6;
+                  assert.ok(x.g <= x.d + most * (x.w - x.d), `${tag}, lights ${p8.toFixed(3)} px apart, the view moved ${k}/${PHASES} of a pixel: the dark stretch of ${n} at ${s0[j]} (${(n * p8).toFixed(2)} CSS px) stays dark along the strip's core: its darkest core pixel ${x.g} against dark ${x.d} and white ${x.w} there (of ${x.cores} core pixels at ${x.x},${x.y})`);
+                }
+              }
+              assert.ok(seen >= 3 * PHASES, `${tag}: dark stretches of ${n} read along the core (${seen} of ${s0.length * PHASES})`);
+              console.error(`house: FX9 review 2, ${tag}: dark stretches of ${n}, ${seen} read along the core over ${PHASES} places against the pixels; the lightest ${worst.g} against dark ${worst.d} and white ${worst.w} (${worst.k}/${PHASES} of a pixel, at ${worst.at})`);
+            }
             // A saturated lone sparkle: one red light in eighty, far off (the whole house, and eight lights to a pixel):
             // seen, and red: its pixel is at least three quarters red over its other channels.
             push('fx9r-spark', strip.place, 'bands', bands(['#ff0000', 1], ['#000000', 79]));
@@ -2308,7 +2385,6 @@ describe('the house', { concurrency: 1 }, () => {
             for (const [what, go] of [['the whole house', () => zoom('the whole house')], ['eight lights to a pixel', () => far(0.125)]]) {
               await go();
               const got = await read(ones, 1);
-              const dark = refs['#000000'];
               let seen = 0;
               for (const [j, x] of got.entries()) {
                 if (!x) continue;
@@ -2317,7 +2393,6 @@ describe('the house', { concurrency: 1 }, () => {
                 assert.ok(r >= 120 && r - Math.max(g, b) >= 0.75 * r, `${tag}, ${what}: the lone red light ${ones[j]} is seen and red (${x.hi})`);
               }
               assert.ok(seen >= 3, `${tag}, ${what}: lone lights on the picture (${seen})`);
-              void dark;
             }
             rm('fx9r-spark');
 
@@ -2518,6 +2593,233 @@ describe('the house', { concurrency: 1 }, () => {
       }
     } finally {
       rm(...pushed.keys());
+    }
+  });
+
+  // FX9 review 2, R2-M1 and R2-M2. A made-up plan: examples/fictional's five runs, each laid straight on a plan of its
+  // own height, so that from above the eave crosses each of the others: the tower 2 cm under it and the porch 49 cm under
+  // it (the eave, nearer, drawn first: its lights come first), the fence's west run 2 cm over it and its east run 49 cm
+  // over it (the nearer drawn second). At three zooms (lights 2.5, 0.5 and 0.1 CSS px apart about the crossing) and at
+  // ratios 1 and 3, with the eave red and the others green, each crossing's pixel is the nearer strip's color, read only
+  // where each strip alone covers that pixel whole. Then the same, the device refusing the lights' layer of their own
+  // (checkFramebufferStatus incomplete, as house.ts's draw finds it): red, green and blue lights in turn on the eave, a
+  // third and a tenth of a CSS px apart, are a mixture no channel of which is more than the layer's picture's at the same
+  // pixel, and no pixel is one light's primary.
+  test('FX9 review 2: where strips cross the nearer shows, 2 cm or 49 cm nearer, drawn first or second, near to far; without the lights\' own layer a shared pixel is still a mixture, never more than the layer\'s', { skip }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'glowstack-fx9x-'));
+    cpSync(join(ROOT, 'examples/fictional'), dir, { recursive: true });
+    const conf = join(dir, 'config');
+    // One plan unit is 5 cm; each run's length is its lights' at 30 a meter.
+    const runs = { eave: ['M0 200 L80 200 L160 200 L240 200 L321 200', 'shed-se,shed-sw,shed-nw,shed-eave-mid,shed-ne', 0.1], tower: ['M40 150 L40 190 L40 230', 'tower-l,tower-top,tower-r', 0.08], 'fence-west': ['M120 120 L120 280', 'yard-nw,gate-w', 0.12], 'fence-east': ['M200 150 L200 250', 'gate-e,fence-end', 0.59], porch: ['M280 170 L280 230', 'porch-w,porch-e', -0.39] };
+    for (const [id, [d, nodes]] of Object.entries(runs)) writeFileSync(join(conf, `${id}.svg`), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="800" height="800"><path id="${id}" d="${d}" data-nodes="${nodes}" fill="none" stroke="#f80"/></svg>\n`);
+    writeFileSync(join(conf, 'layout.yaml'), [
+      'schema: 1', 'pitch: 1/30 m', 'plans:',
+      ...Object.entries(runs).map(([id, [, , z]]) => `  - { svg: ${id}.svg, scale: 0.05 m, z: ${z} m }`),
+      'runs:',
+      '  - { id: shed-eave, controller: shed, output: 1, leds: [0, 481], path: [shed-se, shed-sw, shed-nw, shed-eave-mid, shed-ne], plan: { svg: "eave.svg#eave" } }',
+      '  - { id: tower, controller: shed, output: 2, plan: { svg: "tower.svg#tower" } }',
+      '  - { id: fence-west, controller: yard, output: 1, leds: [0, 239], path: [yard-nw, gate-w], plan: { svg: "fence-west.svg#fence-west" } }',
+      '  - { id: fence-east, controller: yard, output: 1, leds: [240, 389], path: [gate-e, fence-end], plan: { svg: "fence-east.svg#fence-east" } }',
+      '  - { id: porch, controller: yard, output: 2, reverse: true, path: [porch-e, porch-w], plan: { svg: "porch.svg#porch", reverse: true } }',
+      'edges:', '  - { kind: gap, from: gate-w, to: gate-e, length: 1.2 m }', '  - { kind: link, from: tower-top, to: shed-eave-mid }',
+      'dead:', '  - { controller: shed, output: 1, leds: [482, 483] }', '',
+    ].join('\n'));
+    const areas = readFileSync(join(conf, 'areas.yaml'), 'utf8');
+    writeFileSync(join(conf, 'areas.yaml'), areas.replace('\nareas:\n', ['', 'areas:', '  - { id: x-eave, include: [shed-eave] }', '  - { id: x-tower, include: [tower] }', '  - { id: x-west, include: [fence-west] }', '  - { id: x-east, include: [fence-east] }', '  - { id: x-porch, include: [porch] }', ''].join('\n')));
+    const gs = await startGlowstack(dir, { fps: SITE_FPS });
+    const pushes = [];
+    let made = 0;
+    const push = (place, ...args) => { const id = `fx9x-${++made}`; glowctl(gs.url, 'push', '--id', id, place, ...args, 'fade_in=0s', 'fade_out=0s'); pushes.push(id); return id; };
+    const rm = (id) => { glowctl(gs.url, 'rm', id); pushes.splice(pushes.indexOf(id), 1); };
+    try {
+      const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+      const geo = new DataView(await (await fetch(gs.url + '/api/ui/v1/geometry')).arrayBuffer());
+      const at = (i) => [geo.getFloat32(16 + i * 16, true), geo.getFloat32(20 + i * 16, true), geo.getFloat32(24 + i * 16, true)];
+      const stripOf = (id) => site.strips.find((s) => s.id === id);
+      const eave = stripOf('shed-eave');
+      // Each crossing: the other strip, how far it is over the eave, and the place to color it by.
+      const crossings = [['tower', -0.02, 'x-tower'], ['porch', -0.49, 'x-porch'], ['fence-west', 0.02, 'x-west'], ['fence-east', 0.49, 'x-east']].map(([id, over, place]) => ({ s: stripOf(id), over, place }));
+      push('everything', 'solid', 'color="#000000"');
+      for (const [ratio, opts] of [[1, { ...DESK, deviceScaleFactor: 1 }], [3, { ...DESK, deviceScaleFactor: 3 }]]) {
+        const ctx = await browser.newContext(opts);
+        try {
+          const page = await ctx.newPage();
+          await goto(page, `${gs.url}/v2/`);
+          await within(page, `ratio ${ratio}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && window.glowstack.house()?.scene() === 'plan'));
+          // Framed as if nothing were drawn over it (the key changes with the looks: HS3 would refit between reads).
+          await diag(page, (d) => d.covered(null));
+          await settled(page);
+          const live = () => within(page, `ratio ${ratio}: the link live`, page.waitForFunction(() => window.glowstack.house()?.stats().link === 'live', null, { timeout: 0 }));
+          const shot = async () => {
+            for (;;) {
+              await live();
+              const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+              const css = (await page.locator('canvas[role="img"]').boundingBox()).width;
+              if (await page.evaluate(() => window.glowstack.house()?.stats().link === 'live')) return { png, css };
+            }
+          };
+          /** pixels reads each shot at each point (CSS px): its RGB there. */
+          const pixels = (shots, pts) => page.evaluate(async ([shots, pts]) => Promise.all(shots.map(async ({ png, css }) => {
+            const img = new Image();
+            await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
+            const oc = new OffscreenCanvas(img.width, img.height);
+            const g = oc.getContext('2d');
+            g.drawImage(img, 0, 0);
+            const px = g.getImageData(0, 0, img.width, img.height).data;
+            const k = img.width / css;
+            return pts.map((p) => { const q = (Math.floor(p.y * k) * img.width + Math.floor(p.x * k)) * 4; return [px[q], px[q + 1], px[q + 2]]; });
+          })), [shots, pts]);
+          const zoom = async (what, box) => {
+            await page.evaluate((h) => window.glowstack.house().home(h), box);
+            await within(page, `ratio ${ratio}, ${what}: drawn`, page.waitForFunction((want) => { const v = window.glowstack.house().fitted(); return !!v && v.home === want && v.covered === '' && v.drawn === v.rev && !window.glowstack.house().stats().pending; }, JSON.stringify(box)));
+          };
+          const project = (ids) => diag(page, (d, ps) => d.project(ps), ids.map(at));
+          const colored = (pairs) => within(page, `ratio ${ratio}: the lights as pushed`, page.waitForFunction((pairs) => pairs.every(([i, c]) => { const v = window.glowstack.house().colorAt(i); return !!v && v.every((x, j) => Math.abs(x - c[j]) <= 6); }), pairs));
+          /** around zooms to a box about p so that lights there are `px` CSS px apart (the box found once, then kept). */
+          const boxes = new Map();
+          const around = async (p, px, what) => {
+            const key = `${p.near}@${px}`;
+            const box = (r) => [p[0] - r, p[1] - r, p[2] - 1, p[0] + r, p[1] + r, p[2] + 1];
+            let r = boxes.get(key);
+            if (r === undefined) {
+              r = 2;
+              for (let k = 0; k < 3; k++) {
+                await zoom(`${what}: a box ${(2 * r).toFixed(2)} m across`, box(r));
+                const [a, b] = await project([p.near, p.near + 1]);
+                r *= Math.hypot(a.x - b.x, a.y - b.y) / px;
+              }
+              boxes.set(key, r);
+            }
+            await zoom(`${what}: a box ${(2 * r).toFixed(2)} m across`, box(r));
+          };
+          /** cross finds where the eave and strip s cross on the picture now: by the segments between their lights' places on it. */
+          const cross = async (s) => {
+            const ids = [...Array.from({ length: eave.last - eave.first + 1 }, (_, k) => eave.first + k), ...Array.from({ length: s.last - s.first + 1 }, (_, k) => s.first + k)];
+            const P = await project(ids);
+            const of = new Map(ids.map((i, k) => [i, P[k]]));
+            for (let i = eave.first; i < eave.last; i++) for (let j = s.first; j < s.last; j++) {
+              const [p1, p2, q1, q2] = [of.get(i), of.get(i + 1), of.get(j), of.get(j + 1)];
+              if (!p1.visible || !p2.visible || !q1.visible || !q2.visible) continue;
+              const rx = p2.x - p1.x, ry = p2.y - p1.y, sx = q2.x - q1.x, sy = q2.y - q1.y;
+              const den = rx * sy - ry * sx;
+              if (Math.abs(den) < 1e-9) continue;
+              const t = ((q1.x - p1.x) * sy - (q1.y - p1.y) * sx) / den, u = ((q1.x - p1.x) * ry - (q1.y - p1.y) * rx) / den;
+              if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return { x: p1.x + rx * t, y: p1.y + ry * t, visible: true, i, j };
+            }
+            return null;
+          };
+          const RED = [255, 0, 0], GREEN = [0, 255, 0], BLACK = [0, 0, 0];
+          // The crossings' places, from the whole picture.
+          for (const c of crossings) {
+            const x = await cross(c.s);
+            assert.ok(x, `ratio ${ratio}: the eave crosses ${c.s.id} on the picture`);
+            c.at = Object.assign(at(x.i), { near: x.i });
+          }
+          const looks = { eave: push('x-eave', 'solid', 'color="#000000"') };
+          for (const c of crossings) looks[c.place] = push(c.place, 'solid', 'color="#000000"');
+          const paint = async (eaveRed, othersGreen) => {
+            rm(looks.eave);
+            looks.eave = push('x-eave', 'solid', `color="${eaveRed ? '#ff0000' : '#000000'}"`);
+            for (const c of crossings) { rm(looks[c.place]); looks[c.place] = push(c.place, 'solid', `color="${othersGreen ? '#00ff00' : '#000000'}"`); }
+            await colored([[eave.first + 10, eaveRed ? RED : BLACK], ...crossings.map((c) => [c.s.first + 10, othersGreen ? GREEN : BLACK])]);
+            await settled(page);
+          };
+          const rows = [];
+          const ZOOMS = [['near', 2.5], ['middle', 0.5], ['far', 0.1]];
+          const seen = {};
+          for (const [state, eaveRed, othersGreen] of [['red alone', true, false], ['green alone', false, true], ['both', true, true]]) {
+            await paint(eaveRed, othersGreen);
+            for (const [what, px] of ZOOMS) for (const c of crossings) {
+              await around(c.at, px, `${c.s.id}, ${what}`);
+              const x = await cross(c.s);
+              assert.ok(x, `ratio ${ratio}, ${what}: the eave crosses ${c.s.id}`);
+              seen[`${c.s.id}@${what}`] = { ...(seen[`${c.s.id}@${what}`] ?? {}), [state]: (await pixels([await shot()], [x]))[0][0] };
+            }
+          }
+          for (const [what] of ZOOMS) for (const c of crossings) {
+            const { 'red alone': r, 'green alone': g, both: b } = seen[`${c.s.id}@${what}`];
+            const nearer = c.over > 0 ? 1 : 0;
+            rows.push(`${c.s.id} ${what}: ${b}`);
+            // Read only where each alone covers the pixel whole: the eave's red there, and the other's green.
+            assert.ok(r[0] >= 230 && g[1] >= 230, `ratio ${ratio}, ${what}, the eave and ${c.s.id}: each alone covers the crossing's pixel (${r}; ${g})`);
+            assert.ok(b[nearer] >= 230 && b[1 - nearer] <= 25, `ratio ${ratio}, ${what}: where the eave and ${c.s.id} cross, ${Math.round(Math.abs(c.over) * 100)} cm ${c.over > 0 ? 'over' : 'under'} it (${c.over > 0 ? 'drawn second' : 'drawn first'}), the nearer shows: ${b}`);
+          }
+          console.error(`house: FX9 review 2, ratio ${ratio}, the crossings: ${rows.join('; ')}`);
+        } finally {
+          await ctx.close();
+        }
+      }
+      for (const id of [...pushes].slice(1)) rm(id);
+
+      // Without the layer: the same view of the eave in each, red, green and blue lights in turn.
+      push('x-eave', 'bands', `bands=${JSON.stringify([['#ff0000', 1], ['#00ff00', 1], ['#0000ff', 1]].map(([color, n]) => ({ color, width: `${n} px` })))}`);
+      const mid = Math.round((eave.first + eave.last) / 2);
+      const shotsOf = {};
+      for (const refused of [false, true]) {
+        const ctx = await browser.newContext({ ...DESK, deviceScaleFactor: 1 });
+        if (refused) await ctx.addInitScript(() => { WebGL2RenderingContext.prototype.checkFramebufferStatus = function () { return 0; }; });
+        try {
+          const page = await ctx.newPage();
+          await goto(page, `${gs.url}/v2/`);
+          await within(page, 'drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+          await diag(page, (d) => d.covered(null));
+          await within(page, 'three primaries in turn', page.waitForFunction((i) => { const h = window.glowstack.house(); return [i, i + 1, i + 2].map((j) => (h.colorAt(j) ?? [0, 0, 0]).findIndex((v) => v >= 200)).sort().join(',') === '0,1,2'; }, mid));
+          await settled(page);
+          assert.equal(await diag(page, (d) => d.stats().lightLayer), !refused, refused ? 'the layer refused: drawn without it' : 'drawn on the layer');
+          const project = (ids) => diag(page, (d, ps) => d.project(ps), ids.map(at));
+          const ids = Array.from({ length: 41 }, (_, k) => mid - 20 + k);
+          for (const px of [1 / 3, 0.1]) {
+            let r = 2;
+            for (let k = 0; k < 4; k++) {
+              const p = at(mid);
+              const box = [p[0] - r, p[1] - r, p[2] - 1, p[0] + r, p[1] + r, p[2] + 1];
+              await page.evaluate((h) => window.glowstack.house().home(h), box);
+              await within(page, 'the box drawn', page.waitForFunction((want) => { const v = window.glowstack.house().fitted(); return !!v && v.home === want && v.covered === '' && v.drawn === v.rev && !window.glowstack.house().stats().pending; }, JSON.stringify(box)));
+              const [a, b] = await project([mid, mid + 1]);
+              if (k < 3) r *= Math.hypot(a.x - b.x, a.y - b.y) / px;
+            }
+            await within(page, 'the link live', page.waitForFunction(() => window.glowstack.house()?.stats().link === 'live', null, { timeout: 0 }));
+            const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+            const css = (await page.locator('canvas[role="img"]').boundingBox()).width;
+            shotsOf[`${refused}@${px}`] = { png, css, pts: await project(ids) };
+          }
+        } finally {
+          await ctx.close();
+        }
+      }
+      const page = await (await browser.newContext(DESK)).newPage();
+      try {
+        for (const px of [1 / 3, 0.1]) {
+          const [layer, without] = [shotsOf[`false@${px}`], shotsOf[`true@${px}`]];
+          const got = await page.evaluate(async ([shots, pts]) => Promise.all(shots.map(async ({ png, css }) => {
+            const img = new Image();
+            await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
+            const oc = new OffscreenCanvas(img.width, img.height);
+            const g = oc.getContext('2d');
+            g.drawImage(img, 0, 0);
+            const px = g.getImageData(0, 0, img.width, img.height).data;
+            const k = img.width / css;
+            return pts.map((p) => { const q = (Math.floor(p.y * k) * img.width + Math.floor(p.x * k)) * 4; return [px[q], px[q + 1], px[q + 2]]; });
+          })), [[layer, without], layer.pts]);
+          let read = 0;
+          for (const [k, w] of got[1].entries()) {
+            const l = got[0][k];
+            if (Math.max(...l) < 40) continue;
+            read++;
+            const sorted = [...w].sort((a, b) => b - a);
+            assert.ok(w.every((v, j) => v <= l[j] + 12), `without the layer, lights ${px.toFixed(2)} CSS px apart: no channel more than the layer's mixture at the same pixel (${w} against ${l})`);
+            assert.ok(!(sorted[0] >= 100 && sorted[1] <= 0.25 * sorted[0]), `without the layer, lights ${px.toFixed(2)} CSS px apart: a shared pixel is a mixture, not one light's primary (${w})`);
+          }
+          assert.ok(read >= 20, `without the layer, lights ${px.toFixed(2)} CSS px apart: the eave's pixels read (${read})`);
+          console.error(`house: FX9 review 2, lights ${px.toFixed(2)} CSS px apart, the layer's and without it: ${got[0].slice(18, 24).map((l, k) => `${l} / ${got[1][18 + k]}`).join('; ')}`);
+        }
+      } finally {
+        await page.context().close();
+      }
+    } finally {
+      for (const id of [...pushes]) glowctl(gs.url, 'rm', id);
+      await gs.stop();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

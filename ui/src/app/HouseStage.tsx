@@ -575,6 +575,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
       scene: () => sceneKind.current,
       colorAt: (i) => house?.colorAt(i) ?? null,
       project: (pts) => house?.project(pts) ?? [],
+      distance: (pts) => house?.distance(pts) ?? [],
       pick: (x, y) => house?.pick(x, y) ?? null,
       home: (h) => setDiagHome(h),
       covered: (c) => setDiagCovered(c),
