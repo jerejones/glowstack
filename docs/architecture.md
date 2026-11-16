@@ -5588,6 +5588,16 @@ node test); the screens draw them.
   picture, and no key changes anything (Ctrl Z, Ctrl K and Space are the
   page's own). `workshop/views/useViewKeys.ts` is the view page's
   dispatcher over that row.
+- **WP15.9. Who is pointing** (T-main). The card shows what is pointed at,
+  and each pointer says so on its own: each house picture (its side), and
+  each strip's name in a list twice (the pointer over it, the keyboard on
+  it). A pointer that stops lets go only of its own pointing
+  (`views/pointing.ts`), because the browser tells the pointer going
+  straight from a picture onto a name in that order: React makes the
+  name's enter from the picture's `pointerout`, and the picture's own
+  `pointerleave`, which says it points at nothing, comes after. Taken
+  whole, it let go of the name the pointer rested on, and no card showed
+  (met when the list was scrolled under a pointer resting on the picture).
 
 ### The Workshop: the other five views and Travel paths (WP16: W5a, W5b, W6b)
 
