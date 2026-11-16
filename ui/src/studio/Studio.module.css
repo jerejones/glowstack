@@ -82,6 +82,8 @@
   --left-room: calc(var(--space-16) + var(--col-w) + var(--col-gap));
   /* The stack's left edge: the picture's, the window's edge with the column hidden. */
   --stack-left: var(--left-room);
+  /* The slide's time; 0 s in the press's own frame (Studio.tsx), and with motion reduced. */
+  --dur-slide: var(--dur-collapse);
 }
 
 .studio[data-left-panel='over'],
@@ -106,20 +108,21 @@
   width: var(--col-w);
   display: flex;
   flex-direction: column;
+  transform: var(--held-col, none);
   transition:
-    transform var(--dur-collapse) var(--ease-out),
+    transform var(--dur-slide) var(--ease-out),
     visibility 0s linear 0s;
 }
 
 /* Hidden with nothing open: out past the window's left edge, and, once there, out of the Tab order and the page's
    names (visibility goes at the slide's end). */
 .column[data-left-column='away'] {
-  transform: translateX(calc(-100% - var(--space-16) - 24px));
-  visibility: hidden;
+  transform: var(--held-col, translateX(calc(-100% - var(--space-16) - 24px)));
+  visibility: var(--held-vis, hidden);
   pointer-events: none;
   transition:
-    transform var(--dur-collapse) var(--ease-out),
-    visibility 0s linear var(--dur-collapse);
+    transform var(--dur-slide) var(--ease-out),
+    visibility 0s linear var(--dur-slide);
 }
 
 /* Over the picture and the stack (hidden, something open): above what is drawn on them, with an edge of shadow. */
@@ -130,7 +133,7 @@
 .column[data-left-column='over'] > .columnPart > * {
   /* Opaque over the picture and the stack: the panel's fill on the page's own ground, so nothing shows through it. */
   background: linear-gradient(var(--panel), var(--panel)), var(--bg);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); /* not text: the panel lifted over the picture */
+  box-shadow: 0 12px 32px var(--shadow); /* not text: the panel lifted over the picture */
 }
 
 .columnPart {
@@ -161,13 +164,17 @@
   background: linear-gradient(var(--panel), var(--panel)), var(--bg);
 }
 
-/* The picture and the stack follow the column's edge while it slides (a press of its button, not a window resized). */
+/* The picture and the stack follow the column's edge while it slides (a press of its button, not a window resized).
+   The press's own frame holds each where it was (Studio.tsx: --held-*, the slide's time at 0 s), and the slide then
+   runs from there. */
 .studio[data-sliding] .upper {
-  transition: padding-left var(--dur-collapse) var(--ease-out);
+  padding-left: var(--held-pad, var(--left-room));
+  transition: padding-left var(--dur-slide) var(--ease-out);
 }
 
 .studio[data-sliding] > section[data-stack] {
-  transition: transform var(--dur-collapse) var(--ease-out);
+  transform: var(--held-stack, none);
+  transition: transform var(--dur-slide) var(--ease-out);
 }
 
 /* The button that hides and shows it, at the start of the top bar's slot, in one place either way. */

@@ -6063,7 +6063,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await button.getAttribute('aria-expanded'), 'false');
       assert.ok(hid.canvas.left < shown.canvas.left && hid.canvas.width > shown.canvas.width && hid.stack.left < shown.stack.left, `the picture and the stack take the column's room: ${JSON.stringify({ shown, hid })}`);
       assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('[data-left-column]')).visibility), 'hidden', 'the column away is out of the Tab order');
-      await page.reload({ waitUntil: 'load' });
+      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' }); // a new load of the page
       await live(page);
       await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
       await roomSettled(page);

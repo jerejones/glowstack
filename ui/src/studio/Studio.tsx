@@ -117,20 +117,26 @@ function dropGhosts(column: HTMLElement): void {
   for (const g of column.querySelectorAll(':scope > [data-column-ghost]')) g.remove();
 }
 
+/** stillness says whether an element's transitions take no time (motion reduced: the tokens at 0 s). */
+function still(el: Element): boolean {
+  return getComputedStyle(el).transitionDuration.split(',').every((d) => parseFloat(d) === 0);
+}
+
 /**
- * Ghost: as its part of the left column unmounts in the commit that sends the column away (hidden, and nothing open any
- * more), a copy of the part as drawn stays in the column for its slide out, taking no press, no focus and no name; the
- * column's transform's end takes it away (FX10, point 3b). With motion reduced there is no slide and no copy. React
- * runs a layout effect's cleanup while the removed part is still in the document.
+ * Ghost: as its part of the column laid over the picture unmounts, a copy of the part as drawn is kept (React runs a
+ * layout effect's cleanup while the removed part is still in the document); the studio's own layout effect, later in
+ * the same commit, puts it in the column for the column's slide out if the column is going away (hidden, and nothing
+ * open any more), taking no press, no focus and no name, and the column's transform's end takes it away (FX10, point
+ * 3b). With motion reduced there is no slide and no copy.
  */
-function Ghost({ away, column }: { away: RefObject<boolean>; column: RefObject<HTMLDivElement | null> }) {
+function Ghost({ kept, column }: { kept: RefObject<HTMLElement | null>; column: RefObject<HTMLDivElement | null> }) {
   const at = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const part = at.current?.parentElement ?? null;
     return () => {
       const col = column.current;
-      if (!away.current || !part || !col || part.hidden || !part.isConnected) return;
-      if (getComputedStyle(col).transitionDuration.split(',').every((d) => parseFloat(d) === 0)) return;
+      // Only from over the picture: shown, the column stays where it is when what it holds changes.
+      if (!part || !col || part.hidden || !part.isConnected || col.getAttribute('data-left-column') !== 'over' || still(col)) return;
       const g = part.cloneNode(true) as HTMLElement;
       for (const e of [g, ...g.querySelectorAll('*')]) {
         for (const a of [...e.attributes]) if (a.name === 'id' || a.name.startsWith('data-') || a.name.startsWith('aria-')) e.removeAttribute(a.name);
@@ -138,8 +144,7 @@ function Ghost({ away, column }: { away: RefObject<boolean>; column: RefObject<H
       g.setAttribute('aria-hidden', 'true');
       g.inert = true;
       g.setAttribute('data-column-ghost', '');
-      dropGhosts(col);
-      col.appendChild(g);
+      kept.current = g;
     };
   }, []);
   return <span ref={at} hidden />;
@@ -889,9 +894,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const barShown = bar.open && cmd !== null;
   const colState: 'shown' | 'over' | 'away' = leftShown ? 'shown' : sideOpen || barShown ? 'over' : 'away';
   const columnEl = useRef<HTMLDivElement>(null);
-  // Read by a part's Ghost as it unmounts, in the commit that sends the column away (render comes first).
-  const away = useRef(false);
-  away.current = colState === 'away';
+  // A part's copy, kept by its Ghost as it unmounts; placed (or dropped) by the layout effect below, in the same commit.
+  const ghost = useRef<HTMLElement | null>(null);
   // While the column slides at its button's press, the picture and the stack follow its edge; at the slide's end (its
   // transitions' end, as a state) they are laid out at once again, so a window resized later is not followed slowly.
   const [sliding, setSliding] = useState(false);
@@ -906,7 +910,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const startSlide = useCallback(() => {
     const col = columnEl.current;
     // With motion reduced (the tokens at 0 s) there is no slide: nothing is marked as sliding.
-    if (!col || getComputedStyle(col).transitionDuration.split(',').every((d) => parseFloat(d) === 0)) return;
+    if (!col || still(col)) return;
     slideFrom.current = { stack: stackEl()?.getBoundingClientRect().left ?? null, pad: upperEl.current ? getComputedStyle(upperEl.current).paddingLeft : '', col: getComputedStyle(col).transform };
     setSliding(true);
   }, []);
@@ -914,29 +918,41 @@ export default function Studio({ match, title }: { match: Match; title: string }
     const from = slideFrom.current;
     slideFrom.current = null;
     const stack = stackEl();
-    const upper = upperEl.current;
     const col = columnEl.current;
-    if (!from || !stack || !upper || !col) return;
+    if (!from || !stack || !col) return;
     const dx = from.stack === null ? 0 : from.stack - stack.getBoundingClientRect().left;
-    const held: [HTMLElement, Partial<CSSStyleDeclaration>][] = [
-      [stack, { transform: `translateX(${dx}px)` }],
-      [upper, { paddingLeft: from.pad }],
-      [col, { transform: from.col, visibility: 'visible' }],
-    ];
-    for (const [el, st] of held) Object.assign(el.style, { transition: 'none', ...st });
+    // What each had at the press, held by the studio's custom properties (Studio.module.css: --held-*), with the slide's
+    // time at 0 s until it starts.
+    const studioEl = col.closest<HTMLElement>('[data-studio]');
+    if (!studioEl) return;
+    const st = studioEl.style;
+    st.setProperty('--dur-slide', '0s');
+    st.setProperty('--held-stack', `translateX(${dx}px)`);
+    st.setProperty('--held-pad', from.pad);
+    st.setProperty('--held-col', from.col);
+    st.setProperty('--held-vis', 'visible');
+    const letGo = () => {
+      for (const k of ['--dur-slide', '--held-stack', '--held-pad', '--held-col', '--held-vis']) st.removeProperty(k);
+    };
     let raf = requestAnimationFrame(() => {
-      raf = requestAnimationFrame(() => {
-        for (const [el, st] of held) for (const k of ['transition', ...Object.keys(st)]) el.style.removeProperty(k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`));
-      });
+      raf = requestAnimationFrame(letGo);
     });
     return () => {
       cancelAnimationFrame(raf);
-      for (const [el, st] of held) for (const k of ['transition', ...Object.keys(st)]) el.style.removeProperty(k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`));
+      letGo();
     };
   }, [leftShown]);
   useLayoutEffect(() => {
-    if (colState !== 'away' && columnEl.current) dropGhosts(columnEl.current);
-  }, [colState]);
+    const col = columnEl.current;
+    const g = ghost.current;
+    ghost.current = null;
+    if (!col) return;
+    if (colState !== 'away') return dropGhosts(col);
+    if (g) {
+      dropGhosts(col);
+      col.appendChild(g);
+    }
+  });
   // On a light path the heading and the document's title follow the state (FX1, D11's whyHeading: lit, part, dark,
   // not known), as the panel's and the phone's do: the route's own name, "Why is X dark?", asked of a look that is
   // partly lit said it was dark (WP21).
@@ -995,7 +1011,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         >
             {barShown && cmd && (
               <div className={styles.columnPart} data-column-bar>
-              <Ghost away={away} column={columnEl} />
+              <Ghost kept={ghost} column={columnEl} />
               <BarPanel
                 bar={bar}
                 model={cmd}
@@ -1028,7 +1044,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
               // A look's settings (FX2d's column, now at the left: FX10). Kept, hidden, while the bar's panel, the light path,
               // a light's card or "Try another look with it" holds the column, and back as it was when that closes.
               <div className={styles.columnPart} hidden={over || barShown || adding} data-column-panel>
-                <Ghost away={away} column={columnEl} />
+                <Ghost kept={ghost} column={columnEl} />
                 {/* Hidden, the panel draws nothing on the house: its handles unmount, ending any press on them (review 3, N3). */}
                 {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
                     look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
@@ -1039,13 +1055,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
             )}
             {whyQuery !== null && (
               <div className={styles.columnPart} hidden={barShown} data-column-panel>
-                <Ghost away={away} column={columnEl} />
+                <Ghost kept={ghost} column={columnEl} />
                 <WhyPanel claim={claim} onClose={() => closeTo(chosenID ? pathTo('look', { look: chosenID }) : home(forPlace))} />
               </div>
             )}
             {lightPixel !== null && lookup && (
               <div className={styles.columnPart} hidden={barShown} data-column-panel>
-                <Ghost away={away} column={columnEl} />
+                <Ghost kept={ghost} column={columnEl} />
                 <LightCard
                   pixel={lightPixel}
                   site={site}
@@ -1063,7 +1079,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
               </div>
             )}
         </div>
-        <div ref={houseArea} className={styles.houseArea} style={waiting && keyRest.current > 0 ? vars({ '--key-rest': `${keyRest.current}px` }) : undefined} data-try-frame={waiting || undefined} data-pointing={pointing ? '' : undefined} onDrop={onDrop} onDragOver={onDragOver}>
+        <div ref={houseArea} className={styles.houseArea} style={vars(waiting && keyRest.current > 0 ? { '--key-rest': `${keyRest.current}px` } : {})} data-try-frame={waiting || undefined} data-pointing={pointing ? '' : undefined} onDrop={onDrop} onDragOver={onDragOver}>
           {pointing && pointing.x !== null && pointing.y !== null && (
             <span className={cx(text.m, styles.pointTag)} style={vars({ '--x': `${pointing.x}px`, '--y': `${pointing.y}px` })} role="status" data-point-tag>
               {WORDS.clickChooses(pointing.name)}
