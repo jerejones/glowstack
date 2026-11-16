@@ -24,7 +24,7 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Object3D, type WebGLRenderer } from 'three';
+import { HalfFloatType, Object3D, type WebGLRenderer } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WORDS } from '../words.ts';
 import { createHouse, type House, type SceneInput, type SiteInfo } from './house.ts';
@@ -57,16 +57,22 @@ function canvas(width = 400, height = 300): HTMLCanvasElement {
   }) as unknown as HTMLCanvasElement;
 }
 
-/** A renderer that draws nothing and counts each draw's calls; `noLayer`, its framebuffers are never complete. */
-function counting(drawn: number[], noLayer = false): (c: HTMLCanvasElement) => WebGLRenderer {
+/**
+ * A renderer that draws nothing and counts each draw's calls; `noLayer`, its framebuffers are never complete; 'half', a
+ * framebuffer of half floats is not.
+ */
+function counting(drawn: number[], noLayer: boolean | 'half' = false): (c: HTMLCanvasElement) => WebGLRenderer {
   return (c) => {
     const info = { autoReset: true, render: { calls: 0 } };
+    let target: { texture: { type: number } } | null = null;
     return {
       domElement: c, info, outputColorSpace: '',
-      setClearAlpha() {}, compile() {}, setPixelRatio() {}, dispose() {}, setRenderTarget() {}, clear() {}, autoClear: true,
+      setClearAlpha() {}, compile() {}, setPixelRatio() {}, dispose() {}, clear() {}, autoClear: true,
+      setRenderTarget(t: { texture: { type: number } } | null) { target = t; },
       getContext: () => ({
         getExtension: () => null, getParameter: () => 'stand-in', RENDERER: 0x1f01,
-        FRAMEBUFFER: 0x8d40, FRAMEBUFFER_COMPLETE: 0x8cd5, checkFramebufferStatus: () => (noLayer ? 0x8cd6 : 0x8cd5),
+        FRAMEBUFFER: 0x8d40, FRAMEBUFFER_COMPLETE: 0x8cd5,
+        checkFramebufferStatus: () => (noLayer === true || (noLayer === 'half' && target?.texture.type === HalfFloatType) ? 0x8cd6 : 0x8cd5),
       }),
       setSize(w: number, h: number) { c.width = w; c.height = h; },
       render(scene: Object3D, camera: Object3D) {
@@ -183,14 +189,14 @@ test('several changes before an animation frame are one draw, at that frame', ()
     assert.equal(h.stats().renders, renders + 1);
   }));
 
-test('a frame sends each light\'s colors once, three bytes a light, a byte for which lit lights stand alone and two for which lights before each are as it is (FX9)', () =>
+test('a frame sends each light\'s colors once, three bytes a light and a byte for which lit lights stand alone (FX9; on a layer of bytes, two more)', () =>
   world(async (w) => {
     const { h, n } = await house(w, 12);
     const a = h.stats();
     h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
     const b = h.stats();
     assert.equal(b.pointsUploaded - a.pointsUploaded, n);
-    assert.equal(b.bytesUploaded - a.bytesUploaded, 6 * n);
+    assert.equal(b.bytesUploaded - a.bytesUploaded, 4 * n);
   }));
 
 test('a draw call per pass and per layer of the model, never per strip: 4 strips or 60 in every state, the same calls, 32 at most (the lights take six: lit and off, each in front and through the house, the lit lights\' depth, and their layer laid over the picture; and each layer of surfaces is drawn again as depth, FX9)', () =>
@@ -359,8 +365,23 @@ test('a device that will not make the lights\' layer draws them in the picture i
     withLayer.h.setFrame(rgb(withLayer.n, 200), [[0, withLayer.n - 1]], ALL);
     w.frame();
     assert.equal(withLayer.h.stats().lightLayer, true);
+    assert.equal(withLayer.h.stats().lightLayerType, 'half-float', 'the layer sums the lights\' shares in half floats');
     // Without the layer the picture holds the lights' passes in place of the one that lays the layer over it.
     assert.ok(drawn.at(-1)! > withLayer.drawn.at(-1)!, `the lights in the picture: ${drawn.at(-1)} calls against ${withLayer.drawn.at(-1)}`);
     h.dispose();
     withLayer.h.dispose();
+  }));
+
+test('a device that will not make a layer of half floats draws the lights on one of bytes, each under the ones before it, with their runs sent (FX9 after review 3)', () =>
+  world(async (w) => {
+    const drawn: number[] = [];
+    const { h, n } = await house(w, 4, { kind: 'none' }, [], { renderer: counting(drawn, 'half') });
+    h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
+    w.frame();
+    assert.equal(h.stats().lightLayer, true);
+    assert.equal(h.stats().lightLayerType, '8-bit');
+    const a = h.stats().bytesUploaded;
+    h.setFrame(rgb(n, 100), [[0, n - 1]], ALL);
+    assert.equal(h.stats().bytesUploaded - a, 6 * n, 'three bytes a light, a byte for the lone lights, two for the lights before each');
+    h.dispose();
   }));

@@ -40,7 +40,7 @@ import {
   AddEquation, AlwaysStencilFunc, CustomBlending, KeepStencilOp, MeshBasicMaterial, OneFactor, OneMinusDstAlphaFactor, OneMinusSrcAlphaFactor, WebGLRenderTarget, BufferAttribute, EqualStencilFunc, IncrementStencilOp, ReplaceStencilOp, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, GreaterDepth, Group,
   InstancedBufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
   LineSegments, Mesh, NormalBlending, PropertyBinding, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Points, Scene, ShaderMaterial,
-  SRGBColorSpace, Vector2, Vector3, WebGLRenderer, type Object3D,
+  HalfFloatType, UnsignedByteType, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, type Object3D,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -154,6 +154,9 @@ export interface HouseStats {
   /** The lights are drawn on a layer of their own (FX9); false where the device would not make it, and they are drawn in
    * the picture itself. */
   lightLayer: boolean;
+  /** The lights' layer's type: half floats, the sums of their shares (FX9 after review 3); bytes where the device will not
+   * make that (each light under the ones before it); null with no layer. */
+  lightLayerType: 'half-float' | '8-bit' | null;
   /** Times the WebGL context was restored after being lost (each redraws). */
   restores: number;
   /** The WebGL context is lost now: nothing is on the canvas until it is restored and drawn again. */
@@ -164,8 +167,9 @@ export interface HouseStats {
   lights: number;
   /** The WebGL renderer's name, as the browser reports it. */
   renderer: string;
-  /** The link as last told (setLink): lost draws everything in gray. */
+  /** The link as last told (setLink): lost draws everything in gray; and how many times it has changed. */
   link: LinkState;
+  linkChanges: number;
   /** Whether it was told reduced motion is asked for (at creation, or since by setReducedMotion): it then draws at most a frame every SLOW_MS. */
   reducedMotion: boolean;
 }
@@ -459,7 +463,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let dashCont = new Uint8Array(0);
   // The dashes are measured on the screen, so they are measured again when the view moves.
   let dashStale = true;
-  const stats = { restores: 0, renders: 0, drawCalls: 0, drawCallsTotal: 0, drawMs: 0, drawMsTotal: 0, lineCopies: 1, face: 1, framesIn: 0, framesApplied: 0, framesDrawn: 0, framesSame: 0, framesIgnored: 0, framesHeld: 0, pointsUploaded: 0, bytesUploaded: 0, lightLayer: true };
+  const stats = { restores: 0, renders: 0, drawCalls: 0, drawCallsTotal: 0, drawMs: 0, drawMsTotal: 0, lineCopies: 1, face: 1, framesIn: 0, framesApplied: 0, framesDrawn: 0, framesSame: 0, framesIgnored: 0, framesHeld: 0, pointsUploaded: 0, bytesUploaded: 0, lightLayer: true, lightLayerType: 'half-float' as 'half-float' | '8-bit' | null, linkChanges: 0 };
   const listeners: { [K in keyof Events]: Set<(e: Events[K]) => void> } = { pick: new Set(), miss: new Set(), hover: new Set(), camera: new Set(), key: new Set() };
   const emit = <K extends keyof Events>(k: K, e: Events[K]) => {
     for (const fn of listeners[k]) fn(e);
@@ -485,37 +489,46 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit }, uOnly: { value: only }, uPush: { value: 0 }, uPushMin: { value: DEPTH_STEP_M },
   });
   // The lights are drawn on a layer of their own (lightTarget), empty to start with, and that layer is laid over the
-  // picture where the lights were drawn before (lightsOver). On it each light's mark goes under what is already there,
-  // premultiplied, with its share of the pixel as its strength (shaders.ts, LIGHTS_FRAGMENT, over): the layer's alpha is
-  // how much of each pixel the lights cover so far, a light adds only to what is not yet covered, so a run's lights in a
-  // pixel come out as their mixture weighted by their shares, and a pixel holds one light's worth at most however many
-  // strips meet in it: the first drawn in it shows, never the sum of them (FX9 review 1, M1 to M3). The lit lights are
-  // drawn first and mark the stencil (bit 2 in front, 4 through the house); the off lights then only where no lit one
-  // drew, so an off light's gray never mixes into a lit pixel. In front, a depth pass of the lit lights' cores (litDepth)
-  // comes first, so where strips cross the nearer one shows, and the lights in front come before those through the house.
+  // picture where the lights were drawn before (lightsOver). On it each light's mark adds its color times its share of
+  // the pixel, and its share, premultiplied (ADD, in half floats): a pixel holds the sum of its lights' colors by their
+  // shares, and the sum of their shares, whatever order they come in. Laid over the picture the color is divided by the
+  // sum of shares where that is more than one, and the coverage is the less of it and one (LAYER_FRAGMENT): so a pixel
+  // shows the mixture of its lights weighted by their shares and never more (decisions.md, FX9 review 1), a box filter
+  // with no order, no lights before to count and nothing small left out (FX9 after review 3). The lit lights are drawn
+  // first and mark the stencil (bit 2 in front, 4 through the house); the off lights then only where no lit one drew, so
+  // an off light's gray never mixes into a lit pixel; the lights through the house only where no lit one in front drew.
+  // In front, a depth pass of the lit lights' cores (litDepth) comes first, so where strips cross the nearer one shows.
+  // A device that will not make a layer of half floats gets one of bytes (toBytes): there each mark goes under what is
+  // there (UNDER), made up for what the lights before it in its pass covered (shaders.ts, over; frame.ts, runsBack),
+  // as this layer was drawn before review 3; one that will make neither, none (withoutLayer).
+  const ADD = { blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneFactor } as const;
   const UNDER = { blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneMinusDstAlphaFactor, blendDst: OneFactor, blendSrcAlpha: OneMinusDstAlphaFactor, blendDstAlpha: OneFactor } as const;
   // The hover halo is one color: blended over the picture with the same strengths it comes out as an even band.
   const OVER = { blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor } as const;
-  // 1: each light's strength makes up for what the lights before it covered (shaders.ts, over), true only on an empty
-  // layer of the lights' own; 0 without it (withoutLayer).
-  const uCompensate = { value: 1 };
+  // How the lights' marks are blended (shaders.ts, LIGHTS_FRAGMENT): 0 added on the half-float layer; 1 under what is
+  // there, made up for the lights before, on a layer of bytes (toBytes); 2 over the picture by its share alone, no layer
+  // (withoutLayer).
+  const uMode = { value: 0 };
   const dotsMaterial = (faint: number, behind: boolean, only: 1 | 2, depthOnly = false) => {
     const bit = behind ? 4 : 2;
     return new ShaderMaterial({
       vertexShader: S.LIGHTS_VERTEX,
       fragmentShader: S.LIGHTS_FRAGMENT,
       uniforms: {
-        ...lightUniforms(1.5, 1, 0, only), uLine, uFloor: { value: LONE_FLOOR }, uDepthOnly: { value: depthOnly ? 1 : 0 }, uCompensate,
+        ...lightUniforms(1.5, 1, 0, only), uLine, uFloor: { value: LONE_FLOOR }, uDepthOnly: { value: depthOnly ? 1 : 0 }, uMode,
         uOff: { value: T.off.rgb }, uFaint: { value: faint }, uGlow: { value: behind ? 0.5 : 1 },
       },
       transparent: true,
       ...(depthOnly
         ? { colorWrite: false, depthWrite: true }
         : {
-            depthWrite: false, ...UNDER, stencilWrite: true, stencilFuncMask: bit, stencilWriteMask: bit,
+            // Through the house, only where no lit light in front drew (bit 2 clear): the nearer shows.
+            depthWrite: false, ...ADD, stencilWrite: true, stencilWriteMask: bit,
             ...(only === 1
-              ? { stencilRef: bit, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp }
-              : { stencilRef: 0, stencilFunc: EqualStencilFunc, stencilZPass: KeepStencilOp }),
+              ? behind
+                ? { stencilRef: bit, stencilFuncMask: 2, stencilFunc: EqualStencilFunc, stencilZPass: ReplaceStencilOp }
+                : { stencilRef: bit, stencilFuncMask: bit, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp }
+              : { stencilRef: 0, stencilFuncMask: behind ? 6 : 2, stencilFunc: EqualStencilFunc, stencilZPass: KeepStencilOp }),
           }),
       ...(behind ? { depthFunc: GreaterDepth } : {}),
     });
@@ -634,7 +647,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   lightScene.add(litDepth, dots, dotsOff, dotsBehind, dotsBehindOff);
   // Not multisampled: a light's edges are cut in its shader (its share and its disc), so samples would change a few
   // hundred pixels by a few levels, at four times the layer's memory (FX9 review 1).
-  const lightTarget = new WebGLRenderTarget(1, 1, { samples: 0, depthBuffer: true, stencilBuffer: true });
+  const lightTarget = new WebGLRenderTarget(1, 1, { samples: 0, depthBuffer: true, stencilBuffer: true, type: HalfFloatType });
   // The house's surfaces as depth alone, on the lights' layer, so a light behind one is drawn as one through the house.
   const occluder = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   const occluderScene = new Scene().add(new Mesh(new PlaneGeometry(1, 1), occluder));
@@ -649,18 +662,38 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     }),
   );
   lightsOver.renderOrder = 5;
-  // Without the layer (draw: the device would not make it), the lights are drawn in the picture where they were before
+  // A device that will not make a layer of half floats (draw: its framebuffer not complete) gets one of bytes. Sums of
+  // shares past one do not fit in a byte, so each mark goes under what is there instead, made up for what the lights
+  // before it in its pass covered (uMode 1; runsBack's bytes then go with each frame): a pixel holds one light's worth at
+  // most, a run's lights in it their mixture, the first drawn in it showing where strips meet in it.
+  let layerType: 'half-float' | '8-bit' | null = 'half-float';
+  function toBytes() {
+    layerType = '8-bit';
+    stats.lightLayerType = layerType;
+    uMode.value = 1;
+    lightTarget.dispose();
+    lightTarget.texture.type = UnsignedByteType;
+    for (const m of [dots, dotsOff, dotsBehind, dotsBehindOff]) {
+      Object.assign(m.material as ShaderMaterial, UNDER);
+      (m.material as ShaderMaterial).needsUpdate = true;
+    }
+    backsChanged();
+  }
+  // Without any layer (draw: the device would make neither), the lights are drawn in the picture where they were before
   // FX9 review 1: through the house first, the lit lights' depth, then in front. Each is blended over what is there by
-  // its share alone (uCompensate 0): over a picture, not an empty layer, making up for the lights before would let the
-  // last of them stand for all (review 2, R2-M2). A pixel shared by lights is so a mixture leaning to the last drawn,
-  // each light at most its share: no channel more than the mixture's, and none of its lights there whole. Once chosen
-  // it is kept for the renderer's life, a restored context too.
+  // its share alone (uMode 2): over a picture, not an empty layer, making up for the lights before would let the last of
+  // them stand for all (review 2, R2-M2). A pixel shared by lights is so a mixture leaning to the last drawn, each light
+  // at most its share: no channel more than the mixture's, and none of its lights there whole (an uneven mixture is
+  // allowed here: decisions.md, FX9 after review 3). Once chosen it is kept for the renderer's life, a restored context
+  // too.
   let layerless = false;
   function withoutLayer() {
     if (layerless) return;
     layerless = true;
+    layerType = null;
     stats.lightLayer = false;
-    uCompensate.value = 0;
+    stats.lightLayerType = null;
+    uMode.value = 2;
     lightsOver.visible = false;
     const order: [Mesh, number][] = [[dotsBehind, 1], [dotsBehindOff, 1.1], [litDepth, 4.9], [dots, 5], [dotsOff, 5.1]];
     for (const [m, o] of order) {
@@ -805,7 +838,13 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       // A device that will not make the layer (its framebuffer not complete) draws the lights in the picture itself
       // from then on (withoutLayer): a true picture, if a pixel's mixture leans to its last light, never a black one.
       const gl = renderer.getContext();
-      if (typeof gl.checkFramebufferStatus === 'function' && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) withoutLayer();
+      const complete = () => typeof gl.checkFramebufferStatus !== 'function' || gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      if (!complete() && layerType === 'half-float') {
+        toBytes();
+        renderer.setRenderTarget(null);
+        renderer.setRenderTarget(lightTarget);
+      }
+      if (!complete()) withoutLayer();
     }
     if (!layerless) {
       renderer.clear(true, true, true);
@@ -886,16 +925,20 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     // The buffer starts one light before the first (buildLights).
     if (ranges) for (const [a, b] of ranges) colorBuf.addUpdateRange((a + 1) * 3, (b - a + 1) * 3);
     colorBuf.needsUpdate = true;
-    // Which lit lights stand alone, and which lights before each are as it is, change with any light about them: all of
-    // it again, three bytes a light.
+    // Which lit lights stand alone, and (on a layer of bytes) which lights before each are as it is, change with any
+    // light about them: all of it again, a byte a light (three on a layer of bytes).
     if (loneBuf) {
       loneGaps(colors, nearFlags, loneBuf.array as Uint8Array);
       loneBuf.needsUpdate = true;
     }
-    if (backBuf) {
-      runsBack(colors, nearFlags, backBuf.array as Uint8Array);
-      backBuf.needsUpdate = true;
-    }
+    backsChanged();
+  }
+
+  /** backsChanged works out runsBack's bytes again: wanted only on a layer of bytes (toBytes). */
+  function backsChanged() {
+    if (!backBuf || layerType !== '8-bit') return;
+    runsBack(colors, nearFlags, backBuf.array as Uint8Array);
+    backBuf.needsUpdate = true;
   }
 
   /** conditionOf is a strip's condition: the strips topic's, else the site document's. */
@@ -1559,7 +1602,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     stats.framesApplied++;
     colorsChanged(ranges);
     stats.pointsUploaded += rgb.length / 3;
-    stats.bytesUploaded += rgb.length + 3 * geo.count;
+    stats.bytesUploaded += rgb.length + (layerType === '8-bit' ? 3 : 1) * geo.count;
     litStrips(colors, geo.strip, geo.strips, lit);
     updateLooks();
     invalidate();
@@ -1844,6 +1887,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     setLink(state) {
       if (state === link) return;
       link = state;
+      stats.linkChanges++;
       uGray.value = state === 'lost' ? 1 : 0;
       if (state !== 'live') pacer.drop();
       invalidate();

@@ -202,12 +202,14 @@ void main() {
  * share() is how much of the pixel lies inside the light's own share of the strip: how far the pixel's middle is inside
  * each bound (vB, toward vUp and vUn), each counted up to half a pixel. Along a straight run that is the overlap of the
  * pixel's width with the share, so the shares of a run's lights in a pixel add up to what of it the run covers.
- * before() is how much of the pixel the lights before it in this pass cover: each of the eight before whose bit is set
- * (vMask) its step's length (vStep) of the pixel beyond the bound, in turn, and past them as far as the lights so without
- * a break reach (vRun). A dark stretch between is not counted (review 2, R2-M3), and lit lights in turn with dark ones
- * count each other (N1). over(k) is the strength to blend a mark of strength k over what is there so that the lights
- * come out as their share-weighted mixture: its share of the pixel, divided by what the earlier ones left uncovered.
- * uCompensate 0 (no layer of their own, house.ts) blends each by its share alone: dimmer, never more than the mixture.
+ * On the half-float layer (uMode 0) a mark adds its strength times its share and nothing more is needed: the layer
+ * sums them (house.ts). On a layer of bytes (uMode 1) it goes under what is there, and over() makes up for the lights
+ * before it: before() is how much of the pixel the lights before it in this pass cover: each of the eight before whose
+ * bit is set (vMask) its step's length (vStep) of the pixel beyond the bound, in turn, and past them as far as the
+ * lights so without a break reach (vRun). over(k) is then the strength to blend a mark of strength k under what is there
+ * so that the lights come out as their share-weighted mixture: its share, divided by what the earlier ones left
+ * uncovered. The halo, one color blended over the picture, uses it too, its marked lights one run. With no layer
+ * (uMode 2) each is blended over the picture by its share alone: dimmer, never more than the mixture.
  */
 const COVER = /* glsl */ `
 float share() {
@@ -261,7 +263,7 @@ uniform float uSize;
 uniform float uLine;
 uniform float uFloor;
 uniform float uDepthOnly;
-uniform float uCompensate;
+uniform float uMode;
 varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
@@ -300,13 +302,16 @@ void main() {
   // A lone lit light whose share is under a pixel: at least uFloor of the pixel, within its own share only.
   if (vLone > 0.0 && vLen < 1.0) cov = mix(cov, max(cov, min(1.0, uFloor * cov / max(vLen, 1e-3))), vLone);
   float k = a * vAlpha * uFaint;
-  float alpha = uCompensate > 0.5 || uDepthOnly > 0.5 ? over(k, cov) : clamp(k * cov, 0.0, 1.0);
+  // The depth pass: a core whole across the strip, wherever its share reaches into the pixel.
   if (uDepthOnly > 0.5) {
-    if (alpha < 0.98) discard;
+    if (k < 0.98 || cov <= 0.0) discard;
     gl_FragColor = vec4(0.0);
     return;
   }
-  if (alpha < 0.004) discard;
+  // Left out only where the mark's own strength across the strip is too faint to show (a glow's far edge), never for a
+  // small share of the pixel: many small shares make a whole one (review 3, R3-M3).
+  if (k < 0.004 || cov <= 0.0) discard;
+  float alpha = abs(uMode - 1.0) < 0.5 ? over(k, cov) : clamp(k * cov, 0.0, 1.0);
   gl_FragColor = vec4(col * alpha, alpha);
 }
 `;
@@ -560,6 +565,9 @@ export const LAYER_FRAGMENT = /* glsl */ `
 uniform sampler2D uLayer;
 varying vec2 vUv;
 void main() {
-  gl_FragColor = texture2D(uLayer, vUv);
+  // The sum of the lights' colors by their shares, and of their shares: where the shares come to more than a pixel, the
+  // colors divided by them (their mixture) at full coverage; a layer of bytes never holds more than one.
+  vec4 c = texture2D(uLayer, vUv);
+  gl_FragColor = c.a > 1.0 ? c / c.a : c;
 }
 `;

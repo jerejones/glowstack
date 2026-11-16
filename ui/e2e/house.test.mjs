@@ -538,6 +538,34 @@ describe('the house', { concurrency: 1 }, () => {
   }
 
   /** settled waits until the picture has drawn and asks for nothing more. */
+  /**
+   * steadyShot is the picture as composited into the page (its PNG, and its CSS width), with what `project` returned,
+   * taken of one state (FX9 review 3, R3-M5): the link live, the view fitted and drawn, every frame given drawn, and none
+   * of that changed while the shot was taken (the link's changes are counted, so live, lost and live again is a change).
+   * A shot of a state that changed is taken again; nothing is read from it.
+   */
+  const steadyShot = async (page, project = null) => {
+    const state = () => page.evaluate(() => {
+      const h = window.glowstack.house();
+      const s = h?.stats();
+      const v = h?.fitted();
+      return s && v ? JSON.stringify([s.link, s.linkChanges, s.restores, v.home, v.covered, v.rev, v.drawn, v.size, s.framesApplied, s.framesDrawn, s.pending]) : null;
+    });
+    for (;;) {
+      await within(page, 'the picture live and drawn', page.waitForFunction(() => {
+        const h = window.glowstack.house();
+        const s = h?.stats();
+        const v = h?.fitted();
+        return !!s && !!v && s.link === 'live' && v.drawn === v.rev && !s.pending && s.framesDrawn === s.framesApplied;
+      }, null, { timeout: 0 }));
+      const before = await state();
+      const pts = project ? await project() : null;
+      const canvas = page.locator('canvas[role="img"]');
+      const png = (await canvas.screenshot()).toString('base64');
+      const css = (await canvas.boundingBox()).width;
+      if (before !== null && (await state()) === before) return { png, css, pts };
+    }
+  };
   const settled = (page) => page.waitForFunction(() => {
     const s = window.glowstack.house()?.stats();
     return s && s.renders > 0 && !s.pending;
@@ -1929,12 +1957,13 @@ describe('the house', { concurrency: 1 }, () => {
       assert.ok(strip && strip.last - strip.first > 200, 'a long working strip whose controller answers');
       /** read projects lights and reads the canvas as drawn round each: the brightest channel within r CSS px. */
       const read = async (ids, r = 1) => {
-        const pts = await page.evaluate(async (ids) => {
+        const geo = await page.evaluate(async () => {
           const res = await fetch(new URL('geometry', new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI)));
-          const v = new DataView(await res.arrayBuffer());
-          return window.glowstack.house().project(ids.map((i) => [v.getFloat32(16 + i * 16, true), v.getFloat32(20 + i * 16, true), v.getFloat32(24 + i * 16, true)]));
-        }, ids);
-        const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+          return [...new Uint8Array(await res.arrayBuffer())];
+        });
+        const v = new DataView(Uint8Array.from(geo).buffer);
+        const where = ids.map((i) => [v.getFloat32(16 + i * 16, true), v.getFloat32(20 + i * 16, true), v.getFloat32(24 + i * 16, true)]);
+        const { png, pts } = await steadyShot(page, () => page.evaluate((ps) => window.glowstack.house().project(ps), where));
         return page.evaluate(async ([png, pts, r]) => {
           const img = new Image();
           await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
@@ -2054,8 +2083,7 @@ describe('the house', { concurrency: 1 }, () => {
         // jump (the thinning's halving changed it by about 0.3 at a step).
         const share = async () => {
           const ids = Array.from({ length: 41 }, (_, k) => midId - 200 + k * 10);
-          const pts = await page.evaluate((ps) => window.glowstack.house().project(ps), ids.map(at));
-          const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+          const { png, pts } = await steadyShot(page, () => page.evaluate((ps) => window.glowstack.house().project(ps), ids.map(at)));
           return page.evaluate(async ([png, pts]) => {
             const img = new Image();
             await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
@@ -2202,26 +2230,14 @@ describe('the house', { concurrency: 1 }, () => {
             await zoom(`a box ${(2 * r).toFixed(1)} m across, moved ${shift} lights`, boxAt(a.map((v, j) => v + shift * (b[j] - v)), r));
             return pitch(midId);
           };
-          /**
-           * shot is the canvas as composited into the page, in its device pixels, with a scale from CSS px. Taken with the
-           * link live, as it was when the shot was done: a link lost (a busy machine's late frames) draws the house in gray.
-           */
-          const live = () => within(page, `${tag}: the link live`, page.waitForFunction(() => window.glowstack.house()?.stats().link === 'live', null, { timeout: 0 }));
-          const shot = async () => {
-            for (;;) {
-              await live();
-              const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
-              const css = (await page.locator('canvas[role="img"]').boundingBox()).width;
-              if (await page.evaluate(() => window.glowstack.house()?.stats().link === 'live')) return { png, css };
-            }
-          };
+          /** shot is the canvas as composited into the page, of one live, drawn state (steadyShot), with what `p` projects then. */
+          const shot = (p = null) => steadyShot(page, p);
           /**
            * read projects lights and reads the canvas round each, within r CSS px: the brightest pixel and the darkest
            * (by their brightest channel), and the pixels themselves where `all` is asked.
            */
-          const read = async (ids, r = 0, s = null) => {
-            const pts = await project(ids);
-            const { png, css } = s ?? (await shot());
+          const read = async (ids, r = 0) => {
+            const { png, css, pts } = await shot(() => project(ids));
             return page.evaluate(async ([png, css, pts, r]) => {
               const img = new Image();
               await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
@@ -2310,13 +2326,12 @@ describe('the house', { concurrency: 1 }, () => {
                 p8 = await far(0.125, k);
                 // Each with the canvas's size and, for a stretch, its middles as projected then (the canvas is another
                 // size with no look on).
-                const at = { ...(await shot()), size: (await diag(page, (d) => d.fitted().size)).join('x') };
-                if (typeof look === 'number') {
-                  const s0 = shots[`starts${look}`];
-                  // A stretch's middle: halfway between its two middle lights (n even).
-                  const ends = await project(s0.flatMap((i) => [i + look / 2 - 1, i + look / 2]));
-                  at.pts = s0.map((_, j) => { const [a, b] = [ends[2 * j], ends[2 * j + 1]]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, visible: a.visible && b.visible }; });
-                }
+                const s0 = shots[`starts${look}`];
+                // A stretch's middle: halfway between its two middle lights (n even).
+                const taken = await shot(async () => ({ size: (await diag(page, (d) => d.fitted().size)).join('x'), ends: typeof look === 'number' ? await project(s0.flatMap((i) => [i + look / 2 - 1, i + look / 2])) : null }));
+                const { size, ends } = taken.pts;
+                const at = { png: taken.png, css: taken.css, size };
+                if (ends) at.pts = s0.map((_, j) => { const [a, b] = [ends[2 * j], ends[2 * j + 1]]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, visible: a.visible && b.visible }; });
                 shots[`${look}@${k}`] = at;
               }
               rm('fx9r-ref');
@@ -2410,11 +2425,10 @@ describe('the house', { concurrency: 1 }, () => {
             let meetAt = null;
             for (const what of ['the whole house', 'nearer']) {
               await zoom(what, what === 'nearer' ? boxAt(at(meetAt), 1.5) : undefined);
-              const masks = (await project(marked)).filter((q) => q.visible).map((q) => [q.x, q.y]);
               const placedIds = Array.from({ length: count }, (_, i) => i).filter((i) => Number.isFinite(at(i)[0]));
-              const pq = await project(placedIds);
+              const { png, css, pts: [mp, pq] } = await shot(async () => [await project(marked), await project(placedIds)]);
+              const masks = mp.filter((q) => q.visible).map((q) => [q.x, q.y]);
               const near = pq.filter((q) => q.visible).map((q) => [q.x, q.y]);
-              const { png, css } = await shot();
               const res = await page.evaluate(async ([png, css, masks, near]) => {
                 const img = new Image();
                 await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
@@ -2548,7 +2562,9 @@ describe('the house', { concurrency: 1 }, () => {
                 for (const side of [-3, 3]) beside.push({ x: c.x - (dy / len) * side, y: c.y + (dx / len) * side });
               }
               const sample = async () => {
-                const { png, css } = await shot();
+                // Read at the places projected above: the view the same in the shot (an assertion, not a retake).
+                const { png, css, pts: again } = await shot(() => project(pts.flatMap((i) => [i - 1, i, i + 1])));
+                assert.deepEqual(again, pr, `${tag}, ${what}: the view unchanged between reads`);
                 return page.evaluate(async ([png, css, pts]) => {
                   const img = new Image();
                   await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
@@ -2649,15 +2665,7 @@ describe('the house', { concurrency: 1 }, () => {
           // Framed as if nothing were drawn over it (the key changes with the looks: HS3 would refit between reads).
           await diag(page, (d) => d.covered(null));
           await settled(page);
-          const live = () => within(page, `ratio ${ratio}: the link live`, page.waitForFunction(() => window.glowstack.house()?.stats().link === 'live', null, { timeout: 0 }));
-          const shot = async () => {
-            for (;;) {
-              await live();
-              const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
-              const css = (await page.locator('canvas[role="img"]').boundingBox()).width;
-              if (await page.evaluate(() => window.glowstack.house()?.stats().link === 'live')) return { png, css };
-            }
-          };
+          const shot = (p = null) => steadyShot(page, p);
           /** pixels reads each shot at each point (CSS px): its RGB there. */
           const pixels = (shots, pts) => page.evaluate(async ([shots, pts]) => Promise.all(shots.map(async ({ png, css }) => {
             const img = new Image();
@@ -2731,9 +2739,9 @@ describe('the house', { concurrency: 1 }, () => {
             await paint(eaveRed, othersGreen);
             for (const [what, px] of ZOOMS) for (const c of crossings) {
               await around(c.at, px, `${c.s.id}, ${what}`);
-              const x = await cross(c.s);
-              assert.ok(x, `ratio ${ratio}, ${what}: the eave crosses ${c.s.id}`);
-              seen[`${c.s.id}@${what}`] = { ...(seen[`${c.s.id}@${what}`] ?? {}), [state]: (await pixels([await shot()], [x]))[0][0] };
+              const taken = await shot(() => cross(c.s));
+              assert.ok(taken.pts, `ratio ${ratio}, ${what}: the eave crosses ${c.s.id}`);
+              seen[`${c.s.id}@${what}`] = { ...(seen[`${c.s.id}@${what}`] ?? {}), [state]: (await pixels([taken], [taken.pts]))[0][0] };
             }
           }
           for (const [what] of ZOOMS) for (const c of crossings) {
@@ -2751,13 +2759,17 @@ describe('the house', { concurrency: 1 }, () => {
       }
       for (const id of [...pushes].slice(1)) rm(id);
 
-      // Without the layer: the same view of the eave in each, red, green and blue lights in turn.
+      // On the layer of half floats, on the 8-bit layer (half floats refused) and without a layer (both refused): the same
+      // view of the eave in each, red, green and blue lights in turn.
       push('x-eave', 'bands', `bands=${JSON.stringify([['#ff0000', 1], ['#00ff00', 1], ['#0000ff', 1]].map(([color, n]) => ({ color, width: `${n} px` })))}`);
       const mid = Math.round((eave.first + eave.last) / 2);
       const shotsOf = {};
-      for (const refused of [false, true]) {
+      const LAYERS = { half: 'half-float', bytes: '8-bit', none: null };
+      for (const refused of Object.keys(LAYERS)) {
         const ctx = await browser.newContext({ ...DESK, deviceScaleFactor: 1 });
-        if (refused) await ctx.addInitScript(() => { WebGL2RenderingContext.prototype.checkFramebufferStatus = function () { return 0; }; });
+        // Half floats refused: the extensions that let a layer of them be drawn to are not given (so it is incomplete).
+        if (refused === 'bytes') await ctx.addInitScript(() => { const get = WebGL2RenderingContext.prototype.getExtension; WebGL2RenderingContext.prototype.getExtension = function (n) { return /^EXT_color_buffer_(half_)?float$/.test(n) ? null : get.call(this, n); }; });
+        if (refused === 'none') await ctx.addInitScript(() => { WebGL2RenderingContext.prototype.checkFramebufferStatus = function () { return 0; }; });
         try {
           const page = await ctx.newPage();
           await goto(page, `${gs.url}/v2/`);
@@ -2765,7 +2777,7 @@ describe('the house', { concurrency: 1 }, () => {
           await diag(page, (d) => d.covered(null));
           await within(page, 'three primaries in turn', page.waitForFunction((i) => { const h = window.glowstack.house(); return [i, i + 1, i + 2].map((j) => (h.colorAt(j) ?? [0, 0, 0]).findIndex((v) => v >= 200)).sort().join(',') === '0,1,2'; }, mid));
           await settled(page);
-          assert.equal(await diag(page, (d) => d.stats().lightLayer), !refused, refused ? 'the layer refused: drawn without it' : 'drawn on the layer');
+          assert.deepEqual(await diag(page, (d) => [d.stats().lightLayer, d.stats().lightLayerType]), [refused !== 'none', LAYERS[refused]], `${refused}: drawn on the layer it could make`);
           const project = (ids) => diag(page, (d, ps) => d.project(ps), ids.map(at));
           const ids = Array.from({ length: 41 }, (_, k) => mid - 20 + k);
           for (const px of [1 / 3, 0.1]) {
@@ -2778,10 +2790,7 @@ describe('the house', { concurrency: 1 }, () => {
               const [a, b] = await project([mid, mid + 1]);
               if (k < 3) r *= Math.hypot(a.x - b.x, a.y - b.y) / px;
             }
-            await within(page, 'the link live', page.waitForFunction(() => window.glowstack.house()?.stats().link === 'live', null, { timeout: 0 }));
-            const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
-            const css = (await page.locator('canvas[role="img"]').boundingBox()).width;
-            shotsOf[`${refused}@${px}`] = { png, css, pts: await project(ids) };
+            shotsOf[`${refused}@${px}`] = await steadyShot(page, () => project(ids));
           }
         } finally {
           await ctx.close();
@@ -2790,7 +2799,7 @@ describe('the house', { concurrency: 1 }, () => {
       const page = await (await browser.newContext(DESK)).newPage();
       try {
         for (const px of [1 / 3, 0.1]) {
-          const [layer, without] = [shotsOf[`false@${px}`], shotsOf[`true@${px}`]];
+          const [layer, bytes, without] = ['half', 'bytes', 'none'].map((k) => shotsOf[`${k}@${px}`]);
           const got = await page.evaluate(async ([shots, pts]) => Promise.all(shots.map(async ({ png, css }) => {
             const img = new Image();
             await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
@@ -2800,18 +2809,22 @@ describe('the house', { concurrency: 1 }, () => {
             const px = g.getImageData(0, 0, img.width, img.height).data;
             const k = img.width / css;
             return pts.map((p) => { const q = (Math.floor(p.y * k) * img.width + Math.floor(p.x * k)) * 4; return [px[q], px[q + 1], px[q + 2]]; });
-          })), [[layer, without], layer.pts]);
+          })), [[layer, bytes, without], layer.pts]);
           let read = 0;
-          for (const [k, w] of got[1].entries()) {
-            const l = got[0][k];
+          const primary = (w) => { const sorted = [...w].sort((a, b) => b - a); return sorted[0] >= 100 && sorted[1] <= 0.25 * sorted[0]; };
+          for (const [k, l] of got[0].entries()) {
             if (Math.max(...l) < 40) continue;
             read++;
-            const sorted = [...w].sort((a, b) => b - a);
-            assert.ok(w.every((v, j) => v <= l[j] + 12), `without the layer, lights ${px.toFixed(2)} CSS px apart: no channel more than the layer's mixture at the same pixel (${w} against ${l})`);
-            assert.ok(!(sorted[0] >= 100 && sorted[1] <= 0.25 * sorted[0]), `without the layer, lights ${px.toFixed(2)} CSS px apart: a shared pixel is a mixture, not one light's primary (${w})`);
+            assert.ok(!primary(l), `on the layer, lights ${px.toFixed(2)} CSS px apart: a shared pixel is a mixture, not one light's primary (${l})`);
+            for (const [name, w] of [['on the 8-bit layer', got[1][k]], ['without a layer', got[2][k]]]) {
+              assert.ok(w.every((v, j) => v <= l[j] + 12), `${name}, lights ${px.toFixed(2)} CSS px apart: no channel more than the layer's mixture at the same pixel (${w} against ${l})`);
+              assert.ok(!primary(w), `${name}, lights ${px.toFixed(2)} CSS px apart: a shared pixel is a mixture, not one light's primary (${w})`);
+            }
+            // The 8-bit layer mixes as the layer of half floats does, to within its steps.
+            assert.ok(got[1][k].every((v, j) => Math.abs(v - l[j]) <= 12), `on the 8-bit layer, lights ${px.toFixed(2)} CSS px apart: the layer's mixture (${got[1][k]} against ${l})`);
           }
-          assert.ok(read >= 20, `without the layer, lights ${px.toFixed(2)} CSS px apart: the eave's pixels read (${read})`);
-          console.error(`house: FX9 review 2, lights ${px.toFixed(2)} CSS px apart, the layer's and without it: ${got[0].slice(18, 24).map((l, k) => `${l} / ${got[1][18 + k]}`).join('; ')}`);
+          assert.ok(read >= 20, `lights ${px.toFixed(2)} CSS px apart: the eave's pixels read (${read})`);
+          console.error(`house: FX9 review 2, lights ${px.toFixed(2)} CSS px apart, on half floats / 8 bits / no layer: ${got[0].slice(18, 24).map((l, k) => `${l} / ${got[1][18 + k]} / ${got[2][18 + k]}`).join('; ')}`);
         }
       } finally {
         await page.context().close();
