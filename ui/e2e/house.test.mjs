@@ -2192,14 +2192,17 @@ describe('the house', { concurrency: 1 }, () => {
       // Every light dark under what each read pushes (the case's other looks, the shed's, hidden).
       push('fx9r-base', 'everything', 'solid', 'color="#000000"');
       // At a desk, ratio 1, every read; on the phone, ratio 3, all but the halo (Tonight has no pointer over the picture);
-      // at a desk's size with the phone's ratio, the halo.
-      for (const [ratio, opts, reads] of [[1, { ...DESK, deviceScaleFactor: 1 }, 'all'], [3, { ...PHONE, deviceScaleFactor: 3 }, 'mixing'], [3, { ...DESK, deviceScaleFactor: 3 }, 'halo']]) {
-        const tag = `ratio ${ratio}${reads === 'halo' ? ' at a desk' : ''}`;
+      // at a desk's size with the phone's ratio, the halo. And at a desk, ratio 1, the same mixing reads on the 8-bit layer
+      // (half floats refused): the first fallback, made up for the lights before each (before()), as the only layer was.
+      for (const [ratio, opts, reads, bytes] of [[1, { ...DESK, deviceScaleFactor: 1 }, 'all', false], [3, { ...PHONE, deviceScaleFactor: 3 }, 'mixing', false], [3, { ...DESK, deviceScaleFactor: 3 }, 'halo', false], [1, { ...DESK, deviceScaleFactor: 1 }, 'mixing', true]]) {
+        const tag = `${bytes ? '8-bit, ' : ''}ratio ${ratio}${reads === 'halo' ? ' at a desk' : ''}`;
         const ctx = await browser.newContext(opts);
+        if (bytes) await ctx.addInitScript(() => { const get = WebGL2RenderingContext.prototype.getExtension; WebGL2RenderingContext.prototype.getExtension = function (n) { return /^EXT_color_buffer_(half_)?float$/.test(n) ? null : get.call(this, n); }; });
         const page = await ctx.newPage();
         try {
           await goto(page, `${lit.url}/v2/`);
           await within(page, `${tag}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+          assert.deepEqual(await diag(page, (d) => [d.stats().lightLayer, d.stats().lightLayerType]), [true, bytes ? '8-bit' : 'half-float'], `${tag}: drawn on the layer asked for`);
           // The picture framed as if nothing were drawn over it: the key over its corner changes with the looks on, and
           // the picture would refit to what it leaves clear (HS3) between the reads compared.
           await diag(page, (d) => d.covered(null));
