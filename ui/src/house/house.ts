@@ -521,18 +521,15 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       ...(depthOnly
         ? { colorWrite: false, depthWrite: true }
         : {
-            // In front the lit lights mark bit 2 and the off ones, where no lit one drew, bit 8. Through the house, only
-            // where nothing in front drew (bits 2 and 8 clear): the nearer shows. Those through the house go under what is
-            // there, made up for the lights before them (uUnder), on the half floats as on bytes: they stand apart as dots
-            // with glows, and added their glows would pile up (FX9 after review 3).
-            depthWrite: false, ...(behind ? UNDER : ADD), stencilWrite: true,
-            ...(behind
-              ? only === 1
-                ? { stencilRef: 4, stencilFuncMask: 10, stencilFunc: EqualStencilFunc, stencilZPass: ReplaceStencilOp, stencilWriteMask: 4 }
-                : { stencilRef: 0, stencilFuncMask: 14, stencilFunc: EqualStencilFunc, stencilZPass: KeepStencilOp, stencilWriteMask: 4 }
-              : only === 1
-                ? { stencilRef: 2, stencilFuncMask: 2, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp, stencilWriteMask: 2 }
-                : { stencilRef: 8, stencilFuncMask: 2, stencilFunc: EqualStencilFunc, stencilZPass: ReplaceStencilOp, stencilWriteMask: 8 }),
+            // The lit lights mark the stencil (bit 2 in front, 4 through the house), the off ones draw only where no lit one
+            // did. Those through the house go under what is there, made up for the lights before them (uUnder), on a layer
+            // of their own on half floats (behindTarget) and in the one layer of bytes: they stand apart as dots with
+            // glows, and added their glows would pile up; laid under the lights in front they fill what those leave
+            // (FX9 after review 3).
+            depthWrite: false, ...(behind ? UNDER : ADD), stencilWrite: true, stencilWriteMask: behind ? 4 : 2,
+            ...(only === 1
+              ? { stencilRef: behind ? 4 : 2, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp }
+              : { stencilRef: 0, stencilFuncMask: behind ? 6 : 2, stencilFunc: EqualStencilFunc, stencilZPass: KeepStencilOp }),
           }),
       ...(behind ? { depthFunc: GreaterDepth } : {}),
     });
@@ -649,10 +646,16 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   dotsBehind.renderOrder = 3;
   dotsBehindOff.renderOrder = 4;
   const lightScene = new Scene();
-  lightScene.add(litDepth, dots, dotsOff, dotsBehind, dotsBehindOff);
+  lightScene.add(litDepth, dots, dotsOff);
+  // On half floats the lights through the house have a layer of their own, of bytes (each holds one light's worth at
+  // most, under what is there), laid under the lights in front (LAYER_FRAGMENT); on bytes they join the one layer.
+  const behindScene = new Scene();
+  behindScene.add(dotsBehind, dotsBehindOff);
   // Not multisampled: a light's edges are cut in its shader (its share and its disc), so samples would change a few
   // hundred pixels by a few levels, at four times the layer's memory (FX9 review 1).
   const lightTarget = new WebGLRenderTarget(1, 1, { samples: 0, depthBuffer: true, stencilBuffer: true, type: HalfFloatType });
+  const behindTarget = new WebGLRenderTarget(1, 1, { samples: 0, depthBuffer: true, stencilBuffer: true, type: UnsignedByteType });
+  const uHasBehind = { value: 1 };
   // The house's surfaces as depth alone, on the lights' layer, so a light behind one is drawn as one through the house.
   const occluder = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   const occluderScene = new Scene().add(new Mesh(new PlaneGeometry(1, 1), occluder));
@@ -662,7 +665,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     new ShaderMaterial({
       vertexShader: S.LAYER_VERTEX,
       fragmentShader: S.LAYER_FRAGMENT,
-      uniforms: { uLayer: { value: lightTarget.texture } },
+      uniforms: { uLayer: { value: lightTarget.texture }, uBehind: { value: behindTarget.texture }, uHasBehind },
       transparent: true, depthWrite: false, depthTest: false, ...OVER,
     }),
   );
@@ -678,6 +681,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     uMode.value = 1;
     lightTarget.dispose();
     lightTarget.texture.type = UnsignedByteType;
+    behindTarget.dispose();
+    uHasBehind.value = 0;
+    lightScene.add(dotsBehind, dotsBehindOff);
     for (const m of [dots, dotsOff, dotsBehind, dotsBehindOff]) {
       Object.assign(m.material as ShaderMaterial, UNDER);
       (m.material as ShaderMaterial).needsUpdate = true;
@@ -833,6 +839,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     // The lights' layer, at the buffer's size: emptied, the house's surfaces as depth, then the lights (lightScene).
     const bw = renderer.domElement.width || 1, bh = renderer.domElement.height || 1;
     if (lightTarget.width !== bw || lightTarget.height !== bh) lightTarget.setSize(bw, bh);
+    if (behindTarget.width !== bw || behindTarget.height !== bh) behindTarget.setSize(bw, bh);
     renderer.autoClear = false;
     // Cleared to nothing, each draw: a context lost and restored forgets the clear color (it came back opaque black,
     // and the lights' layer, laid over the picture, hid all of it).
@@ -851,7 +858,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       }
       if (!complete()) withoutLayer();
     }
-    if (!layerless) {
+    // A layer: cleared, the house's surfaces drawn into it as depth, then its lights.
+    const layer = (lights: Scene) => {
       renderer.clear(true, true, true);
       camera.layers.set(OCCLUDES);
       scene.overrideMaterial = occluder;
@@ -859,8 +867,15 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       calls += renderer.info.render.calls;
       scene.overrideMaterial = null;
       camera.layers.set(0);
-      renderer.render(lightScene, camera);
+      renderer.render(lights, camera);
       calls += renderer.info.render.calls;
+    };
+    if (!layerless) {
+      layer(lightScene);
+      if (layerType === 'half-float') {
+        renderer.setRenderTarget(behindTarget);
+        layer(behindScene);
+      }
     }
     renderer.setRenderTarget(null);
     renderer.clear(true, true, true);
@@ -1887,6 +1902,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       occluderScene.traverse((o) => (o as Mesh).geometry?.dispose());
       occluder.dispose();
       lightTarget.dispose();
+      behindTarget.dispose();
       renderer.dispose();
     },
     setLink(state) {

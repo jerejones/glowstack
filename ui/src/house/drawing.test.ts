@@ -184,8 +184,9 @@ test('several changes before an animation frame are one draw, at that frame', ()
     assert.equal(drawn.length, before, 'nothing drawn until the frame');
     assert.equal(w.waiting, 1, 'one animation frame asked for');
     w.frame();
-    // A draw is three renders: the house's surfaces as depth and the lights, each on the lights' layer, then the picture.
-    assert.equal(drawn.length, before + 3);
+    // A draw is five renders: the house's surfaces as depth and the lights, on the lights' layer and again on the layer of
+    // the lights through the house, then the picture.
+    assert.equal(drawn.length, before + 5);
     assert.equal(h.stats().renders, renders + 1);
   }));
 
@@ -199,7 +200,7 @@ test('a frame sends each light\'s colors once, three bytes a light and a byte fo
     assert.equal(b.bytesUploaded - a.bytesUploaded, 6 * n, 'three bytes a light, a byte for the lone lights, two for the lights before each (the depth pass counts them)');
   }));
 
-test('a draw call per pass and per layer of the model, never per strip: 4 strips or 60 in every state, the same calls, 32 at most (the lights take six: lit and off, each in front and through the house, the lit lights\' depth, and their layer laid over the picture; and each layer of surfaces is drawn again as depth, FX9)', () =>
+test('a draw call per pass and per layer of the model, never per strip: 4 strips or 60 in every state, the same calls, 40 at most (the lights take six: lit and off, each in front and through the house, the lit lights\' depth, and their layers laid over the picture; and each layer of surfaces is drawn again as depth on each of the two layers, FX9)', () =>
   world(async (w) => {
     const [scene, layers] = await model();
     const calls = [];
@@ -214,7 +215,7 @@ test('a draw call per pass and per layer of the model, never per strip: 4 strips
       h.dispose();
     }
     assert.equal(calls[0], calls[1], `draw calls with 4 strips and with 60: ${calls}`);
-    assert.ok(calls[0]! > 10 && calls[0]! <= 32, `${calls[0]} draw calls a draw`);
+    assert.ok(calls[0]! > 10 && calls[0]! <= 40, `${calls[0]} draw calls a draw`);
   }));
 
 test('a prepared site is committed or released once; one released is never shown; one committed after dispose shows nothing', () =>

@@ -2303,43 +2303,52 @@ describe('the house', { concurrency: 1 }, () => {
             // under half): a pixel dark beside the line is not a dark stretch in it.
             const PHASES = 8;
             const views = Array.from({ length: PHASES }, (_, k) => k);
-            const shots = {};
+            let shots = {};
             let p8 = 0;
-            for (const look of ['#ffffff', '#000000', 8, 10, 16]) {
-              if (typeof look === 'string') {
-                push('fx9r-ref', strip.place, 'solid', `color="${look}"`);
-                const v = look === '#ffffff' ? 255 : 0;
-                await colored([midId, midId + 7], [[v, v, v], [v, v, v]]);
-              } else {
-                push('fx9r-ref', strip.place, 'bands', bands(['#ffffff', 80 - look], ['#000000', look]));
-                const s0 = await (await until(`dark stretches of ${look}`, ([a, b, n]) => {
-                  const h = window.glowstack.house();
-                  const dark = (i) => (h.colorAt(i) ?? [255]).every((c) => c < 8);
-                  const white = (i) => (h.colorAt(i) ?? [0]).every((c) => c >= 250);
-                  const out = [];
-                  for (let i = a + 1; i + n < b; i++) {
-                    if (!white(i - 1) || !dark(i) || !white(i + n)) continue;
-                    let ok = true;
-                    for (let k = 1; k < n && ok; k++) ok = dark(i + k);
-                    if (ok) out.push(i);
-                  }
-                  return out.length >= 4 ? out : false;
-                }, [strip.first, strip.last, look])).jsonValue();
-                shots[`starts${look}`] = s0;
+            // The three looks compared at each view are shot minutes apart: the page's key can change its height meanwhile
+            // (a controller missing a check), and the canvas with it. Shots of different sizes are not compared; they are
+            // all taken again (R3-M5).
+            const sizes = () => [8, 10, 16].every((n) => views.every((k) => new Set([`#ffffff@${k}`, `${n}@${k}`, `#000000@${k}`].map((key) => shots[key].size)).size === 1));
+            for (;;) {
+              shots = {};
+              for (const look of ['#ffffff', '#000000', 8, 10, 16]) {
+                if (typeof look === 'string') {
+                  push('fx9r-ref', strip.place, 'solid', `color="${look}"`);
+                  const v = look === '#ffffff' ? 255 : 0;
+                  await colored([midId, midId + 7], [[v, v, v], [v, v, v]]);
+                } else {
+                  push('fx9r-ref', strip.place, 'bands', bands(['#ffffff', 80 - look], ['#000000', look]));
+                  const s0 = await (await until(`dark stretches of ${look}`, ([a, b, n]) => {
+                    const h = window.glowstack.house();
+                    const dark = (i) => (h.colorAt(i) ?? [255]).every((c) => c < 8);
+                    const white = (i) => (h.colorAt(i) ?? [0]).every((c) => c >= 250);
+                    const out = [];
+                    for (let i = a + 1; i + n < b; i++) {
+                      if (!white(i - 1) || !dark(i) || !white(i + n)) continue;
+                      let ok = true;
+                      for (let k = 1; k < n && ok; k++) ok = dark(i + k);
+                      if (ok) out.push(i);
+                    }
+                    return out.length >= 4 ? out : false;
+                  }, [strip.first, strip.last, look])).jsonValue();
+                  shots[`starts${look}`] = s0;
+                }
+                for (const k of views) {
+                  p8 = await far(0.125, k);
+                  // Each with the canvas's size and, for a stretch, its middles as projected then (the canvas is another
+                  // size with no look on).
+                  const s0 = shots[`starts${look}`];
+                  // A stretch's middle: halfway between its two middle lights (n even).
+                  const taken = await shot(async () => ({ size: (await diag(page, (d) => d.fitted().size)).join('x'), ends: typeof look === 'number' ? await project(s0.flatMap((i) => [i + look / 2 - 1, i + look / 2])) : null }));
+                  const { size, ends } = taken.pts;
+                  const at = { png: taken.png, css: taken.css, size };
+                  if (ends) at.pts = s0.map((_, j) => { const [a, b] = [ends[2 * j], ends[2 * j + 1]]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, visible: a.visible && b.visible }; });
+                  shots[`${look}@${k}`] = at;
+                }
+                rm('fx9r-ref');
               }
-              for (const k of views) {
-                p8 = await far(0.125, k);
-                // Each with the canvas's size and, for a stretch, its middles as projected then (the canvas is another
-                // size with no look on).
-                const s0 = shots[`starts${look}`];
-                // A stretch's middle: halfway between its two middle lights (n even).
-                const taken = await shot(async () => ({ size: (await diag(page, (d) => d.fitted().size)).join('x'), ends: typeof look === 'number' ? await project(s0.flatMap((i) => [i + look / 2 - 1, i + look / 2])) : null }));
-                const { size, ends } = taken.pts;
-                const at = { png: taken.png, css: taken.css, size };
-                if (ends) at.pts = s0.map((_, j) => { const [a, b] = [ends[2 * j], ends[2 * j + 1]]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, visible: a.visible && b.visible }; });
-                shots[`${look}@${k}`] = at;
-              }
-              rm('fx9r-ref');
+              if (sizes()) break;
+              console.error(`house: FX9 review 1, ${tag}: the canvas changed size between the looks compared; all taken again`);
             }
             /** core reads, about each point, the pixels within a CSS px that are white in `w`: the darkest of them in `g`, and in `w` and `d` there. */
             const core = (pts, shots) => page.evaluate(async ([pts, shots]) => {

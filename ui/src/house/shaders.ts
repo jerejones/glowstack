@@ -583,11 +583,16 @@ void main() {
 
 export const LAYER_FRAGMENT = /* glsl */ `
 uniform sampler2D uLayer;
+uniform sampler2D uBehind;
+uniform float uHasBehind;
 varying vec2 vUv;
 void main() {
   // The sum of the lights' colors by their shares, and of their shares: where the shares come to more than a pixel, the
-  // colors divided by them (their mixture) at full coverage; a layer of bytes never holds more than one.
+  // colors divided by them (their mixture) at full coverage; a layer of bytes never holds more than one. Under it, the
+  // lights through the house (their own layer, on half floats), filling what the lights in front leave.
   vec4 c = texture2D(uLayer, vUv);
-  gl_FragColor = c.a > 1.0 ? c / c.a : c;
+  c = c.a > 1.0 ? c / c.a : c;
+  if (uHasBehind > 0.5) c += texture2D(uBehind, vUv) * (1.0 - c.a);
+  gl_FragColor = c;
 }
 `;
