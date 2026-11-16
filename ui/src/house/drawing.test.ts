@@ -63,12 +63,13 @@ function counting(drawn: number[]): (c: HTMLCanvasElement) => WebGLRenderer {
     const info = { autoReset: true, render: { calls: 0 } };
     return {
       domElement: c, info, outputColorSpace: '',
-      setClearAlpha() {}, compile() {}, setPixelRatio() {}, dispose() {},
+      setClearAlpha() {}, compile() {}, setPixelRatio() {}, dispose() {}, setRenderTarget() {}, clear() {}, autoClear: true,
       getContext: () => ({ getExtension: () => null, getParameter: () => 'stand-in', RENDERER: 0x1f01 }),
       setSize(w: number, h: number) { c.width = w; c.height = h; },
-      render(scene: Object3D) {
+      render(scene: Object3D, camera: Object3D) {
         let calls = 0;
         scene.traverseVisible((o) => {
+          if (!camera.layers.test(o.layers)) return;
           const g = (o as Object3D & { geometry?: { index: { count: number } | null; attributes: Record<string, { count: number }> } }).geometry;
           if ((g?.index?.count ?? g?.attributes['position']?.count ?? 0) > 0) calls++;
         });
@@ -168,12 +169,15 @@ test('several changes before an animation frame are one draw, at that frame', ()
   world(async (w) => {
     const { h, drawn, n } = await house(w);
     const before = drawn.length;
+    const renders = h.stats().renders;
     for (const v of [10, 20, 30]) h.setFrame(rgb(n, v), [[0, n - 1]], ALL);
     h.setChosen('p1');
     assert.equal(drawn.length, before, 'nothing drawn until the frame');
     assert.equal(w.waiting, 1, 'one animation frame asked for');
     w.frame();
-    assert.equal(drawn.length, before + 1);
+    // A draw is three renders: the house's surfaces as depth and the lights, each on the lights' layer, then the picture.
+    assert.equal(drawn.length, before + 3);
+    assert.equal(h.stats().renders, renders + 1);
   }));
 
 test('a frame sends each light\'s colors once, three bytes a light', () =>
@@ -186,7 +190,7 @@ test('a frame sends each light\'s colors once, three bytes a light', () =>
     assert.equal(b.bytesUploaded - a.bytesUploaded, 3 * n);
   }));
 
-test('a draw call per pass and per layer of the model, never per strip: 4 strips or 60 in every state, the same calls, 27 at most (the lights take five: lit and off, each in front and through the house, and the lit lights\' depth, FX9)', () =>
+test('a draw call per pass and per layer of the model, never per strip: 4 strips or 60 in every state, the same calls, 32 at most (the lights take six: lit and off, each in front and through the house, the lit lights\' depth, and their layer laid over the picture; and each layer of surfaces is drawn again as depth, FX9)', () =>
   world(async (w) => {
     const [scene, layers] = await model();
     const calls = [];
@@ -197,11 +201,11 @@ test('a draw call per pass and per layer of the model, never per strip: 4 strips
       h.setChosen('p1');
       h.setHighlight('p2');
       w.frame();
-      calls.push(drawn.at(-1)!);
+      calls.push(h.stats().drawCalls);
       h.dispose();
     }
     assert.equal(calls[0], calls[1], `draw calls with 4 strips and with 60: ${calls}`);
-    assert.ok(calls[0]! > 10 && calls[0]! <= 27, `${calls[0]} draw calls a draw`);
+    assert.ok(calls[0]! > 10 && calls[0]! <= 32, `${calls[0]} draw calls a draw`);
   }));
 
 test('a prepared site is committed or released once; one released is never shown; one committed after dispose shows nothing', () =>

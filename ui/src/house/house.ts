@@ -37,7 +37,7 @@
 // pixel ratio is capped at 2.
 
 import {
-  AddEquation, AlwaysStencilFunc, CustomBlending, KeepStencilOp, OneFactor, OneMinusSrcAlphaFactor, BufferAttribute, EqualStencilFunc, IncrementStencilOp, ReplaceStencilOp, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, GreaterDepth, Group,
+  AddEquation, AlwaysStencilFunc, CustomBlending, KeepStencilOp, MeshBasicMaterial, OneFactor, OneMinusDstAlphaFactor, OneMinusSrcAlphaFactor, WebGLRenderTarget, BufferAttribute, EqualStencilFunc, IncrementStencilOp, ReplaceStencilOp, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, GreaterDepth, Group,
   InstancedBufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
   LineSegments, Mesh, NormalBlending, PropertyBinding, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Points, Scene, ShaderMaterial,
   SRGBColorSpace, Vector2, Vector3, WebGLRenderer, type Object3D,
@@ -326,6 +326,8 @@ const BEHIND = 0.24;
 /** Mark bits on a light: chosen, under the pointer. */
 const CHOSEN = 1;
 const HIGHLIGHT = 2;
+/** The camera layer of what hides a light: the house's surfaces (draw: the lights' layer). */
+const OCCLUDES = 1;
 
 /** WebGLUnavailable is thrown by createHouse when the browser makes no WebGL context. */
 export class WebGLUnavailable extends Error {}
@@ -464,11 +466,17 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     uSize, uView, uGap, uTryOn, uAnyChosen, uGray,
     uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit }, uOnly: { value: only }, uPush: { value: 0 },
   });
-  // Every light's mark is blended over what is there, premultiplied, with its share of the pixel as its strength
-  // (shaders.ts, LIGHTS_FRAGMENT), so a pixel shows the mixture of the lights in it, weighted by their shares, and never
-  // more (FX9 review 1, M1). The lit lights are drawn first and mark the stencil (bit 2 in front, 4 through the house);
-  // the off lights then only where no lit one drew, so an off light's gray never mixes into a lit pixel. In front, a
-  // depth pass of the lit lights' cores (litDepth) comes first, so where strips cross the nearer one shows.
+  // The lights are drawn on a layer of their own (lightTarget), empty to start with, and that layer is laid over the
+  // picture where the lights were drawn before (lightsOver). On it each light's mark goes under what is already there,
+  // premultiplied, with its share of the pixel as its strength (shaders.ts, LIGHTS_FRAGMENT, over): the layer's alpha is
+  // how much of each pixel the lights cover so far, a light adds only to what is not yet covered, so a run's lights in a
+  // pixel come out as their mixture weighted by their shares, and a pixel holds one light's worth at most however many
+  // strips meet in it: the first drawn in it shows, never the sum of them (FX9 review 1, M1 to M3). The lit lights are
+  // drawn first and mark the stencil (bit 2 in front, 4 through the house); the off lights then only where no lit one
+  // drew, so an off light's gray never mixes into a lit pixel. In front, a depth pass of the lit lights' cores (litDepth)
+  // comes first, so where strips cross the nearer one shows, and the lights in front come before those through the house.
+  const UNDER = { blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneMinusDstAlphaFactor, blendDst: OneFactor, blendSrcAlpha: OneMinusDstAlphaFactor, blendDstAlpha: OneFactor } as const;
+  // The hover halo is one color: blended over the picture with the same strengths it comes out as an even band.
   const OVER = { blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor } as const;
   const dotsMaterial = (faint: number, behind: boolean, only: 1 | 2, depthOnly = false) => {
     const bit = behind ? 4 : 2;
@@ -483,7 +491,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       ...(depthOnly
         ? { colorWrite: false, depthWrite: true }
         : {
-            depthWrite: false, ...OVER, stencilWrite: true, stencilFuncMask: bit, stencilWriteMask: bit,
+            depthWrite: false, ...UNDER, stencilWrite: true, stencilFuncMask: bit, stencilWriteMask: bit,
             ...(only === 1
               ? { stencilRef: bit, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp }
               : { stencilRef: 0, stencilFunc: EqualStencilFunc, stencilZPass: KeepStencilOp }),
@@ -587,8 +595,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const model = new Group();
   // Order: surfaces, then what is seen through them, then halos, lines, outline, dots and ticks.
   model.renderOrder = 0;
-  dotsBehind.renderOrder = 1;
-  dotsBehindOff.renderOrder = 1.1;
   dashesBehind.renderOrder = 1;
   ticksBehind.renderOrder = 1;
   chosenClear.renderOrder = 2;
@@ -596,12 +602,32 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   hoverHalo.renderOrder = 2;
   dashes.renderOrder = 3;
   rings.renderOrder = 4;
-  litDepth.renderOrder = 4.9;
-  dots.renderOrder = 5;
-  dotsOff.renderOrder = 5.1;
+  // The lights' own layer, drawn first (draw), its passes in this order: the lit lights' depth, the lit lights and the
+  // off ones in front, then those through the house.
+  litDepth.renderOrder = 0;
+  dots.renderOrder = 1;
+  dotsOff.renderOrder = 2;
+  dotsBehind.renderOrder = 3;
+  dotsBehindOff.renderOrder = 4;
+  const lightScene = new Scene();
+  lightScene.add(litDepth, dots, dotsOff, dotsBehind, dotsBehindOff);
+  const lightTarget = new WebGLRenderTarget(1, 1, { samples: 4, depthBuffer: true, stencilBuffer: true });
+  // The house's surfaces as depth alone, on the lights' layer, so a light behind one is drawn as one through the house.
+  const occluder = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  // The lights' layer laid over the picture, premultiplied.
+  const lightsOver = new Mesh(
+    new PlaneGeometry(2, 2),
+    new ShaderMaterial({
+      vertexShader: S.LAYER_VERTEX,
+      fragmentShader: S.LAYER_FRAGMENT,
+      uniforms: { uLayer: { value: lightTarget.texture } },
+      transparent: true, depthWrite: false, depthTest: false, ...OVER,
+    }),
+  );
+  lightsOver.renderOrder = 5;
   ticks.renderOrder = 6;
-  for (const o of [litDepth, dots, dotsOff, dotsBehind, dotsBehindOff, chosenClear, chosenHalo, hoverHalo, dashes, dashesBehind, rings, ticks, ticksBehind]) o.frustumCulled = false;
-  world.add(model, dotsBehind, dotsBehindOff, dashesBehind, ticksBehind, chosenClear, chosenHalo, hoverHalo, dashes, ...dashCopies, rings, litDepth, dots, dotsOff, ticks);
+  for (const o of [litDepth, dots, dotsOff, dotsBehind, dotsBehindOff, lightsOver, chosenClear, chosenHalo, hoverHalo, dashes, dashesBehind, rings, ticks, ticksBehind]) o.frustumCulled = false;
+  world.add(model, dashesBehind, ticksBehind, chosenClear, chosenHalo, hoverHalo, dashes, ...dashCopies, rings, lightsOver, ticks);
 
   // The screen's pixel ratio, and the drawing buffer's: the screen's, at most 2 (past it the browser resamples the buffer).
   const screenRatio = () => options.pixelRatio ?? window.devicePixelRatio ?? 1;
@@ -711,13 +737,30 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     for (const t of [ticks, ticksBehind]) (t.material as ShaderMaterial).uniforms.uSize!.value = TICK_PX * pr;
     uViewH.value = renderer.domElement.height || 1;
     const t0 = performance.now();
+    // The lights' layer, at the buffer's size: emptied, the house's surfaces as depth, then the lights (lightScene).
+    const bw = renderer.domElement.width || 1, bh = renderer.domElement.height || 1;
+    if (lightTarget.width !== bw || lightTarget.height !== bh) lightTarget.setSize(bw, bh);
+    renderer.autoClear = false;
+    renderer.setRenderTarget(lightTarget);
+    renderer.clear(true, true, true);
+    camera.layers.set(OCCLUDES);
+    scene.overrideMaterial = occluder;
     renderer.render(scene, camera);
+    let calls = renderer.info.render.calls;
+    scene.overrideMaterial = null;
+    camera.layers.set(0);
+    renderer.render(lightScene, camera);
+    calls += renderer.info.render.calls;
+    renderer.setRenderTarget(null);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+    calls += renderer.info.render.calls;
     stats.drawMs = performance.now() - t0;
     stats.drawMsTotal += stats.drawMs;
     stats.renders++;
     viewDrawn = viewRev;
     stats.framesDrawn = stats.framesApplied;
-    stats.drawCalls = renderer.info.render.calls;
+    stats.drawCalls = calls;
     stats.drawCallsTotal += stats.drawCalls;
   }
 
@@ -984,7 +1027,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       };
       if ((o as Mesh).isMesh && layer.kind === 'surfaces') {
         g.computeVertexNormals();
-        tag(new Mesh(g, faceMaterial));
+        const face = new Mesh(g, faceMaterial);
+        face.layers.enable(OCCLUDES);
+        tag(face);
         tag(new LineSegments(new EdgesGeometry(g, 25), edgeMaterial));
       } else if ((o as LineSegments).isLineSegments || (o as Mesh).isMesh) {
         tag(new LineSegments((o as Mesh).isMesh ? new EdgesGeometry(g, 25) : g, edgeMaterial));
@@ -1697,6 +1742,10 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
         const mat = (o as Mesh).material as ShaderMaterial | undefined;
         mat?.dispose();
       });
+      lightScene.traverse((o) => ((o as Mesh).material as ShaderMaterial | undefined)?.dispose());
+      lightsOver.geometry.dispose();
+      occluder.dispose();
+      lightTarget.dispose();
       renderer.dispose();
     },
     setLink(state) {

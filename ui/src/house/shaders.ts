@@ -496,3 +496,20 @@ void main() {
   gl_FragColor = vec4(uColor, ink * uAlpha);
 }
 `;
+
+/** The lights' layer (house.ts, lightTarget) laid over the picture: a quad over the whole buffer, read texel for pixel. */
+export const LAYER_VERTEX = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = position.xy * 0.5 + 0.5;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
+
+export const LAYER_FRAGMENT = /* glsl */ `
+uniform sampler2D uLayer;
+varying vec2 vUv;
+void main() {
+  gl_FragColor = texture2D(uLayer, vUv);
+}
+`;
