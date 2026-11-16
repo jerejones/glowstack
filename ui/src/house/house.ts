@@ -510,25 +510,29 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // (withoutLayer).
   const uMode = { value: 0 };
   const dotsMaterial = (faint: number, behind: boolean, only: 1 | 2, depthOnly = false) => {
-    const bit = behind ? 4 : 2;
     return new ShaderMaterial({
       vertexShader: S.LIGHTS_VERTEX,
       fragmentShader: S.LIGHTS_FRAGMENT,
       uniforms: {
         ...lightUniforms(1.5, 1, 0, only), uLine, uFloor: { value: LONE_FLOOR }, uDepthOnly: { value: depthOnly ? 1 : 0 }, uMode,
-        uOff: { value: T.off.rgb }, uFaint: { value: faint }, uGlow: { value: behind ? 0.5 : 1 },
+        uOff: { value: T.off.rgb }, uFaint: { value: faint }, uGlow: { value: behind ? 0.5 : 1 }, uUnder: { value: behind ? 1 : 0 },
       },
       transparent: true,
       ...(depthOnly
         ? { colorWrite: false, depthWrite: true }
         : {
-            // Through the house, only where no lit light in front drew (bit 2 clear): the nearer shows.
-            depthWrite: false, ...ADD, stencilWrite: true, stencilWriteMask: bit,
-            ...(only === 1
-              ? behind
-                ? { stencilRef: bit, stencilFuncMask: 2, stencilFunc: EqualStencilFunc, stencilZPass: ReplaceStencilOp }
-                : { stencilRef: bit, stencilFuncMask: bit, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp }
-              : { stencilRef: 0, stencilFuncMask: behind ? 6 : 2, stencilFunc: EqualStencilFunc, stencilZPass: KeepStencilOp }),
+            // In front the lit lights mark bit 2 and the off ones, where no lit one drew, bit 8. Through the house, only
+            // where nothing in front drew (bits 2 and 8 clear): the nearer shows. Those through the house go under what is
+            // there, made up for the lights before them (uUnder), on the half floats as on bytes: they stand apart as dots
+            // with glows, and added their glows would pile up (FX9 after review 3).
+            depthWrite: false, ...(behind ? UNDER : ADD), stencilWrite: true,
+            ...(behind
+              ? only === 1
+                ? { stencilRef: 4, stencilFuncMask: 10, stencilFunc: EqualStencilFunc, stencilZPass: ReplaceStencilOp, stencilWriteMask: 4 }
+                : { stencilRef: 0, stencilFuncMask: 14, stencilFunc: EqualStencilFunc, stencilZPass: KeepStencilOp, stencilWriteMask: 4 }
+              : only === 1
+                ? { stencilRef: 2, stencilFuncMask: 2, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp, stencilWriteMask: 2 }
+                : { stencilRef: 8, stencilFuncMask: 2, stencilFunc: EqualStencilFunc, stencilZPass: ReplaceStencilOp, stencilWriteMask: 8 }),
           }),
       ...(behind ? { depthFunc: GreaterDepth } : {}),
     });

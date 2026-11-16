@@ -540,7 +540,8 @@ describe('the house', { concurrency: 1 }, () => {
   /** settled waits until the picture has drawn and asks for nothing more. */
   /**
    * steadyShot is the picture as composited into the page (its PNG, and its CSS width), with what `project` returned,
-   * taken of one state (FX9 review 3, R3-M5): the link live, the view fitted and drawn, every frame given drawn, and the
+   * taken of one state (FX9 review 3, R3-M5): the link live, the view fitted and drawn, every frame given drawn, no strip
+   * drawn as unanswered (its amber rings: a test controller can miss a check under load), and the
    * link, the view and what is drawn of it unchanged while the shot was taken (the link's changes are counted, so live,
    * lost and live again is a change). A frame that comes meanwhile is not a change: a read waits for the colors it
    * reads first, and a site's dithering changes a frame by a step. A shot of a state that changed is taken again;
@@ -551,14 +552,14 @@ describe('the house', { concurrency: 1 }, () => {
       const h = window.glowstack.house();
       const s = h?.stats();
       const v = h?.fitted();
-      return s && v ? JSON.stringify([s.link, s.linkChanges, s.restores, v.home, v.covered, v.rev, v.drawn, v.size]) : null;
+      return s && v ? JSON.stringify([s.link, s.linkChanges, s.restores, v.home, v.covered, v.rev, v.drawn, v.size, h.looks().filter((l) => l.unanswered).length]) : null;
     });
     for (;;) {
       await within(page, 'the picture live and drawn', page.waitForFunction(() => {
         const h = window.glowstack.house();
         const s = h?.stats();
         const v = h?.fitted();
-        return !!s && !!v && s.link === 'live' && v.drawn === v.rev && !s.pending && s.framesDrawn === s.framesApplied;
+        return !!s && !!v && s.link === 'live' && v.drawn === v.rev && !s.pending && s.framesDrawn === s.framesApplied && !h.looks().some((l) => l.unanswered);
       }, null, { timeout: 0 }));
       const before = await state();
       const pts = project ? await project() : null;
