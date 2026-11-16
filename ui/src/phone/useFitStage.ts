@@ -275,6 +275,23 @@ export function useFitStage(
     // a card added, the text size). Each part is watched, and the list of parts as it changes.
     // A part with no box of its own (display: contents, as a place's actions are) is never resized: its parts are watched.
     const o = new ResizeObserver(() => measure());
+    // The bars above the screen, outside it (the practice bar, the reconnecting bar): one that changes its height
+    // moves the picture's top, and everything under it, without any part of the screen resizing. That is no part
+    // growing (T-house), so it runs the fit whatever the set (FX11: the practice bar settles a pixel shorter after the
+    // first fit; with no Undo row arriving later to measure again, the next fit, for a card another hand took off
+    // while the page was scrolled, moved the strip under the thumb).
+    // Each bar's height as the fit last read it: a note that differs from it (the first note included, since a bar
+    // can change between being watched and its first note) is a change.
+    const aboveAt = new Map<Element, number>();
+    const above = new ResizeObserver((notes) => {
+      let changed = false;
+      for (const n of notes) {
+        const h = n.borderBoxSize?.[0]?.blockSize ?? n.target.getBoundingClientRect().height;
+        if (Math.abs(h - (aboveAt.get(n.target) ?? h)) > 0.01) changed = true;
+        aboveAt.set(n.target, h);
+      }
+      if (changed) measure(true);
+    });
     const parts = new MutationObserver(() => watch());
     const watch = () => {
       o.disconnect();
@@ -294,6 +311,13 @@ export function useFitStage(
       };
       o.observe(el);
       walk(el);
+      above.disconnect();
+      aboveAt.clear();
+      for (const b of document.querySelectorAll('[data-practice], [role="status"][data-shell]')) {
+        if (el.contains(b)) continue;
+        aboveAt.set(b, b.getBoundingClientRect().height);
+        above.observe(b, { box: 'border-box' });
+      }
       // What else is pinned while it shows (cover) lives outside the screen: watched as it comes and goes.
       const covering = cover ? document.querySelector(cover) : null;
       if (covering) o.observe(covering);
@@ -322,6 +346,7 @@ export function useFitStage(
       first.stop();
       unhold();
       o.disconnect();
+      above.disconnect();
       el.removeEventListener('transitionend', rested);
       el.removeEventListener('transitioncancel', rested);
       lifted();

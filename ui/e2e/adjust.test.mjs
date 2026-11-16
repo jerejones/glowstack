@@ -767,7 +767,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
   };
   /** The screen holds the session's history (an undo waiting; with 'redo', a redo too), and draws no Undo or Redo for it. */
   const historyHeld = async (page, hist) => {
-    await within(page, `the ${hist} history held`, page.waitForFunction((hist) => { const m = window.glowstack.mine(); return !!m?.undo_step && (hist !== 'redo' || !!m.redo_step); }, hist, { timeout: 0 }));
+    await within(page, `the ${hist} history held`, page.waitForFunction((hist) => { const m = window.glowstack.mine(); return !!m?.undo_step && (hist !== 'redo' || !!m.redo_step); }, hist, { timeout: 0, polling: 100 }));
     assert.equal(await page.evaluate(() => document.querySelectorAll('[data-undo], [data-undo-half], [data-step-button]').length), 0, `${hist}: no Undo row on the phone`);
   };
 
@@ -1205,7 +1205,13 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         return { t: Math.round(q.top), b: Math.round(q.bottom) };
       };
       const favs = document.querySelector('[data-favs]');
-      const ft = favs?.getBoundingClientRect().top ?? innerHeight;
+      // The pinned band's top edge: the favorites', or, while the screen's dock for failures shows standing on them
+      // (within the fit's 8 px gap), the dock's, the two being one band then, as the fit counts a dock (cover). FX11:
+      // with no Undo row above the cards, a card the failure grows pushes the one under it into the dock and the
+      // favorites, its strip under them both but for the gap between; read against the favorites alone it was "cut".
+      const dock = document.querySelector('[data-fail-dock="screen"] [role="alert"]')?.getBoundingClientRect();
+      const favTop = favs?.getBoundingClientRect().top ?? innerHeight;
+      const ft = dock && dock.height > 0 && dock.bottom <= favTop && favTop - dock.bottom <= 8 ? dock.top : favTop;
       const cards = [...document.querySelectorAll('ol li[data-look]')].slice(0, 2);
       const first = cards[0];
       const cut = [...document.querySelectorAll('main button, main a, main input[type=range]')]
@@ -1692,6 +1698,10 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
             }, true);
           });
           await page.evaluate(() => sessionStorage.setItem('fx1d-slide-tail', '1'));
+          // The house measured at its version now (the power topic's measured), so the place's claim is asked once as
+          // it loads: a claim is asked again when what is measured changes (app/claim.ts), and the hold is for the one
+          // request. The session's undos and redos above leave the measure a step behind for a moment.
+          await within(page, 'the house measured at its version', page.waitForFunction(() => { const v = window.glowstack.version(); const m = window.glowstack.power()?.measured; return !!v && typeof m === 'string' && m.startsWith(`${v}/`); }, null, { timeout: 0, polling: 100 }));
           const held = await holdAnswer(page, /\/api\/ui\/v1\/why\?/);
           await goto(page, gs.url + placePath, { waitUntil: 'load' });
           await held.arrived;

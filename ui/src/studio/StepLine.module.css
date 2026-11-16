@@ -11,6 +11,9 @@
   justify-content: flex-end;
   min-width: 0;
   min-height: 36px;
+  /* Its width is the bar's to give, never its words': one line, unwrapped, would otherwise ask the bar for the whole
+     sentence as its least, and the editor's trail beside it gave way to nothing (FX11, R2-S5). */
+  contain: inline-size;
 }
 
 .words {
