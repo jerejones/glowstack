@@ -6987,6 +6987,37 @@ map and `/api/v1/` unchanged.
   on a copy of the site's data folder in a temporary directory, so the
   tree stays clean. The end-to-end tests run on the large site too.
 
+### Choosing on the studio's house (FX7)
+
+- **FX7.1. What is chosen is a set of places**, as a look's place is
+  (targets less exceptions, `studio/placeSet.ts`), or nothing; one
+  place is a set of one target. `studio/choice.ts` holds the rules as
+  pure functions: `climb` (a plain click: the strip, or the next rung of
+  its ladder when the choice is a rung of it, past the top the strip
+  again), `toggle` (Shift: a place added, or its lights taken out, by
+  lights and never by how the set is written; a set is kept the short
+  way, a target another target holds whole dropped), `miss` (a click off
+  the strips: nothing; with Shift, no change), `widen` (Escape) and
+  `says` (what the pointer says). A set reduced to one target is that
+  target and a rung again; nothing remembers that it was a set.
+- **FX7.2. The address** of a choice is `app/placeAddress.ts`'s, shared
+  by both shells: one place is its id, as before; a set is its targets'
+  ids and its exceptions' ids marked "!", joined by commas
+  (`/looks?for=porch-steps,shed-door`, `for=east-fence,!fence-e5`). A
+  place's id never holds a comma or starts with "!". The same value
+  goes in a try-on link's `?on=`, so a set made at a desk opens on the
+  phone named as at the desk (`nameOf`, placeLine's "and") and is tried
+  on exactly (`useSeed`: start, add, and the link's "met" and "wins").
+- **FX7.3. The picture tells a click's Shift and a miss.** The press's
+  pointerdown carries Shift (`HouseCanvas`, `house.tell`); a tap on no
+  light is the renderer's `miss` event and `HouseStage`'s `onMiss`,
+  told only while no taker holds the taps. The phone and the Workshop
+  views pass no `onMiss` and ignore Shift.
+- **FX7.4. The picture's marks.** Its chosen outline is what is chosen
+  and only that; the highlight is the newest hand's: the strip the
+  keyboard walked to while a key moved last, else what the pointer
+  would choose, add or take out.
+
 ### Looks that start themselves (slice E8)
 
 The schedule is `schedule.json` in the data folder: where the house is,
