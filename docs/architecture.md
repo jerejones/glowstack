@@ -1582,7 +1582,9 @@ Numbered by slice, so slices built side by side never collide.
 - **F4b.2. What is drawn.** Every light, at every zoom (FX9): one quad
   drawn once for each light (an instanced geometry), colored by the
   frame (3 bytes a light, uploaded once a frame; the color buffer is read
-  three ways, a light apart, so each light also sees its neighbors'). The
+  three ways, a light apart, so each light also sees its neighbors'; and
+  a byte a light saying how many dark lights stand between each lit one
+  and the next lit one, `frame.ts`'s `loneGaps`). The
   quad lies along its strip on the screen and is cut to the light's own
   share of it, halfway to each neighbor: a lit light is a dot with a
   glow, an off one a small gray dot, a dead one nothing. Where lights
@@ -1590,15 +1592,24 @@ Numbered by slice, so slices built side by side never collide.
   each narrows to its share, so a strip far off is an unbroken line with
   every light's color in it and nothing piling up, with no step as the
   zoom changes. As the lights close up a lit light's glow goes and an off
-  light narrows to a line `LINE_PX` wide; a lit light beside a dark one
-  keeps at least 1.5 CSS px along the strip, and the lights round a dead
-  one stop 3 CSS px short of it, so a lone lit light and a dead light's
-  gap are seen far off (`shaders.ts`, `LIGHTS_VERTEX`). Each share is
-  bounded square to the step to each neighbor, so shares meet at a
-  corner too, and the lights in front are blended by the brighter of
-  what is there and the light (`MAX`), so where marks still meet (a
-  strip crossing itself on the screen, strips side by side far off)
-  nothing adds up; the faint pass through the house adds. A strip that is not wired, needs repair or is to be
+  light narrows to a line `LINE_PX` wide; a lit light with dark lights
+  about it for a pixel or more each way is at least three quarters of a
+  pixel's strength within its own share, and the lights round a dead one
+  stop 3 CSS px short of it, so a lone lit light and a dead light's gap
+  are seen far off, and a dark stretch about a pixel long stays dark
+  (`shaders.ts`, `LIGHTS_VERTEX`). Each share is bounded square to the
+  step to each neighbor, so shares meet at a corner too. Where several
+  lights share a pixel it shows their mixture, weighted by their shares,
+  and never more (decisions.md, FX9 review 1): the lights are drawn on a
+  layer of their own (a render target the drawing buffer's size, with
+  the house's surfaces drawn into it again as depth), each going under
+  what is already there by its share, so a pixel holds one light's worth
+  at most; where strips cross the nearer shows (a depth pass of the lit
+  lights' cores), at the same depth the first drawn; the off lights only
+  where no lit one drew; then the lights through the house at a quarter
+  strength. The layer is laid over the picture where the lights come in
+  its order. A device that will not make the layer draws the lights in
+  the picture itself, each over what is there by its share. A strip that is not wired, needs repair or is to be
   replaced is a one-pixel dashed line (no dots), its dashes measured on
   the screen when the view moves so they are the same length near and
   far; a repair or replace strip has a short upright tick at its middle,
@@ -1626,8 +1637,11 @@ Numbered by slice, so slices built side by side never collide.
   at most one frame in 500 ms is drawn, always the newest. A site's
   `auto_rotate` is not honored: it would draw every frame forever.
 - **F4b.4. The cost of a frame, counted.** On the large site (27,711
-  lights) a frame uploads 27,711 colors, 83,133 bytes, and is drawn in
-  17 draw calls (a pass per kind of mark and one per layer of the model),
+  lights) a frame uploads 27,711 colors and their lone counts, 110,844
+  bytes, and is drawn in three renders (the surfaces as depth and the
+  lights on the lights' layer, then the picture) and some thirty draw
+  calls (a pass per kind of mark and one per layer of the model, the
+  surfaces' twice),
   never per light or per strip; applying it is one pass over its bytes
   (about 0.2 ms on this machine, reported by `frame.test.ts`, not
   asserted). `stats()` counts draws, draw calls, frames given, drawn,
