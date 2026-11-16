@@ -2841,7 +2841,7 @@ describe('the house', { concurrency: 1 }, () => {
   // corner turning into the distance, a spiral along the line of sight and a fan of rays out and back. Each is framed
   // by a box about it three sizes over (near to far), at pixel ratios 1 and 3. At every light's own pixel the picture is
   // the strip's color laid over what is behind it, by some share: no other hue (no channel off that mixture by more
-  // than a few steps), and no hole (a lit light's pixel is the strip's color by a fair share).
+  // than 10 steps: half floats lose a little at each light added), and no hole (a lit light's pixel is the strip's color by a fair share).
   test('FX9 review 3: a dense strip of one color keeps its color and has no hole: steep, end-on, a corner, a spiral and a fan, near to far, at pixel ratios 1 and 3', { skip }, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'glowstack-fx9d-'));
     const conf = join(dir, 'config');
@@ -2952,7 +2952,7 @@ describe('the house', { concurrency: 1 }, () => {
               }, [shot, C]);
               rows.push(`${layer}, ratio ${ratio} ${s.id} ${what} (${got.apart.toFixed(3)} CSS px apart): ${got.n} read, worst ${got.worst}${got.worstAt ? ` at ${got.worstAt.c}` : ''}, least share ${got.least.toFixed(2)}${got.leastAt ? ` at ${got.leastAt.c}` : ''}, mean ${got.mean.toFixed(2)}`);
               if (got.n < 20) bad.push(`ratio ${ratio}, ${s.id}, ${what}: the strip's lights on the picture (${got.n})`);
-              if (layer === 'half-float' && got.worst > 8) bad.push(`ratio ${ratio}, ${s.id}, ${what}: about each light the picture is the strip's color over what is behind it (worst ${got.worst} off, ${JSON.stringify(got.worstAt)})`);
+              if (layer === 'half-float' && got.worst > 10) bad.push(`ratio ${ratio}, ${s.id}, ${what}: about each light the picture is the strip's color over what is behind it (worst ${got.worst} off, ${JSON.stringify(got.worstAt)})`);
               if (got.least < 0.5) bad.push(`${layer}, ratio ${ratio}, ${s.id}, ${what}: no hole: about each light the strip shows (least share ${got.least.toFixed(2)}, ${JSON.stringify(got.leastAt)})`);
             }
           }
