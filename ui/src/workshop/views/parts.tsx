@@ -11,7 +11,7 @@
 // that say and paint them are pure (path.ts, measured.ts, places.ts,
 // power.ts, list.ts), tested as tables.
 
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import type { PathView, Site, StripProgress, Travel } from '../../api/types.gen.ts';
 import type { Ink } from '../../house/frame.ts';
@@ -277,22 +277,30 @@ export function nameWords(words: string): { em: number; w: number; h: number } {
 /**
  * The desk's pointing, for a strip's name in a view's list (review 1, S4):
  * pointing at one shows its card as pointing at it on the house does, and a
- * press keeps it. DeskViews gives it; on the phone there is none.
+ * press keeps it. DeskViews gives it; on the phone there is none. The pointer
+ * over a name and the keyboard on it are each a pointer of their own, which
+ * lets go only of its own pointing (pointing.ts).
  */
-export const StripPointing = createContext<{ point: (k: number | null) => void; pick: (k: number) => void; shown: number | null } | null>(null);
+export const StripPointing = createContext<{ point: (by: string, k: number | null) => void; pick: (k: number) => void; shown: number | null } | null>(null);
 
 /** A strip's name in a list: a button that points at it and keeps it, where the page points (StripPointing); else its name. */
 export function StripName({ site, strip, className, label }: { site: Site; strip: number; className: string | undefined; label?: string }) {
   const p = useContext(StripPointing);
   const words = label ?? stripName(site, strip);
+  // Gone (another view, another list), it points no more: neither its pointer nor its keyboard is kept (pointing.ts).
+  const point = p?.point;
+  useEffect(() => () => {
+    point?.(`hover:${strip}`, null);
+    point?.(`focus:${strip}`, null);
+  }, [point, strip]);
   if (!p) return <span className={className}>{words}</span>;
   return (
     <AriaButton
       className={cx(className, styles.pointName)}
       aria-pressed={p.shown === strip}
       data-point-strip={site.strips?.[strip]?.id}
-      onHoverChange={(on) => p.point(on ? strip : null)}
-      onFocusChange={(on) => p.point(on ? strip : null)}
+      onHoverChange={(on) => p.point(`hover:${strip}`, on ? strip : null)}
+      onFocusChange={(on) => p.point(`focus:${strip}`, on ? strip : null)}
       onPress={() => p.pick(strip)}
     >
       {words}

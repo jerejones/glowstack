@@ -62,6 +62,8 @@ import { loadSprite, restColors, thumbKey, type RGB, type ThumbOf } from '../api
 import { useTopic } from '../api/useTopic.ts';
 import { percent } from '../app/tonight.ts';
 import { Button } from '../kit/Button.tsx';
+import { Sheet } from '../kit/Sheet.tsx';
+import { Button as AriaButton } from 'react-aria-components';
 import { Icon } from '../kit/Icon.tsx';
 import { Ribbon } from '../kit/Ribbon.tsx';
 import { LookRow } from './LookRow.tsx';
@@ -71,10 +73,10 @@ import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
 import { parseLed, usesWhite } from '../kit/ledColor.ts';
-import { cellForm, colorsOfOwn, cutName, hiddenRows, mostOf, SHY, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
+import { cellForm, colorsOfOwn, cutName, hiddenRows, KEY_ORDER, keyRow, mostOf, SHY, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
-import { navigate } from '../app/router.ts';
+import { navigate, useLocation } from '../app/router.ts';
 import { WORDS as ROOT } from '../words.ts';
 import { WORDS } from './words.ts';
 import styles from './Stack.module.css';
@@ -526,7 +528,8 @@ export interface StackProps {
   /** The chosen row's working parts, or null. */
   work: RowWork | null;
   /** The Dimmers button, at the end of the stack's title (d-studio): it opens the popover. */
-  dimmersButton: (label: string) => ReactNode;
+  /** Dimmers' button, saying words, its spoken name spoken (all its words, where words are only its first: keyRow). */
+  dimmersButton: (words: string, spoken: string) => ReactNode;
   /** A dark or hatched place in the result row: its light path (S1). */
   onWhy: (place: string) => void;
   /**
@@ -642,92 +645,16 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   // The key wraps to a line of its own under the title when it does not fit beside it; Dimmers stays on the first line.
   const titleRef = useRef<HTMLElement>(null);
   const [wrapKey, setWrapKey] = useState(false);
+  // The wrap as the fit last set it (it keeps it while a column is open), read by the fit.
+  const wrapNow = useRef(wrapKey);
+  useLayoutEffect(() => {
+    wrapNow.current = wrapKey;
+  });
   // Whether the title's line fits whole saying its sentence, and saying the keys' line (the title's fit, below).
   const [lineFits, setLineFits] = useState({ plain: true, keys: true });
   // The title line's sentence as it is now (published at the commit, below) and the title's fit, run again when it changes.
   const plainRef = useRef('');
   const fitRef = useRef<() => void>(() => {});
-  const columnNow = useRef(column);
-  useLayoutEffect(() => {
-    columnNow.current = column;
-  });
-  useLayoutEffect(() => {
-    const el = titleRef.current;
-    if (!el) return;
-    const fit = () => {
-      const key = el.querySelector('[data-stack-key]');
-      const gap = 12;
-      const kids = key ? ([...key.children] as HTMLElement[]) : [];
-      const width = (cs: HTMLElement[]) => cs.reduce((n, c) => n + c.offsetWidth, 0) + 16 * Math.max(0, cs.length - 1);
-      // The line beside the title is one line, drawn whole or not at all (SC24: it goes before it wraps; the sweep: never
-      // cut to an ellipsis). It says one of two things: its sentence (drawn only from 1280 px with no column open) or,
-      // with the keyboard on the place names, the keys' line. Its room is its sentence's; whether each of the two fits
-      // whole in the room it would have is worked out here, each measured in its font, and kept, so the render that
-      // changes its words draws it or not at once and nothing moves (the keyboard moves synchronously: the sweep's walk).
-      const lineEl = el.querySelector<HTMLElement>('[data-stack-line]');
-      const lineCs = lineEl ? getComputedStyle(lineEl) : null;
-      const plainW = lineCs && innerWidth >= 1280 && !columnNow.current ? Math.ceil(textWidth(plainRef.current, lineCs)) + 2 : 0;
-      const keysW = lineCs ? Math.ceil(textWidth(WORDS.namesKeys, lineCs)) + 2 : 0;
-      // The title's other parts as drawn: a wrapper drawn as its contents (Dimmers' reason) counts as its children.
-      const others = [...el.children]
-        .flatMap((c) => (getComputedStyle(c).display === 'contents' ? [...c.children] : [c]))
-        .filter((c) => c !== key && c !== lineEl && !c.hasAttribute('data-grow') && (c as HTMLElement).offsetParent !== null && getComputedStyle(c).display !== 'none');
-      const rest = others.reduce((n, c) => n + (c as HTMLElement).offsetWidth, 0) + gap * others.length;
-      const fixed = rest + (plainW > 0 ? plainW + gap : 0);
-      const style = getComputedStyle(el);
-      const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      // Under 1280 px the stack's line is given up and the key stays beside the title, wrapping in its own column (FX2b-
-      // room, the orchestrator's (ii): a row of its own under the title cost the settings 40 px at 1024).
-      if (columnNow.current) {
-        // The column open: the title's row as it was at rest, one line, and on it the key's marks in their own order (the
-        // design's, the commonest first) for as many as fit whole; the rest are not drawn (a mark is whole or not drawn,
-        // never under a fade). By the width alone, so not by when the click came.
-        if (!wrapKey && key) {
-          for (const k of kids) k.removeAttribute('data-out');
-          // Its room: between the title (and its line, where drawn) and the Dimmers button.
-          const h2 = el.querySelector('h2')?.getBoundingClientRect();
-          // The button's width from the title's own right edge, not where it is drawn now: a key too long has already
-          // pushed it past the stack's edge, under the column (WP9).
-          const dims = [...el.querySelectorAll('button')].at(-1)?.getBoundingClientRect();
-          const edge = el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight) - (dims ? dims.width + gap : 0);
-          // The line (here only the keys' line: its sentence is the column's) is not drawn beside the marks (render: column).
-          let left = edge - (h2?.right ?? 0) - 2 * gap;
-          for (const [i, k] of kids.entries()) {
-            left -= k.offsetWidth + (i > 0 ? 16 : 0);
-            if (left < 0) k.setAttribute('data-out', '');
-          }
-        }
-        return;
-      }
-      for (const k of kids) k.removeAttribute('data-out');
-      // From 1280 px the key takes a row of its own when it does not fit beside the whole line (FX2b-room). The line goes
-      // where it does not fit whole on the title's row even so: beside the title and Dimmers, and under 1280 px beside the
-      // key's widest mark too (the key wraps in its own column there).
-      const wrap = innerWidth >= 1280 && width(kids) + fixed > room;
-      const widest = Math.max(0, ...kids.map((k) => k.offsetWidth));
-      // The room the line has beside the title, Dimmers and, on the same row, the key (its widest mark under 1280 px).
-      const keyBeside = wrap ? 0 : innerWidth >= 1280 ? width(kids) + gap : kids.length ? widest + gap : 0;
-      const lineRoom = room - rest - keyBeside - gap;
-      const next = { plain: plainW <= lineRoom, keys: keysW <= lineRoom };
-      setLineFits((f) => (f.plain === next.plain && f.keys === next.keys ? f : next));
-      setWrapKey(wrap);
-    };
-    fit();
-    fitRef.current = fit;
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    // The title's words, the text's size and the fonts change what the line and the title need and not the title's
-    // width: fitted again then too (its sentence's words: the effect below).
-    const h2 = el.querySelector('h2');
-    if (h2) ro.observe(h2);
-    let live = true;
-    void document.fonts?.ready.then(() => live && fit());
-    return () => {
-      live = false;
-      fitRef.current = () => {};
-      ro.disconnect();
-    };
-  }, [key.join(','), chosen !== null]); // a chosen row's key keeps "Trying on"'s place (keyReserved): fitted with it
   const colors = useColors(useMemo(() => [...rows.map((r) => r.picture), ...result.flatMap((r) => (r.picture ? [r.picture] : []))], [rows, result]));
   // A row's swatches at its look's own level (S22); the result row's at what each place puts out (S8).
   const ownOf = (r: Row): RGB[] | null => colorsOfOwn(r.color);
@@ -741,8 +668,136 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   const keyShown: KeyMark[] = anyDark ? [...key, 'dimmed'] : key;
   // While a row is chosen, the key keeps the places of the marks a first change can bring (Trying on; Below full, a
   // brightness stepped down; Dimmed, to 0%), unseen until they show, so the title wraps the same before and after the
-  // first change and nothing under the hand moves (FX2b review 1, M2).
-  const keyReserved: KeyMark[] = chosen !== null ? (['tryingOn', 'level', 'dimmed'] as const).filter((k) => !keyShown.includes(k)) : [];
+  // first change and nothing under the hand moves (FX2b review 1, M2). It keeps too the place of every mark it has drawn
+  // since the row was chosen, so one that goes (another hand's dimmer raised takes Covered and Dimmed away: T-main)
+  // leaves its place, and the key wrapped on a row of its own keeps its lines.
+  const [held, setHeld] = useState<readonly KeyMark[]>([]);
+  const holding = chosen === null ? [] : KEY_ORDER.filter((k) => held.includes(k) || keyShown.includes(k));
+  if (holding.join(',') !== held.join(',')) setHeld(holding);
+  const keyReserved: KeyMark[] = chosen !== null ? KEY_ORDER.filter((k) => (k === 'tryingOn' || k === 'level' || k === 'dimmed' || holding.includes(k)) && !keyShown.includes(k)) : [];
+  // The key on the title's one row while a column is open (keyOnOneLine): how many of its marks and reserved places are
+  // drawn; null where every one is. And whether the whole key, behind its "N more", is open.
+  const [keyFit, setKeyFit] = useState<{ marks: number; reserved: number; ownRow: boolean; words: number } | null>(null);
+  // The whole key is open for one screen and one choice (M3): the address, the chosen row, and that row still drawn.
+  // Any of them changed (a look taken off by another hand, a route within the studio) closes it, and the sheet gives the
+  // keyboard back to "N more" where it is still there, else to the screen's heading (kit/dialog.ts followDialog).
+  const keyAllHere = `${useLocation().path}|${chosen ?? ''}|${chosen !== null && rows.some((r) => r.id === chosen)}`;
+  const [keyAllAt, setKeyAllAt] = useState<string | null>(null);
+  if (keyAllAt !== null && keyAllAt !== keyAllHere) setKeyAllAt(null);
+  const keyAll = keyAllAt === keyAllHere;
+  const setKeyAll = (open: boolean) => setKeyAllAt(open ? keyAllHere : null);
+  // The Dimmers button's words: all of them, its first two ("Dimmers · N%"), its level alone beside its icon; it says
+  // fewer only where "N more" has no room beside more (keyRow, M1), and all of them are always its spoken name.
+  const dimsFull = dimmersSay(dimmers, percent);
+  const dimsParts = dimsFull.split(' · ');
+  const dimsSaying = [dimsFull, dimsParts.slice(0, 2).join(' · '), dimsParts[1] ?? dimsFull];
+  const dimsWords = useRef(dimsSaying);
+  useLayoutEffect(() => {
+    dimsWords.current = dimsSaying;
+  });
+  const keyDrawn = keyFit ? keyShown.slice(0, keyFit.marks) : keyShown;
+  const keyRest = keyShown.length - keyDrawn.length;
+  const reservedDrawn = keyFit ? keyReserved.slice(0, keyFit.reserved) : keyReserved;
+  // The marks drawn and the reserved places drawn, in the key's order: a reserved place is where its mark comes, so a
+  // mark's coming or going while a row is chosen moves no other entry, the key wrapped too (FX2b review 1, M2). With
+  // marks behind "N more" (no reserved place is drawn then), the marks drawn are the first in that order.
+  const keySlots = KEY_ORDER.filter((k) => keyDrawn.includes(k) || reservedDrawn.includes(k));
+  const columnNow = useRef(column);
+  useLayoutEffect(() => {
+    columnNow.current = column;
+  });
+  useLayoutEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    const fit = () => {
+      const key = el.querySelector('[data-stack-key]');
+      const copy = el.querySelector('[data-stack-key-copy]');
+      const gap = 12;
+      // Each entry's width from its copy, every one drawn whole where nobody sees it (keyMeasure), so what is drawn now
+      // never decides what fits (T-main: a refit came at its own moment and took a mark's name away).
+      const widthsOf = (sel: string) => (copy ? [...copy.querySelectorAll<HTMLElement>(sel)].map((k) => k.getBoundingClientRect().width) : []);
+      const marksW = widthsOf('[data-key-copy]');
+      const reservedW = widthsOf('[data-key-reserved-copy]');
+      const moreW = copy?.querySelector('[data-key-more-copy]')?.getBoundingClientRect().width ?? 0;
+      const all = [...marksW, ...reservedW];
+      const width = (ws: number[]) => ws.reduce((n, w) => n + w, 0) + 16 * Math.max(0, ws.length - 1);
+      // The line beside the title is one line, drawn whole or not at all (SC24: it goes before it wraps; the sweep: never
+      // cut to an ellipsis). It says one of two things: its sentence (drawn only from 1280 px with no column open) or,
+      // with the keyboard on the place names, the keys' line. Its room is its sentence's; whether each of the two fits
+      // whole in the room it would have is worked out here, each measured in its font, and kept, so the render that
+      // changes its words draws it or not at once and nothing moves (the keyboard moves synchronously: the sweep's walk).
+      const lineEl = el.querySelector<HTMLElement>('[data-stack-line]');
+      const lineCs = lineEl ? getComputedStyle(lineEl) : null;
+      const plainW = lineCs && innerWidth >= 1280 && !columnNow.current ? Math.ceil(textWidth(plainRef.current, lineCs)) + 2 : 0;
+      const keysW = lineCs ? Math.ceil(textWidth(WORDS.namesKeys, lineCs)) + 2 : 0;
+      // The title's other parts as drawn: a wrapper drawn as its contents (Dimmers' reason) counts as its children.
+      const others = [...el.children]
+        .flatMap((c) => (getComputedStyle(c).display === 'contents' ? [...c.children] : [c]))
+        .filter((c) => c !== key && c !== copy && c !== lineEl && !c.hasAttribute('data-grow') && (c as HTMLElement).offsetParent !== null && getComputedStyle(c).display !== 'none');
+      const rest = others.reduce((n, c) => n + (c as HTMLElement).offsetWidth, 0) + gap * others.length;
+      const fixed = rest + (plainW > 0 ? plainW + gap : 0);
+      const style = getComputedStyle(el);
+      const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      // Under 1280 px the stack's line is given up and the key stays beside the title, wrapping in its own column (FX2b-
+      // room, the orchestrator's (ii): a row of its own under the title cost the settings 40 px at 1024).
+      if (columnNow.current) {
+        // The column open: the title's row as it was at rest, one line, and on it the key's marks in their own order (the
+        // design's, the commonest first) for as many as fit whole, then "N more", which opens the whole key, for the rest
+        // (keyOnOneLine): a mark is whole or behind "N more", never under a fade and never not named. By the widths alone,
+        // so not by when the click came. The key on a row of its own (wrapped before the column opened) draws them all.
+        if (wrapNow.current || !key) {
+          setKeyFit(null);
+          return;
+        }
+        // Its room: between the title (and its line, where drawn) and the Dimmers button, from the title's own right edge,
+        // not where the button is drawn now (a key too long has already pushed it past the stack's edge: WP9).
+        const h2 = el.querySelector('h2')?.getBoundingClientRect();
+        const edge = el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight);
+        // The button's width saying all its words and saying only its first (keyRow), from the button as drawn less the
+        // words it draws now, each measured in its font: so not by which it draws (M1).
+        const dimsEl = [...el.querySelectorAll('button')].at(-1);
+        const dimsCs = dimsEl ? getComputedStyle(dimsEl) : null;
+        const chrome = dimsEl && dimsCs ? dimsEl.getBoundingClientRect().width - textWidth(dimsEl.textContent ?? '', dimsCs) : 0;
+        const said = (w: string) => (dimsEl && dimsCs ? chrome + textWidth(w, dimsCs) : 0);
+        // The line (here only the keys' line: its sentence is the column's) is not drawn beside the marks (render: column).
+        const next = keyRow(marksW, reservedW, moreW, edge - (h2?.right ?? 0) - 2 * gap, dimsWords.current.map(said), 16);
+        setKeyFit((f) => (f && f.marks === next.marks && f.reserved === next.reserved && f.ownRow === next.ownRow && f.words === next.words ? f : next));
+        return;
+      }
+      setKeyFit(null);
+      // From 1280 px the key takes a row of its own when it does not fit beside the whole line (FX2b-room). The line goes
+      // where it does not fit whole on the title's row even so: beside the title and Dimmers, and under 1280 px beside the
+      // key's widest mark too (the key wraps in its own column there).
+      const wrap = innerWidth >= 1280 && width(all) + fixed > room;
+      const widest = Math.max(0, ...all);
+      // The room the line has beside the title, Dimmers and, on the same row, the key (its widest mark under 1280 px).
+      const keyBeside = wrap ? 0 : innerWidth >= 1280 ? width(all) + gap : all.length ? widest + gap : 0;
+      const lineRoom = room - rest - keyBeside - gap;
+      const next = { plain: plainW <= lineRoom, keys: keysW <= lineRoom };
+      setLineFits((f) => (f.plain === next.plain && f.keys === next.keys ? f : next));
+      setWrapKey(wrap);
+    };
+    fit();
+    fitRef.current = fit;
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    // The title's words, the text's size and the fonts change what the line and the title need and not the title's
+    // width: fitted again then too (its sentence's words: the effect below).
+    const h2 = el.querySelector('h2');
+    if (h2) ro.observe(h2);
+    // The entries' copy: its size follows the text's size and the fonts.
+    const copyEl = el.querySelector('[data-stack-key-copy]');
+    if (copyEl) ro.observe(copyEl);
+    let live = true;
+    void document.fonts?.ready.then(() => live && fit());
+    return () => {
+      live = false;
+      fitRef.current = () => {};
+      ro.disconnect();
+    };
+    // Run again whenever the key's marks, its reserved places or the column change (T-main): what is drawn goes by them and
+  // the widths, never by when a refit came.
+  }, [keyShown.join(','), keyReserved.join(','), column, dimsFull]);
 
   // Where each column and zone starts in the columns' window, its width, and where each zone starts.
   const lefts = useMemo(() => {
@@ -1220,7 +1275,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
 
   return (
     <section className={styles.stack} aria-labelledby="stack-title" data-stack data-trying={trying || undefined}>
-      <header ref={titleRef} className={styles.title} data-wrap-key={wrapKey || undefined} data-column={column || undefined}>
+      <header ref={titleRef} className={styles.title} data-wrap-key={wrapKey || keyFit?.ownRow || undefined} data-column={column || undefined}>
         {/* At the size of the Looks panel's heading (SB23): what is on the house is not the quietest text on the screen. */}
         <h2 id="stack-title" className={cx(text.d2, styles.heading)}>
           {title}
@@ -1231,23 +1286,65 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         </p>
         <span className={styles.grow} data-grow />
         {keyShown.length > 0 && (
-          <ul className={styles.key} aria-label={WORDS.stackKey} data-stack-key>
+          <ul className={styles.key} aria-label={WORDS.stackKey} data-stack-key data-key-rest={keyRest || undefined}>
+            {keySlots.map((k) =>
+              keyDrawn.includes(k) ? (
+                <li key={k} className={cx(text.m, styles.keyEntry)} data-key={k}>
+                  <KeySwatch mark={k} />
+                  {KEY_WORDS[k]}
+                </li>
+              ) : (
+                <li key={`reserved-${k}`} className={cx(text.m, styles.keyEntry, styles.keyReserved)} aria-hidden="true" data-key-reserved={k}>
+                  <KeySwatch mark={k} />
+                  {KEY_WORDS[k]}
+                </li>
+              ),
+            )}
+            {/* The marks that do not fit whole on the title's one row (keyOnOneLine): named behind "N more", which opens the whole key. */}
+            {keyRest > 0 && (
+              <li className={styles.keyMoreSlot}>
+                <AriaButton className={cx(text.m, styles.keyMore)} onPress={() => setKeyAll(true)} aria-label={WORDS.stackKeyAll(keyRest)} aria-haspopup="dialog" data-key-more>
+                  {ROOT.keyMore(keyRest)}
+                </AriaButton>
+              </li>
+            )}
+          </ul>
+        )}
+        {/* Every entry and the widest "N more", measured where nobody sees it: what the key draws comes from these. */}
+        {keyShown.length > 0 && (
+          <ul className={cx(styles.key, styles.keyMeasure)} aria-hidden="true" data-stack-key-copy>
             {keyShown.map((k) => (
-              <li key={k} className={cx(text.m, styles.keyEntry)} data-key={k}>
+              <li key={k} className={cx(text.m, styles.keyEntry)} data-key-copy={k}>
                 <KeySwatch mark={k} />
                 {KEY_WORDS[k]}
               </li>
             ))}
             {keyReserved.map((k) => (
-              <li key={`reserved-${k}`} className={cx(text.m, styles.keyEntry, styles.keyReserved)} aria-hidden="true" data-key-reserved={k}>
+              <li key={`reserved-${k}`} className={cx(text.m, styles.keyEntry)} data-key-reserved-copy={k}>
+                <KeySwatch mark={k} />
+                {KEY_WORDS[k]}
+              </li>
+            ))}
+            <li className={cx(text.m, styles.keyMore)} data-key-more-copy>
+              {ROOT.keyMore(keyShown.length)}
+            </li>
+          </ul>
+        )}
+        {dimmersButton(dimsSaying[keyFit?.words ?? 0] ?? dimsFull, dimsFull)}
+      </header>
+      {/* The whole key, from its "N more": every mark the stack draws, named (Escape or its Close gives the keyboard back to "N more"). */}
+      {keyAll && (
+        <Sheet title={WORDS.stackKey} onClose={() => setKeyAll(false)}>
+          <ul className={styles.keyAll} aria-label={WORDS.stackKey} data-stack-key-all>
+            {keyShown.map((k) => (
+              <li key={k} className={cx(text.m, styles.keyEntry)} data-key-all={k}>
                 <KeySwatch mark={k} />
                 {KEY_WORDS[k]}
               </li>
             ))}
           </ul>
-        )}
-        {dimmersButton(dimmersSay(dimmers, percent))}
-      </header>
+        </Sheet>
+      )}
       <div
         ref={frame}
         className={styles.frame}

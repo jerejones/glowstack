@@ -938,14 +938,52 @@
 }
 
 /* The settings column open (FX2d's column): the key keeps the one line it had, so the title's row is the height it was
-   at rest and nothing under it moves at the click; a mark that does not fit whole is not drawn (Stack.tsx). */
+   at rest and nothing under it moves at the click; the marks that do not fit whole are behind "N more" (Stack.tsx). */
 .title[data-column]:not([data-wrap-key]) .key {
   flex-wrap: nowrap;
 }
 
-.keyEntry[data-out] {
+/* Every entry of the key and its widest "N more", laid out where nobody sees it: the title's fit measures these. */
+.keyMeasure {
   position: absolute;
+  top: 0;
+  left: -10000px; /* off the page to its left, where it overlaps nothing and makes no scroll */
+  width: max-content;
+  flex-wrap: nowrap;
   visibility: hidden;
+  pointer-events: none;
+}
+
+.keyMoreSlot {
+  display: flex;
+  flex: none;
+}
+
+/* "N more": the house's one-line key's control (HouseStage), at the title's own height so the row keeps its height. */
+.keyMore {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--h-btn-sm);
+  margin: 0;
+  padding: 0 var(--space-8);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--t1);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* The whole key, in its sheet: each mark beside its words, one a line. */
+.keyAll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 /* A pill's words are whole words on at most a few lines (FX2d's column, point 3): its least width holds "19 more ·" and
