@@ -145,6 +145,7 @@ export const COMPUTED: Record<string, string> = {
   'src/house/geometry.ts': 'typed arrays and bounds by index: numbers',
   'src/kit/Bands.tsx': "a band's row element by index, for focus: an element, never a handler",
   'src/studio/useTryEdit.ts': "the panel's line under the key of what it was for: text",
+  'src/app/layers.ts': "whether a drawing layer is drawn, true or false, under the layer's name, and each site's choice under its API root: data (FX8)",
 };
 
 /**

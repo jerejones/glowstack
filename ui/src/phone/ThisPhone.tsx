@@ -2,14 +2,17 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// This phone (/device): this device's own settings, three kit rows with
-// switches and a text field (app/device.ts keeps them):
+// This phone (/device): this device's own settings, kit rows with
+// switches and a text field (app/device.ts and app/layers.ts keep them):
 //
 //   Owner tools on this phone   the Workshop's tab in the tab bar (on for
 //                               a new phone; ?tools=off turns it off)
 //   This screen's name          what other screens call this one
 //   Try changes on screen first a look's arrow on Tonight tries it on here
 //                               first, instead of changing it live
+//   Show on the picture         the house model's drawing layers this
+//                               device draws (FX8; the desk's "Show"
+//                               menu's list), where the site has a model
 //
 // None of them changes the lights, so none waits for the connection; a
 // name set while the server is away is sent with the next session. This
@@ -21,6 +24,9 @@ import { useTopic } from '../api/useTopic.ts';
 import { store } from '../api/store.ts';
 import { MAX_NAME, renameScreen, setDevice, tryFirstSays, useDevice } from '../app/device.ts';
 import { Heading } from '../app/Screens.tsx';
+import { LayerList, LAYER_WORDS } from '../app/LayerList.tsx';
+import { siteKey } from '../app/layers.ts';
+import { useSite } from '../app/useSite.ts';
 import { Button } from '../kit/Button.tsx';
 import { Switch } from '../kit/Switch.tsx';
 import { TextField } from '../kit/TextField.tsx';
@@ -53,6 +59,9 @@ export function ThisPhone() {
   const [said, setSaid] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const site = useSite();
+  const [layerSite] = useState(siteKey);
+  const layers = site?.scene.kind === 'model' ? (site.scene.layers ?? []) : [];
   const save = () => {
     if (name.trim().length > MAX_NAME) {
       setError(SAY.tooLong);
@@ -97,6 +106,14 @@ export function ThisPhone() {
         <Switch label={SAY.tryFirst} on={settings.tryFirst} onChange={(on) => setDevice({ tryFirst: on })} />
         <p className={cx(text.m, styles.says)}>{tryFirstSays(settings.tryFirst)}</p>
       </section>
+      {layers.length > 0 && (
+        <section className={styles.row} aria-labelledby="this-phone-layers" data-this-phone-layers>
+          <h2 id="this-phone-layers" className={cx(text.h, styles.rowTitle)}>
+            {LAYER_WORDS.title}
+          </h2>
+          <LayerList site={layerSite} layers={layers} />
+        </section>
+      )}
     </div>
   );
 }

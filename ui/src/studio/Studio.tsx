@@ -975,6 +975,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
             shell="desktop"
             fill
             show={show}
+            // The model's layers, switched for this device (FX8).
+            layersMenu
             // Under the picture whenever the settings panel is open, so a first change (the try-on's frame) moves nothing (S19).
             keyBelow={waiting || sideOpen}
             keyStart={waiting ? <HoldChip cap={cap} onHold={(on) => studio.setHolding(on)} /> : null}

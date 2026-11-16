@@ -2247,20 +2247,42 @@ describe('the Workshop', { concurrency: 1 }, () => {
       };
       const gone = page.locator('[data-gone]');
       const words = gone.locator('[data-gone-moves]');
+      // A key on the handle is a move only if it reaches the handle as it is now, with the link's evidence fresh. A
+      // link lost and found again between the focus and the key (a loaded machine's; forced by closing the page's
+      // socket there) does neither: its new socket's first message is a gap, which remounts the handle (decision 34,
+      // whole.gen), so the key goes to the page's body and nothing is sent. So the read presses once that is the state
+      // in the page (the handle as it is now focused, by the page itself, live, and stamp() not null), and a capture
+      // listener says where the key went: a key that missed fails, naming that, rather than as a move never sent.
+      const move = async (what) => {
+        await within(page, `${what}: the handle focused, live, with the link's evidence fresh`, page.waitForFunction(() => {
+          const g = document.querySelector('[data-house-overlay] [role="slider"]');
+          if (!g || g.getAttribute('aria-disabled') !== null || document.querySelector('[data-gate]')?.getAttribute('data-live') !== 'true' || window.glowstack.stamp() === null) return false;
+          if (document.activeElement !== g) g.focus();
+          return document.activeElement === g;
+        }, null, { polling: 20 }));
+        await page.evaluate(() => {
+          window.__key = null;
+          addEventListener('keydown', (e) => {
+            const g = e.target instanceof Element ? e.target : null;
+            window.__key = { handle: !!g?.matches('[data-house-overlay] [role="slider"]') && g.getAttribute('aria-disabled') === null, fresh: window.glowstack.stamp() !== null };
+          }, { capture: true, once: true });
+        });
+        await page.keyboard.press('ArrowRight');
+        assert.deepEqual(await page.evaluate(() => window.__key), { handle: true, fresh: true }, `${what}: the key reached the live handle with the link's evidence fresh`);
+      };
       for (const earlier of [true, false]) {
         const t = await made();
         await goto(page, `${gs.url}/v2/workshop/travel?path=${encodeURIComponent(t.id)}`);
         await within(page, `${t.id}'s handle`, grip.waitFor());
-        await grip.focus();
         let kept = null;
         if (earlier) {
-          await page.keyboard.press('ArrowRight');
+          await move('the first move');
           await within(page, 'the first move, kept', page.waitForFunction((id) => !!window.glowstack.mine()?.paths?.find((d) => d.travel === id), t.id));
           kept = await page.evaluate((id) => window.glowstack.mine().paths.find((d) => d.travel === id).def, t.id);
         }
         const heldThen = await paused(page, async () => {
           const late = await commandAnswer(page, 'travel.draft', { late: true });
-          await page.keyboard.press('ArrowRight');
+          await move('the late move');
           await within(page, 'the late move sent, its request held', late.arrived);
           await deleted(t);
           await within(page, 'A: the path said to be deleted', gone.waitFor());
@@ -3405,6 +3427,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
             await new Promise((ok) => setTimeout(ok, 100));
           }
         })());
+        // The phone goes back to progress by strip once its own confirm is answered (Parts.tsx, backFrom), which can be
+        // after the server has done it: the read waits for that state, never reads the address before it (WP21: a slow
+        // page's answer came after the server's, and the read had already looked).
+        await within(phone.page, `${what}: back on progress by strip`, phone.page.waitForURL(/\/workshop\/calibrate\/strips/));
         const stop = phone.page.locator('[data-x="stop"], [data-lit-stop] button').first();
         await within(phone.page, `${what}: a Stop`, stop.waitFor());
         await stop.click();
@@ -3419,7 +3445,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const light = (await cal()).strips.find((p) => p.run === strip.run).corners.find((c) => c.node === corner.node).light;
       await lightConfirmStop('confirmed again where it was');
       assert.equal((await cal()).strips.find((p) => p.run === strip.run).corners.find((c) => c.node === corner.node).light, light, 'the corner is where it was');
-      if (/\/strips/.test(phone.page.url())) await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+      await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
       const line = phone.page.locator('[data-idle-line]');
       await within(phone.page, 'the phone\'s start screen says it was kept', line.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
       assert.ok(!/undone/.test(await line.innerText()), `nothing says undone: ${await line.innerText()}`);

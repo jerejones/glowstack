@@ -1,0 +1,52 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The studio picture's "Show" menu (FX8): its button drawn as Reset view on a picture's corner is (HouseStage.module.css,
+   .reset and .resetOn), on the page's dark so lit dots behind it never cut its contrast. */
+.button {
+  min-height: 32px;
+  background: var(--bg);
+  padding: 0 var(--space-16);
+  border-radius: var(--radius-pill);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  box-shadow: inset 0 0 0 1px var(--edge); /* not text: the button's outline, 3 to 1 */
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter var(--dur-step);
+}
+
+.button[data-hovered] {
+  filter: var(--hover); /* not text: pointer-over steps the surface one tone */
+}
+
+.button[data-pressed] {
+  filter: var(--press); /* not text: pressed steps it down */
+}
+
+.button[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.popover {
+  /* Wide enough that a layer's name and its state sit on one line at 130% text, so eight layers fit over the picture
+     at 1024 by 768 (a real model's count); a longer list scrolls inside it. */
+  width: min(400px, calc(100vw - 32px));
+  max-height: min(520px, calc(100vh - 96px));
+  overflow-y: auto;
+  border-radius: var(--radius-14);
+  background: var(--s1);
+  border: 1px solid var(--line2); /* not text: the popover's edge */
+}
+
+.dialog {
+  padding: var(--space-12) var(--space-20) var(--space-6);
+}
+
+.title {
+  margin: 0 0 var(--space-4);
+  color: var(--t1);
+}
+

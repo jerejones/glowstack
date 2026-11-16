@@ -40,3 +40,9 @@
 .says {
   color: var(--t2);
 }
+
+/* Show on the picture (FX8): its title, then the layers' switches. */
+.rowTitle {
+  margin: 0;
+  color: var(--t1);
+}

@@ -75,8 +75,11 @@ export function useFitStage(
       el.dataset.fitDrop = String(drop);
       setFit({ height: next, rev, screen, drop });
     };
-    // The key line's height under the picture, as last drawn (the drop decision counts it while the picture is gone).
+    // The key line's height under the picture, as last drawn (the drop decision counts it while the picture is gone),
+    // and the width and text size it was drawn at: the key wraps by both.
     let keyLine = 44;
+    let keyFor: string | null = null;
+    const keyNow = () => `${window.innerWidth}|${getComputedStyle(document.documentElement).fontSize}`;
     // The edge what must be whole ends above: the tab bar on the first screen, however far the page is scrolled as it
     // is measured (T-frame), less what is pinned over it (a place's dock, Tonight's favorites; FX1c, PT8) and what
     // else is pinned while it shows (cover: the screen's dock for failures).
@@ -131,7 +134,20 @@ export function useFitStage(
           const from = anchor.getBoundingClientRect().bottom + y;
           const sec = stage?.getBoundingClientRect();
           const shown = stage?.firstElementChild?.getBoundingClientRect().height ?? 0;
-          if (sec) keyLine = Math.max(0, sec.height - shown);
+          if (sec) {
+            keyLine = Math.max(0, sec.height - shown);
+            keyFor = keyNow();
+          } else if (keyFor !== null && keyFor !== keyNow()) {
+            // Not drawn, at another width or text size than its key line was: the picture is drawn again, so the
+            // decision is made from the key line as it is drawn here, as on a page loaded here, never from one drawn at
+            // another size (FX8's landing run: resized from 390 to 320 px, and from 130% to 100% text, the picture
+            // stayed dropped where a page loaded there drew it). Its drawing is a change of the screen's parts, which
+            // measures again (watch).
+            delete el.dataset.fitAt;
+            el.dataset.fitCut = 'none';
+            apply(undefined, rev, screen, false);
+            return;
+          }
           const secEnd = sec ? sec.bottom + y : from;
           const under = Math.max(...keeps.map((k) => k.getBoundingClientRect().bottom + y)) - secEnd;
           const edge = edgeAt(y, screen) - GAP;

@@ -768,8 +768,13 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
   // A place's screen at rest: every claim returned at the house's version (current, not necessarily measured: it may
   // say "Checking… not known", a state of its own; a read that needs a measured final claim waits for one by name),
   // the house drawn, the fit drawn.
-  const placeAt = (page, what) =>
-    within(page, `${what}: at rest`, page.waitForFunction(() => {
+  // since: the fit asked last before a change of the window or the text size (asked, below). The screen is at rest only
+  // once a fit asked after it is drawn: until the page has measured the change, the fit drawn is the one before it, and
+  // with the picture dropped nothing else tells it apart (it has no data-fit-at). FX8's landing run: the read above,
+  // at 320x568 with 100% text, took the fit made for 130% ("Choose a look" pushed +58 under the dock).
+  const placeAt = (page, what, since = 0) =>
+    within(page, `${what}: at rest`, page.waitForFunction((after) => {
+      if (Number(document.querySelector('[data-fit-asked]')?.dataset.fitAsked ?? 0) <= after) return null;
       const version = window.glowstack.version();
       const claims = [...document.querySelectorAll('[data-place-actions] [data-claim]')];
       if (claims.some((c) => c.getAttribute('data-claim') === 'checking' || (c.hasAttribute('data-version') && c.getAttribute('data-version') !== version))) return null;
@@ -818,7 +823,9 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         fitCut: document.querySelector('[data-fit-asked]')?.dataset.fitCut ?? null,
         scroll: Math.round(scrollY),
       };
-    }, null, { timeout: 0 }).then((h) => h.jsonValue()));
+    }, since, { timeout: 0 }).then((h) => h.jsonValue()));
+  /** asked is the fit asked last on the screen now: placeAt's since, read before a change. */
+  const asked = (page) => page.evaluate(() => Number(document.querySelector('[data-fit-asked]')?.dataset.fitAsked ?? 0));
 
   test('a place: the dock, the looks and the picture in every state (read 1), at 390 and 320 px, 100% and 130%', { skip, timeout: 20 * 60_000 }, async () => {
     const site = await get('/api/ui/v1/site');
@@ -930,12 +937,17 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         ['320x568, 130%', '130%', () => page.setViewportSize({ width: 320, height: 568 })],
         ['320x568, 100%', '100%', () => page.evaluate(() => { document.documentElement.style.fontSize = '100%'; })],
       ]) {
+        const before = await asked(page);
         await change();
-        const at = await placeAt(page, `${place.name} at ${step}`);
+        const at = await placeAt(page, `${place.name} at ${step}`, before);
         const dropped = await page.evaluate(() => document.querySelector('[data-fit-asked]')?.dataset.fitDrop === 'true');
         if (scale === '130%') assert.ok(dropped, `${step}: the picture is dropped here (the state this read is for): ${JSON.stringify(at)}`);
+        // Exactly the pushes the fit gives now (data-fit-cut's push:+N), none beside them: one left from another size next
+        // to a new one is still left (a push of 7 px beside the 58 px given, with the push taken off only where the
+        // picture is drawn, WP21's fault, planted).
         const left = await pushes(page);
-        assert.ok(/push:/.test(at.fitCut ?? '') || left.length === 0, `${step}: no push left that the fit did not give now (${at.fitCut}): ${JSON.stringify(left)}`);
+        const given = [...(at.fitCut ?? '').matchAll(/push:\+(\d+)/g)].map((m) => `${m[1]}px`);
+        assert.deepEqual(left, given, `${step}: no push left that the fit did not give now (${at.fitCut}): ${JSON.stringify(left)}`);
         assert.deepEqual(at.cut, [], `${step}: no control cut at its middle by the dock`);
         // With the picture not drawn, "Choose a look" too is whole above the dock or wholly under it, never its foot under
         // the dock's top and its words in the dock's fade (the sweep at 320 px with 130% text).
@@ -952,6 +964,59 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           await fresh.close();
         }
       }
+    } finally {
+      await ctx.close();
+      await takeAllOff();
+    }
+  });
+
+  // FX8's landing run (the read above, at 320x568 with 100% text: the page resized there kept its picture dropped, with
+  // "Choose a look" pushed under the dock, where a page loaded there drew the picture). Whether the picture is drawn
+  // counts the key line under it, which is not drawn while the picture is not: its height was the one last drawn, at
+  // another width or text size, and the key wraps by both. A page resized to a size and one loaded at it decide alike.
+  // Forced with a key line made tall at 360 px wide and more only (a key of two lines at one width and one at
+  // another), so the picture is dropped at 390 px and drawn on a page loaded at 320 px.
+  test('FX8 landing: the picture drawn or dropped at a new width counts the key line as drawn there, as a page loaded there does', { skip, timeout: 5 * 60_000 }, async () => {
+    const site = await get('/api/ui/v1/site');
+    const tall = '@media (min-width: 360px) { [data-house-keyline] { min-height: 480px; } }';
+    const dropped = (page) => page.evaluate(() => document.querySelector('[data-fit-asked]')?.dataset.fitDrop === 'true');
+    // As the read above: a look on everything.
+    await takeAllOff();
+    await putOn(site.places.find((p) => p.everything).id);
+    // A place whose picture a page loaded at 320x568 draws: the shortest names first.
+    const places = site.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => a.name.length - b.name.length).slice(0, 8);
+    let place = null;
+    let loaded = null;
+    const fresh = await phoneAt(320, 568, '100%');
+    try {
+      const page = await fresh.newPage();
+      for (const p of places) {
+        await open(page, `/v2/place/${encodeURIComponent(p.id)}`);
+        await page.addStyleTag({ content: tall });
+        const at = await placeAt(page, `${p.name} loaded at 320x568`);
+        if (!(await dropped(page))) {
+          place = p;
+          loaded = at;
+          break;
+        }
+      }
+    } finally {
+      await fresh.close();
+    }
+    assert.ok(place, `a place whose picture a page loaded at 320x568 draws, of ${places.map((p) => p.name).join(', ')}`);
+    const ctx = await phoneAt(390, 844, '100%');
+    try {
+      const page = await ctx.newPage();
+      await open(page, `/v2/place/${encodeURIComponent(place.id)}`);
+      await page.addStyleTag({ content: tall });
+      await within(page, `${place.name} at 390 px: the picture dropped, its key line tall there (the state this read is for)`, page.waitForFunction(() => document.querySelector('[data-fit-asked]')?.dataset.fitDrop === 'true'));
+      await placeAt(page, `${place.name} at 390 px`);
+      const before = await asked(page);
+      await page.setViewportSize({ width: 320, height: 568 });
+      const at = await placeAt(page, `${place.name} resized to 320x568`, before);
+      assert.equal(await dropped(page), false, `resized to 320x568: the picture drawn, as a page loaded there draws it (${JSON.stringify({ now: at.fitCut, loaded: loaded.fitCut })})`);
+      const near = (a, b) => Math.abs(a - b) <= 1;
+      assert.ok(near(at.picture, loaded.picture) && near(at.choose.t, loaded.choose.t) && near(at.dock.t, loaded.dock.t), `resized to 320x568: the picture, Choose a look and the dock where a page loaded there draws them: ${JSON.stringify({ now: { picture: at.picture, choose: at.choose, dock: at.dock.t, fitCut: at.fitCut }, loaded: { picture: loaded.picture, choose: loaded.choose, dock: loaded.dock.t, fitCut: loaded.fitCut } })}`);
     } finally {
       await ctx.close();
       await takeAllOff();
