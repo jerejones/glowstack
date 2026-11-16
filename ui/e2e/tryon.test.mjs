@@ -2853,6 +2853,110 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
+  // T-main: the stack's key names every mark the stack draws, in view or behind its "N more", in every frame. keyInstall
+  // puts in the page: __keyRead, what the stack draws and what the key names now (each mark found by its own sign in the
+  // stack's cells, the key's own swatches left out); __keyWatch, a read at every frame from now on, keeping each frame
+  // where a drawn mark is not named; __keyBoxes, the boxes that must not move under the hand; and __keyRefit, which
+  // makes the title's fit run again at its own moment (the title one pixel wider and back: its ResizeObserver), then
+  // waits two frames: its update, made in that observer's callback, is drawn by the second.
+  const keyInstall = (page) => page.evaluate(() => {
+    if (window.__keyRead) return;
+    window.__keyRead = () => {
+      const st = document.querySelector('[data-stack]');
+      if (!st) return null;
+      const mine = (e) => !e.closest('[data-stack-key], [data-stack-key-copy], [data-stack-key-all]');
+      const drawn = [];
+      const sign = (sel, k) => { if ([...st.querySelectorAll(sel)].some(mine)) drawn.push(k); };
+      sign('[data-mark="covered"]', 'covered');
+      sign('[data-level]', 'level');
+      sign('[data-mark="hatched"]', 'notWired');
+      if (st.hasAttribute('data-trying')) drawn.push('tryingOn');
+      sign('[class*="_bridge_"]', 'gap');
+      sign('[data-mark="dimmed"]', 'dimmed');
+      const title = st.querySelector(':scope > header');
+      const key = title.querySelector('[data-stack-key]');
+      const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 0;
+      const entries = key ? [...key.querySelectorAll(':scope > li[data-key]')].filter(seen) : [];
+      const inView = entries.map((e) => e.getAttribute('data-key'));
+      const more = key?.querySelector('[data-key-more]');
+      const moreSeen = !!more && seen(more);
+      // Behind "N more": the key's marks not in view, as many as it says (its number, in its words).
+      const all = [...title.querySelectorAll('[data-stack-key-copy] [data-key-copy]')].map((e) => e.getAttribute('data-key-copy'));
+      const n = moreSeen ? Number(/\d+/.exec(more.textContent)?.[0] ?? 0) : 0;
+      const behind = moreSeen ? all.filter((k) => !inView.includes(k)) : [];
+      const named = new Set([...inView, ...behind]);
+      const missing = drawn.filter((k) => !named.has(k));
+      // Each entry in view, and "N more", whole: inside the title, clear of its heading and of Dimmers, which is inside it too.
+      const r = (e) => e.getBoundingClientRect();
+      const tb = r(title);
+      const h2 = r(title.querySelector('h2'));
+      const dims = [...title.querySelectorAll('button')].filter((b) => !b.closest('[data-stack-key]')).at(-1);
+      const db = dims ? r(dims) : null;
+      const parts = [...entries, ...(moreSeen ? [more] : [])].map(r);
+      const inside = (b) => b.left >= tb.left - 0.5 && b.right <= tb.right + 0.5 && b.top >= tb.top - 0.5 && b.bottom <= tb.bottom + 0.5;
+      const clear = (a, b) => !b || a.right <= b.left + 0.5 || a.left >= b.right - 0.5 || a.bottom <= b.top + 0.5 || a.top >= b.bottom - 0.5;
+      const whole = parts.every((b) => inside(b) && clear(b, h2) && clear(b, db)) && (!db || inside(db));
+      return { drawn, inView, behind, n, missing, countOk: !moreSeen || n === behind.length, whole, title: Math.round(tb.height * 10) / 10 };
+    };
+    window.__keyWatch = { bad: [], frames: 0, on: false };
+    const tick = () => {
+      if (!window.__keyWatch.on) return;
+      const k = window.__keyRead();
+      window.__keyWatch.frames++;
+      if (k && (k.missing.length || !k.countOk) && window.__keyWatch.bad.length < 5) window.__keyWatch.bad.push(k);
+      requestAnimationFrame(tick);
+    };
+    window.__keyWatchStart = () => { window.__keyWatch.bad = []; window.__keyWatch.frames = 0; if (!window.__keyWatch.on) { window.__keyWatch.on = true; requestAnimationFrame(tick); } };
+    window.__keyBoxes = () => {
+      const b = (e) => { if (!e) return null; const x = e.getBoundingClientRect(); return [x.left, x.top, x.width, x.height].map((v) => Math.round(v * 10) / 10).join(' '); };
+      return {
+        title: b(document.querySelector('[data-stack] > header')),
+        picture: b(document.querySelector('section[data-house]')),
+        rows: b(document.querySelector('[data-stack-rows]')),
+        chosen: b(document.querySelector('[data-stack] [data-row][aria-current="true"]')),
+        arrangement: ['data-wrap-key', 'data-column'].filter((a) => document.querySelector('[data-stack] > header')?.hasAttribute(a)).join(' '),
+      };
+    };
+    const frame = () => new Promise((f) => requestAnimationFrame(() => f()));
+    // Settled: the boxes and what the key draws the same over twenty frames.
+    window.__keySettle = async () => {
+      const at = () => JSON.stringify([window.__keyBoxes(), window.__keyRead()?.inView, window.__keyRead()?.n]);
+      let a = at();
+      for (let same = 0; same < 20; ) {
+        await frame();
+        const b = at();
+        same = b === a ? same + 1 : 0;
+        a = b;
+      }
+    };
+    window.__keyRefit = async () => {
+      const t = document.querySelector('[data-stack] > header');
+      t.style.paddingRight = `${parseFloat(getComputedStyle(t).paddingRight) + 1}px`;
+      await frame(); await frame();
+      t.style.paddingRight = '';
+      await frame(); await frame();
+    };
+  });
+  // What the key names now, then again after a refit made at its own moment: the two must be the same (what is drawn
+  // goes by the widths and the marks alone), and every mark drawn named, each whole.
+  // The two reads are of the same marks: where the stack's marks changed between them (the house's state arrives at the
+  // server's frame rate, after the twenty frames of a settle), they are taken again.
+  const keyNamesAll = async (page, at) => {
+    let now;
+    let then;
+    for (let i = 0; i < 10; i++) {
+      now = await page.evaluate(() => window.__keyRead());
+      await page.evaluate(() => window.__keyRefit());
+      then = await page.evaluate(() => window.__keyRead());
+      if (JSON.stringify(then.drawn) === JSON.stringify(now.drawn)) break;
+    }
+    assert.deepEqual(then.drawn, now.drawn, `${at}: the stack's marks held still for a read`);
+    assert.ok(now.missing.length === 0 && now.countOk, `${at}: every mark the stack draws is named by its key: ${JSON.stringify(now)}`);
+    assert.ok(now.whole, `${at}: what the key draws is whole, on the title's row: ${JSON.stringify(now)}`);
+    assert.deepEqual({ inView: then.inView, behind: then.behind }, { inView: now.inView, behind: now.behind }, `${at}: the key draws the same after a refit at another moment`);
+    return now;
+  };
+
   // WP9's working the stack at a desk, once, on the busy site with its twelve looks: the page wires what the unit
   // tests hold (studio/row.ts, placeSet.ts, barEnd.ts, keys.ts, who.ts, manageMenu.ts) and the Go test of a take-off
   // that keeps an edit (takeoffhere_test.go). Jobs E7 (Delete on its own chosen row, never from the bar or another
@@ -3411,7 +3515,23 @@ describe('the try-on', { concurrency: 16 }, () => {
       // E9: another hand turns the shed down; the chosen row's amber line, Why?, the path, its raise.
       const shed = site.zones.find((z) => z.name === 'Shed').id;
       const api = (cmd, args) => fetch(`${gs.url}/api/ui/v1/do/${cmd}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args) });
+      // T-main: the mark comes from another hand while a row is chosen: the key names it in every frame (in view or
+      // behind "N more") and nothing under the hand moves: the title's row, the rows, the chosen row and the picture.
+      await keyInstall(page);
+      const keyRow = await page.evaluate(() => document.querySelector('[data-stack] [data-row-line] [data-row]').getAttribute('data-row'));
+      await choose(keyRow);
+      await page.evaluate(() => window.__keySettle());
+      const boxesBefore = await page.evaluate(() => window.__keyBoxes());
+      await page.evaluate(() => window.__keyWatchStart());
       assert.equal((await api('dimmer.set', { zone: shed, level: 0 })).status, 200, 'the shed at 0%');
+      await within(page, 'the dimmed mark drawn', page.waitForFunction(() => window.__keyRead()?.drawn.includes('dimmed')));
+      await page.evaluate(() => window.__keySettle());
+      assert.deepEqual(await page.evaluate(() => window.__keyBoxes()), boxesBefore, `the shed dimmed while ${keyRow} is chosen moves nothing`);
+      const watched = await page.evaluate(() => window.__keyWatch);
+      assert.ok(watched.frames > 0 && watched.bad.length === 0, `the key named every mark drawn in every frame: ${JSON.stringify(watched)}`);
+      await keyNamesAll(page, `1440x900, the shed dimmed while ${keyRow} is chosen`);
+      await page.keyboard.press('Escape'); // the row let go
+      await within(page, `${keyRow} let go`, page.waitForFunction(() => !document.querySelector('[data-stack] [data-row][aria-current="true"]')));
       // S8 (FX2): with the shed's dimmer at 0%, the result row draws each shed place where a look shows as dark, by its
       // mark (not by brightness alone), the key says what the mark is, and the Dimmers button names the shed.
       await within(page, 'the Dimmers button names the shed off', page.getByRole('button', { name: /^Dimmers · \d+% · Shed off/ }).waitFor());
@@ -3419,7 +3539,85 @@ describe('the try-on', { concurrency: 16 }, () => {
       const shedCells = await page.evaluate((places) => [...document.querySelectorAll('[data-stack] [data-result]')].filter((e) => places.includes(e.getAttribute('data-result')) && e.getAttribute('data-shows')).map((e) => [e.getAttribute('data-result'), e.querySelector('[data-mark]')?.getAttribute('data-mark')]), shedPlaces);
       assert.ok(shedCells.length > 0 && shedCells.every(([, m]) => m === 'dimmed' || m === 'hatched'), `the shed's places dark by their mark: ${JSON.stringify(shedCells)}`);
       assert.ok(shedCells.some(([, m]) => m === 'dimmed'), `one shed place where a look shows is dimmed: ${JSON.stringify(shedCells)}`);
-      assert.ok(await page.locator('[data-stack-key] [data-key="dimmed"]').isVisible(), 'the key names the mark');
+      await page.evaluate(() => window.__keySettle());
+      assert.ok((await keyNamesAll(page, '1440x900 at rest')).drawn.includes('dimmed'), 'the key names the mark');
+      // T-main: S8's line at 1440x900 and 1024x768, at 100% and 130% text, the left column shown, hidden and laid over (a
+      // row chosen with it hidden), at rest and with a row chosen. With a row chosen the shed is raised and dimmed again
+      // by another hand: the mark goes and comes, named in every frame, and nothing moves.
+      const leftShownNow = async () => (await page.getByRole('button', { name: 'Hide the left panel' }).count()) > 0;
+      const leftWas = await leftShownNow();
+      const setLeft = async (want) => {
+        if ((await leftShownNow()) === want) return;
+        await page.getByRole('button', { name: want ? 'Show the left panel' : 'Hide the left panel' }).click();
+        await within(page, `the left column ${want ? 'shown' : 'hidden'}`, page.getByRole('button', { name: want ? 'Hide the left panel' : 'Show the left panel' }).waitFor());
+      };
+      const letGo = async () => {
+        if (!(await page.locator('[data-stack] [data-row][aria-current="true"]').count())) return;
+        await row(keyRow).focus();
+        await page.keyboard.press('Escape');
+        await within(page, 'the row let go', page.waitForFunction(() => !document.querySelector('[data-stack] [data-row][aria-current="true"]')));
+      };
+      // "N more" opens the whole key, by the mouse and by the keyboard; Escape closes it and gives the keyboard back. Made
+      // at the first state that puts marks behind it, while it is drawn.
+      const more = page.locator('[data-stack-key] [data-key-more]');
+      const wholeKey = async (at, how) => {
+        const all = page.locator('[data-stack-key-all]');
+        await within(page, `the whole key, opened by ${how}`, all.waitFor());
+        const listed = await all.evaluate((u) => [...u.querySelectorAll('[data-key-all]')].map((e) => e.getAttribute('data-key-all')));
+        const drawn = (await page.evaluate(() => window.__keyRead())).drawn;
+        assert.ok(drawn.every((k) => listed.includes(k)), `${at}: the whole key, by ${how}, names every mark drawn: ${JSON.stringify({ listed, drawn })}`);
+        await page.keyboard.press('Escape');
+        await within(page, `the whole key closed, by ${how}`, page.waitForFunction(() => !document.querySelector('[data-stack-key-all]')));
+        await within(page, `the keyboard back on "N more", by ${how}`, page.waitForFunction(() => document.activeElement?.hasAttribute('data-key-more')));
+      };
+      const openMore = async (at) => {
+        await more.click();
+        await wholeKey(at, 'the mouse');
+        await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+        await more.focus();
+        await page.keyboard.press('Enter');
+        await wholeKey(at, 'the keyboard');
+      };
+      const keyStates = [];
+      const keyState = async ([w, h, size, left, chosen]) => {
+        await letGo();
+        await page.setViewportSize({ width: w, height: h });
+        await page.evaluate((z) => { document.documentElement.style.fontSize = z ?? ''; }, size);
+        await setLeft(left);
+        if (chosen) await choose(keyRow);
+        await page.evaluate(() => window.__keySettle());
+      };
+      for (const w of [[1440, 900], [1024, 768]])
+        for (const size of [null, '130%'])
+          for (const left of [true, false])
+            for (const chosen of [false, true]) {
+              const state = [...w, size, left, chosen];
+              const at = `${w.join('x')}, ${size ?? '100%'} text, the left column ${left ? 'shown' : chosen ? 'laid over' : 'hidden'}, ${chosen ? 'a row chosen' : 'at rest'}`;
+              await keyState(state);
+              if (chosen) {
+                const slots = () => page.evaluate(() => [...document.querySelectorAll('[data-stack-key] > li')].map((e) => `${e.getAttribute('data-key') ?? `(${e.getAttribute('data-key-reserved') ?? 'more'})`} ${Math.round(e.getBoundingClientRect().top)}`).join(', '));
+                const slotsWas = await slots();
+                const was = await page.evaluate(() => window.__keyBoxes());
+                await page.evaluate(() => window.__keyWatchStart());
+                assert.equal((await api('dimmer.set', { zone: shed, level: 1 })).status, 200, 'the shed raised');
+                await within(page, `${at}: the dimmed mark gone`, page.waitForFunction(() => !window.__keyRead()?.drawn.includes('dimmed')));
+                await page.evaluate(() => window.__keySettle());
+                const raised = await page.evaluate(() => window.__keyBoxes());
+                assert.deepEqual(raised, was, `${at}: the shed raised moves nothing; the key was ${slotsWas}, now ${await slots()}`);
+                await keyNamesAll(page, `${at}, the shed raised`);
+                assert.equal((await api('dimmer.set', { zone: shed, level: 0 })).status, 200, 'the shed at 0% again');
+                await within(page, `${at}: the dimmed mark back`, page.waitForFunction(() => window.__keyRead()?.drawn.includes('dimmed')));
+                await page.evaluate(() => window.__keySettle());
+                assert.deepEqual(await page.evaluate(() => window.__keyBoxes()), was, `${at}: the shed raised and dimmed again moves nothing`);
+                const seen = await page.evaluate(() => window.__keyWatch);
+                assert.ok(seen.frames > 0 && seen.bad.length === 0, `${at}: the key named every mark drawn in every frame: ${JSON.stringify(seen)}`);
+              }
+              const k = await keyNamesAll(page, at);
+              keyStates.push({ state, at, n: k.n, inView: k.inView, behind: k.behind });
+              if (k.n > 0 && keyStates.filter((s) => s.n > 0).length === 1) await openMore(at);
+            }
+      assert.ok(keyStates.some((s) => s.n > 0), `some state puts marks behind "N more": ${JSON.stringify(keyStates.map((s) => [s.at, s.inView, s.behind]))}`);
+      await keyState([1440, 900, null, leftWas, false]);
       // S1 (FX2): from the studio, with no address typed: busy-09, on the shed, has its reason and Why? on its row before
       // it is chosen, and the command bar's "why" opens its light path in the panel.
       await within(page, "busy-09's row says why, not chosen", page.locator('[data-row-why="busy-09"] a', { hasText: 'Why?' }).waitFor());

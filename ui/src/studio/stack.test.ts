@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { HouseLook, Site, TryOn, TryOnLook } from '../api/types.gen.ts';
-import { cellForm, cellsOf, hiddenRows, mostOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, placeFor, seenThrough, sheerOf } from './stack.ts';
+import { cellForm, cellsOf, hiddenRows, keyOnOneLine, mostOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, placeFor, seenThrough, sheerOf } from './stack.ts';
 
 // A small fictional site: two zones (shed, porch), five strips, one place
 // (gate) across both zones, one strip in no zone, and one strip not wired.
@@ -331,4 +331,17 @@ test('FX2d (K-dense review, N3): a place in two zones is two columns, each with 
   assert.deepEqual(cols.map((c) => c.place), ['west', 'gates', 'gates']);
   // Every list drawn per column keys by the column (Stack.tsx: the names, every row's cells, the result row).
   assert.equal(new Set(cols.map((c) => c.key)).size, cols.length);
+});
+
+test('T-main: the key on one row names every mark: whole marks, then "N more"; reserved places only after every mark', () => {
+  // Every mark fits: all drawn, then the reserved places that fit after them.
+  assert.deepEqual(keyOnOneLine([100, 100], [50, 50], 60, 300, 16), { marks: 2, reserved: 1 });
+  assert.deepEqual(keyOnOneLine([100, 100], [50, 50], 60, 400, 16), { marks: 2, reserved: 2 });
+  // Not all fit: as many as fit beside "N more", no reserved place, the rest behind it (never dropped).
+  assert.deepEqual(keyOnOneLine([200, 180, 130, 150], [], 70, 500, 16), { marks: 2, reserved: 0 });
+  assert.deepEqual(keyOnOneLine([200, 180, 130, 150], [60], 70, 690, 16), { marks: 3, reserved: 0 });
+  // The last mark is never put behind "1 more" where the last one itself would fit in its place.
+  assert.deepEqual(keyOnOneLine([200, 180, 130, 150], [], 70, 708, 16), { marks: 4, reserved: 0 });
+  // No room even for one beside "N more": "N more" alone, naming them all.
+  assert.deepEqual(keyOnOneLine([200, 180], [], 70, 50, 16), { marks: 0, reserved: 0 });
 });

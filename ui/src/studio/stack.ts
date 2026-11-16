@@ -112,6 +112,8 @@ export interface ResultCell {
 
 /** The marks the stack's key names, in its order, each only when some cell shows it ('dimmed': a place put out at 0%, S8, which the stack adds from the dimmers). */
 export type KeyMark = 'covered' | 'level' | 'notWired' | 'tryingOn' | 'gap' | 'dimmed';
+/** The key's order (the design's): a reserved place is drawn where its mark will be, so its coming moves no other entry (T-main). */
+export const KEY_ORDER: readonly KeyMark[] = ['covered', 'level', 'notWired', 'tryingOn', 'gap', 'dimmed'];
 
 export interface Model {
   cols: Col[];
@@ -660,4 +662,26 @@ export function hiddenRows(rows: readonly RowBox[], win: RowBox): { above: numbe
     else below++;
   }
   return { above, below };
+}
+
+/**
+ * keyOnOneLine is what the stack's key draws on the title's one row (a column open beside the stack: T-main, the
+ * orchestrator's decision): its marks, in their order, for as many as fit whole, and, where they do not all fit, "N
+ * more" after them, which opens the whole key, so every mark the stack draws is named. Then, while a row is chosen,
+ * as many of the reserved places (marks a first change can bring, unseen until they show) as fit after the marks,
+ * when every mark is drawn. By the widths and the room alone: marks and reserved are the entries' widths, more the
+ * widest "N more" control's, gap the room between entries. "N more" is drawn even where it alone does not fit: a mark
+ * with no name anywhere is content that cannot be read.
+ */
+export function keyOnOneLine(marks: readonly number[], reserved: readonly number[], more: number, room: number, gap: number): { marks: number; reserved: number } {
+  const span = (ws: readonly number[]) => ws.reduce((n, w) => n + w, 0) + gap * Math.max(0, ws.length - 1);
+  const fits = (w: number) => w <= room + 0.5;
+  if (fits(span(marks))) {
+    let r = 0;
+    while (r < reserved.length && fits(span([...marks, ...reserved.slice(0, r + 1)]))) r++;
+    return { marks: marks.length, reserved: r };
+  }
+  let n = 0;
+  while (n < marks.length - 1 && fits(span(marks.slice(0, n + 1)) + gap + more)) n++;
+  return { marks: n, reserved: 0 };
 }
