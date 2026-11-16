@@ -3262,9 +3262,12 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.keyboard.press('Escape'); // the row let go
 
         // WP21, step 1, the first failure (a cost of decision F3b.10, said, not a fault): a press made on a page that
-        // could not run. Enter on B's Undo (trusted input, as the kit requires; a button's Enter acts in its keydown's
-        // own task) is held 3.5 s at the window and then goes on in that task: no ping went and no pong was read, so
-        // the evidence is old while the gate is still drawn open. The press is refused, the screen says nothing was
+        // could not run. Enter on B's Undo (trusted input, as the kit requires), its keyup held 3.5 s at the window: a
+        // key's press is made in its keyup (React Aria's usePress, a capture listener on the document, which a window
+        // capture listener runs before), so the press comes in that same task. No ping went and no pong was read, so
+        // the evidence is old while the gate is still drawn open. Held at the keydown instead, the watchdog's check
+        // can run between the two keys, shut the gate and void the key's permit: no press at all (the final round at
+        // 3fee0d3c). The press is refused, the screen says nothing was
         // sent and to try again, nothing is posted, and the page pings at its first chance: the link is live again
         // with no press of B's.
         const bUndo = other.locator('header [data-step-button="undo"] button');
@@ -3277,18 +3280,27 @@ describe('the try-on', { concurrency: 16 }, () => {
         await other.evaluate(() => {
           const hold = (e) => {
             if (e.key !== 'Enter') return;
-            window.removeEventListener('keydown', hold, true);
+            window.removeEventListener('keyup', hold, true);
             const t0 = performance.now();
             while (performance.now() - t0 < 3500);
             window.__stalled = { stamp: window.glowstack.stamp(), gate: document.querySelector('[data-gate]')?.getAttribute('data-live') ?? null };
           };
-          window.addEventListener('keydown', hold, true);
+          window.addEventListener('keyup', hold, true);
+          // What B took, for the read's own report: each key and click, where it landed and whether it was prevented.
+          window.__took = [];
+          const note = (e) => window.__took.push(`${e.type}${e.key ? ' ' + e.key : ''} on ${e.target?.tagName?.toLowerCase()}${e.target?.getAttribute?.('aria-label') ? ` "${e.target.getAttribute('aria-label').slice(0, 40)}"` : ''}${e.defaultPrevented ? ', prevented' : ''}${e.isTrusted ? '' : ', untrusted'}`);
+          for (const t of ['keydown', 'keyup', 'click']) window.addEventListener(t, note, false);
         });
         await bUndo.focus();
         await other.keyboard.press('Enter');
         assert.deepEqual(await other.evaluate(() => window.__stalled ?? null), { stamp: null, gate: 'true' }, 'the stall left old evidence under a gate still drawn open');
         const said = other.locator('[role="alert"]', { hasText: 'nothing was sent' });
-        await within(other, 'B says the press was not sent', said.waitFor());
+        try {
+          await within(other, 'B says the press was not sent', said.waitFor());
+        } catch (e) {
+          const seen = await other.evaluate(() => ({ took: window.__took, focus: document.activeElement?.outerHTML?.slice(0, 200), undo: document.querySelector('header [data-step-button="undo"]')?.outerHTML?.slice(0, 600), dialog: document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')?.textContent?.slice(0, 200) ?? null, alerts: [...document.querySelectorAll('[role="alert"]')].map((a) => a.textContent.trim()).filter(Boolean) }));
+          throw new Error(`${e.message}; B saw: ${JSON.stringify({ ...seen, posts: bPosts })}`);
+        }
         assert.match(await said.textContent(), /nothing was sent\..*try again/, 'it says nothing was sent, and to try again');
         await within(other, 'B pings by itself and is live again', other.waitForFunction(() => window.glowstack.stamp() !== null));
         other.off('request', heardB);
