@@ -6320,7 +6320,9 @@ describe('the try-on', { concurrency: 16 }, () => {
   // out of the keyboard's way. A walk with Tab through the whole page, and the arrows along the stack's names, never puts
   // the keyboard on something the column covers (outside the column, the column drawn at its middle). The
   // picture and the stack keep their boxes. Holds: 1440x900 and 1024x768. Plant: the menu button left at the row's end
-  // (menuAt never given) fails at "the menu button in the column's head".
+  // (menuAt never given) fails at "the menu button in the column's head". Review 2, R2-S1: the arrows right until the
+  // window leaves its start and left until it is back; plant: the arrows' check read before the focus's own layout (no
+  // flushSync, no later check) fails at "the window leaving its start and coming back".
   d1.test('FX10, review 1, S1: with the column laid over the stack, its menu in the column\'s head and nothing under it reached', { skip }, async () => {
     for (const [w, h] of [[1440, 900], [1024, 768]]) {
       const at = `${w}x${h}`;
@@ -6374,6 +6376,44 @@ describe('the try-on', { concurrency: 16 }, () => {
           if (!f.seen) unseen.push({ key, ...f });
         }
         assert.deepEqual(unseen, [], `no arrow's stop under the column, ${at}`);
+        // Review 2, R2-S1: right along the names until the window has left its start (the left "more places" pill comes),
+        // then left until it is back at its start (the pill goes, and every name moves), each step read once what it
+        // laid out holds still: the focused name, where it is drawn, the same over three frames.
+        const still = () => page.evaluate(async () => {
+          const at = () => { const a = document.activeElement; const b = a?.getBoundingClientRect(); return JSON.stringify([a?.getAttribute('data-stop'), b && Math.round(b.left), document.querySelector('[data-stack-frame]')?.querySelector('button[aria-label*="to the left"]') ? 1 : 0]); };
+          let last = '', same = 0;
+          for (;;) {
+            const now = at();
+            same = now === last ? same + 1 : 0;
+            if (same >= 3) return;
+            last = now;
+            await new Promise((ok) => requestAnimationFrame(ok));
+          }
+        });
+        const leftPill = () => page.evaluate(() => !!document.querySelector('[data-stack-frame]')?.querySelector('button[aria-label*="more place"][aria-label*="to the left"]'));
+        let steps = 0;
+        for (; steps < 80 && !(await leftPill()); steps++) {
+          await page.keyboard.press('ArrowRight');
+          await still();
+          const f = await seen(null);
+          if (!f.seen) unseen.push({ key: 'ArrowRight', step: steps, ...f });
+        }
+        assert.ok(await leftPill(), `the window left its start, its left pill drawn, after ${steps} steps right, ${at}`);
+        let back = 0;
+        for (; back < 80 && (await leftPill()); back++) {
+          await page.keyboard.press('ArrowLeft');
+          await still();
+          const f = await seen(null);
+          if (!f.seen) unseen.push({ key: 'ArrowLeft', step: back, ...f });
+        }
+        assert.equal(await leftPill(), false, `the window back at its start, its left pill gone, ${at}`);
+        for (let k = 0; k < 3; k++) {
+          await page.keyboard.press('ArrowLeft');
+          await still();
+          const f = await seen(null);
+          if (!f.seen) unseen.push({ key: 'ArrowLeft', step: `start ${k}`, ...f });
+        }
+        assert.deepEqual(unseen, [], `no arrow's stop under the column, the window leaving its start and coming back, ${at}`);
         fx10Same(rest, await fx10Boxes(page), `after the walks, ${at}`);
         // The desk's page itself never scrolls (a focus near the foot scrolled it a pixel, moving the whole studio: a
         // hidden status line hung below the window).

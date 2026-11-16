@@ -25,7 +25,7 @@
 
 import { cameFrom, NEW_SHOW, showPath } from '../show/route.ts';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type RefObject, useLayoutEffect } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { discardTryOn, runCommand, startTryOn, takeOff } from './actions.ts';
 import { lookRef } from '../app/lookRef.ts';
 import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, placeShows, sendOf, whyOf, type Item } from './bar.ts';
@@ -836,12 +836,31 @@ export default function Studio({ match, title }: { match: Match; title: string }
       const dir = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
       if (dir !== 0) {
         // The next name, as it is drawn once its focus has brought it into the window; with the left column laid over
-        // the stack, on past a name the column covers (review 1, S1), and back where it was if every one on is.
-        for (let j = i + dir; j >= 0 && j < stops.length; j += dir) {
-          stops[j]?.focus();
-          if (!underColumn(stops[j])) return;
+        // the stack, on past a name the column covers (review 1, S1), and back where it was if every one on is. Read as
+        // laid out after the focus's own changes: its reveal scrolls the window and measures its edges, and the "more
+        // places" pill coming or going moves every name (review 2, R2-S1: the pill went as the window reached its start,
+        // and a name clear before it was under the column after it). So each focus is committed at once (flushSync), and
+        // a frame later, whatever was laid out since, a name under the column is passed over again.
+        const names = () => [...document.querySelectorAll<HTMLElement>('[data-stack-names] [data-stop]')].sort((a, b) => Number(a.dataset.stop) - Number(b.dataset.stop));
+        const clear = (all: HTMLElement[], from: number, d: number): boolean => {
+          for (let j = from; j >= 0 && j < all.length; j += d) {
+            const x = all[j];
+            if (!x) continue;
+            flushSync(() => x.focus());
+            if (!underColumn(x)) return true;
+          }
+          return false;
+        };
+        const settle = (all: HTMLElement[], at: number) => clear(all, at + dir, dir) || clear(all, at, -dir);
+        if (!clear(stops, i + dir, dir)) {
+          flushSync(() => el.focus());
+          if (underColumn(el)) clear(stops, i - dir, -dir);
         }
-        if (document.activeElement !== el) el.focus();
+        requestAnimationFrame(() => {
+          const now = document.activeElement as HTMLElement | null;
+          const all = names();
+          if (now && all.includes(now) && underColumn(now)) settle(all, all.indexOf(now));
+        });
       } else if (e.key === 'ArrowDown') rows[0]?.focus();
       return;
     }
