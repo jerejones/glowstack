@@ -78,7 +78,7 @@ export function RenameDialog({ look, onDone }: { look: LibraryLook; onDone: () =
 }
 
 /** AskDialog asks before Delete and Restore original, and says what each leaves on the house. */
-export function AskDialog({ kind, look, on, onDone }: { kind: 'delete' | 'restore'; look: LibraryLook; on: readonly string[]; onDone: () => void }) {
+export function AskDialog({ kind, look, on, desk, onDone }: { kind: 'delete' | 'restore'; look: LibraryLook; on: readonly string[]; desk: boolean; onDone: () => void }) {
   const { id } = useSubjectOf(['library'], 'AskDialog');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -106,7 +106,7 @@ export function AskDialog({ kind, look, on, onDone }: { kind: 'delete' | 'restor
       onConfirm={go}
       onCancel={onDone}
     >
-      {kind === 'delete' ? deleteLine(look.name, on) : restoreLine(on)}
+      {kind === 'delete' ? deleteLine(look.name, on, desk) : restoreLine(on, desk)}
     </ConfirmDialog>
   );
 }

@@ -80,7 +80,8 @@ export const WORDS = {
   putOnTop: 'Put on top',
   putOnTopSays: 'What is on stays, underneath it.',
   putOnOnly: 'Put on, and take everything else off',
-  putOnOnlySays: 'Undo puts everything back.',
+  /** A phone has no Undo (FX11): it says what goes, not what brings it back. */
+  putOnOnlySays: 'Every other look on the house comes off.',
   waitForIt: 'Wait for the house to answer.',
   waitForEnd: "Wait a moment: this screen's try-on is being started or discarded.",
   waitForChange: 'Wait for your last change to reach Glowstack.',

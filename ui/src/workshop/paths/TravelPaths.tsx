@@ -417,7 +417,7 @@ function Rename({ travel: t, site, where, onDone }: { travel: Travel; site: Site
         <Button tone="gray" size="sm" submit disabled={unchanged} busy={busy}>Save</Button>
         <Button tone="quiet" size="sm" onPress={close}>Cancel</Button>
       </ButtonRow>
-      <p className={cx(text.m, read.read, styles.note)}>No look changes. Undo puts the old name back.</p>
+      <p className={cx(text.m, read.read, styles.note)}>No look changes. Ctrl Z puts the old name back.</p>
       <SaveLine place={place} site={site} />
     </form>
   );

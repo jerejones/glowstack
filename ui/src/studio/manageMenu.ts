@@ -19,7 +19,7 @@ const SAY = {
   favorite: 'Make it a favorite',
   unfavorite: 'No longer a favorite',
   del: 'Delete',
-  delSays: 'Asks first. Undo brings it back.',
+  delSays: 'Asks first. Ctrl Z brings it back.',
   restore: 'Restore original',
   restoreSays: "Asks first. The config file's version comes back.",
   configWhy: "It comes from the config files, so it can't be deleted here.",

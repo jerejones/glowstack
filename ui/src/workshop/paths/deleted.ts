@@ -15,8 +15,8 @@
 
 import type { UndoOf } from '../../api/types.gen.ts';
 
-/** Where Undo is, named for the owner (the top bar at a desk, where Travel paths is). */
-export const UNDO_WHERE = 'Undo, at the top of the page, brings it back.';
+/** How it comes back, named for the owner: Travel paths is at a desk, whose Undo is its key (FX11). */
+export const UNDO_WHERE = 'Ctrl Z brings it back.';
 
 /** What the panel for a path that is not saved says: its heading, what is so, and where Undo is (or null). */
 export interface GoneSays {

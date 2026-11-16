@@ -343,7 +343,7 @@ export const LooksPanel = memo(function LooksPanel({
       )}
       {(dialog?.kind === 'delete' || dialog?.kind === 'restore') && (
         <Subject kind="library" id={dialog.look.id}>
-          <AskDialog kind={dialog.kind} look={dialog.look} on={wherePlaces(dialog.look.id, house?.looks)} onDone={() => setDialog(null)} />
+          <AskDialog kind={dialog.kind} look={dialog.look} on={wherePlaces(dialog.look.id, house?.looks)} desk onDone={() => setDialog(null)} />
         </Subject>
       )}
     </section>

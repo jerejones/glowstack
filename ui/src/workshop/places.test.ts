@@ -168,7 +168,7 @@ test('Delete group asks first and names what names it', () => {
   assert.equal(deleteQuestion(g, []), 'Delete Way in? Nothing else names it. Looks that are on keep the places they are on.');
   assert.equal(
     deleteQuestion(g, [{ place: 'group:way-in', look_name: 'Quiet blue' }, { place: 'porch', look_name: 'Hearth glow' }]),
-    'Delete Way in? Quiet blue, a timed look, names Way in; it has no place then, and its starts are missed until it is given one. Looks that are on keep the places they are on. Undo brings the group back.',
+    'Delete Way in? Quiet blue, a timed look, names Way in; it has no place then, and its starts are missed until it is given one. Looks that are on keep the places they are on. Ctrl Z brings the group back.',
   );
 });
 
