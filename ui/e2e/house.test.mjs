@@ -540,16 +540,18 @@ describe('the house', { concurrency: 1 }, () => {
   /** settled waits until the picture has drawn and asks for nothing more. */
   /**
    * steadyShot is the picture as composited into the page (its PNG, and its CSS width), with what `project` returned,
-   * taken of one state (FX9 review 3, R3-M5): the link live, the view fitted and drawn, every frame given drawn, and none
-   * of that changed while the shot was taken (the link's changes are counted, so live, lost and live again is a change).
-   * A shot of a state that changed is taken again; nothing is read from it.
+   * taken of one state (FX9 review 3, R3-M5): the link live, the view fitted and drawn, every frame given drawn, and the
+   * link, the view and what is drawn of it unchanged while the shot was taken (the link's changes are counted, so live,
+   * lost and live again is a change). A frame that comes meanwhile is not a change: a read waits for the colors it
+   * reads first, and a site's dithering changes a frame by a step. A shot of a state that changed is taken again;
+   * nothing is read from it.
    */
   const steadyShot = async (page, project = null) => {
     const state = () => page.evaluate(() => {
       const h = window.glowstack.house();
       const s = h?.stats();
       const v = h?.fitted();
-      return s && v ? JSON.stringify([s.link, s.linkChanges, s.restores, v.home, v.covered, v.rev, v.drawn, v.size, s.framesApplied, s.framesDrawn, s.pending]) : null;
+      return s && v ? JSON.stringify([s.link, s.linkChanges, s.restores, v.home, v.covered, v.rev, v.drawn, v.size]) : null;
     });
     for (;;) {
       await within(page, 'the picture live and drawn', page.waitForFunction(() => {
