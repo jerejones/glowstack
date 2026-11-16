@@ -759,15 +759,21 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
   const send = (page, name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
   // History of the session's own: two dimmer changes (an undo waiting), and one undone (a redo waiting). The phone
   // draws none of it (FX11, B): the screen holds the list, and no Undo row is drawn for it.
+  // Each history's own two levels, never one an earlier case left the dimmer at: a set to the level it already has
+  // makes no step, and the undo then left nothing to undo (FX11: the Undo row, shown for a redo alone, hid that).
+  let histories = 0;
   const history = async (page, hist, zone) => {
     if (hist === 'none') return;
-    for (const level of [0.91, 0.82]) assert.equal((await send(page, 'dimmer.set', { zone, level })).kind, 'done');
+    const k = histories++;
+    for (const level of [0.95 - k * 0.01, 0.55 - k * 0.01]) assert.equal((await send(page, 'dimmer.set', { zone, level: Math.round(level * 100) / 100 })).kind, 'done');
     if (hist === 'redo') assert.equal((await send(page, 'undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) }, { confirm: true })).kind, 'done');
     await historyHeld(page, hist);
   };
   /** The screen holds the session's history (an undo waiting; with 'redo', a redo too), and draws no Undo or Redo for it. */
   const historyHeld = async (page, hist) => {
-    await within(page, `the ${hist} history held`, page.waitForFunction((hist) => { const m = window.glowstack.mine(); return !!m?.undo_step && (hist !== 'redo' || !!m.redo_step); }, hist, { timeout: 0, polling: 100 }));
+    await within(page, `the ${hist} history held`, page.waitForFunction((hist) => { const m = window.glowstack.mine(); return !!m?.undo_step && (hist !== 'redo' || !!m.redo_step); }, hist, { timeout: 0, polling: 100 })).catch(async (e) => {
+      throw new Error(`${e.message}; the session's list then: ${JSON.stringify(await page.evaluate(() => { const m = window.glowstack.mine(); return m && { undo: m.undo, undo_step: m.undo_step, redo: m.redo, redo_step: m.redo_step }; }))}`);
+    });
     assert.equal(await page.evaluate(() => document.querySelectorAll('[data-undo], [data-undo-half], [data-step-button]').length), 0, `${hist}: no Undo row on the phone`);
   };
 
@@ -1205,13 +1211,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         return { t: Math.round(q.top), b: Math.round(q.bottom) };
       };
       const favs = document.querySelector('[data-favs]');
-      // The pinned band's top edge: the favorites', or, while the screen's dock for failures shows standing on them
-      // (within the fit's 8 px gap), the dock's, the two being one band then, as the fit counts a dock (cover). FX11:
-      // with no Undo row above the cards, a card the failure grows pushes the one under it into the dock and the
-      // favorites, its strip under them both but for the gap between; read against the favorites alone it was "cut".
-      const dock = document.querySelector('[data-fail-dock="screen"] [role="alert"]')?.getBoundingClientRect();
-      const favTop = favs?.getBoundingClientRect().top ?? innerHeight;
-      const ft = dock && dock.height > 0 && dock.bottom <= favTop && favTop - dock.bottom <= 8 ? dock.top : favTop;
+      const ft = favs?.getBoundingClientRect().top ?? innerHeight;
       const cards = [...document.querySelectorAll('ol li[data-look]')].slice(0, 2);
       const first = cards[0];
       const cut = [...document.querySelectorAll('main button, main a, main input[type=range]')]
