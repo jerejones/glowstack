@@ -2119,7 +2119,8 @@ describe('the house', { concurrency: 1 }, () => {
     try {
       // Every light dark under what each read pushes (the case's other looks, the shed's, hidden).
       push('fx9r-base', 'everything', 'solid', 'color="#000000"');
-      for (const [ratio, opts] of [[1, { ...DESK, deviceScaleFactor: 1 }], [3, { ...PHONE, deviceScaleFactor: 3 }]]) {
+      for (const [ratio, opts] of [[1, { ...DESK, deviceScaleFactor: 1 }], [3, { viewport: PHONE.viewport, deviceScaleFactor: 3 }]]) {
+        // The phone's size and ratio, with a mouse: the halo is the pointer's (the picture's phone layout is its width's).
         const tag = `ratio ${ratio}`;
         const ctx = await browser.newContext(opts);
         const page = await ctx.newPage();
@@ -2349,38 +2350,59 @@ describe('the house', { concurrency: 1 }, () => {
           places.forEach((p, k) => push(`fx9r-w${k}`, p, 'solid', 'color="#ffffff"'));
           await colored([midId], [[255, 255, 255]]);
           await zoom('the whole house');
-          const surfaces = (site.layers ?? []).filter((l) => l.kind === 'surfaces').map((l) => l.name);
-          const canSwitch = await diag(page, (d) => typeof d.setLayers === 'function');
+          // The model's layers the house draws now (FX8); the site's document need not list them.
+          const surfaces = (await diag(page, (d) => d.stats().layers)) ?? [];
+          // Switched as another window of this device would (FX8, app/layers.ts): this site's choice kept in the device's
+          // record, and the storage event that tells the page.
+          const canSwitch = surfaces.length > 0;
           const layersTo = async (on) => {
             if (!canSwitch) return;
-            await diag(page, (d, a) => d.setLayers(Object.fromEntries(a.names.map((n) => [n, a.on]))), { names: surfaces, on });
+            await page.evaluate(({ names, on }) => {
+              const KEY = 'glowstack.device';
+              const site = new URL(document.querySelector('meta[name="glowstack-api"]')?.getAttribute('content') ?? '../api/ui/v1/', document.baseURI).href;
+              let rec = {};
+              try { rec = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}; } catch { rec = {}; }
+              rec.layers = { ...(rec.layers ?? {}), [site]: Object.fromEntries(names.map((n) => [n, on])) };
+              localStorage.setItem(KEY, JSON.stringify(rec));
+              window.dispatchEvent(new StorageEvent('storage', { key: KEY }));
+            }, { names: surfaces, on });
+            await until(`the model's layers ${on ? 'drawn' : 'switched off'}`, ([n, on]) => window.glowstack.house().stats().layers.length === (on ? n : 0), [surfaces.length, on]);
             await settled(page);
           };
-          const mids = working.map(mid);
-          const withFaces = await read(mids, 1);
-          let behind = [];
+          // Nine points along each strip; those seen through a face (dim with the faces drawn, bright without), seven at most
+          // from each of three strips at most.
+          const cands = working.flatMap((s) => Array.from({ length: 9 }, (_, k) => s.first + Math.round(((k + 1) * (s.last - s.first)) / 10)));
+          const withFaces = await read(cands, 1);
+          let seenThrough;
+          let bare = [];
           if (canSwitch && surfaces.length) {
             await layersTo(false);
-            const bare = await read(mids, 1);
+            bare = await read(cands, 1);
             await layersTo(true);
-            behind = working.filter((_, k) => withFaces[k] && bare[k] && Math.max(...withFaces[k].hi) <= 150 && Math.max(...bare[k].hi) >= 220);
+            seenThrough = (k) => withFaces[k] && bare[k] && Math.max(...bare[k].hi) >= 220 && Math.max(...withFaces[k].hi) <= 0.75 * Math.max(...bare[k].hi);
           } else {
-            behind = working.filter((_, k) => withFaces[k] && Math.max(...withFaces[k].hi) <= 150 && Math.max(...withFaces[k].hi) >= 40);
+            seenThrough = (k) => withFaces[k] && Math.max(...withFaces[k].hi) <= 150 && Math.max(...withFaces[k].hi) >= 40;
           }
-          assert.ok(behind.length >= 1, `${tag}: a strip seen through a face (${surfaces.join(', ')})`);
-          const along = behind.slice(0, 3).flatMap((s) => Array.from({ length: 7 }, (_, k) => s.first + Math.round(((k + 1) * (s.last - s.first)) / 8)));
-          const states = canSwitch && surfaces.length ? [['the surfaces drawn', true], ['the surfaces switched off', false], ['the surfaces switched on again', true]] : [['the surfaces drawn', true]];
+          const stripOf = (i) => working.find((s) => i >= s.first && i <= s.last);
+          const along = [];
+          const behind = [];
+          cands.forEach((i, k) => {
+            if (!seenThrough(k)) return;
+            const s = stripOf(i);
+            if (!behind.includes(s)) { if (behind.length >= 3) return; behind.push(s); }
+            if (along.filter((j) => stripOf(j) === s).length < 7) along.push(i);
+          });
+          assert.ok(along.length >= 3, `${tag}: lights seen through a face (layers: ${surfaces.join(', ')}; ${along.length}; with the faces and without: ${cands.map((_, k) => `${withFaces[k] ? Math.max(...withFaces[k].hi) : '-'}/${bare[k] ? Math.max(...bare[k].hi) : '-'}`).join(' ')})`);
+          const states = canSwitch && surfaces.length ? [['the model\'s layers drawn', true], ['the model\'s layers switched off', false], ['the model\'s layers switched on again', true]] : [['the model\'s layers drawn', true]];
           for (const [state, on] of states) {
             await layersTo(on);
-            for (const [what, home] of [['the whole house', undefined], ['middle', boxAt(at(mid(behind[0])), 4)]]) {
+            for (const [what, home] of [['the whole house', undefined], ['middle', boxAt(at(along[0]), 4)]]) {
               await zoom(what, home);
               const solid = await read(along, 1);
-              const dbg = process.env.FX9_DBG ? await (async () => { const sh = await shot(); (await import('node:fs')).writeFileSync(`${process.env.FX9_DBG}/behind-${ratio}-${state}-${what}-solid.png`, Buffer.from(sh.png, 'base64')); return true; })() : false;
               behind.forEach((s, k) => push(`fx9r-alt${k}`, s.place, 'bands', bands(['#ffffff', 1], ['#000000', 1])));
-              await until('alternating lights', (i) => { const h = window.glowstack.house(); const a = h.colorAt(i), b = h.colorAt(i + 1); return !!a && !!b && a.join(',') !== b.join(','); }, behind[0].first + 10);
+              await until('alternating lights', (i) => { const h = window.glowstack.house(); const a = h.colorAt(i), b = h.colorAt(i + 1); return !!a && !!b && a.join(',') !== b.join(','); }, along[0]);
               await settled(page);
               const alt = await read(along, 1);
-              if (dbg) { const sh = await shot(); (await import('node:fs')).writeFileSync(`${process.env.FX9_DBG}/behind-${ratio}-${state}-${what}-alt.png`, Buffer.from(sh.png, 'base64')); console.error('FX9DBG', JSON.stringify((await project(along)).map((q, j) => [along[j], q.x.toFixed(1), q.y.toFixed(1)])), JSON.stringify(behind.map((b) => [b.id, b.first, b.last]))); }
               let n = 0;
               for (const [j, x] of alt.entries()) {
                 if (!x || !solid[j]) continue;
@@ -2389,7 +2411,7 @@ describe('the house', { concurrency: 1 }, () => {
               }
               assert.ok(n >= 3, `${tag}, ${state}, ${what}: lights read (${n})`);
               rm(...behind.map((_, k) => `fx9r-alt${k}`));
-              await colored([behind[0].first + 10, behind[0].first + 11], [[255, 255, 255], [255, 255, 255]]);
+              await colored([along[0], along[0] + 1], [[255, 255, 255], [255, 255, 255]]);
             }
           }
           rm(...places.map((_, k) => `fx9r-w${k}`));
@@ -2428,18 +2450,25 @@ describe('the house', { concurrency: 1 }, () => {
                   const q = (y * img.width + x) * 4;
                   return 0.2126 * px[q] + 0.7152 * px[q + 1] + 0.0722 * px[q + 2];
                 });
-              }, [png, css, pts]);
+              }, [png, css, beside]);
             };
             const before = await sample();
-            await diag(page, (d, p) => d.setHighlight(p), strip.place);
+            // The pointer over the strip's light nearest the middle of the picture's part of it, as a person would.
+            const box = await page.locator('canvas[role="img"]').boundingBox();
+            const onPic = pr.filter((q, j) => j % 3 === 1 && q.visible && q.x > 20 && q.y > 20 && q.x < box.width - 20 && q.y < box.height - 20);
+            assert.ok(onPic.length > 0, `${tag}, ${what}: the strip on the picture`);
+            const hp = onPic[Math.floor(onPic.length / 2)];
+            await page.mouse.move(box.x + hp.x, box.y + hp.y);
+            await until(`${what}: the strip under the pointer marked`, () => window.glowstack.house().marked().highlight > 0);
             await settled(page);
             const lit2 = await sample();
-            await diag(page, (d) => d.setHighlight(null));
+            await page.mouse.move(box.x + 2, box.y + box.height - 2);
+            await until(`${what}: the pointer gone, nothing marked`, () => window.glowstack.house().marked().highlight === 0);
             await settled(page);
             const sky = before.map((v, k) => (v !== null && lit2[k] !== null && v <= 25 ? lit2[k] - v : null)).filter((v) => v !== null);
             const shown = sky.filter((v) => v >= 15).length;
             rows.push(`${what}: ${shown} of ${sky.length}`);
-            assert.ok(sky.length >= 6, `${tag}, ${what}: points beside the strip over the sky (${sky.length})`);
+            assert.ok(sky.length >= 6, `${tag}, ${what}: points beside the strip over the sky (${sky.length}; beside it: ${before.map((v) => v?.toFixed(0)).join(' ')})`);
             assert.ok(shown >= sky.length / 2, `${tag}, ${what}: the halo is seen over the sky, at least 15 brighter in gray, at half the points beside the strip or more (${shown} of ${sky.length}: ${sky.map((v) => v.toFixed(0)).join(' ')})`);
           }
           rm('fx9r-h');
