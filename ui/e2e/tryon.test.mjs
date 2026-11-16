@@ -6076,6 +6076,19 @@ describe('the try-on', { concurrency: 16 }, () => {
     } finally {
       await ctx.close();
     }
+    // Point 3b: with motion reduced, a snap: the press's own commit has the column away and nothing sliding.
+    const still = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    try {
+      const page = await still.newPage();
+      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await live(page);
+      await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
+      await page.locator('header [aria-controls="studio-left-column"]').click();
+      await within(page, 'the column away', page.locator('[data-left-column="away"]').waitFor({ state: 'attached' }));
+      assert.deepEqual(await page.evaluate(() => ({ sliding: !!document.querySelector('[data-studio][data-sliding]'), hidden: getComputedStyle(document.querySelector('[data-left-column]')).visibility })), { sliding: false, hidden: 'hidden' }, 'motion reduced: no slide, the column gone at once');
+    } finally {
+      await still.close();
+    }
   });
 
   // Read 3: a press cannot land on what just appeared (FX2d's column, point 7), where the column now comes under the

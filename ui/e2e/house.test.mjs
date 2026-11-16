@@ -1303,9 +1303,16 @@ describe('the house', { concurrency: 1 }, () => {
       window.__holdRO = false;
       window.__heldRO = [];
       const Original = window.ResizeObserver;
+      // The picture's own observers (those that watch its canvas): FX10's studio lays the stack out beside the left
+      // column, so a window resized changes what the stack needs, and the stack's observer, let go, resizes the picture;
+      // that is a new size, fitted again, not the schedule this read is about.
       window.ResizeObserver = class extends Original {
         constructor(fn) {
-          super((...args) => (window.__holdRO ? window.__heldRO.push(() => fn(...args)) : fn(...args)));
+          super((...args) => (window.__holdRO && this.__canvas ? window.__heldRO.push(() => fn(...args)) : fn(...args)));
+        }
+        observe(target, options) {
+          if (target instanceof HTMLCanvasElement) this.__canvas = true;
+          return super.observe(target, options);
         }
       };
     });
@@ -1346,6 +1353,35 @@ describe('the house', { concurrency: 1 }, () => {
       framed(after, 'after the observer has run');
       const off = Math.max(...after.at.map((p, i) => Math.hypot(p[0] - held.at[i][0], p[1] - held.at[i][1])));
       assert.ok(off <= 1, `the observer's calls change nothing once run: ${off.toFixed(2)} px`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // FX10, point 3b: the picture follows the studio's left column as it slides, drawn at each width. Setting the drawing
+  // buffer's size clears it, and a resize is noticed after layout (a ResizeObserver's), so a draw left for the next frame
+  // showed an empty picture at each step. The page's animation frames held (none runs), the window narrowed: once the
+  // canvas has its new size, the house has been drawn at it already, with no frame run. Plant: house.ts's resize()
+  // asking for the next frame's draw (invalidate) again fails at "drawn with no frame run".
+  test('FX10: a picture resized is drawn at its new size before the next frame, so a slide never shows it empty', { skip }, async () => {
+    const ctx = await browser.newContext(DESK);
+    const page = await ctx.newPage();
+    try {
+      await goto(page, `${lit.url}/v2/`);
+      await within(page, 'the studio drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      await within(page, "the site's view drawn", page.waitForFunction(() => { const v = window.glowstack.house().fitted(); return !!v && v.rev > 0 && v.drawn === v.rev; }));
+      const before = await page.evaluate(() => {
+        // Every animation frame from here on is held, never run.
+        window.__frames = [];
+        window.requestAnimationFrame = (cb) => window.__frames.push(cb);
+        const c = document.querySelector('canvas[role="img"]');
+        return { renders: window.glowstack.house().stats().renders, width: c.clientWidth };
+      });
+      await page.setViewportSize({ width: 1200, height: 860 });
+      // Polled on an interval: the page's animation frames are held.
+      await within(page, 'the canvas resized, its buffer too', page.waitForFunction((w) => { const c = document.querySelector('canvas[role="img"]'); return c.clientWidth !== w && c.width === Math.round(c.clientWidth * devicePixelRatio); }, before.width, { polling: 50 }));
+      const after = await page.evaluate(() => ({ renders: window.glowstack.house().stats().renders, held: window.__frames.length }));
+      assert.ok(after.renders > before.renders, `drawn with no frame run: ${JSON.stringify({ before, after })}`);
     } finally {
       await ctx.close();
     }
