@@ -2325,7 +2325,8 @@ describe('the house', { concurrency: 1 }, () => {
       for (const waiting of [false, true]) {
       if (waiting) {
         await page.locator('[data-look]').first().click();
-        await within(page, 'a try-on waiting', page.locator('section[data-key-below]').waitFor());
+        // (FX10: the key's line is placed by the window's width alone, so the try-on's own mark is its frame.)
+        await within(page, 'a try-on waiting', page.locator('[data-try-frame] section[data-house]').waitFor());
         await within(page, 'its try-on known', page.waitForFunction(() => window.glowstack.mine?.()?.tryon != null));
       }
       for (const [w, h] of [[1440, 900], [1024, 768]]) {
@@ -2341,7 +2342,33 @@ describe('the house', { concurrency: 1 }, () => {
         }
       }
       }
+      // FX10: with the studio's left column hidden, the try-on's settings are laid over the picture's left; Show is right
+      // of them, seen (the point at its middle is the button), and clear of the try-on's words over the picture's corner.
+      // Then shown again: Show at the picture's corner, right of the column.
       await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      const toggle = page.locator('header [aria-controls="studio-left-column"]');
+      const showClear = async (what) => {
+        await settled(page);
+        const r = await page.evaluate(() => {
+          const box = (e) => e?.getBoundingClientRect();
+          const b = box(document.querySelector('[data-show-layers]'));
+          const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          const col = box(document.querySelector('[data-left-column]'));
+          const words = [...document.querySelectorAll('[data-try-over], [data-place-why-over]')].map(box);
+          const meets = (a, c) => a.left < c.right && c.left < a.right && a.top < c.bottom && c.top < a.bottom;
+          return { seen: !!hit?.closest('[data-show-layers]'), clearOfColumn: getComputedStyle(document.querySelector('[data-left-column]')).visibility === 'hidden' || !meets(b, col), clearOfWords: !words.some((w) => meets(b, w)) };
+        });
+        assert.deepEqual(r, { seen: true, clearOfColumn: true, clearOfWords: true }, `${what}: Show seen, clear of the column and the try-on's words`);
+      };
+      for (const [w, h] of [[1440, 900], [1024, 768]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await showClear(`${w}x${h}, the column shown`);
+        await toggle.click();
+        await within(page, 'the column laid over', page.waitForFunction(() => document.querySelector('[data-left-column="over"]') && !document.querySelector('[data-studio][data-sliding]') && !document.getAnimations().some((a) => a.playState === 'running' && a.effect?.target?.matches?.('[data-left-column]'))));
+        await showClear(`${w}x${h}, the column laid over`);
+        await toggle.click();
+        await within(page, 'the column shown', page.waitForFunction(() => document.querySelector('[data-left-column="shown"]') && !document.querySelector('[data-studio][data-sliding]')));
+      }
       await page.setViewportSize(DESK.viewport);
       await boxes(); // laid out at the desk's size again, and the picture fitted to it
       await settled(page);
