@@ -121,15 +121,20 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	out := Why{Gen: g.view.Gen, Version: path.ver.String(), Kind: "look", ID: hl.ID, Name: hl.Name, Lights: len(lp.lights), Lit: lit.Lit(), Looks: []WhyLook{}}
 	out.Steps = path.steps(res, lp.lights, lit, step, hl.ID, hl.Name, lp.brightness, lp.lights)
 	// Its lights under the looks above it that the house shows lit, lit by those looks (WP21, F2): the house step
-	// does not count them as dark. Under a look that lights nothing there they stay dark.
+	// does not count them as dark. Each rests on two facts: the output stage sent the light lit in a sample of the
+	// house at this version, after the dimmers and the power limit (Window.LitAt; not the light before the dimmers,
+	// which a house dimmed to 0% still has: WP21 review 1, M3), and the look's own claim has it measured dark on a strip
+	// that can light and a controller that answers (lit.DarkAt, below and in houseStep). Under a look that lights
+	// nothing there, a dimmer at 0% or anything else that sends it dark, it stays dark.
 	var covered []bool
 	if lp.measured() && lp.rec.Covered() > 0 && u.health.Sampling() {
-		house := u.measured.Window(g.view.Gen).Strip(path.ver, lp.lights)
-		covered = make([]bool, len(lp.lights))
-		for k := range covered {
-			covered[k] = lp.rec.At(k) == atCovered && house.OK() && house.LitPre(k)
+		if sent := u.measured.Window(g.view.Gen).LitAt(path.ver); sent != nil {
+			covered = make([]bool, len(lp.lights))
+			for k, p := range lp.lights {
+				covered[k] = lp.rec.At(k) == atCovered && p >= 0 && int(p) < len(sent) && sent[p]
+			}
+			out.Steps[len(out.Steps)-1] = path.houseStep(res, lp.lights, lit, covered)
 		}
-		out.Steps[len(out.Steps)-1] = path.houseStep(res, lp.lights, lit, covered)
 	}
 	out.First = firstBlocking(out.Steps)
 	out.DarkStrips, out.UnknownStrips = path.stripsOf(lp.lights, lit)

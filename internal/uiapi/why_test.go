@@ -677,3 +677,130 @@ func TestPartlyCovered(t *testing.T) {
 		t.Errorf("the look under porch-rail's: lit %d, says %q; want %q and nothing dark", w.Lit, w.Says, want)
 	}
 }
+
+// TestCoveredShownIsWhatTheHouseSends: a covered look's lights are said to
+// show the looks above it only where the controllers are sent them lit
+// (WP21 review 1, M3: before the dimmers, a house dimmed to 0% still had
+// them lit, and its light path said thousands of lights showed the looks
+// above it while every controller was sent dark). The oracle is the bytes
+// the controllers were sent (the wire sink), and the site's record of which
+// strips can light, never the claim's own reading. For a look covered on
+// every light (the same look twice on the whole house) and one partly
+// covered (under the porch rail), with the house as it is, the real house
+// dimmer set to 0% and measured again, the look above dimmed to nothing,
+// and the power limit holding the look above back: the house step and the
+// summary count exactly those lights, the rest of its dark lights dark, and
+// the house's line for the look and its light path agree.
+func TestCoveredShownIsWhatTheHouseSends(t *testing.T) {
+	t.Parallel()
+	white := func(b float64) map[string]any { return map[string]any{"color": "#ffffff", "brightness": b} }
+	for _, cover := range []string{"all", "part"} {
+		for _, cond := range []string{"as it is", "house dimmer at 0%", "the look above dimmed to nothing", "the power limit holding it back"} {
+			t.Run(cover+", "+cond, func(t *testing.T) {
+				t.Parallel()
+				div := 1
+				if cond == "the power limit holding it back" {
+					div = 2 // held back, not put out (a fiftieth sends every light dark)
+				}
+				a, u, w := powerApp(t, div)
+				site := siteOf(t, a)
+				under, err := a.Stack.Push(journal.API, stack.Layer{Target: site.Everything, Effect: "solid", Params: white(1)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				top, place := 1.0, site.Everything
+				if cond == "the look above dimmed to nothing" {
+					top = 0
+				}
+				if cover == "part" {
+					place = "porch-rail"
+				}
+				if _, err := a.Stack.Push(journal.API, stack.Layer{Target: place, Effect: "solid", Params: white(top)}); err != nil {
+					t.Fatal(err)
+				}
+				if cond == "house dimmer at 0%" {
+					// Measured once lit, then the real dimmer changed and measured again.
+					sample(t, a, u, later())
+					if err := a.SetMaster(journal.API, 0); err != nil {
+						t.Fatal(err)
+					}
+				}
+				sample(t, a, u, later())
+				g := u.gens.get(a)
+				hd, ps := u.houseDetail()
+				k := slices.IndexFunc(ps, func(l lookPath) bool { return l.id == under.ID })
+				if k < 0 {
+					t.Fatal("no path for the look under")
+				}
+				lp := ps[k]
+				// The oracle: covered, on a strip that can light, and sent lit (its red byte above 0).
+				canLight := func(p int32) bool {
+					for _, s := range site.Strips {
+						if p >= s.First && p <= s.Last {
+							return s.Condition == ConditionWorking
+						}
+					}
+					return false
+				}
+				want := 0
+				for j, p := range lp.lights {
+					if lp.rec.At(j) == atCovered && canLight(p) && w.red(t, a, p) > 0 {
+						want++
+					}
+				}
+				held := false
+				for j, p := range lp.lights {
+					if r := w.red(t, a, p); lp.rec.At(j) == atCovered && canLight(p) && r > 0 && r < 0.99 {
+						held = true
+					}
+				}
+				switch cond {
+				case "as it is", "the power limit holding it back":
+					if want == 0 {
+						t.Fatalf("no covered light sent lit: the case is not reached")
+					}
+					if cond == "the power limit holding it back" && !held {
+						t.Fatalf("no covered light held back by the limit and still lit: the case is not reached")
+					}
+				default:
+					if want != 0 {
+						t.Fatalf("%d covered lights sent lit: the case is not reached", want)
+					}
+				}
+				wy, ok := u.whyLookIn(g, hd, ps, under.ID)
+				if !ok {
+					t.Fatal("no light path")
+				}
+				house := wy.Steps[len(wy.Steps)-1]
+				says := " show the looks above it"
+				if want > 0 && !(strings.Contains(house.Text, claim.Count(want)+" of ") || strings.HasPrefix(house.Text, "The looks above it show on ")) {
+					t.Errorf("the house step: %q, want %d lights showing the looks above it", house.Text, want)
+				}
+				if want == 0 && (strings.Contains(house.Text, says) || strings.Contains(house.Text, "The looks above it show")) {
+					t.Errorf("the house step: %q, but no covered light is sent lit", house.Text)
+				}
+				// Its dark lights, less those shown, are what the house step counts dark.
+				dark := wy.Lights - wy.Lit - wy.Unknown
+				if house.Lights != dark-want {
+					t.Errorf("the house step counts %d dark, want %d (%d dark, %d shown): %q", house.Lights, dark-want, dark, want, house.Text)
+				}
+				// The house's line for the look and its light path agree.
+				hk := slices.IndexFunc(hd.Looks, func(l HouseLook) bool { return l.ID == under.ID })
+				ns := hd.Looks[hk].NotShowing
+				if ns != nil && ns.Step == stepLook && ns.Cause == "covered" {
+					if wy.First < 0 || wy.Steps[wy.First].Step != stepLook || wy.Says != claim.CoveredSays(ns.Text) {
+						t.Errorf("the house's line %q, the light path: first %d, says %q", ns.Text, wy.First, wy.Says)
+					}
+				} else {
+					if want > 0 && cover == "part" && !strings.Contains(wy.Says, "; "+claim.Count(want)+says) {
+						t.Errorf("the summary %q, want %d showing the looks above it", wy.Says, want)
+					}
+					if want == 0 && strings.Contains(wy.Says, says) {
+						t.Errorf("the summary %q, but no covered light is sent lit", wy.Says)
+					}
+				}
+				t.Logf("%s, %s: %d covered shown; house step %q (%d dark); says %q; line %+v", cover, cond, want, house.Text, house.Lights, wy.Says, ns)
+			})
+		}
+	}
+}
