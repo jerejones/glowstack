@@ -2854,7 +2854,7 @@ describe('the house', { concurrency: 1 }, () => {
     const plus = (p, ...terms) => terms.reduce((q, [v, s]) => q.map((x, k) => x + v[k] * s), p);
     const shapes = {
       steep: (o) => [o, plus(o, [u, 3], [e, 0.09])],
-      'end-on': (o) => [o, plus(o, [u, 3])],
+      'end-on': (o) => [o, plus(o, [u, 12])],
       corner: (o) => [o, plus(o, [e, 1]), plus(o, [e, 1], [u, 3])],
       spiral: (o) => Array.from({ length: 241 }, (_, k) => plus(o, [u, (3 * k) / 240], [e, 0.15 * Math.cos((k / 240) * 12 * Math.PI)], [w, 0.15 * Math.sin((k / 240) * 12 * Math.PI)])),
       fan: (o) => [-0.5, -0.25, 0, 0.25, 0.5].flatMap((s, k) => [...(k ? [] : [o]), plus(o, [u, 1.5], [e, s]), o]),
