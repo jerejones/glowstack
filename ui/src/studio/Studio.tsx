@@ -69,8 +69,10 @@ import { passOn, useKeys } from './useKeys.ts';
 import { panelSubject, type Subject as PanelSubject } from './useTryEdit.ts';
 import type { Outcome } from '../api/commands.ts';
 import { Subject } from '../kit/subject.ts';
-import { lookupOf, setOf, whereOf } from './placeSet.ts';
-import { aroundOf, barOf, columnsOf, placeStep, rowMenu } from './row.ts';
+import { lightsOf, lookupOf, meets, setOf, whereOf } from './placeSet.ts';
+import { choiceOf, click, forOf, miss, one, onlyOf, says, spansOf, toggle as toggleChoice, widen as widenChoice, type Choice } from './choice.ts';
+import type { PlaceSet } from './placeSet.ts';
+import { aroundOf, barOf, columnsIn, placeStep, rowMenu } from './row.ts';
 import { placeLine as lineOf } from '../app/placeLine.ts';
 import { DimmersPopover } from './DimmersPopover.tsx';
 import { WhyPanel } from './WhyPanel.tsx';
@@ -88,6 +90,35 @@ import styles from './Studio.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
+
+const NO_PLACES: readonly string[] = [];
+
+/**
+ * useShift follows the Shift key while the studio is up, so what the pointer says follows Shift going down and up with
+ * the pointer still (FX7, F). A key's event, never a clock; the window losing focus lets go of it.
+ */
+function useShift(): boolean {
+  const [down, setDown] = useState(false);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Shift') setDown(e.type === 'keydown');
+      else setDown(e.shiftKey);
+    };
+    const move = (e: PointerEvent) => setDown(e.shiftKey);
+    const blur = () => setDown(false);
+    addEventListener('keydown', key, true);
+    addEventListener('keyup', key, true);
+    addEventListener('pointermove', move, true);
+    addEventListener('blur', blur);
+    return () => {
+      removeEventListener('keydown', key, true);
+      removeEventListener('keyup', key, true);
+      removeEventListener('pointermove', move, true);
+      removeEventListener('blur', blur);
+    };
+  }, []);
+  return down;
+}
 
 /** The routes that choose a look's row: its settings open in the panel. */
 // A look's own addresses choose its row, so they show its panel and never another look's (S6).
@@ -125,7 +156,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const [barNeed, setBarNeed] = useState<number | null>(null);
   // The strip under the pointer on the picture: the place a click there chooses, its name, and where to say it (SB30).
   const houseArea = useRef<HTMLDivElement>(null);
-  const [pointing, setPointing] = useState<{ place: string; name: string; x: number | null; y: number | null } | null>(null);
+  // The strip under the pointer and where its middle is drawn; what a click there would do is made from it and the choice
+  // at each render (pointSays), so it follows Shift going down and up with the pointer still (FX7, F).
+  const [pointing, setPointing] = useState<{ strip: number; x: number | null; y: number | null } | null>(null);
+  const shiftDown = useShift();
   const [lit, setLit] = useState<string | null>(null);
   // The strips the last frame of the house showed lit (S1's place line); none while a try-on is drawn instead.
   const [litIds, setLitIds] = useState<ReadonlySet<string> | null>(null);
@@ -171,19 +205,30 @@ export default function Studio({ match, title }: { match: Match; title: string }
     subject = { kind: 'item', item: items.find((l) => !l.edit) ?? (items[items.length - 1] as (typeof items)[number]) };
   }
   const onHouse = subject?.kind === 'house' ? subject.look : subject?.kind === 'item' && subject.item.edit ? (house?.looks?.find((l) => l.id === (subject.kind === 'item' ? subject.item.edit : '')) ?? null) : null;
-  // The chosen place is the studio's own (D3a, state.ts): /looks?for= and /place/{id} choose it, /looks alone lets it go.
-  const forPlace = st.place;
+  // What is chosen is the studio's own (D3a, state.ts): /looks?for= and /place/{id} choose it, /looks alone lets it go.
+  // One place, or a set Shift and a click built (FX7, choice.ts): forPlace is the one place, null for a set of several.
+  const chosenSet = st.places;
+  const forPlace = onlyOf(chosenSet);
   const routeFor = match.route.name === 'looks' ? (match.query.for ?? null) : match.route.name === 'place' ? (match.params.place ?? null) : undefined;
   useEffect(() => {
-    if (routeFor !== undefined && routeFor !== studio.get().place) studio.setPlace(routeFor);
+    if (routeFor !== undefined && routeFor !== forOf(studio.get().places)) studio.setPlaces(choiceOf(routeFor));
   }, [routeFor]);
-  const forName = forPlace ? (site?.places?.find((p) => p.id === forPlace)?.name ?? site?.strips?.find((x) => x.place === forPlace)?.name ?? forPlace) : null;
 
   const model = useMemo(
     () => (site && house ? stackModel({ site, strips: strips?.strips, house: house.looks ?? [], tryon: shown, now }) : null),
     [site, house, strips, shown, now],
   );
   const lookup = useMemo(() => (site ? lookupOf(site) : null), [site]);
+  // What is chosen, named as the server names a look's place (placeLine: "Porch, Shed door"; "East fence, except Fence e5").
+  const forName = chosenSet
+    ? forPlace
+      ? (site?.places?.find((p) => p.id === forPlace)?.name ?? site?.strips?.find((x) => x.place === forPlace)?.name ?? lookup?.name(forPlace) ?? forPlace)
+      : lookup && site
+        ? lineOf(whereOf(chosenSet, lookup), { places: site.places, joiner: 'commas' })
+        : null
+    : null;
+  // Its lights, for the outline of a set on the picture and its columns in the stack.
+  const chosenSpans = useMemo(() => (chosenSet && lookup ? spansOf(chosenSet, lookup) : []), [chosenSet, lookup]);
   // The light path (D3b): /why/look/{id} or /why/strip/{id} opens it in the right-hand panel, and the house outlines
   // the strips it names.
   const whyQuery =
@@ -198,7 +243,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const claimNow = useClaim(whyGone ? null : whyQuery);
   const claim = whyGone ? ({ kind: 'gone' } as const) : claimNow;
   const outline = whyQuery ? outlineOf(claim.kind === 'ok' ? claim.why : null, site?.strips) : [];
-  const placeCols = useMemo(() => (model && lookup && forPlace ? columnsOf(forPlace, model.cols, lookup) : []), [model, lookup, forPlace]);
+  const placeCols = useMemo(() => (model && lookup && chosenSet ? columnsIn(chosenSpans, model.cols, lookup) : []), [model, lookup, chosenSet, chosenSpans]);
   const [rowError, setRowError] = useState<string | null>(null);
   // What else a take-off did that the person is told (tookOff.ts's note): kept until another row is chosen.
   const [rowNote, setRowNote] = useState<string | null>(null);
@@ -253,7 +298,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // On the house, the keyboard on a strip (D5); a place chosen (Looks for it).
   const walking = st.walk !== null && st.where === 'house';
   // "Try another look with it" open counts as the panel's sub for Escape: the innermost thing, closed first.
-  const context = { waiting: waiting || edits.pending, canPutOn, pending: edits.pending, sub: st.sub !== null || st.adding, chosen: chosenID !== null, walking, place: forPlace !== null };
+  const context = { waiting: waiting || edits.pending, canPutOn, pending: edits.pending, sub: st.sub !== null || st.adding, chosen: chosenID !== null, walking, place: chosenSet !== null };
   // Put on by a key: everything waiting goes (decision 30), seen first, whole (M2): with no list of it wholly in view,
   // its question shows the list, and only its own Put on sends.
   const sendOrAsk = (t: TryOn) => afterFootRoom(() => (sendsInView() ? putOn(t, false) : studio.setAskSends(true)));
@@ -265,7 +310,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   useEffect(() => setNotDone(false), [waiting, put.kind]);
 
   const onTry = useCallback(
-    (look: LibraryLook, place: string | null = forPlace, pointer = true, from?: 'shows') => {
+    (look: LibraryLook, place: Choice = chosenSet, pointer = true, from?: 'shows') => {
       if (!lights.live) return;
       setStartError(null);
       // A look clicked while anything waits, or a change of it is unanswered, is added to it ("Try another look with
@@ -275,7 +320,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         studio.setAdding(false);
         forget();
         wantPutOn.current = pointer;
-        if (!addTryOn({ ...lookRef(look), ...(place ? { place: { targets: [place], except: [] } } : {}) })) {
+        if (!addTryOn({ ...lookRef(look), ...(place ? { place: { targets: place.targets, except: place.except } } : {}) })) {
           wantPutOn.current = false;
           setStartError(lockedFor());
         }
@@ -294,7 +339,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         if (out.kind !== 'done') wantPutOn.current = false;
       });
     },
-    [forPlace, lights.live, match.route.name, waiting, edits.pending],
+    [chosenSet, lights.live, match.route.name, waiting, edits.pending],
   );
 
   const onHot = useCallback((col: number | null, place: string | null) => {
@@ -304,7 +349,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const onChoose = useCallback((r: { id: string | null }) => {
     if (r.id) navigate(pathTo('look', { look: r.id }));
   }, []);
-  const onTryLook = useCallback((l: LibraryLook, from?: 'shows') => onTry(l, forPlace, true, from), [onTry, forPlace]);
+  const onTryLook = useCallback((l: LibraryLook, from?: 'shows') => onTry(l, chosenSet, true, from), [onTry, chosenSet]);
   // The show editor's ways in (WP20, review 1, M6): a show's row opens its show (a look that plays a show opens that
   // show); New show opens the editor on a new one. Navigation: nothing is sent.
   // Opened from Looks, the editor's way back leads to Looks on the shows, where the show just saved is (FX4, T35).
@@ -323,8 +368,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
 
   // The command bar (D4): the names it reads, what it reads now, and what its button says and does.
   const names = useMemo(
-    () => (site && library ? namesOf(site, library.looks ?? [], (house?.looks ?? []).map((l) => ({ id: l.id, name: l.name, spans: l.place.spans })), forPlace) : null),
-    [site, library, house, forPlace],
+    () => (site && library ? namesOf(site, library.looks ?? [], (house?.looks ?? []).map((l) => ({ id: l.id, name: l.name, spans: l.place.spans })), chosenSet, forName, chosenSpans) : null),
+    [site, library, house, chosenSet, forName, chosenSpans],
   );
   const bar = st.bar;
   const cmd = useMemo(() => (names ? barModel(bar, names) : null), [bar, names]);
@@ -483,7 +528,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
     const p = site?.places?.find((x) => x.id === id);
     if (p) return [...(p.strips ?? []), ...(p.partial ?? [])];
     const g = site?.groups?.find((x) => x.id === id);
-    return (g?.places ?? []).flatMap((m) => stripsOf(m));
+    if (g) return (g.places ?? []).flatMap((m) => stripsOf(m));
+    // A strip's own place (run:…), chosen alone by a click on it (FX7).
+    const k = site?.strips?.findIndex((x) => x.place === id || x.id === id) ?? -1;
+    return k >= 0 ? [k] : [];
   };
   // A place's light path (FX1's why/place), in the panel at the right as the others are (S1).
   const whyPlacePath = (id: string): string => pathTo('why-place', { place: id });
@@ -493,8 +541,17 @@ export default function Studio({ match, title }: { match: Match; title: string }
   useEffect(() => {
     if (waiting) setLitIds(null);
   }, [waiting]);
-  const placeDarkLine = forPlace && site ? placeDark(stripsOf(forPlace), site, waiting ? null : litIds, strips?.strips) : null;
-  const placeWhy = placeDarkLine && forPlace ? { words: placeDarkLine.words, to: whyPlacePath(forPlace) } : null;
+  // A set's strips are those of its targets less those inside its excepted places; its Why? is the light path of the
+  // first strip it says is dark, since a light path is of one place (FX7).
+  const setStrips = (c: PlaceSet): number[] => {
+    const on = lookup ? lightsOf(c, lookup) : [];
+    return c.targets.flatMap((t) => stripsOf(t)).filter((i) => {
+      const s = site?.strips?.[i];
+      return !!s && meets([[s.first, s.last]], on);
+    });
+  };
+  const placeDarkLine = chosenSet && site ? placeDark(forPlace ? stripsOf(forPlace) : setStrips(chosenSet), site, waiting ? null : litIds, strips?.strips) : null;
+  const placeWhy = placeDarkLine && chosenSet ? { words: placeDarkLine.words, to: forPlace ? whyPlacePath(forPlace) : pathTo('why-strip', { strip: placeDarkLine.first }) } : null;
   const placeDots = (id: string) => (nowModel ? placeShows(stripsOf(id), nowModel.cols, nowModel.result) : { picture: null, hatched: false });
   const placeLine = (id: string) => {
     const p = names?.places.find((x) => x.id === id);
@@ -517,24 +574,50 @@ export default function Studio({ match, title }: { match: Match; title: string }
     if (st.where !== 'house' && st.walk !== null) studio.setWalk(null);
   }, [st.where, st.walk]);
   const walkStrip = st.walk !== null ? (site?.strips?.[st.walk] ?? null) : null;
+  // What Enter on the walked strip would choose (a plain click's, rule A), said by the walk's line.
+  const walkSays = walkStrip && lookup ? says(chosenSet, walkStrip, false, lookup) : null;
   const ladderOf = (place: string) => {
     const own = walkStrip?.ladder;
     if (own?.some((r) => r.place === place)) return own;
     return site?.strips?.find((x) => x.ladder?.some((r) => r.place === place))?.ladder ?? [];
   };
-  // Where the studio goes when nothing is chosen but the place: /looks?for= keeps it in the address.
-  const home = (place: string | null) => (place ? pathTo('looks', {}, { for: place }) : '');
+  // Where the studio goes when nothing is chosen but the place: /looks?for= keeps it in the address, a set whole (choice.ts).
+  const home = (c: Choice) => {
+    const v = forOf(c);
+    return v ? pathTo('looks', {}, { for: v }) : '';
+  };
   // The address names the chosen place whenever the studio is at its root with no row chosen (FX2b, SB38): after a
   // look has gone on the place (the try-on's ending goes to the root, app/putting.ts), the place stays chosen, as the
   // design's "where I am", and the address says so, so the screen and the address never disagree about where the next
   // look will go. One Escape widens it, as ever.
   useEffect(() => {
-    if (routeName === 'tonight' && forPlace && !chosenID) navigate(home(forPlace), { replace: true });
-  }, [routeName, forPlace, chosenID]);
-  const choosePlace = (place: string | null) => {
-    studio.setPlace(place);
+    if (routeName === 'tonight' && chosenSet && !chosenID) navigate(home(chosenSet), { replace: true });
+  }, [routeName, chosenSet, chosenID]);
+  const choosePlace = (c: Choice) => {
+    studio.setPlaces(c);
     // With a row chosen the address is the row's; without, it follows the place.
-    if (!chosenID) navigate(home(place), { replace: true });
+    if (!chosenID) navigate(home(studio.get().places), { replace: true });
+  };
+  // A click on a strip of the picture, or Enter on the walked strip (FX7, choice.ts): Shift adds or takes out.
+  const chooseStrip = (strip: number, shift: boolean) => {
+    const s = site?.strips?.[strip];
+    if (s && lookup) choosePlace(click(studio.get().places, s, shift, lookup));
+  };
+  // A click on the picture where there is no strip: nothing is chosen; with Shift, nothing changes. It lets go of the
+  // chosen place and of nothing else: what waits, the chosen row and the panel stay (rule B).
+  const missStrip = (shift: boolean) => {
+    const was = studio.get().places;
+    const next = miss(was, shift);
+    if (next !== was) choosePlace(next);
+  };
+  // A name over the stack: a plain click chooses that place alone, as before; with Shift it adds or takes out (E).
+  const pressName = (id: string, shift: boolean) => {
+    if (shift && lookup) {
+      const s = studio.get().places;
+      const p = lookup.spans(id);
+      if (p) return choosePlace(s === null ? one(id) : toggleChoice(s, id, lookup));
+    }
+    choosePlace(one(id));
   };
 
   // Working the chosen row (D3a): its bar, its place, its menu (row.ts), and what its menu's items and Delete do.
@@ -569,7 +652,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
     setRowNote(does.note ?? null);
     if (does.letGo) {
         // Off the house: the row is let go, and the keyboard goes to the stack's names.
-        navigate(home(studio.get().place), { replace: true });
+        navigate(home(studio.get().places), { replace: true });
         // Only if its row's going left the keyboard on nothing: never taken from where it has gone since.
         requestAnimationFrame(() => {
           const a = document.activeElement;
@@ -587,7 +670,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // The stack is drawn again only when what it shows changes, not on every render of the studio (which follows the
   // keyboard from control to control): its callbacks are stable, each calling the latest of this render's (acts),
   // and the chosen row's parts are made again only when their data change.
-  const acts = useRef({ choosePlace, onBarMenu: (_r: { id: string | null }, _c: number) => {}, tookOff, closeMenu, onWhy: (_p: string) => {} });
+  const acts = useRef({ pressName, onBarMenu: (_r: { id: string | null }, _c: number) => {}, tookOff, closeMenu, onWhy: (_p: string) => {} });
   const workSubject = subject ?? (chosen ? ({ kind: 'house', look: chosen } as const) : null);
   const workData = workSubject?.kind === 'item' ? workSubject.item : (workSubject?.look ?? null);
   const work: RowWork | null = useMemo(() =>
@@ -618,16 +701,16 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const onBarMenu = (r: { id: string | null }, col: number) => {
     const p = model?.cols[col]?.place;
     if (!r.id || !p) return;
-    studio.setPlace(p);
+    studio.setPlaces(one(p));
     studio.setMenu({ at: 'cell', row: r.id });
     if (r.id !== chosenID) navigate(pathTo('look', { look: r.id }));
   };
   useLayoutEffect(() => {
-    acts.current = { choosePlace, onBarMenu, tookOff, closeMenu, onWhy: (p: string) => navigate(whyPlacePath(p)) };
+    acts.current = { pressName, onBarMenu, tookOff, closeMenu, onWhy: (p: string) => navigate(whyPlacePath(p)) };
   });
   const stable = useMemo(
     () => ({
-      onPlace: (p: string) => acts.current.choosePlace(p),
+      onPlace: (p: string, shift: boolean) => acts.current.pressName(p, shift),
       onBarMenu: (r: { id: string | null }, col: number) => acts.current.onBarMenu(r, col),
       onWhy: (place: string) => acts.current.onWhy(place),
     }),
@@ -635,7 +718,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   );
   const doneAdding = useCallback(() => studio.setAdding(false), []);
   const dimmersButton = useCallback(
-    (label: string) => <DimmersPopover label={label} open={routeName === 'dimmers'} onOpen={() => navigate(pathTo('dimmers'))} onClose={() => closeTo(home(studio.get().place))} />,
+    (label: string) => <DimmersPopover label={label} open={routeName === 'dimmers'} onOpen={() => navigate(pathTo('dimmers'))} onClose={() => closeTo(home(studio.get().places))} />,
     [routeName],
   );
   // The stack's keys (keys.ts's stack rows): the names' arrows, the rows', the chosen row's Left and Right.
@@ -659,7 +742,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
       // In the chosen row Left and Right move the chosen place along its bar's places and gaps.
       const col = placeStep(barOf(chosenRow), placeCols, e.key === 'ArrowLeft' ? -1 : 1);
       const p = col === null ? null : (model.cols[col]?.place ?? null);
-      if (p) studio.setPlace(p);
+      if (p) studio.setPlaces(one(p));
     }
   };
 
@@ -672,12 +755,14 @@ export default function Studio({ match, title }: { match: Match; title: string }
       if (!dir || !at) return;
       studio.setWalk(step(studio.get().walk, dir, at.points, at.middle));
     },
+    // Enter on the walked strip is a plain click on it, Shift Enter a Shift click (FX7, G): the strip, the next rung.
     choose: () => {
-      // The nearest named place that holds the strip, as a click on it chooses (S39): never the strip's own id.
-      const rung = walkStrip?.ladder?.find((r) => !r.strip) ?? walkStrip?.ladder?.[0];
-      if (rung) choosePlace(rung.place);
+      if (st.walk !== null) chooseStrip(st.walk, false);
     },
-    widen: () => choosePlace(forPlace ? wider(forPlace, ladderOf(forPlace)) : null),
+    add: () => {
+      if (st.walk !== null) chooseStrip(st.walk, true);
+    },
+    widen: () => choosePlace(widenChoice(chosenSet, (p) => wider(p, ladderOf(p)))),
     endWalk: () => studio.setWalk(null),
     // A view's own key (W2b); the studio's house is never a view, so its table never names it here.
     keep: () => undefined,
@@ -699,7 +784,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
     redo: () => void pressRedo(),
     discard: discardTryOn,
     closeSub: () => (studio.get().adding ? studio.setAdding(false) : studio.open(null)),
-    unchoose: () => navigate(home(forPlace)),
+    unchoose: () => navigate(home(chosenSet)),
     stackArrow,
     takeOff: () => takeOffChosen(null),
     rowMenu: () => {
@@ -717,7 +802,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
     if (!look || !site || waiting) return;
     e.preventDefault();
     const picked = stage.current?.pickAt(e.clientX, e.clientY) ?? null;
-    onTry(look, placeFor(site, picked?.strip ?? null) ?? forPlace, true);
+    const at = placeFor(site, picked?.strip ?? null);
+    onTry(look, at ? one(at) : chosenSet, true);
   };
   const onDragOver = (e: DragEvent) => {
     if (!waiting && e.dataTransfer.types.includes(LOOK_DRAG)) {
@@ -726,6 +812,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
     }
   };
 
+  // What the pointer says over a strip (F): the strip, the next rung, or with Shift what is added or taken out.
+  const pointStrip = pointing ? (site?.strips?.[pointing.strip] ?? null) : null;
+  const pointSays = pointStrip && lookup ? says(chosenSet, pointStrip, shiftDown, lookup) : null;
+  const pointWords = !pointSays || !lookup ? '' : pointSays.does === 'choose' ? WORDS.clickChooses(lookup.name(pointSays.place)) : pointSays.does === 'add' ? WORDS.shiftAdds(lookup.name(pointSays.place)) : pointSays.does === 'takeOut' ? WORDS.shiftTakesOut(lookup.name(pointSays.place)) : WORDS.shiftNothing;
+  const chosenSaid = forName ? WORDS.chosenIs(forName) : WORDS.nothingChosen;
   const holding = st.holding && waiting;
   const show = waiting && !holding ? 'mine' : 'house';
   const cap = holdHint(st.where, { ...context, holding: st.holding });
@@ -852,11 +943,15 @@ export default function Studio({ match, title }: { match: Match; title: string }
           )
         )}
         <div ref={houseArea} className={styles.houseArea} data-try-frame={waiting || undefined} data-pointing={pointing ? '' : undefined} onDrop={onDrop} onDragOver={onDragOver}>
-          {pointing && pointing.x !== null && pointing.y !== null && (
-            <span className={cx(text.m, styles.pointTag)} style={vars({ '--x': `${pointing.x}px`, '--y': `${pointing.y}px` })} role="status" data-point-tag>
-              {WORDS.clickChooses(pointing.name)}
+          {pointing && pointSays && pointing.x !== null && pointing.y !== null && (
+            <span className={cx(text.m, styles.pointTag)} style={vars({ '--x': `${pointing.x}px`, '--y': `${pointing.y}px` })} role="status" data-point-tag data-point-does={pointSays.does}>
+              {pointWords}
             </span>
           )}
+          {/* What is chosen, said politely after each click, Enter, Shift click or Escape (FX7, I): the one place or the set. */}
+          <p className={styles.hide} role="status" data-chosen-said>
+            {chosenSaid}
+          </p>
           {waiting && (
             <p className={cx(text.m, holding ? styles.nowLabel : styles.coolLabel)} data-house-label>
               <Icon name={holding ? 'home' : 'eye'} size={18} />
@@ -894,7 +989,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
             keyExtra={
               walkStrip ? (
                 <span className={cx(text.m, styles.count)} data-walk aria-live="polite">
-                  {WORDS.walkOn(walkStrip.ladder?.find((r) => !r.strip)?.name ?? walkStrip.name)}
+                  {WORDS.walkOn(walkStrip.ladder?.find((r) => !r.strip)?.name ?? walkStrip.name, walkSays && lookup ? lookup.name(walkSays.place) : walkStrip.name)}
                 </span>
               ) : !waiting && lit ? (
                 <span className={cx(text.m, styles.count)} data-lit-count>
@@ -902,31 +997,33 @@ export default function Studio({ match, title }: { match: Match; title: string }
                 </span>
               ) : null
             }
-            highlight={walkStrip?.place ?? highlight ?? pointing?.place ?? null}
-            // While the keyboard walks the strips, the strip it is on is outlined as a chosen place is (S63).
-            chosen={whyQuery ? (outline.length > 0 ? outline : null) : walkStrip ? walkStrip.place : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : forPlace}
+            highlight={walkStrip?.place ?? highlight ?? pointSays?.place ?? null}
+            // While the keyboard walks the strips, the strip it is on is outlined as a chosen place is (S63), until Enter
+            // chooses: then what is chosen is (FX7: Enter climbs, so what it chose must be seen). A set is its lights.
+            chosen={whyQuery ? (outline.length > 0 ? outline : null) : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : chosenSet ? (forPlace ?? chosenSpans) : walkStrip ? walkStrip.place : null}
             keysLabel={WORDS.houseKeysDesk}
             // "Not wired yet" leads to the light path of those strips: the whole house's, which names them (S1).
             keyLinks={{ not_wired: pathTo('why-place', { place: everythingId }) }}
-            // A click on a strip chooses its place, as a click on the place's name over its column does; pressed and held,
-            // that light's card (D3a, "pointing at a light for its card"), as the phone's press and hold opens its screen.
+            // A click on a strip chooses that strip alone, and further clicks on it ever larger places (FX7, choice.ts);
+            // with Shift it adds the strip or takes it out. Pressed and held, that light's card (D3a, "pointing at a
+            // light for its card"), as the phone's press and hold opens its screen.
             onPick={(e) => {
               if (e.hold) return navigate(pathTo('light', { pixel: String(e.pixel) }));
-              const p = site && e.strip !== null ? placeFor(site, e.strip) : null;
-              if (p) choosePlace(p);
+              if (e.strip === null) missStrip(e.shift);
+              else chooseStrip(e.strip, e.shift);
             }}
+            onMiss={(e) => missStrip(e.shift)}
             // With no picture, a row of the places listed in its stead chooses that place, as a click on it would (S1).
-            place={{ press: (id) => choosePlace(id) }}
+            place={{ press: (id) => choosePlace(one(id)) }}
             onHoverStrip={(s) => {
               setHot(s === null || !model ? null : columnOfStrip(model.cols, s));
-              // The place a click would choose (FX2b, SB30): outlined on the picture and named by the pointer.
-              const p = site && s !== null ? placeFor(site, s) : null;
+              // What a click would choose (FX2b, SB30; FX7): outlined on the picture and said by the pointer (pointSays).
               const at = s !== null ? stage.current?.stripPoints().points.find((q) => q.strip === s) : undefined;
               // The strip's middle, from the canvas's pixels to the house area's, where the name is said.
               const area = houseArea.current?.getBoundingClientRect();
               const canvas = houseArea.current?.querySelector('canvas')?.getBoundingClientRect();
               const off = area && canvas ? { x: canvas.left - area.left, y: canvas.top - area.top } : null;
-              setPointing(p && lookup ? { place: p, name: lookup.name(p), x: at && off ? at.x + off.x : null, y: at && off ? at.y + off.y : null } : null);
+              setPointing(s !== null ? { strip: s, x: at && off ? at.x + off.x : null, y: at && off ? at.y + off.y : null } : null);
             }}
             onReady={(api) => {
               stage.current = api;
@@ -982,7 +1079,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
           hot={hot}
           onHot={onHot}
           onChoose={onChoose}
-          place={forPlace}
+          places={chosenSet?.targets ?? NO_PLACES}
           placeCols={placeCols}
           onPlace={stable.onPlace}
           onBarMenu={stable.onBarMenu}
@@ -1004,13 +1101,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
           {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
               look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
           <Subject {...panelSubject(subject)}>
-            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} house={{ el: bar.open || over ? null : overlay, stage: stageApi }} />
+            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(chosenSet))} putOnRef={putOnRef} house={{ el: bar.open || over ? null : overlay, stage: stageApi }} />
           </Subject>
         </div>
       )}
       {whyQuery !== null && (
         <div className={cx(styles.right, styles.column)} data-column-panel>
-          <WhyPanel claim={claim} onClose={() => closeTo(chosenID ? pathTo('look', { look: chosenID }) : home(forPlace))} />
+          <WhyPanel claim={claim} onClose={() => closeTo(chosenID ? pathTo('look', { look: chosenID }) : home(chosenSet))} />
         </div>
       )}
       {lightPixel !== null && lookup && (
@@ -1023,11 +1120,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
             mine={changing(mine?.tryon?.looks)}
             dimmers={dimmers}
             onChoose={(p) => {
-              studio.setPlace(p);
-              navigate(home(p));
+              studio.setPlaces(one(p));
+              navigate(home(one(p)));
             }}
             onWhy={(strip) => navigate(pathTo('why-strip', { strip }))}
-            onClose={() => closeTo(home(forPlace))}
+            onClose={() => closeTo(home(chosenSet))}
           />
         </div>
       )}

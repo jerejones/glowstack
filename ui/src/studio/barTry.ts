@@ -26,7 +26,7 @@ export function desired(result: Result, now: Date): TryOnBar {
   const r = result.reading;
   if (r.act !== 'put' || !r.look || !r.place) return NONE;
   const out: TryOnBar = r.look.quick ? { quick: r.look.quick } : { look: r.look.id };
-  out.place = { targets: [r.place.id], except: [] };
+  out.place = r.place.set ? { targets: [...r.place.set.targets], except: [...r.place.set.except] } : { targets: [r.place.id], except: [] };
   if (r.level !== null && !r.look.quick) out.settings = { brightness: r.level / 100 };
   if (r.time) out.lifetime = 'for' in r.time ? { for: `${r.time.for} ${r.time.unit}` } : { until: untilOf(r.time.until.h, r.time.until.m, now).toISOString() };
   return out;

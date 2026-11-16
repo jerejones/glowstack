@@ -69,6 +69,13 @@ export const WORDS = {
   tabTakes: (name: string) => (name ? `takes ${name}` : 'takes the highlighted one'),
   /** By the pointer over a strip of the picture (SB30): what a click there chooses. */
   clickChooses: (place: string) => `Click: ${place}`,
+  /** With Shift down over a strip (FX7): what Shift and a click there does to what is chosen. */
+  shiftAdds: (place: string) => `Shift-click: add ${place}`,
+  shiftTakesOut: (place: string) => `Shift-click: take out ${place}`,
+  shiftNothing: 'Shift-click: no change here',
+  /** What is chosen, said to a screen reader after each choice (FX7, I). */
+  chosenIs: (place: string) => `Chosen: ${place}`,
+  nothingChosen: 'Nothing chosen',
   /** Under the Dimmers popover's title (SB41). */
   dimmersNow: 'They change the house as you move them',
   labelToTravels: (said: string) => `${said}: its Travels`,
@@ -152,7 +159,8 @@ export const WORDS = {
   lightsN: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'light' : 'lights'}`,
   /** Walking the strips on the house (D5). */
   /** Walking the strips (S39): a strip is read by the nearest named place that holds it, never its own file name. */
-  walkOn: (place: string) => `On a strip of ${place} · Enter chooses ${place} · Esc stops`,
+  /** Walking the strips: the nearest named place the strip is in, and what Enter on it would choose (FX7: the strip, then wider). */
+  walkOn: (place: string, chooses: string) => `On a strip of ${place} · Enter chooses ${chooses} · Esc stops`,
   walkStart: 'Arrow keys walk the strips',
   /** A show's row in Looks, and the footer's New show (WP20). */
   editShow: (show: string) => `Open ${show} in the show editor`,
@@ -237,5 +245,5 @@ export const WORDS = {
   placeOwn: "The place's own",
   cancel: 'Cancel',
   routeAddStrip: 'Add a strip',
-  houseKeysDesk: 'Arrow keys walk the strips, Enter chooses a strip’s place, Escape widens it. Ctrl and an arrow turn and tilt the picture, Shift and an arrow move it, plus and minus zoom, 0 puts it back.',
+  houseKeysDesk: 'Arrow keys walk the strips. Enter chooses the strip, and again a wider place; Shift Enter adds it to what is chosen or takes it out; Escape widens. Ctrl and an arrow turn and tilt the picture, Shift and an arrow move it, plus and minus zoom, 0 puts it back.',
 } as const;

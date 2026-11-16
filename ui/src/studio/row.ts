@@ -135,6 +135,11 @@ export function placeStep(on: readonly boolean[], chosen: readonly number[], dir
 export function columnsOf(place: string, cols: readonly Pick<Col, 'place'>[], look: Lookup): number[] {
   const p = look.spans(place);
   if (!p) return [];
+  return columnsIn(p, cols, look);
+}
+
+/** columnsIn are the columns whose lights are all inside the given lights (a chosen set's: FX7). */
+export function columnsIn(p: readonly Range[], cols: readonly Pick<Col, 'place'>[], look: Lookup): number[] {
   return cols.flatMap((c, i) => (within(look.spans(c.place) ?? [[0, -1]], p) && (look.spans(c.place) ?? []).length > 0 ? [i] : []));
 }
 

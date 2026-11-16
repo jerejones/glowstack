@@ -18,6 +18,7 @@ import { openPanel } from './openPanel.ts';
 import { backTo } from './tryFrom.ts';
 import { tryFrom } from './tryOrigin.ts';
 import { studio } from './state.ts';
+import { forOf } from './choice.ts';
 
 export { startTryOn } from './tryStart.ts';
 
@@ -33,7 +34,7 @@ export function discardTryOn(): void {
   openPanel.leave();
   const from = tryFrom();
   leave(() => {
-    const to = backTo(from, currentLocation().parts, studio.get().place);
+    const to = backTo(from, currentLocation().parts, forOf(studio.get().places));
     if (to !== null) navigate(to, { replace: true });
   });
 }
