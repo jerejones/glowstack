@@ -2211,7 +2211,7 @@ relative, so the app works behind a proxy under any prefix.
 | One light | `/light/{pixel}` | the place's screen, for that light | the studio |
 | The list of places | `/places` | a task screen | the studio |
 | Where a look is | `/look/{id}/place` | the list of places, for that look | the studio, that row chosen |
-| Looks | `/looks`, `/looks?for={place}` | Looks | the studio, its panel filtered |
+| Looks | `/looks`, `/looks?for={place}` (a set: `for=a,b,!c`) | Looks | the studio, its panel filtered |
 | Trying on | `/try` (`?look=…` or `?pattern=…`, `&on=…`, `&swap=1`) | a task screen | the studio with the panel |
 | The list of places, for a try-on | `/try/place` | a task screen | the studio with the panel |
 | For how long, for a try-on | `/try/time` | a sheet over the try-on | the studio with the panel |
@@ -2308,6 +2308,23 @@ pointer and a keyboard.
   strips lit sit over its top right corner; narrower, on one line under
   it. The count is measured from what is drawn: "24 of 71 strips lit ·
   11,976 of 27,711 lights".
+- **Choosing on the house.** A click on a strip chooses that strip
+  alone, even where its place has other strips. Each further click on
+  it chooses the next place up its ladder (the place it belongs to,
+  each larger one, its zone, Everything), and past the top the strip
+  again. A click where there is no strip chooses nothing, and lets go of
+  nothing else: what is waiting, a chosen row and the panel stay. Shift
+  and a click adds the strip to what is chosen, which is then a set of
+  places; on a strip already chosen it takes its lights out, as an
+  exception where a wider chosen place still holds it ("Shed eave,
+  except Shed eave east"). Shift and a click off the strips changes
+  nothing. A plain click after a set chooses the strip alone, and one
+  Escape lets go of the whole set. A set left with one place is that
+  place: a click on it climbs and Escape widens, as for any place. The
+  names over the stack do the same with Shift. Over a strip the pointer
+  says what a click would do and outlines it, and follows Shift with
+  the pointer still. From the keyboard, Enter on the walked strip is a
+  click and Shift Enter a Shift click. A choice never moves the picture.
 - **The stack** along the bottom: one column per place, under its zone,
   one row per look, newest on top, and the result row. A cell is lit,
   covered by a newer look (faded), hatched where the place is not wired

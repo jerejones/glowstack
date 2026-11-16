@@ -9,6 +9,7 @@
 // the server's (mine, house), read with useTopic.
 
 import { useSyncExternalStore } from 'react';
+import { sameChoice, type Choice } from './choice.ts';
 import type { Where } from './keys.ts';
 import type { Pin } from './reader.ts';
 
@@ -35,11 +36,12 @@ export type RowMenuOpen = { at: 'cell' | 'button' | 'row'; row: string; /** Its 
 export interface StudioState {
   where: Where;
   /**
-   * The chosen place (D3a): a column's place, a zone's or a group's, or null. Its own state, so a row and a place
-   * can be chosen together (WP10's report: they shared /looks?for=). /looks?for= chooses it, and with no row chosen
-   * the address follows it; a row's address does not carry it.
+   * What is chosen (D3a, FX7): one place (a strip's own, a column's place, a zone's or a group's), a set of them that
+   * Shift and a click built (choice.ts), or null. Its own state, so a row and a place can be chosen together (WP10's
+   * report: they shared /looks?for=). /looks?for= chooses it, and with no row chosen the address follows it; a row's
+   * address does not carry it.
    */
-  place: string | null;
+  places: Choice;
   menu: RowMenuOpen;
   /** "Try another look with it": Looks is beside the panel, and a look clicked there is added to what waits. */
   adding: boolean;
@@ -54,13 +56,13 @@ export interface StudioState {
   group: 'own' | 'travel' | 'every';
 }
 
-let state: StudioState = { where: 'none', place: null, menu: null, adding: false, holding: false, sub: null, bar: CLOSED, walk: null, askSends: false, group: 'own' };
+let state: StudioState = { where: 'none', places: null, menu: null, adding: false, holding: false, sub: null, bar: CLOSED, walk: null, askSends: false, group: 'own' };
 const listeners = new Set<() => void>();
 let travels: (() => void) | null = null;
 
 function set(next: Partial<StudioState>) {
   const merged = { ...state, ...next };
-  if (merged.where === state.where && merged.place === state.place && merged.menu === state.menu && merged.adding === state.adding && merged.holding === state.holding && merged.sub === state.sub && merged.bar === state.bar && merged.walk === state.walk && merged.askSends === state.askSends && merged.group === state.group) return;
+  if (merged.where === state.where && merged.places === state.places && merged.menu === state.menu && merged.adding === state.adding && merged.holding === state.holding && merged.sub === state.sub && merged.bar === state.bar && merged.walk === state.walk && merged.askSends === state.askSends && merged.group === state.group) return;
   state = merged;
   for (const fn of listeners) fn();
 }
@@ -73,7 +75,8 @@ export const studio = {
   setBar: (bar: Partial<Bar>) => set({ bar: { ...state.bar, ...bar, opening: bar.open && !state.bar.open ? state.bar.opening + 1 : state.bar.opening } }),
   closeBar: () => set({ bar: { ...CLOSED, opening: state.bar.opening } }),
   setWalk: (walk: number | null) => set({ walk }),
-  setPlace: (place: string | null) => set({ place }),
+  /** The same places again is no change: the state keeps the one it has. */
+  setPlaces: (places: Choice) => set({ places: sameChoice(places, state.places) ? state.places : places }),
   setMenu: (menu: RowMenuOpen) => set({ menu }),
   setAdding: (adding: boolean) => set({ adding }),
   setAskSends: (askSends: boolean) => set({ askSends }),

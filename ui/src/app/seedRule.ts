@@ -6,6 +6,7 @@
 // rule useSeed.ts follows. Pure, so node --test runs it (seedRule.test.ts).
 
 import type { TryOnLook } from '../api/types.gen.ts';
+import { choiceOf, sameAs } from './placeAddress.ts';
 
 type Item = Pick<TryOnLook, 'look' | 'pattern' | 'edit' | 'place' | 'settings' | 'lifetime'>;
 
@@ -21,9 +22,9 @@ export function linkMeets(items: readonly Item[], link: { look?: string | undefi
   const it = items[0] as Item;
   const same = !it.edit && (link.look ? it.look === link.look : it.pattern === link.pattern && !it.look);
   if (!same) return 'ask';
-  const targets = it.place.targets ?? [];
-  const where = (it.place.except ?? []).length === 0 && targets.length === 1 ? targets[0]?.id : null;
-  if (where === (link.on ?? where)) return 'met';
+  // The link's place, one or a set (placeAddress.ts), against the sentence's, by its places whatever their order.
+  const has = { targets: (it.place.targets ?? []).map((r) => r.id), except: (it.place.except ?? []).map((r) => r.id) };
+  if (link.on === undefined || sameAs(choiceOf(link.on), has)) return 'met';
   const untouched = Object.keys(it.settings ?? {}).length === 0 && !it.lifetime;
   return untouched ? 'wins' : 'ask';
 }
