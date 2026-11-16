@@ -14,13 +14,14 @@
 /**
  * The lights: every light, at every zoom, as a mark of its own (FX9). A mark is a small quad on the screen, laid along
  * its strip (from the light before it to the light after it, as the screen shows them) and cut to the light's own share
- * of the strip: from halfway to the light before to halfway to the light after. Inside the cut it is today's dot: a lit
+ * of the strip: from halfway to the light before to halfway to the light after (each bound square to the step to that
+ * neighbor, so the shares meet round a corner too). Inside the cut it is today's dot: a lit
  * light a core with a glow three dots wide, an off one a small gray disc. Where lights are far apart on the screen
  * nothing is cut and each is a round dot; as they come nearer the cuts narrow each one to its share, so a strip far off
  * is an unbroken line in which every light still has its own color, and no pixel is covered by two lights of a straight
- * strip (nothing piles up). Nothing changes at a threshold: the cut follows the zoom. In front, lit lights are drawn
- * in a pass of their own blended by the brighter of what is there and the light (house.ts), so where marks still meet
- * (a strip crossing itself on the screen, two strips side by side far off) the brightest light shows and none add up.
+ * strip (nothing piles up). Nothing changes at a threshold: the cut follows the zoom. In front, the lights are blended
+ * by the brighter of what is there and the light (house.ts), so where marks still meet (a strip crossing itself or
+ * turning a sharp corner on the screen, two strips side by side far off) the brightest light shows and none add up.
  *
  * Three things keep what is true near true far. A lit light beside a dark one reaches at least uLitLeast along the
  * strip, so one lit light among dark ones is still seen when its share is less than a pixel. An off light's disc
@@ -43,7 +44,7 @@ uniform float uGap;
 uniform float uTryOn;
 uniform float uAnyChosen;
 uniform float uMarkBit;
-uniform float uOnly;
+uniform float uSeam;
 attribute vec3 aPrev;
 attribute vec3 aCenter;
 attribute vec3 aNext;
@@ -58,7 +59,9 @@ varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
 varying vec2 vQ;
-varying vec2 vWin;
+varying vec2 vUp;
+varying vec2 vUn;
+varying vec2 vB;
 varying float vR;
 varying float vPitch;
 float litOf(vec3 c) { return step(8.0 / 255.0, max(c.r, max(c.g, c.b))); }
@@ -80,8 +83,6 @@ void main() {
     // With a place chosen, the rest steps back.
     if (uAnyChosen > 0.5 && mod(aMark, 2.0) < 0.5) alpha *= 0.35;
   }
-  // uOnly: the lights' own pass draws lit lights (1) and off ones (2) apart, each blended its own way (house.ts).
-  if (uMarkBit < 0.5 && uOnly > 0.5 && (uOnly < 1.5 ? lit < 0.5 : lit > 0.5)) alpha = 0.0;
   // A dead light is a gap: never drawn.
   if (aDead.y < 0.5 || alpha <= 0.0) { cull(); return; }
   vec4 c = projectionMatrix * modelViewMatrix * vec4(aCenter, 1.0);
@@ -96,38 +97,55 @@ void main() {
   vec2 sn = hn ? onScreen(cn) : s;
   vec2 run = sn - sp;
   vec2 dir = length(run) > 1e-3 ? normalize(run) : vec2(1.0, 0.0);
+  vec2 perp = vec2(-dir.y, dir.x);
   float pp = length(sp - s);
   float pn = length(sn - s);
-  float lo = -1e4;
-  float hi = 1e4;
+  // The light's share is bounded on each side by the line halfway to that neighbor, square to the step to it (bp and bn:
+  // how far from the light, toward the neighbor, up and un). Two neighbors bound their shares by the same line, so the
+  // shares of a strip's lights meet without overlap round a corner as well as along a straight run.
+  // Below a pixel or so a step's own direction follows the lights' small wiggles, not the strip: the bounds turn
+  // square to the run instead, smoothly as the steps shrink from 3 px to 1.
+  float turn = clamp((min(hp ? pp : 1e4, hn ? pn : 1e4) - 1.0) * 0.5, 0.0, 1.0);
+  vec2 up = hp && pp > 1e-3 ? normalize(mix(-dir, (sp - s) / pp, turn)) : -dir;
+  vec2 un = hn && pn > 1e-3 ? normalize(mix(dir, (sn - s) / pn, turn)) : dir;
+  float bp = 1e4;
+  float bn = 1e4;
   float pitch = 1e4;
   if (uClip > 0.5) {
-    // The light's share: halfway to each neighbor.
-    if (hp) { lo = min(0.0, dot(sp - s, dir)) * 0.5; pitch = pp; }
-    if (hn) { hi = max(0.0, dot(sn - s, dir)) * 0.5; pitch = min(pitch, pn); }
-    // A lit light beside a dark one reaches uLitLeast along the strip at least. In the pass that takes the brighter
-    // (uOnly 1), one beside a lit one reaches half a pixel past the halfway point, so every pixel along the strip is
-    // wholly some light's: a share of a pixel would be taken alone there, not added to its neighbor's.
-    if (lit > 0.5 && uMarkBit < 0.5) {
-      float seam = abs(uOnly - 1.0) < 0.5 ? 0.5 : 0.0;
-      if (hp) lo = litOf(aColorPrev) < 0.5 ? min(lo, -uLitLeast * 0.5) : lo - seam;
-      if (hn) hi = litOf(aColorNext) < 0.5 ? max(hi, uLitLeast * 0.5) : hi + seam;
+    if (hp) { bp = pp * 0.5; pitch = pp; }
+    if (hn) { bn = pn * 0.5; pitch = min(pitch, pn); }
+    // A lit light beside a dark one reaches uLitLeast / 2 toward it at least. Otherwise, in the pass that takes the
+    // brighter (house.ts; uSeam half a pixel), a light reaches uSeam past the halfway line, so every pixel along the
+    // strip is wholly some light's: a share of a pixel would be taken alone there, not added to its neighbor's.
+    if (uMarkBit < 0.5) {
+      bool litP = lit > 0.5 && litOf(aColorPrev) < 0.5;
+      bool litN = lit > 0.5 && litOf(aColorNext) < 0.5;
+      if (hp) bp = litP ? max(bp, uLitLeast * 0.5) : bp + uSeam;
+      if (hn) bn = litN ? max(bn, uLitLeast * 0.5) : bn + uSeam;
     }
     // The gap round a dead light: a light's own share, or uGap where that is less.
     float ap = hp ? pp : pn;
     float an = hn ? pn : pp;
-    if (aDead.y < 65000.0 && (hp || hn)) hi = min(hi, aDead.y * an - max(an, uGap) * 0.5);
-    if (aDead.x < 65000.0 && (hp || hn)) lo = max(lo, -(aDead.x * ap - max(ap, uGap) * 0.5));
-    if (hi - lo <= 0.0) { cull(); return; }
+    if (aDead.y < 65000.0 && (hp || hn)) bn = min(bn, aDead.y * an - max(an, uGap) * 0.5);
+    if (aDead.x < 65000.0 && (hp || hn)) bp = min(bp, aDead.x * ap - max(ap, uGap) * 0.5);
+    if (bp + bn <= 0.0) { cull(); return; }
   }
-  // The quad: the mark's share along (a pixel more each way, for its soft ends), its whole width across.
-  float along = position.x < 0.0 ? max(lo, -R) - 1.0 : min(hi, R) + 1.0;
+  // The quad: along dir, as far as the share reaches within the mark (a pixel more each way, for its soft ends; where
+  // the strip turns, as far as the share reaches at the mark's sides), its whole width across.
+  float kn = dot(un, dir);
+  float kp = -dot(up, dir);
+  float aHi = kn > 0.05 ? min(R, (min(bn, R) + R * sqrt(max(0.0, 1.0 - kn * kn))) / kn) : R;
+  float aLo = kp > 0.05 ? min(R, (min(bp, R) + R * sqrt(max(0.0, 1.0 - kp * kp))) / kp) : R;
+  float along = position.x < 0.0 ? -aLo - 1.0 : aHi + 1.0;
   float across = position.y * R;
-  vec2 off = dir * along + vec2(-dir.y, dir.x) * across;
+  vec2 off = dir * along + perp * across;
   gl_Position = c;
   gl_Position.xy += off / (uView * 0.5) * c.w;
   vQ = vec2(along, across);
-  vWin = vec2(lo, hi);
+  // The bounds' directions in the quad's own frame (along, across), and their distances.
+  vUp = vec2(dot(up, dir), dot(up, perp));
+  vUn = vec2(dot(un, dir), dot(un, perp));
+  vB = vec2(bp, bn);
   vR = R;
   vPitch = pitch;
   vColor = aColor;
@@ -136,10 +154,14 @@ void main() {
 }
 `;
 
-/** The share of a pixel inside the light's own share of the strip (vWin, along), for the fragment shaders. */
+/**
+ * The share of a pixel inside the light's own share of the strip: how far the pixel's middle is inside each bound (vB,
+ * toward vUp and vUn), each counted up to half a pixel. Along a straight run that is the overlap of the pixel's width
+ * with the share, so the covers of a strip's lights at any pixel add up to one, however many lights share that pixel.
+ */
 const COVER = /* glsl */ `
 float cover() {
-  return clamp(vWin.y - vQ.x + 0.5, 0.0, 1.0) * clamp(vQ.x - vWin.x + 0.5, 0.0, 1.0);
+  return clamp(min(vB.x - dot(vQ, vUp), 0.5) + min(vB.y - dot(vQ, vUn), 0.5), 0.0, 1.0);
 }
 `;
 
@@ -155,7 +177,9 @@ varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
 varying vec2 vQ;
-varying vec2 vWin;
+varying vec2 vUp;
+varying vec2 vUn;
+varying vec2 vB;
 varying float vR;
 varying float vPitch;
 ${COVER}
@@ -182,7 +206,8 @@ void main() {
     float disc = 1.0 - smoothstep(0.25, 0.3, d);
     float line = clamp(uLine + 0.5 - abs(vQ.y), 0.0, 1.0);
     col = uOff;
-    a = mix(line, disc, near) * 0.9;
+    // In front (uMax) the token's own gray, taken where it is the brighter; added through the house, as before.
+    a = mix(line, disc, near) * (uMax > 0.5 ? 1.0 : 0.9);
   }
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, vec3(lum * 0.55), uGray);
@@ -206,7 +231,9 @@ uniform float uGray;
 uniform float uRing;
 varying float vAlpha;
 varying vec2 vQ;
-varying vec2 vWin;
+varying vec2 vUp;
+varying vec2 vUn;
+varying vec2 vB;
 varying float vR;
 ${COVER}
 void main() {

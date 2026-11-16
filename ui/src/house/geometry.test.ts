@@ -67,7 +67,7 @@ test('prevDead counts back to the last dead light along the strip, and stops at 
 });
 
 test('neighbors: the lights before and after on the same strip, both placed and not a break apart', () => {
-  // Strip 0: four lights, the third unplaced; strip 1: two lights, then a third 2 m on (a break at a 0.1 m pitch).
+  // Strip 0: four lights, the third unplaced; strip 1: two lights 0.1 m apart, then a third 2 m on (a break for it).
   const g = parseGeometry(table([
     ...row(4, 0),
     ...row(2, 1, 50),
@@ -75,5 +75,12 @@ test('neighbors: the lights before and after on the same strip, both placed and 
     { x: 0, y: 0, z: 0, strip: NO_STRIP },
   ], 2));
   g.positions[2 * 3] = NaN;
-  assert.deepEqual([...neighbors(g, 0.1)], [NEXT, PREV, 0, 0, NEXT, PREV, 0, 0]);
+  assert.deepEqual([...neighbors(g)], [NEXT, PREV, 0, 0, NEXT, PREV, 0, 0]);
+});
+
+test('neighbors: each strip by its own spacing, so a strip of lights far apart beside dense ones is still a strip', () => {
+  // Strip 0: twenty lights 0.1 m apart; strip 1: three lights 2 m apart, then one 30 m on (a break for it).
+  const sparse = [0, 2, 4, 34].map((x) => ({ x, y: 50, z: 2, strip: 1 }));
+  const g = parseGeometry(table([...row(20, 0), ...sparse], 2));
+  assert.deepEqual([...neighbors(g)].slice(20), [NEXT, PREV | NEXT, PREV, 0]);
 });

@@ -435,27 +435,26 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const uOn = { value: DASH_ON };
   // The lights' passes share these; each says its mark's half size across, in dots, whether it is cut to the light's
   // share of its strip, and which mark it draws (0: the lights themselves).
-  const lightUniforms = (extent: number, clip: number, bit: number, only = 0) => ({
+  const lightUniforms = (extent: number, clip: number, bit: number, seam = 0) => ({
     uSize, uView, uLitLeast, uGap, uTryOn, uAnyChosen, uGray,
-    uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit }, uOnly: { value: only },
+    uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit }, uSeam: { value: seam },
   });
-  // The lights in front are two passes: the off ones added onto what is under them (their gray as it always was), then
-  // the lit ones blended by the brighter of what is there and the light, so where lit marks meet (a strip crossing
-  // itself on the screen, strips side by side far off) none add up: a strip far off is no brighter than near (FX9).
-  // The pass through the house adds, all its lights at once, faintly.
-  const dotsMaterial = (faint: number, behind: boolean, only = 0) =>
+  // The lights in front are blended by the brighter of what is there and the light, so where marks meet (a strip
+  // crossing itself or turning a corner on the screen, strips side by side far off) none add up: a strip far off is no
+  // brighter than near, and a dark one no gray bar (FX9). An off light is its token's gray over a face. The pass seen
+  // through the house adds, faintly.
+  const dotsMaterial = (faint: number, behind: boolean) =>
     new ShaderMaterial({
       vertexShader: S.LIGHTS_VERTEX,
       fragmentShader: S.LIGHTS_FRAGMENT,
       uniforms: {
-        ...lightUniforms(1.5, 1, 0, only), uLine, uMax: { value: only === 1 ? 1 : 0 },
+        ...lightUniforms(1.5, 1, 0, behind ? 0 : 0.5), uLine, uMax: { value: behind ? 0 : 1 },
         uOff: { value: T.off.rgb }, uFaint: { value: faint }, uGlow: { value: behind ? 0.5 : 1 },
       },
       transparent: true, depthWrite: false,
-      ...(only === 1
-        ? { blending: CustomBlending, blendEquation: MaxEquation, blendEquationAlpha: MaxEquation, blendSrc: OneFactor, blendDst: OneFactor }
-        : { blending: AdditiveBlending }),
-      ...(behind ? { depthFunc: GreaterDepth } : {}),
+      ...(behind
+        ? { blending: AdditiveBlending, depthFunc: GreaterDepth }
+        : { blending: CustomBlending, blendEquation: MaxEquation, blendEquationAlpha: MaxEquation, blendSrc: OneFactor, blendDst: OneFactor }),
     });
   const haloMaterial = (bit: number, strength: number, ring = 0) =>
     new ShaderMaterial({
@@ -498,8 +497,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // The lights: one geometry, a quad drawn once for each light (an instance), in front, through the house, and as
   // halos (shaders.ts, LIGHTS_VERTEX).
   const lightGeo = new InstancedBufferGeometry();
-  const dots = new Mesh(lightGeo, dotsMaterial(1, false, 2));
-  const dotsLit = new Mesh(lightGeo, dotsMaterial(1, false, 1));
+  const dots = new Mesh(lightGeo, dotsMaterial(1, false));
   const dotsBehind = new Mesh(lightGeo, dotsMaterial(BEHIND, true));
   // The chosen place (FX1c, PT4; the design's picture of a place): a pale band along its strips with its lights whole
   // inside it. First each chosen light's own sprite is marked in the stencil and nothing drawn; then a wider disc around
@@ -559,10 +557,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   dashes.renderOrder = 3;
   rings.renderOrder = 4;
   dots.renderOrder = 5;
-  dotsLit.renderOrder = 5.5;
   ticks.renderOrder = 6;
-  for (const o of [dots, dotsLit, dotsBehind, chosenClear, chosenHalo, hoverHalo, dashes, dashesBehind, rings, ticks, ticksBehind]) o.frustumCulled = false;
-  world.add(model, dotsBehind, dashesBehind, ticksBehind, chosenClear, chosenHalo, hoverHalo, dashes, ...dashCopies, rings, dots, dotsLit, ticks);
+  for (const o of [dots, dotsBehind, chosenClear, chosenHalo, hoverHalo, dashes, dashesBehind, rings, ticks, ticksBehind]) o.frustumCulled = false;
+  world.add(model, dotsBehind, dashesBehind, ticksBehind, chosenClear, chosenHalo, hoverHalo, dashes, ...dashCopies, rings, dots, ticks);
 
   // The screen's pixel ratio, and the drawing buffer's: the screen's, at most 2 (past it the browser resamples the buffer).
   const screenRatio = () => options.pixelRatio ?? window.devicePixelRatio ?? 1;
@@ -712,7 +709,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     lightGeo.setAttribute('aColorPrev', new InterleavedBufferAttribute(colorBuf, 3, 0, true));
     lightGeo.setAttribute('aColor', new InterleavedBufferAttribute(colorBuf, 3, 3, true));
     lightGeo.setAttribute('aColorNext', new InterleavedBufferAttribute(colorBuf, 3, 6, true));
-    lightGeo.setAttribute('aNear', new InstancedBufferAttribute(neighbors(g, lightSpacing), 1));
+    lightGeo.setAttribute('aNear', new InstancedBufferAttribute(neighbors(g), 1));
     const back = prevDead(g);
     const on = nextDead(g);
     const dead = new Float32Array(g.count * 2);

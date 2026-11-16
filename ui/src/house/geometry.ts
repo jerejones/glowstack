@@ -132,19 +132,35 @@ export const NEXT = 2;
 /**
  * neighbors marks, for each light, whether the light before it and the
  * light after it are its neighbors along a strip: on the same strip, both
- * placed, and no further apart than eight of the strip's usual spacing (a
- * longer jump is a break in the strip, as the dashed lines take it). A
- * light's mark reaches halfway to each neighbor, and is round at a side
- * with none (shaders.ts, LIGHTS_VERTEX).
+ * placed, and no further apart than eight of that strip's own usual
+ * spacing (the median between its neighboring lights; a longer jump is a
+ * break in the strip). A light's mark reaches halfway to each neighbor,
+ * and is round at a side with none (shaders.ts, LIGHTS_VERTEX). Each strip
+ * is measured on its own: a strip of bulbs a foot apart beside strips of
+ * sixty lights a meter is no less a strip.
  */
-export function neighbors(g: Geometry, pitch: number): Uint8Array {
+export function neighbors(g: Geometry): Uint8Array {
   const out = new Uint8Array(g.count);
-  const far = pitch > 0 ? pitch * 8 : Infinity;
   const p = g.positions;
+  const step = new Float32Array(g.count).fill(NaN);
+  const byStrip = new Map<number, number[]>();
   for (let i = 0; i + 1 < g.count; i++) {
     if (g.strip[i] === NO_STRIP || g.strip[i] !== g.strip[i + 1] || !placed(g, i) || !placed(g, i + 1)) continue;
     const d = Math.hypot(p[i * 3]! - p[i * 3 + 3]!, p[i * 3 + 1]! - p[i * 3 + 4]!, p[i * 3 + 2]! - p[i * 3 + 5]!);
-    if (d > far) continue;
+    step[i] = d;
+    let ds = byStrip.get(g.strip[i]!);
+    if (!ds) byStrip.set(g.strip[i]!, (ds = []));
+    ds.push(d);
+  }
+  const far = new Map<number, number>();
+  for (const [s, ds] of byStrip) {
+    ds.sort((a, b) => a - b);
+    const m = ds[Math.floor((ds.length - 1) / 2)]!; // the lower middle: of two steps, the shorter
+    far.set(s, m > 0 ? m * 8 : Infinity);
+  }
+  for (let i = 0; i + 1 < g.count; i++) {
+    const d = step[i]!;
+    if (Number.isNaN(d) || d > far.get(g.strip[i]!)!) continue;
     out[i]! |= NEXT;
     out[i + 1]! |= PREV;
   }

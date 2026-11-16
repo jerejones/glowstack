@@ -219,23 +219,26 @@ describe('the house', { concurrency: 1 }, () => {
           }
           const f = features;
           const say = (k) => `${tall}, ${k}: ${JSON.stringify(f[k])}`;
-          console.error(`house: in grayscale, ${tall}, ${Object.entries(f).map(([k, v]) => `${k}: ${v.marks} marks, top ${v.top}, ${v.thin} px thick, elongation ${v.elong}, ${v.bars.length} ticks, spread ${v.spread}`).join('; ')}`);
+          console.error(`house: in grayscale, ${tall}, ${Object.entries(f).map(([k, v]) => `${k}: ${v.marks} marks, top ${v.top}, ${v.thin} px thick, stroke ${v.stroke}, elongation ${v.elong}, ${v.bars.length} ticks, spread ${v.spread}`).join('; ')}`);
 
-          // Lit and off are dots (round, more than a pixel thick), lit far the
-          // brighter; a strip not wired is a one-pixel dashed stroke with nothing
-          // solid in it; repair and replace add a solid bar, the tick, told apart
-          // by its gray; the outline spreads ink to either side of the strip.
+          // Lit is bright dots, or a bright line where its lights crowd; off is dim round dots, or where its lights crowd
+          // an unbroken dim line (FX9: every light is drawn at every zoom; at this zoom the off lights are a pixel or two
+          // apart, and with them thinned to 6 px apart they read here as dots). A strip not
+          // wired is a dashed stroke with nothing solid in it; repair and replace add a solid bar, the tick, told apart
+          // by its gray; the outline spreads ink to either side of the strip. (Off's line is 2 CSS px with soft edges: its ink, read
+          // above the faces' gray, is a pixel or two across.)
           assert.ok(f.lit.peaks >= 2 && f.lit.thin >= 1.5, say('lit'));
-          assert.ok(f.off.marks >= 2 && f.off.thin >= 1.5, say('off'));
+          assert.ok(f.off.marks >= 1 && f.off.stroke >= 1, say('off'));
           assert.ok(f.lit.top >= f.off.top + 40, `lit ${f.lit.top} against off ${f.off.top}`);
-          // S23 (FX2): a lit light reads at a glance: a dot at least a pixel thicker than an off one (2.1 px before, 3.1 now).
-          assert.ok(f.lit.thin >= f.off.thin + 1, `lit ${f.lit.thin} px against off ${f.off.thin} px`);
+          // S23 (FX2): a lit light reads at a glance: at least a pixel wider than an off one (as a pen's stroke, FX9).
+          assert.ok(f.lit.stroke >= f.off.stroke + 1, `lit ${f.lit.stroke} px against off ${f.off.stroke} px`);
           // Not wired is told from off by its form, in grayscale (HS4: no longer by being thinner; a line has a least width
-          // now): marks longer than they are wide, in a row, and no tick; off is round dots.
+          // now): marks longer than they are wide, in a row, and no tick; off is round dots, or one unbroken line.
           assert.ok(f.not_wired.marks >= 2 && f.not_wired.elong >= 2.5 && f.not_wired.bars.length === 0, say('not_wired'));
-          // A dot a few device pixels across reads a little long by its moments (1.7 here): round, against a dash's 3.
-          assert.ok(f.off.elong < 2.2, `off is round dots: ${say('off')}`);
-          assert.ok(f.not_wired.elong >= f.off.elong + 0.8, `off and not wired differ by their form: elongation ${f.off.elong} against ${f.not_wired.elong}`);
+          const offDots = f.off.marks >= 2 && f.off.elong < 2.2;
+          const offLine = f.off.marks === 1;
+          assert.ok(offDots || offLine, `off is round dots or one unbroken line: ${say('off')}`);
+          if (offDots) assert.ok(f.not_wired.elong >= f.off.elong + 0.8, `off and not wired differ by their form: elongation ${f.off.elong} against ${f.not_wired.elong}`);
           assert.equal(f.repair.bars.length, 1, say('repair'));
           assert.equal(f.replace.bars.length, 1, say('replace'));
           assert.ok(Math.abs(f.repair.bars[0] - f.replace.bars[0]) >= 20, `${tall}, the two ticks in gray: ${f.repair.bars[0]} and ${f.replace.bars[0]}`);
@@ -432,6 +435,20 @@ describe('the house', { concurrency: 1 }, () => {
         return out;
       };
       const marks = patches(ink).filter((m) => m.n >= 2);
+      // Stroke: how wide the ink is, as a stroke of a pen: at each inked pixel the shorter of its runs of ink across
+      // and down, the middle one (FX9: a mark's moments call an L-shaped line, a strip turning a corner, thick).
+      const runs = [];
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        if (!ink(at(x, y))) continue;
+        let h = 1, v = 1;
+        for (let k = x - 1; k >= 0 && ink(at(k, y)); k--) h++;
+        for (let k = x + 1; k < W && ink(at(k, y)); k++) h++;
+        for (let k = y - 1; k >= 0 && ink(at(x, k)); k--) v++;
+        for (let k = y + 1; k < H && ink(at(x, k)); k++) v++;
+        runs.push(Math.min(h, v));
+      }
+      runs.sort((a, b) => a - b);
+      const stroke = runs.length ? runs[Math.floor(runs.length / 2)] : 0;
       const bars = patches((k) => thick[k] === 1).filter((m) => m.long >= 8 && m.long / m.thin >= 3);
       // Spread: the ink's distance to either side of its own main line.
       let n = 0, mx = 0, my = 0;
@@ -452,7 +469,7 @@ describe('the house', { concurrency: 1 }, () => {
       return {
         marks: marks.length, top: Math.max(0, ...marks.map((m) => m.top)), peaks: marks.reduce((t, m) => t + m.peaks, 0),
         thin: thins.length ? thins[Math.floor(thins.length / 2)] : 0, bars: bars.map((b) => b.mean), spread,
-        elong: elongs.length ? +elongs[Math.floor(elongs.length / 2)].toFixed(2) : 0,
+        elong: elongs.length ? +elongs[Math.floor(elongs.length / 2)].toFixed(2) : 0, stroke,
       };
     }, png.toString('base64'));
   }
@@ -1846,7 +1863,7 @@ describe('the house', { concurrency: 1 }, () => {
 
   // FX9: every light is drawn at every zoom (the owner: "I'm not a fan of how the LED density drops as you zoom out").
   // On the longest working strip whose controller answers, at a desk, ratio 1, read from the canvas as drawn: with one light lit in every
-  // forty, at a near zoom, a middle one and the whole house, the lit light is seen at its place and the middle of the
+  // eighty, at a near zoom, a middle one and the whole house, the lit light is seen at its place and the middle of the
   // dark stretch is dark; with the strip all one color, no zoom draws it brighter than the near one or fainter than
   // the color; and zooming through a range in small steps, the lit share of the strip's line changes with no jump (the
   // thinning halved it at each step of its stride). The marks at the far zoom, in gray, are the desk case's above (the
@@ -1913,30 +1930,32 @@ describe('the house', { concurrency: 1 }, () => {
       const midId = Math.floor((strip.first + strip.last) / 2);
       const zooms = [['near', boxAt(at(midId), 0.12)], ['middle', boxAt(at(midId), 4)], ['the whole house', undefined]];
 
-      // One light lit in every forty: white, then 39 black.
+      // One light lit in every eighty: white, then 79 black (far off the dark stretch is about 8 px long, so its middle
+      // is read a few pixels clear of the lit lights' ends).
       let layer = 'fx9-one';
-      glowctl(lit.url, 'push', '--id', 'fx9-one', strip.place, 'bands', 'bands=[{"color":"#ffffff","width":"1 px"},{"color":"#000000","width":"39 px"}]', 'fade_in=0s', 'fade_out=0s');
+      glowctl(lit.url, 'push', '--id', 'fx9-one', strip.place, 'bands', 'bands=[{"color":"#ffffff","width":"1 px"},{"color":"#000000","width":"79 px"}]', 'fade_in=0s', 'fade_out=0s');
       try {
-        // Every lone lit light along the strip (its 39 after it dark), and the middle of the dark stretch after each.
-        const lone = await within(page, 'one light in forty lit on the strip', page.waitForFunction(([a, b]) => {
+        // Every lone lit light along the strip (its 79 after it dark), and the middle of the dark stretch after each.
+        const lone = await within(page, 'one light in eighty lit on the strip', page.waitForFunction(([a, b]) => {
           const h = window.glowstack.house();
           const lit = (i) => (h.colorAt(i) ?? [0, 0, 0]).some((c) => c >= 200);
           const dark = (i) => (h.colorAt(i) ?? [255]).every((c) => c < 8);
           const out = [];
-          for (let i = a + 1; i < b - 40; i++) {
+          for (let i = a + 1; i < b - 80; i++) {
             if (!lit(i) || !dark(i - 1)) continue;
             let ok = true;
-            for (let k = 1; k < 40 && ok; k++) ok = dark(i + k);
+            for (let k = 1; k < 80 && ok; k++) ok = dark(i + k);
             if (ok) out.push(i);
           }
           return out.length >= 5 ? out : false;
         }, [strip.first, strip.last]));
         const ones = await lone.jsonValue();
-        const ids = ones.flatMap((i) => [i, i + 20]);
+        const mids = ones.map((i) => i + 40);
+        const both = async () => { const l = await read(ones, 1); const d = await read(mids, 1); return ones.flatMap((_, j) => [l[j], d[j]]); };
         const seen = [];
         for (const [what, home] of zooms) {
           await zoom(what, home);
-          seen.push({ what, p: await pitch(ones[0]), rd: await read(ids, 1) });
+          seen.push({ what, p: await pitch(ones[0]), rd: await both() });
         }
         assert.ok(seen.at(-1).p < 1, `the whole house is far enough that the lights are under a pixel apart (${seen.at(-1).p.toFixed(2)} px)`);
         glowctl(lit.url, 'rm', 'fx9-one');
@@ -1948,7 +1967,7 @@ describe('the house', { concurrency: 1 }, () => {
         await within(page, 'the strip dark', page.waitForFunction(([a, b]) => { const h = window.glowstack.house(); for (let i = a; i <= b; i++) if ((h.colorAt(i) ?? [255]).some((c) => c >= 8)) return false; return true; }, [strip.first, strip.last]));
         for (const [k, [what, home]] of zooms.entries()) {
           await zoom(what, home);
-          const ref = await read(ids, 1);
+          const ref = await both();
           const { p, rd } = seen[k];
           let n = 0;
           for (let j = 0; j < ones.length; j++) {
@@ -1956,7 +1975,7 @@ describe('the house', { concurrency: 1 }, () => {
             if (!l || !d || !rl || !rdk || Math.max(...rl.rgb) > 160 || Math.max(...rdk.rgb) > 160) continue;
             n++;
             assert.ok(Math.max(...l.rgb) >= Math.max(...rl.rgb) + 40, `${what} (lights ${p.toFixed(2)} px apart): the lone lit light ${ones[j]} is seen at its place (${l.rgb}; dark there ${rl.rgb})`);
-            assert.ok(d.rgb.every((v, c) => v <= rdk.rgb[c] + 12), `${what} (lights ${p.toFixed(2)} px apart, the dark stretch ${(p * 39).toFixed(1)} px): the middle of the dark stretch after ${ones[j]} is as dark as a dark strip (${d.rgb} against ${rdk.rgb})`);
+            assert.ok(d.rgb.every((v, c) => v <= rdk.rgb[c] + 12), `${what} (lights ${p.toFixed(2)} px apart, the dark stretch ${(p * 79).toFixed(1)} px): the middle of the dark stretch after ${ones[j]} is as dark as a dark strip (${d.rgb} against ${rdk.rgb})`);
           }
           assert.ok(n >= (k === 0 ? 1 : 3), `${what}: at least ${k === 0 ? 'one lone light' : 'three lone lights'} read where nothing else is drawn (${n} of ${ones.length})`);
         }
