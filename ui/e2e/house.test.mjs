@@ -1845,7 +1845,7 @@ describe('the house', { concurrency: 1 }, () => {
   });
 
   // FX9: every light is drawn at every zoom (the owner: "I'm not a fan of how the LED density drops as you zoom out").
-  // On the shed's longest working strip, at a desk, ratio 1, read from the canvas as drawn: with one light lit in every
+  // On the longest working strip whose controller answers, at a desk, ratio 1, read from the canvas as drawn: with one light lit in every
   // forty, at a near zoom, a middle one and the whole house, the lit light is seen at its place and the middle of the
   // dark stretch is dark; with the strip all one color, no zoom draws it brighter than the near one or fainter than
   // the color; and zooming through a range in small steps, the lit share of the strip's line changes with no jump (the
@@ -1857,9 +1857,12 @@ describe('the house', { concurrency: 1 }, () => {
     try {
       await goto(page, `${lit.url}/v2/`);
       await within(page, 'drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
-      const shedZone = site.zones.find((z) => z.name === 'Shed')?.id;
-      const strip = site.strips.filter((s) => s.zone === shedZone && s.condition === 'working').sort((a, b) => (b.last - b.first) - (a.last - a.first))[0];
-      assert.ok(strip && strip.last - strip.first > 200, 'the shed has a long working strip');
+      // The longest working strip whose controller answers (a strip whose controller does not is ringed, and far off
+      // its rings cover it), its place the strip's own.
+      await settled(page);
+      const looks = await diag(page, (d) => d.looks());
+      const strip = site.strips.filter((s, i) => s.condition === 'working' && looks[i] && !looks[i].unanswered).sort((a, b) => (b.last - b.first) - (a.last - a.first))[0];
+      assert.ok(strip && strip.last - strip.first > 200, 'a long working strip whose controller answers');
       /** read projects lights and reads the canvas as drawn round each: the brightest channel within r CSS px. */
       const read = async (ids, r = 1) => {
         const pts = await page.evaluate(async (ids) => {
@@ -1908,41 +1911,61 @@ describe('the house', { concurrency: 1 }, () => {
         return Math.hypot(a.x - b.x, a.y - b.y);
       };
       const midId = Math.floor((strip.first + strip.last) / 2);
-      const zooms = [['near', boxAt(at(midId), 0.4)], ['middle', boxAt(at(midId), 4)], ['the whole house', undefined]];
+      const zooms = [['near', boxAt(at(midId), 0.12)], ['middle', boxAt(at(midId), 4)], ['the whole house', undefined]];
 
       // One light lit in every forty: white, then 39 black.
-      glowctl(lit.url, 'push', '--id', 'fx9-one', 'shed', 'bands', 'bands=[{"color":"#ffffff","width":"1 px"},{"color":"#000000","width":"39 px"}]', 'fade_in=0s', 'fade_out=0s');
+      let layer = 'fx9-one';
+      glowctl(lit.url, 'push', '--id', 'fx9-one', strip.place, 'bands', 'bands=[{"color":"#ffffff","width":"1 px"},{"color":"#000000","width":"39 px"}]', 'fade_in=0s', 'fade_out=0s');
       try {
-        const lone = await within(page, 'one light in forty lit on the strip', page.waitForFunction(([a, b, m]) => {
+        // Every lone lit light along the strip (its 39 after it dark), and the middle of the dark stretch after each.
+        const lone = await within(page, 'one light in forty lit on the strip', page.waitForFunction(([a, b]) => {
           const h = window.glowstack.house();
           const lit = (i) => (h.colorAt(i) ?? [0, 0, 0]).some((c) => c >= 200);
           const dark = (i) => (h.colorAt(i) ?? [255]).every((c) => c < 8);
-          for (let i = m; i < b - 45; i++) {
-            if (!lit(i)) continue;
+          const out = [];
+          for (let i = a + 1; i < b - 40; i++) {
+            if (!lit(i) || !dark(i - 1)) continue;
             let ok = true;
-            for (let k = 1; k < 40 && ok; k++) ok = dark(i + k) && (k > 1 || dark(i - 1));
-            if (ok) return i;
+            for (let k = 1; k < 40 && ok; k++) ok = dark(i + k);
+            if (ok) out.push(i);
           }
-          return false;
-        }, [strip.first, strip.last, midId]));
-        const one = await lone.jsonValue();
+          return out.length >= 5 ? out : false;
+        }, [strip.first, strip.last]));
+        const ones = await lone.jsonValue();
+        const ids = ones.flatMap((i) => [i, i + 20]);
+        const seen = [];
         for (const [what, home] of zooms) {
           await zoom(what, home);
-          const p = await pitch(one);
-          const [l, d] = await read([one, one + 20], 1);
-          if (process.env.FX9_DEBUG) { await page.locator('canvas[role="img"]').screenshot({ path: `${process.env.FX9_DEBUG}/${what}.png` }); console.error(what, JSON.stringify([l, d])); }
-          assert.ok(l && d, `${what}: the lights are on the picture`);
-          assert.ok(Math.max(...l.rgb) >= 200, `${what} (lights ${p.toFixed(2)} px apart): the lone lit light is seen at its place (${l.rgb})`);
-          assert.ok(Math.max(...d.rgb) <= 150, `${what} (lights ${p.toFixed(2)} px apart, the dark stretch ${(p * 39).toFixed(1)} px): the middle of the dark stretch is dark (${d.rgb})`);
+          seen.push({ what, p: await pitch(ones[0]), rd: await read(ids, 1) });
         }
-        const far = await pitch(one);
-        assert.ok(far < 1, `the whole house is far enough that the lights are under a pixel apart (${far.toFixed(2)} px)`);
-      } finally {
+        assert.ok(seen.at(-1).p < 1, `the whole house is far enough that the lights are under a pixel apart (${seen.at(-1).p.toFixed(2)} px)`);
         glowctl(lit.url, 'rm', 'fx9-one');
+        layer = 'fx9-dark';
+        // The same places with the whole strip dark: what a dark light reads as there (an off light's gray, over the
+        // house's edge the strip runs along). Far off another strip can lie within a pixel of a place: such a place is
+        // not read (each zoom keeps the places dark there: at least one near, three at the other zooms).
+        glowctl(lit.url, 'push', '--id', 'fx9-dark', strip.place, 'solid', 'color="#000000"', 'fade_in=0s', 'fade_out=0s');
+        await within(page, 'the strip dark', page.waitForFunction(([a, b]) => { const h = window.glowstack.house(); for (let i = a; i <= b; i++) if ((h.colorAt(i) ?? [255]).some((c) => c >= 8)) return false; return true; }, [strip.first, strip.last]));
+        for (const [k, [what, home]] of zooms.entries()) {
+          await zoom(what, home);
+          const ref = await read(ids, 1);
+          const { p, rd } = seen[k];
+          let n = 0;
+          for (let j = 0; j < ones.length; j++) {
+            const [l, d, rl, rdk] = [rd[2 * j], rd[2 * j + 1], ref[2 * j], ref[2 * j + 1]];
+            if (!l || !d || !rl || !rdk || Math.max(...rl.rgb) > 160 || Math.max(...rdk.rgb) > 160) continue;
+            n++;
+            assert.ok(Math.max(...l.rgb) >= Math.max(...rl.rgb) + 40, `${what} (lights ${p.toFixed(2)} px apart): the lone lit light ${ones[j]} is seen at its place (${l.rgb}; dark there ${rl.rgb})`);
+            assert.ok(d.rgb.every((v, c) => v <= rdk.rgb[c] + 12), `${what} (lights ${p.toFixed(2)} px apart, the dark stretch ${(p * 39).toFixed(1)} px): the middle of the dark stretch after ${ones[j]} is as dark as a dark strip (${d.rgb} against ${rdk.rgb})`);
+          }
+          assert.ok(n >= (k === 0 ? 1 : 3), `${what}: at least ${k === 0 ? 'one lone light' : 'three lone lights'} read where nothing else is drawn (${n} of ${ones.length})`);
+        }
+      } finally {
+        glowctl(lit.url, 'rm', layer);
       }
 
       // The strip all one color: never brighter than near, never fainter than the color, at its lights' places.
-      glowctl(lit.url, 'push', '--id', 'fx9-even', 'shed', 'solid', 'color="#a07040"', 'fade_in=0s', 'fade_out=0s');
+      glowctl(lit.url, 'push', '--id', 'fx9-even', strip.place, 'solid', 'color="#a07040"', 'fade_in=0s', 'fade_out=0s');
       try {
         await within(page, 'the even color on the strip', page.waitForFunction(([a, b]) => { const h = window.glowstack.house(); for (let i = a; i <= b; i += 7) if (h.colorAt(i)?.join(',') !== '160,112,64') return false; return true; }, [strip.first, strip.last]));
         const ids = Array.from({ length: 9 }, (_, k) => midId - 40 + k * 10);

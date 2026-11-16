@@ -18,7 +18,9 @@
  * light a core with a glow three dots wide, an off one a small gray disc. Where lights are far apart on the screen
  * nothing is cut and each is a round dot; as they come nearer the cuts narrow each one to its share, so a strip far off
  * is an unbroken line in which every light still has its own color, and no pixel is covered by two lights of a straight
- * strip (nothing piles up). Nothing changes at a threshold: the cut follows the zoom.
+ * strip (nothing piles up). Nothing changes at a threshold: the cut follows the zoom. In front, lit lights are drawn
+ * in a pass of their own blended by the brighter of what is there and the light (house.ts), so where marks still meet
+ * (a strip crossing itself on the screen, two strips side by side far off) the brightest light shows and none add up.
  *
  * Three things keep what is true near true far. A lit light beside a dark one reaches at least uLitLeast along the
  * strip, so one lit light among dark ones is still seen when its share is less than a pixel. An off light's disc
@@ -41,6 +43,7 @@ uniform float uGap;
 uniform float uTryOn;
 uniform float uAnyChosen;
 uniform float uMarkBit;
+uniform float uOnly;
 attribute vec3 aPrev;
 attribute vec3 aCenter;
 attribute vec3 aNext;
@@ -77,6 +80,8 @@ void main() {
     // With a place chosen, the rest steps back.
     if (uAnyChosen > 0.5 && mod(aMark, 2.0) < 0.5) alpha *= 0.35;
   }
+  // uOnly: the lights' own pass draws lit lights (1) and off ones (2) apart, each blended its own way (house.ts).
+  if (uMarkBit < 0.5 && uOnly > 0.5 && (uOnly < 1.5 ? lit < 0.5 : lit > 0.5)) alpha = 0.0;
   // A dead light is a gap: never drawn.
   if (aDead.y < 0.5 || alpha <= 0.0) { cull(); return; }
   vec4 c = projectionMatrix * modelViewMatrix * vec4(aCenter, 1.0);
@@ -100,10 +105,13 @@ void main() {
     // The light's share: halfway to each neighbor.
     if (hp) { lo = min(0.0, dot(sp - s, dir)) * 0.5; pitch = pp; }
     if (hn) { hi = max(0.0, dot(sn - s, dir)) * 0.5; pitch = min(pitch, pn); }
-    // A lit light beside a dark one reaches uLitLeast along the strip at least.
+    // A lit light beside a dark one reaches uLitLeast along the strip at least. In the pass that takes the brighter
+    // (uOnly 1), one beside a lit one reaches half a pixel past the halfway point, so every pixel along the strip is
+    // wholly some light's: a share of a pixel would be taken alone there, not added to its neighbor's.
     if (lit > 0.5 && uMarkBit < 0.5) {
-      if (hp && litOf(aColorPrev) < 0.5) lo = min(lo, -uLitLeast * 0.5);
-      if (hn && litOf(aColorNext) < 0.5) hi = max(hi, uLitLeast * 0.5);
+      float seam = abs(uOnly - 1.0) < 0.5 ? 0.5 : 0.0;
+      if (hp) lo = litOf(aColorPrev) < 0.5 ? min(lo, -uLitLeast * 0.5) : lo - seam;
+      if (hn) hi = litOf(aColorNext) < 0.5 ? max(hi, uLitLeast * 0.5) : hi + seam;
     }
     // The gap round a dead light: a light's own share, or uGap where that is less.
     float ap = hp ? pp : pn;
@@ -142,6 +150,7 @@ uniform float uFaint;
 uniform float uGlow;
 uniform float uSize;
 uniform float uLine;
+uniform float uMax;
 varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
@@ -179,7 +188,8 @@ void main() {
   col = mix(col, vec3(lum * 0.55), uGray);
   a *= vAlpha * uFaint * cover();
   if (a < 0.004) discard;
-  gl_FragColor = vec4(col, a);
+  // uMax: blended by taking the brighter (house.ts), which reads the color as already weighted by its strength.
+  gl_FragColor = uMax > 0.5 ? vec4(col * a, a) : vec4(col, a);
 }
 `;
 

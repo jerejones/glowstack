@@ -36,7 +36,7 @@
 // pixel ratio is capped at 2.
 
 import {
-  AdditiveBlending, AlwaysStencilFunc, BufferAttribute, EqualStencilFunc, IncrementStencilOp, ReplaceStencilOp, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, GreaterDepth, Group,
+  AdditiveBlending, AlwaysStencilFunc, CustomBlending, MaxEquation, OneFactor, BufferAttribute, EqualStencilFunc, IncrementStencilOp, ReplaceStencilOp, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, GreaterDepth, Group,
   InstancedBufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
   LineSegments, Mesh, NormalBlending, PropertyBinding, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Points, Scene, ShaderMaterial,
   SRGBColorSpace, Vector2, Vector3, WebGLRenderer, type Object3D,
@@ -259,8 +259,9 @@ export interface House {
 const DOT_PX = 3;
 /** The least gap a dead light leaves in its strip, in CSS pixels (shaders.ts, LIGHTS_VERTEX: uGap). */
 const DEAD_GAP_PX = 6;
-/** The least length along its strip of a lit light beside a dark one, in CSS pixels (LIGHTS_VERTEX: uLitLeast). */
-const LIT_LEAST_PX = 1;
+/** The least length along its strip of a lit light beside a dark one, in CSS pixels (LIGHTS_VERTEX: uLitLeast): enough that
+ * where it falls across two pixels at a ratio of 1, one of them still holds about half its light or more. */
+const LIT_LEAST_PX = 1.5;
 /** One dash and its gap, in CSS pixels. */
 const DASH_PX = 9;
 /** A tick's point, in CSS pixels: its bar 4 by 15 in a rim one wide (shaders.ts, MARK_FRAGMENT). Even, so its edges are whole. */
@@ -434,19 +435,26 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const uOn = { value: DASH_ON };
   // The lights' passes share these; each says its mark's half size across, in dots, whether it is cut to the light's
   // share of its strip, and which mark it draws (0: the lights themselves).
-  const lightUniforms = (extent: number, clip: number, bit: number) => ({
+  const lightUniforms = (extent: number, clip: number, bit: number, only = 0) => ({
     uSize, uView, uLitLeast, uGap, uTryOn, uAnyChosen, uGray,
-    uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit },
+    uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit }, uOnly: { value: only },
   });
-  const dotsMaterial = (faint: number, behind: boolean) =>
+  // The lights in front are two passes: the off ones added onto what is under them (their gray as it always was), then
+  // the lit ones blended by the brighter of what is there and the light, so where lit marks meet (a strip crossing
+  // itself on the screen, strips side by side far off) none add up: a strip far off is no brighter than near (FX9).
+  // The pass through the house adds, all its lights at once, faintly.
+  const dotsMaterial = (faint: number, behind: boolean, only = 0) =>
     new ShaderMaterial({
       vertexShader: S.LIGHTS_VERTEX,
       fragmentShader: S.LIGHTS_FRAGMENT,
       uniforms: {
-        ...lightUniforms(1.5, 1, 0), uLine,
+        ...lightUniforms(1.5, 1, 0, only), uLine, uMax: { value: only === 1 ? 1 : 0 },
         uOff: { value: T.off.rgb }, uFaint: { value: faint }, uGlow: { value: behind ? 0.5 : 1 },
       },
-      transparent: true, depthWrite: false, blending: AdditiveBlending,
+      transparent: true, depthWrite: false,
+      ...(only === 1
+        ? { blending: CustomBlending, blendEquation: MaxEquation, blendEquationAlpha: MaxEquation, blendSrc: OneFactor, blendDst: OneFactor }
+        : { blending: AdditiveBlending }),
       ...(behind ? { depthFunc: GreaterDepth } : {}),
     });
   const haloMaterial = (bit: number, strength: number, ring = 0) =>
@@ -490,7 +498,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // The lights: one geometry, a quad drawn once for each light (an instance), in front, through the house, and as
   // halos (shaders.ts, LIGHTS_VERTEX).
   const lightGeo = new InstancedBufferGeometry();
-  const dots = new Mesh(lightGeo, dotsMaterial(1, false));
+  const dots = new Mesh(lightGeo, dotsMaterial(1, false, 2));
+  const dotsLit = new Mesh(lightGeo, dotsMaterial(1, false, 1));
   const dotsBehind = new Mesh(lightGeo, dotsMaterial(BEHIND, true));
   // The chosen place (FX1c, PT4; the design's picture of a place): a pale band along its strips with its lights whole
   // inside it. First each chosen light's own sprite is marked in the stencil and nothing drawn; then a wider disc around
@@ -550,9 +559,10 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   dashes.renderOrder = 3;
   rings.renderOrder = 4;
   dots.renderOrder = 5;
+  dotsLit.renderOrder = 5.5;
   ticks.renderOrder = 6;
-  for (const o of [dots, dotsBehind, chosenClear, chosenHalo, hoverHalo, dashes, dashesBehind, rings, ticks, ticksBehind]) o.frustumCulled = false;
-  world.add(model, dotsBehind, dashesBehind, ticksBehind, chosenClear, chosenHalo, hoverHalo, dashes, ...dashCopies, rings, dots, ticks);
+  for (const o of [dots, dotsLit, dotsBehind, chosenClear, chosenHalo, hoverHalo, dashes, dashesBehind, rings, ticks, ticksBehind]) o.frustumCulled = false;
+  world.add(model, dotsBehind, dashesBehind, ticksBehind, chosenClear, chosenHalo, hoverHalo, dashes, ...dashCopies, rings, dots, dotsLit, ticks);
 
   // The screen's pixel ratio, and the drawing buffer's: the screen's, at most 2 (past it the browser resamples the buffer).
   const screenRatio = () => options.pixelRatio ?? window.devicePixelRatio ?? 1;

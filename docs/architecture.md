@@ -1578,19 +1578,28 @@ Numbered by slice, so slices built side by side never collide.
   parts are separate modules with `node --test` tests: `geometry.ts`
   (the light table), `frame.ts` (a frame onto the colors), `states.ts`
   (the six states and the key), `pick.ts` (tolerances, taps and holds),
-  `camera.ts` (fitting a view, thinning dots).
-- **F4b.2. What is drawn.** One `Points` object holds every light, colored
-  by the frame (3 bytes a light, uploaded once a frame) with a small
-  shader: a lit light is a dot with a glow, an off one a small gray dot,
-  a dead one nothing. Dots are thinned along each strip in powers of two
-  so kept dots stay about 6 px apart on the screen, and the dot standing
-  for a stretch that holds a dead light is left out, so a dead light is
-  always a gap. A strip that is not wired, needs repair or is to be
+  `camera.ts` (fitting a view, thinning the outline's rings).
+- **F4b.2. What is drawn.** Every light, at every zoom (FX9): one quad
+  drawn once for each light (an instanced geometry), colored by the
+  frame (3 bytes a light, uploaded once a frame; the color buffer is read
+  three ways, a light apart, so each light also sees its neighbors'). The
+  quad lies along its strip on the screen and is cut to the light's own
+  share of it, halfway to each neighbor: a lit light is a dot with a
+  glow, an off one a small gray dot, a dead one nothing. Where lights
+  stand apart nothing is cut and each is a round dot; as they close up
+  each narrows to its share, so a strip far off is an unbroken line with
+  every light's color in it and nothing piling up, with no step as the
+  zoom changes. As the lights close up a lit light's glow goes and an off
+  light narrows to a line `LINE_PX` wide; a lit light beside a dark one
+  keeps at least 1.5 CSS px along the strip, and the lights round a dead
+  one stop 3 CSS px short of it, so a lone lit light and a dead light's
+  gap are seen far off (`shaders.ts`, `LIGHTS_VERTEX`). A strip that is not wired, needs repair or is to be
   replaced is a one-pixel dashed line (no dots), its dashes measured on
   the screen when the view moves so they are the same length near and
   far; a repair or replace strip has a short upright tick at its middle,
   amber or red; a strip whose controller did not answer its last check
-  has a chain of amber rings around it; in a try-on (`tryOn`) a strip not
+  has a chain of amber rings around it (thinned to about a ring apart,
+  the ones between fading as they close up, so none appears at a step); in a try-on (`tryOn`) a strip not
   wired shows faint dots where the try-on lights it. The model's
   surfaces (only the layers the site document lists, and not hidden) are
   drawn opaque, roofs lighter than walls, with their edges; everything

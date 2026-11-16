@@ -2167,8 +2167,10 @@ as they are built). It has its space to itself: nothing is drawn over it.
 
 - **Every light is a dot,** in the color it has now, about 20 times a
   second: lit with a glow, off as a small gray dot, a dead light a gap.
-  Zoomed out, dots are thinned so they stay apart; zoomed in, every
-  light is there.
+  Every light is drawn at every zoom: zoomed out, where lights crowd,
+  each narrows to its own share of the strip, so a strip far off is an
+  unbroken line with every light's color in it; zoomed in, each is its
+  own dot.
 - **The six states of a strip are shapes as well as colors,** so they
   read in grayscale: lit (bright dots), off (dim gray dots), not wired
   yet (a thin dashed line, no dots), tried on while not wired (the dashed
