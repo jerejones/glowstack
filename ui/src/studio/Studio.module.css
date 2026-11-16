@@ -323,6 +323,11 @@
   left: calc(var(--col-w) + var(--space-14));
 }
 
+/* The model's layers' Show (FX8, HouseStage's corner box): right of the column laid over the picture's left too. */
+.studio[data-left-panel='over'] .houseArea [data-layers-on] {
+  left: calc(var(--col-w) + var(--space-8));
+}
+
 /* Under 1280 px, where the key's line is under the picture: with the column laid over the picture's left, what the line
    holds (the hold chip, the key, its links) starts right of the column, where it is seen and reached (review 1, S1).
    The line is one line whatever it holds (HouseStage's keyOneLine), so it is no taller, and the canvas keeps its box. */

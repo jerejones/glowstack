@@ -1226,6 +1226,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
             shell="desktop"
             fill
             show={show}
+            // The model's layers, switched for this device (FX8).
+            layersMenu
             // The key in one place whatever is open or tried on (FX10, point 4): from 1280 px over the picture's top right
             // corner, the hold chip under the cool label at the top left; under 1280 px under the picture, on one line
             // whatever it says, the chip at that line's start (over a picture that small it covered what was tried on):

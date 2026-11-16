@@ -120,6 +120,10 @@ async function overlays(page, at) {
     const tr = document.querySelector('[data-transport]');
     const below = tr.parentElement;
     const line = document.querySelector('[data-key-line]');
+    // The key's fit made at the line's width and text size now (RehearsalKey's data-key-for): after a resize or a
+    // change of text size, the line shows the fit before it until it has been measured (the merged FX8 tip's tryon run:
+    // at 1440 at 100% one entry was still under More, as at 1024).
+    if (line.dataset.keyFor !== `${line.clientWidth}|${getComputedStyle(document.documentElement).fontSize}`) return false;
     const entry = line.querySelector('[data-key-entry]') ?? line.querySelector('[data-key-more]');
     const covered = [...document.querySelectorAll('[data-rehearsal] figure[data-covered]')].map((f) => [f.dataset.covered, cover(f)]);
     if (covered.length !== 2 || covered.some(([said, want]) => said !== want)) return false;

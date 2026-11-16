@@ -26,6 +26,8 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { appendFileSync, cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT, SITE_FPS, busy, chrome, glowctlBin, playwright, routed, startGlowstack, goto, leave, within } from './harness.mjs';
 import { BUILT } from './sweep/app.mjs';
@@ -2270,6 +2272,180 @@ describe('the house', { concurrency: 1 }, () => {
     } finally {
       await fetch(lit.url + `/api/v1/layers/${top.id}`, { method: 'DELETE' });
       await fetch(lit.url + `/api/v1/layers/${under.id}`, { method: 'DELETE' });
+    }
+  });
+  // FX8: the model's drawing layers, switched for this device. A copy of examples/fictional-3d, whose model has a layer
+  // of each kind ("walls lines", lines; "walls faces", surfaces), with the lines marked hidden in its config. At a
+  // desk: the studio's "Show" menu, on the picture's corner, adds nothing to the picture's size or the key line's place,
+  // at 1440 by 900 and 1024 by 768, at 100% and 130% text; by the keyboard it opens, a switch says its new state, Escape closes it and gives
+  // the keyboard back to its button; the walls' surfaces switched off leave no surface drawn, the camera where it was,
+  // and nothing sent; a reload keeps the choice. A phone-sized window in the same browser shows it on This phone, and
+  // a config-hidden layer switched on there is drawn at the desk without a reload; "Show as the site has it" puts
+  // both back. Which layers are kept, forgotten and named how is layers.test.ts's; that a switch reloads nothing, the
+  // framing is the config's and picking goes on with every layer off is drawing.test.ts's.
+  test('FX8: the studio\'s Show menu and This phone switch the model\'s layers on this device: the picture changes and nothing else', { skip }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'glowstack-fx8-'));
+    cpSync(join(ROOT, 'examples/fictional-3d'), dir, { recursive: true });
+    appendFileSync(join(dir, 'config/glowstack.yaml'), 'map:\n  layers:\n    walls lines: { visible: false }\n');
+    const gs = await startGlowstack(dir, { fps: SITE_FPS });
+    const ctx = await browser.newContext(DESK);
+    try {
+      const page = await ctx.newPage();
+      const sent = [];
+      page.on('request', (r) => { if (r.method() !== 'GET') sent.push(`${r.method()} ${r.url()}`); });
+      const drawnLayers = () => diag(page, (d) => d.stats().layers.join(','));
+      const ready = async () => {
+        await within(page, 'the studio drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && document.querySelector('[data-show-layers]') !== null));
+        await settled(page);
+      };
+      await goto(page, `${gs.url}/v2/`);
+      await ready();
+      assert.equal(await drawnLayers(), 'walls faces', 'no choice yet: as the config marks them');
+
+      // The button moves nothing: each box beside it is where it is with the button taken out of the layout.
+      // Read once they hold still: the same over three animation frames (a new text size lays the panels out again).
+      const boxes = () => page.evaluate(async () => {
+        const read = () => {
+          const r = (el) => { const b = el?.getBoundingClientRect(); return b ? [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 10) / 10).join(' ') : 'none'; };
+          const line = document.querySelector('[data-house-keyline]');
+          return { canvas: r(document.querySelector('canvas[role="img"]')), line: r(line), key: r(line?.querySelector('ul')), end: r(line?.lastElementChild), panel: r(document.querySelector('[data-stack]')) };
+        };
+        const frame = () => new Promise((ok) => requestAnimationFrame(ok));
+        let last = '', same = 0;
+        for (;;) {
+          const now = JSON.stringify(read());
+          same = now === last ? same + 1 : 0;
+          if (same >= 2) return JSON.parse(now);
+          last = now;
+          await frame();
+        }
+      });
+      // In both arrangements of the key line: over the picture's corner (from 1280 px) or under it, and, with a try-on
+      // waiting, under it with the hold chip, the line centered (where a button in the line moved the key).
+      for (const waiting of [false, true]) {
+      if (waiting) {
+        await page.locator('[data-look]').first().click();
+        await within(page, 'a try-on waiting', page.locator('section[data-key-below]').waitFor());
+        await within(page, 'its try-on known', page.waitForFunction(() => window.glowstack.mine?.()?.tryon != null));
+      }
+      for (const [w, h] of [[1440, 900], [1024, 768]]) {
+        for (const size of ['', '130%']) {
+          await page.setViewportSize({ width: w, height: h });
+          await page.evaluate((f) => { document.documentElement.style.fontSize = f; document.getElementById('fx8-out')?.remove(); }, size);
+          await settled(page);
+          const withIt = await boxes();
+          await page.evaluate(() => document.head.insertAdjacentHTML('beforeend', '<style id="fx8-out">[data-show-layers]{display:none!important}</style>'));
+          const without = await boxes();
+          await page.evaluate(() => document.getElementById('fx8-out')?.remove());
+          assert.deepEqual(withIt, without, `${w}x${h}, ${size || '100%'} text${waiting ? ', a try-on waiting' : ''}: the Show button moves nothing`);
+        }
+      }
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      await page.setViewportSize(DESK.viewport);
+      await boxes(); // laid out at the desk's size again, and the picture fitted to it
+      await settled(page);
+
+      // By the keyboard: open it, the first switch says its state, Space changes it, Escape gives the keyboard back.
+      sent.length = 0; // the page's own session, asked for as it loaded, and the try-on's
+      const tryon = await page.evaluate(() => JSON.stringify(window.glowstack.mine().tryon));
+      const view0 = await diag(page, (d) => JSON.stringify([d.project([[0, 0, 0], [5, 3, 2]]), d.fitted()?.rev, d.moved()]));
+      const before = await surfaces(page);
+      assert.ok(before.roofs + before.walls > 0, 'the walls\' surfaces are drawn');
+      await page.locator('[data-show-layers]').focus();
+      await page.keyboard.press('Enter');
+      const outline = page.getByRole('switch', { name: 'Walls outline' });
+      const faces = page.getByRole('switch', { name: 'Walls surfaces' });
+      await within(page, 'the menu open', outline.waitFor());
+      assert.equal(await outline.getAttribute('aria-checked'), 'false', 'the config hides the walls\' lines');
+      assert.equal(await faces.getAttribute('aria-checked'), 'true');
+      assert.equal(await page.locator('[data-layers-popover] [data-layer="walls lines"]').innerText().then((t) => t.includes('Hidden')), true, 'its state in words');
+      assert.equal(await page.getByRole('button', { name: 'Show as the site has it' }).count(), 0, 'nothing differs: no row to put it back');
+      await faces.focus();
+      await page.keyboard.press('Space');
+      await within(page, 'the switch says Hidden', page.waitForFunction(() => document.querySelector('[data-layers-popover] [data-layer="walls faces"] [role="switch"]')?.getAttribute('aria-checked') === 'false'));
+      assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-layer]')?.getAttribute('data-layer')), 'walls faces', 'the keyboard stays on it');
+      await within(page, 'the surfaces gone from the picture', page.waitForFunction(() => window.glowstack.house().stats().layers.length === 0));
+      await page.keyboard.press('Escape');
+      await within(page, 'the menu closed', page.locator('[data-layers-popover]').waitFor({ state: 'detached' }));
+      // React Aria gives it back as the popover goes: a state, waited for.
+      await within(page, 'Escape gives the keyboard back to Show', page.waitForFunction(() => document.activeElement?.hasAttribute('data-show-layers') === true)).catch(async (e) => {
+        throw new Error(`${e.message}; the keyboard is on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 200))}`);
+      });
+      await settled(page);
+      const after = await surfaces(page);
+      assert.equal(after.roofs + after.walls, 0, `no surface drawn: ${JSON.stringify(after)}`);
+      assert.equal(await diag(page, (d) => JSON.stringify([d.project([[0, 0, 0], [5, 3, 2]]), d.fitted()?.rev, d.moved()])), view0, 'the camera, its fit and the picture did not move');
+      assert.deepEqual(sent, [], 'nothing sent');
+      assert.equal(await page.evaluate(() => JSON.stringify(window.glowstack.mine().tryon)), tryon, 'the try-on still waits, untouched');
+      await page.getByRole('button', { name: /^Discard/ }).click();
+      await within(page, 'the try-on discarded', page.locator('section[data-key-below]').waitFor({ state: 'detached' }));
+
+      // A reload keeps it.
+      await goto(page, `${gs.url}/v2/`);
+      await ready();
+      assert.equal(await drawnLayers(), '', 'kept across a reload');
+      // Every picture on this device follows it, a Workshop view's too, with no menu of its own.
+      await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+      await within(page, 'the view drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      assert.equal(await drawnLayers(), '', 'the Workshop view draws the same layers');
+      assert.equal(await page.locator('[data-show-layers]').count(), 0, 'and has no Show menu');
+      await goto(page, `${gs.url}/v2/`);
+      await ready();
+      sent.length = 0;
+
+      // The phone-sized window in the same browser: This phone shows the same choice, and switching a hidden layer on
+      // there draws it at the desk without a reload.
+      const phone = await ctx.newPage();
+      await phone.setViewportSize(PHONE.viewport);
+      await goto(phone, `${gs.url}/v2/device?shell=phone`);
+      const list = phone.locator('[data-this-phone-layers]');
+      await within(phone, 'This phone\'s list', list.waitFor());
+      assert.equal(await phone.getByRole('switch', { name: 'Walls surfaces' }).getAttribute('aria-checked'), 'false', 'the desk\'s choice, on This phone');
+      await phone.getByRole('switch', { name: 'Walls outline' }).click();
+      await within(page, 'the hidden lines drawn at the desk, no reload', page.waitForFunction(() => window.glowstack.house().stats().layers.join(',') === 'walls lines'));
+      // Everything back as the site has it, from the desk; This phone follows.
+      await page.locator('[data-show-layers]').click();
+      await page.getByRole('button', { name: 'Show as the site has it' }).click();
+      await within(page, 'the config\'s marking again', page.waitForFunction(() => window.glowstack.house().stats().layers.join(',') === 'walls faces'));
+      assert.equal(await page.getByRole('button', { name: 'Show as the site has it' }).count(), 0, 'the row goes once nothing differs');
+      await within(phone, 'This phone follows', phone.waitForFunction(() => document.querySelector('[data-this-phone-layers] [data-layer="walls lines"]')?.getAttribute('data-shown') === 'false'));
+      assert.deepEqual(sent, [], 'still nothing sent');
+
+      // Review 1, M1: a window away from every picture still hears the other. The desk hides the walls' surfaces, goes
+      // to the Workshop's landing page (no house, no list) in the app, the phone shows them again meanwhile, and the
+      // desk comes back in the app: it draws them. Then a switch of another layer at the desk changes the phone's newer
+      // choice and does not write the old one back: each window shows it, and the record holds it.
+      const record = () => page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('glowstack.device') ?? '{}').layers ?? {}));
+      const phoneShows = (name) => phone.evaluate((n) => document.querySelector(`[data-this-phone-layers] [data-layer="${n}"]`)?.getAttribute('data-shown'), name);
+      await page.keyboard.press('Escape'); // the menu left open above
+      await within(page, 'the menu closed', page.locator('[data-layers-popover]').waitFor({ state: 'detached' }));
+      await page.locator('[data-show-layers]').click();
+      await page.getByRole('switch', { name: 'Walls surfaces' }).click();
+      await within(page, 'the surfaces hidden at the desk', page.waitForFunction(() => window.glowstack.house().stats().layers.length === 0));
+      await page.keyboard.press('Escape');
+      await within(page, 'the menu closed again', page.locator('[data-layers-popover]').waitFor({ state: 'detached' }));
+      await within(phone, 'and on This phone', phone.waitForFunction(() => document.querySelector('[data-this-phone-layers] [data-layer="walls faces"]')?.getAttribute('data-shown') === 'false'));
+      await page.getByRole('link', { name: 'Workshop' }).click();
+      await within(page, 'the Workshop\'s landing page, no picture and no list', page.waitForFunction(() => location.pathname.endsWith('/workshop') && !document.querySelector('[data-house]') && !document.querySelector('[data-layer-list]')));
+      await phone.getByRole('switch', { name: 'Walls surfaces' }).click();
+      await within(phone, 'the surfaces shown again on This phone', phone.waitForFunction(() => document.querySelector('[data-this-phone-layers] [data-layer="walls faces"]')?.getAttribute('data-shown') === 'true'));
+      assert.equal(await record(), '{}', 'the phone\'s choice kept');
+      await page.getByRole('link', { name: 'Glowstack: the studio' }).click();
+      await ready();
+      assert.equal(await drawnLayers(), 'walls faces', 'back at the studio, the desk draws the phone\'s newer choice');
+      await page.locator('[data-show-layers]').click();
+      await page.getByRole('switch', { name: 'Walls outline' }).click();
+      await within(page, 'the lines switched on at the desk', page.waitForFunction(() => window.glowstack.house().stats().layers.join(',') === 'walls lines,walls faces'));
+      const site = await page.evaluate(() => new URL(document.querySelector('meta[name="glowstack-api"]')?.getAttribute('content') ?? '../api/ui/v1/', document.baseURI).href);
+      assert.equal(await record(), JSON.stringify({ [site]: { 'walls lines': true } }), 'the record: the lines on, the surfaces as the site has them');
+      await within(phone, 'This phone shows the lines', phone.waitForFunction(() => document.querySelector('[data-this-phone-layers] [data-layer="walls lines"]')?.getAttribute('data-shown') === 'true'));
+      assert.equal(await phoneShows('walls faces'), 'true', 'and the surfaces still shown');
+      assert.deepEqual(sent, [], 'still nothing sent');
+    } finally {
+      await ctx.close();
+      await gs.stop();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

@@ -1695,7 +1695,9 @@ desk.
     the panel changes size.
   - Nodes, arrows and labels draw through the same camera, and inspect and
     calibration pick the pixel nearest the pointer on screen.
-  - Scene layers can be toggled; the choice is kept in the browser. Their
+  - Scene layers can be toggled; the choice is kept in the browser (in the
+    new interface, per device and per site: each layer starts as `visible`
+    says, and the device keeps only where it differs). Their
     look is site config in `glowstack.yaml`, keyed by scene node name;
     unlisted layers get a default. The site's view is set there too:
 

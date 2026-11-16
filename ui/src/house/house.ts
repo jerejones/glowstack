@@ -18,6 +18,7 @@
 //   house.setInk(inks)   (W2a: a Workshop view's answer, in view mode)
 //   house.distance(points)  (W5b: how far from the camera)
 //   house.setLightInk(rgb)  (W5a: a view's answer light by light, over the strips' inks)
+//   house.setLayers(choice)  (FX8: which of the model's drawing layers this device draws)
 //
 // The API is frozen once F4b lands: a later slice that needs more adds a
 // method and changes none (docs/architecture.md, F4b.1).
@@ -57,7 +58,7 @@ export interface SiteInfo {
   strips: readonly { id: string; place: string; first: number; last: number; condition: Condition }[];
   places: readonly { id: string; spans: readonly (readonly [number, number])[] | null }[];
   cameras: readonly ({ id: string } & SiteCamera)[];
-  /** The model's drawing layers and how the config shows them. */
+  /** The model's drawing layers and how the config shows them (where a device has made no choice: setLayers). */
   layers: readonly { name: string; kind: 'lines' | 'surfaces'; visible?: boolean | undefined }[];
 }
 
@@ -144,6 +145,8 @@ export interface HouseStats {
   framesSame: number;
   framesIgnored: number;
   framesHeld: number;
+  /** The model's drawing layers drawn now, by name (FX8: setLayers). */
+  layers: string[];
   /** Lights whose colors were sent to the GPU, and bytes, in all. */
   pointsUploaded: number;
   bytesUploaded: number;
@@ -264,6 +267,13 @@ export interface House {
   key(): readonly KeyEntry[];
   /** The color drawn for a light now, 0 to 255 each, or null for no such light. */
   colorAt(pixel: number): [number, number, number] | null;
+  /**
+   * setLayers says which of the model's drawing layers this device draws (FX8): by layer name, true drawn and false
+   * not; a layer it does not name is as the site config marks it (SiteInfo.layers' visible). It is kept for every site
+   * shown after, and it changes the picture at once and nothing else: the model is not loaded again, and the camera,
+   * the picture's size and its framing (made on the config's marking, whatever is drawn) stay as they are.
+   */
+  setLayers(choice: Readonly<Record<string, boolean>>): void;
   /** Whether the view has moved from where it starts. */
   readonly moved: boolean;
 }
@@ -894,18 +904,25 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     const byName = new Map(layers.map((l) => [PropertyBinding.sanitizeNodeName(l.name), l]));
     const keep: Object3D[] = [];
     gltf.scene.updateMatrixWorld(true);
+    // Every layer, the ones the config hides too (FX8: a device may draw them); each part knows its layer and whether
+    // the config shows it. What is drawn is set at commit and by setLayers (showLayers).
     gltf.scene.traverse((o) => {
       const layer = byName.get(o.name) ?? (o.parent ? byName.get(o.parent.name) : undefined);
-      if (!layer || layer.visible === false) return;
+      if (!layer) return;
       const m = o as Mesh;
       if (!m.geometry) return;
       const g = m.geometry.clone().applyMatrix4(m.matrixWorld);
+      const tag = (x: Object3D) => {
+        x.userData.layer = layer.name;
+        x.userData.marked = layer.visible !== false;
+        keep.push(x);
+      };
       if ((o as Mesh).isMesh && layer.kind === 'surfaces') {
         g.computeVertexNormals();
-        keep.push(new Mesh(g, faceMaterial));
-        keep.push(new LineSegments(new EdgesGeometry(g, 25), edgeMaterial));
+        tag(new Mesh(g, faceMaterial));
+        tag(new LineSegments(new EdgesGeometry(g, 25), edgeMaterial));
       } else if ((o as LineSegments).isLineSegments || (o as Mesh).isMesh) {
-        keep.push(new LineSegments((o as Mesh).isMesh ? new EdgesGeometry(g, 25) : g, edgeMaterial));
+        tag(new LineSegments((o as Mesh).isMesh ? new EdgesGeometry(g, 25) : g, edgeMaterial));
       }
     });
     // glTF is Y up and the site Z up: a glTF point (x, y, z) is the site's (x, -z, y).
@@ -914,15 +931,36 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     turn.add(...keep);
     // The model group adds no transform of its own, so its box is the turned part's.
     turn.updateMatrixWorld(true);
+    // Framed on the surfaces the config shows, as before FX8, whatever this device draws: switching a layer never moves
+    // the camera or what a fit frames.
     let b: Box | null = null;
     for (const o of keep) {
-      if (!(o as Mesh).isMesh) continue;
+      if (!(o as Mesh).isMesh || o.userData.marked !== true) continue;
       const g = (o as Mesh).geometry;
       g.computeBoundingBox();
       const bb = g.boundingBox!.clone().applyMatrix4(o.matrixWorld);
       b = merge(b, [bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z]);
     }
     return { part: turn, box: b };
+  }
+
+  // This device's choice of the model's layers (setLayers): by name, drawn or not; a layer not named is as marked.
+  let layerChoice: Readonly<Record<string, boolean>> = {};
+  /** showLayers draws the model's parts whose layer this device draws, and hides the rest. */
+  function showLayers() {
+    model.traverse((o) => {
+      const name = o.userData.layer as string | undefined;
+      if (name === undefined) return;
+      o.visible = Object.hasOwn(layerChoice, name) ? layerChoice[name] === true : o.userData.marked === true;
+    });
+  }
+  /** layersDrawn is the layers with a part drawn now, by name, in the model's order. */
+  function layersDrawn(): string[] {
+    const out = new Set<string>();
+    model.traverse((o) => {
+      if (o.userData.layer !== undefined && o.visible) out.add(o.userData.layer as string);
+    });
+    return [...out];
   }
 
   function loadPlan(s: Extract<SceneInput, { kind: 'plan' }>): Built {
@@ -1407,6 +1445,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       projected = null;
       clearModel();
       if (built) model.add(built.part);
+      showLayers();
       flat = sc.kind === 'plan';
       lightSpacing = spacing(g);
       buildLights(g);
@@ -1493,6 +1532,11 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       lightInk = next;
       if (mode !== 'view') return;
       paintInk();
+    },
+    setLayers(choice) {
+      layerChoice = { ...choice };
+      showLayers();
+      invalidate();
     },
     setChosen(place) {
       if (place === chosen) return;
@@ -1623,7 +1667,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       return { chosen: chosenN, highlight: lit };
     },
     stats() {
-      return { ...stats, lost, pending: raf !== 0, lights: geo?.count ?? 0, stride, renderer: rendererName, reducedMotion: reduced };
+      return { ...stats, lost, pending: raf !== 0, lights: geo?.count ?? 0, stride, renderer: rendererName, reducedMotion: reduced, layers: layersDrawn() };
     },
     looks: () => looks,
     key: () => key,

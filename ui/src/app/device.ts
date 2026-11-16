@@ -25,7 +25,7 @@
 import { useSyncExternalStore } from 'react';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import { store } from '../api/store.ts';
-import { DEVICE_KEY } from './deviceStore.ts';
+import { DEVICE_KEY, stored } from './deviceStore.ts';
 
 export interface DeviceSettings {
   tools: boolean;
@@ -113,7 +113,8 @@ export function device(): DeviceSettings {
 export function setDevice(change: Partial<DeviceSettings>): void {
   read0 = { ...now(), ...change };
   try {
-    storage()?.setItem(KEY, JSON.stringify(read0));
+    // With what the record keeps that these are not (the picture's layers, app/layers.ts), as it is now.
+    storage()?.setItem(KEY, JSON.stringify({ ...stored(), ...read0 }));
   } catch {
     // Kept for this visit only.
   }

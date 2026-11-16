@@ -1592,8 +1592,8 @@ Numbered by slice, so slices built side by side never collide.
   amber or red; a strip whose controller did not answer its last check
   has a chain of amber rings around it; in a try-on (`tryOn`) a strip not
   wired shows faint dots where the try-on lights it. The model's
-  surfaces (only the layers the site document lists, and not hidden) are
-  drawn opaque, roofs lighter than walls, with their edges; everything
+  surfaces (the layers the site document lists that this device draws:
+  FX8, below) are drawn opaque, roofs lighter than walls, with their edges; everything
   that is behind them is drawn again at a quarter strength through them.
   A chosen place has a soft halo and the rest steps back; a place under
   the pointer a fainter one. Every color is a token read from the
@@ -6986,6 +6986,38 @@ map and `/api/v1/` unchanged.
   `busy.sh`. A site's `fake/fakewled.flags` is passed to the fakes. It runs
   on a copy of the site's data folder in a temporary directory, so the
   tree stays clean. The end-to-end tests run on the large site too.
+
+### The model's drawing layers, per device (FX8)
+
+- **FX8.1. Each device chooses which of the model's drawing layers it
+  draws** (`app/layers.ts`). The site config's `map.layers` `visible` is
+  where a device starts; the device keeps only where it differs, by layer
+  name, in its record in `localStorage` (`glowstack.device`, field
+  `layers`, keyed by the page's API root, so two sites behind one address
+  under two prefixes are apart). Nothing about it is sent. A layer the
+  model no longer has, or one whose choice the config comes to agree
+  with, is forgotten when a picture of the site is drawn; a layer new to
+  the model starts as marked.
+- **FX8.2. Every picture follows it.** HouseStage gives the renderer the
+  choice (`House.setLayers(choice)`, added to the frozen API; a layer not
+  named is as the config marks it). The renderer loads every layer, the
+  config's hidden ones too, and switching only shows or hides their
+  parts: nothing is loaded again, and the fit is made on the surfaces the
+  config shows, whatever this device draws, so the camera never moves.
+  With the surfaces off nothing is in front of the strips behind them,
+  and they are drawn as the front ones. `HouseStats.layers` names what is
+  drawn.
+- **FX8.3. The controls.** The studio's picture has "Show" on its own
+  bottom left corner (HouseStage's `layersMenu`; `app/ShowLayers.tsx`), in
+  no line, so it moves nothing; This phone has the same list
+  (`app/LayerList.tsx`). The Workshop's views, Calibrate and the show
+  editor have none and follow the setting.
+- **FX8.4. One store, true in every window.** The store reads storage
+  once, listens to its storage events for as long as it holds that read
+  (not only while a picture is mounted), and makes each change to the
+  choice storage holds at that moment, so a window that had no picture
+  for a while never draws or writes back an older choice (review 1, M1).
+  Where storage refuses, the choice lasts for the visit.
 
 ### Choosing on the studio's house (FX7)
 

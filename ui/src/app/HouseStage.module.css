@@ -433,6 +433,14 @@
   text-decoration: underline;
 }
 
+/* The model's layers' "Show" (FX8) on the picture's own bottom left corner: over the canvas and its handles, in no line. */
+.layersOn {
+  position: absolute;
+  z-index: 2;
+  left: var(--space-8);
+  bottom: var(--space-8);
+}
+
 /* Reset view on the picture's own corner, where it has no key line (the show editor's pictures). */
 .resetOn {
   position: absolute;
