@@ -256,6 +256,8 @@ export interface House {
   setLink(state: LinkState): void;
   setReducedMotion(on: boolean): void;
   stats(): HouseStats;
+  /** How many lights are marked chosen and pointed at (the highlight) now: what the outline draws (FX7's reads). */
+  marked(): { chosen: number; highlight: number };
   /** How each strip is drawn now, by its index in the site document. */
   looks(): readonly StripLook[];
   /** The key's entries: the states some strip shows. */
@@ -1592,6 +1594,16 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     },
     setReducedMotion(on) {
       reduced = on;
+    },
+    marked() {
+      const m = lightGeo.getAttribute('aMark') as BufferAttribute | undefined;
+      let chosenN = 0;
+      let lit = 0;
+      if (m) for (const v of m.array as Uint8Array) {
+        if (v & CHOSEN) chosenN++;
+        if (v & HIGHLIGHT) lit++;
+      }
+      return { chosen: chosenN, highlight: lit };
     },
     stats() {
       return { ...stats, lost, pending: raf !== 0, lights: geo?.count ?? 0, stride, renderer: rendererName, reducedMotion: reduced };

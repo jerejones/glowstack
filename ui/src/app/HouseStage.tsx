@@ -552,6 +552,12 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
         return v.kind === 'fallback' ? WHY_WORDS[v.why] : null;
       },
       stats: () => house?.stats() ?? null,
+      marked: () => house?.marked() ?? null,
+      // Each strip's middle on the canvas, as the stage's stripPoints gives the keyboard's walk (FX7's reads click these).
+      stripPoints: () => {
+        const m = middles.current;
+        return (house?.project(m.map((x) => x.at)) ?? []).flatMap((p, i) => (p.visible ? [{ strip: (m[i] as (typeof m)[number]).strip, x: p.x, y: p.y }] : []));
+      },
       looks: () => house?.looks() ?? [],
       key: () => house?.key() ?? [],
       frames: () => log.slice(),

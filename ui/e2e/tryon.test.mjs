@@ -214,6 +214,8 @@ describe('the try-on', { concurrency: 16 }, () => {
   // The picture's size while the same looks are on (FX2d, T-house's hunt): the large site with its fakes, at the site's
   // frame rate, so the server's later sample says why a look underneath is not showing, as on the hunt's runs.
   const hk = ownServers(() => startGlowstack(undefined, { fakes: true, fps: SITE_FPS }));
+  // FX7's: the large site (the owner's case, strips that share their place) with its fakes, nothing on.
+  const fx7 = ownServers(() => startGlowstack(undefined, { fakes: true }));
   const gs = new Proxy({}, { get: (_, key) => { try { return c1.gs[key]; } catch { try { return y2.gs[key]; } catch { try { return d1.gs[key]; } catch { return d6.gs[key]; } } } } });
   let browser, site, small;
   const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
@@ -6321,6 +6323,174 @@ describe('the try-on', { concurrency: 16 }, () => {
       } finally {
         await ctx.close();
       }
+    }
+  });
+
+  // FX7, the owner's rule (choice.ts's unit reads hold every case of it): on the large site, which has the owner's case
+  // (strips that share their smallest named place, the porch's steps), clicks at real strips' middles (the stage's
+  // stripPoints, picked back to the same strip). A plain click chooses the strip alone; further clicks climb its ladder
+  // to Everything and start over; the pointer says what a click would choose, and follows Shift with the pointer still;
+  // a choice moves nothing on the picture; a click off the strips chooses nothing, and with Shift changes nothing;
+  // Shift builds a set and takes a strip out, on the picture and on a name over the stack; a wider place takes an
+  // exception; the set survives a reload, names itself as the server names it, is what a look is tried on and put on,
+  // and the fakes light exactly it. With a try-on waiting, a click off lets go of the place and nothing else.
+  fx7.test('FX7: a click chooses a strip alone and climbs, a click off chooses nothing, Shift adds and takes out; a set reloads and goes on the fakes whole', { skip }, async () => {
+    const url = fx7.gs.url;
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await ctx.newPage();
+    const seen = watch(page);
+    const sent = [];
+    page.on('request', (r) => { const m = /\/api\/ui\/v1\/do\/([\w.]+)$/.exec(r.url()); if (m) sent.push(m[1]); });
+    try {
+      await goto(page, `${url}/v2/`, { waitUntil: 'load' });
+      await live(page);
+      await within(page, 'the house drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      const box = await page.locator('[data-house] canvas').boundingBox();
+      // The strips whose middle is drawn and picks back to the strip itself.
+      const hits = await page.evaluate(() => { const h = window.glowstack.house(); return h.stripPoints().filter((p) => h.pick(p.x, p.y)?.strip === p.strip); });
+      const strip = (p) => site.strips[p.strip];
+      const shares = (p) => { const s = strip(p); const r = s.ladder[1]; return !!r && !r.strip && r.lights > s.lights && s.ladder.length >= 3; };
+      const a = hits.find((p) => shares(p) && hits.some((q) => q.strip !== p.strip && strip(q).ladder[1]?.place === strip(p).ladder[1].place));
+      assert.ok(a, `a strip on screen that shares its smallest named place with another on screen: ${hits.length} strips hit`);
+      const A = strip(a);
+      const sib = hits.find((q) => q.strip !== a.strip && strip(q).ladder[1]?.place === A.ladder[1].place);
+      const b = hits.find((q) => !strip(q).ladder.slice(0, -1).some((r) => A.ladder.slice(0, -1).some((x) => x.place === r.place)));
+      assert.ok(b, 'a strip on screen that shares no place with it but Everything');
+      const B = strip(b);
+      const SIB = strip(sib);
+      const at = (p) => [box.x + p.x, box.y + p.y];
+      const clickAt = async (p, shift = false) => {
+        if (shift) await page.keyboard.down('Shift');
+        await page.mouse.click(...at(p));
+        if (shift) await page.keyboard.up('Shift');
+      };
+      const forIs = (want, what) => within(page, what, page.waitForFunction((w) => new URLSearchParams(location.search).get('for') === w, want));
+      const said = () => page.locator('[data-chosen-said]').innerText();
+      const marked = () => page.evaluate(() => window.glowstack.house().marked());
+      const tag = () => page.locator('[data-point-tag]').innerText();
+      const tagIs = (want, what) => within(page, what, page.waitForFunction((w) => document.querySelector('[data-point-tag]')?.textContent === w, want));
+      const looksFor = (name, what) => within(page, what, page.locator('#looks-title').getByText(`Looks for ${name}`, { exact: true }).waitFor());
+      // What a choice could move (H): the canvas's box, the camera, and where two fixed points are drawn.
+      const view = () => page.evaluate(() => { const c = document.querySelector('[data-house] canvas').getBoundingClientRect(); const h = window.glowstack.house(); return JSON.stringify({ box: [c.left, c.top, c.width, c.height].map((v) => Math.round(v)), moved: h.moved(), at: h.project([[0, 0, 0], [5, 5, 3]]).map((q) => [Math.round(q.x), Math.round(q.y)]) }); });
+      const before = await view();
+
+      // F: over the strip, the pointer says the strip and outlines it alone.
+      await page.mouse.move(...at(a));
+      await tagIs(`Click: ${A.name}`, 'the pointer says the strip');
+      assert.equal((await marked()).highlight, A.lights, 'the strip alone is outlined under the pointer');
+      // A1: a plain click chooses it alone, though its smallest named place has other strips.
+      await clickAt(a);
+      await forIs(A.place, 'the strip alone chosen');
+      await looksFor(A.name, 'Looks for the strip');
+      assert.equal(await said(), `Chosen: ${A.name}`, 'a screen reader hears it (I)');
+      assert.equal((await marked()).chosen, A.lights, 'the picture outlines the strip alone');
+      // F: the pointer, still, says the next rung; Shift down says the strip comes out; Shift up says the rung again.
+      await tagIs(`Click: ${A.ladder[1].name}`, 'the pointer says the next rung');
+      await page.keyboard.down('Shift');
+      await tagIs(`Shift-click: take out ${A.name}`, 'Shift down, the pointer still');
+      await page.keyboard.up('Shift');
+      await tagIs(`Click: ${A.ladder[1].name}`, 'Shift up, the pointer still');
+      // A2: each further click climbs a rung, to Everything, then starts over at the strip.
+      for (let k = 1; k < A.ladder.length; k++) {
+        await clickAt(a);
+        await forIs(A.ladder[k].place, `rung ${k}, ${A.ladder[k].place}`);
+        assert.equal((await marked()).chosen, A.ladder[k].lights, `rung ${k} outlined`);
+      }
+      await clickAt(a);
+      await forIs(A.place, 'past the top: the strip again');
+      // H: nothing moved under the hand, and the same spot still picks the strip.
+      assert.equal(await view(), before, 'the climb moved, turned or resized nothing on the picture');
+      assert.equal(await page.evaluate((p) => window.glowstack.house().pick(p.x, p.y)?.strip, a), a.strip, 'the strip is still under the pointer');
+
+      // B: a click where there is no strip chooses nothing; with Shift it changes nothing.
+      const off = await page.evaluate(([w, h]) => {
+        const d = window.glowstack.house();
+        for (let y = 40; y < h - 80; y += 8) for (let x = 40; x < w - 40; x += 8) if (!d.pick(x, y)) return { x, y };
+        return null;
+      }, [box.width, box.height]);
+      assert.ok(off, 'a point of the picture with no light');
+      const sentBefore = sent.length;
+      await clickAt(off, true);
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      assert.equal(await page.evaluate(() => new URLSearchParams(location.search).get('for')), A.place, 'Shift and a click off: no change');
+      await clickAt(off);
+      await within(page, 'nothing chosen', page.waitForFunction(() => !new URLSearchParams(location.search).has('for')));
+      assert.equal(await said(), 'Nothing chosen');
+      assert.equal((await marked()).chosen, 0, 'nothing outlined');
+      assert.deepEqual(sent.slice(sentBefore), [], 'a click off sends nothing');
+
+      // C: Shift builds a set, takes a strip out, and a Shift miss keeps it.
+      await clickAt(a);
+      await forIs(A.place, 'the strip again');
+      await page.mouse.move(...at(b));
+      await page.keyboard.down('Shift');
+      await tagIs(`Shift-click: add ${B.name}`, 'Shift over another strip says it is added');
+      assert.equal((await marked()).highlight, B.lights, 'the strip added is outlined under the pointer');
+      await page.mouse.click(...at(b));
+      await page.mouse.click(...at(sib));
+      await page.keyboard.up('Shift');
+      await forIs(`${A.place},${B.place},${SIB.place}`, 'three strips');
+      await clickAt(sib, true);
+      const two = `${A.place},${B.place}`;
+      await forIs(two, 'Shift on a strip chosen by itself takes it out');
+      await clickAt(off, true);
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      assert.equal(await page.evaluate(() => new URLSearchParams(location.search).get('for')), two, 'a Shift miss keeps the set');
+      assert.equal((await marked()).chosen, A.lights + B.lights, 'the set outlined, both strips');
+      // E: Shift and a click on a column's name adds that place, and again takes it out; a plain click chooses it alone.
+      const col = site.columns.find((c) => ![A, B].some((s) => s.ladder.some((r) => r.place === c.place)));
+      const name = page.locator(`[data-stack-names] button[data-place="${col.place}"]`);
+      await name.click({ modifiers: ['Shift'] });
+      await forIs(`${two},${col.place}`, 'Shift on a column name adds it');
+      assert.equal(await name.getAttribute('aria-current'), 'true', 'its name marked chosen');
+      await name.click({ modifiers: ['Shift'] });
+      await forIs(two, 'and takes it out');
+      // D: the set is named as the server names a place of several, survives a reload, and is what a look is tried on.
+      const setName = (await said()).replace(/^Chosen: /, '');
+      await looksFor(setName, 'Looks for the set');
+      await page.reload({ waitUntil: 'load' });
+      await live(page);
+      await within(page, 'the house drawn again', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      await looksFor(setName, 'the set after a reload');
+      await within(page, 'the set outlined after a reload', page.waitForFunction((n) => window.glowstack.house()?.marked()?.chosen === n, A.lights + B.lights));
+      await page.locator('[data-look="quiet-blue"] [data-try] button').click();
+      await within(page, 'tried on the set', page.waitForFunction((t) => JSON.stringify((window.glowstack.mine()?.tryon?.looks?.[0]?.place?.targets ?? []).map((r) => r.id)) === t, JSON.stringify([A.place, B.place])));
+      const serverName = await page.evaluate(() => window.glowstack.mine().tryon.looks[0].place.name);
+      assert.equal(setName, serverName, 'the studio names the set as the server names it');
+      // B's reading: with a try-on waiting, a click off lets go of the place only: what waits, its panel and its place stay.
+      const waitingSent = sent.length;
+      await page.mouse.click(...at(off));
+      await within(page, 'nothing chosen while trying on', page.waitForFunction(() => !new URLSearchParams(location.search).has('for')));
+      assert.ok(await page.locator('[data-panel="settings"]').isVisible(), 'the panel stays');
+      assert.deepEqual(await page.evaluate(() => (window.glowstack.mine()?.tryon?.looks?.[0]?.place?.targets ?? []).map((r) => r.id)), [A.place, B.place], 'what waits keeps its place');
+      assert.deepEqual(sent.slice(waitingSent), [], 'and nothing was sent');
+      // Put on sends the set: the house has it, and the fakes light exactly the two strips, not the sibling.
+      await page.locator('[data-put-on] button').click();
+      await within(page, 'put on', page.waitForFunction(() => window.glowstack.mine() && !window.glowstack.mine().tryon));
+      const fake = async (s) => {
+        const c = site.controllers[s.controller];
+        const res = await fetch(`http://127.0.0.1:${fx7.gs.fakeBase + s.controller}/frame`);
+        const ch = Number(res.headers.get('X-Channels')) || 3;
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        const o = (Math.floor((s.first + s.last) / 2) - c.first) * ch;
+        return [bytes[o] ?? 0, bytes[o + 1] ?? 0, bytes[o + 2] ?? 0];
+      };
+      const blue = ([r, g, bl]) => bl > 40 && bl > 2 * r && bl > g;
+      await until(async () => blue(await fake(A)) && blue(await fake(B)), 'the fakes light both strips of the set');
+      assert.ok(!blue(await fake(SIB)), `the strip beside, in the same place, is not lit: ${await fake(SIB)}`);
+      // C: in a wider place, Shift and a click takes the strip out as an exception; Escape lets go of the whole.
+      await clickAt(a);
+      await clickAt(a);
+      await forIs(A.ladder[1].place, 'the strip\'s place');
+      await clickAt(a, true);
+      await forIs(`${A.ladder[1].place},!${A.place}`, 'the strip excepted from its place');
+      assert.equal((await marked()).chosen, A.ladder[1].lights - A.lights, 'the place less the strip outlined');
+      assert.match(await said(), new RegExp(`except ${A.name}$`), 'said with its exception');
+      await page.keyboard.press('Escape');
+      await within(page, 'Escape lets go of the set', page.waitForFunction(() => !new URLSearchParams(location.search).has('for')));
+      assert.deepEqual(seen.errors, [], 'no error on the page');
+    } finally {
+      await ctx.close();
     }
   });
 

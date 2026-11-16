@@ -219,12 +219,12 @@ export default function Studio({ match, title }: { match: Match; title: string }
     [site, house, strips, shown, now],
   );
   const lookup = useMemo(() => (site ? lookupOf(site) : null), [site]);
-  // What is chosen, named as the server names a look's place (placeLine: "Porch, Shed door"; "East fence, except Fence e5").
+  // What is chosen, named as the server names a look's place (placeLine: "Porch and Shed door"; "East fence, except Fence e5").
   const forName = chosenSet
     ? forPlace
       ? (site?.places?.find((p) => p.id === forPlace)?.name ?? site?.strips?.find((x) => x.place === forPlace)?.name ?? lookup?.name(forPlace) ?? forPlace)
       : lookup && site
-        ? lineOf(whereOf(chosenSet, lookup), { places: site.places, joiner: 'commas' })
+        ? lineOf(whereOf(chosenSet, lookup), { places: site.places, joiner: 'and' })
         : null
     : null;
   // Its lights, for the outline of a set on the picture and its columns in the stack.
