@@ -2049,6 +2049,39 @@ describe('the house', { concurrency: 1 }, () => {
       } finally {
         glowctl(lit.url, 'rm', 'fx9-even');
       }
+
+      // A dead light is a gap at every zoom: on a working strip whose controller answers, lit white, the dead light's
+      // place is dark at the near zoom, the middle one and the whole house, while the strip a few lights on (sixty, beyond the near zoom) is lit.
+      const dead = await page.evaluate(async () => {
+        const res = await fetch(new URL('geometry', new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI)));
+        const v = new DataView(await res.arrayBuffer());
+        const out = [];
+        for (let i = 0; i < v.getUint32(8, true); i++) if (v.getUint16(30 + i * 16, true) & 1) out.push(i);
+        return out;
+      });
+      const holder = site.strips.find((s, i) => s.condition === 'working' && looks[i] && !looks[i].unanswered && dead.some((d) => d - s.first >= 70 && s.last - d >= 70));
+      assert.ok(holder, `a working strip whose controller answers holds a dead light (dead: ${dead.join(', ')})`);
+      const gone = dead.find((d) => d - holder.first >= 70 && holder.last - d >= 70);
+      glowctl(lit.url, 'push', '--id', 'fx9-gap', holder.place, 'solid', 'color="#ffffff"', 'fade_in=0s', 'fade_out=0s');
+      try {
+        await within(page, 'the strip with the dead light white', page.waitForFunction(([a, b]) => { const h = window.glowstack.house(); return (h.colorAt(a) ?? [0]).every((c) => c >= 250) && (h.colorAt(b) ?? [0]).every((c) => c >= 250); }, [gone - 60, gone + 60]));
+        const posOf = async (i) => page.evaluate(async (i) => {
+          const res = await fetch(new URL('geometry', new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI)));
+          const v = new DataView(await res.arrayBuffer());
+          return [v.getFloat32(16 + i * 16, true), v.getFloat32(20 + i * 16, true), v.getFloat32(24 + i * 16, true)];
+        }, i);
+        const centre = await posOf(gone);
+        for (const [what, home, k] of [['near', boxAt(centre, 0.12), 4], ['middle', boxAt(centre, 4), 60], ['the whole house', undefined, 60]]) {
+          await zoom(what, home);
+          const [g] = await read([gone], 0);
+          const lit = (await read([gone - k, gone + k], 1)).filter(Boolean);
+          assert.ok(g && lit.length > 0, `${what}: the dead light and its strip are on the picture`);
+          assert.ok(lit.some((x) => Math.max(...x.rgb) >= 200), `${what}: the strip is lit about it (${JSON.stringify(lit.map((x) => x.rgb))})`);
+          assert.ok(Math.max(...g.rgb) <= 150, `${what}: the dead light ${gone} is a gap (${g.rgb})`);
+        }
+      } finally {
+        glowctl(lit.url, 'rm', 'fx9-gap');
+      }
     } finally {
       await ctx.close();
     }
