@@ -1726,6 +1726,12 @@ describe('the house', { concurrency: 1 }, () => {
           await readLines(page, `${where}, ratio ${dpr}`, lo, hi, leastGaps);
           if (where === 'a desk' && dpr === 1) {
             // A lit light: a still look's dots, not dimmed, at their middles.
+            // The look under it, Northern veil on the shed, has its row's line before (part of it on strips not wired):
+            // the line it loses once the server says it is covered (WP21, F2: a covered look's row has no line of its
+            // own, the stack draws it cell by cell).
+            const underRow = await page.evaluate(() => [...document.querySelectorAll('[data-stack] [data-row]')].find((x) => (x.getAttribute('aria-label') ?? '').startsWith('Northern veil'))?.getAttribute('data-row') ?? null);
+            assert.ok(underRow !== null, 'Northern veil has its row');
+            assert.ok(await page.evaluate((k) => !!document.querySelector(`[data-row-why="${k}"]`), underRow), "Northern veil's row has its line before it is covered");
             glowctl(lit.url, 'push', '--id', 'hs4-still', 'shed', 'solid', 'color="#ffb040"', 'fade_in=0s', 'fade_out=0s');
             try {
               // A drawn dot: the dots are thinned to one in every stride along a strip (from its first), so the kept light
@@ -1735,19 +1741,18 @@ describe('the house', { concurrency: 1 }, () => {
                 .map((s) => s.first + Math.floor((mid(s) - s.first) / stride) * stride);
               // The look's colors in, and the studio's page settled round it, by name. A look put on adds a row to the
               // studio's stack under the picture, and the picture, which takes the height the stack leaves, gives way and
-              // refits. The server then says, after its next sample of the house, why the look now under it is not
-              // showing, and that row's words wrap to another line: the row grows inside the stack and the picture keeps
-              // its size (the picture keeps its size while the same looks are on: T-house's rule, the studio's half in
-              // FX2d). The server says that only once it has that sample (internal/uiapi path.go, notShowing), so a frame
-              // or a time is not a state to wait for (T-house: under load it came after ten still frames). On this site
-              // the look under, Northern veil on the shed, is not showing because the shed's side does not answer (three
-              // of the fakes never do).
-              await within(page, 'the still look drawn, the look under it said not showing, the picture fitted', page.waitForFunction((ps) => {
+              // refits. The server then says the look now under it, Northern veil on the shed, is covered, and that
+              // row's line ("part of it stays dark", from its strips not wired) goes: the row changes height inside the
+              // stack and the picture keeps its size (the picture keeps its size while the same looks are on: T-house's
+              // rule, the studio's half in FX2d). Its answer is a state to wait for, not a frame or a time (T-house:
+              // under load it came after ten still frames). Before F2 (WP21) the server called it not showing because
+              // the shed's side does not answer; a covered look is said covered now, wherever its strips can light.
+              await within(page, 'the still look drawn, the look under it said covered (its row\'s line gone), the picture fitted', page.waitForFunction(([ps, k]) => {
                 const h = window.glowstack.house();
                 const f = h.fitted();
-                const under = document.querySelector('a[aria-label="Why is Northern veil dark?"]')?.parentElement?.textContent ?? '';
-                return ps.length > 0 && ps.every((p) => h.colorAt(p)?.join(',') === '255,176,64') && under.startsWith('Not showing:') && !!f && f.drawn === f.rev && !h.stats().pending;
-              }, shed));
+                const covered = !!document.querySelector(`[data-stack] [data-row="${k}"]`) && !document.querySelector(`[data-row-why="${k}"]`);
+                return ps.length > 0 && ps.every((p) => h.colorAt(p)?.join(',') === '255,176,64') && covered && !!f && f.drawn === f.rev && !h.stats().pending;
+              }, [shed, underRow]));
               const where = () => page.evaluate(() => { const c = document.querySelector('canvas[role="img"]'); const f = window.glowstack.house().fitted(); return `${c.clientWidth}x${c.clientHeight}, fit ${f.rev}, moved ${window.glowstack.house().moved}`; });
               const before = await where();
               const cores = await page.evaluate(async ([ps, png]) => {
@@ -1909,13 +1914,16 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
-  // T-house: on the phone's Tonight the picture keeps its size while the same looks are on. A look put on over the one
-  // on (Northern veil on the shed) adds a card, and the picture gives way, as designed. The server then says, after
-  // its next sample of the house, why the look under it is not showing, and that card's words wrap to more lines:
-  // the picture and the newest card stay where they are, the card under it keeps its top and grows downward. The
-  // server's states after the one that brings the new look are held back, in order, until the read lets them go, so
-  // the read sees both steps apart however fast the server answers (the lights' frames and pongs come as they come).
-  // The look under is found by its name (the suite put it on with an id of the server's).
+  // T-house: on the phone's Tonight the picture keeps its size while the same looks are on. A look put on (on the
+  // porch) adds a card above the one on (Northern veil on the shed), and the picture gives way, as designed. Then,
+  // with the same looks on, the server says that the look under it is not showing (the shed's dimmer set to 0%), and
+  // that card's words wrap to more lines: the picture and the newest card stay where they are, the card under it
+  // keeps its top and grows downward. The server's states after the one that brings the new look are held back, in
+  // order, until the read lets them go, so the read sees both steps apart however fast the server answers (the
+  // lights' frames and pongs come as they come). The look under is found by its name (the suite put it on with an id
+  // of the server's). Before WP21 the new look went over Northern veil on the shed and the server's covered answer
+  // was the second step; a covered look is now said covered in one line (F2), shorter than its card, so the read
+  // takes a later answer that adds words instead.
   test('T-house: on the phone, a card whose words wrap grows downward; the picture and the newest card stay; a card added, the picture gives way', { skip }, async () => {
     const ctx = await browser.newContext(PHONE);
     const page = await ctx.newPage();
@@ -1959,20 +1967,24 @@ describe('the house', { concurrency: 1 }, () => {
       await within(page, 'Tonight: drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && [...document.querySelectorAll('li[data-look]')].some((x) => x.textContent.includes('Northern veil'))));
       await within(page, 'Tonight: fitted', fitDone());
       const one = await boxes();
+      const shedZone = site.zones.find((z) => z.name === 'Shed').id;
+      const dim = (level) => fetch(`${lit.url}/api/ui/v1/do/dimmer.set`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ zone: shedZone, level }) });
       held.on = true;
-      glowctl(lit.url, 'push', '--id', 't-house', 'shed', 'solid', 'color="#40a0ff"', 'fade_in=0s', 'fade_out=0s');
+      glowctl(lit.url, 'push', '--id', 't-house', 'porch', 'solid', 'color="#40a0ff"', 'fade_in=0s', 'fade_out=0s');
       try {
         // A card added: the picture gives way.
         await within(page, 'the new card', page.waitForFunction(() => !!document.querySelector('li[data-look="t-house"]')));
         await within(page, 'the new card: fitted', fitDone());
         const added = await boxes();
         console.error(`T-house, one look on: ${JSON.stringify(one)}; a card added: ${JSON.stringify(added)}; held states: ${held.queue.length}`);
-        assert.ok(!added.words.startsWith('Not showing') && !/Not showing/.test(added.words), `the under card's words not yet the server's second answer (${added.words})`);
+        assert.ok(!/Hidden under |Not showing/.test(added.words), `the under card's words not yet the server's second answer (${added.words})`);
         assert.ok(added.picture[3] < one.picture[3], `a card added: the picture gives way (${one.picture[3]} to ${added.picture[3]} px)`);
         // As the fit promises (FX1c, PT8): the two newest cards whole above the favorites, the card arrived whole (its
         // tag with it) when the fit measured it.
         assert.ok(added.under[1] + added.under[3] <= added.favs[1], `a card added: the second card ends above the favorites (${added.under[1] + added.under[3]} against ${added.favs[1]})`);
-        // The server's later answers let go: the card under the newest says why it is not showing, a line more.
+        // The shed's dimmer to 0%, its state held with the rest; the server's later answers let go: the card under the
+        // newest says why it is not showing, a line more.
+        assert.equal((await dim(0)).status, 200, "the shed's dimmer at 0%");
         release();
         await within(page, 'the under card says it is not showing', page.waitForFunction(() => /Not showing/.test([...document.querySelectorAll('li[data-look]')].find((x) => x.textContent.includes('Northern veil'))?.textContent ?? '')));
         await within(page, 'the words: fitted', fitDone());
@@ -1986,6 +1998,7 @@ describe('the house', { concurrency: 1 }, () => {
         assert.ok(wrapped.under[1] + wrapped.under[3] > added.under[1] + added.under[3], "the under card's bottom lower");
       } finally {
         release();
+        await dim(1);
         glowctl(lit.url, 'rm', 't-house');
       }
     } finally {

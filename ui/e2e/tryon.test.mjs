@@ -6222,10 +6222,12 @@ describe('the try-on', { concurrency: 16 }, () => {
   // Northern veil on the shed, then a look put over it, at 1440x900 and 1024x768. The server's states pass until the one
   // that brings the new look's row; every state after it is held, in order, until the picture has been read with that
   // row there and the page settled, and only then let go (FX2d review, M4: no clock), so the words saying why Northern
-  // veil is not showing come after that read however slow it is. Holds: the look added, the picture gives way, as
-  // designed (its box changes); then, once Northern veil's row says "Not showing:", the picture's box and the band's
-  // bottom edge are what they were before those words came. Plant: the stack's flex basis back to auto (it follows its
-  // rows' height) fails at "the picture the same", with a slow first read too.
+  // veil is covered come after that read however slow it is. Holds: the look added, the picture gives way, as
+  // designed (its box changes); then, once Northern veil's row has lost its line (covered, its row has none: the
+  // stack draws it cell by cell; WP21, F2: before, the server called it not showing because the shed's side does not
+  // answer, and the row gained "Not showing:"), the picture's box and the band's bottom edge are what they were before
+  // that answer came. Plant: the stack's flex basis back to auto (it follows its rows' height) fails at "the picture
+  // the same", with a slow first read too.
   hk.test('FX2d: the picture keeps its size while the same looks are on; it gives way when a look is added', { skip }, async () => {
     const url = hk.gs.url;
     const ctl = (...a) => execFileSync(glowctlBin(), ['--server', url, ...a], { stdio: ['ignore', 'ignore', 'inherit'] });
@@ -6266,10 +6268,10 @@ describe('the try-on', { concurrency: 16 }, () => {
         await roomSettled(page);
         const added = await box();
         assert.notEqual(added, before, `a look added: the picture gives way as designed, ${w}x${h}`);
-        const said = await page.evaluate(() => document.querySelector('a[aria-label="Why is Northern veil dark?"]')?.parentElement?.textContent ?? '');
-        assert.ok(!said.startsWith('Not showing:'), `the words under the new look not come yet when the picture was read, ${w}x${h}: ${said}`);
+        const said = await page.evaluate(() => document.querySelector('a[aria-label="Why is Northern veil dark?"]')?.parentElement?.textContent ?? null);
+        assert.ok(said !== null, `Northern veil's row still has its line when the picture was read (the server's covered answer not come yet), ${w}x${h}`);
         release();
-        await within(page, 'Northern veil said not showing, from the later sample', page.waitForFunction(() => (document.querySelector('a[aria-label="Why is Northern veil dark?"]')?.parentElement?.textContent ?? '').startsWith('Not showing:')));
+        await within(page, "Northern veil said covered, from the later sample: its row's line gone", page.waitForFunction(() => !!document.querySelector('[data-stack] [data-row-line]') && !document.querySelector('a[aria-label="Why is Northern veil dark?"]')));
         await roomSettled(page);
         assert.equal(await box(), added, `the picture the same and the band's edge where it was once the words under the new look came, ${w}x${h}`);
         ctl('rm', id);
