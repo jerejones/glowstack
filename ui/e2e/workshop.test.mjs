@@ -3405,6 +3405,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
             await new Promise((ok) => setTimeout(ok, 100));
           }
         })());
+        // The phone goes back to progress by strip once its own confirm is answered (Parts.tsx, backFrom), which can be
+        // after the server has done it: the read waits for that state, never reads the address before it (WP21: a slow
+        // page's answer came after the server's, and the read had already looked).
+        await within(phone.page, `${what}: back on progress by strip`, phone.page.waitForURL(/\/workshop\/calibrate\/strips/));
         const stop = phone.page.locator('[data-x="stop"], [data-lit-stop] button').first();
         await within(phone.page, `${what}: a Stop`, stop.waitFor());
         await stop.click();
@@ -3419,7 +3423,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const light = (await cal()).strips.find((p) => p.run === strip.run).corners.find((c) => c.node === corner.node).light;
       await lightConfirmStop('confirmed again where it was');
       assert.equal((await cal()).strips.find((p) => p.run === strip.run).corners.find((c) => c.node === corner.node).light, light, 'the corner is where it was');
-      if (/\/strips/.test(phone.page.url())) await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+      await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
       const line = phone.page.locator('[data-idle-line]');
       await within(phone.page, 'the phone\'s start screen says it was kept', line.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
       assert.ok(!/undone/.test(await line.innerText()), `nothing says undone: ${await line.innerText()}`);
