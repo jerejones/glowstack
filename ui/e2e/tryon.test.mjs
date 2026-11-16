@@ -9124,16 +9124,27 @@ describe('the try-on', { concurrency: 16 }, () => {
       // WP21: the label stays whole inside the picture when the picture moves its point near an edge (centred on its
       // point it ran past the edge, cut: the sweep on a real house at 900 px with 130% text).
       {
+        // At 130% text the label is tall enough to reach the note at the picture's top (the note is drawn beside the
+        // picture's section, over it): the walk goes up and down too, and counts the steps where it was hidden for it.
+        // At 900 px (the sweep's edge, resized from a desk) the note takes two lines and reaches lower.
+        const was = page.viewportSize();
+        await page.setViewportSize({ width: 900, height: 700 });
+        await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
         const pic = page.getByRole('img', { name: /^The house, drawn/ }).first();
         await pic.focus();
         let near = 0;
-        for (const key of ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowRight']) {
-          for (let i = 0; i < 40; i++) {
+        let met = 0;
+        // Each leg from where the last left it; '0' brings the picture back to its own view, and 12 to the right bring
+        // the label over the note's columns before it pans up and down.
+        const legs = [['Shift+ArrowLeft', 40], ['Shift+ArrowRight', 80], ['0', 1], ['Shift+ArrowRight', 12], ['Shift+ArrowDown', 40], ['0', 1], ['Shift+ArrowRight', 12], ['Shift+ArrowUp', 40]];
+        for (const [key, n] of legs) {
+          for (let i = 0; i < n; i++) {
             await page.keyboard.press(key);
             await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
             const r = await page.evaluate(() => {
               const l = document.querySelector('[data-handle-label]');
-              if (!l || l.hidden) return null;
+              if (!l) return null;
+              if (l.hidden) return { hidden: true };
               const b = l.closest('section').getBoundingClientRect();
               const x = l.getBoundingClientRect();
               const point = parseFloat(getComputedStyle(l).left) + l.offsetParent.getBoundingClientRect().left;
@@ -9141,13 +9152,17 @@ describe('the try-on', { concurrency: 16 }, () => {
               const under = !!n && n.width > 0 && x.top < n.bottom && x.bottom > n.top && x.left < n.right && x.right > n.left;
               return { inside: x.left >= b.left - 0.5 && x.right <= b.right + 0.5, under, near: point - b.left < x.width / 2 || b.right - point < x.width / 2, x: [x.left, x.right], b: [b.left, b.right] };
             });
-            if (!r) break;
+            if (!r) continue;
+            if (r.hidden) { met++; continue; }
             assert.ok(r.inside, `the travel's label whole inside the picture: ${JSON.stringify(r)}`);
             assert.ok(!r.under, `the travel's label never under the picture's note: ${JSON.stringify(r)}`);
             if (r.near) near++;
           }
         }
         assert.ok(near > 0, 'the picture was moved until the label\'s point was near an edge');
+        assert.ok(met > 0, 'the picture was moved until the label met the note, and it was hidden there');
+        await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+        await page.setViewportSize(was);
         await pic.focus();
         await page.keyboard.press('0');
       }
