@@ -7850,11 +7850,30 @@ describe('the try-on', { concurrency: 16 }, () => {
       await drawn();
       const w = await whole();
       assert.ok(w.said && w.whole, `the message and its field whole in the body, above the foot, once Lasts' line changed: ${JSON.stringify(w)}`);
+      // FX11 landing run (feb1facb): where the body's scroll leaves the next field depended on what came before (the
+      // body is 153 px here, the line and its message 82), and a next field out of view is scrolled to the body's
+      // middle by its focus, which carried the line past the body's top. Forced: the line whole at the body's foot, the
+      // next field just under it, a place a person scrolls to; then Tab. The line and the field with the keyboard whole.
+      await page.evaluate(() => {
+        const line = document.querySelector('[data-panel=show] [data-line="Ends at"]');
+        let body = line.parentElement;
+        while (body && !/(auto|scroll)/.test(getComputedStyle(body).overflowY)) body = body.parentElement;
+        body.scrollTop += line.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom + 1;
+      });
+      await drawn();
       await ends.press('Tab');
       await within(page, 'the keyboard moved on', page.waitForFunction(() => !document.activeElement?.closest('[data-line="Ends at"]')));
       await drawn();
       const t = await whole();
       assert.ok(t.said && t.whole, `the message and its field whole in the body, above the foot, after Tab: ${JSON.stringify(t)}`);
+      const next = await page.evaluate(() => {
+        const f = document.activeElement.getBoundingClientRect();
+        let body = document.activeElement.parentElement;
+        while (body && !/(auto|scroll)/.test(getComputedStyle(body).overflowY)) body = body.parentElement;
+        const b = body.getBoundingClientRect();
+        return { top: f.top >= b.top - 0.5, bottom: f.bottom <= b.bottom + 0.5 };
+      });
+      assert.deepEqual(next, { top: true, bottom: true }, `the field with the keyboard whole in the body too (${t.focus})`);
     } finally {
       await ctx.close();
     }
