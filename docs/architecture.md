@@ -1584,9 +1584,9 @@ Numbered by slice, so slices built side by side never collide.
   frame (3 bytes a light, uploaded once a frame; the color buffer is read
   three ways, a light apart, so each light also sees its neighbors'; and
   a byte a light saying how many dark lights stand between each lit one
-  and the next lit one, `frame.ts`'s `loneGaps`; on the 8-bit layer
-  below, two more saying which of the eight lights before it are lit or
-  off as it is and how many so without a break, `runsBack`). The
+  and the next lit one, `frame.ts`'s `loneGaps`; and two saying which of
+  the eight lights before it are lit or off as it is and how many so
+  without a break, `runsBack`). The
   quad lies along its strip on the screen and is cut to the light's own
   share of it, halfway to each neighbor: a lit light is a dot with a
   glow, an off one a small gray dot, a dead one nothing. Where lights
@@ -1601,8 +1601,9 @@ Numbered by slice, so slices built side by side never collide.
   are seen far off, and a dark stretch about a pixel long stays dark
   (`shaders.ts`, `LIGHTS_VERTEX`). Each share is bounded square to the
   step to each neighbor, so shares meet at a corner too; closed up into a
-  line a lit core is whole along the strip to its share's ends, so the
-  shares of a run's lights add up to the whole pixel where they meet.
+  line with the lights half a pixel apart or more, a lit core is whole
+  along the strip within its share and round past its ends, so the shares
+  of a run's lights add up to the whole pixel where they meet.
   Where several lights share a pixel it shows their mixture, weighted by
   their shares, and never more (decisions.md, FX9 review 1): the lights
   are drawn on a layer of their own (a render target the drawing
@@ -1613,7 +1614,8 @@ Numbered by slice, so slices built side by side never collide.
   is a box filter of its lights, in any order, with nothing left out but
   a mark too faint across the strip to show (FX9 after review 3). Where
   strips cross the nearer shows: a depth pass of the lit lights' cores,
-  each stood off by as much as its own strip goes off in depth across a
+  where a light and those before it in its run fill the pixel (counted
+  from `runsBack`), each stood off by as much as its own strip goes off in depth across a
   pixel and a half, 5 mm at least and 0.5 m at most, so a strip nearer by
   more than that hides one behind it however little nearer; within that
   the two mix by their shares, the same in either order. A strip that
@@ -1622,9 +1624,13 @@ Numbered by slice, so slices built side by side never collide.
   carry the share it hid (the depth across a pixel and a half over 0.5
   m): it covers its pixels whole, and the depth pass still keeps so many
   lights from adding up in one. The off lights are drawn only where no
-  lit one drew; then the lights through the house at a quarter strength,
-  only where no lit one in front drew. A device that will not draw to
-  half floats draws the layer in bytes instead, each light going under
+  lit one drew. The lights through the house, at a quarter strength,
+  stand apart as dots with glows, which added would pile up: they have a
+  layer of their own, of bytes, each going under what is already there,
+  made up for the lights before it (as on the 8-bit layer below), and it
+  is laid under the lights in front, filling what they leave. A device
+  that will not draw to half floats draws one layer in bytes instead,
+  each light going under
   what is already there by its share, made up for what the lights before
   it in its pass cover of the pixel (counted from `runsBack`, so a dark
   stretch between is not counted as covered: FX9 review 2): its
@@ -1635,10 +1641,11 @@ Numbered by slice, so slices built side by side never collide.
   each over what is there by its share alone, with nothing made up: a
   shared pixel is then dimmer than the layer's, no channel more than its
   mixture, never one light's color whole. The layer, once chosen, is
-  kept for the renderer's life, a restored context too. The layer costs
-  12 bytes a buffer pixel (8 for its color, 4 for depth and stencil): at
-  the phone's 780 by 520 about 4.9 MB, at the studio's widest, 4264 by
-  2138, about 109 MB (8 bytes a pixel in bytes: 3.2 and 72.9 MB). A strip that is not wired, needs repair or is to be
+  kept for the renderer's life, a restored context too. The two layers
+  cost 20 bytes a buffer pixel (the half floats' 8 and the lights through
+  the house's 4 for color, 4 each for depth and stencil): at the phone's
+  780 by 520 about 8.1 MB, at the studio's widest, 4264 by 2138, about
+  182 MB (the one layer of bytes, 8 a pixel: 3.2 and 72.9 MB). A strip that is not wired, needs repair or is to be
   replaced is a one-pixel dashed line (no dots), its dashes measured on
   the screen when the view moves so they are the same length near and
   far; a repair or replace strip has a short upright tick at its middle,
@@ -1666,11 +1673,12 @@ Numbered by slice, so slices built side by side never collide.
   at most one frame in 500 ms is drawn, always the newest. A site's
   `auto_rotate` is not honored: it would draw every frame forever.
 - **F4b.4. The cost of a frame, counted.** On the large site (27,711
-  lights) a frame uploads 27,711 colors and their lone counts, 110,844
-  bytes (166,266 on the 8-bit layer, with the runs before each), and is drawn in three renders (the surfaces as depth and the
-  lights on the lights' layer, then the picture) and 32 draw calls at a
-  desk, 39 on the phone (a pass per kind of mark and one per layer of
-  the model, the surfaces' twice),
+  lights) a frame uploads 27,711 colors, their lone counts and the runs
+  before each, 166,266 bytes, and is drawn in five renders (the surfaces
+  as depth and the lights, on the lights' layer and on the layer of those
+  through the house, then the picture) and 35 draw calls at a desk, 42 on
+  the phone (a pass per kind of mark and one per layer of
+  the model, the surfaces' three times),
   never per light or per strip; applying it is one pass over its bytes
   (about 0.2 ms on this machine, reported by `frame.test.ts`, not
   asserted). `stats()` counts draws, draw calls, frames given, drawn,
