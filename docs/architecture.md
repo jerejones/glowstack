@@ -2366,7 +2366,11 @@ Numbered by slice, so slices built side by side never collide.
   mark it has drawn since the row was chosen, are held unseen
   (`data-key-reserved`), each in its mark's own place (`stack.ts`
   `KEY_ORDER`), so a mark that comes or goes moves no other entry, the
-  key wrapped on a row of its own too; under 1280 px the key stays
+  key wrapped on a row of its own too. Its limit: with the key on a row
+  of its own, a mark absent when the row was chosen and not one a first
+  change brings (Covered, Not wired, a gap) arriving from another hand
+  adds its entry and may add a line, moving the rows (T-main review 1,
+  N1: 71.8 to 99.2 px at 1440 and 130%). Under 1280 px the key stays
   beside the title and wraps in its own column. The settings' foot before a first
   change holds the buttons' height, and its list, given all its room to
   the control just used, is not drawn. The panel's lead: the why line,
@@ -5588,11 +5592,14 @@ node test); the screens draw them.
   picture, and no key changes anything (Ctrl Z, Ctrl K and Space are the
   page's own). `workshop/views/useViewKeys.ts` is the view page's
   dispatcher over that row.
-- **WP15.9. Who is pointing** (T-main). The card shows what is pointed at,
-  and each pointer says so on its own: each house picture (its side), and
-  each strip's name in a list twice (the pointer over it, the keyboard on
-  it). A pointer that stops lets go only of its own pointing
-  (`views/pointing.ts`), because the browser tells the pointer going
+- **WP15.9. Who is pointing** (T-main). Every pointer pointing now is
+  kept: each house picture (its side), and each strip's name in a list
+  twice (the pointer over it, the keyboard on it). The card shows the
+  strip of the one that began pointing last; one that stops takes away
+  only itself, and the card shows the newest of those left (review 1,
+  M2: a hover's end let go of a name that still had the keyboard); a
+  name that goes takes its own away (`views/pointing.ts`). A stop must
+  take away only itself because the browser tells the pointer going
   straight from a picture onto a name in that order: React makes the
   name's enter from the picture's `pointerout`, and the picture's own
   `pointerleave`, which says it points at nothing, comes after. Taken
@@ -7128,7 +7135,17 @@ map and `/api/v1/` unchanged.
   refit came (before, it ran only on the model's key, and Dimmed, which
   the stack adds from the dimmers, was drawn until the next refit took
   it away). A key that wrapped on a row of its own before the column
-  opened stays so and draws every mark.
+  opened stays so and draws every mark. Where "N more" has no room
+  beside the Dimmers button's words, the button says only its first
+  words, "Dimmers · N%", with all of them its spoken name (`stack.ts
+  keyRow`; the button's widths worked out from its own font, never from
+  which words it draws); only where even that leaves no room does the
+  key take a row of its own (at 900 px and 130% text such a row left
+  the rows' window no row). The whole key's sheet belongs to one address
+  and one chosen row still drawn: either changing (another screen in
+  the studio, the chosen look taken off by another hand) closes it, and
+  the keyboard goes back to "N more" if it is still there, else to the
+  screen's heading (`kit/dialog.ts followDialog`).
 
 ### Looks that start themselves (slice E8)
 

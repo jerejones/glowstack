@@ -2356,10 +2356,17 @@ pointer and a keyboard.
   only the marks shown, and every mark the stack draws: beside the left
   column (or while it is laid over) it keeps the title's one line, its
   marks whole for as many as fit and "N more" for the rest, which opens
-  the whole key; no mark is left unnamed. While a row is chosen the key
-  keeps a place for each mark a first change can bring and for each it
-  has drawn, so a mark that comes or goes (another hand's dimmer) moves
-  nothing. A place's name takes two lines, then is cut
+  the whole key; no mark is left unnamed. Where "N more" has no room
+  beside the Dimmers button (900 px, 130% text, every dimmer at 0%), the
+  button says only "Dimmers · N%", its whole words still its name. The
+  whole key closes when the screen or the chosen row changes. While a
+  row is chosen the key keeps a place for each mark a first change can
+  bring and for each it has drawn, so a mark that comes or goes
+  (another hand's dimmer) moves nothing. One limit: where the key is on
+  a row of its own under the title, a mark that was not there when the
+  row was chosen and is not one a first change brings (Covered, Not
+  wired, a gap, from another hand) adds its entry, and may add a line,
+  which moves the rows under it. A place's name takes two lines, then is cut
   with "…"; a cut name can be focused, and shows its whole name above
   it on focus and under the pointer. The columns scroll sideways under
   the names, with "N more" at an edge that moves one zone along. Hovering a column
