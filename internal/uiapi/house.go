@@ -427,6 +427,19 @@ func (u *ui) nextAt(at string, now time.Time) (time.Time, *ErrorDetail) {
 	return t, nil
 }
 
+// unknownPlace is the place of next that the site has no area for, which an
+// error from Showing about id is: id itself, or one of next's other targets or
+// its exceptions (FX7b: a set's unknown exception is named, never the target
+// asked about). id when each is known.
+func unknownPlace(eng *engine.Engine, next stack.Layer, id string) string {
+	for _, x := range append(append([]string{id}, next.Targets...), next.Except...) {
+		if _, _, err := eng.Showing(&stack.Layer{Target: x}, x); err != nil {
+			return x
+		}
+	}
+	return id
+}
+
 // checkPlace refuses a new place for a look that would light nothing where
 // the person asked for it (decision E0.9): a target that shows none of its
 // lights, because it is inside a place the look was taken off ("except
@@ -441,7 +454,7 @@ func (u *ui) checkPlace(eng *engine.Engine, cur, next stack.Layer, set *PlaceSet
 	for _, id := range asked {
 		on, _, err := eng.Showing(&next, id)
 		if err != nil {
-			return &ErrorDetail{Code: "not_found", Text: "There is no place " + id + "."}
+			return &ErrorDetail{Code: "not_found", Text: "There is no place " + unknownPlace(eng, next, id) + "."}
 		}
 		if on > 0 {
 			continue

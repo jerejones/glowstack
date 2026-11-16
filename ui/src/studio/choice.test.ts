@@ -90,6 +90,15 @@ test('review 1, M1: with targets that overlap, taking a strip out takes its ligh
   assert.equal(says({ targets: ['porch-steps'], except: ['run:step-1'] }, S1, true, LOOK).does, 'add', 'an excepted strip goes back in');
 });
 
+test('FX7b: two addresses of the same lights do the same thing: an excepted strip listed as a target too comes back on one click', () => {
+  const short = { targets: ['porch-steps'], except: ['run:step-1'] };
+  const long = { targets: ['run:step-1', 'porch-steps'], except: ['run:step-1'] };
+  assert.equal(says(short, S1, true, LOOK).does, 'add');
+  assert.equal(says(long, S1, true, LOOK).does, 'add', 'the long form says the same');
+  assert.deepEqual(click(short, S1, true, LOOK), one('porch-steps'));
+  assert.deepEqual(click(long, S1, true, LOOK), one('porch-steps'), 'and gives the same lights, said the short way');
+});
+
 test('N1: a set reduced to one target is that target, a rung again', () => {
   let c: Choice = click(one('run:step-1'), DOOR, true, LOOK);
   c = click(c, DOOR, true, LOOK);
