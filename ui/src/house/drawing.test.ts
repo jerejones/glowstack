@@ -63,7 +63,7 @@ function counting(drawn: number[], noLayer = false): (c: HTMLCanvasElement) => W
     const info = { autoReset: true, render: { calls: 0 } };
     return {
       domElement: c, info, outputColorSpace: '',
-      setClearAlpha() {}, compile() {}, setPixelRatio() {}, dispose() {}, setRenderTarget() {}, clear() {}, autoClear: true,
+      setClearAlpha() {}, setClearColor() {}, compile() {}, setPixelRatio() {}, dispose() {}, setRenderTarget() {}, clear() {}, autoClear: true,
       getContext: () => ({
         getExtension: () => null, getParameter: () => 'stand-in', RENDERER: 0x1f01,
         FRAMEBUFFER: 0x8d40, FRAMEBUFFER_COMPLETE: 0x8cd5, checkFramebufferStatus: () => (noLayer ? 0x8cd6 : 0x8cd5),
