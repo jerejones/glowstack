@@ -171,7 +171,7 @@ func (s *powerSampler) figures(v app.View, site *Site) *powerFigures {
 		return nil
 	}
 	if s.figs == nil {
-		s.figs = &powerFigures{looks: lookPower(p), controllers: controllerPower(p.scales, site)}
+		s.figs = &powerFigures{looks: lookPower(p, cannotLight(len(p.sole), site)), controllers: controllerPower(p.scales, site)}
 	}
 	return s.figs
 }
@@ -219,9 +219,16 @@ const atLimit = 0.995
 // times its brightness, the dimmers' gain and the limit's scale, exactly.
 // Where it is covered, mixes with another look, is fading or is at part
 // opacity, nothing is claimed.
-func lookPower(p *powerSample) map[string]lookFigures {
+//
+// A light on a strip the records say cannot light (not wired yet, needing
+// repair, to be replaced: cannot) is not counted either: nothing there
+// shows, so no figure is said of it (WP21: a look on strips not wired
+// behind a held output was told "The house shows N%"). The limit itself
+// still counts what such a strip would draw, the safe side for a supply.
+func lookPower(p *powerSample, cannot []bool) map[string]lookFigures {
 	type acc struct {
 		alone, held      int
+		cannot           int // lights it alone set on strips that cannot light
 		low              float64 // lowest figure on a light it alone set
 		heldLow, heldAsk float64 // lowest figure held back, and what was asked there
 		heldSame         bool    // every held light shows heldLow, asked heldAsk
@@ -235,6 +242,10 @@ func lookPower(p *powerSample) map[string]lookFigures {
 	sc := p.scales
 	for px, i := range p.sole {
 		if i < 0 {
+			continue
+		}
+		if cannot != nil && cannot[px] {
+			accs[i].cannot++
 			continue
 		}
 		a, L := &accs[i], p.looks[i]
@@ -270,9 +281,29 @@ func lookPower(p *powerSample) map[string]lookFigures {
 		f := lookFigures{delivered: a.low / 100}
 		if a.held > 0 {
 			f.held = held(sc, a.classes, a.held, a.heldLow, a.heldAsk, wholePercent(L.bright),
-				a.held < L.lights || !a.heldSame)
+				a.held < L.lights-a.cannot || !a.heldSame)
 		}
 		out[L.id] = f
+	}
+	return out
+}
+
+// cannotLight marks, of n lights, each on a strip the site records as not
+// working (Strip.Condition): those show nothing whatever is sent.
+func cannotLight(n int, site *Site) []bool {
+	out := make([]bool, n)
+	if site == nil {
+		return out
+	}
+	for _, st := range site.Strips {
+		if st.Condition == "" || st.Condition == ConditionWorking {
+			continue
+		}
+		for px := st.First; px <= st.Last && int(px) < n; px++ {
+			if px >= 0 {
+				out[px] = true
+			}
+		}
 	}
 	return out
 }

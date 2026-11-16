@@ -271,7 +271,15 @@ func TestTheLineIsTrueOfTheLight(t *testing.T) {
 		under := put(t, a, "solid", white(0.8), "shed")
 		put(t, a, "solid", white(1), strip.Place)
 		h := lookByID(t, sample(t, a, u, later()), under.ID)
-		shown := lightsOfPlaces(t, a, []string{"shed"}, strip.Place)
+		// The lights it shows on: of the shed, not under the look above, on strips that can light (WP21: a light on a
+		// strip not wired is given no figure).
+		cannot := cannotLight(len(a.Current().Layout.Pixels), site)
+		var shown []int32
+		for _, px := range lightsOfPlaces(t, a, []string{"shed"}, strip.Place) {
+			if !cannot[px] {
+				shown = append(shown, px)
+			}
+		}
 		lo, _ := sentRange(t, a, w, shown)
 		if h.Held == nil || h.Delivered == nil {
 			t.Fatalf("not held back: %+v", h)
@@ -300,6 +308,71 @@ func TestTheLineIsTrueOfTheLight(t *testing.T) {
 			t.Errorf("after its fade: %+v", h)
 		}
 	})
+}
+
+// A look on lights the records say cannot light is given no figure where
+// the power limit holds their output back: nothing there shows, so "The
+// house shows N%" is not said of them (WP21). A look on a place with
+// strips of both kinds is told of the lights that can light, and only of
+// those. The limit is forced low, so every output is held.
+func TestNoFigureForLightsThatCannotLight(t *testing.T) {
+	t.Parallel()
+	white := map[string]any{"color": "#ffffff", "brightness": 0.8}
+	a, u, _ := powerApp(t, 50)
+	site := siteOf(t, a)
+	working := func(i int) bool { return site.Strips[i].Condition == ConditionWorking }
+	var none, mixed *Place
+	for i := range site.Places {
+		p := &site.Places[i]
+		if p.Everything || len(p.Strips) == 0 {
+			continue
+		}
+		w := 0
+		for _, s := range p.Strips {
+			if working(s) {
+				w++
+			}
+		}
+		if w == 0 && none == nil {
+			none = p
+		}
+		if w > 0 && w < len(p.Strips) && mixed == nil {
+			mixed = p
+		}
+	}
+	if none == nil || mixed == nil {
+		t.Fatalf("the large site has a place with no strip working (%v) and one with both kinds (%v)", none, mixed)
+	}
+	l := put(t, a, "solid", white, none.ID)
+	hs := sample(t, a, u, later())
+	// The state this is for: the place's lights are held back by the stage.
+	u.power.mu.Lock()
+	sc := u.power.latest.scales
+	u.power.mu.Unlock()
+	px := site.Strips[none.Strips[0]].First
+	if sc.Scale[sc.Class[px]] >= atLimit {
+		t.Fatalf("%s's lights are not held back (scale %v): the limit is not low enough for this read", none.Name, sc.Scale[sc.Class[px]])
+	}
+	if h := lookByID(t, hs, l.ID); h.Held != nil || h.Delivered != nil {
+		t.Errorf("a look on %s, whose strips cannot light: held %+v, delivered %v", none.Name, h.Held, h.Delivered)
+	}
+
+	b, u2, _ := powerApp(t, 50)
+	m := put(t, b, "solid", white, mixed.ID)
+	h := lookByID(t, sample(t, b, u2, later()), m.ID)
+	can := 0
+	for _, s := range mixed.Strips {
+		if working(s) {
+			can += int(site.Strips[s].Last-site.Strips[s].First) + 1
+		}
+	}
+	if h.Held == nil {
+		t.Fatalf("a look on %s, partly wired, behind a held limit: no line", mixed.Name)
+	}
+	// Every light that can light is held, and only those: the line is of them, as of the whole look (no "Part of it").
+	if h.Held.Lights != can || !strings.HasPrefix(h.Held.Text, "You asked for 80%. The house shows ") {
+		t.Errorf("a look on %s: %d lights held, %d can light: %q", mixed.Name, h.Held.Lights, can, h.Held.Text)
+	}
 }
 
 // With the large site's limits forced low, each controller's scale is the
@@ -539,7 +612,7 @@ func BenchmarkPowerFigures(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		_ = lookPower(p)
+		_ = lookPower(p, cannotLight(len(p.sole), site))
 		_ = controllerPower(p.scales, site)
 	}
 }
