@@ -9137,10 +9137,13 @@ describe('the try-on', { concurrency: 16 }, () => {
               const b = l.closest('section').getBoundingClientRect();
               const x = l.getBoundingClientRect();
               const point = parseFloat(getComputedStyle(l).left) + l.offsetParent.getBoundingClientRect().left;
-              return { inside: x.left >= b.left - 0.5 && x.right <= b.right + 0.5, near: point - b.left < x.width / 2 || b.right - point < x.width / 2, x: [x.left, x.right], b: [b.left, b.right] };
+              const n = document.querySelector('[data-house-label], [data-rehearsing]')?.getBoundingClientRect();
+              const under = !!n && n.width > 0 && x.top < n.bottom && x.bottom > n.top && x.left < n.right && x.right > n.left;
+              return { inside: x.left >= b.left - 0.5 && x.right <= b.right + 0.5, under, near: point - b.left < x.width / 2 || b.right - point < x.width / 2, x: [x.left, x.right], b: [b.left, b.right] };
             });
             if (!r) break;
             assert.ok(r.inside, `the travel's label whole inside the picture: ${JSON.stringify(r)}`);
+            assert.ok(!r.under, `the travel's label never under the picture's note: ${JSON.stringify(r)}`);
             if (r.near) near++;
           }
         }

@@ -353,7 +353,8 @@ export function keepInside(el: HTMLElement) {
   const room = 8;
   const dx = r.left < box.left + room ? box.left + room - r.left : r.right > box.right - room ? Math.max(box.left + room - r.left, box.right - room - r.right) : 0;
   el.style.setProperty('--dx', `${dx.toFixed(1)}px`);
-  const note = el.closest('section')?.querySelector('[data-house-label], [data-rehearsing]')?.getBoundingClientRect();
+  // The note is drawn beside the picture's section, over it, not inside it: looked for on the page.
+  const note = el.ownerDocument.querySelector('[data-house-label], [data-rehearsing]')?.getBoundingClientRect();
   const left = r.left + dx;
   const right = r.right + dx;
   if (note && note.width > 0 && r.top < note.bottom && r.bottom > note.top && left < note.right && right > note.left) el.hidden = true;
