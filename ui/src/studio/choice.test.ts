@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { choiceOf, click, climb, forOf, miss, one, onlyOf, says, toggle, widen, type Choice } from './choice.ts';
+import { click, climb, miss, one, onlyOf, says, toggle, widen, type Choice } from './choice.ts';
 import { lookupOf } from './placeSet.ts';
 import { wider } from './walk.ts';
 
@@ -72,6 +72,32 @@ test('Shift and a click adds the strip, takes out one chosen by itself, and exce
   assert.equal(toggle(one('porch'), 'no-such-place', LOOK)?.targets[0], 'porch', 'a place the site does not have changes nothing');
 });
 
+test('review 1, M1: with targets that overlap, taking a strip out takes its lights out, and the words say so', () => {
+  // A strip, then Shift on its place's name: the set says the same lights the short way, the place alone.
+  const placed = toggle(one('run:step-1'), 'porch-steps', LOOK);
+  assert.deepEqual(placed, one('porch-steps'), 'the strip inside the place added is no target of its own');
+  // Written long (an address made by hand, or before this): taking the strip out excepts it where the place still covers it.
+  const long = { targets: ['run:step-1', 'porch-steps'], except: [] };
+  assert.equal(says(long, S1, true, LOOK).does, 'takeOut');
+  assert.deepEqual(click(long, S1, true, LOOK), { targets: ['porch-steps'], except: ['run:step-1'] }, 'none of its lights stays chosen');
+  assert.deepEqual(click(placed, S1, true, LOOK), { targets: ['porch-steps'], except: ['run:step-1'] });
+  // Two places that overlap: one taken out leaves the other whole less the first's lights.
+  assert.deepEqual(toggle({ targets: ['porch', 'porch-steps'], except: [] }, 'porch-steps', LOOK), { targets: ['porch'], except: ['porch-steps'] });
+  // A target that is all of the lights chosen, taken out: nothing.
+  assert.equal(toggle({ targets: ['run:step-1', 'porch-steps'], except: [] }, 'porch-steps', LOOK), null);
+  // The words follow the lights: a change that adds no light and takes none is no change.
+  assert.equal(says(one('porch-steps'), S1, true, LOOK).does, 'takeOut');
+  assert.equal(says({ targets: ['porch-steps'], except: ['run:step-1'] }, S1, true, LOOK).does, 'add', 'an excepted strip goes back in');
+});
+
+test('N1: a set reduced to one target is that target, a rung again', () => {
+  let c: Choice = click(one('run:step-1'), DOOR, true, LOOK);
+  c = click(c, DOOR, true, LOOK);
+  assert.deepEqual(c, one('run:step-1'), 'the other strip out: the strip alone');
+  assert.deepEqual(click(c, S1, false, LOOK), one('porch-steps'), 'a plain click on it climbs');
+  assert.deepEqual(widen(c, (p) => wider(p, S1.ladder)), one('porch-steps'), 'Escape widens');
+});
+
 test('the pointer says what a click would do, Shift or not (F)', () => {
   assert.deepEqual(says(null, S1, false, LOOK), { does: 'choose', place: 'run:step-1', next: one('run:step-1') });
   assert.equal(says(one('run:step-1'), S1, false, LOOK).place, 'porch-steps', 'the next rung when a click would climb');
@@ -90,13 +116,3 @@ test('Escape widens one place a rung, and lets go of a set whole', () => {
   assert.equal(widen(null, (p) => wider(p, ladder)), null);
 });
 
-test('the address keeps one place as its id, and a set whole', () => {
-  assert.equal(forOf(one('porch')), 'porch');
-  assert.equal(forOf(null), null);
-  const set = { targets: ['porch', 'shed-door'], except: ['run:step-2'] };
-  assert.equal(forOf(set), 'porch,shed-door,!run:step-2');
-  assert.deepEqual(choiceOf(forOf(set)), set);
-  assert.deepEqual(choiceOf('porch'), one('porch'));
-  assert.equal(choiceOf(''), null);
-  assert.equal(choiceOf('!porch'), null, 'only an exception: nothing');
-});

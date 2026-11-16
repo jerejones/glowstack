@@ -2179,6 +2179,29 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !location.search.includes('for='));
       assert.equal(await walked.count(), 1, 'the walk goes on after the place is let go');
+      // Review 1, M2: the walk has its own mark and never stands in for a choice. Nothing chosen (Escape past
+      // Everything, and Shift Enter taking out the last strip): nothing is outlined chosen, the walked strip is pointed
+      // at; the pointer over another strip takes the mark, and leaving the picture gives it back to the walk.
+      const marks = () => page.evaluate(() => window.glowstack.house().marked());
+      const walkLights = walkedStrip.last - walkedStrip.first + 1;
+      await within(page, 'past Everything: nothing outlined chosen', page.waitForFunction((n) => { const m = window.glowstack.house().marked(); return m.chosen === 0 && m.highlight === n; }, walkLights)).catch(() => {});
+      assert.deepEqual(await marks(), { chosen: 0, highlight: walkLights }, `past Everything: nothing outlined chosen, the walked strip ${walkedStrip.id} marked`);
+      await page.keyboard.press('Enter');
+      await forIs(walkedStrip.place, 'the strip again');
+      await page.keyboard.press('Shift+Enter');
+      await within(page, 'Shift Enter takes out the last', page.waitForFunction(() => !location.search.includes('for=')));
+      assert.equal(await page.locator('[data-chosen-said]').innerText(), 'Nothing chosen');
+      assert.deepEqual(await marks(), { chosen: 0, highlight: walkLights }, 'nothing outlined chosen; the walk keeps its own mark');
+      const cbox = await page.locator('[data-house] canvas').boundingBox();
+      const other = await page.evaluate((w) => { const h = window.glowstack.house(); return h.stripPoints().find((p) => p.strip !== w && h.pick(p.x, p.y)?.strip === p.strip) ?? null; }, site.strips.indexOf(walkedStrip));
+      assert.ok(other, 'another strip on screen');
+      const otherStrip = site.strips[other.strip];
+      await page.mouse.move(cbox.x + other.x, cbox.y + other.y);
+      await within(page, 'the pointer takes the mark from the walk', page.waitForFunction((n) => window.glowstack.house().marked().highlight === n, otherStrip.last - otherStrip.first + 1));
+      assert.equal(await page.locator('[data-point-tag]').innerText(), `Click: ${otherStrip.name}`, 'and says the strip it outlines');
+      await page.mouse.move(cbox.x + cbox.width / 2, cbox.y - 40);
+      await within(page, 'the pointer gone, the walk\'s mark back', page.waitForFunction((n) => window.glowstack.house().marked().highlight === n, walkLights));
+      await page.locator('[data-house] canvas').focus();
       await page.keyboard.press('Escape');
       await walked.waitFor({ state: 'detached' });
       // Review 3 of WP10, R3-M1: harness.mjs's paused keeps a live hold's page able to act. Inside a live hold, 4.1 s of
@@ -6356,7 +6379,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await goto(page, `${url}/v2/`, { waitUntil: 'load' });
       await live(page);
       await within(page, 'the house drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
-      const box = await page.locator('[data-house] canvas').boundingBox();
+      let box = await page.locator('[data-house] canvas').boundingBox();
       // The strips whose middle is drawn and picks back to the strip itself.
       const hits = await page.evaluate(() => { const h = window.glowstack.house(); return h.stripPoints().filter((p) => h.pick(p.x, p.y)?.strip === p.strip); });
       const strip = (p) => site.strips[p.strip];
@@ -6478,28 +6501,113 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Put on sends the set: the house has it, and the fakes light exactly the two strips, not the sibling.
       await page.locator('[data-put-on] button').click();
       await within(page, 'put on', page.waitForFunction(() => window.glowstack.mine() && !window.glowstack.mine().tryon));
-      const fake = async (s) => {
-        const c = site.controllers[s.controller];
-        const res = await fetch(`http://127.0.0.1:${fx7.gs.fakeBase + s.controller}/frame`);
-        const ch = Number(res.headers.get('X-Channels')) || 3;
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        const o = (Math.floor((s.first + s.last) / 2) - c.first) * ch;
-        return [bytes[o] ?? 0, bytes[o + 1] ?? 0, bytes[o + 2] ?? 0];
-      };
+      // Exactly (S1): every light of every running fake, lit in the look's blue where the set is and nowhere else. A
+      // strip with dead lights may show a light of it dark; a fake not running is not counted as seen.
       const blue = ([r, g, bl]) => bl > 40 && bl > 2 * r && bl > g;
-      await until(async () => blue(await fake(A)) && blue(await fake(B)), 'the fakes light both strips of the set');
-      assert.ok(!blue(await fake(SIB)), `the strip beside, in the same place, is not lit: ${await fake(SIB)}`);
-      // C: in a wider place, Shift and a click takes the strip out as an exception; Escape lets go of the whole.
+      const inside = (spans, i) => spans.some(([lo, hi]) => i >= lo && i <= hi);
+      const exactly = async (spans) => {
+        let seenN = 0;
+        const wrong = [];
+        for (const [k, c] of site.controllers.entries()) {
+          const res = await fetch(`http://127.0.0.1:${fx7.gs.fakeBase + k}/frame`).catch(() => null);
+          if (!res?.ok) continue;
+          const ch = Number(res.headers.get('X-Channels')) || 3;
+          const bytes = new Uint8Array(await res.arrayBuffer());
+          for (const si of c.strips ?? []) {
+            const s = site.strips[si];
+            for (let i = s.first; i <= s.last; i++) {
+              const o = (i - c.first) * ch;
+              if (o + 2 >= bytes.length) continue;
+              seenN++;
+              const lit = blue([bytes[o], bytes[o + 1], bytes[o + 2]]);
+              const want = inside(spans, i);
+              if (lit !== want && !(want && s.dead > 0)) wrong.push(i);
+            }
+          }
+        }
+        return { seen: seenN, wrong: wrong.length, first: wrong.slice(0, 5) };
+      };
+      const lightsExactly = async (spans, what) => {
+        let last = null;
+        await until(async () => ((last = await exactly(spans)), last.seen > 0 && last.wrong === 0), what).catch(() => {});
+        assert.ok(last && last.seen > 0 && last.wrong === 0, `${what}: ${JSON.stringify(last)}`);
+        return last;
+      };
+      const setLights = [[A.first, A.last], [B.first, B.last]];
+      const seenSet = await lightsExactly(setLights, 'the fakes light exactly the two strips of the set');
+      // Off the house again, so what the next look lights is its own.
+      const houseOff = async () => {
+        for (const l of (await (await fetch(url + '/api/v1/layers')).json()).layers ?? []) await fetch(`${url}/api/v1/layers/${l.id}`, { method: 'DELETE' });
+        await lightsExactly([], 'the fakes dark again');
+      };
+      await houseOff();
+
+      // M1 (review 1): a strip, then Shift on its place's name (the place, said the short way); Shift on the strip takes
+      // its lights out: an exception, and the pointer says so. And from an address written long (the strip and its
+      // place both targets), the same.
+      const P = A.ladder[1];
+      const pName = page.locator(`[data-stack-names] button[data-place="${P.place}"]`);
       await clickAt(a);
-      await clickAt(a);
-      await forIs(A.ladder[1].place, 'the strip\'s place');
+      await forIs(A.place, 'the strip alone, again');
+      await pName.click({ modifiers: ['Shift'] });
+      await forIs(P.place, 'Shift on its place\'s name: the place');
+      await page.mouse.move(...at(a));
+      await page.keyboard.down('Shift');
+      await tagIs(`Shift-click: take out ${A.name}`, 'Shift over the strip inside the chosen place');
+      await page.mouse.click(...at(a));
+      await page.keyboard.up('Shift');
+      await forIs(`${P.place},!${A.place}`, 'the strip taken out of its place: an exception');
+      assert.equal((await marked()).chosen, P.lights - A.lights, 'none of the strip\'s lights still chosen');
+      await goto(page, `${url}/v2/looks?for=${encodeURIComponent(`${A.place},${P.place}`)}`, { waitUntil: 'load' });
+      await live(page);
+      await within(page, 'the house drawn at the long address', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      // A fresh load lays the picture out again: the strip's point and the canvas are read again from it.
+      box = await page.locator('[data-house] canvas').boundingBox();
+      const again = await page.evaluate((k) => { const h = window.glowstack.house(); return h.stripPoints().find((p) => p.strip === k && h.pick(p.x, p.y)?.strip === k) ?? null; }, a.strip);
+      assert.ok(again, 'the strip still drawn where a click picks it');
+      Object.assign(a, again);
       await clickAt(a, true);
-      await forIs(`${A.ladder[1].place},!${A.place}`, 'the strip excepted from its place');
-      assert.equal((await marked()).chosen, A.ladder[1].lights - A.lights, 'the place less the strip outlined');
+      await forIs(`${P.place},!${A.place}`, 'from the long address: the same exception');
+
+      // C and S1: in a wider place, Shift and a click takes the strip out as an exception; a look tried on it and put on
+      // lights exactly the place less the strip on the fakes; Escape lets go of the whole.
+      const except = `${P.place},!${A.place}`;
+      assert.equal((await marked()).chosen, P.lights - A.lights, 'the place less the strip outlined');
       assert.match(await said(), new RegExp(`except ${A.name}$`), 'said with its exception');
+      const deskName = (await said()).replace(/^Chosen: /, '');
+      const placeSpans = site.places.find((p) => p.id === P.place).spans;
+      const exceptLights = placeSpans.flatMap(([lo, hi]) => (A.first > hi || A.last < lo ? [[lo, hi]] : [[lo, A.first - 1], [A.last + 1, hi]].filter(([x, y]) => y >= x)));
+      await page.locator('[data-look="quiet-blue"] [data-try] button').click();
+      await within(page, 'tried on the place less the strip', page.waitForFunction((w) => { const p = window.glowstack.mine()?.tryon?.looks?.[0]?.place; return JSON.stringify([(p?.targets ?? []).map((r) => r.id), (p?.except ?? []).map((r) => r.id)]) === w; }, JSON.stringify([[P.place], [A.place]])));
+      await page.locator('[data-put-on] button').click();
+      await within(page, 'put on with its exception', page.waitForFunction(() => window.glowstack.mine() && !window.glowstack.mine().tryon));
+      const seenExcept = await lightsExactly(exceptLights, 'the fakes light exactly the place less the strip');
+      console.error(`FX7: the fakes' lights read: ${seenSet.seen} for the set, ${seenExcept.seen} for the place less the strip`);
+      await forIs(except, 'the place less the strip still chosen');
+      await page.locator('[data-house] canvas').focus();
       await page.keyboard.press('Escape');
       await within(page, 'Escape lets go of the set', page.waitForFunction(() => !new URLSearchParams(location.search).has('for')));
+      await houseOff();
       assert.deepEqual(seen.errors, [], 'no error on the page');
+
+      // M3 (review 1): the same address opened in the phone's layout: Looks' line names it as the desk does, and a look
+      // tapped there is tried on exactly it, its exception kept, and put on, the fakes light exactly it.
+      const phoneCtx = await browser.newContext(VIEWPORTS[0]);
+      try {
+        const ph = await phoneCtx.newPage();
+        const phSeen = watch(ph);
+        await goto(ph, `${url}/v2/looks?for=${encodeURIComponent(except)}`, { waitUntil: 'load' });
+        await live(ph);
+        await within(ph, 'the phone names the set as the desk does', ph.waitForFunction((n) => [...document.querySelectorAll('header a')].some((x) => x.textContent.trim() === `for ${n}`), deskName));
+        await ph.getByLabel(/^Try on Quiet blue/).click();
+        await within(ph, 'the phone tried it on the set, its exception kept', ph.waitForFunction((w) => { const p = window.glowstack.mine()?.tryon?.looks?.[0]?.place; return JSON.stringify([(p?.targets ?? []).map((r) => r.id), (p?.except ?? []).map((r) => r.id)]) === w; }, JSON.stringify([[P.place], [A.place]])));
+        await ph.getByRole('button', { name: 'Put on the house', exact: true }).click();
+        await within(ph, 'put on from the phone', ph.waitForFunction(() => window.glowstack.mine() && !window.glowstack.mine().tryon));
+        await lightsExactly(exceptLights, 'from the phone, the fakes light exactly the place less the strip');
+        assert.deepEqual(phSeen.errors, [], 'no error on the phone');
+      } finally {
+        await phoneCtx.close();
+      }
     } finally {
       await ctx.close();
     }

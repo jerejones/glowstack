@@ -22,7 +22,10 @@
 // strip the keyboard walks to is a plain click on it, and Shift Enter a
 // Shift click. Pure, so node --test runs it (choice.test.ts).
 
-import { lightsOf, sameLights, size, within, without, withPlace, type Lookup, type PlaceSet } from './placeSet.ts';
+import { forOf } from '../app/placeAddress.ts';
+import { lightsOf, meets, minus, sameLights, size, union, within, without, withPlace, type Lookup, type PlaceSet, type Range } from './placeSet.ts';
+
+export { choiceOf, forOf } from '../app/placeAddress.ts';
 
 /** What is chosen: a set of places, or nothing. One place is a set of one target. */
 export type Choice = PlaceSet | null;
@@ -63,32 +66,45 @@ export function climb(c: Choice, s: StripIn): PlaceSet {
 }
 
 /**
- * toggle is what Shift and a click on a place does (rule C): nothing chosen, the place alone; a target by itself in the
- * set, out of it (nothing, when it was the last); inside what is chosen, excepted from it (nothing, when it is all of
- * it); otherwise added. A change the set cannot say exactly (placeSet.ts's without and withPlace) changes nothing.
+ * toggle is what Shift and a click on a place does (rule C), by its lights, never by how the set is written: nothing
+ * chosen, the place alone; a target of the set, or all of its lights chosen, its lights are taken out (review 1, M1): a target that is that place
+ * goes, and where another target still covers it the place is excepted, so none of its lights stays chosen (nothing,
+ * when that is all of it); otherwise it is added (a place partly chosen, the rest of it). A change the set cannot say exactly (placeSet.ts's
+ * without and withPlace) changes nothing. A target another target holds whole is dropped: the set says the same lights
+ * the short way, so it reads, climbs and widens as the place it is (N1).
  */
 export function toggle(c: Choice, id: string, look: Lookup): Choice {
   if (!c) return one(id);
   const p = look.spans(id);
   if (!p || p.length === 0) return c;
-  if (c.targets.includes(id)) {
-    const targets = c.targets.filter((t) => t !== id);
-    if (targets.length === 0) return null;
-    // An exception that lay only in the place taken out is no exception any more.
-    const on = lightsOf({ targets, except: [] }, look);
-    const except = c.except.filter((e) => meetsAny(on, look.spans(e) ?? []));
-    return { targets, except };
-  }
   const has = lightsOf(c, look);
-  if (within(p, has)) {
-    if (sameLights(p, has)) return null;
-    return without(c, id, look) ?? c;
+  if (c.targets.includes(id) || within(p, has)) {
+    const want = minus(has, p);
+    if (size(want) === 0) return null;
+    // A target that is the place goes; an exception left lying in nothing chosen goes with it.
+    if (c.targets.includes(id)) {
+      const targets = c.targets.filter((t) => t !== id);
+      const on = lightsOf({ targets, except: [] }, look);
+      const out = { targets, except: c.except.filter((e) => meets(on, look.spans(e) ?? [])) };
+      if (targets.length > 0 && sameLights(lightsOf(out, look), want)) return shortest(out, look);
+    }
+    const out = without(c, id, look);
+    return out && sameLights(lightsOf(out, look), want) ? shortest(out, look) : c;
   }
-  return withPlace(c, id, look) ?? c;
+  const out = withPlace(c, id, look);
+  return out ? shortest(out, look) : c;
 }
 
-function meetsAny(a: readonly (readonly [number, number])[], b: readonly (readonly [number, number])[]): boolean {
-  return a.some(([lo, hi]) => b.some(([c0, c1]) => c0 <= hi && c1 >= lo));
+/** shortest drops each target that the other targets hold whole: the same lights, said the short way. */
+function shortest(c: PlaceSet, look: Lookup): PlaceSet {
+  let targets = c.targets;
+  for (const t of c.targets) {
+    const rest = targets.filter((x) => x !== t);
+    const reach = rest.reduce<Range[]>((acc, id) => union(acc, look.spans(id) ?? []), []);
+    if (rest.length > 0 && within(look.spans(t) ?? [], reach)) targets = rest;
+  }
+  const out = { targets, except: c.except };
+  return sameLights(lightsOf(out, look), lightsOf(c, look)) ? out : c;
 }
 
 /** What a click on a strip does: a plain click, or one with Shift (or Enter and Shift Enter on the walked strip). */
@@ -124,9 +140,10 @@ export function says(c: Choice, s: StripIn, shift: boolean, look: Lookup): Says 
   const next = click(c, s, shift, look);
   if (!shift) return { does: 'choose', place: onlyOf(next) as string, next };
   const strip = ladderOf(s)[0]?.place ?? s.place;
+  // By the lights the click would change, never by how the set is written (review 1, M1).
   const was = c ? lightsOf(c, look) : [];
   const now = next ? lightsOf(next, look) : [];
-  const does = sameChoice(next, c) ? 'none' : size(now) > size(was) ? 'add' : 'takeOut';
+  const does = sameLights(now, was) ? 'none' : within(was, now) ? 'add' : 'takeOut';
   return { does, place: strip, next };
 }
 
@@ -140,23 +157,5 @@ export function spansOf(c: Choice, look: Lookup): [number, number][] {
   return c ? lightsOf(c, look).map(([a, b]) => [a, b] as [number, number]) : [];
 }
 
-// ---- the address: /looks?for= ----
-//
-// One place is its id, as before FX7, so every address made before reads the same. A set is its targets' ids and its
-// excepted places' ids marked with "!", joined by commas: for=porch-steps,shed-door or for=east-fence,!fence-e5. A
-// place's id never holds a comma or starts with "!".
-
-/** forOf is a choice's address value, or null for nothing chosen. */
-export function forOf(c: Choice): string | null {
-  if (!c || c.targets.length === 0) return null;
-  return [...c.targets, ...c.except.map((e) => `!${e}`)].join(',');
-}
-
-/** choiceOf reads an address value; null (nothing chosen) when it names no target. */
-export function choiceOf(v: string | null | undefined): Choice {
-  if (!v) return null;
-  const parts = v.split(',').filter((p) => p !== '' && p !== '!');
-  const targets = parts.filter((p) => !p.startsWith('!'));
-  const except = parts.filter((p) => p.startsWith('!')).map((p) => p.slice(1));
-  return targets.length > 0 ? { targets, except } : null;
-}
+// The address (/looks?for=, a try-on link's ?on=) is app/placeAddress.ts's, shared with the phone: one place is its id,
+// a set its targets and its "!"-marked exceptions, joined by commas.

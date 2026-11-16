@@ -72,6 +72,7 @@ import { Subject } from '../kit/subject.ts';
 import { lightsOf, lookupOf, meets, setOf, whereOf } from './placeSet.ts';
 import { choiceOf, click, forOf, miss, one, onlyOf, says, spansOf, toggle as toggleChoice, widen as widenChoice, type Choice } from './choice.ts';
 import type { PlaceSet } from './placeSet.ts';
+import { nameOf } from '../app/placeAddress.ts';
 import { aroundOf, barOf, columnsIn, placeStep, rowMenu } from './row.ts';
 import { placeLine as lineOf } from '../app/placeLine.ts';
 import { DimmersPopover } from './DimmersPopover.tsx';
@@ -160,6 +161,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // at each render (pointSays), so it follows Shift going down and up with the pointer still (FX7, F).
   const [pointing, setPointing] = useState<{ strip: number; x: number | null; y: number | null } | null>(null);
   const shiftDown = useShift();
+  // Which hand moved last over the picture (review 1, M2): a key that walks to a strip, or the pointer moving. The
+  // newest leads: its strip is the one marked, and the pointer's words show only while the pointer leads.
+  const [walkLeads, setWalkLeads] = useState(false);
   const [lit, setLit] = useState<string | null>(null);
   // The strips the last frame of the house showed lit (S1's place line); none while a try-on is drawn instead.
   const [litIds, setLitIds] = useState<ReadonlySet<string> | null>(null);
@@ -220,13 +224,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   );
   const lookup = useMemo(() => (site ? lookupOf(site) : null), [site]);
   // What is chosen, named as the server names a look's place (placeLine: "Porch and Shed door"; "East fence, except Fence e5").
-  const forName = chosenSet
-    ? forPlace
-      ? (site?.places?.find((p) => p.id === forPlace)?.name ?? site?.strips?.find((x) => x.place === forPlace)?.name ?? lookup?.name(forPlace) ?? forPlace)
-      : lookup && site
-        ? lineOf(whereOf(chosenSet, lookup), { places: site.places, joiner: 'and' })
-        : null
-    : null;
+  // The same name the phone gives the same address (app/placeAddress.ts).
+  const forName = nameOf(forOf(chosenSet), site);
   // Its lights, for the outline of a set on the picture and its columns in the stack.
   const chosenSpans = useMemo(() => (chosenSet && lookup ? spansOf(chosenSet, lookup) : []), [chosenSet, lookup]);
   // The light path (D3b): /why/look/{id} or /why/strip/{id} opens it in the right-hand panel, and the house outlines
@@ -345,6 +344,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const onHot = useCallback((col: number | null, place: string | null) => {
     setHot(col);
     setHighlight(place);
+    if (place !== null) setWalkLeads(false); // the pointer moved onto a column: it leads (review 1, M2)
   }, []);
   const onChoose = useCallback((r: { id: string | null }) => {
     if (r.id) navigate(pathTo('look', { look: r.id }));
@@ -754,6 +754,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
       const at = stage.current?.stripPoints();
       if (!dir || !at) return;
       studio.setWalk(step(studio.get().walk, dir, at.points, at.middle));
+      setWalkLeads(true);
     },
     // Enter on the walked strip is a plain click on it, Shift Enter a Shift click (FX7, G): the strip, the next rung.
     choose: () => {
@@ -813,7 +814,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   };
 
   // What the pointer says over a strip (F): the strip, the next rung, or with Shift what is added or taken out.
-  const pointStrip = pointing ? (site?.strips?.[pointing.strip] ?? null) : null;
+  const pointStrip = pointing && !(walkLeads && walkStrip) ? (site?.strips?.[pointing.strip] ?? null) : null;
   const pointSays = pointStrip && lookup ? says(chosenSet, pointStrip, shiftDown, lookup) : null;
   const pointWords = !pointSays || !lookup ? '' : pointSays.does === 'choose' ? WORDS.clickChooses(lookup.name(pointSays.place)) : pointSays.does === 'add' ? WORDS.shiftAdds(lookup.name(pointSays.place)) : pointSays.does === 'takeOut' ? WORDS.shiftTakesOut(lookup.name(pointSays.place)) : WORDS.shiftNothing;
   const chosenSaid = forName ? WORDS.chosenIs(forName) : WORDS.nothingChosen;
@@ -997,10 +998,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
                 </span>
               ) : null
             }
-            highlight={walkStrip?.place ?? highlight ?? pointSays?.place ?? null}
-            // While the keyboard walks the strips, the strip it is on is outlined as a chosen place is (S63), until Enter
-            // chooses: then what is chosen is (FX7: Enter climbs, so what it chose must be seen). A set is its lights.
-            chosen={whyQuery ? (outline.length > 0 ? outline : null) : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : chosenSet ? (forPlace ?? chosenSpans) : walkStrip ? walkStrip.place : null}
+            // The newest hand's mark (review 1, M2): the strip the keyboard walked to, while a key moved last; else what the
+            // pointer would choose, add or take out (F), a column pointed at in the stack, and the walk's strip last.
+            highlight={(walkLeads ? walkStrip?.place : null) ?? pointSays?.place ?? highlight ?? walkStrip?.place ?? null}
+            // What is chosen, and only that: a set by its lights. The walk never stands in for a choice (review 1, M2).
+            chosen={whyQuery ? (outline.length > 0 ? outline : null) : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : chosenSet ? (forPlace ?? chosenSpans) : null}
             keysLabel={WORDS.houseKeysDesk}
             // "Not wired yet" leads to the light path of those strips: the whole house's, which names them (S1).
             keyLinks={{ not_wired: pathTo('why-place', { place: everythingId }) }}
@@ -1024,6 +1026,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
               const canvas = houseArea.current?.querySelector('canvas')?.getBoundingClientRect();
               const off = area && canvas ? { x: canvas.left - area.left, y: canvas.top - area.top } : null;
               setPointing(s !== null ? { strip: s, x: at && off ? at.x + off.x : null, y: at && off ? at.y + off.y : null } : null);
+              setWalkLeads(false);
             }}
             onReady={(api) => {
               stage.current = api;

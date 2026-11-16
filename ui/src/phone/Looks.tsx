@@ -13,6 +13,7 @@
 // Tapping a look starts a try-on: it changes no lights. Nothing on this
 // screen changes the lights, so nothing here waits for the connection.
 
+import { nameOf } from '../app/placeAddress.ts';
 import { useMemo, useState } from 'react';
 import { ListBox, ListBoxItem } from 'react-aria-components';
 import type { Pattern } from '../api/types.gen.ts';
@@ -106,7 +107,8 @@ export function Looks({ forPlace, add = false, swap: swapItem }: { forPlace: str
   const [chosen, setChosen] = useState<Filter | null>(null);
   const [query, setQuery] = useState('');
   const filter = chosen ?? defaultFilter(looks);
-  const place = forPlace ? (site?.places?.find((p) => p.id === forPlace)?.name ?? null) : null;
+  // One place or a set made at a desk (app/placeAddress.ts, FX7 review 1, M3): named as the server names it.
+  const place = nameOf(forPlace, site);
 
   const list = pick(looks, filter, query);
   const pats = filter.kind === 'build' ? patterns.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase())) : [];
