@@ -2247,20 +2247,42 @@ describe('the Workshop', { concurrency: 1 }, () => {
       };
       const gone = page.locator('[data-gone]');
       const words = gone.locator('[data-gone-moves]');
+      // A key on the handle is a move only if it reaches the handle as it is now, with the link's evidence fresh. A
+      // link lost and found again between the focus and the key (a loaded machine's; forced by closing the page's
+      // socket there) does neither: its new socket's first message is a gap, which remounts the handle (decision 34,
+      // whole.gen), so the key goes to the page's body and nothing is sent. So the read presses once that is the state
+      // in the page (the handle as it is now focused, by the page itself, live, and stamp() not null), and a capture
+      // listener says where the key went: a key that missed fails, naming that, rather than as a move never sent.
+      const move = async (what) => {
+        await within(page, `${what}: the handle focused, live, with the link's evidence fresh`, page.waitForFunction(() => {
+          const g = document.querySelector('[data-house-overlay] [role="slider"]');
+          if (!g || g.getAttribute('aria-disabled') !== null || document.querySelector('[data-gate]')?.getAttribute('data-live') !== 'true' || window.glowstack.stamp() === null) return false;
+          if (document.activeElement !== g) g.focus();
+          return document.activeElement === g;
+        }, null, { polling: 20 }));
+        await page.evaluate(() => {
+          window.__key = null;
+          addEventListener('keydown', (e) => {
+            const g = e.target instanceof Element ? e.target : null;
+            window.__key = { handle: !!g?.matches('[data-house-overlay] [role="slider"]') && g.getAttribute('aria-disabled') === null, fresh: window.glowstack.stamp() !== null };
+          }, { capture: true, once: true });
+        });
+        await page.keyboard.press('ArrowRight');
+        assert.deepEqual(await page.evaluate(() => window.__key), { handle: true, fresh: true }, `${what}: the key reached the live handle with the link's evidence fresh`);
+      };
       for (const earlier of [true, false]) {
         const t = await made();
         await goto(page, `${gs.url}/v2/workshop/travel?path=${encodeURIComponent(t.id)}`);
         await within(page, `${t.id}'s handle`, grip.waitFor());
-        await grip.focus();
         let kept = null;
         if (earlier) {
-          await page.keyboard.press('ArrowRight');
+          await move('the first move');
           await within(page, 'the first move, kept', page.waitForFunction((id) => !!window.glowstack.mine()?.paths?.find((d) => d.travel === id), t.id));
           kept = await page.evaluate((id) => window.glowstack.mine().paths.find((d) => d.travel === id).def, t.id);
         }
         const heldThen = await paused(page, async () => {
           const late = await commandAnswer(page, 'travel.draft', { late: true });
-          await page.keyboard.press('ArrowRight');
+          await move('the late move');
           await within(page, 'the late move sent, its request held', late.arrived);
           await deleted(t);
           await within(page, 'A: the path said to be deleted', gone.waitFor());
