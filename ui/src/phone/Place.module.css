@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-/* A place (p-place): the down arrow and Undo, the house, the ladder, then
+/* A place (p-place): the down arrow, the house, the ladder, then
  * the place in the order people ask about it. */
 .screen {
   position: relative;
@@ -50,7 +50,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-12);
-  min-height: calc(var(--hit-phone) + var(--space-12)); /* Undo is a row of its own under it (FX1b, P29): this row holds Close */
+  min-height: calc(var(--hit-phone) + var(--space-12)); /* this row holds Close */
   padding: var(--space-8) var(--space-16) var(--space-4);
 }
 

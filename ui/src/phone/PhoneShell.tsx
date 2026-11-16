@@ -40,7 +40,6 @@ import { lazy } from 'react';
 import { leftFor } from './settings/visit.ts';
 import { useDevice } from '../app/device.ts';
 import { ToolsOff } from '../workshop/ToolsOff.tsx';
-import { ClearRows } from './ClearRows.tsx';
 
 // The settings screens of a look that is on (WP5), lazy: none is in the first load.
 const MoreSettings = lazy(() => import('./settings/MoreSettings.tsx'));
@@ -207,14 +206,14 @@ export function PhoneShell({ loc }: { loc: Location }) {
           sheet = (
             <Suspense fallback={<Waiting />}>
               <Sheet title={page.heading} onClose={close}>
-                <ClearRows>
+                <FailSurface sheet>
                 <Suspense fallback={<Shape kind="list" />}>
                   {/* The sentence resolved (the one named, or the first), its boundary above what is typed (decision 31's addendum, item 2). */}
                   <TryItem named={m.query.item}>
                     <TimeRows />
                   </TryItem>
                 </Suspense>
-                </ClearRows>
+                </FailSurface>
               </Sheet>
             </Suspense>
           );
@@ -231,11 +230,11 @@ export function PhoneShell({ loc }: { loc: Location }) {
           sheet = (
             <Suspense fallback={<Waiting />}>
               <Sheet title={page.heading} onClose={close} big>
-                <ClearRows>
+                <FailSurface sheet>
                 <Suspense fallback={<Shape kind="list" />}>
                   {m.route.name === 'calibrate-problem' ? <CalibrateProblem close={close} /> : <CalibrateMenu close={close} />}
                 </Suspense>
-                </ClearRows>
+                </FailSurface>
               </Sheet>
             </Suspense>
           );
@@ -257,13 +256,13 @@ export function PhoneShell({ loc }: { loc: Location }) {
             <IfOn look={id}>
               <Suspense fallback={<Waiting />}>
                 <Sheet title={page.heading} onClose={close}>
-                  <ClearRows>
+                  <FailSurface sheet>
                   <Suspense fallback={<Shape kind="list" />}>
                     <Subject kind="look" id={id}>
                       <StaysOnRows />
                     </Subject>
                   </Suspense>
-                  </ClearRows>
+                  </FailSurface>
                 </Sheet>
               </Suspense>
             </IfOn>
@@ -276,7 +275,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
         sheet = (
           <Suspense fallback={<Waiting />}>
             <Sheet title={page.heading} icon={m.route.name === 'dimmers' ? 'dimmer' : undefined} onClose={close}>
-              <ClearRows>
+              <FailSurface sheet>
               {m.route.name === 'dimmers' ? (
                 <Suspense fallback={<Shape kind="list" />}>
                   <Dimmers />
@@ -287,7 +286,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
                   <Shape kind={m.route.phoneShape} still />
                 </>
               )}
-              </ClearRows>
+              </FailSurface>
             </Sheet>
           </Suspense>
         );
@@ -436,7 +435,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
       <ConnectionBar shell="phone" />
       <PracticeBar />
       {/* The screen is a surface of its own: a change that did not take here is said in its dock, in view above the
-          tab bar (FX1c, PT20); a sheet over it has its own (ClearRows; review 1, M3). */}
+          tab bar (FX1c, PT20); a sheet over it has its own (FailSurface sheet; review 1, M3). */}
       <FailSurface>
         <GateRegion>
           <main id="main" className={styles.main}>

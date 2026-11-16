@@ -2,111 +2,119 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Tonight's Undo (UndoButton.tsx), as rules: what a press sends, what each
-// answer leaves on the button, and what its line says. The press names the
-// step the button's words describe (decision 19), so the server undoes
-// exactly it or refuses with "changed"; then the line says "That
-// changed." at once, and "Here is what it is now" only once the screen
-// shows another step, never over the step pressed. When someone else
-// changed what the step covers, the server asks first ("needs_confirm"),
-// and the confirmation names the same step.
+// The house's Undo and Redo at a desk, as rules (FX11): there is no control,
+// only the keys (Ctrl Z; Ctrl Shift Z and Ctrl Y) and one line in the top
+// bar that says what a key did (studio/StepLine.tsx). A key names the step
+// the screen offers (decision 19), so the server undoes exactly it or
+// refuses; when someone else changed what the step covers, the server asks
+// first ("needs_confirm") and the question names the same step. A key that
+// can do nothing says so: nothing to undo, nothing to redo, or a restart
+// that took this screen's steps. The line stays until this screen's undo
+// list next changes (lineStands), then goes.
 
 import type { Outcome } from '../api/commands.ts';
+import type { UndoState } from '../api/client.ts';
 import { WORDS } from './tryWords.ts';
 
-/** What the button holds between presses: the last answer's line, a "changed" refusal's step, a question. */
-export interface Undoing {
-  error: string | null;
-  /** The step a "changed" refusal named: its words wait for another step to arrive. */
-  changed: string | null;
-  /** The server asks first: its words, its button's, and the step it is about. */
-  ask: { text: string; fix: string; step: string } | null;
-  /** An undo just done: what it took back, said until `until` (the screen's clock, ms) before the next is offered (FX1, D14). */
-  done?: { text: string; short?: string; until: number } | null;
-}
-
-/** IDLE is a button with nothing to say: before a press, and the moment one goes. */
-export const IDLE: Undoing = { error: null, changed: null, ask: null };
-
-/** How long "Undone: …" is said before the next older step is offered: long enough to read, and to keep a second tap from undoing a second thing. */
-export const UNDONE_MS = 4000;
-
-/** undone is what a done undo leaves: its words, until UNDONE_MS from now. */
-export function undone(text: string, now: number, short?: string): Undoing {
-  return { ...IDLE, done: { text, ...(short && short !== text ? { short } : {}), until: now + UNDONE_MS } };
-}
-
-/**
- * The words of one of the two buttons: Undo, and the desk's Redo (decision 33), which asks first, is refused and is
- * said done as Undo is, in its own words.
- */
+/** The words of one of the two keys: Undo, and Redo (decision 33), which asks first and is refused as Undo is, in its own words. */
 export interface StepWords {
-  /** The command a press sends. */
+  /** The command a key sends. */
   command: 'undo' | 'redo';
-  what: (what: string) => string;
   done: (what: string) => string;
   anyway: string;
   unconfirmed: string;
-  /** The refusal that says there is nothing left: the button goes away, so it says nothing. */
+  /** What the key says when there is nothing for it. */
+  none: string;
+  /** The server's refusal that says the same. */
   nothing: string;
+  /** What it says when the step named was no longer the newest when it arrived. */
+  changed: string;
+  /** The question's title when someone else changed it since. */
+  askTitle: string;
 }
 
-export const UNDO_WORDS: StepWords = { command: 'undo', what: WORDS.undoWhat, done: WORDS.undone, anyway: WORDS.undoAnyway, unconfirmed: WORDS.undoUnconfirmed, nothing: 'nothing_to_undo' };
-export const REDO_WORDS: StepWords = { command: 'redo', what: WORDS.redoWhat, done: WORDS.redone, anyway: WORDS.redoAnyway, unconfirmed: WORDS.redoUnconfirmed, nothing: 'nothing_to_redo' };
+export const UNDO_WORDS: StepWords = { command: 'undo', done: WORDS.undone, anyway: WORDS.undoAnyway, unconfirmed: WORDS.undoUnconfirmed, none: WORDS.nothingToUndo, nothing: 'nothing_to_undo', changed: WORDS.undoChanged, askTitle: WORDS.undoAskTitle };
+export const REDO_WORDS: StepWords = { command: 'redo', done: WORDS.redone, anyway: WORDS.redoAnyway, unconfirmed: WORDS.redoUnconfirmed, none: WORDS.nothingToRedo, nothing: 'nothing_to_redo', changed: WORDS.redoChanged, askTitle: WORDS.redoAskTitle };
 
-/** undoneText is "Undone: {what}" (or "Redone: …") while a done press is still being said at now, else null; a press then does nothing. */
-export function undoneText(u: Undoing, now: number, w: StepWords = UNDO_WORDS): string | null {
-  return u.done && now < u.done.until ? w.done(u.done.text) : null;
-}
-
-/** undoneShort is undoneText's shorter form (the label without where), or null when there is none (FX1b: the phone's row). */
-export function undoneShort(u: Undoing, now: number, w: StepWords = UNDO_WORDS): string | null {
-  return u.done?.short && now < u.done.until ? w.done(u.done.short) : null;
+/** The step a key would name now, with its words in full (the line's once it is done), or null for none. */
+export function offered(w: StepWords, u: UndoState): { step: string; full: string } | null {
+  if (w.command === 'redo') return u.redo ? { step: u.redo.step, full: u.redo.full } : null;
+  return u.step && u.label ? { step: u.step, full: u.full ?? u.label } : null;
 }
 
 /**
- * doneWords is what a done press says it did, in the label's full form (E-words): an undo, the step it took back
- * as the button showed it at the press; a redo, the step the reply puts on the undo list, which is said as what the
- * redo did (F5a.12b), so an inexact redo says the values it applied, not the original command's. Where the reply
- * has none, what the button said.
+ * keyPress is what a key does now: send the step offered, or say why it cannot (the link's reason; a restart that
+ * took the steps; nothing to undo or redo). Nothing at all while an earlier key's answer, or its question, is
+ * still open: that one is said when it comes.
+ */
+export function keyPress(w: StepWords, u: UndoState, link: { live: boolean; reason: string | null }, busy: boolean): { send: string; full: string } | { say: string } | null {
+  if (busy) return null;
+  if (!link.live) return { say: link.reason ?? WORDS.restartedUndo };
+  const o = offered(w, u);
+  if (o) return { send: o.step, full: o.full };
+  if (w.command === 'undo' && u.restarted) return { say: WORDS.restartedUndo };
+  return { say: w.none };
+}
+
+/** undoCommand is what a key sends: the step offered at the key, confirmed or not; nothing when there is no step to name. */
+export function undoCommand(step: string | null, confirm: boolean): { args: { step: string }; opts: { confirm?: true } } | null {
+  if (!step) return null;
+  return { args: { step }, opts: confirm ? { confirm: true } : {} };
+}
+
+/**
+ * doneWords is what a done key says it did, in the label's full form (E-words): an undo, the step it took back as
+ * the screen offered it at the key; a redo, the step the reply puts on the undo list, which is said as what the redo
+ * did (F5a.12b), so an inexact redo says the values it applied, not the original command's. Where the reply has
+ * none, what was offered.
  */
 export function doneWords(w: StepWords, out: Outcome, pressed: string): string {
   if (w.command === 'redo' && out.kind === 'done' && out.reply.undo_full) return out.reply.undo_full;
   return pressed;
 }
 
-/** undoCommand is what a press sends: the step shown at the press, confirmed or not; nothing when there is no step to name. */
-export function undoCommand(step: string | null, confirm: boolean): { args: { step: string }; opts: { confirm?: true } } | null {
-  if (!step) return null;
-  return { args: { step }, opts: confirm ? { confirm: true } : {} };
+/** A question the server asked: its words, its confirm button's, and the step it is about. */
+export interface Ask {
+  text: string;
+  fix: string;
+  step: string;
 }
 
-/** answered is what an answer to the undo (or redo) of step leaves on the button; `text` is what it is said to have done (doneWords), and now the screen's clock. */
-/** short, when given, is the same words without where: the phone's row says it when the full form cannot fit (FX1b). */
-export function answered(step: string, out: Outcome, text = '', now = 0, w: StepWords = UNDO_WORDS, short?: string): Undoing {
-  if (out.kind === 'refused' && out.code === 'needs_confirm') return { ...IDLE, ask: { text: out.text, fix: out.fix ?? w.anyway, step } };
-  if (out.kind === 'refused' && out.code === 'changed') return { ...IDLE, changed: step };
-  if (out.kind === 'refused' && out.code !== w.nothing) return { ...IDLE, error: out.fix ? `${out.text} ${out.fix}` : out.text };
-  if (out.kind === 'unconfirmed') return { ...IDLE, error: w.unconfirmed };
-  return out.kind === 'done' && text ? undone(text, now, short) : IDLE;
-}
-
-/** undoLine is the line under the button, given the step the screen shows now. */
-export function undoLine(u: Undoing, shown: string | null): string | null {
-  if (u.changed !== null) return shown !== u.changed ? WORDS.changedNow : WORDS.changed;
-  return u.error;
+/** answered is what an answer to the undo (or redo) of step leaves: the line's words, or the server's question. `pressed` is the step's words in full. */
+export function answered(step: string, out: Outcome, pressed: string, w: StepWords = UNDO_WORDS): { say: string } | { ask: Ask } {
+  if (out.kind === 'refused' && out.code === 'needs_confirm') return { ask: { text: out.text, fix: out.fix ?? w.anyway, step } };
+  if (out.kind === 'refused' && out.code === 'changed') return { say: w.changed };
+  if (out.kind === 'refused' && out.code === w.nothing) return { say: w.none };
+  if (out.kind === 'refused') return { say: out.fix ? `${out.text} ${out.fix}` : out.text };
+  if (out.kind === 'unconfirmed') return { say: w.unconfirmed };
+  if (out.kind === 'restarted') return { say: WORDS.restartedUndo };
+  return { say: w.done(doneWords(w, out, pressed)) };
 }
 
 /**
- * fitLabel shortens an Undo, Undone or Redo label to `budget` characters,
- * if it is longer, by cutting the middle of the names it holds (the
- * looks' and places' it is given in `names`), never the words between
- * them: "Undone: Slow amber…the rain on Lantern walk…cedar hedges changed:
- * Brightness 70%" (FX1b, P4; E-words: a label has no fixed bound). The
- * longest name shown is cut first, a character at a time, so a look's
- * name shortens to a place's length before the place is cut at all. Each
- * keeps at least 8 characters; a label whose names cannot shrink enough
- * is shortened as far as they go, and wraps.
+ * offerOf is this screen's undo list as the line knows it: its newest step and its newest redo entry, with their
+ * words, and whether a restart took them. A line is said against one, and stands while it is the same (lineStands).
+ */
+export function offerOf(u: UndoState): string {
+  return [u.step ?? '', u.full ?? '', u.redo?.step ?? '', u.redo?.full ?? '', u.restarted ? 'r' : ''].join('\n');
+}
+
+/**
+ * lineStands says whether a line said against the list `at` still stands with the list `now`: until this screen's
+ * next change, which puts a new step on its list (or joins its newest and changes its words) and empties its redo
+ * list. Another screen's change leaves this screen's list as it was, and the line with it.
+ */
+export function lineStands(at: string, now: string): boolean {
+  return at === now;
+}
+
+/**
+ * fitLabel shortens a line to `budget` characters, if it is longer, by cutting the middle of the names it holds (the
+ * looks' and places' it is given in `names`), never the words between them: "Undone: Slow amber…the rain on Lantern
+ * walk…cedar hedges changed: Brightness 70%" (FX1b, P4; E-words: a label has no fixed bound). The longest name shown
+ * is cut first, a character at a time, so a look's name shortens to a place's length before the place is cut at
+ * all. Each keeps at least 8 characters; a line whose names cannot shrink enough is shortened as far as they go, and
+ * its box's own ellipsis does the rest.
  */
 export function fitLabel(text: string, names: readonly string[], budget: number): string {
   if (text.length <= budget) return text;

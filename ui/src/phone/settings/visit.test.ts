@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { changedIn, inVisit, leftFor, onVisit, visitChanged, visitGroup } from './visit.ts';
+import { inVisit, leftFor, visitGroup } from './visit.ts';
 
 test("a visit to a look's settings is one group, from its first screen until the screen leaves them", () => {
   let n = 0;
@@ -22,22 +22,4 @@ test("a visit to a look's settings is one group, from its first screen until the
   assert.notEqual(visitGroup('8', id), again, 'another look is another visit');
   assert.equal(inVisit('look/7%2Fx/more', '7/x'), true);
   assert.equal(inVisit('looks', '7'), false);
-});
-
-test('a visit that has changed the house offers its Undo on Adjust until it ends (FX1c, PT18)', () => {
-  let heard = 0;
-  const off = onVisit(() => heard++);
-  leftFor('');
-  visitGroup('9', () => 'g9');
-  assert.equal(visitChanged('9'), false, 'nothing changed yet');
-  changedIn('9');
-  assert.equal(visitChanged('9'), true, 'a change done in the visit');
-  leftFor('look/9/place');
-  assert.equal(visitChanged('9'), true, "the look's list of places is the same visit");
-  changedIn('8');
-  assert.equal(visitChanged('8'), false, 'another look is not this visit');
-  leftFor('');
-  assert.equal(visitChanged('9'), false, 'back on Tonight: the visit is over');
-  assert.ok(heard >= 3, 'each change to the visit is heard');
-  off();
 });

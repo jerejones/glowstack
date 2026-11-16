@@ -10,7 +10,7 @@
 import { act } from '../api/client.ts';
 import { abandonEverywhere } from '../kit/press.ts';
 import type { Outcome } from '../api/commands.ts';
-import { pressUndo } from '../app/UndoButton.tsx';
+import { pressUndo } from './StepLine.tsx';
 import type { Send } from './bar.ts';
 import { ending, leave, lockedFor } from '../app/lock.ts';
 import { currentLocation, navigate } from '../app/router.ts';
@@ -44,8 +44,8 @@ export function discardTryOn(): void {
  * runCommand is the command bar's Enter, or a press of its button, for an
  * act that is not a look to put on (D4): Take off, Dim, Undo. One
  * completed action, sent once, stamped at the press, of a reading shown in
- * full before it. Undo presses the Undo on screen, which asks first when it
- * must. A look, or a quick light, is tried on as the bar reads it and put
+ * full before it. Undo is Ctrl Z's (StepLine.tsx): it names the step offered,
+ * asks first when it must, and the top bar's line says what it did. A look, or a quick light, is tried on as the bar reads it and put
  * on by the studio's ordinary Put on (decision 30; studio/barTry.ts).
  */
 export function runCommand(send: Send): Promise<Outcome | 'none'> {
@@ -55,7 +55,7 @@ export function runCommand(send: Send): Promise<Outcome | 'none'> {
     case 'dimmer.set':
       return act('dimmer.set', { zone: send.zone, level: send.level }).outcome;
     case 'undo':
-      // The top bar's Undo, pressed as its button would be: it names its step, and asks when it must.
+      // As Ctrl Z: it names its step, asks when it must, and the top bar's line says what it did.
       pressUndo();
       return Promise.resolve('none');
   }

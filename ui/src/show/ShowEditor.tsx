@@ -76,7 +76,9 @@ import { inRowOf, movesOnOf } from './around.ts';
 import { Timeline, type Chosen, type View, type TimelineKeys } from './Timeline.tsx';
 import { clockText, cueNameFor, rowOf, rowsOf, spanOf, zooms, zoomStep, type RowDef } from './timeline.ts';
 import { NEW_SHOW, SHOWS, showOfRoute, showPath } from './route.ts';
-import { doneElsewhere, fitLabel, shares, undoControl, UNDO_WORDS, type UndoKind } from './undo.ts';
+import { doneElsewhere, undoControl, type UndoKind } from './undo.ts';
+import { SaidLine } from '../studio/StepLine.tsx';
+import { WORDS } from '../app/tryWords.ts';
 import { useShowKeys } from './useShowKeys.ts';
 import { changesOf, saidOf, type CueSpot } from './said.ts';
 import { nameSays, unnamed, type NameSays } from './name.ts';
@@ -225,187 +227,55 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
 }
 
 /**
- * The editor's Undo and Redo, in the top bar where the house's stands everywhere else (FX4, T2 and T34; decision 35):
- * the server's offer for the show the editor was opened for (root), never the list's newest step, so an editor opened
- * for one show offers nothing of an unrelated one, and never falls through to the house's list. Its words say which
- * show a step changes whenever that is not the show in view (show/undo.ts). A press sends the step offered when it
- * went down (the kit runs the handler committed at the down). An undo or redo that changed a show other than the one
- * in view is said here, announced, with a way to open it, until this screen's next change.
+ * The editor's Undo and Redo (FX4, T2 and T34; decision 35; FX11): no control, only the keys (Ctrl Z; Ctrl Shift Z,
+ * Ctrl Y) and one line in the top bar where the house's stands, which says what a key did, in the server's words, or
+ * why it did nothing, until this screen's next change. A key sends the server's offer for the show the editor was
+ * opened for (root), never the list's newest step, so an editor opened for one show takes back nothing of an
+ * unrelated one, and never falls through to the house's list. A step that changed a show other than the one in view
+ * says which (show/undo.ts).
  */
-function EditorUndo({ offers, root, rootName, inView, reason, nameOf, pressRef, trailSlot }: { offers: ShowEditOffers | null; root: string; rootName: string; inView: string; reason: string | null; nameOf: (show: string) => string; pressRef: RefObject<UndoPresses | null>; trailSlot: HTMLElement | null }) {
-  const [busy, setBusy] = useState<UndoKind | null>(null);
-  const tipId = useId();
-  // What a press said, and how many edits this screen had sent then: the next one ends it (it stays until the next
-  // change, FX4 T2), the press's own included in the count it keeps.
-  const [elsewhere, setElsewhere] = useState<{ text: string; show: string; at: number } | null>(null);
-  const [refusal, setRefusal] = useState<{ text: string; at: number } | null>(null);
+function EditorLine({ offers, root, rootName, inView, reason, nameOf, pressRef }: { offers: ShowEditOffers | null; root: string; rootName: string; inView: string; reason: string | null; nameOf: (show: string) => string; pressRef: RefObject<UndoPresses | null> }) {
+  const busy = useRef(false);
+  const count = useRef(0);
+  // What a key said, and how many edits this screen had sent then: the next one ends it (it stays until the next
+  // change, FX4 T2), a key's own undo or redo included in the count it keeps.
+  const [said, setSaid] = useState<{ text: string; at: number; n: number } | null>(null);
   const sentNow = useEditsSent();
-  const press = (kind: UndoKind, step: string | null) => {
-    if (!step) return;
-    setBusy(kind);
-    setRefusal(null);
+  const say = (text: string, at: number) => setSaid({ text, at, n: ++count.current });
+  const press = (kind: UndoKind, step: string) => {
+    busy.current = true;
+    setSaid(null);
     const p = kind === 'undo' ? undoStep(root, step) : redoStep(root, step);
-    const at = sentNow + 1; // the press's own edit
+    const at = sentNow + 1; // the key's own edit
     void p.then((o) => {
-      setBusy(null);
-      if (o.kind === 'done') setElsewhere(o.reply.item && o.reply.item !== inView ? { text: doneElsewhere(kind, o.reply.text, nameOf(o.reply.item)), show: o.reply.item, at } : null);
-      else setRefusal(o.kind === 'refused' ? { text: o.fix ? `${o.text} ${o.fix}` : o.text, at } : null);
+      busy.current = false;
+      if (o.kind === 'done') say(o.reply.item && o.reply.item !== inView ? doneElsewhere(kind, o.reply.text, nameOf(o.reply.item)) : o.reply.text, at);
+      else if (o.kind === 'refused') say(o.fix ? `${o.text} ${o.fix}` : o.text, at);
+      else say(kind === 'undo' ? WORDS.undoUnconfirmed : WORDS.redoUnconfirmed, at);
     });
   };
-  // Its keys (Ctrl Z; Ctrl Shift Z, Ctrl Y) press these buttons, as the committed render has them: one path for the
-  // result, the refusal, the line said and Open it (FX4, review 1, M2). Published at the commit, never in a render.
+  // Its keys, as the committed render has them (decision 34): what is offered, or why nothing can be.
   useLayoutEffect(() => {
     const fire = (kind: UndoKind) => {
-      const c = undoControl(kind, offers?.[kind], inView, rootName, nameOf);
-      if (reason === null && c.why === null && c.step && busy === null) press(kind, c.step);
+      if (busy.current) return;
+      const c = undoControl(kind, offers?.[kind], rootName);
+      if (reason !== null) say(reason, sentNow);
+      else if (c.why !== null || !c.step) say(c.why ?? '', sentNow);
+      else press(kind, c.step);
     };
     pressRef.current = { undo: () => fire('undo'), redo: () => fire('redo') };
   });
   useLayoutEffect(() => () => {
     pressRef.current = null;
   }, [pressRef]);
-  // A Redo with nothing to redo is not drawn (the studio's rule); Undo always is.
-  const controls = (['undo', 'redo'] as const).map((kind) => ({ kind, c: undoControl(kind, offers?.[kind], inView, rootName, nameOf) })).filter(({ kind }) => kind === 'undo' || offers?.redo);
-  // The words fitted to their room (FX4b, TB3), worked out after layout: the room is the box less every control's own
-  // parts (its mark, padding, an Open beside it) and the gaps; words are measured by a hidden line inside the first
-  // control, in its own font. Done again when the box or a control changes size (the text's size) and when fonts load.
-  // The fitted words never size the box (contain: inline-size), so the fit cannot follow itself.
-  const box = useRef<HTMLSpanElement>(null);
-  const [fit, setFit] = useState<{ fitted: string[]; least: number; of: string } | null>(null);
-  const of = controls.map(({ c }) => c.words).join('\n');
-  // What the drawn words still overflowed by, per control, for these words: taken off its share at the next fit (the
-  // measure and the drawing can differ by a few px). Only grows, at most a few times, so the fit cannot swing.
-  const slack = useRef<{ of: string; px: number[]; rounds: number }>({ of: '', px: [], rounds: 0 });
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const labels = controls.map(({ c }) => c);
-    const read = () => {
-      const ones = [...el.querySelectorAll<HTMLElement>('[data-undo-one]')];
-      const words = ones.map((one) => one.querySelector<HTMLElement>('[data-undo-words]'));
-      const probe = el.querySelector<HTMLElement>('[data-undo-measure]');
-      if (!probe || ones.length !== labels.length) return;
-      const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
-      const chrome = ones.reduce((n, one, i) => n + one.offsetWidth - (words[i]?.offsetWidth ?? 0), 0) + gap * Math.max(ones.length - 1, 0);
-      const room = Math.max(Math.floor(el.clientWidth - chrome), 0);
-      const sizes = new Map<string, number>();
-      const measure = (t: string) => {
-        let w = sizes.get(t);
-        if (w === undefined) {
-          probe.textContent = t;
-          w = probe.getBoundingClientRect().width;
-          sizes.set(t, w);
-        }
-        return w;
-      };
-      if (slack.current.of !== of) slack.current = { of, px: labels.map(() => 0), rounds: 0 };
-      // The words as drawn now: any of them fitted and still overflowing its box tells the next fit by how much.
-      const over = words.map((w) => (w && w.scrollWidth > w.clientWidth + 0.5 ? w.scrollWidth - w.clientWidth : 0));
-      if (over.some((x) => x > 0) && slack.current.rounds < 4 && fit?.of === of) {
-        slack.current.px = slack.current.px.map((p, i) => p + Math.ceil(over[i] ?? 0));
-        slack.current.rounds++;
-      }
-      const each = shares(labels.map((c) => measure(c.words)), room);
-      // MARGIN: a measure of fractional width against a box of whole pixels (each side rounds its own way).
-      const named = Math.ceil(labels.reduce((n, c, i) => n + Math.ceil(measure(fitLabel(c.label, 0, measure))) + MARGIN + (slack.current.px[i] ?? 0), 0) + chrome);
-      const wordOf = (i: number) => (controls[i]?.kind === 'redo' ? UNDO_WORDS.redo : UNDO_WORDS.undo);
-      const alone = Math.ceil(labels.reduce((n, _c, i) => n + Math.ceil(measure(wordOf(i))) + MARGIN, 0) + chrome);
-      // The pair gives way before the trail does (FX4b review 2, R2-S5): the trail keeps at least "Shows" and the start
-      // of the show's name. Where the room the trail and the pair share cannot hold that and the pair's labels at their
-      // least, each button says its own word alone, what it takes back on its tip and in its spoken name. The shared
-      // room is the two slots' widths together, which the choice made here does not change, so it cannot swing.
-      const home = trailSlot?.querySelector<HTMLElement>('nav a');
-      const em = trailSlot ? parseFloat(getComputedStyle(trailSlot).fontSize) || 16 : 16;
-      const trailLeast = (home?.offsetWidth ?? 0) + TRAIL_NAME_EM * em;
-      const shared = (trailSlot?.getBoundingClientRect().width ?? Infinity) + (el.parentElement?.getBoundingClientRect().width ?? el.clientWidth);
-      const withNames = shared >= trailLeast + named + BAR_GAP;
-      const fitted = withNames ? labels.map((c, i) => fitLabel(c.label, (each[i] ?? room) - MARGIN - (slack.current.px[i] ?? 0), measure)) : labels.map((_c, i) => wordOf(i));
-      const least = withNames ? named : alone;
-      probe.textContent = '';
-      setFit((f) => (f && f.of === of && f.least === least && f.fitted.join('\n') === fitted.join('\n') ? f : { fitted, least, of }));
-    };
-    read();
-    const ro = new ResizeObserver(read);
-    ro.observe(el);
-    if (el.parentElement) ro.observe(el.parentElement);
-    if (trailSlot) ro.observe(trailSlot);
-    for (const one of el.querySelectorAll('[data-undo-one]')) ro.observe(one);
-    document.fonts?.addEventListener('loadingdone', read);
-    return () => {
-      ro.disconnect();
-      document.fonts?.removeEventListener('loadingdone', read);
-    };
-  });
-  const fitted = fit && fit.of === of ? fit.fitted : controls.map(({ c }) => c.words);
-  const least = fit && fit.of === of ? fit.least : 0;
-  const said = elsewhere && elsewhere.at >= sentNow ? elsewhere : null;
-  const refused = !said && refusal && refusal.at >= sentNow ? refusal : null;
-  return (
-    <span ref={box} className={styles.undo} style={vars({ '--least': `${least}px` })} data-editor-undo>
-      {controls.map(({ kind, c }, i) => (
-        // One line, never wrapping, so the top bar keeps its height (FX4, T32): cut, the show's name first, and said
-        // whole on its tip, with why it cannot be pressed, while the pointer is over it or the keyboard is on it. The
-        // tip is the disabled button's reason (ShareReason: its description, review 2's sweep).
-        <span key={kind} className={styles.undoOne} data-undo-one>
-          <ShareReason id={`${tipId}-${kind}`}>
-            <Button
-              tone="quiet"
-              size="sm"
-              icon={kind === 'undo' ? 'undo' : 'redo'}
-              label={c.spoken}
-              busy={busy === kind}
-              disabled={reason ?? c.why}
-              reasonElsewhere
-              onPress={() => press(kind, c.step)}
-            >
-              {/* Fitted to its share (undo.ts, fitLabel): a name cut in its middle, never the verb or what was done. */}
-              <span className={styles.undoWords} data-undo-words>
-                {fitted[i]}
-              </span>
-              {/* The fit's measure, in this button's own font: never seen or heard. */}
-              {i === 0 && <span className={styles.undoMeasure} aria-hidden="true" data-undo-measure />}
-            </Button>
-          </ShareReason>
-          <span id={`${tipId}-${kind}`} className={styles.undoFull} aria-hidden="true" data-undo-full>
-            {c.spoken}
-            {(reason ?? c.why) && (reason ?? c.why) !== c.spoken && <span className={styles.undoWhy}>{reason ?? c.why}</span>}
-          </span>
-          {c.open && (
-            <Button tone="quiet" size="sm" onPress={() => navigate(showPath(c.open!.show))}>
-              {c.open.words}
-            </Button>
-          )}
-        </span>
-      ))}
-      {/* What a press did to another show, or why it was refused: under the bar, never in it (T32), until the next change. */}
-      {(said || refused) && (
-        <span className={cx(text.m, styles.undoSaid)} role="status" data-undo-said>
-          {said ? said.text : refused?.text}
-          {said && (
-            <>
-              {' · '}
-              <Link to={showPath(said.show)}>{UNDO_WORDS.openIt}</Link>
-            </>
-          )}
-        </span>
-      )}
-    </span>
-  );
+  const shown = said && said.at >= sentNow ? said : null;
+  return <SaidLine text={shown?.text ?? null} n={shown?.n ?? 0} names={[rootName, nameOf(inView)]} data-editor-undo />;
 }
 
 /** The timeline as it was, for a show just saved under a new address (FX4b, TB25): keyed by its new id, taken once. */
 const CARRIED = new Map<string, { scale: number; zoom: number; left: number; top: number }>();
 
-/** The px each fitted label keeps in hand (EditorUndo): the measure is fractional, the boxes whole pixels. */
-const MARGIN = 3;
-
-/** The trail's least beyond its "Shows": a separator and the show's name's first characters and "…", in em (R2-S5). */
-const TRAIL_NAME_EM = 4.5;
-
-/** The bar's gap between the trail's slot and the pair's (studio/DesktopShell.module.css, .top's gap). */
-const BAR_GAP = 12;
-
-/** What the editor's Undo and Redo keys press: the top bar's own buttons (EditorUndo). */
+/** What the editor's Undo and Redo keys press (EditorLine). */
 interface UndoPresses {
   undo: () => void;
   redo: () => void;
@@ -741,7 +611,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
         });
     };
   });
-  // Its Undo and Redo keys press the top bar's buttons (FX4, review 1, M2).
+  // Its Undo and Redo keys (FX4, review 1, M2; FX11: the keys alone, said in the top bar's line).
   const undoPress = useRef<UndoPresses | null>(null);
   const shownRef = useRef({ changed, root });
   useLayoutEffect(() => {
@@ -858,7 +728,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
         {keySaid}
       </p>
       {slots.trail && createPortal(<Trail steps={steps} names={names} name={draft.name} status={status} />, slots.trail)}
-      {slots.undo && createPortal(<EditorUndo offers={editing?.offers?.[rootId] ?? null} root={rootId} rootName={names(rootId)} inView={draft.show} reason={reason} nameOf={names} pressRef={undoPress} trailSlot={slots.trail} />, slots.undo)}
+      {slots.undo && createPortal(<EditorLine offers={editing?.offers?.[rootId] ?? null} root={rootId} rootName={names(rootId)} inView={draft.show} reason={reason} nameOf={names} pressRef={undoPress} />, slots.undo)}
       <div className={styles.upper}>
         <div className={styles.houses} data-rehearsal>
           <p className={cx(text.m, styles.coolLabel)} data-rehearsing>

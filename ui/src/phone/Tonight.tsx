@@ -12,19 +12,17 @@
 // nothing is cut off and a long place wraps. With nothing on, the screen
 // says the house is dark and offers the favorites. The favorites (or, with
 // none, the first looks) sit at the end in thumb reach; tapping one starts
-// a try-on, which changes no lights. Undo stays until the next change.
+// a try-on, which changes no lights. A phone has no Undo (FX11): a
+// take-off or a change is confirmed by what the screen then shows.
 //
 // Everything here is read from the topics (house, dimmers, looks, server)
 // and follows them live, whoever made the change. While the topics have
 // not come, the screen is its own shape in gray.
 
-import type { UndoButtonProps } from '../app/UndoButton.tsx';
-import { createContext, Suspense, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode, useLayoutEffect } from 'react';
-import { later } from '../app/later.ts';
+import { createContext, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode, useLayoutEffect } from 'react';
 import { lookRef } from '../app/lookRef.ts';
 import { useLink } from '../api/connection.ts';
 import { pressAct } from '../api/client.ts';
-import { useUndoRow } from '../app/undoRow.ts';
 import { createSender, under, type Sender } from '../api/sender.ts';
 import type { Outcome } from '../api/commands.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
@@ -34,7 +32,7 @@ import { KeyMark } from '../app/KeyMark.tsx';
 import { Link } from '../app/Link.tsx';
 import { navigate } from '../app/router.ts';
 import { Heading } from '../app/Screens.tsx';
-import { Shape, Waiting } from '../app/Shape.tsx';
+import { Shape } from '../app/Shape.tsx';
 import { LookRibbon, LookThumb } from '../app/Thumb.tsx';
 import { placeLine } from '../app/placeLine.ts';
 import { Button } from '../kit/Button.tsx';
@@ -69,12 +67,9 @@ import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-// Undo is drawn only once there is something to undo, so it loads then: Tonight is the first load.
-const UndoButton = later<UndoButtonProps>(() => import('../app/UndoButton.tsx').then((m) => m.UndoButton), () => null);
-
 /**
  * InCard says these cards are the dashboard card's (/card, phone/DashCard.tsx):
- * everything but a look's brightness, Take off and Undo opens Glowstack
+ * everything but a look's brightness and Take off opens Glowstack
  * itself, in a window of its own, and says so with the arrow that points
  * up and out (the design's "Embedded in a home-automation dashboard").
  */
@@ -500,8 +495,8 @@ function pressedByKeys(doc: Document = document): boolean {
  * keepFocus keeps the keyboard on the screen when a look's card it was on goes (WP21): left inside the card, or fallen
  * to the page when the last card's list gave way to "The house is dark", a screen reader would start again from the top
  * and say nothing of what changed. It goes where the desk's stack sends it, the next look's card (else the one before),
- * and with no other card to the Undo button, whose name says what was taken off. Only for a take-off pressed from the
- * keyboard (keys): a pointer's focus is left where it is.
+ * and with no other card to "The house is dark", the words that say what the take-off left (FX11: there is no Undo
+ * to go to). Only for a take-off pressed from the keyboard (keys): a pointer's focus is left where it is.
  */
 export function keepFocus(id: string, keys: boolean, doc: Document = document) {
   if (!keys) return;
@@ -509,18 +504,18 @@ export function keepFocus(id: string, keys: boolean, doc: Document = document) {
   const at = doc.activeElement;
   if (!(at === null || at === doc.body || card?.contains(at))) return;
   const first = (el: Element | null | undefined) => el?.querySelector<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), [tabindex="0"]') ?? null;
-  const undo = () => doc.querySelector<HTMLElement>('[data-undo] button:not([disabled])');
-  const to = first(card?.nextElementSibling) ?? first(card?.previousElementSibling) ?? undo();
+  const dark = () => doc.querySelector<HTMLElement>('[data-house-dark]');
+  const to = first(card?.nextElementSibling) ?? first(card?.previousElementSibling) ?? dark();
   if (to) {
     to.focus();
     return;
   }
-  // The last card: its list has given way to "The house is dark" and Undo comes with the next state. Focus waits for it,
-  // and stops waiting when the keyboard is put anywhere first.
+  // The last card: its list gives way to "The house is dark" with the state that no longer has it. Focus waits for
+  // that, and stops waiting when the keyboard is put anywhere first.
   const view = doc.defaultView;
   if (!view) return;
   const wait = new view.MutationObserver(() => {
-    const u = undo();
+    const u = dark();
     if (!u) return;
     stop();
     if (doc.activeElement === null || doc.activeElement === doc.body) u.focus();
@@ -529,7 +524,7 @@ export function keepFocus(id: string, keys: boolean, doc: Document = document) {
     wait.disconnect();
     doc.removeEventListener('focusin', stop, true);
   };
-  wait.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+  wait.observe(doc.body, { childList: true, subtree: true });
   doc.addEventListener('focusin', stop, true);
 }
 
@@ -605,28 +600,6 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
 }
 
 export function Tonight() {
-  // The Undo row, from its first word on, kept so it can say "Undone" and offer Redo (app/undoRow.ts).
-  const undoSeen = useUndoRow();
-  // The row's code, once it has come (a lazy part): the row arrives then, and, like every arrival that changes a
-  // height, waits for the lift while a pointer is down (FX1c, review 2, R2-M2; app/pressHold.ts).
-  const [undoReady, setUndoReady] = useState(false);
-  useEffect(() => {
-    if (!undoSeen || undoReady) return;
-    let live = true;
-    const load = async () => {
-      try {
-        await import('../app/UndoButton.tsx');
-      } finally {
-        // Come, or failed (its own fallback is drawn in the row's place).
-        if (live) setUndoReady(true);
-      }
-    };
-    void load().catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [undoSeen, undoReady]);
-  const undoRow = useHeld(undoSeen && undoReady);
   // Owner tools hidden from the Workshop a moment ago: said for this visit to Tonight (app/device.ts).
   const justHid = useJustHid();
   useEffect(() => () => forgetHidden(), []);
@@ -674,7 +647,10 @@ export function Tonight() {
   } else if (!looks || looks.length === 0) {
     body = (
       <div className={cx(styles.empty)}>
-        <h2 className={cx(text.d2, styles.darkTitle)}>{WORDS.houseDark}</h2>
+        {/* Where the keyboard goes when it took the last look off (keepFocus): what the house is now. */}
+        <h2 className={cx(text.d2, styles.darkTitle)} tabIndex={-1} data-house-dark>
+          {WORDS.houseDark}
+        </h2>
         <p className={cx(text.b, styles.darkLine)}>{WORDS.nothingOn}</p>
       </div>
     );
@@ -704,7 +680,7 @@ export function Tonight() {
   }
 
   return (
-    <div className={cx(styles.screen)} ref={screenRef} data-undo-ready={undoReady || undefined}>
+    <div className={cx(styles.screen)} ref={screenRef}>
       <header className={cx(styles.head)}>
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
         <span className={cx(styles.headEnd)}>
@@ -718,13 +694,6 @@ export function Tonight() {
           </Link>
         </span>
       </header>
-      {/* Undo's own row, directly under the title, above everything else (FX1c, PT34), there only while it has something to say (FX1b, P23): loaded once there is
-          something to undo, then kept, to say "Undone: …" (D14) and the server's Redo after it (decision 33). */}
-      {undoRow ? (
-        <Suspense fallback={<Waiting />}>
-          <UndoButton layout="row" />
-        </Suspense>
-      ) : null}
       {justHid && (
         // Owner tools just hidden here (FX1b, WS48): what happened, where to bring them back, and an Undo.
         <div className={cx(styles.toolsHidden)}>

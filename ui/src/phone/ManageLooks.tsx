@@ -15,17 +15,15 @@
 // line that says why. Nothing here changes the lights: a look's settings
 // on the house are its own (the build's decision 17), so deleting or
 // restoring one leaves it on the house, and editing opens it as a try-on.
-// Delete and Restore original ask first; every change here is one step
-// for Undo, which the screen offers under its title.
+// Delete and Restore original ask first: a phone has no Undo (FX11).
 //
 // Each command goes to the library and the screen shows the library as the
 // server sends it: a change made on another screen appears here at once,
 // and one made here appears on the others.
 
 import { Subject, useSubjectOf } from '../kit/subject.ts';
-import { Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { act } from '../api/client.ts';
-import { useUndoRow } from '../app/undoRow.ts';
 import { lookRef } from '../app/lookRef.ts';
 import type { Outcome } from '../api/commands.ts';
 import { useMine } from '../api/mine.ts';
@@ -34,7 +32,7 @@ import { useTopic } from '../api/useTopic.ts';
 import { closeTo, navigate } from '../app/router.ts';
 import { pathTo } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
-import { Shape, Waiting } from '../app/Shape.tsx';
+import { Shape } from '../app/Shape.tsx';
 import { LookThumb } from '../app/Thumb.tsx';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -42,7 +40,6 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { TaskTop } from '../kit/Overlays.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { WORDS } from '../app/tryWords.ts';
-import { UndoButton } from '../app/UndoButton.tsx';
 import { countLine, facts, order, reasonLine, rove, starLabel, wherePlaces } from '../app/manage.ts';
 import { AskDialog, RenameDialog, said } from '../app/LookDialogs.tsx';
 import styles from './ManageLooks.module.css';
@@ -80,8 +77,6 @@ export function ManageLooks() {
   const library = useTopic('looks');
   const house = useTopic('house');
   const tryingOn = Boolean(useMine()?.tryon?.looks?.length);
-  // The Undo row, from its first word on, kept so it can say "Undone" and offer Redo (app/undoRow.ts).
-  const seenUndo = useUndoRow();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [rows, setRows] = useState<ReadonlyMap<string, RowState>>(new Map());
@@ -157,12 +152,6 @@ export function ManageLooks() {
   return (
     <div className={styles.screen}>
       {top}
-      {/* Undo in its one place, its own row under the top bar, there only while it has something to say (FX1b, P23). */}
-      {seenUndo && (
-        <Suspense fallback={<Waiting />}>
-          <UndoButton layout="row" />
-        </Suspense>
-      )}
       <div className={styles.search}>
         <TextField label={SAY.search} placeholder={SAY.search} icon="search" value={query} onChange={setQuery} />
         {query && <IconButton icon="x" label={SAY.clear} className={cx(styles.clear)} onPress={() => setQuery('')} />}

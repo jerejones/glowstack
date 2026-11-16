@@ -10,8 +10,8 @@
 //
 // The same house, the same looks and the same commands as the phone, laid
 // out for a pointer and a keyboard: a try-on is this screen's own until
-// Put on (app/putting.ts), Undo takes back this screen's newest step
-// (app/UndoButton.tsx), and an edit to a look that is on is tried on
+// Put on (app/putting.ts), Ctrl Z takes back this screen's newest step
+// and the top bar's line says so (StepLine.tsx), and an edit to a look that is on is tried on
 // first (useTryEdit.ts). Keys go through one dispatcher (useKeys.ts) and
 // one table (keys.ts).
 //
@@ -40,7 +40,7 @@ import { changing } from './tryEdit.ts';
 import { useMine } from '../api/mine.ts';
 import type { LibraryLook, TryOn } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { pressRedo, pressUndo } from '../app/UndoButton.tsx';
+import { pressRedo, pressUndo } from './StepLine.tsx';
 import { clearEdits, useEdits } from '../app/edits.ts';
 import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
@@ -911,8 +911,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
     },
     // Nothing is done and nothing kept: said only where the key had said it would put on (its cap was showing).
     notNow: () => setNotDone(document.querySelector('[data-put-on] [data-cap="enter"]') !== null),
-    undo: () => void pressUndo(),
-    redo: () => void pressRedo(),
+    undo: pressUndo,
+    redo: pressRedo,
     discard: discardTryOn,
     closeSub: () => (studio.get().adding ? studio.setAdding(false) : studio.open(null)),
     unchoose: () => navigate(home(chosenSet)),

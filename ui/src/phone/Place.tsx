@@ -55,7 +55,6 @@ import { thumbFor, useNow } from './Tonight.tsx';
 import { FULL, timeLeft } from '../app/tonight.ts';
 import { clock } from '../words.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
-import { UndoButton } from '../app/UndoButton.tsx';
 import { useFitStage } from './useFitStage.ts';
 import { usePinnedHeight } from './pinned.ts';
 import { useHeld } from '../app/pressHold.ts';
@@ -161,7 +160,7 @@ function nameOf(site: Site, id: string): string {
 /** PlaceScreen is a place by its id (strip names the strip it was reached from), or one light by its global id. */
 /**
  * The least height a place's picture gives up to (FX1c, PT3, PT19, PT31): 72 px, not Tonight's 120, so White and Dark
- * stay on its first screen with Undo and Redo both showing; the ladder and the title name the place.
+ * stay on its first screen at every text size; the ladder and the title name the place.
  */
 const PLACE_FLOOR = 72;
 
@@ -201,7 +200,6 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
         <div className={cx(styles.top)}>
           <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
         </div>
-        <UndoButton layout="row" />
         {/* The anchor in the same place as the screen's own (below), so the house keeps its place among the children
             and stays mounted as the light's details arrive. */}
         <div data-fit-anchor />
@@ -273,8 +271,6 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
       <div className={cx(styles.top)}>
         <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
       </div>
-      {/* Undo's own row under the top bar, never beside Close (FX1b, P29). */}
-      <UndoButton layout="row" />
       {/* The picture gives up height to a floor, so the place's own actions are on its first screen (FX1c, PT3). */}
       {/* Where the picture starts: the fit's anchor, drawn whether the picture is or not (useFitStage, drop). */}
       <div data-fit-anchor />
@@ -510,7 +506,7 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
             Tonight's favorites are, on the sheet's ground, so what scrolls above can never move it; the same height in
             every state of one text size. Its times with the word "For" on their line (no caption row), then White and
             Dark. A departure from the design, which has it in the flow under the looks; in the design's picture (one
-            short look, no Redo, no key) it sits where the design drew it. */}
+            short look, no key) it sits where the design drew it. */}
         <div ref={dockRef} className={cx(styles.dock)} data-quick-dock>
           <div className={cx(styles.forLine)}>
             <span className={cx(text.b, styles.forWord)} aria-hidden="true">
