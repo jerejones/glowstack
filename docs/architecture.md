@@ -7136,10 +7136,11 @@ map and `/api/v1/` unchanged.
   the stack adds from the dimmers, was drawn until the next refit took
   it away). A key that wrapped on a row of its own before the column
   opened stays so and draws every mark. Where "N more" has no room
-  beside the Dimmers button's words, the button says only its first
-  words, "Dimmers · N%", with all of them its spoken name (`stack.ts
-  keyRow`; the button's widths worked out from its own font, never from
-  which words it draws); only where even that leaves no room does the
+  beside the Dimmers button's words, the button says fewer, a step at a
+  time: "Dimmers · N%", then its level alone beside its dimmer icon,
+  with all of them its spoken name (`stack.ts keyRow`; the button's
+  widths worked out from its own font, never from which words it
+  draws); only where even that leaves no room does the
   key take a row of its own (at 900 px and 130% text such a row left
   the rows' window no row). The whole key's sheet belongs to one address
   and one chosen row still drawn: either changing (another screen in

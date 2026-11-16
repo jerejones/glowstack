@@ -348,13 +348,13 @@ test('T-main: the key on one row names every mark: whole marks, then "N more"; r
   assert.deepEqual(keyOnOneLine([200, 180], [60], 70, 50, 16), { marks: 2, reserved: 1, ownRow: true });
 });
 
-test('T-main review 1, M1: the Dimmers button\'s words give way before the key leaves the title\'s row', () => {
-  // "N more" has room beside the whole words: they stay.
-  assert.deepEqual(keyRow([200, 180], [], 70, 520, 200, 120, 16), { marks: 1, reserved: 0, ownRow: false, short: false });
-  // No room for "N more" beside them (520 - 440 - 16 < 70): the button's first words only, and "N more" fits.
-  assert.deepEqual(keyRow([200, 180], [], 70, 520, 440, 120, 16), { marks: 1, reserved: 0, ownRow: false, short: true });
+test('T-main review 1, M1: the Dimmers button\'s words give way, one step at a time, before the key leaves the title\'s row', () => {
+  // "N more" has room beside all the words: they stay.
+  assert.deepEqual(keyRow([200, 180], [], 70, 520, [200, 120, 60], 16), { marks: 1, reserved: 0, ownRow: false, words: 0 });
+  // No room beside them (520 - 440 - 16 < 70): its first two words, and "N more" fits.
+  assert.deepEqual(keyRow([200, 180], [], 70, 520, [440, 120, 60], 16), { marks: 1, reserved: 0, ownRow: false, words: 1 });
+  // Nothing to shorten in them (900 px, 130%, "Dimmers · 100%"): its level alone beside its icon.
+  assert.deepEqual(keyRow([226, 227, 163], [253, 103, 192], 72, 273, [215, 215, 127], 16), { marks: 0, reserved: 0, ownRow: false, words: 2 });
   // Not even then: a row of its own, every mark drawn.
-  assert.deepEqual(keyRow([200, 180], [], 70, 200, 190, 150, 16), { marks: 2, reserved: 0, ownRow: true, short: true });
-  // Nothing to shorten (the button says only its first words already): its words as they are.
-  assert.deepEqual(keyRow([200, 180], [], 70, 200, 150, 150, 16), { marks: 2, reserved: 0, ownRow: true, short: false });
+  assert.deepEqual(keyRow([200, 180], [], 70, 200, [190, 150, 140], 16), { marks: 2, reserved: 0, ownRow: true, words: 2 });
 });

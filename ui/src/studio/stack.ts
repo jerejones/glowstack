@@ -690,15 +690,18 @@ export function keyOnOneLine(marks: readonly number[], reserved: readonly number
 
 /**
  * keyRow is keyOnOneLine with the Dimmers button beside it (T-main review 1, M1): room is the title's row beside its
- * heading with no Dimmers button, full and short the button's widths saying all its words and only "Dimmers · N%".
- * Where "N more" has room beside the whole words, they are drawn (short false); else the button says only its first
- * words (its whole words its spoken name), which leaves "N more" room at 900 px with every dimmer at 0% and 130% text;
- * and only where even that leaves none does the key take a row of its own. By the widths alone, so the same at rest
- * and with a row chosen, and the title's row keeps its one line wherever it can (a row of its own left the rows' window
- * no row at 900 px).
+ * heading with no Dimmers button, and saying the button's widths saying its words, then fewer: all of them ("Dimmers ·
+ * 0% · 5 zones off"), its first two ("Dimmers · 0%"), its level alone beside its dimmer icon ("0%"); its whole words
+ * are always its spoken name. The first that leaves "N more" room is drawn (words, its index); only where even the
+ * last leaves none does the key take a row of its own. By the widths alone, so the same at rest and with a row chosen,
+ * and the title's row keeps its one line wherever it can (a row of its own left the rows' window no row at 900 px).
  */
-export function keyRow(marks: readonly number[], reserved: readonly number[], more: number, room: number, full: number, short: number, gap: number): { marks: number; reserved: number; ownRow: boolean; short: boolean } {
-  const whole = keyOnOneLine(marks, reserved, more, room - full - gap, gap);
-  if (!whole.ownRow || full <= short) return { ...whole, short: false };
-  return { ...keyOnOneLine(marks, reserved, more, room - short - gap, gap), short: true };
+export function keyRow(marks: readonly number[], reserved: readonly number[], more: number, room: number, saying: readonly number[], gap: number): { marks: number; reserved: number; ownRow: boolean; words: number } {
+  let fit = keyOnOneLine(marks, reserved, more, room - (saying[0] ?? 0) - gap, gap);
+  let words = 0;
+  while (fit.ownRow && words < saying.length - 1) {
+    words++;
+    fit = keyOnOneLine(marks, reserved, more, room - (saying[words] ?? 0) - gap, gap);
+  }
+  return { ...fit, words };
 }

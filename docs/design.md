@@ -2357,8 +2357,9 @@ pointer and a keyboard.
   column (or while it is laid over) it keeps the title's one line, its
   marks whole for as many as fit and "N more" for the rest, which opens
   the whole key; no mark is left unnamed. Where "N more" has no room
-  beside the Dimmers button (900 px, 130% text, every dimmer at 0%), the
-  button says only "Dimmers · N%", its whole words still its name. The
+  beside the Dimmers button (900 px at 130% text), the button says
+  fewer words: "Dimmers · N%", then its level alone beside its dimmer
+  icon, its whole words still its spoken name. The
   whole key closes when the screen or the chosen row changes. While a
   row is chosen the key keeps a place for each mark a first change can
   bring and for each it has drawn, so a mark that comes or goes
