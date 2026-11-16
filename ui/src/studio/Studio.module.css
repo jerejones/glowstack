@@ -317,6 +317,11 @@
   white-space: nowrap;
 }
 
+/* The keyboard walk's sentence (FX7) wraps within the key's line rather than run past it (review 2, R2-N1). */
+.count[data-walk] {
+  white-space: normal;
+}
+
 /* With the column over the picture's left (hidden, something open), what is said over the picture's left corner is
    said right of it. */
 .studio[data-left-panel='over'] :is(.tryOver, .placeWhyOver, .startError) {

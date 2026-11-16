@@ -189,9 +189,17 @@
   min-height: 44px;
 }
 
-.house[data-key-one-line] .keyline > .start,
-.house[data-key-one-line] .keyline > .end {
+.house[data-key-one-line] .keyline > .start {
   flex: none;
+}
+
+/* Its end (the screen's words: the studio's count, its keyboard walk's sentence) on a line of its own when it does not fit
+   beside the key, and no wider than the line: words that may wrap wrap there, never past the window (review 2, R2-N1:
+   the walk's sentence ran 27 px past a 900 px window at 130% text). */
+.house[data-key-one-line] .keyline > .end {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .house[data-key-one-line] .keyline > .key {

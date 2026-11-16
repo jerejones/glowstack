@@ -6142,9 +6142,12 @@ describe('the try-on', { concurrency: 16 }, () => {
   // FX10, point 3b, interrupted (review 1, M1): a press during a slide, or during the frame a slide holds at its start,
   // starts the next slide from where everything is drawn at that moment, to the new layout; it never draws the stack a
   // column away. The schedule is forced, never timed: the page's animation callbacks held (the hold's frames), and its
-  // animations' clock stopped (CDP, a playback rate of 0) while a slide is under way, so "where it is drawn" before a
-  // press and after it are the same moment of the slide. Each read compares those, and every one ends at the boxes of a
-  // plain press. Holds: 1440x900. Plant: the slide's "motion reduced" read back to the column's own transition time
+  // animations' clock stopped (CDP, a playback rate of 0) before each press that starts a slide to be interrupted, so the
+  // slide comes into being stopped at its start whatever the host's time (review 2, R2-M1: the clock was stopped only
+  // once a slide was seen running, and a host held up past the slide's 200 ms found none). Its own transitions, found as
+  // a state once its held frame is let go, are set half-way (currentTime), and the next press is made there, still
+  // stopped, so "where it is drawn" before a press and after it are the same moment of the slide. Each read compares
+  // those, and every one ends at the boxes of a plain press. Holds: 1440x900. Plant: the slide's "motion reduced" read back to the column's own transition time
   // (still(col)) fails at "Show in Hide's held frame: the stack where it was drawn" (the stack at 784).
   d1.test('FX10, point 3b: a press during a slide, or in its held first frame, slides from where things are drawn', { skip }, async () => {
     const { ctx, page } = await fx10Studio(1440, 900, null, false);
@@ -6164,11 +6167,25 @@ describe('the try-on', { concurrency: 16 }, () => {
         const d = Math.max(Math.abs(a.canvas.left - b.canvas.left), Math.abs(a.canvas.width - b.canvas.width), Math.abs(a.stack.left - b.stack.left), width ? Math.abs(a.stack.width - b.stack.width) : 0, col ? Math.abs(a.col - b.col) : 0);
         assert.ok(d <= 0.5, `${what}: ${JSON.stringify(a)} -> ${JSON.stringify(b)}`);
       };
-      // A slide under way: a transition of the picture's room, the stack's or the column's transform, running.
-      const moving = (what) => within(page, what, page.waitForFunction(() => {
-        const at = [document.querySelector('[data-studio] > div'), document.querySelector('[data-studio] > section[data-stack]'), document.querySelector('[data-left-column]')];
-        return document.getAnimations().some((a) => a.playState === 'running' && at.includes(a.effect?.target) && a.currentTime > 0);
-      }));
+      // A slide stopped at its start, the clock at 0, set half-way: its held first frame let go (the studio holds no
+      // --dur-slide), its own transitions (the picture's room, the stack's or the column's transform) there, each set to
+      // half its time. What is drawn then is part way: checked by the caller.
+      const midway = async (what) => {
+        await within(page, what, page.waitForFunction(() => {
+          if (document.querySelector('[data-studio]').style.getPropertyValue('--dur-slide') !== '') return false;
+          const at = [document.querySelector('[data-studio] > div'), document.querySelector('[data-studio] > section[data-stack]'), document.querySelector('[data-left-column]')];
+          return document.getAnimations().some((a) => a instanceof CSSTransition && at.includes(a.effect?.target) && (a.transitionProperty === 'padding-left' || a.transitionProperty === 'transform'));
+        }));
+        await page.evaluate(() => {
+          const at = [document.querySelector('[data-studio] > div'), document.querySelector('[data-studio] > section[data-stack]'), document.querySelector('[data-left-column]')];
+          for (const a of document.getAnimations()) {
+            if (a instanceof CSSTransition && at.includes(a.effect?.target) && (a.transitionProperty === 'padding-left' || a.transitionProperty === 'transform')) a.currentTime = a.effect.getComputedTiming().duration / 2;
+          }
+        });
+        return drawn();
+      };
+      // Strictly between two values: a slide part way.
+      const between = (x, p, q, what) => assert.ok(x > Math.min(p, q) + 0.5 && x < Math.max(p, q) - 0.5, `${what}: ${x} between ${p} and ${q}`);
       // The slide over, as a state: nothing sliding, no transition of the three running, nothing carried.
       const over = async (what) => {
         await within(page, what, page.waitForFunction(() => {
@@ -6209,17 +6226,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       await over('nothing to slide after the reversal');
       near(shown, await drawn(), 'after the reversal, as shown');
 
-      // 2. Hide, Show and Hide again, each press during the slide before it, the clock stopped at each press.
-      await button.click();
-      await moving('the slide out under way');
+      // 2. Hide, Show and Hide again, each press half-way through the slide before it, the clock stopped throughout.
       await clock(0);
-      const a = await drawn();
+      await button.click();
+      const a = await midway('the slide out, stopped');
+      between(a.canvas.left, shown.canvas.left, hidden.canvas.left, 'the slide out half-way: the picture');
+      between(a.stack.left, shown.stack.left, hidden.stack.left, 'the slide out half-way: the stack');
       await button.click();
       near(a, await drawn(), 'Show during the slide out: from where it is drawn', { width: false });
-      await clock(1);
-      await moving('the slide back under way');
-      await clock(0);
-      const b = await drawn();
+      const b = await midway('the slide back, stopped');
+      between(b.canvas.left, a.canvas.left, shown.canvas.left, 'the slide back half-way from where the slide out was: the picture');
       await button.click();
       near(b, await drawn(), 'Hide during the slide back: from where it is drawn', { width: false });
       await clock(1);
@@ -6230,21 +6246,19 @@ describe('the try-on', { concurrency: 16 }, () => {
       //    the slide out carries goes as soon as they come back, and at the slide's end.
       const row = await fx10Row(page);
       assert.ok(row, 'a row whole in the rows\' window');
-      await page.mouse.click(row.x, row.y);
-      await moving('the settings sliding in');
       await clock(0);
-      const c = await drawn();
+      await page.mouse.click(row.x, row.y);
+      const c = await midway('the settings sliding in, stopped');
       assert.equal(c.state, 'over');
+      between(c.col, hidden.col, 0, 'the settings half-way in');
       await page.locator('[data-panel="settings"] [data-groups] [aria-checked="true"]').focus();
       await page.keyboard.press('Escape');
       const d = await drawn();
       assert.equal(d.state, 'away');
       assert.equal(d.ghosts, 1, 'the slide out carries what was open');
       near(c, d, 'Escape during the slide in: from where it is drawn');
-      await clock(1);
-      await moving('the settings sliding out');
-      await clock(0);
-      const e = await drawn();
+      const e = await midway('the settings sliding out, stopped');
+      between(e.col, c.col, hidden.col, 'the settings half-way out again');
       await page.mouse.move(row.x, row.y);
       await page.mouse.click(row.x, row.y);
       await within(page, 'the settings again', page.locator('[data-left-column="over"] [data-column-panel]:not([hidden]) [data-panel="settings"]').waitFor());
@@ -6263,6 +6277,41 @@ describe('the try-on', { concurrency: 16 }, () => {
     } finally {
       await clock(1).catch(() => {});
       await ctx.close();
+    }
+  });
+
+  // FX10, review 2, R2-N1: the keyboard walk's sentence (FX7) whole at the narrowest desk, 900x768 at 130% text, a look
+  // tried on, the column shown and laid over: it wraps within the key's line under the picture, inside the picture's box
+  // and the window, nothing of it cut (it ran 27 px past the window on one line). Plant: the walk's words back on one
+  // line (white-space: nowrap) fails at "the walk's words inside the window".
+  d1.test('FX10, review 2, R2-N1: the walk\'s sentence whole in the key\'s line at 900 px and 130% text', { skip }, async () => {
+    for (const over of [false, true]) {
+      const at = over ? 'the column laid over' : 'the column shown';
+      const { ctx, page } = await fx10Studio(900, 768, '130%', false);
+      try {
+        await page.locator('[data-left-column] [data-panel="looks"] [data-look] [data-try] :is(button, [role="button"])').first().click();
+        await fx10Settled(page, true);
+        if (over) {
+          await page.locator('header [aria-controls="studio-left-column"]').click();
+          await within(page, 'the column laid over', page.waitForFunction(() => document.querySelector('[data-left-column="over"]') && !document.querySelector('[data-studio][data-sliding]')));
+          await roomSettled(page);
+        }
+        await page.locator('section[data-house] canvas').focus();
+        await page.keyboard.press('ArrowRight');
+        await within(page, 'the walk said', page.locator('[data-walk]').waitFor());
+        await roomSettled(page);
+        const r = await page.evaluate(() => {
+          const w = document.querySelector('[data-walk]');
+          const b = w.getBoundingClientRect();
+          const area = document.querySelector('section[data-house]').getBoundingClientRect();
+          return { left: Math.round(b.left), right: Math.round(b.right), area: [Math.round(area.left), Math.round(area.right)], window: innerWidth, cut: w.scrollWidth > w.clientWidth + 0.5, text: w.textContent };
+        });
+        assert.ok(r.right <= r.window + 0.5, `the walk's words inside the window, ${at}: ${JSON.stringify(r)}`);
+        assert.ok(r.left >= r.area[0] - 0.5 && r.right <= r.area[1] + 0.5, `the walk's words inside the picture's box, ${at}: ${JSON.stringify(r)}`);
+        assert.equal(r.cut, false, `nothing of the walk's words cut, ${at}: ${JSON.stringify(r)}`);
+      } finally {
+        await ctx.close();
+      }
     }
   });
 
