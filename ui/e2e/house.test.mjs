@@ -2971,6 +2971,9 @@ describe('the house', { concurrency: 1 }, () => {
           await page.setViewportSize({ width: w, height: h });
           await page.evaluate((f) => { document.documentElement.style.fontSize = f; document.getElementById('fx8-out')?.remove(); }, size);
           await settled(page);
+          // The first frame's count fills the key line's end (review 2, R2-M4): hold it there before either read, so
+          // the two compare the Show button alone. With a try-on waiting there is no count, and the frame is the mark.
+          if (!waiting) await within(page, 'the first frame counted', page.locator('[data-lit-count]').waitFor());
           const withIt = await boxes();
           await page.evaluate(() => document.head.insertAdjacentHTML('beforeend', '<style id="fx8-out">[data-show-layers]{display:none!important}</style>'));
           const without = await boxes();
