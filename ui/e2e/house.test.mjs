@@ -1981,7 +1981,8 @@ describe('the house', { concurrency: 1 }, () => {
           assert.ok(full.length >= Math.ceil(seen.length / 2), `${what}: the color as it is at the lights' places, not fainter: ${full.length} of ${seen.length} (${JSON.stringify(seen.map((x) => x.rgb))})`);
         }
 
-        // Zooming out through a range in small steps: the share of the strip's line drawn lit changes with no jump.
+        // Zooming out through a range in small steps (15% each): the share of the strip's line drawn lit changes with no
+        // jump (the thinning's halving changed it by about 0.3 at a step).
         const share = async () => {
           const ids = Array.from({ length: 41 }, (_, k) => midId - 200 + k * 10);
           const pts = await page.evaluate((ps) => window.glowstack.house().project(ps), ids.map(at));
@@ -2015,15 +2016,16 @@ describe('the house', { concurrency: 1 }, () => {
           }, [png, pts]);
         };
         const shares = [];
-        for (let k = 0; k <= 14; k++) {
-          const r = 0.6 * Math.pow(1.25, k);
+        // From lights about 7 px apart (each its own dot) to under half a pixel apart (one line).
+        for (let k = 0; k <= 27; k++) {
+          const r = 0.3 * Math.pow(1.15, k);
           await zoom(`zoomed to a box ${(2 * r).toFixed(1)} m across`, boxAt(at(midId), r));
           shares.push({ r: +r.toFixed(2), pitch: +(await pitch(midId)).toFixed(2), share: await share() });
         }
         for (let k = 1; k < shares.length; k++) {
           const [a, b] = [shares[k - 1].share, shares[k].share];
           assert.ok(a !== null && b !== null, `the strip on the picture at each step (${JSON.stringify(shares)})`);
-          assert.ok(Math.abs(a - b) <= 0.15, `no jump between steps ${k - 1} and ${k}: the lit share ${a.toFixed(2)} then ${b.toFixed(2)} (${JSON.stringify(shares)})`);
+          assert.ok(Math.abs(a - b) <= 0.12, `no jump between steps ${k - 1} and ${k}: the lit share ${a.toFixed(2)} then ${b.toFixed(2)} (${JSON.stringify(shares)})`);
         }
       } finally {
         glowctl(lit.url, 'rm', 'fx9-even');
