@@ -36,7 +36,7 @@
 // pixel ratio is capped at 2.
 
 import {
-  AdditiveBlending, AlwaysStencilFunc, CustomBlending, MaxEquation, OneFactor, BufferAttribute, EqualStencilFunc, IncrementStencilOp, ReplaceStencilOp, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, GreaterDepth, Group,
+  AddEquation, AlwaysStencilFunc, CustomBlending, KeepStencilOp, OneFactor, OneMinusSrcAlphaFactor, BufferAttribute, EqualStencilFunc, IncrementStencilOp, ReplaceStencilOp, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, GreaterDepth, Group,
   InstancedBufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
   LineSegments, Mesh, NormalBlending, PropertyBinding, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Points, Scene, ShaderMaterial,
   SRGBColorSpace, Vector2, Vector3, WebGLRenderer, type Object3D,
@@ -272,9 +272,12 @@ export interface House {
 const DOT_PX = 3;
 /** The least gap a dead light leaves in its strip, in CSS pixels (shaders.ts, LIGHTS_VERTEX: uGap). */
 const DEAD_GAP_PX = 6;
-/** The least length along its strip of a lit light beside a dark one, in CSS pixels (LIGHTS_VERTEX: uLitLeast): enough that
- * where it falls across two pixels at a ratio of 1, one of them still holds about half its light or more. */
-const LIT_LEAST_PX = 1.5;
+/** The least strength of a lone lit light whose share is under a pixel, within its share (LIGHTS_FRAGMENT: uFloor). */
+const LONE_FLOOR = 0.75;
+/** How far off along its ray the depth pass stands each lit light's core, in meters (LIGHTS_VERTEX: uPush). */
+const DEPTH_SLACK_M = 0.5;
+/** The hover halo's strength: a band, the same once its discs join (shaders.ts, HALO_FRAGMENT). */
+const HOVER_STRENGTH = 0.22;
 /** One dash and its gap, in CSS pixels. */
 const DASH_PX = 9;
 /** A tick's point, in CSS pixels: its bar 4 by 15 in a rim one wide (shaders.ts, MARK_FRAGMENT). Even, so its edges are whole. */
@@ -335,7 +338,7 @@ function token(el: Element, name: string): { rgb: RGB; a: number } {
 export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): House {
   let renderer: WebGLRenderer;
   try {
-    renderer = options.renderer?.(canvas) ?? new WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: 'low-power', stencil: true }); // the stencil: the chosen band never over a light (FX1c, PT4)
+    renderer = options.renderer?.(canvas) ?? new WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'low-power', stencil: true }); // the stencil: the chosen band never over a light (FX1c, PT4), and an off light never in a lit light's pixel (FX9). Premultiplied: what the canvas holds over the empty sky is shown at the strength it is drawn with (with it off, a mark of strength a over the sky showed at a², FX9 review 1, M4).
   } catch {
     throw new WebGLUnavailable('This browser made no WebGL context.');
   }
@@ -435,10 +438,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // Materials. Each shares the uniforms it can, so one change reaches every pass.
   const uGray = { value: 0 };
   const uSize = { value: DOT_PX };
-  // The buffer's size, the least length of a lit light beside a dark one, a dead light's least gap and an off
-  // light's half width far off, each in buffer pixels (draw sets them).
+  // The buffer's size, a dead light's least gap and an off light's half width far off, each in buffer pixels (draw
+  // sets them).
   const uView = { value: new Vector2(1, 1) };
-  const uLitLeast = { value: LIT_LEAST_PX };
   const uGap = { value: DEAD_GAP_PX };
   const uLine = { value: 0.75 };
   const uTryOn = { value: 0 };
@@ -447,34 +449,44 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // The share of the dash pattern a dash takes in front (lineCopies shortens it by what the copies add).
   const uOn = { value: DASH_ON };
   // The lights' passes share these; each says its mark's half size across, in dots, whether it is cut to the light's
-  // share of its strip, and which mark it draws (0: the lights themselves).
-  const lightUniforms = (extent: number, clip: number, bit: number, seam = 0) => ({
-    uSize, uView, uLitLeast, uGap, uTryOn, uAnyChosen, uGray,
-    uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit }, uSeam: { value: seam },
+  // share of its strip, which mark it draws (0: the lights themselves), and which lights (0 all, 1 the lit, 2 the off).
+  const lightUniforms = (extent: number, clip: number, bit: number, only = 0) => ({
+    uSize, uView, uGap, uTryOn, uAnyChosen, uGray,
+    uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit }, uOnly: { value: only }, uPush: { value: 0 },
   });
-  // The lights in front are blended by the brighter of what is there and the light, so where marks meet (a strip
-  // crossing itself or turning a corner on the screen, strips side by side far off) none add up: a strip far off is no
-  // brighter than near, and a dark one no gray bar (FX9). An off light is its token's gray over a face. The pass seen
-  // through the house adds, faintly.
-  const dotsMaterial = (faint: number, behind: boolean) =>
-    new ShaderMaterial({
+  // Every light's mark is blended over what is there, premultiplied, with its share of the pixel as its strength
+  // (shaders.ts, LIGHTS_FRAGMENT), so a pixel shows the mixture of the lights in it, weighted by their shares, and never
+  // more (FX9 review 1, M1). The lit lights are drawn first and mark the stencil (bit 2 in front, 4 through the house);
+  // the off lights then only where no lit one drew, so an off light's gray never mixes into a lit pixel. In front, a
+  // depth pass of the lit lights' cores (litDepth) comes first, so where strips cross the nearer one shows.
+  const OVER = { blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor } as const;
+  const dotsMaterial = (faint: number, behind: boolean, only: 1 | 2, depthOnly = false) => {
+    const bit = behind ? 4 : 2;
+    return new ShaderMaterial({
       vertexShader: S.LIGHTS_VERTEX,
       fragmentShader: S.LIGHTS_FRAGMENT,
       uniforms: {
-        ...lightUniforms(1.5, 1, 0, behind ? 0 : 0.5), uLine, uMax: { value: behind ? 0 : 1 },
+        ...lightUniforms(1.5, 1, 0, only), uLine, uFloor: { value: LONE_FLOOR }, uDepthOnly: { value: depthOnly ? 1 : 0 },
         uOff: { value: T.off.rgb }, uFaint: { value: faint }, uGlow: { value: behind ? 0.5 : 1 },
       },
-      transparent: true, depthWrite: false,
-      ...(behind
-        ? { blending: AdditiveBlending, depthFunc: GreaterDepth }
-        : { blending: CustomBlending, blendEquation: MaxEquation, blendEquationAlpha: MaxEquation, blendSrc: OneFactor, blendDst: OneFactor }),
+      transparent: true,
+      ...(depthOnly
+        ? { colorWrite: false, depthWrite: true }
+        : {
+            depthWrite: false, ...OVER, stencilWrite: true, stencilFuncMask: bit, stencilWriteMask: bit,
+            ...(only === 1
+              ? { stencilRef: bit, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp }
+              : { stencilRef: 0, stencilFunc: EqualStencilFunc, stencilZPass: KeepStencilOp }),
+          }),
+      ...(behind ? { depthFunc: GreaterDepth } : {}),
     });
+  };
   const haloMaterial = (bit: number, strength: number, ring = 0) =>
     new ShaderMaterial({
       vertexShader: S.LIGHTS_VERTEX,
       fragmentShader: S.HALO_FRAGMENT,
       uniforms: { ...lightUniforms(2.5, 1, bit), uColor: { value: T.real.rgb }, uStrength: { value: strength }, uRing: { value: ring } },
-      transparent: true, depthWrite: false, depthTest: false, blending: NormalBlending,
+      transparent: true, depthWrite: false, depthTest: false, ...OVER,
     });
   const dashMaterial = (faint: number, behind: boolean) =>
     new ShaderMaterial({
@@ -510,8 +522,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // The lights: one geometry, a quad drawn once for each light (an instance), in front, through the house, and as
   // halos (shaders.ts, LIGHTS_VERTEX).
   const lightGeo = new InstancedBufferGeometry();
-  const dots = new Mesh(lightGeo, dotsMaterial(1, false));
-  const dotsBehind = new Mesh(lightGeo, dotsMaterial(BEHIND, true));
+  const litDepth = new Mesh(lightGeo, dotsMaterial(1, false, 1, true));
+  (litDepth.material as ShaderMaterial).uniforms.uPush!.value = DEPTH_SLACK_M;
+  const dots = new Mesh(lightGeo, dotsMaterial(1, false, 1));
+  const dotsOff = new Mesh(lightGeo, dotsMaterial(1, false, 2));
+  const dotsBehind = new Mesh(lightGeo, dotsMaterial(BEHIND, true, 1));
+  const dotsBehindOff = new Mesh(lightGeo, dotsMaterial(BEHIND, true, 2));
   // The chosen place (FX1c, PT4; the design's picture of a place): a pale band along its strips with its lights whole
   // inside it. First each chosen light's own sprite is marked in the stencil and nothing drawn; then a wider disc around
   // each is drawn only where the stencil is clear, once per pixel, so the discs join into one even band and none of it
@@ -538,7 +554,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       stencilWrite: true, stencilRef: 0, stencilFunc: EqualStencilFunc, stencilZPass: IncrementStencilOp,
     }),
   );
-  const hoverHalo = new Mesh(lightGeo, haloMaterial(HIGHLIGHT, 0.12));
+  const hoverHalo = new Mesh(lightGeo, haloMaterial(HIGHLIGHT, HOVER_STRENGTH));
   const dashGeo = new BufferGeometry();
   const dashes = new LineSegments(dashGeo, dashMaterial(1, false));
   const dashesBehind = new LineSegments(dashGeo, dashMaterial(BEHIND, true));
@@ -562,6 +578,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // Order: surfaces, then what is seen through them, then halos, lines, outline, dots and ticks.
   model.renderOrder = 0;
   dotsBehind.renderOrder = 1;
+  dotsBehindOff.renderOrder = 1.1;
   dashesBehind.renderOrder = 1;
   ticksBehind.renderOrder = 1;
   chosenClear.renderOrder = 2;
@@ -569,10 +586,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   hoverHalo.renderOrder = 2;
   dashes.renderOrder = 3;
   rings.renderOrder = 4;
+  litDepth.renderOrder = 4.9;
   dots.renderOrder = 5;
+  dotsOff.renderOrder = 5.1;
   ticks.renderOrder = 6;
-  for (const o of [dots, dotsBehind, chosenClear, chosenHalo, hoverHalo, dashes, dashesBehind, rings, ticks, ticksBehind]) o.frustumCulled = false;
-  world.add(model, dotsBehind, dashesBehind, ticksBehind, chosenClear, chosenHalo, hoverHalo, dashes, ...dashCopies, rings, dots, ticks);
+  for (const o of [litDepth, dots, dotsOff, dotsBehind, dotsBehindOff, chosenClear, chosenHalo, hoverHalo, dashes, dashesBehind, rings, ticks, ticksBehind]) o.frustumCulled = false;
+  world.add(model, dotsBehind, dotsBehindOff, dashesBehind, ticksBehind, chosenClear, chosenHalo, hoverHalo, dashes, ...dashCopies, rings, litDepth, dots, dotsOff, ticks);
 
   // The screen's pixel ratio, and the drawing buffer's: the screen's, at most 2 (past it the browser resamples the buffer).
   const screenRatio = () => options.pixelRatio ?? window.devicePixelRatio ?? 1;
@@ -670,7 +689,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     const big = canvas.clientWidth > 0 && canvas.clientWidth < 600 ? 1.5 : 1;
     uSize.value = DOT_PX * big * pr;
     uView.value.set(renderer.domElement.width || 1, renderer.domElement.height || 1);
-    uLitLeast.value = LIT_LEAST_PX * pr;
     uGap.value = DEAD_GAP_PX * big * pr;
     // An off light far off is a line as wide as a dashed one (lineCount: LINE_PX, more where the browser resamples).
     uLine.value = lineCount(pr, screen) / 2;
@@ -850,7 +868,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     rings.visible = rpos.length > 0;
     ticks.visible = tpos.length > 0;
     const behind = !flat;
-    dotsBehind.visible = behind;
+    dotsBehind.visible = dotsBehindOff.visible = behind;
     dashesBehind.visible = behind && dashes.visible;
     ticksBehind.visible = behind && ticks.visible;
     updateLooks();

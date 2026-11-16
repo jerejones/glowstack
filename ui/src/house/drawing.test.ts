@@ -186,7 +186,7 @@ test('a frame sends each light\'s colors once, three bytes a light', () =>
     assert.equal(b.bytesUploaded - a.bytesUploaded, 3 * n);
   }));
 
-test('a draw call per pass and per layer of the model, never per strip: 4 strips or 60 in every state, the same calls, 24 at most', () =>
+test('a draw call per pass and per layer of the model, never per strip: 4 strips or 60 in every state, the same calls, 27 at most (the lights take five: lit and off, each in front and through the house, and the lit lights\' depth, FX9)', () =>
   world(async (w) => {
     const [scene, layers] = await model();
     const calls = [];
@@ -201,7 +201,7 @@ test('a draw call per pass and per layer of the model, never per strip: 4 strips
       h.dispose();
     }
     assert.equal(calls[0], calls[1], `draw calls with 4 strips and with 60: ${calls}`);
-    assert.ok(calls[0]! > 10 && calls[0]! <= 24, `${calls[0]} draw calls a draw`);
+    assert.ok(calls[0]! > 10 && calls[0]! <= 27, `${calls[0]} draw calls a draw`);
   }));
 
 test('a prepared site is committed or released once; one released is never shown; one committed after dispose shows nothing', () =>
