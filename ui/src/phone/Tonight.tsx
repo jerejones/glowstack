@@ -486,11 +486,14 @@ export function withLeaving(looks: readonly HouseLook[], leaving: ReadonlyMap<st
  * and stays collapsed until the house no longer has it; a refusal (or no
  * answer) brings it back with the words at the card.
  */
-// Whether the last press was the keyboard's (a key down after the last pointer down), read when a take-off is pressed.
-let byKeys = false;
-if (typeof window !== 'undefined') {
-  window.addEventListener('keydown', () => (byKeys = true), true);
-  window.addEventListener('pointerdown', () => (byKeys = false), true);
+/**
+ * pressedByKeys says whether the press being handled came from the keyboard (or a screen reader's keyboard mode): the
+ * control it is on is focused and :focus-visible, which a pointer's press leaves false. Read once, when a take-off is
+ * pressed, from the browser's own focus modality: no listener of the page's own on any pointer (decision 29).
+ */
+function pressedByKeys(doc: Document = document): boolean {
+  const at = doc.activeElement;
+  return at instanceof HTMLElement && at !== doc.body && at.matches(':focus-visible');
 }
 
 /**
@@ -565,17 +568,17 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
   // the look's id): the swipe's, at the end of its gesture, and the menu's or the line's button, a
   // completed press, alike. Its answer is settled as act's is.
   const started = useRef(new Map<string, number>());
-  const pressedByKeys = useRef(new Set<string>());
+  const byKeys = useRef(new Set<string>());
   const settle = (id: string, out: Outcome) => {
     const at = started.current.get(id) ?? Date.now();
     started.current.delete(id);
     if (out.kind === 'done') {
-      const keys = pressedByKeys.current.has(id);
-      pressedByKeys.current.delete(id);
+      const keys = byKeys.current.has(id);
+      byKeys.current.delete(id);
       setTimeout(() => drop(id, keys), Math.max(0, collapseMs() - (Date.now() - at)));
       return;
     }
-    pressedByKeys.current.delete(id);
+    byKeys.current.delete(id);
     drop(id);
     const words = out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'unconfirmed' ? WORDS.takeOffUnconfirmed : RESTARTED_PENDING;
     setErrors((m) => new Map(m).set(id, words));
@@ -595,7 +598,7 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
     });
     setLeaving((m) => new Map(m).set(id, { look, index }));
     started.current.set(id, Date.now());
-    if (byKeys) pressedByKeys.current.add(id);
+    if (pressedByKeys()) byKeys.current.add(id);
     sender.current?.set({ [id]: true }, true);
   };
   return { leaving, errors, takeOff };
