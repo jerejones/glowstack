@@ -211,7 +211,10 @@ describe('the house', { concurrency: 1 }, () => {
             let [p] = await diag(page, (d, a) => d.project([a]), at);
             await page.mouse.move(box.x + p.x, box.y + p.y);
             for (let k = 0; k < 4; k++) await page.mouse.wheel(0, -300);
-            await page.waitForFunction(() => !window.glowstack.house().stats().pending);
+            // The pointer off the picture: the strip under it has its halo (FX9 review 1, M4: seen now over the sky), and
+            // the clip is of the strip as it is drawn with no pointer over it.
+            await page.mouse.move(box.x + box.width / 2, box.y + box.height + 40);
+            await page.waitForFunction(() => window.glowstack.house().marked().highlight === 0 && !window.glowstack.house().stats().pending);
             [p] = await diag(page, (d, a) => d.project([a]), at);
             const r = 12;
             const png = await page.screenshot({ clip: { x: box.x + p.x - r, y: box.y + p.y - r, width: 2 * r, height: 2 * r } });
@@ -229,7 +232,7 @@ describe('the house', { concurrency: 1 }, () => {
           // wired is a dashed stroke with nothing solid in it; repair and replace add a solid bar, the tick, told apart
           // by its gray; the outline spreads ink to either side of the strip. (Off's line is 2 CSS px with soft edges: its ink, read
           // above the faces' gray, is a pixel or two across.)
-          assert.ok(f.lit.peaks >= 2 && f.lit.brightThin >= 1.5, say('lit'));
+          assert.ok(f.lit.peaks >= 2 && f.lit.thin >= 1.5, say('lit'));
           assert.ok(f.off.marks >= 1 && f.off.stroke >= 1, say('off'));
           assert.ok(f.lit.top >= f.off.top + 40, `lit ${f.lit.top} against off ${f.off.top}`);
           // S23 (FX2): a lit light reads at a glance: at least a pixel wider than an off one (as a pen's stroke, FX9).
@@ -467,20 +470,11 @@ describe('the house', { concurrency: 1 }, () => {
       const formed = whole.length ? whole : marks;
       const thins = formed.map((m) => m.thin).sort((a, b) => a - b);
       // Elongation: each mark's length over its width, the middle one (HS4: a dash is longer than it is wide; a dot is round).
-      // Read from each mark's body, the ink at least halfway from the ink line to the brightest in the clip, not its
-      // antialiased edge (FX9: with the canvas composited as drawn, a dash's half-covered edge pixels over the dark
-      // rise above the ink line and made a 5 px dash read about as wide as long; the old compositing, at alpha², hid them).
-      const body = Math.max(INK, (INK + Math.max(0, ...marks.map((m) => m.top))) / 2);
-      const bodies = patches((k) => lum[k] >= body).filter((m) => m.n >= 2);
-      const bodied = bodies.filter((m) => !m.edge).length ? bodies.filter((m) => !m.edge) : bodies;
-      const elongs = bodied.map((m) => m.long / m.thin).sort((a, b) => a - b);
+      const elongs = formed.map((m) => m.long / m.thin).sort((a, b) => a - b);
       return {
         marks: marks.length, top: Math.max(0, ...marks.map((m) => m.top)), peaks: marks.reduce((t, m) => t + m.peaks, 0),
         thin: thins.length ? thins[Math.floor(thins.length / 2)] : 0, bars: bars.map((b) => b.mean), spread,
         elong: elongs.length ? +elongs[Math.floor(elongs.length / 2)].toFixed(2) : 0, stroke,
-        // The thickness of the mark that holds the brightest ink (FX9: a lit strip's glow, over the faces' gray, falls
-        // about on the ink line and leaves specks beside the strip that outnumber it).
-        brightThin: marks.length ? marks.reduce((a, m) => (m.top > a.top ? m : a)).thin : 0,
       };
     }, png.toString('base64'));
   }
