@@ -52,6 +52,7 @@ uniform float uMarkBit;
 uniform float uOnly;
 uniform float uPush;
 uniform float uPushMin;
+uniform float uPushCap;
 attribute vec3 aPrev;
 attribute vec3 aCenter;
 attribute vec3 aNext;
@@ -79,6 +80,7 @@ varying float vRun;
 varying float vStep;
 varying float vLone;
 varying float vLen;
+varying float vBoost;
 float litOf(vec3 c) { return step(8.0 / 255.0, max(c.r, max(c.g, c.b))); }
 vec2 onScreen(vec4 c) { return c.xy / c.w * uView * 0.5; }
 void cull() {
@@ -162,13 +164,20 @@ void main() {
   // goes off in depth across a pixel and a half of the screen about it (and uPushMin, for the depth buffer's steps),
   // at most uPush: so lights of one run that share a pixel never hide each other, and a strip in front of another,
   // nearer by more than that, hides it however little nearer (review 2, R2-M1).
+  // uPushCap: in the pass drawn against that depth (the lit lights in front), a strip that goes off in depth across a
+  // pixel and a half by more than uPush has hidden its own lights beyond it in the pixel; those left carry their share
+  // of what was hidden (vBoost: the depth it goes off across a pixel and a half, over uPush), so an end-on strip
+  // covers its pixels whole and still only so many lights add up in one (FX9 after review 3).
   vec4 cz = c;
-  if (uPush > 0.0) {
-    bool persp = projectionMatrix[2][3] != 0.0;
-    float z = persp ? length(mv.xyz) : -mv.z;
-    float slope = 0.0;
+  bool persp = projectionMatrix[2][3] != 0.0;
+  float z = persp ? length(mv.xyz) : -mv.z;
+  float slope = 0.0;
+  if (uPush > 0.0 || uPushCap > 0.0) {
     if (hp) { vec4 m = modelViewMatrix * vec4(aPrev, 1.0); slope = max(slope, abs((persp ? length(m.xyz) : -m.z) - z) / max(pp, 1e-3)); }
     if (hn) { vec4 m = modelViewMatrix * vec4(aNext, 1.0); slope = max(slope, abs((persp ? length(m.xyz) : -m.z) - z) / max(pn, 1e-3)); }
+  }
+  vBoost = uPushCap > 0.0 ? max(1.0, (uPushMin + 1.5 * slope) / uPushCap) : 1.0;
+  if (uPush > 0.0) {
     float push = min(uPush, uPushMin + 1.5 * slope);
     vec4 m = mv;
     if (persp) m.xyz *= 1.0 + push / max(z, 1e-6);
@@ -248,6 +257,7 @@ varying float vPrevIn;
 varying float vMask;
 varying float vRun;
 varying float vStep;
+varying float vBoost;
 `;
 
 /**
@@ -301,6 +311,7 @@ void main() {
   float cov = share();
   // A lone lit light whose share is under a pixel: at least uFloor of the pixel, within its own share only.
   if (vLone > 0.0 && vLen < 1.0) cov = mix(cov, max(cov, min(1.0, uFloor * cov / max(vLen, 1e-3))), vLone);
+  cov = min(1.0, cov * vBoost);
   float k = a * vAlpha * uFaint;
   // The depth pass: a core whole across the strip, wherever its share reaches into the pixel.
   if (uDepthOnly > 0.5) {
