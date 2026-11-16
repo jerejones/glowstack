@@ -1593,7 +1593,12 @@ Numbered by slice, so slices built side by side never collide.
   light narrows to a line `LINE_PX` wide; a lit light beside a dark one
   keeps at least 1.5 CSS px along the strip, and the lights round a dead
   one stop 3 CSS px short of it, so a lone lit light and a dead light's
-  gap are seen far off (`shaders.ts`, `LIGHTS_VERTEX`). A strip that is not wired, needs repair or is to be
+  gap are seen far off (`shaders.ts`, `LIGHTS_VERTEX`). Each share is
+  bounded square to the step to each neighbor, so shares meet at a
+  corner too, and the lights in front are blended by the brighter of
+  what is there and the light (`MAX`), so where marks still meet (a
+  strip crossing itself on the screen, strips side by side far off)
+  nothing adds up; the faint pass through the house adds. A strip that is not wired, needs repair or is to be
   replaced is a one-pixel dashed line (no dots), its dashes measured on
   the screen when the view moves so they are the same length near and
   far; a repair or replace strip has a short upright tick at its middle,

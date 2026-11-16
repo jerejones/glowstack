@@ -2077,7 +2077,8 @@ describe('the house', { concurrency: 1 }, () => {
           const lit = (await read([gone - k, gone + k], 1)).filter(Boolean);
           assert.ok(g && lit.length > 0, `${what}: the dead light and its strip are on the picture`);
           assert.ok(lit.some((x) => Math.max(...x.rgb) >= 200), `${what}: the strip is lit about it (${JSON.stringify(lit.map((x) => x.rgb))})`);
-          assert.ok(Math.max(...g.rgb) <= 150, `${what}: the dead light ${gone} is a gap (${g.rgb})`);
+          // Nothing is drawn there: the background or a face shows (an off light's gray is about 100).
+          assert.ok(Math.max(...g.rgb) <= 90, `${what}: the dead light ${gone} is a gap (${g.rgb})`);
         }
       } finally {
         glowctl(lit.url, 'rm', 'fx9-gap');
