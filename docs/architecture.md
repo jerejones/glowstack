@@ -1584,9 +1584,9 @@ Numbered by slice, so slices built side by side never collide.
   frame (3 bytes a light, uploaded once a frame; the color buffer is read
   three ways, a light apart, so each light also sees its neighbors'; and
   a byte a light saying how many dark lights stand between each lit one
-  and the next lit one, `frame.ts`'s `loneGaps`, and two saying which of
-  the eight lights before it are lit or off as it is and how many so
-  without a break, `runsBack`). The
+  and the next lit one, `frame.ts`'s `loneGaps`; on the 8-bit layer
+  below, two more saying which of the eight lights before it are lit or
+  off as it is and how many so without a break, `runsBack`). The
   quad lies along its strip on the screen and is cut to the light's own
   share of it, halfway to each neighbor: a lit light is a dot with a
   glow, an off one a small gray dot, a dead one nothing. Where lights
@@ -1600,28 +1600,45 @@ Numbered by slice, so slices built side by side never collide.
   stop 3 CSS px short of it, so a lone lit light and a dead light's gap
   are seen far off, and a dark stretch about a pixel long stays dark
   (`shaders.ts`, `LIGHTS_VERTEX`). Each share is bounded square to the
-  step to each neighbor, so shares meet at a corner too. Where several
-  lights share a pixel it shows their mixture, weighted by their shares,
-  and never more (decisions.md, FX9 review 1): the lights are drawn on a
-  layer of their own (a render target the drawing buffer's size, with
-  the house's surfaces drawn into it again as depth), each going under
+  step to each neighbor, so shares meet at a corner too; closed up into a
+  line a lit core is whole along the strip to its share's ends, so the
+  shares of a run's lights add up to the whole pixel where they meet.
+  Where several lights share a pixel it shows their mixture, weighted by
+  their shares, and never more (decisions.md, FX9 review 1): the lights
+  are drawn on a layer of their own (a render target the drawing
+  buffer's size, of half floats, with the house's surfaces drawn into it
+  again as depth), each adding its color times its share and its share;
+  laid over the picture the color is divided by the sum of shares where
+  that is more than one, and covers the less of it and one. So a pixel
+  is a box filter of its lights, in any order, with nothing left out but
+  a mark too faint across the strip to show (FX9 after review 3). Where
+  strips cross the nearer shows: a depth pass of the lit lights' cores,
+  each stood off by as much as its own strip goes off in depth across a
+  pixel and a half, 5 mm at least and 0.5 m at most, so a strip nearer by
+  more than that hides one behind it however little nearer; within that
+  the two mix by their shares, the same in either order. A strip that
+  goes off in depth by more than 0.5 m across a pixel and a half (end-on,
+  say) has hidden its own lights beyond it in the pixel, so those left
+  carry the share it hid (the depth across a pixel and a half over 0.5
+  m): it covers its pixels whole, and the depth pass still keeps so many
+  lights from adding up in one. The off lights are drawn only where no
+  lit one drew; then the lights through the house at a quarter strength,
+  only where no lit one in front drew. A device that will not draw to
+  half floats draws the layer in bytes instead, each light going under
   what is already there by its share, made up for what the lights before
   it in its pass cover of the pixel (counted from `runsBack`, so a dark
-  stretch between is not counted as covered: FX9 review 2), so a pixel
-  holds one light's worth at most and a run's lights in it come out as
-  their share-weighted mixture; where strips cross the nearer shows (a
-  depth pass of the lit lights' cores, each stood off by as much as its
-  own strip goes off in depth across a pixel and a half, 5 mm at least
-  and 0.5 m at most, so a strip nearer by more than that hides one
-  behind it however little nearer), at the same depth the first drawn;
-  the off lights only where no lit one drew; then the lights through the
-  house at a quarter strength. The layer is laid over the picture where
-  the lights come in its order. A device that will not make the layer
-  draws the lights in the picture itself, each over what is there by its
-  share alone, with nothing made up: a shared pixel is then a mixture
-  leaning to the last light drawn, dimmer than the layer's and no
-  channel more than its mixture, never one light's color whole; once
-  chosen it is kept for the renderer's life, a restored context too. A strip that is not wired, needs repair or is to be
+  stretch between is not counted as covered: FX9 review 2): its
+  mixtures are those of the half floats to within its steps, but a dense
+  strip of one color drifts in hue there (its steps add up over many
+  lights) and crossings within the allowance lean to the first drawn. A
+  device that will make neither draws the lights in the picture itself,
+  each over what is there by its share alone, with nothing made up: a
+  shared pixel is then dimmer than the layer's, no channel more than its
+  mixture, never one light's color whole. The layer, once chosen, is
+  kept for the renderer's life, a restored context too. The layer costs
+  12 bytes a buffer pixel (8 for its color, 4 for depth and stencil): at
+  the phone's 780 by 520 about 4.9 MB, at the studio's widest, 4264 by
+  2138, about 109 MB (8 bytes a pixel in bytes: 3.2 and 72.9 MB). A strip that is not wired, needs repair or is to be
   replaced is a one-pixel dashed line (no dots), its dashes measured on
   the screen when the view moves so they are the same length near and
   far; a repair or replace strip has a short upright tick at its middle,
@@ -1649,8 +1666,8 @@ Numbered by slice, so slices built side by side never collide.
   at most one frame in 500 ms is drawn, always the newest. A site's
   `auto_rotate` is not honored: it would draw every frame forever.
 - **F4b.4. The cost of a frame, counted.** On the large site (27,711
-  lights) a frame uploads 27,711 colors, their lone counts and the
-  runs before each, 166,266 bytes, and is drawn in three renders (the surfaces as depth and the
+  lights) a frame uploads 27,711 colors and their lone counts, 110,844
+  bytes (166,266 on the 8-bit layer, with the runs before each), and is drawn in three renders (the surfaces as depth and the
   lights on the lights' layer, then the picture) and 32 draw calls at a
   desk, 39 on the phone (a pass per kind of mark and one per layer of
   the model, the surfaces' twice),
