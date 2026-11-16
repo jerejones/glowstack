@@ -73,10 +73,10 @@ import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
 import { parseLed, usesWhite } from '../kit/ledColor.ts';
-import { cellForm, colorsOfOwn, cutName, hiddenRows, KEY_ORDER, keyOnOneLine, mostOf, SHY, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
+import { cellForm, colorsOfOwn, cutName, hiddenRows, KEY_ORDER, keyRow, mostOf, SHY, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
-import { navigate } from '../app/router.ts';
+import { navigate, useLocation } from '../app/router.ts';
 import { WORDS as ROOT } from '../words.ts';
 import { WORDS } from './words.ts';
 import styles from './Stack.module.css';
@@ -528,7 +528,8 @@ export interface StackProps {
   /** The chosen row's working parts, or null. */
   work: RowWork | null;
   /** The Dimmers button, at the end of the stack's title (d-studio): it opens the popover. */
-  dimmersButton: (label: string) => ReactNode;
+  /** Dimmers' button, saying words, its spoken name spoken (all its words, where words are only its first: keyRow). */
+  dimmersButton: (words: string, spoken: string) => ReactNode;
   /** A dark or hatched place in the result row: its light path (S1). */
   onWhy: (place: string) => void;
   /**
@@ -644,6 +645,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   // The key wraps to a line of its own under the title when it does not fit beside it; Dimmers stays on the first line.
   const titleRef = useRef<HTMLElement>(null);
   const [wrapKey, setWrapKey] = useState(false);
+  // The wrap as the fit last set it (it keeps it while a column is open), read by the fit.
+  const wrapNow = useRef(wrapKey);
+  wrapNow.current = wrapKey;
   // Whether the title's line fits whole saying its sentence, and saying the keys' line (the title's fit, below).
   const [lineFits, setLineFits] = useState({ plain: true, keys: true });
   // The title line's sentence as it is now (published at the commit, below) and the title's fit, run again when it changes.
@@ -671,8 +675,21 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   const keyReserved: KeyMark[] = chosen !== null ? KEY_ORDER.filter((k) => (k === 'tryingOn' || k === 'level' || k === 'dimmed' || holding.includes(k)) && !keyShown.includes(k)) : [];
   // The key on the title's one row while a column is open (keyOnOneLine): how many of its marks and reserved places are
   // drawn; null where every one is. And whether the whole key, behind its "N more", is open.
-  const [keyFit, setKeyFit] = useState<{ marks: number; reserved: number } | null>(null);
-  const [keyAll, setKeyAll] = useState(false);
+  const [keyFit, setKeyFit] = useState<{ marks: number; reserved: number; ownRow: boolean; short: boolean } | null>(null);
+  // The whole key is open for one screen and one choice (M3): the address, the chosen row, and that row still drawn.
+  // Any of them changed (a look taken off by another hand, a route within the studio) closes it, and the sheet gives the
+  // keyboard back to "N more" where it is still there, else to the screen's heading (kit/dialog.ts followDialog).
+  const keyAllHere = `${useLocation().path}|${chosen ?? ''}|${chosen !== null && rows.some((r) => r.id === chosen)}`;
+  const [keyAllAt, setKeyAllAt] = useState<string | null>(null);
+  if (keyAllAt !== null && keyAllAt !== keyAllHere) setKeyAllAt(null);
+  const keyAll = keyAllAt === keyAllHere;
+  const setKeyAll = (open: boolean) => setKeyAllAt(open ? keyAllHere : null);
+  // The Dimmers button's words: all of them, and only its first ("Dimmers · N%"), which it says where "N more" has no
+  // room beside all of them (keyRow, M1); all of them are always its spoken name.
+  const dimsFull = dimmersSay(dimmers, percent);
+  const dimsShort = dimsFull.split(' · ').slice(0, 2).join(' · ');
+  const dimsWords = useRef({ full: dimsFull, short: dimsShort });
+  dimsWords.current = { full: dimsFull, short: dimsShort };
   const keyDrawn = keyFit ? keyShown.slice(0, keyFit.marks) : keyShown;
   const keyRest = keyShown.length - keyDrawn.length;
   const reservedDrawn = keyFit ? keyReserved.slice(0, keyFit.reserved) : keyReserved;
@@ -723,19 +740,23 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         // design's, the commonest first) for as many as fit whole, then "N more", which opens the whole key, for the rest
         // (keyOnOneLine): a mark is whole or behind "N more", never under a fade and never not named. By the widths alone,
         // so not by when the click came. The key on a row of its own (wrapped before the column opened) draws them all.
-        if (el.hasAttribute('data-wrap-key') || !key) {
+        if (wrapNow.current || !key) {
           setKeyFit(null);
           return;
         }
-        // Its room: between the title (and its line, where drawn) and the Dimmers button.
+        // Its room: between the title (and its line, where drawn) and the Dimmers button, from the title's own right edge,
+        // not where the button is drawn now (a key too long has already pushed it past the stack's edge: WP9).
         const h2 = el.querySelector('h2')?.getBoundingClientRect();
-        // The button's width from the title's own right edge, not where it is drawn now: a key too long has already
-        // pushed it past the stack's edge, under the column (WP9).
-        const dims = [...el.querySelectorAll('button')].at(-1)?.getBoundingClientRect();
-        const edge = el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight) - (dims ? dims.width + gap : 0);
+        const edge = el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight);
+        // The button's width saying all its words and saying only its first (keyRow), from the button as drawn less the
+        // words it draws now, each measured in its font: so not by which it draws (M1).
+        const dimsEl = [...el.querySelectorAll('button')].at(-1);
+        const dimsCs = dimsEl ? getComputedStyle(dimsEl) : null;
+        const chrome = dimsEl && dimsCs ? dimsEl.getBoundingClientRect().width - textWidth(dimsEl.textContent ?? '', dimsCs) : 0;
+        const said = (w: string) => (dimsEl && dimsCs ? chrome + textWidth(w, dimsCs) : 0);
         // The line (here only the keys' line: its sentence is the column's) is not drawn beside the marks (render: column).
-        const next = keyOnOneLine(marksW, reservedW, moreW, edge - (h2?.right ?? 0) - 2 * gap, 16);
-        setKeyFit((f) => (f && f.marks === next.marks && f.reserved === next.reserved ? f : next));
+        const next = keyRow(marksW, reservedW, moreW, edge - (h2?.right ?? 0) - 2 * gap, said(dimsWords.current.full), said(dimsWords.current.short), 16);
+        setKeyFit((f) => (f && f.marks === next.marks && f.reserved === next.reserved && f.ownRow === next.ownRow && f.short === next.short ? f : next));
         return;
       }
       setKeyFit(null);
@@ -771,7 +792,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     };
     // Run again whenever the key's marks, its reserved places or the column change (T-main): what is drawn goes by them and
   // the widths, never by when a refit came.
-  }, [keyShown.join(','), keyReserved.join(','), column]);
+  }, [keyShown.join(','), keyReserved.join(','), column, dimsFull]);
 
   // Where each column and zone starts in the columns' window, its width, and where each zone starts.
   const lefts = useMemo(() => {
@@ -1249,7 +1270,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
 
   return (
     <section className={styles.stack} aria-labelledby="stack-title" data-stack data-trying={trying || undefined}>
-      <header ref={titleRef} className={styles.title} data-wrap-key={wrapKey || undefined} data-column={column || undefined}>
+      <header ref={titleRef} className={styles.title} data-wrap-key={wrapKey || keyFit?.ownRow || undefined} data-column={column || undefined}>
         {/* At the size of the Looks panel's heading (SB23): what is on the house is not the quietest text on the screen. */}
         <h2 id="stack-title" className={cx(text.d2, styles.heading)}>
           {title}
@@ -1304,7 +1325,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
             </li>
           </ul>
         )}
-        {dimmersButton(dimmersSay(dimmers, percent))}
+        {dimmersButton(keyFit?.short ? dimsShort : dimsFull, dimsFull)}
       </header>
       {/* The whole key, from its "N more": every mark the stack draws, named (Escape or its Close gives the keyboard back to "N more"). */}
       {keyAll && (

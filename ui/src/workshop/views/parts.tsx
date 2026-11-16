@@ -11,7 +11,7 @@
 // that say and paint them are pure (path.ts, measured.ts, places.ts,
 // power.ts, list.ts), tested as tables.
 
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import type { PathView, Site, StripProgress, Travel } from '../../api/types.gen.ts';
 import type { Ink } from '../../house/frame.ts';
@@ -287,6 +287,12 @@ export const StripPointing = createContext<{ point: (by: string, k: number | nul
 export function StripName({ site, strip, className, label }: { site: Site; strip: number; className: string | undefined; label?: string }) {
   const p = useContext(StripPointing);
   const words = label ?? stripName(site, strip);
+  // Gone (another view, another list), it points no more: neither its pointer nor its keyboard is kept (pointing.ts).
+  const point = p?.point;
+  useEffect(() => () => {
+    point?.(`hover:${strip}`, null);
+    point?.(`focus:${strip}`, null);
+  }, [point, strip]);
   if (!p) return <span className={className}>{words}</span>;
   return (
     <AriaButton

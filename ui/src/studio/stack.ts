@@ -670,18 +670,35 @@ export function hiddenRows(rows: readonly RowBox[], win: RowBox): { above: numbe
  * more" after them, which opens the whole key, so every mark the stack draws is named. Then, while a row is chosen,
  * as many of the reserved places (marks a first change can bring, unseen until they show) as fit after the marks,
  * when every mark is drawn. By the widths and the room alone: marks and reserved are the entries' widths, more the
- * widest "N more" control's, gap the room between entries. "N more" is drawn even where it alone does not fit: a mark
- * with no name anywhere is content that cannot be read.
+ * widest "N more" control's, gap the room between entries. Where not even "N more" fits (ownRow), the key takes a row
+ * of its own under the title and draws every mark and reserved place: a mark with no name anywhere, or a control over
+ * the heading, is content that cannot be read. keyRow below first gives it the room of the Dimmers button's words.
  */
-export function keyOnOneLine(marks: readonly number[], reserved: readonly number[], more: number, room: number, gap: number): { marks: number; reserved: number } {
+export function keyOnOneLine(marks: readonly number[], reserved: readonly number[], more: number, room: number, gap: number): { marks: number; reserved: number; ownRow: boolean } {
   const span = (ws: readonly number[]) => ws.reduce((n, w) => n + w, 0) + gap * Math.max(0, ws.length - 1);
   const fits = (w: number) => w <= room + 0.5;
   if (fits(span(marks))) {
     let r = 0;
     while (r < reserved.length && fits(span([...marks, ...reserved.slice(0, r + 1)]))) r++;
-    return { marks: marks.length, reserved: r };
+    return { marks: marks.length, reserved: r, ownRow: false };
   }
+  if (!fits(more)) return { marks: marks.length, reserved: reserved.length, ownRow: true };
   let n = 0;
   while (n < marks.length - 1 && fits(span(marks.slice(0, n + 1)) + gap + more)) n++;
-  return { marks: n, reserved: 0 };
+  return { marks: n, reserved: 0, ownRow: false };
+}
+
+/**
+ * keyRow is keyOnOneLine with the Dimmers button beside it (T-main review 1, M1): room is the title's row beside its
+ * heading with no Dimmers button, full and short the button's widths saying all its words and only "Dimmers · N%".
+ * Where "N more" has room beside the whole words, they are drawn (short false); else the button says only its first
+ * words (its whole words its spoken name), which leaves "N more" room at 900 px with every dimmer at 0% and 130% text;
+ * and only where even that leaves none does the key take a row of its own. By the widths alone, so the same at rest
+ * and with a row chosen, and the title's row keeps its one line wherever it can (a row of its own left the rows' window
+ * no row at 900 px).
+ */
+export function keyRow(marks: readonly number[], reserved: readonly number[], more: number, room: number, full: number, short: number, gap: number): { marks: number; reserved: number; ownRow: boolean; short: boolean } {
+  const whole = keyOnOneLine(marks, reserved, more, room - full - gap, gap);
+  if (!whole.ownRow || full <= short) return { ...whole, short: false };
+  return { ...keyOnOneLine(marks, reserved, more, room - short - gap, gap), short: true };
 }

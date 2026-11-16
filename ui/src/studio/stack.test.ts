@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { HouseLook, Site, TryOn, TryOnLook } from '../api/types.gen.ts';
-import { cellForm, cellsOf, hiddenRows, keyOnOneLine, mostOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, placeFor, seenThrough, sheerOf } from './stack.ts';
+import { cellForm, cellsOf, hiddenRows, keyOnOneLine, keyRow, mostOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, placeFor, seenThrough, sheerOf } from './stack.ts';
 
 // A small fictional site: two zones (shed, porch), five strips, one place
 // (gate) across both zones, one strip in no zone, and one strip not wired.
@@ -335,13 +335,26 @@ test('FX2d (K-dense review, N3): a place in two zones is two columns, each with 
 
 test('T-main: the key on one row names every mark: whole marks, then "N more"; reserved places only after every mark', () => {
   // Every mark fits: all drawn, then the reserved places that fit after them.
-  assert.deepEqual(keyOnOneLine([100, 100], [50, 50], 60, 300, 16), { marks: 2, reserved: 1 });
-  assert.deepEqual(keyOnOneLine([100, 100], [50, 50], 60, 400, 16), { marks: 2, reserved: 2 });
+  assert.deepEqual(keyOnOneLine([100, 100], [50, 50], 60, 300, 16), { marks: 2, reserved: 1, ownRow: false });
+  assert.deepEqual(keyOnOneLine([100, 100], [50, 50], 60, 400, 16), { marks: 2, reserved: 2, ownRow: false });
   // Not all fit: as many as fit beside "N more", no reserved place, the rest behind it (never dropped).
-  assert.deepEqual(keyOnOneLine([200, 180, 130, 150], [], 70, 500, 16), { marks: 2, reserved: 0 });
-  assert.deepEqual(keyOnOneLine([200, 180, 130, 150], [60], 70, 690, 16), { marks: 3, reserved: 0 });
+  assert.deepEqual(keyOnOneLine([200, 180, 130, 150], [], 70, 500, 16), { marks: 2, reserved: 0, ownRow: false });
+  assert.deepEqual(keyOnOneLine([200, 180, 130, 150], [60], 70, 690, 16), { marks: 3, reserved: 0, ownRow: false });
   // The last mark is never put behind "1 more" where the last one itself would fit in its place.
-  assert.deepEqual(keyOnOneLine([200, 180, 130, 150], [], 70, 708, 16), { marks: 4, reserved: 0 });
+  assert.deepEqual(keyOnOneLine([200, 180, 130, 150], [], 70, 708, 16), { marks: 4, reserved: 0, ownRow: false });
   // No room even for one beside "N more": "N more" alone, naming them all.
-  assert.deepEqual(keyOnOneLine([200, 180], [], 70, 50, 16), { marks: 0, reserved: 0 });
+  assert.deepEqual(keyOnOneLine([200, 180], [], 70, 100, 16), { marks: 0, reserved: 0, ownRow: false });
+  // No room even for "N more" alone: a row of its own, every mark and reserved place drawn there.
+  assert.deepEqual(keyOnOneLine([200, 180], [60], 70, 50, 16), { marks: 2, reserved: 1, ownRow: true });
+});
+
+test('T-main review 1, M1: the Dimmers button\'s words give way before the key leaves the title\'s row', () => {
+  // "N more" has room beside the whole words: they stay.
+  assert.deepEqual(keyRow([200, 180], [], 70, 520, 200, 120, 16), { marks: 1, reserved: 0, ownRow: false, short: false });
+  // No room for "N more" beside them (520 - 440 - 16 < 70): the button's first words only, and "N more" fits.
+  assert.deepEqual(keyRow([200, 180], [], 70, 520, 440, 120, 16), { marks: 1, reserved: 0, ownRow: false, short: true });
+  // Not even then: a row of its own, every mark drawn.
+  assert.deepEqual(keyRow([200, 180], [], 70, 200, 190, 150, 16), { marks: 2, reserved: 0, ownRow: true, short: true });
+  // Nothing to shorten (the button says only its first words already): its words as they are.
+  assert.deepEqual(keyRow([200, 180], [], 70, 200, 150, 150, 16), { marks: 2, reserved: 0, ownRow: true, short: false });
 });

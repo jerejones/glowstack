@@ -1240,6 +1240,41 @@ describe('the Workshop', { concurrency: 1 }, () => {
         const at = await page.evaluate((id) => { const b = document.querySelector(`[data-feed-strip="${id}"] [data-point-strip]`).getBoundingClientRect(); const p = window.__pointer; const u = p && document.elementFromPoint(p[0], p[1]); return { row: [b.x, b.y, b.width, b.height], pointer: p, under: u?.outerHTML.slice(0, 120), scrollY, card: document.querySelector('[data-card]')?.dataset.card }; }, sid);
         throw new Error(`${e.message}; DIAG ${JSON.stringify(at)}`);
       }
+      // Review 1, M2: every pointer still there is kept, the newest shown, and what is left once it stops. The keyboard
+      // on the second strip's name, the pointer over the first's: the first; the pointer off: the second, which still
+      // has the keyboard. Then the reverse: the pointer resting on the first, the keyboard on the second and away: the
+      // first again.
+      const second = page.locator('[data-feed-strip]').nth(1);
+      const sid2 = await second.getAttribute('data-feed-strip');
+      const name2 = second.locator('[data-point-strip]');
+      let step = 0;
+      const card = (id) => within(page, `M2 step ${++step}, the card: ${id || 'none'}`, page.waitForFunction((k) => (document.querySelector('[data-card]')?.getAttribute('data-card') ?? '') === k, id));
+      // Off every name and picture: on the list's heading, in view.
+      const off = async () => {
+        const h2 = page.locator('main h2', { hasText: /controllers?/ }).first();
+        await h2.scrollIntoViewIfNeeded();
+        const h = await h2.boundingBox();
+        await page.mouse.move(h.x + 4, h.y + h.height / 2);
+        assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName, [h.x + 4, h.y + h.height / 2]), 'H2', 'the pointer on the heading');
+      };
+      await off();
+      await card('');
+      await name2.focus();
+      await card(sid2);
+      await row.locator('[data-point-strip]').hover();
+      await card(sid);
+      await off();
+      await card(sid2);
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-point-strip')), sid2, 'the second name still has the keyboard');
+      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+      await row.locator('[data-point-strip]').hover();
+      await card(sid);
+      await name2.focus();
+      await card(sid2);
+      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+      await card(sid);
+      await off();
+      await card('');
       assert.deepEqual(errors, []);
     } finally {
       await desk.ctx.close();

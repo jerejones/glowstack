@@ -27,7 +27,7 @@
 // strips at full strength, the others stepped down, a dotted line to
 // where each strip's data comes in.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Menu as AriaMenu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { HouseStage, type StageAPI } from '../../app/HouseStage.tsx';
 import type { Vec } from '../../house/camera.ts';
@@ -44,7 +44,7 @@ import { Badge } from './Badge.tsx';
 import { WiringOverlay } from './Overlay.tsx';
 import { NoControllerMark, openFor, StripCard, WIRING, WiringLegend } from './PhoneWiring.tsx';
 import { FindStrip } from './FindStrip.tsx';
-import { pointTo, type Pointing } from './pointing.ts';
+import { pointedAt, pointTo, type Pointing } from './pointing.ts';
 import { PATH_ICON, partsFor, queryFor, StripName, StripPointing, VIEW_QUESTIONS, viewColors, type ViewInput, type ViewQuery } from './parts.tsx';
 import { cardFirst, pathOf } from './path.ts';
 import { lastPath, remember } from './remember.ts';
@@ -66,11 +66,11 @@ export default function DeskViews({ title, view, query }: { title: string; view:
   const addr = `${query.strip ?? ''}|${query.controller ?? ''}`;
   const [own, setOwn] = useState<{ addr: string; strip?: number | null; controller?: string | null }>({ addr });
   const mine = own.addr === addr ? own : { addr };
-  // What is pointed at, and by which pointer: each house and each name's pointer and keyboard; each lets go only of its
-  // own (pointing.ts: the pointer going straight from a house onto a name is told the name first, the house's leave after).
-  const [pointing, setPointing] = useState<Pointing | null>(null);
-  const pointed = pointing?.strip ?? null;
-  const point = (by: string, k: number | null) => setPointing((p) => pointTo(p, by, k));
+  // Every pointer pointing now (each house, each name's pointer and keyboard), the newest shown; one that stops takes
+  // away only itself (pointing.ts).
+  const [pointing, setPointing] = useState<readonly Pointing[]>([]);
+  const pointed = pointedAt(pointing);
+  const point = useCallback((by: string, k: number | null) => setPointing((p) => pointTo(p, by, k)), []);
   const [walk, setWalk] = useState<number | null>(null);
   const stages = useRef<Map<'front' | 'back', StageAPI | null>>(new Map());
   const boxes = useRef<Map<'front' | 'back', HTMLElement | null>>(new Map());
