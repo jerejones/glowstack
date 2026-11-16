@@ -540,9 +540,9 @@ describe('the house', { concurrency: 1 }, () => {
   /** settled waits until the picture has drawn and asks for nothing more. */
   /**
    * steadyShot is the picture as composited into the page (its PNG, and its CSS width), with what `project` returned,
-   * taken of one state (FX9 review 3, R3-M5): the link live, the view fitted and drawn, every frame given drawn, no strip
-   * drawn as unanswered (its amber rings: a test controller can miss a check under load), and the
-   * link, the view and what is drawn of it unchanged while the shot was taken (the link's changes are counted, so live,
+   * taken of one state (FX9 review 3, R3-M5): the link live, the view fitted and drawn, every frame given drawn, and the
+   * link, the view, what is drawn of it and which strips are drawn unanswered (amber rings: a test controller can miss
+   * a check under load) unchanged while the shot was taken (the link's changes are counted, so live,
    * lost and live again is a change). A frame that comes meanwhile is not a change: a read waits for the colors it
    * reads first, and a site's dithering changes a frame by a step. A shot of a state that changed is taken again;
    * nothing is read from it.
@@ -552,14 +552,14 @@ describe('the house', { concurrency: 1 }, () => {
       const h = window.glowstack.house();
       const s = h?.stats();
       const v = h?.fitted();
-      return s && v ? JSON.stringify([s.link, s.linkChanges, s.restores, v.home, v.covered, v.rev, v.drawn, v.size, h.looks().filter((l) => l.unanswered).length]) : null;
+      return s && v ? JSON.stringify([s.link, s.linkChanges, s.restores, v.home, v.covered, v.rev, v.drawn, v.size, h.looks().flatMap((l, i) => (l.unanswered ? [i] : [])).join(',')]) : null;
     });
     for (;;) {
       await within(page, 'the picture live and drawn', page.waitForFunction(() => {
         const h = window.glowstack.house();
         const s = h?.stats();
         const v = h?.fitted();
-        return !!s && !!v && s.link === 'live' && v.drawn === v.rev && !s.pending && s.framesDrawn === s.framesApplied && !h.looks().some((l) => l.unanswered);
+        return !!s && !!v && s.link === 'live' && v.drawn === v.rev && !s.pending && s.framesDrawn === s.framesApplied;
       }, null, { timeout: 0 }));
       const before = await state();
       const pts = project ? await project() : null;
@@ -2425,13 +2425,17 @@ describe('the house', { concurrency: 1 }, () => {
             places.forEach((p, k) => push(`fx9r-x${k}`, p, 'solid', `color="${k % 2 ? '#00ff00' : '#ff0000'}"`));
             await until('red and green on the strips', (a) => { const h = window.glowstack.house(); return (h.colorAt(a) ?? [0]).some((c) => c >= 200); }, midId);
             await settled(page);
-            const marked = site.strips.filter((s, i) => s.condition === 'repair' || s.condition === 'replace' || looks[i]?.unanswered).flatMap((s) => Array.from({ length: s.last - s.first + 1 }, (_, k) => s.first + k));
             // Nearer: a box 3 m across about the light nearest where the two met in the whole house.
             let meetAt = null;
             for (const what of ['the whole house', 'nearer']) {
               await zoom(what, what === 'nearer' ? boxAt(at(meetAt), 1.5) : undefined);
               const placedIds = Array.from({ length: count }, (_, i) => i).filter((i) => Number.isFinite(at(i)[0]));
-              const { png, css, pts: [mp, pq] } = await shot(async () => [await project(marked), await project(placedIds)]);
+              // The marked strips as drawn in the shot: a controller can miss a check meanwhile, and its strips get rings.
+              const { png, css, pts: [mp, pq] } = await shot(async () => {
+                const now = await diag(page, (d) => d.looks().map((l) => !!l.unanswered));
+                const markedNow = site.strips.filter((s, i) => s.condition === 'repair' || s.condition === 'replace' || now[i]).flatMap((s) => Array.from({ length: s.last - s.first + 1 }, (_, k) => s.first + k));
+                return [await project(markedNow), await project(placedIds)];
+              });
               const masks = mp.filter((q) => q.visible).map((q) => [q.x, q.y]);
               const near = pq.filter((q) => q.visible).map((q) => [q.x, q.y]);
               const res = await page.evaluate(async ([png, css, masks, near]) => {
