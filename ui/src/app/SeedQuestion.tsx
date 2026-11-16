@@ -8,6 +8,7 @@
 // anything. On the phone's try-on screen and in the studio alike.
 
 import type { SeedAsk } from './useSeed.ts';
+import { nameOf } from './placeAddress.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useSite } from './useSite.ts';
 import { Button, ButtonRow } from '../kit/Button.tsx';
@@ -19,7 +20,7 @@ export function SeedQuestion({ ask, trying }: { ask: SeedAsk; trying: readonly s
   const library = useTopic('looks');
   const site = useSite();
   const look = library?.looks?.find((l) => l.id === ask.look)?.name ?? (ask.pattern || ask.look);
-  const place = ask.on ? (site?.places?.find((p) => p.id === ask.on)?.name ?? ask.on) : null;
+  const place = nameOf(ask.on, site);
   const w = seedAskWords(look, place, trying);
   return (
     <div className={styles.ask} data-seed-ask>

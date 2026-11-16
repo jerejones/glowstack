@@ -28,7 +28,9 @@ export function HouseCanvas({ canvasRef, className, drawn, label, house }: { can
     const r = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - r.left;
     const y = e.clientY - r.top;
-    const t = tapHold((hold) => h.tell(x, y, hold));
+    // Shift as the press began: the studio's Shift and a click adds to what is chosen (FX7).
+    const shift = e.shiftKey;
+    const t = tapHold((hold) => h.tell(x, y, hold, shift));
     if (gate.claim(e, { adapter: tapHoldAdapter, ctx: null, view: t.view })) gate.timer(t.held, HOLD_MS);
   };
   return (

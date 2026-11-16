@@ -2224,8 +2224,15 @@ describe('the house', { concurrency: 1 }, () => {
         const { ctx, page } = await open(lit, PHONE, `place/${encodeURIComponent(place.id)}`);
         try {
           const row = page.locator(`li[data-look="${top.id}"] [data-claim]`);
-          await within(page, "the top's row on the place says it shows", page.waitForFunction((id) => document.querySelector(`li[data-look="${CSS.escape(id)}"] [data-claim]`)?.getAttribute('data-claim') === 'all', top.id));
-          const said = (await row.innerText()).trim();
+          // The claim's kind and its words, read at one moment, the words taken from that moment (FX7's landing runs: a
+          // row's claim goes back to "Checking…" whenever the house changes after it was measured, and a read of the
+          // attribute, then of the words, caught it between). A row that never says it shows is said below, its words read then.
+          const shown = await within(page, "the top's row on the place says it shows", page.waitForFunction(([id, same]) => {
+            const el = document.querySelector(`li[data-look="${CSS.escape(id)}"] [data-claim]`);
+            const t = el?.textContent?.trim() ?? '';
+            return el?.getAttribute('data-claim') === 'all' && t.startsWith('Shows here') && t.includes(same) ? t : false;
+          }, [top.id, SAME])).then((h) => h.jsonValue()).catch(() => null);
+          const said = shown ?? (await row.innerText()).trim();
           assert.ok(said.startsWith('Shows here') && said.includes(SAME), `the top's row on the place: ${said}`);
           assert.doesNotMatch(await page.locator('body').innerText(), /Dark here|sends no light/, 'nothing on the place says the top is dark');
           console.error(`house: R2-M3, the phone's place row: "${said}"`);

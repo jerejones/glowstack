@@ -33,6 +33,15 @@ test('desired: a look to put on is tried on whole; anything else wants none', ()
   for (const none of ['', 'porch', 'purpel', 'take off hearth', 'dim house to 40%', 'undo', 'hearth at 150%']) assert.deepEqual(want(none), NONE, none);
 });
 
+test('desired: a set chosen on the house (FX7) is what a look with no place typed is tried on, whole', () => {
+  const set = { targets: ['porch', 'shed-eave'], except: ['run:porch-step'] };
+  const names = namesOf(SITE, [{ id: 'hearth-glow', name: 'Hearth glow', favorite: false }], [], set, 'Porch, Shed eave, except Porch step', [[0, 99], [200, 289]]);
+  const r = desired(barModel({ text: 'hearth', pins: [], caret: 6, pick: null }, names).result, NOW);
+  assert.deepEqual(r, { look: 'hearth-glow', place: set });
+  // A place typed is one place, as before.
+  assert.deepEqual(desired(barModel({ text: 'hearth on porch', pins: [], caret: 15, pick: null }, names).result, NOW).place, { targets: ['porch'], except: [] });
+});
+
 const OPEN: GateIn = { resolved: true, newest: 7, slot: 7, idle: true, pending: false, putting: false, live: true, failed: null };
 
 test('the gate: one row per condition that keeps Enter from putting on', () => {

@@ -12,7 +12,7 @@
 //   house.setMode(live | tryOn | view)    house.setChosen(place)       house.setHighlight(place)
 //   house.setCamera(name | pose)          house.resetView()            house.resize()
 //   house.pick(x, y) → {strip, pixel}     house.project(points)        house.unproject(x, y, onto)
-//   house.on('pick' | 'hover' | 'camera' | 'key', fn)                 house.dispose()
+//   house.on('pick' | 'miss' | 'hover' | 'camera' | 'key', fn)        house.dispose()
 //   house.setLink(live | frozen | lost)   house.setReducedMotion(on)   house.stats()
 //   house.looks()  house.key()  house.colorAt(pixel)  house.moved
 //   house.setInk(inks)   (W2a: a Workshop view's answer, in view mode)
@@ -87,6 +87,13 @@ export interface Picked {
 export interface PickEvent extends Picked {
   /** Pressed and held: the same sheet, on that exact light. */
   hold: boolean;
+  /** Shift was down at the press (the studio's Shift and a click adds to what is chosen: FX7). */
+  shift: boolean;
+}
+
+/** A tap on the picture where there is no light (FX7: the studio's click off the strips). Never a hold. */
+export interface MissEvent {
+  shift: boolean;
 }
 
 export interface CameraEvent {
@@ -157,6 +164,7 @@ export interface HouseStats {
 
 type Events = {
   pick: PickEvent;
+  miss: MissEvent;
   hover: Picked | null;
   camera: CameraEvent;
   key: KeyEntry[];
@@ -234,8 +242,11 @@ export interface House {
   resetView(): void;
   resize(): void;
   pick(x: number, y: number): Picked | null;
-  /** A tap or a hold the stage's press made (house/tapHold.ts), at a point on the canvas: told to the pick listeners, when it is on a light. */
-  tell(x: number, y: number, hold: boolean): void;
+  /**
+   * A tap or a hold the stage's press made (house/tapHold.ts), at a point on the canvas, and whether Shift was down at
+   * the press: told to the pick listeners when it is on a light, and a tap on no light to the miss listeners.
+   */
+  tell(x: number, y: number, hold: boolean, shift?: boolean): void;
   project(points: readonly Vec[]): ScreenPoint[];
   /** distance is how far points (meters, Z up) are from the camera, in meters (W5b: a place is named on the house that sees it nearer). */
   distance(points: readonly Vec[]): number[];
@@ -245,6 +256,8 @@ export interface House {
   setLink(state: LinkState): void;
   setReducedMotion(on: boolean): void;
   stats(): HouseStats;
+  /** How many lights are marked chosen and pointed at (the highlight) now: what the outline draws (FX7's reads). */
+  marked(): { chosen: number; highlight: number };
   /** How each strip is drawn now, by its index in the site document. */
   looks(): readonly StripLook[];
   /** The key's entries: the states some strip shows. */
@@ -409,7 +422,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // The dashes are measured on the screen, so they are measured again when the view moves.
   let dashStale = true;
   const stats = { restores: 0, renders: 0, drawCalls: 0, drawCallsTotal: 0, drawMs: 0, drawMsTotal: 0, lineCopies: 1, face: 1, framesIn: 0, framesApplied: 0, framesDrawn: 0, framesSame: 0, framesIgnored: 0, framesHeld: 0, pointsUploaded: 0, bytesUploaded: 0 };
-  const listeners: { [K in keyof Events]: Set<(e: Events[K]) => void> } = { pick: new Set(), hover: new Set(), camera: new Set(), key: new Set() };
+  const listeners: { [K in keyof Events]: Set<(e: Events[K]) => void> } = { pick: new Set(), miss: new Set(), hover: new Set(), camera: new Set(), key: new Set() };
   const emit = <K extends keyof Events>(k: K, e: Events[K]) => {
     for (const fn of listeners[k]) fn(e);
   };
@@ -1559,9 +1572,10 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       if (t < 0) return null;
       return [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, onto];
     },
-    tell(x, y, hold) {
+    tell(x, y, hold, shift = false) {
       const hit = pick(x, y);
-      if (hit) emit('pick', { ...hit, hold });
+      if (hit) emit('pick', { ...hit, hold, shift });
+      else if (!hold) emit('miss', { shift });
     },
     on(event, fn) {
       listeners[event].add(fn);
@@ -1596,6 +1610,16 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     },
     setReducedMotion(on) {
       reduced = on;
+    },
+    marked() {
+      const m = lightGeo.getAttribute('aMark') as BufferAttribute | undefined;
+      let chosenN = 0;
+      let lit = 0;
+      if (m) for (const v of m.array as Uint8Array) {
+        if (v & CHOSEN) chosenN++;
+        if (v & HIGHLIGHT) lit++;
+      }
+      return { chosen: chosenN, highlight: lit };
     },
     stats() {
       return { ...stats, lost, pending: raf !== 0, lights: geo?.count ?? 0, stride, renderer: rendererName, reducedMotion: reduced };

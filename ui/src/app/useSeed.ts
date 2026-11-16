@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from 'react';
 import { act } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import { linkMeets } from './seedRule.ts';
+import { choiceOf } from './placeAddress.ts';
 import { useLights } from './LightsGate.tsx';
 import { currentLocation, navigate } from './router.ts';
 import { pathTo } from './routes.ts';
@@ -30,8 +31,8 @@ import { beginTry, settleTry } from '../studio/tryOrigin.ts';
 import { forget } from './putting.ts';
 import { WORDS } from './tryWords.ts';
 
-/** placeSet is a try-on's place as one place id. */
-const onPlace = (id: string) => ({ targets: [id], except: [] });
+/** onPlace is a try-on's place from a link's ?on=: one place, or a set made at a desk with its exceptions (placeAddress.ts). */
+const onPlace = (on: string) => choiceOf(on) ?? { targets: [on], except: [] };
 
 
 /** What a link asks for while work is waiting: the look and the place it names, and the two ways on. */

@@ -22,6 +22,10 @@ export interface HouseDiag {
   view: boolean;
   why: string | null;
   stats(): HouseStats | null;
+  /** How many lights the picture marks chosen and pointed at (house.ts's marked). */
+  marked(): { chosen: number; highlight: number } | null;
+  /** Each drawn strip's middle on the canvas (the stage's stripPoints). */
+  stripPoints(): { strip: number; x: number; y: number }[];
   looks(): readonly StripLook[];
   key(): readonly KeyEntry[];
   /** The newest frames given to the house, oldest first (at most 128). */

@@ -514,10 +514,13 @@ export interface StackProps {
   /** The column under the pointer, here or on the house. */
   hot: number | null;
   onHot: (col: number | null, place: string | null) => void;
-  /** The chosen place (a column's place, a zone's or a group's), the columns it takes its band over, and choosing one. */
-  place: string | null;
+  /**
+   * What is chosen: its places (a column's place, a zone's or a group's; several when Shift and a click built a set,
+   * FX7), the columns it takes its band over, and choosing one (with Shift: added or taken out).
+   */
+  places: readonly string[];
   placeCols: readonly number[];
-  onPlace: (place: string) => void;
+  onPlace: (place: string, shift: boolean) => void;
   /** A right-click on a row's bar at a column: that row and that place are chosen, and its menu opens. */
   onBarMenu: (row: Row, col: number) => void;
   /** The chosen row's working parts, or null. */
@@ -615,7 +618,7 @@ function textWidth(t: string, cs: CSSStyleDeclaration): number {
   return pen.measureText(t).width;
 }
 
-export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy, onNeed, folded = false, column = false }: StackProps) {
+export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, places, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy, onNeed, folded = false, column = false }: StackProps) {
   const { cols, zones, rows, result, key, trying } = model;
   // A new look tried on (not only an edit of a look that is on): the try-on's headings, its title and its line are its.
   const newTried = rows.some((r) => r.section === 'try');
@@ -912,8 +915,10 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     [work, cols],
   );
   // The roving stop of the names: the chosen place's, else the first (a zone's name, or the first column's).
-  const chosenZone = zones.find((z) => z.place === place);
-  const chosenCol = cols.find((c) => c.place === place);
+  // One place chosen is the place the menu is about; a set's first chosen name is the stop.
+  const place = places.length === 1 ? (places[0] as string) : null;
+  const chosenZone = zones.find((z) => places.includes(z.place));
+  const chosenCol = cols.find((c) => places.includes(c.place));
   const stop = chosenZone ? `z:${chosenZone.id}` : chosenCol ? chosenCol.key : zones[0] ? `z:${zones[0].id}` : (cols[0]?.key ?? null);
   // The open menu's anchor: the cell right-clicked, the menu button, or the chosen row (the menu key). Found after
   // the chosen row is drawn: a menu opened with the choice of its row waits a render for it.
@@ -1267,7 +1272,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
             >
               {zones.map((z) => (
                 <div key={z.id} className={cx(text.cap, styles.zone)} style={vars({ '--gc': `${gridCol(z.from)} / span ${z.span}` })}>
-                  <button type="button" className={cx(text.cap, styles.zoneName, place === z.place && styles.chosenName)} tabIndex={stop === `z:${z.id}` ? 0 : -1} data-stop={z.from * 2} data-place={z.place} aria-current={place === z.place || undefined} onFocus={() => reveal(z.from)} onClick={() => onPlace(z.place)}>
+                  <button type="button" className={cx(text.cap, styles.zoneName, places.includes(z.place) && styles.chosenName)} tabIndex={stop === `z:${z.id}` ? 0 : -1} data-stop={z.from * 2} data-place={z.place} aria-current={places.includes(z.place) || undefined} onFocus={() => reveal(z.from)} onClick={(e) => onPlace(z.place, e.shiftKey)}>
                     {z.name}
                   </button>
                 </div>
@@ -1281,9 +1286,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                     data-stop={ci * 2 + 1}
                     data-place={c.place}
                     aria-label={c.name}
-                    aria-current={place === c.place || undefined}
+                    aria-current={places.includes(c.place) || undefined}
                     {...(tip ? { 'aria-describedby': tipId } : {})}
-                    onClick={() => onPlace(c.place)}
+                    onClick={(e) => onPlace(c.place, e.shiftKey)}
                     onFocus={(e) => {
                       reveal(ci);
                       showTip(e.currentTarget, setTip);
