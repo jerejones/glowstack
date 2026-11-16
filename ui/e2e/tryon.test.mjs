@@ -8291,7 +8291,12 @@ describe('the try-on', { concurrency: 16 }, () => {
           const refused = /Refused for this read\./.test(footText);
           const differentOn = !!panel.querySelector('[data-put-show] [data-on-house]') && [...panel.querySelectorAll('[data-put-show] button')].some((b) => /Put the show on the house/.test(b.getAttribute('aria-label') ?? b.textContent ?? ''));
           const endsLine = panel.querySelector('[data-line="Ends at"]');
-          return { lines, bright: !!bright && isWhole(bright), looks: [...panel.querySelectorAll('[data-look]')].filter(isWhole).length, foot: foot && Math.round(foot.height), message: said ? isWhole(said) && !!endsLine && isWhole(endsLine) : null, onHouseSaid: (footText.match(/(is on|\bOn) the house/g) ?? []).length, controls: controls.every(Boolean), refused, differentOn };
+          // Read 3 holds the field as drawn, its input and its name, with the message (WP21, the final round at
+          // 4fcb5d55): the line's own box starts a pixel above its input, empty, so with the body's scroll a whole
+          // pixel past flush (it snaps to whole pixels) the box reads cut while nothing drawn is (runs/read3-edge-probe.log:
+          // scroll 94, the line's top 1 px over the clip, the input's top on it). An input cut by a pixel still fails.
+          const endsDrawn = endsLine ? [endsLine.querySelector('input'), endsLine.querySelector(':scope > span')] : [];
+          return { lines, bright: !!bright && isWhole(bright), looks: [...panel.querySelectorAll('[data-look]')].filter(isWhole).length, foot: foot && Math.round(foot.height), message: said ? isWhole(said) && endsDrawn.length === 2 && endsDrawn.every((e) => !!e && isWhole(e)) : null, onHouseSaid: (footText.match(/(is on|\bOn) the house/g) ?? []).length, controls: controls.every(Boolean), refused, differentOn };
         });
         const unsaved = async () => !!(await view('almanac'))?.unsaved;
         // Every alert drawn outside the panel's foot, by its words (TB11: a failed save says so once, at Save).
