@@ -16,6 +16,8 @@
 //   tryFirst  try on screen first: a look's arrow on Tonight starts a
 //             try-on of it as an edit, in place of changing it live on
 //             Adjust (the desktop's default; the phone's is live).
+//   leftPanel the studio's left column at a desk (FX10): shown (the
+//             default) or hidden by its button in the top bar.
 //
 // Storage that refuses (a private window) is not an error: the settings
 // then last until the page is reloaded.
@@ -29,9 +31,10 @@ export interface DeviceSettings {
   tools: boolean;
   name: string;
   tryFirst: boolean;
+  leftPanel: boolean;
 }
 
-export const DEFAULTS: DeviceSettings = { tools: true, name: '', tryFirst: false };
+export const DEFAULTS: DeviceSettings = { tools: true, name: '', tryFirst: false, leftPanel: true };
 
 const KEY = DEVICE_KEY;
 
@@ -51,6 +54,7 @@ export function parse(raw: string | null): DeviceSettings {
     tools: typeof o.tools === 'boolean' ? o.tools : DEFAULTS.tools,
     name: typeof o.name === 'string' ? o.name.slice(0, MAX_NAME) : DEFAULTS.name,
     tryFirst: typeof o.tryFirst === 'boolean' ? o.tryFirst : DEFAULTS.tryFirst,
+    leftPanel: typeof o.leftPanel === 'boolean' ? o.leftPanel : DEFAULTS.leftPanel,
   };
 }
 

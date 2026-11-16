@@ -23,7 +23,7 @@
 //     waiting; otherwise the newest look being tried on.
 
 import { cameFrom, NEW_SHOW, showPath } from '../show/route.ts';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, useLayoutEffect } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type RefObject, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { discardTryOn, runCommand, startTryOn, takeOff } from './actions.ts';
 import { lookRef } from '../app/lookRef.ts';
@@ -57,6 +57,8 @@ import { useSite } from '../app/useSite.ts';
 import { HoldChip } from '../kit/HoldChip.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import { Icon } from '../kit/Icon.tsx';
+import { IconButton } from '../kit/IconButton.tsx';
+import { setDevice, useDevice } from '../app/device.ts';
 import { holdHint, putOnReady } from './keys.ts';
 import { litCount, litWords, placeDark } from './lit.ts';
 import { LOOK_DRAG, LooksPanel } from './LooksPanel.tsx';
@@ -93,6 +95,59 @@ import { vars } from '../styles/vars.ts';
 // A look's own addresses choose its row, so they show its panel and never another look's (S6).
 const ROW_ROUTES = new Set(['look', 'look-more', 'look-setting', 'look-place', 'look-time', 'eyes-up']);
 
+
+/** The left column's id: its button in the top bar says it controls it. */
+const COLUMN_ID = 'studio-left-column';
+
+/** dropGhosts takes away what a slide out carried (Ghost). */
+function dropGhosts(column: HTMLElement): void {
+  for (const g of column.querySelectorAll(':scope > [data-column-ghost]')) g.remove();
+}
+
+/**
+ * Ghost: as its part of the left column unmounts in the commit that sends the column away (hidden, and nothing open any
+ * more), a copy of the part as drawn stays in the column for its slide out, taking no press, no focus and no name; the
+ * column's transform's end takes it away (FX10, point 3b). With motion reduced there is no slide and no copy. React
+ * runs a layout effect's cleanup while the removed part is still in the document.
+ */
+function Ghost({ away, column }: { away: RefObject<boolean>; column: RefObject<HTMLDivElement | null> }) {
+  const at = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const part = at.current?.parentElement ?? null;
+    return () => {
+      const col = column.current;
+      if (!away.current || !part || !col || part.hidden || !part.isConnected) return;
+      if (getComputedStyle(col).transitionDuration.split(',').every((d) => parseFloat(d) === 0)) return;
+      const g = part.cloneNode(true) as HTMLElement;
+      for (const e of [g, ...g.querySelectorAll('*')]) {
+        for (const a of [...e.attributes]) if (a.name === 'id' || a.name.startsWith('data-') || a.name.startsWith('aria-')) e.removeAttribute(a.name);
+      }
+      g.setAttribute('aria-hidden', 'true');
+      g.inert = true;
+      g.setAttribute('data-column-ghost', '');
+      dropGhosts(col);
+      col.appendChild(g);
+    };
+  }, []);
+  return <span ref={at} hidden />;
+}
+
+/** LeftToggle hides and shows the studio's left column, always in the same place in the top bar (FX10, point 3a). */
+function LeftToggle({ shown, onSlide }: { shown: boolean; onSlide: () => void }) {
+  return (
+    <IconButton
+      icon="panel"
+      label={shown ? WORDS.hideLeft : WORDS.showLeft}
+      expanded={shown}
+      controls={COLUMN_ID}
+      className={styles.leftToggle}
+      onPress={() => {
+        onSlide();
+        setDevice({ leftPanel: !shown });
+      }}
+    />
+  );
+}
 
 /** keyboardHome puts the keyboard on the stack when it is on nothing (S55): a row (the look's, else the top), else the names. */
 function keyboardHome(look: string | null): void {
@@ -785,6 +840,22 @@ export default function Studio({ match, title }: { match: Match; title: string }
   useEffect(() => {
     if (st.adding && !waiting) studio.setAdding(false);
   }, [st.adding, waiting]);
+  // The left column (FX10): one place and one width for Looks, the bar's panel and what is open. Shown, the picture and
+  // the stack are always to its right; hidden by its button (kept on this device), it is away, and comes over the left
+  // of the picture and the stack while something is open, which keep their boxes. It slides (point 3b).
+  const leftShown = useDevice().leftPanel;
+  const barShown = bar.open && cmd !== null;
+  const colState: 'shown' | 'over' | 'away' = leftShown ? 'shown' : sideOpen || barShown ? 'over' : 'away';
+  const columnEl = useRef<HTMLDivElement>(null);
+  // Read by a part's Ghost as it unmounts, in the commit that sends the column away (render comes first).
+  const away = useRef(false);
+  away.current = colState === 'away';
+  // While the column slides at its button's press, the picture and the stack follow its edge; at the slide's end (its
+  // transitions' end, as a state) they are laid out at once again, so a window resized later is not followed slowly.
+  const [sliding, setSliding] = useState(false);
+  useLayoutEffect(() => {
+    if (colState !== 'away' && columnEl.current) dropGhosts(columnEl.current);
+  }, [colState]);
   // On a light path the heading and the document's title follow the state (FX1, D11's whyHeading: lit, part, dark,
   // not known), as the panel's and the phone's do: the route's own name, "Why is X dark?", asked of a look that is
   // partly lit said it was dark (WP21).
@@ -809,6 +880,12 @@ export default function Studio({ match, title }: { match: Match; title: string }
       data-side={sideOpen && !bar.open ? (adding ? 'both' : 'settings') : 'looks'}
       data-column={sideOpen || undefined}
       data-bar={bar.open || undefined}
+      data-left={colState}
+      data-sliding={sliding || undefined}
+      onTransitionEnd={(e) => {
+        const t = e.target as HTMLElement;
+        if (sliding && (e.propertyName === 'padding-left' || e.propertyName === 'margin-left') && (t.matches('section[data-stack]') || t.parentElement === e.currentTarget)) setSliding(false);
+      }}
       // What the stack needs (FX2b, SB5, SB2): the band above it has the rest, down to the house's floor.
       // While a panel is open the stack is as tall as what it draws and no taller (FX2d, SC3): its least height stands
       // only for the studio with Looks beside the house.
@@ -819,10 +896,24 @@ export default function Studio({ match, title }: { match: Match; title: string }
         ...(bar.open && barNeed !== null ? { '--bar-need': `${barNeed}px` } : {}),
       })}
     >
-      <div className={styles.upper}>
-        <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>
-        {bar.open && cmd ? (
-          <div className={styles.left}>
+      <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>
+      {/* The left column (FX10): the whole height of the studio, always in one place and of one width; Looks at rest,
+          the bar's panel while the bar is open, else what is open (a look's settings, the light path, a light's card).
+          Hidden by its button, it is drawn only while something is open, laid over the left of the picture and the
+          stack, which keep their boxes. First in the Tab order, as it is first from the left. */}
+      <div
+        ref={columnEl}
+        id={COLUMN_ID}
+        className={styles.column}
+        data-left-column={colState}
+        onTransitionEnd={(e) => {
+          // The slide out is over: what it carried goes (a press during it did what it would do after it).
+          if (e.target === e.currentTarget && e.propertyName === 'transform') dropGhosts(e.currentTarget);
+        }}
+      >
+          {colState !== 'away' && barShown && cmd && (
+            <div className={styles.columnPart} data-column-bar>
+            <Ghost away={away} column={columnEl} />
             <BarPanel
               bar={bar}
               model={cmd}
@@ -843,25 +934,59 @@ export default function Studio({ match, title }: { match: Match; title: string }
               onPress={runBar}
               onNeed={setBarNeed}
             />
-          </div>
-        ) : (
-          (!sideOpen || adding) && (
-            <div className={styles.left}>
+            </div>
+          )}
+          {colState !== 'away' && !barShown && (!sideOpen || adding) && (
+            <div className={styles.columnPart} data-column-looks>
+              <Ghost away={away} column={columnEl} />
               <LooksPanel forName={forName} manage={routeName === 'looks-manage'} placeWhy={placeWhy} onTry={onTryLook} disabled={lights.live ? null : lights.reason} adding={adding} onDoneAdding={doneAdding} onEdit={editShow} onNew={newShow} only={match.route.name === 'looks' && match.query.only === 'shows' ? 'shows' : undefined} />
             </div>
-          )
-        )}
+          )}
+          {panelOpen && subject && site && (
+            // A look's settings (FX2d's column, now at the left: FX10). Kept, hidden, while the bar's panel, the light path,
+            // a light's card or "Try another look with it" holds the column, and back as it was when that closes.
+            <div className={styles.columnPart} hidden={over || barShown || adding} data-column-panel>
+              <Ghost away={away} column={columnEl} />
+              {/* Hidden, the panel draws nothing on the house: its handles unmount, ending any press on them (review 3, N3). */}
+              {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
+                  look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
+              <Subject {...panelSubject(subject)}>
+                <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} house={{ el: bar.open || over ? null : overlay, stage: stageApi }} />
+              </Subject>
+            </div>
+          )}
+          {whyQuery !== null && (
+            <div className={styles.columnPart} hidden={barShown} data-column-panel>
+              <Ghost away={away} column={columnEl} />
+              <WhyPanel claim={claim} onClose={() => closeTo(chosenID ? pathTo('look', { look: chosenID }) : home(forPlace))} />
+            </div>
+          )}
+          {lightPixel !== null && lookup && (
+            <div className={styles.columnPart} hidden={barShown} data-column-panel>
+              <Ghost away={away} column={columnEl} />
+              <LightCard
+                pixel={lightPixel}
+                site={site}
+                look={lookup}
+                house={house.looks ?? []}
+                mine={changing(mine?.tryon?.looks)}
+                dimmers={dimmers}
+                onChoose={(p) => {
+                  studio.setPlace(p);
+                  navigate(home(p));
+                }}
+                onWhy={(strip) => navigate(pathTo('why-strip', { strip }))}
+                onClose={() => closeTo(home(forPlace))}
+              />
+            </div>
+          )}
+      </div>
+      <div className={styles.upper}>
         <div ref={houseArea} className={styles.houseArea} data-try-frame={waiting || undefined} data-pointing={pointing ? '' : undefined} onDrop={onDrop} onDragOver={onDragOver}>
           {pointing && pointing.x !== null && pointing.y !== null && (
             <span className={cx(text.m, styles.pointTag)} style={vars({ '--x': `${pointing.x}px`, '--y': `${pointing.y}px` })} role="status" data-point-tag>
               {WORDS.clickChooses(pointing.name)}
             </span>
-          )}
-          {waiting && (
-            <p className={cx(text.m, holding ? styles.nowLabel : styles.coolLabel)} data-house-label>
-              <Icon name={holding ? 'home' : 'eye'} size={18} />
-              {holding ? WORDS.whatsOnNow : WORDS.tryingOnHere}
-            </p>
           )}
           {/* A chosen place whose lights are not all showing, where the choice is shown when Looks is not (S1, by the
               picture: a row's panel or the bar is open): its line and Why?, over the picture's corner. */}
@@ -879,9 +1004,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
             shell="desktop"
             fill
             show={show}
-            // Under the picture whenever the settings panel is open, so a first change (the try-on's frame) moves nothing (S19).
-            keyBelow={waiting || sideOpen}
-            keyStart={waiting ? <HoldChip cap={cap} onHold={(on) => studio.setHolding(on)} /> : null}
+            // The key in one place whatever is open or tried on (FX10, point 4): from 1280 px over the picture's top right
+            // corner, the hold chip beside it there; under 1280 px under the picture, its line as tall with the chip as without.
             onFrame={
               waiting
                 ? undefined
@@ -896,8 +1020,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
                 <span className={cx(text.m, styles.count)} data-walk aria-live="polite">
                   {WORDS.walkOn(walkStrip.ladder?.find((r) => !r.strip)?.name ?? walkStrip.name)}
                 </span>
-              ) : !waiting && lit ? (
-                <span className={cx(text.m, styles.count)} data-lit-count>
+              ) : lit ? (
+                // While a try-on is drawn the count is not said, but keeps its room, so the key's line under the picture
+                // (under 1280 px) is as tall as at rest and the picture keeps its size (FX10, point 4).
+                <span className={cx(text.m, styles.count, waiting && styles.held)} data-lit-count={waiting ? undefined : ''} aria-hidden={waiting || undefined}>
                   {lit}
                 </span>
               ) : null
@@ -934,6 +1060,21 @@ export default function Studio({ match, title }: { match: Match; title: string }
             }}
             onOverlay={setOverlay}
           />
+          {waiting && (
+            // What a try-on says on the picture, together over its bottom left corner (FX10, point 4): the cool label and the
+            // hold chip, drawn over the picture, move and resize nothing as a try-on starts and ends. The chip took a line
+            // of its own in the key's line under the picture, and the label, at the top left, ran into the key over the
+            // top right corner where the key is long.
+            <div className={styles.tryOver} data-try-over>
+              <p className={cx(text.m, holding ? styles.nowLabel : styles.coolLabel)} data-house-label>
+                <Icon name={holding ? 'home' : 'eye'} size={18} />
+                {holding ? WORDS.whatsOnNow : WORDS.tryingOnHere}
+              </p>
+              <span className={styles.holdOver}>
+                <HoldChip cap={cap} onHold={(on) => studio.setHolding(on)} />
+              </span>
+            </div>
+          )}
           {seed.ask && (
             <div className={styles.startError}>
               <SeedQuestion ask={seed.ask} trying={(shown?.looks ?? []).map((l) => l.name)} />
@@ -956,7 +1097,15 @@ export default function Studio({ match, title }: { match: Match; title: string }
         </div>
       </div>
       {sideOpen && shield}
-      {slot && cmd && createPortal(<BarField bar={bar} model={cmd} onEnter={runBar} />, slot)}
+      {slot &&
+        cmd &&
+        createPortal(
+          <>
+            <LeftToggle shown={leftShown} onSlide={() => setSliding(true)} />
+            <BarField bar={bar} model={cmd} onEnter={runBar} />
+          </>,
+          slot,
+        )}
       {st.askSends && shown && site && (
         <SendsAsk
           // Another list is another question, seen again (B2).
@@ -995,41 +1144,6 @@ export default function Studio({ match, title }: { match: Match; title: string }
           folded={false}
           column={sideOpen}
         />
-      )}
-        {panelOpen && subject && site && (
-        // The settings column (FX2d's column, 2026-11-15): the whole height of the studio at the right, over the stack's
-        // right end. With the bar or the Dimmers open it stays beside them from 1280 px up, and steps aside under that.
-        <div className={cx(styles.right, styles.column)} hidden={over} data-column-panel>
-          {/* Hidden, the panel draws nothing on the house: its handles unmount, ending any press on them (review 3, N3). */}
-          {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
-              look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
-          <Subject {...panelSubject(subject)}>
-            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} house={{ el: bar.open || over ? null : overlay, stage: stageApi }} />
-          </Subject>
-        </div>
-      )}
-      {whyQuery !== null && (
-        <div className={cx(styles.right, styles.column)} data-column-panel>
-          <WhyPanel claim={claim} onClose={() => closeTo(chosenID ? pathTo('look', { look: chosenID }) : home(forPlace))} />
-        </div>
-      )}
-      {lightPixel !== null && lookup && (
-        <div className={cx(styles.right, styles.column)} data-column-panel>
-          <LightCard
-            pixel={lightPixel}
-            site={site}
-            look={lookup}
-            house={house.looks ?? []}
-            mine={changing(mine?.tryon?.looks)}
-            dimmers={dimmers}
-            onChoose={(p) => {
-              studio.setPlace(p);
-              navigate(home(p));
-            }}
-            onWhy={(strip) => navigate(pathTo('why-strip', { strip }))}
-            onClose={() => closeTo(home(forPlace))}
-          />
-        </div>
       )}
     </div>
   );
