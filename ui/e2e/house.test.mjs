@@ -227,7 +227,7 @@ describe('the house', { concurrency: 1 }, () => {
           // wired is a dashed stroke with nothing solid in it; repair and replace add a solid bar, the tick, told apart
           // by its gray; the outline spreads ink to either side of the strip. (Off's line is 2 CSS px with soft edges: its ink, read
           // above the faces' gray, is a pixel or two across.)
-          assert.ok(f.lit.peaks >= 2 && f.lit.thin >= 1.5, say('lit'));
+          assert.ok(f.lit.peaks >= 2 && f.lit.brightThin >= 1.5, say('lit'));
           assert.ok(f.off.marks >= 1 && f.off.stroke >= 1, say('off'));
           assert.ok(f.lit.top >= f.off.top + 40, `lit ${f.lit.top} against off ${f.off.top}`);
           // S23 (FX2): a lit light reads at a glance: at least a pixel wider than an off one (as a pen's stroke, FX9).
@@ -470,6 +470,9 @@ describe('the house', { concurrency: 1 }, () => {
         marks: marks.length, top: Math.max(0, ...marks.map((m) => m.top)), peaks: marks.reduce((t, m) => t + m.peaks, 0),
         thin: thins.length ? thins[Math.floor(thins.length / 2)] : 0, bars: bars.map((b) => b.mean), spread,
         elong: elongs.length ? +elongs[Math.floor(elongs.length / 2)].toFixed(2) : 0, stroke,
+        // The thickness of the mark that holds the brightest ink (FX9: a lit strip's glow, over the faces' gray, falls
+        // about on the ink line and leaves specks beside the strip that outnumber it).
+        brightThin: marks.length ? marks.reduce((a, m) => (m.top > a.top ? m : a)).thin : 0,
       };
     }, png.toString('base64'));
   }
