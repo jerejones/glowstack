@@ -527,8 +527,12 @@ describe('the house', { concurrency: 1 }, () => {
       g.drawImage(img, 0, 0);
       const d = g.getImageData(0, 0, img.width, img.height).data;
       const is = (k, t) => d[k] === t[0] && d[k + 1] === t[1] && d[k + 2] === t[2];
+      // A surface is an area: a pixel of its color counts where the one right of it or below it is too (FX9: a light's
+      // mark partly over the sky can come out at a face's exact color in one pixel).
+      const W = img.width * 4;
+      const area = (k, t) => is(k, t) && ((k % W < W - 4 && is(k + 4, t)) || (k + W < d.length && is(k + W, t)));
       let roofs = 0, walls = 0;
-      for (let k = 0; k < d.length; k += 4) { if (is(k, top)) roofs++; else if (is(k, side)) walls++; }
+      for (let k = 0; k < d.length; k += 4) { if (area(k, top)) roofs++; else if (area(k, side)) walls++; }
       return { roofs, walls };
     }, png);
   }
