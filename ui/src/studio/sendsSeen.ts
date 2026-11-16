@@ -77,6 +77,9 @@ export interface Box {
  */
 export function wholly(rows: readonly Box[], clips: readonly Box[]): boolean {
   if (rows.length === 0) return false;
+  // A row of no size is not drawn (its list hidden: FX10's left column keeps the settings, hidden, under the bar's
+  // panel), so it is not seen, though its empty box lies inside every clip.
+  if (rows.some((r) => r.bottom - r.top <= 0 && r.right - r.left <= 0)) return false;
   return rows.every((r) => clips.every((c) => r.top >= c.top - 0.5 && r.bottom <= c.bottom + 0.5 && r.left >= c.left - 0.5 && r.right <= c.right + 0.5));
 }
 

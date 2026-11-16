@@ -902,22 +902,22 @@
    are their narrowest, "N more" on one line (their name and tip say the rest), so more place columns are whole. They keep
    a room of their own: laid over the ends of the place-names line they covered the names there (the sweep's finding). */
 @media (max-width: 1279.98px) {
-  :global([data-studio][data-left='shown']) .frame {
+  :global([data-studio][data-left-panel='shown']) .frame {
     --names: 200px;
     --pill-room: 6.5rem;
   }
 
-  :global([data-studio][data-left='shown']) .pill {
+  :global([data-studio][data-left-panel='shown']) .pill {
     padding-left: var(--space-4);
     padding-right: var(--space-4);
   }
 
-  :global([data-studio][data-left='shown']) .pill button {
+  :global([data-studio][data-left-panel='shown']) .pill button {
     min-width: 0;
     white-space: nowrap;
   }
 
-  :global([data-studio][data-left='shown']) .pillMine {
+  :global([data-studio][data-left-panel='shown']) .pillMine {
     display: none;
   }
 }

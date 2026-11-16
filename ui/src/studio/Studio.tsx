@@ -180,6 +180,30 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const [barNeed, setBarNeed] = useState<number | null>(null);
   // The strip under the pointer on the picture: the place a click there chooses, its name, and where to say it (SB30).
   const houseArea = useRef<HTMLDivElement>(null);
+  // The key's line under the picture (under 1280 px) as tall as it was at rest while a try-on is drawn (FX10, point 4):
+  // its words change with what is drawn ("Not wired yet" becomes "Not wired yet, tried on") and wrapped to another
+  // height, which the picture paid for (6 px at 1024x768 on the large site). Taller if a try-on's key needs it.
+  const keyRest = useRef(0);
+  useLayoutEffect(() => {
+    const line = houseArea.current?.querySelector<HTMLElement>('[data-house-keyline]');
+    if (line && !line.closest('[data-try-frame]')) keyRest.current = line.getBoundingClientRect().height;
+  });
+  // Where the key laid over the picture's top (from 1280 px) ends, for what a try-on says under it at the left
+  // (Studio.module.css, .tryOver): set on the house's box, kept as the key's line changes size.
+  useLayoutEffect(() => {
+    const area = houseArea.current;
+    const line = area?.querySelector<HTMLElement>('[data-house-keyline]');
+    if (!area || !line || typeof ResizeObserver === 'undefined') return;
+    const say = () => {
+      const over = getComputedStyle(line).position === 'absolute';
+      area.style.setProperty('--key-over', over ? `${Math.ceil(line.getBoundingClientRect().bottom - area.getBoundingClientRect().top)}px` : '0px');
+    };
+    say();
+    const o = new ResizeObserver(say);
+    o.observe(line);
+    o.observe(area);
+    return () => o.disconnect();
+  }, [house === undefined, site === null]);
   const [pointing, setPointing] = useState<{ place: string; name: string; x: number | null; y: number | null } | null>(null);
   const [lit, setLit] = useState<string | null>(null);
   // The strips the last frame of the house showed lit (S1's place line); none while a try-on is drawn instead.
@@ -809,8 +833,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
     // press (a link, Back, a key) is not guarded at a point the pointer pressed before (WP9: the why panel's Close).
     const at = sideOpen ? lastPress.current : null;
     lastPress.current = null;
-    const column = document.querySelector('[data-column-panel]:not([hidden])')?.getBoundingClientRect();
-    // Only where the column came under the pointer: a press left of its edge was on the stack, which did not change.
+    // Where the column is laid out, not where its slide has it now (hidden, it comes over from the left: FX10).
+    const col = columnEl.current;
+    const studioBox = col?.parentElement?.closest('[data-studio]')?.getBoundingClientRect();
+    const column = col && studioBox && col.querySelector('[data-column-panel]:not([hidden])') ? { left: studioBox.left + col.offsetLeft, top: studioBox.top + col.offsetTop, right: studioBox.left + col.offsetLeft + col.offsetWidth, bottom: studioBox.top + col.offsetTop + col.offsetHeight } : null;
+    // Only where the column came under the pointer: a press beside it was on what did not change.
     setGuardAt(at && column && at.x >= column.left && at.x <= column.right && at.y >= column.top && at.y <= column.bottom ? at : null);
   }, [sideOpen]);
   const shield = guardAt ? (
@@ -919,7 +946,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
       data-side={sideOpen && !bar.open ? (adding ? 'both' : 'settings') : 'looks'}
       data-column={sideOpen || undefined}
       data-bar={bar.open || undefined}
-      data-left={colState}
+      data-left-panel={colState}
       data-sliding={sliding || undefined}
       onTransitionEnd={(e) => {
         const t = e.target as HTMLElement;
@@ -935,93 +962,93 @@ export default function Studio({ match, title }: { match: Match; title: string }
         ...(bar.open && barNeed !== null ? { '--bar-need': `${barNeed}px` } : {}),
       })}
     >
-      <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>
-      {/* The left column (FX10): the whole height of the studio, always in one place and of one width; Looks at rest,
-          the bar's panel while the bar is open, else what is open (a look's settings, the light path, a light's card).
-          Hidden by its button, it is drawn only while something is open, laid over the left of the picture and the
-          stack, which keep their boxes. First in the Tab order, as it is first from the left. */}
-      <div
-        ref={columnEl}
-        id={COLUMN_ID}
-        className={styles.column}
-        data-left-column={colState}
-        onTransitionEnd={(e) => {
-          // The slide out is over: what it carried goes (a press during it did what it would do after it).
-          if (e.target === e.currentTarget && e.propertyName === 'transform') dropGhosts(e.currentTarget);
-        }}
-      >
-          {barShown && cmd && (
-            <div className={styles.columnPart} data-column-bar>
-            <Ghost away={away} column={columnEl} />
-            <BarPanel
-              bar={bar}
-              model={cmd}
-              words={barWords}
-              why={barWhy}
-              warm={barAct === 'put'}
-              busy={barBusy || (barPut.current === bar.opening && barPut.current !== 0 && (put.kind === 'putting' || put.kind === 'checking'))}
-              quiet={barQuiet}
-              error={barError}
-              notes={barNotes}
-              nudge={tieNudge}
-              sends={<Sends tryon={shown} site={site} />}
-              dark={barDark}
-              thumb={thumbFor}
-              placeLine={placeLine}
-              placeDots={placeDots}
-              lookLine={lookLine}
-              onPress={runBar}
-              onNeed={setBarNeed}
-            />
-            </div>
-          )}
-          {/* Looks stays in the column while it is away (hidden, nothing open), so it slides back in as it was. */}
-          {!barShown && (!sideOpen || adding) && (
-            <div className={styles.columnPart} data-column-looks>
-              <LooksPanel forName={forName} manage={routeName === 'looks-manage'} placeWhy={placeWhy} onTry={onTryLook} disabled={lights.live ? null : lights.reason} adding={adding} onDoneAdding={doneAdding} onEdit={editShow} onNew={newShow} only={match.route.name === 'looks' && match.query.only === 'shows' ? 'shows' : undefined} />
-            </div>
-          )}
-          {panelOpen && subject && site && (
-            // A look's settings (FX2d's column, now at the left: FX10). Kept, hidden, while the bar's panel, the light path,
-            // a light's card or "Try another look with it" holds the column, and back as it was when that closes.
-            <div className={styles.columnPart} hidden={over || barShown || adding} data-column-panel>
-              <Ghost away={away} column={columnEl} />
-              {/* Hidden, the panel draws nothing on the house: its handles unmount, ending any press on them (review 3, N3). */}
-              {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
-                  look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
-              <Subject {...panelSubject(subject)}>
-                <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} house={{ el: bar.open || over ? null : overlay, stage: stageApi }} />
-              </Subject>
-            </div>
-          )}
-          {whyQuery !== null && (
-            <div className={styles.columnPart} hidden={barShown} data-column-panel>
-              <Ghost away={away} column={columnEl} />
-              <WhyPanel claim={claim} onClose={() => closeTo(chosenID ? pathTo('look', { look: chosenID }) : home(forPlace))} />
-            </div>
-          )}
-          {lightPixel !== null && lookup && (
-            <div className={styles.columnPart} hidden={barShown} data-column-panel>
-              <Ghost away={away} column={columnEl} />
-              <LightCard
-                pixel={lightPixel}
-                site={site}
-                look={lookup}
-                house={house.looks ?? []}
-                mine={changing(mine?.tryon?.looks)}
-                dimmers={dimmers}
-                onChoose={(p) => {
-                  studio.setPlace(p);
-                  navigate(home(p));
-                }}
-                onWhy={(strip) => navigate(pathTo('why-strip', { strip }))}
-                onClose={() => closeTo(home(forPlace))}
-              />
-            </div>
-          )}
-      </div>
       <div ref={upperEl} className={styles.upper}>
-        <div ref={houseArea} className={styles.houseArea} data-try-frame={waiting || undefined} data-pointing={pointing ? '' : undefined} onDrop={onDrop} onDragOver={onDragOver}>
+        <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>
+        {/* The left column (FX10): the whole height of the studio, always in one place and of one width; Looks at rest,
+            the bar's panel while the bar is open, else what is open (a look's settings, the light path, a light's card).
+            Hidden by its button, it is drawn only while something is open, laid over the left of the picture and the
+            stack, which keep their boxes. First in the Tab order, as it is first from the left. */}
+        <div
+          ref={columnEl}
+          id={COLUMN_ID}
+          className={styles.column}
+          data-left-column={colState}
+          onTransitionEnd={(e) => {
+            // The slide out is over: what it carried goes (a press during it did what it would do after it).
+            if (e.target === e.currentTarget && e.propertyName === 'transform') dropGhosts(e.currentTarget);
+          }}
+        >
+            {barShown && cmd && (
+              <div className={styles.columnPart} data-column-bar>
+              <Ghost away={away} column={columnEl} />
+              <BarPanel
+                bar={bar}
+                model={cmd}
+                words={barWords}
+                why={barWhy}
+                warm={barAct === 'put'}
+                busy={barBusy || (barPut.current === bar.opening && barPut.current !== 0 && (put.kind === 'putting' || put.kind === 'checking'))}
+                quiet={barQuiet}
+                error={barError}
+                notes={barNotes}
+                nudge={tieNudge}
+                sends={<Sends tryon={shown} site={site} />}
+                dark={barDark}
+                thumb={thumbFor}
+                placeLine={placeLine}
+                placeDots={placeDots}
+                lookLine={lookLine}
+                onPress={runBar}
+                onNeed={setBarNeed}
+              />
+              </div>
+            )}
+            {/* Looks stays in the column while it is away (hidden, nothing open), so it slides back in as it was. */}
+            {!barShown && (!sideOpen || adding) && (
+              <div className={styles.columnPart} data-column-looks>
+                <LooksPanel forName={forName} manage={routeName === 'looks-manage'} placeWhy={placeWhy} onTry={onTryLook} disabled={lights.live ? null : lights.reason} adding={adding} onDoneAdding={doneAdding} onEdit={editShow} onNew={newShow} only={match.route.name === 'looks' && match.query.only === 'shows' ? 'shows' : undefined} />
+              </div>
+            )}
+            {panelOpen && subject && site && (
+              // A look's settings (FX2d's column, now at the left: FX10). Kept, hidden, while the bar's panel, the light path,
+              // a light's card or "Try another look with it" holds the column, and back as it was when that closes.
+              <div className={styles.columnPart} hidden={over || barShown || adding} data-column-panel>
+                <Ghost away={away} column={columnEl} />
+                {/* Hidden, the panel draws nothing on the house: its handles unmount, ending any press on them (review 3, N3). */}
+                {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
+                    look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
+                <Subject {...panelSubject(subject)}>
+                  <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} house={{ el: bar.open || over ? null : overlay, stage: stageApi }} />
+                </Subject>
+              </div>
+            )}
+            {whyQuery !== null && (
+              <div className={styles.columnPart} hidden={barShown} data-column-panel>
+                <Ghost away={away} column={columnEl} />
+                <WhyPanel claim={claim} onClose={() => closeTo(chosenID ? pathTo('look', { look: chosenID }) : home(forPlace))} />
+              </div>
+            )}
+            {lightPixel !== null && lookup && (
+              <div className={styles.columnPart} hidden={barShown} data-column-panel>
+                <Ghost away={away} column={columnEl} />
+                <LightCard
+                  pixel={lightPixel}
+                  site={site}
+                  look={lookup}
+                  house={house.looks ?? []}
+                  mine={changing(mine?.tryon?.looks)}
+                  dimmers={dimmers}
+                  onChoose={(p) => {
+                    studio.setPlace(p);
+                    navigate(home(p));
+                  }}
+                  onWhy={(strip) => navigate(pathTo('why-strip', { strip }))}
+                  onClose={() => closeTo(home(forPlace))}
+                />
+              </div>
+            )}
+        </div>
+        <div ref={houseArea} className={styles.houseArea} style={waiting && keyRest.current > 0 ? vars({ '--key-rest': `${keyRest.current}px` }) : undefined} data-try-frame={waiting || undefined} data-pointing={pointing ? '' : undefined} onDrop={onDrop} onDragOver={onDragOver}>
           {pointing && pointing.x !== null && pointing.y !== null && (
             <span className={cx(text.m, styles.pointTag)} style={vars({ '--x': `${pointing.x}px`, '--y': `${pointing.y}px` })} role="status" data-point-tag>
               {WORDS.clickChooses(pointing.name)}
@@ -1100,10 +1127,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
             onOverlay={setOverlay}
           />
           {waiting && (
-            // What a try-on says on the picture, together over its bottom left corner (FX10, point 4): the cool label and the
-            // hold chip, drawn over the picture, move and resize nothing as a try-on starts and ends. The chip took a line
-            // of its own in the key's line under the picture, and the label, at the top left, ran into the key over the
-            // top right corner where the key is long.
+            // What a try-on says on the picture, together at its top left, under the key where the key is over the picture
+            // (FX10, point 4): the cool label and the hold chip, drawn over the picture, move and resize nothing as a try-on
+            // starts and ends. The chip took a line of its own in the key's line under the picture, and the label, at the
+            // top left, ran into the key over the top right corner where the key is long.
             <div className={styles.tryOver} data-try-over>
               <p className={cx(text.m, holding ? styles.nowLabel : styles.coolLabel)} data-house-label>
                 <Icon name={holding ? 'home' : 'eye'} size={18} />
@@ -1181,7 +1208,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
           // The other rows keep their height while a panel is open (FX2d's column: a row's change of height moved another
           // row's bar under the press that opened it; Astra's point).
           folded={false}
-          column={sideOpen}
+          // Beside the left column the stack is as it was beside FX2d's settings column, at rest too (FX10): one width, so
+          // one arrangement of its title's row (one line, the key's marks as fit, the line's sentence the column's), and
+          // nothing in it changes at a click on a look or a row.
+          column={sideOpen || colState === 'shown'}
         />
       )}
     </div>

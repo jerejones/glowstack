@@ -17,6 +17,9 @@ test('a list is in view only when every row is inside every box that clips it, a
   assert.equal(wholly([b(700, 790)], [b(0, 900), view]), false, 'below the window');
   assert.equal(wholly([b(10, 30, 90, 110)], [b(0, 200), view]), false, 'cut at the side');
   assert.equal(wholly([], [view]), false, 'no rows read: nothing seen');
+  // FX10: a list not drawn (its part of the left column hidden while the bar's panel holds it) reads as boxes of no
+  // size at the window's corner, inside every clip: it is not in view.
+  assert.equal(wholly([b(0, 0, 0, 0), b(0, 0, 0, 0)], [b(0, 0, 0, 0), view]), false, 'a list not drawn is not seen');
   assert.equal(wholly([b(10.2, 30.4)], [b(10, 30)]), true, 'half a pixel of rounding is in view');
 });
 

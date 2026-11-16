@@ -52,7 +52,9 @@
 
 /* The house never gets less than 240 px; the panels beside it take the band's height. */
 .upper {
-  position: relative;
+  /* Not a containing block: the left column inside it (first in the Tab order, after the screen's heading) is laid out
+     against the studio, the whole height of it. */
+  position: static;
   flex: 1 1 0;
   /* Half the studio at least for the house and Looks, however many looks are on (S34: the stack took most of the
      height and the house was drawn small); the stack's rows scroll past that, as the design has them. */
@@ -82,8 +84,8 @@
   --stack-left: var(--left-room);
 }
 
-.studio[data-left='over'],
-.studio[data-left='away'] {
+.studio[data-left-panel='over'],
+.studio[data-left-panel='away'] {
   --left-room: var(--space-16);
   --stack-left: 0px;
 }
@@ -233,15 +235,17 @@
   pointer-events: none;
 }
 
+/* What a try-on says on the picture (FX10, point 4): the cool label and, under it, the hold chip, over the picture's top
+   left corner, under the key where the key is laid over the picture's top (from 1280 px; Studio.tsx says where it
+   ends), so neither moves nor resizes the picture as a try-on starts and ends. */
 .tryOver {
   position: absolute;
   z-index: 2;
+  top: max(var(--space-14), calc(var(--key-over, 0px) + var(--space-8)));
   left: var(--space-14);
-  right: var(--space-14);
-  bottom: var(--space-14);
   display: flex;
-  flex-wrap: wrap-reverse;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-8);
   pointer-events: none;
 }
@@ -310,9 +314,16 @@
   visibility: hidden;
 }
 
+/* Under 1280 px, where the key's line is under the picture: while a try-on is drawn, as tall as at rest (Studio.tsx). */
+@media (max-width: 1279.98px) {
+  .houseArea[data-try-frame] [data-house-keyline] {
+    min-height: var(--key-rest, 36px);
+  }
+}
+
 /* With the column over the picture's left (hidden, something open), what is said over the picture's left corner is
    said right of it. */
-.studio[data-left='over'] :is(.tryOver, .placeWhyOver, .startError) {
+.studio[data-left-panel='over'] :is(.tryOver, .placeWhyOver, .startError) {
   left: calc(var(--col-w) + var(--space-14));
 }
 
