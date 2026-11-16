@@ -30,7 +30,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { listRoutes, sources } from '../tools/routes.ts';
-import { busy, chrome, commandAnswer, goto, leave, paused, playwright, proxy, startGlowstack, within } from './harness.mjs';
+import { busy, chrome, commandAnswer, goto, holdAnswer, leave, paused, playwright, proxy, startGlowstack, within } from './harness.mjs';
 import { appExpect, readHeld } from './sweep/app.mjs';
 import { named, threeHome } from '../tools/chunks.ts';
 import { NO_BOOT, WIDTHS, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
@@ -951,15 +951,12 @@ test('PT31 with the Undo and Redo rows arriving after the Dimmers sheet: the she
     for (const b of [0.33, 0.66]) assert.equal((await send('look.change', { look: id, settings: { brightness: b } })).kind, 'done');
     assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done');
     // The row's part held until the sheet's content is in the page (routing turns the cache off: it is asked again).
-    let held = 0;
-    await page.route(/\/assets\/UndoButton-[^/]*\.js$/, async (route) => {
-      held++;
-      await page.waitForSelector('[data-clear-rows]', { state: 'attached', timeout: 0 });
-      await route.continue();
-    });
+    const held = await holdAnswer(page, /\/assets\/UndoButton-[^/]*\.js$/);
     await goto(page, gs.url + '/v2/dimmers', { waitUntil: 'load' });
+    await within(page, "the row's part asked for", held.arrived);
+    await within(page, "the sheet's content in the page, the rows not yet", page.waitForFunction(() => document.querySelector('dialog[open] [data-clear-rows]') !== null && ![...document.querySelectorAll('[data-undo]')].some((r) => !r.closest('dialog')), null, { timeout: 0 }));
+    await held.release();
     await within(page, 'Undo and Redo both showing', Promise.all([page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }), page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 })]));
-    assert.ok(held > 0, "the row's part was held until the sheet was in the page");
     const e = await within(page, 'the Dimmers sheet at rest, measured against the rows that came after it', page.waitForFunction(() => {
       const panel = document.querySelector('dialog[open]')?.firstElementChild;
       const rows = [...document.querySelectorAll('[data-undo]')].filter((r) => !panel?.contains(r)).map((r) => r.getBoundingClientRect()).filter((r) => r.height > 0);
