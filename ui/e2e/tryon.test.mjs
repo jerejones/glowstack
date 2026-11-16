@@ -8349,6 +8349,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           await within(page, 'almanac drawn', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
           const steps = [];
           const looksWhole = [];
+          let endGeo = null;
           const at = async (what, { cue = true } = {}) => {
             if (cue) await chooseCue();
             steps.push({ what, layout: await layout(), cue, ...(await whole()), unsaved: await unsaved() });
@@ -8397,6 +8398,17 @@ describe('the try-on', { concurrency: 16 }, () => {
           await ends.press('Tab');
           await within(page, 'an end before its start, said', page.locator('[data-panel=show] [data-typed-field][data-state=refused]').waitFor({ timeout: 0 }));
           await at('an end before its start');
+          // What read 3 measured against, kept for its report (the final round at 4fcb5d55 failed it once at 1024 x 768
+          // at 130% with nothing more than false): the body, its scroll, the field's line, the message and the foot.
+          endGeo = await page.evaluate(() => {
+            const panel = document.querySelector('[data-panel=show]');
+            const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.top * 10) / 10, Math.round(b.bottom * 10) / 10]; };
+            const line = panel.querySelector('[data-line="Ends at"]');
+            let body = line?.parentElement;
+            while (body && !/(auto|scroll)/.test(getComputedStyle(body).overflowY)) body = body.parentElement;
+            const said = [...panel.querySelectorAll('[data-typed-field] *')].find((e) => e.children.length === 0 && /It must end after it starts/.test(e.textContent ?? ''));
+            return { scroll: body?.scrollTop, body: r(body), ends: r(line), said: r(said), foot: r(panel.querySelector('[data-put-show]')), focus: document.activeElement?.getAttribute('aria-label') ?? null, says: [...panel.querySelectorAll('[data-field-says]')].map((e) => e.textContent).filter(Boolean) };
+          });
           await ends.focus();
           await ends.press('Escape');
           {
@@ -8540,7 +8552,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           for (const s of steps) assert.ok(s.foot <= footBound, `${size}, ${s.what}: the foot ${s.foot} px, within ${footBound}`);
           for (const l of looksWhole) assert.ok(l.controls, `${size}, Looks, ${l.what}: every control of the foot whole`);
           // Read 3: the message and its field whole, clear of the foot, in the state that shows it (the body scrolls to it).
-          assert.equal(steps.find((x) => x.what === 'an end before its start').message, true, `${size}: the end-before-start field and its message whole in the body, above the foot`);
+          assert.equal(steps.find((x) => x.what === 'an end before its start').message, true, `${size}: the end-before-start field and its message whole in the body, above the foot: ${JSON.stringify(endGeo)}`);
           // Read 4: on the house, said once in the foot.
           assert.equal(steps.find((x) => x.what === 'put on').onHouseSaid, 1, `${size}: on the house, said once in the foot`);
           for (const l of looksWhole) {
