@@ -175,10 +175,12 @@ void main() {
   float slope = 0.0;
   vNearSide = vec3(0.0);
   if (uPush > 0.0) {
+    // Nearer by the depth the depth buffer orders by (along the view's axis), not by the distance from the eye, which
+    // orders a strip across the view and off to its side the other way.
     float zp = 1e9;
     float zn = 1e9;
-    if (hp) { vec4 m = modelViewMatrix * vec4(aPrev, 1.0); zp = persp ? length(m.xyz) : -m.z; slope = max(slope, abs(zp - z) / max(pp, 1e-3)); }
-    if (hn) { vec4 m = modelViewMatrix * vec4(aNext, 1.0); zn = persp ? length(m.xyz) : -m.z; slope = max(slope, abs(zn - z) / max(pn, 1e-3)); }
+    if (hp) { vec4 m = modelViewMatrix * vec4(aPrev, 1.0); zp = -m.z; slope = max(slope, abs((persp ? length(m.xyz) : -m.z) - z) / max(pp, 1e-3)); }
+    if (hn) { vec4 m = modelViewMatrix * vec4(aNext, 1.0); zn = -m.z; slope = max(slope, abs((persp ? length(m.xyz) : -m.z) - z) / max(pn, 1e-3)); }
     if (prevIn && (!hn || aDead.y < 1.5 || zp <= zn)) vNearSide = vec3(1.0, pp, min(back, 255.0));
     else if (hn && aDead.y > 1.5) vNearSide = vec3(-1.0, pn, min(aDead.y - 1.0, 255.0));
   }
