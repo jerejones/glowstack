@@ -2081,7 +2081,7 @@ describe('the house', { concurrency: 1 }, () => {
           assert.ok(full.length >= Math.ceil(seen.length / 2), `${what}: the color as it is at the lights' places, not fainter: ${full.length} of ${seen.length} (${JSON.stringify(seen.map((x) => x.rgb))})`);
         }
 
-        // Zooming out through a range in small steps (15% each): the share of the strip's line drawn lit changes with no
+        // Zooming out through a range in small steps (7.5% each): the share of the strip's line drawn lit changes with no
         // jump (the thinning's halving changed it by about 0.3 at a step).
         const share = async () => {
           const ids = Array.from({ length: 41 }, (_, k) => midId - 200 + k * 10);
@@ -2116,8 +2116,10 @@ describe('the house', { concurrency: 1 }, () => {
         };
         const shares = [];
         // From lights about 7 px apart (each its own dot) to under half a pixel apart (one line).
-        for (let k = 0; k <= 27; k++) {
-          const r = 0.3 * Math.pow(1.15, k);
+        // In steps of 7.5%: at about 7 px apart the dots grow into a line by about 0.11 of it in a step of 15%, which is the
+        // slope, not a step (FX9 after review 3: in every build, the starting pitch a little different from run to run).
+        for (let k = 0; k <= 54; k++) {
+          const r = 0.3 * Math.pow(1.075, k);
           await zoom(`zoomed to a box ${(2 * r).toFixed(1)} m across`, boxAt(at(midId), r));
           shares.push({ r: +r.toFixed(2), pitch: +(await pitch(midId)).toFixed(2), share: await share() });
         }
