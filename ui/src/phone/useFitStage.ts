@@ -114,6 +114,14 @@ export function useFitStage(
       const rev = askFit(el);
       const screen = first.height();
       const y = window.scrollY;
+      // What is cut is the first screen's question, with the page at its top: scrolled, the last answer stands, so a
+      // change below the end (another hand's) moves nothing under the thumb (T-frame).
+      const atTop = y < 1;
+      // A push given at the last measure is taken off first, before any answer, the picture dropped or not drawn
+      // included: the layout is read as it stands without one, and none is left from a fit made at another size
+      // (WP21: one given at 390 px with 130% text stayed at 320 px, where the picture is dropped, and "Choose a look"
+      // ran under the dock).
+      if (atTop) for (const x of el.querySelectorAll<HTMLElement>('[data-fit-push]')) x.style.removeProperty('--fit-push');
       // Whether the picture is drawn at all (drop): from the anchor where it starts, what the screen promises measured
       // under the picture's section (so the same whether the picture is drawn or not), the floor, and the key line.
       if (dropping) {
@@ -141,11 +149,6 @@ export function useFitStage(
         apply(undefined, rev, screen);
         return;
       }
-      // What is cut is the first screen's question, with the page at its top: scrolled, the last answer stands, so a
-      // change below the end (another hand's) moves nothing under the thumb (T-frame).
-      const atTop = y < 1;
-      // A push given at the last measure is taken off first: the layout is read as it stands without one (uncut).
-      if (atTop) for (const x of el.querySelectorAll<HTMLElement>('[data-fit-push]')) x.style.removeProperty('--fit-push');
       const s = stage.getBoundingClientRect();
       const inner = stage.firstElementChild?.getBoundingClientRect();
       const now = inner?.height ?? s.height;

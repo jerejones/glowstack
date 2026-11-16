@@ -895,6 +895,63 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
     }
   });
 
+  // WP21 (the sweep on a real house's copy, at 320 px): a push the fit gives "Choose a look" at one size is taken off
+  // when the fit is made again at another, the picture dropped included. One given at 390 px with 130% text stayed at
+  // 320x568, where the picture is not drawn, and again at 100% text: "Choose a look" ran 25 px lower, under the dock's
+  // top, and its words into the dock's fade. Loaded once at 390x844 with 130% text and a look on, then 320x568, then
+  // 100% text, as the sweep does: in each, the screen as a page loaded at that size and text size draws it ("Choose a
+  // look" and the dock, to a pixel), no push left that the fit's own answer (data-fit-cut) does not give, and no
+  // control cut at its middle.
+  test('a push the fit gave at one size is gone at another, the picture dropped (WP21), 390 then 320 px, 130% then 100%', { skip, timeout: 5 * 60_000 }, async () => {
+    const site = await get('/api/ui/v1/site');
+    const everything = site.places.find((p) => p.everything);
+    // The places with the longest names first: a name of two lines puts "Choose a look" lowest.
+    const places = site.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => b.name.length - a.name.length).slice(0, 8);
+    const pushes = (page) => page.evaluate(() => [...document.querySelectorAll('[data-fit-push]')].map((x) => x.style.getPropertyValue('--fit-push')).filter(Boolean));
+    await takeAllOff();
+    await putOn(everything.id);
+    const ctx = await phoneAt(390, 844, '130%');
+    try {
+      const page = await ctx.newPage();
+      let place = null;
+      for (const p of places) {
+        await open(page, `/v2/place/${encodeURIComponent(p.id)}`);
+        const at = await placeAt(page, `${p.name} at 390 px, 130%`);
+        if (/push:/.test(at.fitCut ?? '') && at.choose) {
+          place = p;
+          break;
+        }
+      }
+      assert.ok(place, `a place where the fit pushes "Choose a look" under the dock at 390 px with 130% text, of ${places.map((p) => p.name).join(', ')}`);
+      for (const [step, scale, change] of [
+        ['320x568, 130%', '130%', () => page.setViewportSize({ width: 320, height: 568 })],
+        ['320x568, 100%', '100%', () => page.evaluate(() => { document.documentElement.style.fontSize = '100%'; })],
+      ]) {
+        await change();
+        const at = await placeAt(page, `${place.name} at ${step}`);
+        const dropped = await page.evaluate(() => document.querySelector('[data-fit-asked]')?.dataset.fitDrop === 'true');
+        if (scale === '130%') assert.ok(dropped, `${step}: the picture is dropped here (the state this read is for): ${JSON.stringify(at)}`);
+        const left = await pushes(page);
+        assert.ok(/push:/.test(at.fitCut ?? '') || left.length === 0, `${step}: no push left that the fit did not give now (${at.fitCut}): ${JSON.stringify(left)}`);
+        assert.deepEqual(at.cut, [], `${step}: no control cut at its middle by the dock`);
+        // The same place loaded at this size and text size.
+        const fresh = await phoneAt(320, 568, scale);
+        try {
+          const other = await fresh.newPage();
+          await open(other, `/v2/place/${encodeURIComponent(place.id)}`);
+          const was = await placeAt(other, `${place.name} loaded at ${step}`);
+          const near = (a, b) => Math.abs(a - b) <= 1;
+          assert.ok(near(at.choose.t, was.choose.t) && near(at.choose.b, was.choose.b) && near(at.dock.t, was.dock.t), `${step}: Choose a look and the dock where a page loaded at this size draws them: ${JSON.stringify({ now: { choose: at.choose, dock: at.dock.t, fitCut: at.fitCut }, loaded: { choose: was.choose, dock: was.dock.t, fitCut: was.fitCut } })}`);
+        } finally {
+          await fresh.close();
+        }
+      }
+    } finally {
+      await ctx.close();
+      await takeAllOff();
+    }
+  });
+
   // Read 3: the key is one line on a place and on Tonight, at 390 and 320 px, 100% and 130% text, on this house (six
   // kinds of mark) and on the small fictional house (two): whole entries, then at most one 44 px control that opens
   // the whole key in a sheet. A place's key lists only the kinds its own strips draw.
