@@ -13,7 +13,7 @@
 import { useRef } from 'react';
 import { Button } from '../kit/Button.tsx';
 import { Switch } from '../kit/Switch.tsx';
-import { choose, differs, isShown, layerLabel, setChoice, useChoice, type ModelLayer } from './layers.ts';
+import { changeChoice, choose, differs, isShown, layerLabel, useChoice, type ModelLayer } from './layers.ts';
 import styles from './LayerList.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -36,7 +36,7 @@ export function LayerList({ site, layers, className }: { site: string; layers: r
           const on = isShown(l, choice);
           return (
             <li key={l.name} className={styles.row} data-layer={l.name} data-shown={on}>
-              <Switch label={layerLabel(l.name, l.kind)} on={on} words={LAYER_WORDS.states} onChange={(next) => setChoice(site, choose(layers, choice, l.name, next))} />
+              <Switch label={layerLabel(l.name, l.kind)} on={on} words={LAYER_WORDS.states} onChange={(next) => changeChoice(site, (c) => choose(layers, c, l.name, next))} />
             </li>
           );
         })}
@@ -47,7 +47,7 @@ export function LayerList({ site, layers, className }: { site: string; layers: r
           size="sm"
           className={styles.reset}
           onPress={() => {
-            setChoice(site, {});
+            changeChoice(site, () => ({}));
             // The row goes with what it put back: the keyboard stays in the list, on its first switch.
             list.current?.querySelector<HTMLElement>('[role="switch"]')?.focus();
           }}

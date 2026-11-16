@@ -55,7 +55,7 @@ import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
 import { KeyMark } from './KeyMark.tsx';
 import { onReducedMotion, reducedMotion } from '../styles/motion.ts';
-import { kept, setChoice, siteKey, useChoice } from './layers.ts';
+import { changeChoice, kept, siteKey, useChoice } from './layers.ts';
 import { ShowLayers } from './ShowLayers.tsx';
 
 /** What the renderer is: still being made, ready, or not to be had (and why). */
@@ -913,8 +913,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   }, [layerChoice, renderer]);
   useEffect(() => {
     if (!modelLayers) return;
-    const k = kept(modelLayers, layerChoice);
-    if (k !== layerChoice) setChoice(layerSite, k);
+    if (kept(modelLayers, layerChoice) !== layerChoice) changeChoice(layerSite, (c) => kept(modelLayers, c));
   }, [modelLayers, layerChoice, layerSite]);
 
   // Checking freezes the picture; Lost freezes it and turns it gray. Live

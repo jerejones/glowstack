@@ -108,9 +108,43 @@ export function parseChoices(v: unknown): Record<string, Choice> {
 
 // ---- kept on this device ----
 
+// The choices as last read, and the window whose storage events keep them true. The listener is put on once, when they
+// are first read, and stays as long as they do: a window that has no picture for a while (the Workshop's landing page)
+// still hears another window's change, so it never draws, or writes back, a choice that is no longer so (FX8 review 1,
+// M1: with the listener taken off with the last picture, a later switch there wrote the old choice over the newer).
 let all: Record<string, Choice> | null = null;
+let heard: object | null = null;
 const listeners = new Set<() => void>();
-const now = (): Record<string, Choice> => (all ??= parseChoices(stored().layers));
+
+function onStorage(e: StorageEvent) {
+  if (e.key !== DEVICE_KEY && e.key !== null) return;
+  all = null;
+  for (const fn of [...listeners]) fn();
+}
+
+/** fromStorage is every site's choice as storage holds it now, or null when storage refuses (a private window). */
+function fromStorage(): Record<string, Choice> | null {
+  try {
+    window.localStorage.getItem(DEVICE_KEY);
+  } catch {
+    return null;
+  }
+  return parseChoices(stored().layers);
+}
+
+/** listen puts the storage listener on this window, once. */
+function listen() {
+  if (typeof window === 'undefined' || heard === window) return;
+  heard = window;
+  window.addEventListener('storage', onStorage);
+}
+
+function now(): Record<string, Choice> {
+  if (all) return all;
+  if (typeof window === 'undefined') return (all = {});
+  listen();
+  return (all = fromStorage() ?? {});
+}
 
 /** siteKey is this page's site: its API root. */
 export function siteKey(): string {
@@ -122,35 +156,34 @@ export function choiceFor(site: string): Choice {
   return now()[site] ?? NONE;
 }
 
-/** setChoice keeps this device's choice on a site, and tells every picture and list of it on this page. */
-export function setChoice(site: string, choice: Choice): void {
-  if (choice === choiceFor(site)) return;
-  const next = { ...now() };
+/**
+ * changeChoice changes this device's choice on a site and keeps it, and tells every picture and list of it on this
+ * page. The change is made to the choice as storage holds it at that moment (as this page last read it, where storage
+ * refuses), never to an older copy: another window's newer choice is changed, not written over.
+ */
+export function changeChoice(site: string, change: (c: Choice) => Choice): void {
+  const base = fromStorage() ?? now();
+  const was = base[site] ?? NONE;
+  const choice = change(was);
+  const next = { ...base };
   if (Object.keys(choice).length === 0) delete next[site];
   else next[site] = choice;
   all = next;
-  try {
-    window.localStorage.setItem(DEVICE_KEY, JSON.stringify({ ...stored(), layers: next }));
-  } catch {
-    // Kept for this visit only (storage refuses: a private window).
+  listen();
+  if (choice !== was) {
+    try {
+      window.localStorage.setItem(DEVICE_KEY, JSON.stringify({ ...stored(), layers: next }));
+    } catch {
+      // Kept for this visit only (storage refuses: a private window).
+    }
   }
-  for (const fn of listeners) fn();
-}
-
-// One storage listener for every picture and list on the page, and one subscribe React keeps: a subscribe made afresh
-// each render was taken off and put back while a storage event was being told (another setting's handler drew the page
-// again then), and a listener taken off during an event is not told it, so another window's change was missed.
-function onStorage(e: StorageEvent) {
-  if (e.key !== DEVICE_KEY && e.key !== null) return;
-  all = null;
   for (const fn of [...listeners]) fn();
 }
+
 function subscribe(fn: () => void): () => void {
-  if (listeners.size === 0) window.addEventListener('storage', onStorage);
   listeners.add(fn);
   return () => {
     listeners.delete(fn);
-    if (listeners.size === 0) window.removeEventListener('storage', onStorage);
   };
 }
 

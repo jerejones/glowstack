@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { choiceFor, choose, differs, isShown, kept, layerLabel, parseChoices, setChoice, type ModelLayer } from './layers.ts';
+import { changeChoice, choiceFor, choose, differs, isShown, kept, layerLabel, parseChoices, type ModelLayer } from './layers.ts';
 import { device, setDevice } from './device.ts';
 import { DEVICE_KEY } from './deviceStore.ts';
 
@@ -86,18 +86,58 @@ test('kept in the device\'s record beside its other settings, per site: a change
   };
   try {
     setDevice({ name: 'Den tablet' });
-    setChoice('http://a.example/api/ui/v1/', { 'walls faces': false });
-    setChoice('http://b.example/api/ui/v1/', { trim: true });
+    changeChoice('http://a.example/api/ui/v1/', (c) => choose(MODEL, c, 'walls faces', false));
+    changeChoice('http://b.example/api/ui/v1/', (c) => choose(MODEL, c, 'trim', true));
     setDevice({ tryFirst: true });
     const rec = JSON.parse(mem.get(DEVICE_KEY)!);
     assert.deepEqual(rec.layers, { 'http://a.example/api/ui/v1/': { 'walls faces': false }, 'http://b.example/api/ui/v1/': { trim: true } });
     assert.equal(rec.name, 'Den tablet');
     assert.equal(device().tryFirst, true);
     // One site's choice put back leaves the other's.
-    setChoice('http://a.example/api/ui/v1/', {});
+    changeChoice('http://a.example/api/ui/v1/', () => ({}));
     assert.deepEqual(JSON.parse(mem.get(DEVICE_KEY)!).layers, { 'http://b.example/api/ui/v1/': { trim: true } });
     assert.deepEqual(choiceFor('http://a.example/api/ui/v1/'), {});
     assert.equal(JSON.parse(mem.get(DEVICE_KEY)!).name, 'Den tablet');
+  } finally {
+    delete g['window'];
+  }
+});
+
+test('review 1, M1: a page with no picture still hears another window, and a switch changes the choice storage holds, never an older copy', () => {
+  const SITE = 'http://c.example/api/ui/v1/';
+  const mem = new Map<string, string>();
+  const heard: ((e: { key: string | null }) => void)[] = [];
+  let refuse = false;
+  const g = globalThis as unknown as Record<string, unknown>;
+  g['window'] = {
+    get localStorage() {
+      if (refuse) throw new Error('refused');
+      return { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+    },
+    addEventListener: (type: string, fn: (e: { key: string | null }) => void) => { if (type === 'storage') heard.push(fn); },
+    removeEventListener() {},
+  };
+  const layersNow = () => JSON.parse(mem.get(DEVICE_KEY)!).layers;
+  const otherWindow = (layers: unknown, told: boolean) => {
+    mem.set(DEVICE_KEY, JSON.stringify({ ...JSON.parse(mem.get(DEVICE_KEY) ?? '{}'), layers }));
+    if (told) for (const fn of heard) fn({ key: DEVICE_KEY });
+  };
+  try {
+    changeChoice(SITE, (c) => choose(MODEL, c, 'walls faces', false));
+    assert.deepEqual(choiceFor(SITE), { 'walls faces': false });
+    // No picture or list here now (nothing subscribed): another window shows the walls again, and this page hears it.
+    otherWindow({}, true);
+    assert.deepEqual(choiceFor(SITE), {}, 'heard with nothing subscribed');
+    // Another window's change whose event this page never had: a switch here changes that choice, it does not write the
+    // old one back.
+    otherWindow({ [SITE]: { trim: true } }, false);
+    changeChoice(SITE, (c) => choose(MODEL, c, 'walls lines', false));
+    assert.deepEqual(layersNow(), { [SITE]: { trim: true, 'walls lines': false } }, 'the other window\'s choice changed, not written over');
+    assert.deepEqual(choiceFor(SITE), { trim: true, 'walls lines': false });
+    // Storage refuses: the choice is kept for this visit, from what this page last read.
+    refuse = true;
+    changeChoice(SITE, (c) => choose(MODEL, c, 'trim', false));
+    assert.deepEqual(choiceFor(SITE), { 'walls lines': false });
   } finally {
     delete g['window'];
   }

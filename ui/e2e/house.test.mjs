@@ -2368,6 +2368,37 @@ describe('the house', { concurrency: 1 }, () => {
       assert.equal(await page.getByRole('button', { name: 'Show as the site has it' }).count(), 0, 'the row goes once nothing differs');
       await within(phone, 'This phone follows', phone.waitForFunction(() => document.querySelector('[data-this-phone-layers] [data-layer="walls lines"]')?.getAttribute('data-shown') === 'false'));
       assert.deepEqual(sent, [], 'still nothing sent');
+
+      // Review 1, M1: a window away from every picture still hears the other. The desk hides the walls' surfaces, goes
+      // to the Workshop's landing page (no house, no list) in the app, the phone shows them again meanwhile, and the
+      // desk comes back in the app: it draws them. Then a switch of another layer at the desk changes the phone's newer
+      // choice and does not write the old one back: each window shows it, and the record holds it.
+      const record = () => page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('glowstack.device') ?? '{}').layers ?? {}));
+      const phoneShows = (name) => phone.evaluate((n) => document.querySelector(`[data-this-phone-layers] [data-layer="${n}"]`)?.getAttribute('data-shown'), name);
+      await page.keyboard.press('Escape'); // the menu left open above
+      await within(page, 'the menu closed', page.locator('[data-layers-popover]').waitFor({ state: 'detached' }));
+      await page.locator('[data-show-layers]').click();
+      await page.getByRole('switch', { name: 'Walls surfaces' }).click();
+      await within(page, 'the surfaces hidden at the desk', page.waitForFunction(() => window.glowstack.house().stats().layers.length === 0));
+      await page.keyboard.press('Escape');
+      await within(page, 'the menu closed again', page.locator('[data-layers-popover]').waitFor({ state: 'detached' }));
+      await within(phone, 'and on This phone', phone.waitForFunction(() => document.querySelector('[data-this-phone-layers] [data-layer="walls faces"]')?.getAttribute('data-shown') === 'false'));
+      await page.getByRole('link', { name: 'Workshop' }).click();
+      await within(page, 'the Workshop\'s landing page, no picture and no list', page.waitForFunction(() => location.pathname.endsWith('/workshop') && !document.querySelector('[data-house]') && !document.querySelector('[data-layer-list]')));
+      await phone.getByRole('switch', { name: 'Walls surfaces' }).click();
+      await within(phone, 'the surfaces shown again on This phone', phone.waitForFunction(() => document.querySelector('[data-this-phone-layers] [data-layer="walls faces"]')?.getAttribute('data-shown') === 'true'));
+      assert.equal(await record(), '{}', 'the phone\'s choice kept');
+      await page.getByRole('link', { name: 'Glowstack: the studio' }).click();
+      await ready();
+      assert.equal(await drawnLayers(), 'walls faces', 'back at the studio, the desk draws the phone\'s newer choice');
+      await page.locator('[data-show-layers]').click();
+      await page.getByRole('switch', { name: 'Walls outline' }).click();
+      await within(page, 'the lines switched on at the desk', page.waitForFunction(() => window.glowstack.house().stats().layers.join(',') === 'walls lines,walls faces'));
+      const site = await page.evaluate(() => new URL(document.querySelector('meta[name="glowstack-api"]')?.getAttribute('content') ?? '../api/ui/v1/', document.baseURI).href);
+      assert.equal(await record(), JSON.stringify({ [site]: { 'walls lines': true } }), 'the record: the lines on, the surfaces as the site has them');
+      await within(phone, 'This phone shows the lines', phone.waitForFunction(() => document.querySelector('[data-this-phone-layers] [data-layer="walls lines"]')?.getAttribute('data-shown') === 'true'));
+      assert.equal(await phoneShows('walls faces'), 'true', 'and the surfaces still shown');
+      assert.deepEqual(sent, [], 'still nothing sent');
     } finally {
       await ctx.close();
       await gs.stop();
