@@ -52,7 +52,6 @@ uniform float uMarkBit;
 uniform float uOnly;
 uniform float uPush;
 uniform float uPushMin;
-uniform float uPushCap;
 attribute vec3 aPrev;
 attribute vec3 aCenter;
 attribute vec3 aNext;
@@ -80,7 +79,7 @@ varying float vRun;
 varying float vStep;
 varying float vLone;
 varying float vLen;
-varying float vBoost;
+varying vec3 vNearSide;
 float litOf(vec3 c) { return step(8.0 / 255.0, max(c.r, max(c.g, c.b))); }
 vec2 onScreen(vec4 c) { return c.xy / c.w * uView * 0.5; }
 void cull() {
@@ -164,19 +163,25 @@ void main() {
   // goes off in depth across a pixel and a half of the screen about it (and uPushMin, for the depth buffer's steps),
   // at most uPush: so lights of one run that share a pixel never hide each other, and a strip in front of another,
   // nearer by more than that, hides it however little nearer (review 2, R2-M1).
-  // uPushCap: in the pass drawn against that depth (the lit lights in front), a strip that goes off in depth across a
-  // pixel and a half by more than uPush has hidden its own lights beyond it in the pixel; those left carry their share
-  // of what was hidden (vBoost: the depth it goes off across a pixel and a half, over uPush), so an end-on strip
-  // covers its pixels whole and still only so many lights add up in one (FX9 after review 3).
+  // vNearSide: which of its neighbors' sides is nearer the eye, how far apart the lights are that way, and how many
+  // there are (to a dead one): the depth pass writes a light's depth where it and the lights of its strip on that side
+  // fill the pixel. So the light that writes it is its strip's farthest there, and no light of a strip is hidden by its
+  // own however far the strip goes off in depth across the pixel (end-on), whichever way along it its lights are
+  // numbered, and whatever the frame (FX9 review 4, R4-M3: lights hidden so were made up for by a share that a sparse
+  // frame never lost).
   vec4 cz = c;
   bool persp = projectionMatrix[2][3] != 0.0;
   float z = persp ? length(mv.xyz) : -mv.z;
   float slope = 0.0;
-  if (uPush > 0.0 || uPushCap > 0.0) {
-    if (hp) { vec4 m = modelViewMatrix * vec4(aPrev, 1.0); slope = max(slope, abs((persp ? length(m.xyz) : -m.z) - z) / max(pp, 1e-3)); }
-    if (hn) { vec4 m = modelViewMatrix * vec4(aNext, 1.0); slope = max(slope, abs((persp ? length(m.xyz) : -m.z) - z) / max(pn, 1e-3)); }
+  vNearSide = vec3(0.0);
+  if (uPush > 0.0) {
+    float zp = 1e9;
+    float zn = 1e9;
+    if (hp) { vec4 m = modelViewMatrix * vec4(aPrev, 1.0); zp = persp ? length(m.xyz) : -m.z; slope = max(slope, abs(zp - z) / max(pp, 1e-3)); }
+    if (hn) { vec4 m = modelViewMatrix * vec4(aNext, 1.0); zn = persp ? length(m.xyz) : -m.z; slope = max(slope, abs(zn - z) / max(pn, 1e-3)); }
+    if (prevIn && (!hn || aDead.y < 1.5 || zp <= zn)) vNearSide = vec3(1.0, pp, min(back, 255.0));
+    else if (hn && aDead.y > 1.5) vNearSide = vec3(-1.0, pn, min(aDead.y - 1.0, 255.0));
   }
-  vBoost = uPushCap > 0.0 ? max(1.0, (uPushMin + 1.5 * slope) / uPushCap) : 1.0;
   if (uPush > 0.0) {
     float push = min(uPush, uPushMin + 1.5 * slope);
     vec4 m = mv;
@@ -257,7 +262,7 @@ varying float vPrevIn;
 varying float vMask;
 varying float vRun;
 varying float vStep;
-varying float vBoost;
+varying vec3 vNearSide;
 `;
 
 /**
@@ -318,13 +323,20 @@ void main() {
   float cov = share();
   // A lone lit light whose share is under a pixel: at least uFloor of the pixel, within its own share only.
   if (vLone > 0.0 && vLen < 1.0) cov = mix(cov, max(cov, min(1.0, uFloor * cov / max(vLen, 1e-3))), vLone);
-  cov = min(1.0, cov * vBoost);
   float k = a * vAlpha * uFaint;
-  // The depth pass: a core whole across the strip, where it and the lights before it in its run cover the pixel whole
-  // (over(), from runsBack): so each pixel along a strip gets the depth of the light that fills it, never of one that
-  // only reaches into its edge and would hide the rest of its own strip there (FX9 after review 3).
+  // The depth pass: a core whole across the strip, where it and the lights of its strip on its nearer side (vNearSide,
+  // the strip as drawn, lit or off) cover the pixel whole: so each pixel along a strip gets the depth of its farthest
+  // light that fills it, never of one that only reaches into its edge (FX9 after review 3), and never one nearer than
+  // others of its own strip there (review 4, R4-M3).
   if (uDepthOnly > 0.5) {
-    if (k < 0.98 || cov <= 0.0 || over(k, cov) < 0.98) discard;
+    float nb = 0.0;
+    if (abs(vNearSide.x) > 0.5) {
+      vec2 side = vNearSide.x > 0.0 ? vUp : vUn;
+      float bound = vNearSide.x > 0.0 ? vB.x : vB.y;
+      float t = dot(vQ, side);
+      nb = clamp(min(t + 0.5, bound + vNearSide.z * vNearSide.y) - max(t - 0.5, bound), 0.0, 1.0);
+    }
+    if (k < 0.98 || cov <= 0.0 || cov + nb < 0.98) discard;
     gl_FragColor = vec4(0.0);
     return;
   }
