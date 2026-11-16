@@ -2353,7 +2353,13 @@ pointer and a keyboard.
   covered by a newer look (faded), hatched where the place is not wired
   yet, or half a cell for part of a place; a see-through look is a thin
   band; a thin line joins a bar across a place it skips. The key names
-  only the marks shown. A place's name takes two lines, then is cut
+  only the marks shown, and every mark the stack draws: beside the left
+  column (or while it is laid over) it keeps the title's one line, its
+  marks whole for as many as fit and "N more" for the rest, which opens
+  the whole key; no mark is left unnamed. While a row is chosen the key
+  keeps a place for each mark a first change can bring and for each it
+  has drawn, so a mark that comes or goes (another hand's dimmer) moves
+  nothing. A place's name takes two lines, then is cut
   with "…"; a cut name can be focused, and shows its whole name above
   it on focus and under the pointer. The columns scroll sideways under
   the names, with "N more" at an edge that moves one zone along. Hovering a column

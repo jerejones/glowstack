@@ -2362,9 +2362,12 @@ Numbered by slice, so slices built side by side never collide.
   with a new look), the cool note is the panel's foot's, and the stack
   (`onNeed`) counts what it draws and a few pixels under the last row;
   with a row chosen the chosen row's need stands for the stack's least
-  (`--stack-least` 0). The key's marks a first change can bring are held
-  unseen (`data-key-reserved`); under 1280 px the key stays beside the
-  title and wraps in its own column. The settings' foot before a first
+  (`--stack-least` 0). The key's marks a first change can bring, and every
+  mark it has drawn since the row was chosen, are held unseen
+  (`data-key-reserved`), each in its mark's own place (`stack.ts`
+  `KEY_ORDER`), so a mark that comes or goes moves no other entry, the
+  key wrapped on a row of its own too; under 1280 px the key stays
+  beside the title and wraps in its own column. The settings' foot before a first
   change holds the buttons' height, and its list, given all its room to
   the control just used, is not drawn. The panel's lead: the why line,
   the full line where it and the way to Travels beside it fit two lines,
@@ -7101,6 +7104,21 @@ map and `/api/v1/` unchanged.
   line (`HouseStage`'s `keyOneLine`: whole entries, then "N more"; the
   line 44 px whatever it holds), the hold chip at its start, so a
   try-on's longer key words and the chip take no height.
+- **FX10.5. The stack's key names every mark the stack draws** (T-main).
+  With a column beside or over the stack (`Stack`'s `column`) its title
+  keeps one line, and on it the key draws its marks in their order for
+  as many as fit whole, then "N more" (`data-key-more`), which opens the
+  whole key in a sheet (`data-stack-key-all`; Escape gives the keyboard
+  back to it); reserved places only where every mark is drawn
+  (`stack.ts keyOnOneLine`). The fit measures a hidden copy of every
+  entry and of the widest "N more" (`data-stack-key-copy`), never what
+  is drawn, and runs again whenever the marks, the reserved places or
+  the column change, as well as on the title's resize and the fonts: so
+  what is drawn goes by the widths and the marks alone, never by when a
+  refit came (before, it ran only on the model's key, and Dimmed, which
+  the stack adds from the dimmers, was drawn until the next refit took
+  it away). A key that wrapped on a row of its own before the column
+  opened stays so and draws every mark.
 
 ### Looks that start themselves (slice E8)
 
