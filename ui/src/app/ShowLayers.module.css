@@ -46,11 +46,7 @@
 }
 
 .title {
-  margin: 0;
+  margin: 0 0 var(--space-4);
   color: var(--t1);
 }
 
-.says {
-  margin: var(--space-2) 0 var(--space-4);
-  color: var(--t2);
-}

@@ -19,7 +19,8 @@ import { cx } from '../styles/cx.ts';
 
 export const LAYER_WORDS = {
   title: 'Show on the picture',
-  says: 'This device only. The lights do not change.',
+  /** The desk menu's title: what it changes, and where (only this device's pictures; the lights never). */
+  deskTitle: 'Show on this device',
   asSite: 'Show as the site has it',
   states: ['Hidden', 'Shown'] as const,
 };
