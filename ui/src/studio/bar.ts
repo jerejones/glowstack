@@ -13,6 +13,7 @@
 
 import type { Dimmers, HouseLook, LibraryLook, RaisedDimmer, Site } from '../api/types.gen.ts';
 import { fit, read, type Kind, type LookName, type Names, type OnLook, type PlaceName, type Pin, type Reading, type Result } from './reader.ts';
+import { forOf, onlyOf, type Choice } from './choice.ts';
 
 /** The quick lights, read as looks: sent as quick_light (White or Dark on a place, on top of everything). */
 export const QUICK: readonly LookName[] = [
@@ -21,7 +22,8 @@ export const QUICK: readonly LookName[] = [
 ];
 
 /** namesOf is what the reader reads from: the library and the quick lights, the places in the list's order, the looks on the house. */
-export function namesOf(site: Pick<Site, 'places' | 'groups' | 'zones' | 'everything'> & { strips?: Site['strips'] }, library: readonly Pick<LibraryLook, 'id' | 'name' | 'favorite' | 'show'>[], house: readonly (Pick<HouseLook, 'id' | 'name'> & { spans?: readonly (readonly [number, number])[] | null })[], chosen: string | null): Names {
+export function namesOf(site: Pick<Site, 'places' | 'groups' | 'zones' | 'everything'> & { strips?: Site['strips'] }, library: readonly Pick<LibraryLook, 'id' | 'name' | 'favorite' | 'show'>[], house: readonly (Pick<HouseLook, 'id' | 'name'> & { spans?: readonly (readonly [number, number])[] | null })[], chosenSet: Choice, setName: string | null = null, setSpans: readonly (readonly [number, number])[] = []): Names {
+  const chosen = onlyOf(chosenSet);
   const zones = new Map((site.zones ?? []).map((z) => [z.place, z.id]));
   const groups = new Set((site.groups ?? []).map((g) => g.id));
   const places: PlaceName[] = [];
@@ -40,8 +42,14 @@ export function namesOf(site: Pick<Site, 'places' | 'groups' | 'zones' | 'everyt
   const on: OnLook[] = house.map((l) => ({ id: l.id, name: l.name, spans: l.spans ?? null }));
   // A strip's own place, chosen on the house (D5): the reading names it, though it cannot be typed.
   const strip = chosen && !places.some((p) => p.id === chosen) ? site.strips?.find((x) => x.place === chosen) : undefined;
-  const chosenPlace: PlaceName | null = strip ? { id: strip.place, name: strip.name, kind: 'place', spans: [[strip.first, strip.last]], lights: strip.lights } : null;
-  return { looks, places, on, chosen, chosenPlace };
+  // A set Shift and a click built (FX7): what a look put on with no place typed goes on, whole, though it cannot be typed.
+  const set = chosenSet && !chosen ? chosenSet : null;
+  const chosenPlace: PlaceName | null = set
+    ? { id: forOf(set) as string, name: setName ?? (forOf(set) as string), kind: 'place', spans: setSpans, lights: setSpans.reduce((n, [a, b]) => n + b - a + 1, 0), set }
+    : strip
+      ? { id: strip.place, name: strip.name, kind: 'place', spans: [[strip.first, strip.last]], lights: strip.lights }
+      : null;
+  return { looks, places, on, chosen: set ? (chosenPlace?.id ?? null) : chosen, chosenPlace };
 }
 
 // ---- the caret's word and its list ----

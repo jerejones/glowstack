@@ -358,6 +358,8 @@ export interface HouseStageProps {
   className?: string | undefined;
   /** A tap (or a press and hold) on a light of the house. */
   onPick?: ((e: PickEvent) => void) | undefined;
+  /** A tap on the picture where there is no light (not a hold, not a drag that turned it), with Shift down or not (FX7). */
+  onMiss?: ((e: { shift: boolean }) => void) | undefined;
   /** What is chosen: a place's id, or exact lights (inclusive ranges of global ids). */
   chosen?: string | readonly (readonly [number, number])[] | null | undefined;
   /** At the right end of the key line: Tonight's "Places". */
@@ -407,7 +409,7 @@ export interface HouseStageProps {
   layersMenu?: boolean;
 }
 
-export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', home = null, covered = null, overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, keyKinds, label: named, of, onOverlay, onKey, cornerReset = false, place, layersMenu = false }: HouseStageProps) {
+export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', home = null, covered = null, overlay, legend, className, onPick, onMiss, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, keyKinds, label: named, of, onOverlay, onKey, cornerReset = false, place, layersMenu = false }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -510,10 +512,12 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
     linkRef.current = linkState;
   });
   const pickRef = useRef(onPick);
-  // How many take the picture's taps now (onTap): while any does, a tap goes to them and not to onPick.
+  const missRef = useRef(onMiss);
+  // How many take the picture's taps now (onTap): while any does, a tap goes to them and not to onPick (nor onMiss).
   const taking = useRef(0);
   useLayoutEffect(() => {
     pickRef.current = onPick;
+    missRef.current = onMiss;
   });
   const hoverRef = useRef(onHoverStrip);
   useLayoutEffect(() => {
@@ -541,7 +545,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
     let house: House | null = null;
     const offs: (() => void)[] = [];
     const log: FrameNote[] = [];
-    const picks: { strip: number | null; pixel: number; hold: boolean }[] = [];
+    const picks: { strip: number | null; pixel: number; hold: boolean; shift: boolean }[] = [];
     const offDiag = addHouseDiag({
       view: showRef.current === 'view',
       get state() {
@@ -552,6 +556,12 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
         return v.kind === 'fallback' ? WHY_WORDS[v.why] : null;
       },
       stats: () => house?.stats() ?? null,
+      marked: () => house?.marked() ?? null,
+      // Each strip's middle on the canvas, as the stage's stripPoints gives the keyboard's walk (FX7's reads click these).
+      stripPoints: () => {
+        const m = middles.current;
+        return (house?.project(m.map((x) => x.at)) ?? []).flatMap((p, i) => (p.visible ? [{ strip: (m[i] as (typeof m)[number]).strip, x: p.x, y: p.y }] : []));
+      },
       looks: () => house?.looks() ?? [],
       key: () => house?.key() ?? [],
       frames: () => log.slice(),
@@ -680,10 +690,15 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
       });
       offs.push(
         h.on('pick', (e) => {
-          picks.push({ strip: e.strip, pixel: e.pixel, hold: e.hold });
+          picks.push({ strip: e.strip, pixel: e.pixel, hold: e.hold, shift: e.shift });
           // A tap is its taker's alone (a travel's route adds the strip), so it chooses nothing else (decision 29).
           if (e.hold || taking.current === 0) pickRef.current?.(e);
           if (picks.length > 32) picks.shift();
+        }),
+      );
+      offs.push(
+        h.on('miss', (e) => {
+          if (taking.current === 0) missRef.current?.(e);
         }),
       );
       if (showRef.current === 'view') {

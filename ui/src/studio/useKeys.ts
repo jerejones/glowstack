@@ -57,6 +57,7 @@ export function keyOf(e: KeyboardEvent): Key | null {
   const ctrl = e.ctrlKey || e.metaKey;
   if (e.key === 'Enter' && ctrl && !e.altKey) return 'CtrlEnter';
   if (e.key === 'Enter' && !ctrl && !e.altKey && !e.shiftKey) return 'Enter';
+  if (e.key === 'Enter' && !ctrl && !e.altKey && e.shiftKey) return 'ShiftEnter';
   if ((e.key === 'z' || e.key === 'Z') && ctrl && !e.shiftKey && !e.altKey) return 'CtrlZ';
   // Redo: the platform's two keys (the design names none).
   if ((((e.key === 'z' || e.key === 'Z') && e.shiftKey) || ((e.key === 'y' || e.key === 'Y') && !e.shiftKey)) && ctrl && !e.altKey) return 'Redo';

@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hintFor, barModel, buttonWords, darkFor, listFor, movePins, namesOf, onTop, placeShows, sendOf, sentence, untilOf, wordAt, writeIn } from './bar.ts';
 import { read, type Pin } from './reader.ts';
+import { one } from './choice.ts';
 
 const SITE = {
   everything: 'everything',
@@ -176,7 +177,7 @@ test('the bar: the arrows move the reading to a name, but an ambiguous reading o
 
 test('a strip chosen on the house is the place a put-on with none typed goes on, though it cannot be typed', () => {
   const site = { ...SITE, strips: [{ id: 's1', name: 'Shed eave east', place: 'run:shed-eave-east', first: 0, last: 49, lights: 50 }] } as unknown as Parameters<typeof namesOf>[0];
-  const n = namesOf(site, LIBRARY, HOUSE, 'run:shed-eave-east');
+  const n = namesOf(site, LIBRARY, HOUSE, one('run:shed-eave-east'));
   const r = read('hearth', n);
   assert.equal(r.kind === 'resolved' && `${r.reading.place?.name} ${r.reading.placeFrom}`, 'Shed eave east chosen');
   assert.equal(read('hearth on shed eave east', n).kind, 'invalid', 'a strip is not a name the bar reads');

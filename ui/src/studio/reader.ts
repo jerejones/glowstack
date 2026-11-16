@@ -59,6 +59,8 @@ export interface PlaceName {
   /** Its lights, as inclusive ranges of global ids. */
   spans?: readonly (readonly [number, number])[] | null;
   lights?: number;
+  /** A set of places chosen on the house (FX7): what a look goes on, its targets less its exceptions. Its id is its address's. */
+  set?: { targets: readonly string[]; except: readonly string[] };
 }
 
 /** A look that is on the house, in the stack's order (top first). */
