@@ -6456,7 +6456,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // D: the set is named as the server names a place of several, survives a reload, and is what a look is tried on.
       const setName = (await said()).replace(/^Chosen: /, '');
       await looksFor(setName, 'Looks for the set');
-      await page.reload({ waitUntil: 'load' });
+      await leave(page, () => page.reload({ waitUntil: 'load' }));
       await live(page);
       await within(page, 'the house drawn again', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
       await looksFor(setName, 'the set after a reload');

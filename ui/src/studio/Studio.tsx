@@ -95,7 +95,8 @@ const NO_PLACES: readonly string[] = [];
 
 /**
  * useShift follows the Shift key while the studio is up, so what the pointer says follows Shift going down and up with
- * the pointer still (FX7, F). A key's event, never a clock; the window losing focus lets go of it.
+ * the pointer still (FX7, F). Key events only (a pointer's later events are the press owner's, decision 29), never a
+ * clock; any key says again whether Shift is down, and the page hidden lets go of it.
  */
 function useShift(): boolean {
   const [down, setDown] = useState(false);
@@ -104,17 +105,16 @@ function useShift(): boolean {
       if (e.key === 'Shift') setDown(e.type === 'keydown');
       else setDown(e.shiftKey);
     };
-    const move = (e: PointerEvent) => setDown(e.shiftKey);
-    const blur = () => setDown(false);
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') setDown(false);
+    };
     addEventListener('keydown', key, true);
     addEventListener('keyup', key, true);
-    addEventListener('pointermove', move, true);
-    addEventListener('blur', blur);
+    document.addEventListener('visibilitychange', hidden);
     return () => {
       removeEventListener('keydown', key, true);
       removeEventListener('keyup', key, true);
-      removeEventListener('pointermove', move, true);
-      removeEventListener('blur', blur);
+      document.removeEventListener('visibilitychange', hidden);
     };
   }, []);
   return down;
