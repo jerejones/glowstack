@@ -6319,6 +6319,9 @@ describe('the try-on', { concurrency: 16 }, () => {
         }
         assert.deepEqual(unseen, [], `no arrow's stop under the column, ${at}`);
         fx10Same(rest, await fx10Boxes(page), `after the walks, ${at}`);
+        // The desk's page itself never scrolls (a focus near the foot scrolled it a pixel, moving the whole studio: a
+        // hidden status line hung below the window).
+        assert.equal(await page.evaluate(() => document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight), 0, `the page has no room to scroll, ${at}`);
       } finally {
         await ctx.close();
       }
@@ -9892,11 +9895,20 @@ describe('the try-on', { concurrency: 16 }, () => {
         await pic.focus();
         let near = 0;
         let met = 0;
-        // Each leg from where the last left it; '0' brings the picture back to its own view, and 12 to the right bring
-        // the label over the note's columns before it pans up and down.
-        const legs = [['Shift+ArrowLeft', 40], ['Shift+ArrowRight', 80], ['0', 1], ['Shift+ArrowRight', 12], ['Shift+ArrowDown', 40], ['0', 1], ['Shift+ArrowRight', 12], ['Shift+ArrowUp', 40]];
-        for (const [key, n] of legs) {
+        // Each leg from where the last left it; '0' brings the picture back to its own view, and a leg 'over' steps to
+        // the right only until the label is over the note's columns (as a state: how many steps that takes is the
+        // picture's fit, FX10's one-line key made the picture taller at 900 px and 12 steps took the label out of it)
+        // before it pans up and down.
+        const overNote = () => page.evaluate(() => {
+          const l = document.querySelector('[data-handle-label]')?.getBoundingClientRect();
+          const n = document.querySelector('[data-house-label], [data-rehearsing]')?.getBoundingClientRect();
+          return !l || !n || (l.left < n.right && l.right > n.left);
+        });
+        const legs = [['Shift+ArrowLeft', 40], ['Shift+ArrowRight', 80], ['0', 1], ['over', 12], ['Shift+ArrowDown', 40], ['0', 1], ['over', 12], ['Shift+ArrowUp', 40]];
+        for (const [leg, n] of legs) {
+          const key = leg === 'over' ? 'Shift+ArrowRight' : leg;
           for (let i = 0; i < n; i++) {
+            if (leg === 'over' && (await overNote())) break;
             await page.keyboard.press(key);
             await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
             const r = await page.evaluate(() => {
