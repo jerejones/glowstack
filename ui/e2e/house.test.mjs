@@ -2436,7 +2436,8 @@ describe('the house', { concurrency: 1 }, () => {
                 const markedNow = site.strips.filter((s, i) => s.condition === 'repair' || s.condition === 'replace' || now[i]).flatMap((s) => Array.from({ length: s.last - s.first + 1 }, (_, k) => s.first + k));
                 return [await project(markedNow), await project(placedIds)];
               });
-              const masks = mp.filter((q) => q.visible).map((q) => [q.x, q.y]);
+              // Every marked light's place, on the picture or just off it: its ring reaches in.
+              const masks = mp.filter((q) => Number.isFinite(q.x) && Number.isFinite(q.y)).map((q) => [q.x, q.y]);
               const near = pq.filter((q) => q.visible).map((q) => [q.x, q.y]);
               const res = await page.evaluate(async ([png, css, masks, near]) => {
                 const img = new Image();
