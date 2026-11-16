@@ -55,6 +55,8 @@ import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
 import { KeyMark } from './KeyMark.tsx';
 import { onReducedMotion, reducedMotion } from '../styles/motion.ts';
+import { kept, setChoice, siteKey, useChoice } from './layers.ts';
+import { ShowLayers } from './ShowLayers.tsx';
 
 /** What the renderer is: still being made, ready, or not to be had (and why). */
 type Renderer = { kind: 'pending' } | { kind: 'ready'; house: House } | { kind: 'none'; why: Why };
@@ -401,9 +403,11 @@ export interface HouseStageProps {
    * corner, a phone job whose controls are all 56 px; the Workshop's views, Places and Travel paths; the phone's Why).
    */
   cornerReset?: boolean;
+  /** The "Show" menu of the model's drawing layers at the key line's start (FX8: the studio's picture); every picture follows the choice. */
+  layersMenu?: boolean;
 }
 
-export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', home = null, covered = null, overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, keyKinds, label: named, of, onOverlay, onKey, cornerReset = false, place }: HouseStageProps) {
+export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', home = null, covered = null, overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, keyKinds, label: named, of, onOverlay, onKey, cornerReset = false, place, layersMenu = false }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -899,6 +903,20 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
     houseRef.current?.setCovered(shownCovered);
   }, [shownCoveredKey, renderer, view]);
 
+  // FX8: the model's layers this device draws (app/layers.ts), on every picture, as they change here or in another
+  // window; a choice about a layer the model shown no longer has, or one the config now agrees with, is forgotten.
+  const [layerSite] = useState(siteKey);
+  const layerChoice = useChoice(layerSite);
+  const modelLayers = view.kind === 'drawn' && view.site.scene.kind === 'model' ? (view.site.scene.layers ?? []) : null;
+  useEffect(() => {
+    houseRef.current?.setLayers(layerChoice);
+  }, [layerChoice, renderer]);
+  useEffect(() => {
+    if (!modelLayers) return;
+    const k = kept(modelLayers, layerChoice);
+    if (k !== layerChoice) setChoice(layerSite, k);
+  }, [modelLayers, layerChoice, layerSite]);
+
   // Checking freezes the picture; Lost freezes it and turns it gray. Live
   // again, it draws the newest frame at once.
   useEffect(() => {
@@ -960,6 +978,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
         <div className={styles.keyline} data-house-keyline>
           <div className={styles.start}>
             {keyStart}
+            {layersMenu && modelLayers && modelLayers.length > 0 && <ShowLayers site={layerSite} layers={modelLayers} />}
             {moved && (
               <Button className={cx(text.m, styles.reset)} onPress={() => houseRef.current?.resetView()}>
                 {WORDS.resetView}

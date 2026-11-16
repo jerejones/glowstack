@@ -289,3 +289,52 @@ test('the canvas\'s keys: each key its label names moves the view and is the can
     for (const name of ['Tab', 'Enter', 'a', 'Escape']) assert.equal(key(c, name), false, `${name} is left to the page`);
     assert.equal(moves.length, n, 'and moves nothing');
   }));
+
+test('FX8: the model\'s layers a device draws: one the config hides is loaded and drawn when asked, any set off (every one too), the camera and the framing never moved, a light still picked', () =>
+  world(async (w) => {
+    const [scene, all] = await model();
+    // The config hides one layer of each kind.
+    const surf = all.find((l) => l.kind === 'surfaces')!.name;
+    const line = all.find((l) => l.kind === 'lines')!.name;
+    const layers = all.map((l) => (l.name === surf || l.name === line ? { ...l, visible: false } : l));
+    const marked = all.map((l) => l.name).filter((n) => n !== surf && n !== line);
+    const { h, drawn } = await house(w, 4, scene, layers);
+    assert.deepEqual(h.stats().layers, marked, 'no choice: as the config marks them');
+    const probe: [number, number, number][] = [[0, 0, 2], [1.4, 1.5, 2], [10, 5, 0]];
+    const at = () => JSON.stringify(h.project(probe));
+    const view0 = at();
+    const calls0 = drawn.at(-1)!;
+    h.setLayers({ [surf]: true });
+    assert.equal(w.waiting, 1, 'drawn again at the next frame');
+    w.frame();
+    assert.deepEqual(h.stats().layers, all.map((l) => l.name).filter((n) => n !== line), 'the hidden surfaces drawn, nothing loaded again');
+    assert.ok(drawn.at(-1)! > calls0, `more drawn: ${calls0} calls, then ${drawn.at(-1)}`);
+    assert.equal(at(), view0, 'the camera did not move');
+    assert.equal(h.moved, false);
+    h.setLayers(Object.fromEntries(all.map((l) => [l.name, false])));
+    w.frame();
+    assert.deepEqual(h.stats().layers, [], 'every layer off');
+    assert.ok(drawn.at(-1)! > 0, 'the lights still drawn');
+    assert.equal(at(), view0, 'every layer off, the strips where they were');
+    h.resetView();
+    w.frame();
+    assert.equal(at(), view0, 'and Reset view frames as before');
+    // A light picked where it is drawn: strip 1's fifteenth (site: 30 a strip, 0.1 m apart, rows 0.5 m apart).
+    const p = h.project([[1.4, 0.5, 2]])[0]!;
+    assert.deepEqual(h.pick(p.x, p.y), { strip: 1, pixel: 44 });
+    // The framing never depends on the choice: a house whose device hid everything before its first site frames as one
+    // that hid nothing.
+    const other = await house(w, 4, { kind: 'none' });
+    other.h.setLayers(Object.fromEntries(all.map((l) => [l.name, false])));
+    const [g, info] = site(4);
+    await other.h.setSite(g, scene, { ...info, layers });
+    w.frame();
+    assert.deepEqual(other.h.stats().layers, []);
+    assert.equal(JSON.stringify(other.h.project(probe)), view0);
+    // Kept for a site committed after: a layer the choice does not name is as the config marks it.
+    h.setLayers({ [surf]: true });
+    await h.setSite(g, scene, { ...info, layers: layers.map((l) => (l.name === line ? { ...l, visible: true } : l)) });
+    assert.deepEqual(h.stats().layers, all.map((l) => l.name));
+    h.dispose();
+    other.h.dispose();
+  }));
