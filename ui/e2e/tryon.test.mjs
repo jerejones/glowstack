@@ -6095,8 +6095,7 @@ describe('the try-on', { concurrency: 16 }, () => {
   // pointer: hidden, over the stack's left, a double click on a bar there sends nothing, nothing waits, the house is as
   // it was, and the guard is under the pointer; once the pointer has moved, a press in the column presses (a group).
   // Shown, a double click on a look in Looks starts one try-on and the second click presses nothing of the settings that
-  // came under it. Holds: 1440x900. Plant: the shield not drawn fails at "nothing is sent" (hidden) and at "one
-  // tryon.start" (shown).
+  // came under it. Holds: 1440x900. Plant: the shield not drawn fails at "the guard under the pointer" (hidden).
   d1.test('FX10, read 3: a double click where the column comes under the pointer presses nothing of it', { skip }, async () => {
     for (const hidden of [true, false]) {
       const { ctx, page } = await fx10Studio(1440, 900, null, hidden);
