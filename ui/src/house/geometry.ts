@@ -100,10 +100,9 @@ export function spacing(g: Geometry): number {
 
 /**
  * nextDead gives each light how many lights on from it, along its strip,
- * the next dead one is (0 for a dead light; 65535 for none). With dots
- * thinned to one in every s, the dot for a light stands for it and the
- * s - 1 after it, so it is left out when nextDead < s: a dead light is
- * always a gap, at any zoom.
+ * the next dead one is (0 for a dead light; 65535 for none). With
+ * prevDead, the renderer keeps a gap round a dead light at every zoom
+ * (shaders.ts, LIGHTS_VERTEX): the lights near it stop short of it.
  */
 export function nextDead(g: Geometry): Uint16Array {
   const out = new Uint16Array(g.count);
@@ -115,18 +114,39 @@ export function nextDead(g: Geometry): Uint16Array {
   return out;
 }
 
-/**
- * stripIndex gives each light its place along its strip, counted from the
- * strip's start (a light on no strip counts on its own): the dots
- * kept when they are thinned are those whose place is a multiple of the
- * step, so each strip keeps the dot at its start.
- */
-export function stripIndex(g: Geometry): Float32Array {
-  const out = new Float32Array(g.count);
-  let start = 0;
+/** prevDead is nextDead the other way: how many lights back along its strip the last dead one is (65535 for none). */
+export function prevDead(g: Geometry): Uint16Array {
+  const out = new Uint16Array(g.count);
   for (let i = 0; i < g.count; i++) {
-    if (i === 0 || g.strip[i] !== g.strip[i - 1] || g.strip[i] === NO_STRIP) start = i;
-    out[i] = i - start;
+    if ((g.flags[i]! & DEAD) !== 0) out[i] = 0;
+    else if (i > 0 && g.strip[i] === g.strip[i - 1] && out[i - 1]! < 65534) out[i] = out[i - 1]! + 1;
+    else out[i] = 65535;
+  }
+  return out;
+}
+
+/** Neighbor bits (neighbors): the light before, and the light after, are this one's neighbors along its strip. */
+export const PREV = 1;
+export const NEXT = 2;
+
+/**
+ * neighbors marks, for each light, whether the light before it and the
+ * light after it are its neighbors along a strip: on the same strip, both
+ * placed, and no further apart than eight of the strip's usual spacing (a
+ * longer jump is a break in the strip, as the dashed lines take it). A
+ * light's mark reaches halfway to each neighbor, and is round at a side
+ * with none (shaders.ts, LIGHTS_VERTEX).
+ */
+export function neighbors(g: Geometry, pitch: number): Uint8Array {
+  const out = new Uint8Array(g.count);
+  const far = pitch > 0 ? pitch * 8 : Infinity;
+  const p = g.positions;
+  for (let i = 0; i + 1 < g.count; i++) {
+    if (g.strip[i] === NO_STRIP || g.strip[i] !== g.strip[i + 1] || !placed(g, i) || !placed(g, i + 1)) continue;
+    const d = Math.hypot(p[i * 3]! - p[i * 3 + 3]!, p[i * 3 + 1]! - p[i * 3 + 4]!, p[i * 3 + 2]! - p[i * 3 + 5]!);
+    if (d > far) continue;
+    out[i]! |= NEXT;
+    out[i + 1]! |= PREV;
   }
   return out;
 }

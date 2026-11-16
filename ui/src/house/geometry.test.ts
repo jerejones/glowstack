@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bounds, DEAD, nextDead, NO_STRIP, parseGeometry, placed, spacing, stripIndex } from './geometry.ts';
+import { bounds, DEAD, neighbors, NEXT, nextDead, NO_STRIP, parseGeometry, placed, PREV, prevDead, spacing } from './geometry.ts';
 
 /** table writes a light table as uiapi's geometry.go does. */
 export function table(lights: { x: number; y: number; z: number; strip: number; dead?: boolean }[], strips: number, gen = 7): ArrayBuffer {
@@ -61,19 +61,19 @@ test('nextDead counts to the next dead light along the strip, and stops at its e
   assert.deepEqual([...nextDead(g)], [3, 2, 1, 0, 65535, 65535, 65535, 65535, 65535]);
 });
 
-test('a dead light is a gap at any thinning: the kept dot standing for it is left out', () => {
-  // The renderer's rule: a light is a dot when index % s == 0 and nextDead >= s.
-  const g = parseGeometry(table(row(16, 0, 0, [5]), 1));
-  const nd = nextDead(g);
-  const idx = stripIndex(g);
-  for (const s of [1, 2, 4, 8]) {
-    const dots = [...idx].filter((i, k) => i % s === 0 && nd[k]! >= s);
-    const covered = new Set(dots.flatMap((d) => Array.from({ length: s }, (_, j) => d + j)));
-    assert.equal(covered.has(5), false, `step ${s}: the dead light is drawn`);
-  }
+test('prevDead counts back to the last dead light along the strip, and stops at its start', () => {
+  const g = parseGeometry(table([...row(6, 0, 0, [3]), ...row(3, 1)], 2));
+  assert.deepEqual([...prevDead(g)], [65535, 65535, 65535, 0, 1, 2, 65535, 65535, 65535]);
 });
 
-test('stripIndex counts from the start of each strip', () => {
-  const g = parseGeometry(table([...row(3, 0), ...row(2, 1), { x: 0, y: 0, z: 0, strip: NO_STRIP }, { x: 0, y: 0, z: 0, strip: NO_STRIP }], 2));
-  assert.deepEqual([...stripIndex(g)], [0, 1, 2, 0, 1, 0, 0]);
+test('neighbors: the lights before and after on the same strip, both placed and not a break apart', () => {
+  // Strip 0: four lights, the third unplaced; strip 1: two lights, then a third 2 m on (a break at a 0.1 m pitch).
+  const g = parseGeometry(table([
+    ...row(4, 0),
+    ...row(2, 1, 50),
+    { x: 52, y: 0, z: 0, strip: 1 },
+    { x: 0, y: 0, z: 0, strip: NO_STRIP },
+  ], 2));
+  g.positions[2 * 3] = NaN;
+  assert.deepEqual([...neighbors(g, 0.1)], [NEXT, PREV, 0, 0, NEXT, PREV, 0, 0]);
 });

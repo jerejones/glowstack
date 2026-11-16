@@ -12,87 +12,182 @@
 // 1 in front and lower for the pass that shows strips through the house.
 
 /**
- * The lights: one point per light. A sprite is three dots wide, so a lit
- * light has room for its glow; an off one is a small gray disc. Dots are
- * thinned to one in every uStride along a strip, and a dot whose stretch
- * holds a dead light is left out: the gap.
+ * The lights: every light, at every zoom, as a mark of its own (FX9). A mark is a small quad on the screen, laid along
+ * its strip (from the light before it to the light after it, as the screen shows them) and cut to the light's own share
+ * of the strip: from halfway to the light before to halfway to the light after. Inside the cut it is today's dot: a lit
+ * light a core with a glow three dots wide, an off one a small gray disc. Where lights are far apart on the screen
+ * nothing is cut and each is a round dot; as they come nearer the cuts narrow each one to its share, so a strip far off
+ * is an unbroken line in which every light still has its own color, and no pixel is covered by two lights of a straight
+ * strip (nothing piles up). Nothing changes at a threshold: the cut follows the zoom.
+ *
+ * Three things keep what is true near true far. A lit light beside a dark one reaches at least uLitLeast along the
+ * strip, so one lit light among dark ones is still seen when its share is less than a pixel. An off light's disc
+ * narrows to a line uLine across as the lights close up, so a dark strip far off is a thin gray line, not a gray bar.
+ * A dead light is never drawn, and the lights round it stop at least uGap/2 short of it, so it stays a gap.
+ *
+ * aPrev, aCenter and aNext are one buffer read three ways (house.ts), as are aColorPrev, aColor and aColorNext;
+ * aNear says which of the lights before and after are neighbors along the strip (geometry.ts, neighbors), and aDead how
+ * many lights back and on the nearest dead ones are (prevDead, nextDead). position is the quad's corner, -1 or 1 along
+ * and across. uExtent is the mark's half size across in dots (1.5 a light, more for the halos); uClip 0 draws the whole
+ * disc uncut (the chosen place's passes, whose stencil keeps them to once a pixel).
  */
-export const DOTS_VERTEX = /* glsl */ `
+export const LIGHTS_VERTEX = /* glsl */ `
 uniform float uSize;
-uniform float uStride;
+uniform float uExtent;
+uniform float uClip;
+uniform vec2 uView;
+uniform float uLitLeast;
+uniform float uGap;
 uniform float uTryOn;
 uniform float uAnyChosen;
 uniform float uMarkBit;
+attribute vec3 aPrev;
+attribute vec3 aCenter;
+attribute vec3 aNext;
+attribute vec3 aColorPrev;
 attribute vec3 aColor;
-attribute float aIndex;
-attribute float aNextDead;
+attribute vec3 aColorNext;
+attribute float aNear;
+attribute vec2 aDead;
 attribute float aKind;
 attribute float aMark;
 varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
+varying vec2 vQ;
+varying vec2 vWin;
+varying float vR;
+varying float vPitch;
+float litOf(vec3 c) { return step(8.0 / 255.0, max(c.r, max(c.g, c.b))); }
+vec2 onScreen(vec4 c) { return c.xy / c.w * uView * 0.5; }
+void cull() {
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+}
 void main() {
-  bool kept = mod(aIndex, uStride) < 0.5 && aNextDead >= uStride;
-  float lit = step(8.0 / 255.0, max(aColor.r, max(aColor.g, aColor.b)));
-  // aKind: 0 a working strip's light; 1 a strip not wired yet (faint dots
+  float lit = litOf(aColor);
+  // aKind: 0 a working strip's light; 1 a strip not wired yet (faint marks
   // only where a try-on lights it); 2 a strip drawn as a line, never a
-  // dot; 3 a light with no position, never drawn.
+  // light; 3 a light with no position, never drawn.
   float alpha;
   if (uMarkBit > 0.5) {
-    // The halo pass: only lights with that mark, whatever their strip.
+    // The halo passes: only lights with that mark, whatever their strip.
     alpha = aKind > 2.5 ? 0.0 : step(0.5, mod(floor(aMark / uMarkBit), 2.0));
   } else {
     alpha = aKind < 0.5 ? 1.0 : (aKind < 1.5 ? 0.66 * uTryOn * lit : 0.0);
     // With a place chosen, the rest steps back.
     if (uAnyChosen > 0.5 && mod(aMark, 2.0) < 0.5) alpha *= 0.35;
   }
-  if (!kept || alpha <= 0.0) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    gl_PointSize = 0.0;
-    return;
+  // A dead light is a gap: never drawn.
+  if (aDead.y < 0.5 || alpha <= 0.0) { cull(); return; }
+  vec4 c = projectionMatrix * modelViewMatrix * vec4(aCenter, 1.0);
+  if (c.w <= 0.0) { cull(); return; }
+  vec2 s = onScreen(c);
+  float R = uSize * uExtent;
+  vec4 cp = projectionMatrix * modelViewMatrix * vec4(aPrev, 1.0);
+  vec4 cn = projectionMatrix * modelViewMatrix * vec4(aNext, 1.0);
+  bool hp = mod(aNear, 2.0) > 0.5 && cp.w > 0.0;
+  bool hn = aNear > 1.5 && cn.w > 0.0;
+  vec2 sp = hp ? onScreen(cp) : s;
+  vec2 sn = hn ? onScreen(cn) : s;
+  vec2 run = sn - sp;
+  vec2 dir = length(run) > 1e-3 ? normalize(run) : vec2(1.0, 0.0);
+  float pp = length(sp - s);
+  float pn = length(sn - s);
+  float lo = -1e4;
+  float hi = 1e4;
+  float pitch = 1e4;
+  if (uClip > 0.5) {
+    // The light's share: halfway to each neighbor.
+    if (hp) { lo = min(0.0, dot(sp - s, dir)) * 0.5; pitch = pp; }
+    if (hn) { hi = max(0.0, dot(sn - s, dir)) * 0.5; pitch = min(pitch, pn); }
+    // A lit light beside a dark one reaches uLitLeast along the strip at least.
+    if (lit > 0.5 && uMarkBit < 0.5) {
+      if (hp && litOf(aColorPrev) < 0.5) lo = min(lo, -uLitLeast * 0.5);
+      if (hn && litOf(aColorNext) < 0.5) hi = max(hi, uLitLeast * 0.5);
+    }
+    // The gap round a dead light: a light's own share, or uGap where that is less.
+    float ap = hp ? pp : pn;
+    float an = hn ? pn : pp;
+    if (aDead.y < 65000.0 && (hp || hn)) hi = min(hi, aDead.y * an - max(an, uGap) * 0.5);
+    if (aDead.x < 65000.0 && (hp || hn)) lo = max(lo, -(aDead.x * ap - max(ap, uGap) * 0.5));
+    if (hi - lo <= 0.0) { cull(); return; }
   }
+  // The quad: the mark's share along (a pixel more each way, for its soft ends), its whole width across.
+  float along = position.x < 0.0 ? max(lo, -R) - 1.0 : min(hi, R) + 1.0;
+  float across = position.y * R;
+  vec2 off = dir * along + vec2(-dir.y, dir.x) * across;
+  gl_Position = c;
+  gl_Position.xy += off / (uView * 0.5) * c.w;
+  vQ = vec2(along, across);
+  vWin = vec2(lo, hi);
+  vR = R;
+  vPitch = pitch;
   vColor = aColor;
   vLit = lit;
   vAlpha = alpha;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  gl_PointSize = uSize * 3.0;
 }
 `;
 
-export const DOTS_FRAGMENT = /* glsl */ `
+/** The share of a pixel inside the light's own share of the strip (vWin, along), for the fragment shaders. */
+const COVER = /* glsl */ `
+float cover() {
+  return clamp(vWin.y - vQ.x + 0.5, 0.0, 1.0) * clamp(vQ.x - vWin.x + 0.5, 0.0, 1.0);
+}
+`;
+
+export const LIGHTS_FRAGMENT = /* glsl */ `
 uniform vec3 uOff;
 uniform float uGray;
 uniform float uFaint;
 uniform float uGlow;
+uniform float uSize;
+uniform float uLine;
 varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
+varying vec2 vQ;
+varying vec2 vWin;
+varying float vR;
+varying float vPitch;
+${COVER}
 void main() {
-  float d = length(gl_PointCoord - 0.5) * 2.0;
+  float r = length(vQ);
+  float d = r / vR;
+  // How far apart the lights stand: 1 at two dots apart or more (each its own dot, as near), 0 at a dot apart or less
+  // (a strip of them is one line).
+  float near = clamp((vPitch - uSize) / uSize, 0.0, 1.0);
   vec3 col;
   float a;
   if (vLit > 0.5) {
     // A lit light reads at a glance at the studio's zoom (FX2, S23): a fuller core and a stronger glow than before,
-    // never weaker than a try-on's preview of the same look, which draws the same way.
+    // never weaker than a try-on's preview of the same look, which draws the same way. As the lights close up into a
+    // line the glow goes, so a strip far off is its lights' cores side by side, as bright as one is near, and the
+    // glows of a crowd of strips do not add up to a white haze.
     float core = 1.0 - smoothstep(0.28, 0.38, d);
-    float glow = exp(-d * d * 6.0) * 0.75 * uGlow * (1.0 - uGray);
+    float glow = exp(-d * d * 6.0) * 0.75 * uGlow * (1.0 - uGray) * near;
     col = vColor;
     a = max(core, glow);
   } else {
+    // An off light: a small gray disc while lights stand two dots apart or more, narrowing to a line uLine across as
+    // they close up to a dot apart, so a dark strip far off is a thin gray line and never a gray bar.
+    float disc = 1.0 - smoothstep(0.25, 0.3, d);
+    float line = clamp(uLine + 0.5 - abs(vQ.y), 0.0, 1.0);
     col = uOff;
-    a = (1.0 - smoothstep(0.25, 0.3, d)) * 0.9;
+    a = mix(line, disc, near) * 0.9;
   }
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, vec3(lum * 0.55), uGray);
-  a *= vAlpha * uFaint;
-  if (a < 0.01) discard;
+  a *= vAlpha * uFaint * cover();
+  if (a < 0.004) discard;
   gl_FragColor = vec4(col, a);
 }
 `;
 
 /**
- * A mark around each marked light: the one under the pointer a soft disc. (The chosen place is a band beside its
- * lights: CHOSEN_BAND_FRAGMENT, FX1c, PT4. uRing, a thin ring, is FX1b's P10 form, kept for a mark that wants it.)
+ * A mark around each marked light: the one under the pointer a soft disc, cut to the light's share of its strip as the
+ * light is, so the discs of a strip far off join into one even band and never pile up. (The chosen place is a band
+ * beside its lights: CHOSEN_BAND_FRAGMENT, FX1c, PT4. uRing, a thin ring, is FX1b's P10 form, kept for a mark that
+ * wants it.)
  */
 export const HALO_FRAGMENT = /* glsl */ `
 uniform vec3 uColor;
@@ -100,11 +195,15 @@ uniform float uStrength;
 uniform float uGray;
 uniform float uRing;
 varying float vAlpha;
+varying vec2 vQ;
+varying vec2 vWin;
+varying float vR;
+${COVER}
 void main() {
-  float d = length(gl_PointCoord - 0.5) * 2.0;
+  float d = length(vQ) / vR;
   float disc = 1.0 - smoothstep(0.55, 1.0, d);
   float ring = smoothstep(0.6, 0.68, d) - smoothstep(0.82, 0.9, d);
-  float a = mix(disc, ring, uRing) * uStrength * vAlpha * (1.0 - uGray);
+  float a = mix(disc, ring, uRing) * uStrength * vAlpha * (1.0 - uGray) * cover();
   if (a < 0.005) discard;
   gl_FragColor = vec4(uColor, a);
 }
@@ -112,14 +211,17 @@ void main() {
 
 /**
  * The chosen place (FX1c, PT4; the design's picture of a place): a pale translucent band along its strips, the lights
- * inside it whole, never covered. Two passes over the chosen lights: CHOSEN_CLEAR_FRAGMENT marks each light's own
- * sprite in the stencil and draws nothing; CHOSEN_BAND_FRAGMENT draws a wider disc around each light, only where the
- * stencil is still clear and once per pixel, so the discs join into one even band beside the lights and none of it
- * lies over a light. Told from light by its form (a band, not a dot) and its color (a neutral no light is drawn in).
+ * inside it whole, never covered. Two passes over the chosen lights, each a whole disc (uClip 0): CHOSEN_CLEAR_FRAGMENT
+ * marks each light's own mark in the stencil and draws nothing; CHOSEN_BAND_FRAGMENT draws a wider disc around each
+ * light, only where the stencil is still clear and once per pixel, so the discs join into one even band beside the
+ * lights and none of it lies over a light. Told from light by its form (a band, not a dot) and its color (a neutral no
+ * light is drawn in).
  */
 export const CHOSEN_CLEAR_FRAGMENT = /* glsl */ `
+varying vec2 vQ;
+varying float vR;
 void main() {
-  if (length(gl_PointCoord - 0.5) * 2.0 > 1.0) discard;
+  if (length(vQ) > vR) discard;
   gl_FragColor = vec4(0.0);
 }
 `;
@@ -129,8 +231,10 @@ uniform vec3 uColor;
 uniform float uStrength;
 uniform float uGray;
 varying float vAlpha;
+varying vec2 vQ;
+varying float vR;
 void main() {
-  if (length(gl_PointCoord - 0.5) * 2.0 > 1.0) discard;
+  if (length(vQ) > vR) discard;
   gl_FragColor = vec4(uColor, uStrength * vAlpha * (1.0 - uGray));
 }
 `;
@@ -191,19 +295,27 @@ void main() {
  */
 export const MARK_VERTEX = /* glsl */ `
 uniform float uSize;
-uniform float uStride;
+uniform float uLevel;
 uniform float uLift;
 uniform float uViewH;
 attribute vec3 aColor;
 attribute float aIndex;
 varying vec3 vColor;
+varying float vFade;
 void main() {
-  if (mod(aIndex, uStride) > 0.5) {
+  // uLevel (house.ts, ringLevel) thins a chain of marks so they stay about a mark apart, with no step: at level k + f
+  // the marks at multiples of 2^(k+1) are whole, those at the other multiples of 2^k fade out as f goes from 0 to 1,
+  // and the rest are gone. 0 keeps every mark whole.
+  float k = floor(uLevel);
+  float step0 = exp2(k);
+  float fade = mod(aIndex, step0 * 2.0) > 0.5 ? 1.0 - (uLevel - k) : 1.0;
+  if (mod(aIndex, step0) > 0.5 || fade <= 0.0) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     gl_PointSize = 0.0;
     return;
   }
   vColor = aColor;
+  vFade = fade;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   if (uLift > 0.0) {
     vec4 at = projectionMatrix * mv;
@@ -228,6 +340,7 @@ uniform float uShape;
 uniform float uGray;
 uniform float uFaint;
 varying vec3 vColor;
+varying float vFade;
 void main() {
   vec2 c = gl_PointCoord - 0.5;
   float a;
@@ -240,7 +353,7 @@ void main() {
     a = step(q.x, 3.0) * step(q.y, 8.5);
     rim = 1.0 - step(q.x, 2.0) * step(q.y, 7.5);
   }
-  a *= uFaint;
+  a *= uFaint * vFade;
   if (a < 0.01) discard;
   float lum = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
   gl_FragColor = vec4(mix(mix(vColor, vec3(lum * 0.55), uGray), vec3(0.02), rim), a);

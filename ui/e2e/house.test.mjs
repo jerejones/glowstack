@@ -1739,11 +1739,9 @@ describe('the house', { concurrency: 1 }, () => {
             assert.ok(await page.evaluate((k) => !!document.querySelector(`[data-row-why="${k}"]`), underRow), "Northern veil's row has its line before it is covered");
             glowctl(lit.url, 'push', '--id', 'hs4-still', 'shed', 'solid', 'color="#ffb040"', 'fade_in=0s', 'fade_out=0s');
             try {
-              // A drawn dot: the dots are thinned to one in every stride along a strip (from its first), so the kept light
-              // nearest each strip's middle.
-              const { stride } = await stats(page);
-              const shed = site.strips.filter((s) => s.zone === site.zones.find((z) => z.name === 'Shed')?.id && s.condition === 'working' && s.last - s.first >= 2 * stride)
-                .map((s) => s.first + Math.floor((mid(s) - s.first) / stride) * stride);
+              // Every light is drawn at every zoom (FX9): the light at each strip's middle.
+              const shed = site.strips.filter((s) => s.zone === site.zones.find((z) => z.name === 'Shed')?.id && s.condition === 'working' && s.last - s.first >= 2)
+                .map(mid);
               // The look's colors in, and the studio's page settled round it, by name. A look put on adds a row to the
               // studio's stack under the picture, and the picture, which takes the height the stack leaves, gives way and
               // refits. The server then says the look now under it, Northern veil on the shed, is covered, and that
@@ -1843,6 +1841,172 @@ describe('the house', { concurrency: 1 }, () => {
       } finally {
         await ctx.close();
       }
+    }
+  });
+
+  // FX9: every light is drawn at every zoom (the owner: "I'm not a fan of how the LED density drops as you zoom out").
+  // On the shed's longest working strip, at a desk, ratio 1, read from the canvas as drawn: with one light lit in every
+  // forty, at a near zoom, a middle one and the whole house, the lit light is seen at its place and the middle of the
+  // dark stretch is dark; with the strip all one color, no zoom draws it brighter than the near one or fainter than
+  // the color; and zooming through a range in small steps, the lit share of the strip's line changes with no jump (the
+  // thinning halved it at each step of its stride). The marks at the far zoom, in gray, are the desk case's above (the
+  // site's own view is the whole house).
+  test('FX9: every light is drawn at every zoom: a lone lit light is seen and a dark stretch dark far off, nothing piles up, no step as the zoom changes', { skip }, async () => {
+    const ctx = await browser.newContext({ ...DESK, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    try {
+      await goto(page, `${lit.url}/v2/`);
+      await within(page, 'drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      const shedZone = site.zones.find((z) => z.name === 'Shed')?.id;
+      const strip = site.strips.filter((s) => s.zone === shedZone && s.condition === 'working').sort((a, b) => (b.last - b.first) - (a.last - a.first))[0];
+      assert.ok(strip && strip.last - strip.first > 200, 'the shed has a long working strip');
+      /** read projects lights and reads the canvas as drawn round each: the brightest channel within r CSS px. */
+      const read = async (ids, r = 1) => {
+        const pts = await page.evaluate(async (ids) => {
+          const res = await fetch(new URL('geometry', new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI)));
+          const v = new DataView(await res.arrayBuffer());
+          return window.glowstack.house().project(ids.map((i) => [v.getFloat32(16 + i * 16, true), v.getFloat32(20 + i * 16, true), v.getFloat32(24 + i * 16, true)]));
+        }, ids);
+        const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+        return page.evaluate(async ([png, pts, r]) => {
+          const img = new Image();
+          await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
+          const oc = new OffscreenCanvas(img.width, img.height);
+          const g = oc.getContext('2d');
+          g.drawImage(img, 0, 0);
+          const px = g.getImageData(0, 0, img.width, img.height).data;
+          return pts.map((p) => {
+            if (!p.visible) return null;
+            let best = [0, 0, 0];
+            for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+              const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy;
+              if (x < 0 || y < 0 || x >= img.width || y >= img.height) continue;
+              const k = (y * img.width + x) * 4;
+              if (Math.max(px[k], px[k + 1], px[k + 2]) > Math.max(...best)) best = [px[k], px[k + 1], px[k + 2]];
+            }
+            return { x: p.x, y: p.y, rgb: best };
+          });
+        }, [png, pts, r]);
+      };
+      const pos = await page.evaluate(async ([a, b]) => {
+        const res = await fetch(new URL('geometry', new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI)));
+        const v = new DataView(await res.arrayBuffer());
+        const out = [];
+        for (let i = a; i <= b; i++) out.push([v.getFloat32(16 + i * 16, true), v.getFloat32(20 + i * 16, true), v.getFloat32(24 + i * 16, true)]);
+        return out;
+      }, [strip.first, strip.last]);
+      const at = (i) => pos[i - strip.first];
+      const boxAt = (p, r) => [p[0] - r, p[1] - r, p[2] - r, p[0] + r, p[1] + r, p[2] + r];
+      /** zoom fits a home (a box, or undefined for the screen's own view: the whole house) and waits for it drawn. */
+      const zoom = async (what, home) => {
+        await page.evaluate((h) => window.glowstack.house().home(h ?? undefined), home ?? null);
+        await within(page, `${what}: drawn`, page.waitForFunction(() => { const v = window.glowstack.house().fitted(); return !!v && v.drawn === v.rev && !window.glowstack.house().stats().pending; }));
+      };
+      /** pitch is the distance on the screen between neighboring lights about light i, in CSS px. */
+      const pitch = async (i) => {
+        const [a, b] = await page.evaluate((ps) => window.glowstack.house().project(ps), [at(i), at(i + 1)]);
+        return Math.hypot(a.x - b.x, a.y - b.y);
+      };
+      const midId = Math.floor((strip.first + strip.last) / 2);
+      const zooms = [['near', boxAt(at(midId), 0.4)], ['middle', boxAt(at(midId), 4)], ['the whole house', undefined]];
+
+      // One light lit in every forty: white, then 39 black.
+      glowctl(lit.url, 'push', '--id', 'fx9-one', 'shed', 'bands', 'bands=[{"color":"#ffffff","width":"1 px"},{"color":"#000000","width":"39 px"}]', 'fade_in=0s', 'fade_out=0s');
+      try {
+        const lone = await within(page, 'one light in forty lit on the strip', page.waitForFunction(([a, b, m]) => {
+          const h = window.glowstack.house();
+          const lit = (i) => (h.colorAt(i) ?? [0, 0, 0]).some((c) => c >= 200);
+          const dark = (i) => (h.colorAt(i) ?? [255]).every((c) => c < 8);
+          for (let i = m; i < b - 45; i++) {
+            if (!lit(i)) continue;
+            let ok = true;
+            for (let k = 1; k < 40 && ok; k++) ok = dark(i + k) && (k > 1 || dark(i - 1));
+            if (ok) return i;
+          }
+          return false;
+        }, [strip.first, strip.last, midId]));
+        const one = await lone.jsonValue();
+        for (const [what, home] of zooms) {
+          await zoom(what, home);
+          const p = await pitch(one);
+          const [l, d] = await read([one, one + 20], 1);
+          if (process.env.FX9_DEBUG) { await page.locator('canvas[role="img"]').screenshot({ path: `${process.env.FX9_DEBUG}/${what}.png` }); console.error(what, JSON.stringify([l, d])); }
+          assert.ok(l && d, `${what}: the lights are on the picture`);
+          assert.ok(Math.max(...l.rgb) >= 200, `${what} (lights ${p.toFixed(2)} px apart): the lone lit light is seen at its place (${l.rgb})`);
+          assert.ok(Math.max(...d.rgb) <= 150, `${what} (lights ${p.toFixed(2)} px apart, the dark stretch ${(p * 39).toFixed(1)} px): the middle of the dark stretch is dark (${d.rgb})`);
+        }
+        const far = await pitch(one);
+        assert.ok(far < 1, `the whole house is far enough that the lights are under a pixel apart (${far.toFixed(2)} px)`);
+      } finally {
+        glowctl(lit.url, 'rm', 'fx9-one');
+      }
+
+      // The strip all one color: never brighter than near, never fainter than the color, at its lights' places.
+      glowctl(lit.url, 'push', '--id', 'fx9-even', 'shed', 'solid', 'color="#a07040"', 'fade_in=0s', 'fade_out=0s');
+      try {
+        await within(page, 'the even color on the strip', page.waitForFunction(([a, b]) => { const h = window.glowstack.house(); for (let i = a; i <= b; i += 7) if (h.colorAt(i)?.join(',') !== '160,112,64') return false; return true; }, [strip.first, strip.last]));
+        const ids = Array.from({ length: 9 }, (_, k) => midId - 40 + k * 10);
+        let nearMax = null;
+        for (const [what, home] of zooms) {
+          await zoom(what, home);
+          const seen = (await read(ids, 0)).filter(Boolean);
+          assert.ok(seen.length >= 5, `${what}: the lights are on the picture`);
+          const top = [0, 1, 2].map((c) => Math.max(...seen.map((x) => x.rgb[c])));
+          nearMax ??= top;
+          assert.ok(top.every((v, c) => v <= nearMax[c] + 6), `${what}: no brighter than near (${top} against ${nearMax})`);
+          const full = seen.filter((x) => x.rgb[0] >= 160 - 6 && x.rgb[1] >= 112 - 6 && x.rgb[2] >= 64 - 6);
+          assert.ok(full.length >= Math.ceil(seen.length / 2), `${what}: the color as it is at the lights' places, not fainter: ${full.length} of ${seen.length} (${JSON.stringify(seen.map((x) => x.rgb))})`);
+        }
+
+        // Zooming out through a range in small steps: the share of the strip's line drawn lit changes with no jump.
+        const share = async () => {
+          const ids = Array.from({ length: 41 }, (_, k) => midId - 200 + k * 10);
+          const pts = await page.evaluate((ps) => window.glowstack.house().project(ps), ids.map(at));
+          const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+          return page.evaluate(async ([png, pts]) => {
+            const img = new Image();
+            await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
+            const oc = new OffscreenCanvas(img.width, img.height);
+            const g = oc.getContext('2d');
+            g.drawImage(img, 0, 0);
+            const px = g.getImageData(0, 0, img.width, img.height).data;
+            // Along the line through the lights, a sample every half pixel; lit where the brightest pixel within one
+            // across is near the color.
+            let n = 0, on = 0;
+            for (let k = 0; k + 1 < pts.length; k++) {
+              const a = pts[k], b = pts[k + 1];
+              if (!a.visible || !b.visible) continue;
+              const len = Math.hypot(b.x - a.x, b.y - a.y);
+              for (let t = 0; t < len; t += 0.5) {
+                const x = a.x + ((b.x - a.x) * t) / len, y = a.y + ((b.y - a.y) * t) / len;
+                let best = 0;
+                for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+                  const q = ((Math.floor(y) + dy) * img.width + Math.floor(x) + dx) * 4;
+                  best = Math.max(best, px[q]);
+                }
+                n++;
+                if (best >= 130) on++;
+              }
+            }
+            return n > 0 ? on / n : null;
+          }, [png, pts]);
+        };
+        const shares = [];
+        for (let k = 0; k <= 14; k++) {
+          const r = 0.6 * Math.pow(1.25, k);
+          await zoom(`zoomed to a box ${(2 * r).toFixed(1)} m across`, boxAt(at(midId), r));
+          shares.push({ r: +r.toFixed(2), pitch: +(await pitch(midId)).toFixed(2), share: await share() });
+        }
+        for (let k = 1; k < shares.length; k++) {
+          const [a, b] = [shares[k - 1].share, shares[k].share];
+          assert.ok(a !== null && b !== null, `the strip on the picture at each step (${JSON.stringify(shares)})`);
+          assert.ok(Math.abs(a - b) <= 0.15, `no jump between steps ${k - 1} and ${k}: the lit share ${a.toFixed(2)} then ${b.toFixed(2)} (${JSON.stringify(shares)})`);
+        }
+      } finally {
+        glowctl(lit.url, 'rm', 'fx9-even');
+      }
+    } finally {
+      await ctx.close();
     }
   });
 

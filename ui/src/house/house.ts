@@ -37,15 +37,16 @@
 
 import {
   AdditiveBlending, AlwaysStencilFunc, BufferAttribute, EqualStencilFunc, IncrementStencilOp, ReplaceStencilOp, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, GreaterDepth, Group,
+  InstancedBufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
   LineSegments, Mesh, NormalBlending, PropertyBinding, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Points, Scene, ShaderMaterial,
   SRGBColorSpace, Vector2, Vector3, WebGLRenderer, type Object3D,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseColor } from '../styles/color.ts';
-import { behind, boxAround, clearWindow, clipFor, corners, coveredEdges, coveredKey, DEFAULT_FOV, fitPoints, homeAlong, POLAR_MAX, POLAR_MIN, merge, planView, poseFor, thinning, turned, type Clear, type Covered, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
+import { behind, boxAround, clearWindow, clipFor, corners, coveredEdges, coveredKey, DEFAULT_FOV, fitPoints, homeAlong, POLAR_MAX, POLAR_MIN, merge, planView, poseFor, ringLevel, turned, type Clear, type Covered, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
 import { applyFrame, inkColors, inkOf, litStrips, type Ink, type Range } from './frame.ts';
-import { bounds, nextDead, NO_STRIP, placed, spacing, stripIndex, type Box, type Geometry } from './geometry.ts';
+import { bounds, neighbors, nextDead, NO_STRIP, placed, prevDead, spacing, type Box, type Geometry } from './geometry.ts';
 import { nearest } from './pick.ts';
 import { createPacer } from './pacer.ts';
 import { createSites } from './newest.ts';
@@ -146,9 +147,8 @@ export interface HouseStats {
   lost: boolean;
   /** Whether a draw is waiting for the next animation frame. */
   pending: boolean;
-  /** Lights, and how many are drawn as dots at this zoom (one in every stride). */
+  /** Lights in the site: every one is drawn, at every zoom (FX9). */
   lights: number;
-  stride: number;
   /** The WebGL renderer's name, as the browser reports it. */
   renderer: string;
   /** Whether it was told reduced motion is asked for (at creation, or since by setReducedMotion): it then draws at most a frame every SLOW_MS. */
@@ -255,9 +255,12 @@ export interface House {
   readonly moved: boolean;
 }
 
-/** The size of a dot's core, in CSS pixels, and the least distance between kept dots. */
+/** The size of a dot's core, in CSS pixels. */
 const DOT_PX = 3;
-const DOT_GAP_PX = 6;
+/** The least gap a dead light leaves in its strip, in CSS pixels (shaders.ts, LIGHTS_VERTEX: uGap). */
+const DEAD_GAP_PX = 6;
+/** The least length along its strip of a lit light beside a dark one, in CSS pixels (LIGHTS_VERTEX: uLitLeast). */
+const LIT_LEAST_PX = 1;
 /** One dash and its gap, in CSS pixels. */
 const DASH_PX = 9;
 /** A tick's point, in CSS pixels: its bar 4 by 15 in a rim one wide (shaders.ts, MARK_FRAGMENT). Even, so its edges are whole. */
@@ -402,7 +405,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     { now: () => performance.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) },
   );
   let projected: { xy: Float32Array; depth: Float32Array } | null = null;
-  let stride = 1;
+  // The colors and positions with one empty light before the first and after the last: each is read three ways, as
+  // the light before, the light and the light after (buildLights). colors is the lights' own part of it.
+  let colorBuf: InstancedInterleavedBuffer | null = null;
   // Each dashed segment's start carries on from the one before (1) or starts afresh (0).
   let dashCont = new Uint8Array(0);
   // The dashes are measured on the screen, so they are measured again when the view moves.
@@ -415,19 +420,30 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   // Materials. Each shares the uniforms it can, so one change reaches every pass.
   const uGray = { value: 0 };
-  const uStride = { value: 1 };
   const uSize = { value: DOT_PX };
+  // The buffer's size, the least length of a lit light beside a dark one, a dead light's least gap and an off
+  // light's half width far off, each in buffer pixels (draw sets them).
+  const uView = { value: new Vector2(1, 1) };
+  const uLitLeast = { value: LIT_LEAST_PX };
+  const uGap = { value: DEAD_GAP_PX };
+  const uLine = { value: 0.75 };
   const uTryOn = { value: 0 };
   const uAnyChosen = { value: 0 };
   const uDash = { value: 0.1 };
   // The share of the dash pattern a dash takes in front (lineCopies shortens it by what the copies add).
   const uOn = { value: DASH_ON };
+  // The lights' passes share these; each says its mark's half size across, in dots, whether it is cut to the light's
+  // share of its strip, and which mark it draws (0: the lights themselves).
+  const lightUniforms = (extent: number, clip: number, bit: number) => ({
+    uSize, uView, uLitLeast, uGap, uTryOn, uAnyChosen, uGray,
+    uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit },
+  });
   const dotsMaterial = (faint: number, behind: boolean) =>
     new ShaderMaterial({
-      vertexShader: S.DOTS_VERTEX,
-      fragmentShader: S.DOTS_FRAGMENT,
+      vertexShader: S.LIGHTS_VERTEX,
+      fragmentShader: S.LIGHTS_FRAGMENT,
       uniforms: {
-        uSize, uStride, uTryOn, uAnyChosen, uGray, uMarkBit: { value: 0 },
+        ...lightUniforms(1.5, 1, 0), uLine,
         uOff: { value: T.off.rgb }, uFaint: { value: faint }, uGlow: { value: behind ? 0.5 : 1 },
       },
       transparent: true, depthWrite: false, blending: AdditiveBlending,
@@ -435,9 +451,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     });
   const haloMaterial = (bit: number, strength: number, ring = 0) =>
     new ShaderMaterial({
-      vertexShader: S.DOTS_VERTEX.replace('gl_PointSize = uSize * 3.0;', 'gl_PointSize = uSize * 5.0;'),
+      vertexShader: S.LIGHTS_VERTEX,
       fragmentShader: S.HALO_FRAGMENT,
-      uniforms: { uSize, uStride, uTryOn, uAnyChosen, uGray, uMarkBit: { value: bit }, uColor: { value: T.real.rgb }, uStrength: { value: strength }, uRing: { value: ring } },
+      uniforms: { ...lightUniforms(2.5, 1, bit), uColor: { value: T.real.rgb }, uStrength: { value: strength }, uRing: { value: ring } },
       transparent: true, depthWrite: false, depthTest: false, blending: NormalBlending,
     });
   const dashMaterial = (faint: number, behind: boolean) =>
@@ -454,7 +470,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     new ShaderMaterial({
       vertexShader: S.MARK_VERTEX,
       fragmentShader: S.MARK_FRAGMENT,
-      uniforms: { uSize: { value: size }, uStride: { value: 1 }, uShape: { value: shape }, uGray, uFaint: { value: faint }, uLift: { value: lift }, uViewH },
+      uniforms: { uSize: { value: size }, uLevel: { value: 0 }, uShape: { value: shape }, uGray, uFaint: { value: faint }, uLift: { value: lift }, uViewH },
       transparent: true, depthWrite: false,
       ...(behind ? { depthFunc: GreaterDepth } : {}),
     });
@@ -471,38 +487,38 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     transparent: true, depthWrite: false,
   });
 
-  // The lights: one geometry, drawn in front, through the house, and as halos.
-  const lightGeo = new BufferGeometry();
-  const dots = new Points(lightGeo, dotsMaterial(1, false));
-  const dotsBehind = new Points(lightGeo, dotsMaterial(BEHIND, true));
-  // Both passes take every light, whatever the thinning of the dots, so the cleared channel and the band are each one
-  // unbroken line along the strip: the band shows as its two edges, an outline beside the lights.
-  const everyLight = { value: 1 };
+  // The lights: one geometry, a quad drawn once for each light (an instance), in front, through the house, and as
+  // halos (shaders.ts, LIGHTS_VERTEX).
+  const lightGeo = new InstancedBufferGeometry();
+  const dots = new Mesh(lightGeo, dotsMaterial(1, false));
+  const dotsBehind = new Mesh(lightGeo, dotsMaterial(BEHIND, true));
   // The chosen place (FX1c, PT4; the design's picture of a place): a pale band along its strips with its lights whole
   // inside it. First each chosen light's own sprite is marked in the stencil and nothing drawn; then a wider disc around
   // each is drawn only where the stencil is clear, once per pixel, so the discs join into one even band and none of it
   // is over a light. By form and in a neutral, never a glow (FX1b, P10, kept).
-  const chosenClear = new Points(
+  // Both passes draw every chosen light's whole disc, uncut, so the cleared channel and the band are each one unbroken
+  // line along the strip: the band shows as its two edges, an outline beside the lights.
+  const chosenClear = new Mesh(
     lightGeo,
     new ShaderMaterial({
-      vertexShader: S.DOTS_VERTEX,
+      vertexShader: S.LIGHTS_VERTEX,
       fragmentShader: S.CHOSEN_CLEAR_FRAGMENT,
-      uniforms: { uSize, uStride: everyLight, uTryOn, uAnyChosen, uGray, uMarkBit: { value: CHOSEN } },
+      uniforms: lightUniforms(1.5, 0, CHOSEN),
       colorWrite: false, depthWrite: false, depthTest: false,
       stencilWrite: true, stencilRef: 1, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp,
     }),
   );
-  const chosenHalo = new Points(
+  const chosenHalo = new Mesh(
     lightGeo,
     new ShaderMaterial({
-      vertexShader: S.DOTS_VERTEX.replace('gl_PointSize = uSize * 3.0;', 'gl_PointSize = uSize * 5.4;'),
+      vertexShader: S.LIGHTS_VERTEX,
       fragmentShader: S.CHOSEN_BAND_FRAGMENT,
-      uniforms: { uSize, uStride: everyLight, uTryOn, uAnyChosen, uGray, uMarkBit: { value: CHOSEN }, uColor: { value: T.band.rgb }, uStrength: { value: T.band.a } },
+      uniforms: { ...lightUniforms(2.7, 0, CHOSEN), uColor: { value: T.band.rgb }, uStrength: { value: T.band.a } },
       transparent: true, depthWrite: false, depthTest: false, blending: NormalBlending,
       stencilWrite: true, stencilRef: 0, stencilFunc: EqualStencilFunc, stencilZPass: IncrementStencilOp,
     }),
   );
-  const hoverHalo = new Points(lightGeo, haloMaterial(HIGHLIGHT, 0.12));
+  const hoverHalo = new Mesh(lightGeo, haloMaterial(HIGHLIGHT, 0.12));
   const dashGeo = new BufferGeometry();
   const dashes = new LineSegments(dashGeo, dashMaterial(1, false));
   const dashesBehind = new LineSegments(dashGeo, dashMaterial(BEHIND, true));
@@ -630,17 +646,20 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     const screen = buffer?.[3] ?? screenRatio();
     const ppm = pxPerMeter();
     // A phone's picture (a canvas under 600 px wide) draws its dots half again as large, so a lit strip reads as lit at
-    // arm's length (FX1c, PT11): a lit dot's core is about 5 CSS px across, the floor; the gap between them scales too.
+    // arm's length (FX1c, PT11): a lit dot's core is about 5 CSS px across, the floor; a dead light's gap scales too.
     const big = canvas.clientWidth > 0 && canvas.clientWidth < 600 ? 1.5 : 1;
-    stride = thinning(ppm * lightSpacing, DOT_GAP_PX * big * pr);
-    uStride.value = stride;
     uSize.value = DOT_PX * big * pr;
+    uView.value.set(renderer.domElement.width || 1, renderer.domElement.height || 1);
+    uLitLeast.value = LIT_LEAST_PX * pr;
+    uGap.value = DEAD_GAP_PX * big * pr;
+    // An off light far off is a line as wide as a dashed one (lineCount: LINE_PX, more where the browser resamples).
+    uLine.value = lineCount(pr, screen) / 2;
     uDash.value = DASH_PX * pr;
     lineCopies(pr, screen);
     if (dashStale) measureDashes();
-    // The outline's rings sit about a ring apart.
+    // The outline's rings sit about a ring apart or more, the ones between fading as they close up (ringLevel).
     ringMat.uniforms.uSize!.value = DOT_PX * 3.6 * pr;
-    ringMat.uniforms.uStride!.value = thinning(ppm * lightSpacing, DOT_PX * 2.4 * pr);
+    ringMat.uniforms.uLevel!.value = ringLevel(ppm * lightSpacing, DOT_PX * 3.6 * pr);
     for (const t of [ticks, ticksBehind]) (t.material as ShaderMaterial).uniforms.uSize!.value = TICK_PX * pr;
     uViewH.value = renderer.domElement.height || 1;
     const t0 = performance.now();
@@ -656,23 +675,54 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   // ---- the site ----
 
+  /**
+   * buildLights fills the lights' geometry: one quad, drawn once for each light. A light's position and color are read
+   * with its neighbors' (LIGHTS_VERTEX: aPrev, aCenter, aNext; aColorPrev, aColor, aColorNext) from one buffer each, read
+   * three ways one light apart, so a frame still uploads 3 bytes a light.
+   */
   function buildLights(g: Geometry) {
-    const pos = new Float32Array(g.count * 3);
+    const pos = new Float32Array((g.count + 2) * 3);
     for (let i = 0; i < g.count; i++) {
       if (!placed(g, i)) continue;
-      pos[i * 3] = g.positions[i * 3]!;
-      pos[i * 3 + 1] = g.positions[i * 3 + 1]!;
-      pos[i * 3 + 2] = g.positions[i * 3 + 2]!;
+      pos[i * 3 + 3] = g.positions[i * 3]!;
+      pos[i * 3 + 4] = g.positions[i * 3 + 1]!;
+      pos[i * 3 + 5] = g.positions[i * 3 + 2]!;
     }
-    colors = new Uint8Array(g.count * 3);
+    const padded = new Uint8Array((g.count + 2) * 3);
+    colors = padded.subarray(3, 3 + g.count * 3);
     lit = new Uint8Array(g.strips);
-    lightGeo.setAttribute('position', new BufferAttribute(pos, 3));
-    const color = new BufferAttribute(colors, 3, true);
-    lightGeo.setAttribute('aColor', color);
-    lightGeo.setAttribute('aIndex', new BufferAttribute(stripIndex(g), 1));
-    lightGeo.setAttribute('aNextDead', new BufferAttribute(new Float32Array(nextDead(g)), 1));
-    lightGeo.setAttribute('aKind', new BufferAttribute(new Uint8Array(g.count), 1));
-    lightGeo.setAttribute('aMark', new BufferAttribute(new Uint8Array(g.count), 1));
+    for (const name of Object.keys(lightGeo.attributes)) lightGeo.deleteAttribute(name);
+    lightGeo.setIndex([0, 1, 2, 0, 2, 3]);
+    lightGeo.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+    const at = new InstancedInterleavedBuffer(pos, 3, 1);
+    lightGeo.setAttribute('aPrev', new InterleavedBufferAttribute(at, 3, 0));
+    lightGeo.setAttribute('aCenter', new InterleavedBufferAttribute(at, 3, 3));
+    lightGeo.setAttribute('aNext', new InterleavedBufferAttribute(at, 3, 6));
+    colorBuf = new InstancedInterleavedBuffer(padded, 3, 1);
+    lightGeo.setAttribute('aColorPrev', new InterleavedBufferAttribute(colorBuf, 3, 0, true));
+    lightGeo.setAttribute('aColor', new InterleavedBufferAttribute(colorBuf, 3, 3, true));
+    lightGeo.setAttribute('aColorNext', new InterleavedBufferAttribute(colorBuf, 3, 6, true));
+    lightGeo.setAttribute('aNear', new InstancedBufferAttribute(neighbors(g, lightSpacing), 1));
+    const back = prevDead(g);
+    const on = nextDead(g);
+    const dead = new Float32Array(g.count * 2);
+    for (let i = 0; i < g.count; i++) {
+      dead[i * 2] = back[i]!;
+      dead[i * 2 + 1] = on[i]!;
+    }
+    lightGeo.setAttribute('aDead', new InstancedBufferAttribute(dead, 2));
+    lightGeo.setAttribute('aKind', new InstancedBufferAttribute(new Uint8Array(g.count), 1));
+    lightGeo.setAttribute('aMark', new InstancedBufferAttribute(new Uint8Array(g.count), 1));
+    lightGeo.instanceCount = g.count;
+  }
+
+  /** colorsChanged sends the lights' colors to the GPU: the whole of them, or the given ranges of light ids. */
+  function colorsChanged(ranges?: readonly Range[]) {
+    if (!colorBuf) return;
+    colorBuf.clearUpdateRanges();
+    // The buffer starts one light before the first (buildLights).
+    if (ranges) for (const [a, b] of ranges) colorBuf.addUpdateRange((a + 1) * 3, (b - a + 1) * 3);
+    colorBuf.needsUpdate = true;
   }
 
   /** conditionOf is a strip's condition: the strips topic's, else the site document's. */
@@ -1285,9 +1335,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     if (!geo || mode !== 'view') return;
     if (lightInk && lightInk.length === geo.count * 3) colors.set(lightInk);
     else inkColors(colors, geo.strip, inks ?? []);
-    const attr = lightGeo.getAttribute('aColor') as BufferAttribute;
-    attr.clearUpdateRanges();
-    attr.needsUpdate = true;
+    colorsChanged();
     litStrips(colors, geo.strip, geo.strips, lit);
     updateLooks();
     invalidate();
@@ -1306,10 +1354,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       return false;
     }
     stats.framesApplied++;
-    const attr = lightGeo.getAttribute('aColor') as BufferAttribute;
-    attr.clearUpdateRanges();
-    for (const [a, b] of ranges) attr.addUpdateRange(a * 3, (b - a + 1) * 3);
-    attr.needsUpdate = true;
+    colorsChanged(ranges);
     stats.pointsUploaded += rgb.length / 3;
     stats.bytesUploaded += rgb.length;
     litStrips(colors, geo.strip, geo.strips, lit);
@@ -1432,7 +1477,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
         if (!wasView) paintInk();
         else if (geo) {
           colors.fill(0);
-          (lightGeo.getAttribute('aColor') as BufferAttribute).needsUpdate = true;
+          colorsChanged();
           litStrips(colors, geo.strip, geo.strips, lit);
         }
         rebuildStrips();
@@ -1582,7 +1627,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       reduced = on;
     },
     stats() {
-      return { ...stats, lost, pending: raf !== 0, lights: geo?.count ?? 0, stride, renderer: rendererName, reducedMotion: reduced };
+      return { ...stats, lost, pending: raf !== 0, lights: geo?.count ?? 0, renderer: rendererName, reducedMotion: reduced };
     },
     looks: () => looks,
     key: () => key,

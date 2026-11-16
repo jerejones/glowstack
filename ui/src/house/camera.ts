@@ -337,16 +337,16 @@ export function merge(a: Box | null, b: Box | null): Box | null {
 }
 
 /**
- * thinning is the step between dots kept on the screen: 1 keeps every
- * light, 2 every other, and so on in powers of two, so zooming in adds
- * dots between the ones there and none move. Lights pitchPx apart on the
- * screen are thinned until kept dots are at least minPx apart.
+ * ringLevel is how far a chain of marks (the outline's rings) is thinned so
+ * that marks pitchPx apart on the screen stay about minPx apart: 0 keeps
+ * every mark, and each 1 more halves them. It changes with the zoom with no
+ * step (log2(minPx / pitchPx), from 0 to 10): the marks between those kept
+ * fade as it rises through each whole number (shaders.ts, MARK_VERTEX), so
+ * none appears or goes at a threshold.
  */
-export function thinning(pitchPx: number, minPx: number): number {
-  if (!(pitchPx > 0)) return 1;
-  let s = 1;
-  while (s * pitchPx < minPx && s < 1024) s *= 2;
-  return s;
+export function ringLevel(pitchPx: number, minPx: number): number {
+  if (!(pitchPx > 0) || !(minPx > 0)) return 0;
+  return Math.min(10, Math.max(0, Math.log2(minPx / pitchPx)));
 }
 
 /**

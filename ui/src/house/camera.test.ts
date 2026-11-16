@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Box } from './geometry.ts';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { center, clearWindow, clipFor, corners as boxCorners, coveredKey, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, fitPoints, framePose, homeAlong, keptAlong, merge, planView, POLAR_MAX, POLAR_MIN, poseFor, thinning, turned, type Vec } from './camera.ts';
+import { center, clearWindow, clipFor, corners as boxCorners, coveredKey, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, fitPoints, framePose, homeAlong, keptAlong, merge, planView, POLAR_MAX, POLAR_MIN, poseFor, ringLevel, turned, type Vec } from './camera.ts';
 
 const box: Box = [-10, -2, 0, 10, 2, 6];
 
@@ -63,11 +63,15 @@ test('merge', () => {
   assert.deepEqual(merge([0, 0, 0, 1, 1, 1], [-1, 0.5, 0, 0.5, 2, 0.5]), [-1, 0, 0, 1, 2, 1]);
 });
 
-test('dots are thinned in powers of two until they are far enough apart, and never below one', () => {
-  assert.equal(thinning(10, 4), 1);
-  assert.equal(thinning(1, 4), 4);
-  assert.equal(thinning(0.3, 4), 16);
-  assert.equal(thinning(0, 4), 1);
+test('a chain of rings is thinned with the zoom with no step: none while a ring apart, then one level for each halving, at most 10', () => {
+  assert.equal(ringLevel(10, 4), 0);
+  assert.equal(ringLevel(4, 4), 0);
+  assert.equal(ringLevel(1, 4), 2);
+  assert.ok(Math.abs(ringLevel(3, 4) - Math.log2(4 / 3)) < 1e-12, 'between whole levels, a fraction of one');
+  // Continuous: a small change of zoom is a small change of level, across a whole number too.
+  for (const p of [2, 1, 0.5]) assert.ok(Math.abs(ringLevel(p * 1.001, 4) - ringLevel(p * 0.999, 4)) < 0.01, `about ${p} px`);
+  assert.equal(ringLevel(1e-9, 4), 10);
+  assert.equal(ringLevel(0, 4), 0);
 });
 
 test('the other side: the eye turned half round, looking at the middle of the house, standing back far enough to fit it (review 1, S2)', async () => {
