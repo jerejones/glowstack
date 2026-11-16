@@ -1639,9 +1639,9 @@ Numbered by slice, so slices built side by side never collide.
 - **F4b.4. The cost of a frame, counted.** On the large site (27,711
   lights) a frame uploads 27,711 colors and their lone counts, 110,844
   bytes, and is drawn in three renders (the surfaces as depth and the
-  lights on the lights' layer, then the picture) and some thirty draw
-  calls (a pass per kind of mark and one per layer of the model, the
-  surfaces' twice),
+  lights on the lights' layer, then the picture) and 32 draw calls at a
+  desk, 39 on the phone (a pass per kind of mark and one per layer of
+  the model, the surfaces' twice),
   never per light or per strip; applying it is one pass over its bytes
   (about 0.2 ms on this machine, reported by `frame.test.ts`, not
   asserted). `stats()` counts draws, draw calls, frames given, drawn,
