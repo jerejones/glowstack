@@ -138,7 +138,10 @@ export function useFitStage(
           const drop = from + (least ?? 120) + keyLine + under > edge + 0.5;
           if (drop) {
             delete el.dataset.fitAt;
-            el.dataset.fitCut = 'none';
+            // The picture not drawn, a part the band's top edge crosses is put wholly under it where it may be (data-fit-push),
+            // as uncut does with the picture drawn (WP21: at 320x568 with 130% text "Choose a look" ran under the dock, its
+            // words in the dock's fade).
+            el.dataset.fitCut = atTop ? pushUnder(edgeAt(y, screen)) : 'none';
             apply(undefined, rev, screen, true);
             return;
           }
@@ -163,6 +166,31 @@ export function useFitStage(
       // the looks' rows hold their lines, and a line whose words come with a claim holds its room (data-fit-unit).
       if (atTop) shift = uncut(fitted, s.top + y, now, s.bottom, barTop, pin) - fitted;
       apply(Math.max(least ?? 120, Math.min(MOST, fitted + shift)), rev, screen);
+    };
+
+    // With the picture not drawn (drop), nothing above can give or take room: the first part the band's top edge (barTop,
+    // in the page, read with the page at its top) crosses is put wholly under the band where it may be (data-fit-push),
+    // by the room above it, as uncut does; any other is left as it is, what the screen promises being whole by the drop's
+    // own rule. A unit counts by the room it holds, as in uncut.
+    const pushUnder = (barTop: number): string => {
+      const pin = pinned ? el.querySelector(pinned) : null;
+      const parts = [...new Set([...el.querySelectorAll<HTMLElement>('button, a, input[type=range], [role="slider"], [data-fit-unit]')].filter((x) => !pin?.contains(x) && !x.closest('section[data-house]')).map((x) => x.closest<HTMLElement>('[data-fit-unit]') ?? x))]
+        .map((x) => {
+          const r = x.getBoundingClientRect();
+          const bottom = x.hasAttribute('data-fit-unit') ? r.top + (parseFloat(getComputedStyle(x).minHeight) || r.height) : r.bottom;
+          return { top: r.top, bottom, height: x.hasAttribute('data-fit-unit') ? 1 : r.height, push: x.closest<HTMLElement>('[data-fit-push]') };
+        })
+        .filter((r) => r.height > 0)
+        .sort((a, b) => a.top - b.top);
+      for (const r of parts) {
+        if (r.top >= barTop) break;
+        if (r.bottom <= barTop) continue;
+        if (!r.push) return `cut:${Math.round(r.top)}-${Math.round(r.bottom)}/${Math.round(barTop)} dropped`;
+        const room = Math.ceil(barTop - r.top);
+        r.push.style.setProperty('--fit-push', `${room}px`);
+        return `push:+${room}`;
+      }
+      return 'none';
     };
 
     // No control under the picture is cut at its middle by what is pinned (FX1c, M4): one the pinned band's top edge would

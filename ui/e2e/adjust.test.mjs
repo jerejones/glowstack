@@ -900,8 +900,11 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
   // 320x568, where the picture is not drawn, and again at 100% text: "Choose a look" ran 25 px lower, under the dock's
   // top, and its words into the dock's fade. Loaded once at 390x844 with 130% text and a look on, then 320x568, then
   // 100% text, as the sweep does: in each, the screen as a page loaded at that size and text size draws it ("Choose a
-  // look" and the dock, to a pixel), no push left that the fit's own answer (data-fit-cut) does not give, and no
-  // control cut at its middle.
+  // look" and the dock, to a pixel), no push left that the fit's own answer (data-fit-cut) does not give, no control
+  // cut at its middle, and "Choose a look" whole above the dock or wholly under it (with the picture not drawn the fit
+  // gave no push at all: at 320x568 with 130% text its foot ran under the dock).
+  //
+  // Read 1 above is not changed: it loads each size fresh, where no push is left, and reads the picture drawn.
   test('a push the fit gave at one size is gone at another, the picture dropped (WP21), 390 then 320 px, 130% then 100%', { skip, timeout: 5 * 60_000 }, async () => {
     const site = await get('/api/ui/v1/site');
     const everything = site.places.find((p) => p.everything);
@@ -934,6 +937,9 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         const left = await pushes(page);
         assert.ok(/push:/.test(at.fitCut ?? '') || left.length === 0, `${step}: no push left that the fit did not give now (${at.fitCut}): ${JSON.stringify(left)}`);
         assert.deepEqual(at.cut, [], `${step}: no control cut at its middle by the dock`);
+        // With the picture not drawn, "Choose a look" too is whole above the dock or wholly under it, never its foot under
+        // the dock's top and its words in the dock's fade (the sweep at 320 px with 130% text).
+        assert.ok(at.choose.b <= at.dock.t || at.choose.t >= at.dock.t, `${step}: Choose a look whole above the dock or wholly under it: ${JSON.stringify({ choose: at.choose, dock: at.dock, fitCut: at.fitCut })}`);
         // The same place loaded at this size and text size.
         const fresh = await phoneAt(320, 568, scale);
         try {
