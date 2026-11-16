@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The desk's "Show" menu on the studio's picture (FX8): a small button
-// among the picture's own controls (the key line's start, before Reset
-// view), opening the model's layers as switches (LayerList.tsx). It is a
+// The desk's "Show" menu on the studio's picture (FX8): a small button on
+// the picture's own bottom left corner (HouseStage places it), opening
+// the model's layers as switches (LayerList.tsx). It is a
 // popover with a dialog in it, as Who else is here is (studio/WhoElse.tsx):
 // Tab and Shift Tab move in it, Escape or a press outside closes it and
 // the keyboard goes back to the button, and it is the studio keys' 'menu'
@@ -24,7 +24,7 @@ export function ShowLayers({ site, layers }: { site: string; layers: readonly Mo
       <Button className={cx(text.m, styles.button)} aria-label={LAYER_WORDS.title} data-show-layers>
         Show
       </Button>
-      <Popover placement="bottom start" offset={6} shouldFlip className={cx(styles.popover)} data-popover data-layers-popover>
+      <Popover placement="top start" offset={6} shouldFlip className={cx(styles.popover)} data-popover data-layers-popover>
         <Dialog aria-labelledby="show-layers-title" className={cx(styles.dialog)}>
           <GateRegion>
             <h2 id="show-layers-title" className={cx(text.h, styles.title)}>

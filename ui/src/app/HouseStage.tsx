@@ -403,7 +403,7 @@ export interface HouseStageProps {
    * corner, a phone job whose controls are all 56 px; the Workshop's views, Places and Travel paths; the phone's Why).
    */
   cornerReset?: boolean;
-  /** The "Show" menu of the model's drawing layers at the key line's start (FX8: the studio's picture); every picture follows the choice. */
+  /** The "Show" menu of the model's drawing layers on the picture's bottom left corner (FX8: the studio's picture); every picture follows the choice. */
   layersMenu?: boolean;
 }
 
@@ -950,6 +950,13 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
       {onOverlay && drawn && <div ref={onOverlay} className={styles.handles} data-house-overlay />}
       {/* With no key line of its own, where the screen asks (the show editor's pictures), Reset view sits on the
           picture's corner once moved. */}
+      {/* FX8: the model's layers, on the picture's own corner (as the show editor's Reset view is), out of every line's
+          flow, so it moves nothing in any arrangement of the key line. */}
+      {layersMenu && drawn && modelLayers && modelLayers.length > 0 && (
+        <div className={styles.layersOn}>
+          <ShowLayers site={layerSite} layers={modelLayers} />
+        </div>
+      )}
       {cornerReset && !keyLine && moved && drawn && (
         <Button className={cx(text.m, styles.reset, styles.resetOn)} onPress={() => houseRef.current?.resetView()}>
           {WORDS.resetView}
@@ -978,7 +985,6 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
         <div className={styles.keyline} data-house-keyline>
           <div className={styles.start}>
             {keyStart}
-            {layersMenu && modelLayers && modelLayers.length > 0 && <ShowLayers site={layerSite} layers={modelLayers} />}
             {moved && (
               <Button className={cx(text.m, styles.reset)} onPress={() => houseRef.current?.resetView()}>
                 {WORDS.resetView}

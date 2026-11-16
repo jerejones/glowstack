@@ -2,12 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-/* The studio picture's "Show" menu (FX8): its button drawn as Reset view beside it is (HouseStage.module.css, .reset),
-   32 px, and laid out as 28: the key line's own height (36 px, its padding inside) holds it, so adding it moves nothing
-   on the line or under it, the picture's size included. */
+/* The studio picture's "Show" menu (FX8): its button drawn as Reset view on a picture's corner is (HouseStage.module.css,
+   .reset and .resetOn), on the page's dark so lit dots behind it never cut its contrast. */
 .button {
   min-height: 32px;
-  margin-block: -2px;
+  background: var(--bg);
   padding: 0 var(--space-16);
   border-radius: var(--radius-pill);
   color: var(--t1);
@@ -32,7 +31,9 @@
 }
 
 .popover {
-  width: min(340px, calc(100vw - 32px));
+  /* Wide enough that a layer's name and its state sit on one line at 130% text, so eight layers fit over the picture
+     at 1024 by 768 (a real model's count); a longer list scrolls inside it. */
+  width: min(400px, calc(100vw - 32px));
   max-height: min(520px, calc(100vh - 96px));
   overflow-y: auto;
   border-radius: var(--radius-14);
@@ -41,7 +42,7 @@
 }
 
 .dialog {
-  padding: var(--space-16) var(--space-20) var(--space-20);
+  padding: var(--space-12) var(--space-20) var(--space-6);
 }
 
 .title {
@@ -50,6 +51,6 @@
 }
 
 .says {
-  margin: var(--space-4) 0 var(--space-12);
+  margin: var(--space-2) 0 var(--space-4);
   color: var(--t2);
 }

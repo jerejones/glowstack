@@ -19,7 +19,7 @@ import { cx } from '../styles/cx.ts';
 
 export const LAYER_WORDS = {
   title: 'Show on the picture',
-  says: 'Only on this device. The lights do not change.',
+  says: 'This device only. The lights do not change.',
   asSite: 'Show as the site has it',
   states: ['Hidden', 'Shown'] as const,
 };

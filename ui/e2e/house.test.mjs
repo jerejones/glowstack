@@ -2233,8 +2233,8 @@ describe('the house', { concurrency: 1 }, () => {
   });
   // FX8: the model's drawing layers, switched for this device. A copy of examples/fictional-3d, whose model has a layer
   // of each kind ("walls lines", lines; "walls faces", surfaces), with the lines marked hidden in its config. At a
-  // desk: the studio's "Show" menu adds nothing to the picture's size or the key line's place, at 1440 by 900 and 1024
-  // by 768, at 100% and 130% text; by the keyboard it opens, a switch says its new state, Escape closes it and gives
+  // desk: the studio's "Show" menu, on the picture's corner, adds nothing to the picture's size or the key line's place,
+  // at 1440 by 900 and 1024 by 768, at 100% and 130% text; by the keyboard it opens, a switch says its new state, Escape closes it and gives
   // the keyboard back to its button; the walls' surfaces switched off leave no surface drawn, the camera where it was,
   // and nothing sent; a reload keeps the choice. A phone-sized window in the same browser shows it on This phone, and
   // a config-hidden layer switched on there is drawn at the desk without a reload; "Show as the site has it" puts
@@ -2265,9 +2265,7 @@ describe('the house', { concurrency: 1 }, () => {
         const read = () => {
           const r = (el) => { const b = el?.getBoundingClientRect(); return b ? [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 10) / 10).join(' ') : 'none'; };
           const line = document.querySelector('[data-house-keyline]');
-          // The line's own box grows to its start where it lies over the picture (from 1280 px); its top and height hold.
-          const l = line?.getBoundingClientRect();
-          return { canvas: r(document.querySelector('canvas[role="img"]')), line: l ? `${Math.round(l.y * 10) / 10} ${Math.round(l.height * 10) / 10}` : 'none', key: r(line?.querySelector('ul')), end: r(line?.lastElementChild), panel: r(document.querySelector('[data-stack]')) };
+          return { canvas: r(document.querySelector('canvas[role="img"]')), line: r(line), key: r(line?.querySelector('ul')), end: r(line?.lastElementChild), panel: r(document.querySelector('[data-stack]')) };
         };
         const frame = () => new Promise((ok) => requestAnimationFrame(ok));
         let last = '', same = 0;
@@ -2279,6 +2277,14 @@ describe('the house', { concurrency: 1 }, () => {
           await frame();
         }
       });
+      // In both arrangements of the key line: over the picture's corner (from 1280 px) or under it, and, with a try-on
+      // waiting, under it with the hold chip, the line centered (where a button in the line moved the key).
+      for (const waiting of [false, true]) {
+      if (waiting) {
+        await page.locator('[data-look]').first().click();
+        await within(page, 'a try-on waiting', page.locator('section[data-key-below]').waitFor());
+        await within(page, 'its try-on known', page.waitForFunction(() => window.glowstack.mine?.()?.tryon != null));
+      }
       for (const [w, h] of [[1440, 900], [1024, 768]]) {
         for (const size of ['', '130%']) {
           await page.setViewportSize({ width: w, height: h });
@@ -2288,8 +2294,9 @@ describe('the house', { concurrency: 1 }, () => {
           await page.evaluate(() => document.head.insertAdjacentHTML('beforeend', '<style id="fx8-out">[data-show-layers]{display:none!important}</style>'));
           const without = await boxes();
           await page.evaluate(() => document.getElementById('fx8-out')?.remove());
-          assert.deepEqual(withIt, without, `${w}x${h}, ${size || '100%'} text: the Show button moves nothing`);
+          assert.deepEqual(withIt, without, `${w}x${h}, ${size || '100%'} text${waiting ? ', a try-on waiting' : ''}: the Show button moves nothing`);
         }
+      }
       }
       await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
       await page.setViewportSize(DESK.viewport);
@@ -2297,7 +2304,8 @@ describe('the house', { concurrency: 1 }, () => {
       await settled(page);
 
       // By the keyboard: open it, the first switch says its state, Space changes it, Escape gives the keyboard back.
-      sent.length = 0; // the page's own session, asked for as it loaded
+      sent.length = 0; // the page's own session, asked for as it loaded, and the try-on's
+      const tryon = await page.evaluate(() => JSON.stringify(window.glowstack.mine().tryon));
       const view0 = await diag(page, (d) => JSON.stringify([d.project([[0, 0, 0], [5, 3, 2]]), d.fitted()?.rev, d.moved()]));
       const before = await surfaces(page);
       assert.ok(before.roofs + before.walls > 0, 'the walls\' surfaces are drawn');
@@ -2326,6 +2334,9 @@ describe('the house', { concurrency: 1 }, () => {
       assert.equal(after.roofs + after.walls, 0, `no surface drawn: ${JSON.stringify(after)}`);
       assert.equal(await diag(page, (d) => JSON.stringify([d.project([[0, 0, 0], [5, 3, 2]]), d.fitted()?.rev, d.moved()])), view0, 'the camera, its fit and the picture did not move');
       assert.deepEqual(sent, [], 'nothing sent');
+      assert.equal(await page.evaluate(() => JSON.stringify(window.glowstack.mine().tryon)), tryon, 'the try-on still waits, untouched');
+      await page.getByRole('button', { name: /^Discard/ }).click();
+      await within(page, 'the try-on discarded', page.locator('section[data-key-below]').waitFor({ state: 'detached' }));
 
       // A reload keeps it.
       await goto(page, `${gs.url}/v2/`);
