@@ -114,6 +114,16 @@
 //
 // A fired command's later fate (a refusal, a restart) is the transport's
 // and the outcome's: nothing here sends it again.
+//
+// Fired is not posted (WP21 review 1, M2): a step fired while the link's
+// evidence was old waits inside its press (Connection.stampAfter), unposted,
+// for at most CHECKING_MS. Asked again just before it is posted, it goes
+// only if its gesture still lives or it has been made the end (a release
+// repeating it marks it so, in flight or waiting); otherwise it is withdrawn,
+// nothing is sent, and the sender's withdrawn is told instead of an outcome.
+// So 'cancel' and leave() end a step that only waited, as they end one
+// held by the pacer or the queue. An end, and a completed change, are
+// never withdrawn.
 
 import { paced, type Paced, type PacedOptions } from './paced.ts';
 import { newest, type Newest, type Outcome, type Pressed } from './commands.ts';
@@ -161,17 +171,23 @@ export interface Sender {
 export interface SenderOptions extends PacedOptions {
   /** Each fired command's outcome, by its key (the settings' names, sorted, joined by +) and the values it carried. */
   outcome?: ((key: string, values: Values, out: Outcome) => void) | undefined;
+  /**
+   * A step withdrawn unposted (WP21 review 1, M2): fired while the link's evidence was old, it waited, and its gesture
+   * was over or its screen gone before the link answered, so nothing was sent and there is no outcome to say. Told so
+   * that whoever follows the sender's state (idle) can look again.
+   */
+  withdrawn?: ((key: string, values: Values) => void) | undefined;
   /** The queue each key sends through: newest, unless a test gives its own. */
-  queue?: ((press: (v: Values) => Pressed, onOutcome: (v: Values, out: Outcome) => void, alive?: (v: Values) => boolean) => Newest<Values>) | undefined;
+  queue?: ((press: (v: Values) => Pressed, onOutcome: (v: Values, out: Outcome) => void, alive?: (v: Values) => boolean, onWithdrawn?: (v: Values) => void) => Newest<Values>) | undefined;
 }
 
 /** createSender presses each value as the command it carries (press) and sends it through one queue per key. */
 export function createSender(press: (values: Values, key: string) => Pressed, o: SenderOptions = {}): Sender {
-  const { outcome, queue: makeQueue = newest, ...pace } = o;
+  const { outcome, withdrawn, queue: makeQueue = newest, ...pace } = o;
   // Each step's Lease: a step whose gesture is no longer live is not sent, from the pacer or the queue.
   const leaseOf = new WeakMap<Values, Lease>();
   const alive = (v: Values) => leaseOf.get(v)?.live() ?? true;
-  const open = (key: string) => makeQueue((v) => press(v, key), (v, out) => outcome?.(key, v, out), alive);
+  const open = (key: string) => makeQueue((v) => press(v, key), (v, out) => outcome?.(key, v, out), alive, (v) => withdrawn?.(key, v));
   // The Lease holding each key.
   const holders = new Map<string, Lease>();
   const senders = new Map<string, { paced: Paced<Values>; queue: Newest<Values> }>();

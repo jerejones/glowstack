@@ -151,8 +151,10 @@ export interface Connection {
    * whose own work or a busy device kept it from pinging and from reading its pongs for 3 s has old evidence at the
    * press, though the screen still showed the link open and the link may be fine. It pings now and resolves with the
    * stamp the answer to that ping (or a later one) gives, at the moment it is counted, so its ago is from that ping
-   * to then; or null as soon as the link is Lost, its socket ends or the connection is closed: then nothing may be
-   * sent. It waits for a state, never for a time; the hub's rule (F3b.10) judges the stamp as it judges any.
+   * to then; or null as soon as the link is Lost, its socket ends or the connection is closed, or once CHECKING_MS
+   * have passed since the press (its deadline, fixed at the press: a later ping does not renew it, and a pong read
+   * after it, by a page that could not run, is too late; WP21 review 1, M1): then nothing may be sent, and the press
+   * is said not sent. The hub's rule (F3b.10) judges a stamp given within it as it judges any.
    */
   stampAfter(): Promise<Freshness | null>;
   /**
@@ -234,14 +236,17 @@ export function connect(o: ConnectOptions): Connection {
   let closed = false;
   let asking: AbortController | null = null; // the request for a session under way
   let cur: Liveness | null = null; // the current socket's evidence
-  // Presses waiting for evidence (stampAfter), each with the socket it was made on.
-  const waiting = new Set<{ lv: Liveness; done: (s: Freshness | null) => void }>();
-  // settleWaiting answers each press waiting that can be answered now: null once its socket is no longer current or
-  // the link is Lost, its stamp once the gate is open.
+  // Presses waiting for evidence (stampAfter), each with the socket it was made on and its deadline: CHECKING_MS
+  // after the press, on the monotonic clock, fixed then. No later ping or pong moves it (WP21 review 1, M1).
+  const waiting = new Set<{ lv: Liveness; until: number; done: (s: Freshness | null) => void }>();
+  // settleWaiting answers each press waiting that can be answered now, in the order they were pressed: null once its
+  // socket is no longer current, the link is Lost or its deadline has passed, whatever has come meanwhile (a pong read
+  // after a page that could not run is read at the time it is read); its stamp once the gate is open, within it. It is
+  // run wherever a waiting press can end: a pong, the watchdog's every check, Lost, a socket gone, close.
   const settleWaiting = () => {
     for (const w of [...waiting]) {
-      const gone = closed || cur !== w.lv || ws !== w.lv.sock || !ready || o.store.getSnapshot().status.kind === 'lost';
       const t = mono();
+      const gone = closed || cur !== w.lv || ws !== w.lv.sock || !ready || o.store.getSnapshot().status.kind === 'lost' || t > w.until;
       const s = gone ? null : stampOf(w.lv, t);
       if (!gone && s === null) continue;
       waiting.delete(w);
@@ -399,6 +404,8 @@ export function connect(o: ConnectOptions): Connection {
       observe(lv, t);
       if (t - lv.lastPing >= PING_MS) ping(lv, t);
       if (!live(lv, t)) checking(lv, t);
+      // A press past its deadline is refused at the first check that sees it, answer or none.
+      if (waiting.size > 0) settleWaiting();
       const unanswered = lv.checkingSince === null ? 0 : t - lv.checkingSince;
       if (unanswered >= CHECKING_MS + RESTART_MS) {
         // Lost, and still no answer on this socket: start again.
@@ -525,7 +532,7 @@ export function connect(o: ConnectOptions): Connection {
       const t = mono();
       observe(lv, t);
       return new Promise((done) => {
-        waiting.add({ lv, done });
+        waiting.add({ lv, until: t + CHECKING_MS, done });
         ping(lv, t); // its answer is the evidence; an older ping's still counts if it is under 3 s old when read
         settleWaiting();
       });
