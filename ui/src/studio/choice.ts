@@ -78,7 +78,8 @@ export function toggle(c: Choice, id: string, look: Lookup): Choice {
   const p = look.spans(id);
   if (!p || p.length === 0) return c;
   const has = lightsOf(c, look);
-  if (c.targets.includes(id) || within(p, has)) {
+  // Decided by the lights (FX7b): a target whose lights are all excepted has none chosen, and comes back in.
+  if ((c.targets.includes(id) && meets(has, p)) || within(p, has)) {
     const want = minus(has, p);
     if (size(want) === 0) return null;
     // A target that is the place goes; an exception left lying in nothing chosen goes with it.
