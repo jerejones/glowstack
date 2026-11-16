@@ -537,8 +537,8 @@ export interface StackProps {
   /** A panel or the command bar is open (FX2d, SC3): a row that is not the chosen one is its two lines, its amber sentence
       folded into its mark and its "Why?" on its last line, the sentence their tip and the row's description. */
   folded?: boolean;
-  /** The settings column is open over the stack's right end (FX2d's column): the title's row keeps the key's arrangement it
-      had at rest, so the click that opened it moves nothing (the key's marks that no longer fit go under a fade). */
+  /** The left column is beside the stack (FX10; FX2d's settings column at its right end before): the title's row keeps the
+      key's arrangement it had beside it, so the click that opened it moves nothing (the key's marks that no longer fit go under a fade). */
   column?: boolean;
   /**
    * The left column is laid over the stack's left (hidden, something open: FX10, point 3a): the names' column and the
@@ -1041,7 +1041,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     }
     brought.current = target ? { key: target, at: b.scrollTop } : null;
     // Never sideways (FX2d's column, point 2): the stack does not scroll to follow the click that chose the row; a place
-    // of it behind the settings column is behind the pill, which says so, and one press brings it.
+    // of it past the window's end is behind the pill, which says so, and one press brings it.
   };
   // Published at the commit, never written in a render (decision 34): the resize observer brings with this commit's rows.
   useLayoutEffect(() => {

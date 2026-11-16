@@ -3,9 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The studio (d-studio, d-studio-1024, d-travel): at a desk the on-screen
-// house is the only feedback, so it gets the room. Looks on the left, the
-// stack along the bottom, and, while a look is being tried on or a row is
-// chosen, its settings on the right, where Looks gives way.
+// house is the only feedback, so it gets the room. One column on the left
+// (FX10): Looks, or, while a look is being tried on or a row is chosen, its
+// settings in Looks' place; the house and the stack along the bottom to its
+// right, keeping their boxes whatever it holds.
 //
 // The same house, the same looks and the same commands as the phone, laid
 // out for a pointer and a keyboard: a try-on is this screen's own until
@@ -331,7 +332,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const forName = nameOf(forOf(chosenSet), site);
   // Its lights, for the outline of a set on the picture and its columns in the stack.
   const chosenSpans = useMemo(() => (chosenSet && lookup ? spansOf(chosenSet, lookup) : []), [chosenSet, lookup]);
-  // The light path (D3b): /why/look/{id} or /why/strip/{id} opens it in the right-hand panel, and the house outlines
+  // The light path (D3b): /why/look/{id} or /why/strip/{id} opens it in the left column, and the house outlines
   // the strips it names.
   const whyQuery =
     match.route.name === 'why-look'
@@ -587,7 +588,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
       putOn(shown, false);
       return;
     }
-    // "why": the light path opens in the panel at the right, as its address opens it (S1); nothing is sent.
+    // "why": the light path opens in the left column, as its address opens it (S1); nothing is sent.
     const why = whyOf(cmd.result.reading);
     if (why) {
       const to = whyPathOf(why);
@@ -636,7 +637,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
     const k = site?.strips?.findIndex((x) => x.place === id || x.id === id) ?? -1;
     return k >= 0 ? [k] : [];
   };
-  // A place's light path (FX1's why/place), in the panel at the right as the others are (S1).
+  // A place's light path (FX1's why/place), in the left column as the others are (S1).
   const whyPlacePath = (id: string): string => pathTo('why-place', { place: id });
   const everythingId = site?.places?.find((p) => p.everything)?.id ?? 'everything';
   // A chosen place whose lights are not all showing says so where the choice is shown, with Why? (S1). Measured
@@ -934,10 +935,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const cap = holdHint(st.where, { ...context, holding: st.holding });
   const holdChip = waiting ? <HoldChip cap={cap} onHold={(on) => studio.setHolding(on)} /> : null;
   const panelOpen = subject !== null && site !== null;
-  // One light's card (D3a), at /light/{pixel}: in the right-hand panel, over the settings (kept, hidden), as the light path is.
+  // One light's card (D3a), at /light/{pixel}: in the left column, over the settings (kept, hidden), as the light path is.
   const lightPixel = match.route.name === 'light' && /^\d+$/.test(match.params.pixel ?? '') ? Number(match.params.pixel) : null;
   const over = whyQuery !== null || lightPixel !== null;
-  // The right-hand panel shows the light path while its address is open, over the settings (kept, hidden).
+  // The left column shows the light path while its address is open, over the settings (kept, hidden).
   const sideOpen = panelOpen || over;
   // A press cannot land on what just appeared (FX2d's column, point 7): where the column opens under the press that opened
   // it, a shield 16 px square over that point takes the mouse's presses and does nothing with them, and goes when the

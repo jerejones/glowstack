@@ -7018,6 +7018,58 @@ map and `/api/v1/` unchanged.
   keyboard walked to while a key moved last, else what the pointer
   would choose, add or take out.
 
+### The studio's left column (FX10)
+
+- **FX10.1. One left column, always there.** `Studio.tsx` draws one
+  column (`id` `studio-left-column`, `data-left-column`) the whole
+  height of the studio at its left, of one width (`--col-w`: 356 px,
+  from 1280 px `clamp(356px, 25vw, 380px)`). It holds Looks at rest, the
+  command bar's panel while the bar is open, and otherwise what is open
+  (a look's settings, Why is it dark?, a light's card); what it holds
+  changes in place. The upper band's padding (`--left-room`) and the
+  stack's margin (`--stack-left`) are the column's room whatever it
+  holds, so a click on a look or a row moves neither the picture nor
+  the stack (it replaced FX2d's settings column at the right and the
+  Looks panel in the band, which together moved the picture 367 to
+  387 px at a click). The column is first in the Tab order, after the
+  screen's heading.
+- **FX10.2. Hidden, and laid over.** The button at the start of the top
+  bar's slot (`LeftToggle`, `aria-expanded`, `aria-controls`) hides
+  the column; the choice is `leftPanel` in the device's settings
+  (`app/device.ts`, on by default), kept across reloads. Hidden with
+  nothing open the column is `away` (moved out past the window's edge,
+  then `visibility: hidden`, out of the Tab order and the names);
+  with something open it is `over`: laid over the left of the picture
+  and the stack, opaque, which keep their boxes. Over the stack
+  (`Stack`'s `covered`) the names' column and the pill beside it are
+  inert, the rows' counts are drawn right of the column, the names'
+  arrows go past a name the column covers, and the chosen row's menu
+  button is portaled into the panel's head beside Close (`menuAt`);
+  under 1280 px the key's line under the picture starts right of it.
+- **FX10.3. The slide.** Only the button moves the picture and the
+  stack. Its press records where the stack, the band's padding and the
+  column are drawn; the commit's layout effect holds each there through
+  the studio's custom properties (`--held-*`, `--dur-slide: 0s`) for two
+  animation frames, then lets go, and the transitions run from there
+  (`--dur-collapse`, `--ease-out`): the stack by its transform, laid
+  out once at its new width, the picture by its band's padding, laid
+  out and drawn at each width (`house.ts`'s `resize()` draws at once,
+  since a buffer resized is cleared). The new layout is read
+  untransformed (the stack's offset), so a press during a slide or its
+  held frames starts the next from where things are drawn. A part of the
+  column laid over that goes is copied as drawn (`Ghost`, inert, no ids)
+  for its slide out, and dropped at its end. Reduced motion is read from
+  the token (`styles/motion.ts`'s `collapseMs`), never from the held
+  0 s: then nothing slides. Nothing waits on a slide; `data-sliding`
+  marks one, as a state.
+- **FX10.4. A try-on takes only the stack's row from the picture.** The
+  cool frame is drawn over the picture's edge, and the label and hold
+  chip over its top left (from 1280 px; under the key laid over the top
+  there). Under 1280 px the key's line is under the picture and on one
+  line (`HouseStage`'s `keyOneLine`: whole entries, then "N more"; the
+  line 44 px whatever it holds), the hold chip at its start, so a
+  try-on's longer key words and the chip take no height.
+
 ### Looks that start themselves (slice E8)
 
 The schedule is `schedule.json` in the data folder: where the house is,

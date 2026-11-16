@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Why is it dark? at a desk (D3b; p-why in the studio's right-hand panel):
+// Why is it dark? at a desk (D3b; p-why in the studio's left column, FX10):
 // the same six steps as the phone's screen (app/WhyPath.tsx), from the same
 // answer (app/claim.ts, given by the studio, which outlines the strips in
 // question on its house). Its address is the phone's: /why/look/{id} or

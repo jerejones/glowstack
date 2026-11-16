@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-/* One light's card in the studio's right-hand panel (D3a): its title and close, then what is known and what is on it. */
+/* One light's card in the studio's left column (D3a; FX10): its title and close, then what is known and what is on it. */
 .panel {
   display: flex;
   flex-direction: column;

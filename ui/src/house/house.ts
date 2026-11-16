@@ -1420,11 +1420,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       rebuildStrips();
       paintInk();
       remark();
+      // Every program the picture uses is made before its first draw: the resize below draws at once where the size
+      // changed (FX10, review 1, N2), so before it.
+      renderer.compile(scene, camera);
       api.resize();
       startView();
       moved = false;
-      // Every program the picture uses is made before its first draw.
-      renderer.compile(scene, camera);
       emit('camera', { moved });
       invalidate();
     },

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The settings panel, on the right of the studio (d-travel): the look
+// The settings panel, in the studio's left column (d-travel; FX10): the look
 // being tried on, or the chosen row's look. Its first line is the
 // sentence ("Put Ember sweep on Everything"), each part a control; then
 // the brightness strip; then every setting of the look, generated from
