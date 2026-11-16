@@ -1584,7 +1584,9 @@ Numbered by slice, so slices built side by side never collide.
   frame (3 bytes a light, uploaded once a frame; the color buffer is read
   three ways, a light apart, so each light also sees its neighbors'; and
   a byte a light saying how many dark lights stand between each lit one
-  and the next lit one, `frame.ts`'s `loneGaps`). The
+  and the next lit one, `frame.ts`'s `loneGaps`, and two saying which of
+  the eight lights before it are lit or off as it is and how many so
+  without a break, `runsBack`). The
   quad lies along its strip on the screen and is cut to the light's own
   share of it, halfway to each neighbor: a lit light is a dot with a
   glow, an off one a small gray dot, a dead one nothing. Where lights
@@ -1603,13 +1605,23 @@ Numbered by slice, so slices built side by side never collide.
   and never more (decisions.md, FX9 review 1): the lights are drawn on a
   layer of their own (a render target the drawing buffer's size, with
   the house's surfaces drawn into it again as depth), each going under
-  what is already there by its share, so a pixel holds one light's worth
-  at most; where strips cross the nearer shows (a depth pass of the lit
-  lights' cores), at the same depth the first drawn; the off lights only
-  where no lit one drew; then the lights through the house at a quarter
-  strength. The layer is laid over the picture where the lights come in
-  its order. A device that will not make the layer draws the lights in
-  the picture itself, each over what is there by its share. A strip that is not wired, needs repair or is to be
+  what is already there by its share, made up for what the lights before
+  it in its pass cover of the pixel (counted from `runsBack`, so a dark
+  stretch between is not counted as covered: FX9 review 2), so a pixel
+  holds one light's worth at most and a run's lights in it come out as
+  their share-weighted mixture; where strips cross the nearer shows (a
+  depth pass of the lit lights' cores, each stood off by as much as its
+  own strip goes off in depth across a pixel and a half, 5 mm at least
+  and 0.5 m at most, so a strip nearer by more than that hides one
+  behind it however little nearer), at the same depth the first drawn;
+  the off lights only where no lit one drew; then the lights through the
+  house at a quarter strength. The layer is laid over the picture where
+  the lights come in its order. A device that will not make the layer
+  draws the lights in the picture itself, each over what is there by its
+  share alone, with nothing made up: a shared pixel is then a mixture
+  leaning to the last light drawn, dimmer than the layer's and no
+  channel more than its mixture, never one light's color whole; once
+  chosen it is kept for the renderer's life, a restored context too. A strip that is not wired, needs repair or is to be
   replaced is a one-pixel dashed line (no dots), its dashes measured on
   the screen when the view moves so they are the same length near and
   far; a repair or replace strip has a short upright tick at its middle,
@@ -1637,8 +1649,8 @@ Numbered by slice, so slices built side by side never collide.
   at most one frame in 500 ms is drawn, always the newest. A site's
   `auto_rotate` is not honored: it would draw every frame forever.
 - **F4b.4. The cost of a frame, counted.** On the large site (27,711
-  lights) a frame uploads 27,711 colors and their lone counts, 110,844
-  bytes, and is drawn in three renders (the surfaces as depth and the
+  lights) a frame uploads 27,711 colors, their lone counts and the
+  runs before each, 166,266 bytes, and is drawn in three renders (the surfaces as depth and the
   lights on the lights' layer, then the picture) and 32 draw calls at a
   desk, 39 on the phone (a pass per kind of mark and one per layer of
   the model, the surfaces' twice),

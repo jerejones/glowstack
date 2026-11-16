@@ -37,8 +37,6 @@ export interface HouseDiag {
   colorAt(pixel: number): [number, number, number] | null;
   /** Where lights are on the canvas, in CSS pixels from its top left. */
   project(points: readonly [number, number, number][]): { x: number; y: number; visible: boolean }[];
-  /** How far points are from the camera, in meters (house.ts's distance). */
-  distance(points: readonly [number, number, number][]): number[];
   pick(x: number, y: number): { strip: number | null; pixel: number } | null;
   /**
    * Gives the picture a home view as a screen's `home` prop would (HS2), through the same effect, for the reads of it:
