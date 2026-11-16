@@ -822,7 +822,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   );
   const doneAdding = useCallback(() => studio.setAdding(false), []);
   const dimmersButton = useCallback(
-    (label: string) => <DimmersPopover label={label} open={routeName === 'dimmers'} onOpen={() => navigate(pathTo('dimmers'))} onClose={() => closeTo(home(studio.get().places))} />,
+    (label: string, spoken: string) => <DimmersPopover label={label} spoken={spoken} open={routeName === 'dimmers'} onOpen={() => navigate(pathTo('dimmers'))} onClose={() => closeTo(home(studio.get().places))} />,
     [routeName],
   );
   // The stack's keys (keys.ts's stack rows): the names' arrows, the rows', the chosen row's Left and Right.

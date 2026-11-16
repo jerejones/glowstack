@@ -51,6 +51,8 @@ export const WORDS = {
   afterPutOn: 'After you put it on',
   nothingOnStack: 'Nothing is on the house. Click a look to try it on.',
   stackKey: 'Key to the stack',
+  /** The key's "N more" on the title's one row (T-main): its spoken name, which says what it opens. */
+  stackKeyAll: (n: number) => `The whole key: ${count(n)} more ${n === 1 ? 'mark' : 'marks'}`,
   keyCovered: 'Covered by a newer look',
   /** A look below its full level (SB28): its own mark, told from covered by its form. */
   keyLevel: 'Below full: the bar is its level',

@@ -32,7 +32,7 @@ import styles from './DimmersPopover.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-export function DimmersPopover({ label, open, onOpen, onClose }: { label: string; open: boolean; onOpen: () => void; onClose: () => void }) {
+export function DimmersPopover({ label, spoken = label, open, onOpen, onClose }: { label: string; /** Its spoken name: all its words, where label is only its first (the stack's key, T-main M1). */ spoken?: string; open: boolean; onOpen: () => void; onClose: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   // Where it sits (FX2b, SB7): its right edge on the button's, from just under the house's key and count down to the
@@ -87,7 +87,7 @@ export function DimmersPopover({ label, open, onOpen, onClose }: { label: string
   };
   return (
     <>
-      <Button tone="quiet" size="sm" icon="dimmer" trail="right" buttonRef={button} className={styles.button} opens="dialog" onPress={onOpen}>
+      <Button tone="quiet" size="sm" icon="dimmer" trail="right" buttonRef={button} className={styles.button} opens="dialog" label={spoken === label ? undefined : spoken} onPress={onOpen}>
         {label}
       </Button>
       {createPortal(
