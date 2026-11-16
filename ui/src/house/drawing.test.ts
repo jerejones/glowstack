@@ -57,14 +57,17 @@ function canvas(width = 400, height = 300): HTMLCanvasElement {
   }) as unknown as HTMLCanvasElement;
 }
 
-/** A renderer that draws nothing and counts each draw's calls. */
-function counting(drawn: number[]): (c: HTMLCanvasElement) => WebGLRenderer {
+/** A renderer that draws nothing and counts each draw's calls; `noLayer`, its framebuffers are never complete. */
+function counting(drawn: number[], noLayer = false): (c: HTMLCanvasElement) => WebGLRenderer {
   return (c) => {
     const info = { autoReset: true, render: { calls: 0 } };
     return {
       domElement: c, info, outputColorSpace: '',
       setClearAlpha() {}, compile() {}, setPixelRatio() {}, dispose() {}, setRenderTarget() {}, clear() {}, autoClear: true,
-      getContext: () => ({ getExtension: () => null, getParameter: () => 'stand-in', RENDERER: 0x1f01 }),
+      getContext: () => ({
+        getExtension: () => null, getParameter: () => 'stand-in', RENDERER: 0x1f01,
+        FRAMEBUFFER: 0x8d40, FRAMEBUFFER_COMPLETE: 0x8cd5, checkFramebufferStatus: () => (noLayer ? 0x8cd6 : 0x8cd5),
+      }),
       setSize(w: number, h: number) { c.width = w; c.height = h; },
       render(scene: Object3D, camera: Object3D) {
         let calls = 0;
@@ -341,4 +344,23 @@ test('FX8: the model\'s layers a device draws: one the config hides is loaded an
     assert.deepEqual(h.stats().layers, all.map((l) => l.name));
     h.dispose();
     other.h.dispose();
+  }));
+
+test('a device that will not make the lights\' layer draws them in the picture itself: one render a draw, the lights in it (FX9)', () =>
+  world(async (w) => {
+    const drawn: number[] = [];
+    const { h, n } = await house(w, 4, { kind: 'none' }, [], { renderer: counting(drawn, true) });
+    h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
+    const before = drawn.length;
+    w.frame();
+    assert.equal(h.stats().lightLayer, false);
+    assert.equal(drawn.length, before + 1, 'the picture alone is rendered');
+    const withLayer = await house(w, 4);
+    withLayer.h.setFrame(rgb(withLayer.n, 200), [[0, withLayer.n - 1]], ALL);
+    w.frame();
+    assert.equal(withLayer.h.stats().lightLayer, true);
+    // Without the layer the picture holds the lights' passes in place of the one that lays the layer over it.
+    assert.ok(drawn.at(-1)! > withLayer.drawn.at(-1)!, `the lights in the picture: ${drawn.at(-1)} calls against ${withLayer.drawn.at(-1)}`);
+    h.dispose();
+    withLayer.h.dispose();
   }));

@@ -151,6 +151,9 @@ export interface HouseStats {
   /** Lights whose colors were sent to the GPU, and bytes, in all. */
   pointsUploaded: number;
   bytesUploaded: number;
+  /** The lights are drawn on a layer of their own (FX9); false where the device would not make it, and they are drawn in
+   * the picture itself. */
+  lightLayer: boolean;
   /** Times the WebGL context was restored after being lost (each redraws). */
   restores: number;
   /** The WebGL context is lost now: nothing is on the canvas until it is restored and drawn again. */
@@ -446,7 +449,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let dashCont = new Uint8Array(0);
   // The dashes are measured on the screen, so they are measured again when the view moves.
   let dashStale = true;
-  const stats = { restores: 0, renders: 0, drawCalls: 0, drawCallsTotal: 0, drawMs: 0, drawMsTotal: 0, lineCopies: 1, face: 1, framesIn: 0, framesApplied: 0, framesDrawn: 0, framesSame: 0, framesIgnored: 0, framesHeld: 0, pointsUploaded: 0, bytesUploaded: 0 };
+  const stats = { restores: 0, renders: 0, drawCalls: 0, drawCallsTotal: 0, drawMs: 0, drawMsTotal: 0, lineCopies: 1, face: 1, framesIn: 0, framesApplied: 0, framesDrawn: 0, framesSame: 0, framesIgnored: 0, framesHeld: 0, pointsUploaded: 0, bytesUploaded: 0, lightLayer: true };
   const listeners: { [K in keyof Events]: Set<(e: Events[K]) => void> } = { pick: new Set(), miss: new Set(), hover: new Set(), camera: new Set(), key: new Set() };
   const emit = <K extends keyof Events>(k: K, e: Events[K]) => {
     for (const fn of listeners[k]) fn(e);
@@ -631,6 +634,23 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     }),
   );
   lightsOver.renderOrder = 5;
+  // Without the layer (draw: the device would not make it), the lights are drawn in the picture, each over what is
+  // there by its share, where they were before FX9 review 1: through the house first, the lit lights' depth, then in front.
+  let layerless = false;
+  function withoutLayer() {
+    if (layerless) return;
+    layerless = true;
+    stats.lightLayer = false;
+    lightsOver.visible = false;
+    const order: [Mesh, number][] = [[dotsBehind, 1], [dotsBehindOff, 1.1], [litDepth, 4.9], [dots, 5], [dotsOff, 5.1]];
+    for (const [m, o] of order) {
+      m.renderOrder = o;
+      const mat = m.material as ShaderMaterial;
+      if (mat.colorWrite) Object.assign(mat, OVER);
+      mat.needsUpdate = true;
+      world.add(m);
+    }
+  }
   ticks.renderOrder = 6;
   for (const o of [litDepth, dots, dotsOff, dotsBehind, dotsBehindOff, lightsOver, chosenClear, chosenHalo, hoverHalo, dashes, dashesBehind, rings, ticks, ticksBehind]) o.frustumCulled = false;
   world.add(model, dashesBehind, ticksBehind, chosenClear, chosenHalo, hoverHalo, dashes, ...dashCopies, rings, lightsOver, ticks);
@@ -756,16 +776,25 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     const bw = renderer.domElement.width || 1, bh = renderer.domElement.height || 1;
     if (lightTarget.width !== bw || lightTarget.height !== bh) lightTarget.setSize(bw, bh);
     renderer.autoClear = false;
-    renderer.setRenderTarget(lightTarget);
-    renderer.clear(true, true, true);
-    camera.layers.set(OCCLUDES);
-    scene.overrideMaterial = occluder;
-    renderer.render(scene, camera);
-    let calls = renderer.info.render.calls;
-    scene.overrideMaterial = null;
-    camera.layers.set(0);
-    renderer.render(lightScene, camera);
-    calls += renderer.info.render.calls;
+    let calls = 0;
+    if (!layerless) {
+      renderer.setRenderTarget(lightTarget);
+      // A device that will not make the layer (its framebuffer not complete) draws the lights in the picture itself
+      // from then on (withoutLayer): a true picture, if a pixel's mixture leans to its last light, never a black one.
+      const gl = renderer.getContext();
+      if (typeof gl.checkFramebufferStatus === 'function' && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) withoutLayer();
+    }
+    if (!layerless) {
+      renderer.clear(true, true, true);
+      camera.layers.set(OCCLUDES);
+      scene.overrideMaterial = occluder;
+      renderer.render(scene, camera);
+      calls += renderer.info.render.calls;
+      scene.overrideMaterial = null;
+      camera.layers.set(0);
+      renderer.render(lightScene, camera);
+      calls += renderer.info.render.calls;
+    }
     renderer.setRenderTarget(null);
     renderer.clear(true, true, true);
     renderer.render(scene, camera);
