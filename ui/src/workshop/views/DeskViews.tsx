@@ -44,6 +44,7 @@ import { Badge } from './Badge.tsx';
 import { WiringOverlay } from './Overlay.tsx';
 import { NoControllerMark, openFor, StripCard, WIRING, WiringLegend } from './PhoneWiring.tsx';
 import { FindStrip } from './FindStrip.tsx';
+import { pointTo, type Pointing } from './pointing.ts';
 import { PATH_ICON, partsFor, queryFor, StripName, StripPointing, VIEW_QUESTIONS, viewColors, type ViewInput, type ViewQuery } from './parts.tsx';
 import { cardFirst, pathOf } from './path.ts';
 import { lastPath, remember } from './remember.ts';
@@ -65,7 +66,11 @@ export default function DeskViews({ title, view, query }: { title: string; view:
   const addr = `${query.strip ?? ''}|${query.controller ?? ''}`;
   const [own, setOwn] = useState<{ addr: string; strip?: number | null; controller?: string | null }>({ addr });
   const mine = own.addr === addr ? own : { addr };
-  const [pointed, setPointed] = useState<number | null>(null);
+  // What is pointed at, and by which pointer: each house and each name's pointer and keyboard; each lets go only of its
+  // own (pointing.ts: the pointer going straight from a house onto a name is told the name first, the house's leave after).
+  const [pointing, setPointing] = useState<Pointing | null>(null);
+  const pointed = pointing?.strip ?? null;
+  const point = (by: string, k: number | null) => setPointing((p) => pointTo(p, by, k));
   const [walk, setWalk] = useState<number | null>(null);
   const stages = useRef<Map<'front' | 'back', StageAPI | null>>(new Map());
   const boxes = useRef<Map<'front' | 'back', HTMLElement | null>>(new Map());
@@ -162,7 +167,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
           stages.current.set(side, api);
           setReady((n) => n + 1);
         }}
-        onHoverStrip={setPointed}
+        onHoverStrip={(k) => point(side, k)}
         onPick={(e) => pick(e.strip)}
         overlay={(project) => {
           const api = stages.current.get(side) ?? null;
@@ -255,7 +260,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
             on it chooses it, the card filled. */}
         <FindStrip site={site} onChoose={find} lift={false} className={styles.findAtDesk} />
         {wiring ? (
-          <StripPointing.Provider value={{ point: setPointed, pick, shown }}>
+          <StripPointing.Provider value={{ point, pick, shown }}>
             <h2 className={cx(text.cap, styles.label)}>
               {controllers.length === 1 ? 'The one controller' : `The ${count(controllers.length)} controllers`}
               {controllers.every((c) => !c.at) ? ' · where they are is not recorded' : ''}
@@ -319,7 +324,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
             )}
           </StripPointing.Provider>
         ) : (
-          <StripPointing.Provider value={{ point: setPointed, pick, shown }}>{parts?.panel}</StripPointing.Provider>
+          <StripPointing.Provider value={{ point, pick, shown }}>{parts?.panel}</StripPointing.Provider>
         )}
       </div>
     </div>
