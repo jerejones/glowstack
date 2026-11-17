@@ -312,6 +312,8 @@ const POINTED = 0.5;
 const DASH_PX = 9;
 /** A tick's point, in CSS pixels: its bar 4 by 15 in a rim one wide (shaders.ts, MARK_FRAGMENT). Even, so its edges are whole. */
 const TICK_PX = 18;
+/** How far above the lowest thing drawn (the ground, about) the eye may come down, in meters (FX13). */
+const GROUND_M = 0.1;
 /** The least width of a line (a strip drawn as a line: not wired, repair, replace, a view's), in CSS px (HS4). */
 const LINE_PX = 1.5;
 /**
@@ -1189,6 +1191,19 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let placing = false;
 
   function onControls() {
+    // The eye never goes under the ground: it stops at it, as far from what it looks at as it was, turned up to the
+    // ground's height round it (FX13), so a turn that would take it under neither moves it in nor out.
+    if (!flat && box && camera.position.z < box[2] + GROUND_M) {
+      const t = controls.target;
+      const p = camera.position;
+      const r = p.distanceTo(t);
+      const dz = box[2] + GROUND_M - t.z;
+      const across = Math.hypot(p.x - t.x, p.y - t.y);
+      const flatR = Math.sqrt(Math.max(0, r * r - dz * dz));
+      if (across > 1e-9 && Math.abs(dz) < r) p.set(t.x + ((p.x - t.x) * flatR) / across, t.y + ((p.y - t.y) * flatR) / across, t.z + dz);
+      else p.z = t.z + dz;
+      camera.lookAt(t);
+    }
     projected = null;
     dashStale = true;
     if (placing) {

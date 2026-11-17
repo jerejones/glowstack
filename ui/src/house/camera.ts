@@ -132,9 +132,14 @@ export function corners(b: Box): Vec[] {
   return Array.from({ length: 8 }, (_, i): Vec => [b[i & 1 ? 3 : 0], b[i & 2 ? 4 : 1], b[i & 4 ? 5 : 2]]);
 }
 
-/** The polar angles (from straight up) the picture's controls keep a perspective eye within: house.ts's makeControls. */
+/**
+ * The polar angles (from straight up) the picture's controls keep a perspective eye within: house.ts's makeControls. Far
+ * enough under the level of what it looks at that it comes down to a person's eyes in the street and looks up at the
+ * house (FX13, the owner: "I can't bring the camera down to street level"; the old view's 0.95 of a half turn); the
+ * ground stops it first (house.ts, GROUND_M).
+ */
 export const POLAR_MIN = 0.05;
-export const POLAR_MAX = Math.PI * 0.49;
+export const POLAR_MAX = Math.PI * 0.95;
 
 /**
  * keptAlong is along as the renderer keeps it: its angle from straight up held within POLAR_MIN and POLAR_MAX, its
