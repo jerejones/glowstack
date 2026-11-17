@@ -3,15 +3,16 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Every check the repo has, in one run. It must pass on every commit.
+# Run once on the finished change. Use --ui for UI source and asset changes.
 #
-#   scripts/check.sh
+#   scripts/check.sh --ui     UI rules, typecheck, unit tests and production build
+#   scripts/check.sh          repository-wide check
 #
 # It installs the front end's dependencies when they are missing or stale,
 # then runs, stopping at the first failure:
 #
 #   license headers, the front end's dependency limit (exactly the four
-#   runtime and six dev dependencies, nothing else imported), type check,
+#   runtime and seven dev dependencies, nothing else imported), type check,
 #   style rules (colors and font sizes only from tokens.css, no faded text),
 #   unit tests, the sweep's own tests (its thresholds against measure.js's),
 #   build, the first-load size (printed; past 300 kB gzipped a note in
@@ -19,8 +20,7 @@
 #   and the chunk check (what loads only when used, which fails), go
 #   vet, go test -race (python-wled included), the compatibility test
 #   against v1-ui-final (always uncached),
-#   and the old page's Node tests. That is the fast check, run on every
-#   change.
+#   and the old page's Node tests.
 #
 # The end-to-end tests (Playwright: ui/e2e, the sweep included) run only on
 # request, before a cutover or a push, not on every change:
@@ -59,6 +59,17 @@
 
 set -Eeuo pipefail
 cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
+
+ui_only=false
+case "$#:${1:-}" in
+  0:) ;;
+  1:--ui) ui_only=true ;;
+  *) echo 'usage: scripts/check.sh [--ui]' >&2; exit 2 ;;
+esac
+if "$ui_only" && [[ -n ${GLOWSTACK_E2E:-}${GLOWSTACK_E2E_ALL:-} ]]; then
+  echo 'Use scripts/check.sh without --ui when requesting browser tests.' >&2
+  exit 2
+fi
 
 skipped=()
 # What a skip leaves out, as the last line's first words say it (passed WITHOUT …).
@@ -106,9 +117,7 @@ run 'front end: dependencies' ui_deps
 run 'front end: dependency limit' node ui/tools/deps.ts
 run 'front end: type check' npm --prefix ui run --silent typecheck
 run 'front end: style rules' node ui/tools/style.ts
-run "end-to-end: a test's page loads go through leave" node ui/tools/navigation.ts
 run 'front end: unit tests' npm --prefix ui run --silent test
-run "the sweep's own tests, and the end-to-end step's" node --test ui/e2e/sweep/*.test.mjs ui/e2e/select/*.test.mjs ui/e2e/unit/*.test.mjs
 run 'front end: build' npm --prefix ui run --silent build -- --logLevel warn
 first_load() {
   local out
@@ -118,6 +127,12 @@ first_load() {
   return 0
 }
 run 'front end: first-load size and chunks' first_load
+if "$ui_only"; then
+  echo "check.sh: passed the UI check (headers, dependencies, types, styles, unit tests and production build).${notes[*]:+ ${notes[*]}}"
+  exit 0
+fi
+run "end-to-end: a test's page loads go through leave" node ui/tools/navigation.ts
+run "the sweep's own tests, and the end-to-end step's" node --test ui/e2e/sweep/*.test.mjs ui/e2e/select/*.test.mjs ui/e2e/unit/*.test.mjs
 run 'go vet' go vet ./...
 have_pywled || { skipped+=('python-wled (no python with python-wled; see the top of this script)'); without+=('the python-wled tests'); }
 # internal/compat's OldTag.

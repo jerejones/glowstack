@@ -486,34 +486,34 @@ export function senderProblems(files: ReadonlyMap<string, Tree>, actions: Record
     }
   }
   const seeds: Region[] = [];
+  // Index prop values on this pass. Following a destructured handler used
+  // to scan every JSX element again for each reference to the prop.
+  const propSites = new Map<string, Region[]>();
   for (const t of files.values()) {
     for (const call of calls(t)) if (GESTURE_HOOKS.has(callee(t, call)?.name ?? '')) for (const a of list(call, 'arguments')) seeds.push({ file: t.file, node: a });
     for (const el of t.all.filter((x) => x.kind === K.JsxOpeningElement || x.kind === K.JsxSelfClosingElement)) {
       const native = /^[a-z]/.test(tagName(t, el));
-      const gesture = !native && gestureComp.has(tagOf(t, el) ?? '');
+      const component = tagOf(t, el);
+      const gesture = !native && gestureComp.has(component ?? '');
       for (const a of list(field(el, 'attributes'), 'properties')) {
         if (a.kind !== K.JsxAttribute) continue;
         const name = textOf(t, field(a, 'name')!);
-        if ((gesture && /^on[A-Z]/.test(name)) || (native && NATIVE_GESTURE.test(name))) {
-          const init = field(a, 'initializer');
-          if (init) seeds.push({ file: t.file, node: init });
+        const init = field(a, 'initializer');
+        if (!init) continue;
+        const site = { file: t.file, node: init };
+        if (component) {
+          const key = `${component} ${name}`;
+          const sites = propSites.get(key);
+          if (sites) sites.push(site);
+          else propSites.set(key, [site]);
         }
+        if ((gesture && /^on[A-Z]/.test(name)) || (native && NATIVE_GESTURE.test(name))) seeds.push(site);
       }
     }
   }
   // Follow names from each region to what they are bound to.
   const reached: (Region & { seed: Region })[] = [];
   const seen = new Set<Node>();
-  const propSites = (comp: string, prop: string): Region[] => {
-    const out: Region[] = [];
-    for (const t of files.values()) {
-      for (const el of t.all.filter((x) => x.kind === K.JsxOpeningElement || x.kind === K.JsxSelfClosingElement)) {
-        if (tagOf(t, el) !== comp) continue;
-        for (const a of list(field(el, 'attributes'), 'properties')) if (a.kind === K.JsxAttribute && textOf(t, field(a, 'name')!) === prop && field(a, 'initializer')) out.push({ file: t.file, node: field(a, 'initializer')! });
-      }
-    }
-    return out;
-  };
   const regionOf = (r: Region): Region[] => {
     const n = r.node;
     if (n.kind === K.FunctionDeclaration || n.kind === K.VariableDeclaration) return [{ file: r.file, node: field(n, 'body') ?? field(n, 'initializer') ?? n }];
@@ -526,7 +526,7 @@ export function senderProblems(files: ReadonlyMap<string, Tree>, actions: Record
         const fn = p.parent;
         const comp = components.find((c) => c.t.file === r.file && c.fn === fn);
         const prop = n.kind === K.BindingElement ? (idText(field(n, 'propertyName')) ?? idText(field(n, 'name'))) : null;
-        if (comp && prop && list(fn, 'parameters')[0] === p) return propSites(compKey(r.file, comp.name), prop);
+        if (comp && prop && list(fn, 'parameters')[0] === p) return propSites.get(`${compKey(r.file, comp.name)} ${prop}`) ?? [];
       }
       return [];
     }

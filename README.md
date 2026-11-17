@@ -144,14 +144,24 @@ reload; the script prints the URLs:
 scripts/dev.sh                 # examples/fictional-large; --built, --practice, --dark, --busy
 ```
 
-Before committing, run the fast check. It installs the front end's
-dependencies when needed, and its last line says what it skipped. The
-end-to-end tests run only when asked for, before a cutover or a push:
+Keep the dev server open while editing. For a change to house drawing,
+for example, run the adjacent test from the repository root:
 
 ```sh
-scripts/check.sh
-GLOWSTACK_E2E_ALL=1 PLAYWRIGHT=/path/to/node_modules/playwright scripts/check.sh
+node --test ui/src/house/drawing.test.ts
 ```
+
+Run one check on the finished change. Both commands install UI dependencies
+as needed. The UI check includes types, all UI unit tests and a production build.
+
+```sh
+scripts/check.sh --ui   # UI source, styles and assets
+scripts/check.sh        # Go, API contract, dependencies, build or test infrastructure
+```
+
+For a browser integration change, set `GLOWSTACK_E2E=1` and `PLAYWRIGHT`
+on the repository-wide check. Before a push or cutover run every browser file
+with `GLOWSTACK_E2E_ALL=1 PLAYWRIGHT=/path/to/node_modules/playwright scripts/check.sh`.
 
 Every browser the checks and tools start draws WebGL on the GPU when
 there is one, and says which renderer it got in a line beginning `GL:`.
