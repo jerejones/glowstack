@@ -63,19 +63,28 @@
 }
 
 /* What, Where, For how long (FX13; the owner: "The dropdowns should line up."): a label each in the first column, the
-   look and its two controls lined up in the second, each no wider than it needs. */
+   look and its two controls lined up in the second, all three the column's width, a control's arrow at its end
+   ("The start lines up, but the width doesn't"). */
 .sentence {
   flex: none;
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   align-items: center;
-  justify-items: start;
+  justify-items: stretch;
   gap: var(--space-6) var(--space-10);
   padding: var(--space-6) 18px var(--space-4);
 }
 
 .sentence > * {
   max-width: 100%;
+}
+
+.sentence button {
+  width: 100%;
+}
+
+.sentence button > :global(svg):last-child {
+  margin-left: auto;
 }
 
 .word {
