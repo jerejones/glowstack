@@ -2220,8 +2220,10 @@ as they are built). It has its space to itself: nothing is drawn over it.
   gray and the reconnecting bar says when it is from. Under reduced
   motion it redraws at most twice a second.
 - **Loading** shows the gray outline of a house. A browser with WebGL
-  turned off, or a site whose lights have no positions, gets the list of
-  places with a line saying why, never an empty frame.
+  turned off, a site whose lights have no positions, or a device that
+  can draw the house but not its lights, gets the list of places with a
+  line saying why, never an empty frame and never a house shown as lit
+  with no lights in it.
 
 ### Every screen has an address
 

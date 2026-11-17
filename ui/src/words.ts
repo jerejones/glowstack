@@ -141,6 +141,9 @@ export const WORDS = {
   houseSlow: 'The picture of the house is taking too long to load. Its places are listed here instead.',
   houseSlowBare: 'The picture of the house is taking too long to load.',
   houseFailedBare: 'The picture of the house couldn’t be loaded.',
+  /** The house drawn, but this device would make no room to draw its lights (FX12 review 1, M2): said in its place. */
+  houseNoLights: 'This device can’t draw the house’s lights, so there’s no picture of them. Its places are listed here instead.',
+  houseNoLightsBare: 'This device can’t draw the house’s lights.',
   houseTryAgain: 'Try again',
   /** A Try again on its way (HS review 1, M2): the button busy, these words said. */
   houseTrying: 'Trying again…',

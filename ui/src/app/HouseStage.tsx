@@ -624,6 +624,13 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
         }),
       );
       offs.push(h.on('hover', (p) => hoverRef.current?.(p?.strip ?? null)));
+      // A device that can draw the house but not its lights (no layer at any size: house.ts): the picture is not shown
+      // as the lights' picture; the places are listed and why, as for a browser with no WebGL (FX12 review 1, M2).
+      offs.push(
+        h.on('nolights', () => {
+          if (alive) setRenderer({ kind: 'none', why: 'lights' });
+        }),
+      );
       readyRef.current?.({
         pickAt: (x, y) => {
           const r = canvas.getBoundingClientRect();

@@ -1670,9 +1670,14 @@ Numbered by slice, so slices built side by side never collide.
   block of 2 or 4 by 2 or 4 of one light's color (coarser, never
   blended: a stated limit of a device that short of memory; so a dark
   stretch shorter than two of its pixels, 4 buffer pixels at half size,
-  may go to the lit lights about it far off). One that
-  will make neither draws the house without its lights, never a black
-  picture. FX9's 8-bit layer and its drawing of the lights in the
+  may go to the lit lights about it far off). One that will make them
+  at no size, at the first draw or any later one (a resize, a restored
+  context), shows no picture as the lights' picture: the house tells
+  the stage (`nolights`), and the house's place lists the places and
+  says why in plain words ("This device can't draw the house's lights,
+  so there's no picture of them"), as for a browser with no WebGL
+  (FX12 review 1, M2; never a black picture, and never a house shown
+  as lit with no lights in it). FX9's 8-bit layer and its drawing of the lights in the
   picture itself are gone, and with them their limits (hue drift of up
   to 12 levels on half floats and about 55 on bytes, a half-lit end-on
   strip too bright, a farther strip within 0.5 m mixed in at half, a

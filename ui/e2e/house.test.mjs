@@ -2409,8 +2409,10 @@ describe('the house', { concurrency: 1 }, () => {
            * (by their brightest channel), and the pixels themselves where `all` is asked.
            */
           const read = async (ids, r = 0) => {
-            const { png, css, pts } = await shot(() => project(ids));
-            return page.evaluate(async ([png, css, pts, r]) => {
+            const taken = await shot(async () => ({ pts: await project(ids), size: (await diag(page, (d) => d.fitted()?.size))?.join('x') }));
+            const { png, css } = taken;
+            const { pts, size } = taken.pts;
+            const got = await page.evaluate(async ([png, css, pts, r]) => {
               const img = new Image();
               await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
               const oc = new OffscreenCanvas(img.width, img.height);
@@ -2434,6 +2436,9 @@ describe('the house', { concurrency: 1 }, () => {
                 return hi && { hi, lo };
               });
             }, [png, css, pts, r]);
+            // What the shot was of: the canvas's CSS width and size, and where the lights were in it.
+            got.view = { css, size, pts };
+            return got;
           };
           const until = (what, fn, arg) => within(page, `${tag}: ${what}`, page.waitForFunction(fn, arg));
           const colored = (ids, rgbs) => until(`the lights ${ids.join(', ')} as pushed`, ([ids, rgbs]) => ids.every((i, k) => { const c = window.glowstack.house().colorAt(i); return !!c && c.every((v, j) => Math.abs(v - rgbs[k][j]) <= 6); }), [ids, rgbs]);
@@ -2728,12 +2733,26 @@ describe('the house', { concurrency: 1 }, () => {
             for (const [state, on] of states) {
               await layersTo(on);
               for (const [what, home] of [['the whole house', undefined], ['middle', boxAt(at(along[0]), 4)]]) {
+                // Both reads under the same looks, edited in place: all lit, then lit and dark in turn. A look added
+                // between them changes Tonight's newest card, and on a phone the canvas's height with it, and the house
+                // is fitted again (review 1, M3): the two reads would be of different views.
+                behind.forEach((s, k) => push(`fx9r-alt${k}`, s.place, 'bands', bands(['#ffffff', 1], ['#ffffff', 1])));
+                // Their cards in where Tonight lists the looks (a phone: its cards fit the canvas, li[data-fit-end]), so the
+                // canvas has the size it keeps for both reads. The studio at a desk lists no card for them.
+                await until('the looks to alternate in, their cards shown', (names) => !document.querySelector('li[data-fit-end]') || names.every((n) => !!document.querySelector(`li[data-look="${CSS.escape(n)}"]`)), behind.map((_, k) => pushed.get(`fx9r-alt${k}`)));
+                await settled(page);
                 await zoom(what, home);
+                const view = () => diag(page, (d) => { const f = d.fitted(); return f && { home: f.home, covered: f.covered, size: f.size.join('x') }; });
+                const before = { view: await view(), pts: await project(along) };
                 const solid = await read(along, 1);
-                behind.forEach((s, k) => push(`fx9r-alt${k}`, s.place, 'bands', bands(['#ffffff', 1], ['#000000', 1])));
+                behind.forEach((_, k) => glowctl(lit.url, 'edit', pushed.get(`fx9r-alt${k}`), bands(['#ffffff', 1], ['#000000', 1])));
                 await until('alternating lights', (i) => { const h = window.glowstack.house(); const a = h.colorAt(i), b = h.colorAt(i + 1); return !!a && !!b && a.join(',') !== b.join(','); }, along[0]);
                 await settled(page);
+                const after = { view: await view(), pts: await project(along) };
                 const alt = await read(along, 1);
+                // The same picture's size, fitting and places of the lights for both reads, before their colors are compared.
+                assert.deepEqual(after, before, `${tag}, ${state}, ${what}: both reads of one view (the canvas's size, its fitting, the lights' places)`);
+                assert.deepEqual(alt.view, solid.view, `${tag}, ${state}, ${what}: both shots of one view`);
                 let n = 0;
                 for (const [j, x] of alt.entries()) {
                   if (!x || !solid[j]) continue;
@@ -2815,6 +2834,55 @@ describe('the house', { concurrency: 1 }, () => {
       }
     } finally {
       rm(...pushed.keys());
+    }
+  });
+
+  // FX12 review 1, M2: a device that makes the lights' layers at no size (checkFramebufferStatus incomplete at every
+  // size, as house.ts's draw finds it) can draw the house but not its lights. The picture is then not shown as the
+  // lights' picture: the house's place says why in plain words and lists the places, as for a browser with no WebGL;
+  // no picture named "drawn from its lights" is shown. Refused at the first draw; at a resize after drawing with the
+  // layers; and at the draw after a context lost and restored.
+  test('FX12 review 1, M2: a device that can draw no lights says so and lists the places, at the first draw, a resize or a restored context', { skip }, async () => {
+    {
+      for (const when of ['the first draw', 'a resize', 'a restored context']) {
+        const ctx = await browser.newContext({ ...DESK, deviceScaleFactor: 1 });
+        await ctx.addInitScript((first) => {
+          window.__refuseLayers = first;
+          const was = WebGL2RenderingContext.prototype.checkFramebufferStatus;
+          WebGL2RenderingContext.prototype.checkFramebufferStatus = function (t) { return window.__refuseLayers ? 0 : was.call(this, t); };
+        }, when === 'the first draw');
+        try {
+          const page = await ctx.newPage();
+          await goto(page, `${lit.url}/v2/`);
+          if (when !== 'the first draw') {
+            await within(page, `${when}: drawn with the lights' layer`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && window.glowstack.house().stats()?.lightLayer === 1));
+            if (when === 'a resize') {
+              await page.evaluate(() => { window.__refuseLayers = true; });
+              await page.setViewportSize({ width: 1200, height: 800 });
+            } else {
+              await page.evaluate(() => {
+                window.__refuseLayers = true;
+                window.__lose = document.querySelector('canvas[role="img"]').getContext('webgl2').getExtension('WEBGL_lose_context');
+                window.__lose.loseContext();
+              });
+              await within(page, `${when}: the context lost`, page.waitForFunction(() => window.glowstack.house().stats()?.lost === true));
+              await page.evaluate(() => window.__lose.restoreContext());
+            }
+          }
+          await within(page, `${when}: the places listed instead`, page.waitForFunction(() => window.glowstack.house()?.state === 'fallback'));
+          assert.equal(await diag(page, (d) => d.stats()?.lightLayer), 0, `${when}: no layer made`);
+          const why = await diag(page, (d) => d.why);
+          assert.match(why ?? '', /can’t draw the house’s lights/, `${when}: why, in the diagnostics`);
+          assert.ok(await page.getByText(why).isVisible(), `${when}: why, said on the page`);
+          assert.ok(await page.getByRole('list', { name: 'Places' }).isVisible(), `${when}: the places listed`);
+          assert.ok(await page.getByRole('list', { name: 'Places' }).getByRole('listitem').count() > 0, `${when}: places in the list`);
+          const pictures = page.getByRole('img', { name: /drawn from its lights/ });
+          for (let k = 0; k < (await pictures.count()); k++) assert.ok(!(await pictures.nth(k).isVisible()), `${when}: no picture shown as the lights' picture`);
+          assert.ok(!(await page.getByText(/strips lit/).first().isVisible().catch(() => false)), `${when}: no count of lit strips over a picture with no lights`);
+        } finally {
+          await ctx.close();
+        }
+      }
     }
   });
 
@@ -3238,6 +3306,8 @@ describe('the house', { concurrency: 1 }, () => {
           await diag(page, (h) => h.covered(null));
           assert.equal(await diag(page, (h) => h.stats().lightLayer), layer === 'layer' ? 1 : 0.5, `${layer}, ratio ${ratio}: drawn on the lights' layer${layer === 'layer' ? '' : ' at half size'}`);
           const shots = await shootAll(page, gs, FRAMES.map(([f]) => f), `${layer}, ratio ${ratio}`);
+          // Every frame of a view read at the all-lit frame's places: the same canvas and the same places in each (review 1, M3).
+          for (const f of Object.keys(shots)) for (const [k, v] of views.entries()) assert.deepEqual([shots[f][k].css, shots[f][k].pts], [shots.solid[k].css, shots.solid[k].pts], `${layer}, ratio ${ratio}, ${v.s.id}, ${v.what}: the ${f} frame of the same view as the all-lit one`);
           for (const [k, v] of views.entries()) {
             const tag = `${layer}, ratio ${ratio}, ${v.s.id}, ${v.what}`;
             const got = await page.evaluate(readDense, { shots: Object.fromEntries(Object.entries(shots).map(([f, s]) => [f, s[k]])), C });
@@ -3303,6 +3373,7 @@ describe('the house', { concurrency: 1 }, () => {
         for (const [other, ties] of [['in the other order', false], ['numbered the other way', true]]) for (const f of ['half', 'quarter', 'two']) {
           for (const [k, v] of views.entries()) {
             const [a, b] = [order['in order'][f][k], order[other][f][k]];
+            assert.deepEqual([b.css, b.pts], [a.css, a.pts], `${f}, ${v.s.id}, ${v.what}, ${other}: the same view as in order (the canvas, the lights' places)`);
             // How far the two frames' colors differ at the same places (a band's edge, counted from either end); a light
             // under LIT_MIN (8) is off either way and drawn the same.
             const lit = (c) => Math.max(...c) >= 8;

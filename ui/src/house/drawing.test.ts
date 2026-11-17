@@ -360,10 +360,13 @@ test('a device that will make the lights\' layers at none of their sizes draws t
   world(async (w) => {
     const drawn: number[] = [];
     const { h, n } = await house(w, 4, { kind: 'none' }, [], { renderer: counting(drawn, true) });
+    let told = 0;
+    h.on('nolights', () => told++);
     h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
     const before = drawn.length;
     w.frame();
     assert.equal(h.stats().lightLayer, 0);
+    assert.equal(told, 1, 'the picture told it has no lights (FX12 review 1, M2: the stage then lists the places and why)');
     assert.equal(drawn.length, before + 1, 'the picture alone is rendered');
     const withLayer = await house(w, 4);
     withLayer.h.setFrame(rgb(withLayer.n, 200), [[0, withLayer.n - 1]], ALL);

@@ -178,6 +178,9 @@ type Events = {
   hover: Picked | null;
   camera: CameraEvent;
   key: KeyEntry[];
+  /** The lights' layers could be made at no size (draw: layerScale 0): the picture has no lights from then on (FX12
+   * review 1, M2). Told once, and at once to a listener that comes after. */
+  nolights: null;
 };
 
 /**
@@ -462,7 +465,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // The dashes are measured on the screen, so they are measured again when the view moves.
   let dashStale = true;
   const stats = { restores: 0, renders: 0, drawCalls: 0, drawCallsTotal: 0, drawMs: 0, drawMsTotal: 0, lineCopies: 1, face: 1, framesIn: 0, framesApplied: 0, framesDrawn: 0, framesSame: 0, framesIgnored: 0, framesHeld: 0, pointsUploaded: 0, bytesUploaded: 0, lightLayer: 1, linkChanges: 0 };
-  const listeners: { [K in keyof Events]: Set<(e: Events[K]) => void> } = { pick: new Set(), miss: new Set(), hover: new Set(), camera: new Set(), key: new Set() };
+  const listeners: { [K in keyof Events]: Set<(e: Events[K]) => void> } = { pick: new Set(), miss: new Set(), hover: new Set(), camera: new Set(), key: new Set(), nolights: new Set() };
   const emit = <K extends keyof Events>(k: K, e: Events[K]) => {
     for (const fn of listeners[k]) fn(e);
   };
@@ -796,6 +799,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
         lightTarget.dispose();
         frontTarget.dispose();
         lightsOver.visible = false;
+        emit('nolights', null);
       }
     }
     stats.lightLayer = layerScale;
@@ -1808,6 +1812,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     },
     on(event, fn) {
       listeners[event].add(fn);
+      // Told already, before this listener came: told it now.
+      if (event === 'nolights' && layerScale === 0) (fn as (e: null) => void)(null);
       return () => listeners[event].delete(fn);
     },
     dispose() {
