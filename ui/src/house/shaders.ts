@@ -77,6 +77,8 @@ flat varying vec2 vDir;
 flat varying vec2 vUpS;
 flat varying vec2 vUnS;
 varying float vStrip;
+varying float vDot;
+varying float vQuiet;
 float litOf(vec3 c) { return step(8.0 / 255.0, max(c.r, max(c.g, c.b))); }
 vec2 onScreen(vec4 c) { return c.xy / c.w * uView * 0.5; }
 void cull() {
@@ -86,11 +88,10 @@ void main() {
   float lit = litOf(aColor);
   // aKind: 0 a working strip's light; 1 a strip not wired yet (faint marks
   // only where a try-on lights it); 2 a strip drawn as a line, never a
-  // light; 3 a light with no position, never drawn. A working strip's dark light is drawn only where its strip draws
-  // its quiet line (aQuiet: nothing lit on it; house.ts, relit): where a look is on, a dark light draws nothing and
-  // takes no part in which light a pixel shows (FX13: the picture shows what the house will show).
+  // light; 3 a light with no position, never drawn. A working strip's dark light is a black dot (FX13, the owner:
+  // "black leds should render as black"), on a strip with nothing lit over its quiet line (aQuiet; house.ts, relit).
   float alpha;
-  float drawn = aKind < 0.5 ? max(lit, step(0.5, aQuiet)) : (aKind < 1.5 ? 0.66 * uTryOn * lit : 0.0);
+  float drawn = aKind < 0.5 ? 1.0 : (aKind < 1.5 ? 0.66 * uTryOn * lit : 0.0);
   if (uMarkBit > 0.5) {
     // An outline's pass: only lights with that mark, whatever their strip.
     alpha = aKind > 2.5 ? 0.0 : step(0.5, mod(floor(aMark / uMarkBit), 2.0));
@@ -107,7 +108,12 @@ void main() {
   vec4 c = projectionMatrix * mv;
   if (c.w <= 0.0) { cull(); return; }
   vec2 s = onScreen(c);
-  float R = uSize * uExtent;
+  // The dot: uSize, or a 1 cm round dot at the light's place where that is larger (FX13, the owner: "They are about 1cm
+  // round dots in reality. They should never render smaller than that."), in buffer pixels. Every mark of the light
+  // and a dead light's gap grow with it.
+  float dotPx = max(uSize, 0.01 * projectionMatrix[1][1] / c.w * uView.y * 0.5);
+  float gap = uGap * dotPx / uSize;
+  float R = dotPx * uExtent;
   vec4 cp = projectionMatrix * modelViewMatrix * vec4(aPrev, 1.0);
   vec4 cn = projectionMatrix * modelViewMatrix * vec4(aNext, 1.0);
   bool hp = mod(aNear, 2.0) > 0.5 && cp.w > 0.0;
@@ -139,8 +145,8 @@ void main() {
     // The gap round a dead light: a light's own share, or uGap where that is less.
     float ap = hp ? pp : pn;
     float an = hn ? pn : pp;
-    if (aDead.y < 65000.0 && (hp || hn)) bn = min(bn, aDead.y * an - max(an, uGap) * 0.5);
-    if (aDead.x < 65000.0 && (hp || hn)) bp = min(bp, aDead.x * ap - max(ap, uGap) * 0.5);
+    if (aDead.y < 65000.0 && (hp || hn)) bn = min(bn, aDead.y * an - max(an, gap) * 0.5);
+    if (aDead.x < 65000.0 && (hp || hn)) bp = min(bp, aDead.x * ap - max(ap, gap) * 0.5);
     if (bp + bn <= 0.0) { cull(); return; }
   }
   // The quad: along dir, as far as the share reaches within the mark (a pixel more each way, for its soft ends; where
@@ -213,10 +219,13 @@ void main() {
   vLit = lit;
   vAlpha = alpha;
   vStrip = aStrip;
+  vDot = dotPx;
+  vQuiet = aQuiet;
 }
 `;
 
 const SHARE_VARYINGS = /* glsl */ `
+varying float vDot;
 varying vec2 vQ;
 varying vec2 vUp;
 varying vec2 vUn;
@@ -266,6 +275,7 @@ varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
 varying float vPitch;
+varying float vQuiet;
 ${SHARE_VARYINGS}
 void main() {
   // Where the pixel is from the light: along its strip and across, and toward each bound of its share.
@@ -288,28 +298,35 @@ void main() {
   }
   // How far apart the lights stand: 1 at two dots apart or more (each its own dot, as near), 0 at a dot apart or less
   // (a strip of them is one line).
-  float near = clamp((vPitch - uSize) / uSize, 0.0, 1.0);
+  float near = clamp((vPitch - vDot) / vDot, 0.0, 1.0);
+  // The dot: round, vDot across, solid to its edge (a pixel's soft rim); closed up into a line with the lights a pixel
+  // or more apart (from half a pixel), whole along the strip within its own share and round past its ends, measured
+  // from them; under half a pixel apart it is round.
+  float beyond = max(0.0, max(tUp - vB.x, tUn - vB.y));
+  float whole = (1.0 - near) * clamp(vPitch * 2.0 - 1.0, 0.0, 1.0);
+  float core = clamp(vDot * 0.5 + 0.5 - mix(r, length(vec2(beyond, q.y)), whole), 0.0, 1.0);
   vec3 col;
   float a;
   if (vLit > 0.5) {
     // A lit light reads at a glance at the studio's zoom (FX2, S23): a full core and a glow, never weaker than a
     // try-on's preview of the same look, which draws the same way. As the lights close up into a line the glow goes, so
     // a strip far off is its lights' cores side by side, as bright as one is near.
-    // Closed up into a line with the lights a pixel or more apart (from half a pixel), a core is whole along the strip
-    // within its own share and round past its ends, measured from them; under half a pixel apart it is round.
-    float beyond = max(0.0, max(tUp - vB.x, tUn - vB.y));
-    float whole = (1.0 - near) * clamp(vPitch * 2.0 - 1.0, 0.0, 1.0);
-    float core = 1.0 - smoothstep(0.28, 0.38, mix(r, length(vec2(beyond, q.y)), whole) / vR);
     float glow = exp(-d * d * 6.0) * 0.75 * uGlow * (1.0 - uGray) * near;
     col = vColor;
     a = max(core, glow);
+  } else if (vQuiet < 0.5) {
+    // A dark light where a look is on: a black dot, opaque, the size of a lit one (FX13: "black leds should render as
+    // black. Not grey, not transparent. Not missing."). No glow.
+    col = vec3(0.0);
+    a = core;
   } else {
-    // An off light: a small gray disc while lights stand two dots apart or more, narrowing to a line uLine across as
-    // they close up to a dot apart, so a dark strip far off is a thin gray line and never a gray bar.
-    float disc = 1.0 - smoothstep(0.25, 0.3, d);
+    // A dark light on a strip with nothing lit: its black dot over the strip's quiet line, a gray thread uLine across,
+    // so the strip is still seen and chosen against the dark page; closed up, the thread alone (a black line far off
+    // would be no line at all).
     float line = clamp(uLine + 0.5 - abs(q.y), 0.0, 1.0);
-    col = uOff;
-    a = mix(line, disc, near);
+    float black = core * near;
+    a = black + line * (1.0 - black);
+    col = a > 0.0 ? uOff * line * (1.0 - black) / a : uOff;
   }
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, vec3(lum * 0.55), uGray);
@@ -346,7 +363,10 @@ void main() {
   // and blue weighed 3, 2, 1, under a hundred-thousandth of a pixel.
   float hue = vLit > 0.5 ? 0.5 + dot(vColor, vec3(3.0, 2.0, 1.0)) / 12.0 : 0.0;
   float dist = length(gl_FragCoord.xy + uTie - vC) + vZ * 1e-2 + (1.0 - hue) * 1e-5;
-  gl_FragDepth = 0.5 * behind + 0.5 * min(max(dist, 0.0) / uKey, 1.0);
+  // In four bands: in front lit, in front dark, behind another strip lit, behind dark. So of the lights in a pixel a lit
+  // one is kept over a dark one, where several share it far off (FX13: a sparse look stays seen), and over a strip
+  // behind the nearer strip's lights are kept, its black dots too.
+  gl_FragDepth = (2.0 * behind + (1.0 - vLit) + 0.999 * min(max(dist, 0.0) / uKey, 1.0)) * 0.25;
   gl_FragColor = vec4(col * alpha, alpha);
 }
 `;
@@ -377,8 +397,8 @@ void main() {
   float beyond = max(0.0, max(dot(vQ, vUp) - bp, dot(vQ, vUn) - bn));
   float d = length(vec2(beyond, vQ.y));
   // How far across a light's mark reaches (LIGHTS_FRAGMENT): its glow's visible edge apart, its core closed up.
-  float near = clamp((vPitch - uSize) / uSize, 0.0, 1.0);
-  float w = mix(0.38, 0.75, near) * uSize * 1.5;
+  float near = clamp((vPitch - vDot) / vDot, 0.0, 1.0);
+  float w = mix(0.38, 0.75, near) * vDot * 1.5;
   if (d > w + uPad + (uClear > 0.5 ? 0.0 : uWidth)) discard;
   gl_FragColor = uClear > 0.5 ? vec4(0.0) : vec4(uColor, uStrength * vAlpha * (1.0 - uGray));
 }
