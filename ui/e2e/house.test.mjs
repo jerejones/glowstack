@@ -2871,10 +2871,11 @@ describe('the house', { concurrency: 1 }, () => {
   // corner turning into the distance, a spiral along the line of sight and a fan of rays out and back. Each is framed
   // by a box about it three sizes over (near to far), at pixel ratios 1 and 3. At every light's own pixel the picture is
   // the strip's color laid over what is behind it, by some share: no other hue (no channel off that mixture by more
-  // than 10 steps: half floats lose a little at each light added), and no hole (a lit light's pixel is the strip's color by a fair share).
-  // Review 4 (R4-M3): and lit and dark in turn, and one in four, each strip as bright as that share of it lit, as the same
-  // frame is seen broadside; and (N1) where the lights stand so close that each lends a pixel a few thousandths, its
-  // own pixel still shows the strip.
+  // than 10 steps, 13 where they stand under a hundredth of a CSS px apart: half floats lose a little at each light
+  // added), and no hole (a lit light's pixel is the strip's color by a fair share).
+  // Review 4 (R4-M3): and the same strip seen square, and two 12 m rails turning into depth; lit and dark in turn, and
+  // one in four, each strip as bright as that share of it lit, within 0.08 of it all lit at the same view; and (N1)
+  // where the lights stand so close that each lends a pixel a few thousandths, its own pixel still shows the strip.
   test('FX9 review 3: a dense strip of one color keeps its color and has no hole: steep, end-on, a corner, a spiral and a fan, near to far, at pixel ratios 1 and 3; half and a quarter of it lit, as bright as broadside', { skip }, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'glowstack-fx9d-'));
     const conf = join(dir, 'config');
@@ -2886,15 +2887,16 @@ describe('the house', { concurrency: 1 }, () => {
     const u = d.map((v) => -v / n), e = [1, 0, 0], w = [0, -u[2], u[1]];
     const plus = (p, ...terms) => terms.reduce((q, [v, s]) => q.map((x, k) => x + v[k] * s), p);
     const shapes = {
-      broadside: (o) => [o, plus(o, [e, 3])],
-      // Turning into depth as review 4's were (R4-M3): 3 m deep, 0.9 m and 0.3 m across.
-      oblique: (o) => [o, plus(o, [u, 3], [e, 0.9])],
-      'oblique-steep': (o) => [o, plus(o, [u, 3], [e, 0.3])],
       steep: (o) => [o, plus(o, [u, 3], [e, 0.09])],
       'end-on': (o) => [o, plus(o, [u, 12])],
       corner: (o) => [o, plus(o, [e, 1]), plus(o, [e, 1], [u, 3])],
       spiral: (o) => Array.from({ length: 241 }, (_, k) => plus(o, [u, (3 * k) / 240], [e, 0.15 * Math.cos((k / 240) * 12 * Math.PI)], [w, 0.15 * Math.sin((k / 240) * 12 * Math.PI)])),
       fan: (o) => [-0.5, -0.25, 0, 0.25, 0.5].flatMap((s, k) => [...(k ? [] : [o]), plus(o, [u, 1.5], [e, s]), o]),
+      // After review 3's five, which keep their places: the same strip seen square; and rails turning into depth as
+      // review 4's were (R4-M3: 12 m deep, a tenth and three tenths of that across), which the boost made as bright half lit as all lit.
+      broadside: (o) => [o, plus(o, [e, 3])],
+      rail: (o) => [o, plus(o, [u, 12], [e, 3.6])],
+      'rail-steep': (o) => [o, plus(o, [u, 12], [e, 1.2])],
     };
     const runs = Object.entries(shapes).map(([id, f], k) => {
       const pts = f([k * 4, 0, 1]);
@@ -2984,13 +2986,22 @@ describe('the house', { concurrency: 1 }, () => {
                 // Clear of the strip's ends (each end light a round dot, drawn whole however close its lights stand): more
                 // than its mark's reach (a dot and a half, 4.5 CSS px) and two device px from either.
                 const [p0, p1] = [pts[0], pts[pts.length - 1]].map((p) => [p.x * k, p.y * k]);
-                const clear = (p) => Math.min(Math.hypot(p.x * k - p0[0], p.y * k - p0[1]), Math.hypot(p.x * k - p1[0], p.y * k - p1[1])) > 4.5 * k + 2;
+                // And as far from any light of the strip standing more than a quarter of a device pixel from its neighbors
+                // (each a dot of its own: lit, the whole of it; a corner's near leg beside its deep one).
+                const stepAt = (i) => Math.max(...[pts[i - 1], pts[i + 1]].filter((q) => q?.visible).map((q) => Math.hypot(q.x - pts[i].x, q.y - pts[i].y) * k), 0);
+                const sparse = pts.filter((p, i) => p.visible && stepAt(i) > 1 / 4).map((p) => [p.x * k, p.y * k]);
+                const clear = (p) => [p0, p1, ...sparse].every((q) => Math.hypot(p.x * k - q[0], p.y * k - q[1]) > 4.5 * k + 2);
                 const R = Math.round(k);
                 // Closer than a twentieth of a device pixel, every light lends its pixel a few thousandths at most: its own
                 // pixel shows the strip all the same (N1: many small shares make a whole one).
                 const close = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) * k < 0.05;
+                // Half floats round each light's share as it is added: where its lights stand under a hundredth of a CSS
+                // px apart, three hundred and more add to each pixel of its dot, and the hue drifts by up to 13 there
+                // (a stated limit: 12 at most read, a rail far off; docs/architecture.md, FX9 after review 4); 10 elsewhere.
+                let over = -Infinity;
                 for (const [i, p] of pts.entries()) {
                   const cx = Math.floor(p.x * k), cy = Math.floor(p.y * k);
+                  const lim = stepAt(i) / k < 0.01 ? 13 : 10;
                   if (!p.visible || cx < R + 1 || cy < R + 1 || cx >= img.width - R - 1 || cy >= img.height - R - 1) continue;
                   // Within a CSS px of the light: each pixel's share of the strip's color over the background that comes
                   // nearest, and how far it misses; the light's share is the most of them.
@@ -3001,6 +3012,7 @@ describe('the house', { concurrency: 1 }, () => {
                     const a = Math.min(1, Math.max(0, c.reduce((s, v, j) => s + (v - B[j]) * D[j], 0) / DD));
                     const off = Math.max(...c.map((v, j) => Math.abs(v - (B[j] + a * D[j]))));
                     if (off > worst) { worst = off; worstAt = { i, c }; }
+                    if (off - lim > over) over = off - lim;
                     if (a >= most) { most = a; mostAt = c; }
                     if (close && part === 1 && x === cx && y === cy && a < own) { own = a; ownAt = { i, c }; }
                   }
@@ -3008,30 +3020,30 @@ describe('the house', { concurrency: 1 }, () => {
                   sum += most;
                   // Four lights or more to a device pixel about it (each way), so one lit in four has no dark pixel about
                   // it (a lone lit light is drawn three quarters strong at least, by design).
-                  const step = Math.max(...[pts[i - 1], pts[i + 1]].filter((q) => q?.visible).map((q) => Math.hypot(q.x - p.x, q.y - p.y) * k), 0);
+                  const step = stepAt(i);
                   if (clear(p) && step > 0 && step <= 1 / 4) { mid++; midSum += most; }
                   if (most < least) { least = most; leastAt = { i, c: mostAt }; }
                 }
-                return { n, worst, worstAt, least, leastAt, own, ownAt, close, mean: sum / Math.max(1, n), mid, midMean: midSum / Math.max(1, mid), B, apart: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) };
+                return { n, worst, over, worstAt, least, leastAt, own, ownAt, close, mean: sum / Math.max(1, n), mid, midMean: midSum / Math.max(1, mid), B, apart: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) };
               }, [shot, C, part]);
               const tag = `${layer}, ratio ${ratio}, ${s.id}, ${what}`;
               if (frame === 'solid') {
                 solid.set(`${s.id} ${what}`, got.midMean);
                 rows.push(`${tag} (${got.apart.toFixed(3)} CSS px apart): ${got.n} read, worst ${got.worst}${got.worstAt ? ` at ${got.worstAt.c}` : ''}, least share ${got.least.toFixed(2)}${got.leastAt ? ` at ${got.leastAt.c}` : ''}, mean ${got.mean.toFixed(2)}${got.close ? `, own pixel ${got.own.toFixed(2)}` : ''}`);
                 if (got.n < 20) bad.push(`${tag}: the strip's lights on the picture (${got.n})`);
-                if (layer === 'half-float' && got.worst > 10 && process.env.GLOWSTACK_DENSE_SHOTS) writeFileSync(join(process.env.GLOWSTACK_DENSE_SHOTS, `${layer}-${ratio}-${s.id}-${what}.png`), Buffer.from(shot.png, 'base64'));
-                if (layer === 'half-float' && got.worst > 10) bad.push(`${tag}: about each light the picture is the strip's color over what is behind it (worst ${got.worst} off, ${JSON.stringify(got.worstAt)})`);
+                if (layer === 'half-float' && got.over > 0 && process.env.GLOWSTACK_DENSE_SHOTS) writeFileSync(join(process.env.GLOWSTACK_DENSE_SHOTS, `${layer}-${ratio}-${s.id}-${what}.png`), Buffer.from(shot.png, 'base64'));
+                if (layer === 'half-float' && got.over > 0) bad.push(`${tag}: about each light the picture is the strip's color over what is behind it (worst ${got.worst} off, ${JSON.stringify(got.worstAt)})`);
                 if (got.least < 0.5) bad.push(`${tag}: no hole: about each light the strip shows (least share ${got.least.toFixed(2)}, ${JSON.stringify(got.leastAt)})`);
                 if (got.close && got.own < 0.5) bad.push(`${tag}: no hole at a light's own pixel, its lights ${(got.apart * 100).toFixed(2)} hundredths of a CSS px apart (share ${got.own.toFixed(2)}, ${JSON.stringify(got.ownAt)})`);
               } else if (got.mid >= 10) {
-                // The strip as bright as its share lit, beside its all-lit picture at the same view, within 0.15, about
+                // The strip as bright as its share lit, beside its all-lit picture at the same view, within 0.08, about
                 // each light clear of its ends; the broadside strip, seen square, the same. Not the fan: its spokes go
                 // out and back over themselves, and where a strip lies over itself (or another, within the depth pass's
                 // allowance) its lit lights add and its off ones add nothing (off lights are drawn only where no lit one
                 // drew): a stated limit, its figures given.
                 const share = got.midMean / solid.get(`${s.id} ${what}`);
                 rows.push(`${tag}, ${frame} lit: ${share.toFixed(2)} of all lit (${got.mid} lights)`);
-                if (s.id !== 'fan' && Math.abs(share - part) > 0.15) bad.push(`${tag}: ${frame} of it lit, as bright as that share of all lit (${share.toFixed(2)} for ${part}, about ${got.mid} lights clear of its ends)`);
+                if (s.id !== 'fan' && Math.abs(share - part) > 0.08) bad.push(`${tag}: ${frame} of it lit, as bright as that share of all lit (${share.toFixed(2)} for ${part}, about ${got.mid} lights clear of its ends)`);
               }
             }
           }

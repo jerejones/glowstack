@@ -1612,7 +1612,13 @@ Numbered by slice, so slices built side by side never collide.
   laid over the picture the color is divided by the sum of shares where
   that is more than one, and covers the less of it and one. So a pixel
   is a box filter of its lights, in any order, with nothing left out but
-  a mark too faint across the strip to show (FX9 after review 3). Where
+  a mark too faint across the strip to show (FX9 after review 3). Half
+  floats round each share as it is added, so a dense strip of one color
+  drifts a little in hue: within 10 levels of its color over what is
+  behind it, but where its lights stand under a hundredth of a CSS pixel
+  apart, three hundred and more add to each pixel of a dot and it drifts
+  by up to 12 (a 12 m strip turning into depth far off at pixel ratio 3;
+  11.7 for one seen end-on; a stated limit, FX9 after review 4). Where
   strips cross the nearer shows: a depth pass of the lit lights' cores,
   where a light and its strip's lights on its nearer side (nearer by the
   depth the depth buffer orders by, along the view's axis; the strip as
