@@ -183,8 +183,12 @@ void main() {
     float zn = 1e9;
     if (hp) { vec4 m = modelViewMatrix * vec4(aPrev, 1.0); zp = -m.z; slope = max(slope, abs((persp ? length(m.xyz) : -m.z) - z) / max(pp, 1e-3)); }
     if (hn) { vec4 m = modelViewMatrix * vec4(aNext, 1.0); zn = -m.z; slope = max(slope, abs((persp ? length(m.xyz) : -m.z) - z) / max(pn, 1e-3)); }
-    if (prevIn && (!hn || aDead.y < 1.5 || zp <= zn)) vNearSide = vec3(1.0, pp, min(back, 255.0));
-    else if (hn && aDead.y > 1.5) vNearSide = vec3(-1.0, pn, min(aDead.y - 1.0, 255.0));
+    // A side counted only where its neighbor is nearer: a light with none (a strip's nearest end, a corner pointing at
+    // the eye) writes its depth only where its own share fills the pixel, or it would hide its strip behind it.
+    float zc = -mv.z;
+    bool nextIn = hn && aDead.y > 1.5;
+    if (prevIn && zp <= zc && (!nextIn || zp <= zn)) vNearSide = vec3(1.0, pp, min(back, 255.0));
+    else if (nextIn && zn <= zc) vNearSide = vec3(-1.0, pn, min(aDead.y - 1.0, 255.0));
   }
   // uPushCap: on a layer of bytes (and without one) a light's share of a pixel a few thousandths would be rounded away
   // at each blend, and a strip going off in depth across a pixel and a half by more than uPushCap leaves a hole there
