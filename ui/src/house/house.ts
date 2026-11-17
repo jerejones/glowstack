@@ -312,12 +312,13 @@ const POINTED = 0.5;
 const DASH_PX = 9;
 /** A tick's point, in CSS pixels: its bar 4 by 15 in a rim one wide (shaders.ts, MARK_FRAGMENT). Even, so its edges are whole. */
 const TICK_PX = 18;
-/** The least distance the eye comes to from what it looks at, in meters (FX13). */
-const NEAREST_M = 0.5;
+/**
+ * The least distance the eye comes to from what it looks at, in meters: none of ours (FX13, the owner: "Can we remove
+ * the camera limits?"), only what keeps the orbit's math sound (the eye never on the point it turns about).
+ */
+const NEAREST_M = 0.001;
 /** The near plane is never further than this share of the eye's distance from what it looks at (FX13). */
 const NEAR_SHARE = 0.05;
-/** How far above the lowest thing drawn (the ground, about) the eye may come down, in meters (FX13). */
-const GROUND_M = 0.1;
 /** The least width of a line (a strip drawn as a line: not wired, repair, replace, a view's), in CSS px (HS4). */
 const LINE_PX = 1.5;
 /**
@@ -1105,6 +1106,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let layerChoice: Readonly<Record<string, boolean>> = {};
   // The near plane the pose gave (clipFor), before the eye comes near (nearFor; FX13).
   let poseNear = 0.05;
+  let poseFar = 2000;
   // Whether the runs not wired yet are drawn on this device (setLayers; FX13).
   let notWiredShown = true;
   /** showLayers draws the model's parts whose layer this device draws, and hides the rest. */
@@ -1200,30 +1202,26 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   /** nearFor is the near plane for an eye d from what it looks at: the pose's own, pulled in as the eye comes near. */
   function nearFor(d: number): number {
-    return Math.min(poseNear, Math.max(0.005, d * NEAR_SHARE));
+    return Math.min(poseNear, Math.max(1e-4, d * NEAR_SHARE));
+  }
+
+  /** farFor is the far plane for an eye d from what it looks at: the pose's own, pushed out past the whole site as it goes. */
+  function farFor(d: number): number {
+    const span = box ? Math.hypot(box[3] - box[0], box[4] - box[1], box[5] - box[2]) : 0;
+    return Math.max(poseFar, (d + span) * 2);
   }
 
   function onControls() {
-    // The near plane follows the eye in, so nothing it comes near is clipped away (FX13).
+    // The near plane follows the eye in and the far plane out, so nothing is clipped away at any distance (FX13).
     if (!flat && camera instanceof PerspectiveCamera) {
-      const near = nearFor(camera.position.distanceTo(controls.target));
-      if (near !== camera.near) {
+      const d = camera.position.distanceTo(controls.target);
+      const near = nearFor(d);
+      const far = farFor(d);
+      if (near !== camera.near || far !== camera.far) {
         camera.near = near;
+        camera.far = far;
         camera.updateProjectionMatrix();
       }
-    }
-    // The eye never goes under the ground: it stops at it, as far from what it looks at as it was, turned up to the
-    // ground's height round it (FX13), so a turn that would take it under neither moves it in nor out.
-    if (!flat && box && camera.position.z < box[2] + GROUND_M) {
-      const t = controls.target;
-      const p = camera.position;
-      const r = p.distanceTo(t);
-      const dz = box[2] + GROUND_M - t.z;
-      const across = Math.hypot(p.x - t.x, p.y - t.y);
-      const flatR = Math.sqrt(Math.max(0, r * r - dz * dz));
-      if (across > 1e-9 && Math.abs(dz) < r) p.set(t.x + ((p.x - t.x) * flatR) / across, t.y + ((p.y - t.y) * flatR) / across, t.z + dz);
-      else p.z = t.z + dz;
-      camera.lookAt(t);
     }
     projected = null;
     dashStale = true;
@@ -1246,12 +1244,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     // The pose's own planes where it gives them (a home's, from its points' depths), else as always (clipFor).
     const clip = clipFor(p);
     poseNear = clip.near;
+    poseFar = clip.far;
     cam.near = nearFor(d);
-    cam.far = clip.far;
-    // The eye comes to half a meter from what it looks at (FX13: zoomed into a strip, a 1 cm light is well over ten
-    // pixels; the old view set no least distance), or as near as the pose's own twelfth where that is nearer.
-    controls.minDistance = Math.min(d / 12, NEAREST_M);
-    controls.maxDistance = d * 4;
+    cam.far = farFor(d);
+    // No nearest or farthest distance of ours (FX13; the old view set none): only the orbit's own soundness.
+    controls.minDistance = NEAREST_M;
+    controls.maxDistance = Infinity;
     cam.updateProjectionMatrix();
     placing = true;
     controls.update();
@@ -1274,8 +1272,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     controls.target.set(v.x, v.y, top);
     cam.near = 1;
     cam.far = 400;
-    controls.minZoom = 0.5;
-    controls.maxZoom = 40;
+    // No zoom limits of ours (FX13), short of a zoom of nothing.
+    controls.minZoom = 1e-3;
+    controls.maxZoom = Infinity;
     cam.updateProjectionMatrix();
     placing = true;
     controls.update();

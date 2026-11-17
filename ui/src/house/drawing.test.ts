@@ -289,7 +289,7 @@ test('FX13: the runs not wired yet hidden on this device are never picked and le
     h.dispose();
   }));
 
-test('FX13: the camera comes to half a meter from what it looks at (keys\' zoom, to its least distance): 1 cm there spans 9 px of the stand-in canvas, where the old least distance, a twelfth of the fit, gave under 2', () =>
+test('FX13: the camera has no nearest distance of ours (keys\' zoom): 1 cm at what it looks at spans well over 8 px of the stand-in canvas, where the old least distance, a twelfth of the fit, gave under 2', () =>
   world(async (w) => {
     const { h, c } = await house(w, 60); // 30 m deep: a twelfth of the fitted distance is meters off
     const span = () => {

@@ -258,3 +258,10 @@ test('HS3 review 1, M3: a cover is one value, its four edges in one order, a mis
   assert.equal(coveredKey(null), '');
   assert.equal(coveredKey({ top: -4 }), '', 'a negative edge is 0');
 });
+
+test('FX13: the controls\' polar range is the whole way round: a view from straight below or from under the house is kept as given', () => {
+  assert.ok(POLAR_MIN < 1e-3 && POLAR_MAX > Math.PI - 1e-3, `${POLAR_MIN} to ${POLAR_MAX}`);
+  const under = keptAlong([0.03, -0.04, -1]);
+  const n = Math.hypot(0.03, -0.04, -1);
+  assert.deepEqual(under.map((x) => x.toFixed(9)), [0.03 / n, -0.04 / n, -1 / n].map((x) => x.toFixed(9)));
+});
