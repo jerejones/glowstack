@@ -2139,7 +2139,9 @@ it is. No chrome is added for it: the focus ring is the only thing drawn.
   those words (a phone's "Brightness" beside its icon). Controls with words
   do not get one; the map's **Reset view** uses it for its one line of
   explanation.
-- **Motion and size.** Under reduced motion nothing eases or animates.
+- **Motion and size.** Under reduced motion nothing eases or animates;
+  the lights are not motion of the interface, and the picture of the
+  house draws every frame it is given whatever the setting.
   Text may wrap at 200% zoom or with larger text; no control is clipped.
   On a touch screen every target is at least 44 px.
 
@@ -2203,14 +2205,18 @@ as they are built). It has its space to itself: nothing is drawn over it.
   dashed line with a short amber or red tick at its middle), and a strip
   whose controller is not answering (its own state inside a chain of
   amber rings).
-- **The building recedes:** roofs and walls in two dark grays with faint
-  edges, and strips on the far side drawn faintly through it. A site
+- **The building recedes:** its surfaces a faint tint and its lines
+  quiet, see-through, dimmer still while lights are lit; every light is
+  drawn whole wherever the house stands. A chosen place is a thin
+  outline around its strips, clear of the lights, so its lights show
+  their own colors. A site
   with a plan drawing and no model is drawn flat, from above.
 - **The key** is one line under the picture, listing only the states the
   house shows now, each with its mark. "Reset view" appears at its left
   end only after the view has been moved.
 - **Moving it.** Drag to turn, two fingers or the right button to move,
-  pinch or the wheel to zoom. With the picture focused, the arrow keys
+  pinch or the wheel to zoom. The view comes down to street level and
+  looks up at the house; the ground stops it. With the picture focused, the arrow keys
   turn it, Shift and an arrow move it, plus and minus zoom, and 0 puts it
   back; Tab goes on to the next control.
 - **Tapping a strip** picks it (within 22 px on a phone, 8 px at a desk);

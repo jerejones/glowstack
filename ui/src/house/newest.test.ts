@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The house's setSite rule (newest.ts) with the renderer played by the
-// test: what house.test.mjs's review 2, R2-S1 case drove through the built
+// test: what the house's browser file's review 2, R2-S1 case (deleted in FX13) drove through the built
 // renderer on canvases of its own.
 import test from 'node:test';
 import assert from 'node:assert/strict';

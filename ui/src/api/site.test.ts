@@ -5,9 +5,8 @@
 // The site document and the renderer's files (site.ts), with the server
 // played by the test: which request answers which caller, across a
 // reload (a new generation) and a restart (a new boot, generations from 0
-// again). What house.test.mjs's walk saw as a late answer drawn on the
-// wrong generation, the rule here; the walk keeps one reload and one
-// restart for the picture's wiring.
+// again). What the house's browser file (deleted in FX13) saw in its
+// walk as a late answer drawn on the wrong generation, the rule here.
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from './types.gen.ts';

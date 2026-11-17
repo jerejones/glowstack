@@ -1570,7 +1570,7 @@ Numbered by slice, so slices built side by side never collide.
   `resetView()`, `resize()`, `pick(x, y)`, `project(points)`,
   `unproject(x, y, onto)`, `on('pick' | 'hover' | 'camera' | 'key')` and
   `dispose()`, as plan 3.4 lists them, and adds `setLink(live | frozen |
-  lost)`, `setReducedMotion(on)`, `stats()`, `looks()`, `key()`,
+  lost)`, `stats()`, `looks()`, `key()`,
   `colorAt(pixel)` and `moved`. From here a slice that needs more adds a
   method and changes none. `setSite` takes the site document's strips,
   places, cameras and layers beside the light table and the scene,
@@ -1641,25 +1641,25 @@ Numbered by slice, so slices built side by side never collide.
   limit: the browser's scaling, not the drawing; on such a phone, red,
   green and blue in turn far off read with some of each pair between).
   Where strips cross the nearer shows: first a layer of depth alone (a
-  32-bit float depth texture and two bytes a pixel of color), with the
-  house's surfaces and every light's core, lit or off, where a light and
+  32-bit float depth texture and two bytes a pixel of color), with
+  every light's core, lit or off, where a light and
   its strip's lights on its nearer side (nearer by the depth the depth
   buffer orders by, along the view's axis) fill the pixel (FX9 review 4,
   R4-M3), each stood 5 mm off; its color holds which strip that is.
-  Drawing the colors, a light behind what that layer holds, the house's
-  surfaces or another strip's core, is seen as through the house; one
-  behind only its own strip's is not, so a strip seen end-on or lying
+  Drawing the colors, a light behind another strip's core there is kept
+  after the lights in front; one behind only its own strip's is not, so a strip seen end-on or lying
   over itself is one place in depth and its closest light shows. A strip
   nearer than another by more than 5 mm hides it however little nearer,
   in either order (FX9's allowance of up to 0.5 m, inside which a
-  farther strip was mixed in at about half, is gone). The lights through
-  the house, at a quarter strength and with half the glow, follow the
-  same rule among themselves on the same layer, their depth in the
-  second half of its range, so a light in front is always kept over one
-  through the house and they never show over the lights in front. Among
-  themselves they go by the closest center alone, not by which strip is
-  nearer (a stated limit: two strips crossing behind the house show
-  their lights by turns where they cross). There is one way of drawing
+  farther strip was mixed in at about half, is gone). The lights behind
+  another strip follow the same rule among themselves on the same layer,
+  their depth in the second half of its range, so a light in front is
+  always kept over them. **The house's surfaces hide no light** (FX13,
+  the owner: "I'm there to see the LEDs. Don't shade them because there
+  is a part of the house between me and it."): every light, an off
+  light's dot, a dead light's gap and every strip's marks are drawn at
+  full strength wherever the house stands; FX12's quarter-strength pass
+  through the house is gone. There is one way of drawing
   the lights. A device that will not make the two layers at the
   buffer's size (a framebuffer not complete, checked at every draw, a
   resize's and a restored context's too; FX9 review 4, R4-M2: a layer
@@ -1685,41 +1685,54 @@ Numbered by slice, so slices built side by side never collide.
   layers cost 14 bytes a buffer pixel (the colors' 4 and their depth's
   4, the depth layer's 4 and its strip's 2): at the phone's 780 by 520
   about 5.7 MB, at the studio's widest, 4264 by 2138, about 128 MB
-  (FX9's half floats: 20 bytes, 8.1 and 182 MB). A draw is four renders
-  where FX9's was five. A strip that is not wired, needs repair or is to be
+  (FX9's half floats: 20 bytes, 8.1 and 182 MB). A draw is three renders
+  (the lights' depth, their colors, the picture). A strip that is not wired, needs repair or is to be
   replaced is a one-pixel dashed line (no dots), its dashes measured on
   the screen when the view moves so they are the same length near and
   far; a repair or replace strip has a short upright tick at its middle,
   amber or red; a strip whose controller did not answer its last check
   has a chain of amber rings around it (thinned to about a ring apart,
   the ones between fading as they close up, so none appears at a step); in a try-on (`tryOn`) a strip not
-  wired shows faint dots where the try-on lights it. The model's
-  surfaces (the layers the site document lists that this device draws:
-  FX8, below) are drawn opaque, roofs lighter than walls, with their edges; everything
-  that is behind them is drawn again at a quarter strength through them.
-  A chosen place has a soft halo and the rest steps back; a place under
-  the pointer a fainter one. Every color is a token read from the
-  canvas's computed style (`--off-dot`, `--blueprint`, `--screen`,
-  `--warn`, `--bad`, `--real`, and `--house-top`, `--house-side`,
-  `--house-edge`, which this slice adds); the config's own layer colors
-  are not used, so the building recedes and the light is the only color.
+  wired shows faint dots where the try-on lights it. The model (the
+  layers the site document lists that this device draws: FX8, below) is
+  drawn as the old view drew it (FX13): its surfaces a faint tint
+  (`--house-face`, `#3f5a86` at 0.1) and its lines quiet (`--house-line`,
+  `#d9e8ff` at 0.28), neither testing nor writing depth, and both at 0.4
+  of that while any light is lit. **Marking never changes a light's
+  rendered color** (FX13, the owner: "the current method highlights them
+  which changes the rendered colors of the lights"): the chosen place is
+  a thin outline around its strips' path (`--house-outline`, 1.5 px, 2 px
+  clear of every light, as the old view's `OUTLINE`), and a place pointed
+  at from a list or walked to by the keys the same at half strength;
+  nothing is laid over a light or its glow, and no light steps back. It
+  is drawn in the picture's GL: the stencil is marked around every light
+  drawn, then each outline only where it is clear, once a pixel
+  (`OUTLINE_FRAGMENT`). Pointing at the house paints nothing; the words
+  at the pointer say what a click will do (FX13: highlighted means
+  selected). Every color is a token read from the canvas's computed
+  style (`--off-dot`, `--blueprint`, `--warn`, `--bad`, `--house-face`,
+  `--house-line`, `--house-outline`, and `--house-edge` for a plan's
+  lines); the config's own layer colors are not used, so the building
+  recedes and the light is the only color.
 - **F4b.3. Drawn only when something changed.** Nothing runs a render
   loop. A frame that changes a byte, a move of the view, a state, a
   choice or a resize asks for one animation frame; with nothing changing
   no animation frame is asked for and nothing is drawn
-  (`ui/e2e/house.test.mjs` counts both). A frame identical to the last is
+  (`drawing.test.ts` counts both). A frame identical to the last is
   not drawn (the server does not resend one either). Hidden, the page
   asks for 0 frames a second; a picture that is gone asks for none
-  (`api/feed.ts`). The pixel ratio is capped at 2. Under reduced motion
-  at most one frame in 500 ms is drawn, always the newest. A site's
+  (`api/feed.ts`). The pixel ratio is capped at 2. Every frame given is
+  drawn as it comes, reduced motion or not (FX13: the lights are what the
+  page is for; a desktop whose animations are set to instant reports
+  reduced motion and saw two frames a second). Reduced motion governs the
+  interface's own motion only. A site's
   `auto_rotate` is not honored: it would draw every frame forever.
 - **F4b.4. The cost of a frame, counted.** On the large site (27,711
   lights) a frame uploads 27,711 colors, their lone counts and the runs
-  before each, 166,266 bytes, and is drawn in five renders (the surfaces
-  as depth and the lights, on the lights' layer and on the layer of those
-  through the house, then the picture) and 35 draw calls at a desk, 42 on
-  the phone (a pass per kind of mark and one per layer of
-  the model, the surfaces' three times),
+  before each, 166,266 bytes, and is drawn in three renders (the lights'
+  depth, their colors, then the picture) and a draw call per pass and
+  per layer of the model (FX13 dropped the surfaces' depth pass; the
+  counts before were 35 at a desk and 42 on the phone),
   never per light or per strip; applying it is one pass over its bytes
   (about 0.2 ms on this machine, reported by `frame.test.ts`, not
   asserted). `stats()` counts draws, draw calls, frames given, drawn,
@@ -1729,7 +1742,11 @@ Numbered by slice, so slices built side by side never collide.
   using 92% of the canvas; with no camera, the house from the front, a
   little to the left and above. Until the view is moved it stays fitted
   as the canvas resizes. Orbit, pan and zoom are three's `OrbitControls`
-  (zoom toward the pointer; the camera never goes under the ground);
+  (zoom toward the pointer). The eye may come down to the ground and
+  look up at the house (FX13, the owner: "I can't bring the camera down
+  to street level"): its angle from straight up is kept within 0.05 and
+  0.95 of a half turn, as the old view's, and the ground (0.1 m above
+  the lowest thing drawn) stops it at the distance it had;
   with the canvas focused, arrow keys turn it, Shift and an arrow move
   it, plus and minus zoom and 0 puts it back, and Tab goes on. A person
   moving it sets `moved`, and "Reset view" appears at the left end of
@@ -1870,20 +1887,13 @@ Numbered by slice, so slices built side by side never collide.
   color gone, and the reconnecting bar says when it is from. Live again,
   the newest frame is drawn at once. Nothing in `house/` sends anything;
   the stage only asks for frames.
-- **F4b.10. Tests, by GL mode.** `ui/e2e/house.test.mjs` runs in the
-  default mode (the GPU) and fails if the house is not drawn there, so
-  the fallback can never pass for the house; it checks every strip's
-  state against the frame and the strips topic (with fake controllers,
-  three never started), the six states apart in grayscale (dots, a
-  one-pixel dashed stroke, a solid tick of two grays, a spread of
-  rings), a `glowctl push` in the first or second frame after it
-  returned, no draws and no animation frame while nothing changes, ten
-  strips picked by tapping at `house.project()` at 390 px and a hold,
-  the canvas's name and keys, the server stopped and started again
-  without a reload, the flat plan, and reduced motion. `gl.test.mjs`
-  (C2.3) checks the house drawn under software WebGL and the list of
-  places with WebGL off. The page's read-only window onto the picture
-  for these tests is `window.glowstack.house()` (`app/houseDiag.ts`).
+- **F4b.10. Tests.** The picture has no browser file (FX13: the owner's
+  eye on a copy is its test). Its math and its passes are unit-tested in
+  Node on stand-ins (`ui/src/house/*.test.ts`: the camera, the frame, the
+  draws and their cost, picking, the states). `gl.test.mjs` (C2.3), on
+  request with the other end-to-end files, checks that a WebGL context
+  is made in software. The page's read-only window onto the picture is
+  `window.glowstack.house()` (`app/houseDiag.ts`).
 
 - **F6.1. Disabled is a reason.** A kit control is disabled by giving
   it the words that say why (`disabled="Nothing is on here"`), never a

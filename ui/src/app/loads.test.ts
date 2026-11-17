@@ -17,8 +17,8 @@
 //   - frames are drawn exactly when the newest load's site is in, and
 //     only its generation's.
 //
-// This proves the rule's transitions, not pixels: the browser tests in
-// ui/e2e/house.test.mjs check what is drawn.
+// This proves the rule's transitions, not pixels: what is drawn is the
+// owner's eye on a copy (FX13: the picture has no browser file).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -382,7 +382,7 @@ test('houseLoadProblems: a load started for anything but the key\'s gen and boot
  * frame refused unless accepts(v, gen); then setFrame with the check () => viewRef.current === v. And each
  * name is the one it reads as (review 10, finding 4), resolved as houseLoadProblems resolves its own: viewRef
  * is HouseStage's own const (not a parameter or an inner shadow), accepts is loads.ts's, v is drawFrame's
- * const. The renderer asks that check when it writes the colors (drawing.test.ts, pacer.test.ts), so a frame
+ * const. The renderer asks that check when it writes the colors (drawing.test.ts), so a frame
  * held back under reduced motion is dropped once a newer load's view is shown; those tests hold that it is
  * asked, this holds what HouseStage hands it. Formatting aside (spaces closed up).
  */
