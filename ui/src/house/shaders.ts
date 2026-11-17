@@ -57,6 +57,7 @@ attribute float aNear;
 attribute vec2 aDead;
 attribute float aKind;
 attribute float aMark;
+attribute float aQuiet;
 attribute float aStrip;
 varying vec3 vColor;
 varying float vLit;
@@ -83,9 +84,11 @@ void main() {
   float lit = litOf(aColor);
   // aKind: 0 a working strip's light; 1 a strip not wired yet (faint marks
   // only where a try-on lights it); 2 a strip drawn as a line, never a
-  // light; 3 a light with no position, never drawn.
+  // light; 3 a light with no position, never drawn. A working strip's dark light is drawn only where its strip draws
+  // its quiet line (aQuiet: nothing lit on it; house.ts, relit): where a look is on, a dark light draws nothing and
+  // takes no part in which light a pixel shows (FX13: the picture shows what the house will show).
   float alpha;
-  float drawn = aKind < 0.5 ? 1.0 : (aKind < 1.5 ? 0.66 * uTryOn * lit : 0.0);
+  float drawn = aKind < 0.5 ? max(lit, step(0.5, aQuiet)) : (aKind < 1.5 ? 0.66 * uTryOn * lit : 0.0);
   if (uMarkBit > 0.5) {
     // An outline's pass: only lights with that mark, whatever their strip.
     alpha = aKind > 2.5 ? 0.0 : step(0.5, mod(floor(aMark / uMarkBit), 2.0));

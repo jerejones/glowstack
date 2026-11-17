@@ -46,7 +46,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseColor } from '../styles/color.ts';
 import { behind, boxAround, clearWindow, clipFor, corners, coveredEdges, coveredKey, DEFAULT_FOV, fitPoints, homeAlong, POLAR_MAX, POLAR_MIN, merge, planView, poseFor, ringLevel, turned, type Clear, type Covered, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
-import { applyFrame, inkColors, inkOf, litStrips, type Ink, type Range } from './frame.ts';
+import { applyFrame, inkColors, inkOf, litStrips, quietStrips, type Ink, type Range } from './frame.ts';
 import { bounds, neighbors, nextDead, NO_STRIP, placed, prevDead, spacing, type Box, type Geometry } from './geometry.ts';
 import { nearest } from './pick.ts';
 import { createSites } from './newest.ts';
@@ -416,6 +416,11 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let lightSpacing = 0;
   let colors = new Uint8Array(0);
   let lit = new Uint8Array(0);
+  // Which strips draw their quiet line (frame.ts, quietStrips; FX13), when each went dark, and the timer for the next to
+  // turn quiet.
+  let quiet = new Uint8Array(0);
+  let darkAt = new Float64Array(0);
+  let quietTimer: ReturnType<typeof setTimeout> | null = null;
   let stripStates: readonly StripStateIn[] | null = null;
   let mode: Mode = 'live';
   let inks: readonly (Ink | null)[] | null = null;
@@ -826,6 +831,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     const padded = new Uint8Array((g.count + 2) * 3);
     colors = padded.subarray(3, 3 + g.count * 3);
     lit = new Uint8Array(g.strips);
+    quiet = new Uint8Array(g.strips);
+    darkAt = new Float64Array(g.strips).fill(-Infinity);
     for (const name of Object.keys(lightGeo.attributes)) lightGeo.deleteAttribute(name);
     lightGeo.setIndex([0, 1, 2, 0, 2, 3]);
     lightGeo.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
@@ -850,7 +857,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     // Which strip each light is on (LIGHTS_FRAGMENT: a strip is never behind its own lights).
     lightGeo.setAttribute('aStrip', new InstancedBufferAttribute(g.strip, 1));
     lightGeo.setAttribute('aMark', new InstancedBufferAttribute(new Uint8Array(g.count), 1));
+    lightGeo.setAttribute('aQuiet', new InstancedBufferAttribute(new Uint8Array(g.count), 1));
     lightGeo.instanceCount = g.count;
+    relit();
   }
 
   /** colorsChanged sends the lights' colors to the GPU: the whole of them, or the given ranges of light ids. */
@@ -860,6 +869,37 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     // The buffer starts one light before the first (buildLights).
     if (ranges) for (const [a, b] of ranges) colorBuf.addUpdateRange((a + 1) * 3, (b - a + 1) * 3);
     colorBuf.needsUpdate = true;
+  }
+
+  /**
+   * relit works out which strips draw their quiet line now that the lights have changed (FX13: a light dark where a look
+   * is on draws nothing; LIGHTS_VERTEX, aQuiet), and when the next lingering one turns quiet. A view's ink is drawn as it
+   * always was: every strip quiet.
+   */
+  function relit() {
+    if (!geo) return;
+    const was = quiet.slice();
+    if (quietTimer !== null) clearTimeout(quietTimer);
+    quietTimer = null;
+    if (mode === 'view') quiet.fill(1);
+    else {
+      const now = performance.now();
+      const next = quietStrips(lit, darkAt, now, quiet);
+      if (next !== null)
+        quietTimer = setTimeout(() => {
+          quietTimer = null;
+          if (disposed) return;
+          relit();
+          invalidate();
+        }, Math.max(0, next - now));
+    }
+    const attr = lightGeo.getAttribute('aQuiet') as BufferAttribute | undefined;
+    if (!attr) return;
+    if (attr.version > 0 && was.every((v, s) => v === quiet[s])) return;
+    const q = attr.array as Uint8Array;
+    const strip = geo.strip;
+    for (let i = 0; i < q.length; i++) q[i] = strip[i]! < quiet.length ? quiet[strip[i]!]! : 1;
+    attr.needsUpdate = true;
   }
 
   /** conditionOf is a strip's condition: the strips topic's, else the site document's. */
@@ -1513,6 +1553,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     else inkColors(colors, geo.strip, inks ?? []);
     colorsChanged();
     litStrips(colors, geo.strip, geo.strips, lit);
+    relit();
     updateLooks();
     invalidate();
   }
@@ -1534,6 +1575,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     stats.pointsUploaded += rgb.length / 3;
     stats.bytesUploaded += rgb.length;
     litStrips(colors, geo.strip, geo.strips, lit);
+    relit();
     updateLooks();
     invalidate();
     return true;
@@ -1656,6 +1698,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
           colors.fill(0);
           colorsChanged();
           litStrips(colors, geo.strip, geo.strips, lit);
+          relit();
         }
         rebuildStrips();
       }
@@ -1789,6 +1832,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     },
     dispose() {
       disposed = true;
+      if (quietTimer !== null) clearTimeout(quietTimer);
       unwatchRatio();
       if (raf) cancelAnimationFrame(raf);
       raf = 0;

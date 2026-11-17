@@ -269,6 +269,7 @@ test('the house\'s surfaces and lines are at their own strength while the lights
     h.setFrame(rgb(n, 0), [[0, n - 1]], ALL);
     w.frame();
     assert.equal(h.stats().face, 1);
+    h.dispose(); // and with it the timer for the strip just gone dark (quietStrips)
   }));
 
 test('a house drawn where its tokens are not says which it needs', () =>
