@@ -26,11 +26,10 @@
  * the one whose light's center on the screen is nearest the pixel's center (the depth of the lights' layer holds that
  * distance: LIGHTS_FRAGMENT, house.ts), never a blend of two, and a lit light over a dark one (FX13: a sparse look stays seen far
  * off). A dark light is a black dot (FX13, the owner: "black leds should render as black"); on a working strip with
- * nothing lit it lies on the strip's quiet line, a gray thread (aQuiet, house.ts: relit). Where strips stand at different depths the nearer strip's lights come first (a depth
+ * nothing lit, the same: no line is drawn (the owner: "Don't show a line. Just show black leds."). Where strips stand at different depths the nearer strip's lights come first (a depth
  * pass of every light's core, uPush: those behind another strip's by more than its allowance come after every light in
  * front, at their full strength). The house's surfaces hide nothing (FX13). A dead light is never drawn, and the lights round it stop
- * at least uGap/2 short of it, so it stays a gap. An off light's disc narrows to a line uLine across as the lights close
- * up, so a dark strip far off is a thin gray line.
+ * at least uGap/2 short of it, so it stays a gap. A dark strip far off is black, as it is.
  *
  * aPrev, aCenter and aNext are one buffer read three ways (house.ts), as are aColorPrev, aColor and aColorNext;
  * aNear says which of the lights before and after are neighbors along the strip (geometry.ts, neighbors), and aDead how
@@ -59,7 +58,6 @@ attribute float aNear;
 attribute vec2 aDead;
 attribute float aKind;
 attribute float aMark;
-attribute float aQuiet;
 attribute float aStrip;
 varying vec3 vColor;
 varying float vLit;
@@ -78,7 +76,6 @@ flat varying vec2 vUpS;
 flat varying vec2 vUnS;
 varying float vStrip;
 varying float vDot;
-varying float vQuiet;
 float litOf(vec3 c) { return step(8.0 / 255.0, max(c.r, max(c.g, c.b))); }
 vec2 onScreen(vec4 c) { return c.xy / c.w * uView * 0.5; }
 void cull() {
@@ -89,7 +86,7 @@ void main() {
   // aKind: 0 a working strip's light; 1 a strip not wired yet (faint marks
   // only where a try-on lights it); 2 a strip drawn as a line, never a
   // light; 3 a light with no position, never drawn. A working strip's dark light is a black dot (FX13, the owner:
-  // "black leds should render as black"), on a strip with nothing lit over its quiet line (aQuiet; house.ts, relit).
+  // "black leds should render as black"), whether or not anything on its strip is lit.
   float alpha;
   float drawn = aKind < 0.5 ? 1.0 : (aKind < 1.5 ? 0.66 * uTryOn * lit : 0.0);
   if (uMarkBit > 0.5) {
@@ -220,7 +217,6 @@ void main() {
   vAlpha = alpha;
   vStrip = aStrip;
   vDot = dotPx;
-  vQuiet = aQuiet;
 }
 `;
 
@@ -259,7 +255,6 @@ uniform float uFaint;
 uniform float uBehindOn;
 uniform float uGlow;
 uniform float uSize;
-uniform float uLine;
 uniform float uDepthOnly;
 uniform sampler2D uFront;
 uniform sampler2D uFrontStrip;
@@ -275,7 +270,6 @@ varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
 varying float vPitch;
-varying float vQuiet;
 ${SHARE_VARYINGS}
 void main() {
   // Where the pixel is from the light: along its strip and across, and toward each bound of its share.
@@ -314,19 +308,11 @@ void main() {
     float glow = exp(-d * d * 6.0) * 0.75 * uGlow * (1.0 - uGray) * near;
     col = vColor;
     a = max(core, glow);
-  } else if (vQuiet < 0.5) {
-    // A dark light where a look is on: a black dot, opaque, the size of a lit one (FX13: "black leds should render as
-    // black. Not grey, not transparent. Not missing."). No glow.
+  } else {
+    // A dark light: a black dot, opaque, the size of a lit one (FX13, the owner: "black leds should render as black. Not
+    // grey, not transparent. Not missing." and "Don't show a line. Just show black leds."). No glow, no line.
     col = vec3(0.0);
     a = core;
-  } else {
-    // A dark light on a strip with nothing lit: its black dot over the strip's quiet line, a gray thread uLine across,
-    // so the strip is still seen and chosen against the dark page; closed up, the thread alone (a black line far off
-    // would be no line at all).
-    float line = clamp(uLine + 0.5 - abs(q.y), 0.0, 1.0);
-    float black = core * near;
-    a = black + line * (1.0 - black);
-    col = a > 0.0 ? uOff * line * (1.0 - black) / a : uOff;
   }
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, vec3(lum * 0.55), uGray);

@@ -67,36 +67,6 @@ export function litStrips(colors: Uint8Array, strip: Uint16Array, strips: number
   return out;
 }
 
-/** How long a strip that has just gone dark keeps its quiet line hidden, in ms (the old view's LINGER). */
-export const LINGER_MS = 2000;
-
-/**
- * quietStrips says which strips draw their quiet line (FX13: a dark light is a black dot, and a strip with nothing lit
- * keeps a quiet gray thread under its dots so it is still seen and chosen):
- * out[s] 1 for a strip with nothing lit that has been dark LINGER_MS at least (one never lit, at once), else 0, so a
- * look that breathes to black does not flash the line in. darkAt holds each strip's time it went dark (NaN while lit;
- * -Infinity for never lit) and is kept from call to call. It returns the soonest time a strip still lingering turns
- * quiet, or null.
- */
-export function quietStrips(lit: Uint8Array, darkAt: Float64Array, now: number, out: Uint8Array): number | null {
-  let next: number | null = null;
-  for (let s = 0; s < lit.length; s++) {
-    if (lit[s]) {
-      darkAt.set([NaN], s);
-      out[s] = 0;
-      continue;
-    }
-    if (Number.isNaN(darkAt[s]!)) darkAt.set([now], s);
-    const at = darkAt[s]! + LINGER_MS;
-    if (now >= at) out[s] = 1;
-    else {
-      out[s] = 0;
-      next = next === null ? at : Math.min(next, at);
-    }
-  }
-  return next;
-}
-
 /** A strip's ink in a Workshop view: its color (0 to 255 each), dimmed or not; null draws it as having no answer. */
 export interface Ink {
   rgb: readonly [number, number, number];

@@ -269,7 +269,7 @@ test('the house\'s surfaces and lines are at their own strength while the lights
     h.setFrame(rgb(n, 0), [[0, n - 1]], ALL);
     w.frame();
     assert.equal(h.stats().face, 1);
-    h.dispose(); // and with it the timer for the strip just gone dark (quietStrips)
+    h.dispose();
   }));
 
 test('FX13: the runs not wired yet hidden on this device are never picked and leave the key; shown again, both come back', () =>
