@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyFrame, count, litStrips, LIT_MIN } from './frame.ts';
+import { applyFrame, count, LINGER_MS, litStrips, LIT_MIN, quietStrips } from './frame.ts';
 import { NEXT, NO_STRIP, PREV } from './geometry.ts';
 
 test('a frame lands on its ranges, in order, and says it changed', () => {
@@ -68,4 +68,23 @@ test('a view paints each light in its strip ink, dims the strips not chosen, and
   assert.deepEqual([...colors], [200, 100, 0, 200, 100, 0, 30, 30, 30, 0, 0, 0, 0, 0, 0]);
   assert.equal(DIM, 0.3);
   assert.equal(inkOf(null), null);
+});
+
+test('a strip draws its quiet line while nothing on it is lit: at once if it was never lit, LINGER_MS after it goes dark; never while lit (FX13)', () => {
+  const lit = Uint8Array.from([0, 1, 0]);
+  const darkAt = new Float64Array(3).fill(-Infinity);
+  const quiet = new Uint8Array(3);
+  assert.equal(quietStrips(lit, darkAt, 1000, quiet), null);
+  assert.deepEqual([...quiet], [1, 0, 1], 'never lit: quiet at once; lit: no line');
+  lit[1] = 0;
+  assert.equal(quietStrips(lit, darkAt, 2000, quiet), 2000 + LINGER_MS, 'just gone dark: the line hidden until the linger ends');
+  assert.deepEqual([...quiet], [1, 0, 1]);
+  assert.equal(quietStrips(lit, darkAt, 2000 + LINGER_MS - 1, quiet), 2000 + LINGER_MS);
+  assert.equal(quiet[1], 0, 'still lingering');
+  lit[1] = 1;
+  quietStrips(lit, darkAt, 2500, quiet);
+  lit[1] = 0;
+  assert.equal(quietStrips(lit, darkAt, 3000, quiet), 3000 + LINGER_MS, 'lit again and dark again: the linger starts afresh (a look breathing to black)');
+  assert.equal(quietStrips(lit, darkAt, 3000 + LINGER_MS, quiet), null);
+  assert.deepEqual([...quiet], [1, 1, 1], 'the linger over: its line shows');
 });

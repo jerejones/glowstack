@@ -82,11 +82,11 @@ export function quietStrips(lit: Uint8Array, darkAt: Float64Array, now: number, 
   let next: number | null = null;
   for (let s = 0; s < lit.length; s++) {
     if (lit[s]) {
-      darkAt[s] = NaN;
+      darkAt.set([NaN], s);
       out[s] = 0;
       continue;
     }
-    if (Number.isNaN(darkAt[s]!)) darkAt[s] = now;
+    if (Number.isNaN(darkAt[s]!)) darkAt.set([now], s);
     const at = darkAt[s]! + LINGER_MS;
     if (now >= at) out[s] = 1;
     else {

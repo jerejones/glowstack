@@ -1585,10 +1585,21 @@ Numbered by slice, so slices built side by side never collide.
   color buffer is read three ways, a light apart, so each light also
   sees its neighbors'). The quad lies along its strip on the screen and
   is cut to the light's own share of it, halfway to each neighbor: a lit
-  light is a dot with a glow, an off one a small gray dot, a dead one
-  nothing. Where lights stand apart nothing is cut and each is a round
-  dot; as they close up each narrows to its share, so a strip far off is
-  an unbroken line, with no step as the zoom changes. As the lights
+  light is a dot with a glow, a dead one nothing. **A light dark where a
+  look is on draws nothing** (FX13, the owner: "LEDs that are "off" or
+  "dark" still get rendered ... That doesn't represent what will be on
+  the house."): an off light is drawn, a small gray dot, only on a
+  working strip with nothing lit, its quiet line, so a strip no look is
+  on is still seen and chosen; a strip that has just gone dark keeps it
+  hidden for 2 s (`frame.ts`, `quietStrips`; the old view's `LINGER`),
+  so a look that breathes to black does not flash it in. It is culled in
+  `LIGHTS_VERTEX` (`aQuiet`), so it takes no part in the depth pass or in
+  which light a pixel shows. A view's ink, not-wired strips and dead
+  lights are drawn as before, and picking goes by every placed light, lit
+  or not. Where lights stand apart nothing is cut and each is a round
+  dot; as they close up each narrows to its share, so a strip lit along
+  its length, or with nothing lit, is an unbroken line far off (a sparse
+  look is sparse dots), with no step as the zoom changes. As the lights
   close up a lit light's glow goes and an off light narrows to a line
   `LINE_PX` wide; the lights round a dead one stop 3 CSS px short of it,
   so a dead light's gap is seen far off (`shaders.ts`, `LIGHTS_VERTEX`).
@@ -1617,10 +1628,10 @@ Numbered by slice, so slices built side by side never collide.
   before off, then red, green and blue weighed 3, 2 and 1 (under a
   hundred-thousandth of a pixel). So "closest" is closest to within a
   hundredth of a pixel for each meter between two lights' depths, a
-  stated limit too small to see. Lit or off as it is: if the closest light is
-  off, the pixel shows an off light's gray there even beside a lit one,
-  so a strip with every other light lit reads far off as lit and unlit
-  pixels in about that share, never a dimmer color; and a lone lit
+  stated limit too small to see. Of the lights drawn: a light dark where
+  a look is on is never the closest (FX13, settling FX12's "lit or off as
+  it is" the other way), so a strip with every other light lit reads far
+  off as lit pixels with nothing between, never a dimmer color; and a lone lit
   light among dark ones is seen while its strip's lights stand a device
   pixel or more apart, and closer than that only where it is the
   closest light to a pixel's center (with its strip's lights p device
