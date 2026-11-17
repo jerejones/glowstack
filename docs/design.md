@@ -2183,34 +2183,33 @@ Every screen is built around a picture of the house made of its lights
 as they are built). It has its space to itself: nothing is drawn over it.
 
 - **Every light is a dot,** in the color it has now, about 20 times a
-  second: lit with a glow, a dead light a gap. The picture shows what
-  the house will show: a light that is dark where a look is on draws
-  nothing at all. A strip with nothing lit on it is a quiet line of
-  small gray dots, so it is still seen and chosen; one that has just
-  gone dark keeps it hidden for 2 seconds, so a look that breathes to
-  black does not flash it in. Every lit light is drawn at every zoom:
-  zoomed out, where lights crowd, each narrows to its own share of the
-  strip, so a strip lit along its length far off is an unbroken line
-  with every light's color in it, and a sparse look is sparse dots;
-  zoomed in, each is its own dot. A pixel that several lights share shows the closest one's
+  second, a round dot never smaller than the light itself (1 cm at its
+  place): lit with a glow, dark as a black dot (the owner: "black leds
+  should render as black"), a dead light a gap. A strip with nothing lit
+  on it also has a quiet gray line under its dots, so it is still seen
+  and chosen; one that has just gone dark keeps it hidden for 2 seconds,
+  so a look that breathes to black does not flash it in. Every light is
+  drawn at every zoom: zoomed out, where lights crowd, each narrows to
+  its own share of the strip, so a strip far off is an unbroken line
+  with every light's color in it; zoomed in, each is its own dot. A pixel that several lights share shows the closest one's
   color, never a blend of them (the owner: "Show the closest color for
   that pixel"): the light whose center on the screen is nearest the
-  pixel's of the lights drawn, and where strips cross the nearer
+  pixel's, a lit one over a dark one, and where strips cross the nearer
   strip's. Alternating colors far off are pixels of each color, not
-  their blend; a strip with every other light lit reads as lit pixels
-  with nothing between. A lone lit light is seen while its strip's lights stand a
+  their blend; a sparse look far off stays seen. A lone lit light is seen while its strip's lights stand a
   pixel or more apart; closer than that it shows only where it is the
   closest light to a pixel, so a single light among dark ones far off
   can go unseen, and which lights show moves as the view moves.
 - **The six states of a strip are shapes as well as colors,** so they
-  read in grayscale: lit (bright dots), off (dim gray dots), not wired
+  read in grayscale: lit (bright dots), off (black dots, on a gray thread where nothing on the strip is lit), not wired
   yet (a thin dashed line, no dots), tried on while not wired (the dashed
   line with faint dots, in a try-on), needs repair or to be replaced (the
   dashed line with a short amber or red tick at its middle), and a strip
   whose controller is not answering (its own state inside a chain of
   amber rings).
 - **The building recedes:** its surfaces a faint tint and its lines
-  quiet, see-through, dimmer still while lights are lit; every light is
+  quiet (a layer of surfaces draws its faces only; lines come from the
+  layers of lines), see-through, dimmer still while lights are lit; every light is
   drawn whole wherever the house stands. A chosen place is a thin
   outline around its strips, clear of the lights, so its lights show
   their own colors. A site

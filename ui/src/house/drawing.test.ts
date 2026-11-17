@@ -326,7 +326,8 @@ test('FX8: the model\'s layers a device draws: one the config hides is loaded an
     assert.equal(w.waiting, 1, 'drawn again at the next frame');
     w.frame();
     assert.deepEqual(h.stats().layers, all.map((l) => l.name).filter((n) => n !== line), 'the hidden surfaces drawn, nothing loaded again');
-    assert.ok(drawn.at(-1)! > calls0, `more drawn: ${calls0} calls, then ${drawn.at(-1)}`);
+    // Its faces and nothing else: one call, no edges with them (FX13: lines come only from the lines layers).
+    assert.equal(drawn.at(-1)! - calls0, 1, `a surfaces layer draws its faces alone: ${calls0} calls, then ${drawn.at(-1)}`);
     assert.equal(at(), view0, 'the camera did not move');
     assert.equal(h.moved, false);
     h.setLayers(Object.fromEntries(all.map((l) => [l.name, false])));

@@ -16,17 +16,17 @@
  * its strip (from the light before it to the light after it, as the screen shows them) and cut to the light's own share
  * of the strip: from halfway to the light before to halfway to the light after, each bound square to the step to that
  * neighbor, so the shares of a strip's lights meet without overlap along a run and round a corner. Inside the cut it is
- * the dot it always was: a lit light a core with a glow three dots wide, an off one a small gray disc. Where lights are
- * far apart nothing is cut and each is a round dot; as they come nearer the cuts narrow each to its share, so a strip
- * far off is an unbroken line (one lit along its length, or with nothing lit: a sparse look far off is sparse dots).
+ * a round dot solid to its edge, never smaller than a 1 cm dot at the light's place (FX13): a lit light with a glow
+ * three dots wide, a dark one black. Where lights are far apart nothing is cut and each is a round dot; as they come
+ * nearer the cuts narrow each to its share, so a strip far off is an unbroken line.
  * Nothing changes at a threshold: the cut follows the zoom.
  *
  * A pixel shows one light: the closest (FX12; the owner, 2026-11-17: "Far off color mixing: Show the closest color for
  * that pixel."). Every mark that reaches a pixel offers its own color there, at its own strength, and the pixel keeps
  * the one whose light's center on the screen is nearest the pixel's center (the depth of the lights' layer holds that
- * distance: LIGHTS_FRAGMENT, house.ts), never a blend of two. A light dark where a look is on draws nothing and is never the
- * closest (FX13: the picture shows what the house will show); an off light is drawn only on a working strip with nothing
- * lit, as its quiet line (aQuiet, house.ts: relit). Where strips stand at different depths the nearer strip's lights come first (a depth
+ * distance: LIGHTS_FRAGMENT, house.ts), never a blend of two, and a lit light over a dark one (FX13: a sparse look stays seen far
+ * off). A dark light is a black dot (FX13, the owner: "black leds should render as black"); on a working strip with
+ * nothing lit it lies on the strip's quiet line, a gray thread (aQuiet, house.ts: relit). Where strips stand at different depths the nearer strip's lights come first (a depth
  * pass of every light's core, uPush: those behind another strip's by more than its allowance come after every light in
  * front, at their full strength). The house's surfaces hide nothing (FX13). A dead light is never drawn, and the lights round it stop
  * at least uGap/2 short of it, so it stays a gap. An off light's disc narrows to a line uLine across as the lights close

@@ -71,8 +71,8 @@ export function litStrips(colors: Uint8Array, strip: Uint16Array, strips: number
 export const LINGER_MS = 2000;
 
 /**
- * quietStrips says which strips draw their quiet line (FX13: the picture shows what the house will show; a light dark
- * where a look is on draws nothing, and a strip with nothing lit keeps a quiet line so it is still seen and chosen):
+ * quietStrips says which strips draw their quiet line (FX13: a dark light is a black dot, and a strip with nothing lit
+ * keeps a quiet gray thread under its dots so it is still seen and chosen):
  * out[s] 1 for a strip with nothing lit that has been dark LINGER_MS at least (one never lit, at once), else 0, so a
  * look that breathes to black does not flash the line in. darkAt holds each strip's time it went dark (NaN while lit;
  * -Infinity for never lit) and is kept from call to call. It returns the soonest time a strip still lingering turns

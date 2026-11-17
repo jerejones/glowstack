@@ -872,8 +872,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   }
 
   /**
-   * relit works out which strips draw their quiet line now that the lights have changed (FX13: a light dark where a look
-   * is on draws nothing; LIGHTS_VERTEX, aQuiet), and when the next lingering one turns quiet. A view's ink is drawn as it
+   * relit works out which strips draw their quiet line now that the lights have changed (FX13: a dark light is a black
+   * dot, on its strip's gray thread where nothing on the strip is lit; LIGHTS_FRAGMENT, aQuiet), and when the next lingering one turns quiet. A view's ink is drawn as it
    * always was: every strip quiet.
    */
   function relit() {

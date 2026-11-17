@@ -1585,23 +1585,26 @@ Numbered by slice, so slices built side by side never collide.
   color buffer is read three ways, a light apart, so each light also
   sees its neighbors'). The quad lies along its strip on the screen and
   is cut to the light's own share of it, halfway to each neighbor: a lit
-  light is a dot with a glow, a dead one nothing. **A light dark where a
-  look is on draws nothing** (FX13, the owner: "LEDs that are "off" or
-  "dark" still get rendered ... That doesn't represent what will be on
-  the house."): an off light is drawn, a small gray dot, only on a
-  working strip with nothing lit, its quiet line, so a strip no look is
-  on is still seen and chosen; a strip that has just gone dark keeps it
-  hidden for 2 s (`frame.ts`, `quietStrips`; the old view's `LINGER`),
-  so a look that breathes to black does not flash it in. It is culled in
-  `LIGHTS_VERTEX` (`aQuiet`), so it takes no part in the depth pass or in
-  which light a pixel shows. A view's ink, not-wired strips and dead
-  lights are drawn as before, and picking goes by every placed light, lit
-  or not. Where lights stand apart nothing is cut and each is a round
-  dot; as they close up each narrows to its share, so a strip lit along
-  its length, or with nothing lit, is an unbroken line far off (a sparse
-  look is sparse dots), with no step as the zoom changes. As the lights
-  close up a lit light's glow goes and an off light narrows to a line
-  `LINE_PX` wide; the lights round a dead one stop 3 CSS px short of it,
+  light is a dot with a glow, a dead one nothing. **A dot is never
+  smaller than the light** (FX13, the owner: "They are about 1cm round
+  dots in reality. They should never render smaller than that."): its
+  diameter is the larger of the pixel floor (`DOT_PX`) and 1 cm
+  projected at the light's depth, solid to its edge; its glow, the
+  outline round it and a dead light's gap grow with it. **A dark light
+  is a black dot** (FX13, the owner: "black leds should render as black.
+  Not grey, not transparent. Not missing."): the same opaque disc, black,
+  no glow, over the house's lines and anything behind. On a working
+  strip with nothing lit the dots lie on the strip's quiet line, a gray
+  thread `LINE_PX` wide, so a strip no look is on is still seen and
+  chosen against the dark page; closed up far off, the thread alone (a
+  black line would be no line at all). A strip that has just gone dark
+  keeps its thread hidden for 2 s (`frame.ts`, `quietStrips`; the old
+  view's `LINGER`), so a look that breathes to black does not flash it
+  in. A view's ink, not-wired strips and dead lights are drawn as
+  before. Where lights stand apart nothing is cut and each is a round
+  dot; as they close up each narrows to its share, so a strip far off is
+  an unbroken line, with no step as the zoom changes. As the lights
+  close up a lit light's glow goes; the lights round a dead one stop 3 CSS px short of it,
   so a dead light's gap is seen far off (`shaders.ts`, `LIGHTS_VERTEX`).
   Each share is bounded square to the step to each neighbor, so shares
   meet at a corner too.
@@ -1628,10 +1631,11 @@ Numbered by slice, so slices built side by side never collide.
   before off, then red, green and blue weighed 3, 2 and 1 (under a
   hundred-thousandth of a pixel). So "closest" is closest to within a
   hundredth of a pixel for each meter between two lights' depths, a
-  stated limit too small to see. Of the lights drawn: a light dark where
-  a look is on is never the closest (FX13, settling FX12's "lit or off as
-  it is" the other way), so a strip with every other light lit reads far
-  off as lit pixels with nothing between, never a dimmer color; and a lone lit
+  stated limit too small to see. A lit light is kept over a dark one
+  wherever both reach a pixel (FX13, settling FX12's "lit or off as it
+  is" the other way: the layer's depth is in four bands, in front lit,
+  in front dark, behind another strip lit, behind dark), so a sparse
+  look far off stays seen, never a dimmer color; and a lone lit
   light among dark ones is seen while its strip's lights stand a device
   pixel or more apart, and closer than that only where it is the
   closest light to a pixel's center (with its strip's lights p device
@@ -1706,7 +1710,10 @@ Numbered by slice, so slices built side by side never collide.
   the ones between fading as they close up, so none appears at a step); in a try-on (`tryOn`) a strip not
   wired shows faint dots where the try-on lights it. The model (the
   layers the site document lists that this device draws: FX8, below) is
-  drawn as the old view drew it (FX13): its surfaces a faint tint
+  drawn as the old view drew it (FX13): a layer of surfaces draws its
+  faces only and a layer of lines its lines, so FX8's switches say
+  exactly what is seen (the owner: "I only have surfaces shown. Why do I
+  still see edge lines?"); its surfaces a faint tint
   (`--house-face`, `#3f5a86` at 0.1) and its lines quiet (`--house-line`,
   `#d9e8ff` at 0.28), neither testing nor writing depth, and both at 0.4
   of that while any light is lit. **Marking never changes a light's
