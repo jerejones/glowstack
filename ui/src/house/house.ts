@@ -1111,9 +1111,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       };
       if ((o as Mesh).isMesh && layer.kind === 'surfaces') {
         g.computeVertexNormals();
-        const face = new Mesh(g, faceMaterial);
-        tag(face);
-        tag(new LineSegments(new EdgesGeometry(g, 25), edgeMaterial));
+        // A surfaces layer draws its faces and nothing else; lines come only from the lines layers, so FX8's switches say
+        // exactly what is seen (FX13, the owner: "I only have surfaces shown. Why do I still see edge lines?").
+        tag(new Mesh(g, faceMaterial));
       } else if ((o as LineSegments).isLineSegments || (o as Mesh).isMesh) {
         tag(new LineSegments((o as Mesh).isMesh ? new EdgesGeometry(g, 25) : g, edgeMaterial));
       }
