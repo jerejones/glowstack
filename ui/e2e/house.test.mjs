@@ -2871,7 +2871,10 @@ describe('the house', { concurrency: 1 }, () => {
   // by a box about it three sizes over (near to far), at pixel ratios 1 and 3. At every light's own pixel the picture is
   // the strip's color laid over what is behind it, by some share: no other hue (no channel off that mixture by more
   // than 10 steps: half floats lose a little at each light added), and no hole (a lit light's pixel is the strip's color by a fair share).
-  test('FX9 review 3: a dense strip of one color keeps its color and has no hole: steep, end-on, a corner, a spiral and a fan, near to far, at pixel ratios 1 and 3', { skip }, async () => {
+  // Review 4 (R4-M3): and lit and dark in turn, and one in four, each strip as bright as that share of it lit, as the same
+  // frame is seen broadside; and (N1) where the lights stand so close that each lends a pixel a few thousandths, its
+  // own pixel still shows the strip.
+  test('FX9 review 3: a dense strip of one color keeps its color and has no hole: steep, end-on, a corner, a spiral and a fan, near to far, at pixel ratios 1 and 3; half and a quarter of it lit, as bright as broadside', { skip }, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'glowstack-fx9d-'));
     const conf = join(dir, 'config');
     cpSync(join(ROOT, 'examples/fictional-3d'), dir, { recursive: true });
@@ -2882,6 +2885,7 @@ describe('the house', { concurrency: 1 }, () => {
     const u = d.map((v) => -v / n), e = [1, 0, 0], w = [0, -u[2], u[1]];
     const plus = (p, ...terms) => terms.reduce((q, [v, s]) => q.map((x, k) => x + v[k] * s), p);
     const shapes = {
+      broadside: (o) => [o, plus(o, [e, 3])],
       steep: (o) => [o, plus(o, [u, 3], [e, 0.09])],
       'end-on': (o) => [o, plus(o, [u, 12])],
       corner: (o) => [o, plus(o, [e, 1]), plus(o, [e, 1], [u, 3])],
@@ -2918,8 +2922,16 @@ describe('the house', { concurrency: 1 }, () => {
     const gs = await startGlowstack(dir, { fps: SITE_FPS });
     const C = [180, 110, 50];
     const bad = [];
+    // The frames: all lit; lit and dark in turn; one lit in four (each its own layer name: a name taken off is not free
+    // again at once).
+    const FRAMES = [['solid', 1, ['solid', 'color="#b46e32"']], ['half', 0.5, ['bands', 'bands=[{"color":"#b46e32","width":"1 px"},{"color":"#000000","width":"1 px"}]']], ['quarter', 0.25, ['bands', 'bands=[{"color":"#b46e32","width":"1 px"},{"color":"#000000","width":"3 px"}]']]];
+    let pushed = null;
+    const frameOn = (name, args) => {
+      if (pushed) glowctl(gs.url, 'rm', pushed);
+      pushed = `fx9d-${name}-${Math.random().toString(36).slice(2, 7)}`;
+      glowctl(gs.url, 'push', '--id', pushed, 'everything', ...args, 'fade_in=0s', 'fade_out=0s');
+    };
     try {
-      glowctl(gs.url, 'push', '--id', 'fx9d', 'everything', 'solid', 'color="#b46e32"', 'fade_in=0s', 'fade_out=0s');
       const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
       const geo = new DataView(await (await fetch(gs.url + '/api/ui/v1/geometry')).arrayBuffer());
       const at = (i) => [geo.getFloat32(16 + i * 16, true), geo.getFloat32(20 + i * 16, true), geo.getFloat32(24 + i * 16, true)];
@@ -2935,8 +2947,15 @@ describe('the house', { concurrency: 1 }, () => {
           await within(page, `ratio ${ratio}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
           await diag(page, (h) => h.covered(null));
           const strips = runs.map((r) => site.strips.find((s) => s.id === r.id));
-          await within(page, `ratio ${ratio}: the lights as pushed`, page.waitForFunction(([ids, c]) => ids.every((i) => { const v = window.glowstack.house().colorAt(i); return !!v && v.every((x, j) => Math.abs(x - c[j]) <= 2); }), [strips.map((s) => Math.round((s.first + s.last) / 2)), C]));
           assert.equal(await diag(page, (h) => h.stats().lightLayerType), layer, `ratio ${ratio}: drawn on the ${layer} layer`);
+          const solid = new Map();
+          for (const [frame, part, args] of FRAMES) {
+          frameOn(frame, args);
+          // Each strip's first lights as the frame has them: the color or dark, one in n lit, in turn.
+          await within(page, `ratio ${ratio}, ${frame}: the lights as pushed`, page.waitForFunction(([firsts, c, n]) => firsts.every((f) => {
+            const on = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => { const v = window.glowstack.house().colorAt(f + k); return !v ? null : v.every((x, j) => Math.abs(x - c[j]) <= 2) ? 1 : v.every((x) => x <= 2) ? 0 : null; });
+            return on.every((x, k) => x !== null && (k + n >= 8 || x === on[k + n])) && on.filter((x) => x === 1).length === 8 / n;
+          }), [strips.map((s) => s.first), C, Math.round(1 / part)]));
           for (const s of strips) {
             const ids = Array.from({ length: s.last - s.first + 1 }, (_, k) => s.first + k);
             const ps = ids.map(at);
@@ -2947,7 +2966,7 @@ describe('the house', { concurrency: 1 }, () => {
               await page.evaluate((b) => window.glowstack.house().home(b), box);
               await within(page, `ratio ${ratio}, ${s.id}, ${what}: drawn`, page.waitForFunction((want) => { const v = window.glowstack.house().fitted(); return !!v && v.home === want && v.covered === '' && v.drawn === v.rev && !window.glowstack.house().stats().pending; }, JSON.stringify(box)));
               const shot = await steadyShot(page, () => diag(page, (h, q) => h.project(q), ps));
-              const got = await page.evaluate(async ([{ png, css, pts }, C]) => {
+              const got = await page.evaluate(async ([{ png, css, pts }, C, part]) => {
                 const img = new Image();
                 await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
                 const oc = new OffscreenCanvas(img.width, img.height);
@@ -2957,8 +2976,11 @@ describe('the house', { concurrency: 1 }, () => {
                 const k = img.width / css;
                 const B = [px[0], px[1], px[2]];
                 const D = C.map((c, j) => c - B[j]), DD = D.reduce((a, v) => a + v * v, 0);
-                let worst = 0, least = 1, n = 0, sum = 0, worstAt = null, leastAt = null;
+                let worst = 0, least = 1, n = 0, sum = 0, worstAt = null, leastAt = null, own = 1, ownAt = null;
                 const R = Math.round(k);
+                // Closer than a twentieth of a device pixel, every light lends its pixel a few thousandths at most: its own
+                // pixel shows the strip all the same (N1: many small shares make a whole one).
+                const close = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) * k < 0.05;
                 for (const [i, p] of pts.entries()) {
                   const cx = Math.floor(p.x * k), cy = Math.floor(p.y * k);
                   if (!p.visible || cx < R + 1 || cy < R + 1 || cx >= img.width - R - 1 || cy >= img.height - R - 1) continue;
@@ -2972,18 +2994,31 @@ describe('the house', { concurrency: 1 }, () => {
                     const off = Math.max(...c.map((v, j) => Math.abs(v - (B[j] + a * D[j]))));
                     if (off > worst) { worst = off; worstAt = { i, c }; }
                     if (a >= most) { most = a; mostAt = c; }
+                    if (close && part === 1 && x === cx && y === cy && a < own) { own = a; ownAt = { i, c }; }
                   }
                   n++;
                   sum += most;
                   if (most < least) { least = most; leastAt = { i, c: mostAt }; }
                 }
-                return { n, worst, worstAt, least, leastAt, mean: sum / Math.max(1, n), B, apart: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) };
-              }, [shot, C]);
-              rows.push(`${layer}, ratio ${ratio} ${s.id} ${what} (${got.apart.toFixed(3)} CSS px apart): ${got.n} read, worst ${got.worst}${got.worstAt ? ` at ${got.worstAt.c}` : ''}, least share ${got.least.toFixed(2)}${got.leastAt ? ` at ${got.leastAt.c}` : ''}, mean ${got.mean.toFixed(2)}`);
-              if (got.n < 20) bad.push(`ratio ${ratio}, ${s.id}, ${what}: the strip's lights on the picture (${got.n})`);
-              if (layer === 'half-float' && got.worst > 10) bad.push(`ratio ${ratio}, ${s.id}, ${what}: about each light the picture is the strip's color over what is behind it (worst ${got.worst} off, ${JSON.stringify(got.worstAt)})`);
-              if (got.least < 0.5) bad.push(`${layer}, ratio ${ratio}, ${s.id}, ${what}: no hole: about each light the strip shows (least share ${got.least.toFixed(2)}, ${JSON.stringify(got.leastAt)})`);
+                return { n, worst, worstAt, least, leastAt, own, ownAt, close, mean: sum / Math.max(1, n), B, apart: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), dense: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) * k <= 1 / 3 };
+              }, [shot, C, part]);
+              const tag = `${layer}, ratio ${ratio}, ${s.id}, ${what}`;
+              if (frame === 'solid') {
+                solid.set(`${s.id} ${what}`, got.mean);
+                rows.push(`${tag} (${got.apart.toFixed(3)} CSS px apart): ${got.n} read, worst ${got.worst}${got.worstAt ? ` at ${got.worstAt.c}` : ''}, least share ${got.least.toFixed(2)}${got.leastAt ? ` at ${got.leastAt.c}` : ''}, mean ${got.mean.toFixed(2)}${got.close ? `, own pixel ${got.own.toFixed(2)}` : ''}`);
+                if (got.n < 20) bad.push(`${tag}: the strip's lights on the picture (${got.n})`);
+                if (layer === 'half-float' && got.worst > 10) bad.push(`${tag}: about each light the picture is the strip's color over what is behind it (worst ${got.worst} off, ${JSON.stringify(got.worstAt)})`);
+                if (got.least < 0.5) bad.push(`${tag}: no hole: about each light the strip shows (least share ${got.least.toFixed(2)}, ${JSON.stringify(got.leastAt)})`);
+                if (got.close && got.own < 0.5) bad.push(`${tag}: no hole at a light's own pixel, its lights ${(got.apart * 100).toFixed(2)} hundredths of a CSS px apart (share ${got.own.toFixed(2)}, ${JSON.stringify(got.ownAt)})`);
+              } else if (got.dense) {
+                // Three lights or more to a pixel: the strip as bright as its share lit, beside its all-lit picture (the
+                // same view), within 0.15; the broadside strip, seen square, the same.
+                const share = got.mean / solid.get(`${s.id} ${what}`);
+                rows.push(`${tag}, ${frame} lit: ${share.toFixed(2)} of all lit`);
+                if (Math.abs(share - part) > 0.15) bad.push(`${tag}: ${frame} of it lit, as bright as that share of all lit (${share.toFixed(2)} for ${part}; mean ${got.mean.toFixed(2)})`);
+              }
             }
+          }
           }
         } finally {
           await ctx.close();
@@ -2992,7 +3027,7 @@ describe('the house', { concurrency: 1 }, () => {
       console.error(`house: FX9 review 3, dense strips of ${C}: ${rows.join('; ')}`);
       assert.deepEqual(bad, [], 'dense strips of one color');
     } finally {
-      glowctl(gs.url, 'rm', 'fx9d');
+      if (pushed) glowctl(gs.url, 'rm', pushed);
       await gs.stop();
       rmSync(dir, { recursive: true, force: true });
     }
