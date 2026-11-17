@@ -1593,14 +1593,11 @@ Numbered by slice, so slices built side by side never collide.
   outline round it and a dead light's gap grow with it. **A dark light
   is a black dot** (FX13, the owner: "black leds should render as black.
   Not grey, not transparent. Not missing."): the same opaque disc, black,
-  no glow, over the house's lines and anything behind. On a working
-  strip with nothing lit the dots lie on the strip's quiet line, a gray
-  thread `LINE_PX` wide, so a strip no look is on is still seen and
-  chosen against the dark page; closed up far off, the thread alone (a
-  black line would be no line at all). A strip that has just gone dark
-  keeps its thread hidden for 2 s (`frame.ts`, `quietStrips`; the old
-  view's `LINGER`), so a look that breathes to black does not flash it
-  in. A view's ink, not-wired strips and dead lights are drawn as
+  no glow, over the house's lines and anything behind. A strip with
+  nothing lit draws no line, only its black dots, far off a black line
+  (the owner: "Don't show a line. Just show black leds. Black leds are
+  clickable."); picking goes by every placed light, lit or dark, so it is
+  found as a lit one is. A view's ink, not-wired strips and dead lights are drawn as
   before. Where lights stand apart nothing is cut and each is a round
   dot; as they close up each narrows to its share, so a strip far off is
   an unbroken line, with no step as the zoom changes. As the lights
@@ -1760,7 +1757,11 @@ Numbered by slice, so slices built side by side never collide.
   using 92% of the canvas; with no camera, the house from the front, a
   little to the left and above. Until the view is moved it stays fitted
   as the canvas resizes. Orbit, pan and zoom are three's `OrbitControls`
-  (zoom toward the pointer). The eye may come down to the ground and
+  (zoom toward the pointer), in to half a meter from what the eye looks
+  at (FX13: a 1 cm light there is well over ten pixels; the old view set
+  no least distance), or a twelfth of the fitted distance where that is
+  nearer, the near plane following the eye in (a twentieth of its
+  distance) so nothing near is clipped. The eye may come down to the ground and
   look up at the house (FX13, the owner: "I can't bring the camera down
   to street level"): its angle from straight up is kept within 0.05 and
   0.95 of a half turn, as the old view's, and the ground (0.1 m above

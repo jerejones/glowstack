@@ -289,6 +289,20 @@ test('FX13: the runs not wired yet hidden on this device are never picked and le
     h.dispose();
   }));
 
+test('FX13: the camera comes to half a meter from what it looks at (keys\' zoom, to its least distance): 1 cm there spans 9 px of the stand-in canvas, where the old least distance, a twelfth of the fit, gave under 2', () =>
+  world(async (w) => {
+    const { h, c } = await house(w, 60); // 30 m deep: a twelfth of the fitted distance is meters off
+    const span = () => {
+      const [a, b] = h.project([[1.45, 14.75, 2], [1.46, 14.75, 2]]);
+      return Math.hypot(a!.x - b!.x, a!.y - b!.y);
+    };
+    const before = span();
+    for (let i = 0; i < 200; i++) key(c, '+');
+    w.frame();
+    assert.ok(span() > 8, `1 cm spans ${span().toFixed(1)} px, at the start ${before.toFixed(1)}`);
+    h.dispose();
+  }));
+
 test('a house drawn where its tokens are not says which it needs', () =>
   world(async () => {
     assert.throws(() => createHouse(canvas(), { tolerance: 8, renderer: counting([]) }), /^Error: The house needs the token --off-dot\.$/);

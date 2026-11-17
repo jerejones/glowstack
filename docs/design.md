@@ -2186,9 +2186,9 @@ as they are built). It has its space to itself: nothing is drawn over it.
   second, a round dot never smaller than the light itself (1 cm at its
   place): lit with a glow, dark as a black dot (the owner: "black leds
   should render as black"), a dead light a gap. A strip with nothing lit
-  on it also has a quiet gray line under its dots, so it is still seen
-  and chosen; one that has just gone dark keeps it hidden for 2 seconds,
-  so a look that breathes to black does not flash it in. Every light is
+  is its black dots and no line (the owner: "Don't show a line. Just
+  show black leds. Black leds are clickable."); a click finds it as it
+  finds a lit one. Every light is
   drawn at every zoom: zoomed out, where lights crowd, each narrows to
   its own share of the strip, so a strip far off is an unbroken line
   with every light's color in it; zoomed in, each is its own dot. A pixel that several lights share shows the closest one's
@@ -2201,7 +2201,7 @@ as they are built). It has its space to itself: nothing is drawn over it.
   closest light to a pixel, so a single light among dark ones far off
   can go unseen, and which lights show moves as the view moves.
 - **The six states of a strip are shapes as well as colors,** so they
-  read in grayscale: lit (bright dots), off (black dots, on a gray thread where nothing on the strip is lit), not wired
+  read in grayscale: lit (bright dots), off (black dots), not wired
   yet (a thin dashed line, no dots), tried on while not wired (the dashed
   line with faint dots, in a try-on), needs repair or to be replaced (the
   dashed line with a short amber or red tick at its middle), and a strip
