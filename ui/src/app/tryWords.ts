@@ -72,6 +72,8 @@ export const WORDS = {
   sOn: 'on',
   sFor: 'for',
   sAt: 'at',
+  rWhat: 'What',
+  rWhere: 'Where',
   forHowLong: 'For how long',
   putOnHouse: 'Put on the house',
   putOnPractice: 'Put on (practice)',

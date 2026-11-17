@@ -624,18 +624,20 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         {/* The lock's reason, under the sentence, for its place and time tokens (K2b, item 8: they say it elsewhere). */}
         <Reasoned reason={controlsWait} block lineId={lockLine}>
           {() => (
+            // What, Where, For how long: a label each, their controls lined up in one column (the owner: "The dropdowns
+            // should line up.").
             <div className={styles.sentence} data-sentence>
-              <span className={cx(text.m, styles.word)}>{isEdit ? 'Change' : WORDS.sPut}</span>
+              <span className={cx(text.m, styles.word)}>{WORDS.rWhat}</span>
               <span className={cx(styles.lookToken)} data-part="look" data-look={look.look}>
                 {ownLed ? <Ribbon colors={ownLed} width={22} height={22} /> : <LookRibbon of={look.look ? { look: look.look } : { pattern: look.pattern }} width={22} height={22} />}
                 <span className={styles.lookWords}>{look.name}</span>
               </span>
-              <span className={cx(text.m, styles.word)}>{WORDS.sOn}</span>
+              <span className={cx(text.m, styles.word)}>{WORDS.rWhere}</span>
               <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'place' })}>
                 <span data-part="place">{where}</span>
               </Token>
               {/* How long it stays, for a look that is on too (S18): the edit's time once one is chosen, else the house's. */}
-              <span className={cx(text.m, styles.word)}>{WORDS.sFor}</span>
+              <span className={cx(text.m, styles.word)}>{WORDS.forHowLong}</span>
               <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
                 <span data-part="time">{timeWords(life, clock)}</span>
               </Token>
