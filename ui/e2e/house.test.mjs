@@ -32,6 +32,114 @@ import { join } from 'node:path';
 import { ROOT, SITE_FPS, busy, chrome, glowctlBin, playwright, routed, startGlowstack, goto, leave, within } from './harness.mjs';
 import { BUILT } from './sweep/app.mjs';
 
+/**
+ * readDense reads one view of a dense strip in every frame (FX12, in the page: it decodes the shots). Its argument: the
+ * shots by frame (solid, dark, half, quarter, rgb, two, rainbow), each { png, css, pts, colors }, the strip's lights
+ * projected and their colors as drawn; and C, the one color. About each light, within a CSS px, each pixel:
+ * - all lit: how far it is off the strip's color laid over the sky, and at what share (no hole);
+ * - half and a quarter lit: the all-lit picture's pixel or the all-dark one's, or neither; and of the strip's core
+ *   pixels (all lit, its color at nine tenths or more, clear of its ends), how many lit;
+ * - red, green and blue, red and green, a rainbow: where all lit it is the strip's color at half or more, the color laid
+ *   over the sky there, worked back from that share, against the colors of the lights within a mark's reach.
+ */
+function readDense({ shots, C }) {
+  return (async () => {
+    const decode = async ({ png }) => {
+      const img = new Image();
+      await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
+      const oc = new OffscreenCanvas(img.width, img.height);
+      const g = oc.getContext('2d');
+      g.drawImage(img, 0, 0);
+      return { w: img.width, h: img.height, px: g.getImageData(0, 0, img.width, img.height).data };
+    };
+    const names = Object.keys(shots);
+    const im = Object.fromEntries(await Promise.all(names.map(async (f) => [f, await decode(shots[f])])));
+    const S = im.solid, W = S.w, H = S.h;
+    const pts = shots.solid.pts;
+    const k = W / shots.solid.css;
+    const px = (f, q) => [im[f].px[q], im[f].px[q + 1], im[f].px[q + 2]];
+    const B = px('solid', 0);
+    const D = C.map((c, j) => c - B[j]), DD = D.reduce((a, v) => a + v * v, 0);
+    const shareOf = (c) => Math.min(1, Math.max(0, c.reduce((s, v, j) => s + (v - B[j]) * D[j], 0) / DD));
+    const offOf = (c, a) => Math.max(...c.map((v, j) => Math.abs(v - (B[j] + a * D[j]))));
+    const same = (a, b) => a.every((v, j) => Math.abs(v - b[j]) <= 4);
+    // Clear of the strip's ends (each end light a round dot, drawn whole however close its lights stand): more than its
+    // mark's reach (a dot and a half, 4.5 CSS px) and two device px from either.
+    const [p0, p1] = [pts[0], pts[pts.length - 1]].map((p) => [p.x * k, p.y * k]);
+    const clearOfEnds = (p) => [p0, p1].every((q) => Math.hypot(p.x * k - q[0], p.y * k - q[1]) > 4.5 * k + 2);
+    // The lights about a pixel: within a mark's reach (4.5 CSS px) and two device px.
+    const CELL = 8;
+    const grid = new Map();
+    pts.forEach((p, i) => {
+      if (!p.visible) return;
+      const key = `${Math.floor((p.x * k) / CELL)},${Math.floor((p.y * k) / CELL)}`;
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(i);
+    });
+    const reach = 4.5 * k + 2;
+    const about = (x, y) => {
+      const out = [];
+      const [gx, gy] = [Math.floor(x / CELL), Math.floor(y / CELL)];
+      const n = Math.ceil(reach / CELL);
+      for (let j = gx - n; j <= gx + n; j++) for (let i = gy - n; i <= gy + n; i++) for (const id of grid.get(`${j},${i}`) ?? []) if (Math.hypot(pts[id].x * k - x - 0.5, pts[id].y * k - y - 0.5) <= reach) out.push(id);
+      return out;
+    };
+    const R = Math.round(k);
+    let worst = 0, worstAt = null, least = 1, leastAt = null, own = 1, ownAt = null, n = 0;
+    const close = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) * k < 0.05;
+    const turns = { half: { read: 0, neither: 0, neitherAt: null, core: 0, lit: 0 }, quarter: { read: 0, neither: 0, neitherAt: null, core: 0, lit: 0 } };
+    const colored = { rgb: { read: 0, foreign: 0, foreignAt: null, worstOff: 0, core: 0, seen: new Set() }, two: { read: 0, foreign: 0, foreignAt: null, worstOff: 0 }, rainbow: { read: 0, foreign: 0, foreignAt: null, worstOff: 0 } };
+    const done = new Set();
+    for (const [i, p] of pts.entries()) {
+      const cx = Math.floor(p.x * k), cy = Math.floor(p.y * k);
+      if (!p.visible || cx < R + 1 || cy < R + 1 || cx >= W - R - 1 || cy >= H - R - 1) continue;
+      n++;
+      const isClear = clearOfEnds(p);
+      let most = 0, mostAt = null;
+      for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) {
+        const q = (y * W + x) * 4;
+        const s = px('solid', q);
+        const a = shareOf(s);
+        const off = offOf(s, a);
+        if (off > worst) { worst = off; worstAt = { i, x, y, c: s }; }
+        if (a >= most) { most = a; mostAt = s; }
+        if (close && x === cx && y === cy && a < own) { own = a; ownAt = { i, c: s }; }
+        if (done.has(q)) continue;
+        done.add(q);
+        const dk = px('dark', q);
+        for (const f of ['half', 'quarter']) {
+          const t = turns[f];
+          const c = px(f, q);
+          t.read++;
+          const isLit = same(c, s), isDark = same(c, dk);
+          if (!isLit && !isDark) { t.neither++; t.neitherAt ??= { i, x, y, c, lit: s, dark: dk }; }
+          if (isClear && a >= 0.9 && offOf(s, a) <= 3 && Math.max(...s.map((v, j) => Math.abs(v - dk[j]))) > 30 && (isLit || isDark)) { t.core++; if (isLit) t.lit++; }
+        }
+        if (a < 0.5) continue;
+        for (const f of ['rgb', 'two', 'rainbow']) {
+          const t = colored[f];
+          const c = px(f, q);
+          const est = c.map((v, j) => B[j] + (v - B[j]) / a);
+          const cands = about(x, y).map((id) => shots[f].colors[id]).filter(Boolean);
+          let best = Infinity;
+          for (const l of cands) best = Math.min(best, Math.max(...l.map((v, j) => Math.abs(v - est[j]))));
+          t.read++;
+          if (best > t.worstOff && best !== Infinity) t.worstOff = Math.round(best);
+          if (best > 6 / a + 4) { t.foreign++; t.foreignAt ??= { i, x, y, c, share: +a.toFixed(2), est: est.map(Math.round), lights: [...new Set(cands.map((l) => l.join(',')))].slice(0, 6) }; }
+          if (f === 'rgb' && a >= 0.9) { t.core++; const m = est.indexOf(Math.max(...est)); if (est[m] >= 200 && est.filter((v) => v <= 40).length === 2) t.seen.add(m); }
+        }
+      }
+      if (most < least) { least = most; leastAt = { i, c: mostAt }; }
+    }
+    const share = (t) => ({ ...t, share: t.core > 0 ? t.lit / t.core : null });
+    return {
+      n, worst, worstAt, least, leastAt, own, ownAt, close, apart: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y),
+      half: share(turns.half), quarter: share(turns.quarter),
+      rgb: { ...colored.rgb, seen: colored.rgb.seen.size }, two: colored.two, rainbow: colored.rainbow,
+    };
+  })();
+}
+
 // Its tests share the browser and two servers (one lit, one quiet). Only
 // the quiet phone's folds changes the quiet house, and puts it back as it
 // was (nothing on); the last test reloads the quiet one. They run one at a time: several read the canvas's pixels, and pages pictured at
@@ -1947,7 +2055,7 @@ describe('the house', { concurrency: 1 }, () => {
   // the color; and zooming through a range in small steps, the lit share of the strip's line changes with no jump (the
   // thinning halved it at each step of its stride). The marks at the far zoom, in gray, are the desk case's above (the
   // site's own view is the whole house).
-  test('FX9: every light is drawn at every zoom: a lone lit light is seen and a dark stretch dark far off, nothing piles up, no step as the zoom changes', { skip }, async () => {
+  test('FX9: every light is drawn at every zoom: a lone lit light is seen while lights stand apart and is whole or unseen far off, a dark stretch dark far off, nothing piles up, no step as the zoom changes', { skip }, async () => {
     const ctx = await browser.newContext({ ...DESK, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
     try {
@@ -2055,14 +2163,22 @@ describe('the house', { concurrency: 1 }, () => {
           const ref = await both();
           const { p, rd } = seen[k];
           let n = 0;
+          let shown = 0;
           for (let j = 0; j < ones.length; j++) {
             const [l, d, rl, rdk] = [rd[2 * j], rd[2 * j + 1], ref[2 * j], ref[2 * j + 1]];
             if (!l || !d || !rl || !rdk || Math.max(...rl.rgb) > 160 || Math.max(...rdk.rgb) > 160) continue;
             n++;
-            assert.ok(Math.max(...l.rgb) >= Math.max(...rl.rgb) + 40, `${what} (lights ${p.toFixed(2)} px apart): the lone lit light ${ones[j]} is seen at its place (${l.rgb}; dark there ${rl.rgb})`);
+            // Lights a pixel or more apart, it is seen at its place. Closer, a pixel shows its closest light (FX12): the
+            // lone lit light where it is the closest, whole, white; else what a dark strip shows there, never a dimmer
+            // light in between.
+            const seen = Math.min(...l.rgb) >= 230;
+            if (seen) shown++;
+            if (p >= 1) assert.ok(seen, `${what} (lights ${p.toFixed(2)} px apart): the lone lit light ${ones[j]} is seen at its place, white (${l.rgb}; dark there ${rl.rgb})`);
+            else assert.ok(seen || l.rgb.every((v, c) => v <= rl.rgb[c] + 12), `${what} (lights ${p.toFixed(2)} px apart): the lone lit light ${ones[j]} is white where it is the closest light, or its place as dark as a dark strip's (${l.rgb}; dark there ${rl.rgb})`);
             assert.ok(d.rgb.every((v, c) => v <= rdk.rgb[c] + 12), `${what} (lights ${p.toFixed(2)} px apart, the dark stretch ${(p * 79).toFixed(1)} px): the middle of the dark stretch after ${ones[j]} is as dark as a dark strip (${d.rgb} against ${rdk.rgb})`);
           }
           assert.ok(n >= (k === 0 ? 1 : 3), `${what}: at least ${k === 0 ? 'one lone light' : 'three lone lights'} read where nothing else is drawn (${n} of ${ones.length})`);
+          console.error(`house: FX12, ${what} (lights ${p.toFixed(2)} px apart): ${shown} of ${n} lone lit lights seen`);
         }
       } finally {
         glowctl(lit.url, 'rm', layer);
@@ -2174,13 +2290,14 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
-  // FX9 review 1 (M1 to M4, the ruling in decisions.md): a pixel shows the share-weighted mixture of the lights in it and
-  // never more; one strip over another shows the nearer, or their mixture at an edge, never the sum; a dark stretch
-  // about a CSS pixel long stays dark wherever it falls against the grid; a lone lit light is seen in its own hue; the
-  // pass through the house does the same at its fainter strength; the hover halo is seen over the empty sky. Each read
-  // at a desk's ratio 1 and at the phone's ratio 3, on the canvas as composited into the page (a screenshot), with
-  // known colors pushed to the lights of the large fictional site.
-  test('FX9 review 1: mixed colors mix and never brighten, a dark pixel-long stretch stays dark, a lone red light stays red, the lights through the house never pile up, the halo is seen over the sky', { skip }, async () => {
+  // FX9 review 1, as FX12 has it (the owner: "Far off color mixing: Show the closest color for that pixel."): a pixel
+  // shows one light's color, never a mixture; where strips of two colors meet, each pixel is one strip's, never their
+  // blend or their sum; a dark stretch about a CSS pixel long stays dark wherever it falls against the grid; a lone red
+  // light far off is red where it is the closest light, and else not seen, never a dimmer red; the pass through the
+  // house never piles up; the hover halo is seen over the empty sky. Each read at a desk's ratio 1 and at the phone's
+  // ratio 3, on the canvas as composited into the page (a screenshot), with known colors pushed to the lights of the
+  // large fictional site.
+  test('FX9 review 1: primaries in turn far off are each one light\'s, red and green strips never blend, a dark pixel-long stretch stays dark, a lone red light is red or unseen, the lights through the house never pile up, the halo is seen over the sky', { skip }, async () => {
     const geo = new DataView(await (await fetch(lit.url + '/api/ui/v1/geometry')).arrayBuffer());
     const count = geo.getUint32(8, true);
     const at = (i) => [geo.getFloat32(16 + i * 16, true), geo.getFloat32(20 + i * 16, true), geo.getFloat32(24 + i * 16, true)];
@@ -2195,17 +2312,17 @@ describe('the house', { concurrency: 1 }, () => {
       // Every light dark under what each read pushes (the case's other looks, the shed's, hidden).
       push('fx9r-base', 'everything', 'solid', 'color="#000000"');
       // At a desk, ratio 1, every read; on the phone, ratio 3, all but the halo (Tonight has no pointer over the picture);
-      // at a desk's size with the phone's ratio, the halo. And at a desk, ratio 1, the same mixing reads on the 8-bit layer
-      // (half floats refused): the first fallback, made up for the lights before each (before()), as the only layer was.
-      for (const [ratio, opts, reads, bytes] of [[1, { ...DESK, deviceScaleFactor: 1 }, 'all', false], [3, { ...PHONE, deviceScaleFactor: 3 }, 'mixing', false], [3, { ...DESK, deviceScaleFactor: 3 }, 'halo', false], [1, { ...DESK, deviceScaleFactor: 1 }, 'mixing', true]]) {
-        const tag = `${bytes ? '8-bit, ' : ''}ratio ${ratio}${reads === 'halo' ? ' at a desk' : ''}`;
+      // at a desk's size with the phone's ratio, the halo. And at a desk, ratio 1, the same reads without the lights'
+      // layer (forced, as house.ts's draw finds it: checkFramebufferStatus incomplete), the last way of drawing them.
+      for (const [ratio, opts, reads, none] of [[1, { ...DESK, deviceScaleFactor: 1 }, 'all', false], [3, { ...PHONE, deviceScaleFactor: 3 }, 'mixing', false], [3, { ...DESK, deviceScaleFactor: 3 }, 'halo', false], [1, { ...DESK, deviceScaleFactor: 1 }, 'mixing', true]]) {
+        const tag = `${none ? 'no layer, ' : ''}ratio ${ratio}${reads === 'halo' ? ' at a desk' : ''}`;
         const ctx = await browser.newContext(opts);
-        if (bytes) await ctx.addInitScript(() => { const get = WebGL2RenderingContext.prototype.getExtension; WebGL2RenderingContext.prototype.getExtension = function (n) { return /^EXT_color_buffer_(half_)?float$/.test(n) ? null : get.call(this, n); }; });
+        if (none) await ctx.addInitScript(() => { WebGL2RenderingContext.prototype.checkFramebufferStatus = function () { return 0; }; });
         const page = await ctx.newPage();
         try {
           await goto(page, `${lit.url}/v2/`);
           await within(page, `${tag}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
-          assert.deepEqual(await diag(page, (d) => [d.stats().lightLayer, d.stats().lightLayerType]), [true, bytes ? '8-bit' : 'half-float'], `${tag}: drawn on the layer asked for`);
+          assert.equal(await diag(page, (d) => d.stats().lightLayer), !none, `${tag}: drawn ${none ? 'without' : 'on'} the lights' layer`);
           // The picture framed as if nothing were drawn over it: the key over its corner changes with the looks on, and
           // the picture would refit to what it leaves clear (HS3) between the reads compared.
           await diag(page, (d) => d.covered(null));
@@ -2280,10 +2397,10 @@ describe('the house', { concurrency: 1 }, () => {
           const primaryOf = (c) => (c && c.filter((v) => v >= 200).length === 1 && c.filter((v) => v < 8).length === 2 ? c.findIndex((v) => v >= 200) : -1);
 
           if (reads !== 'halo') {
-            // Alternating primaries: near, each light its own primary; with four lights to a pixel, their mixture, a gray
-            // no channel of which is more than about half full (component-wise MAX made it white).
+            // Alternating primaries: near, each light its own primary; with four lights to a pixel, each light's own pixel
+            // one light's primary, whole (its core covers the pixel), never their gray mixture, and all three seen.
             push('fx9r-rgb', strip.place, 'bands', bands(['#ff0000', 1], ['#00ff00', 1], ['#0000ff', 1]));
-            const ids = Array.from({ length: 9 }, (_, k) => midId - 40 + k * 10);
+            const ids = Array.from({ length: 31 }, (_, k) => midId - 45 + k * 3);
             const trio = [midId, midId + 1, midId + 2];
             await until('three primaries in turn', (i) => {
               const h = window.glowstack.house();
@@ -2298,8 +2415,10 @@ describe('the house', { concurrency: 1 }, () => {
             }
             const p4 = await far(0.25);
             const mixed = (await read(ids, 0)).filter(Boolean);
-            assert.ok(mixed.length >= 5, `${tag}: the strip on the picture`);
-            for (const x of mixed) assert.ok(Math.max(...x.hi) <= 150, `${tag}, lights ${p4.toFixed(2)} px apart: alternating primaries mix and never brighten (${x.hi}; all: ${JSON.stringify(mixed.map((y) => y.hi))})`);
+            assert.ok(mixed.length >= 15, `${tag}: the strip on the picture`);
+            for (const x of mixed) assert.ok(primaryOf(x.hi) >= 0 || (x.hi.filter((v) => v >= 200).length === 1 && x.hi.filter((v) => v <= 40).length === 2), `${tag}, lights ${p4.toFixed(2)} px apart: each pixel one light's primary, never their mixture (${x.hi}; all: ${JSON.stringify(mixed.map((y) => y.hi))})`);
+            const primaries = new Set(mixed.map((x) => x.hi.findIndex((v) => v >= 200)));
+            assert.equal(primaries.size, 3, `${tag}, lights ${p4.toFixed(2)} px apart: red, green and blue each seen (${JSON.stringify(mixed.map((y) => y.hi))})`);
             rm('fx9r-rgb');
 
             // A dark stretch of 8, 10 and 16 lights with eight lights to a CSS pixel, after 72, 70 and 64 white, with the
@@ -2406,7 +2525,8 @@ describe('the house', { concurrency: 1 }, () => {
               console.error(`house: FX9 review 2, ${tag}: dark stretches of ${n}, ${seen} read along the core over ${PHASES} places against the pixels; the lightest ${worst.g} against dark ${worst.d} and white ${worst.w} (${worst.k}/${PHASES} of a pixel, at ${worst.at})`);
             }
             // A saturated lone sparkle: one red light in eighty, far off (the whole house, and eight lights to a pixel):
-            // seen, and red: its pixel is at least three quarters red over its other channels.
+            // where it is the closest light, red, whole (FX12: never a dimmer red); else not seen, its place as a dark
+            // strip shows it (no red in it).
             push('fx9r-spark', strip.place, 'bands', bands(['#ff0000', 1], ['#000000', 79]));
             const ones = await (await until('one red light in eighty', ([a, b]) => {
               const h = window.glowstack.house();
@@ -2420,22 +2540,26 @@ describe('the house', { concurrency: 1 }, () => {
             for (const [what, go] of [['the whole house', () => zoom('the whole house')], ['eight lights to a pixel', () => far(0.125)]]) {
               await go();
               const got = await read(ones, 1);
-              let seen = 0;
+              let read = 0, red = 0;
               for (const [j, x] of got.entries()) {
                 if (!x) continue;
-                seen++;
+                read++;
                 const [r, g, b] = x.hi;
-                assert.ok(r >= 120 && r - Math.max(g, b) >= 0.75 * r, `${tag}, ${what}: the lone red light ${ones[j]} is seen and red (${x.hi})`);
+                const isRed = r >= 230 && Math.max(g, b) <= 40;
+                if (isRed) red++;
+                assert.ok(isRed || r <= Math.max(g, b) + 12, `${tag}, ${what}: the lone red light ${ones[j]} red and whole where it is the closest light, else not seen, never a dimmer red (${x.hi})`);
               }
-              assert.ok(seen >= 3, `${tag}, ${what}: lone lights on the picture (${seen})`);
+              assert.ok(read >= 3, `${tag}, ${what}: lone lights on the picture (${read})`);
+              console.error(`house: FX12, ${tag}, ${what}: ${red} of ${read} lone red lights seen`);
             }
             rm('fx9r-spark');
 
             // Crossing and close parallel runs of different colors: every strip red or green in turn, the whole house and
-            // nearer: no pixel holds more than one light's worth (red and green never both full: their sum is at most a
-            // full light over what is under it), and pixels where the two meet are read (the read is not empty). Only the
-            // pixels within 3 CSS px of a light are read (not the key over the picture), and not those within 10 of a strip
-            // ringed or ticked (not answering, to be repaired or replaced: marks in the warning's orange).
+            // nearer: no pixel holds both red and green (a blend of the two, or their sum: one light's color at its
+            // strength over what is under it, never two), and pixels where the two meet (a red pixel and a green one
+            // touching) are read (the read is not empty). Only the pixels within 3 CSS px of a light are read (not the key
+            // over the picture), and not those within 10 of a strip ringed or ticked (not answering, to be repaired or
+            // replaced: marks in the warning's orange).
             const places = [...new Set(site.strips.map((s) => s.place))];
             places.forEach((p, k) => push(`fx9r-x${k}`, p, 'solid', `color="${k % 2 ? '#00ff00' : '#ff0000'}"`));
             await until('red and green on the strips', (a) => { const h = window.glowstack.house(); return (h.colorAt(a) ?? [0]).some((c) => c >= 200); }, midId);
@@ -2473,7 +2597,9 @@ describe('the house', { concurrency: 1 }, () => {
                   const cx = Math.round(mx * k), cy = Math.round(my * k);
                   for (let y = Math.max(0, cy - R); y <= Math.min(img.height - 1, cy + R); y++) for (let x = Math.max(0, cx - R); x <= Math.min(img.width - 1, cx + R); x++) out[y * img.width + x] = 1;
                 }
-                let worst = null, meet = 0, first = null;
+                let worst = null, meet = 0, first = null, both = 0, bothAt = null;
+                const redAt = (i) => px[i * 4] >= 150 && px[i * 4 + 1] <= 60;
+                const greenAt = (i) => px[i * 4 + 1] >= 150 && px[i * 4] <= 60;
                 // Only the picture's own pixels: a page element over the canvas (the power limit's bolt, say) is in the shot.
                 const cv = document.querySelector('canvas[role="img"]');
                 const box = cv.getBoundingClientRect();
@@ -2483,19 +2609,22 @@ describe('the house', { concurrency: 1 }, () => {
                   const q = i * 4;
                   const [r, gg, b] = [px[q], px[q + 1], px[q + 2]];
                   if (r + gg > 255 && !ours(i)) continue;
-                  if (r >= 60 && gg >= 60 && b < Math.min(r, gg) - 30 && meet++ === 0) first = [(i % img.width) / k, Math.floor(i / img.width) / k];
+                  // Red and green both well above what a face or the sky holds, and above blue: two lights in one pixel.
+                  if (r >= 70 && gg >= 70 && b < Math.min(r, gg) - 30 && both++ === 0) bothAt = [r, gg, b, +((i % img.width) / k).toFixed(1), +(Math.floor(i / img.width) / k).toFixed(1)];
+                  if (redAt(i) && [1, -1, img.width, -img.width].some((o) => i + o >= 0 && i + o < out.length && greenAt(i + o)) && meet++ === 0) first = [(i % img.width) / k, Math.floor(i / img.width) / k];
                   // Over the sky or a face (each channel about 60 at most), a pixel's red and green add to a light's worth at most.
                   if (!worst || r + gg - b > worst[0] + worst[1] - worst[2]) worst = [r, gg, b, +((i % img.width) / k).toFixed(1), +(Math.floor(i / img.width) / k).toFixed(1)];
                 }
-                return { worst, meet, first };
+                return { worst, meet, first, both, bothAt };
               }, [png, css, masks, near]);
-              assert.ok(res.meet >= 4, `${tag}, ${what}: pixels where red and green strips meet (${res.meet})`);
+              assert.ok(res.meet >= 4, `${tag}, ${what}: pixels where red and green strips meet, a red one beside a green one (${res.meet})`);
+              assert.equal(res.both, 0, `${tag}, ${what}: no pixel holds red and green both, one light's color in each (${res.both}, the first ${JSON.stringify(res.bothAt)})`);
               if (!meetAt) {
                 let best = Infinity;
                 pq.forEach((q, j) => { const d = q.visible ? Math.hypot(q.x - res.first[0], q.y - res.first[1]) : Infinity; if (d < best) { best = d; meetAt = placedIds[j]; } });
               }
               const [r, g] = res.worst;
-              assert.ok(r + g <= 255 + 70 && !(r >= 180 && g >= 180), `${tag}, ${what}: red and green strips mix and never add up to yellow (${res.worst})`);
+              assert.ok(r + g <= 255 + 70 && !(r >= 180 && g >= 180), `${tag}, ${what}: red and green strips never add up to yellow (${res.worst})`);
             }
             rm(...places.map((_, k) => `fx9r-x${k}`));
 
@@ -2647,11 +2776,11 @@ describe('the house', { concurrency: 1 }, () => {
   // it (the eave, nearer, drawn first: its lights come first), the fence's west run 2 cm over it and its east run 49 cm
   // over it (the nearer drawn second). At three zooms (lights 2.5, 0.5 and 0.1 CSS px apart about the crossing) and at
   // ratios 1 and 3, with the eave red and the others green, each crossing's pixel is the nearer strip's color, read only
-  // where each strip alone covers that pixel whole. Then the same, the device refusing the lights' layer of their own
-  // (checkFramebufferStatus incomplete, as house.ts's draw finds it): red, green and blue lights in turn on the eave, a
-  // third and a tenth of a CSS px apart, are a mixture no channel of which is more than the layer's picture's at the same
-  // pixel, and no pixel is one light's primary.
-  test('FX9 review 2: where strips cross the nearer shows, 2 cm or 49 cm nearer, drawn first or second, near to far; without the lights\' own layer a shared pixel is still a mixture, never more than the layer\'s', { skip }, async () => {
+  // where each strip alone covers that pixel whole. Then red, green and blue lights in turn on the eave, a third and a
+  // tenth of a CSS px apart, on the lights' layer and with the device refusing it (checkFramebufferStatus incomplete, as
+  // house.ts's draw finds it): every pixel along the eave is one light's primary over the sky, never a mixture (FX12),
+  // and all three are seen.
+  test('FX9 review 2: where strips cross the nearer shows, 2 cm or 49 cm nearer, drawn first or second, near to far; red, green and blue in turn far off are each pixel one light\'s, on the lights\' layer and without it', { skip }, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'glowstack-fx9x-'));
     cpSync(join(ROOT, 'examples/fictional'), dir, { recursive: true });
     const conf = join(dir, 'config');
@@ -2789,17 +2918,13 @@ describe('the house', { concurrency: 1 }, () => {
       }
       for (const id of [...pushes].slice(1)) rm(id);
 
-      // On the layer of half floats, on the 8-bit layer (half floats refused) and without a layer (both refused): the same
-      // view of the eave in each, red, green and blue lights in turn.
+      // On the lights' layer and without it (refused): the same view of the eave in each, red, green and blue lights in turn.
       push('x-eave', 'bands', `bands=${JSON.stringify([['#ff0000', 1], ['#00ff00', 1], ['#0000ff', 1]].map(([color, n]) => ({ color, width: `${n} px` })))}`);
       const mid = Math.round((eave.first + eave.last) / 2);
-      const shotsOf = {};
-      const LAYERS = { half: 'half-float', bytes: '8-bit', none: null };
-      for (const refused of Object.keys(LAYERS)) {
+      for (const refused of [false, true]) {
         const ctx = await browser.newContext({ ...DESK, deviceScaleFactor: 1 });
-        // Half floats refused: the extensions that let a layer of them be drawn to are not given (so it is incomplete).
-        if (refused === 'bytes') await ctx.addInitScript(() => { const get = WebGL2RenderingContext.prototype.getExtension; WebGL2RenderingContext.prototype.getExtension = function (n) { return /^EXT_color_buffer_(half_)?float$/.test(n) ? null : get.call(this, n); }; });
-        if (refused === 'none') await ctx.addInitScript(() => { WebGL2RenderingContext.prototype.checkFramebufferStatus = function () { return 0; }; });
+        if (refused) await ctx.addInitScript(() => { WebGL2RenderingContext.prototype.checkFramebufferStatus = function () { return 0; }; });
+        const name = refused ? 'without the lights\' layer' : 'on the lights\' layer';
         try {
           const page = await ctx.newPage();
           await goto(page, `${gs.url}/v2/`);
@@ -2807,7 +2932,7 @@ describe('the house', { concurrency: 1 }, () => {
           await diag(page, (d) => d.covered(null));
           await within(page, 'three primaries in turn', page.waitForFunction((i) => { const h = window.glowstack.house(); return [i, i + 1, i + 2].map((j) => (h.colorAt(j) ?? [0, 0, 0]).findIndex((v) => v >= 200)).sort().join(',') === '0,1,2'; }, mid));
           await settled(page);
-          assert.deepEqual(await diag(page, (d) => [d.stats().lightLayer, d.stats().lightLayerType]), [refused !== 'none', LAYERS[refused]], `${refused}: drawn on the layer it could make`);
+          assert.equal(await diag(page, (d) => d.stats().lightLayer), !refused, `${name}: drawn so`);
           const project = (ids) => diag(page, (d, ps) => d.project(ps), ids.map(at));
           const ids = Array.from({ length: 41 }, (_, k) => mid - 20 + k);
           for (const px of [1 / 3, 0.1]) {
@@ -2820,46 +2945,55 @@ describe('the house', { concurrency: 1 }, () => {
               const [a, b] = await project([mid, mid + 1]);
               if (k < 3) r *= Math.hypot(a.x - b.x, a.y - b.y) / px;
             }
-            shotsOf[`${refused}@${px}`] = await steadyShot(page, () => project(ids));
+            const shot = await steadyShot(page, () => project(ids));
+            // Every pixel within a CSS px of the eave's lights there: on the line from the sky to one primary (that primary
+            // at its strength over the sky), never off it by more than 3 levels; those at half strength or more counted
+            // by their primary.
+            const got = await page.evaluate(async ({ png, css, pts }) => {
+              const img = new Image();
+              await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
+              const oc = new OffscreenCanvas(img.width, img.height);
+              const g = oc.getContext('2d');
+              g.drawImage(img, 0, 0);
+              const px = g.getImageData(0, 0, img.width, img.height).data;
+              const k = img.width / css;
+              const B = [px[0], px[1], px[2]];
+              const seen = [0, 0, 0];
+              let read = 0, worst = 0, worstAt = null;
+              const done = new Set();
+              for (const p of pts) {
+                if (!p.visible) continue;
+                const cx = Math.floor(p.x * k), cy = Math.floor(p.y * k);
+                for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) {
+                  const q = (y * img.width + x) * 4;
+                  if (done.has(q)) continue;
+                  done.add(q);
+                  const c = [px[q], px[q + 1], px[q + 2]];
+                  if (Math.max(...c.map((v, j) => v - B[j])) < 20) continue;
+                  read++;
+                  // The nearest of the three lines from the sky to a primary, and how far along it.
+                  let best = Infinity, which = -1, share = 0;
+                  for (let m = 0; m < 3; m++) {
+                    const D = [0, 1, 2].map((j) => (j === m ? 255 : 0) - B[j]);
+                    const a = Math.min(1, Math.max(0, c.reduce((s, v, j) => s + (v - B[j]) * D[j], 0) / D.reduce((s, v) => s + v * v, 0)));
+                    const off = Math.max(...c.map((v, j) => Math.abs(v - (B[j] + a * D[j]))));
+                    if (off < best) { best = off; which = m; share = a; }
+                  }
+                  if (best > worst) { worst = best; worstAt = { x, y, c }; }
+                  if (share >= 0.5) seen[which]++;
+                }
+              }
+              return { read, worst, worstAt, seen };
+            }, shot);
+            const tag = `${name}, lights ${px.toFixed(2)} CSS px apart`;
+            console.error(`house: FX12, ${tag}: ${got.read} pixels of the eave read, worst ${got.worst} off one primary over the sky; red, green, blue at half or more: ${got.seen}`);
+            assert.ok(got.read >= 20, `${tag}: the eave's pixels read (${got.read})`);
+            assert.ok(got.worst <= 3, `${tag}: each pixel one light's primary over the sky, never a mixture (worst ${got.worst} off: ${JSON.stringify(got.worstAt)})`);
+            assert.ok(got.seen.every((v) => v > 0), `${tag}: red, green and blue each seen (${got.seen})`);
           }
         } finally {
           await ctx.close();
         }
-      }
-      const page = await (await browser.newContext(DESK)).newPage();
-      try {
-        for (const px of [1 / 3, 0.1]) {
-          const [layer, bytes, without] = ['half', 'bytes', 'none'].map((k) => shotsOf[`${k}@${px}`]);
-          // Each shot read at its own lights' places: each context fits its own box (the same lights, a hair apart).
-          const apart = Math.max(...[bytes, without].flatMap((s) => s.pts.map((p, k) => Math.hypot(p.x - layer.pts[k].x, p.y - layer.pts[k].y))));
-          const got = await page.evaluate(async (shots) => Promise.all(shots.map(async ({ png, css, pts }) => {
-            const img = new Image();
-            await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
-            const oc = new OffscreenCanvas(img.width, img.height);
-            const g = oc.getContext('2d');
-            g.drawImage(img, 0, 0);
-            const px = g.getImageData(0, 0, img.width, img.height).data;
-            const k = img.width / css;
-            return pts.map((p) => { const q = (Math.floor(p.y * k) * img.width + Math.floor(p.x * k)) * 4; return [px[q], px[q + 1], px[q + 2]]; });
-          })), [layer, bytes, without]);
-          let read = 0;
-          const primary = (w) => { const sorted = [...w].sort((a, b) => b - a); return sorted[0] >= 100 && sorted[1] <= 0.25 * sorted[0]; };
-          for (const [k, l] of got[0].entries()) {
-            if (Math.max(...l) < 40) continue;
-            read++;
-            assert.ok(!primary(l), `on the layer, lights ${px.toFixed(2)} CSS px apart: a shared pixel is a mixture, not one light's primary (${l})`);
-            for (const [name, w] of [['on the 8-bit layer', got[1][k]], ['without a layer', got[2][k]]]) {
-              assert.ok(w.every((v, j) => v <= l[j] + 12), `${name}, lights ${px.toFixed(2)} CSS px apart: no channel more than the layer's mixture at the same pixel (${w} against ${l})`);
-              assert.ok(!primary(w), `${name}, lights ${px.toFixed(2)} CSS px apart: a shared pixel is a mixture, not one light's primary (${w})`);
-            }
-            // The 8-bit layer mixes as the layer of half floats does, to within its steps.
-            assert.ok(got[1][k].every((v, j) => Math.abs(v - l[j]) <= 12), `on the 8-bit layer, lights ${px.toFixed(2)} CSS px apart: the layer's mixture (${got[1][k]} against ${l})`);
-          }
-          assert.ok(read >= 20, `lights ${px.toFixed(2)} CSS px apart: the eave's pixels read (${read})`);
-          console.error(`house: FX9 review 2, lights ${px.toFixed(2)} CSS px apart (the three fits ${apart.toFixed(2)} CSS px apart at most), on half floats / 8 bits / no layer: ${got[0].slice(18, 24).map((l, k) => `${l} / ${got[1][18 + k]} / ${got[2][18 + k]}`).join('; ')}`);
-        }
-      } finally {
-        await page.context().close();
       }
     } finally {
       for (const id of [...pushes]) glowctl(gs.url, 'rm', id);
@@ -2868,22 +3002,25 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
-  // FX9 review 3, R3-M2 and R3-M3: strips whose lights crowd on the picture, all of one color that is not a primary
-  // ([180, 110, 50]), on a made-up 3-D site with no model: one running steeply away from the camera, one end-on, a
-  // corner turning into the distance, a spiral along the line of sight and a fan of rays out and back. Each is framed
-  // by a box about it three sizes over (near to far), at pixel ratios 1 and 3. At every light's own pixel the picture is
-  // the strip's color laid over what is behind it, by some share: no other hue (no channel off that mixture by more
-  // than 10 steps, 13 where they stand under a hundredth of a CSS px apart: half floats lose a little at each light
-  // added), and no hole (a lit light's pixel is the strip's color by a fair share).
-  // Review 4 (R4-M3): and the same strip seen square, and two 12 m rails turning into depth; lit and dark in turn, and
-  // one in four, each strip as bright as that share of it lit, within 0.08 of it all lit at the same view; and (N1)
-  // where the lights stand so close that each lends a pixel a few thousandths, its own pixel still shows the strip.
-  test('FX9 review 3: a dense strip of one color keeps its color and has no hole: steep, end-on, a corner, a spiral and a fan, near to far, at pixel ratios 1 and 3; half and a quarter of it lit, as bright as broadside', { skip }, async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'glowstack-fx9d-'));
-    const conf = join(dir, 'config');
-    cpSync(join(ROOT, 'examples/fictional-3d'), dir, { recursive: true });
-    for (const f of ['presets.yaml', 'mappings.yaml', 'site.glb']) rmSync(join(conf, f), { force: true });
-    rmSync(join(dir, 'data'), { recursive: true, force: true });
+  // FX12 (the owner, 2026-11-17: "Far off color mixing: Show the closest color for that pixel."), on FX9 review 3's
+  // and review 4's dense strips: a made-up 3-D site with no model, its strips crowding on the picture: one running
+  // steeply away from the camera, one end-on, a corner turning into the distance, a spiral along the line of sight, a
+  // fan of rays out and back, the same strip seen square, and two 12 m rails turning into depth. Each is framed by a box
+  // about it three sizes over (near to far), at pixel ratios 1 and 3, and at ratio 1 without the lights' layer (forced,
+  // as house.ts's draw finds it: checkFramebufferStatus incomplete). Every pixel about each light is one light's color
+  // over what is behind it (the sky, one color):
+  // - all of one color that is not a primary: that color, within 3 levels, and no hole (a lit light's pixel is the
+  //   strip's color by a fair share);
+  // - lit and dark in turn, and one lit in four: each pixel the all-lit picture's or the all-dark picture's at the same
+  //   view (the closest light, lit or off, as it is), never a dimmer in-between; the strip's core pixels lit in about
+  //   that share;
+  // - red, green and blue in turn, red and green in turn, and a rainbow: the color laid over the sky at each pixel is
+  //   one that a light about it has, never gray or any color no light has; and red, green and blue each seen.
+  // Then the same site with every strip numbered from its other end and the strips drawn in the other order: the same
+  // frames give the same picture, pixel for pixel.
+  test('FX12: on dense strips each pixel is one light\'s color: one color exact, half and a quarter lit as lit and unlit pixels, primaries, two colors and a rainbow never mixed, the same in another order; steep, end-on, a corner, a spiral, a fan, broadside and rails, near to far', { skip }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'glowstack-fx12d-'));
+    const dirRev = mkdtempSync(join(tmpdir(), 'glowstack-fx12r-'));
     // Meters, Z up. The camera looks along +Y from a little above; u is away from it, e across the picture, w up it.
     const d = [0, -1, 0.15], n = Math.hypot(...d);
     const u = d.map((v) => -v / n), e = [1, 0, 0], w = [0, -u[2], u[1]];
@@ -2894,17 +3031,18 @@ describe('the house', { concurrency: 1 }, () => {
       corner: (o) => [o, plus(o, [e, 1]), plus(o, [e, 1], [u, 3])],
       spiral: (o) => Array.from({ length: 241 }, (_, k) => plus(o, [u, (3 * k) / 240], [e, 0.15 * Math.cos((k / 240) * 12 * Math.PI)], [w, 0.15 * Math.sin((k / 240) * 12 * Math.PI)])),
       fan: (o) => [-0.5, -0.25, 0, 0.25, 0.5].flatMap((s, k) => [...(k ? [] : [o]), plus(o, [u, 1.5], [e, s]), o]),
-      // After review 3's five, which keep their places: the same strip seen square; and rails turning into depth as
-      // review 4's were (R4-M3: 12 m deep, a tenth and three tenths of that across), which the boost made as bright half lit as all lit.
       broadside: (o) => [o, plus(o, [e, 3])],
       rail: (o) => [o, plus(o, [u, 12], [e, 3.6])],
       'rail-steep': (o) => [o, plus(o, [u, 12], [e, 1.2])],
     };
+    // A light every centimeter, as many as one more than a multiple of four: so a strip numbered from its other end has
+    // the same lights lit, one in two or one in four, and the same colors red and green in turn, at the same places.
     const runs = Object.entries(shapes).map(([id, f], k) => {
       const pts = f([k * 4, 0, 1]);
       let len = 0;
       for (let j = 1; j < pts.length; j++) len += Math.hypot(...pts[j].map((x, i) => x - pts[j - 1][i]));
-      return { id, pts, count: Math.floor(len / 0.01) + 1 };
+      const count = Math.floor(len / 0.01) + 1;
+      return { id, pts, count: count - ((count - 1) % 4) };
     });
     const glb = (doc) => {
       let js = Buffer.from(JSON.stringify(doc));
@@ -2917,149 +3055,224 @@ describe('the house', { concurrency: 1 }, () => {
       h.writeUInt32LE(0x4e4f534a, 16);
       return Buffer.concat([h, js]);
     };
-    writeFileSync(join(conf, 'site.glb'), glb({
-      asset: { version: '2.0' }, scene: 0,
-      scenes: [{ nodes: runs.map((_, k) => k), extras: { glowstack: { schema: 1, units: 'm', axes: 'gltf-y-up' } } }],
-      // glTF is Y up: a point (x, y, z) here is (x, z, -y) there.
-      nodes: runs.map((r) => ({ name: r.id, extras: { glowstack_run: r.id, points: r.pts.map(([x, y, z]) => [x, z, -y]), nodes: r.pts.map(() => '').join(',') } })),
-    }));
-    writeFileSync(join(conf, 'controllers.yaml'), ['schema: 1', 'controllers:', '  - id: dense', '    host: 192.0.2.40', '    channels: rgb', '    outputs:', ...runs.map((r, k) => `      - { output: ${k + 1}, count: ${r.count} }`), ''].join('\n'));
-    writeFileSync(join(conf, 'layout.yaml'), ['schema: 1', 'pitch: 1/100 m', 'scene: { glb: site.glb }', 'runs:', ...runs.map((r, k) => `  - { id: ${r.id}, controller: dense, output: ${k + 1}, model: { glb: "site.glb#${r.id}" } }`), ''].join('\n'));
-    writeFileSync(join(conf, 'areas.yaml'), ['schema: 1', 'areas:', `  - { id: everything, include: [${runs.map((r) => r.id).join(', ')}] }`, ''].join('\n'));
-    writeFileSync(join(conf, 'glowstack.yaml'), ['schema: 1', 'fps: 40', 'map:', `  view: { direction: [${d.join(', ')}], fov: 40 }`, ''].join('\n'));
+    // The site, and again with every run numbered from its other end (reverse: its path starts at its last light) and
+    // the runs in the other order (so drawn in the other order).
+    for (const [at, rev] of [[dir, false], [dirRev, true]]) {
+      const conf = join(at, 'config');
+      cpSync(join(ROOT, 'examples/fictional-3d'), at, { recursive: true });
+      for (const f of ['presets.yaml', 'mappings.yaml', 'site.glb']) rmSync(join(conf, f), { force: true });
+      rmSync(join(at, 'data'), { recursive: true, force: true });
+      const order = rev ? [...runs].reverse() : runs;
+      writeFileSync(join(conf, 'site.glb'), glb({
+        asset: { version: '2.0' }, scene: 0,
+        scenes: [{ nodes: runs.map((_, k) => k), extras: { glowstack: { schema: 1, units: 'm', axes: 'gltf-y-up' } } }],
+        // glTF is Y up: a point (x, y, z) here is (x, z, -y) there.
+        nodes: runs.map((r) => ({ name: r.id, extras: { glowstack_run: r.id, points: r.pts.map(([x, y, z]) => [x, z, -y]), nodes: r.pts.map(() => '').join(',') } })),
+      }));
+      writeFileSync(join(conf, 'controllers.yaml'), ['schema: 1', 'controllers:', '  - id: dense', '    host: 192.0.2.40', '    channels: rgb', '    outputs:', ...order.map((r, k) => `      - { output: ${k + 1}, count: ${r.count} }`), ''].join('\n'));
+      writeFileSync(join(conf, 'layout.yaml'), ['schema: 1', 'pitch: 1/100 m', 'scene: { glb: site.glb }', 'runs:', ...order.map((r, k) => `  - { id: ${r.id}, controller: dense, output: ${k + 1}, ${rev ? 'reverse: true, ' : ''}model: { glb: "site.glb#${r.id}" } }`), ''].join('\n'));
+      writeFileSync(join(conf, 'areas.yaml'), ['schema: 1', 'areas:', ...runs.map((r) => `  - { id: a-${r.id}, include: [${r.id}] }`), ''].join('\n'));
+      writeFileSync(join(conf, 'glowstack.yaml'), ['schema: 1', 'fps: 40', 'map:', `  view: { direction: [${d.join(', ')}], fov: 40 }`, ''].join('\n'));
+    }
     const gs = await startGlowstack(dir, { fps: SITE_FPS });
+    let gsRev = null;
     const C = [180, 110, 50];
     const bad = [];
-    // The frames: all lit; lit and dark in turn; one lit in four (each its own layer name: a name taken off is not free
-    // again at once).
-    const FRAMES = [['solid', 1, ['solid', 'color="#b46e32"']], ['half', 0.5, ['bands', 'bands=[{"color":"#b46e32","width":"1 px"},{"color":"#000000","width":"1 px"}]']], ['quarter', 0.25, ['bands', 'bands=[{"color":"#b46e32","width":"1 px"},{"color":"#000000","width":"3 px"}]']]];
-    let pushed = null;
-    const frameOn = (name, args) => {
-      if (pushed) glowctl(gs.url, 'rm', pushed);
-      pushed = `fx9d-${name}-${Math.random().toString(36).slice(2, 7)}`;
-      glowctl(gs.url, 'push', '--id', pushed, 'everything', ...args, 'fade_in=0s', 'fade_out=0s');
+    // The frames, each pushed on every strip on its own (so each strip's lights count from its own start): all lit,
+    // all dark, lit and dark in turn, one lit in four, red, green and blue in turn, red and green in turn, a rainbow ten
+    // lights long.
+    const bands = (...b) => ['bands', `bands=${JSON.stringify(b.map(([color, n]) => ({ color, width: `${n} px` })))}`];
+    const FRAMES = [
+      ['solid', ['solid', 'color="#b46e32"']],
+      ['dark', ['solid', 'color="#000000"']],
+      ['half', bands(['#b46e32', 1], ['#000000', 1])],
+      ['quarter', bands(['#b46e32', 1], ['#000000', 3])],
+      ['rgb', bands(['#ff0000', 1], ['#00ff00', 1], ['#0000ff', 1])],
+      ['two', bands(['#ff0000', 1], ['#00ff00', 1])],
+      ['rainbow', ['gradient', 'span="10 px"']],
+    ];
+    const PART = { half: 0.5, quarter: 0.25 };
+    const pushedOn = new Map();
+    let made = 0;
+    const frameOn = (server, args) => {
+      for (const id of pushedOn.get(server) ?? []) glowctl(server.url, 'rm', id);
+      const ids = runs.map((r) => {
+        const id = `fx12d-${++made}`;
+        glowctl(server.url, 'push', '--id', id, `a-${r.id}`, ...args, 'fade_in=0s', 'fade_out=0s');
+        return id;
+      });
+      pushedOn.set(server, ids);
     };
+    /** zoomTo fits the box and waits until it is drawn. */
+    const zoomTo = async (page, box, what) => {
+      await page.evaluate((b) => window.glowstack.house().home(b), box);
+      await within(page, `${what}: drawn`, page.waitForFunction((want) => { const v = window.glowstack.house().fitted(); return !!v && v.home === want && v.covered === '' && v.drawn === v.rev && !window.glowstack.house().stats().pending; }, JSON.stringify(box)));
+    };
+    /** pushed waits until each strip's opening lights are as the frame has them (its colors, read in the house). */
+    const pushedAs = (page, strips, frame, what) => within(page, `${what}: the lights as pushed`, page.waitForFunction(([firsts, frame]) => firsts.every((f) => {
+      const h = window.glowstack.house();
+      const c = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => h.colorAt(f + k));
+      if (c.some((v) => !v)) return false;
+      // Within 8: a band's edge falls a little into the next light, more so counted from a strip's other end (an off
+      // light at 5,0,0, drawn as any off light is).
+      const near = (v, x) => v.every((y, j) => Math.abs(y - x[j]) <= 8);
+      const C = [180, 110, 50], K = [0, 0, 0], R = [255, 0, 0], G = [0, 255, 0], B = [0, 0, 255];
+      const want = { solid: (k) => C, dark: () => K, half: (k) => (k % 2 ? K : C), quarter: (k) => (k % 4 ? K : C), rgb: (k) => [R, G, B][k % 3], two: (k) => [R, G][k % 2] }[frame];
+      if (frame === 'rainbow') return new Set(c.map((v) => v.join(','))).size >= 6 && c.every((v) => Math.max(...v) >= 100);
+      // Light 0 is the strip's start or its end: either way its pattern, one way or the other.
+      return c.every((v, k) => near(v, want(k))) || c.every((v, k) => near(v, want(k + 1))) || c.every((v, k) => near(v, want(k + 2)));
+    }), [strips.map((s) => s.first), frame]));
     try {
       const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
       const geo = new DataView(await (await fetch(gs.url + '/api/ui/v1/geometry')).arrayBuffer());
       const at = (i) => [geo.getFloat32(16 + i * 16, true), geo.getFloat32(20 + i * 16, true), geo.getFloat32(24 + i * 16, true)];
+      const strips = runs.map((r) => site.strips.find((s) => s.id === r.id));
+      // Each strip's views: a box about it, one, four and sixteen times its size.
+      const views = strips.flatMap((s) => {
+        const ps = Array.from({ length: s.last - s.first + 1 }, (_, k) => at(s.first + k));
+        const lo = [0, 1, 2].map((k) => Math.min(...ps.map((p) => p[k]))), hi = [0, 1, 2].map((k) => Math.max(...ps.map((p) => p[k])));
+        const mid = lo.map((v, k) => (v + hi[k]) / 2), half = Math.max(...hi.map((v, k) => (v - lo[k]) / 2), 0.2);
+        return [['near', 1], ['middle', 4], ['far', 16]].map(([what, m]) => ({ s, ps, what, box: [...mid.map((v) => v - half * m), ...mid.map((v) => v + half * m)] }));
+      });
+      /**
+       * shootAll shoots every view of every frame: shots[frame][view] = { png, css, pts, colors }, the strip's lights
+       * projected in the shot and their colors (here: the server's strips, which may be numbered the other way, `here`).
+       */
+      const shootAll = async (page, server, frames, what, here = strips) => {
+        const shots = {};
+        for (const [frame, args] of FRAMES.filter(([f]) => frames.includes(f))) {
+          frameOn(server, args);
+          await pushedAs(page, here, frame, `${what}, ${frame}`);
+          shots[frame] = [];
+          for (const v of views) {
+            const s = here.find((x) => x.id === v.s.id);
+            // The same places in the order of the forward strip: numbered the other way, its colors read from its end.
+            const rev = here !== strips;
+            await zoomTo(page, v.box, `${what}, ${frame}, ${v.s.id}, ${v.what}`);
+            const shot = await steadyShot(page, () => diag(page, (h, q) => h.project(q), v.ps));
+            const colors = await diag(page, (h, [a, b]) => Array.from({ length: b - a + 1 }, (_, k) => h.colorAt(a + k)), [s.first, s.last]);
+            shot.colors = rev ? colors.reverse() : colors;
+            shots[frame].push(shot);
+          }
+        }
+        return shots;
+      };
       const rows = [];
-      // On the layer of half floats; and on the 8-bit layer (half floats refused), which must leave no hole but whose
-      // color is its stated limit (its steps add up over many lights): read and given, not held.
-      for (const [layer, ratio] of [['half-float', 1], ['half-float', 3], ['8-bit', 1], ['8-bit', 3]]) {
+      for (const [layer, ratio] of [['layer', 1], ['layer', 3], ['none', 1]]) {
         const ctx = await browser.newContext({ ...DESK, deviceScaleFactor: ratio });
-        if (layer === '8-bit') await ctx.addInitScript(() => { const get = WebGL2RenderingContext.prototype.getExtension; WebGL2RenderingContext.prototype.getExtension = function (n) { return /^EXT_color_buffer_(half_)?float$/.test(n) ? null : get.call(this, n); }; });
+        if (layer === 'none') await ctx.addInitScript(() => { WebGL2RenderingContext.prototype.checkFramebufferStatus = function () { return 0; }; });
         try {
           const page = await ctx.newPage();
           await goto(page, `${gs.url}/v2/`);
           await within(page, `ratio ${ratio}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
           await diag(page, (h) => h.covered(null));
-          const strips = runs.map((r) => site.strips.find((s) => s.id === r.id));
-          assert.equal(await diag(page, (h) => h.stats().lightLayerType), layer, `ratio ${ratio}: drawn on the ${layer} layer`);
-          const solid = new Map();
-          for (const [frame, part, args] of FRAMES) {
-          frameOn(frame, args);
-          // Each strip's first lights as the frame has them: the color or dark, one in n lit, in turn.
-          await within(page, `ratio ${ratio}, ${frame}: the lights as pushed`, page.waitForFunction(([firsts, c, n]) => firsts.every((f) => {
-            const on = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => { const v = window.glowstack.house().colorAt(f + k); return !v ? null : v.every((x, j) => Math.abs(x - c[j]) <= 2) ? 1 : v.every((x) => x <= 2) ? 0 : null; });
-            return on.every((x, k) => x !== null && (k + n >= 8 || x === on[k + n])) && on.filter((x) => x === 1).length === 8 / n;
-          }), [strips.map((s) => s.first), C, Math.round(1 / part)]));
-          for (const s of strips) {
-            const ids = Array.from({ length: s.last - s.first + 1 }, (_, k) => s.first + k);
-            const ps = ids.map(at);
-            const lo = [0, 1, 2].map((k) => Math.min(...ps.map((p) => p[k]))), hi = [0, 1, 2].map((k) => Math.max(...ps.map((p) => p[k])));
-            const mid = lo.map((v, k) => (v + hi[k]) / 2), half = Math.max(...hi.map((v, k) => (v - lo[k]) / 2), 0.2);
-            for (const [what, m] of [['near', 1], ['middle', 4], ['far', 16]]) {
-              const box = [...mid.map((v) => v - half * m), ...mid.map((v) => v + half * m)];
-              await page.evaluate((b) => window.glowstack.house().home(b), box);
-              await within(page, `ratio ${ratio}, ${s.id}, ${what}: drawn`, page.waitForFunction((want) => { const v = window.glowstack.house().fitted(); return !!v && v.home === want && v.covered === '' && v.drawn === v.rev && !window.glowstack.house().stats().pending; }, JSON.stringify(box)));
-              const shot = await steadyShot(page, () => diag(page, (h, q) => h.project(q), ps));
-              const got = await page.evaluate(async ([{ png, css, pts }, C, part]) => {
-                const img = new Image();
-                await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
-                const oc = new OffscreenCanvas(img.width, img.height);
-                const g = oc.getContext('2d');
-                g.drawImage(img, 0, 0);
-                const px = g.getImageData(0, 0, img.width, img.height).data;
-                const k = img.width / css;
-                const B = [px[0], px[1], px[2]];
-                const D = C.map((c, j) => c - B[j]), DD = D.reduce((a, v) => a + v * v, 0);
-                let worst = 0, least = 1, n = 0, sum = 0, worstAt = null, leastAt = null, own = 1, ownAt = null, mid = 0, midSum = 0;
-                // Clear of the strip's ends (each end light a round dot, drawn whole however close its lights stand): more
-                // than its mark's reach (a dot and a half, 4.5 CSS px) and two device px from either.
-                const [p0, p1] = [pts[0], pts[pts.length - 1]].map((p) => [p.x * k, p.y * k]);
-                // And as far from any light of the strip standing more than a quarter of a device pixel from its neighbors
-                // (each a dot of its own: lit, the whole of it; a corner's near leg beside its deep one).
-                const stepAt = (i) => Math.max(...[pts[i - 1], pts[i + 1]].filter((q) => q?.visible).map((q) => Math.hypot(q.x - pts[i].x, q.y - pts[i].y) * k), 0);
-                const sparse = pts.filter((p, i) => p.visible && stepAt(i) > 1 / 4).map((p) => [p.x * k, p.y * k]);
-                const clear = (p) => [p0, p1, ...sparse].every((q) => Math.hypot(p.x * k - q[0], p.y * k - q[1]) > 4.5 * k + 2);
-                const R = Math.round(k);
-                // Closer than a twentieth of a device pixel, every light lends its pixel a few thousandths at most: its own
-                // pixel shows the strip all the same (N1: many small shares make a whole one).
-                const close = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) * k < 0.05;
-                // Half floats round each light's share as it is added: where its lights stand under a hundredth of a CSS
-                // px apart, three hundred and more add to each pixel of its dot, and the hue drifts by up to 13 there
-                // (a stated limit: 12 at most read, a rail far off; docs/architecture.md, FX9 after review 4); 10 elsewhere.
-                let over = -Infinity;
-                for (const [i, p] of pts.entries()) {
-                  const cx = Math.floor(p.x * k), cy = Math.floor(p.y * k);
-                  const lim = stepAt(i) / k < 0.01 ? 13 : 10;
-                  if (!p.visible || cx < R + 1 || cy < R + 1 || cx >= img.width - R - 1 || cy >= img.height - R - 1) continue;
-                  // Within a CSS px of the light: each pixel's share of the strip's color over the background that comes
-                  // nearest, and how far it misses; the light's share is the most of them.
-                  let most = 0, mostAt = null;
-                  for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) {
-                    const q = (y * img.width + x) * 4;
-                    const c = [px[q], px[q + 1], px[q + 2]];
-                    const a = Math.min(1, Math.max(0, c.reduce((s, v, j) => s + (v - B[j]) * D[j], 0) / DD));
-                    const off = Math.max(...c.map((v, j) => Math.abs(v - (B[j] + a * D[j]))));
-                    if (off > worst) { worst = off; worstAt = { i, c }; }
-                    if (off - lim > over) over = off - lim;
-                    if (a >= most) { most = a; mostAt = c; }
-                    if (close && part === 1 && x === cx && y === cy && a < own) { own = a; ownAt = { i, c }; }
-                  }
-                  n++;
-                  sum += most;
-                  // Four lights or more to a device pixel about it (each way), so one lit in four has no dark pixel about
-                  // it (a lone lit light is drawn three quarters strong at least, by design).
-                  const step = stepAt(i);
-                  if (clear(p) && step > 0 && step <= 1 / 4) { mid++; midSum += most; }
-                  if (most < least) { least = most; leastAt = { i, c: mostAt }; }
-                }
-                return { n, worst, over, worstAt, least, leastAt, own, ownAt, close, mean: sum / Math.max(1, n), mid, midMean: midSum / Math.max(1, mid), B, apart: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) };
-              }, [shot, C, part]);
-              const tag = `${layer}, ratio ${ratio}, ${s.id}, ${what}`;
-              if (frame === 'solid') {
-                solid.set(`${s.id} ${what}`, got.midMean);
-                rows.push(`${tag} (${got.apart.toFixed(3)} CSS px apart): ${got.n} read, worst ${got.worst}${got.worstAt ? ` at ${got.worstAt.c}` : ''}, least share ${got.least.toFixed(2)}${got.leastAt ? ` at ${got.leastAt.c}` : ''}, mean ${got.mean.toFixed(2)}${got.close ? `, own pixel ${got.own.toFixed(2)}` : ''}`);
-                if (got.n < 20) bad.push(`${tag}: the strip's lights on the picture (${got.n})`);
-                if (layer === 'half-float' && got.over > 0 && process.env.GLOWSTACK_DENSE_SHOTS) writeFileSync(join(process.env.GLOWSTACK_DENSE_SHOTS, `${layer}-${ratio}-${s.id}-${what}.png`), Buffer.from(shot.png, 'base64'));
-                if (layer === 'half-float' && got.over > 0) bad.push(`${tag}: about each light the picture is the strip's color over what is behind it (worst ${got.worst} off, ${JSON.stringify(got.worstAt)})`);
-                if (got.least < 0.5) bad.push(`${tag}: no hole: about each light the strip shows (least share ${got.least.toFixed(2)}, ${JSON.stringify(got.leastAt)})`);
-                if (got.close && got.own < 0.5) bad.push(`${tag}: no hole at a light's own pixel, its lights ${(got.apart * 100).toFixed(2)} hundredths of a CSS px apart (share ${got.own.toFixed(2)}, ${JSON.stringify(got.ownAt)})`);
-              } else if (got.mid >= 10) {
-                // The strip as bright as its share lit, beside its all-lit picture at the same view, within 0.08, about
-                // each light clear of its ends; the broadside strip, seen square, the same. Not the fan: its spokes go
-                // out and back over themselves, and where a strip lies over itself (or another, within the depth pass's
-                // allowance) its lit lights add and its off ones add nothing (off lights are drawn only where no lit one
-                // drew): a stated limit, its figures given.
-                const share = got.midMean / solid.get(`${s.id} ${what}`);
-                rows.push(`${tag}, ${frame} lit: ${share.toFixed(2)} of all lit (${got.mid} lights)`);
-                if (s.id !== 'fan' && Math.abs(share - part) > 0.08) bad.push(`${tag}: ${frame} of it lit, as bright as that share of all lit (${share.toFixed(2)} for ${part}, about ${got.mid} lights clear of its ends)`);
-              }
+          assert.equal(await diag(page, (h) => h.stats().lightLayer), layer === 'layer', `${layer}, ratio ${ratio}: drawn ${layer === 'layer' ? 'on the lights\' layer' : 'without it'}`);
+          const shots = await shootAll(page, gs, FRAMES.map(([f]) => f), `${layer}, ratio ${ratio}`);
+          for (const [k, v] of views.entries()) {
+            const tag = `${layer}, ratio ${ratio}, ${v.s.id}, ${v.what}`;
+            const got = await page.evaluate(readDense, { shots: Object.fromEntries(Object.entries(shots).map(([f, s]) => [f, s[k]])), C });
+            rows.push(`${tag} (${got.apart.toFixed(3)} CSS px apart): ${got.n} lights read; one color worst ${got.worst} off; least share ${got.least.toFixed(2)}; half ${got.half.share?.toFixed(2) ?? '-'} of ${got.half.core}, quarter ${got.quarter.share?.toFixed(2) ?? '-'} of ${got.quarter.core}; neither picture ${got.half.neither + got.quarter.neither}; no light's color ${got.rgb.foreign}/${got.two.foreign}/${got.rainbow.foreign} (worst ${got.rgb.worstOff}/${got.two.worstOff}/${got.rainbow.worstOff}); red, green, blue seen ${got.rgb.seen}`);
+            if (got.n < 20) bad.push(`${tag}: the strip's lights on the picture (${got.n})`);
+            if (got.worst > 3) bad.push(`${tag}: all of one color, each pixel about each light that color over the sky (worst ${got.worst} off, ${JSON.stringify(got.worstAt)})`);
+            if (got.least < 0.5) bad.push(`${tag}: no hole: about each light the strip shows (least share ${got.least.toFixed(2)}, ${JSON.stringify(got.leastAt)})`);
+            if (got.close && got.own < 0.5) bad.push(`${tag}: no hole at a light's own pixel, its lights ${(got.apart * 100).toFixed(2)} hundredths of a CSS px apart (share ${got.own.toFixed(2)}, ${JSON.stringify(got.ownAt)})`);
+            for (const f of ['half', 'quarter']) {
+              const x = got[f];
+              if (x.neither > 0) bad.push(`${tag}: ${f} lit, each pixel the all-lit picture's or the all-dark one's, never in between (${x.neither} of ${x.read} neither, ${JSON.stringify(x.neitherAt)})`);
+              // The fan's spokes go out and back over themselves: its pixels are not one strip's run, so not counted.
+              if (v.s.id !== 'fan' && x.core >= 40 && Math.abs(x.share - PART[f]) > 0.12) bad.push(`${tag}: ${f} lit, the strip's core pixels lit in about that share (${x.share.toFixed(2)} for ${PART[f]}, of ${x.core})`);
             }
-          }
+            for (const f of ['rgb', 'two', 'rainbow']) {
+              const x = got[f];
+              if (x.foreign > 0) bad.push(`${tag}: ${f}, each pixel a color some light about it has, over the sky (${x.foreign} of ${x.read} not, ${JSON.stringify(x.foreignAt)})`);
+            }
+            if (got.rgb.core >= 40 && got.rgb.seen < 3) bad.push(`${tag}: red, green and blue in turn, each seen (${got.rgb.seen} of 3 in ${got.rgb.core} core pixels)`);
           }
         } finally {
           await ctx.close();
         }
       }
-      console.error(`house: FX9 review 3, dense strips of ${C}: ${rows.join('; ')}`);
-      assert.deepEqual(bad, [], 'dense strips of one color');
+      console.error(`house: FX12, dense strips: ${rows.join('; ')}`);
+
+      // The same frames on the same strips numbered from their other ends and drawn in the other order: the same picture.
+      gsRev = await startGlowstack(dirRev, { fps: SITE_FPS });
+      const siteRev = await (await fetch(gsRev.url + '/api/ui/v1/site')).json();
+      const geoRev = new DataView(await (await fetch(gsRev.url + '/api/ui/v1/geometry')).arrayBuffer());
+      const atRev = (i) => [geoRev.getFloat32(16 + i * 16, true), geoRev.getFloat32(20 + i * 16, true), geoRev.getFloat32(24 + i * 16, true)];
+      for (const s of strips) {
+        const r = siteRev.strips.find((x) => x.id === s.id);
+        assert.ok(r && r.last - r.first === s.last - s.first, `${s.id}: the same strip on the site numbered the other way`);
+        for (let k = 0; k <= s.last - s.first; k += 97) assert.deepEqual(atRev(r.last - k), at(s.first + k), `${s.id}: its light ${k} from the start is the reversed one's ${k} from the end, at the same place`);
+      }
+      assert.ok(strips.some((s) => siteRev.strips.find((x) => x.id === s.id).first !== s.first), 'the strips drawn in another order');
+      const order = {};
+      for (const [what, server] of [['in order', gs], ['in the other order', gsRev]]) {
+        const ctx = await browser.newContext({ ...DESK, deviceScaleFactor: 1 });
+        try {
+          const page = await ctx.newPage();
+          await goto(page, `${server.url}/v2/`);
+          await within(page, `${what}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+          await diag(page, (h) => h.covered(null));
+          const stripsHere = server === gs ? strips : strips.map((s) => siteRev.strips.find((x) => x.id === s.id));
+          order[what] = await shootAll(page, server, ['half', 'quarter', 'two'], what, stripsHere);
+        } finally {
+          await ctx.close();
+        }
+      }
+      const page = await (await browser.newContext(DESK)).newPage();
+      try {
+        for (const f of ['half', 'quarter', 'two']) {
+          for (const [k, v] of views.entries()) {
+            const [a, b] = [order['in order'][f][k], order['in the other order'][f][k]];
+            // How far the two frames' colors differ at the same places (a band's edge, counted from either end); a light
+            // under LIT_MIN (8) is off either way and drawn the same.
+            const lit = (c) => Math.max(...c) >= 8;
+            const apartBy = Math.max(0, ...a.colors.map((c, j) => (lit(c) || lit(b.colors[j]) ? Math.max(...c.map((v, m) => Math.abs(v - b.colors[j][m]))) : 0)));
+            const got = await page.evaluate(async ([a, b, slack]) => {
+              const decode = async ({ png }) => {
+                const img = new Image();
+                await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
+                const oc = new OffscreenCanvas(img.width, img.height);
+                const g = oc.getContext('2d');
+                g.drawImage(img, 0, 0);
+                return { w: img.width, h: img.height, px: g.getImageData(0, 0, img.width, img.height).data };
+              };
+              const [A, B] = await Promise.all([decode(a), decode(b)]);
+              if (A.w !== B.w || A.h !== B.h) return { size: [A.w, A.h, B.w, B.h] };
+              const k = A.w / a.css;
+              const R = Math.round(k) + 1;
+              const seen = new Set();
+              let read = 0, diff = 0, worst = 0, worstAt = null;
+              for (const p of a.pts) {
+                if (!p.visible) continue;
+                const cx = Math.floor(p.x * k), cy = Math.floor(p.y * k);
+                for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) {
+                  if (x < 0 || y < 0 || x >= A.w || y >= A.h || seen.has(y * A.w + x)) continue;
+                  seen.add(y * A.w + x);
+                  read++;
+                  const q = (y * A.w + x) * 4;
+                  const off = Math.max(...[0, 1, 2].map((j) => Math.abs(A.px[q + j] - B.px[q + j])));
+                  if (off > slack) diff++;
+                  if (off > worst) { worst = off; worstAt = { x, y, a: [A.px[q], A.px[q + 1], A.px[q + 2]], b: [B.px[q], B.px[q + 1], B.px[q + 2]] }; }
+                }
+              }
+              return { read, diff, worst, worstAt };
+            }, [a, b, apartBy + 1]);
+            const tag = `${f}, ${v.s.id}, ${v.what} (the lights' colors ${apartBy} apart at most)`;
+            if (got.size) bad.push(`${tag}: the two pictures the same size (${got.size})`);
+            else if (got.diff > 0) bad.push(`${tag}: numbered from the other end and drawn in the other order, the same picture pixel for pixel (${got.diff} of ${got.read} pixels about the lights differ, worst ${got.worst}: ${JSON.stringify(got.worstAt)})`);
+          }
+        }
+      } finally {
+        await page.context().close();
+      }
+      assert.deepEqual(bad, [], 'dense strips, each pixel one light\'s color');
     } finally {
-      if (pushed) glowctl(gs.url, 'rm', pushed);
+      for (const [server, ids] of pushedOn) for (const id of ids) glowctl(server.url, 'rm', id);
       await gs.stop();
+      await gsRev?.stop();
       rmSync(dir, { recursive: true, force: true });
+      rmSync(dirRev, { recursive: true, force: true });
     }
   });
 

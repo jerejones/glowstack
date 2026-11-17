@@ -2185,11 +2185,17 @@ as they are built). It has its space to itself: nothing is drawn over it.
   Every light is drawn at every zoom: zoomed out, where lights crowd,
   each narrows to its own share of the strip, so a strip far off is an
   unbroken line with every light's color in it; zoomed in, each is its
-  own dot. A pixel that several lights share shows their mixture by
-  their shares and never more: alternating colors far off are their
-  blend, not white; where strips cross the nearer shows; a lone lit
-  light is still seen in its own color, and a dark stretch about a pixel
-  long stays dark.
+  own dot. A pixel that several lights share shows the closest one's
+  color, never a blend of them (the owner: "Show the closest color for
+  that pixel"): the light whose center on the screen is nearest the
+  pixel's, lit or off as it is, and where strips cross the nearer
+  strip's. Alternating colors far off are pixels of each color, not
+  their blend; a strip with every other light lit reads as lit and
+  unlit pixels in about that share; a dark stretch about a pixel long
+  stays dark. A lone lit light is seen while its strip's lights stand a
+  pixel or more apart; closer than that it shows only where it is the
+  closest light to a pixel, so a single light among dark ones far off
+  can go unseen, and which lights show moves as the view moves.
 - **The six states of a strip are shapes as well as colors,** so they
   read in grayscale: lit (bright dots), off (dim gray dots), not wired
   yet (a thin dashed line, no dots), tried on while not wired (the dashed

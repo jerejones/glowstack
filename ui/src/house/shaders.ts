@@ -20,19 +20,15 @@
  * far apart nothing is cut and each is a round dot; as they come nearer the cuts narrow each to its share, so a strip
  * far off is an unbroken line. Nothing changes at a threshold: the cut follows the zoom.
  *
- * Where several lights share a pixel the pixel shows their mixture, weighted by their shares, and never more
- * (decisions.md, FX9 review 1). Each mark is blended over what is there with its share of the pixel as its strength,
- * divided by what the lights before it in the same run left uncovered (vBefore), so a run's lights in a pixel come out
- * as their share-weighted average however many there are. Lit and off lights are drawn in passes of their own
- * (uOnly), the off ones only where no lit one drew (house.ts, the stencil), so an off light's gray never mixes into a
- * lit pixel; where strips cross, the nearer lit one shows (a depth pass of the lit lights' cores, uPush, house.ts).
- *
- * A lone lit light, with dark lights about it for a pixel or more each way (aLone: frame.ts, loneGaps), is still seen
- * far off: within its own share its strength is at least uFloor of a whole pixel's however small the share (vLone,
- * vLen); it reaches no further than its share, so a dark stretch about a pixel long next to it stays dark, and lit and
- * dark lights in turn are not lone: they mix as they are. An off light's disc narrows to a line uLine across as the
- * lights close up, so a dark strip far off is a thin gray line. A dead light is never drawn, and the lights round it
- * stop at least uGap/2 short of it, so it stays a gap.
+ * A pixel shows one light: the closest (FX12; the owner, 2026-11-17: "Far off color mixing: Show the closest color for
+ * that pixel."). Every mark that reaches a pixel offers its own color there, at its own strength, and the pixel keeps
+ * the one whose light's center on the screen is nearest the pixel's center (the depth of the lights' layer holds that
+ * distance: LIGHTS_FRAGMENT, house.ts), never a blend of two. Lit or off, as it is: an off light's gray line where it is
+ * closest, even beside a lit one. Where strips stand at different depths the nearer strip's lights come first (a depth
+ * pass of every light's core, uPush: those behind it by more than its allowance are seen as through the house), and the
+ * lights through the house come after every light in front. A dead light is never drawn, and the lights round it stop
+ * at least uGap/2 short of it, so it stays a gap. An off light's disc narrows to a line uLine across as the lights close
+ * up, so a dark strip far off is a thin gray line.
  *
  * aPrev, aCenter and aNext are one buffer read three ways (house.ts), as are aColorPrev, aColor and aColorNext;
  * aNear says which of the lights before and after are neighbors along the strip (geometry.ts, neighbors), and aDead how
@@ -49,10 +45,8 @@ uniform float uGap;
 uniform float uTryOn;
 uniform float uAnyChosen;
 uniform float uMarkBit;
-uniform float uOnly;
 uniform float uPush;
 uniform float uPushMin;
-uniform float uPushCap;
 attribute vec3 aPrev;
 attribute vec3 aCenter;
 attribute vec3 aNext;
@@ -63,8 +57,7 @@ attribute float aNear;
 attribute vec2 aDead;
 attribute float aKind;
 attribute float aMark;
-attribute float aLone;
-attribute vec2 aBack;
+attribute float aStrip;
 varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
@@ -78,10 +71,9 @@ varying float vPrevIn;
 varying float vMask;
 varying float vRun;
 varying float vStep;
-varying float vLone;
-varying float vLen;
 varying vec3 vNearSide;
-varying float vBoost;
+varying vec2 vS;
+varying float vStrip;
 float litOf(vec3 c) { return step(8.0 / 255.0, max(c.r, max(c.g, c.b))); }
 vec2 onScreen(vec4 c) { return c.xy / c.w * uView * 0.5; }
 void cull() {
@@ -100,8 +92,6 @@ void main() {
     alpha = aKind < 0.5 ? 1.0 : (aKind < 1.5 ? 0.66 * uTryOn * lit : 0.0);
     // With a place chosen, the rest steps back.
     if (uAnyChosen > 0.5 && mod(aMark, 2.0) < 0.5) alpha *= 0.35;
-    // uOnly: the lit lights' passes (1) and the off lights' (2), each drawn apart (house.ts).
-    if (uOnly > 0.5 && (uOnly < 1.5 ? lit < 0.5 : lit > 0.5)) alpha = 0.0;
   }
   // A dead light is a gap: never drawn.
   if (aDead.y < 0.5 || alpha <= 0.0) { cull(); return; }
@@ -132,16 +122,12 @@ void main() {
   float bp = 1e4;
   float bn = 1e4;
   float pitch = 1e4;
-  // The light before is a neighbor and not dead. Which of the lights before are drawn in this pass (aBack: frame.ts,
-  // runsBack): the eight before, a bit each (set where the light is as this one, lit or off), and how many before are
-  // so without a break; only as far back as a dead light. The halo passes draw a strip's marked lights as one run.
+  // The light before is a neighbor and not dead; how many lights back the strip runs so (to a dead one, at most 255).
+  // The halo passes draw a strip's marked lights as one run (HALO_FRAGMENT, before()).
   bool prevIn = hp && aDead.x > 1.5;
   float back = max(aDead.x - 1.0, 0.0);
-  float mask = aBack.x;
-  float runBack = aBack.y;
-  if (uMarkBit > 0.5 || uOnly < 0.5) { mask = 255.0; runBack = 255.0; }
-  if (back < 8.0) mask = mod(mask, exp2(back));
-  runBack = min(runBack, back);
+  float mask = back < 8.0 ? exp2(back) - 1.0 : 255.0;
+  float runBack = min(255.0, back);
   if (uClip > 0.5) {
     if (hp) { bp = pp * 0.5; pitch = pp; }
     if (hn) { bn = pn * 0.5; pitch = min(pitch, pn); }
@@ -161,22 +147,21 @@ void main() {
   float along = position.x < 0.0 ? -aLo - 1.0 : aHi + 1.0;
   float across = position.y * R;
   vec2 off = dir * along + perp * across;
-  // uPush: the depth pass of the lit cores stands each a little further off along its ray, by as much as its own strip
-  // goes off in depth across a pixel and a half of the screen about it (and uPushMin, for the depth buffer's steps),
-  // at most uPush: so lights of one run that share a pixel never hide each other, and a strip in front of another,
+  // uPush: the depth pass of the lights' cores stands each a little further off along its ray, by as much as its own
+  // strip goes off in depth across a pixel and a half of the screen about it (and uPushMin, for the depth buffer's
+  // steps), at most uPush: so lights of one run that share a pixel are all in front, and a strip in front of another,
   // nearer by more than that, hides it however little nearer (review 2, R2-M1).
   // vNearSide: which of its neighbors' sides is nearer the eye, how far apart the lights are that way, and how many
   // there are (to a dead one): the depth pass writes a light's depth where it and the lights of its strip on that side
-  // fill the pixel. So the light that writes it is its strip's farthest there, and no light of a strip is hidden by its
-  // own however far the strip goes off in depth across the pixel (end-on), whichever way along it its lights are
-  // numbered, and whatever the frame (FX9 review 4, R4-M3: lights hidden so were made up for by a share that a sparse
-  // frame never lost).
+  // fill the pixel. So the light that writes it is its strip's farthest there, and no light of a strip is put behind
+  // its own however far the strip goes off in depth across the pixel (end-on), whichever way along it its lights are
+  // numbered (FX9 review 4, R4-M3).
   vec4 cz = c;
   bool persp = projectionMatrix[2][3] != 0.0;
   float z = persp ? length(mv.xyz) : -mv.z;
   float slope = 0.0;
   vNearSide = vec3(0.0);
-  if (uPush > 0.0 || uPushCap > 0.0) {
+  if (uPush > 0.0) {
     // Nearer by the depth the depth buffer orders by (along the view's axis), not by the distance from the eye, which
     // orders a strip across the view and off to its side the other way.
     float zp = 1e9;
@@ -184,19 +169,11 @@ void main() {
     if (hp) { vec4 m = modelViewMatrix * vec4(aPrev, 1.0); zp = -m.z; slope = max(slope, abs((persp ? length(m.xyz) : -m.z) - z) / max(pp, 1e-3)); }
     if (hn) { vec4 m = modelViewMatrix * vec4(aNext, 1.0); zn = -m.z; slope = max(slope, abs((persp ? length(m.xyz) : -m.z) - z) / max(pn, 1e-3)); }
     // A side counted only where its neighbor is nearer: a light with none (a strip's nearest end, a corner pointing at
-    // the eye) writes its depth only where its own share fills the pixel, or it would hide its strip behind it.
+    // the eye) writes its depth only where its own share fills the pixel, or it would put its strip behind it.
     float zc = -mv.z;
     bool nextIn = hn && aDead.y > 1.5;
     if (prevIn && zp <= zc && (!nextIn || zp <= zn)) vNearSide = vec3(1.0, pp, min(back, 255.0));
     else if (nextIn && zn <= zc) vNearSide = vec3(-1.0, pn, min(aDead.y - 1.0, 255.0));
-  }
-  // uPushCap: on a layer of bytes (and without one) a light's share of a pixel a few thousandths would be rounded away
-  // at each blend, and a strip going off in depth across a pixel and a half by more than uPushCap leaves a hole there
-  // (FX9 review 3, R3-M3): its lights carry that much more of the pixel (vBoost). Never on the half floats, which keep
-  // every share and the half-lit mixture (review 4, R4-M3: a sparse frame was so made brighter); here a sparse frame of
-  // such a strip is the brighter for it, a stated limit of the fallback.
-  vBoost = uPushCap > 0.0 ? max(1.0, (uPushMin + 1.5 * slope) / uPushCap) : 1.0;
-  if (uPush > 0.0) {
     float push = min(uPush, uPushMin + 1.5 * slope);
     vec4 m = mv;
     if (persp) m.xyz *= 1.0 + push / max(z, 1e-6);
@@ -206,6 +183,8 @@ void main() {
   gl_Position = cz;
   gl_Position.xy += off / (uView * 0.5) * cz.w;
   vQ = vec2(along, across);
+  // Where the pixel is from the light's center on the screen, in buffer pixels (LIGHTS_FRAGMENT: which light is closest).
+  vS = off;
   // The bounds' directions in the quad's own frame (along, across), and their distances.
   vUp = vec2(dot(up, dir), dot(up, perp));
   vUn = vec2(dot(un, dir), dot(un, perp));
@@ -216,33 +195,29 @@ void main() {
   vMask = mask;
   vRun = runBack;
   vStep = pp;
-  // A lone lit light: dark lights about it for a pixel or more each way (aLone of them, the fewer side, pitch apart),
-  // coming in from half a pixel, so lit and dark lights in turn are never one (they mix as they are).
-  vLone = lit > 0.5 && uMarkBit < 0.5 ? smoothstep(0.5, 1.0, aLone * pitch) : 0.0;
-  vLen = min(bp, R) + min(bn, R);
   vColor = aColor;
   vLit = lit;
   vAlpha = alpha;
+  vStrip = aStrip;
 }
 `;
 
 /**
  * share() is how much of the pixel lies inside the light's own share of the strip: how far the pixel's middle is inside
- * each bound (vB, toward vUp and vUn), each counted up to half a pixel. Along a straight run that is the overlap of the
- * pixel's width with the share, so the shares of a run's lights in a pixel add up to what of it the run covers.
- * On the half-float layer (uMode 0) a mark adds its strength times its share and nothing more is needed: the layer
- * sums them (house.ts). On a layer of bytes (uMode 1) it goes under what is there, and over() makes up for the lights
- * before it: before() is how much of the pixel the lights before it in this pass cover: each of the eight before whose
- * bit is set (vMask) its step's length (vStep) of the pixel beyond the bound, in turn, and past them as far as the
- * lights so without a break reach (vRun). over(k) is then the strength to blend a mark of strength k under what is there
- * so that the lights come out as their share-weighted mixture: its share, divided by what the earlier ones left
- * uncovered. The halo, one color blended over the picture, uses it too, its marked lights one run. With no layer
- * (uMode 2) each is blended over the picture by its share alone: dimmer, never more than the mixture.
+ * each bound (vB, toward vUp and vUn), each counted up to half a pixel (the depth pass: LIGHTS_FRAGMENT).
+ * The hover halo, one color blended over the picture, is drawn so its discs join into one even band and never pile
+ * up: over(k) is the strength to blend a mark of strength k so that a strip's marked lights in a pixel come out as
+ * one band: its share, divided by what the lights before it in the strip left uncovered (before(): each of the eight
+ * before (vMask) its step's length (vStep) of the pixel beyond the bound, in turn, and past them as far as the strip
+ * runs so (vRun)).
  */
 const COVER = /* glsl */ `
 float share() {
   return clamp(min(vB.x - dot(vQ, vUp), 0.5) + min(vB.y - dot(vQ, vUn), 0.5), 0.0, 1.0);
 }
+`;
+
+const HALO_COVER = /* glsl */ `
 float before() {
   if (vPrevIn < 0.5) return 0.0;
   float t = dot(vQ, vUp);
@@ -277,35 +252,64 @@ varying float vMask;
 varying float vRun;
 varying float vStep;
 varying vec3 vNearSide;
-varying float vBoost;
+varying vec2 vS;
 `;
 
 /**
- * The lights' colors. Output is premultiplied (house.ts blends it over what is there: one, one minus its strength).
- * uDepthOnly: the depth pass of the lit lights' cores, which keeps only what is wholly covered.
+ * The lights' colors, premultiplied, on the lights' layer (house.ts), drawn with no blending: each pixel keeps the
+ * fragment that passes the depth test last, and the depth each writes says how close its light is (uKey), so the pixel
+ * keeps the closest light's color at that light's strength, whatever order they come in (FX12).
+ *
+ * The depth a fragment writes: the distance on the screen from the pixel's center to its light's center, in buffer
+ * pixels, over KEY_PX, put in the first half of the depth's range for a light in front and in the second for one seen
+ * through the house (behind what uFront holds there, the house's surfaces or the cores of the nearest strip, and not of
+ * its own strip: uFrontStrip), so a light in front is always kept over one through the house. The pixel's center is taken a
+ * small fixed step off (uTie), so two lights the same distance from it, as on a regular grid, are told apart by where
+ * they are and not by the order they are drawn in; lights as near as a ten-thousandth of a pixel to the same distance
+ * go by their depth, the nearer kept.
+ *
+ * uDepthOnly: the depth pass of the lights' cores (in front of the house's surfaces), which keeps only what is wholly
+ * covered, and writes which strip is nearest there (uFrontStrip). uLayer 0: no layer (house.ts, withoutLayer): each pixel takes the light drawn in it earliest (the stencil) at
+ * its strength, over the picture, depth-tested against it; uBehindPass 1 the pass of those through the house.
  */
 export const LIGHTS_FRAGMENT = /* glsl */ `
 uniform vec3 uOff;
 uniform float uGray;
 uniform float uFaint;
+uniform float uBehindFaint;
+uniform float uBehindOn;
+uniform float uBehindPass;
 uniform float uGlow;
 uniform float uSize;
 uniform float uLine;
-uniform float uFloor;
 uniform float uDepthOnly;
-uniform float uMode;
-uniform float uUnder;
+uniform float uLayer;
+uniform sampler2D uFront;
+uniform sampler2D uFrontStrip;
+uniform vec2 uView;
+uniform vec2 uTie;
+uniform float uKey;
+varying float vStrip;
 varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
 varying float vPitch;
-varying float vLone;
-varying float vLen;
 ${SHARE_VARYINGS}
 ${COVER}
 void main() {
   float r = length(vQ);
   float d = r / vR;
+  // Behind what is nearest there (the house's surfaces, or another strip's cores): seen as through the house. Never
+  // behind its own strip's: a strip's lights are all at one place in depth for this (a strip end-on, or lying over
+  // itself), and its closest light shows.
+  float behind = uLayer > 0.5 ? 0.0 : uBehindPass;
+  if (uLayer > 0.5 && uDepthOnly < 0.5) {
+    vec2 at = gl_FragCoord.xy / uView;
+    vec2 id = floor(texture2D(uFrontStrip, at).rg * 255.0 + 0.5);
+    float own = abs(id.x + id.y * 256.0 - vStrip - 1.0) < 0.5 ? 1.0 : 0.0;
+    behind = step(texture2D(uFront, at).r + 1e-7, gl_FragCoord.z) * (1.0 - own);
+    if (behind > 0.5 && uBehindOn < 0.5) discard;
+  }
   // How far apart the lights stand: 1 at two dots apart or more (each its own dot, as near), 0 at a dot apart or less
   // (a strip of them is one line).
   float near = clamp((vPitch - uSize) / uSize, 0.0, 1.0);
@@ -315,14 +319,12 @@ void main() {
     // A lit light reads at a glance at the studio's zoom (FX2, S23): a full core and a glow, never weaker than a
     // try-on's preview of the same look, which draws the same way. As the lights close up into a line the glow goes, so
     // a strip far off is its lights' cores side by side, as bright as one is near.
-    // Closed up into a line with the lights a pixel or more apart (from half a pixel), a core is whole along the strip within its own share
-    // and round past its ends, measured from them: so the shares of a run's lights add up to the whole pixel where they
-    // meet (FX9 after review 3: added, two round edges left a dip at each meeting). Under half a pixel apart it is
-    // round, as before: so a dark stretch a pixel long stays dark.
+    // Closed up into a line with the lights a pixel or more apart (from half a pixel), a core is whole along the strip
+    // within its own share and round past its ends, measured from them; under half a pixel apart it is round.
     float beyond = max(0.0, max(dot(vQ, vUp) - vB.x, dot(vQ, vUn) - vB.y));
     float whole = (1.0 - near) * clamp(vPitch * 2.0 - 1.0, 0.0, 1.0);
     float core = 1.0 - smoothstep(0.28, 0.38, mix(r, length(vec2(beyond, vQ.y)), whole) / vR);
-    float glow = exp(-d * d * 6.0) * 0.75 * uGlow * (1.0 - uGray) * near;
+    float glow = exp(-d * d * 6.0) * 0.75 * mix(uGlow, 0.5, behind) * (1.0 - uGray) * near;
     col = vColor;
     a = max(core, glow);
   } else {
@@ -335,11 +337,12 @@ void main() {
   }
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, vec3(lum * 0.55), uGray);
+  // How much of the pixel the light's own share of its strip covers (the depth pass), and whether the pixel's center is
+  // in it: a light is drawn only there, so along a strip each pixel has one light, the closest, and a lit light's glow
+  // stops where its neighbor's share begins.
   float cov = share();
-  // A lone lit light whose share is under a pixel: at least uFloor of the pixel, within its own share only.
-  if (vLone > 0.0 && vLen < 1.0) cov = mix(cov, max(cov, min(1.0, uFloor * cov / max(vLen, 1e-3))), vLone);
-  if (uDepthOnly < 0.5) cov = min(1.0, cov * vBoost);
-  float k = a * vAlpha * uFaint;
+  float inside = min(vB.x - dot(vQ, vUp), vB.y - dot(vQ, vUn));
+  float k = a * vAlpha * mix(uFaint, uBehindFaint, behind);
   // The depth pass: a core whole across the strip, where it and the lights of its strip on its nearer side (vNearSide,
   // the strip as drawn, lit or off) cover the pixel whole: so each pixel along a strip gets the depth of its farthest
   // light that fills it, never of one that only reaches into its edge (FX9 after review 3), and never one nearer than
@@ -353,13 +356,18 @@ void main() {
       nb = clamp(min(t + 0.5, bound + vNearSide.z * vNearSide.y) - max(t - 0.5, bound), 0.0, 1.0);
     }
     if (k < 0.98 || cov <= 0.0 || cov + nb < 0.98) discard;
-    gl_FragColor = vec4(0.0);
+    // Which strip is nearest there, one more than its number (none: 0, the house's surfaces), in two bytes.
+    float id = vStrip + 1.0;
+    gl_FragColor = vec4(mod(id, 256.0) / 255.0, floor(id / 256.0) / 255.0, 0.0, 1.0);
     return;
   }
-  // Left out only where the mark's own strength across the strip is too faint to show (a glow's far edge), never for a
-  // small share of the pixel: many small shares make a whole one (review 3, R3-M3).
-  if (k < 0.004 || cov <= 0.0) discard;
-  float alpha = abs(uMode - 1.0) < 0.5 || (uUnder > 0.5 && uMode < 0.5) ? over(k, cov) : clamp(k * cov, 0.0, 1.0);
+  // Left out only where the mark's own strength is too faint to show (a glow's far edge, a disc's outside).
+  if (k < 0.004 || inside < -1e-3) discard;
+  float alpha = clamp(k, 0.0, 1.0);
+  if (uLayer > 0.5) {
+    float dist = min(length(vS + uTie) / uKey, 1.0);
+    gl_FragDepth = 0.5 * behind + 0.5 * (dist * (1.0 - 1.0 / 1048576.0) + gl_FragCoord.z / 1048576.0);
+  }
   gl_FragColor = vec4(col * alpha, alpha);
 }
 `;
@@ -378,6 +386,7 @@ uniform float uRing;
 varying float vAlpha;
 ${SHARE_VARYINGS}
 ${COVER}
+${HALO_COVER}
 void main() {
   float d = length(vQ) / vR;
   float disc = 1.0 - smoothstep(0.55, 1.0, d);
@@ -611,16 +620,9 @@ void main() {
 
 export const LAYER_FRAGMENT = /* glsl */ `
 uniform sampler2D uLayer;
-uniform sampler2D uBehind;
-uniform float uHasBehind;
 varying vec2 vUv;
 void main() {
-  // The sum of the lights' colors by their shares, and of their shares: where the shares come to more than a pixel, the
-  // colors divided by them (their mixture) at full coverage; a layer of bytes never holds more than one. Under it, the
-  // lights through the house (their own layer, on half floats), filling what the lights in front leave.
-  vec4 c = texture2D(uLayer, vUv);
-  c = c.a > 1.0 ? c / c.a : c;
-  if (uHasBehind > 0.5) c += texture2D(uBehind, vUv) * (1.0 - c.a);
-  gl_FragColor = c;
+  // Each pixel one light's color at its strength, premultiplied (LIGHTS_FRAGMENT): laid over the picture as it is.
+  gl_FragColor = texture2D(uLayer, vUv);
 }
 `;

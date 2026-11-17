@@ -24,7 +24,7 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HalfFloatType, Object3D, UnsignedByteType, type WebGLRenderer } from 'three';
+import { Object3D, type WebGLRenderer } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WORDS } from '../words.ts';
 import { createHouse, type House, type SceneInput, type SiteInfo } from './house.ts';
@@ -58,15 +58,15 @@ function canvas(width = 400, height = 300): HTMLCanvasElement {
 }
 
 /**
- * A renderer that draws nothing and counts each draw's calls; `noLayer`, its framebuffers are never complete; 'half', a
- * framebuffer of half floats is not; 'second', the second render target drawn to (the lights through the house, on half
- * floats) is not, the first is; `targets`, each target drawn to, in order.
+ * A renderer that draws nothing and counts each draw's calls; `noLayer`, its framebuffers are never complete; 'second',
+ * the second render target drawn to (the lights' colors) is not, the first (their depth) is; `targets`, each target drawn
+ * to, in order.
  */
-function counting(drawn: number[], noLayer: boolean | 'half' | 'second' = false, targets: unknown[] = []): (c: HTMLCanvasElement) => WebGLRenderer {
+function counting(drawn: number[], noLayer: boolean | 'second' = false, targets: unknown[] = []): (c: HTMLCanvasElement) => WebGLRenderer {
   return (c) => {
     const info = { autoReset: true, render: { calls: 0 } };
     let target: { texture: { type: number } } | null = null;
-    const refused = () => noLayer === true || (noLayer === 'half' && target?.texture.type === HalfFloatType) || (noLayer === 'second' && target !== null && targets.indexOf(target) === 1);
+    const refused = () => noLayer === true || (noLayer === 'second' && target !== null && targets.indexOf(target) === 1);
     return {
       domElement: c, info, outputColorSpace: '',
       setClearAlpha() {}, compile() {}, setPixelRatio() {}, dispose() {}, clear() {}, autoClear: true,
@@ -186,23 +186,23 @@ test('several changes before an animation frame are one draw, at that frame', ()
     assert.equal(drawn.length, before, 'nothing drawn until the frame');
     assert.equal(w.waiting, 1, 'one animation frame asked for');
     w.frame();
-    // A draw is five renders: the house's surfaces as depth and the lights, on the lights' layer and again on the layer of
-    // the lights through the house, then the picture.
-    assert.equal(drawn.length, before + 5);
+    // A draw is four renders: the house's surfaces and the lights' cores as depth (the depth layer), the lights' colors
+    // (their layer), then the picture.
+    assert.equal(drawn.length, before + 4);
     assert.equal(h.stats().renders, renders + 1);
   }));
 
-test('a frame sends each light\'s colors once, three bytes a light and a byte for which lit lights stand alone (FX9; on a layer of bytes, two more)', () =>
+test('a frame sends each light\'s colors once, three bytes a light and nothing more (FX12: no lone lights or runs before each are sent)', () =>
   world(async (w) => {
     const { h, n } = await house(w, 12);
     const a = h.stats();
     h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
     const b = h.stats();
     assert.equal(b.pointsUploaded - a.pointsUploaded, n);
-    assert.equal(b.bytesUploaded - a.bytesUploaded, 6 * n, 'three bytes a light, a byte for the lone lights, two for the lights before each (the depth pass counts them)');
+    assert.equal(b.bytesUploaded - a.bytesUploaded, 3 * n, 'three bytes a light');
   }));
 
-test('a draw call per pass and per layer of the model, never per strip: 4 strips or 60 in every state, the same calls, 40 at most (the lights take six: lit and off, each in front and through the house, the lit lights\' depth, and their layers laid over the picture; and each layer of surfaces is drawn again as depth on each of the two layers, FX9)', () =>
+test('a draw call per pass and per layer of the model, never per strip: 4 strips or 60 in every state, the same calls, 40 at most (the lights take three: their depth, their colors, and their layer laid over the picture; and each layer of surfaces is drawn again as depth on the depth layer, FX12)', () =>
   world(async (w) => {
     const [scene, layers] = await model();
     const calls = [];
@@ -355,7 +355,7 @@ test('FX8: the model\'s layers a device draws: one the config hides is loaded an
     other.h.dispose();
   }));
 
-test('a device that will not make the lights\' layer draws them in the picture itself: one render a draw, the lights in it (FX9)', () =>
+test('a device that will not make the lights\' layers draws them in the picture itself: one render a draw, the lights in it (FX9)', () =>
   world(async (w) => {
     const drawn: number[] = [];
     const { h, n } = await house(w, 4, { kind: 'none' }, [], { renderer: counting(drawn, true) });
@@ -366,44 +366,31 @@ test('a device that will not make the lights\' layer draws them in the picture i
     assert.equal(drawn.length, before + 1, 'the picture alone is rendered');
     const withLayer = await house(w, 4);
     withLayer.h.setFrame(rgb(withLayer.n, 200), [[0, withLayer.n - 1]], ALL);
+    const at = withLayer.drawn.length;
     w.frame();
     assert.equal(withLayer.h.stats().lightLayer, true);
-    assert.equal(withLayer.h.stats().lightLayerType, 'half-float', 'the layer sums the lights\' shares in half floats');
-    // Without the layer the picture holds the lights' passes in place of the one that lays the layer over it.
+    assert.equal(withLayer.drawn.length - at, 4, 'with the layers: the surfaces as depth, the lights\' depth, their colors, the picture');
+    // Without the layers the picture holds the lights' passes in place of the one that lays the layer over it.
     assert.ok(drawn.at(-1)! > withLayer.drawn.at(-1)!, `the lights in the picture: ${drawn.at(-1)} calls against ${withLayer.drawn.at(-1)}`);
     h.dispose();
     withLayer.h.dispose();
   }));
 
-test('a device that makes the half floats of the lights in front but not the layer of those through the house draws on the one layer of bytes, never the incomplete one (FX9 review 4, R4-M2)', () =>
+test('a device that makes the lights\' depth layer but not their colors\' draws them in the picture itself, never on the incomplete layer (FX9 review 4, R4-M2)', () =>
   world(async (w) => {
     const drawn: number[] = [];
     const targets: { texture: { type: number }; dispose(): void }[] = [];
     const { h, n } = await house(w, 4, { kind: 'none' }, [], { renderer: counting(drawn, 'second', targets) });
     h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
+    const before = drawn.length;
     w.frame();
     assert.equal(targets.length, 2, 'both layers asked for');
-    assert.equal(targets[0]!.texture.type, UnsignedByteType, 'the first made again of bytes');
-    assert.equal(h.stats().lightLayer, true);
-    assert.equal(h.stats().lightLayerType, '8-bit');
-    // And at every later draw, a resize's too: the layer of bytes only, the refused one never drawn to again.
+    assert.equal(h.stats().lightLayer, false);
+    assert.equal(drawn.length, before + 1, 'the picture alone is rendered');
+    // And at every later draw: neither layer drawn to again.
     h.setFrame(rgb(n, 100), [[0, n - 1]], ALL);
     w.frame();
     assert.equal(targets.length, 2);
-    assert.equal(h.stats().lightLayerType, '8-bit');
-    h.dispose();
-  }));
-
-test('a device that will not make a layer of half floats draws the lights on one of bytes, each under the ones before it, with their runs sent (FX9 after review 3)', () =>
-  world(async (w) => {
-    const drawn: number[] = [];
-    const { h, n } = await house(w, 4, { kind: 'none' }, [], { renderer: counting(drawn, 'half') });
-    h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
-    w.frame();
-    assert.equal(h.stats().lightLayer, true);
-    assert.equal(h.stats().lightLayerType, '8-bit');
-    const a = h.stats().bytesUploaded;
-    h.setFrame(rgb(n, 100), [[0, n - 1]], ALL);
-    assert.equal(h.stats().bytesUploaded - a, 6 * n, 'three bytes a light, a byte for the lone lights, two for the lights before each');
+    assert.equal(drawn.length, before + 2);
     h.dispose();
   }));
