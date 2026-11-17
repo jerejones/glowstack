@@ -1278,7 +1278,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
             }
             // The newest hand's mark (review 1, M2): the strip the keyboard walked to, while a key moved last; else what the
             // pointer would choose, add or take out (F), a column pointed at in the stack, and the walk's strip last.
-            highlight={(walkLeads ? walkStrip?.place : null) ?? pointSays?.place ?? highlight ?? walkStrip?.place ?? null}
+            // Nothing is painted for what a click would choose (FX13: highlighted means selected); the words at the pointer say it.
+            highlight={(walkLeads ? walkStrip?.place : null) ?? highlight ?? walkStrip?.place ?? null}
             // What is chosen, and only that: a set by its lights. The walk never stands in for a choice (review 1, M2).
             chosen={whyQuery ? (outline.length > 0 ? outline : null) : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : chosenSet ? (forPlace ?? chosenSpans) : null}
             keysLabel={WORDS.houseKeysDesk}
@@ -1297,7 +1298,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
             place={{ press: (id) => choosePlace(one(id)) }}
             onHoverStrip={(s) => {
               setHot(s === null || !model ? null : columnOfStrip(model.cols, s));
-              // What a click would choose (FX2b, SB30; FX7): outlined on the picture and said by the pointer (pointSays).
+              // What a click would choose (FX2b, SB30; FX7): said by the pointer (pointSays), never painted (FX13).
               const at = s !== null ? stage.current?.stripPoints().points.find((q) => q.strip === s) : undefined;
               // The strip's middle, from the canvas's pixels to the house area's, where the name is said.
               const area = houseArea.current?.getBoundingClientRect();

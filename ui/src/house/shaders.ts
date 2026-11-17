@@ -25,8 +25,8 @@
  * the one whose light's center on the screen is nearest the pixel's center (the depth of the lights' layer holds that
  * distance: LIGHTS_FRAGMENT, house.ts), never a blend of two. Lit or off, as it is: an off light's gray line where it is
  * closest, even beside a lit one. Where strips stand at different depths the nearer strip's lights come first (a depth
- * pass of every light's core, uPush: those behind it by more than its allowance are seen as through the house), and the
- * lights through the house come after every light in front. A dead light is never drawn, and the lights round it stop
+ * pass of every light's core, uPush: those behind another strip's by more than its allowance come after every light in
+ * front, at their full strength). The house's surfaces hide nothing (FX13). A dead light is never drawn, and the lights round it stop
  * at least uGap/2 short of it, so it stays a gap. An off light's disc narrows to a line uLine across as the lights close
  * up, so a dark strip far off is a thin gray line.
  *
@@ -274,22 +274,21 @@ flat varying vec2 vC;
  * keeps the closest light's color at that light's strength, whatever order they come in (FX12).
  *
  * The depth a fragment writes: the distance on the screen from the pixel's center to its light's center, in buffer
- * pixels, over KEY_PX, put in the first half of the depth's range for a light in front and in the second for one seen
- * through the house (behind what uFront holds there, the house's surfaces or the cores of the nearest strip, and not of
- * its own strip: uFrontStrip), so a light in front is always kept over one through the house. The pixel's center is taken a
+ * pixels, over KEY_PX, put in the first half of the depth's range for a light in front and in the second for one behind
+ * another strip (behind what uFront holds there, the cores of the nearest strip, and not of its own strip: uFrontStrip),
+ * so where strips cross the nearer is kept. The house's surfaces hide nothing (FX13). The pixel's center is taken a
  * small fixed step off (uTie), so two lights the same distance from it, as on a regular grid, are told apart by where
  * they are and not by the order they are drawn in; a light further off stands a hundredth of a pixel further for each
  * meter, so lights at one point on the screen (many far off, to the float's last place) go by their depth, the nearer
  * kept; and two at one place go by their colors. The depth is a 32-bit float (house.ts), fine enough to tell them apart.
  *
- * uDepthOnly: the depth pass of the lights' cores (in front of the house's surfaces), which keeps only what is wholly
+ * uDepthOnly: the depth pass of the lights' cores, which keeps only what is wholly
  * covered, and writes which strip is nearest there (uFrontStrip).
  */
 export const LIGHTS_FRAGMENT = /* glsl */ `
 uniform vec3 uOff;
 uniform float uGray;
 uniform float uFaint;
-uniform float uBehindFaint;
 uniform float uBehindOn;
 uniform float uGlow;
 uniform float uSize;
@@ -318,7 +317,7 @@ void main() {
   float tUn = dot(dp, vUnS);
   float r = length(q);
   float d = r / vR;
-  // Behind what is nearest there (the house's surfaces, or another strip's cores): seen as through the house. Never
+  // Behind what is nearest there (another strip's cores): kept after the lights in front, at its full strength. Never
   // behind its own strip's: a strip's lights are all at one place in depth for this (a strip end-on, or lying over
   // itself), and its closest light shows.
   float behind = 0.0;
@@ -343,7 +342,7 @@ void main() {
     float beyond = max(0.0, max(tUp - vB.x, tUn - vB.y));
     float whole = (1.0 - near) * clamp(vPitch * 2.0 - 1.0, 0.0, 1.0);
     float core = 1.0 - smoothstep(0.28, 0.38, mix(r, length(vec2(beyond, q.y)), whole) / vR);
-    float glow = exp(-d * d * 6.0) * 0.75 * mix(uGlow, 0.5, behind) * (1.0 - uGray) * near;
+    float glow = exp(-d * d * 6.0) * 0.75 * uGlow * (1.0 - uGray) * near;
     col = vColor;
     a = max(core, glow);
   } else {
@@ -360,7 +359,7 @@ void main() {
   // pixel, so a lit light's glow stops where its neighbor's share begins, and of the lights whose shares reach a pixel
   // the closest is kept (uKey).
   float cov = clamp(min(vB.x - tUp, 0.5) + min(vB.y - tUn, 0.5), 0.0, 1.0);
-  float k = a * vAlpha * mix(uFaint, uBehindFaint, behind);
+  float k = a * vAlpha * uFaint;
   // The depth pass: a core whole across the strip, where it and the lights of its strip on its nearer side (vNearSide,
   // the strip as drawn, lit or off) cover the pixel whole: so each pixel along a strip gets the depth of its farthest
   // light that fills it, never of one that only reaches into its edge (FX9 after review 3), and never one nearer than
@@ -582,16 +581,14 @@ void main() {
 `;
 
 export const FACE_FRAGMENT = /* glsl */ `
-uniform vec3 uTop;
-uniform vec3 uSide;
+uniform vec3 uColor;
+uniform float uAlpha;
 uniform float uGray;
 uniform float uFace;
-varying float vUp;
 void main() {
-  // uFace: 1 as always; under a view, lower, so the dark end of the view's scale clears the house (HS4).
-  vec3 col = mix(uSide, uTop, smoothstep(0.3, 0.8, vUp)) * uFace;
-  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  gl_FragColor = vec4(mix(col, vec3(lum), uGray), 1.0);
+  // A faint tint, the same on every face (FX13: the old view's); uFace: LIT_FACE of it while a light is lit (house.ts).
+  float lum = dot(uColor, vec3(0.2126, 0.7152, 0.0722));
+  gl_FragColor = vec4(mix(uColor, vec3(lum), uGray), uAlpha * uFace);
 }
 `;
 
@@ -605,8 +602,9 @@ void main() {
 export const EDGE_FRAGMENT = /* glsl */ `
 uniform vec3 uColor;
 uniform float uAlpha;
+uniform float uFace;
 void main() {
-  gl_FragColor = vec4(uColor, uAlpha);
+  gl_FragColor = vec4(uColor, uAlpha * uFace);
 }
 `;
 

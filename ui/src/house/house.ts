@@ -26,8 +26,8 @@
 // What it draws (the design's "Night Glass"): every light a dot, in the
 // frame's own color, with a glow when lit and a small gray disc when off;
 // the six states of a strip as shapes (house/states.ts); a dead light as
-// a gap; strips behind the house faintly through it; the scene model's
-// surfaces and edges, or a plan drawing laid flat. Every color is a token
+// a gap; every light whole, the house hiding none; the scene model's
+// surfaces as a faint tint and its edges quiet, or a plan drawing laid flat. Every color is a token
 // read from the page's computed style (decision F1b.2).
 //
 // What it costs: it draws only when something changed (a frame that
@@ -37,7 +37,7 @@
 // pixel ratio is capped at 2.
 
 import {
-  AddEquation, AlwaysStencilFunc, CustomBlending, DepthTexture, FloatType, LessDepth, MeshBasicMaterial, NoBlending, NearestFilter, OneFactor, OneMinusSrcAlphaFactor, RGFormat, WebGLRenderTarget, BufferAttribute, EqualStencilFunc, IncrementStencilOp, ReplaceStencilOp, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, GreaterDepth, Group,
+  AddEquation, AlwaysStencilFunc, CustomBlending, DepthTexture, FloatType, LessDepth, NoBlending, NearestFilter, OneFactor, OneMinusSrcAlphaFactor, RGFormat, WebGLRenderTarget, BufferAttribute, EqualStencilFunc, IncrementStencilOp, ReplaceStencilOp, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, Group,
   InstancedBufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
   LineSegments, Mesh, NormalBlending, PropertyBinding, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Points, Scene, ShaderMaterial,
   UnsignedByteType, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, type Object3D,
@@ -316,8 +316,11 @@ const DASH_PX = 9;
 const TICK_PX = 18;
 /** The least width of a line (a strip drawn as a line: not wired, repair, replace, a view's), in CSS px (HS4). */
 const LINE_PX = 1.5;
-/** How bright the house's faces are under a view (HS4: the dark end of a view's scale clears them). */
-const VIEW_FACE = 0.6;
+/**
+ * How strong the house's surfaces and lines are while any light is lit, of their own (FX13: the old view's model, at
+ * 0.4 while a look is showing; the lights lead).
+ */
+const LIT_FACE = 0.4;
 /** The most copies across of a line (a pixel ratio of 2.67 and more draws its least width as 4 device pixels). */
 const LINE_COPIES = 4;
 /** The share of the dash pattern (DASH_PX) a dash takes, the rest its gap. */
@@ -343,13 +346,9 @@ export function dashShare(pr: number, n: number): number {
   const pattern = DASH_PX * pr;
   return Math.max(0.1, (DASH_ON * pattern - (n - 1)) / pattern);
 }
-/** How bright the strips seen through the house are. */
-const BEHIND = 0.24;
 /** Mark bits on a light: chosen, under the pointer. */
 const CHOSEN = 1;
 const HIGHLIGHT = 2;
-/** The camera layer of what hides a light: the house's surfaces (draw: the lights' layer). */
-const OCCLUDES = 1;
 
 /** WebGLUnavailable is thrown by createHouse when the browser makes no WebGL context. */
 export class WebGLUnavailable extends Error {}
@@ -391,8 +390,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     warn: token(tokensEl, '--warn'),
     bad: token(tokensEl, '--bad'),
     real: token(tokensEl, '--real'),
-    top: token(tokensEl, '--house-top'),
-    side: token(tokensEl, '--house-side'),
+    face: token(tokensEl, '--house-face'),
+    line: token(tokensEl, '--house-line'),
     edge: token(tokensEl, '--house-edge'),
     band: token(tokensEl, '--chosen-band'),
   };
@@ -494,17 +493,18 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // owner: "Far off color mixing: Show the closest color for that pixel."). Each light's mark writes its color at its
   // strength with no blending, and as its depth how far the pixel is from the light's center on the screen (shaders.ts,
   // LIGHTS_FRAGMENT), so the depth test keeps the closest light's, whatever order they come in: lit or off, as it is,
-  // and never a blend of two. First, on a layer of depth alone (frontTarget), the house's surfaces and every light's
-  // core (litDepth, pushed back by its strip's allowance): a light behind what that holds is seen as through the house,
-  // fainter and kept after every light in front; so where strips cross the nearer shows.
+  // and never a blend of two. First, on a layer of depth alone (frontTarget), every light's core (litDepth, pushed back
+  // by its strip's allowance): a light behind another strip's there is kept after every light in front, so where strips
+  // cross the nearer shows. The house's surfaces hide nothing (FX13: the owner is there to see the lights), so every
+  // light is drawn at its full strength.
   // A device that will not make the layers at the buffer's size has them at a half, then a quarter of it each way,
   // enlarged over the picture (draw: layerScale), the same way of drawing; one that will make none, no lights.
   const OVER = { blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor } as const;
-  // The depth of the house's surfaces and of the nearest strip's cores, each pixel (LIGHTS_FRAGMENT: uFront), and which
+  // The depth of the nearest strip's cores, each pixel (LIGHTS_FRAGMENT: uFront), and which
   // strip that is (uFrontStrip: two bytes a pixel, frontTarget's color).
   const frontDepth = new DepthTexture(1, 1, FloatType);
   const frontTarget = new WebGLRenderTarget(1, 1, { samples: 0, depthBuffer: true, stencilBuffer: false, format: RGFormat, type: UnsignedByteType, depthTexture: frontDepth });
-  // The pass of the lights through the house, drawn on the layer with the rest: off on a plan, where nothing hides them.
+  // The lights behind another strip's cores, kept after those in front: off on a plan, where the strips are one level.
   const uBehindOn = { value: 1 };
   const dotsMaterial = (depthOnly: boolean) =>
     new ShaderMaterial({
@@ -512,7 +512,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       fragmentShader: S.LIGHTS_FRAGMENT,
       uniforms: {
         ...lightUniforms(1.5, 1, 0), uLine, uDepthOnly: { value: depthOnly ? 1 : 0 },
-        uOff: { value: T.off.rgb }, uFaint: { value: 1 }, uBehindFaint: { value: BEHIND }, uGlow: { value: 1 }, uBehindOn,
+        uOff: { value: T.off.rgb }, uFaint: { value: 1 }, uGlow: { value: 1 }, uBehindOn,
         // Read only by the colors' pass: bound to the pass that writes it, it would be a feedback loop.
         uFront: { value: depthOnly ? null : frontDepth }, uFrontStrip: { value: depthOnly ? null : frontTarget.texture }, uTie: { value: new Vector2(0, 0) }, uKey: { value: KEY_PX },
       },
@@ -529,35 +529,36 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       uniforms: { ...lightUniforms(2.5, 1, bit), uColor: { value: T.real.rgb }, uStrength: { value: strength }, uRing: { value: ring } },
       transparent: true, depthWrite: false, depthTest: false, ...OVER,
     });
-  const dashMaterial = (faint: number, behind: boolean) =>
+  const dashMaterial = () =>
     new ShaderMaterial({
       vertexShader: S.DASH_VERTEX,
       fragmentShader: S.DASH_FRAGMENT,
-      uniforms: { uDash, uOn: behind ? { value: DASH_ON } : uOn, uGray, uFaint: { value: faint }, uAlpha: { value: T.blueprint.a }, uShift: { value: new Vector2(0, 0) } },
-      transparent: true, depthWrite: false,
-      ...(behind ? { depthFunc: GreaterDepth } : {}),
+      uniforms: { uDash, uOn, uGray, uFaint: { value: 1 }, uAlpha: { value: T.blueprint.a }, uShift: { value: new Vector2(0, 0) } },
+      transparent: true, depthWrite: false, depthTest: false,
     });
   // The buffer's height, in its pixels, for a mark lifted toward the eye by its own size (shaders.ts, MARK_VERTEX).
   const uViewH = { value: 1 };
-  const markMaterial = (shape: number, size: number, faint: number, behind: boolean, lift = 0) =>
+  const markMaterial = (shape: number, size: number, lift = 0) =>
     new ShaderMaterial({
       vertexShader: S.MARK_VERTEX,
       fragmentShader: S.MARK_FRAGMENT,
-      uniforms: { uSize: { value: size }, uLevel: { value: 0 }, uShape: { value: shape }, uGray, uFaint: { value: faint }, uLift: { value: lift }, uViewH },
-      transparent: true, depthWrite: false,
-      ...(behind ? { depthFunc: GreaterDepth } : {}),
+      uniforms: { uSize: { value: size }, uLevel: { value: 0 }, uShape: { value: shape }, uGray, uFaint: { value: 1 }, uLift: { value: lift }, uViewH },
+      transparent: true, depthWrite: false, depthTest: false,
     });
+  // The house as the old view drew it (FX13): its surfaces a faint tint and its lines quiet, neither testing nor
+  // writing depth, so every light and mark shows through them whole; both at LIT_FACE of that while a light is lit.
+  const uFace = { value: 1 };
   const faceMaterial = new ShaderMaterial({
     vertexShader: S.FACE_VERTEX,
     fragmentShader: S.FACE_FRAGMENT,
-    uniforms: { uTop: { value: T.top.rgb }, uSide: { value: T.side.rgb }, uGray, uFace: { value: 1 } },
-    side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+    uniforms: { uColor: { value: T.face.rgb }, uAlpha: { value: T.face.a }, uGray, uFace },
+    side: DoubleSide, transparent: true, depthWrite: false, depthTest: false,
   });
   const edgeMaterial = new ShaderMaterial({
     vertexShader: S.EDGE_VERTEX,
     fragmentShader: S.EDGE_FRAGMENT,
-    uniforms: { uColor: { value: T.edge.rgb }, uAlpha: { value: T.edge.a } },
-    transparent: true, depthWrite: false,
+    uniforms: { uColor: { value: T.line.rgb }, uAlpha: { value: T.line.a }, uFace },
+    transparent: true, depthWrite: false, depthTest: false,
   });
 
   // The lights: one geometry, a quad drawn once for each light (an instance), as the lights' depth, their colors, and
@@ -596,29 +597,24 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   );
   const hoverHalo = new Mesh(lightGeo, haloMaterial(HIGHLIGHT, HOVER_STRENGTH));
   const dashGeo = new BufferGeometry();
-  const dashes = new LineSegments(dashGeo, dashMaterial(1, false));
-  const dashesBehind = new LineSegments(dashGeo, dashMaterial(BEHIND, true));
+  const dashes = new LineSegments(dashGeo, dashMaterial());
   // The line's copies, moved by whole device pixels across a square, so it is LINE_PX wide at least whatever the
-  // picture's size and the pixel ratio (HS4: a GL line is one device pixel). The pass seen through the house is not
-  // copied: its strength would add up. Which copies are drawn is set at each draw (draw: lineCopies).
+  // picture's size and the pixel ratio (HS4: a GL line is one device pixel). Which copies are drawn is set at each draw (draw: lineCopies).
   const dashCopies = Array.from({ length: LINE_COPIES * LINE_COPIES - 1 }, () => {
-    const c = new LineSegments(dashGeo, dashMaterial(1, false));
+    const c = new LineSegments(dashGeo, dashMaterial());
     c.renderOrder = 3;
     c.frustumCulled = false;
     c.visible = false;
     return c;
   });
   const ringGeo = new BufferGeometry();
-  const ringMat = markMaterial(0, DOT_PX * 3.6, 1, false);
+  const ringMat = markMaterial(0, DOT_PX * 3.6);
   const rings = new Points(ringGeo, ringMat);
   const tickGeo = new BufferGeometry();
-  const ticks = new Points(tickGeo, markMaterial(1, TICK_PX, 1, false, 1));
-  const ticksBehind = new Points(tickGeo, markMaterial(1, TICK_PX, BEHIND * 1.5, true, 1));
+  const ticks = new Points(tickGeo, markMaterial(1, TICK_PX, 1));
   const model = new Group();
-  // Order: surfaces, then what is seen through them, then halos, lines, outline, dots and ticks.
+  // Order: surfaces, then halos, lines, outline, dots and ticks.
   model.renderOrder = 0;
-  dashesBehind.renderOrder = 1;
-  ticksBehind.renderOrder = 1;
   chosenClear.renderOrder = 2;
   chosenHalo.renderOrder = 2.5;
   hoverHalo.renderOrder = 2;
@@ -634,9 +630,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const lightDepth = new DepthTexture(1, 1, FloatType);
   // Read nearest, so a layer smaller than the buffer (layerScale) is enlarged a layer pixel to a block, never blended.
   const lightTarget = new WebGLRenderTarget(1, 1, { samples: 0, depthBuffer: true, stencilBuffer: false, type: UnsignedByteType, depthTexture: lightDepth, minFilter: NearestFilter, magFilter: NearestFilter });
-  // The house's surfaces as depth alone, on the depth layer, so a light behind one is drawn as one through the house.
-  const occluder = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-  const occluderScene = new Scene().add(new Mesh(new PlaneGeometry(1, 1), occluder));
   // The lights' layer laid over the picture, premultiplied.
   const lightsOver = new Mesh(
     new PlaneGeometry(2, 2),
@@ -654,8 +647,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // picture: FX9 review 4, R4-M2). Once smaller it stays so for the renderer's life, a restored context too.
   let layerScale = 1;
   ticks.renderOrder = 6;
-  for (const o of [litDepth, dots, lightsOver, chosenClear, chosenHalo, hoverHalo, dashes, dashesBehind, rings, ticks, ticksBehind]) o.frustumCulled = false;
-  world.add(model, dashesBehind, ticksBehind, chosenClear, chosenHalo, hoverHalo, dashes, ...dashCopies, rings, lightsOver, ticks);
+  for (const o of [litDepth, dots, lightsOver, chosenClear, chosenHalo, hoverHalo, dashes, rings, ticks]) o.frustumCulled = false;
+  world.add(model, chosenClear, chosenHalo, hoverHalo, dashes, ...dashCopies, rings, lightsOver, ticks);
 
   // The screen's pixel ratio, and the drawing buffer's: the screen's, at most 2 (past it the browser resamples the buffer).
   const screenRatio = () => options.pixelRatio ?? window.devicePixelRatio ?? 1;
@@ -767,11 +760,14 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     uLine.value = lineCount(pr, screen) / 2;
     uDash.value = DASH_PX * pr;
     lineCopies(pr, screen);
+    // The house steps back while any light is lit (FX13, as the old view did while a look was showing).
+    uFace.value = lit.includes(1) ? LIT_FACE : 1;
+    stats.face = uFace.value;
     if (dashStale) measureDashes();
     // The outline's rings sit about a ring apart or more, the ones between fading as they close up (ringLevel).
     ringMat.uniforms.uSize!.value = DOT_PX * 3.6 * pr;
     ringMat.uniforms.uLevel!.value = ringLevel(ppm * lightSpacing, DOT_PX * 3.6 * pr);
-    for (const t of [ticks, ticksBehind]) (t.material as ShaderMaterial).uniforms.uSize!.value = TICK_PX * pr;
+    (ticks.material as ShaderMaterial).uniforms.uSize!.value = TICK_PX * pr;
     uViewH.value = renderer.domElement.height || 1;
     const t0 = performance.now();
     // The lights' layers, at the buffer's size or the part of it the device will make (layerScale): emptied, the
@@ -813,12 +809,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       uLine.value *= s;
       renderer.setRenderTarget(frontTarget);
       renderer.clear(true, true, true);
-      camera.layers.set(OCCLUDES);
-      scene.overrideMaterial = occluder;
-      renderer.render(scene, camera);
-      calls += renderer.info.render.calls;
-      scene.overrideMaterial = null;
-      camera.layers.set(0);
       renderer.render(depthScene, camera);
       calls += renderer.info.render.calls;
       renderer.setRenderTarget(lightTarget);
@@ -1001,8 +991,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     ticks.visible = tpos.length > 0;
     const behind = !flat;
     uBehindOn.value = behind ? 1 : 0;
-    dashesBehind.visible = behind && dashes.visible;
-    ticksBehind.visible = behind && ticks.visible;
     updateLooks();
   }
 
@@ -1107,7 +1095,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       if ((o as Mesh).isMesh && layer.kind === 'surfaces') {
         g.computeVertexNormals();
         const face = new Mesh(g, faceMaterial);
-        face.layers.enable(OCCLUDES);
         tag(face);
         tag(new LineSegments(new EdgesGeometry(g, 25), edgeMaterial));
       } else if ((o as LineSegments).isLineSegments || (o as Mesh).isMesh) {
@@ -1644,12 +1631,10 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       paintInk();
       remark();
       // Every program the picture uses is made before its first draw: the resize below draws at once where the size
-      // changed (FX10, review 1, N2), so before it: the picture's, the lights' own layers' (FX9, FX12), and the
-      // surfaces' as depth on the depth layer (occluderScene: a mesh of the occluder material, so its program is made).
+      // changed (FX10, review 1, N2), so before it: the picture's and the lights' own layers' (FX9, FX12).
       renderer.compile(scene, camera);
       renderer.compile(depthScene, camera);
       renderer.compile(lightScene, camera);
-      renderer.compile(occluderScene, camera);
       api.resize();
       startView();
       moved = false;
@@ -1676,8 +1661,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       const wasView = mode === 'view';
       mode = m;
       uTryOn.value = m === 'tryOn' ? 1 : 0;
-      faceMaterial.uniforms.uFace!.value = m === 'view' ? VIEW_FACE : 1;
-      stats.face = m === 'view' ? VIEW_FACE : 1;
       if (m === 'view' || wasView) {
         // The view's ink in, or out until the next frame: nothing of one is left in the other.
         if (!wasView) paintInk();
@@ -1836,8 +1819,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       });
       for (const sc of [depthScene, lightScene]) sc.traverse((o) => ((o as Mesh).material as ShaderMaterial | undefined)?.dispose());
       lightsOver.geometry.dispose();
-      occluderScene.traverse((o) => (o as Mesh).geometry?.dispose());
-      occluder.dispose();
       lightTarget.dispose();
       frontTarget.dispose();
       frontDepth.dispose();

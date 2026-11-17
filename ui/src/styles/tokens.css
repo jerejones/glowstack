@@ -117,9 +117,9 @@
   --ruler-pink: #ff4fd8;
 
   /* the house as the renderer draws it (ui/src/house): the building recedes, the lights are the only color */
-  --house-top: #252731; /* a surface facing up, a roof (sampled from p-tonight.png) */
-  --house-side: #1a1b20; /* a wall */
-  --house-edge: rgba(255, 255, 255, 0.1); /* the building's edges, and the lines of a plan drawing */
+  --house-face: rgba(63, 90, 134, 0.1); /* the house's surfaces: a faint tint the lights show through (FX13, the old view's) */
+  --house-line: rgba(217, 232, 255, 0.28); /* the house's lines: quiet, the lights lead (FX13, the old view's) */
+  --house-edge: rgba(255, 255, 255, 0.1); /* the lines of a plan drawing */
   --chosen-band: rgba(232, 236, 244, 0.26); /* not text: the band along a chosen place's strips, beside its lights, never over them (FX1c, PT4) */
   --knob-ring: rgba(10, 9, 8, 0.55); /* the dark ring that lifts a slider's thumb off the lights */
   --knob-dot: rgba(23, 18, 11, 0.28); /* the dimple in a brightness strip's thumb */
