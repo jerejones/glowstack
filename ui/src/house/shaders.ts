@@ -76,6 +76,8 @@ flat varying vec2 vUpS;
 flat varying vec2 vUnS;
 varying float vStrip;
 varying float vDot;
+flat varying vec2 vToP;
+flat varying vec2 vToN;
 float litOf(vec3 c) { return step(8.0 / 255.0, max(c.r, max(c.g, c.b))); }
 vec2 onScreen(vec4 c) { return c.xy / c.w * uView * 0.5; }
 void cull() {
@@ -217,6 +219,11 @@ void main() {
   vAlpha = alpha;
   vStrip = aStrip;
   vDot = dotPx;
+  // The strip's path through the light, on the screen: to halfway toward each neighbor (to its share's bound, short of
+  // a dead light), and nothing where there is none, so a strip drawn as a line ends at its last light, round, and
+  // turns at a corner without running on past it (FX13).
+  vToP = hp && pp > 1e-3 ? (sp - s) / pp * min(pp * 0.5, max(bp, 0.0)) : vec2(0.0);
+  vToN = hn && pn > 1e-3 ? (sn - s) / pn * min(pn * 0.5, max(bn, 0.0)) : vec2(0.0);
 }
 `;
 
@@ -270,7 +277,14 @@ varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
 varying float vPitch;
+flat varying vec2 vToP;
+flat varying vec2 vToN;
 ${SHARE_VARYINGS}
+float toSegment(vec2 p, vec2 b) {
+  float l = dot(b, b);
+  float t = l > 1e-6 ? clamp(dot(p, b) / l, 0.0, 1.0) : 0.0;
+  return length(p - b * t);
+}
 void main() {
   // Where the pixel is from the light: along its strip and across, and toward each bound of its share.
   vec2 dp = gl_FragCoord.xy - vC;
@@ -293,12 +307,13 @@ void main() {
   // How far apart the lights stand: 1 at two dots apart or more (each its own dot, as near), 0 at a dot apart or less
   // (a strip of them is one line).
   float near = clamp((vPitch - vDot) / vDot, 0.0, 1.0);
-  // The dot: round, vDot across, solid to its edge (a pixel's soft rim); closed up into a line with the lights a pixel
-  // or more apart (from half a pixel), whole along the strip within its own share and round past its ends, measured
-  // from them; under half a pixel apart it is round.
-  float beyond = max(0.0, max(tUp - vB.x, tUn - vB.y));
-  float whole = (1.0 - near) * clamp(vPitch * 2.0 - 1.0, 0.0, 1.0);
-  float core = clamp(vDot * 0.5 + 0.5 - mix(r, length(vec2(beyond, q.y)), whole), 0.0, 1.0);
+  // The dot: a round disc, vDot across, solid to its edge (a pixel's soft rim), whenever the lights stand apart (FX13:
+  // never a lens). Once the dots would overlap it joins its neighbors: the distance is then taken to the strip's path
+  // through the light, halfway to each neighbor (vToP, vToN), so a strip closed up is one line that ends round at its
+  // last light and turns at a corner without a spur; under half a pixel apart it is round again.
+  float path = min(toSegment(dp, vToP), toSegment(dp, vToN));
+  float whole = clamp((vDot - vPitch) / (0.5 * vDot), 0.0, 1.0) * clamp(vPitch * 2.0 - 1.0, 0.0, 1.0);
+  float core = clamp(vDot * 0.5 + 0.5 - mix(r, path, whole), 0.0, 1.0);
   vec3 col;
   float a;
   if (vLit > 0.5) {
