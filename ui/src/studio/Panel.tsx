@@ -781,8 +781,9 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             </>
             )}
             {/* The lock disables the travel's group too: it is described by the lock's line (K2b, item 8, after D6). */}
-            {/* Travels drawn whichever group is open, and shown only in its own (FX2d): its handles on the house stay, so
-                the look is aimed by dragging whatever the panel shows. */}
+            {/* Travels kept mounted whichever group is open, and shown only in its own (FX2d); its handles on the house
+                are drawn only while that group is open (FX13, the owner: "only showing the travel arrows ... if I have
+                the travels tab selected? It screws with the colors when I'm on the Look tab."). */}
             <div hidden={group !== 'travel'} data-travel-group>
             <ShareReason id={controlsWait ? lockLine : undefined}>
             <PanelTravel
@@ -800,6 +801,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               refused={lines.errors.mapping}
               disabled={controlsWait}
               house={houseAt}
+              onHouse={group === 'travel'}
               covers={(subject.kind === 'item' ? subject.item.place : subject.look.place)?.spans ?? null}
               onChoose={() => studio.open({ kind: 'setting', key: 'mapping', band: null })}
             />

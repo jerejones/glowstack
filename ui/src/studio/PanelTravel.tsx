@@ -68,13 +68,15 @@ export interface PanelTravelProps {
   disabled: string | null;
   /** The house's overlay and what the picture can be asked (null until the picture is drawn). */
   house: { el: HTMLElement | null; stage: StageAPI | null };
+  /** Whether its handles are drawn on the house: only while the panel's Travels group is open (FX13); true where no group says. */
+  onHouse?: boolean;
   /** The lights the look's place covers: an upright sweep's arrow is drawn on them (FX2b, SB3). */
   covers?: Spans | null;
   /** Open the list of saved travels. */
   onChoose: () => void;
 }
 
-export function PanelTravel({ site, lookName, speed, values, effective, tried, show, set, version, refused, disabled, house, covers = null, onChoose }: PanelTravelProps) {
+export function PanelTravel({ site, lookName, speed, values, effective, tried, show, set, version, refused, disabled, house, onHouse = true, covers = null, onChoose }: PanelTravelProps) {
   // The panel's subject (decision 31): the look on the house (its edit is item e<id>) or a new look's item. Save this
   // travel names that item, as the subject open here has it.
   const open = useSubjectOf(['edit', 'item'], 'PanelTravel');
@@ -239,7 +241,7 @@ export function PanelTravel({ site, lookName, speed, values, effective, tried, s
           )}
         </div>
       )}
-      {def && isPath(def) && house.el && house.stage && (
+      {onHouse && def && isPath(def) && house.el && house.stage && (
         // Under the panel's subject (another look is another panel, decision 31); another kind of travel is another
         // handle, remounted.
         <Handles key={kind} el={house.el} stage={house.stage} def={def} nodes={site.nodes ?? []} set={set} disabled={disabled} speed={speed} gen={site.gen} covers={covers} placeOf={(k) => { const p = placeFor(site, k); return p ? (site.places ?? []).find((x) => x.id === p)?.name ?? null : null; }} />
