@@ -1851,14 +1851,16 @@ describe('the house', { concurrency: 1 }, () => {
                 return ps.length > 0 && ps.every((p) => h.colorAt(p)?.join(',') === '255,176,64') && covered && !!f && f.drawn === f.rev && !h.stats().pending;
               }, [shed, underRow]));
               const where = () => page.evaluate(() => { const c = document.querySelector('canvas[role="img"]'); const f = window.glowstack.house().fitted(); return `${c.clientWidth}x${c.clientHeight}, fit ${f.rev}, moved ${window.glowstack.house().moved}`; });
-              const before = await where();
-              // The dots projected and the picture shot of one live, drawn state (steadyShot: FX9 review 4, R4-M1).
-              const { png: shot, pts: cores } = await steadyShot(page, () => page.evaluate(async ([ps, png]) => {
+              // The dots projected and the picture shot of one live, drawn state (steadyShot: FX9 review 4, R4-M1), and
+              // where the picture is as of that shot: a shot taken again (the link lost and back redraws it) is the one
+              // read, and the picture must not move from it.
+              let before = null;
+              const { png: shot, pts: cores } = await steadyShot(page, async () => (before = await where(), page.evaluate(async ([ps, png]) => {
                 const r = await fetch(new URL('geometry', new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI)));
                 const v = new DataView(await r.arrayBuffer());
                 const pos = (i) => [v.getFloat32(16 + i * 16, true), v.getFloat32(20 + i * 16, true), v.getFloat32(24 + i * 16, true)];
                 return window.glowstack.house().project(ps.map(pos)).filter((p) => p.visible).map((p) => [p.x, p.y]);
-              }, [shed, '']));
+              }, [shed, ''])));
               const colors = await page.evaluate(async ([png, pts]) => {
                 const img = new Image();
                 await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
