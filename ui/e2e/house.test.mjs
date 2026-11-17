@@ -3005,23 +3005,24 @@ describe('the house', { concurrency: 1 }, () => {
                   }
                   n++;
                   sum += most;
-                  if (clear(p)) { mid++; midSum += most; }
+                  // Four lights or more to a device pixel about it (each way), so one lit in four has no dark pixel about
+                  // it (a lone lit light is drawn three quarters strong at least, by design).
+                  const step = Math.max(...[pts[i - 1], pts[i + 1]].filter((q) => q?.visible).map((q) => Math.hypot(q.x - p.x, q.y - p.y) * k), 0);
+                  if (clear(p) && step > 0 && step <= 1 / 4) { mid++; midSum += most; }
                   if (most < least) { least = most; leastAt = { i, c: mostAt }; }
                 }
-                // Dense: four lights or more to a device pixel, so one lit in four has no dark pixel about it (a lone lit
-                // light is drawn three quarters strong at least, by design).
-                const steps = pts.slice(1).map((p, j) => Math.hypot(p.x - pts[j].x, p.y - pts[j].y)).sort((a, b) => a - b);
-                return { n, worst, worstAt, least, leastAt, own, ownAt, close, mean: sum / Math.max(1, n), mid, midMean: midSum / Math.max(1, mid), B, apart: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), dense: steps[steps.length >> 1] * k <= 1 / 4 };
+                return { n, worst, worstAt, least, leastAt, own, ownAt, close, mean: sum / Math.max(1, n), mid, midMean: midSum / Math.max(1, mid), B, apart: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) };
               }, [shot, C, part]);
               const tag = `${layer}, ratio ${ratio}, ${s.id}, ${what}`;
               if (frame === 'solid') {
                 solid.set(`${s.id} ${what}`, got.midMean);
                 rows.push(`${tag} (${got.apart.toFixed(3)} CSS px apart): ${got.n} read, worst ${got.worst}${got.worstAt ? ` at ${got.worstAt.c}` : ''}, least share ${got.least.toFixed(2)}${got.leastAt ? ` at ${got.leastAt.c}` : ''}, mean ${got.mean.toFixed(2)}${got.close ? `, own pixel ${got.own.toFixed(2)}` : ''}`);
                 if (got.n < 20) bad.push(`${tag}: the strip's lights on the picture (${got.n})`);
+                if (layer === 'half-float' && got.worst > 10 && process.env.GLOWSTACK_DENSE_SHOTS) writeFileSync(join(process.env.GLOWSTACK_DENSE_SHOTS, `${layer}-${ratio}-${s.id}-${what}.png`), Buffer.from(shot.png, 'base64'));
                 if (layer === 'half-float' && got.worst > 10) bad.push(`${tag}: about each light the picture is the strip's color over what is behind it (worst ${got.worst} off, ${JSON.stringify(got.worstAt)})`);
                 if (got.least < 0.5) bad.push(`${tag}: no hole: about each light the strip shows (least share ${got.least.toFixed(2)}, ${JSON.stringify(got.leastAt)})`);
                 if (got.close && got.own < 0.5) bad.push(`${tag}: no hole at a light's own pixel, its lights ${(got.apart * 100).toFixed(2)} hundredths of a CSS px apart (share ${got.own.toFixed(2)}, ${JSON.stringify(got.ownAt)})`);
-              } else if (got.dense && got.mid >= 10) {
+              } else if (got.mid >= 10) {
                 // The strip as bright as its share lit, beside its all-lit picture at the same view, within 0.15, about
                 // each light clear of its ends; the broadside strip, seen square, the same. Not the fan: its spokes go
                 // out and back over themselves, and where a strip lies over itself (or another, within the depth pass's

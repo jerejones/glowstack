@@ -52,6 +52,7 @@ uniform float uMarkBit;
 uniform float uOnly;
 uniform float uPush;
 uniform float uPushMin;
+uniform float uPushCap;
 attribute vec3 aPrev;
 attribute vec3 aCenter;
 attribute vec3 aNext;
@@ -80,6 +81,7 @@ varying float vStep;
 varying float vLone;
 varying float vLen;
 varying vec3 vNearSide;
+varying float vBoost;
 float litOf(vec3 c) { return step(8.0 / 255.0, max(c.r, max(c.g, c.b))); }
 vec2 onScreen(vec4 c) { return c.xy / c.w * uView * 0.5; }
 void cull() {
@@ -174,7 +176,7 @@ void main() {
   float z = persp ? length(mv.xyz) : -mv.z;
   float slope = 0.0;
   vNearSide = vec3(0.0);
-  if (uPush > 0.0) {
+  if (uPush > 0.0 || uPushCap > 0.0) {
     // Nearer by the depth the depth buffer orders by (along the view's axis), not by the distance from the eye, which
     // orders a strip across the view and off to its side the other way.
     float zp = 1e9;
@@ -184,6 +186,12 @@ void main() {
     if (prevIn && (!hn || aDead.y < 1.5 || zp <= zn)) vNearSide = vec3(1.0, pp, min(back, 255.0));
     else if (hn && aDead.y > 1.5) vNearSide = vec3(-1.0, pn, min(aDead.y - 1.0, 255.0));
   }
+  // uPushCap: on a layer of bytes (and without one) a light's share of a pixel a few thousandths would be rounded away
+  // at each blend, and a strip going off in depth across a pixel and a half by more than uPushCap leaves a hole there
+  // (FX9 review 3, R3-M3): its lights carry that much more of the pixel (vBoost). Never on the half floats, which keep
+  // every share and the half-lit mixture (review 4, R4-M3: a sparse frame was so made brighter); here a sparse frame of
+  // such a strip is the brighter for it, a stated limit of the fallback.
+  vBoost = uPushCap > 0.0 ? max(1.0, (uPushMin + 1.5 * slope) / uPushCap) : 1.0;
   if (uPush > 0.0) {
     float push = min(uPush, uPushMin + 1.5 * slope);
     vec4 m = mv;
@@ -265,6 +273,7 @@ varying float vMask;
 varying float vRun;
 varying float vStep;
 varying vec3 vNearSide;
+varying float vBoost;
 `;
 
 /**
@@ -325,6 +334,7 @@ void main() {
   float cov = share();
   // A lone lit light whose share is under a pixel: at least uFloor of the pixel, within its own share only.
   if (vLone > 0.0 && vLen < 1.0) cov = mix(cov, max(cov, min(1.0, uFloor * cov / max(vLen, 1e-3))), vLone);
+  if (uDepthOnly < 0.5) cov = min(1.0, cov * vBoost);
   float k = a * vAlpha * uFaint;
   // The depth pass: a core whole across the strip, where it and the lights of its strip on its nearer side (vNearSide,
   // the strip as drawn, lit or off) cover the pixel whole: so each pixel along a strip gets the depth of its farthest

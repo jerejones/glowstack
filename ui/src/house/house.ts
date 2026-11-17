@@ -486,7 +486,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // share of its strip, which mark it draws (0: the lights themselves), and which lights (0 all, 1 the lit, 2 the off).
   const lightUniforms = (extent: number, clip: number, bit: number, only = 0) => ({
     uSize, uView, uGap, uTryOn, uAnyChosen, uGray,
-    uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit }, uOnly: { value: only }, uPush: { value: 0 }, uPushMin: { value: DEPTH_STEP_M },
+    uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit }, uOnly: { value: only }, uPush: { value: 0 }, uPushMin: { value: DEPTH_STEP_M }, uPushCap: { value: 0 },
   });
   // The lights are drawn on a layer of their own (lightTarget), empty to start with, and that layer is laid over the
   // picture where the lights were drawn before (lightsOver). On it each light's mark adds its color times its share of
@@ -682,6 +682,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     lightTarget.texture.type = UnsignedByteType;
     behindTarget.dispose();
     uHasBehind.value = 0;
+    // On bytes a dense strip's small shares are rounded away: the boost (shaders.ts, uPushCap), as before review 4.
+    (dots.material as ShaderMaterial).uniforms.uPushCap!.value = DEPTH_SLACK_M;
     lightScene.add(dotsBehind, dotsBehindOff);
     for (const m of [dots, dotsOff, dotsBehind, dotsBehindOff]) {
       Object.assign(m.material as ShaderMaterial, UNDER);
@@ -704,6 +706,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     lightTarget.dispose();
     behindTarget.dispose();
     uHasBehind.value = 0;
+    (dots.material as ShaderMaterial).uniforms.uPushCap!.value = DEPTH_SLACK_M;
     stats.lightLayer = false;
     stats.lightLayerType = null;
     uMode.value = 2;
