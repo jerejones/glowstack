@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changeChoice, choiceFor, choose, differs, isShown, kept, layerLabel, parseChoices, type ModelLayer } from './layers.ts';
+import { changeChoice, choiceFor, choose, differs, isShown, kept, layerLabel, NOT_WIRED, parseChoices, type ModelLayer } from './layers.ts';
 import { device, setDevice } from './device.ts';
 import { DEVICE_KEY } from './deviceStore.ts';
 
@@ -141,4 +141,15 @@ test('review 1, M1: a page with no picture still hears another window, and a swi
   } finally {
     delete g['window'];
   }
+});
+
+test('FX13: the runs not wired yet are one more switch: shown with no choice, hidden kept with the layers (never forgotten as a layer the model lacks), and put back with them', () => {
+  assert.equal(isShown(NOT_WIRED, {}), true, 'shown by default');
+  const c = choose(MODEL, {}, NOT_WIRED.name, false);
+  assert.deepEqual(c, { [NOT_WIRED.name]: false });
+  assert.equal(isShown(NOT_WIRED, c), false);
+  assert.equal(kept(MODEL, c), c, 'kept against the model as it is');
+  assert.equal(kept([], c), c, 'and with no model layers at all');
+  assert.equal(differs(MODEL, c), true, 'so "Show as the site has it" is offered');
+  assert.deepEqual(choose(MODEL, c, NOT_WIRED.name, true), {}, 'shown again: nothing kept');
 });

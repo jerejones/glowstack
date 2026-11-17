@@ -272,6 +272,23 @@ test('the house\'s surfaces and lines are at their own strength while the lights
     h.dispose(); // and with it the timer for the strip just gone dark (quietStrips)
   }));
 
+test('FX13: the runs not wired yet hidden on this device are never picked and leave the key; shown again, both come back', () =>
+  world(async (w) => {
+    const { h } = await house(w, 4); // strip 1 is not wired (CONDITIONS)
+    const p = h.project([[1.4, 0.5, 2]])[0]!;
+    assert.equal(h.pick(p.x, p.y)?.strip, 1);
+    assert.ok(h.key().includes('not_wired'));
+    h.setLayers({ ':not-wired': false });
+    w.frame();
+    assert.notEqual(h.pick(p.x, p.y)?.strip, 1, 'not picked while hidden');
+    assert.ok(!h.key().includes('not_wired'), `the key without them: ${h.key()}`);
+    h.setLayers({});
+    w.frame();
+    assert.equal(h.pick(p.x, p.y)?.strip, 1);
+    assert.ok(h.key().includes('not_wired'));
+    h.dispose();
+  }));
+
 test('a house drawn where its tokens are not says which it needs', () =>
   world(async () => {
     assert.throws(() => createHouse(canvas(), { tolerance: 8, renderer: counting([]) }), /^Error: The house needs the token --off-dot\.$/);

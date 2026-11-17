@@ -7172,9 +7172,14 @@ map and `/api/v1/` unchanged.
   config's hidden ones too, and switching only shows or hides their
   parts: nothing is loaded again, and the fit is made on the surfaces the
   config shows, whatever this device draws, so the camera never moves.
-  With the surfaces off nothing is in front of the strips behind them,
-  and they are drawn as the front ones. `HouseStats.layers` names what is
-  drawn.
+  `HouseStats.layers` names what is drawn. One more switch, after the
+  layers, is for the runs not wired yet (FX13, the owner: "Add a toggle
+  to the Show popup for showing/hiding unwired runs."): "Runs not wired
+  yet", shown by default, kept in the same choice under a name no model
+  layer has (`house/states.ts`, `NOT_WIRED_LAYER`), and put back by "Show
+  as the site has it". Hidden, those runs draw nothing (no dashes, dots,
+  rings or marks), a click or tap never finds them, and the key leaves
+  out "Not wired yet"; the lists and every other screen still show them.
 - **FX8.3. The controls.** The studio's picture has "Show" on its own
   bottom left corner (HouseStage's `layersMenu`; `app/ShowLayers.tsx`), in
   no line, so it moves nothing; This phone has the same list
