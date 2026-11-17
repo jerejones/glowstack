@@ -2976,7 +2976,11 @@ describe('the house', { concurrency: 1 }, () => {
                 const k = img.width / css;
                 const B = [px[0], px[1], px[2]];
                 const D = C.map((c, j) => c - B[j]), DD = D.reduce((a, v) => a + v * v, 0);
-                let worst = 0, least = 1, n = 0, sum = 0, worstAt = null, leastAt = null, own = 1, ownAt = null;
+                let worst = 0, least = 1, n = 0, sum = 0, worstAt = null, leastAt = null, own = 1, ownAt = null, mid = 0, midSum = 0;
+                // Clear of the strip's ends (each end light a round dot, drawn whole however close its lights stand): more
+                // than its mark's reach (a dot and a half, 4.5 CSS px) and two device px from either.
+                const [p0, p1] = [pts[0], pts[pts.length - 1]].map((p) => [p.x * k, p.y * k]);
+                const clear = (p) => Math.min(Math.hypot(p.x * k - p0[0], p.y * k - p0[1]), Math.hypot(p.x * k - p1[0], p.y * k - p1[1])) > 4.5 * k + 2;
                 const R = Math.round(k);
                 // Closer than a twentieth of a device pixel, every light lends its pixel a few thousandths at most: its own
                 // pixel shows the strip all the same (N1: many small shares make a whole one).
@@ -2998,24 +3002,27 @@ describe('the house', { concurrency: 1 }, () => {
                   }
                   n++;
                   sum += most;
+                  if (clear(p)) { mid++; midSum += most; }
                   if (most < least) { least = most; leastAt = { i, c: mostAt }; }
                 }
-                return { n, worst, worstAt, least, leastAt, own, ownAt, close, mean: sum / Math.max(1, n), B, apart: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), dense: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) * k <= 1 / 3 };
+                // Dense: four lights or more to a device pixel, so one lit in four has no dark pixel about it (a lone lit
+                // light is drawn three quarters strong at least, by design).
+                return { n, worst, worstAt, least, leastAt, own, ownAt, close, mean: sum / Math.max(1, n), mid, midMean: midSum / Math.max(1, mid), B, apart: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), dense: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) * k <= 1 / 4 };
               }, [shot, C, part]);
               const tag = `${layer}, ratio ${ratio}, ${s.id}, ${what}`;
               if (frame === 'solid') {
-                solid.set(`${s.id} ${what}`, got.mean);
+                solid.set(`${s.id} ${what}`, got.midMean);
                 rows.push(`${tag} (${got.apart.toFixed(3)} CSS px apart): ${got.n} read, worst ${got.worst}${got.worstAt ? ` at ${got.worstAt.c}` : ''}, least share ${got.least.toFixed(2)}${got.leastAt ? ` at ${got.leastAt.c}` : ''}, mean ${got.mean.toFixed(2)}${got.close ? `, own pixel ${got.own.toFixed(2)}` : ''}`);
                 if (got.n < 20) bad.push(`${tag}: the strip's lights on the picture (${got.n})`);
                 if (layer === 'half-float' && got.worst > 10) bad.push(`${tag}: about each light the picture is the strip's color over what is behind it (worst ${got.worst} off, ${JSON.stringify(got.worstAt)})`);
                 if (got.least < 0.5) bad.push(`${tag}: no hole: about each light the strip shows (least share ${got.least.toFixed(2)}, ${JSON.stringify(got.leastAt)})`);
                 if (got.close && got.own < 0.5) bad.push(`${tag}: no hole at a light's own pixel, its lights ${(got.apart * 100).toFixed(2)} hundredths of a CSS px apart (share ${got.own.toFixed(2)}, ${JSON.stringify(got.ownAt)})`);
-              } else if (got.dense) {
-                // Three lights or more to a pixel: the strip as bright as its share lit, beside its all-lit picture (the
-                // same view), within 0.15; the broadside strip, seen square, the same.
-                const share = got.mean / solid.get(`${s.id} ${what}`);
-                rows.push(`${tag}, ${frame} lit: ${share.toFixed(2)} of all lit`);
-                if (Math.abs(share - part) > 0.15) bad.push(`${tag}: ${frame} of it lit, as bright as that share of all lit (${share.toFixed(2)} for ${part}; mean ${got.mean.toFixed(2)})`);
+              } else if (got.dense && got.mid >= 10) {
+                // The strip as bright as its share lit, beside its all-lit picture at the same view, within 0.15, about
+                // each light clear of its ends; the broadside strip, seen square, the same.
+                const share = got.midMean / solid.get(`${s.id} ${what}`);
+                rows.push(`${tag}, ${frame} lit: ${share.toFixed(2)} of all lit (${got.mid} lights)`);
+                if (Math.abs(share - part) > 0.15) bad.push(`${tag}: ${frame} of it lit, as bright as that share of all lit (${share.toFixed(2)} for ${part}, about ${got.mid} lights clear of its ends)`);
               }
             }
           }
