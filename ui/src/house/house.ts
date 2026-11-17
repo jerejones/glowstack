@@ -308,8 +308,13 @@ const TIE_PX = [0.0123, 0.0047] as const;
  * the depth buffer's own steps, so a strip's own lights are never behind it (they are told apart by its number too).
  */
 const DEPTH_STEP_M = 0.005;
-/** The hover halo's strength: a band, the same once its discs join (shaders.ts, HALO_FRAGMENT). */
-const HOVER_STRENGTH = 0.22;
+/**
+ * The outline of a place (shaders.ts, OUTLINE_FRAGMENT; FX13, the old view's): its width and its gap clear of the
+ * lights, in CSS pixels, and the strength of a pointed-at place's against a chosen one's.
+ */
+const OUTLINE_PX = 1.5;
+const OUTLINE_GAP_PX = 2;
+const POINTED = 0.5;
 /** One dash and its gap, in CSS pixels. */
 const DASH_PX = 9;
 /** A tick's point, in CSS pixels: its bar 4 by 15 in a rim one wide (shaders.ts, MARK_FRAGMENT). Even, so its edges are whole. */
@@ -393,7 +398,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     face: token(tokensEl, '--house-face'),
     line: token(tokensEl, '--house-line'),
     edge: token(tokensEl, '--house-edge'),
-    band: token(tokensEl, '--chosen-band'),
+    outline: token(tokensEl, '--house-outline'),
   };
 
   const scene = new Scene();
@@ -478,15 +483,14 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const uGap = { value: DEAD_GAP_PX };
   const uLine = { value: 0.75 };
   const uTryOn = { value: 0 };
-  const uAnyChosen = { value: 0 };
   const uDash = { value: 0.1 };
   // The share of the dash pattern a dash takes in front (lineCopies shortens it by what the copies add).
   const uOn = { value: DASH_ON };
   // The lights' passes share these; each says its mark's half size across, in dots, whether it is cut to the light's
   // share of its strip, and which mark it draws (0: the lights themselves).
   const lightUniforms = (extent: number, clip: number, bit: number) => ({
-    uSize, uView, uGap, uTryOn, uAnyChosen, uGray,
-    uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit }, uPush: { value: 0 }, uPushMin: { value: DEPTH_STEP_M },
+    uSize, uView, uGap, uTryOn, uGray,
+    uExtent: { value: extent }, uClip: { value: clip }, uMarkBit: { value: bit }, uPush: { value: 0 }, uPushMin: { value: DEPTH_STEP_M }, uReach: { value: 0 },
   });
   // The lights are drawn on a layer of their own (lightTarget), empty to start with, and that layer is laid over the
   // picture where the lights were drawn before (lightsOver). A pixel of it is one light's: the closest (FX12; the
@@ -521,13 +525,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
           { blending: NoBlending, depthWrite: true }
         : // Each light's color as it is, no blending: the depth test keeps the closest light's (uKey).
           { blending: NoBlending, depthWrite: true, depthFunc: LessDepth }),
-    });
-  const haloMaterial = (bit: number, strength: number, ring = 0) =>
-    new ShaderMaterial({
-      vertexShader: S.LIGHTS_VERTEX,
-      fragmentShader: S.HALO_FRAGMENT,
-      uniforms: { ...lightUniforms(2.5, 1, bit), uColor: { value: T.real.rgb }, uStrength: { value: strength }, uRing: { value: ring } },
-      transparent: true, depthWrite: false, depthTest: false, ...OVER,
     });
   const dashMaterial = () =>
     new ShaderMaterial({
@@ -569,33 +566,25 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   (litDepth.material as ShaderMaterial).uniforms.uPush!.value = DEPTH_STEP_M;
   const dots = new Mesh(lightGeo, dotsMaterial(false));
   (dots.material as ShaderMaterial).uniforms.uTie!.value.set(...TIE_PX);
-  // The chosen place (FX1c, PT4; the design's picture of a place): a pale band along its strips with its lights whole
-  // inside it. First each chosen light's own sprite is marked in the stencil and nothing drawn; then a wider disc around
-  // each is drawn only where the stencil is clear, once per pixel, so the discs join into one even band and none of it
-  // is over a light. By form and in a neutral, never a glow (FX1b, P10, kept).
-  // Both passes draw every chosen light's whole disc, uncut, so the cleared channel and the band are each one unbroken
-  // line along the strip: the band shows as its two edges, an outline beside the lights.
-  const chosenClear = new Mesh(
-    lightGeo,
+  // The chosen place, and the one pointed at from a list or walked to, each an outline around its strips' path, clear of
+  // every light (FX13, as the old view showed them: marking never changes a light's own pixels). First the stencil is
+  // marked around every light drawn (outlineClear) and nothing drawn; then each outline is drawn only where the stencil
+  // is still clear, once a pixel (the chosen one first, so where both are it is the chosen one's).
+  const uPad = { value: OUTLINE_GAP_PX };
+  const uWidth = { value: OUTLINE_PX };
+  const outlineMaterial = (bit: number, strength: number) =>
     new ShaderMaterial({
       vertexShader: S.LIGHTS_VERTEX,
-      fragmentShader: S.CHOSEN_CLEAR_FRAGMENT,
-      uniforms: lightUniforms(1.5, 0, CHOSEN),
-      colorWrite: false, depthWrite: false, depthTest: false,
-      stencilWrite: true, stencilRef: 1, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp,
-    }),
-  );
-  const chosenHalo = new Mesh(
-    lightGeo,
-    new ShaderMaterial({
-      vertexShader: S.LIGHTS_VERTEX,
-      fragmentShader: S.CHOSEN_BAND_FRAGMENT,
-      uniforms: { ...lightUniforms(2.7, 0, CHOSEN), uColor: { value: T.band.rgb }, uStrength: { value: T.band.a } },
-      transparent: true, depthWrite: false, depthTest: false, blending: NormalBlending,
-      stencilWrite: true, stencilRef: 0, stencilFunc: EqualStencilFunc, stencilZPass: IncrementStencilOp,
-    }),
-  );
-  const hoverHalo = new Mesh(lightGeo, haloMaterial(HIGHLIGHT, HOVER_STRENGTH));
+      fragmentShader: S.OUTLINE_FRAGMENT,
+      uniforms: { ...lightUniforms(2.6, 1, bit), uReach: { value: 1 }, uClear: { value: bit < 0 ? 1 : 0 }, uPad, uWidth, uColor: { value: T.outline.rgb }, uStrength: { value: strength * T.outline.a } },
+      ...(bit < 0
+        ? { colorWrite: false, stencilRef: 1, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp }
+        : { transparent: true, blending: NormalBlending, stencilRef: 0, stencilFunc: EqualStencilFunc, stencilZPass: IncrementStencilOp }),
+      depthWrite: false, depthTest: false, stencilWrite: true,
+    });
+  const outlineClear = new Mesh(lightGeo, outlineMaterial(-1, 1));
+  const chosenOutline = new Mesh(lightGeo, outlineMaterial(CHOSEN, 1));
+  const pointedOutline = new Mesh(lightGeo, outlineMaterial(HIGHLIGHT, POINTED));
   const dashGeo = new BufferGeometry();
   const dashes = new LineSegments(dashGeo, dashMaterial());
   // The line's copies, moved by whole device pixels across a square, so it is LINE_PX wide at least whatever the
@@ -615,9 +604,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const model = new Group();
   // Order: surfaces, then halos, lines, outline, dots and ticks.
   model.renderOrder = 0;
-  chosenClear.renderOrder = 2;
-  chosenHalo.renderOrder = 2.5;
-  hoverHalo.renderOrder = 2;
+  outlineClear.renderOrder = 2;
+  chosenOutline.renderOrder = 2.1;
+  pointedOutline.renderOrder = 2.2;
   dashes.renderOrder = 3;
   rings.renderOrder = 4;
   // The lights' own layers, drawn first (draw): their depth on frontTarget, then their colors on lightTarget.
@@ -647,8 +636,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // picture: FX9 review 4, R4-M2). Once smaller it stays so for the renderer's life, a restored context too.
   let layerScale = 1;
   ticks.renderOrder = 6;
-  for (const o of [litDepth, dots, lightsOver, chosenClear, chosenHalo, hoverHalo, dashes, rings, ticks]) o.frustumCulled = false;
-  world.add(model, chosenClear, chosenHalo, hoverHalo, dashes, ...dashCopies, rings, lightsOver, ticks);
+  for (const o of [litDepth, dots, lightsOver, outlineClear, chosenOutline, pointedOutline, dashes, rings, ticks]) o.frustumCulled = false;
+  world.add(model, outlineClear, chosenOutline, pointedOutline, dashes, ...dashCopies, rings, lightsOver, ticks);
 
   // The screen's pixel ratio, and the drawing buffer's: the screen's, at most 2 (past it the browser resamples the buffer).
   const screenRatio = () => options.pixelRatio ?? window.devicePixelRatio ?? 1;
@@ -759,6 +748,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     // An off light far off is a line as wide as a dashed one (lineCount: LINE_PX, more where the browser resamples).
     uLine.value = lineCount(pr, screen) / 2;
     uDash.value = DASH_PX * pr;
+    uPad.value = OUTLINE_GAP_PX * pr;
+    uWidth.value = OUTLINE_PX * pr;
     lineCopies(pr, screen);
     // The house steps back while any light is lit (FX13, as the old view did while a look was showing).
     uFace.value = lit.includes(1) ? LIT_FACE : 1;
@@ -1028,12 +1019,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     for (const [a, b] of placeLights(highlight)) for (let i = Math.max(0, a); i <= b && i < m.length; i++) m[i]! |= HIGHLIGHT;
     attr.needsUpdate = true;
     const any = chosen !== null || (chosenSpans !== null && chosenSpans.length > 0);
-    uAnyChosen.value = any ? 1 : 0;
     // The whole house chosen is no place singled out: no band over the whole picture (FX1c, PT4).
     let marked = 0;
     for (let i = 0; i < m.length; i++) if (m[i]! & CHOSEN) marked++;
-    chosenHalo.visible = chosenClear.visible = any && marked < m.length;
-    hoverHalo.visible = highlight !== null;
+    chosenOutline.visible = any && marked < m.length;
+    pointedOutline.visible = highlight !== null;
+    outlineClear.visible = chosenOutline.visible || pointedOutline.visible;
     invalidate();
   }
 

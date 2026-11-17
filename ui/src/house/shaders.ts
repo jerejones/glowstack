@@ -43,8 +43,8 @@ uniform float uClip;
 uniform vec2 uView;
 uniform float uGap;
 uniform float uTryOn;
-uniform float uAnyChosen;
 uniform float uMarkBit;
+uniform float uReach;
 uniform float uPush;
 uniform float uPushMin;
 attribute vec3 aPrev;
@@ -89,13 +89,16 @@ void main() {
   // only where a try-on lights it); 2 a strip drawn as a line, never a
   // light; 3 a light with no position, never drawn.
   float alpha;
+  float drawn = aKind < 0.5 ? 1.0 : (aKind < 1.5 ? 0.66 * uTryOn * lit : 0.0);
   if (uMarkBit > 0.5) {
-    // The halo passes: only lights with that mark, whatever their strip.
+    // An outline's pass: only lights with that mark, whatever their strip.
     alpha = aKind > 2.5 ? 0.0 : step(0.5, mod(floor(aMark / uMarkBit), 2.0));
+  } else if (uMarkBit < -0.5) {
+    // The outlines' clearing pass: every light drawn or marked, so no outline lies over any light (OUTLINE_FRAGMENT).
+    alpha = aKind > 2.5 ? 0.0 : (drawn > 0.0 || aMark > 0.5 ? 1.0 : 0.0);
   } else {
-    alpha = aKind < 0.5 ? 1.0 : (aKind < 1.5 ? 0.66 * uTryOn * lit : 0.0);
-    // With a place chosen, the rest steps back.
-    if (uAnyChosen > 0.5 && mod(aMark, 2.0) < 0.5) alpha *= 0.35;
+    // Marking never changes a light's own drawing (FX13).
+    alpha = drawn;
   }
   // A dead light is a gap: never drawn.
   if (aDead.y < 0.5 || alpha <= 0.0) { cull(); return; }
@@ -146,8 +149,13 @@ void main() {
   // the strip turns, as far as the share reaches at the mark's sides), its whole width across.
   float kn = dot(un, dir);
   float kp = -dot(up, dir);
-  float aHi = kn > 0.05 ? min(R, (min(bn, R) + R * sqrt(max(0.0, 1.0 - kn * kn))) / kn) : R;
-  float aLo = kp > 0.05 ? min(R, (min(bp, R) + R * sqrt(max(0.0, 1.0 - kp * kp))) / kp) : R;
+  // uReach: an outline's passes reach along as far as the light's whole share, however far apart the lights stand, so a
+  // strip's outline is one line along its path; past a strip's end, round within R.
+  float reach = uReach > 0.5 ? 1e5 : R;
+  float reachN = uReach > 0.5 ? (hn ? bn : 0.0) : min(bn, R);
+  float reachP = uReach > 0.5 ? (hp ? bp : 0.0) : min(bp, R);
+  float aHi = kn > 0.05 ? min(reach, (reachN + R * sqrt(max(0.0, 1.0 - kn * kn))) / kn) : R;
+  float aLo = kp > 0.05 ? min(reach, (reachP + R * sqrt(max(0.0, 1.0 - kp * kp))) / kp) : R;
   float along = position.x < 0.0 ? -aLo - 1.0 : aHi + 1.0;
   float across = position.y * R;
   vec2 off = dir * along + perp * across;
@@ -211,46 +219,6 @@ void main() {
   vLit = lit;
   vAlpha = alpha;
   vStrip = aStrip;
-}
-`;
-
-/**
- * share() is how much of the pixel lies inside the light's own share of the strip: how far the pixel's middle is inside
- * each bound (vB, toward vUp and vUn), each counted up to half a pixel (LIGHTS_FRAGMENT works out the same from
- * gl_FragCoord).
- * The hover halo, one color blended over the picture, is drawn so its discs join into one even band and never pile
- * up: over(k) is the strength to blend a mark of strength k so that a strip's marked lights in a pixel come out as
- * one band: its share, divided by what the lights before it in the strip left uncovered (before(): each of the eight
- * before (vMask) its step's length (vStep) of the pixel beyond the bound, in turn, and past them as far as the strip
- * runs so (vRun)).
- */
-const COVER = /* glsl */ `
-float share() {
-  return clamp(min(vB.x - dot(vQ, vUp), 0.5) + min(vB.y - dot(vQ, vUn), 0.5), 0.0, 1.0);
-}
-`;
-
-const HALO_COVER = /* glsl */ `
-float before() {
-  if (vPrevIn < 0.5) return 0.0;
-  float t = dot(vQ, vUp);
-  float lo = t - 0.5;
-  float hi = t + 0.5;
-  float p = max(vStep, 1e-4);
-  float m = floor(vMask + 0.5);
-  float sum = 0.0;
-  for (int j = 0; j < 8; j++) {
-    float a = vB.x + float(j) * p;
-    float bit = mod(m, 2.0);
-    m = floor(m * 0.5);
-    sum += bit * clamp(min(hi, a + p) - max(lo, a), 0.0, p);
-  }
-  float r = floor(vRun + 0.5);
-  if (r > 8.0) sum += clamp(min(hi, vB.x + r * p) - max(lo, vB.x + 8.0 * p), 0.0, 1.0);
-  return clamp(sum, 0.0, 1.0);
-}
-float over(float k, float cov) {
-  return clamp(k * cov / max(1.0 - k * before(), 1e-3), 0.0, 1.0);
 }
 `;
 
@@ -394,58 +362,35 @@ void main() {
 `;
 
 /**
- * A mark around each marked light: the one under the pointer a soft disc, cut to the light's share of its strip and
- * blended as the lights are, so the discs of a strip join into one even band of strength uStrength and never pile up.
- * (The chosen place is a band beside its lights: CHOSEN_BAND_FRAGMENT, FX1c, PT4. uRing, a thin ring, is FX1b's P10
- * form, kept for a mark that wants it.) Premultiplied, as the lights.
+ * The outline of a chosen or pointed-at place (FX13, as the old view drew it): a thin line around its strips' path, clear
+ * of every light by a gap, so marking never changes a light's own pixels. Two kinds of pass over the lights' quads, cut
+ * to each light's share of its strip and reaching along all of it (uClip, uReach), so a strip's pieces join into one
+ * path: uClear 1 marks in the stencil, around every light drawn or marked, as far as its widest mark reaches plus uPad,
+ * and draws nothing; uClear 0 draws, around the marked lights, uWidth further out, only where the stencil is still
+ * clear and once a pixel, so what is left is the outline alone. Distances in the buffer's pixels: within a light's
+ * share, how far across from its strip; past the share's bound at a strip's end, from the light round.
  */
-export const HALO_FRAGMENT = /* glsl */ `
+export const OUTLINE_FRAGMENT = /* glsl */ `
 uniform vec3 uColor;
 uniform float uStrength;
 uniform float uGray;
-uniform float uRing;
+uniform float uClear;
+uniform float uPad;
+uniform float uWidth;
+uniform float uSize;
 varying float vAlpha;
+varying float vPitch;
 ${SHARE_VARYINGS}
-${COVER}
-${HALO_COVER}
 void main() {
-  float d = length(vQ) / vR;
-  float disc = 1.0 - smoothstep(0.55, 1.0, d);
-  float ring = smoothstep(0.6, 0.68, d) - smoothstep(0.82, 0.9, d);
-  float k = mix(disc, ring, uRing) * uStrength * vAlpha * (1.0 - uGray);
-  float a = over(k, share());
-  if (a < 0.003) discard;
-  gl_FragColor = vec4(uColor * a, a);
-}
-`;
-
-/**
- * The chosen place (FX1c, PT4; the design's picture of a place): a pale translucent band along its strips, the lights
- * inside it whole, never covered. Two passes over the chosen lights, each a whole disc (uClip 0): CHOSEN_CLEAR_FRAGMENT
- * marks each light's own mark in the stencil and draws nothing; CHOSEN_BAND_FRAGMENT draws a wider disc around each
- * light, only where the stencil is still clear and once per pixel, so the discs join into one even band beside the
- * lights and none of it lies over a light. Told from light by its form (a band, not a dot) and its color (a neutral no
- * light is drawn in).
- */
-export const CHOSEN_CLEAR_FRAGMENT = /* glsl */ `
-varying vec2 vQ;
-varying float vR;
-void main() {
-  if (length(vQ) > vR) discard;
-  gl_FragColor = vec4(0.0);
-}
-`;
-
-export const CHOSEN_BAND_FRAGMENT = /* glsl */ `
-uniform vec3 uColor;
-uniform float uStrength;
-uniform float uGray;
-varying float vAlpha;
-varying vec2 vQ;
-varying float vR;
-void main() {
-  if (length(vQ) > vR) discard;
-  gl_FragColor = vec4(uColor, uStrength * vAlpha * (1.0 - uGray));
+  float bp = vB.x > 1e3 ? 0.0 : vB.x;
+  float bn = vB.y > 1e3 ? 0.0 : vB.y;
+  float beyond = max(0.0, max(dot(vQ, vUp) - bp, dot(vQ, vUn) - bn));
+  float d = length(vec2(beyond, vQ.y));
+  // How far across a light's mark reaches (LIGHTS_FRAGMENT): its glow's visible edge apart, its core closed up.
+  float near = clamp((vPitch - uSize) / uSize, 0.0, 1.0);
+  float w = mix(0.38, 0.75, near) * uSize * 1.5;
+  if (d > w + uPad + (uClear > 0.5 ? 0.0 : uWidth)) discard;
+  gl_FragColor = uClear > 0.5 ? vec4(0.0) : vec4(uColor, uStrength * vAlpha * (1.0 - uGray));
 }
 `;
 

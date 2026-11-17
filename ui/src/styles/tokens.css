@@ -120,7 +120,7 @@
   --house-face: rgba(63, 90, 134, 0.1); /* the house's surfaces: a faint tint the lights show through (FX13, the old view's) */
   --house-line: rgba(217, 232, 255, 0.28); /* the house's lines: quiet, the lights lead (FX13, the old view's) */
   --house-edge: rgba(255, 255, 255, 0.1); /* the lines of a plan drawing */
-  --chosen-band: rgba(232, 236, 244, 0.26); /* not text: the band along a chosen place's strips, beside its lights, never over them (FX1c, PT4) */
+  --house-outline: rgb(124, 196, 255); /* not text: the outline round a chosen place's strips, clear of every light (FX13, the old view's) */
   --knob-ring: rgba(10, 9, 8, 0.55); /* the dark ring that lifts a slider's thumb off the lights */
   --knob-dot: rgba(23, 18, 11, 0.28); /* the dimple in a brightness strip's thumb */
   --shadow: rgba(0, 0, 0, 0.6);
