@@ -1649,7 +1649,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     },
     setFrame(rgb, ranges, still) {
       stats.framesIn++;
-      if (pacer.frame({ rgb, ranges, still }, reduced) === 'replaced') stats.framesHeld++;
+      // Every frame is drawn as it comes, reduced motion or not (FX13: the lights are what the page is for).
+      if (pacer.frame({ rgb, ranges, still }, false) === 'replaced') stats.framesHeld++;
     },
     setStrips(states) {
       stripStates = states;
