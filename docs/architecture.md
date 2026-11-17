@@ -1614,8 +1614,13 @@ Numbered by slice, so slices built side by side never collide.
   is a box filter of its lights, in any order, with nothing left out but
   a mark too faint across the strip to show (FX9 after review 3). Where
   strips cross the nearer shows: a depth pass of the lit lights' cores,
-  where a light and those before it in its run fill the pixel (counted
-  from `runsBack`), each stood off by as much as its own strip goes off in depth across a
+  where a light and its strip's lights on its nearer side (nearer by the
+  depth the depth buffer orders by, along the view's axis; the strip as
+  drawn, lit or off) fill the pixel, so the light that writes a pixel's
+  depth is its strip's farthest there and no strip hides its own lights,
+  however far it goes off in depth across the pixel, whichever way along
+  it its lights are numbered and whatever the frame (FX9 review 4,
+  R4-M3); each stood off by as much as its own strip goes off in depth across a
   pixel and a half, 5 mm at least and 0.5 m at most, so a strip nearer by
   more than that hides one behind it however little nearer; within that
   the two mix by their shares, the same in either order. That is a
@@ -1623,13 +1628,15 @@ Numbered by slice, so slices built side by side never collide.
   allowance is mixed in at about half, not hidden, and the order never
   decides. The depth pass holds one depth a pixel and no strip's
   identity, and the allowance is what lets a steep strip's own lights add
-  over its own depth. A strip that
-  goes off in depth by more than 0.5 m across a pixel and a half (end-on,
-  say) has hidden its own lights beyond it in the pixel, so those left
-  carry the share it hid (the depth across a pixel and a half over 0.5
-  m): it covers its pixels whole, and the depth pass still keeps so many
-  lights from adding up in one. The off lights are drawn only where no
-  lit one drew. The lights through the house, at a quarter strength,
+  over its own depth. The off lights are drawn only where no lit one
+  drew: so where a strip lies over itself (its lights going out and back
+  along one line) or over another within the allowance, its lit lights
+  add and its off ones add nothing, and half of it lit reads as bright as
+  all of it (a stated limit). A strip's end light is a whole dot however
+  close its lights stand, and a lone lit light far off is drawn at three
+  quarters of a pixel at least; a lone lit light in an extreme end-on run
+  (12 m and 1,201 lights in a few pixels, 100 m off) can still fall to
+  about 7 levels of its color (a stated limit, FX9 review 4). The lights through the house, at a quarter strength,
   stand apart as dots with glows, which added would pile up: they have a
   layer of their own, of bytes, each going under what is already there,
   made up for the lights before it (as on the 8-bit layer below), and it
@@ -1640,13 +1647,27 @@ Numbered by slice, so slices built side by side never collide.
   it in its pass cover of the pixel (counted from `runsBack`, so a dark
   stretch between is not counted as covered: FX9 review 2): its
   mixtures are those of the half floats to within its steps, but a dense
-  strip of one color drifts in hue there (its steps add up over many
-  lights) and crossings within the allowance lean to the first drawn. A
+  strip of one color drifts in hue there, its steps adding up over many
+  lights: seen end-on its worst pixel is about 55 levels off the strip's
+  color over what is behind it far off (160,20,10 for 180,110,50) and 42
+  at the middle distance (FX9 review 4); crossings within the allowance
+  lean to the first drawn. There, and without a layer, a share of a few
+  thousandths would be rounded away at each blend and leave a hole in a
+  strip seen end-on, so a strip going off in depth by more than 0.5 m
+  across a pixel and a half lends its lights that much more of the pixel
+  (the depth across a pixel and a half over 0.5 m): it covers its pixels
+  whole, and half of such a strip lit reads brighter than half (a stated
+  limit of the fallback; never on the half floats). A
   device that will make neither draws the lights in the picture itself,
   each over what is there by its share alone, with nothing made up: a
   shared pixel is then dimmer than the layer's, no channel more than its
-  mixture, never one light's color whole. The layer, once chosen, is
-  kept for the renderer's life, a restored context too. The two layers
+  mixture, never one light's color whole. Both layers on half floats
+  (the lights in front, those through the house) are checked at every
+  draw, a resize's and a restored context's too: if either cannot be
+  made, the one layer of bytes; if that cannot, none (FX9 review 4,
+  R4-M2: the second refused, the picture went black). A layer given up is
+  disposed and never sized again, and the layer, once chosen, is kept for
+  the renderer's life, a restored context too. The two layers
   cost 20 bytes a buffer pixel (the half floats' 8 and the lights through
   the house's 4 for color, 4 each for depth and stencil): at the phone's
   780 by 520 about 8.1 MB, at the studio's widest, 4264 by 2138, about
