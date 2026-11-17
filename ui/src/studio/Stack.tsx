@@ -1046,8 +1046,17 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     if (newest !== null) setLastNew((was) => ({ key: newest, n: (was?.n ?? 0) + 1 }));
   });
   // The row last brought in, kept at the top while the rows change size under it (a row's why arrives with the house,
-  // the studio settles); let go with its choice.
+  // the studio settles); let go with its choice, and at a scroll of the person's own (T-menu): a wheel, a key, a
+  // count pressed. Kept past that, the next resize brought it back and moved the rows the person had just put in view
+  // out from under the pointer.
   const brought = useRef<{ key: string; at: number } | null>(null);
+  // Where the stack's own keeping last left the rows' scroll (bring, keepTop, the held row, a row gone): a scroll that
+  // ends anywhere else is not the stack's.
+  const ownTop = useRef<number | null>(null);
+  const own = (b: HTMLElement, top: number) => {
+    b.scrollTop = top;
+    ownTop.current = b.scrollTop;
+  };
   const [tail, setTail] = useState(0);
   const tailRef = useRef(0);
   const bringRef = useRef<(target: string | null) => void>(() => {});
@@ -1092,8 +1101,10 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       tailRef.current = need;
       setTail(need);
       (b.firstElementChild as HTMLElement | null)?.style.setProperty('--tail', `${need}px`); // this frame; the state keeps it
-      b.scrollTop = to;
+      own(b, to);
     }
+    // Where it is now is the keeping's own, scrolled or not: a scroll already on its way to here is not the person's.
+    ownTop.current = b.scrollTop;
     brought.current = target ? { key: target, at: b.scrollTop } : null;
     // Never sideways (FX2d's column, point 2): the stack does not scroll to follow the click that chose the row; a place
     // of it past the window's end is behind the pill, which says so, and one press brings it.
@@ -1110,6 +1121,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     if (!b) return undefined;
     const on = () => {
       rowsTop.current = b.scrollTop;
+      // A scroll the stack did not make (T-menu): the person's own stands, so the brought row is let go.
+      if (ownTop.current === null || Math.abs(b.scrollTop - ownTop.current) > 1) brought.current = null;
     };
     b.addEventListener('scroll', on, { passive: true });
     return () => b.removeEventListener('scroll', on);
@@ -1135,7 +1148,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       const give = (n: number) => {
         tailRef.current = n;
         (b.firstElementChild as HTMLElement | null)?.style.setProperty('--tail', `${n}px`); // this frame; the state keeps it
-        b.scrollTop = was;
+        own(b, was);
       };
       give(need);
       // The filler's own room under its least height is taken first: what is still short is added once.
@@ -1204,7 +1217,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       const r = l.getBoundingClientRect();
       return r.top < top - 1 && r.bottom > top + 1;
     });
-    if (cut) b.scrollTop += cut.getBoundingClientRect().top - top;
+    if (cut) own(b, b.scrollTop + cut.getBoundingClientRect().top - top);
   }, [rowKeys]);
   // The chosen row held where it is on the screen when a try-on begins or ends and while its handles or menu are held
   // (FX2b review 1, M2): a heading that comes or goes above it would move it under the hand.
@@ -1218,7 +1231,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const holding = !!line && heldIn(line);
     if (b && line && key && was && was.key === key && (was.trying !== trying || holding)) {
       const moved = line.getBoundingClientRect().top - was.top;
-      if (Math.abs(moved) > 0.5) b.scrollTop += moved;
+      if (Math.abs(moved) > 0.5) own(b, b.scrollTop + moved);
     }
     heldAt.current = b && line && key ? { key, top: line.getBoundingClientRect().top, trying } : null;
   });
