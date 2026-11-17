@@ -24,7 +24,7 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HalfFloatType, Object3D, type WebGLRenderer } from 'three';
+import { HalfFloatType, Object3D, UnsignedByteType, type WebGLRenderer } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WORDS } from '../words.ts';
 import { createHouse, type House, type SceneInput, type SiteInfo } from './house.ts';
@@ -59,20 +59,22 @@ function canvas(width = 400, height = 300): HTMLCanvasElement {
 
 /**
  * A renderer that draws nothing and counts each draw's calls; `noLayer`, its framebuffers are never complete; 'half', a
- * framebuffer of half floats is not.
+ * framebuffer of half floats is not; 'second', the second render target drawn to (the lights through the house, on half
+ * floats) is not, the first is; `targets`, each target drawn to, in order.
  */
-function counting(drawn: number[], noLayer: boolean | 'half' = false): (c: HTMLCanvasElement) => WebGLRenderer {
+function counting(drawn: number[], noLayer: boolean | 'half' | 'second' = false, targets: unknown[] = []): (c: HTMLCanvasElement) => WebGLRenderer {
   return (c) => {
     const info = { autoReset: true, render: { calls: 0 } };
     let target: { texture: { type: number } } | null = null;
+    const refused = () => noLayer === true || (noLayer === 'half' && target?.texture.type === HalfFloatType) || (noLayer === 'second' && target !== null && targets.indexOf(target) === 1);
     return {
       domElement: c, info, outputColorSpace: '',
       setClearAlpha() {}, compile() {}, setPixelRatio() {}, dispose() {}, clear() {}, autoClear: true,
-      setRenderTarget(t: { texture: { type: number } } | null) { target = t; },
+      setRenderTarget(t: { texture: { type: number } } | null) { target = t; if (t && !targets.includes(t)) targets.push(t); },
       getContext: () => ({
         getExtension: () => null, getParameter: () => 'stand-in', RENDERER: 0x1f01,
         FRAMEBUFFER: 0x8d40, FRAMEBUFFER_COMPLETE: 0x8cd5,
-        checkFramebufferStatus: () => (noLayer === true || (noLayer === 'half' && target?.texture.type === HalfFloatType) ? 0x8cd6 : 0x8cd5),
+        checkFramebufferStatus: () => (refused() ? 0x8cd6 : 0x8cd5),
       }),
       setSize(w: number, h: number) { c.width = w; c.height = h; },
       render(scene: Object3D, camera: Object3D) {
@@ -371,6 +373,25 @@ test('a device that will not make the lights\' layer draws them in the picture i
     assert.ok(drawn.at(-1)! > withLayer.drawn.at(-1)!, `the lights in the picture: ${drawn.at(-1)} calls against ${withLayer.drawn.at(-1)}`);
     h.dispose();
     withLayer.h.dispose();
+  }));
+
+test('a device that makes the half floats of the lights in front but not the layer of those through the house draws on the one layer of bytes, never the incomplete one (FX9 review 4, R4-M2)', () =>
+  world(async (w) => {
+    const drawn: number[] = [];
+    const targets: { texture: { type: number }; dispose(): void }[] = [];
+    const { h, n } = await house(w, 4, { kind: 'none' }, [], { renderer: counting(drawn, 'second', targets) });
+    h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
+    w.frame();
+    assert.equal(targets.length, 2, 'both layers asked for');
+    assert.equal(targets[0]!.texture.type, UnsignedByteType, 'the first made again of bytes');
+    assert.equal(h.stats().lightLayer, true);
+    assert.equal(h.stats().lightLayerType, '8-bit');
+    // And at every later draw, a resize's too: the layer of bytes only, the refused one never drawn to again.
+    h.setFrame(rgb(n, 100), [[0, n - 1]], ALL);
+    w.frame();
+    assert.equal(targets.length, 2);
+    assert.equal(h.stats().lightLayerType, '8-bit');
+    h.dispose();
   }));
 
 test('a device that will not make a layer of half floats draws the lights on one of bytes, each under the ones before it, with their runs sent (FX9 after review 3)', () =>

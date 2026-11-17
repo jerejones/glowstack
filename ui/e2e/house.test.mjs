@@ -2886,6 +2886,9 @@ describe('the house', { concurrency: 1 }, () => {
     const plus = (p, ...terms) => terms.reduce((q, [v, s]) => q.map((x, k) => x + v[k] * s), p);
     const shapes = {
       broadside: (o) => [o, plus(o, [e, 3])],
+      // Turning into depth as review 4's were (R4-M3): 3 m deep, 0.9 m and 0.3 m across.
+      oblique: (o) => [o, plus(o, [u, 3], [e, 0.9])],
+      'oblique-steep': (o) => [o, plus(o, [u, 3], [e, 0.3])],
       steep: (o) => [o, plus(o, [u, 3], [e, 0.09])],
       'end-on': (o) => [o, plus(o, [u, 12])],
       corner: (o) => [o, plus(o, [e, 1]), plus(o, [e, 1], [u, 3])],
@@ -3007,7 +3010,8 @@ describe('the house', { concurrency: 1 }, () => {
                 }
                 // Dense: four lights or more to a device pixel, so one lit in four has no dark pixel about it (a lone lit
                 // light is drawn three quarters strong at least, by design).
-                return { n, worst, worstAt, least, leastAt, own, ownAt, close, mean: sum / Math.max(1, n), mid, midMean: midSum / Math.max(1, mid), B, apart: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), dense: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) * k <= 1 / 4 };
+                const steps = pts.slice(1).map((p, j) => Math.hypot(p.x - pts[j].x, p.y - pts[j].y)).sort((a, b) => a - b);
+                return { n, worst, worstAt, least, leastAt, own, ownAt, close, mean: sum / Math.max(1, n), mid, midMean: midSum / Math.max(1, mid), B, apart: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), dense: steps[steps.length >> 1] * k <= 1 / 4 };
               }, [shot, C, part]);
               const tag = `${layer}, ratio ${ratio}, ${s.id}, ${what}`;
               if (frame === 'solid') {
@@ -3019,10 +3023,13 @@ describe('the house', { concurrency: 1 }, () => {
                 if (got.close && got.own < 0.5) bad.push(`${tag}: no hole at a light's own pixel, its lights ${(got.apart * 100).toFixed(2)} hundredths of a CSS px apart (share ${got.own.toFixed(2)}, ${JSON.stringify(got.ownAt)})`);
               } else if (got.dense && got.mid >= 10) {
                 // The strip as bright as its share lit, beside its all-lit picture at the same view, within 0.15, about
-                // each light clear of its ends; the broadside strip, seen square, the same.
+                // each light clear of its ends; the broadside strip, seen square, the same. Not the fan: its spokes go
+                // out and back over themselves, and where a strip lies over itself (or another, within the depth pass's
+                // allowance) its lit lights add and its off ones add nothing (off lights are drawn only where no lit one
+                // drew): a stated limit, its figures given.
                 const share = got.midMean / solid.get(`${s.id} ${what}`);
                 rows.push(`${tag}, ${frame} lit: ${share.toFixed(2)} of all lit (${got.mid} lights)`);
-                if (Math.abs(share - part) > 0.15) bad.push(`${tag}: ${frame} of it lit, as bright as that share of all lit (${share.toFixed(2)} for ${part}, about ${got.mid} lights clear of its ends)`);
+                if (s.id !== 'fan' && Math.abs(share - part) > 0.15) bad.push(`${tag}: ${frame} of it lit, as bright as that share of all lit (${share.toFixed(2)} for ${part}, about ${got.mid} lights clear of its ends)`);
               }
             }
           }

@@ -701,6 +701,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     if (layerless) return;
     layerless = true;
     layerType = null;
+    lightTarget.dispose();
+    behindTarget.dispose();
+    uHasBehind.value = 0;
     stats.lightLayer = false;
     stats.lightLayerType = null;
     uMode.value = 2;
@@ -837,25 +840,33 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     const t0 = performance.now();
     // The lights' layer, at the buffer's size: emptied, the house's surfaces as depth, then the lights (lightScene).
     const bw = renderer.domElement.width || 1, bh = renderer.domElement.height || 1;
-    if (lightTarget.width !== bw || lightTarget.height !== bh) lightTarget.setSize(bw, bh);
-    if (behindTarget.width !== bw || behindTarget.height !== bh) behindTarget.setSize(bw, bh);
+    // Only the layers still drawn to are kept the buffer's size (one given up is disposed and never made again).
+    if (!layerless && (lightTarget.width !== bw || lightTarget.height !== bh)) lightTarget.setSize(bw, bh);
+    if (layerType === 'half-float' && (behindTarget.width !== bw || behindTarget.height !== bh)) behindTarget.setSize(bw, bh);
     renderer.autoClear = false;
     // Cleared to nothing, each draw: a context lost and restored forgets the clear color (it came back opaque black,
     // and the lights' layer, laid over the picture, hid all of it).
     renderer.setClearAlpha(0);
     let calls = 0;
     if (!layerless) {
-      renderer.setRenderTarget(lightTarget);
-      // A device that will not make the layer (its framebuffer not complete) draws the lights in the picture itself
-      // from then on (withoutLayer): a true picture, if a pixel's mixture leans to its last light, never a black one.
+      // A device that will not make the layers (a framebuffer not complete), at any draw (a resize, a restore): on half
+      // floats both, the lights in front and those through the house (FX9 review 4, R4-M2: the second refused, the
+      // picture went black); if either is not, the one layer of bytes; if that is not, the lights are drawn in the
+      // picture itself from then on (withoutLayer): a true picture, if a pixel's mixture leans to its last light, never
+      // a black one.
       const gl = renderer.getContext();
-      const complete = () => typeof gl.checkFramebufferStatus !== 'function' || gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-      if (!complete() && layerType === 'half-float') {
+      const complete = (t: WebGLRenderTarget) => {
+        renderer.setRenderTarget(t);
+        return typeof gl.checkFramebufferStatus !== 'function' || gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      };
+      let made = complete(lightTarget) && (layerType !== 'half-float' || complete(behindTarget));
+      if (!made && layerType === 'half-float') {
         toBytes();
         renderer.setRenderTarget(null);
-        renderer.setRenderTarget(lightTarget);
+        made = complete(lightTarget);
       }
-      if (!complete()) withoutLayer();
+      if (!made) withoutLayer();
+      renderer.setRenderTarget(layerless ? null : lightTarget);
     }
     // A layer: cleared, the house's surfaces drawn into it as depth, then its lights.
     const layer = (lights: Scene) => {
