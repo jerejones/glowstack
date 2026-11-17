@@ -59,18 +59,19 @@ function canvas(width = 400, height = 300): HTMLCanvasElement {
 
 /**
  * A renderer that draws nothing and counts each draw's calls; `noLayer`, its framebuffers are never complete; 'second',
- * the second render target drawn to (the lights' colors) is not, the first (their depth) is; `targets`, each target drawn
- * to, in order.
+ * the second render target drawn to (the lights' colors) is not, the first (their depth) is; 'full', none is at the
+ * canvas's size, smaller ones are; `targets`, each target drawn to, in order.
  */
-function counting(drawn: number[], noLayer: boolean | 'second' = false, targets: unknown[] = []): (c: HTMLCanvasElement) => WebGLRenderer {
+function counting(drawn: number[], noLayer: boolean | 'second' | 'full' = false, targets: unknown[] = []): (c: HTMLCanvasElement) => WebGLRenderer {
   return (c) => {
     const info = { autoReset: true, render: { calls: 0 } };
-    let target: { texture: { type: number } } | null = null;
-    const refused = () => noLayer === true || (noLayer === 'second' && target !== null && targets.indexOf(target) === 1);
+    let target: { texture: { type: number }; width: number } | null = null;
+    const refused = () =>
+      noLayer === true || (noLayer === 'second' && target !== null && targets.indexOf(target) === 1) || (noLayer === 'full' && target !== null && target.width >= c.width);
     return {
       domElement: c, info, outputColorSpace: '',
       setClearAlpha() {}, compile() {}, setPixelRatio() {}, dispose() {}, clear() {}, autoClear: true,
-      setRenderTarget(t: { texture: { type: number } } | null) { target = t; if (t && !targets.includes(t)) targets.push(t); },
+      setRenderTarget(t: { texture: { type: number }; width: number } | null) { target = t; if (t && !targets.includes(t)) targets.push(t); },
       getContext: () => ({
         getExtension: () => null, getParameter: () => 'stand-in', RENDERER: 0x1f01,
         FRAMEBUFFER: 0x8d40, FRAMEBUFFER_COMPLETE: 0x8cd5,
@@ -355,28 +356,28 @@ test('FX8: the model\'s layers a device draws: one the config hides is loaded an
     other.h.dispose();
   }));
 
-test('a device that will not make the lights\' layers draws them in the picture itself: one render a draw, the lights in it (FX9)', () =>
+test('a device that will make the lights\' layers at none of their sizes draws the house without them: one render a draw, never a black picture (FX12)', () =>
   world(async (w) => {
     const drawn: number[] = [];
     const { h, n } = await house(w, 4, { kind: 'none' }, [], { renderer: counting(drawn, true) });
     h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
     const before = drawn.length;
     w.frame();
-    assert.equal(h.stats().lightLayer, false);
+    assert.equal(h.stats().lightLayer, 0);
     assert.equal(drawn.length, before + 1, 'the picture alone is rendered');
     const withLayer = await house(w, 4);
     withLayer.h.setFrame(rgb(withLayer.n, 200), [[0, withLayer.n - 1]], ALL);
     const at = withLayer.drawn.length;
     w.frame();
-    assert.equal(withLayer.h.stats().lightLayer, true);
+    assert.equal(withLayer.h.stats().lightLayer, 1);
     assert.equal(withLayer.drawn.length - at, 4, 'with the layers: the surfaces as depth, the lights\' depth, their colors, the picture');
-    // Without the layers the picture holds the lights' passes in place of the one that lays the layer over it.
-    assert.ok(drawn.at(-1)! > withLayer.drawn.at(-1)!, `the lights in the picture: ${drawn.at(-1)} calls against ${withLayer.drawn.at(-1)}`);
+    // Without the layers the picture has no pass of the lights (the one that lays the layer over it is gone).
+    assert.equal(drawn.at(-1)!, withLayer.drawn.at(-1)! - 1, `no lights in the picture: ${drawn.at(-1)} calls against ${withLayer.drawn.at(-1)}`);
     h.dispose();
     withLayer.h.dispose();
   }));
 
-test('a device that makes the lights\' depth layer but not their colors\' draws them in the picture itself, never on the incomplete layer (FX9 review 4, R4-M2)', () =>
+test('a device that makes the lights\' depth layer but not their colors\' never draws on the incomplete layer, and the house is drawn (FX9 review 4, R4-M2)', () =>
   world(async (w) => {
     const drawn: number[] = [];
     const targets: { texture: { type: number }; dispose(): void }[] = [];
@@ -385,12 +386,26 @@ test('a device that makes the lights\' depth layer but not their colors\' draws 
     const before = drawn.length;
     w.frame();
     assert.equal(targets.length, 2, 'both layers asked for');
-    assert.equal(h.stats().lightLayer, false);
+    assert.equal(h.stats().lightLayer, 0);
     assert.equal(drawn.length, before + 1, 'the picture alone is rendered');
     // And at every later draw: neither layer drawn to again.
     h.setFrame(rgb(n, 100), [[0, n - 1]], ALL);
     w.frame();
     assert.equal(targets.length, 2);
     assert.equal(drawn.length, before + 2);
+    h.dispose();
+  }));
+
+test('a device that will not make the lights\' layers at the buffer\'s size has them at half of it, drawn the same way (FX12)', () =>
+  world(async (w) => {
+    const drawn: number[] = [];
+    const targets: { width: number; height: number }[] = [];
+    const { h, n, c: canvas } = await house(w, 4, { kind: 'none' }, [], { renderer: counting(drawn, 'full', targets) });
+    h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
+    const before = drawn.length;
+    w.frame();
+    assert.equal(h.stats().lightLayer, 0.5);
+    assert.equal(drawn.length - before, 4, 'the surfaces as depth, the lights\' depth, their colors, the picture');
+    for (const t of targets) assert.deepEqual([t.width, t.height], [Math.round(canvas.width / 2), Math.round(canvas.height / 2)]);
     h.dispose();
   }));

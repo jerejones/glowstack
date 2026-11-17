@@ -32,6 +32,16 @@ import { join } from 'node:path';
 import { ROOT, SITE_FPS, busy, chrome, glowctlBin, playwright, routed, startGlowstack, goto, leave, within } from './harness.mjs';
 import { BUILT } from './sweep/app.mjs';
 
+// A device that will not make the lights' layers at the drawing buffer's size (checkFramebufferStatus incomplete, as
+// house.ts's draw finds it, for a framebuffer as wide as the buffer: three.js sets the viewport to the target's size
+// as it binds it), and makes them at half: the one way of drawing the lights that is left besides the layer at full size.
+function halfLayer() {
+  const was = WebGL2RenderingContext.prototype.checkFramebufferStatus;
+  WebGL2RenderingContext.prototype.checkFramebufferStatus = function (t) {
+    return this.getParameter(this.VIEWPORT)[2] >= this.drawingBufferWidth ? 0 : was.call(this, t);
+  };
+}
+
 /**
  * readDense reads one view of a dense strip in every frame (FX12, in the page: it decodes the shots). Its argument: the
  * shots by frame (solid, dark, half, quarter, rgb, two, rainbow), each { png, css, pts, colors }, the strip's lights
@@ -134,7 +144,9 @@ function readDense({ shots, C }) {
           const c = px(f, q);
           t.read++;
           if (lineOff(c, C) > 4 && lineOff(c, OFF) > 4) { t.between++; t.betweenAt ??= { i, x, y, c, off: OFF }; }
-          if (!(isClear && a >= 0.9 && offOf(s, a) <= 3 && Math.max(...s.map((v, j) => Math.abs(v - dk[j]))) > 30)) continue;
+          // Where the all-dark picture is an off light whole too (an off light's line is narrower than a lit core: about
+          // its edge the closest light's mark may not reach, and the next one's shows).
+          if (!(isClear && a >= 0.9 && offOf(s, a) <= 3 && same(dk, OFF))) continue;
           const isLit = same(c, s), isDark = same(c, dk);
           if (!isLit && !isDark) { t.neither++; t.neitherAt ??= { i, x, y, c, lit: s, dark: dk }; continue; }
           t.core++;
@@ -2173,7 +2185,9 @@ describe('the house', { concurrency: 1 }, () => {
         const seen = [];
         for (const [what, home] of zooms) {
           await zoom(what, home);
-          seen.push({ what, p: await pitch(ones[0]), rd: await both() });
+          // How far apart the lights stand about each lone one (the picture's perspective: less toward its far side).
+          const near = await page.evaluate((ps) => window.glowstack.house().project(ps), ones.flatMap((i) => [at(i), at(i + 1)]));
+          seen.push({ what, p: await pitch(ones[0]), ps: ones.map((_, j) => Math.hypot(near[2 * j].x - near[2 * j + 1].x, near[2 * j].y - near[2 * j + 1].y)), rd: await both() });
         }
         assert.ok(seen.at(-1).p < 1, `the whole house is far enough that the lights are under a pixel apart (${seen.at(-1).p.toFixed(2)} px)`);
         glowctl(lit.url, 'rm', 'fx9-one');
@@ -2186,11 +2200,12 @@ describe('the house', { concurrency: 1 }, () => {
         for (const [k, [what, home]] of zooms.entries()) {
           await zoom(what, home);
           const ref = await both();
-          const { p, rd } = seen[k];
+          const { p: p0, ps, rd } = seen[k];
           let n = 0;
           let shown = 0;
           for (let j = 0; j < ones.length; j++) {
             const [l, d, rl, rdk] = [rd[2 * j], rd[2 * j + 1], ref[2 * j], ref[2 * j + 1]];
+            const p = ps[j];
             if (!l || !d || !rl || !rdk || Math.max(...rl.rgb) > 160 || Math.max(...rdk.rgb) > 160) continue;
             n++;
             // A pixel shows its closest light (FX12). Lights two pixels or more apart, the lone lit light is seen at its
@@ -2203,7 +2218,7 @@ describe('the house', { concurrency: 1 }, () => {
             assert.ok(d.rgb.every((v, c) => v <= rdk.rgb[c] + 12), `${what} (lights ${p.toFixed(2)} px apart, the dark stretch ${(p * 79).toFixed(1)} px): the middle of the dark stretch after ${ones[j]} is as dark as a dark strip (${d.rgb} against ${rdk.rgb})`);
           }
           assert.ok(n >= (k === 0 ? 1 : 3), `${what}: at least ${k === 0 ? 'one lone light' : 'three lone lights'} read where nothing else is drawn (${n} of ${ones.length})`);
-          console.error(`house: FX12, ${what} (lights ${p.toFixed(2)} px apart): ${shown} of ${n} lone lit lights seen`);
+          console.error(`house: FX12, ${what} (lights ${p0.toFixed(2)} px apart about the first): ${shown} of ${n} lone lit lights seen`);
         }
       } finally {
         glowctl(lit.url, 'rm', layer);
@@ -2339,17 +2354,17 @@ describe('the house', { concurrency: 1 }, () => {
       // At a desk, ratio 1, every read; on the phone, ratio 2, all but the halo (Tonight has no pointer over the picture;
       // ratio 2, as the drawing buffer is at most: a phone's screen at 3 shows it scaled up by the browser, which blends
       // neighboring pixels, a stated limit, docs/architecture.md); at a desk's size with the phone's ratio 3, the halo.
-      // And at a desk, ratio 1, the same reads without the lights' layer (forced, as house.ts's draw finds it:
-      // checkFramebufferStatus incomplete), the last way of drawing them.
+      // And at a desk, ratio 1, the same reads with the lights' layer at half the buffer's size (forced: halfLayer), the
+      // other way of drawing them.
       for (const [ratio, opts, reads, none] of [[1, { ...DESK, deviceScaleFactor: 1 }, 'all', false], [2, { ...PHONE, deviceScaleFactor: 2 }, 'mixing', false], [3, { ...DESK, deviceScaleFactor: 3 }, 'halo', false], [1, { ...DESK, deviceScaleFactor: 1 }, 'mixing', true]]) {
-        const tag = `${none ? 'no layer, ' : ''}ratio ${ratio}${reads === 'halo' ? ' at a desk' : ''}`;
+        const tag = `${none ? 'half layer, ' : ''}ratio ${ratio}${reads === 'halo' ? ' at a desk' : ''}`;
         const ctx = await browser.newContext(opts);
-        if (none) await ctx.addInitScript(() => { WebGL2RenderingContext.prototype.checkFramebufferStatus = function () { return 0; }; });
+        if (none) await ctx.addInitScript(halfLayer);
         const page = await ctx.newPage();
         try {
           await goto(page, `${lit.url}/v2/`);
           await within(page, `${tag}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
-          assert.equal(await diag(page, (d) => d.stats().lightLayer), !none, `${tag}: drawn ${none ? 'without' : 'on'} the lights' layer`);
+          assert.equal(await diag(page, (d) => d.stats().lightLayer), none ? 0.5 : 1, `${tag}: drawn on the lights' layer${none ? ' at half size' : ''}`);
           // The picture framed as if nothing were drawn over it: the key over its corner changes with the looks on, and
           // the picture would refit to what it leaves clear (HS3) between the reads compared.
           await diag(page, (d) => d.covered(null));
@@ -2802,12 +2817,12 @@ describe('the house', { concurrency: 1 }, () => {
   // own height, so that from above the eave crosses each of the others: the tower 2 cm under it and the porch 49 cm under
   // it (the eave, nearer, drawn first: its lights come first), the fence's west run 2 cm over it and its east run 49 cm
   // over it (the nearer drawn second). At three zooms (lights 2.5, 0.5 and 0.1 CSS px apart about the crossing) and at
-  // ratios 1 and 3, with the eave red and the others green, each crossing's pixel is the nearer strip's color, read only
-  // where each strip alone covers that pixel whole. Then red, green and blue lights in turn on the eave, a third and a
-  // tenth of a CSS px apart, on the lights' layer and with the device refusing it (checkFramebufferStatus incomplete, as
-  // house.ts's draw finds it): every pixel along the eave is one light's primary over the sky, never a mixture (FX12),
+  // ratios 1 and 3, with the eave red and the others green, each crossing's pixel is the nearer strip's color, where the
+  // nearer alone lit covers it whole; and with the nearer dark and the farther lit, the farther is hidden there. Then red, green and blue lights in turn on the eave, a third and a
+  // tenth of a CSS px apart, on the lights' layer and with the device refusing it at the buffer's size (halfLayer):
+  // every pixel along the eave is one light's primary over the sky, never a mixture (FX12),
   // and all three are seen.
-  test('FX9 review 2: where strips cross the nearer shows, 2 cm or 49 cm nearer, drawn first or second, near to far; red, green and blue in turn far off are each pixel one light\'s, on the lights\' layer and without it', { skip }, async () => {
+  test('FX9 review 2: where strips cross the nearer shows, 2 cm or 49 cm nearer, drawn first or second, near to far; red, green and blue in turn far off are each pixel one light\'s, on the lights\' layer at full and half size', { skip }, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'glowstack-fx9x-'));
     cpSync(join(ROOT, 'examples/fictional'), dir, { recursive: true });
     const conf = join(dir, 'config');
@@ -2934,8 +2949,12 @@ describe('the house', { concurrency: 1 }, () => {
             const { 'red alone': r, 'green alone': g, both: b } = seen[`${c.s.id}@${what}`];
             const nearer = c.over > 0 ? 1 : 0;
             rows.push(`${c.s.id} ${what}: ${b}`);
-            // Read only where each alone covers the pixel whole: the eave's red there, and the other's green.
-            assert.ok(r[0] >= 230 && g[1] >= 230, `ratio ${ratio}, ${what}, the eave and ${c.s.id}: each alone covers the crossing's pixel (${r}; ${g})`);
+            // The nearer strip alone lit covers the pixel whole; the farther alone lit is hidden by the nearer one dark,
+            // whose light is the closest there, as it is: off (FX12; before, an off light was drawn only where no lit
+            // one drew, and the farther showed).
+            const [nearAlone, farAlone] = nearer === 0 ? [r, g] : [g, r];
+            assert.ok(nearAlone[nearer] >= 230, `ratio ${ratio}, ${what}, the eave and ${c.s.id}: the nearer alone lit covers the crossing's pixel (${nearAlone})`);
+            assert.ok(farAlone[1 - nearer] <= Math.max(farAlone[nearer], farAlone[2]) + 25, `ratio ${ratio}, ${what}, the eave and ${c.s.id}: the farther alone lit is hidden there by the nearer, dark (${farAlone})`);
             assert.ok(b[nearer] >= 230 && b[1 - nearer] <= 25, `ratio ${ratio}, ${what}: where the eave and ${c.s.id} cross, ${Math.round(Math.abs(c.over) * 100)} cm ${c.over > 0 ? 'over' : 'under'} it (${c.over > 0 ? 'drawn second' : 'drawn first'}), the nearer shows: ${b}`);
           }
           console.error(`house: FX9 review 2, ratio ${ratio}, the crossings: ${rows.join('; ')}`);
@@ -2945,13 +2964,14 @@ describe('the house', { concurrency: 1 }, () => {
       }
       for (const id of [...pushes].slice(1)) rm(id);
 
-      // On the lights' layer and without it (refused): the same view of the eave in each, red, green and blue lights in turn.
+      // On the lights' layer and on one at half size (forced: halfLayer): the same view of the eave in each, red, green
+      // and blue lights in turn.
       push('x-eave', 'bands', `bands=${JSON.stringify([['#ff0000', 1], ['#00ff00', 1], ['#0000ff', 1]].map(([color, n]) => ({ color, width: `${n} px` })))}`);
       const mid = Math.round((eave.first + eave.last) / 2);
       for (const refused of [false, true]) {
         const ctx = await browser.newContext({ ...DESK, deviceScaleFactor: 1 });
-        if (refused) await ctx.addInitScript(() => { WebGL2RenderingContext.prototype.checkFramebufferStatus = function () { return 0; }; });
-        const name = refused ? 'without the lights\' layer' : 'on the lights\' layer';
+        if (refused) await ctx.addInitScript(halfLayer);
+        const name = refused ? 'on the lights\' layer at half size' : 'on the lights\' layer';
         try {
           const page = await ctx.newPage();
           await goto(page, `${gs.url}/v2/`);
@@ -2959,7 +2979,7 @@ describe('the house', { concurrency: 1 }, () => {
           await diag(page, (d) => d.covered(null));
           await within(page, 'three primaries in turn', page.waitForFunction((i) => { const h = window.glowstack.house(); return [i, i + 1, i + 2].map((j) => (h.colorAt(j) ?? [0, 0, 0]).findIndex((v) => v >= 200)).sort().join(',') === '0,1,2'; }, mid));
           await settled(page);
-          assert.equal(await diag(page, (d) => d.stats().lightLayer), !refused, `${name}: drawn so`);
+          assert.equal(await diag(page, (d) => d.stats().lightLayer), refused ? 0.5 : 1, `${name}: drawn so`);
           const project = (ids) => diag(page, (d, ps) => d.project(ps), ids.map(at));
           const ids = Array.from({ length: 41 }, (_, k) => mid - 20 + k);
           for (const px of [1 / 3, 0.1]) {
@@ -3033,8 +3053,8 @@ describe('the house', { concurrency: 1 }, () => {
   // and review 4's dense strips: a made-up 3-D site with no model, its strips crowding on the picture: one running
   // steeply away from the camera, one end-on, a corner turning into the distance, a spiral along the line of sight, a
   // fan of rays out and back, the same strip seen square, and two 12 m rails turning into depth. Each is framed by a box
-  // about it three sizes over (near to far), at pixel ratios 1 and 2, and at ratio 1 without the lights' layer (forced,
-  // as house.ts's draw finds it: checkFramebufferStatus incomplete). Every pixel about each light is one light's color
+  // about it three sizes over (near to far), at pixel ratios 1 and 2, and at ratio 1 with the lights' layer at half the
+  // buffer's size (forced: halfLayer). Every pixel about each light is one light's color
   // over what is behind it (the sky, one color):
   // - all of one color that is not a primary: that color, within 3 levels, and no hole (a lit light's pixel is the
   //   strip's color by a fair share);
@@ -3187,15 +3207,15 @@ describe('the house', { concurrency: 1 }, () => {
       const rows = [];
       // Ratio 2, not 3: a pixel is the drawing buffer's, which is the screen's at 2 at most; a screen past 2 is the buffer
       // scaled up by the browser, which blends neighboring pixels as it does (a stated limit, docs/architecture.md).
-      for (const [layer, ratio] of [['layer', 1], ['layer', 2], ['none', 1]]) {
+      for (const [layer, ratio] of [['layer', 1], ['layer', 2], ['half', 1]]) {
         const ctx = await browser.newContext({ ...DESK, deviceScaleFactor: ratio });
-        if (layer === 'none') await ctx.addInitScript(() => { WebGL2RenderingContext.prototype.checkFramebufferStatus = function () { return 0; }; });
+        if (layer === 'half') await ctx.addInitScript(halfLayer);
         try {
           const page = await ctx.newPage();
           await goto(page, `${gs.url}/v2/`);
           await within(page, `ratio ${ratio}: drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
           await diag(page, (h) => h.covered(null));
-          assert.equal(await diag(page, (h) => h.stats().lightLayer), layer === 'layer', `${layer}, ratio ${ratio}: drawn ${layer === 'layer' ? 'on the lights\' layer' : 'without it'}`);
+          assert.equal(await diag(page, (h) => h.stats().lightLayer), layer === 'layer' ? 1 : 0.5, `${layer}, ratio ${ratio}: drawn on the lights' layer${layer === 'layer' ? '' : ' at half size'}`);
           const shots = await shootAll(page, gs, FRAMES.map(([f]) => f), `${layer}, ratio ${ratio}`);
           for (const [k, v] of views.entries()) {
             const tag = `${layer}, ratio ${ratio}, ${v.s.id}, ${v.what}`;

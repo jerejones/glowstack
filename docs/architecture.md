@@ -1609,7 +1609,15 @@ Numbered by slice, so slices built side by side never collide.
   the depth test keeps the closest light's, in any order. The pixel's center is taken 0.0123 and 0.0047
   of a buffer pixel off its true center, so two lights the same distance
   from it (as on a regular grid) are told apart by where they stand,
-  never by the order they are drawn in or how they are numbered. Lit or off as it is: if the closest light is
+  never by the order they are drawn in or how they are numbered; and a
+  light stands a hundredth of a pixel further for each meter it is
+  further off, so lights at one point on the screen (many far off, to
+  the float's last place) go by their depth, the nearer kept; two at
+  one place (a strip out and back over itself) go by their colors, lit
+  before off, then red, green and blue weighed 3, 2 and 1 (under a
+  hundred-thousandth of a pixel). So "closest" is closest to within a
+  hundredth of a pixel for each meter between two lights' depths, a
+  stated limit too small to see. Lit or off as it is: if the closest light is
   off, the pixel shows an off light's gray there even beside a lit one,
   so a strip with every other light lit reads far off as lit and unlit
   pixels in about that share, never a dimmer color; and a lone lit
@@ -1647,19 +1655,22 @@ Numbered by slice, so slices built side by side never collide.
   through the house and they never show over the lights in front. Among
   themselves they go by the closest center alone, not by which strip is
   nearer (a stated limit: two strips crossing behind the house show
-  their lights by turns where they cross). A
-  device that will not make the two layers (a framebuffer not complete,
-  checked at every draw, a resize's and a restored context's too; FX9
-  review 4, R4-M2: a layer refused once blacked out the picture) draws
-  the lights in the picture itself from then on: the lights' depth with
-  their strip's allowance (as far as its strip goes off in depth across
-  a pixel and a half, 5 mm at least and 0.5 m at most), then those in
-  front and those through the house, each over the picture at its
-  strength, a pixel taking the light drawn in it earliest (the stencil),
-  the marks' strong parts (half strength or more) drawn before the faint.
-  That is one light's color, never a blend, but the first drawn and not
-  the closest: a stated limit of that last fallback, which a device
-  meets only when it cannot allocate a buffer the picture's size. The
+  their lights by turns where they cross). There is one way of drawing
+  the lights. A device that will not make the two layers at the
+  buffer's size (a framebuffer not complete, checked at every draw, a
+  resize's and a restored context's too; FX9 review 4, R4-M2: a layer
+  refused once blacked out the picture) has them at half the size each
+  way, then a quarter, from then on: the lights drawn the same way in
+  the smaller layer's pixels, their sizes scaled so, and the layer laid
+  over the picture enlarged, read nearest, so each of its pixels is a
+  block of 2 or 4 by 2 or 4 of one light's color (coarser, never
+  blended: a stated limit of a device that short of memory). One that
+  will make neither draws the house without its lights, never a black
+  picture. FX9's 8-bit layer and its drawing of the lights in the
+  picture itself are gone, and with them their limits (hue drift of up
+  to 12 levels on half floats and about 55 on bytes, a half-lit end-on
+  strip too bright, a farther strip within 0.5 m mixed in at half, a
+  lone light falling to about 7 levels). The
   layers cost 14 bytes a buffer pixel (the colors' 4 and their depth's
   4, the depth layer's 4 and its strip's 2): at the phone's 780 by 520
   about 5.7 MB, at the studio's widest, 4264 by 2138, about 128 MB
