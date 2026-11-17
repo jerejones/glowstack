@@ -72,7 +72,10 @@ varying float vMask;
 varying float vRun;
 varying float vStep;
 varying vec3 vNearSide;
-varying vec2 vS;
+flat varying vec2 vC;
+flat varying vec2 vDir;
+flat varying vec2 vUpS;
+flat varying vec2 vUnS;
 varying float vStrip;
 float litOf(vec3 c) { return step(8.0 / 255.0, max(c.r, max(c.g, c.b))); }
 vec2 onScreen(vec4 c) { return c.xy / c.w * uView * 0.5; }
@@ -183,8 +186,15 @@ void main() {
   gl_Position = cz;
   gl_Position.xy += off / (uView * 0.5) * cz.w;
   vQ = vec2(along, across);
-  // Where the pixel is from the light's center on the screen, in buffer pixels (LIGHTS_FRAGMENT: which light is closest).
-  vS = off;
+  // The light's center on the screen, in the buffer's pixels as gl_FragCoord counts them (LIGHTS_FRAGMENT: which light
+  // is closest). Not interpolated (flat), so it is the same at every pixel and however the quad is laid.
+  vC = s + uView * 0.5;
+  // And its strip's way there and its share's bounds' directions, on the screen: LIGHTS_FRAGMENT works out where the
+  // pixel is in the light's own frame from these and gl_FragCoord, so the same light gives the same answer at a pixel
+  // whichever way its strip is numbered (an interpolated offset rounds as the quad is laid).
+  vDir = dir;
+  vUpS = up;
+  vUnS = un;
   // The bounds' directions in the quad's own frame (along, across), and their distances.
   vUp = vec2(dot(up, dir), dot(up, perp));
   vUn = vec2(dot(un, dir), dot(un, perp));
@@ -204,7 +214,8 @@ void main() {
 
 /**
  * share() is how much of the pixel lies inside the light's own share of the strip: how far the pixel's middle is inside
- * each bound (vB, toward vUp and vUn), each counted up to half a pixel (the depth pass: LIGHTS_FRAGMENT).
+ * each bound (vB, toward vUp and vUn), each counted up to half a pixel (LIGHTS_FRAGMENT works out the same from
+ * gl_FragCoord).
  * The hover halo, one color blended over the picture, is drawn so its discs join into one even band and never pile
  * up: over(k) is the strength to blend a mark of strength k so that a strip's marked lights in a pixel come out as
  * one band: its share, divided by what the lights before it in the strip left uncovered (before(): each of the eight
@@ -252,7 +263,7 @@ varying float vMask;
 varying float vRun;
 varying float vStep;
 varying vec3 vNearSide;
-varying vec2 vS;
+flat varying vec2 vC;
 `;
 
 /**
@@ -265,12 +276,13 @@ varying vec2 vS;
  * through the house (behind what uFront holds there, the house's surfaces or the cores of the nearest strip, and not of
  * its own strip: uFrontStrip), so a light in front is always kept over one through the house. The pixel's center is taken a
  * small fixed step off (uTie), so two lights the same distance from it, as on a regular grid, are told apart by where
- * they are and not by the order they are drawn in; lights as near as a ten-thousandth of a pixel to the same distance
- * go by their depth, the nearer kept.
+ * they are and not by the order they are drawn in. The depth is a 32-bit float (house.ts), fine enough near the
+ * pixel's center to tell apart lights a millionth of a pixel apart in distance.
  *
  * uDepthOnly: the depth pass of the lights' cores (in front of the house's surfaces), which keeps only what is wholly
  * covered, and writes which strip is nearest there (uFrontStrip). uLayer 0: no layer (house.ts, withoutLayer): each pixel takes the light drawn in it earliest (the stencil) at
- * its strength, over the picture, depth-tested against it; uBehindPass 1 the pass of those through the house.
+ * its strength, over the picture, depth-tested against it, those at half strength or more drawn first (uStrong 1, then
+ * 2 for the rest); uBehindPass 1 the passes of those through the house.
  */
 export const LIGHTS_FRAGMENT = /* glsl */ `
 uniform vec3 uOff;
@@ -279,6 +291,7 @@ uniform float uFaint;
 uniform float uBehindFaint;
 uniform float uBehindOn;
 uniform float uBehindPass;
+uniform float uStrong;
 uniform float uGlow;
 uniform float uSize;
 uniform float uLine;
@@ -290,14 +303,21 @@ uniform vec2 uView;
 uniform vec2 uTie;
 uniform float uKey;
 varying float vStrip;
+flat varying vec2 vDir;
+flat varying vec2 vUpS;
+flat varying vec2 vUnS;
 varying vec3 vColor;
 varying float vLit;
 varying float vAlpha;
 varying float vPitch;
 ${SHARE_VARYINGS}
-${COVER}
 void main() {
-  float r = length(vQ);
+  // Where the pixel is from the light: along its strip and across, and toward each bound of its share.
+  vec2 dp = gl_FragCoord.xy - vC;
+  vec2 q = vec2(dot(dp, vDir), dot(dp, vec2(-vDir.y, vDir.x)));
+  float tUp = dot(dp, vUpS);
+  float tUn = dot(dp, vUnS);
+  float r = length(q);
   float d = r / vR;
   // Behind what is nearest there (the house's surfaces, or another strip's cores): seen as through the house. Never
   // behind its own strip's: a strip's lights are all at one place in depth for this (a strip end-on, or lying over
@@ -321,9 +341,9 @@ void main() {
     // a strip far off is its lights' cores side by side, as bright as one is near.
     // Closed up into a line with the lights a pixel or more apart (from half a pixel), a core is whole along the strip
     // within its own share and round past its ends, measured from them; under half a pixel apart it is round.
-    float beyond = max(0.0, max(dot(vQ, vUp) - vB.x, dot(vQ, vUn) - vB.y));
+    float beyond = max(0.0, max(tUp - vB.x, tUn - vB.y));
     float whole = (1.0 - near) * clamp(vPitch * 2.0 - 1.0, 0.0, 1.0);
-    float core = 1.0 - smoothstep(0.28, 0.38, mix(r, length(vec2(beyond, vQ.y)), whole) / vR);
+    float core = 1.0 - smoothstep(0.28, 0.38, mix(r, length(vec2(beyond, q.y)), whole) / vR);
     float glow = exp(-d * d * 6.0) * 0.75 * mix(uGlow, 0.5, behind) * (1.0 - uGray) * near;
     col = vColor;
     a = max(core, glow);
@@ -331,17 +351,16 @@ void main() {
     // An off light: a small gray disc while lights stand two dots apart or more, narrowing to a line uLine across as
     // they close up to a dot apart, so a dark strip far off is a thin gray line and never a gray bar.
     float disc = 1.0 - smoothstep(0.25, 0.3, d);
-    float line = clamp(uLine + 0.5 - abs(vQ.y), 0.0, 1.0);
+    float line = clamp(uLine + 0.5 - abs(q.y), 0.0, 1.0);
     col = uOff;
     a = mix(line, disc, near);
   }
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, vec3(lum * 0.55), uGray);
-  // How much of the pixel the light's own share of its strip covers (the depth pass), and whether the pixel's center is
-  // in it: a light is drawn only there, so along a strip each pixel has one light, the closest, and a lit light's glow
-  // stops where its neighbor's share begins.
-  float cov = share();
-  float inside = min(vB.x - dot(vQ, vUp), vB.y - dot(vQ, vUn));
+  // How much of the pixel the light's own share of its strip covers: a light is drawn only where its share reaches the
+  // pixel, so a lit light's glow stops where its neighbor's share begins, and of the lights whose shares reach a pixel
+  // the closest is kept (uKey).
+  float cov = clamp(min(vB.x - tUp, 0.5) + min(vB.y - tUn, 0.5), 0.0, 1.0);
   float k = a * vAlpha * mix(uFaint, uBehindFaint, behind);
   // The depth pass: a core whole across the strip, where it and the lights of its strip on its nearer side (vNearSide,
   // the strip as drawn, lit or off) cover the pixel whole: so each pixel along a strip gets the depth of its farthest
@@ -350,24 +369,25 @@ void main() {
   if (uDepthOnly > 0.5) {
     float nb = 0.0;
     if (abs(vNearSide.x) > 0.5) {
-      vec2 side = vNearSide.x > 0.0 ? vUp : vUn;
       float bound = vNearSide.x > 0.0 ? vB.x : vB.y;
-      float t = dot(vQ, side);
+      float t = vNearSide.x > 0.0 ? tUp : tUn;
       nb = clamp(min(t + 0.5, bound + vNearSide.z * vNearSide.y) - max(t - 0.5, bound), 0.0, 1.0);
     }
     if (k < 0.98 || cov <= 0.0 || cov + nb < 0.98) discard;
     // Which strip is nearest there, one more than its number (none: 0, the house's surfaces), in two bytes.
     float id = vStrip + 1.0;
     gl_FragColor = vec4(mod(id, 256.0) / 255.0, floor(id / 256.0) / 255.0, 0.0, 1.0);
+    // Its own depth, written: a shader that writes gl_FragDepth anywhere must on every path, or the depth is undefined.
+    gl_FragDepth = gl_FragCoord.z;
     return;
   }
   // Left out only where the mark's own strength is too faint to show (a glow's far edge, a disc's outside).
-  if (k < 0.004 || inside < -1e-3) discard;
+  if (k < 0.004 || cov <= 0.0) discard;
+  // No layer: the strong parts of the marks first (a core), then the faint (an edge, a glow), each pixel kept by the
+  // first drawn there (the stencil).
+  if (uStrong > 0.5 && (uStrong < 1.5 ? k < 0.5 : k >= 0.5)) discard;
   float alpha = clamp(k, 0.0, 1.0);
-  if (uLayer > 0.5) {
-    float dist = min(length(vS + uTie) / uKey, 1.0);
-    gl_FragDepth = 0.5 * behind + 0.5 * (dist * (1.0 - 1.0 / 1048576.0) + gl_FragCoord.z / 1048576.0);
-  }
+  gl_FragDepth = uLayer > 0.5 ? 0.5 * behind + 0.5 * min(length(gl_FragCoord.xy + uTie - vC) / uKey, 1.0) : gl_FragCoord.z;
   gl_FragColor = vec4(col * alpha, alpha);
 }
 `;

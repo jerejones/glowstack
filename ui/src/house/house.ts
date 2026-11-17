@@ -292,7 +292,7 @@ const DEAD_GAP_PX = 6;
  * How far a pixel can be from the center of a light whose mark reaches it, in buffer pixels, at most (LIGHTS_FRAGMENT:
  * uKey): the depth of the lights' layer holds that distance over this.
  */
-const KEY_PX = 64;
+const KEY_PX = 32;
 /**
  * Where a pixel's center is taken to be when its closest light is found, off its true center, in buffer pixels
  * (LIGHTS_FRAGMENT: uTie): a small fixed step, so two lights the same distance from the center (the lights of a
@@ -503,13 +503,13 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const frontTarget = new WebGLRenderTarget(1, 1, { samples: 0, depthBuffer: true, stencilBuffer: false, format: RGFormat, type: UnsignedByteType, depthTexture: frontDepth });
   // The pass of the lights through the house, drawn on the layer with the rest: off on a plan, where nothing hides them.
   const uBehindOn = { value: 1 };
-  const dotsMaterial = (depthOnly: boolean, layer: boolean, behindPass = false) =>
+  const dotsMaterial = (depthOnly: boolean, layer: boolean, behindPass = false, strong = 0) =>
     new ShaderMaterial({
       vertexShader: S.LIGHTS_VERTEX,
       fragmentShader: S.LIGHTS_FRAGMENT,
       uniforms: {
         ...lightUniforms(1.5, 1, 0), uLine, uDepthOnly: { value: depthOnly ? 1 : 0 }, uLayer: { value: layer ? 1 : 0 },
-        uOff: { value: T.off.rgb }, uFaint: { value: 1 }, uBehindFaint: { value: BEHIND }, uGlow: { value: 1 }, uBehindOn, uBehindPass: { value: behindPass ? 1 : 0 },
+        uOff: { value: T.off.rgb }, uFaint: { value: 1 }, uBehindFaint: { value: BEHIND }, uGlow: { value: 1 }, uBehindOn, uBehindPass: { value: behindPass ? 1 : 0 }, uStrong: { value: strong },
         // Read only by the colors' pass on the layer: bound to the pass that writes it, it would be a feedback loop.
         uFront: { value: layer && !depthOnly ? frontDepth : null }, uFrontStrip: { value: layer && !depthOnly ? frontTarget.texture : null }, uTie: { value: new Vector2(0, 0) }, uKey: { value: KEY_PX },
       },
@@ -636,7 +636,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const lightScene = new Scene();
   lightScene.add(dots);
   // Not multisampled: a light's edges are cut in its shader (its share and its disc), and a pixel is one light's.
-  const lightTarget = new WebGLRenderTarget(1, 1, { samples: 0, depthBuffer: true, stencilBuffer: false, type: UnsignedByteType });
+  // Its depth a 32-bit float: the closest light's distance (KEY_PX), fine enough to tell lights apart however close.
+  const lightDepth = new DepthTexture(1, 1, FloatType);
+  const lightTarget = new WebGLRenderTarget(1, 1, { samples: 0, depthBuffer: true, stencilBuffer: false, type: UnsignedByteType, depthTexture: lightDepth });
   // The house's surfaces as depth alone, on the depth layer, so a light behind one is drawn as one through the house.
   const occluder = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   const occluderScene = new Scene().add(new Mesh(new PlaneGeometry(1, 1), occluder));
@@ -656,7 +658,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // the light drawn in it earliest (the stencil): one light's color, never a blend, but the earliest and not the closest (a
   // stated limit: docs/architecture.md). Once chosen it is kept for the renderer's life, a restored context too.
   let layerless = false;
-  let dotsBehind: Mesh | null = null;
+  let dotsBehind: Mesh[] = [];
   function withoutLayer() {
     if (layerless) return;
     layerless = true;
@@ -664,10 +666,11 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     frontTarget.dispose();
     stats.lightLayer = false;
     lightsOver.visible = false;
-    const front = new Mesh(lightGeo, dotsMaterial(false, false));
-    dotsBehind = new Mesh(lightGeo, dotsMaterial(false, false, true));
-    dotsBehind.visible = uBehindOn.value > 0.5;
-    const order: [Mesh, number][] = [[litDepth, 4.9], [front, 5], [dotsBehind, 5.1]];
+    // In front, then through the house; each the marks' strong parts first (a core over a faint edge), then the rest.
+    const front = [1, 2].map((strong) => new Mesh(lightGeo, dotsMaterial(false, false, false, strong)));
+    dotsBehind = [1, 2].map((strong) => new Mesh(lightGeo, dotsMaterial(false, false, true, strong)));
+    for (const m of dotsBehind) m.visible = uBehindOn.value > 0.5;
+    const order: [Mesh, number][] = [[litDepth, 4.9], [front[0]!, 5], [front[1]!, 5.05], [dotsBehind[0]!, 5.1], [dotsBehind[1]!, 5.15]];
     (litDepth.material as ShaderMaterial).uniforms.uPush!.value = DEPTH_SLACK_M;
     (litDepth.material as ShaderMaterial).colorWrite = false;
     for (const [m, o] of order) {
@@ -1010,7 +1013,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     ticks.visible = tpos.length > 0;
     const behind = !flat;
     uBehindOn.value = behind ? 1 : 0;
-    if (dotsBehind) dotsBehind.visible = behind;
+    for (const m of dotsBehind) m.visible = behind;
     dashesBehind.visible = behind && dashes.visible;
     ticksBehind.visible = behind && ticks.visible;
     updateLooks();
@@ -1849,6 +1852,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       lightTarget.dispose();
       frontTarget.dispose();
       frontDepth.dispose();
+      lightDepth.dispose();
       renderer.dispose();
     },
     setLink(state) {

@@ -1597,21 +1597,19 @@ Numbered by slice, so slices built side by side never collide.
   A pixel shows one light's color: the closest light's (FX12; the
   owner, 2026-11-17: "Far off color mixing: Show the closest color for
   that pixel.", replacing FX9's mixture by shares). A light is drawn
-  only where the pixel's center lies in its own share, so along a strip
-  each pixel has one light, the nearest along it; where marks of other
-  strips, or of a strip lying over itself, reach the same pixel, the
-  one whose light's center on the screen is nearest the pixel's center
-  is kept. The lights are drawn on a layer of their own (a render
-  target the drawing buffer's size, 8-bit color and a depth buffer) with
-  no blending: each mark writes its color at its own strength
-  (premultiplied), and as its depth its distance from the pixel's
-  center over 64 buffer pixels, so the depth test keeps the closest
-  light's, in any order. The pixel's center is taken 0.0123 and 0.0047
+  only where its own share reaches the pixel, and of the marks that
+  reach a pixel (a strip's lights about it, other strips', a strip
+  lying over itself) the one whose light's center on the screen is
+  nearest the pixel's center is kept. The lights are drawn on a layer of their own (a render
+  target the drawing buffer's size, 8-bit color and a 32-bit float
+  depth) with no blending: each mark writes its color at its own
+  strength (premultiplied), and as its depth its distance from the
+  pixel's center over 32 buffer pixels (the light's center not
+  interpolated: the same at every pixel, however its quad is laid), so
+  the depth test keeps the closest light's, in any order. The pixel's center is taken 0.0123 and 0.0047
   of a buffer pixel off its true center, so two lights the same distance
   from it (as on a regular grid) are told apart by where they stand,
-  never by the order they are drawn in or how they are numbered; lights
-  within a ten-thousandth of a pixel of the same distance go by their
-  depth, the nearer kept. Lit or off as it is: if the closest light is
+  never by the order they are drawn in or how they are numbered. Lit or off as it is: if the closest light is
   off, the pixel shows an off light's gray there even beside a lit one,
   so a strip with every other light lit reads far off as lit and unlit
   pixels in about that share, never a dimmer color; and a lone lit
@@ -1624,7 +1622,12 @@ Numbered by slice, so slices built side by side never collide.
   it; nothing smooths that over time. A strip's edge and a strip thinner
   than a pixel still cover a pixel in part over what is behind: that is
   one light's color at its own hue and a part strength, never a blend of
-  two lights.
+  two lights. A pixel here is the drawing buffer's: on a screen past
+  ratio 2 (a phone at 3) the buffer is at 2 and the browser scales it up
+  by half again, smoothing as it does, so a screen pixel between two
+  buffer pixels of different lights can show their blend (a stated
+  limit: the browser's scaling, not the drawing; on such a phone, red,
+  green and blue in turn far off read with some of each pair between).
   Where strips cross the nearer shows: first a layer of depth alone (a
   32-bit float depth texture and two bytes a pixel of color), with the
   house's surfaces and every light's core, lit or off, where a light and
@@ -1652,7 +1655,8 @@ Numbered by slice, so slices built side by side never collide.
   their strip's allowance (as far as its strip goes off in depth across
   a pixel and a half, 5 mm at least and 0.5 m at most), then those in
   front and those through the house, each over the picture at its
-  strength, a pixel taking the light drawn in it earliest (the stencil).
+  strength, a pixel taking the light drawn in it earliest (the stencil),
+  the marks' strong parts (half strength or more) drawn before the faint.
   That is one light's color, never a blend, but the first drawn and not
   the closest: a stated limit of that last fallback, which a device
   meets only when it cannot allocate a buffer the picture's size. The
