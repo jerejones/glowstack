@@ -215,9 +215,8 @@ describe('the house', { concurrency: 1 }, () => {
             // the clip is of the strip as it is drawn with no pointer over it.
             await page.mouse.move(box.x + box.width / 2, box.y + box.height + 40);
             await page.waitForFunction(() => window.glowstack.house().marked().highlight === 0 && !window.glowstack.house().stats().pending);
-            [p] = await diag(page, (d, a) => d.project([a]), at);
             const r = 12;
-            const png = await page.screenshot({ clip: { x: box.x + p.x - r, y: box.y + p.y - r, width: 2 * r, height: 2 * r } });
+            const { png } = await steadyShot(page, () => diag(page, (d, a) => d.project([a]), at), async ([q]) => (await page.screenshot({ clip: { x: box.x + q.x - r, y: box.y + q.y - r, width: 2 * r, height: 2 * r } })).toString('base64'));
             features[name] = await grayShapes(page, png);
             await canvas.focus();
             await page.keyboard.press('0');
@@ -515,7 +514,7 @@ describe('the house', { concurrency: 1 }, () => {
    * which nothing else on the canvas is drawn in.
    */
   async function surfaces(page) {
-    const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+    const { png } = await steadyShot(page);
     return page.evaluate(async (src) => {
       const hex = (name) => getComputedStyle(document.querySelector('canvas[role="img"]')).getPropertyValue(name).trim();
       const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -545,9 +544,11 @@ describe('the house', { concurrency: 1 }, () => {
    * a check under load) unchanged while the shot was taken (the link's changes are counted, so live,
    * lost and live again is a change). A frame that comes meanwhile is not a change: a read waits for the colors it
    * reads first, and a site's dithering changes a frame by a step. A shot of a state that changed is taken again;
-   * nothing is read from it.
+   * nothing is read from it. `shoot` takes the shot (base64 PNG) where it is not the whole canvas (a clip about what
+   * `project` returned, DevTools' capture): every read in this file of the picture's colors takes its shot here (FX9
+   * review 4, R4-M1).
    */
-  const steadyShot = async (page, project = null) => {
+  const steadyShot = async (page, project = null, shoot = null) => {
     const state = () => page.evaluate(() => {
       const h = window.glowstack.house();
       const s = h?.stats();
@@ -563,8 +564,8 @@ describe('the house', { concurrency: 1 }, () => {
       }, null, { timeout: 0 }));
       const before = await state();
       const pts = project ? await project() : null;
-      const canvas = page.locator('canvas[role="img"]');
-      const png = (await canvas.screenshot()).toString('base64');
+      const canvas = page.locator('canvas[role="img"]').last();
+      const png = shoot ? await shoot(pts) : (await canvas.screenshot()).toString('base64');
       const css = (await canvas.boundingBox()).width;
       if (before !== null && (await state()) === before) return { png, css, pts };
     }
@@ -1691,11 +1692,12 @@ describe('the house', { concurrency: 1 }, () => {
   //
   // readLines reads a page's not-wired runs, in its newest picture (the house's diagnostics' own): windows of lo to hi CSS px of each strip's lights, straight, up to five
   // a strip; the clean ones (one line, no ink beside it); of those the shallowest and the steepest, each asserted.
-  async function readLines(page, what, lo, hi, leastGaps, shoot = async () => (await page.locator('canvas[role="img"]').last().screenshot()).toString('base64')) {
+  async function readLines(page, what, lo, hi, leastGaps, shoot = null) {
     const looks = await diag(page, (d) => d.looks());
     const nw = site.strips.map((s, i) => ({ s, i })).filter(({ i }) => looks[i]?.state === 'not_wired');
     assert.ok(nw.length > 0, `${what}: strips not wired to read`);
-    const runs = await page.evaluate(async ([strips, lo, hi]) => {
+    // The runs projected and the picture shot of one state (steadyShot).
+    const { png, pts: runs } = await steadyShot(page, () => page.evaluate(async ([strips, lo, hi]) => {
       const r = await fetch(new URL('geometry', new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI)));
       const v = new DataView(await r.arrayBuffer());
       const pos = (i) => [v.getFloat32(16 + i * 16, true), v.getFloat32(20 + i * 16, true), v.getFloat32(24 + i * 16, true)];
@@ -1723,10 +1725,9 @@ describe('the house', { concurrency: 1 }, () => {
         }
       }
       return out;
-    }, [nw.map(({ s }) => s), lo, hi]);
+    }, [nw.map(({ s }) => s), lo, hi]), shoot);
     assert.ok(runs.length >= 2, `${what}: not-wired runs on the screen to read: ${runs.length}`);
     const tilt = (a) => Math.min(a, 180 - a); // from level, 0 to 90
-    const png = await shoot();
     const readRun = (run) => page.evaluate(async ([png, run]) => {
       const img = new Image();
       await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
@@ -1851,13 +1852,13 @@ describe('the house', { concurrency: 1 }, () => {
               }, [shed, underRow]));
               const where = () => page.evaluate(() => { const c = document.querySelector('canvas[role="img"]'); const f = window.glowstack.house().fitted(); return `${c.clientWidth}x${c.clientHeight}, fit ${f.rev}, moved ${window.glowstack.house().moved}`; });
               const before = await where();
-              const cores = await page.evaluate(async ([ps, png]) => {
+              // The dots projected and the picture shot of one live, drawn state (steadyShot: FX9 review 4, R4-M1).
+              const { png: shot, pts: cores } = await steadyShot(page, () => page.evaluate(async ([ps, png]) => {
                 const r = await fetch(new URL('geometry', new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI)));
                 const v = new DataView(await r.arrayBuffer());
                 const pos = (i) => [v.getFloat32(16 + i * 16, true), v.getFloat32(20 + i * 16, true), v.getFloat32(24 + i * 16, true)];
                 return window.glowstack.house().project(ps.map(pos)).filter((p) => p.visible).map((p) => [p.x, p.y]);
-              }, [shed, '']);
-              const shot = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+              }, [shed, '']));
               const colors = await page.evaluate(async ([png, pts]) => {
                 const img = new Image();
                 await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
@@ -1882,7 +1883,7 @@ describe('the house', { concurrency: 1 }, () => {
       }
     }
     const tops = async (page) => {
-      const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+      const { png } = await steadyShot(page);
       return page.evaluate(async (png) => {
         const img = new Image();
         await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + png; });
@@ -3318,8 +3319,7 @@ describe('the house', { concurrency: 1 }, () => {
       await within(page, 'the place drawn, its look on it', settled(page));
       await within(page, 'the look drawn on the place', page.waitForFunction((n) => (window.glowstack.house()?.looks() ?? []).some((l) => l.state === 'lit'), pts.length, { timeout: 0 }));
       await within(page, 'the picture at rest', settled(page));
-      const at = await page.evaluate((p) => window.glowstack.house().project(p).filter((x) => x.visible).map(({ x, y }) => [x, y]), pts);
-      const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+      const { png, pts: at } = await steadyShot(page, () => page.evaluate((p) => window.glowstack.house().project(p).filter((x) => x.visible).map(({ x, y }) => [x, y]), pts));
       const { n: marked, width } = await page.evaluate(async ([src, at]) => {
         const img = new Image();
         await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + src; });
