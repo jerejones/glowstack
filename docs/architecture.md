@@ -1598,9 +1598,15 @@ Numbered by slice, so slices built side by side never collide.
   (the owner: "Don't show a line. Just show black leds. Black leds are
   clickable."); picking goes by every placed light, lit or dark, so it is
   found as a lit one is. A view's ink, not-wired strips and dead lights are drawn as
-  before. Where lights stand apart nothing is cut and each is a round
-  dot; as they close up each narrows to its share, so a strip far off is
-  an unbroken line, with no step as the zoom changes. As the lights
+  before. Where lights stand apart on the screen (the step between them
+  more than the dot) each is exactly a round disc; only once the dots
+  would touch does it join its neighbors, as the capsule along the
+  half-segments toward each, so a strip far off is an unbroken line with
+  no lens shapes on the way. The line ends at a strip's last light (a
+  round end, the dot's radius past its center) and its legs meet at a
+  corner with neither running on (FX13; before, each light drew a slab
+  across the chord between its neighbors, which ran past an end and
+  out of a corner). As the lights
   close up a lit light's glow goes; the lights round a dead one stop 3 CSS px short of it,
   so a dead light's gap is seen far off (`shaders.ts`, `LIGHTS_VERTEX`).
   Each share is bounded square to the step to each neighbor, so shares

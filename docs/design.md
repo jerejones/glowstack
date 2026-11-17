@@ -2191,7 +2191,9 @@ as they are built). It has its space to itself: nothing is drawn over it.
   finds a lit one. Every light is
   drawn at every zoom: zoomed out, where lights crowd, each narrows to
   its own share of the strip, so a strip far off is an unbroken line
-  with every light's color in it; zoomed in, each is its own dot. A pixel that several lights share shows the closest one's
+  with every light's color in it; zoomed in, each is its own dot, a
+  round disc whenever the lights stand apart. Nothing of a strip is
+  drawn past its last light, and at a corner neither leg runs on. A pixel that several lights share shows the closest one's
   color, never a blend of them (the owner: "Show the closest color for
   that pixel"): the light whose center on the screen is nearest the
   pixel's, a lit one over a dark one, and where strips cross the nearer
