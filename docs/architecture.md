@@ -1627,7 +1627,11 @@ Numbered by slice, so slices built side by side never collide.
   pixels apart, a pixel center falls in its share about p of the time
   along a straight run). Far off, which light is closest changes as the
   view moves by part of a pixel, and the colors along a strip shift with
-  it; nothing smooths that over time. A strip's edge and a strip thinner
+  it; nothing smooths that over time. A repeating pattern far off can
+  alias: at exactly three lights to a pixel, red, green and blue in turn,
+  every pixel's center falls closest to the same one of the three, and a
+  long stretch reads one color; a little off that spacing the color
+  drifts through all three along the strip. A strip's edge and a strip thinner
   than a pixel still cover a pixel in part over what is behind: that is
   one light's color at its own hue and a part strength, never a blend of
   two lights. A pixel here is the drawing buffer's: on a screen past
@@ -1664,7 +1668,9 @@ Numbered by slice, so slices built side by side never collide.
   the smaller layer's pixels, their sizes scaled so, and the layer laid
   over the picture enlarged, read nearest, so each of its pixels is a
   block of 2 or 4 by 2 or 4 of one light's color (coarser, never
-  blended: a stated limit of a device that short of memory). One that
+  blended: a stated limit of a device that short of memory; so a dark
+  stretch shorter than two of its pixels, 4 buffer pixels at half size,
+  may go to the lit lights about it far off). One that
   will make neither draws the house without its lights, never a black
   picture. FX9's 8-bit layer and its drawing of the lights in the
   picture itself are gone, and with them their limits (hue drift of up
