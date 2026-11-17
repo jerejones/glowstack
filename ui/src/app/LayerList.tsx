@@ -13,7 +13,7 @@
 import { useRef } from 'react';
 import { Button } from '../kit/Button.tsx';
 import { Switch } from '../kit/Switch.tsx';
-import { changeChoice, choose, differs, isShown, layerLabel, useChoice, type ModelLayer } from './layers.ts';
+import { changeChoice, choose, differs, isShown, layerLabel, NOT_WIRED, useChoice, type ModelLayer } from './layers.ts';
 import styles from './LayerList.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -23,6 +23,8 @@ export const LAYER_WORDS = {
   deskTitle: 'Show on this device',
   asSite: 'Show as the site has it',
   states: ['Hidden', 'Shown'] as const,
+  /** The runs not wired yet (the key's "Not wired yet"), one more switch after the layers (FX13). */
+  notWired: 'Runs not wired yet',
 };
 
 export function LayerList({ site, layers, className }: { site: string; layers: readonly ModelLayer[]; className?: string | undefined }) {
@@ -32,11 +34,11 @@ export function LayerList({ site, layers, className }: { site: string; layers: r
   return (
     <div className={cx(styles.list, className)} data-layer-list>
       <ul ref={list} className={styles.rows}>
-        {layers.map((l) => {
+        {[...layers, NOT_WIRED].map((l) => {
           const on = isShown(l, choice);
           return (
             <li key={l.name} className={styles.row} data-layer={l.name} data-shown={on}>
-              <Switch label={layerLabel(l.name, l.kind)} on={on} words={LAYER_WORDS.states} onChange={(next) => changeChoice(site, (c) => choose(layers, c, l.name, next))} />
+              <Switch label={l === NOT_WIRED ? LAYER_WORDS.notWired : layerLabel(l.name, l.kind)} on={on} words={LAYER_WORDS.states} onChange={(next) => changeChoice(site, (c) => choose(layers, c, l.name, next))} />
             </li>
           );
         })}

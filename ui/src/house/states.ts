@@ -23,6 +23,13 @@ export type State = 'lit' | 'off' | 'not_wired' | 'tried_on' | 'repair' | 'repla
 /** What the house shows: the live house, this screen's try-on, or a Workshop view. */
 export type Mode = 'live' | 'tryOn' | 'view';
 
+/**
+ * The device's choice of what the picture draws (app/layers.ts) names the runs not wired yet by this, beside the
+ * model's layers (FX13, the owner: "Add a toggle to the Show popup for showing/hiding unwired runs."): false hides
+ * them. A name no model layer has (it starts with a colon).
+ */
+export const NOT_WIRED_LAYER = ':not-wired';
+
 export interface StripLook {
   state: State;
   /** Its controller did not answer its last check: the amber outline. */

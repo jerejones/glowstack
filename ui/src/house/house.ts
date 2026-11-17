@@ -51,7 +51,7 @@ import { bounds, neighbors, nextDead, NO_STRIP, placed, prevDead, spacing, type 
 import { nearest } from './pick.ts';
 import { createSites } from './newest.ts';
 import * as S from './shaders.ts';
-import { keyOf, sameLooks, stripLook, type Condition, type KeyEntry, type Mode, type StripLook } from './states.ts';
+import { keyOf, NOT_WIRED_LAYER, sameLooks, stripLook, type Condition, type KeyEntry, type Mode, type StripLook } from './states.ts';
 
 /** What the renderer needs of the site document (api/types.gen.ts Site). */
 export interface SiteInfo {
@@ -920,6 +920,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       const s = g.strip[i]!;
       if (!placed(g, i)) k[i] = 3;
       else if (s === NO_STRIP || s >= cond.length) k[i] = 0;
+      // A run not wired yet, hidden on this device (FX13): drawn not at all and never picked, as a light with no place.
+      else if (cond[s] === 'not_wired' && !notWiredShown) k[i] = 3;
       else k[i] = cond[s] === 'working' ? 0 : cond[s] === 'not_wired' ? 1 : 2;
     }
     kind.needsUpdate = true;
@@ -937,6 +939,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     const tidx: number[] = [];
     site.strips.forEach((st, si) => {
       const c = cond[si]!;
+      if (c === 'not_wired' && !notWiredShown) return;
       const unanswered = byId.get(st.id)?.answers === false;
       const pts: number[] = [];
       for (let i = st.first; i <= st.last && i < g.count; i++) if (g.strip[i] === si && placed(g, i)) pts.push(i);
@@ -1018,7 +1021,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     const next = site.strips.map((s, i) => stripLook(conditionOf(i), byId.get(s.id)?.answers ?? null, lit[i] === 1, mode));
     if (!sameLooks(next, looks)) {
       looks = next;
-      const k = keyOf(looks);
+      // The key says only what is drawn: no "Not wired yet" while those runs are hidden (FX13).
+      const k = keyOf(notWiredShown ? looks : looks.filter((l, i) => conditionOf(i) !== 'not_wired'));
       if (k.join() !== key.join()) {
         key = k;
         emit('key', key);
@@ -1139,6 +1143,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   // This device's choice of the model's layers (setLayers): by name, drawn or not; a layer not named is as marked.
   let layerChoice: Readonly<Record<string, boolean>> = {};
+  // Whether the runs not wired yet are drawn on this device (setLayers; FX13).
+  let notWiredShown = true;
   /** showLayers draws the model's parts whose layer this device draws, and hides the rest. */
   function showLayers() {
     model.traverse((o) => {
@@ -1738,6 +1744,13 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     setLayers(choice) {
       layerChoice = { ...choice };
       showLayers();
+      const runs = choice[NOT_WIRED_LAYER] !== false;
+      if (runs !== notWiredShown) {
+        notWiredShown = runs;
+        looks = []; // the key worked out again, with or without them
+        rebuildStrips();
+        projected = null; // picked again with or without them
+      }
       invalidate();
     },
     setChosen(place) {

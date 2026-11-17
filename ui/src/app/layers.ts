@@ -29,6 +29,7 @@ import { useSyncExternalStore } from 'react';
 import { pageAPIBase } from '../api/base.ts';
 import { DEVICE_KEY, stored } from './deviceStore.ts';
 import { humanize } from '../kit/labels.ts';
+import { NOT_WIRED_LAYER } from '../house/states.ts';
 
 /** A drawing layer of the house model, as the site document gives it (api/types.gen.ts SceneLayer). */
 export interface ModelLayer {
@@ -41,6 +42,18 @@ export interface ModelLayer {
 export type Choice = Readonly<Record<string, boolean>>;
 
 const NONE: Choice = Object.freeze({});
+
+/**
+ * The runs not wired yet, as one more switch beside the model's layers (FX13): shown unless this device hides them,
+ * kept and put back as the layers are. Not a layer of the model: the renderer reads it from the choice
+ * (house/states.ts, NOT_WIRED_LAYER).
+ */
+export const NOT_WIRED: ModelLayer = { name: NOT_WIRED_LAYER, kind: 'lines' };
+
+/** withRuns is the model's layers and the runs not wired yet: every switch the device has. */
+function withRuns(layers: readonly ModelLayer[]): readonly ModelLayer[] {
+  return [...layers, NOT_WIRED];
+}
 
 /** marked is whether the site config shows a layer: shown unless it says visible: false. */
 export function marked(l: ModelLayer): boolean {
@@ -59,7 +72,7 @@ export function isShown(l: ModelLayer, choice: Choice): boolean {
 export function kept(layers: readonly ModelLayer[], choice: Choice): Choice {
   const out: Record<string, boolean> = {};
   let n = 0;
-  for (const l of layers) {
+  for (const l of withRuns(layers)) {
     if (!Object.hasOwn(choice, l.name) || choice[l.name] === marked(l)) continue;
     out[l.name] = choice[l.name] === true;
     n++;
@@ -74,7 +87,7 @@ export function choose(layers: readonly ModelLayer[], choice: Choice, name: stri
 
 /** differs is whether the device draws any layer otherwise than the config marks it (its "As the site has it" row). */
 export function differs(layers: readonly ModelLayer[], choice: Choice): boolean {
-  return layers.some((l) => isShown(l, choice) !== marked(l));
+  return withRuns(layers).some((l) => isShown(l, choice) !== marked(l));
 }
 
 /** The model's layer names that say nothing on their own. */
