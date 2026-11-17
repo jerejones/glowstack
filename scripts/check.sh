@@ -19,20 +19,19 @@
 #   and the chunk check (what loads only when used, which fails), go
 #   vet, go test -race (python-wled included), the compatibility test
 #   against v1-ui-final (always uncached),
-#   the old page's Node tests, and the end-to-end tests, which include the
-#   sweep (ui/e2e/sweep.test.mjs: every route scripts/routes.sh lists, at
-#   four widths, two text sizes, with and without reduced motion) and the
-#   tests of scripts/routes.sh and scripts/shots.sh.
+#   and the old page's Node tests. That is the fast check, run on every
+#   change.
 #
-# The end-to-end tests run only where the selection can tell something
-# changed (ui/e2e/select/run.mjs): each file, and each route of the sweep,
-# is skipped while everything it recorded when it last passed is as it
-# was, and runs where the selection cannot tell. The last line says what
-# ran and what was skipped. The selection is not complete (run.mjs says
-# what backs it), so once, when a branch lands, run them all; a gap in the
-# selection delays a failure until then, it does not let one through:
+# The end-to-end tests (Playwright: ui/e2e, the sweep included) run only on
+# request, before a cutover or a push, not on every change:
 #
-#   GLOWSTACK_E2E_ALL=1 scripts/check.sh
+#   GLOWSTACK_E2E=1 scripts/check.sh       the files the selection picks
+#   GLOWSTACK_E2E_ALL=1 scripts/check.sh   every file
+#
+# With GLOWSTACK_E2E=1 a file, and each route of the sweep, is skipped
+# while everything it recorded when it last passed is as it was
+# (ui/e2e/select/run.mjs), and runs where the selection cannot tell; the
+# last line says what ran and what was skipped.
 #
 # For the inner loop, the sweep runs on some routes alone:
 #
@@ -40,10 +39,12 @@
 #   PLAYWRIGHT=… node ui/e2e/sweep/cli.mjs http://127.0.0.1:PORT --routes looks,look/*
 #
 # Its last line says what it skipped and, separately, what is not
-# installed. Its first words are "check.sh: passed" only for the whole
-# check; with a step skipped they are "check.sh: passed WITHOUT" what it
-# left out ("the end-to-end tests", "the python-wled tests", "the
-# compatibility test"). Nothing should be skipped in a review run:
+# installed. Without the end-to-end tests asked for, its first words are
+# "check.sh: passed the fast check"; with them, "check.sh: passed". With a
+# step skipped they are "check.sh: passed WITHOUT" what it left out ("the
+# end-to-end tests" when asked for and PLAYWRIGHT is unset, "the
+# python-wled tests", "the compatibility test"). Nothing should be skipped
+# in a review run:
 #
 #   PLAYWRIGHT   path to the Playwright package, for the end-to-end tests
 #                (e.g. /usr/local/lib/node_modules/@playwright/cli/node_modules/playwright)
@@ -135,7 +136,10 @@ if compgen -G 'internal/mapview/*_test.js' >/dev/null; then
   run 'old page: Node tests' node --test internal/mapview/*_test.js
 fi
 
-if [[ -z ${PLAYWRIGHT:-} ]]; then
+fast=''
+if [[ -z ${GLOWSTACK_E2E:-} && -z ${GLOWSTACK_E2E_ALL:-} ]]; then
+  fast=1
+elif [[ -z ${PLAYWRIGHT:-} ]]; then
   skipped+=('end-to-end tests (PLAYWRIGHT is not set)')
   without+=('the end-to-end tests')
 else
@@ -158,8 +162,11 @@ join() {
   for x in "$@"; do out+="; $x"; done
   echo "$out"
 }
-# "passed" alone is the whole check (the end-to-end selector's files unchanged since they passed are part of
-# it); a step skipped makes it "passed WITHOUT" what it left out, in the first words (WP7 review 7, N2).
+# "passed" alone is the whole check with the end-to-end tests asked for (the selector's files unchanged since they
+# passed are part of it); without them asked for, "passed the fast check"; a step skipped adds WITHOUT what it left
+# out, in the first words (WP7 review 7, N2).
 verdict=passed
-((${#without[@]})) && verdict="passed WITHOUT $(join "${without[@]}" | sed 's/; / and /g')"
+[[ -n $fast ]] && verdict='passed the fast check'
+((${#without[@]})) && verdict+=" WITHOUT $(join "${without[@]}" | sed 's/; / and /g')"
+[[ -n $fast ]] && verdict+='; the end-to-end tests run on request (GLOWSTACK_E2E=1, or GLOWSTACK_E2E_ALL=1 for every file)'
 echo "check.sh: ${verdict}. ${e2e:+${e2e^}. }${notes:+$(join "${notes[@]}"). }Skipped: $(join "${skipped[@]}"). Not installed: $(join "${missing[@]}")."

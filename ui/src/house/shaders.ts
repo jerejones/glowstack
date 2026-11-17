@@ -33,8 +33,8 @@
  * aPrev, aCenter and aNext are one buffer read three ways (house.ts), as are aColorPrev, aColor and aColorNext;
  * aNear says which of the lights before and after are neighbors along the strip (geometry.ts, neighbors), and aDead how
  * many lights back and on the nearest dead ones are (prevDead, nextDead). position is the quad's corner, -1 or 1 along
- * and across. uExtent is the mark's half size across in dots (1.5 a light, more for the halos); uClip 0 draws the whole
- * disc uncut (the chosen place's passes, whose stencil keeps them to once a pixel).
+ * and across. uExtent is the mark's half size across in dots (1.5 a light, more for the outlines); uClip 1 cuts it to the
+ * light's share of its strip, and uReach 1 (the outlines' passes) has it reach along all of that share.
  */
 export const LIGHTS_VERTEX = /* glsl */ `
 uniform float uSize;
@@ -67,10 +67,6 @@ varying vec2 vUn;
 varying vec2 vB;
 varying float vR;
 varying float vPitch;
-varying float vPrevIn;
-varying float vMask;
-varying float vRun;
-varying float vStep;
 varying vec3 vNearSide;
 flat varying vec2 vC;
 flat varying float vZ;
@@ -129,12 +125,9 @@ void main() {
   float bp = 1e4;
   float bn = 1e4;
   float pitch = 1e4;
-  // The light before is a neighbor and not dead; how many lights back the strip runs so (to a dead one, at most 255).
-  // The halo passes draw a strip's marked lights as one run (HALO_FRAGMENT, before()).
+  // The light before is a neighbor and not dead; how many lights back the strip runs so (to a dead one).
   bool prevIn = hp && aDead.x > 1.5;
   float back = max(aDead.x - 1.0, 0.0);
-  float mask = back < 8.0 ? exp2(back) - 1.0 : 255.0;
-  float runBack = min(255.0, back);
   if (uClip > 0.5) {
     if (hp) { bp = pp * 0.5; pitch = pp; }
     if (hn) { bn = pn * 0.5; pitch = min(pitch, pn); }
@@ -211,10 +204,6 @@ void main() {
   vB = vec2(bp, bn);
   vR = R;
   vPitch = pitch;
-  vPrevIn = prevIn ? 1.0 : 0.0;
-  vMask = mask;
-  vRun = runBack;
-  vStep = pp;
   vColor = aColor;
   vLit = lit;
   vAlpha = alpha;
@@ -228,10 +217,6 @@ varying vec2 vUp;
 varying vec2 vUn;
 varying vec2 vB;
 varying float vR;
-varying float vPrevIn;
-varying float vMask;
-varying float vRun;
-varying float vStep;
 varying vec3 vNearSide;
 flat varying vec2 vC;
 `;

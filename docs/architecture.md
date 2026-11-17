@@ -7027,22 +7027,26 @@ map and `/api/v1/` unchanged.
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the
   generated file. A `ts:"…"` tag on a field names a narrower TypeScript
   type for the same JSON (a union of strings, a tuple).
-- **Checks.** `scripts/check.sh` runs everything: license headers, the
+- **Checks.** `scripts/check.sh` runs the fast check on every change: license headers, the
   front end's dependency limit, type check, style rules, unit tests (`node --test` on
   `ui/{src,tools}/**/*.test.ts`), build, first-load size (watched) and chunk check, `go vet`,
   `go test -race`, the compatibility test (always uncached: it builds both
   binaries itself, so Go's test cache can't see a change), the live
-  map's Node tests and the end-to-end tests
-  (`ui/e2e/*.test.mjs`, Playwright from `$PLAYWRIGHT`), which include the
+  map's Node tests. The end-to-end tests
+  (`ui/e2e/*.test.mjs`, Playwright from `$PLAYWRIGHT`) run only on request, before a cutover or a push
+  (`GLOWSTACK_E2E=1`, the selection; `GLOWSTACK_E2E_ALL=1`, every file; FX13, the owner: "Yes, cut down
+  the playwright suite."); without either the last line says it passed the fast check. They include the
   sweep (F4c.1 to F4c.3; what it guarantees is F4c.2); their browsers
   draw on the GPU, and one test in software (C2.1, C2.3). The end-to-end
   step (`ui/e2e/select/run.mjs`) runs what it can tell a change reaches:
   each browser file, and each route of the sweep, is skipped while every
   input it recorded when it last passed is as it was. Where it cannot
   tell, it runs. It is not complete: `run.mjs`'s header lists what it
-  cannot see, and what backs it. **A full run
-  (`GLOWSTACK_E2E_ALL=1`) is made once when a branch lands**, so a gap in
-  the selection delays a failure until then; it does not let one through.
+  cannot see, and what backs it. A full run
+  (`GLOWSTACK_E2E_ALL=1`) is made before a cutover or a push, so a gap in
+  the selection delays a failure until then. The picture of the house has
+  no browser file: the owner's eye on a copy is its test, and its math is
+  unit-tested (FX13).
   **The watchdog is a ceiling on a wedged run, not a judge of
   correctness** (`lanes`; WP20 review 2, M3 and M4; review 3, M2). It
   counts advancement, never output: a test taken up or finished, through
@@ -7097,8 +7101,8 @@ map and `/api/v1/` unchanged.
   unfinished run leaves none to fall back to; and when nothing runs, the
   shipped build is checked to be this tree's. The record is kept in the
   repository's git folder, never committed.
-  `GLOWSTACK_E2E_ALL=1` runs everything: required once before a branch
-  lands, and it refuses to start while anything would narrow it
+  `GLOWSTACK_E2E_ALL=1` runs everything: required before a cutover or a
+  push, and it refuses to start while anything would narrow it
   (`SWEEP_ROUTES`, `PLANTS_ONLY`, `GLOWSTACK_RECORD_TOUCH`, node's test
   filters in `NODE_OPTIONS`, test files named), naming it, and fails
   unless every queued file started, exited 0 and reported a test that
@@ -7689,9 +7693,9 @@ go run ./cmd/glowstack ctl cal start  # calibration: lights the first unmeasured
 go run ./cmd/glowstack ctl cal +10    # nudge; then: ctl cal confirm; ctl cal stop
 go test ./...
 
-# Every check, as on each commit (see "The new UI"); PLAYWRIGHT for the
-# end-to-end tests:
-PLAYWRIGHT=/path/to/node_modules/playwright scripts/check.sh
+# The fast check, as on each commit (see "The new UI"); the end-to-end
+# tests on request (GLOWSTACK_E2E=1 or GLOWSTACK_E2E_ALL=1, with PLAYWRIGHT):
+scripts/check.sh
 
 # The new UI with hot reload, against fake controllers; prints the URLs:
 scripts/dev.sh --busy   # the large site with its twelve standard looks on

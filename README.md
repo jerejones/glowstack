@@ -144,11 +144,13 @@ reload; the script prints the URLs:
 scripts/dev.sh                 # examples/fictional-large; --built, --practice, --dark, --busy
 ```
 
-Before committing, run every check. It installs the front end's
-dependencies when needed, and its last line says what it skipped:
+Before committing, run the fast check. It installs the front end's
+dependencies when needed, and its last line says what it skipped. The
+end-to-end tests run only when asked for, before a cutover or a push:
 
 ```sh
-PLAYWRIGHT=/path/to/node_modules/playwright scripts/check.sh
+scripts/check.sh
+GLOWSTACK_E2E_ALL=1 PLAYWRIGHT=/path/to/node_modules/playwright scripts/check.sh
 ```
 
 Every browser the checks and tools start draws WebGL on the GPU when

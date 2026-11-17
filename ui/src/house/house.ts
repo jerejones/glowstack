@@ -13,7 +13,7 @@
 //   house.setCamera(name | pose)          house.resetView()            house.resize()
 //   house.pick(x, y) → {strip, pixel}     house.project(points)        house.unproject(x, y, onto)
 //   house.on('pick' | 'miss' | 'hover' | 'camera' | 'key', fn)        house.dispose()
-//   house.setLink(live | frozen | lost)   house.setReducedMotion(on)   house.stats()
+//   house.setLink(live | frozen | lost)   house.stats()
 //   house.looks()  house.key()  house.colorAt(pixel)  house.moved
 //   house.setInk(inks)   (W2a: a Workshop view's answer, in view mode)
 //   house.distance(points)  (W5b: how far from the camera)
@@ -49,7 +49,6 @@ import { behind, boxAround, clearWindow, clipFor, corners, coveredEdges, covered
 import { applyFrame, inkColors, inkOf, litStrips, type Ink, type Range } from './frame.ts';
 import { bounds, neighbors, nextDead, NO_STRIP, placed, prevDead, spacing, type Box, type Geometry } from './geometry.ts';
 import { nearest } from './pick.ts';
-import { createPacer } from './pacer.ts';
 import { createSites } from './newest.ts';
 import * as S from './shaders.ts';
 import { keyOf, sameLooks, stripLook, type Condition, type KeyEntry, type Mode, type StripLook } from './states.ts';
@@ -115,8 +114,6 @@ export interface HouseOptions {
   tolerance: number;
   /** The element the tokens are read from; the canvas by default. */
   tokens?: Element;
-  /** Under reduced motion the house redraws slowly: at most this often, in ms. */
-  reducedMotion?: boolean;
   /** For tests: a pixel ratio instead of the device's (capped at 2 either way). */
   pixelRatio?: number;
   /** For tests: what draws, instead of a WebGLRenderer on the canvas (house.test.ts counts its draws in Node). */
@@ -135,7 +132,7 @@ export interface HouseStats {
   /** How many copies across a line is drawn with (HS4: n, its least width in device pixels), and the faces' level (1; under a view, VIEW_FACE). */
   lineCopies: number;
   face: number;
-  /** Frames given, drawn, identical to the last, ignored (frozen or for another layout), held back (reduced motion). */
+  /** Frames given, drawn, identical to the last, ignored (frozen or for another layout). Every frame given is drawn as it comes, reduced motion or not (FX13: the lights are what the page is for). */
   framesIn: number;
   framesApplied: number;
   /**
@@ -145,7 +142,6 @@ export interface HouseStats {
   framesDrawn: number;
   framesSame: number;
   framesIgnored: number;
-  framesHeld: number;
   /** The model's drawing layers drawn now, by name (FX8: setLayers). */
   layers: string[];
   /** Lights whose colors were sent to the GPU, and bytes, in all. */
@@ -168,8 +164,6 @@ export interface HouseStats {
   /** The link as last told (setLink): lost draws everything in gray; and how many times it has changed. */
   link: LinkState;
   linkChanges: number;
-  /** Whether it was told reduced motion is asked for (at creation, or since by setReducedMotion): it then draws at most a frame every SLOW_MS. */
-  reducedMotion: boolean;
 }
 
 type Events = {
@@ -267,7 +261,6 @@ export interface House {
   on<K extends keyof Events>(event: K, fn: (e: Events[K]) => void): () => void;
   dispose(): void;
   setLink(state: LinkState): void;
-  setReducedMotion(on: boolean): void;
   stats(): HouseStats;
   /** How many lights are marked chosen and pointed at (the highlight) now: what the outline draws (FX7's reads). */
   marked(): { chosen: number; highlight: number };
@@ -391,10 +384,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const T = {
     off: token(tokensEl, '--off-dot'),
     blueprint: token(tokensEl, '--blueprint'),
-    screen: token(tokensEl, '--screen'),
     warn: token(tokensEl, '--warn'),
     bad: token(tokensEl, '--bad'),
-    real: token(tokensEl, '--real'),
     face: token(tokensEl, '--house-face'),
     line: token(tokensEl, '--house-line'),
     edge: token(tokensEl, '--house-edge'),
@@ -429,7 +420,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let lightInk: Uint8Array | null = null;
   let side: 'front' | 'back' = 'front';
   let link: LinkState = 'live';
-  let reduced = options.reducedMotion ?? false;
   let chosen: string | null = null;
   let chosenSpans: readonly Range[] | null = null;
   let highlight: string | null = null;
@@ -454,12 +444,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let lost = false;
   let raf = 0;
   let drawing = false; // a draw is under way (resize: draw)
-  // Under reduced motion a frame is drawn at most every SLOW_MS, the newest (pacer.ts).
-  const pacer = createPacer<{ rgb: Uint8Array; ranges: readonly Range[]; still: () => boolean }>(
-    (f) => apply(f.rgb, f.ranges, f.still),
-    (f) => ({ ...f, rgb: f.rgb.slice() }),
-    { now: () => performance.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) },
-  );
   let projected: { xy: Float32Array; depth: Float32Array } | null = null;
   // The colors and positions with one empty light before the first and after the last: each is read three ways, as
   // the light before, the light and the light after (buildLights). colors is the lights' own part of it.
@@ -468,7 +452,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let dashCont = new Uint8Array(0);
   // The dashes are measured on the screen, so they are measured again when the view moves.
   let dashStale = true;
-  const stats = { restores: 0, renders: 0, drawCalls: 0, drawCallsTotal: 0, drawMs: 0, drawMsTotal: 0, lineCopies: 1, face: 1, framesIn: 0, framesApplied: 0, framesDrawn: 0, framesSame: 0, framesIgnored: 0, framesHeld: 0, pointsUploaded: 0, bytesUploaded: 0, lightLayer: 1, linkChanges: 0 };
+  const stats = { restores: 0, renders: 0, drawCalls: 0, drawCallsTotal: 0, drawMs: 0, drawMsTotal: 0, lineCopies: 1, face: 1, framesIn: 0, framesApplied: 0, framesDrawn: 0, framesSame: 0, framesIgnored: 0, pointsUploaded: 0, bytesUploaded: 0, lightLayer: 1, linkChanges: 0 };
   const listeners: { [K in keyof Events]: Set<(e: Events[K]) => void> } = { pick: new Set(), miss: new Set(), hover: new Set(), camera: new Set(), key: new Set(), nolights: new Set() };
   const emit = <K extends keyof Events>(k: K, e: Events[K]) => {
     for (const fn of listeners[k]) fn(e);
@@ -559,7 +543,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   });
 
   // The lights: one geometry, a quad drawn once for each light (an instance), as the lights' depth, their colors, and
-  // as halos (shaders.ts, LIGHTS_VERTEX).
+  // as the outlines' passes (shaders.ts, LIGHTS_VERTEX).
   const lightGeo = new InstancedBufferGeometry();
   // The lights' depth, each a hair further off (DEPTH_STEP_M), as its strip is told apart by its number (uFrontStrip).
   const litDepth = new Mesh(lightGeo, dotsMaterial(true));
@@ -602,7 +586,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const tickGeo = new BufferGeometry();
   const ticks = new Points(tickGeo, markMaterial(1, TICK_PX, 1));
   const model = new Group();
-  // Order: surfaces, then halos, lines, outline, dots and ticks.
+  // Order: surfaces, then the outlines, lines, rings, the lights' layer and ticks.
   model.renderOrder = 0;
   outlineClear.renderOrder = 2;
   chosenOutline.renderOrder = 2.1;
@@ -1501,12 +1485,11 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   /**
    * apply writes a frame's colors into the light buffers: the only writer
    * of them. It asks still (the stage's answer: the picture the frame was
-   * taken for is the one on screen) when it writes, so a frame held back
-   * under reduced motion is dropped if that has changed. Colors already
+   * taken for is the one on screen) when it writes. Colors already
    * written are drawn by the next animation frame (draw), even if a newer
    * load has begun meanwhile: a frame taken before then may be drawn once,
    * on the picture it was taken for. A commit replaces the buffers. It
-   * says whether it wrote the frame (the pacer's next wait starts then).
+   * says whether it wrote the frame.
    */
   /** paintInk draws the view's answer in place of a frame: every light in its strip's ink. */
   function paintInk() {
@@ -1600,8 +1583,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       }
       const { geometry: g, scene: sc, site: s, built } = p;
       sites.superseded(); // a setSite still preparing is older than this
-      // A frame held back for the site that was on screen is not this one's.
-      pacer.drop();
       geo = g;
       site = s;
       projected = null;
@@ -1641,7 +1622,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     setFrame(rgb, ranges, still) {
       stats.framesIn++;
       // Every frame is drawn as it comes, reduced motion or not (FX13: the lights are what the page is for).
-      if (pacer.frame({ rgb, ranges, still }, false) === 'replaced') stats.framesHeld++;
+      apply(rgb, ranges, still);
     },
     setStrips(states) {
       stripStates = states;
@@ -1796,7 +1777,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       unwatchRatio();
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
-      pacer.drop();
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerleave', onLeave);
       canvas.removeEventListener('webglcontextlost', onLost);
@@ -1822,11 +1802,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       link = state;
       stats.linkChanges++;
       uGray.value = state === 'lost' ? 1 : 0;
-      if (state !== 'live') pacer.drop();
       invalidate();
-    },
-    setReducedMotion(on) {
-      reduced = on;
     },
     marked() {
       const m = lightGeo.getAttribute('aMark') as BufferAttribute | undefined;
@@ -1839,7 +1815,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       return { chosen: chosenN, highlight: lit };
     },
     stats() {
-      return { ...stats, lost, pending: raf !== 0, lights: geo?.count ?? 0, renderer: rendererName, reducedMotion: reduced, layers: layersDrawn(), link };
+      return { ...stats, lost, pending: raf !== 0, lights: geo?.count ?? 0, renderer: rendererName, layers: layersDrawn(), link };
     },
     looks: () => looks,
     key: () => key,

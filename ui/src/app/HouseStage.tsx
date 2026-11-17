@@ -54,7 +54,6 @@ import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
 import { KeyMark } from './KeyMark.tsx';
-import { onReducedMotion, reducedMotion } from '../styles/motion.ts';
 import { changeChoice, kept, siteKey, useChoice } from './layers.ts';
 import { ShowLayers } from './ShowLayers.tsx';
 
@@ -603,7 +602,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
       }
       if (!alive) return;
       try {
-        house = mod.createHouse(canvas, { tolerance: shell === 'phone' ? TOLERANCE_PHONE : TOLERANCE_DESK, reducedMotion: reducedMotion() });
+        house = mod.createHouse(canvas, { tolerance: shell === 'phone' ? TOLERANCE_PHONE : TOLERANCE_DESK });
       } catch (err) {
         if (alive) setRenderer({ kind: 'none', why: mod.whyNoHouse(err) });
         return;
@@ -721,7 +720,6 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
         const ro = new ResizeObserver(() => h.resize());
         ro.observe(canvas);
         offs.push(() => ro.disconnect());
-        offs.push(onReducedMotion((on) => h.setReducedMotion(on)));
         return;
       }
       const off = feed.want(
@@ -745,7 +743,6 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
         feedOff.current = null;
         off();
       });
-      offs.push(onReducedMotion((on) => h.setReducedMotion(on)));
       const ro = new ResizeObserver(() => {
         h.resize();
         for (const fn of [...moveFns.current]) fn();

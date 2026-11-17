@@ -70,11 +70,14 @@ Don't bypass it with `--no-verify`. Add the header instead.
 
 ## Checks
 
-`scripts/check.sh` runs every check (license headers, the front end's type
-check, tests and build, `go vet`, `go test -race`, the end-to-end tests)
-and must pass on every commit; `scripts/check-each.sh BASE` runs it on each
-commit after BASE. Its last line lists what it skipped: set `PLAYWRIGHT`
-and install python-wled (see the script's header) so nothing is.
+`scripts/check.sh` runs the fast check (license headers, the front end's
+type check, unit tests and build, `go vet`, `go test -race`) and must pass
+on every commit; `scripts/check-each.sh BASE` runs it on each commit after
+BASE. Its last line lists what it skipped: install python-wled (see the
+script's header) so nothing is. The end-to-end tests (Playwright) run only
+on request, before a cutover or a push: `GLOWSTACK_E2E=1` (the files the
+selection picks) or `GLOWSTACK_E2E_ALL=1` (every file), with `PLAYWRIGHT`
+set.
 
 ## No site data in this repo
 

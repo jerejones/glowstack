@@ -16,11 +16,13 @@
 //   - a frame's cost: each light's colors sent once, three bytes; a draw
 //     call per pass and per layer of the model, never per strip;
 //   - a prepared site is committed or released once; one committed after
-//     dispose shows nothing; a held frame is dropped when another site is
-//     committed; a house drawn without its tokens says which it needs;
+//     dispose shows nothing; a house drawn without its tokens says which it needs;
+//   - every frame given is drawn as it comes, reduced motion or not (FX13),
+//     and the house's surfaces and lines step back to 0.4 while a light is
+//     lit;
 //   - the canvas's keys: each key its label names moves the view and is
 //     the canvas's, and every other key (Tab) is left to the page.
-import test, { mock } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,10 +36,8 @@ import type { Geometry } from './geometry.ts';
 const TOKENS: Record<string, string> = {
   '--off-dot': 'rgb(58, 63, 74)',
   '--blueprint': 'rgba(120, 150, 200, 0.5)',
-  '--screen': 'rgb(76, 141, 255)',
   '--warn': 'rgb(255, 176, 32)',
   '--bad': 'rgb(255, 80, 80)',
-  '--real': 'rgb(255, 192, 112)',
   '--house-face': 'rgba(63, 90, 134, 0.1)',
   '--house-line': 'rgba(217, 232, 255, 0.28)',
   '--house-edge': 'rgba(200, 210, 230, 0.4)',
@@ -187,9 +187,9 @@ test('several changes before an animation frame are one draw, at that frame', ()
     assert.equal(drawn.length, before, 'nothing drawn until the frame');
     assert.equal(w.waiting, 1, 'one animation frame asked for');
     w.frame();
-    // A draw is four renders: the house's surfaces and the lights' cores as depth (the depth layer), the lights' colors
-    // (their layer), then the picture.
-    assert.equal(drawn.length, before + 4);
+    // A draw is three renders: the lights' cores as depth (the depth layer), the lights' colors (their layer), then the
+    // picture. The house's surfaces hide no light, so they are not drawn as depth (FX13).
+    assert.equal(drawn.length, before + 3);
     assert.equal(h.stats().renders, renders + 1);
   }));
 
@@ -203,7 +203,7 @@ test('a frame sends each light\'s colors once, three bytes a light and nothing m
     assert.equal(b.bytesUploaded - a.bytesUploaded, 3 * n, 'three bytes a light');
   }));
 
-test('a draw call per pass and per layer of the model, never per strip: 4 strips or 60 in every state, the same calls, 40 at most (the lights take three: their depth, their colors, and their layer laid over the picture; and each layer of surfaces is drawn again as depth on the depth layer, FX12)', () =>
+test('a draw call per pass and per layer of the model, never per strip: 4 strips or 60 in every state, the same calls, 40 at most (the lights take three: their depth, their colors, and their layer laid over the picture; the outlines three: their clearing, the chosen and the pointed-at, FX13)', () =>
   world(async (w) => {
     const [scene, layers] = await model();
     const calls = [];
@@ -242,34 +242,34 @@ test('a prepared site is committed or released once; one released is never shown
     assert.equal(w.waiting, 0, 'nothing asked to draw after dispose');
   }));
 
-test('under reduced motion, a frame held back is dropped when another site is committed, and one not dropped is drawn at the slow rate', async () => {
-  mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    await world(async (w) => {
-      const { h, n } = await house(w, 4, { kind: 'none' }, [], { reducedMotion: true });
-      assert.equal(h.stats().reducedMotion, true, 'it says it was told, for the stage\'s wiring to be read');
-      h.setFrame(rgb(n, 200), [[0, n - 1]], ALL); // drawn now
-      h.setFrame(rgb(n, 90), [[0, n - 1]], ALL); // held back for the slow rate
-      assert.equal(h.stats().framesApplied, 1);
-      mock.timers.tick(700);
-      assert.equal(h.stats().framesApplied, 2, 'a held frame is drawn at the slow rate');
-      assert.deepEqual(h.colorAt(0), [90, 90, 90]);
-      h.setFrame(rgb(n, 70), [[0, n - 1]], () => false); // held, and its picture is gone by the time it is drawn
-      mock.timers.tick(700);
-      assert.equal(h.stats().framesApplied, 2, 'a held frame whose check says no is not drawn');
-      h.setFrame(rgb(n, 50), [[0, n - 1]], ALL); // held again
-      const [g, info] = site(4);
-      h.commit(await h.prepare(g, { kind: 'none' }, info));
-      mock.timers.tick(700);
-      assert.equal(h.stats().framesApplied, 2, 'the held frame was not drawn into the newer site');
-      assert.deepEqual(h.colorAt(0), [0, 0, 0]);
-      h.setReducedMotion(false);
-      assert.equal(h.stats().reducedMotion, false);
-    });
-  } finally {
-    mock.timers.reset();
-  }
-});
+test('every frame given is drawn as it comes, one after another, with no pacing (FX13: the lights are what the page is for); one whose picture is gone is not', () =>
+  world(async (w) => {
+    const { h, n } = await house(w, 4);
+    for (const v of [200, 90, 60]) {
+      h.setFrame(rgb(n, v), [[0, n - 1]], ALL);
+      assert.deepEqual(h.colorAt(0), [v, v, v], `the frame of ${v} is written at once`);
+    }
+    assert.equal(h.stats().framesApplied, 3);
+    h.setFrame(rgb(n, 70), [[0, n - 1]], () => false);
+    assert.equal(h.stats().framesApplied, 3, 'a frame whose check says no is not written');
+    assert.deepEqual(h.colorAt(0), [60, 60, 60]);
+  }));
+
+test('the house\'s surfaces and lines are at their own strength while the lights are dark, and step back to 0.4 of it while any is lit (FX13, the old view\'s)', () =>
+  world(async (w) => {
+    const { h, n } = await house(w, 4);
+    h.setFrame(rgb(n, 0), [[0, n - 1]], ALL);
+    w.frame();
+    assert.equal(h.stats().face, 1);
+    const one = rgb(n, 0);
+    one.set([200, 120, 40], 3 * (n - 1));
+    h.setFrame(one, [[0, n - 1]], ALL);
+    w.frame();
+    assert.equal(h.stats().face, 0.4, 'one light lit');
+    h.setFrame(rgb(n, 0), [[0, n - 1]], ALL);
+    w.frame();
+    assert.equal(h.stats().face, 1);
+  }));
 
 test('a house drawn where its tokens are not says which it needs', () =>
   world(async () => {
@@ -373,7 +373,7 @@ test('a device that will make the lights\' layers at none of their sizes draws t
     const at = withLayer.drawn.length;
     w.frame();
     assert.equal(withLayer.h.stats().lightLayer, 1);
-    assert.equal(withLayer.drawn.length - at, 4, 'with the layers: the surfaces as depth, the lights\' depth, their colors, the picture');
+    assert.equal(withLayer.drawn.length - at, 3, 'with the layers: the lights\' depth, their colors, the picture');
     // Without the layers the picture has no pass of the lights (the one that lays the layer over it is gone).
     assert.equal(drawn.at(-1)!, withLayer.drawn.at(-1)! - 1, `no lights in the picture: ${drawn.at(-1)} calls against ${withLayer.drawn.at(-1)}`);
     h.dispose();
@@ -408,7 +408,7 @@ test('a device that will not make the lights\' layers at the buffer\'s size has 
     const before = drawn.length;
     w.frame();
     assert.equal(h.stats().lightLayer, 0.5);
-    assert.equal(drawn.length - before, 4, 'the surfaces as depth, the lights\' depth, their colors, the picture');
+    assert.equal(drawn.length - before, 3, 'the lights\' depth, their colors, the picture');
     for (const t of targets) assert.deepEqual([t.width, t.height], [Math.round(canvas.width / 2), Math.round(canvas.height / 2)]);
     h.dispose();
   }));
