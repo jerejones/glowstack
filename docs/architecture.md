@@ -2388,7 +2388,16 @@ Numbered by slice, so slices built side by side never collide.
   pointer).
   While the row's handles or menu hold focus or a press, `bring()` does not
   scroll, and a layout effect puts the row back if anything above it
-  moved. A row taller than the rows' window (the house at its floor) is
+  moved. The row last brought (`brought`) is brought again at each resize
+  of the rows (the studio settling, a row's why arriving) until it is let
+  go: with its choice, or at a scroll the stack did not make (T-menu). The
+  stack's own scrolls (`bring`, `keepTop`, the held row, a row gone) record
+  where they left `scrollTop` (`ownTop`); a scroll event anywhere else is
+  the person's (a wheel, a key, a count pressed, or a script's scroll into
+  view) and lets it go, so a later resize no longer moves the rows the
+  person put in view. Kept past that, a resize brought the chosen row back
+  and moved a bar out from under the pointer between a look at it and a
+  right-click (WP9's menu, about one whole try-on run in six). A row taller than the rows' window (the house at its floor) is
   brought with its bottom at the window's bottom: its last line, menu and
   bar whole. `bring()` works in whole pixels (review 1, M3), and the
   menu's tip is a portal, fixed beside it, so hovering it changes no size

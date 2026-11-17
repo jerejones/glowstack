@@ -2501,7 +2501,12 @@ pointer and a keyboard.
   panel's while its panel is open: it leads the panel, with the way to
   Travels beside it, above the sentence. Where the window is too short for
   the row (the house at its smallest), the row's last line, its menu and
-  its bar stay in view and its first lines go under the place names. While
+  its bar stay in view and its first lines go under the place names. The
+  stack brings the chosen row into view when it is chosen and keeps it
+  there while the rows settle around it; once the person scrolls the rows
+  themselves (the wheel, the keys, a count pressed), the rows stay where
+  they put them, and nothing that changes a row's size afterwards brings
+  the chosen row back under the pointer. While
   the command bar is open over a chosen row, the panel steps aside and the
   row is as it is with the panel open. The menu (a
   right-click on the bar, the menu button, the menu key or Shift F10) is

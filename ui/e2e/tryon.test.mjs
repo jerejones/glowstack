@@ -3276,6 +3276,35 @@ describe('the try-on', { concurrency: 16 }, () => {
       // E8 by the pointer: a right-click on busy-03's bar chooses it and that place, and its menu's Take off here.
       const cell = page.locator('[data-stack] [data-row-line="busy-03"] [data-cell] [data-mark="lit"], [data-stack] [data-row-line="busy-03"] [data-cell] [data-mark="covered"]').first();
       const at = (await cell.evaluate((e) => e.closest('[data-cell]').getAttribute('data-cell'))).split(':')[1];
+      // T-menu: a scroll of the person's own stands. busy-01, chosen, was brought into view; the rows are scrolled so
+      // busy-03's bar is in view and busy-01 is not (as a wheel does, or the click's own scroll into view), and then a row
+      // changes size (busy-01's words grow a line, as a row's why arriving with the house does). The stack used to bring
+      // busy-01 back at that resize, moving busy-03's bar out from under the pointer: the click below then found the rows
+      // moved and tried again at the window's foot, where the count of the rows below, drawn in the press's own commit,
+      // took the right-click (no menu, the address unchanged). Read once the stack's resize observer has run: ours, made
+      // after it, is told after it.
+      await cell.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      const shift = await within(page, 'the rows resized after the scroll', page.evaluate(async () => {
+        const line = document.querySelector('[data-stack] [data-row-line="busy-01"]');
+        const c = [...document.querySelectorAll('[data-stack] [data-row-line="busy-03"] [data-cell] [data-mark="lit"], [data-stack] [data-row-line="busy-03"] [data-cell] [data-mark="covered"]')][0];
+        const rows = c.closest('[data-row-line]').parentElement.parentElement; // the rows' window
+        const seen = (el) => { const r = el.getBoundingClientRect(); const w = rows.getBoundingClientRect(); return r.top >= w.top - 1 && r.bottom <= w.bottom + 1; };
+        const was = c.getBoundingClientRect().top;
+        const grow = (pad) => new Promise((ok) => {
+          let n = 0;
+          const ro = new ResizeObserver(() => {
+            if (n++ === 0) line.style.paddingBottom = pad;
+            else { ro.disconnect(); ok(); }
+          });
+          ro.observe(line, { box: 'border-box' });
+        });
+        const out = { busy01InView: seen(line), busy03InView: seen(c) };
+        await grow('18px');
+        out.moved = Math.round(c.getBoundingClientRect().top - was);
+        await grow('');
+        return out;
+      }));
+      assert.deepEqual(shift, { busy01InView: false, busy03InView: true, moved: 0 }, "after the person's scroll, a row changing size moves no row: busy-03's bar stays under the pointer");
       await cell.click({ button: 'right' });
       const here = page.locator('[data-row-menu-open] [data-action^="takeOffHere"]');
       await within(page, "busy-03's menu open at the right-click", here.waitFor());
