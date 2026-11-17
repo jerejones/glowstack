@@ -5588,8 +5588,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       // S2 (review 1): a fine step's words, its tip to the pointer, read by keys too: the step is in the tab order, and
       // focused it shows them under its line and is described by them.
       {
-        const fine = page.locator('[data-panel="why"] li[data-status="fine"][title]').first();
-        assert.ok(await fine.count(), 'a fine step at the desk, its words its tip');
+        // The step read is the one focused, named by its step: "the first fine step" moves when a step before it is
+        // measured (the look's "not measured yet" turns fine) between the focus and the read (T-menu, second piece).
+        const firstFine = page.locator('[data-panel="why"] li[data-status="fine"][title]').first();
+        assert.ok(await firstFine.count(), 'a fine step at the desk, its words its tip');
+        const fine = page.locator(`[data-panel="why"] li[data-step="${await firstFine.getAttribute('data-step')}"]`);
         assert.equal(await fine.getAttribute('tabindex'), '0', 'in the tab order');
         assert.equal(await fine.locator('[data-step-tip]').isVisible(), false, 'its words not shown until asked');
         await fine.focus();
