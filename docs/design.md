@@ -2218,8 +2218,9 @@ as they are built). It has its space to itself: nothing is drawn over it.
   house shows now, each with its mark. "Reset view" appears at its left
   end only after the view has been moved.
 - **Moving it.** Drag to turn, two fingers or the right button to move,
-  pinch or the wheel to zoom. The view comes down to street level and
-  looks up at the house; the ground stops it. With the picture focused, the arrow keys
+  pinch or the wheel to zoom. The view has no limits: it goes as near
+  or as far as you like and turns the whole way round, under the house
+  too. With the picture focused, the arrow keys
   turn it, Shift and an arrow move it, plus and minus zoom, and 0 puts it
   back; Tab goes on to the next control.
 - **Tapping a strip** picks it (within 22 px on a phone, 8 px at a desk);

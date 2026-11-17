@@ -1757,15 +1757,15 @@ Numbered by slice, so slices built side by side never collide.
   using 92% of the canvas; with no camera, the house from the front, a
   little to the left and above. Until the view is moved it stays fitted
   as the canvas resizes. Orbit, pan and zoom are three's `OrbitControls`
-  (zoom toward the pointer), in to half a meter from what the eye looks
-  at (FX13: a 1 cm light there is well over ten pixels; the old view set
-  no least distance), or a twelfth of the fitted distance where that is
-  nearer, the near plane following the eye in (a twentieth of its
-  distance) so nothing near is clipped. The eye may come down to the ground and
-  look up at the house (FX13, the owner: "I can't bring the camera down
-  to street level"): its angle from straight up is kept within 0.05 and
-  0.95 of a half turn, as the old view's, and the ground (0.1 m above
-  the lowest thing drawn) stops it at the distance it had;
+  (zoom toward the pointer), with no limits of ours (FX13, the owner:
+  "Can we remove the camera limits? If I want to look at the house from
+  below, i should be able to do that"): the tilt goes the whole way from
+  straight above to straight below, short of the poles only by what the
+  orbit's math needs, and nothing stops it at the ground; the eye comes
+  as near (a millimeter) and goes as far as it likes, the near plane
+  following it in (a twentieth of its distance) and the far plane out
+  (twice its distance and the site's size), so nothing is clipped away;
+  a plan's zoom likewise. Reset view and 0 bring the home view back;
   with the canvas focused, arrow keys turn it, Shift and an arrow move
   it, plus and minus zoom and 0 puts it back, and Tab goes on. A person
   moving it sets `moved`, and "Reset view" appears at the left end of
@@ -6497,7 +6497,11 @@ the house".
   `handles.test.ts`, a table of each kind onto the screen and back, with
   the path straight down among its rows.
 - **D6.2. One sender, one press.** The panel renders the handles into the
-  house's overlay (`HouseStage`'s `onOverlay`, a box exactly over the
+  house's overlay only while its Travels group is open (FX13, the owner:
+  "It screws with the colors when I'm on the Look tab."; `PanelTravel`'s
+  `onHouse`); on the Look and Every look groups nothing of the travel is
+  drawn over the house. They go into the house's overlay
+  (`HouseStage`'s `onOverlay`, a box exactly over the
   canvas that takes no pointer) through a portal, so a handle's setting
   (the look's `mapping`) goes through the panel's one sender for its
   subject (decision 27): `tryon.change`, paced, its first change making
