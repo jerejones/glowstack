@@ -2418,8 +2418,10 @@ pointer and a keyboard.
   stack, and "After you put it on" as the result row; the frame and the
   words are drawn over the house's box, which gives up only the room the
   stack's new row takes. The settings panel opens in the left column, in
-  Looks' place: the sentence ("Put Quiet blue on
-  Everything for until I take it off"), the brightness strip, then every
+  Looks' place: the look and its two choices as three labeled rows, What
+  (Quiet blue), Where (Everything) and For how long (until I take it
+  off), their controls lined up in one column (the owner: "The dropdowns
+  should line up."; the phone keeps its sentence), the brightness strip, then every
   setting, scrolling together; a setting that opens a list opens it in
   the panel, with its own address. The look's own choices come first; its
   see-through and palette, and what every look has, are quieter (their
