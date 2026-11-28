@@ -56,7 +56,7 @@ import type { Outcome } from '../api/commands.ts';
 import { abandonEverywhere, pressesWithin } from '../kit/press.ts';
 import { useKeepFocus, useListThings, useValueThings, useWholeList } from '../kit/members.ts';
 import { endAdapter, type EndView } from './barEnd.ts';
-import { type Lookup, type PlaceSet } from './placeSet.ts';
+import { type Lookup, type PlaceSet } from '../app/placeSet.ts';
 import { endSet, moved, startOf, stepEnd, stops, type End, type RowMenu } from './row.ts';
 import { loadSprite, restColors, thumbKey, type RGB, type ThumbOf } from '../api/thumbs.ts';
 import { useTopic } from '../api/useTopic.ts';

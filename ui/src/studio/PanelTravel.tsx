@@ -33,13 +33,14 @@ import { TextField } from '../kit/TextField.tsx';
 import { saveTravelHeld, useEdits } from '../app/edits.ts';
 import { lockedFor, useLock } from '../app/lock.ts';
 import type { EditSet } from './useTryEdit.ts';
-import { TRAVEL_ICON } from '../phone/adjust.ts';
+import { TRAVEL_ICON } from '../kit/travels.ts';
 import { deskTiles } from './deskTiles.ts';
 import { motionLine, travelSays } from './travelSays.ts';
 import { motionOf } from '../kit/travels.ts';
 import { placeFor } from './stack.ts';
-import { Handles } from './Handles.tsx';
-import { addStrip, dropLast, isPath, kindOf, stripEnds, travelOf, type Spans } from './handles.ts';
+import { Handles } from '../app/Handles.tsx';
+import { addStrip, dropLast, isPath, kindOf, stripEnds, travelOf, type Spans } from '../app/handles.ts';
+import { studio } from './state.ts';
 import { WORDS } from './words.ts';
 import styles from './Panel.module.css';
 import text from '../styles/type.module.css';
@@ -244,7 +245,7 @@ export function PanelTravel({ site, lookName, speed, values, effective, tried, s
       {onHouse && def && isPath(def) && house.el && house.stage && (
         // Under the panel's subject (another look is another panel, decision 31); another kind of travel is another
         // handle, remounted.
-        <Handles key={kind} el={house.el} stage={house.stage} def={def} nodes={site.nodes ?? []} set={set} disabled={disabled} speed={speed} gen={site.gen} covers={covers} placeOf={(k) => { const p = placeFor(site, k); return p ? (site.places ?? []).find((x) => x.id === p)?.name ?? null : null; }} />
+        <Handles key={kind} el={house.el} stage={house.stage} def={def} nodes={site.nodes ?? []} set={set} disabled={disabled} speed={speed} gen={site.gen} covers={covers} placeOf={(k) => { const p = placeFor(site, k); return p ? (site.places ?? []).find((x) => x.id === p)?.name ?? null : null; }} onLabelClick={() => studio.toTravels()} />
       )}
     </div>
   );

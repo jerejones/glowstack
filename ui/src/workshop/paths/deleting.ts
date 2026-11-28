@@ -16,6 +16,7 @@
 // retired by the next delete of the path or by the path seen saved.
 
 import type { Outcome } from '../../api/commands.ts';
+import { registerTravelDeletes } from '../../app/houseDiag.ts';
 
 /** One delete this screen sent and has no answer to yet. */
 interface Request {
@@ -116,3 +117,5 @@ export const deleting = {
     tell();
   },
 };
+
+registerTravelDeletes(() => deleting.decided());

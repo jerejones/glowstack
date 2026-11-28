@@ -16,7 +16,7 @@
 // Pure, so node --test runs it (sends.test.ts).
 
 import type { TryOnLook } from '../api/types.gen.ts';
-import { changing } from './tryEdit.ts';
+import { changing } from '../app/tryEdit.ts';
 
 export interface SendRow {
   /** The try-on's item, for a key and to find its row in the stack. */

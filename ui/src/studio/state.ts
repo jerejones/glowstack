@@ -10,7 +10,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { sameChoice, type Choice } from './choice.ts';
-import type { Where } from './keys.ts';
+import type { Where } from '../app/keys.ts';
 import type { Pin } from './reader.ts';
 
 /** What the settings panel has open instead of its list: a setting (and a band of it), the place or the time. */

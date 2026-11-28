@@ -10,13 +10,13 @@
 // grip needs the house under it (studio/Handles.tsx).
 
 import { Section } from './KitParts.tsx';
-import handles from '../studio/Handles.module.css';
+import handles from '../app/Handles.module.css';
 import paths from '../workshop/paths/TravelPaths.module.css';
 import s from './KitPage.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
-import { Icon } from './Icon.tsx';
+import { Icon } from '../kit/Icon.tsx';
 
 const STATES = [
   { demo: undefined, words: 'At rest' },

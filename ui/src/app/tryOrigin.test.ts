@@ -11,14 +11,14 @@ import assert from 'node:assert/strict';
 import type { Commands, Outcome } from '../api/commands.ts';
 import { provideCommands } from '../api/client.ts';
 import { store } from '../api/store.ts';
-import { setLockClock } from '../app/lock.ts';
+import { setLockClock } from './lock.ts';
 
 const kept = new Map<string, string>();
 (globalThis as { window?: unknown }).window = {
   sessionStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) },
 };
 const { tryFrom } = await import('./tryOrigin.ts');
-const { startTryOn } = await import('./tryStart.ts');
+const { startTryOn } = await import('../studio/tryStart.ts');
 
 // Each start the commands are asked for, answered when the test says.
 const asked: { args: unknown; answer: (o: Outcome) => void }[] = [];

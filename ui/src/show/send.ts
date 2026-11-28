@@ -47,7 +47,7 @@ import type { Rehearse, ShowActAdd, ShowCueAdd, ShowCueChange, ShowSaveShown, Sh
 import { ending, lockedFor } from '../app/lock.ts';
 import { abandonEverywhere } from '../kit/press.ts';
 import { failure } from '../app/useLive.ts';
-import { guarded } from '../studio/tryEdit.ts';
+import { guarded } from '../app/tryEdit.ts';
 import { createObligations } from './obligations.ts';
 
 // ---- what a first change names ----

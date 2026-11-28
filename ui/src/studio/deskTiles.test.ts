@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Travel } from '../api/types.gen.ts';
-import { travelTiles } from '../phone/adjust.ts';
+import { travelTiles } from '../kit/travels.ts';
 import { deskTiles } from './deskTiles.ts';
 
 const travel = (id: string, kind: Travel['kind'], path: boolean): Travel =>

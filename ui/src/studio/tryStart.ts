@@ -8,8 +8,8 @@
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import { ending, lockedFor } from '../app/lock.ts';
-import type { From } from './tryFrom.ts';
-import { beginTry, settleTry } from './tryOrigin.ts';
+import type { From } from '../app/tryFrom.ts';
+import { beginTry, settleTry } from '../app/tryOrigin.ts';
 
 /**
  * startTryOn starts trying a look on: a look in Looks pressed (or its Enter), or dropped on the house at a place. from

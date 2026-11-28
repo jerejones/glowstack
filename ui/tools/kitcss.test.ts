@@ -255,15 +255,16 @@ test('lint: every touch-action a stylesheet declares is one of four, and a range
     });
   }
   assert.deepEqual(declared.sort(), [
+    'src/app/Handles.module.css .grip: none', // a travel handle on the house: dragged any way, over the picture, which takes every touch too
     'src/app/HouseStage.module.css .canvas: none', // the house's own pan, pinch and pick (house.ts)
     // the drag surfaces (usePointerDrag.ts, data-drag): up and down scroll, sideways drags, as a range's grip
     'src/kit/Bands.module.css .handle: pan-y',
     'src/kit/Bands.module.css .strip: pan-y',
     'src/kit/BrightnessStrip.module.css .grip: pan-y',
     'src/kit/Dial.module.css .dial: pan-y',
-    'src/kit/KitPage.module.css .handleBox > span, .handleBox > svg: auto', // /kit's pictures of a travel handle's states (W6b): pictures, not grips, so the page's own touch
     'src/kit/Slider.module.css .grip: pan-y',
     'src/kit/Wheel.module.css .disc: pan-y',
+    'src/kitpage/KitPage.module.css .handleBox > span, .handleBox > svg: auto', // /kit's pictures of a travel handle's states (W6b): pictures, not grips, so the page's own touch
     'src/phone/EyesUp.module.css .surface: none', // Eyes up: the whole window is the dimmer, a drag either way, never a scroll (WP6)
     'src/phone/Tonight.module.css .swipe: pan-y', // a card's sideways swipe takes it off; up and down scroll the page
     'src/phone/TryOn.module.css .hold: none', // held to see the house without the try-on: a hold, not a scroll
@@ -276,7 +277,6 @@ test('lint: every touch-action a stylesheet declares is one of four, and a range
     'src/show/Timeline.module.css .knob: none',
     'src/show/Timeline.module.css .playhead: none',
     'src/show/Timeline.module.css .ruler: none',
-    'src/studio/Handles.module.css .grip: none', // a travel handle on the house: dragged any way, over the picture, which takes every touch too
     'src/studio/Stack.module.css .handle: pan-y', // a bar's end in the stack (D3a): dragged sideways; up and down scroll the rows
     'src/workshop/DeskPlaces.module.css .grip: none', // a Places row's grip: dragged up and down its list, which a touch would otherwise scroll
   ]);

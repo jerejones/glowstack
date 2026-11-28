@@ -27,7 +27,7 @@ import { currentLocation, navigate } from './router.ts';
 import { pathTo } from './routes.ts';
 import { clearEdits, partOf } from './edits.ts';
 import { addTryOn, changeTryOn, ending, lockedFor, useLock } from './lock.ts';
-import { beginTry, settleTry } from '../studio/tryOrigin.ts';
+import { beginTry, settleTry } from './tryOrigin.ts';
 import { forget } from './putting.ts';
 import { WORDS } from './tryWords.ts';
 

@@ -29,7 +29,7 @@
 import { placeLine } from '../app/placeLine.ts';
 import type { HouseLook, Site, TryOnLook } from '../api/types.gen.ts';
 import type { Col, Row } from './stack.ts';
-import { lightsOf, meets, setOf, within, without, withPlace, whereOf, type Lookup, type PlaceSet, type Range } from './placeSet.ts';
+import { lightsOf, meets, setOf, within, without, withPlace, whereOf, type Lookup, type PlaceSet, type Range } from '../app/placeSet.ts';
 
 /** The columns a row's bar is on (a cell that is lit, covered, not wired or tried, whole or part). */
 export function barOf(row: Pick<Row, 'cells'>): boolean[] {

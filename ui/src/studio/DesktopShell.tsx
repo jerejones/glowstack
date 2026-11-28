@@ -23,8 +23,8 @@
 
 import { lazy, Suspense, useState, type MouseEvent } from 'react';
 import { BarSlot } from './barSlot.ts';
-import { EditorSlot } from './editorSlot.ts';
-import { cameFrom, SHOWS } from '../show/route.ts';
+import { EditorSlot } from '../app/editorSlot.ts';
+import { cameFrom, SHOWS } from '../app/showRoute.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseSteps, useStepKeys } from './StepLine.tsx';
 import { Notice } from '../kit/Notes.tsx';

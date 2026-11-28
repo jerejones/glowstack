@@ -23,7 +23,7 @@
 //   - The panel's look: the chosen row's (/look/{id}), its edit if one is
 //     waiting; otherwise the newest look being tried on.
 
-import { cameFrom, NEW_SHOW, showPath } from '../show/route.ts';
+import { cameFrom, NEW_SHOW, showPath } from '../app/showRoute.ts';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type RefObject, useLayoutEffect } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { discardTryOn, runCommand, startTryOn, takeOff } from './actions.ts';
@@ -33,10 +33,10 @@ import { BarSlot } from './barSlot.ts';
 import { BarField, BarPanel, closeBar, focusBar, setBarCloser } from './CommandBar.tsx';
 import { barGate, desired, finishes } from './barTry.ts';
 import { useBarTry } from './useBarTry.ts';
-import { directionOf, step, wider } from './walk.ts';
+import { directionOf, step, wider } from '../app/walk.ts';
 import { useUndo } from '../api/client.ts';
 import { overLine } from '../app/tryon.ts';
-import { changing } from './tryEdit.ts';
+import { changing } from '../app/tryEdit.ts';
 import { useMine } from '../api/mine.ts';
 import type { LibraryLook, TryOn } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -49,7 +49,7 @@ import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/pu
 import { closeTo, hrefFor, navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
 import { Link } from '../app/Link.tsx';
-import { serverNow } from '../api/serverClock.ts';
+import { useNow } from '../app/useNow.ts';
 import { Heading, useTitle } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { useSeed } from '../app/useSeed.ts';
@@ -61,21 +61,23 @@ import { Icon } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { setDevice, useDevice } from '../app/device.ts';
 import { collapseMs } from '../styles/motion.ts';
-import { holdHint, putOnReady } from './keys.ts';
+import { holdHint, putOnReady } from '../app/keys.ts';
 import { litCount, litWords, placeDark } from './lit.ts';
-import { LOOK_DRAG, LooksPanel } from './LooksPanel.tsx';
+import { LOOK_DRAG } from '../app/looks.ts';
+import { LooksPanel } from './LooksPanel.tsx';
 import { Panel } from './Panel.tsx';
 import { Stack } from './Stack.tsx';
 import { columnOfStrip, model as stackModel, placeFor } from './stack.ts';
 import { studio, useStudio } from './state.ts';
 import { baseOf, pathOfSub, sameSub, subOf } from './subRoute.ts';
-import { passOn, useKeys } from './useKeys.ts';
+import { turnHouse } from '../app/deskKeys.ts';
+import { useKeys } from './useKeys.ts';
 import { panelSubject, type Subject as PanelSubject } from './useTryEdit.ts';
 import type { Outcome } from '../api/commands.ts';
 import { Subject } from '../kit/subject.ts';
-import { lightsOf, lookupOf, meets, setOf, whereOf } from './placeSet.ts';
+import { lightsOf, lookupOf, meets, setOf, whereOf } from '../app/placeSet.ts';
 import { choiceOf, click, forOf, miss, one, onlyOf, says, spansOf, toggle as toggleChoice, widen as widenChoice, type Choice } from './choice.ts';
-import type { PlaceSet } from './placeSet.ts';
+import type { PlaceSet } from '../app/placeSet.ts';
 import { nameOf } from '../app/placeAddress.ts';
 import { aroundOf, barOf, columnsIn, placeStep, rowMenu } from './row.ts';
 import { placeLine as lineOf } from '../app/placeLine.ts';
@@ -272,7 +274,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // The strips the last frame of the house showed lit (S1's place line); none while a try-on is drawn instead.
   const [litIds, setLitIds] = useState<ReadonlySet<string> | null>(null);
   // The server's time, for what is left of a look's time (S14): ten seconds old at most, so it never says more than asked.
-  const [now, setNow] = useState(() => serverNow());
+  const now = useNow(10_000);
   const dimmers = useTopic('dimmers');
   const undo = useUndo();
   const slot = useContext(BarSlot);
@@ -291,11 +293,6 @@ export default function Studio({ match, title }: { match: Match; title: string }
   useEffect(() => {
     if (!lights.live) studio.setHolding(false);
   }, [lights.live]);
-
-  useEffect(() => {
-    const t = setInterval(() => setNow(serverNow()), 10_000);
-    return () => clearInterval(t);
-  }, []);
 
   // What waits to be put on: the try-on's looks, less one that is gone (an edit exists only once a change made it).
   const items = changing(shown?.looks);
@@ -904,9 +901,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
     turn: (e) => {
       const canvas = document.activeElement;
       if (!(canvas instanceof HTMLCanvasElement)) return;
-      const own = new KeyboardEvent('keydown', { key: e.key, code: e.code, bubbles: true, cancelable: true });
-      passOn.add(own);
-      canvas.dispatchEvent(own);
+      turnHouse(canvas, e);
     },
     putOn: () => {
       if (shown) sendOrAsk(shown);

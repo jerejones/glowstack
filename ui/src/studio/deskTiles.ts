@@ -11,7 +11,7 @@
 // travelTiles, unchanged). Pure.
 
 import type { Travel } from '../api/types.gen.ts';
-import { TRAVEL_ICON, travelTiles, type Tile } from '../phone/adjust.ts';
+import { TRAVEL_ICON, travelTiles, type Tile } from '../kit/travels.ts';
 
 export function deskTiles(travels: readonly Travel[], current: string, house: string): Tile[] {
   return travelTiles(travels, current, house).map((tile) => {

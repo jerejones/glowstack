@@ -14,7 +14,7 @@ import type { Outcome } from '../api/commands.ts';
 import { createSender } from '../api/sender.ts';
 import { createPresses, type Adapter } from '../kit/press.ts';
 import { createSetting } from '../kit/setting.ts';
-import { guarded } from '../studio/tryEdit.ts';
+import { guarded } from './tryEdit.ts';
 import { ending, lockedFor } from './lock.ts';
 
 test("review 7, N3: a step already waiting behind the one in flight is retired at the lock's source, and the press ends there", async () => {

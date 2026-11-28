@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { CONFIRM_MS, NOT_SENT, createCommands, type Outcome } from '../api/commands.ts';
 import type { Sender, Values } from '../api/sender.ts';
 import type { Phase } from '../kit/setting.ts';
-import { guarded } from '../studio/tryEdit.ts';
+import { guarded } from './tryEdit.ts';
 import { definite, ending, lockedFor, lockReason, setLockClock } from './lock.ts';
 import { WORDS } from './tryWords.ts';
 

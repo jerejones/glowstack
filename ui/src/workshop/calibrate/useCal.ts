@@ -6,9 +6,8 @@
 // one is open), whether the server is in practice mode, and a clock for the
 // last minute's line. Opening one sends nothing.
 
-import { useEffect, useState } from 'react';
 import { useTopic, useWorkshopTopic } from '../../api/useTopic.ts';
-import { serverNow } from '../../api/serverClock.ts';
+import { useNow as useServerNow } from '../../app/useNow.ts';
 import type { Session } from './cal.ts';
 import { shown, useBack, useWaiting } from './readback.ts';
 import { useSeenLit } from './visit.ts';
@@ -28,14 +27,7 @@ export function useCal(): { s: Session | null; practice: boolean; waiting: boole
 
 /** useNow is the server's clock, read once a second while `on` (the last minute's countdown); a picture of time only, it sends nothing. */
 export function useNow(on: boolean): number {
-  const [now, setNow] = useState(() => serverNow());
-  useEffect(() => {
-    if (!on) return;
-    setNow(serverNow());
-    const t = setInterval(() => setNow(serverNow()), 1000);
-    return () => clearInterval(t);
-  }, [on]);
-  return now;
+  return useServerNow(1000, on);
 }
 
 /** useLooksOn is whether any look is on the house (the house topic), for what Calibrate says is lit (WP21, F1); null until it is known. */

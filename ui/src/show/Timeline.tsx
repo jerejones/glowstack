@@ -30,7 +30,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import type { ShowView, ShowViewAct, ShowViewCue } from '../api/types.gen.ts';
 import { Guarded, useGated } from '../kit/control.tsx';
 import { useSetting, type HeldSetting, type Phase, type Setting } from '../kit/useSetting.ts';
-import { LOOK_DRAG } from '../studio/LooksPanel.tsx';
+import { LOOK_DRAG } from '../app/looks.ts';
 import { cueLight } from './light.ts';
 import { useMeasure } from './useMeasure.ts';
 import { vars } from '../styles/vars.ts';

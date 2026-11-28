@@ -135,7 +135,7 @@ export const COMPUTED: Record<string, string> = {
   'src/workshop/views/places.ts': "a name's place in the list of names placed, by its index: data (WP16)",
   'src/app/SettingEditor.tsx': "a setting's value under its own key (row.key, See-through's prefix): what the sender sends, data",
   'src/kit/SettingsColumn.tsx': "a setting's value under its own key (row.key): what the sender sends, data",
-  'src/kit/KitSettings.tsx': "/kit's demo of the settings: a value under its setting's key, data the demo page shows",
+  'src/kitpage/KitSettings.tsx': "/kit's demo of the settings: a value under its setting's key, data the demo page shows",
   'src/phone/Adjust.tsx': "a stepper's value under its setting's key (row.key), sent as a completed change: data",
   'src/phone/EyesUp.tsx': "the rate's value under its setting's key: data",
   'src/phone/settings/useLookEdit.ts': "a refused change's line under its setting's key: text",

@@ -7,12 +7,14 @@
 // load with it. A word the phone says too belongs in app/tryWords.ts or
 // ../words.ts.
 
+import { HANDLE_WORDS } from '../app/handles.ts';
 import { WORDS as TRY } from '../app/tryWords.ts';
 import { humanize } from '../kit/labels.ts';
 import { count } from '../words.ts';
 
 export const WORDS = {
   ...TRY,
+  ...HANDLE_WORDS,
   allN: (n: number) => `All ${n}`,
   looksFor: (place: string) => `Looks for ${place}`,
   onTheHouseNow: 'On the house now',
@@ -83,7 +85,6 @@ export const WORDS = {
   nothingChosen: 'Nothing chosen',
   /** Under the Dimmers popover's title (SB41). */
   dimmersNow: 'They change the house as you move them',
-  labelToTravels: (said: string) => `${said}: its Travels`,
   keyNotWired: 'Not wired yet, stays dark',
   keyDimmed: 'Dimmed to 0%, dark',
   keyTrying: 'Trying on',
@@ -172,29 +173,8 @@ export const WORDS = {
   /** The visible word of the button that opens a show in the editor (FX4, T13). */
   edit: 'Edit',
   newShow: 'New show',
-  /** The travel handles on the house (D6). */
-  handleStart: 'Where the path starts',
-  handleTurn: 'Which way it sweeps: drag its head around to turn it',
-  /** An upright sweep's grip, its value (SB3): which way it runs; a drag across the ground lays it across. */
-  sweepsDown: 'Down the house; drag it out across the ground to sweep across',
-  sweepsUp: 'Up the house; drag it out across the ground to sweep across',
-  /** The up-and-down switch's name: what it sets, never a direction (SB27). */
-  sweepWay: 'Up or down the house',
-  handlePin: 'Where it spreads from',
-  /** A handle off the picture: its marker at the edge (S49). */
-  offPicture: (handle: string) => `${handle}: off the picture. Show it`,
-  handleMiddle: 'What it goes around',
-  down: 'Down',
-  up: 'Up',
-  startsAt: (node: string) => (node ? `Starts at ${humanize(node)}` : 'Starts nowhere yet'),
-  heading: (deg: number) => `Heading ${deg}°, counter-clockwise from the plan's x`,
-  headingShort: (deg: number) => `Heading ${deg}°`,
   atNode: (node: string) => `At ${humanize(node)}`,
   atPoint: (x: number, y: number) => `At ${x.toFixed(1)} m, ${y.toFixed(1)} m`,
-  /** A pin's spoken value (SB42): the nearest named place, and how far from it in the home unit. */
-  atPlace: (place: string) => `At ${place}`,
-  nearPlace: (place: string, far: string) => `Near ${place}, ${far} away`,
-  notPlaced: 'Not placed on the house',
   /** The panel's travel (D6). */
   travels: 'Travels',
   /** A travel moved by hand (an inline mapping), said once (S40); where it is, under it (S2). */

@@ -30,11 +30,11 @@ import { useMine } from '../api/mine.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useSiteStatus } from '../app/useSite.ts';
 import { useLights } from '../app/LightsGate.tsx';
-import { answered, fitLabel, keyPress, lineStands, offerOf, offerOfReply, REDO_WORDS, UNDO_WORDS, undoCommand, type Ask, type StepWords } from '../app/undoing.ts';
-import { keyFor, type Context } from './keys.ts';
-import { keyOf, whereNow } from './useKeys.ts';
+import { answered, keyPress, lineStands, offerOf, offerOfReply, REDO_WORDS, UNDO_WORDS, undoCommand, type Ask, type StepWords } from '../app/undoing.ts';
+import { SaidLine } from '../app/SaidLine.tsx';
+import { keyFor, type Context } from '../app/keys.ts';
+import { keyOf, whereNow } from '../app/deskKeys.ts';
 import { Waiting } from '../app/Shape.tsx';
-import styles from './StepLine.module.css';
 
 const ConfirmDialog = later(() => import('../kit/Overlays.tsx').then((m) => m.ConfirmDialog), () => null);
 
@@ -160,59 +160,6 @@ function useNames(): string[] {
   const mine = useMine();
   const { site } = useSiteStatus();
   return [...(house?.looks ?? []).map((l) => l.name), ...(library?.looks ?? []).map((l) => l.name), ...(mine?.tryon?.looks ?? []).map((l) => l.name), ...(site?.places ?? []).map((p) => p.name)];
-}
-
-/**
- * SaidLine is the keys' line in its box (className gives the box its size): its words on one line, whole while they
- * fit, else cut in the middle of a name they hold (fitLabel, given `names`), a tenth at a time as the cascade lays it
- * out; past the names' shortest, the line's own ellipsis. The whole of it is on its tip and in its live region; `n`
- * makes a new saying of the same words heard again. Nothing in it can be pressed.
- */
-export function SaidLine({ text, n, names, className, ...data }: { text: string | null; n: number; names: readonly string[]; className?: string | undefined; [data: `data-${string}`]: unknown }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [budget, setBudget] = useState(Infinity);
-  const [tip, setTip] = useState(false);
-  // Whether the words as drawn run past the box (the line's own ellipsis): cut there too, so the tip says them whole
-  // (FX11 review 1, M2: words with no name to shorten were cut by the ellipsis alone, with no tip).
-  const [over, setOver] = useState(false);
-  useLayoutEffect(() => setBudget(Infinity), [text]);
-  useLayoutEffect(() => {
-    const e = ref.current;
-    const cut = !!e && !!text && e.scrollWidth > e.clientWidth + 1;
-    if (cut !== over) setOver(cut);
-    if (!e || !text || !cut) return;
-    if (fitLabel(text, names, budget) !== fitLabel(text, names, 0)) setBudget((b) => Math.floor(Math.min(b, text.length) * 0.92));
-  });
-  useEffect(() => {
-    const e = ref.current;
-    if (!e || typeof ResizeObserver === 'undefined') return;
-    let w = e.clientWidth;
-    const o = new ResizeObserver(() => {
-      if (e.clientWidth !== w) {
-        w = e.clientWidth;
-        setBudget(Infinity);
-      }
-    });
-    o.observe(e);
-    return () => o.disconnect();
-  }, []);
-  const fitted = text ? fitLabel(text, names, budget) : '';
-  return (
-    <div className={[styles.box, className].filter(Boolean).join(' ')} data-step-line data-tip={(tip && text) || undefined} onPointerEnter={() => setTip(true)} onPointerLeave={() => setTip(false)} {...data}>
-      {/* Seen: one line, cut to the box. Heard: the whole, once each time it is said. */}
-      <span ref={ref} className={styles.words} aria-hidden="true" data-step-words>
-        {fitted}
-      </span>
-      <span className={styles.heard} role="status" data-step-said={text ?? undefined}>
-        {text && <span key={n}>{text}</span>}
-      </span>
-      {text && (fitted !== text || over) && (
-        <span className={styles.full} aria-hidden="true" data-step-full>
-          {text}
-        </span>
-      )}
-    </div>
-  );
 }
 
 /** The neutral studio context the other desk screens' keys are read with: nothing chosen, nothing waiting. */

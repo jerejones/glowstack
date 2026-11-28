@@ -18,7 +18,7 @@
 // library (decision 17), and the look keeps its own copy until a person
 // chooses the saved one, which is an edit like any other.
 
-import type { TravelOf } from './handles.ts';
+import type { TravelOf } from '../app/handles.ts';
 
 export interface TravelSays {
   /** The token's words: the saved travel's name, "Moved by hand", a deleted travel, or the place's own. */

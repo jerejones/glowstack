@@ -12,7 +12,7 @@
 // the studio (its ways in), which does not load the editor's chunk.
 // Pure, so node --test runs it (route.test.ts).
 
-import { pathTo } from '../app/routes.ts';
+import { pathTo } from './routes.ts';
 
 /** NEW_SHOW is the engine's key for this screen's new show, and its route's id. */
 export const NEW_SHOW = ':new';

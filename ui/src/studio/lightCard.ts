@@ -13,7 +13,7 @@
 
 import type { Dimmers, HouseLook, Light, Site, TryOnLook } from '../api/types.gen.ts';
 import { lightTitle } from '../app/page.ts';
-import type { Lookup } from './placeSet.ts';
+import type { Lookup } from '../app/placeSet.ts';
 
 export const CARD = {
   noLight: 'There’s no such light',

@@ -39,7 +39,7 @@ import { placeLine } from '../app/placeLine.ts';
 import { timeLeft } from '../app/tonight.ts';
 import { clock } from '../words.ts';
 import { rowOf } from '../kit/seeThrough.ts';
-import { changing } from './tryEdit.ts';
+import { changing } from '../app/tryEdit.ts';
 import { onScreen, parseLed, type RGB as LedRGB } from '../kit/ledColor.ts';
 
 /** A column of the stack: a place, under its zone. */

@@ -48,7 +48,7 @@ import { pathTo } from '../app/routes.ts';
 import { storedTryFirst } from '../app/deviceStore.ts';
 import { forgetHidden, undoHideTools, useJustHid } from '../app/device.ts';
 import { clock, WORDS } from '../words.ts';
-import { onServerClock, serverNow } from '../api/serverClock.ts';
+import { useNow } from '../app/useNow.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from '../app/useSite.ts';
 import { FULL, cardForm, houseDark, pictureSays, spansMeet, favoritesRow, onTheHouse, onTheHouseShort, percent, stack, timeLeft } from '../app/tonight.ts';
@@ -76,20 +76,6 @@ export const InCard = createContext(false);
 
 /** outward is what a link inside the dashboard card adds: it opens Glowstack in its own window. */
 export const outward = { target: '_blank', rel: 'noopener' } as const;
-
-/** useNow is the server's time of day (api/serverClock.ts), again every 15 s and when the estimate moves: enough for "9 min left". */
-export function useNow(): number {
-  const [now, setNow] = useState(() => serverNow());
-  useEffect(() => {
-    const t = setInterval(() => setNow(serverNow()), 15_000);
-    const off = onServerClock(() => setNow(serverNow()));
-    return () => {
-      clearInterval(t);
-      off();
-    };
-  }, []);
-  return now;
-}
 
 /** thumbFor is the picture of a look on the house: its saved look's thumbnail when it has one. */
 export function thumbFor(l: Pick<HouseLook, 'look'>, library: readonly LibraryLook[] | null | undefined): ThumbOf | null {

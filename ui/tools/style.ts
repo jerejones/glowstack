@@ -423,7 +423,7 @@ export const BUILT_URLS: Record<string, string> = {
   'src/api/base.ts': "apiURL: every API path resolved against the page's <base> (the mount), its leading slashes stripped",
   'src/api/site.ts': 'fetches apiURL(base(), …) only',
   'src/api/thumbs.ts': "fetches a thumbnail's URL that apiURL made",
-  'src/studio/Handles.tsx': "fetches apiURL(pageAPIBase(document), 'travels/path?def=…') only: a roofline's path for the handles to draw",
+  'src/app/Handles.tsx': "fetches apiURL(pageAPIBase(document), 'travels/path?def=…') only: a roofline's path for the handles to draw",
   'src/workshop/views/usePathView.ts': "fetches apiURL(pageAPIBase(document), 'views/travel?…') only: a path's figures for the Travel and Stretch views and Travel paths (WP16)",
   'src/workshop/DeskSchedule.tsx': "fetches apiURL(pageAPIBase(document), 'schedule/night?date=…') only: another day's page",
   'src/workshop/TimedPanel.tsx': "fetches apiURL(pageAPIBase(document), 'schedule/check') only: what Save is told before it saves",
@@ -432,7 +432,7 @@ export const BUILT_URLS: Record<string, string> = {
   'src/app/router.ts': "the mount is new URL('./', the page's base URI); the router reads location.href and writes the base's href from the mount",
   'src/app/paths.ts': 'paths are resolved against the mount, their leading slashes stripped',
   'src/app/Link.tsx': "an href from paths.ts (hrefFor), under the mount",
-  'src/kit/KitPage.tsx': "/kit's demo link: an href from paths.ts",
+  'src/kitpage/KitPage.tsx': "/kit's demo link: an href from paths.ts",
   'src/studio/DesktopShell.tsx': "the skip link's #id and the desk's links from paths.ts",
   'src/app/HouseStage.tsx': "a scene picture's object URL (blob:), made from what the site's fetch returned",
   'src/phone/Place.tsx': "one light's details: fetches apiURL(pageAPIBase(document), …) only",
@@ -479,7 +479,7 @@ export const LAYOUT_READS: Record<string, string> = {
   'src/kit/Bands.tsx': 'it reads the strip at the pointer event it handles',
   'src/kit/Dial.tsx': 'it reads the dial at the pointer event it handles',
   'src/kit/Wheel.tsx': 'it reads the disc at the pointer event it handles',
-  'src/studio/Handles.tsx': "a travel handle reads the house's overlay at the pointer event it handles, to put the pointer in the canvas's own pixels; the grips are placed by the renderer's projection, again at every move it reports (StageAPI.onMove, which a ResizeObserver on the canvas drives)",
+  'src/app/Handles.tsx': "a travel handle reads the house's overlay at the pointer event it handles, to put the pointer in the canvas's own pixels; the grips are placed by the renderer's projection, again at every move it reports (StageAPI.onMove, which a ResizeObserver on the canvas drives)",
   'src/phone/Tonight.tsx': "a card's swipe reads the card's width at the lift it handles",
   'src/phone/EyesUp.tsx': "a drag reads the surface's size at the pointerdown it handles, for that gesture's whole width and height",
   'src/workshop/PlaceTree.tsx': "a row's grip reads its list's rows at the pointer event it handles, to find where the row would land",
@@ -1224,8 +1224,8 @@ export function gatedComponents(source: string, t: Tree = parseTree('x.tsx', sou
 export const RENDER_MUTATORS = new Set(['gestures.draw']);
 /** A render's write that is no event's, by file and component, with why. */
 export const RENDER_WRITES: Record<string, string> = {
-  'src/kit/KitSubjects.tsx Renders': "/kit's count of the renders it is given, committed or not (kit.test.mjs reads it, no event does): it must see the render React abandons",
-  'src/kit/KitSubjects.tsx Instance': "/kit's count of the instances made (each instance's number, read by kit.test.mjs; no event reads it)",
+  'src/kitpage/KitSubjects.tsx Renders': "/kit's count of the renders it is given, committed or not (kit.test.mjs reads it, no event does): it must see the render React abandons",
+  'src/kitpage/KitSubjects.tsx Instance': "/kit's count of the instances made (each instance's number, read by kit.test.mjs; no event reads it)",
 };
 /**
  * The calls whose function argument runs later, never during the render (renderWriteProblems): effects, a stable

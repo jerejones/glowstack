@@ -69,7 +69,7 @@ export const SENDER_HOOKS: Record<string, string> = {
 export const SENDER_EXCEPTIONS: Record<string, string> = {
   'src/api/live.ts createLive': 'the factory useLive calls with its subject (useLive is the only caller, held below)',
   'src/studio/useBarTry.ts createBarTry': "the command bar's one slot (decision 30): module level, a fixed key (BAR_KEY), no gesture: the one exception decision 31 lists",
-  'src/kit/KitSubjects.tsx BandsHarness': "/kit's stand-in server for the bands list (kit.test.mjs): its press names no destination and reaches no server; it answers each command at once, in the page (K2c, M3: its sends leave through a real sender, so its list editor sees what left)",
+  'src/kitpage/KitSubjects.tsx BandsHarness': "/kit's stand-in server for the bands list (kit.test.mjs): its press names no destination and reaches no server; it answers each command at once, in the page (K2c, M3: its sends leave through a real sender, so its list editor sees what left)",
   'src/phone/Tonight.tsx useTakeOff': "Tonight's take-offs: completed presses only (a menu's Take off, a swipe's end under no Lease), each naming its look in its value's key; no gesture streams into it",
 };
 
@@ -112,7 +112,7 @@ export const SUBJECTS: Record<string, string> = {
   'src/studio/LooksPanel.tsx library l.id': "a look in the studio's Looks panel (WP9): its manage menu's Duplicate and Favorite",
   'src/studio/LooksPanel.tsx library dialog.look.id': "a rename, delete or restore dialog from the studio's Looks panel (WP9): the look it was opened on",
   'src/workshop/calibrate/LightsOut.tsx callight r.key': "a light Calibrate recorded as out, in the Strips detail: its controller and index (its That light works after all)",
-  'src/kit/KitPage.tsx demo "kit"': "/kit's demos: every control sends to the page's own state",
+  'src/kitpage/KitPage.tsx demo "kit"': "/kit's demos: every control sends to the page's own state",
   'src/workshop/calibrate/Calibrate.tsx cal pointKey(aim.target, aim.from)': "the phone's start screen: the point the warm Start lights (the address's, the one the session is aimed at, or the walk's next), and where it was opened from",
   'src/workshop/calibrate/Calibrate.tsx cal pointKey(s.target, back)': "the phone's walk: the point the session is on, and where it was opened from (another point is another screen: a held pad ends)",
   'src/workshop/calibrate/Calibrate.tsx cal pointKey(s.target, fromOf(s.origin))': "Can't see it's sheet: the corner the session is on, as the walk under it shows it",
@@ -123,7 +123,7 @@ export const SUBJECTS: Record<string, string> = {
   'src/workshop/calibrate/Parts.tsx cal pointKey({ kind: \'end\', run: p.run, end: p.end.end }, \'progress\')': "a strip's Its end in progress by strip: that strip's far end",
   'src/workshop/calibrate/Parts.tsx cal pointKey({ kind: \'anchor\', run: p.run, node: c.node }, \'progress\')': "a corner's tile in progress by strip: that corner",
   'src/workshop/calibrate/Parts.tsx cal pointKey({ kind: \'anchor\', run: p.run, node: p.corners?.[0]?.node ?? \'\' }, \'progress\')': "a strip's Measure all N again: the strip (its first corner, where the pass begins)",
-  'src/kit/KitSubjects.tsx demo-part which': "/kit's demo of a boundary whose id changes (kit.test.mjs reads the remount)",
+  'src/kitpage/KitSubjects.tsx demo-part which': "/kit's demo of a boundary whose id changes (kit.test.mjs reads the remount)",
 };
 
 const ID_PARAMS = /^(id|item|look|zone|edit|named|subject|target)$/;

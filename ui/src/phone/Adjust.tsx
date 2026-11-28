@@ -25,7 +25,7 @@
 // the house the same way.
 
 import { useValueThings } from '../kit/members.ts';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { act } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import type { HouseLook, Setting } from '../api/types.gen.ts';
@@ -53,12 +53,13 @@ import { Swatches, TravelTiles } from '../kit/Settings.tsx';
 import { errorFor, SettingRow } from '../kit/SettingsColumn.tsx';
 import { read, rowFor, sections, type Row } from '../kit/settings.ts';
 import { rowOf, rowWords } from '../kit/seeThrough.ts';
-import { onServerClock, serverNow } from '../api/serverClock.ts';
+import { useNow } from '../app/useNow.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { WORDS } from '../app/tryWords.ts';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { TIMES } from '../app/tryon.ts';
-import { mainSettings, moreWords, shownOnAdjust, stayWords, TRAVEL_ICON, travelTiles } from './adjust.ts';
+import { TRAVEL_ICON, travelTiles } from '../kit/travels.ts';
+import { mainSettings, moreWords, shownOnAdjust, stayWords } from './adjust.ts';
 import { SaveDialog } from './CardControls.tsx';
 import { Gone, Waiting } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
@@ -412,20 +413,6 @@ function Footer({ look }: { look: HouseLook }) {
 
 const clockFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
 const clock = (ms: number) => clockFormat.format(ms).toLowerCase();
-
-/** useNow is the time, again each 20 seconds: for "9 min left". */
-function useNow(): number {
-  const [now, setNow] = useState(() => serverNow());
-  useEffect(() => {
-    const t = setInterval(() => setNow(serverNow()), 20000);
-    const off = onServerClock(() => setNow(serverNow()));
-    return () => {
-      clearInterval(t);
-      off();
-    };
-  }, []);
-  return now;
-}
 
 /**
  * StaysOnRows is the Stays on sheet over Adjust (look/{id}/time): how

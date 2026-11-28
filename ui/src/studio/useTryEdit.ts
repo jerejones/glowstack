@@ -41,7 +41,7 @@ import { forget } from '../app/putting.ts';
 import { WORDS } from '../app/tryWords.ts';
 import type { Phase } from '../kit/setting.ts';
 import { openPanel } from './openPanel.ts';
-import { guarded } from './tryEdit.ts';
+import { guarded } from '../app/tryEdit.ts';
 
 /** The look the panel shows: being tried on, or on the house (no edit of it yet: its first change makes one). */
 export type Subject = { kind: 'item'; item: TryOnLook } | { kind: 'house'; look: HouseLook };

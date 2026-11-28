@@ -16,8 +16,8 @@ import { useCommitted } from '../../kit/committed.ts';
 import { createHeldKeys } from '../../kit/heldKey.ts';
 import { foreign, storeAttribution } from '../../kit/members.ts';
 import { CAL_THINGS } from './cal.ts';
-import { keyFor, whereOf } from '../../studio/keys.ts';
-import { factsOf, keyOf, passOn } from '../../studio/useKeys.ts';
+import { keyFor, whereOf } from '../../app/keys.ts';
+import { factsOf, keyOf, passOn, turnHouse } from '../../app/deskKeys.ts';
 
 /** dirOf is an arrow's way along the strip: Left and Down toward light 1, Right and Up toward its end. */
 export function dirOf(key: string): 1 | -1 | null {
@@ -47,9 +47,7 @@ export function useCalKeys(on: boolean, lighting: boolean, point: string, nudge:
         const dir = dirOf(e.key);
         if (dir && held.down(e.key, e.repeat, k.point)) k.nudge(dir);
       } else if (a === 'turn') {
-        const own = new KeyboardEvent('keydown', { key: e.key, code: e.code, bubbles: true, cancelable: true });
-        passOn.add(own);
-        el.dispatchEvent(own);
+        turnHouse(el, e);
       }
     };
     const up = (e: KeyboardEvent) => held.up(e.key);

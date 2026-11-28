@@ -8,31 +8,31 @@
 // of the site this page is served by. The "Resting" controls are live.
 // Names are the fictional installation's.
 
-import { led, DARK } from './ledColor.ts';
+import { led, DARK } from '../kit/ledColor.ts';
 import { useEffect, useMemo, useState } from 'react';
-import { Wheel } from './Wheel.tsx';
+import { Wheel } from '../kit/Wheel.tsx';
 import type { Palette, Setting, Site } from '../api/types.gen.ts';
 import { loadSite } from '../api/site.ts';
-import { Bands, BandsStrip, BandRows } from './Bands.tsx';
-import { Choice } from './Choice.tsx';
-import { ChoiceList } from './ChoiceList.tsx';
-import { ColorEditor, onScreenColor } from './ColorEditor.tsx';
-import { Dial } from './Dial.tsx';
-import { ListRow } from './ListRow.tsx';
-import { PaletteList, loadFavorites, saveFavorites } from './PaletteList.tsx';
-import { Ribbon } from './Ribbon.tsx';
-import { SeeThrough } from './SeeThrough.tsx';
-import { NumberEditor } from './Settings.tsx';
-import { ListEditor, SettingsColumn } from './SettingsColumn.tsx';
-import type { SendMeta } from './setting.ts';
-import type { Phase } from './setting.ts';
-import { Sheet } from './Sheet.tsx';
-import { Slider } from './Slider.tsx';
-import { Skeleton } from './Parts.tsx';
-import { Switch } from './Switch.tsx';
+import { Bands, BandsStrip, BandRows } from '../kit/Bands.tsx';
+import { Choice } from '../kit/Choice.tsx';
+import { ChoiceList } from '../kit/ChoiceList.tsx';
+import { ColorEditor, onScreenColor } from '../kit/ColorEditor.tsx';
+import { Dial } from '../kit/Dial.tsx';
+import { ListRow } from '../kit/ListRow.tsx';
+import { PaletteList, loadFavorites, saveFavorites } from '../kit/PaletteList.tsx';
+import { Ribbon } from '../kit/Ribbon.tsx';
+import { SeeThrough } from '../kit/SeeThrough.tsx';
+import { NumberEditor } from '../kit/Settings.tsx';
+import { ListEditor, SettingsColumn } from '../kit/SettingsColumn.tsx';
+import type { SendMeta } from '../kit/setting.ts';
+import type { Phase } from '../kit/setting.ts';
+import { Sheet } from '../kit/Sheet.tsx';
+import { Slider } from '../kit/Slider.tsx';
+import { Skeleton } from '../kit/Parts.tsx';
+import { Switch } from '../kit/Switch.tsx';
 import { Fed, heard, Section, States } from './KitParts.tsx';
-import { fromColors, readBands, writeBands, type Band } from './bands.ts';
-import { read, seconds, sections, type Row } from './settings.ts';
+import { fromColors, readBands, writeBands, type Band } from '../kit/bands.ts';
+import { read, seconds, sections, type Row } from '../kit/settings.ts';
 import s from './KitPage.module.css';
 import text from '../styles/type.module.css';
 

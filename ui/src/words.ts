@@ -6,7 +6,7 @@
 // sentence more than one screen says lives here, so every screen says it
 // the same way. "Zone", "area" and "run" appear only in the Workshop.
 
-import type { Shell } from './app/routes.ts';
+export type Shell = 'phone' | 'desktop';
 
 /** count writes a count of things the one way every screen does: "18,640" (FX1, D13; the server's is claim.Count). */
 export function count(n: number): string {

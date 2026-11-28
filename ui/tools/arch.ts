@@ -41,6 +41,7 @@ const ALLOWED_LAYERS: Record<Layer, ReadonlySet<Layer>> = {
  * kit/house integration points. Every entry must exist in src/.
  */
 export const SHELL_MOUNTS: Record<string, string> = {
+  'app/App.tsx -> kitpage/KitPage.tsx': 'top-level app shell lazy-mounts the /kit design-system specimen page',
   'app/App.tsx -> phone/DashCard.tsx': 'top-level app shell renders dashboard cards for the overview',
   'app/App.tsx -> phone/PhoneShell.tsx': 'top-level app shell mounts the phone shell',
   'app/App.tsx -> studio/DesktopShell.tsx': 'top-level app shell lazy-mounts the desktop shell',
@@ -49,6 +50,10 @@ export const SHELL_MOUNTS: Record<string, string> = {
   'kit/Overlays.tsx -> app/LightsGate.tsx': 'modal overlays gate light-changing actions via LightsGate',
   'kit/Sheet.tsx -> app/LightsGate.tsx': 'sheets gate light-changing actions via LightsGate',
   'kit/control.tsx -> app/LightsGate.tsx': 'gated kit controls read LightsGate connection/lock state',
+  'kitpage/KitCalibrate.tsx -> workshop/calibrate/Parts.tsx': '/kit specimen renders Calibrate parts in isolation',
+  'kitpage/KitCalibrate.tsx -> workshop/calibrate/cal.ts': '/kit specimen reads Calibrate helper definitions',
+  'kitpage/KitHandles.tsx -> workshop/paths/TravelPaths.module.css': '/kit specimen renders moved-path tag styles',
+  'kitpage/KitPage.tsx -> phone/TabBar.tsx': '/kit specimen renders phone TabBar states',
   'phone/PhoneShell.tsx -> workshop/HealthDetail.tsx': 'phone shell lazy-mounts Workshop health detail route',
   'phone/PhoneShell.tsx -> workshop/Workshop.tsx': 'phone shell lazy-mounts Workshop overview route',
   'phone/PhoneShell.tsx -> workshop/calibrate/Calibrate.tsx': 'phone shell lazy-mounts Workshop calibration route',
@@ -62,36 +67,7 @@ export const SHELL_MOUNTS: Record<string, string> = {
  * existing entries down by moving shared concepts to app/ or kit/.
  */
 export const DEBT_EDGES: Record<string, string> = {
-  'app/placeAddress.ts -> studio/placeSet.ts': 'move placeSet.ts to app/',
-  'app/useSeed.ts -> studio/tryOrigin.ts': 'move tryOrigin.ts to app/',
-  'kit/KitHandles.tsx -> studio/Handles.module.css': 'move /kit showcase pages out of kit/ into kitpage/',
-  'kit/KitHandles.tsx -> workshop/paths/TravelPaths.module.css': 'move /kit showcase pages out of kit/ into kitpage/',
-  'kit/KitPage.tsx -> app/Screens.tsx': 'move /kit showcase pages out of kit/ into kitpage/',
-  'kit/KitPage.tsx -> phone/TabBar.tsx': 'move /kit showcase pages out of kit/ into kitpage/',
-  'kit/KitPage.tsx -> workshop/calibrate/KitCalibrate.tsx': 'move /kit showcase pages out of kit/ into kitpage/',
-  'kit/KitSubjects.tsx -> app/Shape.tsx': 'move /kit showcase pages out of kit/ into kitpage/',
-  'phone/PhoneShell.tsx -> workshop/ToolsOff.tsx': 'move ToolsOff.tsx to app/ to remove static phone -> workshop import',
-  'show/ShowEditor.tsx -> studio/LooksPanel.tsx': 'decouple ShowEditor from studio/',
-  'show/ShowEditor.tsx -> studio/StepLine.tsx': 'decouple ShowEditor from studio/',
-  'show/ShowEditor.tsx -> studio/editorSlot.ts': 'decouple ShowEditor from studio/',
-  'show/Timeline.tsx -> studio/LooksPanel.tsx': 'extract LOOK_DRAG constant out of studio/LooksPanel.tsx',
-  'show/send.ts -> studio/tryEdit.ts': 'move tryEdit.ts to app/',
-  'show/useShowKeys.ts -> studio/keys.ts': 'move desktop keyboard helpers to app/',
-  'show/useShowKeys.ts -> studio/useKeys.ts': 'move desktop keyboard helpers to app/',
-  'studio/DesktopShell.tsx -> show/route.ts': 'move show/route.ts to app/',
-  'studio/PanelTravel.tsx -> phone/adjust.ts': 'move TRAVEL_ICON to kit/travels.ts',
-  'studio/Studio.tsx -> show/route.ts': 'move show/route.ts to app/',
-  'studio/deskTiles.ts -> phone/adjust.ts': 'move TRAVEL_ICON to kit/travels.ts',
-  'words.ts -> app/routes.ts': 'remove upward Shell type import from words.ts',
-  'workshop/DeskSchedule.tsx -> phone/Tonight.tsx': 'consolidate useNow in app/useNow.ts',
-  'workshop/calibrate/useCalKeys.ts -> studio/keys.ts': 'move desktop keyboard helpers to app/',
-  'workshop/calibrate/useCalKeys.ts -> studio/useKeys.ts': 'move desktop keyboard helpers to app/',
-  'workshop/paths/TravelPaths.tsx -> studio/Handles.tsx': 'share Handles via kit/ or app/',
-  'workshop/paths/TravelPaths.tsx -> studio/handles.ts': 'share handles via kit/ or app/',
-  'workshop/paths/usePathSender.ts -> studio/tryEdit.ts': 'move tryEdit.ts to app/',
-  'workshop/views/useViewKeys.ts -> studio/keys.ts': 'move desktop keyboard helpers to app/',
-  'workshop/views/useViewKeys.ts -> studio/useKeys.ts': 'move desktop keyboard helpers to app/',
-  'workshop/views/useViewKeys.ts -> studio/walk.ts': 'move walk.ts to app/',
+  'show/ShowEditor.tsx -> studio/LooksPanel.tsx': 'shared desktop Looks sidebar; keep or promote to app/ if decoupled from studio/stack',
 };
 
 function stripSrc(file: string): string {

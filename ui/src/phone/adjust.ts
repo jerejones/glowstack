@@ -10,10 +10,10 @@
 // that is on"): brightness; the look's own main controls, at most three;
 // the six travels; then See-through, Stays on and More settings.
 
-import type { Setting, Travel } from '../api/types.gen.ts';
-import { TRAVELS, type TravelIcon } from '../kit/travels.ts';
+import type { Setting } from '../api/types.gen.ts';
 import type { Section } from '../kit/settings.ts';
 import { timeLeft } from '../app/tonight.ts';
+export { TRAVEL_ICON, travelTiles, type Tile } from '../kit/travels.ts';
 
 /** Settings Adjust has its own control for, whatever the look's main ones are: brightness, travel, See-through. */
 export const ADJUST_OWN: readonly string[] = ['brightness', 'mapping', 'blend', 'opacity'];
@@ -43,39 +43,6 @@ export function moreWords(sections: readonly Section[]): string | null {
   if (labels.length === 0) return null;
   const words = labels.slice(0, 3).map((l, i) => (i === 0 ? l : l.charAt(0).toLowerCase() + l.slice(1)));
   return words.join(', ');
-}
-
-/** The pictogram for each kind of travel (kit/Icon.tsx's six). */
-export const TRAVEL_ICON: Readonly<Record<Travel['kind'], TravelIcon>> = {
-  flow: 'travel-roofline',
-  axis: 'travel-sweep',
-  plan: 'travel-sweep',
-  radial: 'travel-ripple',
-  angular: 'travel-around',
-  route: 'travel-route',
-  index: 'travel-each',
-  local: 'travel-each',
-};
-
-export interface Tile {
-  icon: TravelIcon;
-  word: string;
-  /** The travel the tile chooses, or null when the house has none of its kind. */
-  travel: Travel | null;
-}
-
-/**
- * travelTiles gives the six ways to travel, each with the travel it puts
- * the look on: the look's own when it is of that kind, else the house's
- * default when it is, else the first of that kind the house has. A kind
- * the house has none of has no travel: its tile says so and does nothing.
- */
-export function travelTiles(travels: readonly Travel[], current: string, house: string): Tile[] {
-  return TRAVELS.map(({ icon, word }) => {
-    const ofKind = travels.filter((t) => TRAVEL_ICON[t.kind] === icon);
-    const travel = ofKind.find((t) => t.id === current) ?? ofKind.find((t) => t.id === house) ?? ofKind[0] ?? null;
-    return { icon, word, travel };
-  });
 }
 
 /** stayWords is the Stays on row's value: "Until I take it off", "9 min left", "ends at 11:30 pm". */

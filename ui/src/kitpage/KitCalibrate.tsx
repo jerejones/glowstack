@@ -9,10 +9,10 @@
 // command (the kit's demo subject; no Calibrate subject is opened).
 
 import { useState } from 'react';
-import { heard, Section, States } from '../../kit/KitParts.tsx';
-import type { Cursor, StripProgress } from '../../api/types.gen.ts';
-import { answers, padLimits, type PadLimits, type Session } from './cal.ts';
-import { AnswerButton, Pad, ProgressPill, StripHead, TileButton } from './Parts.tsx';
+import { heard, Section, States } from './KitParts.tsx';
+import type { Cursor, StripProgress } from '../api/types.gen.ts';
+import { answers, padLimits, type PadLimits, type Session } from '../workshop/calibrate/cal.ts';
+import { AnswerButton, Pad, ProgressPill, StripHead, TileButton } from '../workshop/calibrate/Parts.tsx';
 
 /** A made-up corner, for the kit only: the mark on light 140 (its side, 0, is the cursor it names; review 5, S5). */
 const SESSION = {

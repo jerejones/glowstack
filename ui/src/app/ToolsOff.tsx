@@ -10,8 +10,8 @@
 // watched and no control can send. This phone's settings bring the tools
 // back, deliberately. The three desk-job pages keep their own screen.
 
-import { Link } from '../app/Link.tsx';
-import { Heading } from '../app/Screens.tsx';
+import { Link } from './Link.tsx';
+import { Heading } from './Screens.tsx';
 import styles from './ToolsOff.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';

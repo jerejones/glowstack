@@ -15,8 +15,8 @@
 // the playhead step by the same key the table gives them.
 
 import { useEffect, useRef, useLayoutEffect, type RefObject } from 'react';
-import { showKeyFor, showWhereOf, type Key, type ShowAction, type ShowContext, type ShowFacts } from '../studio/keys.ts';
-import { factsOf } from '../studio/useKeys.ts';
+import { showKeyFor, showWhereOf, type Key, type ShowAction, type ShowContext, type ShowFacts } from '../app/keys.ts';
+import { factsOf } from '../app/deskKeys.ts';
 import { escapePress } from '../kit/press.ts';
 
 export type ShowDoers = Record<Exclude<ShowAction, 'native' | 'quiet'>, (e: KeyboardEvent) => void>;

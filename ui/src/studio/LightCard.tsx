@@ -16,7 +16,7 @@ import { Shape } from '../app/Shape.tsx';
 import { Button } from '../kit/Button.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { CARD, cardOf, lightFor, type LightRead } from './lightCard.ts';
-import type { Lookup } from './placeSet.ts';
+import type { Lookup } from '../app/placeSet.ts';
 import { WORDS } from './words.ts';
 import styles from './LightCard.module.css';
 import text from '../styles/type.module.css';

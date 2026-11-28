@@ -13,18 +13,18 @@
 import { startTransition, StrictMode, Suspense, useEffect, useMemo, useState } from 'react';
 import { createSender } from '../api/sender.ts';
 import type { Outcome } from '../api/commands.ts';
-import { Bands } from './Bands.tsx';
-import type { Band } from './bands.ts';
+import { Bands } from '../kit/Bands.tsx';
+import type { Band } from '../kit/bands.ts';
 import { Waiting } from '../app/Shape.tsx';
-import { Button } from './Button.tsx';
-import { NumberEditor, Stepper } from './Settings.tsx';
+import { Button } from '../kit/Button.tsx';
+import { NumberEditor, Stepper } from '../kit/Settings.tsx';
 import { Section } from './KitParts.tsx';
-import { led } from './ledColor.ts';
-import { Subject, useSubject } from './subject.ts';
-import { SettingValue } from './useSetting.ts';
-import { WholeList } from './WholeList.tsx';
-import { Menu } from './Overlays.tsx';
-import type { Attribution } from './members.ts';
+import { led } from '../kit/ledColor.ts';
+import { Subject, useSubject } from '../kit/subject.ts';
+import { SettingValue } from '../kit/useSetting.ts';
+import { WholeList } from '../kit/WholeList.tsx';
+import { Menu } from '../kit/Overlays.tsx';
+import type { Attribution } from '../kit/members.ts';
 import type { Touch } from '../api/types.gen.ts';
 
 let made = 0;

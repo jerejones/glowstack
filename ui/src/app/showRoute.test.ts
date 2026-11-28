@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { match } from '../app/routes.ts';
-import { NEW_SHOW, showOfRoute, showPath } from './route.ts';
+import { NEW_SHOW, showOfRoute, showPath } from './showRoute.ts';
 
 test('a saved show called "new" and the creation slot have routes of their own, each read back as itself (review 2, M2)', () => {
   const back = (path: string) => {

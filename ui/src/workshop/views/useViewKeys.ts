@@ -12,10 +12,9 @@
 
 import { useEffect, useRef, useLayoutEffect } from 'react';
 import type { StageAPI } from '../../app/HouseStage.tsx';
-import { keyFor } from '../../studio/keys.ts';
-import { factsOf, keyOf, passOn } from '../../studio/useKeys.ts';
-import { whereOf } from '../../studio/keys.ts';
-import { directionOf, step } from '../../studio/walk.ts';
+import { keyFor, whereOf } from '../../app/keys.ts';
+import { factsOf, keyOf, passOn, turnHouse } from '../../app/deskKeys.ts';
+import { directionOf, step } from '../../app/walk.ts';
 
 export interface ViewKeys {
   walking: boolean;
@@ -59,9 +58,7 @@ export function useViewKeys(keys: ViewKeys): void {
         at.current = null;
         k.endWalk();
       } else if (a === 'turn') {
-        const own = new KeyboardEvent('keydown', { key: e.key, code: e.code, bubbles: true, cancelable: true });
-        passOn.add(own);
-        el.dispatchEvent(own);
+        turnHouse(el, e);
       }
     };
     window.addEventListener('keydown', down, true);

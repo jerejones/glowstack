@@ -28,7 +28,7 @@ import { manageActions, manageLabel } from './manageMenu.ts';
 import { onWords } from './stack.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { chips, defaultFilter, filterKey, pick, type Filter } from '../app/looks.ts';
+import { chips, defaultFilter, filterKey, LOOK_DRAG, pick, type Filter } from '../app/looks.ts';
 import { LookRibbon } from '../app/Thumb.tsx';
 import { Ribbon } from '../kit/Ribbon.tsx';
 import { Button } from '../kit/Button.tsx';
@@ -46,9 +46,6 @@ const CHIP_FADE = 44;
 
 /** No places: one array for every look that is not on. */
 const NONE: readonly string[] = [];
-
-/** The type a look carries while it is dragged onto the house. */
-export const LOOK_DRAG = 'application/x-glowstack-look';
 
 /**
  * Seen is a look's picture once its row has come into view: a library of

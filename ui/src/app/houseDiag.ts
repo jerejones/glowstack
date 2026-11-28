@@ -74,3 +74,15 @@ export function houseDiag(): HouseDiag | null {
 export function houseDiags(): readonly HouseDiag[] {
   return all.slice();
 }
+
+let travelDeletesReader: () => number = () => 0;
+
+/** registerTravelDeletes lets the lazy Workshop Travel Paths module supply window.glowstack.travelDeletes(). */
+export function registerTravelDeletes(fn: () => number): void {
+  travelDeletesReader = fn;
+}
+
+/** travelDeletes is how many travel deletes have decided where the page goes after their answer. */
+export function travelDeletes(): number {
+  return travelDeletesReader();
+}

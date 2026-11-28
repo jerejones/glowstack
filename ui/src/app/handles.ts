@@ -36,6 +36,29 @@
 // thousands of lights tie on such a path, and the first of them in the
 // house's order is the one named (W5a's rule for ties, ends below).
 
+import { humanize } from '../kit/labels.ts';
+
+/** Labels and spoken words for travel handles on the house (app/Handles.tsx). */
+export const HANDLE_WORDS = {
+  labelToTravels: (said: string) => `${said}: its Travels`,
+  handleStart: 'Where the path starts',
+  handleTurn: 'Which way it sweeps: drag its head around to turn it',
+  sweepsDown: 'Down the house; drag it out across the ground to sweep across',
+  sweepsUp: 'Up the house; drag it out across the ground to sweep across',
+  sweepWay: 'Up or down the house',
+  handlePin: 'Where it spreads from',
+  offPicture: (handle: string) => `${handle}: off the picture. Show it`,
+  handleMiddle: 'What it goes around',
+  down: 'Down',
+  up: 'Up',
+  startsAt: (node: string) => (node ? `Starts at ${humanize(node)}` : 'Starts nowhere yet'),
+  heading: (deg: number) => `Heading ${deg}°, counter-clockwise from the plan's x`,
+  headingShort: (deg: number) => `Heading ${deg}°`,
+  atPlace: (place: string) => `At ${place}`,
+  nearPlace: (place: string, far: string) => `Near ${place}, ${far} away`,
+  notPlaced: 'Not placed on the house',
+} as const;
+
 export type Vec = readonly [number, number, number];
 
 /** A point on the canvas, in CSS pixels from its top left; visible when in front of the camera and inside the canvas. */

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Light } from '../api/types.gen.ts';
 import { cardOf, lightFor } from './lightCard.ts';
-import type { Lookup } from './placeSet.ts';
+import type { Lookup } from '../app/placeSet.ts';
 
 const site = {
   strips: [{ id: 's-eave', name: 'Eave', first: 0, last: 59 }, { id: 's-fence', name: 'Fence', first: 60, last: 119 }],

@@ -37,7 +37,7 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { lookGradient, Ribbon } from '../kit/Ribbon.tsx';
 import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { Switch } from '../kit/Switch.tsx';
-import { useNow } from '../phone/Tonight.tsx';
+import { useNow } from '../app/useNow.ts';
 import {
   addDays, AUTOMATION, axisOf, barsOf, daysOf, headOf, layFlags, listOrder, marksOf, nameSpot, pinnedNow, pinOf, placeOn, rowsOf, SCHEDULE, statusOf, timeOf, timesOf, zoneNote, zoneOf, type Bar, type FlagOut, type Zone,
 } from './schedule.ts';

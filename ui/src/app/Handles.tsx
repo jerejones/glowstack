@@ -41,17 +41,15 @@ import { createPortal } from 'react-dom';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Values } from '../api/sender.ts';
 import type { TravelPath } from '../api/types.gen.ts';
-import type { StageAPI } from '../app/HouseStage.tsx';
+import type { StageAPI } from './HouseStage.tsx';
 import { defined, Guarded, useGated } from '../kit/control.tsx';
 import type { Point as ClientPoint } from '../kit/arbiter.ts';
 import { usePointerDrag } from '../kit/usePointerDrag.ts';
 import { SettingValue, type HeldSetting, type Phase } from '../kit/useSetting.ts';
 import {
-  addStrip, aroundArc, arrowAt, pathShown, switchAt, type AskedPath, type SwitchPlace, boundsOf, directionWords, pieceArrow, routeLabels, routeLine, waveFronts, modelOf, nearestNode, NUDGE, NUDGE_BIG, nudge, pinTo, stepNode, stripEnds,
+  addStrip, aroundArc, arrowAt, pathShown, switchAt, type AskedPath, type SwitchPlace, boundsOf, directionWords, HANDLE_WORDS as WORDS, pieceArrow, routeLabels, routeLine, waveFronts, modelOf, nearestNode, NUDGE, NUDGE_BIG, nudge, pinTo, stepNode, stripEnds,
   AT_PLACE, nearestLight, TURN_BIG, TURN_STEP, headingDef, turnAcross, turnBy, verticalDef, withCenter, withOrigin, type Def, type Spans, type Lens, type Lights, type Model, type NodeAt, type Point, type Vec,
 } from './handles.ts';
-import { WORDS } from './words.ts';
-import { studio } from './state.ts';
 import { homeLength } from '../kit/units.ts';
 import styles from './Handles.module.css';
 import text from '../styles/type.module.css';
@@ -83,6 +81,8 @@ export interface HandlesProps {
   covers?: Spans | null;
   /** A strip's nearest named place, by name: what a pin is said to be near (SB42). */
   placeOf?: ((strip: number) => string | null) | null;
+  /** Called when a handle's floating label is clicked (e.g. scrolling the studio panel to Travels). */
+  onLabelClick?: (() => void) | undefined;
 }
 
 /** useMoves re-renders whenever the picture says what is drawn moved on the canvas. */
@@ -102,7 +102,7 @@ export function Handles({ el, ...props }: HandlesProps): ReactNode {
   return createPortal(<Layer el={el} {...props} />, el);
 }
 
-function Layer({ el, stage, def, nodes, set, disabled, speed, gen, cue = true, labels = true, covers = null, placeOf = null }: HandlesProps) {
+function Layer({ el, stage, def, nodes, set, disabled, speed, gen, cue = true, labels = true, covers = null, placeOf = null, onLabelClick }: HandlesProps) {
   useMoves(stage);
   // A try-on's travel: this screen's own (none); a look's on the house, by its name (review 2, B1).
   const mappingThings = useValueThings('mapping');
@@ -115,7 +115,7 @@ function Layer({ el, stage, def, nodes, set, disabled, speed, gen, cue = true, l
   const lens: Sized = { project: (p) => stage.project(p), unproject: (x, y, onto) => stage.unproject(x, y, onto), w: el.clientWidth, h: el.clientHeight, back: () => stage.resetView() };
   return (
     <SettingValue server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={disabled !== null} things={mappingThings}>
-      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} cue={cue} labels={labels} covers={covers} placeOf={placeOf} />}
+      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} cue={cue} labels={labels} covers={covers} placeOf={placeOf} onLabelClick={onLabelClick} />}
     </SettingValue>
   );
 }
@@ -134,11 +134,12 @@ interface DrawnProps {
   labels: boolean;
   covers: Spans | null;
   placeOf: ((strip: number) => string | null) | null;
+  onLabelClick?: (() => void) | undefined;
 }
 
 const xy = (s: { x: number; y: number }) => `${s.x.toFixed(1)},${s.y.toFixed(1)}`;
 
-function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue, labels, covers, placeOf }: DrawnProps) {
+function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue, labels, covers, placeOf, onLabelClick }: DrawnProps) {
   const words = directionWords(model);
   const label = speed ? `${words.forward} · ${speed}` : words.forward;
   // A tap on a strip adds it to a route (the design's "click strips in order").
@@ -176,7 +177,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue
               return id ? withOrigin(h.value, id) : null;
             }}
           />
-          {start?.at && <Label show={labels} at={start.at} lens={lens} words={label} />}
+          {start?.at && <Label show={labels} at={start.at} lens={lens} words={label} onClick={onLabelClick} />}
         </>
       );
     }
@@ -226,7 +227,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue
             }}
           />
           <Switch h={h} place={switchAt(a.tail, a.head, lens, lens, FLIP_INSET)} frame={lens} state={model.upright ? (down ? 'down' : 'up') : 'across'} disabled={disabled} />
-          <Label show={labels} at={model.upright ? a.label : mid} lens={lens} words={said} />
+          <Label show={labels} at={model.upright ? a.label : mid} lens={lens} words={said} onClick={onLabelClick} />
         </>
       );
     }
@@ -256,7 +257,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue
               return c ? withCenter(h.value, c) : null;
             }}
           />
-          {center?.at && <Label show={labels} at={center.at} lens={lens} words={label} />}
+          {center?.at && <Label show={labels} at={center.at} lens={lens} words={label} onClick={onLabelClick} />}
         </>
       );
     }
@@ -360,7 +361,7 @@ export function keepInside(el: HTMLElement) {
   if (note && note.width > 0 && r.top < note.bottom && r.bottom > note.top && left < note.right && right > note.left) el.hidden = true;
 }
 
-function Label({ show, at, lens, words }: { show: boolean; at: Vec; lens: Sized; words: string }) {
+function Label({ show, at, lens, words, onClick }: { show: boolean; at: Vec; lens: Sized; words: string; onClick?: (() => void) | undefined }) {
   const p = placed(at, lens);
   const ref = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -369,7 +370,7 @@ function Label({ show, at, lens, words }: { show: boolean; at: Vec; lens: Sized;
   if (!show || !p.shown || parseFloat(p.y) < LABEL_TOP) return null;
   // A press on it brings the panel's Travels into view (FX2b, SB8): the travel on the house leads to where it is set.
   return (
-    <button ref={ref} type="button" className={cx(text.m, styles.label)} style={vars({ '--x': p.x, '--y': p.y })} aria-label={WORDS.labelToTravels(words)} onClick={() => studio.toTravels()} data-handle-label>
+    <button ref={ref} type="button" className={cx(text.m, styles.label)} style={vars({ '--x': p.x, '--y': p.y })} aria-label={WORDS.labelToTravels(words)} onClick={onClick} data-handle-label>
       {words}
     </button>
   );

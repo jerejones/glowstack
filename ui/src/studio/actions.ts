@@ -15,8 +15,8 @@ import type { Send } from './bar.ts';
 import { ending, leave, lockedFor } from '../app/lock.ts';
 import { currentLocation, navigate } from '../app/router.ts';
 import { openPanel } from './openPanel.ts';
-import { backTo } from './tryFrom.ts';
-import { tryFrom } from './tryOrigin.ts';
+import { backTo } from '../app/tryFrom.ts';
+import { tryFrom } from '../app/tryOrigin.ts';
 import { studio } from './state.ts';
 import { forOf } from './choice.ts';
 

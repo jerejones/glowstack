@@ -18,7 +18,7 @@ import { createSender, type Values } from '../../api/sender.ts';
 import { lockedFor } from '../../app/lock.ts';
 import type { Phase } from '../../kit/useSetting.ts';
 import { useSubjectOf } from '../../kit/subject.ts';
-import { guarded } from '../../studio/tryEdit.ts';
+import { guarded } from '../../app/tryEdit.ts';
 import { pathWords } from './pathWords.ts';
 import { pathMoves } from './moves.ts';
 

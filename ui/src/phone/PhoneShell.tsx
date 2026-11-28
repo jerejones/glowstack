@@ -39,7 +39,7 @@ import { cx } from '../styles/cx.ts';
 import { lazy } from 'react';
 import { leftFor } from './settings/visit.ts';
 import { useDevice } from '../app/device.ts';
-import { ToolsOff } from '../workshop/ToolsOff.tsx';
+import { ToolsOff } from '../app/ToolsOff.tsx';
 
 // The settings screens of a look that is on (WP5), lazy: none is in the first load.
 const MoreSettings = lazy(() => import('./settings/MoreSettings.tsx'));

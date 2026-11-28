@@ -5,7 +5,7 @@
 // The frame /kit draws each control in: a section with its intro, and a
 // control in its states, a cell per state.
 
-import { SettingValue, type HeldSetting, type Phase } from './useSetting.ts';
+import { SettingValue, type HeldSetting, type Phase } from '../kit/useSetting.ts';
 import type { ReactNode } from 'react';
 import s from './KitPage.module.css';
 import text from '../styles/type.module.css';

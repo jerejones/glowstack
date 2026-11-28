@@ -24,7 +24,7 @@
 // and nothing of it is sent.
 
 import type { Adapter, Effect } from '../kit/press.ts';
-import type { PlaceSet } from './placeSet.ts';
+import type { PlaceSet } from '../app/placeSet.ts';
 import { snap, type End } from './row.ts';
 
 export interface EndCtx {

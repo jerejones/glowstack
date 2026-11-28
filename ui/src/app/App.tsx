@@ -21,7 +21,7 @@ import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, keepOverride, TOUCH_QUERY, typ
 import styles from './App.module.css';
 
 const DesktopShell = lazy(() => import('../studio/DesktopShell.tsx'));
-const KitPage = lazy(() => import('../kit/KitPage.tsx'));
+const KitPage = lazy(() => import('../kitpage/KitPage.tsx'));
 // The dashboard card (phone/DashCard.tsx): no house, so no three.js; it loads apart from the phone's first load.
 const DashCard = lazy(() => import('../phone/DashCard.tsx').then((m) => ({ default: m.DashCard })));
 

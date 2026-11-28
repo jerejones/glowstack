@@ -205,7 +205,8 @@ export function screenKey(m: Match | null, path: string): string {
   return fill(m.route.path, m.params);
 }
 
-export type Shell = 'phone' | 'desktop';
+import type { Shell } from '../words.ts';
+export type { Shell };
 
 /** heading is the page's name in a shell. */
 export function heading(m: Match, shell: Shell): string {

@@ -13,7 +13,7 @@
 // from a phone too. Pure, so node --test runs it (placeAddress.test.ts).
 
 import type { Site } from '../api/types.gen.ts';
-import { lookupOf, whereOf } from '../studio/placeSet.ts';
+import { lookupOf, whereOf } from './placeSet.ts';
 import { placeLine } from './placeLine.ts';
 
 /** A set of places: the lights of the targets less those of the excepted places. */

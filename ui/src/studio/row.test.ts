@@ -4,8 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lookupOf, type PlaceSet } from './placeSet.ts';
-import { SITE } from './placeSet.test.ts';
+import { lookupOf, type PlaceSet } from '../app/placeSet.ts';
+import { SITE } from '../app/placeSet.test.ts';
 import { endSet, moved, placeStep, rowMenu, onHere, snap, stepEnd, stops, type Around } from './row.ts';
 
 const look = lookupOf(SITE);

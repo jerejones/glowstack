@@ -13,6 +13,9 @@
 import type { LibraryLook } from '../api/types.gen.ts';
 import { count } from '../words.ts';
 
+/** The MIME type a look carries while dragged from Looks onto the house or show timeline. */
+export const LOOK_DRAG = 'application/x-glowstack-look';
+
 /** A look as Looks reads it: the library's, with its line and tags. */
 export type Described = LibraryLook;
 

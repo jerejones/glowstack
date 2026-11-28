@@ -5,8 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { click, climb, miss, one, onlyOf, says, toggle, widen, type Choice } from './choice.ts';
-import { lookupOf } from './placeSet.ts';
-import { wider } from './walk.ts';
+import { lookupOf } from '../app/placeSet.ts';
+import { wider } from '../app/walk.ts';
 
 // A porch of three steps and a rail (its zone), and a shed whose door is a strip with a place of its own.
 const place = (id: string, name: string, a: number, b: number) => ({ id, name, spans: [[a, b]] as [number, number][], lights: b - a + 1 });

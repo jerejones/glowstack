@@ -23,7 +23,7 @@
 // Shift click. Pure, so node --test runs it (choice.test.ts).
 
 import { forOf } from '../app/placeAddress.ts';
-import { lightsOf, meets, minus, sameLights, size, union, within, without, withPlace, type Lookup, type PlaceSet, type Range } from './placeSet.ts';
+import { lightsOf, meets, minus, sameLights, size, union, within, without, withPlace, type Lookup, type PlaceSet, type Range } from '../app/placeSet.ts';
 
 export { choiceOf, forOf } from '../app/placeAddress.ts';
 
