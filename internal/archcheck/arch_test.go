@@ -125,6 +125,9 @@ func TestGoPackageLayering(t *testing.T) {
 			if pkg == "uiapi" && target == "api" {
 				t.Errorf("%s: uiapi (v2) must not import legacy api (v1); extract shared domain logic instead", rel)
 			}
+			if pkg == "api" && target == "wled" {
+				t.Errorf("%s: api must not import wled; use shared app helpers instead", rel)
+			}
 		}
 	})
 }

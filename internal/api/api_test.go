@@ -23,7 +23,6 @@ import (
 	"github.com/jerejones/glowstack/internal/color"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/render"
-	"github.com/jerejones/glowstack/internal/wled"
 )
 
 const exampleDir = "../../examples/fictional"
@@ -701,7 +700,7 @@ func TestZonesReportTheLevelTheyTurnOnAt(t *testing.T) {
 		t.Errorf("with nothing remembered, want 1: %v", got)
 	}
 	saved := `{"schema":1,"presets":{},"zones":{"porch":{"bri":51}}}`
-	if err := f.app.Store.Write(wled.SavedFile, []byte(saved)); err != nil {
+	if err := f.app.Store.Write(app.WLEDSavedFile, []byte(saved)); err != nil {
 		t.Fatal(err)
 	}
 	if got := levels(); math.Abs(got["porch"]-0.2) > 1e-9 || got["front"] != 1 {

@@ -14,7 +14,6 @@ import (
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/render"
-	"github.com/jerejones/glowstack/internal/wled"
 )
 
 // Param is a parameter declaration as the API lists it.
@@ -213,7 +212,7 @@ type Segment struct {
 func (api *API) zones(w http.ResponseWriter, r *http.Request) error {
 	cfg := api.app.Current().Config
 	bri := api.app.Brightness()
-	onLevels := wled.OnLevels(api.app.Store)
+	onLevels := api.app.WLEDOnLevels()
 	var list []Zone
 	for _, z := range cfg.Zones {
 		on, ok := onLevels[z.ID]

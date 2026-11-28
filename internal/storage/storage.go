@@ -50,6 +50,9 @@ func (d Dir) Write(name string, data []byte) error {
 // ErrChanged is Replace's refusal: the file is not what was read.
 var ErrChanged = errors.New("it changed since it was read")
 
+// ErrNotDurable is a write that is in place but not known to be on disk.
+var ErrNotDurable = errors.New("written, but the folder could not be synced")
+
 // PrevSuffix names the generation a Replace keeps: "places.yaml.prev".
 const PrevSuffix = ".prev"
 

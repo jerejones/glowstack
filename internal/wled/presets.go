@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/preset"
 	"github.com/jerejones/glowstack/internal/render"
@@ -22,7 +23,7 @@ import (
 // SavedFile is the devices' file in the data folder: the WLED preset id
 // of every Glowstack preset seen, so they don't move, and each device's
 // last brightness, so it turns on where it was after a restart.
-const SavedFile = "wled.json"
+const SavedFile = app.WLEDSavedFile
 
 // maxPreset is WLED's highest preset id.
 const maxPreset = 250
@@ -39,7 +40,9 @@ type savedZone struct {
 
 func (d *Devices) loadSaved() {
 	d.saved = savedFile{Schema: 1, Presets: map[string]int{}, Zones: map[string]savedZone{}}
-	data, err := d.a.Store.Read(SavedFile)
+	h, unlock := d.a.LockData()
+	data, err := h.Read(SavedFile)
+	unlock()
 	if storage.IsNotExist(err) {
 		return
 	}
@@ -68,11 +71,14 @@ func (d *Devices) loadSaved() {
 
 func (d *Devices) writeSaved() {
 	data, err := json.MarshalIndent(d.saved, "", "  ")
-	if err == nil {
-		err = d.a.Store.Write(SavedFile, data)
-	}
 	if err != nil {
 		d.log.Error("writing "+SavedFile, "err", err)
+		return
+	}
+	h, unlock := d.a.LockData()
+	defer unlock()
+	if err := h.Write(SavedFile, data); err != nil {
+		h.Later(func() { d.log.Error("writing "+SavedFile, "err", err) })
 	}
 }
 
@@ -83,26 +89,6 @@ func (d *Devices) setLastBri(zone string, zm *zoneMem, bri int) {
 		d.saved.Zones[zone] = savedZone{Bri: bri}
 		d.writeSaved()
 	}
-}
-
-// OnLevels returns the level each device remembers turning on at, 0 to 1,
-// from the devices' file. A zone that has none isn't listed.
-func OnLevels(store storage.Store) map[string]float64 {
-	levels := map[string]float64{}
-	data, err := store.Read(SavedFile)
-	if err != nil {
-		return levels
-	}
-	var f savedFile
-	if json.Unmarshal(data, &f) != nil || f.Schema != 1 {
-		return levels
-	}
-	for z, b := range f.Zones {
-		if b.Bri >= 1 && b.Bri <= 255 {
-			levels[z] = float64(b.Bri) / 255
-		}
-	}
-	return levels
 }
 
 // presets returns the effective presets and makes sure each has a WLED id:

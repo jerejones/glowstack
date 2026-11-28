@@ -55,46 +55,6 @@ type opStore struct {
 	onCommit  map[string]func()
 }
 
-// Stage records a staged write ("s:<file>", then "c:<file>" at its
-// commit), as the folder on disk makes one.
-func (s *opStore) Stage(name string, data []byte) (storage.Staged, error) {
-	s.mu.Lock()
-	s.ops = append(s.ops, "s:"+name)
-	fire, fail := s.onStage[name], s.failStage[name]
-	delete(s.onStage, name)
-	delete(s.failStage, name)
-	s.mu.Unlock()
-	if fire != nil {
-		fire()
-	}
-	if fail {
-		return nil, errInjected
-	}
-	st, err := storage.Stage(s.Store, name, data)
-	if err != nil {
-		return nil, err
-	}
-	return &opStaged{Staged: st, s: s, name: name}, nil
-}
-
-type opStaged struct {
-	storage.Staged
-	s    *opStore
-	name string
-}
-
-func (o *opStaged) Commit(guard func() error) error {
-	o.s.mu.Lock()
-	o.s.ops = append(o.s.ops, "c:"+o.name)
-	fire := o.s.onCommit[o.name]
-	delete(o.s.onCommit, o.name)
-	o.s.mu.Unlock()
-	if fire != nil {
-		fire()
-	}
-	return o.Staged.Commit(guard)
-}
-
 // commitHook sets what happens as file's staged write is about to be put
 // in place.
 func (s *opStore) commitHook(file string, fn func()) {

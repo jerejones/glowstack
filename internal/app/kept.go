@@ -101,6 +101,9 @@ func (h Held) Later(fn func()) {
 // Read reads a kept file in the data folder.
 func (h Held) Read(name string) ([]byte, error) { return h.a.Store.Read(name) }
 
+// Write writes a kept file in the data folder atomically while the data gate is held.
+func (h Held) Write(name string, data []byte) error { return h.a.Store.Write(name, data) }
+
 // ErrKeptChanged is Keep's refusal: the file on disk is not what was last
 // read, so it was not written over.
 var ErrKeptChanged = storage.ErrChanged

@@ -18,8 +18,7 @@ import (
 // WP1 review 2's two findings, as it found them.
 
 // faultStore is the real store with the saved-looks file's write held up
-// or failed. Its write is made in two steps where the store can (Stage,
-// then Commit), as the folder on disk does, or in one (Write).
+// or failed, through Replace (kept_test.go) or Write.
 type faultStore struct {
 	storage.Store
 	mu sync.Mutex
@@ -57,39 +56,6 @@ func (f *faultStore) Write(name string, data []byte) error {
 		return err
 	}
 	if after {
-		return errInjected
-	}
-	return nil
-}
-
-func (f *faultStore) Stage(name string, data []byte) (storage.Staged, error) {
-	if name != config.SavedPresetsFileName {
-		return storage.Stage(f.Store, name, data)
-	}
-	late, after, before := f.take()
-	if late != nil {
-		late()
-	}
-	if before {
-		return nil, errInjected
-	}
-	s, err := storage.Stage(f.Store, name, data)
-	if err != nil {
-		return nil, err
-	}
-	return &faultStaged{Staged: s, after: after}, nil
-}
-
-type faultStaged struct {
-	storage.Staged
-	after bool
-}
-
-func (s *faultStaged) Commit(guard func() error) error {
-	if err := s.Staged.Commit(guard); err != nil {
-		return err
-	}
-	if s.after {
 		return errInjected
 	}
 	return nil

@@ -311,34 +311,7 @@ func (w *watchedStore) Replace(name string, data, want []byte, present bool, las
 	return w.Store.(storage.Replacer).Replace(name, data, want, present, last)
 }
 
-func (w *watchedStore) Stage(name string, data []byte) (storage.Staged, error) {
-	w.look("stage", name)
-	st, err := w.Store.(storage.Stager).Stage(name, data)
-	if err != nil {
-		return nil, err
-	}
-	return watchedStaged{st, w, name}, nil
-}
-
-// watchedStaged is a staged write whose commit and discard (a rename, a
-// folder's sync, a removal) are watched too.
-type watchedStaged struct {
-	storage.Staged
-	w    *watchedStore
-	name string
-}
-
-func (s watchedStaged) Commit(guard func() error) error {
-	s.w.look("commit", s.name)
-	return s.Staged.Commit(guard)
-}
-
-func (s watchedStaged) Discard() {
-	s.w.look("discard", s.name)
-	s.Staged.Discard()
-}
-
-// No file the app keeps is read, written, staged or replaced while the
+// No file the app keeps is read, written, or replaced while the
 // dimmers', the stack's, the previews', the app's config (a.mu) or the
 // schedule's publication lock is held, and each is touched with the data
 // gate held, both its mutexes (the build's decision 25). One case for each
