@@ -160,17 +160,7 @@ const placesHeader = `# Written by Glowstack: places named, ordered and grouped 
 
 // EncodePlacesFile writes p as places.yaml, readable by Load.
 func EncodePlacesFile(p Places) ([]byte, error) {
-	var b bytes.Buffer
-	b.WriteString(placesHeader)
-	enc := yaml.NewEncoder(&b)
-	enc.SetIndent(2)
-	if err := enc.Encode(PlacesFile{Schema: 1, Places: p}); err != nil {
-		return nil, err
-	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
+	return encodeYAML(placesHeader, PlacesFile{Schema: 1, Places: p})
 }
 
 // loadPlaces reads places.yaml from the data dir. A file that does not

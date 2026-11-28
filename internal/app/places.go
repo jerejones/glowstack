@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
@@ -52,21 +51,13 @@ func (a *App) HouseHeld() bool {
 	return a.Stack.Held() || a.Preview.Held()
 }
 
-// DataHeld reports whether the data gate is held now, both its mutexes
-// (tests). It takes neither for longer than a moment.
+// DataHeld reports whether the data gate is held now (tests).
 func (a *App) DataHeld() bool {
-	held := 0
-	if a.presetMu.TryLock() {
-		a.presetMu.Unlock()
-	} else {
-		held++
+	if a.dataMu.TryLock() {
+		a.dataMu.Unlock()
+		return false
 	}
-	if a.reloadMu.TryLock() {
-		a.reloadMu.Unlock()
-	} else {
-		held++
-	}
-	return held == 2
+	return true
 }
 
 // ConfigHeld reports whether someone holds the app's config lock now, to
@@ -141,12 +132,12 @@ func (h Held) SetPlaces(w PlacesWrite) (note string, told func(), err error) {
 	next := *cur.Config
 	next.Places, next.PlacesRead = p, data
 	publish := func() {
-		held := a.Stack.Begin()
-		defer held.Abort()
-		a.mu.Lock()
-		a.Config = &next
-		a.gen++
-		a.mu.Unlock()
+		a.Stack.WithLock(func() {
+			a.mu.Lock()
+			a.Config = &next
+			a.gen++
+			a.mu.Unlock()
+		})
 	}
 	commit := func() {
 		a.placesChanged(PlacesChange{By: w.By, Things: w.Things, Words: w.Words})
@@ -163,11 +154,8 @@ func (h Held) SetPlaces(w PlacesWrite) (note string, told func(), err error) {
 	}
 	// Replaced: the change is made. Nothing from here fails it; what the
 	// replace could not do after it is reported (WP12 review 3, M2).
-	if after != nil {
-		note = strings.ReplaceAll(after.Error(), "\n", "; ")
-		a.Log.Warn("places.yaml was replaced, but not all of it was kept safe", "problem", after)
-	}
-	return note, func() { a.placesWritten(w) }, nil
+	note = h.warnDurability(config.PlacesFileName, after)
+	return note, func() { a.notifyOverlayWritten(w.By, journal.Place, w.IDs, w.Text) }, nil
 }
 
 // PlacesChange is a change of the places the watch is told of: a
@@ -203,10 +191,10 @@ func (a *App) placesChanged(c PlacesChange) {
 	}
 }
 
-// placesWritten tells the history and the reload listeners, once the
-// change is committed.
-func (a *App) placesWritten(w PlacesWrite) {
-	a.Journal.Record(journal.Entry{By: w.By, What: journal.Place, IDs: w.IDs, Text: w.Text})
+// notifyOverlayWritten records an overlay write (places or travels) in
+// the journal and notifies reload listeners once the change is committed.
+func (a *App) notifyOverlayWritten(by journal.By, what journal.What, ids []string, text string) {
+	a.Journal.Record(journal.Entry{By: by, What: what, IDs: ids, Text: text})
 	a.obsMu.RLock()
 	fns := append([]func(){}, a.onReload...)
 	a.obsMu.RUnlock()

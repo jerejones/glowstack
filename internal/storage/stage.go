@@ -6,7 +6,6 @@ package storage
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -87,27 +86,11 @@ func (d Dir) Stage(name string, data []byte) (Staged, error) {
 	}
 	path := filepath.Join(string(d), name)
 	dir, base := filepath.Split(path)
-	f, err := os.CreateTemp(dir, "."+base+".tmp-*")
+	tmp, err := writeTemp(dir, base, data, 0o644)
 	if err != nil {
-		return nil, err
-	}
-	tmp := f.Name()
-	fail := func(err error) (Staged, error) {
-		f.Close()
-		os.Remove(tmp)
-		return nil, err
-	}
-	if _, err := f.Write(data); err != nil {
-		return fail(err)
-	}
-	if err := f.Chmod(0o644); err != nil {
-		return fail(err)
-	}
-	if err := f.Sync(); err != nil {
-		return fail(err)
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
+		if tmp != "" {
+			os.Remove(tmp)
+		}
 		return nil, err
 	}
 	return &dirStaged{tmp: tmp, path: path, dir: dir}, nil
@@ -132,15 +115,7 @@ func (s *dirStaged) Commit(guard func() error) error {
 		os.Remove(s.tmp)
 		return err
 	}
-	d, err := os.Open(s.dir)
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrNotDurable, err)
-	}
-	defer d.Close()
-	if err := d.Sync(); err != nil {
-		return fmt.Errorf("%w: %v", ErrNotDurable, err)
-	}
-	return nil
+	return syncDir(s.dir)
 }
 
 func (s *dirStaged) Discard() {

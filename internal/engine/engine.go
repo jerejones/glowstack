@@ -288,12 +288,7 @@ func (e *Engine) Expand(l *stack.Layer) (effect string, params map[string]any, e
 	// A layer owns the look it was given (stack.Layer.Base): it shows that,
 	// whatever the library holds now.
 	if b := l.Base; b != nil && b.Preset == l.Preset {
-		params = maps.Clone(b.Params)
-		if params == nil {
-			params = map[string]any{}
-		}
-		maps.Copy(params, l.Params)
-		return b.Effect, params, nil
+		return b.Effect, stack.MergeParams(b.Params, l.Params), nil
 	}
 	cfg := e.cfg
 	if e.Catalog != nil {
@@ -303,12 +298,7 @@ func (e *Engine) Expand(l *stack.Layer) (effect string, params map[string]any, e
 	if !ok {
 		return "", nil, fmt.Errorf("no preset %q", l.Preset)
 	}
-	params = maps.Clone(p.Params)
-	if params == nil {
-		params = map[string]any{}
-	}
-	maps.Copy(params, l.Params)
-	return p.Effect, params, nil
+	return p.Effect, stack.MergeParams(p.Params, l.Params), nil
 }
 
 // Mapping returns the id of the mapping a layer uses when it doesn't name

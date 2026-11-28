@@ -20,7 +20,6 @@ package preset
 
 import (
 	"fmt"
-	"maps"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/palette"
@@ -71,18 +70,7 @@ func (l *Library) List() []config.Preset { return append([]config.Preset(nil), l
 // Expand applies overrides to a preset. A nil override removes the
 // parameter, so it takes the effect's default.
 func Expand(p config.Preset, overrides map[string]any) Spec {
-	params := maps.Clone(p.Params)
-	if params == nil {
-		params = map[string]any{}
-	}
-	for k, v := range overrides {
-		if v == nil {
-			delete(params, k)
-		} else {
-			params[k] = v
-		}
-	}
-	return Spec{Effect: p.Effect, Params: params}
+	return Spec{Effect: p.Effect, Params: stack.MergeParams(p.Params, overrides)}
 }
 
 // Apply makes a stack layer showing preset id on area target, with its

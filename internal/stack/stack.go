@@ -816,6 +816,31 @@ func durationParam(params map[string]any, name string, def time.Duration) (time.
 	return d, nil
 }
 
+// WithLock runs fn while holding the stack's lock, without cloning the
+// layer slice as Begin does. Keep fn short and memory-only.
+func (s *Stack) WithLock(fn func()) {
+	s.lock()
+	defer s.mu.Unlock()
+	fn()
+}
+
+// MergeParams returns a new parameter map copying base and applying
+// overrides. A nil override deletes that key so it falls back to its default.
+func MergeParams(base, overrides map[string]any) map[string]any {
+	params := maps.Clone(base)
+	if params == nil {
+		params = map[string]any{}
+	}
+	for k, v := range overrides {
+		if v == nil {
+			delete(params, k)
+		} else {
+			params[k] = v
+		}
+	}
+	return params
+}
+
 // Clone returns a copy of l with its mutable slices, maps and owned
 // sub-structs cloned so mutating the copy cannot alias stored state.
 func (l Layer) Clone() Layer {

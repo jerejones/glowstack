@@ -10,8 +10,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
-
-	"gopkg.in/yaml.v3"
 )
 
 // SavedShowsFileName is the data folder's file of shows made or changed in
@@ -81,17 +79,7 @@ func EncodeShowsFile(f ShowsFile) ([]byte, error) {
 	if f.Shows == nil {
 		f.Shows = []Show{}
 	}
-	var b bytes.Buffer
-	b.WriteString(showsHeader)
-	enc := yaml.NewEncoder(&b)
-	enc.SetIndent(2)
-	if err := enc.Encode(f); err != nil {
-		return nil, err
-	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
+	return encodeYAML(showsHeader, f)
 }
 
 // loadSavedShows reads shows.saved.yaml from the data dir. A file that

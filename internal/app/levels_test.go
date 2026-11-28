@@ -190,7 +190,7 @@ func TestContentionIsToldWhichLock(t *testing.T) {
 		wait      func()
 	}{
 		{"dimmers", a.levels.lock, a.levels.mu.Unlock, func() { _ = a.Brightness() }},
-		{"library", a.lockPresets, a.presetMu.Unlock, func() { a.lockPresets(); a.presetMu.Unlock() }},
+		{"library", a.lockData, a.dataMu.Unlock, func() { a.lockData(); a.dataMu.Unlock() }},
 	} {
 		c.hold()
 		done := make(chan struct{})

@@ -5,6 +5,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding"
 	"fmt"
 	"math"
@@ -44,6 +45,21 @@ func (e *Error) Error() string { return e.Pos.String() + ": " + e.Msg }
 // Errorf returns an *Error at pos.
 func Errorf(pos Pos, format string, args ...any) *Error {
 	return &Error{Pos: pos, Msg: fmt.Sprintf(format, args...)}
+}
+
+// encodeYAML writes header followed by doc encoded as 2-space-indented YAML.
+func encodeYAML(header string, doc any) ([]byte, error) {
+	var b bytes.Buffer
+	b.WriteString(header)
+	enc := yaml.NewEncoder(&b)
+	enc.SetIndent(2)
+	if err := enc.Encode(doc); err != nil {
+		return nil, err
+	}
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
 }
 
 // Errors collects several config problems.

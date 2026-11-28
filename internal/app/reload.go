@@ -265,24 +265,25 @@ func canonical(params map[string]any) string {
 func (p *preparedReload) swap(by journal.By) *ReloadResult {
 	a := p.a
 	n := len(p.lay.Pixels)
-	held := a.Stack.Begin()
-	defer held.Abort()
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	res := &ReloadResult{Config: p.cfg, Pixels: n, PixelsWere: len(a.Layout.Pixels)}
-	a.Config, a.Layout, a.Mappings, a.Palettes, a.Engine = p.cfg, p.lay, p.ms, p.pal, p.eng
-	a.presetWarnings = p.pw
-	a.Compositor = render.NewCompositor(n)
-	a.buf = render.NewBuffer(n)
-	a.frames = output.Frames(p.lay)
-	a.gen++
-	// Every reload is told to the places' watch, whatever it changed, at
-	// the publication, with the house's stack and the data held: a hand
-	// edit of places.yaml or of the config files is a change nobody
-	// compares (decision 18; WP12 review 8). The watch takes only the
-	// marks' lock.
-	a.placesChanged(PlacesChange{By: by, Reload: true})
-	a.libraryChanged(SavedLooksChange{By: by, Reload: true})
+	var res *ReloadResult
+	a.Stack.WithLock(func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		res = &ReloadResult{Config: p.cfg, Pixels: n, PixelsWere: len(a.Layout.Pixels)}
+		a.Config, a.Layout, a.Mappings, a.Palettes, a.Engine = p.cfg, p.lay, p.ms, p.pal, p.eng
+		a.presetWarnings = p.pw
+		a.Compositor = render.NewCompositor(n)
+		a.buf = render.NewBuffer(n)
+		a.frames = output.Frames(p.lay)
+		a.gen++
+		// Every reload is told to the places' watch, whatever it changed, at
+		// the publication, with the house's stack and the data held: a hand
+		// edit of places.yaml or of the config files is a change nobody
+		// compares (decision 18; WP12 review 8). The watch takes only the
+		// marks' lock.
+		a.placesChanged(PlacesChange{By: by, Reload: true})
+		a.libraryChanged(SavedLooksChange{By: by, Reload: true})
+	})
 	return res
 }
 

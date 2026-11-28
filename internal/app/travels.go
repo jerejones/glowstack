@@ -184,17 +184,17 @@ func (h Held) SetTravels(w TravelsWrite) (note string, told func(), err error) {
 		return "", nil, err
 	}
 	publish := func() {
-		held := a.Stack.Begin()
-		defer held.Abort()
-		a.mu.Lock()
-		ms := a.Mappings.Replace(solved)
-		a.Config, a.Mappings = next, ms
-		// The same engine, so every pattern carries on; each look on a
-		// travel that changed is drawn along the new one from its next
-		// frame.
-		a.Engine.SetMappings(ms)
-		a.gen++
-		a.mu.Unlock()
+		a.Stack.WithLock(func() {
+			a.mu.Lock()
+			ms := a.Mappings.Replace(solved)
+			a.Config, a.Mappings = next, ms
+			// The same engine, so every pattern carries on; each look on a
+			// travel that changed is drawn along the new one from its next
+			// frame.
+			a.Engine.SetMappings(ms)
+			a.gen++
+			a.mu.Unlock()
+		})
 	}
 	commit := func() {
 		a.placesChanged(PlacesChange{By: w.By, Things: w.Things, Words: w.Words})
@@ -209,21 +209,6 @@ func (h Held) SetTravels(w TravelsWrite) (note string, told func(), err error) {
 	case err != nil:
 		return "", nil, err
 	}
-	if after != nil {
-		note = strings.ReplaceAll(after.Error(), "\n", "; ")
-		a.Log.Warn("mappings.saved.yaml was replaced, but not all of it was kept safe", "problem", after)
-	}
-	return note, func() { a.travelsWritten(w) }, nil
-}
-
-// travelsWritten tells the history and the reload listeners, once the
-// change is recorded.
-func (a *App) travelsWritten(w TravelsWrite) {
-	a.Journal.Record(journal.Entry{By: w.By, What: journal.Travel, IDs: w.IDs, Text: w.Text})
-	a.obsMu.RLock()
-	fns := append([]func(){}, a.onReload...)
-	a.obsMu.RUnlock()
-	for _, fn := range fns {
-		fn()
-	}
+	note = h.warnDurability(config.TravelsFileName, after)
+	return note, func() { a.notifyOverlayWritten(w.By, journal.Travel, w.IDs, w.Text) }, nil
 }

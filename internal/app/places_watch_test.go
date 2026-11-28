@@ -28,8 +28,8 @@ func TestEveryPlacesChangeIsWatched(t *testing.T) {
 	a := newFramer(t, clock.NewManual(levelsT0))
 	var seen []string
 	a.WatchPlaces(func(c PlacesChange) {
-		if a.reloadMu.TryLock() {
-			a.reloadMu.Unlock()
+		if a.dataMu.TryLock() {
+			a.dataMu.Unlock()
 			t.Error("watched without the data lock held")
 		}
 		seen = append(seen, fmt.Sprint(c.By.Kind, ":", c.Reload, c.Things, c.Words, ":", a.Config.Places.Names["yard"]))

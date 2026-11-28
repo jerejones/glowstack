@@ -90,13 +90,7 @@ func (a *App) recordBrightness(ev BrightnessEvent) {
 	place := "the whole house"
 	if ev.Zone != "" {
 		e.IDs = []string{ev.Zone}
-		place = names.Humanize(ev.Zone)
-		cfg := a.Current().Config
-		for _, z := range cfg.Zones {
-			if n := cfg.Places.Names[z.Area]; z.ID == ev.Zone && n != "" {
-				place = n // a zone renamed in the app
-			}
-		}
+		place = a.ZoneName(ev.Zone)
 	}
 	e.Text = fmt.Sprintf("%s set %s to %d%%", ev.By.Name(), place, int(math.Round(ev.To*100)))
 	a.Journal.Record(e)

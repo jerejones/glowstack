@@ -138,12 +138,11 @@ type App struct {
 	mu             sync.RWMutex
 	gen            uint64 // increases on every reload
 	presetWarnings []string
-	// reloadMu and presetMu are the data gate (LockData, kept.go).
-	reloadMu   sync.Mutex
-	presetMu   sync.Mutex
+	// dataMu is the data gate (LockData, kept.go).
+	dataMu     sync.Mutex
 	showMu     sync.Mutex // the shows in effect: registered and written (shows.go)
 	showsWatch atomic.Pointer[func(ShowsChange)]
-	// presetsContended is told when a caller waits for presetMu (OnContended).
+	// presetsContended is told when a caller waits for dataMu (OnContended).
 	presetsContended atomic.Pointer[func()]
 	// configContended is told when a reader waits for mu (OnContended).
 	configContended atomic.Pointer[func()]
@@ -164,6 +163,7 @@ type App struct {
 	obsMu     sync.RWMutex
 	observers []func(clock.Frame, *render.Buffer)
 	onReload  []func()
+	onClose   []func()
 	// onReloadHeld are told of a reload with the data gate held.
 	onReloadHeld []func(Held)
 	// libraryWatch is told of each change of presets.saved.yaml with the
@@ -417,16 +417,32 @@ func (a *App) Run(ctx context.Context) error {
 // directly instead races the saver, whose older write can land last.
 func (a *App) SaveState() error { return a.saver.Flush() }
 
+// OnClose registers fn to run when Close is called (for releasing
+// resources attached to the App, such as per-App calibration managers).
+func (a *App) OnClose(fn func()) {
+	a.obsMu.Lock()
+	a.onClose = append(a.onClose, fn)
+	a.obsMu.Unlock()
+}
+
 // Close saves pending stack changes and closes the sink.
 func (a *App) Close() error {
+	a.obsMu.Lock()
+	fns := a.onClose
+	a.onClose = nil
+	a.obsMu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
 	return errors.Join(a.saver.Close(), a.levels.saver.Close(), a.levels.setterSaver.Close(),
 		a.Journal.Close(), a.sink.Close())
 }
 
 // Summary writes a human-readable description of the installation.
 func (a *App) Summary(w io.Writer) {
-	l := a.Layout
-	fmt.Fprintf(w, "config %s, data %s\n", a.Config.Dir, cmp.Or(a.Config.DataDir, "(none: state is not saved)"))
+	v := a.Current()
+	l, cfg, ms, pal := v.Layout, v.Config, v.Mappings, v.Palettes
+	fmt.Fprintf(w, "config %s, data %s\n", cfg.Dir, cmp.Or(cfg.DataDir, "(none: state is not saved)"))
 	fmt.Fprintf(w, "%d pixels on %d controllers, %d runs, %d areas, %.0f fps\n",
 		len(l.Pixels), len(l.Controllers), len(l.Runs), len(l.Areas), a.Ticker.FPS())
 	for _, c := range l.Controllers {
@@ -447,16 +463,16 @@ func (a *App) Summary(w io.Writer) {
 		fmt.Fprintf(w, "  run %-12s %-6s %4d px  anchors %d measured, %d estimated  %s\n",
 			r.ID, l.Controllers[r.Controller].ID, r.Count, measured, estimated, r.LengthReport(l))
 	}
-	fmt.Fprintf(w, "mappings: %v (default %s)\n", a.Mappings.IDs(), a.Mappings.Default)
+	fmt.Fprintf(w, "mappings: %v (default %s)\n", ms.IDs(), ms.Default)
 	fmt.Fprintf(w, "effects: %d, palettes: %d, presets: %d, zones: %d\n",
-		len(a.Effects.All()), len(a.Palettes.All()), len(preset.New(a.Config.Presets).List()), len(a.Config.Zones))
-	boot := cmp.Or(a.Config.Settings.Boot, BootRestore)
+		len(a.Effects.All()), len(pal.All()), len(preset.New(cfg.Presets).List()), len(cfg.Zones))
+	boot := cmp.Or(cfg.Settings.Boot, BootRestore)
 	fmt.Fprintf(w, "stack: %d layers (boot: %s)\n", len(a.Stack.List()), boot)
 	var warnings []string
 	for _, e := range l.Warnings {
 		warnings = append(warnings, e.Error())
 	}
-	for _, e := range a.Mappings.Warnings {
+	for _, e := range ms.Warnings {
 		warnings = append(warnings, e.Error())
 	}
 	warnings = append(warnings, a.PresetWarnings()...)

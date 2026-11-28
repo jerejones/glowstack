@@ -16,6 +16,7 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/preset"
+	"github.com/jerejones/glowstack/internal/stack"
 )
 
 // Preset sources.
@@ -145,13 +146,7 @@ func (api *API) savePreset(w http.ResponseWriter, r *http.Request) error {
 	case req.Effect == "":
 		return errorf(http.StatusBadRequest, "a preset needs an effect or from_layer (effects: %s)", quoteList(api.effectIDs()))
 	}
-	for k, v := range req.Params {
-		if v == nil {
-			delete(p.Params, k)
-		} else {
-			p.Params[k] = v
-		}
-	}
+	p.Params = stack.MergeParams(p.Params, req.Params)
 	if len(p.Params) == 0 {
 		p.Params = nil
 	}

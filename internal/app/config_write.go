@@ -40,7 +40,7 @@ func (h Held) writeConfig(by journal.By, name string, data, old []byte, preserve
 		if !storage.Landed(a.Store, name, data, err) {
 			return nil, err
 		}
-		a.Log.Warn("wrote "+name+", but the write reported an error", "err", err)
+		h.Later(func() { a.Log.Warn("wrote "+name+", but the write reported an error", "err", err) })
 	}
 	res, err := h.reload(by, preserve)
 	if err == nil {
@@ -50,7 +50,7 @@ func (h Held) writeConfig(by journal.By, name string, data, old []byte, preserve
 		old = []byte("schema: 1\n")
 	}
 	if werr := a.Store.Write(name, old); werr != nil {
-		a.Log.Error("restoring "+name, "err", werr)
+		h.Later(func() { a.Log.Error("restoring "+name, "err", werr) })
 		return nil, fmt.Errorf("reload failed: %v; restoring %s: %w", err, name, werr)
 	}
 	return nil, err

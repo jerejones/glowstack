@@ -4,12 +4,6 @@
 
 package config
 
-import (
-	"bytes"
-
-	"gopkg.in/yaml.v3"
-)
-
 // savedHeader starts presets.saved.yaml when Glowstack writes it.
 const savedHeader = `# Written by Glowstack: presets saved through the API. Adds to (and may
 # shadow) presets.yaml. Copy it into the config repo to keep it versioned.
@@ -63,15 +57,5 @@ func EncodePresetsFile(f *PresetsFile) ([]byte, error) {
 		}
 		out.Composites = append(out.Composites, oc)
 	}
-	var b bytes.Buffer
-	b.WriteString(savedHeader)
-	enc := yaml.NewEncoder(&b)
-	enc.SetIndent(2)
-	if err := enc.Encode(out); err != nil {
-		return nil, err
-	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
+	return encodeYAML(savedHeader, out)
 }

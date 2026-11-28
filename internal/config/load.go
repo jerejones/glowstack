@@ -174,7 +174,7 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	load(dir, ControllersFileName, true, &controllers)
 	load(dir, LayoutFileName, true, &layout)
 	load(dir, AreasFileName, false, &areas)
-	load(dir, MappingsFileName, false, &mappings)
+	mappingsRead := load(dir, MappingsFileName, false, &mappings)
 	load(dir, PalettesFileName, false, &palettes)
 	load(dir, PresetsFileName, false, &presets)
 	anchorsRead := load(dataDir, AnchorsFileName, false, &anchors)
@@ -210,7 +210,7 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	}
 	// The app's travels go over the config's once the config stands on
 	// its own: the config files never depend on the data folder's.
-	c.loadTravels(over)
+	c.loadTravels(mappingsRead, over)
 	return c, nil
 }
 

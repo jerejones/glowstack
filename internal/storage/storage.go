@@ -97,22 +97,11 @@ func (d Dir) Replace(name string, data, want []byte, present bool, last func() e
 		}
 	}()
 	write := func(b []byte) (string, error) {
-		f, err := os.CreateTemp(string(d), "."+name+".tmp-*")
-		if err != nil {
-			return "", err
+		tmp, err := writeTemp(string(d), name, b, 0o644)
+		if tmp != "" {
+			temps = append(temps, tmp)
 		}
-		temps = append(temps, f.Name())
-		_, err = f.Write(b)
-		if err == nil {
-			err = f.Chmod(0o644)
-		}
-		if err == nil {
-			err = f.Sync()
-		}
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-		return f.Name(), err
+		return tmp, err
 	}
 	tmp, err := write(data)
 	if err != nil {
@@ -182,41 +171,31 @@ func same(path string, want []byte, present bool) error {
 	return nil
 }
 
-// WriteFileAtomic writes data to a temp file next to path, syncs it and
-// renames it over path, then syncs the folder so the rename is durable.
-func WriteFileAtomic(path string, data []byte, perm fs.FileMode) (err error) {
-	dir, base := filepath.Split(path)
-	if dir == "" {
-		dir = "."
-	}
-	f, err := os.CreateTemp(dir, "."+base+".tmp-*")
+// writeTemp writes data to a temporary file next to name in dir, sets perm,
+// syncs and closes it. On error it still returns the created temp path (if
+// any) so callers can clean it up or let WriteFileAtomic remove it.
+func writeTemp(dir, name string, data []byte, perm fs.FileMode) (string, error) {
+	f, err := os.CreateTemp(dir, "."+name+".tmp-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	tmp := f.Name()
-	defer func() {
-		if err != nil {
-			f.Close()
-			os.Remove(tmp)
-		}
-	}()
-	if _, err = f.Write(data); err != nil {
-		return err
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Chmod(perm)
 	}
-	if err = f.Chmod(perm); err != nil {
-		return err
+	if err == nil {
+		err = f.Sync()
 	}
-	if err = f.Sync(); err != nil {
-		return err
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	if err = os.Rename(tmp, path); err != nil {
-		return err
-	}
-	// The rename is only durable once the directory entry is synced.
-	// An error from here on is a file in place (ErrNotDurable).
+	return tmp, err
+}
+
+// syncDir fsyncs dir so a prior rename into it is durable, wrapping any
+// failure with ErrNotDurable.
+func syncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
 		return fmt.Errorf("%w: open directory for sync: %v", ErrNotDurable, err)
@@ -226,6 +205,27 @@ func WriteFileAtomic(path string, data []byte, perm fs.FileMode) (err error) {
 		return fmt.Errorf("%w: sync directory: %v", ErrNotDurable, err)
 	}
 	return nil
+}
+
+// WriteFileAtomic writes data to a temp file next to path, syncs it and
+// renames it over path, then syncs the folder so the rename is durable.
+func WriteFileAtomic(path string, data []byte, perm fs.FileMode) (err error) {
+	dir, base := filepath.Split(path)
+	if dir == "" {
+		dir = "."
+	}
+	tmp, err := writeTemp(dir, base, data, perm)
+	if err != nil {
+		if tmp != "" {
+			os.Remove(tmp)
+		}
+		return err
+	}
+	if err = os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return syncDir(dir)
 }
 
 // Landed reports whether a write of data to name that returned err is in

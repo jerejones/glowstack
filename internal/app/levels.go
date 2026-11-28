@@ -80,16 +80,16 @@ func (a *App) rlockConfig() {
 	a.mu.RLock()
 }
 
-// lockPresets locks the data folder's config (presetMu), telling the
-// hook first when it must wait.
-func (a *App) lockPresets() {
-	if a.presetMu.TryLock() {
+// lockData locks the data gate (dataMu), telling the contention hook
+// first when it must wait.
+func (a *App) lockData() {
+	if a.dataMu.TryLock() {
 		return
 	}
 	if f := a.presetsContended.Load(); f != nil {
 		(*f)()
 	}
-	a.presetMu.Lock()
+	a.dataMu.Lock()
 }
 
 type levels struct {

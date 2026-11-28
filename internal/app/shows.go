@@ -13,7 +13,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/effects"
@@ -512,10 +511,8 @@ func (h Held) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 		for _, fn := range problems {
 			fn()
 		}
-		if after != nil {
-			a.Log.Warn(config.SavedShowsFileName+" was replaced, but not all of it was kept safe", "problem", strings.ReplaceAll(after.Error(), "\n", "; "))
-		}
 	})
+	h.warnDurability(config.SavedShowsFileName, after)
 	a.saveStep("published")
 	return func() {
 		a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: ids, Text: c.Text})

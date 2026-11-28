@@ -6,6 +6,7 @@ package app
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/jerejones/glowstack/internal/storage"
 )
@@ -59,18 +60,29 @@ type Held struct {
 // write of a kept file until the returned function is called. Never call
 // it holding the dimmers' or the stack's lock, or on the frame loop.
 func (a *App) LockData() (Held, func()) {
-	a.lockPresets()
-	a.reloadMu.Lock()
+	a.lockData()
 	h := Held{a: a, later: new([]func())}
 	return h, func() {
 		later := *h.later
 		*h.later = nil
-		a.reloadMu.Unlock()
-		a.presetMu.Unlock()
+		a.dataMu.Unlock()
 		for _, fn := range later {
 			fn()
 		}
 	}
+}
+
+// warnDurability formats a post-replace durability error as a single line
+// and defers a warning log until the data gate is released.
+func (h Held) warnDurability(name string, after error) string {
+	if after == nil {
+		return ""
+	}
+	problem := strings.ReplaceAll(after.Error(), "\n", "; ")
+	h.Later(func() {
+		h.a.Log.Warn(name+" was replaced, but not all of it was kept safe", "problem", problem)
+	})
+	return problem
 }
 
 // Later has fn run once the gate is let go, on the goroutine that held

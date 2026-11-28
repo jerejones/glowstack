@@ -13,7 +13,6 @@ import (
 	"io"
 	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -184,17 +183,7 @@ func EncodeTravelsFile(t Travels) ([]byte, error) {
 		entry["id"] = s.ID
 		doc.Travels = append(doc.Travels, entry)
 	}
-	var b bytes.Buffer
-	b.WriteString(travelsHeader)
-	enc := yaml.NewEncoder(&b)
-	enc.SetIndent(2)
-	if err := enc.Encode(doc); err != nil {
-		return nil, err
-	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
+	return encodeYAML(travelsHeader, doc)
 }
 
 // loadTravels reads mappings.yaml's entries as written (for each config
@@ -202,15 +191,15 @@ func EncodeTravelsFile(t Travels) ([]byte, error) {
 // when it holds it). A saved file that does not load is a warning, never
 // an error: the config's travels are used, and the file is never written
 // over until it is fixed. Its bytes are kept either way.
-func (c *Config) loadTravels(over map[string][]byte) {
+func (c *Config) loadTravels(mappingsRead []byte, over map[string][]byte) {
 	c.ownFlows, c.ownMappings = slices.Clone(c.Flows), slices.Clone(c.Mappings)
 	c.ownFields = map[string]map[string]any{}
-	if data, err := os.ReadFile(filepath.Join(c.Dir, MappingsFileName)); err == nil {
+	if len(mappingsRead) > 0 {
 		var raw struct {
 			Flows    []map[string]any `yaml:"flows"`
 			Mappings []map[string]any `yaml:"mappings"`
 		}
-		if yaml.Unmarshal(data, &raw) == nil {
+		if yaml.Unmarshal(mappingsRead, &raw) == nil {
 			for _, e := range append(raw.Flows, raw.Mappings...) {
 				if id, _ := e["id"].(string); id != "" {
 					fields := maps.Clone(e)
@@ -227,7 +216,7 @@ func (c *Config) loadTravels(over map[string][]byte) {
 	data, ok := over[TravelsFileName]
 	if !ok {
 		var err error
-		data, err = os.ReadFile(filepath.Join(c.DataDir, TravelsFileName))
+		data, err = readFile(filepath.Join(c.DataDir, TravelsFileName))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			c.mergeTravels()

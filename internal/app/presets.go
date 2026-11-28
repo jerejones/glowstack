@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -200,11 +199,8 @@ func (h Held) writeSaved(by journal.By, id string, f *config.PresetsFile, old []
 		if after != nil {
 			// Saved; what could not be done once it was in place is said
 			// with the reload's warnings, and logged.
-			problem := strings.ReplaceAll(after.Error(), "\n", "; ")
+			problem := h.warnDurability(config.SavedPresetsFileName, after)
 			res.Warnings = append(res.Warnings, config.SavedPresetsFileName+" was saved, but "+problem+", so it may not survive a power cut")
-			h.Later(func() {
-				a.Log.Warn(config.SavedPresetsFileName+" was replaced, but not all of it was kept safe", "problem", problem)
-			})
 		}
 		return res, nil
 	}
@@ -454,12 +450,9 @@ func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), note st
 	// sayAfter keeps what could not be done once a file was in place: said
 	// in the reply with the change, and logged once the gate is let go.
 	sayAfter := func(name string, after error) {
-		if after == nil {
-			return
+		if problem := h.warnDurability(name, after); problem != "" {
+			notes = append(notes, problem)
 		}
-		problem := strings.ReplaceAll(after.Error(), "\n", "; ")
-		notes = append(notes, problem)
-		h.Later(func() { a.Log.Warn(name+" was replaced, but not all of it was kept safe", "problem", problem) })
 	}
 	if comp != nil && comp.Before {
 		after, err := h.Keep(comp.Name, comp.Read, comp.Data, c.Guard, func() { comp.Published(comp.Data, nil) }, nil)
@@ -561,11 +554,7 @@ func (a *App) Shown(l stack.Layer) stack.Layer {
 	if p, ok := a.Current().Config.Preset(l.Preset); ok && sameLook(*baseOf(*p), *l.Base) {
 		return l
 	}
-	params := maps.Clone(l.Base.Params)
-	if params == nil {
-		params = map[string]any{}
-	}
-	maps.Copy(params, l.Params)
+	params := stack.MergeParams(l.Base.Params, l.Params)
 	// As FreezePreset names a look it keeps: by the look's name, else its id.
 	l.Effect, l.Params, l.Preset, l.Name, l.Base = l.Base.Effect, params, "", cmp.Or(l.Base.Name, l.Base.Preset), nil
 	return l

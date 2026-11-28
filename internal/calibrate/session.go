@@ -178,16 +178,28 @@ type Manager struct {
 	running  atomic.Bool
 }
 
-var managers sync.Map // *app.App → *Manager
+var (
+	managersMu sync.Mutex
+	managers   = map[*app.App]*Manager{}
+)
 
 // For returns the App's calibration manager, making it on first use: the
 // old API (Mount) and the UI API share it, so both see one session.
+// The entry is removed when a.Close() runs.
 func For(a *app.App) *Manager {
-	if m, ok := managers.Load(a); ok {
-		return m.(*Manager)
+	managersMu.Lock()
+	defer managersMu.Unlock()
+	if m, ok := managers[a]; ok {
+		return m
 	}
-	m, _ := managers.LoadOrStore(a, New(a))
-	return m.(*Manager)
+	m := New(a)
+	managers[a] = m
+	a.OnClose(func() {
+		managersMu.Lock()
+		delete(managers, a)
+		managersMu.Unlock()
+	})
+	return m
 }
 
 // New returns a calibration manager for a. The calibration effect must
