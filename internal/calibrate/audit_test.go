@@ -52,16 +52,33 @@ var fieldPolicy = map[string]string{
 	"running": "excluded", "checked": "excluded", "wrote": "excluded", "keep": "excluded",
 }
 
+// eachManagerField calls fn for every field of Manager, descending into
+// anonymous embedded structs (session) so promoted fields are classified and
+// audited individually.
+func eachManagerField(v reflect.Value, fn func(name string, fv reflect.Value)) {
+	t := v.Type()
+	for i := range t.NumField() {
+		sf := t.Field(i)
+		if sf.Anonymous && sf.Type.Kind() == reflect.Struct {
+			eachManagerField(v.Field(i), fn)
+			continue
+		}
+		fn(sf.Name, v.Field(i))
+	}
+}
+
 func TestEveryFieldIsClassified(t *testing.T) {
 	t.Parallel()
 	typ := reflect.TypeFor[Manager]()
-	for i := range typ.NumField() {
-		if _, ok := fieldPolicy[typ.Field(i).Name]; !ok {
-			t.Errorf("Manager.%s is not classified in fieldPolicy", typ.Field(i).Name)
+	seen := map[string]bool{}
+	eachManagerField(reflect.Zero(typ), func(name string, _ reflect.Value) {
+		seen[name] = true
+		if _, ok := fieldPolicy[name]; !ok {
+			t.Errorf("Manager.%s is not classified in fieldPolicy", name)
 		}
-	}
+	})
 	for name := range fieldPolicy {
-		if _, ok := typ.FieldByName(name); !ok {
+		if !seen[name] {
 			t.Errorf("fieldPolicy names %s, which Manager doesn't have", name)
 		}
 	}
@@ -162,17 +179,16 @@ func (f *fixture) whole() string {
 	defer m.mu.Unlock()
 	v := reflect.ValueOf(m).Elem()
 	var b strings.Builder
-	for i := range v.NumField() {
-		name := v.Type().Field(i).Name
+	eachManagerField(v, func(name string, fv reflect.Value) {
 		switch fieldPolicy[name] {
 		case "value":
 			b.WriteString(name + "=")
-			deep(&b, v.Field(i), map[uintptr]bool{})
+			deep(&b, fv, map[uintptr]bool{})
 			b.WriteString("\n")
 		case "view":
 			fmt.Fprintf(&b, "view.Gen=%d\n", m.view.Gen)
 		}
-	}
+	})
 	return b.String()
 }
 

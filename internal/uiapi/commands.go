@@ -448,61 +448,20 @@ func (u *ui) do(ctx context.Context, name string, cmd command, req CommandReques
 	}
 
 	// 1. Admit: the boot first, then the id, then the gate.
-	if req.Boot != "" && req.Boot != u.boot {
-		return nil, &errRestarted
+	s, refused := u.admitSession(name, cmd, req)
+	if refused != nil {
+		return nil, refused
 	}
 	x := &run{u: u, seq: req.Seq, confirm: req.Confirm, priv: priv, since: since}
 	now := arrived
-	s := u.sessions.anon
-	if req.Session != "" {
-		if s = u.sessions.get(req.Session); s == nil {
-			return nil, &errNoSession
-		}
-		if req.Boot == "" {
-			return nil, &ErrorDetail{Code: "bad_request", Text: "A screen's command must say which start of Glowstack it was made for (boot)."}
-		}
-	} else if cmd.screen {
-		return nil, &ErrorDetail{Code: "needs_session", Text: name + " is about one screen's own changes, so it needs that screen's session."}
+	replied, release, refused := u.recallOrClaim(ctx, s, req, digest)
+	if refused != nil {
+		return nil, refused
 	}
-	// A screen's id carries its seq ("<seq>-…"), so an id's age can't
-	// change when it is sent again: an id forgotten is always too old.
-	if req.Session != "" && req.ID != "" && (req.Seq == 0 || idSeq(req.ID) != req.Seq) {
-		return nil, &ErrorDetail{Code: "bad_request", Text: "A screen's command id must begin with its seq (\"<seq>-…\")."}
+	if replied != nil {
+		return replied, nil
 	}
-	if req.Session != "" && req.Seq > 0 {
-		// Before anything can refuse it: a seq brought is taken, so the
-		// session's next socket is told a floor at or above it (attach).
-		u.sessions.took(s, req.Seq)
-	}
-	if req.ID != "" {
-		rec, state, release := u.takeID(ctx, s, req.ID, req.Seq, digest)
-		defer release() // once its record is kept and published, or it is refused
-		switch state {
-		case pending:
-			return nil, &errPending
-		case recalled:
-			if rec.digest != digest {
-				return nil, &ErrorDetail{Code: "id_reused", Text: "That id was already used for a different command, so this one wasn't done.",
-					Fix: "Send it with a new id."}
-			}
-			if !rec.final {
-				// Done, but not yet confirmed: finalize it now.
-				final, ok := u.finalize(rec)
-				if !ok {
-					return nil, &errUnconfirmed
-				}
-				u.memory.replace(s, req.ID, final)
-				return final.reply, nil
-			}
-			return rec.reply, nil
-		case expired:
-			return nil, &ErrorDetail{Code: "expired", Text: "That command is too old to tell whether it was done, so it wasn't done again.",
-				Fix: "Check what the lights show now, and press again to do it."}
-		case full:
-			return nil, &ErrorDetail{Code: "expired", Text: "Glowstack has kept as many command ids as it can since it started, so it can't tell whether this one ran, and it wasn't done.",
-				Fix: "Send it without an id, or after Glowstack restarts."}
-		}
-	}
+	defer release() // once its record is kept and published, or it is refused
 	if req.Session != "" {
 		var f Freshness
 		if req.Fresh != nil {
@@ -865,14 +824,87 @@ func (u *ui) do(ctx context.Context, name string, cmd command, req CommandReques
 	if x.then != nil {
 		u.afterCommit("then", x.then)
 	}
-	if final, ok := u.finalize(rec); ok {
-		if req.ID != "" {
-			u.memory.replace(s, req.ID, final)
-		}
-		// 5. Answer.
-		return final.reply, nil
+	// 5. Answer.
+	return u.finalizeAndReply(s, req.ID, rec)
+}
+
+// admitSession validates the command's boot, session, seq-prefixed id, and
+// advances the session's seq floor before any refusal can return.
+func (u *ui) admitSession(name string, cmd command, req CommandRequest) (*session, *ErrorDetail) {
+	if req.Boot != "" && req.Boot != u.boot {
+		return nil, &errRestarted
 	}
-	return nil, &errUnconfirmed
+	s := u.sessions.anon
+	if req.Session != "" {
+		if s = u.sessions.get(req.Session); s == nil {
+			return nil, &errNoSession
+		}
+		if req.Boot == "" {
+			return nil, &ErrorDetail{Code: "bad_request", Text: "A screen's command must say which start of Glowstack it was made for (boot)."}
+		}
+	} else if cmd.screen {
+		return nil, &ErrorDetail{Code: "needs_session", Text: name + " is about one screen's own changes, so it needs that screen's session."}
+	}
+	// A screen's id carries its seq ("<seq>-…"), so an id's age can't
+	// change when it is sent again: an id forgotten is always too old.
+	if req.Session != "" && req.ID != "" && (req.Seq == 0 || idSeq(req.ID) != req.Seq) {
+		return nil, &ErrorDetail{Code: "bad_request", Text: "A screen's command id must begin with its seq (\"<seq>-…\")."}
+	}
+	if req.Session != "" && req.Seq > 0 {
+		// Before anything can refuse it: a seq brought is taken, so the
+		// session's next socket is told a floor at or above it (attach).
+		u.sessions.took(s, req.Seq)
+	}
+	return s, nil
+}
+
+// recallOrClaim checks idempotency memory for req.ID. If the id was already
+// processed or refused, it releases its claim and returns the reply or error;
+// otherwise it returns a release function the caller must defer.
+func (u *ui) recallOrClaim(ctx context.Context, s *session, req CommandRequest, digest string) ([]byte, func(), *ErrorDetail) {
+	if req.ID == "" {
+		return nil, func() {}, nil
+	}
+	rec, state, release := u.takeID(ctx, s, req.ID, req.Seq, digest)
+	switch state {
+	case pending:
+		release()
+		return nil, nil, &errPending
+	case recalled:
+		defer release()
+		if rec.digest != digest {
+			return nil, nil, &ErrorDetail{Code: "id_reused", Text: "That id was already used for a different command, so this one wasn't done.",
+				Fix: "Send it with a new id."}
+		}
+		if !rec.final {
+			// Done, but not yet confirmed: finalize it now.
+			reply, refused := u.finalizeAndReply(s, req.ID, rec)
+			return reply, nil, refused
+		}
+		return rec.reply, nil, nil
+	case expired:
+		release()
+		return nil, nil, &ErrorDetail{Code: "expired", Text: "That command is too old to tell whether it was done, so it wasn't done again.",
+			Fix: "Check what the lights show now, and press again to do it."}
+	case full:
+		release()
+		return nil, nil, &ErrorDetail{Code: "expired", Text: "Glowstack has kept as many command ids as it can since it started, so it can't tell whether this one ran, and it wasn't done.",
+			Fix: "Send it without an id, or after Glowstack restarts."}
+	}
+	return nil, release, nil
+}
+
+// finalizeAndReply publishes rec through the hub, updates memory when id is
+// set, and returns the finalized JSON reply or errUnconfirmed.
+func (u *ui) finalizeAndReply(s *session, id string, rec commandRecord) ([]byte, *ErrorDetail) {
+	final, ok := u.finalize(rec)
+	if !ok {
+		return nil, &errUnconfirmed
+	}
+	if id != "" {
+		u.memory.replace(s, id, final)
+	}
+	return final.reply, nil
 }
 
 // doEnd is the transaction of a command that ends Calibrate's light
@@ -887,50 +919,19 @@ func (u *ui) do(ctx context.Context, name string, cmd command, req CommandReques
 // transaction. Two of a session's ends may run at once; the session
 // orders them, and the second finds nothing to stop.
 func (u *ui) doEnd(ctx context.Context, cmd command, req CommandRequest, args any, digest string, anon journal.By, arrived int64) ([]byte, *ErrorDetail) {
-	if req.Boot != "" && req.Boot != u.boot {
-		return nil, &errRestarted
+	s, refused := u.admitSession("cal.stop", cmd, req)
+	if refused != nil {
+		return nil, refused
 	}
 	x := &run{u: u, seq: req.Seq, confirm: req.Confirm}
-	s := u.sessions.anon
-	if req.Session != "" {
-		if s = u.sessions.get(req.Session); s == nil {
-			return nil, &errNoSession
-		}
-		if req.Boot == "" {
-			return nil, &ErrorDetail{Code: "bad_request", Text: "A screen's command must say which start of Glowstack it was made for (boot)."}
-		}
-		if req.ID != "" && (req.Seq == 0 || idSeq(req.ID) != req.Seq) {
-			return nil, &ErrorDetail{Code: "bad_request", Text: "A screen's command id must begin with its seq (\"<seq>-…\")."}
-		}
-		if req.Seq > 0 {
-			u.sessions.took(s, req.Seq)
-		}
+	replied, release, refused := u.recallOrClaim(ctx, s, req, digest)
+	if refused != nil {
+		return nil, refused
 	}
-	if req.ID != "" {
-		rec, state, release := u.takeID(ctx, s, req.ID, req.Seq, digest)
-		defer release() // once its record is kept and published, or it is refused
-		switch state {
-		case pending:
-			return nil, &errPending
-		case recalled:
-			if rec.digest != digest {
-				return nil, &ErrorDetail{Code: "id_reused", Text: "That id was already used for a different command, so this one wasn't done.",
-					Fix: "Send it with a new id."}
-			}
-			if !rec.final {
-				final, ok := u.finalize(rec)
-				if !ok {
-					return nil, &errUnconfirmed
-				}
-				u.memory.replace(s, req.ID, final)
-				return final.reply, nil
-			}
-			return rec.reply, nil
-		case expired, full:
-			return nil, &ErrorDetail{Code: "expired", Text: "That command is too old to tell whether it was done, so it wasn't done again.",
-				Fix: "Check what the lights show now, and press again to do it."}
-		}
+	if replied != nil {
+		return replied, nil
 	}
+	defer release() // once its record is kept and published, or it is refused
 	if req.Session != "" {
 		var f Freshness
 		if req.Fresh != nil {
@@ -968,13 +969,7 @@ func (u *ui) doEnd(ctx context.Context, cmd command, req CommandRequest, args an
 	if req.ID != "" {
 		u.memory.keep(s, req.ID, rec)
 	}
-	if final, ok := u.finalize(rec); ok {
-		if req.ID != "" {
-			u.memory.replace(s, req.ID, final)
-		}
-		return final.reply, nil
-	}
-	return nil, &errUnconfirmed
+	return u.finalizeAndReply(s, req.ID, rec)
 }
 
 // takeID is memory.take with the waiter's bound: its own client gone, or

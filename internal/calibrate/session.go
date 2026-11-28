@@ -126,44 +126,10 @@ type Manager struct {
 	// 0 when it was not lit), for the step it makes (FX5b review 1, S2).
 	callLit   uint64
 	afterStop session
-	lighting  bool
-	target    *Target
-	plan      *plan
-	side      int
-	layers    []string // ids of our layers on the stack, top first
-	seq       int
-	view      app.View // config generation the plan was resolved against
-	message   string   // what the last action did
-	// previous is the target the last Confirm recorded, so a point that was
-	// just confirmed in the wrong place can be reopened and corrected.
-	previous *Target
-	checks   []string // density warnings the last change brought in
-
-	touched time.Time // the last touch, on any screen
-	// wide is set while the old API drives the session: a run end may go
-	// anywhere on its controller, as glowctl always allowed, to extend a
-	// run the config made too short. The UI API's ends stop at the
-	// config's last light.
-	wide bool
-	// origin is where the current target was opened from ("walk", "corner"
-	// or "progress"), and back the corner an end was opened from: after
-	// the end, the session returns there (E6, "where an end returns to").
-	origin string
-	back   *Target
-	pass   *pass
-	photo  *photoScope
-	flash  *flashSpec
-	walk   walkState
-	steps  []*step
-	stepN  uint64 // the newest step's id; ids only go up
-	done   *Done
-	doneN  uint64
-	// lit is the steps of the light's last lighting, and stopped how it
-	// ended (FX3b, WS10): the idle screen says it stopped and what was
-	// kept, worked out from the steps the session holds (FX5b, WR5).
-	lit     litSteps
-	stopped *Stopped
-	cache   cache
+	session
+	layers []string // ids of our layers on the stack, top first
+	seq    int
+	cache  cache
 
 	// checked, wrote and keep are the call in progress's: its deadline
 	// was checked, it wrote anchors.yaml, it asked to keep going (Op.run).
@@ -592,33 +558,48 @@ func forbidden(t *Target) bool {
 	return t != nil && (t.Kind == KindDead || t.Kind == KindBands)
 }
 
-// session is what a call can change, to put back when it is refused.
+// session is the rollbackable state a call can change, embedded directly
+// on Manager so save() and restore() cannot drift from Manager's fields.
 type session struct {
-	stepN                  uint64
-	lighting, wide         bool
+	stepN uint64 // the newest step's id; ids only go up
+	// wide is set while the old API drives the session: a run end may go
+	// anywhere on its controller, as glowctl always allowed, to extend a
+	// run the config made too short. The UI API's ends stop at the
+	// config's last light.
+	lighting, wide bool
+	// previous is the target the last Confirm recorded, so a point that was
+	// just confirmed in the wrong place can be reopened and corrected.
+	// back is the corner an end was opened from: after the end, the session
+	// returns there (E6, "where an end returns to").
 	target, previous, back *Target
 	plan                   *plan
 	side                   int
-	message, origin        string
-	checks                 []string
-	touched                time.Time
-	pass                   *pass
-	photo                  *photoScope
-	flash                  *flashSpec
-	walk                   walkState
-	steps                  []*step
-	done                   *Done
-	doneN                  uint64
-	lit                    litSteps
-	stopped                *Stopped
-	view                   app.View
+	// message is what the last action did; origin is where the current
+	// target was opened from ("walk", "corner" or "progress").
+	message, origin string
+	checks          []string  // density warnings the last change brought in
+	touched         time.Time // the last touch, on any screen
+	pass            *pass
+	photo           *photoScope
+	flash           *flashSpec
+	walk            walkState
+	steps           []*step
+	done            *Done
+	doneN           uint64
+	// lit is the steps of the light's last lighting, and stopped how it
+	// ended (FX3b, WS10): the idle screen says it stopped and what was
+	// kept, worked out from the steps the session holds (FX5b, WR5).
+	lit     litSteps
+	stopped *Stopped
+	view    app.View // config generation the plan was resolved against
 }
 
 func (m *Manager) save() session {
-	s := session{stepN: m.stepN, lighting: m.lighting, wide: m.wide, target: m.target, previous: m.previous, back: m.back,
-		side: m.side, message: m.message, origin: m.origin, checks: slices.Clone(m.checks), touched: m.touched,
-		photo: m.photo, flash: m.flash, walk: m.walk.clone(), steps: slices.Clone(m.steps), done: m.done, doneN: m.doneN,
-		lit: m.lit.clone(), stopped: m.stopped, view: m.view}
+	s := m.session
+	s.checks = slices.Clone(m.checks)
+	s.walk = m.walk.clone()
+	s.steps = slices.Clone(m.steps)
+	s.lit = m.lit.clone()
 	if m.plan != nil {
 		p := *m.plan
 		p.cursors = slices.Clone(p.cursors)
@@ -635,17 +616,13 @@ func (m *Manager) save() session {
 }
 
 func (m *Manager) restore(s session) {
-	m.stepN, m.lighting, m.wide, m.target, m.previous, m.back = s.stepN, s.lighting, s.wide, s.target, s.previous, s.back
-	m.plan, m.side, m.message, m.origin, m.checks, m.touched = s.plan, s.side, s.message, s.origin, s.checks, s.touched
-	m.pass, m.photo, m.flash, m.walk, m.steps, m.done, m.doneN = s.pass, s.photo, s.flash, s.walk, s.steps, s.done, s.doneN
-	m.lit, m.stopped = s.lit, s.stopped
 	// The generation goes back with the plan resolved against it; a
 	// reload since (during the call) is still marked, so the next refresh
 	// resolves the target on it.
 	if m.view.Gen != s.view.Gen {
 		m.reloaded.Store(true)
 	}
-	m.view = s.view
+	m.session = s
 }
 
 // rebound sets the cursors' limits for the caller: the old API's run end
@@ -2180,9 +2157,14 @@ func parseLength(s string) (float64, error) {
 
 // sameTarget reports whether a and b name the same thing.
 func sameTarget(a, b Target) bool {
-	ja, _ := json.Marshal(a)
-	jb, _ := json.Marshal(b)
-	return string(ja) == string(jb)
+	return a.Kind == b.Kind &&
+		a.Run == b.Run &&
+		a.Node == b.Node &&
+		a.End == b.End &&
+		a.From == b.From &&
+		a.To == b.To &&
+		a.Controller == b.Controller &&
+		slices.Equal(a.Indices, b.Indices)
 }
 
 // The old API's methods: the same session, recorded as the API.
