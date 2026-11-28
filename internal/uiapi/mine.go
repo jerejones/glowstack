@@ -120,9 +120,9 @@ func (u *ui) mine(s *session) Mine {
 // there is none.
 func (u *ui) conflict(v *undoView, house []stack.Layer) *Conflict {
 	for _, l := range v.looks {
-		markMu.Lock()
+		u.marks.mu.Lock()
 		set, by := l.mark.set, slices.Clone(l.mark.by)
-		markMu.Unlock()
+		u.marks.mu.Unlock()
 		if !set || len(by) == 0 {
 			continue
 		}

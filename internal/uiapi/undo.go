@@ -534,7 +534,7 @@ func (x *run) asLeft(step *undoStep, items []undoItem) string {
 		press, did = "redo", "redid"
 	}
 	var said []string
-	for _, t := range setBy(step) {
+	for _, t := range x.u.marks.setBy(step) {
 		said = append(said, x.u.sayTouch(t))
 	}
 	var names []string
@@ -632,7 +632,7 @@ func (x *run) judgeStep(a any, puts string) (*undoStep, string, *ErrorDetail) {
 			Fix: "Check what Redo says now."}
 	}
 	text := x.u.applyText(step, x.redoing)
-	if by := setBy(step); len(by) > 0 && !x.confirm {
+	if by := x.u.marks.setBy(step); len(by) > 0 && !x.confirm {
 		var said []string
 		for _, t := range by {
 			said = append(said, x.u.sayTouch(t))

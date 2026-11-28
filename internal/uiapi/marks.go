@@ -28,11 +28,6 @@ import (
 // (one of its values, keys as in value), "look:<id>/*" (all of them), and
 // "dimmer:<zone>"; and the places overlay's, named in values.go.
 
-// markMu guards every mark: their footprints, whether they are set, and
-// what set them. It is taken inside the stack's or the dimmers' lock (the
-// watch), never the other way.
-var markMu sync.Mutex
-
 // itemMark is an undo item's footprint and mark. Copies of a step
 // (cloneSteps) share it.
 type itemMark struct {
@@ -54,7 +49,11 @@ type touch struct {
 }
 
 // marks is every retained item's mark, for the watch to find.
+// mu guards every mark (its footprint, whether it is set, and what set it)
+// and each session's state, life and stale fields. It is taken inside the
+// stack's or the dimmers' lock (the watch), never the other way.
 type marks struct {
+	mu  sync.Mutex
 	all map[*itemMark]bool
 	// listed is told of every write the watches see, with its source and
 	// the things it touched, before any mark (the hub's touch: decision
@@ -133,8 +132,8 @@ func (m *marks) mark(owner journal.By, s *session, it *undoItem) {
 // until the command's commit puts the new one in its place. A footprint
 // is a set: a drag's thousandth change of a value adds nothing to it.
 func (m *marks) extend(old *itemMark, things []string) *itemMark {
-	markMu.Lock()
-	defer markMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	grown := slices.Clone(old.things)
 	for _, th := range things {
 		if !slices.Contains(grown, th) {
@@ -165,8 +164,8 @@ var errSessionEnded = errors.New("the session ended")
 
 // retire lets go of every mark of an evicted session.
 func (m *marks) retire(s *session, gone bool) {
-	markMu.Lock()
-	defer markMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	s.state = sessDropped
 	if gone {
 		s.state = sessGone
@@ -182,8 +181,8 @@ func (m *marks) retire(s *session, gone bool) {
 // back makes a session that was evicted live again (its socket came back
 // for it); its next command starts its undo again.
 func (m *marks) back(s *session) {
-	markMu.Lock()
-	defer markMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if s.state != sessLive {
 		s.state, s.stale = sessLive, true
 	}
@@ -193,8 +192,8 @@ func (m *marks) back(s *session) {
 // it has been evicted), whether its steps must go (it came back since its
 // last command), and whether it is live at all.
 func (m *marks) begin(s *session) (life uint64, fresh, live bool) {
-	markMu.Lock()
-	defer markMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if s.state != sessLive {
 		return 0, false, false
 	}
@@ -205,8 +204,8 @@ func (m *marks) begin(s *session) (life uint64, fresh, live bool) {
 // alive reports errSessionEnded when the session was evicted since life
 // was read: at the point of change of a command that registers nothing.
 func (m *marks) alive(s *session, life uint64) error {
-	markMu.Lock()
-	defer markMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if s.state != sessLive || s.life != life {
 		return errSessionEnded
 	}
@@ -219,8 +218,8 @@ func (m *marks) alive(s *session, life uint64) error {
 // is done). If the command's session (nil for none) was evicted since the
 // command began, nothing is registered and the command is refused.
 func (m *marks) commit(s *session, life uint64, off, on []*itemMark) error {
-	markMu.Lock()
-	defer markMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if s != nil && (s.state != sessLive || s.life != life) {
 		return errSessionEnded
 	}
@@ -270,8 +269,8 @@ func changedMarks(old, now []*undoStep) (off, on []*itemMark) {
 // lock held.
 func (m *marks) touched(t touch, things []string) {
 	m.list(t.by, things)
-	markMu.Lock()
-	defer markMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	for mk := range m.all {
 		if mk.owner.Is(t.by) {
 			continue
@@ -292,8 +291,8 @@ func (m *marks) touched(t touch, things []string) {
 // marks them whatever it changed (WP12 review 8).
 func (m *marks) reloaded(t touch) {
 	m.list(t.by, []string{"reload:places"})
-	markMu.Lock()
-	defer markMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	for mk := range m.all {
 		if !slices.ContainsFunc(mk.things, isPlacesThing) {
 			continue
@@ -310,8 +309,8 @@ func (m *marks) reloaded(t touch) {
 // whatever it changed (WP19 review 1, R2).
 func (m *marks) reloadedThings(t touch, prefix string) {
 	m.list(t.by, []string{"reload:" + strings.TrimSuffix(prefix, ":")})
-	markMu.Lock()
-	defer markMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	for mk := range m.all {
 		if !slices.ContainsFunc(mk.things, func(f string) bool { return strings.HasPrefix(f, prefix) }) {
 			continue
@@ -347,9 +346,9 @@ func anyOverlap(changed, footprint []string) bool {
 }
 
 // setBy is what marked the step's items, in order; nil when none is.
-func setBy(step *undoStep) []touch {
-	markMu.Lock()
-	defer markMu.Unlock()
+func (m *marks) setBy(step *undoStep) []touch {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	var out []touch
 	for _, it := range step.items {
 		if it.mark != nil && it.mark.set {

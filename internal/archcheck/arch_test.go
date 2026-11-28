@@ -46,6 +46,7 @@ var coreDomain = map[string]bool{
 	"schedule":      true,
 	"stack":         true,
 	"storage":       true,
+	"strip":         true,
 	"units":         true,
 }
 
@@ -120,6 +121,9 @@ func TestGoPackageLayering(t *testing.T) {
 			}
 			if pkg == "httpserver" && surfaces[target] {
 				t.Errorf("%s: httpserver must not import surface package %q", rel, target)
+			}
+			if pkg == "uiapi" && target == "api" {
+				t.Errorf("%s: uiapi (v2) must not import legacy api (v1); extract shared domain logic instead", rel)
 			}
 		}
 	})

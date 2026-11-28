@@ -38,8 +38,8 @@ func TestAReloadMarksEveryPlacesItem(t *testing.T) {
 		u := r.uiOf()
 		u.commands.Lock()
 		defer u.commands.Unlock()
-		markMu.Lock()
-		defer markMu.Unlock()
+		u.marks.mu.Lock()
+		defer u.marks.mu.Unlock()
 		for _, sc := range []*screen{a, b} {
 			for _, st := range u.sessions.get(sc.session.Session).steps {
 				for _, it := range st.items {

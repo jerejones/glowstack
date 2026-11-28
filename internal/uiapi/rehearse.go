@@ -14,7 +14,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -645,12 +644,6 @@ type editView struct {
 // cueLightN is how many colors a cue's light has.
 const cueLightN = 6
 
-// lights caches cues' lights by what they draw.
-var lights struct {
-	sync.Mutex
-	m map[string][]string
-}
-
 // cueLight is a cue's own light: its pattern's picture's colors, as its
 // thumbnail draws them; a show inside the show, its own cues' first
 // colors in turn. Empty when it can't be drawn.
@@ -678,11 +671,10 @@ func (u *ui) cueLight(g *genData, all map[string]config.Show, c config.ShowCue, 
 		E string
 		V string
 		P map[string]any
-		G uint64
-	}{c.Effect, def.Version, c.Params, g.view.Gen})
-	lights.Lock()
-	got, ok := lights.m[string(key)]
-	lights.Unlock()
+	}{c.Effect, def.Version, c.Params})
+	g.cueLights.Lock()
+	got, ok := g.cueLights.m[string(key)]
+	g.cueLights.Unlock()
 	if ok {
 		return got
 	}
@@ -690,12 +682,12 @@ func (u *ui) cueLight(g *genData, all map[string]config.Show, c config.ShowCue, 
 	if err != nil {
 		got = []string{}
 	}
-	lights.Lock()
-	if lights.m == nil || len(lights.m) > 512 {
-		lights.m = map[string][]string{}
+	g.cueLights.Lock()
+	if g.cueLights.m == nil || len(g.cueLights.m) > 512 {
+		g.cueLights.m = map[string][]string{}
 	}
-	lights.m[string(key)] = got
-	lights.Unlock()
+	g.cueLights.m[string(key)] = got
+	g.cueLights.Unlock()
 	return got
 }
 

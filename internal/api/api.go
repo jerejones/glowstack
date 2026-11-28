@@ -57,6 +57,7 @@ import (
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/stack"
+	"github.com/jerejones/glowstack/internal/strip"
 )
 
 // Prefix is the API's URL prefix.
@@ -72,8 +73,8 @@ type HealthReporter = output.HealthReporter
 type API struct {
 	app     *app.App
 	started time.Time
-	strips  Strips    // effect sprites, drawn once each
-	undo    undoPoint // the live stack before the last marked change
+	strips  strip.Strips // effect sprites, drawn once each
+	undo    undoPoint    // the live stack before the last marked change
 }
 
 // Mount is an httpserver.Mount that registers the API's routes.

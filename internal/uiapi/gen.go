@@ -17,8 +17,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/strip"
 )
 
 // genData is what the API serves for one config generation: built once,
@@ -35,7 +35,12 @@ type genData struct {
 	// read once for this generation.
 	files map[string]sceneData
 	// strips are the thumbnails drawn with this generation's palettes.
-	strips api.Strips
+	strips strip.Strips
+	// cueLights caches show cues' resting-row colors for this generation.
+	cueLights struct {
+		sync.Mutex
+		m map[string][]string
+	}
 	// lights is what coverage and the light path read per light.
 	lights *lightIndex
 }

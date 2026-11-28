@@ -939,7 +939,7 @@ func (u *ui) doEnd(ctx context.Context, cmd command, req CommandRequest, args an
 		// Admitted bound to the session's life as it is admitted (review
 		// 4, M2): compared at the point of change (run.fence), so neither
 		// a drop nor a drop and revival after this lets it stop anything.
-		deadline, life, refused := u.sessions.admitLife(s, req.Epoch, f, arrived)
+		deadline, life, refused := u.sessions.admitLife(&u.marks, s, req.Epoch, f, arrived)
 		if refused != nil {
 			return nil, refused
 		}

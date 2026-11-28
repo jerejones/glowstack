@@ -27,6 +27,12 @@ import (
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
+// Preset sources.
+const (
+	SourceConfig = "config" // presets.yaml in the config folder: read-only
+	SourceSaved  = "saved"  // presets.saved.yaml in the data folder
+)
+
 // Spec is an effect with raw parameters: a preset expanded.
 type Spec struct {
 	Effect string

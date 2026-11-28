@@ -13,12 +13,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/names"
+	"github.com/jerejones/glowstack/internal/preset"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -514,7 +514,7 @@ func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDeta
 	// where every change of the shows marks them (WP19 review 1, R3).
 	var ask *ErrorDetail
 	check := func(*config.Config) error {
-		if by := setBy(step); len(by) > 0 && !x.confirm {
+		if by := x.u.marks.setBy(step); len(by) > 0 && !x.confirm {
 			var said []string
 			for _, t := range by {
 				said = append(said, x.u.sayTouch(t))
@@ -621,10 +621,10 @@ func (u *ui) libraryShows(cfg *config.Config) []LibraryShow {
 	}
 	out := make([]LibraryShow, 0, len(shows))
 	for _, s := range shows {
-		ls := LibraryShow{ID: s.ID, Name: showName(s), Source: api.SourceConfig, Version: effects.ShowVersion(all, s.ID),
+		ls := LibraryShow{ID: s.ID, Name: showName(s), Source: preset.SourceConfig, Version: effects.ShowVersion(all, s.ID),
 			Loop: s.Loop, Hold: s.Holds(), Acts: len(s.Acts), Cues: len(s.Cues), Contains: []string{}, In: []string{}}
 		if orig, fromConfig := cfg.ConfigShow(s.ID); !fromConfig {
-			ls.Source = api.SourceSaved
+			ls.Source = preset.SourceSaved
 		} else if s.Saved {
 			ls.Shadows = true
 			kept := cfg.SavedShows.Originals[s.ID]

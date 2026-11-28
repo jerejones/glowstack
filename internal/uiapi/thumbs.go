@@ -14,19 +14,18 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/render"
+	"github.com/jerejones/glowstack/internal/strip"
 	"github.com/jerejones/glowstack/internal/units"
 )
 
-// Thumbnails are the control API's strip sprites (api.Strips): the real
-// renderer drawing the look on a virtual strip of api.StripPixels lights,
-// one frame per row, api.StripFrames rows at api.StripFPS. The headers
-// X-Strip-Frames, X-Strip-FPS and X-Strip-Rest (the row to show still)
-// say so. A show plays the site's own places, so its thumbnail is its
-// cues' strips in sequence, in the order they start (slice E2), a show
-// inside it standing for its own cues.
+// Thumbnails are strip sprites (strip.Strips): the real renderer drawing
+// the look on a virtual strip of strip.Pixels lights, one frame per row,
+// strip.Frames rows at strip.FPS. The headers X-Strip-Frames, X-Strip-FPS
+// and X-Strip-Rest (the row to show still) say so. A show plays the site's
+// own places, so its thumbnail is its cues' strips in sequence, in the
+// order they start (slice E2), a show inside it standing for its own cues.
 
 // lookThumb is GET /api/ui/v1/looks/{id}/thumb.png: a saved or
 // configured look, or else a show by its id.
@@ -78,7 +77,7 @@ func (u *ui) thumb(w http.ResponseWriter, r *http.Request, d *genData, def *rend
 	} else {
 		b, _, err = d.strips.Sprite(def, raw, env)
 	}
-	if errors.Is(err, api.ErrNoStrip) {
+	if errors.Is(err, strip.ErrNoStrip) {
 		writeError(w, http.StatusNotFound, ErrorDetail{Code: "no_thumbnail", Text: "A show plays across the house's own places, so it has no strip thumbnail."})
 		return
 	}
@@ -87,16 +86,16 @@ func (u *ui) thumb(w http.ResponseWriter, r *http.Request, d *genData, def *rend
 		return
 	}
 	h := w.Header()
-	h.Set("X-Strip-Frames", strconv.Itoa(api.StripFrames))
-	h.Set("X-Strip-FPS", strconv.Itoa(api.StripFPS))
-	h.Set("X-Strip-Rest", strconv.Itoa(api.StripRest))
+	h.Set("X-Strip-Frames", strconv.Itoa(strip.Frames))
+	h.Set("X-Strip-FPS", strconv.Itoa(strip.FPS))
+	h.Set("X-Strip-Rest", strconv.Itoa(strip.Rest))
 	writeVersioned(w, r, "image/png", newBlob(b))
 }
 
 // cueParts are a show's cues as parts of a sequence, in the order they
 // start: each with its own settings and those the look sets for it
 // ("<cue>.<setting>"). A show inside it stands for its own cues.
-func (u *ui) cueParts(d *genData, show string, raw map[string]any, depth int) []api.SpritePart {
+func (u *ui) cueParts(d *genData, show string, raw map[string]any, depth int) []strip.Part {
 	// The shows as they are now: one saved here changes without a reload.
 	shows := u.app.Current().Config.ShowsInEffect()
 	i := slices.IndexFunc(shows, func(s config.Show) bool { return s.ID == show })
@@ -109,7 +108,7 @@ func (u *ui) cueParts(d *genData, show string, raw map[string]any, depth int) []
 		return float64(t)
 	}
 	slices.SortStableFunc(cues, func(a, b config.ShowCue) int { return cmp.Compare(at(a), at(b)) })
-	var out []api.SpritePart
+	var out []strip.Part
 	for _, c := range cues {
 		def, ok := u.app.Effects.Get(c.Effect)
 		if !ok {
@@ -129,7 +128,7 @@ func (u *ui) cueParts(d *genData, show string, raw map[string]any, depth int) []
 			out = append(out, u.cueParts(d, c.Effect, params, depth+1)...)
 			continue
 		}
-		out = append(out, api.SpritePart{Def: def, Raw: params})
+		out = append(out, strip.Part{Def: def, Raw: params})
 	}
 	return out
 }

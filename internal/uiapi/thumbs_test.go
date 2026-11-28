@@ -14,6 +14,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/httpserver"
+	"github.com/jerejones/glowstack/internal/strip"
 )
 
 func TestThumbnails(t *testing.T) {
@@ -35,7 +36,7 @@ func TestThumbnails(t *testing.T) {
 			t.Fatalf("%s: %d %v", id, res.StatusCode, res.Header)
 		}
 		img, err := png.Decode(strings.NewReader(body))
-		if err != nil || img.Bounds().Dx() != api.StripPixels || img.Bounds().Dy() != api.StripFrames {
+		if err != nil || img.Bounds().Dx() != strip.Pixels || img.Bounds().Dy() != strip.Frames {
 			t.Errorf("%s: %v %v", id, err, img.Bounds())
 		}
 		_, old := get(t, srv.URL+"/api/v1/presets/"+id+"/strip.png")
@@ -56,18 +57,18 @@ func TestThumbnails(t *testing.T) {
 			t.Fatalf("%s: %d", path, res.StatusCode)
 		}
 		img, err := png.Decode(strings.NewReader(body))
-		if err != nil || img.Bounds().Dx() != api.StripPixels || img.Bounds().Dy() != api.StripFrames {
+		if err != nil || img.Bounds().Dx() != strip.Pixels || img.Bounds().Dy() != strip.Frames {
 			t.Fatalf("%s: %v %v", path, err, img.Bounds())
 		}
 		row := func(y int) string {
 			var b strings.Builder
-			for x := 0; x < api.StripPixels; x++ {
+			for x := 0; x < strip.Pixels; x++ {
 				r, g, bl, _ := img.At(x, y).RGBA()
 				b.WriteString(string(rune(r>>8)) + string(rune(g>>8)) + string(rune(bl>>8)))
 			}
 			return b.String()
 		}
-		if row(0) == row(api.StripFrames-1) {
+		if row(0) == row(strip.Frames-1) {
 			t.Errorf("%s: its first and last rows are the same", path)
 		}
 	}

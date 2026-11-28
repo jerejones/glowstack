@@ -151,7 +151,7 @@ test('B3: a swatch shows the look as a motion trail, wherever a look is a card o
   // The layer rows' small chip stays a chip.
   assert.match(css, /\.layer \.name-line \.strip \{ width: 28px; height: 8px;/);
   // The lit floor is the server's (a swatch-only render hint): never faked in the client.
-  const strip = fs.readFileSync(path.join(__dirname, '..', 'api', 'strip.go'), 'utf8');
+  const strip = fs.readFileSync(path.join(__dirname, '..', 'strip', 'strip.go'), 'utf8');
   assert.match(strip, /stripLitFloor\s+= 0\.08/);
   assert.match(strip, /denserParams\(def, effectRaw, values,/);
   assert.doesNotMatch(read('tiles.js'), /Math\.random/);

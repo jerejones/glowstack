@@ -12,9 +12,9 @@ package uiapi
 // with none), so a stale group never rejoins it.
 
 // marked reports whether anything has marked a step's items.
-func marked(st *undoStep) bool {
-	markMu.Lock()
-	defer markMu.Unlock()
+func (m *marks) marked(st *undoStep) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	for _, it := range st.items {
 		if it.mark != nil && it.mark.set {
 			return true
@@ -30,7 +30,7 @@ func marked(st *undoStep) bool {
 // reached 0, App.LastLit). Staged in the house's change, committed with
 // it, and only if the dimmer is then at 0.
 func (x *run) keepStepLit(st *undoStep) {
-	if x.h == nil || marked(st) {
+	if x.h == nil || x.u.marks.marked(st) {
 		return
 	}
 	for _, mine := range x.undo {

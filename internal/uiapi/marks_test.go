@@ -13,8 +13,8 @@ import (
 
 // registered is how many marks the watches look at.
 func (u *ui) registered() int {
-	markMu.Lock()
-	defer markMu.Unlock()
+	u.marks.mu.Lock()
+	defer u.marks.mu.Unlock()
 	return len(u.marks.all)
 }
 

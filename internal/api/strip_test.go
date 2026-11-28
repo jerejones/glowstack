@@ -6,13 +6,12 @@ package api
 
 import (
 	"bytes"
-	"image"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"github.com/jerejones/glowstack/internal/render"
+	"github.com/jerejones/glowstack/internal/strip"
 )
 
 // sprite fetches a strip sprite and decodes it.
@@ -30,8 +29,8 @@ func (f *fixture) sprite(path string) (*http.Response, [][]uint8) {
 		f.t.Fatalf("%s: %v", path, err)
 	}
 	b := img.Bounds()
-	if b.Dx() != StripPixels || b.Dy() != StripFrames {
-		f.t.Fatalf("%s: %dx%d, want %dx%d", path, b.Dx(), b.Dy(), StripPixels, StripFrames)
+	if b.Dx() != strip.Pixels || b.Dy() != strip.Frames {
+		f.t.Fatalf("%s: %dx%d, want %dx%d", path, b.Dx(), b.Dy(), strip.Pixels, strip.Frames)
 	}
 	rows := make([][]uint8, b.Dy())
 	for y := range rows {
@@ -182,47 +181,8 @@ func TestStripFitsTheLook(t *testing.T) {
 	}
 }
 
-func TestPlanStrip(t *testing.T) {
+func TestShowHasNoStripEndpoint(t *testing.T) {
 	f := newFixture(t, nil)
-	chase, _ := f.app.Effects.Get("chase")
-	env := render.Env{Palettes: f.app.Current().Palettes}
-	cases := []struct {
-		raw    map[string]any
-		length float64
-	}{
-		{nil, stripMin},
-		{map[string]any{"spacing": "1 m"}, stripMin},
-		{map[string]any{"spacing": "10 m", "width": "30 cm"}, 10},
-		{map[string]any{"spacing": "60 m", "width": "50 cm", "speed": "4 m/s"}, stripMax},
-	}
-	for _, c := range cases {
-		length, raw, err := planStrip(chase, c.raw, env)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if length != c.length {
-			t.Errorf("%v: strip %g m, want %g", c.raw, length, c.length)
-		}
-		v, err := render.Resolve(chase.Params, raw, render.Env{Pitch: length / StripPixels, Palettes: env.Palettes})
-		if err != nil {
-			t.Fatalf("%v: %v", raw, err)
-		}
-		if px := v.Length("width").Meters / (length / StripPixels); px < stripMinFeaturePx-0.01 {
-			t.Errorf("%v: a pulse %.2f px wide", c.raw, px)
-		}
-		if sp := v.Speed("speed"); sp*stripSeconds < length-0.01 {
-			t.Errorf("%v: at %g m/s a pulse does not cross %g m in %g s", c.raw, sp, length, stripSeconds)
-		}
-	}
-	// Scaled down to fit, the sixty-meter chase keeps its proportions: spacing at the cap.
-	_, raw, _ := planStrip(chase, map[string]any{"spacing": "60 m", "width": "50 cm", "tail": "3 m"}, env)
-	v, _ := render.Resolve(chase.Params, raw, render.Env{Pitch: stripMax / StripPixels})
-	if s := v.Length("spacing").Meters; s < stripMax-0.01 || s > stripMax+0.01 {
-		t.Errorf("spacing %g, want %g", s, stripMax)
-	}
-	if tail := v.Length("tail").Meters; tail < 0.99 || tail > 1.01 {
-		t.Errorf("tail %g, want 1 (3 m scaled by a third)", tail)
-	}
 	// A show has no strip, and the catalog says so, so the map never asks for one.
 	if code, _ := f.do("GET", "/api/v1/presets/evening/strip.png", nil); code != http.StatusNotFound {
 		t.Errorf("a show's strip: %d", code)
@@ -242,36 +202,15 @@ func TestStripRestsOnALitFrame(t *testing.T) {
 	f := newFixture(t, nil)
 	// Breathe is dark at its trough: the resting row is not that frame.
 	_, breathe := f.sprite("/api/v1/effects/breathe/strip.png")
-	if lit := litPixels(breathe[StripRest]); lit < StripPixels/2 {
+	if lit := litPixels(breathe[strip.Rest]); lit < strip.Pixels/2 {
 		t.Errorf("Breathe rests on a frame with %d lit pixels", lit)
 	}
 	best := 0
 	for _, row := range breathe {
 		best = max(best, litPixels(row))
 	}
-	if litPixels(breathe[StripRest]) != best {
-		t.Errorf("the resting row has %d lit pixels; the best frame has %d", litPixels(breathe[StripRest]), best)
-	}
-	// The rows stay in cyclic order: the frame with most lit pixels moves to
-	// the resting row and the others follow it round.
-	img := image.NewNRGBA(image.Rect(0, 0, 2, StripFrames))
-	for y := 0; y < StripFrames; y++ {
-		img.Pix[img.PixOffset(0, y)] = uint8(y + 1) // row y's first pixel says which row it was
-		if y == 7 {
-			img.Pix[img.PixOffset(0, y)], img.Pix[img.PixOffset(1, y)] = 200, 200 // two lit pixels: the most
-		} else if y%2 == 0 {
-			img.Pix[img.PixOffset(1, y)] = 200 // one lit pixel
-		}
-	}
-	restFrame(img)
-	if got := img.Pix[img.PixOffset(0, StripRest)]; got != 200 {
-		t.Errorf("row %d holds %d, want the brightest row", StripRest, got)
-	}
-	if got := img.Pix[img.PixOffset(0, StripRest+1)]; got != 9 {
-		t.Errorf("the row after the resting row was row 8 (marked 9), got %d", got)
-	}
-	if got := img.Pix[img.PixOffset(0, StripRest-1)]; got != 7 {
-		t.Errorf("the row before the resting row was row 6 (marked 7), got %d", got)
+	if litPixels(breathe[strip.Rest]) != best {
+		t.Errorf("the resting row has %d lit pixels; the best frame has %d", litPixels(breathe[strip.Rest]), best)
 	}
 }
 
@@ -281,7 +220,7 @@ func litShare(rows [][]byte) float64 {
 	for _, row := range rows {
 		lit += litPixels(row)
 	}
-	return float64(lit) / float64(len(rows)*StripPixels)
+	return float64(lit) / float64(len(rows)*strip.Pixels)
 }
 
 // A swatch is never blank (B3): a sparse effect is drawn denser for its
@@ -290,36 +229,8 @@ func TestStripIsNeverSparse(t *testing.T) {
 	f := newFixture(t, nil)
 	for _, id := range []string{"solid", "bands", "gradient", "sparkle", "chase", "noise", "breathe", "burst"} {
 		_, rows := f.sprite("/api/v1/effects/" + id + "/strip.png")
-		if share := litShare(rows); share < stripLitFloor {
-			t.Errorf("%s: %.1f%% of the sprite is lit, want at least %.0f%%", id, share*100, stripLitFloor*100)
+		if share := litShare(rows); share < 0.08 {
+			t.Errorf("%s: %.1f%% of the sprite is lit, want at least 8%%", id, share*100)
 		}
-	}
-	// Sparkle at its defaults is the sparse one: drawn as it is, it is under
-	// the floor, which is why the sprite raises its density.
-	def, _ := f.app.Effects.Get("sparkle")
-	img, values, err := drawStrip(def, nil, render.Env{Pitch: stripMin / StripPixels, Palettes: f.app.Current().Palettes})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if lit := litFraction(img); lit >= stripLitFloor {
-		t.Fatalf("Sparkle as it runs lights %.1f%% of a strip; the test expects it under the floor", lit*100)
-	}
-	denser, ok := denserParams(def, nil, values, 4)
-	if !ok || denser["density"] != "8 /m/s" {
-		t.Errorf("denserParams = %v, %v; want density 8 /m/s", denser, ok)
-	}
-	// The hint never reaches the effect's own defaults: what goes on the
-	// lights is unchanged.
-	if d, _ := f.app.Effects.Get("sparkle"); d.Params[0].Default != "2 /m/s" {
-		t.Errorf("Sparkle's default density is %v", d.Params[0].Default)
-	}
-	// An effect with no density is drawn as it is, and a dark look stays dark.
-	solid, _ := f.app.Effects.Get("solid")
-	if _, ok := denserParams(solid, nil, values, 4); ok {
-		t.Error("Solid has no density to raise")
-	}
-	png, err := renderStrip(solid, map[string]any{"color": "#000000"}, render.Env{Palettes: f.app.Current().Palettes})
-	if err != nil || len(png) == 0 {
-		t.Fatalf("a black Solid still has a sprite: %v", err)
 	}
 }

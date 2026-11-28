@@ -2989,9 +2989,9 @@ test('B2: tiles keep moving behind a preview and rest on a lit frame', async () 
   assert.equal(tiles.rate(), FPS);
   doc.hidden = true; handlers.preview();
   assert.equal(tiles.rate(), 0);
-  // The resting frame is the server's: the sprite's fullest row sits at MID (api/strip.go restFrame).
-  const strip = fs.readFileSync(path.join(__dirname, '..', 'api', 'strip.go'), 'utf8');
-  assert.match(strip, /const StripRest = StripFrames \/ 2/);
+  // The resting frame is the server's: the sprite's fullest row sits at MID (strip/strip.go restFrame).
+  const strip = fs.readFileSync(path.join(__dirname, '..', 'strip', 'strip.go'), 'utf8');
+  assert.match(strip, /\bRest\s*=\s*Frames \/ 2/);
   assert.match(strip, /restFrame\(img\)/);
   assert.equal(MID, 15);
   // Round 3 (B3) dropped the "Effect ·" prefix: the swatch and the Effects segment say it.

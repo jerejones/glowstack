@@ -35,7 +35,7 @@ func heldByDrag(u *ui, s *session) dragHeld {
 	u.commands.Lock()
 	u.sessions.mu.Lock()
 	h.records, h.ids, h.applied, h.steps = len(s.records), len(s.ids), len(s.applied), len(s.steps)
-	markMu.Lock()
+	u.marks.mu.Lock()
 	for _, st := range s.steps {
 		h.items += len(st.items)
 		for _, it := range st.items {
@@ -43,7 +43,7 @@ func heldByDrag(u *ui, s *session) dragHeld {
 		}
 	}
 	h.registered = len(u.marks.all)
-	markMu.Unlock()
+	u.marks.mu.Unlock()
 	if c := s.conn; c != nil {
 		c.pongMu.Lock()
 		h.pongs = len(c.pongs)

@@ -21,8 +21,8 @@ import (
 
 // Preset sources.
 const (
-	SourceConfig = "config" // presets.yaml in the config folder: read-only
-	SourceSaved  = "saved"  // presets.saved.yaml in the data folder
+	SourceConfig = preset.SourceConfig
+	SourceSaved  = preset.SourceSaved
 )
 
 // Preset is a preset as the API lists it: the effective presets, where a

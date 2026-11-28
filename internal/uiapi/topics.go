@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/frames"
@@ -375,9 +374,9 @@ func (u *ui) library() Library {
 	out := Library{Looks: make([]LibraryLook, 0, len(list)+len(cfg.Shows)+len(cfg.SavedShows.Shows)), Shows: u.libraryShows(cfg)}
 	for _, p := range list {
 		l := LibraryLook{ID: p.ID, Name: cmp.Or(p.Name, names.Humanize(p.ID)), Pattern: p.Effect, Show: shows[p.Effect],
-			Favorite: cfg.PresetPins[p.ID], Source: api.SourceConfig}
+			Favorite: cfg.PresetPins[p.ID], Source: preset.SourceConfig}
 		if p.Saved {
-			l.Source = api.SourceSaved
+			l.Source = preset.SourceSaved
 			if orig, ok := configOriginal(cfg, p.ID); ok {
 				l.Shadows = true
 				kept := u.lib.original(p.ID)
@@ -401,7 +400,7 @@ func (u *ui) library() Library {
 			continue
 		}
 		def, _ := json.Marshal(s)
-		l := LibraryLook{ID: s.ID, Name: cmp.Or(s.Name, names.Humanize(s.ID)), Pattern: s.ID, Show: true, Source: api.SourceConfig,
+		l := LibraryLook{ID: s.ID, Name: cmp.Or(s.Name, names.Humanize(s.ID)), Pattern: s.ID, Show: true, Source: preset.SourceConfig,
 			Thumb: "looks/" + url.PathEscape(s.ID) + "/thumb.png?v=" + version(def), Travels: u.libraryTravels(v, "", s.ID)}
 		l.About = describeLook(stack.Layer{Effect: s.ID}, l.Name)
 		out.Looks = append(out.Looks, l)

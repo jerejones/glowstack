@@ -456,14 +456,14 @@ func (t *sessions) admit(s *session, epoch uint64, id string, f Freshness, now i
 // review 4, M2): a drop and a revival (attach, which takes this lock) fall
 // wholly before it, and refuse it by the epoch, or wholly after, and move
 // the life it is bound to. The life is compared at its point of change.
-func (t *sessions) admitLife(s *session, epoch uint64, f Freshness, now int64) (deadline int64, life uint64, refused *ErrorDetail) {
+func (t *sessions) admitLife(m *marks, s *session, epoch uint64, f Freshness, now int64) (deadline int64, life uint64, refused *ErrorDetail) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if _, deadline, refused = t.admitLocked(s, epoch, "", f, now); refused != nil {
 		return 0, 0, refused
 	}
-	markMu.Lock()
-	defer markMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if s.state != sessLive {
 		return 0, 0, &errNoSession
 	}
