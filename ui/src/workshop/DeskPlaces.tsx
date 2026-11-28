@@ -48,7 +48,7 @@ import { answerDraft, useDraftBook, useDrafts, type Apply, type DraftBook } from
 import { saveWords, type SaveAction } from './saveWords.ts';
 import { viewColors, ZoneMark } from './views/parts.tsx';
 import { zoneColors as viewZoneColors, zonesOf, type Shape as MarkShape } from './views/places.ts';
-import { SideList } from './WorkshopPage.tsx';
+import { SideList } from './SideList.tsx';
 import styles from './DeskPlaces.module.css';
 import desk from './Desk.module.css';
 import text from '../styles/type.module.css';

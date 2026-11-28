@@ -33,7 +33,6 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
 import { useSubjectOf } from '../kit/subject.ts';
 import { act, pressAct } from '../api/client.ts';
-import type { Outcome } from '../api/commands.ts';
 import { createSender, type Values } from '../api/sender.ts';
 import type { HouseLook, TryOnLook } from '../api/types.gen.ts';
 import { says, track } from '../app/edits.ts';

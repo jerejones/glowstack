@@ -13,7 +13,7 @@
 // See-through are the list's ("Mixes with it", "Off"), never "On" as
 // d-show draws (M2 review 2, note 4).
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import type { ShowView, ShowViewAct, ShowViewCue, Site } from '../api/types.gen.ts';
 import { Button } from '../kit/Button.tsx';
 import { Choice } from '../kit/Choice.tsx';
@@ -23,7 +23,6 @@ import { SettingsColumn } from '../kit/SettingsColumn.tsx';
 import { sections } from '../kit/settings.ts';
 import { useSetting, type Phase } from '../kit/useSetting.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
-import type { Sender } from '../api/sender.ts';
 import { SettingEditor } from '../app/SettingEditor.tsx';
 import { CUE_OWN, cueGaps, cueSeeThrough } from './cue.ts';
 import { cx } from '../styles/cx.ts';

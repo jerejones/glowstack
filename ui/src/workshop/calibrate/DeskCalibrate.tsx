@@ -31,7 +31,7 @@ import { screenKey, StartButton, useHeadingOnChange } from './Calibrate.tsx';
 import { Answers, DoneLine, GapControls, Locator, PassOpen, Photo, PointControls, Problems, Progress, useOutcome } from './Parts.tsx';
 import { useSessionActs } from './acts.ts';
 import { useCal, useLooksOn, useNow } from './useCal.ts';
-import { SideList } from '../WorkshopPage.tsx';
+import { SideList } from '../SideList.tsx';
 import desk from './DeskCalibrate.module.css';
 import shell from '../Desk.module.css';
 import { aimedSince, stoppedHere } from './visit.ts';

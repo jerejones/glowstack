@@ -29,7 +29,7 @@ import { join } from 'node:path';
 import { Object3D, type WebGLRenderer } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WORDS } from '../words.ts';
-import { createHouse, type House, type SceneInput, type SiteInfo } from './house.ts';
+import { createHouse, type SceneInput, type SiteInfo } from './house.ts';
 import type { Geometry } from './geometry.ts';
 
 /** The colors the house reads from its tokens, as computed style would give them. */
@@ -208,7 +208,7 @@ test('a draw call per pass and per layer of the model, never per strip: 4 strips
     const [scene, layers] = await model();
     const calls = [];
     for (const strips of [4, 60]) {
-      const { h, drawn, n } = await house(w, strips, scene, layers);
+      const { h, n } = await house(w, strips, scene, layers);
       h.setStrips(Array.from({ length: strips }, (_, i) => ({ id: `s${i}`, condition: CONDITIONS[i % 4]!, answers: i % 3 !== 0 })));
       h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
       h.setChosen('p1');

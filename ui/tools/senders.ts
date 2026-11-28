@@ -463,7 +463,6 @@ export function senderProblems(files: ReadonlyMap<string, Tree>, actions: Record
 
   // (b) the gesture's handlers, and what they reach
   const compKey = (file: string, name: string) => `${file} ${name}`;
-  const byKey = new Map(components.map((c) => [compKey(c.t.file, c.name), c]));
   const gestureComp = new Set<string>([...takesEnd.keys()]);
   const tagOf = (t: Tree, el: Node): string | null => {
     const tag = field(el, 'tagName');

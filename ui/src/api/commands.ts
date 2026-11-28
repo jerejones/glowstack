@@ -34,7 +34,6 @@
 // (sessionStorage), since the server orders a resumed session's values by
 // it and refuses an id older than its records.
 
-import { noteCommand } from '../kit/adjustment.ts';
 import type { CalAim, CalAt, CalConfirm, CalNudge, CalOut, CalPass, CalPhoto, CalRestore, CalSet, CalSide, CalStart, CommandReply, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, PlaceAlso, PlaceGroupSet, PlaceMove, PlaceRename, PlaceUngroup, QuickLight, Redo, Rehearse, ScheduleLocate, ScheduleRemove, ScheduleSave, ScheduleSwitch, ShowActAdd, ShowActChange, ShowCueAdd, ShowCueChange, ShowCueMove, ShowDiscard, ShowPart, ShowPutOn, ShowRedo, ShowSave, ShowSet, ShowUndo, TravelDiscard, TravelDraft, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
 import { apiURL } from './base.ts';
 
@@ -213,6 +212,15 @@ export function answerOf(id: string): { outcome: Promise<Outcome>; cancel: () =>
   };
 }
 
+/** Listeners told of each command's group at the moment it is pressed (kit/useAdjustment.ts, decision 36). */
+const pressListeners = new Set<(group: string | undefined) => void>();
+
+/** onCommandPressed subscribes to every command press with its undo group, returning an unsubscribe function. */
+export function onCommandPressed(fn: (group: string | undefined) => void): () => void {
+  pressListeners.add(fn);
+  return () => pressListeners.delete(fn);
+}
+
 /** pressedNow tells the collector of a press made. */
 function pressedNow(id: string): void {
   collecting?.push(id);
@@ -381,7 +389,7 @@ export function createCommands(o: CommandsOptions): Commands {
     pressedNow(id);
     // Any command this screen sends that does not carry an open adjustment's identity ends it (decision 36): another
     // control's, an undo, a redo. Told at the press, never of what it did.
-    noteCommand(opts.group);
+    for (const fn of [...pressListeners]) fn(opts.group);
     if (dead.has(id) || (boot !== null && at.boot !== boot)) {
       return {
         id,

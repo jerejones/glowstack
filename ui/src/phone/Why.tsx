@@ -35,7 +35,7 @@ import { outlineOf, WhyPath } from '../app/WhyPath.tsx';
 import { placeStrips, STRIP_STATE, whyHeading } from '../app/why.ts';
 import { pathTo } from '../app/routes.ts';
 import { Gone } from './settings/Frame.tsx';
-import { LOOK_GONE, whyTitle } from '../app/page.ts';
+import { LOOK_GONE } from '../app/page.ts';
 import { useSite } from '../app/useSite.ts';
 import styles from './Why.module.css';
 import text from '../styles/type.module.css';

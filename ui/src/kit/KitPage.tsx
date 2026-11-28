@@ -17,7 +17,7 @@
 import { CalibrateKinds } from '../workshop/calibrate/KitCalibrate.tsx';
 import { Subject } from './subject.ts';
 import { SubjectKinds } from './KitSubjects.tsx';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Button, ButtonRow } from './Button.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Icon, ICON_NAMES, MARKS, TRAVELS } from './Icon.tsx';

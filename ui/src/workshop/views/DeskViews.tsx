@@ -38,8 +38,8 @@ import { Heading } from '../../app/Screens.tsx';
 import { Shape } from '../../app/Shape.tsx';
 import { GateRegion } from '../../app/LightsGate.tsx';
 import { Icon } from '../../kit/Icon.tsx';
-import { nameList, notLately, stateLineFor } from '../health.ts';
-import { SideList } from '../WorkshopPage.tsx';
+import { notLately, stateLineFor } from '../health.ts';
+import { SideList } from '../SideList.tsx';
 import { Badge } from './Badge.tsx';
 import { WiringOverlay } from './Overlay.tsx';
 import { NoControllerMark, openFor, StripCard, WIRING, WiringLegend } from './PhoneWiring.tsx';
@@ -269,7 +269,6 @@ export default function DeskViews({ title, view, query }: { title: string; view:
             {(controllers.length > 0 || unassigned.length > 0) && (
               <ul className={styles.cards}>
                 {controllers.map((c) => {
-                  const names = nameList(c.strips.map((k) => stripName(site, k)));
                   const meta = site.controllers?.find((x) => x.id === c.id);
                   const ch = health?.controllers.find((x) => x.id === c.id);
                   return (

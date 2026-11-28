@@ -44,7 +44,7 @@ import { pressRedo, pressUndo } from './StepLine.tsx';
 import { clearEdits, useEdits } from '../app/edits.ts';
 import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
-import { addTryOn, leave, lockedFor, useLock } from '../app/lock.ts';
+import { addTryOn, lockedFor, useLock } from '../app/lock.ts';
 import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/putting.ts';
 import { closeTo, hrefFor, navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';

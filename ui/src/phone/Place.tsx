@@ -30,7 +30,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { keepPressed, type Keeping } from '../app/keepInView.ts';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
-import type { Light, Site, Strip, Why } from '../api/types.gen.ts';
+import type { Light, Site, Strip } from '../api/types.gen.ts';
 import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';

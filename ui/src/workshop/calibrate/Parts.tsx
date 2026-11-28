@@ -33,12 +33,12 @@ import { abandonWithin } from '../../kit/press.ts';
 import { count } from '../../words.ts';
 import { navigate } from '../../app/router.ts';
 import { store } from '../../api/store.ts';
-import { pointKey, targetOf, useCalActs, useSessionActs } from './acts.ts';
+import { pointKey, useCalActs, useSessionActs } from './acts.ts';
 import { useCalKeys } from './useCalKeys.ts';
 import { setUnit, useUnit } from './unit.ts';
 import { calNow, offer, readSession, useWaiting, wait } from './readback.ts';
 import {
-  answers, retryWords, corner, cornerTile, markLine, returnsToList, doneLine, endSays, endTile, gapSays, gapStep, header, instruction, lengthText, mark, padLimits, padReason, photoRow, pipsOf, progressHead,
+  answers, retryWords, cornerTile, markLine, returnsToList, doneLine, endSays, endTile, gapSays, gapStep, header, instruction, lengthText, mark, padLimits, padReason, photoRow, pipsOf, progressHead,
   padButton, progressRows, readLength, type Answer, ruler, SAY, saveSays, savedNow, type SaveKind, type SaveRef, standLine, step, stopsLine, warmLine, type LengthUnit, type PadLimits, type Session,
 } from './cal.ts';
 import styles from './Calibrate.module.css';
@@ -499,7 +499,6 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
   const { busy, error, refused, run } = useOutcome();
   const { tick, node } = useTick();
   const end = s.target?.kind === 'end';
-  const at = corner(s);
   const endNow = s.strips?.find((p) => p.run === s.target?.run)?.end;
   const ends = end ? endSays(s, shown) : null;
   const other = useOutcome();
@@ -534,11 +533,6 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
         onPress={() => {
           tick();
           const entered = `light ${shown.toLocaleString('en-US')}`;
-          const set = end
-            ? `light ${(endNow?.light ?? m.light).toLocaleString('en-US')}${endNow?.source === 'measured' ? '' : ', from the config'}`
-            : at
-              ? `light ${at.light.toLocaleString('en-US')}${at.source === 'measured' ? '' : ', estimated'}`
-              : `light ${m.light.toLocaleString('en-US')}`;
           run(acts.confirm(shown, s.rev), backFrom(shell), {
             kind: end ? 'end' : 'corner',
             entered,

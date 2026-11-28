@@ -34,9 +34,7 @@
 
 import type { Outcome, Pressed } from './commands.ts';
 import type { PacedOptions } from './paced.ts';
-import { createSender } from './sender.ts';
-import type { Phase, SendMeta } from '../kit/setting.ts';
-import type { Values } from './sender.ts';
+import { createSender, type Phase, type SendMeta, type Values } from './sender.ts';
 
 export interface LiveOptions {
   /** Press a value, in an undo group. */

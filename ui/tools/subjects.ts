@@ -486,11 +486,6 @@ function subjectNames(t: Tree, fn: Node): Set<Node> {
   return names;
 }
 
-/** Whether an expression calls anything (or makes a function, whose body the rule does not follow). */
-function callsIn(e: Node): boolean {
-  return [e, ...walk(e)].some((x) => x.kind === K.CallExpression || x.kind === K.NewExpression || x.kind === K.TaggedTemplateExpression || isFunction(x));
-}
-
 /** Whether an expression uses any of these names (as an identifier). */
 function uses(t: Tree, e: Node, names: Subjects): boolean {
   if (names.size === 0) return false;

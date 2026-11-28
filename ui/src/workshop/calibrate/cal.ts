@@ -154,11 +154,6 @@ export interface StartAim {
   pass?: string;
 }
 
-/** The far end of a strip, as the session's progress says it. */
-function endOf(s: Session, run: string): string {
-  return s.strips?.find((p) => p.run === run)?.end.end ?? 'last';
-}
-
 /** measuredNow says whether a point is measured now, as the session's progress says. */
 export function measuredNow(s: Session, t: Target): boolean {
   if (t.kind === 'gap') return s.gaps?.find((g) => g.target.from === t.from && g.target.to === t.to)?.source === 'measured';

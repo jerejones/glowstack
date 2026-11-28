@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { ChoiceList } from './ChoiceList.tsx';
 import { Slider } from './Slider.tsx';
-import { amount, choose, LEAST, reconcile, rowOf, ROWS, type Reading, type Row, type Written } from './seeThrough.ts';
+import { amount, choose, LEAST, reconcile, rowOf, ROWS, type Reading, type Row } from './seeThrough.ts';
 import type { Demo, Gated } from './control.tsx';
 import { derive, type Setting } from './setting.ts';
 import styles from './SeeThrough.module.css';

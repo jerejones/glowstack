@@ -37,7 +37,7 @@ import { alsoLine, alsoOf, alsoProblem, deleteQuestion, joinReason, dropAt, ligh
 import { useMoveSender, type Move } from './useMoveSender.ts';
 import type { SaveAction } from './saveWords.ts';
 import { answerSave, newDraft, useSaveAnswer } from './answerSave.ts';
-import { begin, end, keepMine, see, send as sendDraft, typed, useTheirs, type Draft } from './draft.ts';
+import { begin, keepMine, see, send as sendDraft, typed, useTheirs, type Draft } from './draft.ts';
 import { answerDraft, type DraftBook } from './draftSave.ts';
 import { saveWords } from './saveWords.ts';
 import styles from './DeskPlaces.module.css';

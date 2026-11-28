@@ -31,7 +31,7 @@
 //     Tonight is entered once the store holds the state the reply names,
 //     and a raise or a change is shown done only then.
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { act, pressAct } from '../api/client.ts';
 import { Reasoned, ShareReason } from '../kit/control.tsx';
@@ -42,7 +42,6 @@ import type { LookRef, TryOnLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { useLive } from '../app/useLive.ts';
-import { useLights } from '../app/LightsGate.tsx';
 import { Link } from '../app/Link.tsx';
 import { closeTo, navigate } from '../app/router.ts';
 import { pathTo } from '../app/routes.ts';
@@ -62,7 +61,7 @@ import { TextField } from '../kit/TextField.tsx';
 import { Token } from '../kit/Settings.tsx';
 import { clock } from '../words.ts';
 import { WORDS } from '../app/tryWords.ts';
-import { clearEdits, partOf, putOnHeld, refuse, track, useEdits } from '../app/edits.ts';
+import { partOf, putOnHeld, refuse, track, useEdits } from '../app/edits.ts';
 import { changeTryOn, dropTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from '../app/lock.ts';
 import { useSeed } from '../app/useSeed.ts';
 import { SeedQuestion } from '../app/SeedQuestion.tsx';

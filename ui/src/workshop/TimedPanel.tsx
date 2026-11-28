@@ -34,7 +34,7 @@ import { TextField } from '../kit/TextField.tsx';
 import { useSetting } from '../kit/useSetting.ts';
 import {
   WAITING,
-  AUTOMATION, daysOf, draftOf, formAgainst, formOf, formProblem, lengthWords, marksOf, newForm, nightNote, offsetWords, clockWords, readClock, readPair, runWords, saveOf, SCHEDULE, statusOf, wall,
+  AUTOMATION, daysOf, draftOf, formOf, formProblem, lengthWords, marksOf, newForm, nightNote, offsetWords, clockWords, readClock, readPair, runWords, saveOf, SCHEDULE, statusOf, wall,
   timeOf, whenOf, zoneOf, type Form,
 } from './schedule.ts';
 import type { SaveAction } from './saveWords.ts';

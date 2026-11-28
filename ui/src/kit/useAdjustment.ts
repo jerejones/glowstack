@@ -11,7 +11,7 @@
 // cleanup); a render only makes the cell, once.
 
 import { useCallback, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent } from 'react';
-import { randomID } from '../api/commands.ts';
+import { onCommandPressed, randomID } from '../api/commands.ts';
 import { store } from '../api/store.ts';
 import { createAdjustment, isStepKey, type Adjustment } from './adjustment.ts';
 import { storeAnswers } from './useSetting.ts';
@@ -75,12 +75,14 @@ export function useAdjustment(things: readonly string[], stepKey: (e: KeyboardEv
         if (s !== 'open') a.end('link'); // the link lost (or not yet proved again): connecting, checking, lost
       });
       const offForeign = storeAnswers.onForeign(latest.current.things, () => a.end('foreign'));
+      const offCommand = onCommandPressed((group) => a.pressed(group));
       off = () => {
         document.removeEventListener('pointerdown', down, true);
         document.removeEventListener('visibilitychange', hidden);
         window.removeEventListener('blur', away);
         offLink();
         offForeign();
+        offCommand();
       };
     });
     return () => {

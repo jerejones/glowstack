@@ -41,7 +41,7 @@
 // its brightness and its place; the cells are hidden from assistive
 // technology.
 
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Values } from '../api/sender.ts';
 import { tagText } from '../app/others.ts';
 import { useMark } from '../app/useOthers.ts';
@@ -57,7 +57,7 @@ import { abandonEverywhere, pressesWithin } from '../kit/press.ts';
 import { useKeepFocus, useListThings, useValueThings, useWholeList } from '../kit/members.ts';
 import { endAdapter, type EndView } from './barEnd.ts';
 import { type Lookup, type PlaceSet } from './placeSet.ts';
-import { endSet, moved, startOf, stepEnd, stops, type End, type MenuItem, type RowMenu } from './row.ts';
+import { endSet, moved, startOf, stepEnd, stops, type End, type RowMenu } from './row.ts';
 import { loadSprite, restColors, thumbKey, type RGB, type ThumbOf } from '../api/thumbs.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { percent } from '../app/tonight.ts';
@@ -1259,7 +1259,6 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     return n - 1;
   };
   const chosenName = chosen !== null ? (rows.find((r) => r.id === chosen)?.name ?? null) : null;
-  const tops = rows.filter((r) => r.section === 'try');
   const onHouse = rows.filter((r) => r.section === 'house').length;
   // The title and its line say what waits whenever anything does, a new look or an edit of one that is on (FX2d, SC26;
   // choice 12): never "On the house" over a value that is not on the house. Its row's height and everything under it

@@ -69,6 +69,7 @@ import { parseColor, resolve, rootTokens } from './tokens.ts';
 import { barProblems, COMPLETED_ACTIONS, firedProblems, senderProblems } from './senders.ts';
 import { pointerProblems } from './pointers.ts';
 import { subjectProblems } from './subjects.ts';
+import { archProblems } from './arch.ts';
 import { parseCss, readCss, walk, type CssDecl, type CssItem } from './css.ts';
 import { field, idText, keyName, list, parseTree, parseTrees, str, SyntaxKind, textOf, unwrap, up, type Node, type Tree } from './ast.ts';
 
@@ -1543,7 +1544,7 @@ export function adjustmentProblems(trees: ReadonlyMap<string, Tree>, adjusters: 
   const HOMES: Record<string, string> = { 'src/kit/adjustment.ts': 'adjustment.ts', 'src/kit/useAdjustment.ts': 'useAdjustment.ts' };
   const CAPS: Record<string, { home: string; may: (file: string) => boolean; where: string }> = {
     createAdjustment: { home: 'src/kit/adjustment.ts', may: (f) => f === 'src/kit/useAdjustment.ts', where: 'useAdjustment.ts alone (its binding)' },
-    noteCommand: { home: 'src/kit/adjustment.ts', may: (f) => f === 'src/api/commands.ts', where: "api/commands.ts alone (a command's press)" },
+    noteCommand: { home: 'src/kit/adjustment.ts', may: () => false, where: 'adjustment.test.ts alone (live presses reach useAdjustment via api/commands.ts onCommandPressed)' },
     useAdjustment: { home: 'src/kit/useAdjustment.ts', may: (f) => adjusters[f] !== undefined, where: 'ADJUSTERS (tools/style.ts), each listed with the stepped values it gives' },
   };
   const resolveFrom = (file: string, spec: string) => {
@@ -1936,6 +1937,9 @@ function main(ui: string): number {
   problems.push(...pointerProblems(trees));
   // One subject per instance (decision 31; subjects.ts): who makes a sender, and every boundary listed.
   problems.push(...subjectProblems(trees));
+  // Zero file-level cycles and strict layer DAG boundaries (tools/arch.ts).
+  const cssTexts = new Map([...texts].filter(([f]) => f.endsWith('.css')));
+  problems.push(...archProblems(trees, cssTexts));
   for (const k of Object.keys(COMPLETED_ACTIONS)) if (!sends.used.has(k)) problems.push(`tools/senders.ts: COMPLETED_ACTIONS lists '${k}', which no call in src/ is: take it out`);
   problems.push(...grammarProblems(TOKENS_FILE, readFileSync(join(ui, TOKENS_FILE), 'utf8')));
   let manifest: string | null = null;

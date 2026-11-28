@@ -9,7 +9,7 @@
 // on (left with Back), the bar says "Putting on…" or "Checking…". A try-on lost
 // with the session (a restart) is said here, by name, until dismissed.
 
-import { useLostTryOn, useMine } from '../api/mine.ts';
+import { useLostTryOn } from '../api/mine.ts';
 import { usePutting, useShownTryOn } from '../app/putting.ts';
 import { tryOnName } from '../app/tryName.ts';
 import { IconButton } from '../kit/IconButton.tsx';

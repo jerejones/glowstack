@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyFrame, count, litStrips, LIT_MIN } from './frame.ts';
-import { NEXT, NO_STRIP, PREV } from './geometry.ts';
+import { NO_STRIP } from './geometry.ts';
 
 test('a frame lands on its ranges, in order, and says it changed', () => {
   const colors = new Uint8Array(6 * 3);

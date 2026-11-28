@@ -42,7 +42,6 @@ import { collapseMs } from '../styles/motion.ts';
 import { Guarded, useGated } from '../kit/control.tsx';
 import { useSetting } from '../kit/useSetting.ts';
 import { Subject } from '../kit/subject.ts';
-import { IconButton } from '../kit/IconButton.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';

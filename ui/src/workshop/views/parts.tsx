@@ -20,7 +20,7 @@ import type { Vec } from '../../house/camera.ts';
 import { cssColor, parseColor } from '../../styles/color.ts';
 import { Button } from '../../kit/Button.tsx';
 import { Icon, type IconName } from '../../kit/Icon.tsx';
-import { HOME_UNIT, homeWhole } from '../../kit/units.ts';
+import { HOME_UNIT } from '../../kit/units.ts';
 import { count } from '../../words.ts';
 import { POWER_SETTING, POWER_WHERE, type Health } from '../health.ts';
 import { WhereSet } from '../WhereSet.tsx';

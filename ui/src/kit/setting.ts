@@ -51,23 +51,9 @@
 // one with.
 
 import { IDLE, shown, step, type Held } from './heldValue.ts';
-import { under, type Lease } from '../api/sender.ts';
+import { under, type Lease, type Phase, type SendMeta } from '../api/sender.ts';
 
-/**
- * What a send is: a step of the gesture (false), its end (true), its abandonment ('cancel', nothing more is
- * sent), or its claim of the key it feeds ('claim', at the press's claim: nothing is sent; the sender
- * behind it binds the key, or refuses, api/sender.ts). Whatever passes a send on passes its phase on as
- * it is.
- */
-export type Phase = boolean | 'cancel' | 'claim';
-
-/**
- * What a stepped value is sent with (decision 36, K2e): its adjustment's identity, as the command's group, so a
- * visit's keys and taps on one control are one undo step. A completed change with none is a step of its own.
- */
-export interface SendMeta {
-  group: string;
-}
+export type { Phase, SendMeta };
 
 export interface SettingOptions<T> {
   send?: ((v: T, phase: Phase, meta?: SendMeta) => void) | undefined;

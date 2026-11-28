@@ -22,7 +22,7 @@
 // anywhere on the screen.
 
 import { useValueThings } from '../kit/members.ts';
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, useLayoutEffect } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent, useLayoutEffect } from 'react';
 import { useSetting } from '../kit/useSetting.ts';
 import { Button as AriaButton } from 'react-aria-components';
 import { useTopic } from '../api/useTopic.ts';

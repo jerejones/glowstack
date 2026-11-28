@@ -31,7 +31,6 @@ import { restColors } from '../api/thumbs.ts';
 import type { HouseLook, LifetimeSet, Site, TryOn } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useEdits } from '../app/edits.ts';
-import { useLights } from '../app/LightsGate.tsx';
 import { raise, useLock } from '../app/lock.ts';
 import { placeRows } from '../app/places.ts';
 import { putOn, refusedText, usePutting } from '../app/putting.ts';
@@ -302,7 +301,6 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const house = useTopic('house');
   const server = useTopic('server');
   const st = useStudio();
-  const lights = useLights();
   const look = subject.kind === 'item' ? subject.item : subject.look;
   const sprite = useSprite(look.look ? { look: look.look } : { pattern: look.pattern });
   // A look with no saved picture (a quick light) in its own color, as the stack draws it (SB29), never its pattern's.

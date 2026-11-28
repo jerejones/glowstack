@@ -43,7 +43,7 @@ import {
 } from './schedule.ts';
 import { TimedPanel, type Panel } from './TimedPanel.tsx';
 import { answerSave, newDraft, useSaveAnswer } from './answerSave.ts';
-import { SideList } from './WorkshopPage.tsx';
+import { SideList } from './SideList.tsx';
 import styles from './DeskSchedule.module.css';
 import desk from './Desk.module.css';
 import { PageHeader } from './PageHeader.tsx';

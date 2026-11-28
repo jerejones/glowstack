@@ -10,24 +10,16 @@
 // feeds. Nothing here sends anything: a pick in a view chooses what to show.
 
 import { useEffect, useRef, useState } from 'react';
-import { Button } from 'react-aria-components';
-import { HouseStage, type StageAPI } from '../../app/HouseStage.tsx';
-import { Link } from '../../app/Link.tsx';
-import { Heading } from '../../app/Screens.tsx';
 import { navigate } from '../../app/router.ts';
 import { Button as KitButton } from '../../kit/Button.tsx';
 import { IconButton } from '../../kit/IconButton.tsx';
 import { calibrateIt, SAY as SAY_CAL } from '../calibrate/cal.ts';
-import { Shape } from '../../app/Shape.tsx';
 import type { Site } from '../../api/types.gen.ts';
-import { Icon } from '../../kit/Icon.tsx';
-import { Badge, StateSample } from './Badge.tsx';
+import { StateSample } from './Badge.tsx';
 import { useClaim } from '../../app/claim.ts';
 import type { Health } from '../health.ts';
-import { STATE_ORDER, keyWords, stateLineFor, type State } from '../health.ts';
-import { WiringOverlay } from './Overlay.tsx';
-import { useWiring } from './useWiring.ts';
-import { card, fedBy, type CardLead, type Corners, inks, placeOf, stripName, unassignedOf, type CardLine, type WireController } from './wiring.ts';
+import { STATE_ORDER, keyWords, type State } from '../health.ts';
+import { card, type CardLead, type Corners, type CardLine, type WireController } from './wiring.ts';
 import styles from './Views.module.css';
 import text from '../../styles/type.module.css';
 import read from '../Read.module.css';
