@@ -7,6 +7,7 @@ package plan
 import (
 	"math"
 	"reflect"
+	"sync"
 	"testing"
 )
 
@@ -147,5 +148,27 @@ func TestEndToEndDistances(t *testing.T) {
 	}
 	if got := math.Abs(p.At(1e9).X - 100); got > 1e-9 {
 		t.Errorf("clamped end X off by %g", got)
+	}
+}
+
+func TestCumulativeConcurrent(t *testing.T) {
+	t.Parallel()
+	paths := []*Path{
+		testPath(), // struct literal without NewPath
+		NewPath("new", []Point{{0, 0, 0}, {10, 0, 0}, {10, 10, 0}}, []string{"a", "b", "c"}).Reversed(),
+	}
+	for _, p := range paths {
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if got := p.Length(); !within(got, 20, 1e-12) {
+					t.Errorf("Length = %g, want 20", got)
+				}
+				_ = p.At(5)
+			}()
+		}
+		wg.Wait()
 	}
 }

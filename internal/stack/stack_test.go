@@ -253,3 +253,33 @@ func TestPrune(t *testing.T) {
 		t.Errorf("no-op prune: %v, changes %d", w, changes)
 	}
 }
+
+func TestSnapshotClonesOwnedSubstructs(t *testing.T) {
+	s, _ := newStack()
+	l, err := s.Push(journal.API, Layer{
+		Target: "porch",
+		Preset: "warm",
+		Base:   &Base{Preset: "warm", Effect: "solid", Params: map[string]any{"color": "#ffaa00"}},
+		Timed:  &Timed{Entry: "t1", Starts: t0, Ends: t0.Add(time.Hour)},
+		Show:   &ShowCopy{Effect: "show1", Version: "v1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := s.Snapshot()
+	if len(snap) != 1 {
+		t.Fatalf("snapshot len = %d, want 1", len(snap))
+	}
+	snap[0].Base.Params["color"] = "#000000"
+	snap[0].Base.Preset = "mutated"
+	snap[0].Timed.Entry = "mutated"
+	snap[0].Show.Version = "mutated"
+
+	live, ok := s.Get(l.ID)
+	if !ok {
+		t.Fatal("layer missing")
+	}
+	if live.Base.Preset != "warm" || live.Base.Params["color"] != "#ffaa00" || live.Timed.Entry != "t1" || live.Show.Version != "v1" {
+		t.Fatalf("mutating snapshot leaked into live layer: base=%+v timed=%+v show=%+v", live.Base, live.Timed, live.Show)
+	}
+}

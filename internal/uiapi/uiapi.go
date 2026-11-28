@@ -305,13 +305,7 @@ func (u *ui) register(s *httpserver.Server) {
 }
 
 func (u *ui) server(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, ServerInfo{
-		Version:  u.version,
-		Boot:     u.boot,
-		Gen:      u.app.Current().Gen,
-		Practice: u.practice,
-		Started:  u.started,
-	})
+	writeJSON(w, http.StatusOK, u.serverInfo())
 }
 
 // contentTypes names the types of the build's files that the mime package

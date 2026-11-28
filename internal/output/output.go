@@ -105,7 +105,7 @@ type Quantize struct {
 
 // Process implements Stage.
 func (q Quantize) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
-	when := time.Unix(0, int64(f.T*1e9))
+	when := frameTime(f)
 	for i := range out {
 		o := &out[i]
 		c := q.Layout.Controllers[o.Controller]
@@ -120,6 +120,16 @@ func (q Quantize) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 			}
 		}
 	}
+}
+
+func frameTime(f clock.Frame) time.Time {
+	if !f.Time.IsZero() {
+		return f.Time
+	}
+	if f.T != 0 {
+		return time.Unix(0, int64(f.T*1e9))
+	}
+	return time.Unix(0, 0)
 }
 
 func byte8(v float32) byte {

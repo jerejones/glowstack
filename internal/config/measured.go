@@ -70,6 +70,10 @@ func (c *Config) applyMeasured() error {
 		for i := range c.Layout.Edges {
 			e := &c.Layout.Edges[i]
 			if e.Kind == EdgeGap && (e.From == g.From && e.To == g.To || e.From == g.To && e.To == g.From) {
+				if e.configLength == nil {
+					orig := e.Length
+					e.configLength = &orig
+				}
 				e.Length, found = g.Length, true
 			}
 		}

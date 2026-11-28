@@ -233,3 +233,16 @@ func TestAfter(t *testing.T) {
 		t.Errorf("After the newest = %+v", got)
 	}
 }
+
+func TestRecordClonesMutableFields(t *testing.T) {
+	j, _ := newTest(nil)
+	looks := []string{"Aurora"}
+	lvl := 0.5
+	j.Record(Entry{By: API, What: Dimmer, Looks: looks, Level: &lvl, Text: "set"})
+	looks[0] = "Mutated"
+	lvl = 0.99
+	got := j.Entries()
+	if len(got) != 1 || got[0].Looks[0] != "Aurora" || got[0].Level == nil || *got[0].Level != 0.5 {
+		t.Fatalf("caller mutation leaked into stored journal entry: %+v", got)
+	}
+}

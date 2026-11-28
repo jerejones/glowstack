@@ -312,6 +312,20 @@ type Edge struct {
 	From   string       `yaml:"from"`
 	To     string       `yaml:"to"`
 	Length units.Length `yaml:"length"`
+
+	// configLength holds the pre-override length from layout.yaml when
+	// anchors.yaml overrides a gap's length, so readers (calibration) can
+	// read the config's own figure without re-reading disk.
+	configLength *units.Length
+}
+
+// ConfiguredLength returns the edge's length from layout.yaml before any
+// anchors.yaml gap measurement overrode it.
+func (e Edge) ConfiguredLength() units.Length {
+	if e.configLength != nil {
+		return *e.configLength
+	}
+	return e.Length
 }
 
 // Dead marks pixels that are physically present but unlit or hidden,

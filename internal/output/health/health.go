@@ -158,8 +158,9 @@ type Monitor struct {
 	Interval time.Duration
 	Log      *slog.Logger
 
-	mu     sync.Mutex
-	status map[string]*Status
+	mu            sync.Mutex
+	defaultClient *http.Client
+	status        map[string]*Status
 	cfgs   map[string]*Cfg // read since the last reboot; nil = read it next time
 	kick   chan struct{}
 	// asked are CheckNow's waiters for the next round to start: each is
@@ -397,11 +398,20 @@ func (m *Monitor) check(ctx context.Context, t Target) {
 	st.Mismatches = found
 }
 
-func (m *Monitor) get(ctx context.Context, url string, v any) error {
-	c := m.Client
-	if c == nil {
-		c = &http.Client{Timeout: 5 * time.Second}
+func (m *Monitor) httpClient() *http.Client {
+	if m.Client != nil {
+		return m.Client
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.defaultClient == nil {
+		m.defaultClient = &http.Client{Timeout: 5 * time.Second}
+	}
+	return m.defaultClient
+}
+
+func (m *Monitor) get(ctx context.Context, url string, v any) error {
+	c := m.httpClient()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err

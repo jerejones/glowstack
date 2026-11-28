@@ -288,9 +288,14 @@ func (j *Journal) Record(e Entry) Entry {
 		e.At = j.now()
 	}
 	e.IDs = slices.Clone(e.IDs)
+	e.Looks = slices.Clone(e.Looks)
 	if e.Run != nil {
 		r := *e.Run
 		e.Run = &r
+	}
+	if e.Level != nil {
+		lvl := *e.Level
+		e.Level = &lvl
 	}
 	e.Seq = j.next
 	j.next++

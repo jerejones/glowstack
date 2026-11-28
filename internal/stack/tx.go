@@ -178,8 +178,7 @@ func (tx *Tx) Push(by journal.By, l Layer) (Layer, error) {
 	if l.Seed == 0 {
 		l.Seed = rand.Uint64() | 1
 	}
-	l.Params = cloneParams(l.Params)
-	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
+	l = l.Clone()
 	// A new layer's age starts now, so anchors made for another can't
 	// apply.
 	l.Phase = nil
@@ -210,8 +209,7 @@ func (tx *Tx) PutBack(by journal.By, l Layer, p Place) (Layer, error) {
 	if findIn(tx.entries, l.ID) >= 0 {
 		return Layer{}, fmt.Errorf("layer %q is already on the stack", l.ID)
 	}
-	l.Params = cloneParams(l.Params)
-	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
+	l = l.Clone()
 	l.Updated = now
 	l.ChangedBy, l.ChangedAt = by, now
 	l.Revision = tx.revision()
@@ -312,9 +310,7 @@ func (tx *Tx) edit(by journal.By, id string, owner *string, fn func(*Layer)) (La
 	}
 	e := tx.entries[i]
 	was := Was{Layer: e.Layer, Place: placeIn(tx.entries, i)}
-	l := e.Layer
-	l.Params = cloneParams(l.Params)
-	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
+	l := e.Layer.Clone()
 	if l.Params == nil {
 		l.Params = map[string]any{}
 	}

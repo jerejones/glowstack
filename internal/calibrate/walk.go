@@ -105,8 +105,6 @@ func targetKey(t Target) string {
 type cache struct {
 	walk  []WalkStep
 	ready bool
-	base  *config.Config // the config without the data folder: the config's figures
-	tried bool
 	areas map[string][][]string // run id → areas of each light, in run order
 }
 
@@ -650,21 +648,11 @@ func (m *Manager) gapProgress() []GapProgress {
 }
 
 // configGap is the config's own length for a gap (layout.yaml's, before
-// any measurement), or now when the config can't be read without its
-// data folder.
+// any measurement), read from the published config with no disk I/O.
 func (m *Manager) configGap(from, to string, now float64) float64 {
-	if !m.cache.tried {
-		m.cache.tried = true
-		if cfg, err := config.Load(m.view.Config.Dir, ""); err == nil {
-			m.cache.base = cfg
-		}
-	}
-	if m.cache.base == nil {
-		return now
-	}
-	for _, e := range m.cache.base.Layout.Edges {
+	for _, e := range m.view.Config.Layout.Edges {
 		if e.Kind == config.EdgeGap && (e.From == from && e.To == to || e.From == to && e.To == from) {
-			return e.Length.Value
+			return e.ConfiguredLength().Value
 		}
 	}
 	return now

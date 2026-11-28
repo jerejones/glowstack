@@ -227,25 +227,6 @@ func (f *fixture) audit() []string {
 			bad = append(bad, "the cached places along "+run+" are stale")
 		}
 	}
-	if m.cache.tried {
-		// The config's own figures, loaded once: what a fresh load of the
-		// view's config folder gives, by value; nil only when that load
-		// fails.
-		fresh, err := config.Load(m.view.Config.Dir, "")
-		switch {
-		case err != nil && m.cache.base != nil:
-			bad = append(bad, "the config's figures are cached though they can't be loaded")
-		case err == nil && m.cache.base == nil:
-			bad = append(bad, "the config's figures loaded, but the cache lost them")
-		case err == nil:
-			var have, want strings.Builder
-			deep(&have, reflect.ValueOf(m.cache.base), map[uintptr]bool{})
-			deep(&want, reflect.ValueOf(fresh), map[uintptr]bool{})
-			if have.String() != want.String() {
-				bad = append(bad, "the cached config's figures are stale")
-			}
-		}
-	}
 	return bad
 }
 
@@ -311,16 +292,6 @@ func TestTheAuditSeesEveryRetainedField(t *testing.T) {
 		},
 		"view.Mappings, another at the same generation": func(f *fixture) { f.m.view.Mappings = nil },
 		"view.Palettes, another at the same generation": func(f *fixture) { f.m.view.Palettes = nil },
-		"cache.base, a wrong gap length in the same folder": func(f *fixture) {
-			f.m.configGap("gate-w", "gate-e", 0) // load it
-			for i := range f.m.cache.base.Layout.Edges {
-				f.m.cache.base.Layout.Edges[i].Length.Value = 8.2
-			}
-		},
-		"cache.base lost after a load that worked": func(f *fixture) {
-			f.m.configGap("gate-w", "gate-e", 0)
-			f.m.cache.base = nil
-		},
 		"cache.areas stale": func(f *fixture) {
 			for run, a := range f.m.cache.areas {
 				f.m.cache.areas[run] = a[1:]

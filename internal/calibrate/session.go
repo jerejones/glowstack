@@ -2065,9 +2065,13 @@ func (m *Manager) change(fn func(*measurements) error, guard func() error) error
 	m.writing = true
 	gen := m.litGen
 	m.mu.Unlock()
-	lay, err := m.write(v, data, guard)
-	m.mu.Lock()
-	m.writing = false
+	lay, err := func() (*layout.Layout, error) {
+		defer func() {
+			m.mu.Lock()
+			m.writing = false
+		}()
+		return m.write(v, data, guard)
+	}()
 	if m.litGen != gen {
 		m.revoked, m.afterStop = true, m.save()
 	}

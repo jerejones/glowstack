@@ -318,7 +318,7 @@ func buildPath(id string, verts []vertex, nodes string, m matrix) (*Path, error)
 		labels = append(labels, l)
 	}
 
-	p := &Path{ID: id, Points: points, Labels: labels}
+	p := NewPath(id, points, labels)
 	if math.IsInf(p.Length(), 0) || math.IsNaN(p.Length()) {
 		return nil, fmt.Errorf("plan: shape %q: non-finite path length", id)
 	}

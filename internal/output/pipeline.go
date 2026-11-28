@@ -479,7 +479,7 @@ func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 		p.capNext = false
 		capture = p.startCapture(f.Seq)
 	}
-	when := time.Unix(0, int64(f.T*1e9))
+	when := frameTime(f)
 	lowest := 1.0
 	for i := range out {
 		o := &out[i]

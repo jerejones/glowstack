@@ -7,6 +7,7 @@ package plan
 import (
 	"math"
 	"sort"
+	"sync/atomic"
 )
 
 // Path is a shape flattened to a polyline in plan units, all transforms
@@ -17,7 +18,33 @@ type Path struct {
 	Points []Point  // polyline vertices in order
 	Labels []string // len(Labels)==len(Points); node id at labeled vertices, "" elsewhere
 
-	cum []float64 // lazily computed by Cumulative
+	cum atomic.Pointer[[]float64] // precomputed by NewPath; cached race-free if built as a literal
+}
+
+// NewPath constructs a Path with its cumulative distances precomputed so
+// concurrent readers can share it without synchronizing.
+func NewPath(id string, points []Point, labels []string) *Path {
+	p := &Path{
+		ID:     id,
+		Points: points,
+		Labels: labels,
+	}
+	if len(points) > 0 {
+		c := computeCumulative(points)
+		p.cum.Store(&c)
+	}
+	return p
+}
+
+func computeCumulative(points []Point) []float64 {
+	if len(points) == 0 {
+		return nil
+	}
+	cum := make([]float64, len(points))
+	for i := 1; i < len(points); i++ {
+		cum[i] = cum[i-1] + Dist(points[i-1], points[i])
+	}
+	return cum
 }
 
 // Dist is the straight-line distance between two points.
@@ -38,15 +65,17 @@ func (p *Path) Length() float64 {
 // point (len == len(Points)). The slice is computed once and cached; the
 // caller must not modify it.
 func (p *Path) Cumulative() []float64 {
-	if p.cum == nil && len(p.Points) > 0 {
-		cum := make([]float64, len(p.Points))
-		for i := 1; i < len(p.Points); i++ {
-			a, b := p.Points[i-1], p.Points[i]
-			cum[i] = cum[i-1] + Dist(a, b)
-		}
-		p.cum = cum
+	if c := p.cum.Load(); c != nil {
+		return *c
 	}
-	return p.cum
+	if len(p.Points) == 0 {
+		return nil
+	}
+	c := computeCumulative(p.Points)
+	if p.cum.CompareAndSwap(nil, &c) {
+		return c
+	}
+	return *p.cum.Load()
 }
 
 // At returns the point at distance dist along the polyline, clamping dist
@@ -86,7 +115,7 @@ func (p *Path) Reversed() *Path {
 		pts[i] = p.Points[n-1-i]
 		labels[i] = p.Labels[n-1-i]
 	}
-	return &Path{ID: p.ID, Points: pts, Labels: labels}
+	return NewPath(p.ID, pts, labels)
 }
 
 // Vertex finds the vertex labeled label: its point index and distance

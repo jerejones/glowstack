@@ -130,10 +130,6 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		if hl.Settings == nil {
 			hl.Settings = map[string]any{}
 		}
-		hl.Values = f.values
-		if hl.Values == nil {
-			hl.Values = map[string]any{}
-		}
 		if zone, ok := strings.CutPrefix(l.Owner, stack.OwnerWLEDPrefix); ok {
 			hl.Device, _, _ = strings.Cut(zone, "/")
 		}

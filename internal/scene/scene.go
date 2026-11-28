@@ -320,7 +320,8 @@ func (e *runExtras) run() (*Run, error) {
 	if e.Basis != nil && len(e.Basis) != len(e.Points) {
 		return nil, fmt.Errorf("%d basis entries for %d points; want one per point", len(e.Basis), len(e.Points))
 	}
-	p := &plan.Path{ID: e.Run}
+	pts := make([]plan.Point, 0, len(e.Points))
+	nodeLabels := make([]string, 0, len(e.Points))
 	seen := map[string]bool{}
 	for i, q := range e.Points {
 		if len(q) != 3 {
@@ -332,7 +333,7 @@ func (e *runExtras) run() (*Run, error) {
 			}
 		}
 		pt := plan.Point{X: q[0], Y: -q[2], Z: q[1]}
-		if i > 0 && plan.Dist(p.Points[i-1], pt) < 1e-9 {
+		if i > 0 && plan.Dist(pts[i-1], pt) < 1e-9 {
 			return nil, fmt.Errorf("points %d and %d are the same", i-1, i)
 		}
 		l := strings.TrimSpace(labels[i])
@@ -340,8 +341,9 @@ func (e *runExtras) run() (*Run, error) {
 			return nil, fmt.Errorf("node %q labels two points", l)
 		}
 		seen[l] = true
-		p.Points = append(p.Points, pt)
-		p.Labels = append(p.Labels, l)
+		pts = append(pts, pt)
+		nodeLabels = append(nodeLabels, l)
 	}
+	p := plan.NewPath(e.Run, pts, nodeLabels)
 	return &Run{Status: e.Status, Path: p, Controller: e.Controller, Basis: e.Basis}, nil
 }

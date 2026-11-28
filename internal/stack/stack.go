@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -815,6 +816,36 @@ func durationParam(params map[string]any, name string, def time.Duration) (time.
 	return d, nil
 }
 
+// Clone returns a copy of l with its mutable slices, maps and owned
+// sub-structs cloned so mutating the copy cannot alias stored state.
+func (l Layer) Clone() Layer {
+	l.Params = cloneParams(l.Params)
+	l.Targets = slices.Clone(l.Targets)
+	l.Except = slices.Clone(l.Except)
+	if l.Phase != nil {
+		l.Phase = maps.Clone(l.Phase)
+	}
+	if l.ResolvedFades != nil {
+		f := *l.ResolvedFades
+		l.ResolvedFades = &f
+	}
+	if l.Base != nil {
+		b := *l.Base
+		b.Params = cloneParams(b.Params)
+		l.Base = &b
+	}
+	if l.Timed != nil {
+		t := *l.Timed
+		l.Timed = &t
+	}
+	if l.Show != nil {
+		sc := *l.Show
+		sc.Shows = slices.Clone(sc.Shows)
+		l.Show = &sc
+	}
+	return l
+}
+
 // cloneParams copies the raw YAML/JSON tree, so editing a nested list or
 // mapping cannot mutate an active layer before validation succeeds.
 func cloneParams(params map[string]any) map[string]any {
@@ -989,10 +1020,7 @@ func (s *Stack) Snapshot() []Layer {
 	out := []Layer{}
 	for _, e := range s.entries {
 		if e.removedAt.IsZero() && !e.Ephemeral {
-			l := e.Layer
-			l.Params = cloneParams(l.Params)
-			l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
-			out = append(out, l)
+			out = append(out, e.Layer.Clone())
 		}
 	}
 	return out
