@@ -14,6 +14,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/preset"
 )
 
@@ -55,7 +56,7 @@ func (api *API) presets(w http.ResponseWriter, r *http.Request) error {
 	for _, p := range preset.New(cfg.Presets).List() {
 		list = append(list, toPreset(cfg, p))
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"presets": nonNil(list)})
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"presets": nonNil(list)})
 }
 
 func (api *API) preset(w http.ResponseWriter, r *http.Request) error {
@@ -64,7 +65,7 @@ func (api *API) preset(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return errorf(http.StatusNotFound, "no preset %q", r.PathValue("id"))
 	}
-	return writeJSON(w, http.StatusOK, toPreset(cfg, *p))
+	return httpserver.WritePrettyJSON(w, http.StatusOK, toPreset(cfg, *p))
 }
 
 // Fields of a PUT /api/v1/presets/{id} body. Either
@@ -154,7 +155,7 @@ func (api *API) savePreset(w http.ResponseWriter, r *http.Request) error {
 	if len(p.Params) == 0 {
 		p.Params = nil
 	}
-	created, res, err := api.app.SavePreset(source(r), p, app.PresetOptions{Library: r.URL.Query().Get("library") == "true", Pinned: req.Pinned})
+	created, res, err := api.app.SavePreset(httpserver.Source(r), p, app.PresetOptions{Library: r.URL.Query().Get("library") == "true", Pinned: req.Pinned})
 	if err != nil {
 		return presetError(err)
 	}
@@ -164,12 +165,12 @@ func (api *API) savePreset(w http.ResponseWriter, r *http.Request) error {
 	}
 	cfg := res.Config
 	saved, _ := cfg.Preset(id)
-	return writeJSON(w, status, SavedPreset{Preset: toPreset(cfg, *saved), Dropped: res.Dropped})
+	return httpserver.WritePrettyJSON(w, status, SavedPreset{Preset: toPreset(cfg, *saved), Dropped: res.Dropped})
 }
 
 func (api *API) deletePreset(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
-	res, err := api.app.DeletePreset(source(r), id, app.PresetOptions{Library: r.URL.Query().Get("library") == "true"})
+	res, err := api.app.DeletePreset(httpserver.Source(r), id, app.PresetOptions{Library: r.URL.Query().Get("library") == "true"})
 	if err != nil {
 		return presetError(err)
 	}
@@ -179,7 +180,7 @@ func (api *API) deletePreset(w http.ResponseWriter, r *http.Request) error {
 	if p, ok := cfg.Preset(id); ok {
 		out["now"] = toPreset(cfg, *p)
 	}
-	return writeJSON(w, http.StatusOK, out)
+	return httpserver.WritePrettyJSON(w, http.StatusOK, out)
 }
 
 // presetError maps App.SavePreset and DeletePreset errors to statuses.
@@ -210,10 +211,10 @@ func (api *API) pinPreset(w http.ResponseWriter, r *http.Request) error {
 	if !ok || len(body) != 1 || json.Unmarshal(raw, &pinned) != nil || pinned == nil {
 		return errorf(http.StatusBadRequest, "expected pinned: true or false")
 	}
-	res, err := api.app.PinPreset(source(r), r.PathValue("id"), *pinned)
+	res, err := api.app.PinPreset(httpserver.Source(r), r.PathValue("id"), *pinned)
 	if err != nil {
 		return presetError(err)
 	}
 	p, _ := res.Config.Preset(r.PathValue("id"))
-	return writeJSON(w, http.StatusOK, toPreset(res.Config, *p))
+	return httpserver.WritePrettyJSON(w, http.StatusOK, toPreset(res.Config, *p))
 }

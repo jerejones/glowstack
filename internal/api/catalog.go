@@ -9,6 +9,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/output"
@@ -98,7 +99,7 @@ func (api *API) effects(w http.ResponseWriter, r *http.Request) error {
 	for _, d := range api.app.Effects.All() {
 		list = append(list, toEffect(d))
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{
 		"effects": nonNil(list),
 		"common":  toParams(render.CommonParams),
 	})
@@ -109,7 +110,7 @@ func (api *API) effect(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return errorf(http.StatusNotFound, "no effect %q (effects: %s)", r.PathValue("id"), quoteList(api.effectIDs()))
 	}
-	return writeJSON(w, http.StatusOK, toEffect(d))
+	return httpserver.WritePrettyJSON(w, http.StatusOK, toEffect(d))
 }
 
 // Palette is a palette as the API lists it.
@@ -138,7 +139,7 @@ func (api *API) palettes(w http.ResponseWriter, r *http.Request) error {
 		}
 		list = append(list, out)
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"palettes": nonNil(list)})
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"palettes": nonNil(list)})
 }
 
 // Area is an area as the API lists it.
@@ -161,7 +162,7 @@ func (api *API) areas(w http.ResponseWriter, r *http.Request) error {
 		}
 		list = append(list, out)
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"areas": nonNil(list)})
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"areas": nonNil(list)})
 }
 
 func areaRuns(l *layout.Layout, pixels []int32) []string {
@@ -226,7 +227,7 @@ func (api *API) zones(w http.ResponseWriter, r *http.Request) error {
 		}
 		list = append(list, out)
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"zones": nonNil(list)})
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"zones": nonNil(list)})
 }
 
 // Mapping is a solved mapping as the API lists it.
@@ -252,7 +253,7 @@ func (api *API) mappings(w http.ResponseWriter, r *http.Request) error {
 		}
 		list = append(list, out)
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"default": v.Mappings.Default, "mappings": nonNil(list)})
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"default": v.Mappings.Default, "mappings": nonNil(list)})
 }
 
 // Controller is a controller as the API lists it.
@@ -280,7 +281,7 @@ func (api *API) controllers(w http.ResponseWriter, r *http.Request) error {
 		list = append(list, Controller{ID: c.ID, Name: names.Run(c.ID), Host: cc.Host, Port: cc.Port, Transport: cc.Transport,
 			Pixels: c.Pixels, Channels: cc.Channels, MaxFPS: cc.MaxFPS, Outputs: len(cc.Outputs), Base: c.Base, Health: health.Controllers[c.ID]})
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"controllers": nonNil(list), "health": health})
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"controllers": nonNil(list), "health": health})
 }
 
 // Health is the stable wrapper shared by status and controller listings.
@@ -292,11 +293,8 @@ type Health struct {
 // from the same layout snapshot used by the enclosing response.
 func (api *API) health(v app.View) Health {
 	var reported map[string]output.ControllerHealth
-	for _, x := range []any{api.app.Sink(), api.app.Stage()} {
-		if h, ok := x.(HealthReporter); ok {
-			reported = h.Health()
-			break
-		}
+	if h := api.app.HealthReporter(); h != nil {
+		reported = h.Health()
 	}
 	h := Health{Controllers: make(map[string]output.ControllerHealth, len(v.Layout.Controllers))}
 	for _, c := range v.Layout.Controllers {

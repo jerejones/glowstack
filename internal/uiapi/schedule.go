@@ -22,7 +22,9 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/schedule"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/storage"
@@ -758,7 +760,7 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 		st.lock()
 		st.publish(next, data, nil, site, from)
 		st.gen.Add(1)
-		u.marks.touched(touch{by: x.by, what: "schedule", words: lowerFirst(text)}, things)
+		u.marks.touched(touch{by: x.by, what: "schedule", words: names.LowerFirst(text)}, things)
 		st.mu.Unlock()
 	}
 	after, err := x.held.Keep(schedule.File, v.read, data, x.guard, publish, x.register)
@@ -780,7 +782,7 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 	}
 	by := x.by
 	x.told = func() {
-		u.app.Journal.Record(journal.Entry{By: by, What: journal.Timed, IDs: ids, Text: by.Name() + " " + lowerFirst(text)})
+		u.app.Journal.Record(journal.Entry{By: by, What: journal.Timed, IDs: ids, Text: by.Name() + " " + names.LowerFirst(text)})
 	}
 	return nil
 }
@@ -1098,8 +1100,8 @@ func scheduleUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	if len(items) == 0 {
 		return CommandReply{IDs: ids, Text: w.already}, nil
 	}
-	said := x.by.Name() + " " + w.verb + ": " + lowerFirst(text)
-	if bad := x.schedChange(doc, items, w.verb+": "+lowerFirst(text), ids); bad != nil {
+	said := x.by.Name() + " " + w.verb + ": " + names.LowerFirst(text)
+	if bad := x.schedChange(doc, items, w.verb+": "+names.LowerFirst(text), ids); bad != nil {
 		x.unconsume()
 		x.pushUndo, x.pushRedo = nil, nil
 		if bad.Code == errNotValid {
@@ -1363,7 +1365,7 @@ func (u *ui) scheduleNight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := u.published()
-	writeJSON(w, http.StatusOK, u.night(d, v.doc, v.site, u.app.Clock.Now(), u.app.Journal.Entries()))
+	_ = httpserver.WriteJSON(w, http.StatusOK, u.night(d, v.doc, v.site, u.app.Clock.Now(), u.app.Journal.Entries()))
 }
 
 // scheduleCheck is POST schedule/check: what Save is told before it saves.
@@ -1398,5 +1400,5 @@ func (u *ui) scheduleCheck(w http.ResponseWriter, r *http.Request) {
 			out.Skips = append(out.Skips, TimedSkip{From: k.From.String(), To: k.To.String(), Why: k.Why})
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	_ = httpserver.WriteJSON(w, http.StatusOK, out)
 }

@@ -395,3 +395,14 @@ func (a *App) Stage() output.Stage {
 	defer a.mu.RUnlock()
 	return a.stage
 }
+
+// HealthReporter returns the active controller health reporter (checking
+// the output sink first, then the output stage), or nil when unmonitored.
+func (a *App) HealthReporter() output.HealthReporter {
+	for _, x := range []any{a.Sink(), a.Stage()} {
+		if h, ok := x.(output.HealthReporter); ok {
+			return h
+		}
+	}
+	return nil
+}

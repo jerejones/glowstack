@@ -24,7 +24,7 @@ import (
 
 // DecodeGamma is the exponent that turns authored 0–1 values into linear
 // light.
-var DecodeGamma = 2.8
+const DecodeGamma = 2.8
 
 // Color is linear-light RGBW (nominally 0–1 each) plus alpha (0–1).
 type Color struct{ R, G, B, W, A float32 }
@@ -35,21 +35,13 @@ var (
 	Transparent = Color{}
 )
 
-// decodeTable maps 8-bit authored values to linear light.
+// decodeTable maps 8-bit authored values to linear light; immutable after init.
 var decodeTable [256]float32
 
-func init() { rebuildTable() }
-
-func rebuildTable() {
+func init() {
 	for i := range decodeTable {
 		decodeTable[i] = float32(math.Pow(float64(i)/255, DecodeGamma))
 	}
-}
-
-// SetDecodeGamma changes DecodeGamma (call before parsing colors).
-func SetDecodeGamma(g float64) {
-	DecodeGamma = g
-	rebuildTable()
 }
 
 // Linear decodes an authored color to linear light, opaque.

@@ -7,6 +7,7 @@ package mapview
 import (
 	"net/http"
 
+	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/output"
 )
@@ -90,5 +91,5 @@ func (m *Map) handlePower(w http.ResponseWriter, r *http.Request) {
 	if m.opts.Power != nil {
 		out.Stage = m.opts.Power()
 	}
-	writeJSON(w, out)
+	_ = httpserver.WriteJSON(w, http.StatusOK, out)
 }

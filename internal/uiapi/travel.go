@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/render"
@@ -430,12 +432,12 @@ func (u *ui) travelUses(id string, layers []stack.Layer) []travelUse {
 	for _, p := range cfg.Presets {
 		// A copy on the house is what the library holds: its travels are the same.
 		if livePreset[p.ID] || slices.Contains(u.libraryTravels(v, p.ID, ""), id) {
-			lib = append(lib, travelUse{name: cmpOr(p.Name, names.Humanize(p.ID)), show: u.isShow(p.Effect), on: livePreset[p.ID]})
+			lib = append(lib, travelUse{name: cmp.Or(p.Name, names.Humanize(p.ID)), show: u.isShow(p.Effect), on: livePreset[p.ID]})
 		}
 	}
 	for _, s := range shows {
 		if liveShow[s.ID] || slices.Contains(u.libraryTravels(v, "", s.ID), id) {
-			lib = append(lib, travelUse{name: cmpOr(s.Name, names.Humanize(s.ID)), show: true, on: liveShow[s.ID]})
+			lib = append(lib, travelUse{name: cmp.Or(s.Name, names.Humanize(s.ID)), show: true, on: liveShow[s.ID]})
 		}
 	}
 	return append(lib, out...)
@@ -541,7 +543,7 @@ func (x *run) newTravelID(name string) string {
 		return !config.ValidTravelID(id) || slices.Contains(cfg.MappingIDs(), id) || cfg.TravelFromConfig(id) ||
 			t.Find(id) >= 0 || slices.Contains(t.Deleted, id)
 	}
-	base := cmpOr(strings.Trim(b.String(), "-"), "travel")
+	base := cmp.Or(strings.Trim(b.String(), "-"), "travel")
 	id := base
 	for n := 2; taken(id); n++ {
 		id = base + "-" + strconv.Itoa(n)
@@ -1037,7 +1039,7 @@ func (u *ui) travelPath(w http.ResponseWriter, r *http.Request) {
 	}
 	p := flowPath(v.Layout, m)
 	p.Gen = v.Gen
-	writeJSON(w, http.StatusOK, p)
+	_ = httpserver.WriteJSON(w, http.StatusOK, p)
 }
 
 // maxPathDef is the longest definition GET /travels/path reads, in bytes.

@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"cmp"
 	"fmt"
 	"reflect"
 	"slices"
@@ -317,7 +318,7 @@ func (u *ui) valuePart(v *valueItem, side labelSide, named map[string]string) (s
 		was, now := travelNameAs(id, from), travelNameAs(id, to)
 		s = was + " renamed " + now
 	case "group":
-		name := cmpOr(named["name/"+id], u.placeNameAs(id, nil))
+		name := cmp.Or(named["name/"+id], u.placeNameAs(id, nil))
 		switch {
 		case isNone(from):
 			s = "Group " + name + " made"
@@ -339,7 +340,7 @@ func (u *ui) valuePart(v *valueItem, side labelSide, named map[string]string) (s
 			s = "The order changed"
 		}
 	case "travel":
-		name := cmpOr(named["tname/"+id], travelName(cfg, id))
+		name := cmp.Or(named["tname/"+id], travelName(cfg, id))
 		f, _ := from.(travelDef)
 		t, _ := to.(travelDef)
 		switch {
@@ -349,7 +350,7 @@ func (u *ui) valuePart(v *valueItem, side labelSide, named map[string]string) (s
 			// Only a travel's making goes from none to one: the undo of a
 			// deletion is no step, and the redo of an undone deletion
 			// deletes (E-words review 1, M2). A copy says what of.
-			s = name + " " + cmpOr(v.made, "made")
+			s = name + " " + cmp.Or(v.made, "made")
 		case t.Fields == nil && f.Fields != nil:
 			s = name + "'s original restored" // the config's own definition again
 		default:
@@ -409,9 +410,9 @@ func (u *ui) placeNameAs(id string, v any) string {
 	s := u.gens.get(u.app).site
 	switch p, g, st := findPlace(s, id); {
 	case p != nil:
-		return cmpOr(p.ConfigName, p.Name)
+		return cmp.Or(p.ConfigName, p.Name)
 	case g != nil:
-		return cmpOr(g.ConfigName, g.Name)
+		return cmp.Or(g.ConfigName, g.Name)
 	case st != nil:
 		return st.Name
 	}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/httpserver"
 )
 
 //go:embed static
@@ -92,14 +93,6 @@ func (m *Map) Register(mux interface{ Handle(string, http.Handler) }) {
 	mux.Handle("DELETE /api/map/preview/layers", h(m.handlePreviewClear))
 	mux.Handle("DELETE /api/map/preview/layers/{id}", h(m.handlePreviewRemove))
 	mux.Handle("POST /api/map/preview/promote", h(m.handlePreviewPromote))
-}
-
-func writeJSON(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-	}
 }
 
 func httpError(w http.ResponseWriter, code int, format string, args ...any) {
@@ -185,7 +178,7 @@ func (m *Map) handleMapping(w http.ResponseWriter, r *http.Request) {
 			out.Flow.Unreached = []string{}
 		}
 	}
-	writeJSON(w, out)
+	_ = httpserver.WriteJSON(w, http.StatusOK, out)
 }
 
 // PixelJSON is one inspected pixel.
@@ -253,7 +246,7 @@ func (m *Map) handlePixel(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "no pixel %q", r.PathValue("id"))
 		return
 	}
-	writeJSON(w, m.inspect(st.View, int32(id), show))
+	_ = httpserver.WriteJSON(w, http.StatusOK, m.inspect(st.View, int32(id), show))
 }
 
 func (m *Map) inspect(v app.View, p int32, show string) *PixelJSON {

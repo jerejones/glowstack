@@ -8,9 +8,8 @@ import (
 	"fmt"
 	"strconv"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/jerejones/glowstack/internal/units"
+	"gopkg.in/yaml.v3"
 )
 
 // ---- glowstack.yaml ----
@@ -120,6 +119,14 @@ type Controller struct {
 	Outputs  []Output `yaml:"outputs"`
 	Power    *Power   `yaml:"power"`
 	White    string   `yaml:"white"` // explicit (default) | auto
+}
+
+// ChannelCount returns the number of wire channels per pixel (4 for rgbw, 3 otherwise).
+func (c Controller) ChannelCount() int {
+	if c.Channels == "rgbw" {
+		return 4
+	}
+	return 3
 }
 
 // Output is one WLED output: the LEDs on one data pin, a contiguous index

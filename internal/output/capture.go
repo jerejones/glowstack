@@ -138,10 +138,7 @@ func (p *Pipeline) startCapture(seq uint64) *Capture {
 		c.ofLight[i] = -1
 	}
 	for ci, ct := range p.l.Controllers {
-		ch := 3
-		if ct.Config.Channels == "rgbw" {
-			ch = 4
-		}
+		ch := ct.Config.ChannelCount()
 		c.ctl = append(c.ctl, captureCtl{base: int(ct.Base), lights: ct.Pixels, ch: ch, wire: p.wireBase[ci],
 			fold: ch == 3 || ct.Config.White == "auto"})
 		for k := range ct.Pixels {

@@ -59,6 +59,7 @@
 package wled
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -219,7 +220,7 @@ func deviceZones(cfg *config.Config) []*config.Zone {
 // listenAddr is where zone device number i listens.
 func (d *Devices) listenAddr(i int, dev *config.Device) (string, error) {
 	if d.opts.Bind == "" {
-		return net.JoinHostPort(dev.IP, strconv.Itoa(cmpOr(dev.Port, config.DefaultDevicePort))), nil
+		return net.JoinHostPort(dev.IP, strconv.Itoa(cmp.Or(dev.Port, config.DefaultDevicePort))), nil
 	}
 	host, port, err := net.SplitHostPort(d.opts.Bind)
 	if err != nil {
@@ -237,13 +238,6 @@ func (d *Devices) listenAddr(i int, dev *config.Device) (string, error) {
 
 func sameDevice(a, b *config.Device) bool {
 	return a.Name == b.Name && a.IP == b.IP && a.MAC == b.MAC && a.Port == b.Port
-}
-
-func cmpOr(v, def int) int {
-	if v == 0 {
-		return def
-	}
-	return v
 }
 
 // sync starts, stops and restarts devices to match the config.

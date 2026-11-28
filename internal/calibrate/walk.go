@@ -378,11 +378,11 @@ func (m *Manager) gapName(t Target) string {
 func (m *Manager) targetName(t Target) string {
 	switch t.Kind {
 	case KindAnchor:
-		return lowerFirst(m.cornerName(t.Run, t.Node)) + " of " + m.stripName(t.Run)
+		return names.LowerFirst(m.cornerName(t.Run, t.Node)) + " of " + m.stripName(t.Run)
 	case KindEnd:
 		return "the end of " + m.stripName(t.Run)
 	case KindGap:
-		return lowerFirst(m.gapName(t))
+		return names.LowerFirst(m.gapName(t))
 	}
 	return t.String()
 }

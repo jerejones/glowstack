@@ -16,6 +16,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/layout"
 )
 
@@ -141,7 +142,7 @@ func (u *ui) viewsPath(w http.ResponseWriter, r *http.Request) {
 	}
 	pv := pathView(v.Layout, f, m, mp)
 	pv.Gen, pv.Travel = v.Gen, id
-	writeJSON(w, http.StatusOK, pv)
+	_ = httpserver.WriteJSON(w, http.StatusOK, pv)
 }
 
 // pathView works out what the Travel and Stretch views draw for a path

@@ -17,9 +17,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/frames"
+	"github.com/jerejones/glowstack/internal/httpserver"
 )
 
 // The socket's limits.
@@ -143,7 +143,7 @@ func (u *ui) sessionsHandler(w http.ResponseWriter, r *http.Request) {
 	if resumed {
 		u.hub.mark(topicPresence) // its name may have changed
 	}
-	writeJSON(w, http.StatusOK, SessionReply{Session: s.id, Screen: s.screen, Boot: u.boot, Resumed: resumed})
+	_ = httpserver.WriteJSON(w, http.StatusOK, SessionReply{Session: s.id, Screen: s.screen, Boot: u.boot, Resumed: resumed})
 }
 
 // socket is GET /ws?session=S: the screen's one socket. See

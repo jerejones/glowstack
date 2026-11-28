@@ -5,6 +5,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -99,7 +101,7 @@ func (api *API) toLayer(l stack.Layer, pos int, preview bool) Layer {
 }
 
 func (ls layerRoutes) list(w http.ResponseWriter, r *http.Request) error {
-	return writeJSON(w, http.StatusOK, map[string]any{"layers": ls.api.layers(ls.stack(), ls.preview)})
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"layers": ls.api.layers(ls.stack(), ls.preview)})
 }
 
 func (ls layerRoutes) find(id string) (Layer, error) {
@@ -116,7 +118,7 @@ func (ls layerRoutes) get(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, http.StatusOK, l)
+	return httpserver.WritePrettyJSON(w, http.StatusOK, l)
 }
 
 func (ls layerRoutes) push(w http.ResponseWriter, r *http.Request) error {
@@ -131,7 +133,7 @@ func (ls layerRoutes) push(w http.ResponseWriter, r *http.Request) error {
 	preview := ls.preview || req.preview
 	routes := layerRoutes{api: ls.api, preview: preview}
 	l := stack.Layer{
-		ID: req.id, Owner: cmpOr(req.owner, stack.OwnerAPI), Target: req.target,
+		ID: req.id, Owner: cmp.Or(req.owner, stack.OwnerAPI), Target: req.target,
 		Params: map[string]any{},
 	}
 	if l.Target == "" {
@@ -156,12 +158,12 @@ func (ls layerRoutes) push(w http.ResponseWriter, r *http.Request) error {
 	if err := ls.api.check(&l); err != nil {
 		return err
 	}
-	pushed, err := ls.api.pushTo(source(r), routes.stack(), l, preview)
+	pushed, err := ls.api.pushTo(httpserver.Source(r), routes.stack(), l, preview)
 	if err != nil {
 		return invalid(err)
 	}
 	w.Header().Set("Location", routes.path(pushed.ID))
-	return writeJSON(w, http.StatusCreated, ls.api.toLayer(pushed, 0, preview))
+	return httpserver.WritePrettyJSON(w, http.StatusCreated, ls.api.toLayer(pushed, 0, preview))
 }
 
 // pushTo pushes l (see App.PushPreview for preview ids).
@@ -229,7 +231,7 @@ func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
 	if err := ls.api.check(&next); err != nil {
 		return err
 	}
-	edited, err := ls.stack().Edit(source(r), id, func(l *stack.Layer) {
+	edited, err := ls.stack().Edit(httpserver.Source(r), id, func(l *stack.Layer) {
 		// Merge into the current layer while the stack lock is held. The
 		// preflight snapshot may predate another successful PATCH.
 		*l = ls.api.app.Shown(*l)
@@ -264,11 +266,11 @@ func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, http.StatusOK, l)
+	return httpserver.WritePrettyJSON(w, http.StatusOK, l)
 }
 
 func (ls layerRoutes) remove(w http.ResponseWriter, r *http.Request) error {
-	if err := ls.stack().Remove(source(r), r.PathValue("id")); err != nil {
+	if err := ls.stack().Remove(httpserver.Source(r), r.PathValue("id")); err != nil {
 		return invalid(err)
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -284,15 +286,15 @@ func (ls layerRoutes) clear(w http.ResponseWriter, r *http.Request) error {
 		for _, l := range s.List() {
 			removed = append(removed, l.ID)
 		}
-		s.Clear(source(r))
+		s.Clear(httpserver.Source(r))
 	} else {
 		for _, l := range s.ByOwner(owner[0]) {
-			if s.Remove(source(r), l.ID) == nil {
+			if s.Remove(httpserver.Source(r), l.ID) == nil {
 				removed = append(removed, l.ID)
 			}
 		}
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"removed": nonNil(removed)})
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"removed": nonNil(removed)})
 }
 
 // request is a parsed push or edit body.
@@ -565,13 +567,6 @@ func orNone(s []string) string {
 		return "none"
 	}
 	return strings.Join(s, ", ")
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 func nonNil[T any](s []T) []T {

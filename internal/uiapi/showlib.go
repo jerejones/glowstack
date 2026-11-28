@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -69,7 +70,7 @@ type refusedAt struct{ detail *ErrorDetail }
 func (r refusedAt) Error() string { return r.detail.Text }
 
 // showName is how a show is called.
-func showName(s config.Show) string { return cmpOr(s.Name, names.Humanize(s.ID)) }
+func showName(s config.Show) string { return cmp.Or(s.Name, names.Humanize(s.ID)) }
 
 // setShow makes the change c to the shows' entries (one show's, and
 // c.More's), at the deadline or not at all, and records its inverse: one
@@ -505,7 +506,7 @@ func showPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 // since (its item's mark), and never compares.
 func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDetail) {
 	w := x.words()
-	undone := x.by.Name() + " " + w.verb + ": " + lowerFirst(text)
+	undone := x.by.Name() + " " + w.verb + ": " + names.LowerFirst(text)
 	if hook := x.u.hooks.beforeShowUndoWrite.Load(); hook != nil {
 		(*hook)()
 	}
@@ -654,7 +655,7 @@ func (u *ui) libraryShows(cfg *config.Config) []LibraryShow {
 func cueNames(s config.Show) []string {
 	out := make([]string, len(s.Cues))
 	for i, c := range s.Cues {
-		out[i] = cmpOr(c.Name, c.Effect)
+		out[i] = cmp.Or(c.Name, c.Effect)
 	}
 	return out
 }

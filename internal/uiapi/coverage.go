@@ -161,24 +161,9 @@ func underPlace(place []int32, looks []coverLook) []LookName {
 		if len(l.lights) == 0 {
 			continue
 		}
-		if place == nil || overlapSorted(place, l.lights) {
+		if place == nil || overlaps(place, l.lights) {
 			out = append(out, LookName{ID: l.id, Name: l.name})
 		}
 	}
 	return out
-}
-
-// overlapSorted says whether two sorted light lists share a light.
-func overlapSorted(a, b []int32) bool {
-	for i, j := 0, 0; i < len(a) && j < len(b); {
-		switch {
-		case a[i] == b[j]:
-			return true
-		case a[i] < b[j]:
-			i++
-		default:
-			j++
-		}
-	}
-	return false
 }

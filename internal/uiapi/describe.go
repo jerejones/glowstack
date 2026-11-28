@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -231,10 +232,10 @@ func lookDescribe(x *run, a any) (CommandReply, *ErrorDetail) {
 	cfg := x.u.app.Current().Config
 	name := ""
 	if p, ok := cfg.Preset(c.Look); ok {
-		name = cmpOr(p.Name, names.Humanize(p.ID))
+		name = cmp.Or(p.Name, names.Humanize(p.ID))
 	} else if shows := cfg.ShowsInEffect(); slices.ContainsFunc(shows, func(s config.Show) bool { return s.ID == c.Look }) {
 		i := slices.IndexFunc(shows, func(s config.Show) bool { return s.ID == c.Look })
-		name = cmpOr(shows[i].Name, names.Humanize(c.Look))
+		name = cmp.Or(shows[i].Name, names.Humanize(c.Look))
 	} else {
 		return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no look " + c.Look + "."}
 	}

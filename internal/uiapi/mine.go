@@ -215,24 +215,9 @@ func (u *ui) over(v app.View, house []stack.Layer, lights []int32, edits []strin
 		if err != nil {
 			continue
 		}
-		if overlap(pix, lights) {
+		if overlaps(pix, lights) {
 			out = append(out, LookRef{ID: l.ID, Name: u.app.LookName(l), Place: u.app.PlaceName(l)})
 		}
 	}
 	return out
-}
-
-// overlap reports whether two sorted lists of lights share one.
-func overlap(a, b []int32) bool {
-	for i, j := 0, 0; i < len(a) && j < len(b); {
-		switch {
-		case a[i] == b[j]:
-			return true
-		case a[i] < b[j]:
-			i++
-		default:
-			j++
-		}
-	}
-	return false
 }

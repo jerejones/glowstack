@@ -236,7 +236,7 @@ func (u *ui) raiseWords(r raise) (sets, alsoOn string, refs []LookRef) {
 		parts = append(parts, u.dimmerName(ch.Zone)+" to "+levelWords(ch.Level))
 		var on []string
 		for i, l := range r.also {
-			if ch.Zone != "" && !overlap(pix[i], g.lights.zoneLights[ch.Zone]) {
+			if ch.Zone != "" && !overlaps(pix[i], g.lights.zoneLights[ch.Zone]) {
 				continue
 			}
 			if listed[l.ID] {

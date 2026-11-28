@@ -7,6 +7,7 @@ package uiapi
 import (
 	"testing"
 
+	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -86,7 +87,7 @@ func TestARedoOfABrightnessSaysItAsTheScreensDo(t *testing.T) {
 	if got := redoSaid(t, a, u); got != want {
 		t.Fatalf("redo offered as %q, want %q", got, want)
 	}
-	if d := a.redo(nil).must(t); d.Text != "Phone 1 redid: "+lowerFirst(want) {
+	if d := a.redo(nil).must(t); d.Text != "Phone 1 redid: "+names.LowerFirst(want) {
 		t.Fatalf("redo said %q", d.Text)
 	}
 	if l, _ := r.a.Stack.Get(id); l.Params["brightness"] != 0.7 {

@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -401,7 +403,7 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 	// What the command asks, to tell a repeat of an id from a reuse.
 	canonical, _ := json.Marshal(args)
 	sum := sha256.Sum256(append([]byte(name+"\x00"), canonical...))
-	reply, refused := u.do(r.Context(), name, cmd, req, args, hex.EncodeToString(sum[:]), sourceOf(r), arrived)
+	reply, refused := u.do(r.Context(), name, cmd, req, args, hex.EncodeToString(sum[:]), httpserver.Source(r), arrived)
 	if refused != nil {
 		writeRefusal(w, *refused)
 		return
@@ -1193,7 +1195,7 @@ func (u *ui) keepPlaces(x *run) *ErrorDetail {
 		note, told, err = x.held.SetPlaces(app.PlacesWrite{Places: *x.places, Last: x.guard, By: x.by, Text: x.placesText,
 			IDs: x.placesIDs, Things: x.placesThings, Words: joinAnd(x.placesSaid), Commit: commit})
 	default:
-		note, told, err = x.held.SetTravels(app.TravelsWrite{Travels: *x.travels, Last: x.guard, By: x.by, Text: cmpOr(x.travelsText, x.placesText),
+		note, told, err = x.held.SetTravels(app.TravelsWrite{Travels: *x.travels, Last: x.guard, By: x.by, Text: cmp.Or(x.travelsText, x.placesText),
 			IDs: x.travelsIDs, Things: x.placesThings, Words: joinAnd(x.placesSaid), Commit: commit})
 	}
 	if err != nil {
@@ -1251,15 +1253,6 @@ func decodeStrict(fields map[string]json.RawMessage, v any) error {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
 	return d.Decode(v)
-}
-
-// sourceOf is who sends a command with no session: the command line when
-// it says it is glowctl, the API otherwise (as /api/v1 records it).
-func sourceOf(r *http.Request) journal.By {
-	if strings.HasPrefix(r.UserAgent(), journal.CLIUserAgent) {
-		return journal.CLI
-	}
-	return journal.API
 }
 
 // writeRefusal answers a command that changed nothing. A refusal is

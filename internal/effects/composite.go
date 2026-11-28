@@ -5,6 +5,7 @@
 package effects
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -250,7 +251,7 @@ func RegisterComposites(r *render.Registry, comps []config.Composite) error {
 		if !ok {
 			return false
 		}
-		def, err := Composite(c.ID, cmpOr(c.Name, c.ID), parts)
+		def, err := Composite(c.ID, cmp.Or(c.Name, c.ID), parts)
 		if err == nil {
 			BindWLED(r, def)
 			err = r.Register(def)
@@ -265,13 +266,6 @@ func RegisterComposites(r *render.Registry, comps []config.Composite) error {
 		visit(&comps[i], nil)
 	}
 	return errs.Err()
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 // autoBindings binds a config composite's most useful parameters to WLED

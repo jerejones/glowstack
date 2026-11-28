@@ -128,7 +128,7 @@ func (api *API) Register(s *httpserver.Server) {
 }
 
 func (api *API) index(w http.ResponseWriter, r *http.Request) error {
-	return writeJSON(w, http.StatusOK, map[string]any{
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{
 		"name": "glowstack",
 		"api":  "v1",
 		"endpoints": []string{
@@ -153,7 +153,7 @@ func (fn handlerFunc) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !errors.As(err, &e) {
 		e = &Error{Status: http.StatusInternalServerError, Message: err.Error()}
 	}
-	_ = writeJSON(w, e.Status, e)
+	_ = httpserver.WritePrettyJSON(w, e.Status, e)
 }
 
 // Error is an API error as sent to the client.
@@ -198,14 +198,6 @@ func configError(errs config.Errors) *Error {
 		e.Details = append(e.Details, x.Error())
 	}
 	return e
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
 }
 
 // readJSON decodes the request body into an object of raw fields.

@@ -88,10 +88,7 @@ func (m Multi) Close() error {
 func Frames(l *layout.Layout) []Frame {
 	out := make([]Frame, len(l.Controllers))
 	for i, c := range l.Controllers {
-		ch := 3
-		if c.Config.Channels == "rgbw" {
-			ch = 4
-		}
+		ch := c.Config.ChannelCount()
 		out[i] = Frame{Controller: i, ID: c.ID, Channels: ch, Data: make([]byte, c.Pixels*ch)}
 	}
 	return out

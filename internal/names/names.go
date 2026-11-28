@@ -114,3 +114,12 @@ func Zone(id, name string) string {
 func InternalArea(id string) bool {
 	return strings.HasPrefix(id, "status-") || strings.HasPrefix(id, "status_") || strings.HasPrefix(id, "_")
 }
+
+// LowerFirst returns s with its first rune lower-cased.
+func LowerFirst(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	if n == 0 {
+		return s
+	}
+	return string(unicode.ToLower(r)) + s[n:]
+}

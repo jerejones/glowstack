@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/jerejones/glowstack/internal/httpserver"
 	"gopkg.in/yaml.v3"
 )
 
@@ -30,7 +31,7 @@ func (m *Map) handleParamsYAML(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
-	writeJSON(w, map[string]string{"yaml": text})
+	_ = httpserver.WriteJSON(w, http.StatusOK, map[string]string{"yaml": text})
 }
 
 // handleParamsJSON reads YAML a person wrote and answers with the params.
@@ -45,7 +46,7 @@ func (m *Map) handleParamsJSON(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
-	writeJSON(w, params)
+	_ = httpserver.WriteJSON(w, http.StatusOK, params)
 }
 
 func paramsToYAML(body []byte) (string, error) {

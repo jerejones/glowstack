@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math"
@@ -423,7 +424,7 @@ func cueName(spec config.Show, name string, except int) *ErrorDetail {
 		return &ErrorDetail{Code: "bad_request", Text: "A cue can't be called " + name + ": it is one of the show's own settings."}
 	}
 	for i, c := range spec.Cues {
-		if i != except && cmpOr(c.Name, c.Effect) == name {
+		if i != except && cmp.Or(c.Name, c.Effect) == name {
 			return &ErrorDetail{Code: "name_taken", Text: "There is already a cue called " + name + " in this show."}
 		}
 	}
@@ -562,7 +563,7 @@ func cueOf(st *draftState, key string) (int, *ErrorDetail) {
 }
 
 // cueWords names a cue.
-func cueWords(c config.ShowCue) string { return cmpOr(c.Name, c.Effect) }
+func cueWords(c config.ShowCue) string { return cmp.Or(c.Name, c.Effect) }
 
 // splitLook is a saved look's settings as a cue holds them: its pattern's
 // own, and what a cue keeps of the rest (its travel, direction, blend and

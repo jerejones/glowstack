@@ -249,11 +249,7 @@ func NewPipeline(l *layout.Layout, cfg *config.Config) (*Pipeline, error) {
 		for k := range c.Pixels {
 			p.pixMeters[int(c.Base)+k][1] = p.ctlMeter[ci]
 		}
-		ch := 3
-		if cc.Channels == "rgbw" {
-			ch = 4
-		}
-		p.wireBase[ci+1] = p.wireBase[ci] + c.Pixels*ch
+		p.wireBase[ci+1] = p.wireBase[ci] + c.Pixels*cc.ChannelCount()
 	}
 	p.pixRun = make([]int32, n)
 	for g := range p.pixRun {
@@ -417,10 +413,7 @@ func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 	}
 	// 1. White handling and current estimate.
 	for ci, c := range p.l.Controllers {
-		ch := 3
-		if c.Config.Channels == "rgbw" {
-			ch = 4
-		}
+		ch := c.Config.ChannelCount()
 		fold := ch == 3 || c.Config.White == "auto"
 		ma := p.ctlMA[ci]
 		w := p.wire[p.wireBase[ci]:p.wireBase[ci+1]]

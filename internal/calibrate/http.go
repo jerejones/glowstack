@@ -10,12 +10,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/httpserver"
-	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
 )
 
@@ -85,9 +83,7 @@ func Mount(a *app.App, s *httpserver.Server) error {
 func (m *Manager) Routes(s *httpserver.Server) {
 	as := func(r *http.Request) Op {
 		c := api
-		if strings.HasPrefix(r.UserAgent(), journal.CLIUserAgent) {
-			c.By = journal.CLI
-		}
+		c.By = httpserver.Source(r)
 		return m.As(c)
 	}
 	h := func(pattern string, fn func(r *http.Request) (State, error)) {
@@ -98,7 +94,7 @@ func (m *Manager) Routes(s *httpserver.Server) {
 				writeError(w, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, st)
+			_ = httpserver.WritePrettyJSON(w, http.StatusOK, st)
 		}))
 	}
 	h("GET "+Prefix, func(*http.Request) (State, error) { return m.State(), nil })
@@ -220,16 +216,8 @@ func writeError(w http.ResponseWriter, err error) {
 	if !errors.As(err, &e) {
 		e = &Error{Status: http.StatusInternalServerError, Message: err.Error()}
 	}
-	writeJSON(w, e.Status, struct {
+	_ = httpserver.WritePrettyJSON(w, e.Status, struct {
 		Error  string   `json:"error"`
 		Errors []string `json:"errors,omitempty"`
 	}{e.Message, e.Details})
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(v)
 }

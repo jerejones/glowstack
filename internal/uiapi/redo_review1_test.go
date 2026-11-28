@@ -12,6 +12,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/schedule"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -71,7 +72,7 @@ func TestARedoSaysTheSettingItWillSet(t *testing.T) {
 	if got := redoSaid(t, a, u); got != want {
 		t.Fatalf("redo offered as %q, want %q", got, want)
 	}
-	if d := a.redo(nil).must(t); d.Text != "Phone 1 redid: "+lowerFirst(want) {
+	if d := a.redo(nil).must(t); d.Text != "Phone 1 redid: "+names.LowerFirst(want) {
 		t.Fatalf("redo said %q", d.Text)
 	}
 	if l, _ := r.a.Stack.Get(id); l.Params["color"] != "#0000ff" {
@@ -93,7 +94,7 @@ func TestARedoSaysThePlaceItWillMoveTo(t *testing.T) {
 	if got := redoSaid(t, a, u); got != want {
 		t.Fatalf("redo offered as %q, want %q", got, want)
 	}
-	if d := a.redo(nil).must(t); d.Text != "Phone 1 redid: "+lowerFirst(want) {
+	if d := a.redo(nil).must(t); d.Text != "Phone 1 redid: "+names.LowerFirst(want) {
 		t.Fatalf("redo said %q", d.Text)
 	}
 	if l, _ := r.a.Stack.Get(id); !slices.Equal(l.Areas(), []string{"shed"}) {
@@ -165,7 +166,7 @@ func TestAKeptFilesRedoSaysItsCommandsWords(t *testing.T) {
 			if got := redoSaid(t, a, u); got != c.want {
 				t.Fatalf("after %q, redo offered as %q, want %q", did.Text, got, c.want)
 			}
-			if d := a.redo(nil).must(t); d.Text != "Phone 1 redid: "+lowerFirst(c.want) {
+			if d := a.redo(nil).must(t); d.Text != "Phone 1 redid: "+names.LowerFirst(c.want) {
 				t.Fatalf("redo said %q", d.Text)
 			}
 		})

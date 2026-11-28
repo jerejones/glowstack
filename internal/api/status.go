@@ -13,6 +13,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/units"
 )
@@ -93,7 +94,7 @@ func (api *API) status(w http.ResponseWriter, r *http.Request) error {
 		Health:        api.health(v),
 		ConfigGen:     v.Gen,
 	}
-	return writeJSON(w, http.StatusOK, s)
+	return httpserver.WritePrettyJSON(w, http.StatusOK, s)
 }
 
 func solve(v app.View) Solve {
@@ -131,7 +132,7 @@ func round(x float64, places int) float64 {
 }
 
 func (api *API) brightness(w http.ResponseWriter, r *http.Request) error {
-	return writeJSON(w, http.StatusOK, api.app.Brightness())
+	return httpserver.WritePrettyJSON(w, http.StatusOK, api.app.Brightness())
 }
 
 // setBrightness sets the master, zones, or both:
@@ -175,16 +176,16 @@ func (api *API) setBrightness(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Everything is checked; now apply.
 	if master != nil {
-		if err := api.app.SetMaster(source(r), *master); err != nil {
+		if err := api.app.SetMaster(httpserver.Source(r), *master); err != nil {
 			return invalid(err)
 		}
 	}
 	for z, v := range zones {
-		if err := api.app.SetZoneBrightness(source(r), z, v); err != nil {
+		if err := api.app.SetZoneBrightness(httpserver.Source(r), z, v); err != nil {
 			return invalid(err)
 		}
 	}
-	return writeJSON(w, http.StatusOK, api.app.Brightness())
+	return httpserver.WritePrettyJSON(w, http.StatusOK, api.app.Brightness())
 }
 
 // level parses a brightness: a number 0–1 or a fraction string ("50%").
@@ -231,5 +232,5 @@ func (api *API) reload(w http.ResponseWriter, r *http.Request) error {
 		return &Error{Status: http.StatusUnprocessableEntity, Message: "reload failed; nothing was changed: " + err.Error()}
 	}
 	res.Dropped, res.Warnings = nonNil(res.Dropped), nonNil(res.Warnings)
-	return writeJSON(w, http.StatusOK, res)
+	return httpserver.WritePrettyJSON(w, http.StatusOK, res)
 }

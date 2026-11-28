@@ -57,11 +57,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"github.com/jerejones/glowstack/internal/clock"
-	"github.com/jerejones/glowstack/internal/journal"
-	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -76,8 +72,11 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/httpserver"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/output"
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 )
 
 const (
@@ -305,7 +304,7 @@ func (u *ui) register(s *httpserver.Server) {
 }
 
 func (u *ui) server(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, u.serverInfo())
+	_ = httpserver.WriteJSON(w, http.StatusOK, u.serverInfo())
 }
 
 // contentTypes names the types of the build's files that the mime package
@@ -396,15 +395,8 @@ go build ./cmd/glowstack</pre>
 </html>
 `
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
 func writeError(w http.ResponseWriter, status int, e ErrorDetail) {
-	writeJSON(w, status, ErrorReply{Error: e})
+	_ = httpserver.WriteJSON(w, status, ErrorReply{Error: e})
 }
 
 // newBoot is a random id for this start of the server.

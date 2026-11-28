@@ -161,8 +161,8 @@ type Monitor struct {
 	mu            sync.Mutex
 	defaultClient *http.Client
 	status        map[string]*Status
-	cfgs   map[string]*Cfg // read since the last reboot; nil = read it next time
-	kick   chan struct{}
+	cfgs          map[string]*Cfg // read since the last reboot; nil = read it next time
+	kick          chan struct{}
 	// asked are CheckNow's waiters for the next round to start: each is
 	// closed when that round is done.
 	asked []chan struct{}

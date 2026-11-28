@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -555,7 +556,7 @@ func (u *ui) showView(v app.View, lib map[string]config.Show, ed *editing, key s
 			end = out.Length
 		}
 		cue := ShowViewCue{Key: cues[i], Name: cueWords(c), Pattern: c.Effect, At: at, For: f, End: end,
-			FadeIn: secs(c.FadeIn), FadeOut: secs(c.FadeOut), Place: c.Target, Blend: cmpOr(c.Blend, "over"), Opacity: 1, Brightness: 1,
+			FadeIn: secs(c.FadeIn), FadeOut: secs(c.FadeOut), Place: c.Target, Blend: cmp.Or(c.Blend, "over"), Opacity: 1, Brightness: 1,
 			Reverse: c.Reverse, Settings: map[string]any{}, Light: []string{}}
 		if _, ok := all[c.Effect]; ok {
 			cue.IsShow = true

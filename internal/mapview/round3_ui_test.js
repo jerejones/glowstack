@@ -316,7 +316,7 @@ test('E: undo restores a stack exactly, through the layer API, and is never a po
   // The restore is one request with the point's id: the server puts back the same layers, order, targets, brightness and parameters.
   assert.match(looks, /await post\('\/api\/v1\/undo', \{ id: p\.id \}\)/);
   const server = fs.readFileSync(path.join(__dirname, '..', 'api', 'undo.go'), 'utf8');
-  assert.match(server, /api\.app\.Stack\.Reinstate\((?:source\(r\), )?snapshot\)/);
+  assert.match(server, /api\.app\.Stack\.Reinstate\((?:(?:httpserver\.Source|source)\(r\), )?snapshot\)/);
   assert.match(server, /u\.id != id[\s\S]{0,80}StatusConflict/, 'after a second apply the first is no longer undoable');
   // Nothing in undo, client or server, speaks to a controller or to brightness.
   for (const [name, src] of [['undo.js', undo], ['undo.go', server.replace(/^\s*\/\/.*$/gm, '')]]) {

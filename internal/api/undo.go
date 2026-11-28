@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -63,7 +64,7 @@ func (api *API) undoMark(w http.ResponseWriter, r *http.Request) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.id, u.layers, u.taken = hex.EncodeToString(b[:]), api.app.Stack.Snapshot(), api.app.Clock.Now()
-	return writeJSON(w, http.StatusOK, u.info())
+	return httpserver.WritePrettyJSON(w, http.StatusOK, u.info())
 }
 
 // undoGet is GET /api/v1/undo.
@@ -74,7 +75,7 @@ func (api *API) undoGet(w http.ResponseWriter, r *http.Request) error {
 	if u.id == "" {
 		return errorf(http.StatusNotFound, "nothing to undo")
 	}
-	return writeJSON(w, http.StatusOK, u.info())
+	return httpserver.WritePrettyJSON(w, http.StatusOK, u.info())
 }
 
 // undoRestore is POST /api/v1/undo: the live stack goes back to the undo
@@ -106,6 +107,6 @@ func (api *API) undoRestore(w http.ResponseWriter, r *http.Request) error {
 	snapshot := u.layers
 	u.id, u.layers = "", nil
 	u.mu.Unlock()
-	warnings := api.app.Stack.Reinstate(source(r), snapshot)
-	return writeJSON(w, http.StatusOK, map[string]any{"layers": api.layers(api.app.Stack, false), "warnings": nonNil(warnings)})
+	warnings := api.app.Stack.Reinstate(httpserver.Source(r), snapshot)
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"layers": api.layers(api.app.Stack, false), "warnings": nonNil(warnings)})
 }

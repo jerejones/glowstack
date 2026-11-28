@@ -5,6 +5,7 @@
 package wled
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -192,17 +193,10 @@ func (d *Devices) presetsJSON(v *view) map[string]any {
 			seg["fx"] = def.WLED.FX
 		}
 		out[strconv.Itoa(n)] = map[string]any{
-			"n": cmpOrStr(p.Name, p.ID), "on": true, "mainseg": 0, "seg": []any{seg},
+			"n": cmp.Or(p.Name, p.ID), "on": true, "mainseg": 0, "seg": []any{seg},
 		}
 	}
 	return out
-}
-
-func cmpOrStr(s, def string) string {
-	if s == "" {
-		return def
-	}
-	return s
 }
 
 // psave saves the main segment's look (or, if it's off, the first segment

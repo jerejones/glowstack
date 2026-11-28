@@ -7,6 +7,8 @@ package uiapi
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/jerejones/glowstack/internal/httpserver"
 )
 
 // checkHandler is POST /do/check: the command gate (sessions.admit) and
@@ -34,5 +36,5 @@ func (u *ui) checkHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, *refused)
 		return
 	}
-	writeJSON(w, http.StatusOK, CheckReply{OK: true, Deadline: deadline})
+	_ = httpserver.WriteJSON(w, http.StatusOK, CheckReply{OK: true, Deadline: deadline})
 }

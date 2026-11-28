@@ -38,7 +38,9 @@ func TestACuesBrightnessIsChangedDrawnUndoneAndSaved(t *testing.T) {
 	full := blueAt("full")
 	viewed := func() float64 {
 		t.Helper()
-		m := a.mineAt(0, "the cue as shown", func(m *Mine) bool { return m.Editing != nil && len(m.Editing.Shows) == 1 && len(m.Editing.Shows[0].Cues) == 1 })
+		m := a.mineAt(0, "the cue as shown", func(m *Mine) bool {
+			return m.Editing != nil && len(m.Editing.Shows) == 1 && len(m.Editing.Shows[0].Cues) == 1
+		})
 		return m.Editing.Shows[0].Cues[0].Brightness
 	}
 	if b := viewed(); b != 1 || full < 200 {

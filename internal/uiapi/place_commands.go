@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"cmp"
 	"fmt"
 	"reflect"
 	"slices"
@@ -148,9 +149,9 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 	case st != nil:
 		id, old, configName = layout.AreaRunPrefix+st.ID, st.Name, names.Run(st.ID)
 	case g != nil:
-		old, configName = g.Name, cmpOr(g.ConfigName, g.Name)
+		old, configName = g.Name, cmp.Or(g.ConfigName, g.Name)
 	default:
-		old, configName = p.Name, cmpOr(p.ConfigName, p.Name)
+		old, configName = p.Name, cmp.Or(p.ConfigName, p.Name)
 	}
 	if x.overlay().Group(id) != nil {
 		configName = "" // a group made here has no name but its own
@@ -178,10 +179,10 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 			value = "" // its config name again
 		}
 	}
-	text := fmt.Sprintf("%s renamed %s to %s", x.by.Name(), old, cmpOr(name, "its name in the config files"))
-	x.change("name/"+id, value, "Rename "+cmpOr(name, "it")+" back to "+old)
+	text := fmt.Sprintf("%s renamed %s to %s", x.by.Name(), old, cmp.Or(name, "its name in the config files"))
+	x.change("name/"+id, value, "Rename "+cmp.Or(name, "it")+" back to "+old)
 	x.placesText = text
-	return CommandReply{IDs: []string{id}, Text: text, Wrote: &Wrote{Name: cmpOr(name, configName), places: true}}, nil
+	return CommandReply{IDs: []string{id}, Text: text, Wrote: &Wrote{Name: cmp.Or(name, configName), places: true}}, nil
 }
 
 // placeAlso is place.also: a place's other names, set whole (WP18, after
@@ -302,7 +303,7 @@ func placeMove(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A place can't go before itself."}
 	}
 	if c.Expect != nil && !slices.Equal(c.Expect, sib) {
-		return CommandReply{}, shownChanged("The order of "+x.u.app.PlaceWord(c.Place)+"'s list")
+		return CommandReply{}, shownChanged("The order of " + x.u.app.PlaceWord(c.Place) + "'s list")
 	}
 	if c.Before != "" && !slices.Contains(sib, c.Before) {
 		return CommandReply{}, &ErrorDetail{Code: "not_moved", Text: x.u.app.PlaceWord(c.Place) + " can only move among places of its own kind, and " +
@@ -347,7 +348,7 @@ func placeGroup(x *run, a any) (CommandReply, *ErrorDetail) {
 		if !groupShown(g, c.Expect) {
 			return CommandReply{}, shownChanged(g.Name)
 		}
-		name = cmpOr(name, g.Name)
+		name = cmp.Or(name, g.Name)
 	}
 	if bad := checkName(s, id, name, false); bad != nil {
 		return CommandReply{}, bad
@@ -459,7 +460,7 @@ func (x *run) newGroupID(name string) string {
 		_, area := l.Area(id)
 		return p.Group(id) != nil || p.Names[id] != "" || area
 	}
-	base := GroupPrefix + cmpOr(strings.Trim(b.String(), "-"), "group")
+	base := GroupPrefix + cmp.Or(strings.Trim(b.String(), "-"), "group")
 	id := base
 	for n := 2; taken(id); n++ {
 		id = base + "-" + strconv.Itoa(n)

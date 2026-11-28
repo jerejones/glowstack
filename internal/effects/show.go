@@ -688,7 +688,7 @@ func buildShow(get func(string) (*render.Def, bool), s *config.Show) (*render.De
 	if len(errs) > 0 {
 		return nil, errs
 	}
-	def, err := Show(s.ID, cmpOr(s.Name, s.ID), spec)
+	def, err := Show(s.ID, cmp.Or(s.Name, s.ID), spec)
 	if err != nil {
 		return nil, config.Errors{config.Errorf(s.Pos, "%v", err)}
 	}

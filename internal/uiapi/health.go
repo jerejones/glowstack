@@ -182,10 +182,8 @@ func newHealthModel(a *app.App) *healthModel {
 
 // healthOf is the sink's or stage's controller health, if it has one.
 func healthOf(a *app.App) map[string]output.ControllerHealth {
-	for _, x := range []any{a.Sink(), a.Stage()} {
-		if h, ok := x.(output.HealthReporter); ok {
-			return h.Health()
-		}
+	if h := a.HealthReporter(); h != nil {
+		return h.Health()
 	}
 	return nil
 }

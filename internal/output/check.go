@@ -33,7 +33,7 @@ func WireFPS(c *layout.Controller) (fps float64, longest int) {
 		}
 	}
 	per := WireRGB
-	if c.Config.Channels == "rgbw" {
+	if c.Config.ChannelCount() == 4 {
 		per = WireRGBW
 	}
 	return 1 / (float64(longest) * per.Seconds()), longest

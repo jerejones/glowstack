@@ -341,7 +341,9 @@ func TestBarAnOlderClearArrivingAfterANewerSetRemovesItAndNothingCanGoOn(t *test
 	sc.watchMine("mine")
 	clear, set := sc.req(""), sc.req("")
 	made := r.send("tryon.bar", set, barLook("warm-white", "porch")).must(t)
-	m := sc.mineAt(made.V, "the bar's look", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 1 && m.TryOn.Looks[0].Seq == set.Seq })
+	m := sc.mineAt(made.V, "the bar's look", func(m *Mine) bool {
+		return m.TryOn != nil && len(m.TryOn.Looks) == 1 && m.TryOn.Looks[0].Seq == set.Seq
+	})
 	r.send("tryon.clear", clear, nil).must(t)
 	if what, _, _ := barItem(sc, u); what != "" {
 		t.Fatalf("the older clear left %q", what)

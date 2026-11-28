@@ -23,6 +23,7 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/layout"
+	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/units"
 )
@@ -1527,7 +1528,7 @@ func (m *Manager) confirm(o Op, opts ConfirmOptions) error {
 				g := m.gapInfo(t)
 				if !g.Lights {
 					return refused("measure_points", "those two lights don't lie in line with the gap, so a length between them can't be converted; %s",
-						lowerFirst(g.Instruction))
+						names.LowerFirst(g.Instruction))
 				}
 				l -= g.From.Correction + g.To.Correction
 				if l <= 0 {

@@ -904,13 +904,6 @@ func (h *pathHouse) houseStep(r pathResult, walked []int32, lit claim.Lights, co
 	return hs
 }
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return claim.Count(n) + " " + many
-}
-
 // touches reports whether a zone holds any of the lights walked.
 func (h *pathHouse) touches(r pathResult, zone []int32) bool {
 	for s := range r.stripSeen {

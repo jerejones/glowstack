@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -186,7 +187,7 @@ func (m *Map) Promote(ids []string) ([]stack.Layer, error) {
 }
 
 func (m *Map) handlePreviewState(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, m.State())
+	_ = httpserver.WriteJSON(w, http.StatusOK, m.State())
 }
 
 func (m *Map) handlePreviewControl(w http.ResponseWriter, r *http.Request) {
@@ -199,11 +200,11 @@ func (m *Map) handlePreviewControl(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
-	writeJSON(w, m.State())
+	_ = httpserver.WriteJSON(w, http.StatusOK, m.State())
 }
 
 func (m *Map) handlePreviewLayers(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, m.State().Layers)
+	_ = httpserver.WriteJSON(w, http.StatusOK, m.State().Layers)
 }
 
 // previewLayerJSON is a POST /api/map/preview/layers body: a layer
@@ -227,7 +228,7 @@ func (m *Map) handlePreviewPush(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
-	writeJSON(w, l)
+	_ = httpserver.WriteJSON(w, http.StatusOK, l)
 }
 
 func (m *Map) handlePreviewRemove(w http.ResponseWriter, r *http.Request) {
@@ -264,7 +265,7 @@ func (m *Map) handlePreviewPromote(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"error": err.Error(), "layers": moved})
 		return
 	}
-	writeJSON(w, map[string]any{"layers": moved})
+	_ = httpserver.WriteJSON(w, http.StatusOK, map[string]any{"layers": moved})
 }
 
 func (m *Map) handlePreviewClear(w http.ResponseWriter, r *http.Request) {

@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"log/slog"
 	"maps"
 	"net"
@@ -30,6 +29,7 @@ import (
 	"github.com/jerejones/glowstack/internal/output/ddp"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 )
 
 // What the house topic and the light path say must be what the lights are
@@ -1236,7 +1236,7 @@ func onRaised(u *ui, rs raise, l stack.Layer) bool {
 	pix, _ := u.app.Current().Engine.Pixels(&l)
 	g := u.gens.get(u.app)
 	for _, ch := range rs.changes {
-		if ch.Zone == "" && len(pix) > 0 || overlap(pix, g.lights.zoneLights[ch.Zone]) {
+		if ch.Zone == "" && len(pix) > 0 || overlaps(pix, g.lights.zoneLights[ch.Zone]) {
 			return true
 		}
 	}

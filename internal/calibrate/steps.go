@@ -13,6 +13,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/names"
 )
 
 // The session's steps (decision E6.6). Every confirm, answer and skip is
@@ -58,7 +59,7 @@ func flat(ms *measurements) map[string]any {
 	for _, a := range ms.Anchors {
 		// Pixels (the run's count when measured) is bookkeeping, left out:
 		// a value written back is recorded at the count of the day.
-		out["anchor\x00"+a.Run+"\x00"+a.Node] = config.AnchorOverride{Run: a.Run, Node: a.Node, Index: a.Index, Source: cmpOr(a.Source, config.SourceMeasured)}
+		out["anchor\x00"+a.Run+"\x00"+a.Node] = config.AnchorOverride{Run: a.Run, Node: a.Node, Index: a.Index, Source: cmp.Or(a.Source, config.SourceMeasured)}
 	}
 	for _, e := range ms.Ends {
 		out["end\x00"+e.Run] = config.EndOverride{Run: e.Run, FirstIndex: cloneInt(e.FirstIndex), LastIndex: cloneInt(e.LastIndex)}
@@ -228,9 +229,9 @@ func (m *Manager) saveStep(o Op, text string, fn func(*measurements) error) erro
 		}
 	}
 	s.saved = true
-	s.undoText = "Take back: " + lowerFirst(text)
+	s.undoText = "Take back: " + names.LowerFirst(text)
 	m.push(o, s)
-	m.app.Journal.Record(journal.Entry{By: o.c.By, What: journal.Calibrate, Text: o.c.By.Name() + ": " + lowerFirst(text)})
+	m.app.Journal.Record(journal.Entry{By: o.c.By, What: journal.Calibrate, Text: o.c.By.Name() + ": " + names.LowerFirst(text)})
 	return nil
 }
 
@@ -260,7 +261,7 @@ func pointKeys(t *Target, p *pass) []string {
 // sessionStep is a step that saves nothing: a skip, a strip left for
 // now. Undo puts the session back where it was.
 func (m *Manager) sessionStep(o Op, text string) *step {
-	s := m.mark(o, text, "Take back: "+lowerFirst(text))
+	s := m.mark(o, text, "Take back: "+names.LowerFirst(text))
 	m.push(o, s)
 	return s
 }
@@ -309,7 +310,7 @@ func (o Op) Undo(opts UndoOptions) (State, error) {
 			if err != nil {
 				return err
 			}
-			m.app.Journal.Record(journal.Entry{By: o.c.By, What: journal.Calibrate, Text: o.c.By.Name() + " undid: " + lowerFirst(s.text)})
+			m.app.Journal.Record(journal.Entry{By: o.c.By, What: journal.Calibrate, Text: o.c.By.Name() + " undid: " + names.LowerFirst(s.text)})
 		} else if err := o.check(); err != nil {
 			return err
 		}
@@ -333,7 +334,7 @@ func (o Op) Undo(opts UndoOptions) (State, error) {
 		}
 		m.flash = nil
 		m.message = "undone: " + s.text
-		m.setDone(o, "Undone: "+lowerFirst(s.text), s.saved)
+		m.setDone(o, "Undone: "+names.LowerFirst(s.text), s.saved)
 		return nil
 	})
 }
@@ -358,15 +359,6 @@ func keyName(k string) string {
 	}
 	return k
 }
-
-func lowerFirst(s string) string {
-	if s == "" {
-		return s
-	}
-	return strings.ToLower(s[:1]) + s[1:]
-}
-
-func cmpOr(a, b string) string { return cmp.Or(a, b) }
 
 // errPractice refuses a write in practice mode (decision E6.10): the real
 // lights are not connected, so nothing is saved, read back or reloaded.

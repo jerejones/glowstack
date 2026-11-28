@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/url"
 	"slices"
@@ -18,7 +19,6 @@ import (
 	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/names"
-	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/preset"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -292,14 +292,9 @@ func (s *Site) listed(id string) bool {
 // the health the strips read (FX1b, P12).
 func (u *ui) lastAnswered() map[string]time.Time {
 	out := map[string]time.Time{}
-	for _, x := range []any{u.app.Sink(), u.app.Stage()} {
-		if h, ok := x.(output.HealthReporter); ok {
-			for id, c := range h.Health() {
-				if c.LastSeen != nil {
-					out[id] = *c.LastSeen
-				}
-			}
-			break
+	for id, c := range healthOf(u.app) {
+		if c.LastSeen != nil {
+			out[id] = *c.LastSeen
 		}
 	}
 	return out
@@ -308,13 +303,7 @@ func (u *ui) lastAnswered() map[string]time.Time {
 // strips is each strip's condition and output now.
 func (u *ui) strips() Strips {
 	g := u.gens.get(u.app)
-	var health map[string]output.ControllerHealth
-	for _, x := range []any{u.app.Sink(), u.app.Stage()} {
-		if h, ok := x.(output.HealthReporter); ok {
-			health = h.Health()
-			break
-		}
-	}
+	health := healthOf(u.app)
 	out := Strips{Gen: g.site.Gen, Strips: make([]StripState, 0, len(g.site.Strips))}
 	for _, st := range g.site.Strips {
 		s := StripState{ID: st.ID, Condition: st.Condition}
@@ -385,7 +374,7 @@ func (u *ui) library() Library {
 	list := preset.New(cfg.Presets).List()
 	out := Library{Looks: make([]LibraryLook, 0, len(list)+len(cfg.Shows)+len(cfg.SavedShows.Shows)), Shows: u.libraryShows(cfg)}
 	for _, p := range list {
-		l := LibraryLook{ID: p.ID, Name: cmpOr(p.Name, names.Humanize(p.ID)), Pattern: p.Effect, Show: shows[p.Effect],
+		l := LibraryLook{ID: p.ID, Name: cmp.Or(p.Name, names.Humanize(p.ID)), Pattern: p.Effect, Show: shows[p.Effect],
 			Favorite: cfg.PresetPins[p.ID], Source: api.SourceConfig}
 		if p.Saved {
 			l.Source = api.SourceSaved
@@ -412,19 +401,12 @@ func (u *ui) library() Library {
 			continue
 		}
 		def, _ := json.Marshal(s)
-		l := LibraryLook{ID: s.ID, Name: cmpOr(s.Name, names.Humanize(s.ID)), Pattern: s.ID, Show: true, Source: api.SourceConfig,
+		l := LibraryLook{ID: s.ID, Name: cmp.Or(s.Name, names.Humanize(s.ID)), Pattern: s.ID, Show: true, Source: api.SourceConfig,
 			Thumb: "looks/" + url.PathEscape(s.ID) + "/thumb.png?v=" + version(def), Travels: u.libraryTravels(v, "", s.ID)}
 		l.About = describeLook(stack.Layer{Effect: s.ID}, l.Name)
 		out.Looks = append(out.Looks, l)
 	}
 	return out
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 // presence is who is here: the screens with a socket open, and the other
