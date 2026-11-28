@@ -16,6 +16,7 @@ import (
 	"github.com/jerejones/glowstack/internal/calibrate"
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/uiapi/hub"
 )
 
 var eaveMid = map[string]any{"kind": "anchor", "run": "shed-eave", "node": "shed-eave-mid"}
@@ -49,7 +50,7 @@ func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 	sc.do("dimmer.set", "", map[string]any{"zone": "", "level": 0}).must(t)
 	// The topic goes only to a screen that watches it.
 	h := uiFor(r.a).hub
-	if b := h.message(&sent{topics: map[string]uint64{}}, allTopics, 1, &firstInfo{"x", "s", 0}); strings.Contains(string(b), `"calibration":{`) {
+	if b := h.Message(&hub.Sent[*session]{Topics: map[string]uint64{}}, allTopics, 1, &hub.FirstInfo{Session: "x", Screen: "s", Seq: 0}); strings.Contains(string(b), `"calibration":{`) {
 		t.Errorf("the calibration topic went to a screen that didn't ask for it")
 	}
 	session := func() (calibrate.State, bool) {
@@ -58,7 +59,7 @@ func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 				Calibration *CalibrationTopic `json:"calibration"`
 			} `json:"topics"`
 		}
-		b := h.message(&sent{topics: map[string]uint64{}}, []string{topicCalibration}, 1, &firstInfo{"x", "s", 0})
+		b := h.Message(&hub.Sent[*session]{Topics: map[string]uint64{}}, []string{topicCalibration}, 1, &hub.FirstInfo{Session: "x", Screen: "s", Seq: 0})
 		if err := json.Unmarshal(b, &m); err != nil || m.Topics.Calibration == nil {
 			return calibrate.State{}, false
 		}
@@ -185,12 +186,12 @@ func TestACalibrationPublishedBeforeItReturnsIsConfirmed(t *testing.T) {
 	var pub atomic.Uint64
 	cmd.direct = func(x *run, args any) (CommandReply, *ErrorDetail) {
 		out, said := start(x, args)
-		u.hub.mark(topicCalibration)
-		pub.Store(u.hub.update())
+		u.hub.Mark(topicCalibration)
+		pub.Store(u.hub.Update())
 		return out, said
 	}
 	u.commandTable["cal.start"] = cmd // before any request reads the table
-	before := u.hub.version()
+	before := u.hub.Version()
 	reply := r.send("cal.start", CommandRequest{ID: "c1"}, map[string]any{"target": eaveMid}).must(t)
 	published := pub.Load()
 	if published <= before {

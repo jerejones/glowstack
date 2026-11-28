@@ -736,11 +736,11 @@ func TestLookOnAnUnlistedPlace(t *testing.T) {
 		spans           [][2]int32
 		name            string
 	}{
-		{[]PlaceRef{{"shed", "Shed", true}}, []PlaceRef{{"run:tower", "Tower", false}}, nil, "Shed, except Tower"},
-		{[]PlaceRef{{"status-inop", "Status inop", false}, {"porch", "Porch", true}}, []PlaceRef{}, nil, "Status inop and Porch"},
-		{[]PlaceRef{{"run:tower", "Tower", false}}, []PlaceRef{}, [][2]int32{{tower.First, tower.Last}}, "Tower"},
+		{[]PlaceRef{{ID: "shed", Name: "Shed", Listed: true}}, []PlaceRef{{ID: "run:tower", Name: "Tower", Listed: false}}, nil, "Shed, except Tower"},
+		{[]PlaceRef{{ID: "status-inop", Name: "Status inop", Listed: false}, {ID: "porch", Name: "Porch", Listed: true}}, []PlaceRef{}, nil, "Status inop and Porch"},
+		{[]PlaceRef{{ID: "run:tower", Name: "Tower", Listed: false}}, []PlaceRef{}, [][2]int32{{tower.First, tower.Last}}, "Tower"},
 		// The whole house reads as the site document names it.
-		{[]PlaceRef{{site.Everything, "Everything", true}}, []PlaceRef{}, nil, "Everything"},
+		{[]PlaceRef{{ID: site.Everything, Name: "Everything", Listed: true}}, []PlaceRef{}, nil, "Everything"},
 	}
 	for i, w := range want {
 		p := h.Looks[i].Place

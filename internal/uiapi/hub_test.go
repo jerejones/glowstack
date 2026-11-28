@@ -13,6 +13,8 @@ import (
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
+	"github.com/jerejones/glowstack/internal/uiapi/hub"
+	"github.com/jerejones/glowstack/internal/uiapi/power"
 )
 
 // A change is published with its effect, even when the hub updates between
@@ -24,8 +26,8 @@ func TestChangeIsPublishedWithItsEffect(t *testing.T) {
 	for _, tp := range knownTopics {
 		content[tp] = "0"
 	}
-	h := newHub(func(tp string) any { return content[tp] }, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind), Label: b.Name()} })
-	h.scheduleWatchers.Store(1) // the screen below watches every topic, the schedule among them
+	h := hub.New[*session](func(tp string) any { return content[tp] }, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind), Label: b.Name()} }, power.RereadEvery)
+	h.ScheduleWatchers.Store(1) // the screen below watches every topic, the schedule among them
 	for _, c := range []struct {
 		what  journal.What
 		topic string
@@ -35,25 +37,25 @@ func TestChangeIsPublishedWithItsEffect(t *testing.T) {
 		{journal.Travel, topicServer},
 		{journal.Calibrate, topicCalibration}, {journal.Timed, topicSchedule}, {journal.SaveShow, topicLooks}, {journal.DeleteShow, topicLooks},
 	} {
-		st := sent{topics: map[string]uint64{}}
-		h.message(&st, knownTopics, 1, &firstInfo{"x", "s1", 0})
+		st := hub.Sent[*session]{Topics: map[string]uint64{}}
+		h.Message(&st, knownTopics, 1, &hub.FirstInfo{Session: "x", Screen: "s1", Seq: 0})
 		content[c.topic] += "+" // the change is made
-		h.record(journal.Entry{Seq: 1, What: c.what, By: journal.API, Text: string(c.what)})
-		h.update() // before the topic's own listener has marked it
+		h.Record(journal.Entry{Seq: 1, What: c.what, By: journal.API, Text: string(c.what)})
+		h.Update() // before the topic's own listener has marked it
 		var m struct {
 			Topics  map[string]json.RawMessage
 			Changes []Change
 		}
-		if err := json.Unmarshal(h.message(&st, knownTopics, 1, nil), &m); err != nil {
+		if err := json.Unmarshal(h.Message(&st, knownTopics, 1, nil), &m); err != nil {
 			t.Fatal(err)
 		}
 		raw, _ := json.Marshal(m.Topics)
 		if len(m.Changes) != 1 || m.Topics[c.topic] == nil {
 			t.Errorf("%s: a message with %d changes and topics %s, want the change with %s", c.what, len(m.Changes), raw, c.topic)
 		}
-		h.mark(c.topic) // the listener, late: nothing more to send
-		h.update()
-		if more := h.message(&st, knownTopics, 1, nil); more != nil {
+		h.Mark(c.topic) // the listener, late: nothing more to send
+		h.Update()
+		if more := h.Message(&st, knownTopics, 1, nil); more != nil {
 			t.Errorf("%s: sent again: %s", c.what, more)
 		}
 	}
@@ -92,7 +94,7 @@ func TestAChangeAndItsEffectInEveryOrder(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s := stack.New(clock.NewManual(time.Unix(0, 0)), stack.Fades{})
 			var during func()
-			h := newHub(func(tp string) any {
+			h := hub.New[*session](func(tp string) any {
 				if tp != topicHouse {
 					return "same"
 				}
@@ -108,16 +110,16 @@ func TestAChangeAndItsEffectInEveryOrder(t *testing.T) {
 					f()
 				}
 				return v
-			}, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind)} })
+			}, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind)} }, power.RereadEvery)
 			// The app's wiring: the marking point takes the touch, with the stack's lock held; after the commit the
 			// history records the change (marking its topic) before the house's own listener marks it.
-			s.Watch = func(stack.Event) { h.touch(Touch{By: Source{Kind: "api"}, Things: []string{"look:L/*"}}) }
+			s.Watch = func(stack.Event) { h.Touch(Touch{By: Source{Kind: "api"}, Things: []string{"look:L/*"}}) }
 			s.OnEvent(func(ev stack.Event) {
-				h.record(journal.Entry{Seq: 1, What: ev.What, By: ev.By})
-				h.mark(topicHouse)
+				h.Record(journal.Entry{Seq: 1, What: ev.What, By: ev.By})
+				h.Mark(topicHouse)
 			})
-			st := sent{topics: map[string]uint64{}}
-			h.message(&st, knownTopics, 1, &firstInfo{"s", "s", 0})
+			st := hub.Sent[*session]{Topics: map[string]uint64{}}
+			h.Message(&st, knownTopics, 1, &hub.FirstInfo{Session: "s", Screen: "s", Seq: 0})
 
 			// What the screen holds, message by message, and the contract checked as each arrives.
 			var house json.RawMessage
@@ -125,7 +127,7 @@ func TestAChangeAndItsEffectInEveryOrder(t *testing.T) {
 			holds := func() bool { return bytes.Contains(house, []byte(`"id":"L"`)) }
 			read := func() {
 				t.Helper()
-				raw := h.message(&st, knownTopics, 1, nil)
+				raw := h.Message(&st, knownTopics, 1, nil)
 				if raw == nil {
 					return
 				}
@@ -161,7 +163,7 @@ func TestAChangeAndItsEffectInEveryOrder(t *testing.T) {
 			}
 			if c.duringBuild != "" {
 				during = write
-				h.mark(topicHouse) // a build of the house, already under way when the write commits
+				h.Mark(topicHouse) // a build of the house, already under way when the write commits
 			} else {
 				write()
 			}
@@ -170,16 +172,16 @@ func TestAChangeAndItsEffectInEveryOrder(t *testing.T) {
 				notify = nil
 			}
 			if c.premarked {
-				h.mark(topicHouse)
+				h.Mark(topicHouse)
 			}
-			h.update()
+			h.Update()
 			read()
 			if notify != nil {
 				notify()
 			}
-			h.update()
+			h.Update()
 			read()
-			h.update() // nothing is left to send; a third pass changes nothing the contract counts
+			h.Update() // nothing is left to send; a third pass changes nothing the contract counts
 			read()
 			if !holds() || changes != 1 || touches == 0 {
 				t.Errorf("after the write and its listeners: the house holds it %v, %d changes, %d touches; want true, 1, at least 1", holds(), changes, touches)

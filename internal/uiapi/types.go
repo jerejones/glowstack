@@ -4,7 +4,19 @@
 
 package uiapi
 
-import "github.com/jerejones/glowstack/internal/uiapi/wire"
+import (
+	"github.com/jerejones/glowstack/internal/uiapi/site"
+	"github.com/jerejones/glowstack/internal/uiapi/wire"
+)
+
+const (
+	ConditionWorking  = site.ConditionWorking
+	ConditionNotWired = site.ConditionNotWired
+	ConditionRepair   = site.ConditionRepair
+	ConditionReplace  = site.ConditionReplace
+	GroupPrefix       = site.GroupPrefix
+	NoStrip           = site.NoStrip
+)
 
 // Wire DTO types live in internal/uiapi/wire so uiapi subpackages can share
 // them without circular imports. Re-exported here as aliases for package

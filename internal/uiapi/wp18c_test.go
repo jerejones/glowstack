@@ -77,8 +77,8 @@ func TestAGroupsWritesAreListedAsThePlacesTreeReadsThem(t *testing.T) {
 		}
 		a.c.mu.Unlock()
 		u := r.uiOf()
-		u.hub.touch(w)
-		u.hub.update()
+		u.hub.Touch(w)
+		u.hub.Update()
 		a.c.until(fmt.Sprintf("B's command %d listed again", seq), func() bool {
 			n := 0
 			for _, s := range a.c.states {

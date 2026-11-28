@@ -182,7 +182,7 @@ func TestACommandTakesEffectOnce(t *testing.T) {
 	if r.level("porch") != 0.4 {
 		t.Fatalf("porch at %v", r.level("porch"))
 	}
-	if a.V == 0 || a.V > r.uiOf().hub.version() || a.Undo == nil || *a.Undo != "Set Porch back to 100%" {
+	if a.V == 0 || a.V > r.uiOf().hub.Version() || a.Undo == nil || *a.Undo != "Set Porch back to 100%" {
 		t.Errorf("reply %+v", a)
 	}
 	if a.Text != "Hall phone set Porch to 40%" || len(a.IDs) != 1 || a.IDs[0] != "porch" {

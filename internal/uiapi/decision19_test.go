@@ -191,7 +191,7 @@ func TestTheVersionCoversWhatPutOnReads(t *testing.T) {
 			c.change(r, other, edited, beside)
 			if c.name == "a look that only would take off leaves" {
 				// Its fade's end is a newer house: a Put on naming the version read before it is refused.
-				mid := sc.mineAt(r.uiOf().hub.update(), "the version before the fade ends", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Version != v })
+				mid := sc.mineAt(r.uiOf().hub.Update(), "the version before the fade ends", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Version != v })
 				settle()
 				sc.do("tryon.put_on", "", map[string]any{"expect": mid.TryOn.Version, "only": true}).refused(t, "changed")
 			}
@@ -208,7 +208,7 @@ func TestTheVersionCoversWhatPutOnReads(t *testing.T) {
 			// The screen is sent the new version with the change, and Put
 			// on naming it works: the one the hub has published since every
 			// fade ended, not one between the change and its fade's end.
-			now := sc.mineAt(r.uiOf().hub.update(), "the new version", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Version != v })
+			now := sc.mineAt(r.uiOf().hub.Update(), "the new version", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Version != v })
 			if c.name == "the look it edits leaves the house" {
 				return // it is gone: Put on is refused for that, rightly
 			}

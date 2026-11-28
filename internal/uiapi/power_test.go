@@ -26,6 +26,9 @@ import (
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
+	"github.com/jerejones/glowstack/internal/uiapi/hub"
+	"github.com/jerejones/glowstack/internal/uiapi/power"
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 // wireSink keeps the bytes of the last frame sent to each controller: what
@@ -123,7 +126,7 @@ func frameAt(t testing.TB, a *app.App, seq uint64, at time.Time) {
 // does) and returns the house built after it.
 func sample(t testing.TB, a *app.App, u *ui, at time.Time) Power {
 	t.Helper()
-	u.power.request()
+	u.power.Request()
 	frameAt(t, a, 1, at)
 	frameAt(t, a, 2, at.Add(25*time.Millisecond))
 	return u.powerTopic()
@@ -273,7 +276,7 @@ func TestTheLineIsTrueOfTheLight(t *testing.T) {
 		h := lookByID(t, sample(t, a, u, later()), under.ID)
 		// The lights it shows on: of the shed, not under the look above, on strips that can light (WP21: a light on a
 		// strip not wired is given no figure).
-		cannot := cannotLight(len(a.Current().Layout.Pixels), site)
+		cannot := power.CannotLight(len(a.Current().Layout.Pixels), site)
 		var shown []int32
 		for _, px := range lightsOfPlaces(t, a, []string{"shed"}, strip.Place) {
 			if !cannot[px] {
@@ -346,11 +349,9 @@ func TestNoFigureForLightsThatCannotLight(t *testing.T) {
 	l := put(t, a, "solid", white, none.ID)
 	hs := sample(t, a, u, later())
 	// The state this is for: the place's lights are held back by the stage.
-	u.power.mu.Lock()
-	sc := u.power.latest.scales
-	u.power.mu.Unlock()
+	sc := u.power.Latest().Scales
 	px := site.Strips[none.Strips[0]].First
-	if sc.Scale[sc.Class[px]] >= atLimit {
+	if sc.Scale[sc.Class[px]] >= power.AtLimit {
 		t.Fatalf("%s's lights are not held back (scale %v): the limit is not low enough for this read", none.Name, sc.Scale[sc.Class[px]])
 	}
 	if h := lookByID(t, hs, l.ID); h.Held != nil || h.Delivered != nil {
@@ -399,11 +400,11 @@ func TestControllerScalesAreTheOutputStages(t *testing.T) {
 			t.Errorf("%s: scale %v, the stage applied %v", cp.Controller, cp.Scale, m.Applied)
 		}
 		want := []int{}
-		if m.MaxMA > 0 && m.Need < atLimit {
+		if m.MaxMA > 0 && m.Need < power.AtLimit {
 			want = append(want, 0)
 		}
 		for _, o := range r.Outputs {
-			if o.Controller == cp.Controller && o.MaxMA > 0 && o.Need < atLimit {
+			if o.Controller == cp.Controller && o.MaxMA > 0 && o.Need < power.AtLimit {
 				want = append(want, o.Output)
 			}
 		}
@@ -448,7 +449,7 @@ func TestHeldText(t *testing.T) {
 		{-1, false, 0, 2, "You asked for 80%. The house shows 66%: controllers' outputs are at their limit."},
 		{70, false, 1, 0, "You asked for 80% and the dimmers leave 70%. The house shows 66%: the power supply is at its limit."},
 	} {
-		if got := heldText(80, c.dimmed, 66, c.part, c.supplies, c.outputs); got != c.want {
+		if got := power.HeldText(80, c.dimmed, 66, c.part, c.supplies, c.outputs); got != c.want {
 			t.Errorf("%+v: %q", c, got)
 		}
 	}
@@ -525,10 +526,10 @@ func TestADragSendsDeliveredAtMostTwiceASecond(t *testing.T) {
 	h := u.hub
 	t0 := later()
 	sample(t, a, u, t0)
-	h.update()
-	screens := []*sent{{topics: map[string]uint64{}}, {topics: map[string]uint64{}}}
+	h.Update()
+	screens := []*hub.Sent[*session]{{Topics: map[string]uint64{}}, {Topics: map[string]uint64{}}}
 	for i, st := range screens {
-		h.message(st, allTopics, 1, &firstInfo{fmt.Sprint("x", i), fmt.Sprint("s", i), 0})
+		h.Message(st, allTopics, 1, &hub.FirstInfo{Session: fmt.Sprint("x", i), Screen: fmt.Sprint("s", i), Seq: 0})
 	}
 	const fps, seconds = 40, 3
 	frames := fps * seconds
@@ -540,12 +541,12 @@ func TestADragSendsDeliveredAtMostTwiceASecond(t *testing.T) {
 			t.Fatal(err)
 		}
 		if i%(fps/2) == 0 { // the hub's reread, every half second
-			u.power.request()
+			u.power.Request()
 		}
 		frameAt(t, a, uint64(i+3), t0.Add(time.Second+time.Duration(i)*time.Second/fps))
-		h.update()
+		h.Update()
 		for k, st := range screens {
-			msg := h.message(st, allTopics, 1, nil)
+			msg := h.Message(st, allTopics, 1, nil)
 			if msg == nil {
 				continue
 			}
@@ -605,22 +606,19 @@ func BenchmarkPowerFigures(b *testing.B) {
 	a, u, _ := powerApp(b, 2)
 	busy(b, a)
 	sample(b, a, u, later())
-	site := buildSite(a.Current(), a.Effects)
-	u.power.mu.Lock()
-	p := u.power.latest
-	u.power.mu.Unlock()
+	st := site.Build(a.Current(), a.Effects, buildTravels)
+	p := u.power.Latest()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		_ = lookPower(p, cannotLight(len(p.sole), site))
-		_ = controllerPower(p.scales, site)
+		_ = p.ComputeFigures(st)
 	}
 }
 
 // busy puts 12 looks on the large site's first 12 places.
 func busy(b testing.TB, a *app.App) {
-	site := buildSite(a.Current(), a.Effects)
-	for i, p := range site.Places[:12] {
+	st := site.Build(a.Current(), a.Effects, buildTravels)
+	for i, p := range st.Places[:12] {
 		put(b, a, "solid", map[string]any{"color": "#ffffff", "brightness": 0.5 + float64(i)/30}, p.ID)
 	}
 }

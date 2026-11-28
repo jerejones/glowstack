@@ -11,6 +11,7 @@ import (
 	"github.com/jerejones/glowstack/internal/app"
 	lookdesc "github.com/jerejones/glowstack/internal/describe"
 	"github.com/jerejones/glowstack/internal/stack"
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 // The mine topic (plan 3.2, "State"): what is private to one screen, sent
@@ -215,7 +216,7 @@ func (u *ui) over(v app.View, house []stack.Layer, lights []int32, edits []strin
 		if err != nil {
 			continue
 		}
-		if overlaps(pix, lights) {
+		if site.Overlaps(pix, lights) {
 			out = append(out, LookRef{ID: l.ID, Name: u.app.LookName(l), Place: u.app.PlaceName(l)})
 		}
 	}

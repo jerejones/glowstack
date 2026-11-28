@@ -331,16 +331,14 @@ func TestLastFiguresAreFromTheCheck(t *testing.T) {
 	r := newRig(t, rigOptions{sink: func(a *app.App) (output.Sink, error) { return f, nil }})
 	u := r.uiOf()
 	clk := clock.NewManual(time.Now())
-	u.health.mu.Lock()
-	u.health.now = clk.Now
-	u.health.mu.Unlock()
+	u.health.SetNow(clk.Now)
 	for i := 0; i < 3; i++ {
-		u.health.sample()
+		u.health.Sample()
 		clk.Advance(time.Second)
 	}
 	no := false
 	f.set("shed", output.ControllerHealth{Reachable: &no, LastSeen: &seen, Sending: true})
-	u.health.sample()
+	u.health.Sample()
 	c := healthController(u.healthTopic(), t, "shed")
 	if c.Last == nil || !c.Last.At.Equal(seen) {
 		t.Errorf("last figures at %v, the check that answered was at %v", c.Last, seen)

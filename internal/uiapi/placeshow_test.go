@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 	"slices"
 	"testing"
 )
@@ -15,9 +16,9 @@ import (
 // the porch and part of Everything; an opaque look over all of the porch
 // hides it there, and a see-through one shows with what is under it.
 func TestPlaceShowsWhatIsTrueOfTheWholePlace(t *testing.T) {
-	site := siteOf(t, newSiteApp(t, "fictional-large"))
+	st := siteOf(t, newSiteApp(t, "fictional-large"))
 	lightsOf := func(id string) []int32 {
-		for _, p := range site.Places {
+		for _, p := range st.Places {
 			if p.ID == id {
 				var out []int32
 				for _, r := range p.Spans {
@@ -31,8 +32,8 @@ func TestPlaceShowsWhatIsTrueOfTheWholePlace(t *testing.T) {
 		t.Fatalf("no place %s", id)
 		return nil
 	}
-	look := func(id, place string, covers bool) shownLook {
-		return shownLook{id: id, lights: lightsOf(place), covers: covers}
+	look := func(id, place string, covers bool) site.ShownLook {
+		return site.ShownLook{ID: id, Lights: lightsOf(place), Covers: covers}
 	}
 	type want struct {
 		looks []string
@@ -40,34 +41,34 @@ func TestPlaceShowsWhatIsTrueOfTheWholePlace(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name  string
-		looks []shownLook // top first
+		looks []site.ShownLook // top first
 		want  map[string]*want
 	}{
 		{"nothing on", nil, map[string]*want{"everything": nil, "porch": nil}},
-		{"one look on a small place", []shownLook{look("white", "porch-rail", true)}, map[string]*want{
+		{"one look on a small place", []site.ShownLook{look("white", "porch-rail", true)}, map[string]*want{
 			"porch-rail": {[]string{"white"}, true},
 			"porch":      {[]string{"white"}, false},
 			"everything": {[]string{"white"}, false},
 			"shed":       nil,
 		}},
-		{"one look on all of it, a smaller one under", []shownLook{look("dusk", "porch", true), look("white", "porch-rail", true)}, map[string]*want{
+		{"one look on all of it, a smaller one under", []site.ShownLook{look("dusk", "porch", true), look("white", "porch-rail", true)}, map[string]*want{
 			"porch-rail": {[]string{"dusk"}, true},
 			"porch":      {[]string{"dusk"}, true},
 			"everything": {[]string{"dusk"}, false},
 		}},
-		{"a small look on top of a whole one", []shownLook{look("white", "porch-rail", true), look("dusk", "everything", true)}, map[string]*want{
+		{"a small look on top of a whole one", []site.ShownLook{look("white", "porch-rail", true), look("dusk", "everything", true)}, map[string]*want{
 			"porch-rail": {[]string{"white"}, true},
 			"porch":      {[]string{"white", "dusk"}, false},
 			"everything": {[]string{"white", "dusk"}, false},
 			"shed":       {[]string{"dusk"}, true},
 		}},
-		{"a see-through look shows with what is under it", []shownLook{look("glitter", "everything", false), look("dusk", "everything", true)}, map[string]*want{
+		{"a see-through look shows with what is under it", []site.ShownLook{look("glitter", "everything", false), look("dusk", "everything", true)}, map[string]*want{
 			"everything": {[]string{"glitter", "dusk"}, true},
 			"porch":      {[]string{"glitter", "dusk"}, true},
 		}},
 	} {
 		got := map[string]HousePlace{}
-		for _, hp := range placeShows(site, site.Lights, c.looks) {
+		for _, hp := range site.PlaceShows(st, st.Lights, c.looks) {
 			got[hp.ID] = hp
 		}
 		for place, w := range c.want {

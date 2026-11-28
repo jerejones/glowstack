@@ -30,6 +30,7 @@ import (
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/uiapi/claim"
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 // What the house topic and the light path say must be what the lights are
@@ -630,7 +631,7 @@ func (r *agreeRig) frame(t *testing.T, seq uint64, at time.Time, sample bool) []
 	}
 	r.inFrame.Store(seq)
 	if sample {
-		r.u.power.request()
+		r.u.power.Request()
 	}
 	if err := r.a.RenderFrame(clock.Frame{Seq: seq, Time: at, T: clock.Seconds(at), Dt: 0.025}); err != nil {
 		t.Fatal(err)
@@ -1236,7 +1237,7 @@ func onRaised(u *ui, rs raise, l stack.Layer) bool {
 	pix, _ := u.app.Current().Engine.Pixels(&l)
 	g := u.gens.get(u.app)
 	for _, ch := range rs.changes {
-		if ch.Zone == "" && len(pix) > 0 || overlaps(pix, g.lights.zoneLights[ch.Zone]) {
+		if ch.Zone == "" && len(pix) > 0 || site.Overlaps(pix, g.lights.zoneLights[ch.Zone]) {
 			return true
 		}
 	}

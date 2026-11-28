@@ -13,6 +13,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/stack"
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 // dimmer.raise (plan 3.2; plan review 2, B3): one press that raises only
@@ -236,7 +237,7 @@ func (u *ui) raiseWords(r raise) (sets, alsoOn string, refs []LookRef) {
 		parts = append(parts, u.dimmerName(ch.Zone)+" to "+levelWords(ch.Level))
 		var on []string
 		for i, l := range r.also {
-			if ch.Zone != "" && !overlaps(pix[i], g.lights.zoneLights[ch.Zone]) {
+			if ch.Zone != "" && !site.Overlaps(pix[i], g.lights.zoneLights[ch.Zone]) {
 				continue
 			}
 			if listed[l.ID] {

@@ -55,19 +55,15 @@ func TestCalibratesChangesAreListedWithTheirValue(t *testing.T) {
 				p.cal = &c.Session
 			}
 		}
-		for _, w := range h.touched { // the hub's lock is held here
-			if w.V == v {
-				p.touched = append(p.touched, w)
-			}
-		}
+		p.touched = append(p.touched, h.TouchedAtLocked(v)...)
 		mu.Lock()
 		pubs = append(pubs, p)
 		mu.Unlock()
 	}
-	h.published.Store(&record)
-	t.Cleanup(func() { h.published.Store(nil) })
-	h.mark(topicCalibration)
-	h.update()
+	h.Published.Store(&record)
+	t.Cleanup(func() { h.Published.Store(nil) })
+	h.Mark(topicCalibration)
+	h.Update()
 
 	// exposes checks the publications since from: the first whose
 	// calibration topic shows the change (value) lists a write of thing
@@ -114,9 +110,8 @@ func TestCalibratesChangesAreListedWithTheirValue(t *testing.T) {
 	phone.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
 	n = count()
 	at, release, wrote := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	build := h.build
 	var held, listed sync.Once
-	h.build = func(tp string) any {
+	restoreBuild := h.WrapBuild(func(tp string, build func(string) any) any {
 		v := build(tp)
 		if tp == topicCalibration {
 			held.Do(func() {
@@ -125,17 +120,17 @@ func TestCalibratesChangesAreListedWithTheirValue(t *testing.T) {
 			})
 		}
 		return v
-	}
+	})
 	u.cal.OnWrite(func(w calibrate.Write) {
 		u.calWrote(w)
 		if slices.Contains(w.Things, calibrate.ThingLight) {
 			listed.Do(func() { close(wrote) })
 		}
 	})
-	h.mark(topicCalibration)
+	h.Mark(topicCalibration)
 	built := make(chan struct{})
 	go func() {
-		h.update()
+		h.Update()
 		close(built)
 	}()
 	<-at
@@ -145,7 +140,7 @@ func TestCalibratesChangesAreListedWithTheirValue(t *testing.T) {
 	close(release)
 	<-built
 	(<-stopped).must(t)
-	h.build = build
+	restoreBuild()
 	u.cal.OnWrite(u.calWrote)
 	since := exposes("the desk's Stop during a build", n, calibrate.ThingLight, idle, byScreen(ds, &desk.seq))
 	// The held build published the old value (the topic unchanged, so not
@@ -167,8 +162,8 @@ func TestCalibratesChangesAreListedWithTheirValue(t *testing.T) {
 	if err := r.cal().Keep(); err != nil {
 		t.Fatal(err)
 	}
-	h.update()
-	h.update()
+	h.Update()
+	h.Update()
 	exposes("the lease", n, calibrate.ThingLight, idle, func(w Touch) bool { return w.By.Kind == "calibration" && w.By.Screen == "" && w.Seq == 0 })
 
 	rev := r.cal().State().Rev
@@ -176,8 +171,8 @@ func TestCalibratesChangesAreListedWithTheirValue(t *testing.T) {
 	if _, err := r.a.Reload(); err != nil {
 		t.Fatal(err)
 	}
-	h.update()
-	h.update()
+	h.Update()
+	h.Update()
 	exposes("the reload", n, calibrate.ThingAnchors, func(s calibrate.State) bool { return s.Rev != rev },
 		func(w Touch) bool { return w.By.Kind == "system" && w.By.Screen == "" && w.Seq == 0 })
 }
@@ -205,10 +200,10 @@ func TestTheChipsScreensArePublishedByIDAndExpire(t *testing.T) {
 			}
 		}
 	}
-	h.published.Store(&record)
-	t.Cleanup(func() { h.published.Store(nil) })
+	h.Published.Store(&record)
+	t.Cleanup(func() { h.Published.Store(nil) })
 	desk.do("cal.aim", "", map[string]any{"target": eaveMid}).must(t)
-	h.update()
+	h.Update()
 	mu.Lock()
 	got := last
 	mu.Unlock()
@@ -219,7 +214,7 @@ func TestTheChipsScreensArePublishedByIDAndExpire(t *testing.T) {
 	if err := r.cal().Keep(); err != nil {
 		t.Fatal(err)
 	}
-	h.update()
+	h.Update()
 	mu.Lock()
 	got = last
 	mu.Unlock()
@@ -252,19 +247,15 @@ func TestTheWalksEndIsListedWithItsValue(t *testing.T) {
 				p.cal = &c.Session
 			}
 		}
-		for _, w := range h.touched {
-			if w.V == v {
-				p.touched = append(p.touched, w)
-			}
-		}
+		p.touched = append(p.touched, h.TouchedAtLocked(v)...)
 		mu.Lock()
 		pubs = append(pubs, p)
 		mu.Unlock()
 	}
-	h.published.Store(&record)
-	t.Cleanup(func() { h.published.Store(nil) })
-	h.mark(topicCalibration)
-	h.update()
+	h.Published.Store(&record)
+	t.Cleanup(func() { h.Published.Store(nil) })
+	h.Mark(topicCalibration)
+	h.Update()
 	phone.do("cal.start", "", map[string]any{}).must(t)
 	mu.Lock()
 	from := len(pubs)
@@ -275,7 +266,7 @@ func TestTheWalksEndIsListedWithItsValue(t *testing.T) {
 	if st := r.cal().State(); st.Lighting || st.Stopped == nil || !st.Stopped.Walk {
 		t.Fatalf("the walk did not end with a stopped of its own: lighting %v, %+v", st.Lighting, st.Stopped)
 	}
-	h.update()
+	h.Update()
 	mu.Lock()
 	since := slices.Clone(pubs[from:])
 	mu.Unlock()

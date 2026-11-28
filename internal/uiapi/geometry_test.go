@@ -7,6 +7,7 @@ package uiapi
 import (
 	"encoding/binary"
 	"encoding/json"
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 	"math"
 	"net/http"
 	"testing"
@@ -21,7 +22,7 @@ type light struct {
 
 func readGeometry(t *testing.T, b []byte) (gen, count, strips uint32, lights []light) {
 	t.Helper()
-	if len(b) < geometryHeader || string(b[:4]) != "GSG1" {
+	if len(b) < site.GeometryHeader || string(b[:4]) != "GSG1" {
 		t.Fatalf("header % x", b[:min(len(b), 16)])
 	}
 	gen, count, strips = binary.LittleEndian.Uint32(b[4:]), binary.LittleEndian.Uint32(b[8:]), binary.LittleEndian.Uint32(b[12:])
@@ -38,9 +39,9 @@ func readGeometry(t *testing.T, b []byte) (gen, count, strips uint32, lights []l
 
 func TestGeometry(t *testing.T) {
 	t.Parallel()
-	for _, site := range []string{"fictional", "fictional-large"} {
-		t.Run(site, func(t *testing.T) {
-			a := newSiteApp(t, site)
+	for _, siteName := range []string{"fictional", "fictional-large"} {
+		t.Run(siteName, func(t *testing.T) {
+			a := newSiteApp(t, siteName)
 			srv := serve(t, a, Options{Files: built})
 			res, body := get(t, srv.URL+"/api/ui/v1/geometry?gen=0")
 			if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "application/octet-stream" || res.Header.Get("ETag") == "" {
@@ -73,7 +74,7 @@ func TestGeometry(t *testing.T) {
 				if lt.strip != want[i] {
 					t.Fatalf("light %d: strip %d, want %d", i, lt.strip, want[i])
 				}
-				if lt.flags&flagDead != 0 {
+				if lt.flags&site.FlagDead != 0 {
 					if lt.strip != NoStrip {
 						gotDead++
 					}

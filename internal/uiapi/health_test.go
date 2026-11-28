@@ -32,6 +32,7 @@ import (
 	"github.com/jerejones/glowstack/internal/fakewled"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/output/wire"
+	"github.com/jerejones/glowstack/internal/uiapi/health"
 )
 
 // fleet is the large site's fakes as `dev.sh` runs them: one per
@@ -213,8 +214,8 @@ func healthRig(t *testing.T, data string, opts ...rigOptions) (*rig, *fleet) {
 // health samples twice (rates need two) and reads the topic.
 func (r *rig) health() Health {
 	u := r.uiOf()
-	u.health.sample()
-	u.health.sample()
+	u.health.Sample()
+	u.health.Sample()
 	return u.healthTopic()
 }
 
@@ -491,7 +492,7 @@ func TestHealthStandInIsOneLine(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = a.Close() })
 	u := &ui{app: a}
-	u.health = newHealthModel(a)
+	u.health = health.NewModel(a)
 	h := u.healthTopic()
 	if len(h.Controllers) != 1 || h.Controllers[0].Name != "Shed" || len(h.Unassigned.Strips) == 0 || h.Unassigned.Lights == 0 {
 		t.Errorf("controllers %+v unassigned %+v", h.Controllers, h.Unassigned)
@@ -500,26 +501,24 @@ func TestHealthStandInIsOneLine(t *testing.T) {
 
 // The health topic's hour of frames is a minute at a time: each minute's
 // late frames and rate are kept when the next begins, the last hour of
-// them (healthHour), and the late frames of the hour add up the minutes
+// them (health.HealthHour), and the late frames of the hour add up the minutes
 // in it and the minute under way.
 func TestTheHourOfFramesGoesByTheMinute(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{manual: true})
 	u := r.uiOf()
 	clk := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 30, 0, time.UTC))
-	u.health.mu.Lock()
-	u.health.now = clk.Now
-	u.health.mu.Unlock()
-	for range healthHour + 3 {
-		u.health.sample()
+	u.health.SetNow(clk.Now)
+	for range health.HealthHour + 3 {
+		u.health.Sample()
 		clk.Advance(time.Minute)
 	}
-	u.health.sample()
+	u.health.Sample()
 	h := u.healthTopic()
-	if len(h.Frames.Hour) != healthHour {
-		t.Fatalf("%d minutes kept, want the last %d", len(h.Frames.Hour), healthHour)
+	if len(h.Frames.Hour) != health.HealthHour {
+		t.Fatalf("%d minutes kept, want the last %d", len(h.Frames.Hour), health.HealthHour)
 	}
-	if first, last := h.Frames.Hour[0].At, h.Frames.Hour[len(h.Frames.Hour)-1].At; last.Sub(first) != (healthHour-1)*time.Minute || clk.Now().Sub(last) > 2*time.Minute {
+	if first, last := h.Frames.Hour[0].At, h.Frames.Hour[len(h.Frames.Hour)-1].At; last.Sub(first) != (health.HealthHour-1)*time.Minute || clk.Now().Sub(last) > 2*time.Minute {
 		t.Errorf("the hour kept runs from %v to %v; now is %v", first, last, clk.Now())
 	}
 	if h.Frames.LateHour != 0 {
@@ -578,16 +577,14 @@ func TestHealthGivesEachStripAndEachControllersLateFrames(t *testing.T) {
 		rec.checks = map[string]output.ControllerHealth{"shed-low": {Sending: true, Late: late}}
 		rec.mu.Unlock()
 	}
-	u.health.mu.Lock()
-	u.health.now = clk.Now
-	u.health.mu.Unlock()
+	u.health.SetNow(clk.Now)
 	report(2)
-	u.health.sample()
+	u.health.Sample()
 	report(5)
 	clk.Advance(time.Minute)
-	u.health.sample() // 3 late in the minute that ended
+	u.health.Sample() // 3 late in the minute that ended
 	report(6)
-	u.health.sample() // 1 in this one
+	u.health.Sample() // 1 in this one
 	f := healthController(u.healthTopic(), t, "shed-low").Frames
 	if f == nil || f.Late != 6 || f.LateHour != 4 {
 		t.Fatalf("shed-low's frames: %+v, want 6 late since the start and 4 in the hour", f)
@@ -629,33 +626,6 @@ func TestTheLastFiguresAreKeptWithNoSampleBetweenTwoChecks(t *testing.T) {
 	}
 	if c.LastAnswered == nil || !c.Last.At.Equal(*c.LastAnswered) {
 		t.Errorf("its last figures at %v, want its last answered check's time %v", c.Last.At, c.LastAnswered)
-	}
-}
-
-// T-power review 1, M1: only a newer answered check replaces the figures
-// kept. The schedule the review forced (a sample that read answered check
-// A, then paused while round B kept its figures and a down round followed)
-// cannot arise now that every reading is taken under the model's lock, so
-// the rule is held where it is decided: B kept, then a reading of A
-// arriving late, then a down reading. B stays.
-func TestAnOlderReadingNeverReplacesNewerKeptFigures(t *testing.T) {
-	m := &healthModel{fps: map[string]float64{}, last: map[string]*LastFigures{}, seen: map[string]time.Time{}}
-	yes, no := true, false
-	a, b := time.Unix(1_790_000_000, 0), time.Unix(1_790_000_060, 0)
-	reading := func(up bool, at time.Time) output.ControllerHealth {
-		r := up
-		return output.ControllerHealth{Reachable: &r, LastSeen: &at}
-	}
-	figures := func(ma float64) *ControllerDraw { return &ControllerDraw{Known: true, DrawnMA: ma} }
-	m.keepLast("awning", reading(yes, b), figures(900))
-	m.keepLast("awning", reading(yes, a), figures(400)) // the older reading, late
-	m.keepLast("awning", reading(no, b), figures(0))    // down: nothing kept
-	if got := m.last["awning"]; got == nil || !got.At.Equal(b) || got.Power.DrawnMA != 900 {
-		t.Fatalf("kept %+v; want check B's figures (900 mA at %v)", got, b)
-	}
-	m.keepLast("awning", reading(yes, b.Add(time.Minute)), figures(1200))
-	if got := m.last["awning"]; !got.At.Equal(b.Add(time.Minute)) || got.Power.DrawnMA != 1200 {
-		t.Fatalf("a newer answered check was not kept: %+v", got)
 	}
 }
 
@@ -840,9 +810,7 @@ func TestLateFramesAreANeedAboveTheThreshold(t *testing.T) {
 		{"above the threshold is a need", 81, 4000, true},
 		{"too few sent to judge", 50, DefaultLateNeedMin - 1, false},
 	} {
-		u.health.mu.Lock()
-		u.health.ctlHour["porch"] = &frameHour{cur: minuteCount{at: u.health.now().Truncate(time.Minute), late: tc.late, sent: tc.sent}}
-		u.health.mu.Unlock()
+		u.health.SetControllerHour("porch", tc.late, tc.sent)
 		h := u.healthTopic()
 		var got *Need
 		for i, n := range h.Needs {
@@ -863,49 +831,6 @@ func TestLateFramesAreANeedAboveTheThreshold(t *testing.T) {
 	}
 }
 
-// FX3a review 1, M5: a controller's hour is aged by each minute's start,
-// its late frames and the frames sent together. Minute by minute, a burst
-// is counted while its minute is one of the window's (the last 60 whole
-// minutes and the minute under way) and then not; across a gap of two
-// hours it is not counted at all.
-func TestAControllersHourAgesByTheMinute(t *testing.T) {
-	t0 := time.Unix(1_790_000_000, 0).Truncate(time.Minute)
-	var f frameHour
-	f.add(t0, 100, 4000) // the burst, in its minute
-	for k := 1; k <= 61; k++ {
-		at := t0.Add(time.Duration(k) * time.Minute)
-		f.add(at, 0, 2400)
-		f.prune(at)
-		late, sent := f.total(at)
-		want := uint64(0)
-		if k <= healthHour {
-			want = 100
-		}
-		if late != want {
-			t.Errorf("%d minutes on: %d late, want %d", k, late, want)
-		}
-		// The window's minutes: the burst's and k after it while it is in it, then the last 61 of 2,400 each.
-		wantSent := 4000 + uint64(k)*2400
-		if k > healthHour {
-			wantSent = (healthHour + 1) * 2400
-		}
-		if sent != wantSent {
-			t.Errorf("%d minutes on: %d sent, want %d", k, sent, wantSent)
-		}
-	}
-	var g frameHour
-	g.add(t0, 100, 4000)
-	later := t0.Add(2 * time.Hour)
-	if late, sent := g.total(later); late != 0 || sent != 0 {
-		t.Errorf("two hours on, before any sample: %d late of %d, want none", late, sent)
-	}
-	g.add(later, 0, 0)
-	g.prune(later)
-	if late, sent := g.total(later); late != 0 || sent != 0 || len(g.done) != 0 {
-		t.Errorf("two hours on: %d late of %d (%d minutes kept), want none", late, sent, len(g.done))
-	}
-}
-
 // FX3a review 1, M5, through the hub's sample: a burst that made a need,
 // then two hours with no sample (a process suspended). The first sample
 // after the gap neither keeps the burst nor counts what was sent during
@@ -919,9 +844,7 @@ func TestALateBurstIsNotANeedAfterAGapOfTwoHours(t *testing.T) {
 	r, _ := healthRig(t, data, rigOptions{clock: clk})
 	r.waitHealth("checked every started fake", checked)
 	u := r.uiOf()
-	u.health.mu.Lock()
-	u.health.ctlHour["porch"] = &frameHour{cur: minuteCount{at: u.health.now().Truncate(time.Minute), late: 100, sent: 4000}}
-	u.health.mu.Unlock()
+	u.health.SetControllerHour("porch", 100, 4000)
 	need := func(h Health) bool {
 		return slices.ContainsFunc(h.Needs, func(n Need) bool { return n.Kind == "late_frames" && n.Controller == "porch" })
 	}
@@ -932,18 +855,16 @@ func TestALateBurstIsNotANeedAfterAGapOfTwoHours(t *testing.T) {
 	// A health answer is no barrier for a send (FX3a review 2, M5r): the sender's own count of frames whose send
 	// completed is waited for, bounded and named; it is rechecked every 20 ms, as waitHealth rechecks.
 	limit := time.After(30 * time.Second)
-	for healthOf(r.a)["porch"].Frames == 0 {
+	for health.HealthOf(r.a)["porch"].Frames == 0 {
 		select {
 		case <-limit:
 			t.Fatal("the porch's sender: no completed send within 30 s")
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	u.health.mu.Lock()
-	u.health.sent["porch"] = 0
-	u.health.mu.Unlock()
+	u.health.SetSent("porch", 0)
 	clk.Advance(2 * time.Hour)
-	u.health.sample()
+	u.health.Sample()
 	h := u.healthTopic()
 	if f := healthController(h, t, "porch").Frames; f == nil || f.LateHour != 0 || f.SentHour != 0 || need(h) {
 		t.Errorf("two hours on: porch's frames %+v, need %v; want none counted and no need", f, need(h))
@@ -956,7 +877,7 @@ func TestALateBurstIsNotANeedAfterAGapOfTwoHours(t *testing.T) {
 // one look on the porch's rail is lit; taken off, before the next sample,
 // what is lit is not known (never the old version's light as now); a
 // sample of the dark house says none; and with no new sample for longer
-// than litStale (sampling stopped), not known again, on the strip's card
+// than health.LitStale (sampling stopped), not known again, on the strip's card
 // as in Health.
 func TestAControllersLitStripsAreOfTheHouseNowOrNotKnown(t *testing.T) {
 	t.Parallel()
@@ -1004,9 +925,9 @@ func TestAControllersLitStripsAreOfTheHouseNowOrNotKnown(t *testing.T) {
 	if m := measured(); strings.HasSuffix(m, "/not-lately") {
 		t.Errorf("sampling: measured %q", m)
 	}
-	clk.Advance(litStale + time.Second) // no frame is drawn, so no sample is taken
+	clk.Advance(health.LitStale + time.Second) // no frame is drawn, so no sample is taken
 	if got := lit(); got != nil || card() != "unknown" {
-		t.Errorf("no sample for %v: lit %s, the strip's card %q; want both not known", litStale+time.Second, say(got), card())
+		t.Errorf("no sample for %v: lit %s, the strip's card %q; want both not known", health.LitStale+time.Second, say(got), card())
 	}
 	// Review 2, M4: an open card asks again when power's measured changes; it says sampling stopped, and the card's
 	// words say not lately, as Health's do (the hub publishes it at the change: the rendered read in workshop.test.mjs).

@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 // scene is GET /api/ui/v1/scene?gen=N[&plan=I]: the scene model (.glb)
@@ -46,7 +47,7 @@ func (u *ui) scene(w http.ResponseWriter, r *http.Request) {
 func sceneFile(v app.View, plan string) (name, ctype string, status int, e ErrorDetail) {
 	l := v.Layout
 	if plan == "" {
-		if i := sceneIndex(l); i >= 0 {
+		if i := site.SceneIndex(l); i >= 0 {
 			return l.Plans[i].GLB, "model/gltf-binary", http.StatusOK, e
 		}
 		plan = "0"

@@ -2,7 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package uiapi
+// Package site builds the UI API's Site document, place/column/group/ladder
+// graph, binary geometry table, and structural place coverage.
+package site
 
 import (
 	"cmp"
@@ -16,6 +18,7 @@ import (
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/render"
+	"github.com/jerejones/glowstack/internal/uiapi/wire"
 	"github.com/jerejones/glowstack/internal/units"
 )
 
@@ -30,8 +33,8 @@ const (
 	ConditionReplace  = "replace"
 )
 
-// condition reads a scene status.
-func condition(status string) string {
+// Condition reads a scene status into a Strip.Condition value.
+func Condition(status string) string {
 	switch status {
 	case "", "working":
 		return ConditionWorking
@@ -45,12 +48,12 @@ func condition(status string) string {
 }
 
 // buildSite makes the site document for v.
-func buildSite(v app.View, effects *render.Registry) *Site {
+func Build(v app.View, effects *render.Registry, travels func(app.View) ([]wire.Travel, []wire.SiteNode)) *wire.Site {
 	l := v.Layout
-	s := &Site{
+	s := &wire.Site{
 		Gen: v.Gen, Lights: len(l.Pixels), DefaultTravel: v.Mappings.Default,
-		Places: []Place{}, Zones: []Zone{}, Strips: []Strip{}, Controllers: []Controller{},
-		Travels: []Travel{}, Nodes: []SiteNode{}, Patterns: []Pattern{}, Palettes: []Palette{}, Cameras: []Camera{},
+		Places: []wire.Place{}, Zones: []wire.Zone{}, Strips: []wire.Strip{}, Controllers: []wire.Controller{},
+		Travels: []wire.Travel{}, Nodes: []wire.SiteNode{}, Patterns: []wire.Pattern{}, Palettes: []wire.Palette{}, Cameras: []wire.Camera{},
 		CommonSettings: settings(render.CommonParams),
 	}
 	siteFades(s.CommonSettings, v.Config)
@@ -63,11 +66,11 @@ func buildSite(v app.View, effects *render.Registry) *Site {
 	s.Groups = g.groups(s.Columns)
 	s.NewGroupAfter = g.newGroupAfter(s.Groups)
 	for i, c := range l.Controllers {
-		cj := Controller{ID: c.ID, Name: names.Run(c.ID), Unassigned: names.Unassigned(c.ID), First: c.Base, Lights: c.Pixels, Strips: []int{}, Outputs: []ControllerOutput{}}
+		cj := wire.Controller{ID: c.ID, Name: names.Run(c.ID), Unassigned: names.Unassigned(c.ID), First: c.Base, Lights: c.Pixels, Strips: []int{}, Outputs: []wire.ControllerOutput{}}
 		if v.Config != nil {
 			if cc, ok := v.Config.Controller(c.ID); ok {
 				for _, o := range cc.Outputs {
-					cj.Outputs = append(cj.Outputs, ControllerOutput{Output: o.Number, Start: o.Start, Count: o.Count})
+					cj.Outputs = append(cj.Outputs, wire.ControllerOutput{Output: o.Number, Start: o.Start, Count: o.Count})
 				}
 			}
 		}
@@ -79,36 +82,38 @@ func buildSite(v app.View, effects *render.Registry) *Site {
 		for _, p := range l.Plans {
 			if p.IsScene() {
 				if sc := p.Scene.Controllers[c.ID]; sc != nil {
-					cj.At = &Point{X: sc.Point.X, Y: sc.Point.Y, Z: sc.Point.Z}
+					cj.At = &wire.Point{X: sc.Point.X, Y: sc.Point.Y, Z: sc.Point.Z}
 				}
 			}
 		}
 		s.Controllers = append(s.Controllers, cj)
 	}
-	s.Travels, s.Nodes = buildTravels(v)
+	if travels != nil {
+		s.Travels, s.Nodes = travels(v)
+	}
 	for _, d := range effects.All() {
-		p := Pattern{ID: d.ID, Name: d.Name, Show: d.Extra != nil, Settings: settings(d.Params)}
+		p := wire.Pattern{ID: d.ID, Name: d.Name, Show: d.Extra != nil, Settings: settings(d.Params)}
 		p.Gaps, p.GapsWhen = d.GapsRule()
 		if w := d.WLED; w != nil {
-			p.WLED = &WLEDEffect{FX: w.FX, Name: w.Name}
+			p.WLED = &wire.WLEDEffect{FX: w.FX, Name: w.Name}
 		}
 		s.Patterns = append(s.Patterns, p)
 	}
 	for _, p := range v.Palettes.All() {
-		pj := Palette{ID: p.ID, Name: p.Name, Step: p.Step, Wrap: p.Wrap, Stops: []Stop{}}
+		pj := wire.Palette{ID: p.ID, Name: p.Name, Step: p.Step, Wrap: p.Wrap, Stops: []wire.Stop{}}
 		if p.WLED >= 0 {
 			id := p.WLED
 			pj.WLED = &id
 		}
 		for _, st := range p.Stops {
-			pj.Stops = append(pj.Stops, Stop{At: st.At, Color: st.Color.String()})
+			pj.Stops = append(pj.Stops, wire.Stop{At: st.At, Color: st.Color.String()})
 		}
 		s.Palettes = append(s.Palettes, pj)
 	}
 	if mv := v.Config.Settings.Map.View; mv != nil {
-		s.Cameras = append(s.Cameras, Camera{ID: "home", Name: "Home", From: mv.From, To: mv.To, Direction: mv.Direction, FOV: mv.FOV})
+		s.Cameras = append(s.Cameras, wire.Camera{ID: "home", Name: "Home", From: mv.From, To: mv.To, Direction: mv.Direction, FOV: mv.FOV})
 	}
-	s.Scene = sceneInfo(v)
+	s.Scene = SceneInfo(v)
 	return s
 }
 
@@ -116,7 +121,7 @@ func buildSite(v app.View, effects *render.Registry) *Site {
 // default (FX1, D1): the engine leaves fade_in and fade_out blank so that
 // a look without one takes the site's, and a screen shows the effective
 // value of every setting, so the site document says what blank means.
-func siteFades(common []Setting, c *config.Config) {
+func siteFades(common []wire.Setting, c *config.Config) {
 	if c == nil {
 		return
 	}
@@ -135,10 +140,10 @@ func siteFades(common []Setting, c *config.Config) {
 }
 
 // settings converts a parameter schema.
-func settings(ps []render.Param) []Setting {
-	out := make([]Setting, len(ps))
+func settings(ps []render.Param) []wire.Setting {
+	out := make([]wire.Setting, len(ps))
 	for i, p := range ps {
-		out[i] = Setting{Name: p.Name, Type: string(p.Type), Default: p.Default, Doc: p.Doc, Enum: p.Enum,
+		out[i] = wire.Setting{Name: p.Name, Type: string(p.Type), Default: p.Default, Doc: p.Doc, Enum: p.Enum,
 			Min: p.Min, Max: p.Max}
 		if p.Type == render.TLength {
 			out[i].Measure = string(cmp.Or(p.Measure, render.MeasureFlow))
@@ -150,22 +155,22 @@ func settings(ps []render.Param) []Setting {
 	return out
 }
 
-// sceneInfo says what GET /scene serves for v.
-func sceneInfo(v app.View) Scene {
+// SceneInfo says what GET /scene serves for v.
+func SceneInfo(v app.View) wire.Scene {
 	l := v.Layout
-	sc := Scene{Kind: "none", Layers: []SceneLayer{}, Plans: []Plan{}, AutoRotate: v.Config.Settings.Map.AutoRotate}
+	sc := wire.Scene{Kind: "none", Layers: []wire.SceneLayer{}, Plans: []wire.Plan{}, AutoRotate: v.Config.Settings.Map.AutoRotate}
 	url := "scene?gen=" + strconv.FormatUint(v.Gen, 10)
-	if i := sceneIndex(l); i >= 0 {
+	if i := SceneIndex(l); i >= 0 {
 		sc.Kind, sc.URL = "model", url
 		styles := v.Config.Settings.Map.Layers
 		for _, ly := range l.Plans[i].Scene.Layers {
 			st := styles[ly.Name]
-			sc.Layers = append(sc.Layers, SceneLayer{Name: ly.Name, Kind: ly.Kind, Color: st.Color, Opacity: st.Opacity, Visible: st.Visible})
+			sc.Layers = append(sc.Layers, wire.SceneLayer{Name: ly.Name, Kind: ly.Kind, Color: st.Color, Opacity: st.Opacity, Visible: st.Visible})
 		}
 		return sc
 	}
 	for i, p := range l.Plans {
-		pj := Plan{URL: url + "&plan=" + strconv.Itoa(i), Scale: p.Scale, Z: p.Z}
+		pj := wire.Plan{URL: url + "&plan=" + strconv.Itoa(i), Scale: p.Scale, Z: p.Z}
 		if i == 0 {
 			pj.URL = url
 		}
@@ -181,7 +186,7 @@ func sceneInfo(v app.View) Scene {
 }
 
 // sceneIndex is the index of the scene model in l.Plans, or -1.
-func sceneIndex(l *layout.Layout) int {
+func SceneIndex(l *layout.Layout) int {
 	return slices.IndexFunc(l.Plans, func(p layout.Plan) bool { return p.IsScene() })
 }
 
@@ -328,17 +333,17 @@ func (g *placeGraph) name(a *areaInfo) string {
 	return g.configName(a)
 }
 
-func (g *placeGraph) places() []Place {
+func (g *placeGraph) places() []wire.Place {
 	list := []*areaInfo{g.everything}
 	for _, a := range g.areas {
 		if a != g.everything {
 			list = append(list, a)
 		}
 	}
-	out := make([]Place, 0, len(list))
+	out := make([]wire.Place, 0, len(list))
 	for _, a := range list {
-		p := Place{ID: a.id, Name: g.name(a), Everything: a == g.everything, Lights: len(a.pixels),
-			Spans: spans(a.pixels), Strips: a.stripList(), Partial: []int{}, Zones: []string{}}
+		p := wire.Place{ID: a.id, Name: g.name(a), Everything: a == g.everything, Lights: len(a.pixels),
+			Spans: Spans(a.pixels), Strips: a.stripList(), Partial: []int{}, Zones: []string{}}
 		if z := g.zoneFor(a); z != nil {
 			p.Zone = z.cfg.ID
 		}
@@ -348,7 +353,7 @@ func (g *placeGraph) places() []Place {
 			}
 		}
 		for _, z := range g.zs {
-			if overlaps(a.pixels, z.area.pixels) {
+			if Overlaps(a.pixels, z.area.pixels) {
 				p.Zones = append(p.Zones, z.cfg.ID)
 			}
 		}
@@ -364,22 +369,22 @@ func (g *placeGraph) places() []Place {
 
 // zones are the config's zones, each with the columns of cols that have
 // strips in it.
-func (g *placeGraph) zones(cols []Column) []Zone {
-	out := make([]Zone, 0, len(g.zs))
+func (g *placeGraph) zones(cols []wire.Column) []wire.Zone {
+	out := make([]wire.Zone, 0, len(g.zs))
 	for _, z := range g.zs {
-		zj := Zone{ID: z.cfg.ID, Name: cmp.Or(g.given(z.area.id), names.Zone(z.cfg.ID, z.cfg.Device.Name)), Place: z.area.id, Travel: z.cfg.Mapping,
-			Strips: z.area.stripList(), Columns: []Column{}}
+		zj := wire.Zone{ID: z.cfg.ID, Name: cmp.Or(g.given(z.area.id), names.Zone(z.cfg.ID, z.cfg.Device.Name)), Place: z.area.id, Travel: z.cfg.Mapping,
+			Strips: z.area.stripList(), Columns: []wire.Column{}}
 		for _, c := range cols {
 			if firstIn(c.Strips, z.area.per) >= 0 {
 				zj.Columns = append(zj.Columns, c)
 			}
 		}
-		slices.SortStableFunc(zj.Columns, func(x, y Column) int {
+		slices.SortStableFunc(zj.Columns, func(x, y wire.Column) int {
 			return cmp.Or(cmp.Compare(g.rankPlace(x.Place), g.rankPlace(y.Place)), cmp.Compare(firstIn(x.Strips, z.area.per), firstIn(y.Strips, z.area.per)))
 		})
 		out = append(out, zj)
 	}
-	slices.SortStableFunc(out, func(x, y Zone) int { return cmp.Compare(g.rankZone(x.ID), g.rankZone(y.ID)) })
+	slices.SortStableFunc(out, func(x, y wire.Zone) int { return cmp.Compare(g.rankZone(x.ID), g.rankZone(y.ID)) })
 	return out
 }
 
@@ -393,7 +398,7 @@ func (g *placeGraph) zones(cols []Column) []Zone {
 // One division for the whole house means a place that spans zones is a
 // column under every zone it touches, or under none. They are in order of
 // their first strip.
-func (g *placeGraph) columns() []Column {
+func (g *placeGraph) columns() []wire.Column {
 	type cand struct {
 		a     *areaInfo
 		spans bool
@@ -406,11 +411,11 @@ func (g *placeGraph) columns() []Column {
 		c, keep := cand{a: a}, true
 		touched := 0
 		for _, z := range g.zs {
-			if !overlaps(a.pixels, z.area.pixels) {
+			if !Overlaps(a.pixels, z.area.pixels) {
 				continue
 			}
 			touched++
-			if subset(z.area.stripList(), a.stripList()) {
+			if Subset(z.area.stripList(), a.stripList()) {
 				keep = false // it holds a whole zone: a zone or more, not a column
 			}
 		}
@@ -430,7 +435,7 @@ func (g *placeGraph) columns() []Column {
 			cmp.Compare(x.a.order, y.a.order))
 	})
 	taken := map[int]bool{}
-	cols := []Column{}
+	cols := []wire.Column{}
 	// The overlay's columns first (E7.3), then the rule for the rest.
 	for _, a := range g.fixedColumns() {
 		cands = slices.Insert(cands, 0, cand{a: a})
@@ -443,15 +448,15 @@ func (g *placeGraph) columns() []Column {
 		for _, k := range strips {
 			taken[k] = true
 		}
-		cols = append(cols, Column{Place: c.a.id, Name: g.name(c.a), Strips: strips})
+		cols = append(cols, wire.Column{Place: c.a.id, Name: g.name(c.a), Strips: strips})
 	}
 	for k := range g.runs {
 		if !taken[k] {
 			id, name := g.stripPlace(k)
-			cols = append(cols, Column{Place: id, Name: name, Strips: []int{k}})
+			cols = append(cols, wire.Column{Place: id, Name: name, Strips: []int{k}})
 		}
 	}
-	slices.SortStableFunc(cols, func(x, y Column) int { return cmp.Compare(x.Strips[0], y.Strips[0]) })
+	slices.SortStableFunc(cols, func(x, y wire.Column) int { return cmp.Compare(x.Strips[0], y.Strips[0]) })
 	g.sortColumns(cols)
 	return cols
 }
@@ -480,14 +485,14 @@ func (g *placeGraph) stripPlace(k int) (string, string) {
 
 // strips are the strips, each with its ladder; cols are the house's
 // columns.
-func (g *placeGraph) strips(cols []Column) []Strip {
+func (g *placeGraph) strips(cols []wire.Column) []wire.Strip {
 	l := g.l
-	out := make([]Strip, 0, len(g.runs))
+	out := make([]wire.Strip, 0, len(g.runs))
 	for k, si := range g.runs {
 		r := si.run
 		c := l.Controllers[r.Controller]
 		place, _ := g.stripPlace(k)
-		st := Strip{
+		st := wire.Strip{
 			ID: r.ID, Name: g.stripName(k), Renamed: g.given(layout.AreaRunPrefix+r.ID) != "", Unassigned: names.Unassigned(r.ID), Place: place, Controller: r.Controller,
 			First: c.Base + int32(min(r.First, r.Last)), Last: c.Base + int32(max(r.First, r.Last)),
 			Reversed: r.Step < 0, Lights: r.Count, Length: r.Length, Condition: ConditionWorking,
@@ -500,7 +505,7 @@ func (g *placeGraph) strips(cols []Column) []Strip {
 		st.Drawn = len(si.pixels) > 0 && l.Pixels[si.pixels[0]].HasPlan()
 		if r.Plan >= 0 && r.PlanPath != nil && l.Plans[r.Plan].Scene != nil {
 			if sr := l.Plans[r.Plan].Scene.Runs[r.PlanPath.ID]; sr != nil {
-				st.Condition = condition(sr.Status)
+				st.Condition = Condition(sr.Status)
 			}
 		}
 		z := g.zoneOf(k)
@@ -511,7 +516,7 @@ func (g *placeGraph) strips(cols []Column) []Strip {
 		// must be a rung.
 		var col *areaInfo
 		for _, c := range cols {
-			if a := g.byID[c.Place]; a != nil && slices.Contains(c.Strips, k) && (z == nil || subset(a.pixels, z.area.pixels)) {
+			if a := g.byID[c.Place]; a != nil && slices.Contains(c.Strips, k) && (z == nil || Subset(a.pixels, z.area.pixels)) {
 				col = a
 			}
 		}
@@ -533,7 +538,7 @@ func (g *placeGraph) strips(cols []Column) []Strip {
 // col, when not nil, is the strip's column, a named place inside its
 // zone: only places inside it or holding it are rungs, so the chain goes
 // through it and a tap on a strip reaches the place it is drawn under.
-func (g *placeGraph) ladder(k int, z *zoneInfo, col *areaInfo) []Rung {
+func (g *placeGraph) ladder(k int, z *zoneInfo, col *areaInfo) []wire.Rung {
 	type rung struct {
 		pixels []int32
 		places []*areaInfo // named places with these lights, config order
@@ -558,8 +563,8 @@ func (g *placeGraph) ladder(k int, z *zoneInfo, col *areaInfo) []Rung {
 	}
 	add(g.runs[k].pixels, nil, true)
 	for _, a := range g.areas {
-		if a.whole && g.holds(a, k) && (z == nil || subset(a.pixels, z.area.pixels)) &&
-			(col == nil || subset(a.pixels, col.pixels) || subset(col.pixels, a.pixels)) {
+		if a.whole && g.holds(a, k) && (z == nil || Subset(a.pixels, z.area.pixels)) &&
+			(col == nil || Subset(a.pixels, col.pixels) || Subset(col.pixels, a.pixels)) {
 			add(a.pixels, a, false)
 		}
 	}
@@ -567,7 +572,7 @@ func (g *placeGraph) ladder(k int, z *zoneInfo, col *areaInfo) []Rung {
 		add(z.area.pixels, z.area, false)
 		// Zones that hold its zone: a zone inside a zone widens to it.
 		for _, outer := range g.zs {
-			if outer.area.whole && outer.area != z.area && subset(z.area.pixels, outer.area.pixels) {
+			if outer.area.whole && outer.area != z.area && Subset(z.area.pixels, outer.area.pixels) {
 				add(outer.area.pixels, outer.area, false)
 			}
 		}
@@ -577,16 +582,16 @@ func (g *placeGraph) ladder(k int, z *zoneInfo, col *areaInfo) []Rung {
 	// Keep a chain: each rung holds the one before.
 	chain := rungs[:1]
 	for _, r := range rungs[1:] {
-		if subset(chain[len(chain)-1].pixels, r.pixels) {
+		if Subset(chain[len(chain)-1].pixels, r.pixels) {
 			chain = append(chain, r)
 		}
 	}
 	rungs = chain
 
-	out := make([]Rung, 0, len(rungs))
+	out := make([]wire.Rung, 0, len(rungs))
 	for _, r := range rungs {
 		slices.SortStableFunc(r.places, func(x, y *areaInfo) int { return cmp.Compare(x.order, y.order) })
-		rj := Rung{Strip: r.strip, Lights: len(r.pixels), Also: []string{}}
+		rj := wire.Rung{Strip: r.strip, Lights: len(r.pixels), Also: []string{}}
 		var lead *areaInfo
 		for _, a := range r.places {
 			if zf := g.zoneFor(a); zf != nil && rj.Zone == "" {
@@ -617,7 +622,7 @@ func (g *placeGraph) ladder(k int, z *zoneInfo, col *areaInfo) []Rung {
 }
 
 // spans are sorted, unique ids as inclusive ranges.
-func spans(ids []int32) [][2]int32 {
+func Spans(ids []int32) [][2]int32 {
 	out := [][2]int32{}
 	for _, r := range frames.Ranges(ids) {
 		out = append(out, [2]int32(r))
@@ -626,7 +631,7 @@ func spans(ids []int32) [][2]int32 {
 }
 
 // subset reports whether sorted a is a subset of sorted b.
-func subset[T cmp.Ordered](a, b []T) bool {
+func Subset[T cmp.Ordered](a, b []T) bool {
 	j := 0
 	for _, p := range a {
 		for j < len(b) && b[j] < p {
@@ -640,7 +645,7 @@ func subset[T cmp.Ordered](a, b []T) bool {
 }
 
 // overlaps reports whether sorted a and b share an element.
-func overlaps[T cmp.Ordered](a, b []T) bool {
+func Overlaps[T cmp.Ordered](a, b []T) bool {
 	i, j := 0, 0
 	for i < len(a) && j < len(b) {
 		switch {

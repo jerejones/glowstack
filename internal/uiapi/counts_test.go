@@ -25,7 +25,7 @@ func TestCountsAreWrittenOneWay(t *testing.T) {
 		t.Errorf("Count(999) = %q", got)
 	}
 	files, _ := filepath.Glob("claim/*.go")
-	files = append(files, "path.go", "why.go", "coverage.go", "placeshow.go")
+	files = append(files, "path.go", "why.go", "coverage.go", "site/placeshow.go")
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
 			continue

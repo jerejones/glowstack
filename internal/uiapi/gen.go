@@ -19,6 +19,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/strip"
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 // genData is what the API serves for one config generation: built once,
@@ -80,21 +81,21 @@ func (c *genCache) get(a *app.App) *genData {
 	if c.cur != nil && c.cur.view.Gen == v.Gen {
 		return c.cur
 	}
-	c.cur = newGenData(v, buildSite(v, a.Effects), cmp.Or(a.Log, slog.Default()))
+	c.cur = newGenData(v, site.Build(v, a.Effects, buildTravels), cmp.Or(a.Log, slog.Default()))
 	return c.cur
 }
 
 // newGenData encodes site for v: the geometry, the drawings and the site
 // document, with the geometry's and the drawings' versions in it.
-func newGenData(v app.View, site *Site, log *slog.Logger) *genData {
-	d := &genData{view: v, site: site, files: map[string]sceneData{}, lights: newLightIndex(v, site)}
-	geom := encodeGeometry(v, site)
+func newGenData(v app.View, st *Site, log *slog.Logger) *genData {
+	d := &genData{view: v, site: st, files: map[string]sceneData{}, lights: newLightIndex(v, st)}
+	geom := site.EncodeGeometry(v, st)
 	d.geometry = newBlob(geom)
 	// The geometry's version leaves out its generation field, so a client
 	// can tell the lights did not move across a reload.
 	unpinned := append([]byte(nil), geom...)
 	clear(unpinned[4:8])
-	site.GeometryVersion = version(unpinned)
+	st.GeometryVersion = version(unpinned)
 	read := func(name string) string {
 		if _, ok := d.files[name]; !ok {
 			b, err := os.ReadFile(filepath.Join(v.Config.Dir, name))
@@ -105,16 +106,16 @@ func newGenData(v app.View, site *Site, log *slog.Logger) *genData {
 		}
 		return ""
 	}
-	if i := sceneIndex(v.Layout); i >= 0 {
-		site.Scene.Version = read(v.Layout.Plans[i].GLB)
+	if i := site.SceneIndex(v.Layout); i >= 0 {
+		st.Scene.Version = read(v.Layout.Plans[i].GLB)
 	}
-	for i := range site.Scene.Plans {
-		site.Scene.Plans[i].Version = read(v.Layout.Plans[i].SVG)
-		if i == 0 && site.Scene.Kind == "plan" {
-			site.Scene.Version = site.Scene.Plans[0].Version
+	for i := range st.Scene.Plans {
+		st.Scene.Plans[i].Version = read(v.Layout.Plans[i].SVG)
+		if i == 0 && st.Scene.Kind == "plan" {
+			st.Scene.Version = st.Scene.Plans[0].Version
 		}
 	}
-	b, err := json.Marshal(site)
+	b, err := json.Marshal(st)
 	if err != nil {
 		log.Error("UI API: the site document can't be encoded", "gen", v.Gen, "err", err)
 		d.siteErr = err
@@ -189,4 +190,10 @@ func (u *ui) siteDoc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeVersioned(w, r, "application/json", d.siteJSON)
+}
+
+func (u *ui) geometry(w http.ResponseWriter, r *http.Request) {
+	if d := u.forGen(w, r); d != nil {
+		writeVersioned(w, r, "application/octet-stream", d.geometry)
+	}
 }

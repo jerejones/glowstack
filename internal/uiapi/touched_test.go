@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/uiapi/hub"
+	"github.com/jerejones/glowstack/internal/uiapi/power"
 )
 
 // Decision 34: every write is listed for the screens, with who made it and
@@ -28,43 +30,43 @@ func TestTouchesAreListedInOrderAndAGapIsSaid(t *testing.T) {
 	for _, tp := range knownTopics {
 		content[tp] = "0"
 	}
-	h := newHub(func(tp string) any { return content[tp] }, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind)} })
-	st := sent{topics: map[string]uint64{}}
-	h.message(&st, knownTopics, 1, &firstInfo{"x", "s1", 0})
+	h := hub.New[*session](func(tp string) any { return content[tp] }, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind)} }, power.RereadEvery)
+	st := hub.Sent[*session]{Topics: map[string]uint64{}}
+	h.Message(&st, knownTopics, 1, &hub.FirstInfo{Session: "x", Screen: "s1", Seq: 0})
 	bands := "look:L/settings/bands"
-	h.touch(Touch{By: Source{Kind: "screen", Screen: "s2"}, Things: []string{bands}})
-	h.touch(Touch{By: Source{Kind: "screen", Screen: "s1"}, Things: []string{bands}, Seq: 7})
-	h.update()
+	h.Touch(Touch{By: Source{Kind: "screen", Screen: "s2"}, Things: []string{bands}})
+	h.Touch(Touch{By: Source{Kind: "screen", Screen: "s1"}, Things: []string{bands}, Seq: 7})
+	h.Update()
 	var m touchedMessage
-	if err := json.Unmarshal(h.message(&st, knownTopics, 1, nil), &m); err != nil {
+	if err := json.Unmarshal(h.Message(&st, knownTopics, 1, nil), &m); err != nil {
 		t.Fatal(err)
 	}
 	if len(m.Touched) != 2 || m.Touched[0].By.Screen != "s2" || m.Touched[1].By.Screen != "s1" || m.Touched[1].Seq != 7 || m.Gap {
 		t.Fatalf("one message, the foreign write then this screen's own: %+v (gap %v)", m.Touched, m.Gap)
 	}
 	// A write that changed no topic is still published.
-	h.touch(Touch{By: Source{Kind: "automation"}, Things: []string{bands}})
-	h.update()
-	if raw := h.message(&st, knownTopics, 1, nil); raw == nil || !strings.Contains(string(raw), `"touched":[{`) {
+	h.Touch(Touch{By: Source{Kind: "automation"}, Things: []string{bands}})
+	h.Update()
+	if raw := h.Message(&st, knownTopics, 1, nil); raw == nil || !strings.Contains(string(raw), `"touched":[{`) {
 		t.Fatalf("a write with no topic changed was not published: %s", raw)
 	}
 	// A socket behind more writes than the hub keeps is told of the gap.
-	behind := sent{topics: map[string]uint64{}, v: st.v}
-	for range keepChanges + 2 {
-		h.touch(Touch{By: Source{Kind: "api"}, Things: []string{bands}})
-		h.update()
+	behind := hub.Sent[*session]{Topics: map[string]uint64{}, V: st.V}
+	for range hub.KeepChanges + 2 {
+		h.Touch(Touch{By: Source{Kind: "api"}, Things: []string{bands}})
+		h.Update()
 	}
 	var g touchedMessage
-	if err := json.Unmarshal(h.message(&behind, knownTopics, 1, nil), &g); err != nil {
+	if err := json.Unmarshal(h.Message(&behind, knownTopics, 1, nil), &g); err != nil {
 		t.Fatal(err)
 	}
-	if !g.Gap || len(g.Touched) != keepChanges {
+	if !g.Gap || len(g.Touched) != hub.KeepChanges {
 		t.Fatalf("behind the kept writes: gap %v, %d listed", g.Gap, len(g.Touched))
 	}
 	var n touchedMessage
-	h.touch(Touch{By: Source{Kind: "api"}, Things: []string{bands}})
-	h.update()
-	if err := json.Unmarshal(h.message(&behind, knownTopics, 1, nil), &n); err != nil || n.Gap {
+	h.Touch(Touch{By: Source{Kind: "api"}, Things: []string{bands}})
+	h.Update()
+	if err := json.Unmarshal(h.Message(&behind, knownTopics, 1, nil), &n); err != nil || n.Gap {
 		t.Fatalf("up to date again, no gap: %v %v", n.Gap, err)
 	}
 }
@@ -220,26 +222,26 @@ func TestATouchIsListedWithTheValueItDescribes(t *testing.T) {
 	foreign := Touch{By: Source{Kind: "screen", Screen: "other"}, Things: []string{bands}}
 	value := "old"
 	inject := false
-	var h *hub
-	h = newHub(func(tp string) any {
+	var h *hub.Hub[*session]
+	h = hub.New[*session](func(tp string) any {
 		snapshot := value
 		if tp == topicHouse && inject {
 			inject = false
 			value = "foreign-reorder" // committed after this build read its snapshot
-			h.touch(foreign)
-			h.mark(topicHouse)
+			h.Touch(foreign)
+			h.Mark(topicHouse)
 		}
 		return snapshot
-	}, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind)} })
-	st := sent{topics: map[string]uint64{}}
-	h.message(&st, knownTopics, 1, &firstInfo{"x", "s1", 0})
+	}, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind)} }, power.RereadEvery)
+	st := hub.Sent[*session]{Topics: map[string]uint64{}}
+	h.Message(&st, knownTopics, 1, &hub.FirstInfo{Session: "x", Screen: "s1", Seq: 0})
 	read := func() (house string, by []string) {
 		t.Helper()
 		var m struct {
 			Topics  map[string]json.RawMessage
 			Touched []Touch
 		}
-		raw := h.message(&st, knownTopics, 1, nil)
+		raw := h.Message(&st, knownTopics, 1, nil)
 		if raw == nil {
 			return "", nil
 		}
@@ -254,10 +256,10 @@ func TestATouchIsListedWithTheValueItDescribes(t *testing.T) {
 
 	// During the build: listed early, then again with its value.
 	inject = true
-	h.mark(topicHouse)
-	h.update()
+	h.Mark(topicHouse)
+	h.Update()
 	house1, by1 := read()
-	h.update()
+	h.Update()
 	house2, by2 := read()
 	if house1 == `"foreign-reorder"` || !slices.Equal(by1, []string{"other"}) {
 		t.Fatalf("the first message: house %s, writes by %v; want the house unchanged (its build read the old one) and the write listed early", house1, by1)
@@ -265,20 +267,20 @@ func TestATouchIsListedWithTheValueItDescribes(t *testing.T) {
 	if house2 != `"foreign-reorder"` || !slices.Equal(by2, []string{"other"}) {
 		t.Fatalf("the message that first holds the value lists the write too: house %s, writes by %v", house2, by2)
 	}
-	h.update()
+	h.Update()
 	if house3, by3 := read(); house3 != "" || by3 != nil {
 		t.Fatalf("listed twice and no more: house %s, writes by %v", house3, by3)
 	}
 
 	// Before the build: one message, the value and its write together, and nothing after.
 	value = "another-reorder"
-	h.touch(foreign)
-	h.update()
+	h.Touch(foreign)
+	h.Update()
 	house4, by4 := read()
 	if house4 != `"another-reorder"` || !slices.Equal(by4, []string{"other"}) {
 		t.Fatalf("a write before the build: house %s, writes by %v", house4, by4)
 	}
-	h.update()
+	h.Update()
 	if house5, by5 := read(); house5 != "" || by5 != nil {
 		t.Fatalf("nothing more: house %s, writes by %v", house5, by5)
 	}
@@ -306,35 +308,12 @@ func TestAWriteListedTwiceIsOneWrite(t *testing.T) {
 	// update builds under h.updating, so the build is swapped under it. Nothing but the held build reads the hub's
 	// wake in a quiet rig, so each poke (touch's among them) reaches it.
 	h := r.uiOf().hub
-	holding, held := make(chan struct{}), make(chan struct{})
-	h.updating.Lock()
-	build := h.build
-	hold := true
-	h.build = func(tp string) any {
-		if tp == topicHouse && hold {
-			hold = false
-			close(holding)
-			for {
-				h.mu.Lock()
-				n := len(h.pending)
-				h.mu.Unlock()
-				if n > 0 {
-					break
-				}
-				<-h.wake
-			}
-		}
-		return build(tp)
-	}
-	h.updating.Unlock()
-	select { // a poke from before the hold is not a write
-	case <-h.wake:
-	default:
-	}
+	held := make(chan struct{})
+	holding := h.HoldBuildUntilPending(topicHouse)
 	go func() {
 		defer close(held)
-		h.mark(topicHouse)
-		h.update()
+		h.Mark(topicHouse)
+		h.Update()
 	}()
 	<-holding
 	set(a, "#ff0000") // listed during the held build, then again by its own command's update
@@ -342,7 +321,7 @@ func TestAWriteListedTwiceIsOneWrite(t *testing.T) {
 
 	// The schedule: this screen's one write, listed at two versions. The command's reply came after its update
 	// published, so the socket is read once it holds the hub's version (it is sent every write listed).
-	v := h.version()
+	v := h.Version()
 	a.c.until("the socket at the hub's version", func() bool { n := len(a.c.states); return n > 0 && a.c.states[n-1].msg.V >= v })
 	var listings []Touch
 	a.c.mu.Lock()

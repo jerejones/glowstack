@@ -13,6 +13,7 @@ import (
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 // TestGapsAnswerIsWhatTheEngineDraws walks the catalog of both example
@@ -29,11 +30,11 @@ import (
 // TestAShowLeavesGapsUnlessItsCuesCoverIt holds every one of them).
 func TestGapsAnswerIsWhatTheEngineDraws(t *testing.T) {
 	t.Parallel()
-	for _, site := range []string{"fictional"} {
-		t.Run(site, func(t *testing.T) {
-			a := newSiteApp(t, site)
+	for _, siteName := range []string{"fictional"} {
+		t.Run(siteName, func(t *testing.T) {
+			a := newSiteApp(t, siteName)
 			v := a.Current()
-			everything := buildSite(v, a.Effects).Everything
+			everything := site.Build(v, a.Effects, buildTravels).Everything
 			n := len(v.Layout.Pixels)
 			checked := 0
 			for _, d := range a.Effects.All() {

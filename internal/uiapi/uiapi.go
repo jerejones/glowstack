@@ -77,6 +77,10 @@ import (
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/uiapi/claim"
+	uidesc "github.com/jerejones/glowstack/internal/uiapi/describe"
+	"github.com/jerejones/glowstack/internal/uiapi/health"
+	"github.com/jerejones/glowstack/internal/uiapi/hub"
+	"github.com/jerejones/glowstack/internal/uiapi/power"
 )
 
 const (
@@ -129,14 +133,14 @@ func Mount(opts Options) httpserver.Mount {
 		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64), frozen: new(atomic.Int64)}
 		// A sample also measures what each look did to each light, which
 		// house reads (E3c.3).
-		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower, topicHouse) })
-		u.power.measures = &u.measured
-		u.power.paused = opts.NoSampling
-		u.health = newHealthModel(a)
-		u.health.newest = func() *claim.Snap { return u.measured.Latest(a.Current().Gen) }
+		u.power = power.NewSampler(a, func() { u.hub.Mark(topicPower, topicHouse) })
+		u.power.Measures = &u.measured
+		u.power.Paused = opts.NoSampling
+		u.health = health.NewModel(a)
+		u.health.SetNewest(func() *claim.Snap { return u.measured.Latest(a.Current().Gen) })
 		// Each controller's last good figures are kept when a round of checks ends, too (T-power).
 		if rw, ok := a.Sink().(output.RoundWatcher); ok {
-			rw.OnRound(u.health.roundDone)
+			rw.OnRound(u.health.RoundDone)
 		}
 		a.WatchPlaces(u.watchPlaces)
 		a.WatchShows(u.watchShows)
@@ -149,24 +153,24 @@ func Mount(opts Options) httpserver.Mount {
 			h, unlock := a.LockData()
 			defer unlock()
 			u.lib.load(h)
-			u.described.load(h)
+			u.described.Load(h)
 			u.loadSchedule(h, false)
 		}()
-		a.OnReloadHeld(u.described.load)
+		a.OnReloadHeld(u.described.Load)
 		a.OnReloadHeld(u.lib.load)
-		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
-		u.hub.timers = u.timers
-		u.hub.reread = u.power.request
-		u.hub.everySecond = func() {
-			u.health.sample()
+		u.hub = hub.New[*session](u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source, power.RereadEvery)
+		u.hub.Timers = u.timers
+		u.hub.Reread = u.power.Request
+		u.hub.EverySecond = func() {
+			u.health.Sample()
 			// Sampling stopped or started again: the power topic's measured says so, and a claim open on a screen is
 			// asked for again (FX3a review 2, M4).
-			if u.health.samplingChanged() {
-				u.hub.mark(topicPower)
+			if u.health.SamplingChanged() {
+				u.hub.Mark(topicPower)
 			}
 		}
-		u.power.request()
-		u.cal.OnChange(func() { u.hub.mark(topicCalibration) })
+		u.power.Request()
+		u.cal.OnChange(func() { u.hub.Mark(topicCalibration) })
 		// Each change of the session a screen sees is listed at its marking
 		// point, with who made it (a system source where no screen did: the
 		// lease, a reload) and what it touched (WP17 review 3, N1), so
@@ -182,25 +186,25 @@ func Mount(opts Options) httpserver.Mount {
 		}
 		a.Journal.OnRecord(u.others.note)
 		u.tries = newTryFeeds(u)
-		u.hub.setPrivate(func(s *session) any { return u.mine(s) }, u.sessions.withSockets)
+		u.hub.SetPrivate(func(s *session) any { return u.mine(s) }, u.sessions.withSockets)
 		// And each write is listed there for the screens, with who made it
 		// and what it touched (decision 34): a screen tells its own write
 		// from another hand's by the source, never by the value.
 		u.marks.listed = func(by journal.By, things []string) {
-			u.hub.touch(Touch{By: u.sessions.source(by), Things: things, Seq: u.sessions.doingSeq(by)})
+			u.hub.Touch(Touch{By: u.sessions.source(by), Things: things, Seq: u.sessions.doingSeq(by)})
 		}
 		// Every change to the house, by anyone, marks the undo steps it
 		// touches, at the one point it passes with the lock held (marks.go).
 		a.Stack.Watch = u.watchStack
 		// Any change to the house stack, a fade ending included, changes a
 		// try-on's version (tryVersion): its screen is sent the new one.
-		a.Stack.OnChange(func() { u.hub.markAllMine() })
+		a.Stack.OnChange(func() { u.hub.MarkAllMine() })
 		a.WatchDimmers(u.watchDimmer)
 		u.sessions.onDrop, u.sessions.onBack = u.marks.retire, u.marks.back
-		u.hub.listen(a)
+		u.hub.Listen(a)
 		a.OnReload(u.pruneTryOns)
 		u.register(s)
-		s.Go(u.hub.run)
+		s.Go(u.hub.Run)
 		s.Go(func(ctx context.Context) error {
 			<-ctx.Done()
 			u.tries.stopAll()
@@ -238,7 +242,7 @@ type ui struct {
 	gens     genCache
 	log      *slog.Logger
 	sessions *sessions
-	hub      *hub
+	hub      *hub.Hub[*session]
 	clock    serverClock
 	feed     *feed
 	// commands is the command lock: one non-private command at a time,
@@ -247,8 +251,8 @@ type ui struct {
 	// each id answered.
 	commands sync.Mutex
 	memory   commandMemory
-	power    *powerSampler // what the power limit lets through (E3b)
-	health   *healthModel  // the health topic's readings and the marks (E5)
+	power    *power.Sampler // what the power limit lets through (E3b)
+	health   *health.Model  // the health topic's readings and the marks (E5)
 	cal      *calibrate.Manager
 	others   others // who else changed something lately (presence)
 	// tries draws the try-ons that are watched (tryfeed.go).
@@ -260,7 +264,7 @@ type ui struct {
 	marks   marks         // the undo steps' marks (marks.go)
 	stepIDs atomic.Uint64 // the last undo step id given (decision 19)
 	// described are the looks' descriptions saved here (looks.describe).
-	described descriptions
+	described uidesc.Store
 	// measured is what each look did to each light in the last samples.
 	measured claim.Store
 	// sched is the schedule and its runner (schedule.go).
@@ -442,5 +446,5 @@ func buildVersion() string {
 // its marking point (calibrate.Manager.OnWrite): who made it and what it
 // touched.
 func (u *ui) calWrote(w calibrate.Write) {
-	u.hub.touch(Touch{By: u.sessions.source(w.By), Things: w.Things, Seq: w.Seq})
+	u.hub.Touch(Touch{By: u.sessions.source(w.By), Things: w.Things, Seq: w.Seq})
 }

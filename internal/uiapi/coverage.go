@@ -7,6 +7,7 @@ package uiapi
 import (
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/uiapi/claim"
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 // The cells (slice E3a; decisions E3a.1 and E3c.3 in
@@ -161,7 +162,7 @@ func underPlace(place []int32, looks []coverLook) []LookName {
 		if len(l.lights) == 0 {
 			continue
 		}
-		if place == nil || overlaps(place, l.lights) {
+		if place == nil || site.Overlaps(place, l.lights) {
 			out = append(out, LookName{ID: l.id, Name: l.name})
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/uiapi/hub"
 )
 
 // dragHeld is the size of everything a screen's drag passes through on
@@ -30,7 +31,7 @@ type dragHeld struct {
 // heldByDrag reads the sizes, each under its own lock, once the hub has
 // published every change recorded (update takes the pending entries).
 func heldByDrag(u *ui, s *session) dragHeld {
-	u.hub.update()
+	u.hub.Update()
 	var h dragHeld
 	u.commands.Lock()
 	u.sessions.mu.Lock()
@@ -51,9 +52,8 @@ func heldByDrag(u *ui, s *session) dragHeld {
 	}
 	u.sessions.mu.Unlock()
 	u.commands.Unlock()
-	u.hub.mu.Lock()
-	h.topics, h.mine, h.changes, h.entries = len(u.hub.topics), len(u.hub.mine), len(u.hub.changes), len(u.hub.entries)
-	u.hub.mu.Unlock()
+	hs := u.hub.Stats()
+	h.topics, h.mine, h.changes, h.entries = hs.Topics, hs.Mine, hs.Changes, hs.Entries
 	u.others.mu.Lock()
 	h.others = len(u.others.last)
 	u.others.mu.Unlock()
@@ -96,7 +96,7 @@ func TestALongDragHoldsNothingPerChange(t *testing.T) {
 			}
 		}
 	}
-	drag(keepChanges + 44)
+	drag(hub.KeepChanges + 44)
 	before := heldByDrag(u, s)
 	drag(300)
 	after := heldByDrag(u, s)

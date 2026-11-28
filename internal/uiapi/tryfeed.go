@@ -183,8 +183,8 @@ func (f *tryFeeds) assign() {
 	f.waiting = waiting
 	f.mu.Unlock()
 	if len(told) > 0 {
-		f.u.hub.markMine(told...)
-		f.u.hub.poke()
+		f.u.hub.MarkMine(told...)
+		f.u.hub.Poke()
 	}
 }
 

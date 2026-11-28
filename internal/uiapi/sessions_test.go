@@ -15,6 +15,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/uiapi/hub"
 )
 
 type fakeClock struct{ t time.Time }
@@ -174,10 +175,10 @@ func TestStateMessageIsTheType(t *testing.T) {
 	r := newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0))})
 	r.push("porch", "#ff0000")
 	u := r.uiOf()
-	u.hub.update()
-	for _, first := range []*firstInfo{{"secret", "s1", 7}, nil} {
-		st := sent{topics: map[string]uint64{}}
-		b := u.hub.message(&st, allTopics, 3, first)
+	u.hub.Update()
+	for _, first := range []*hub.FirstInfo{{Session: "secret", Screen: "s1", Seq: 7}, nil} {
+		st := hub.Sent[*session]{Topics: map[string]uint64{}}
+		b := u.hub.Message(&st, allTopics, 3, first)
 		dec := json.NewDecoder(bytes.NewReader(b))
 		dec.DisallowUnknownFields()
 		var m StateMessage
@@ -195,15 +196,15 @@ func TestStateMessageIsTheType(t *testing.T) {
 			t.Errorf("message %+v", m)
 		}
 		// Up to date: nothing more to send.
-		if more := u.hub.message(&st, allTopics, 3, nil); more != nil {
+		if more := u.hub.Message(&st, allTopics, 3, nil); more != nil {
 			t.Errorf("sent again: %s", more)
 		}
 	}
 	// A screen that watches health gets it beside the others, as
 	// WorkshopTopics has it.
-	st := sent{topics: map[string]uint64{}}
+	st := hub.Sent[*session]{Topics: map[string]uint64{}}
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(u.hub.message(&st, append(slices.Clone(allTopics), topicHealth), 3, &firstInfo{"secret", "s1", 0}), &raw); err != nil {
+	if err := json.Unmarshal(u.hub.Message(&st, append(slices.Clone(allTopics), topicHealth), 3, &hub.FirstInfo{Session: "secret", Screen: "s1", Seq: 0}), &raw); err != nil {
 		t.Fatal(err)
 	}
 	td := json.NewDecoder(bytes.NewReader(raw["topics"]))
@@ -317,27 +318,27 @@ func TestAScreenUpToDateIsSentNothingMore(t *testing.T) {
 	sc := r.screen("A")
 	u := r.uiOf()
 	s := u.sessions.get(sc.session.Session)
-	u.hub.markMine(s)
-	u.hub.update()
+	u.hub.MarkMine(s)
+	u.hub.Update()
 	watched := append(slices.Clone(allTopics), topicMine)
-	st := sent{topics: map[string]uint64{}, sess: s}
+	st := hub.Sent[*session]{Topics: map[string]uint64{}, Sess: s}
 	var first StateMessage
-	if err := json.Unmarshal(u.hub.message(&st, watched, 1, &firstInfo{s.id, s.screen, 0}), &first); err != nil {
+	if err := json.Unmarshal(u.hub.Message(&st, watched, 1, &hub.FirstInfo{Session: s.id, Screen: s.screen, Seq: 0}), &first); err != nil {
 		t.Fatal(err)
 	}
 	if first.Topics.Mine == nil {
 		t.Fatal("the first message has no mine")
 	}
-	if more := u.hub.message(&st, watched, 1, nil); more != nil {
+	if more := u.hub.Message(&st, watched, 1, nil); more != nil {
 		t.Errorf("sent again with nothing changed: %s", more)
 	}
 	// Its own topic changed: it is sent, and then nothing more.
 	sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
 	var next StateMessage
-	if err := json.Unmarshal(u.hub.message(&st, watched, 1, nil), &next); err != nil || next.Topics.Mine == nil {
+	if err := json.Unmarshal(u.hub.Message(&st, watched, 1, nil), &next); err != nil || next.Topics.Mine == nil {
 		t.Fatalf("after its try-on began: %v, %+v", err, next.Topics)
 	}
-	if more := u.hub.message(&st, watched, 1, nil); more != nil {
+	if more := u.hub.Message(&st, watched, 1, nil); more != nil {
 		t.Errorf("sent again with nothing changed: %s", more)
 	}
 }

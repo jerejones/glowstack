@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 // newSiteApp runs one of the example sites on a copy of its data folder.
@@ -35,7 +36,7 @@ func newSiteApp(t *testing.T, site string) *app.App {
 
 func siteOf(t *testing.T, a *app.App) *Site {
 	t.Helper()
-	return buildSite(a.Current(), a.Effects)
+	return site.Build(a.Current(), a.Effects, buildTravels)
 }
 
 func siteStrip(s *Site, t *testing.T, id string) Strip {
@@ -156,7 +157,7 @@ func checkShape(t *testing.T, s *Site) {
 					t.Errorf("strip %s: rung %s holds part of strips %v", st.ID, id, p.Partial)
 				}
 			}
-			if i > 0 && !subset(lightsOf(s, lad[i-1].Place), lightsOf(s, r.Place)) {
+			if i > 0 && !site.Subset(lightsOf(s, lad[i-1].Place), lightsOf(s, r.Place)) {
 				t.Errorf("strip %s: rung %s does not hold rung %s", st.ID, r.Place, lad[i-1].Place)
 			}
 			if n := len(lightsOf(s, r.Place)); n != r.Lights {
@@ -169,7 +170,7 @@ func checkShape(t *testing.T, s *Site) {
 			if !slices.Contains(c.Strips, k) {
 				continue
 			}
-			inside := st.Zone == "" || subset(lightsOf(s, c.Place), lightsOf(s, zoneOfSite(s, t, st.Zone).Place))
+			inside := st.Zone == "" || site.Subset(lightsOf(s, c.Place), lightsOf(s, zoneOfSite(s, t, st.Zone).Place))
 			if inside && !slices.ContainsFunc(lad, func(r Rung) bool {
 				return r.Place == c.Place || slices.Contains(r.Also, c.Place)
 			}) {
@@ -424,8 +425,8 @@ func TestCondition(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{"": "working", "working": "working", "inop": "not_wired",
 		"repair": "repair", "replace": "replace", "planned": "not_wired"} {
-		if got := condition(in); got != want {
-			t.Errorf("condition(%q) = %q, want %q", in, got, want)
+		if got := site.Condition(in); got != want {
+			t.Errorf("site.Condition(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

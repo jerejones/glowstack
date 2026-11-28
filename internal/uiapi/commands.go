@@ -606,7 +606,7 @@ func (u *ui) do(ctx context.Context, name string, cmd command, req CommandReques
 	// a command's listeners can have the hub publish its change before the
 	// command returns (a calibration command tells them itself), and a
 	// version read after it would already hold the change.
-	v0 := u.hub.version()
+	v0 := u.hub.Version()
 	var err error
 	notify := func() {}
 	if outside {
@@ -818,7 +818,7 @@ func (u *ui) do(ctx context.Context, name string, cmd command, req CommandReques
 	if x.s != nil {
 		u.afterCommit("mine", func() {
 			u.publishUndo(x.s)
-			u.hub.markMine(x.s)
+			u.hub.MarkMine(x.s)
 		})
 	}
 	if x.then != nil {
@@ -955,7 +955,7 @@ func (u *ui) doEnd(ctx context.Context, cmd command, req CommandRequest, args an
 	if hold := u.hooks.committing.Load(); hold != nil {
 		(*hold)("cal.stop")
 	}
-	v0 := u.hub.version()
+	v0 := u.hub.Version()
 	out, said := cmd.direct(x, args)
 	if said != nil {
 		return nil, said
@@ -1003,10 +1003,10 @@ var errUnconfirmed = ErrorDetail{Code: "unconfirmed", Text: "That was done, but 
 // could not be done; the record then stays provisional.
 func (u *ui) finalize(rec commandRecord) (commandRecord, bool) {
 	ok := u.afterCommit("published", func() {
-		u.hub.mark(allTopics...) // whatever the listeners managed to mark
+		u.hub.Mark(allTopics...) // whatever the listeners managed to mark
 		// The v of the update that published it: one a screen not
 		// watching health might never be sent is never awaited (E5.1).
-		v := u.hub.update()
+		v := u.hub.Update()
 		if rec.changed && v <= rec.before {
 			panic("the change was not published")
 		}

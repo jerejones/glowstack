@@ -100,8 +100,8 @@ func TestAFailureAfterTheCommitKeepsTheID(t *testing.T) {
 			pubMu.Unlock()
 		}
 	}
-	r.uiOf().hub.published.Store(&note)
-	defer r.uiOf().hub.published.Store(nil)
+	r.uiOf().hub.Published.Store(&note)
+	defer r.uiOf().hub.Published.Store(nil)
 	hasLook := func(h *House, look string) bool {
 		return h != nil && slices.ContainsFunc(h.Looks, func(l HouseLook) bool { return l.ID == look })
 	}

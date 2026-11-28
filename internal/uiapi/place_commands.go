@@ -15,6 +15,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/names"
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 // The place commands (slice E7): place.rename, place.move, place.group and
@@ -427,7 +428,7 @@ func (x *run) groupPlaces(s *Site, self string, ids []string) ([]string, *ErrorD
 	}
 	slices.Sort(lights)
 	lights = slices.Compact(lights)
-	same := spans(lights)
+	same := site.Spans(lights)
 	for _, p := range s.Places {
 		if p.ID != self && reflect.DeepEqual(p.Spans, same) {
 			return nil, &ErrorDetail{Code: "already_a_place", Text: "That is all of " + p.Name + ", which is already a place."}

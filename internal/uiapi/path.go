@@ -747,11 +747,11 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 		p.Status, p.Cause = "blocking", "power"
 		p.Title = cmp.Or(pw.Title(), p.Title)
 		p.Fix = &WhyFix{Text: "Turn down other looks on the same power supply, or ask whoever set up the lights to raise its limit.", AlsoLooks: []LookRef{}}
-	} else if figs := h.u.power.figures(h.v, h.site); figs != nil && lookID != "" && len(h.use) > 0 {
+	} else if figs := h.u.power.Figures(h.v, h.site); figs != nil && lookID != "" && len(h.use) > 0 {
 		// E3b's line, when it has one for the look: the brightness the
 		// house is sent, from the same sample.
-		if f, ok := figs.looks[lookID]; ok && f.held != nil {
-			p.Text = f.held.Text
+		if f, ok := figs.Looks[lookID]; ok && f.Held != nil {
+			p.Text = f.Held.Text
 		}
 	}
 	out = append(out, p)

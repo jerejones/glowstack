@@ -196,9 +196,8 @@ func BenchmarkAstraOffers(b *testing.B) {
 // writesListed is how many writes the marking point has listed for the
 // hub (decision 34's touches), published or not.
 func writesListed(u *ui) int {
-	u.hub.mu.Lock()
-	defer u.hub.mu.Unlock()
-	return len(u.hub.pending) + len(u.hub.touched) + int(u.hub.dropped)
+	hs := u.hub.Stats()
+	return hs.Pending + hs.Touched + int(hs.Dropped)
 }
 
 // Decision 34 (K2d): the editor's private changes (an edit, an undo, a

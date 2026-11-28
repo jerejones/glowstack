@@ -944,7 +944,7 @@ func (u *ui) pruneTryOns() {
 		}
 	}
 	if len(changed) > 0 {
-		u.hub.markMine(changed...)
+		u.hub.MarkMine(changed...)
 		u.tries.assign()
 	}
 }

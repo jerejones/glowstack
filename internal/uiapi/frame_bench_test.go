@@ -29,7 +29,7 @@ func BenchmarkFrames(b *testing.B) {
 			b.ResetTimer()
 			for range b.N {
 				if c.sample {
-					u.power.request()
+					u.power.Request()
 				}
 				for range 2 {
 					seq++

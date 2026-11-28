@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package uiapi
+package site
 
 import (
 	"cmp"
@@ -13,6 +13,7 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/names"
+	"github.com/jerejones/glowstack/internal/uiapi/wire"
 )
 
 // Places kept by the app (slice E7, decisions E7.1 to E7.6 in
@@ -39,7 +40,7 @@ func (g *placeGraph) rankGroup(id string) int { return config.Rank(g.cfg.Places.
 // its own positions: a zone's place by its zone's rank, any other place by
 // the places'. Everything stays first, and
 // with no order given nothing moves.
-func (g *placeGraph) sortPlaces(ps []Place) {
+func (g *placeGraph) sortPlaces(ps []wire.Place) {
 	kinds := map[string][]int{}
 	for i, p := range ps {
 		switch {
@@ -51,11 +52,11 @@ func (g *placeGraph) sortPlaces(ps []Place) {
 		}
 	}
 	for kind, at := range kinds {
-		sub := make([]Place, len(at))
+		sub := make([]wire.Place, len(at))
 		for j, i := range at {
 			sub[j] = ps[i]
 		}
-		slices.SortStableFunc(sub, func(x, y Place) int {
+		slices.SortStableFunc(sub, func(x, y wire.Place) int {
 			switch kind {
 			case "zone":
 				return cmp.Compare(g.rankZone(x.Zone), g.rankZone(y.Zone))
@@ -144,7 +145,7 @@ func (g *placeGraph) groupName(id string) string {
 // newGroupAfter is the group a group made now would follow (FX6c, WT2),
 // or "" for first: groups' own order, with a new id (in no order, so
 // ranked last) after the groups made here and before the config's.
-func (g *placeGraph) newGroupAfter(groups []Group) string {
+func (g *placeGraph) newGroupAfter(groups []wire.Group) string {
 	const made = "\x00new"
 	var seq []string
 	for _, grp := range g.appGroups() {
@@ -163,24 +164,24 @@ func (g *placeGraph) newGroupAfter(groups []Group) string {
 	return ""
 }
 
-func (g *placeGraph) groups(cols []Column) []Group {
-	out := []Group{}
+func (g *placeGraph) groups(cols []wire.Column) []wire.Group {
+	out := []wire.Group{}
 	for _, grp := range g.appGroups() {
-		out = append(out, Group{ID: grp.id, Name: g.groupName(grp.id), Places: grp.places, Lights: len(grp.info.pixels),
-			Spans: spans(grp.info.pixels), Renamed: g.given(grp.id) != ""})
+		out = append(out, wire.Group{ID: grp.id, Name: g.groupName(grp.id), Places: grp.places, Lights: len(grp.info.pixels),
+			Spans: Spans(grp.info.pixels), Renamed: g.given(grp.id) != ""})
 	}
-	var config []Group
+	var config []wire.Group
 	for _, a := range g.areas {
 		if a == g.everything || g.zoneFor(a) != nil || !a.whole || len(a.per) == 0 {
 			continue
 		}
-		if slices.ContainsFunc(cols, func(c Column) bool { return c.Place == a.id }) {
+		if slices.ContainsFunc(cols, func(c wire.Column) bool { return c.Place == a.id }) {
 			continue
 		}
 		var members []string
 		covered := map[int]bool{}
 		for _, c := range cols {
-			if !subset(c.Strips, a.stripList()) {
+			if !Subset(c.Strips, a.stripList()) {
 				continue
 			}
 			members = append(members, c.Place)
@@ -191,15 +192,15 @@ func (g *placeGraph) groups(cols []Column) []Group {
 		if len(members) < 2 || len(covered) != len(a.per) {
 			continue
 		}
-		gr := Group{ID: a.id, Name: g.name(a), Places: members, Config: true, Lights: len(a.pixels), Spans: spans(a.pixels)}
+		gr := wire.Group{ID: a.id, Name: g.name(a), Places: members, Config: true, Lights: len(a.pixels), Spans: Spans(a.pixels)}
 		if g.given(a.id) != "" {
 			gr.Renamed, gr.ConfigName = true, g.configName(a)
 		}
 		config = append(config, gr)
 	}
-	slices.SortStableFunc(config, func(x, y Group) int { return cmp.Compare(g.rankGroup(x.ID), g.rankGroup(y.ID)) })
+	slices.SortStableFunc(config, func(x, y wire.Group) int { return cmp.Compare(g.rankGroup(x.ID), g.rankGroup(y.ID)) })
 	out = append(out, config...)
-	slices.SortStableFunc(out, func(x, y Group) int { return cmp.Compare(g.rankGroup(x.ID), g.rankGroup(y.ID)) })
+	slices.SortStableFunc(out, func(x, y wire.Group) int { return cmp.Compare(g.rankGroup(x.ID), g.rankGroup(y.ID)) })
 	return out
 }
 
@@ -217,7 +218,7 @@ func (g *placeGraph) fixedColumns() []*areaInfo {
 		}
 		ok := true
 		for _, z := range g.zs {
-			if overlaps(a.pixels, z.area.pixels) && subset(z.area.stripList(), a.stripList()) {
+			if Overlaps(a.pixels, z.area.pixels) && Subset(z.area.stripList(), a.stripList()) {
 				ok = false
 			}
 		}
@@ -238,8 +239,8 @@ func (g *placeGraph) fixedColumns() []*areaInfo {
 }
 
 // sortColumns puts columns in the overlay's order, then by first strip.
-func (g *placeGraph) sortColumns(cols []Column) {
-	slices.SortStableFunc(cols, func(x, y Column) int {
+func (g *placeGraph) sortColumns(cols []wire.Column) {
+	slices.SortStableFunc(cols, func(x, y wire.Column) int {
 		return cmp.Or(cmp.Compare(g.rankPlace(x.Place), g.rankPlace(y.Place)), cmp.Compare(x.Strips[0], y.Strips[0]))
 	})
 }
@@ -256,7 +257,7 @@ func (g *placeGraph) stripName(k int) string {
 
 // numberSameNames numbers strips that share a name given here ("Rail 1",
 // "Rail 2"), in the house's order, so each can be told apart.
-func numberSameNames(strips []Strip) {
+func numberSameNames(strips []wire.Strip) {
 	count, renamed := map[string]int{}, map[string]bool{}
 	for _, s := range strips {
 		count[strings.ToLower(s.Name)]++

@@ -51,16 +51,21 @@ var coreDomain = map[string]bool{
 }
 
 var surfaces = map[string]bool{
-	"api":         true,
-	"calibrate":   true,
-	"ctl":         true,
-	"fakewled":    true,
-	"httpserver":  true,
-	"mapview":     true,
-	"uiapi":       true,
-	"uiapi/claim": true,
-	"uiapi/wire":  true,
-	"wled":        true,
+	"api":            true,
+	"calibrate":      true,
+	"ctl":            true,
+	"fakewled":       true,
+	"httpserver":     true,
+	"mapview":        true,
+	"uiapi":          true,
+	"uiapi/claim":    true,
+	"uiapi/describe": true,
+	"uiapi/health":   true,
+	"uiapi/hub":      true,
+	"uiapi/power":    true,
+	"uiapi/site":     true,
+	"uiapi/wire":     true,
+	"wled":           true,
 }
 
 func walkInternalGo(t *testing.T, mode parser.Mode, fn func(pkg, rel string, fset *token.FileSet, file *ast.File)) {
@@ -123,8 +128,14 @@ func TestGoPackageLayering(t *testing.T) {
 			if pkg == "httpserver" && surfaces[target] {
 				t.Errorf("%s: httpserver must not import surface package %q", rel, target)
 			}
-			if pkg == "uiapi" && target == "api" {
-				t.Errorf("%s: uiapi (v2) must not import legacy api (v1); extract shared domain logic instead", rel)
+			if (pkg == "uiapi" || strings.HasPrefix(pkg, "uiapi/")) && target == "api" {
+				t.Errorf("%s: %s (v2) must not import legacy api (v1); extract shared domain logic instead", rel, pkg)
+			}
+			if strings.HasPrefix(pkg, "uiapi/") && target == "uiapi" {
+				t.Errorf("%s: uiapi subpackage %q must not import parent uiapi", rel, pkg)
+			}
+			if pkg == "uiapi/wire" && target != "calibrate" {
+				t.Errorf("%s: uiapi/wire must remain a leaf DTO package; unexpected import %q", rel, target)
 			}
 			if pkg == "api" && target == "wled" {
 				t.Errorf("%s: api must not import wled; use shared app helpers instead", rel)

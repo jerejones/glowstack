@@ -13,6 +13,8 @@ import (
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
+	"github.com/jerejones/glowstack/internal/uiapi/hub"
+	"github.com/jerejones/glowstack/internal/uiapi/power"
 )
 
 // A sparkle look over a solid one: with blend over the sparkle leaves
@@ -163,13 +165,13 @@ func TestHouseNotResentWhileNothingChanges(t *testing.T) {
 	u := r.uiOf()
 	r.pushLook("everything", "solid", map[string]any{"color": "#ff0000"})
 	r.pushLook("porch", "sparkle", nil)
-	u.hub.update()
-	v := u.hub.version()
+	u.hub.Update()
+	v := u.hub.Version()
 	frames := r.a.Stats().Frames
 	for n := 1; n <= 8; n++ {
-		u.hub.mark(rereadTopics(2 * n)...)
-		u.hub.mark(topicHouse)
-		u.hub.update()
+		u.hub.Mark(hub.RereadTopics(2*n, power.RereadEvery)...)
+		u.hub.Mark(topicHouse)
+		u.hub.Update()
 	}
 	// Nothing changed means no frame either: a frame drawn meanwhile can land a
 	// power sample, which changes health and the house's measure, and rightly
@@ -178,7 +180,7 @@ func TestHouseNotResentWhileNothingChanges(t *testing.T) {
 	if f := r.a.Stats().Frames; f != frames {
 		t.Fatalf("%d frames were drawn: not nothing changed", f-frames)
 	}
-	if got := u.hub.version(); got != v {
+	if got := u.hub.Version(); got != v {
 		t.Errorf("v went from %d to %d with nothing changed", v, got)
 	}
 }
@@ -193,19 +195,19 @@ func TestARereadPublishesASampleThatLanded(t *testing.T) {
 	u := r.uiOf()
 	r.pushLook("everything", "solid", map[string]any{"color": "#ff0000"})
 	r.pushLook("porch", "sparkle", nil)
-	u.hub.update()
-	v := u.hub.version()
+	u.hub.Update()
+	v := u.hub.Version()
 	health := u.healthTopic()
-	u.power.request()
+	u.power.Request()
 	r.frame()
 	r.frame()
 	r.frame()
 	for n := 1; n <= 8; n++ {
-		u.hub.mark(rereadTopics(2 * n)...)
-		u.hub.mark(topicHouse)
-		u.hub.update()
+		u.hub.Mark(hub.RereadTopics(2*n, power.RereadEvery)...)
+		u.hub.Mark(topicHouse)
+		u.hub.Update()
 	}
-	if got := u.hub.version(); got == v {
+	if got := u.hub.Version(); got == v {
 		t.Errorf("v stayed %d with a sample landed", v)
 	}
 	was, now := health.Controllers[0].Power, u.healthTopic().Controllers[0].Power

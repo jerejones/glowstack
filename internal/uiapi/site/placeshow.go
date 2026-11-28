@@ -2,7 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package uiapi
+package site
+
+import "github.com/jerejones/glowstack/internal/uiapi/wire"
 
 // What shows on each place, for a list of places to say what is true of
 // the whole of one (FX1, D2): "Everything · White" only when White is
@@ -21,9 +23,9 @@ package uiapi
 // the looks that show on it (top first) and whether they show on all of
 // it, in the site document's order of places. looks are top first, with
 // their lights (sorted global ids) and whether they cover what is under.
-func placeShows(site *Site, lights int, looks []shownLook) []HousePlace {
+func PlaceShows(st *wire.Site, lights int, looks []ShownLook) []wire.HousePlace {
 	if len(looks) == 0 {
-		return []HousePlace{}
+		return []wire.HousePlace{}
 	}
 	// sig[k] names the set of looks showing on light k: 0 is none; sets
 	// are made top first, so each is its parent set and one more look.
@@ -33,7 +35,7 @@ func placeShows(site *Site, lights int, looks []shownLook) []HousePlace {
 	sig := make([]int32, lights)
 	closed := make([]bool, lights)
 	for i, l := range looks {
-		for _, k := range l.lights {
+		for _, k := range l.Lights {
 			if k < 0 || int(k) >= lights || closed[k] {
 				continue
 			}
@@ -45,13 +47,13 @@ func placeShows(site *Site, lights int, looks []shownLook) []HousePlace {
 				next[key] = s
 			}
 			sig[k] = s
-			if l.covers {
+			if l.Covers {
 				closed[k] = true
 			}
 		}
 	}
-	out := []HousePlace{}
-	for _, p := range site.Places {
+	out := []wire.HousePlace{}
+	for _, p := range st.Places {
 		first, whole, seen := int32(-1), true, map[int32]bool{}
 		for _, r := range p.Spans {
 			for k := max(r[0], 0); k <= r[1] && int(k) < lights; k++ {
@@ -70,10 +72,10 @@ func placeShows(site *Site, lights int, looks []shownLook) []HousePlace {
 				on[sets[x].look] = true
 			}
 		}
-		hp := HousePlace{ID: p.ID, Looks: []string{}, Whole: whole && first > 0}
+		hp := wire.HousePlace{ID: p.ID, Looks: []string{}, Whole: whole && first > 0}
 		for i, l := range looks {
 			if on[i] {
-				hp.Looks = append(hp.Looks, l.id)
+				hp.Looks = append(hp.Looks, l.ID)
 			}
 		}
 		if len(hp.Looks) > 0 {
@@ -84,8 +86,8 @@ func placeShows(site *Site, lights int, looks []shownLook) []HousePlace {
 }
 
 // shownLook is a look on the house as placeShows reads it.
-type shownLook struct {
-	id     string
-	lights []int32
-	covers bool
+type ShownLook struct {
+	ID     string
+	Lights []int32
+	Covers bool
 }

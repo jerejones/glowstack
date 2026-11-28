@@ -20,6 +20,7 @@ import (
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/httpserver"
+	"github.com/jerejones/glowstack/internal/uiapi/hub"
 )
 
 // The socket's limits.
@@ -141,7 +142,7 @@ func (u *ui) sessionsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	s, resumed := u.sessions.resume(req.Resume, req.Device, req.Name, req.Rename)
 	if resumed {
-		u.hub.mark(topicPresence) // its name may have changed
+		u.hub.Mark(topicPresence) // its name may have changed
 	}
 	_ = httpserver.WriteJSON(w, http.StatusOK, SessionReply{Session: s.id, Screen: s.screen, Boot: u.boot, Resumed: resumed})
 }
@@ -180,11 +181,11 @@ func (u *ui) socket(w http.ResponseWriter, r *http.Request) {
 		if hook := u.hooks.detached.Load(); hook != nil {
 			(*hook)(s.id)
 		}
-		u.hub.mark(topicPresence)
+		u.hub.Mark(topicPresence)
 	}()
-	u.hub.mark(topicPresence)
-	u.hub.markMine(s)
-	u.hub.update() // so the first message has this screen in presence, and its own topic
+	u.hub.Mark(topicPresence)
+	u.hub.MarkMine(s)
+	u.hub.Update() // so the first message has this screen in presence, and its own topic
 	if !u.hooks.noKeepAlive.Load() {
 		// Armed here, before the first message, so it is there by then.
 		go c.keepAlive(ctx, cancel, u.timers.Every(pingEvery))
@@ -385,15 +386,15 @@ type subscription struct {
 func (c *conn) write(ctx context.Context) error {
 	u := c.ui
 	topics := slices.Clone(watchable)
-	st := sent{topics: map[string]uint64{}, sess: c.sess}
+	st := hub.Sent[*session]{Topics: map[string]uint64{}, Sess: c.sess}
 	// Whether this socket watches health, for the hub's reread (E5.1).
 	watchesHealth, watchesSchedule := false, false
 	defer func() {
 		if watchesHealth {
-			u.hub.healthWatchers.Add(-1)
+			u.hub.HealthWatchers.Add(-1)
 		}
 		if watchesSchedule {
-			u.hub.scheduleWatchers.Add(-1)
+			u.hub.ScheduleWatchers.Add(-1)
 		}
 	}()
 	send := func(typ websocket.MessageType, b []byte) error {
@@ -401,7 +402,7 @@ func (c *conn) write(ctx context.Context) error {
 		defer done()
 		return c.ws.Write(wctx, typ, b)
 	}
-	if err := send(websocket.MessageText, u.hub.message(&st, topics, c.epoch, &firstInfo{c.sess.id, c.sess.screen, c.floor})); err != nil {
+	if err := send(websocket.MessageText, u.hub.Message(&st, topics, c.epoch, &hub.FirstInfo{Session: c.sess.id, Screen: c.sess.screen, Seq: c.floor})); err != nil {
 		return err
 	}
 
@@ -418,8 +419,8 @@ func (c *conn) write(ctx context.Context) error {
 		return send(websocket.MessageText, b)
 	}
 	for {
-		ready := u.hub.waitReady()
-		if b := u.hub.message(&st, topics, c.epoch, nil); b != nil {
+		ready := u.hub.WaitReady()
+		if b := u.hub.Message(&st, topics, c.epoch, nil); b != nil {
 			if err := send(websocket.MessageText, b); err != nil {
 				return err
 			}
@@ -438,26 +439,26 @@ func (c *conn) write(ctx context.Context) error {
 				topics = slices.DeleteFunc(slices.Clone(q.topics), func(t string) bool { return !slices.Contains(watchable, t) && !slices.Contains(knownTopics, t) })
 				switch now := slices.Contains(topics, topicHealth); {
 				case now && !watchesHealth:
-					u.hub.healthWatchers.Add(1)
-					u.hub.mark(topicHealth) // read now: what it holds may be old
+					u.hub.HealthWatchers.Add(1)
+					u.hub.Mark(topicHealth) // read now: what it holds may be old
 				case !now && watchesHealth:
-					u.hub.healthWatchers.Add(-1)
+					u.hub.HealthWatchers.Add(-1)
 				}
 				watchesHealth = slices.Contains(topics, topicHealth)
 				switch now := slices.Contains(topics, topicSchedule); {
 				case now && !watchesSchedule:
-					u.hub.scheduleWatchers.Add(1)
-					u.hub.mark(topicSchedule) // built now: nothing built it while nobody watched
+					u.hub.ScheduleWatchers.Add(1)
+					u.hub.Mark(topicSchedule) // built now: nothing built it while nobody watched
 				case !now && watchesSchedule:
-					u.hub.scheduleWatchers.Add(-1)
+					u.hub.ScheduleWatchers.Add(-1)
 				}
 				watchesSchedule = slices.Contains(topics, topicSchedule)
 			}
-			for t := range st.topics {
+			for t := range st.Topics {
 				if !slices.Contains(topics, t) || q.letGo[t] {
 					// Sent whole again if watched again: also a topic a replaced watch let go, which the
 					// page forgot when it sent that watch, whatever the newest says (T-corner; review 1, S1).
-					delete(st.topics, t)
+					delete(st.Topics, t)
 				}
 			}
 			c.subscribe(&sub, w.Frames)

@@ -16,6 +16,8 @@ import (
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
+	"github.com/jerejones/glowstack/internal/uiapi/hub"
+	"github.com/jerejones/glowstack/internal/uiapi/power"
 )
 
 // WP18 (slices W6a, W7): what the Schedule page reads that the server
@@ -205,35 +207,6 @@ func TestTheNightListsWhatTheHomeAutomationSystemDid(t *testing.T) {
 	}
 }
 
-// Which records rebuild the schedule topic (W7): the schedule's own, the
-// home-automation system's changes to the house (its last row), and every
-// take-off of a look (a run's "Taken off at"); a screen's drag step and a
-// change to the library do not.
-func TestWhichRecordsMarkTheSchedule(t *testing.T) {
-	ha, screen := journal.HomeAutomation, journal.Screen("s1", "Desk")
-	for _, c := range []struct {
-		e    journal.Entry
-		want bool
-	}{
-		{journal.Entry{By: journal.ScheduleOf("t1"), What: journal.PutOn}, true},
-		{journal.Entry{By: ha, What: journal.PutOn}, true},
-		{journal.Entry{By: ha, What: journal.Dimmer}, true},
-		{journal.Entry{By: ha, What: journal.Change}, true},
-		{journal.Entry{By: ha, What: journal.SaveLook}, false},
-		{journal.Entry{By: screen, What: journal.TakeOff}, true},
-		{journal.Entry{By: screen, What: journal.TakeOffAll}, true},
-		{journal.Entry{By: screen, What: journal.Change}, false},
-		{journal.Entry{By: screen, What: journal.Dimmer}, false},
-		{journal.Entry{By: screen, What: journal.PutOn}, false},
-	} {
-		h := &hub{dirty: map[string]bool{}, wake: make(chan struct{}, 1)}
-		h.record(c.e)
-		if h.dirty[topicSchedule] != c.want {
-			t.Errorf("%s %s: marked %v, want %v", c.e.By.Kind, c.e.What, h.dirty[topicSchedule], c.want)
-		}
-	}
-}
-
 // WP18 review 1, M2: every command an editor of a kept file sends names
 // what the screen showed, and is refused "changed", writing nothing, when
 // another screen changed that since. Each case is the reviewer's crossing:
@@ -346,20 +319,20 @@ func TestTheScheduleZoneIsNamed(t *testing.T) {
 // (Plant: the watcher check removed: built with nobody watching.)
 func TestTheScheduleIsBuiltOnlyWhileWatched(t *testing.T) {
 	built := 0
-	h := newHub(func(tp string) any {
+	h := hub.New[*session](func(tp string) any {
 		if tp == topicSchedule {
 			built++
 		}
 		return built
-	}, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind), Label: b.Name()} })
-	h.record(journal.Entry{Seq: 1, What: journal.Dimmer, By: journal.HomeAutomation})
-	h.update()
+	}, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind), Label: b.Name()} }, power.RereadEvery)
+	h.Record(journal.Entry{Seq: 1, What: journal.Dimmer, By: journal.HomeAutomation})
+	h.Update()
 	if built != 0 {
 		t.Fatalf("built %d times with nobody watching", built)
 	}
-	h.scheduleWatchers.Store(1)
-	h.mark(topicSchedule) // as a socket that starts to watch it does
-	h.update()
+	h.ScheduleWatchers.Store(1)
+	h.Mark(topicSchedule) // as a socket that starts to watch it does
+	h.Update()
 	if built != 1 {
 		t.Fatalf("built %d times once watched", built)
 	}

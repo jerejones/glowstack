@@ -168,7 +168,7 @@ func (r *rig) measured(n int) {
 		}
 		// Ask for one, and wait for it to land: woken by the sample, never
 		// by the clock.
-		u.power.request()
+		u.power.Request()
 		<-added // the test's own timeout is the only deadline (E-redo review 2, M2b)
 	}
 }
@@ -178,7 +178,7 @@ func (r *rig) measured(n int) {
 func measureNow(t testing.TB, a *app.App, u *ui) {
 	t.Helper()
 	at := time.Now().Add(time.Second)
-	u.power.request()
+	u.power.Request()
 	frameAt(t, a, 1, at)
 	frameAt(t, a, 2, at.Add(25*time.Millisecond))
 }
@@ -203,7 +203,7 @@ func TestASampleIsAWholeFrame(t *testing.T) {
 	a.OnFrame(func(clock.Frame, *render.Buffer) {
 		if u != nil && !asked {
 			asked = true
-			u.power.request()
+			u.power.Request()
 		}
 	})
 	u = mountedUI(t, a)
@@ -246,7 +246,7 @@ func TestTheCaptureSendsWhatTheStageSent(t *testing.T) {
 		}
 	})
 	at := later()
-	u.power.request()
+	u.power.Request()
 	frameAt(t, a, 1, at)
 	frameAt(t, a, 2, at.Add(25*time.Millisecond))
 	c := a.Stage().(output.Capturer).Captured()

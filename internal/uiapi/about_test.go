@@ -15,6 +15,7 @@ import (
 	lookdesc "github.com/jerejones/glowstack/internal/describe"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
+	uidesc "github.com/jerejones/glowstack/internal/uiapi/describe"
 )
 
 // mountedUI is the UI mounted on a, for tests that read its topics.
@@ -187,11 +188,11 @@ func TestLooksDescribe(t *testing.T) {
 	if err != nil || !strings.Contains(string(b), line) {
 		t.Errorf("%s: %q, %v", descriptionsFile, b, err)
 	}
-	var fresh descriptions
+	var fresh uidesc.Store
 	h, unlock := r.a.LockData()
-	fresh.load(h)
+	fresh.Load(h)
 	unlock()
-	if d := fresh.all()["warm-white"]; d.Line != line {
+	if d := fresh.All()["warm-white"]; d.Line != line {
 		t.Errorf("read again: %+v", d)
 	}
 	// Refusals.

@@ -7,6 +7,7 @@ package uiapi
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 	"log/slog"
 	"math"
 	"net/http"
@@ -77,7 +78,7 @@ func TestSiteThatCannotBeEncoded(t *testing.T) {
 	a := newSiteApp(t, "fictional")
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
-	site := buildSite(a.Current(), a.Effects)
+	site := site.Build(a.Current(), a.Effects, buildTravels)
 	site.Cameras = append(site.Cameras, Camera{ID: "home", FOV: math.NaN()})
 	u := &ui{app: a}
 	u.gens.cur = newGenData(a.Current(), site, log)

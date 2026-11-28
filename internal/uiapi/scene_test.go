@@ -13,6 +13,7 @@ import (
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/layout"
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 // TestSceneFlatSite is the flat site: /scene is its plan drawing, never a
@@ -55,7 +56,7 @@ func TestSceneModel(t *testing.T) {
 func TestSceneNone(t *testing.T) {
 	t.Parallel()
 	v := app.View{Config: &config.Config{}, Layout: &layout.Layout{}, Gen: 4}
-	if sc := sceneInfo(v); sc.Kind != "none" || sc.URL != "" || sc.Layers == nil || sc.Plans == nil {
+	if sc := site.SceneInfo(v); sc.Kind != "none" || sc.URL != "" || sc.Layers == nil || sc.Plans == nil {
 		t.Errorf("scene %+v", sc)
 	}
 	if _, _, status, e := sceneFile(v, ""); status != http.StatusNotFound || e.Code != "no_scene" || e.Fix == "" {

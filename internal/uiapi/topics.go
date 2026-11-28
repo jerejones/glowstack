@@ -22,42 +22,33 @@ import (
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/uiapi/claim"
+	uidesc "github.com/jerejones/glowstack/internal/uiapi/describe"
+	"github.com/jerejones/glowstack/internal/uiapi/health"
+	"github.com/jerejones/glowstack/internal/uiapi/hub"
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 // The topics, in the order a first message lists them. Every one is
 // watched unless the screen says otherwise.
 const (
-	topicServer   = "server"
-	topicHouse    = "house"
-	topicStrips   = "strips"
-	topicDimmers  = "dimmers"
-	topicLooks    = "looks"
-	topicPresence = "presence"
-	topicPower    = "power"
-	topicHealth   = "health"
-	// topicMine is private: each screen is sent its own (mine.go).
-	topicMine = "mine"
-	// topicShows is the saved shows with their cues and acts, sent only to
-	// a screen that asks for it (the show editor, decision 32): never to
-	// the phone, whose watch doesn't name it.
-	topicShows = "shows"
+	topicServer   = hub.TopicServer
+	topicHouse    = hub.TopicHouse
+	topicStrips   = hub.TopicStrips
+	topicDimmers  = hub.TopicDimmers
+	topicLooks    = hub.TopicLooks
+	topicPresence = hub.TopicPresence
+	topicPower    = hub.TopicPower
+	topicHealth   = hub.TopicHealth
+	topicMine     = hub.TopicMine
+	topicShows    = hub.TopicShows
 )
 
-// allTopics are the topics every screen shares.
-var allTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicPower}
-
-// knownTopics are every topic: allTopics, which a socket watches unless it
-// says otherwise, and the Workshop's (calibration, health, decision E5.1,
-// and the schedule), which it watches only when it asks.
-var knownTopics = append(slices.Clone(allTopics), topicCalibration, topicHealth, topicSchedule, topicShows)
-
-// eventTopics are the topics an event can change: all but power, which
-// only a power sample changes (decision E3b.2).
-var eventTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicHealth, topicShows}
-
-// watchable are the topics a screen can watch: the shared ones and its
-// own. A new socket watches them all.
-var watchable = append(slices.Clone(allTopics), topicMine)
+var (
+	allTopics   = hub.AllTopics
+	knownTopics = hub.KnownTopics
+	eventTopics = hub.EventTopics
+	watchable   = hub.Watchable
+)
 
 // presenceFor is how long a source that changed something counts as here.
 const presenceFor = 10 * time.Minute
@@ -109,13 +100,13 @@ func (u *ui) house() House {
 // the light path reads of it.
 func (u *ui) houseDetail() (House, []lookPath) {
 	v := u.app.Current()
-	site := u.gens.get(u.app).site
+	st := u.gens.get(u.app).site
 	layers := u.app.Stack.List()
 	h := House{Looks: make([]HouseLook, 0, len(layers))}
-	saved := u.described.all()
+	saved := u.described.All()
 	cover := make([]coverLook, 0, len(layers))
 	for _, l := range layers {
-		f := u.lookFacts(v, site, l)
+		f := u.lookFacts(v, st, l)
 		// The saved look it names, while it shows the library's version.
 		shown := u.app.Shown(l)
 		hl := HouseLook{
@@ -152,8 +143,8 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		if L != nil {
 			hl.Pitch = L.Pitch
 		}
-		named, kind := travelOf(v, L, &l)
-		hl.About = about(L, hl.Name, travelWord(v.Config, named), kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
+		named, kind := uidesc.TravelOf(v, L, &l)
+		hl.About = uidesc.About(L, hl.Name, travelWord(v.Config, named), kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
 		cover = append(cover, coverLook{id: l.ID, name: hl.Name, lights: pix})
 		h.Looks = append(h.Looks, hl)
 	}
@@ -169,11 +160,11 @@ func (u *ui) houseDetail() (House, []lookPath) {
 	path := u.pathNow(g)
 	h.Version = path.ver.String()
 	paths := make([]lookPath, len(h.Looks))
-	shows := make([]shownLook, len(h.Looks))
+	shows := make([]site.ShownLook, len(h.Looks))
 	for i := range h.Looks {
-		shows[i] = shownLook{id: h.Looks[i].ID, lights: cover[i].lights, covers: h.Looks[i].SeeThrough.Mode == "off"}
+		shows[i] = site.ShownLook{ID: h.Looks[i].ID, Lights: cover[i].lights, Covers: h.Looks[i].SeeThrough.Mode == "off"}
 	}
-	h.Places = placeShows(site, len(v.Layout.Pixels), shows)
+	h.Places = site.PlaceShows(st, len(v.Layout.Pixels), shows)
 	// What a show put on now would go over: the whole house, on top (showPutOn; FX4b, TB14).
 	h.UnderPutOn = underPlace(nil, cover)
 	for i := range h.Looks {
@@ -291,7 +282,7 @@ func siteListed(s *Site, id string) bool {
 // the health the strips read (FX1b, P12).
 func (u *ui) lastAnswered() map[string]time.Time {
 	out := map[string]time.Time{}
-	for id, c := range healthOf(u.app) {
+	for id, c := range health.HealthOf(u.app) {
 		if c.LastSeen != nil {
 			out[id] = *c.LastSeen
 		}
@@ -302,13 +293,13 @@ func (u *ui) lastAnswered() map[string]time.Time {
 // strips is each strip's condition and output now.
 func (u *ui) strips() Strips {
 	g := u.gens.get(u.app)
-	health := healthOf(u.app)
+	hlth := health.HealthOf(u.app)
 	out := Strips{Gen: g.site.Gen, Strips: make([]StripState, 0, len(g.site.Strips))}
 	for _, st := range g.site.Strips {
 		s := StripState{ID: st.ID, Condition: st.Condition}
 		if st.Controller >= 0 && st.Controller < len(g.site.Controllers) {
 			c := g.site.Controllers[st.Controller]
-			if h, ok := health[c.ID]; ok && !c.Unassigned {
+			if h, ok := hlth[c.ID]; ok && !c.Unassigned {
 				s.Answers = h.Reachable
 				s.Sending = h.Sending
 			}
@@ -355,7 +346,7 @@ func (u *ui) library() Library {
 	for _, p := range g.site.Patterns {
 		shows[p.ID] = p.Show
 	}
-	saved := u.described.all()
+	saved := u.described.All()
 	// A look is described as it would be put on Everything.
 	describeLook := func(l stack.Layer, name string) About {
 		l.Target = g.site.Everything
@@ -363,12 +354,12 @@ func (u *ui) library() Library {
 		if err != nil {
 			L = nil
 		}
-		named, kind := travelOf(v, L, &l)
+		named, kind := uidesc.TravelOf(v, L, &l)
 		effect := l.Effect
 		if p, ok := cfg.Preset(l.Preset); ok {
 			effect = p.Effect
 		}
-		return about(L, name, travelWord(cfg, named), kind, describedAs(cfg, saved, l.Preset, effect)...)
+		return uidesc.About(L, name, travelWord(cfg, named), kind, describedAs(cfg, saved, l.Preset, effect)...)
 	}
 	list := preset.New(cfg.Presets).List()
 	out := Library{Looks: make([]LibraryLook, 0, len(list)+len(cfg.Shows)+len(cfg.SavedShows.Shows)), Shows: u.libraryShows(cfg)}

@@ -158,7 +158,7 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		ts := httptest.NewServer(srv.Handler())
 		r.url = ts.URL
 		r.uiOf().hooks.noKeepAlive.Store(true)
-		r.uiOf().hub.update() // the hub's loop is not running: its first topics now
+		r.uiOf().hub.Update() // the hub's loop is not running: its first topics now
 		stopped := false
 		r.stop = func() {
 			if !stopped {
