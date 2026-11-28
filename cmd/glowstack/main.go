@@ -70,7 +70,7 @@ func main() {
 	dataDir := flag.String("data", "/data", "data folder (writable): state.json, anchors.yaml, presets.saved.yaml")
 	fps := flag.Float64("fps", 0, "frame rate (default: glowstack.yaml's fps, else 40)")
 	check := flag.Bool("check", false, "load, solve and print the summary, then exit")
-	httpAddr := flag.String("http", ":8080", `HTTP listen address for the control API (/api/v1/), the live map (/map/) and the new UI (/v2/); "" for none`)
+	httpAddr := flag.String("http", ":8080", "HTTP listen address for the control API (/api/v1/), the live map (/map/) and the new UI (/v2/)")
 	outputs := flag.String("output", "none", "controllers to send to: all, none, or comma-separated ids (default none; with --loopback, default all)")
 	wledBind := flag.String("wled-bind", "", `listen address for the zones' WLED devices instead of their configured ones: HOST:PORT puts the first on PORT, the next on PORT+1 (PORT 0: free ports); "off" for none`)
 	mdnsOn := flag.Bool("mdns", false, "advertise the zones' WLED devices over mDNS (_wled._tcp), for Home Assistant's discovery")
@@ -101,6 +101,10 @@ func main() {
 			os.Exit(2)
 		}
 	}()
+	if strings.TrimSpace(*httpAddr) == "" {
+		fmt.Fprintln(os.Stderr, "--http cannot be empty; the web UI and HTTP API are required")
+		exit(2)
+	}
 	var out *wire.Outputs
 	// noSampling is the page's sampling seam (SIGUSR2 below, --loopback only).
 	var noSampling atomic.Bool
@@ -140,10 +144,8 @@ func main() {
 		}
 		return out.Run(ctx)
 	})
-	if *httpAddr != "" {
-		page := uiapi.Mount(uiapi.Options{Practice: *outputs == "none", NoSampling: &noSampling})
-		opts.Services = append(opts.Services, httpserver.New(*httpAddr, api.Mount, mapview.Mount(mapview.Options{}), calibrate.Mount, page).Service())
-	}
+	page := uiapi.Mount(uiapi.Options{Practice: *outputs == "none", NoSampling: &noSampling})
+	opts.Services = append(opts.Services, httpserver.New(*httpAddr, api.Mount, mapview.Mount(mapview.Options{}), calibrate.Mount, page).Service())
 	if *wledBind != "off" {
 		opts.Services = append(opts.Services, wled.New(wled.Options{Bind: *wledBind, MDNS: *mdnsOn}).Service())
 	}
