@@ -79,7 +79,7 @@ func calRefusal(err error) *ErrorDetail {
 		case calibrate.StatusNotFound:
 			code = "not_found"
 		case calibrate.StatusConfig:
-			code = "does_not_fit"
+			code = "doesnt_fit"
 		default:
 			code = "refused"
 		}

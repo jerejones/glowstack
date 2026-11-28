@@ -2133,7 +2133,7 @@ func configErr(err error) error {
 	if !errors.As(err, &errs) {
 		return err
 	}
-	e := &Error{Status: StatusConfig, Code: "does_not_fit", Message: "that measurement doesn't fit the layout; nothing was written"}
+	e := &Error{Status: StatusConfig, Code: "doesnt_fit", Message: "that measurement doesn't fit the layout; nothing was written"}
 	for _, x := range errs {
 		e.Details = append(e.Details, x.Error())
 	}

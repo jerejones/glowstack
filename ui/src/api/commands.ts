@@ -362,7 +362,12 @@ export function createCommands(o: CommandsOptions): Commands {
         const data = (await res.json()) as Partial<CommandReply & ErrorReply>;
         if (res.ok && typeof data.v === 'number') {
           settle({ kind: 'done', reply: data as CommandReply });
-        } else if (!res.ok && res.status < 500 && data.error && typeof data.error.text === 'string') {
+        } else if (
+          !res.ok &&
+          data.error &&
+          typeof data.error.text === 'string' &&
+          (res.status < 500 || (res.status === 500 && (data.error.code === 'failed' || data.error.code === 'not_saved')))
+        ) {
           const e = data.error;
           if (e.code === 'restarted') settle({ kind: 'restarted' });
           else settle({ kind: 'refused', code: e.code, text: e.text, ...(e.fix ? { fix: e.fix } : {}) });

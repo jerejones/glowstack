@@ -1257,8 +1257,12 @@ func writeRefusal(w http.ResponseWriter, e ErrorDetail) {
 	switch e.Code {
 	case "no_session", "not_found":
 		status = http.StatusNotFound
-	case "bad_request", "needs_session":
+	case "bad_request", "needs_session", "bad_name":
 		status = http.StatusBadRequest
+	case "doesnt_fit":
+		status = http.StatusUnprocessableEntity
+	case "failed", "not_saved":
+		status = http.StatusInternalServerError
 	case "unconfirmed", "pending":
 		// Done, not confirmed, or not known yet: a 5xx, which the client
 		// takes as "couldn't confirm".

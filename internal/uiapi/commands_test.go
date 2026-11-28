@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"sync"
 	"testing"
@@ -409,4 +410,32 @@ func mustRaw(t *testing.T, r *rig, a CommandReply) []byte {
 	t.Helper()
 	b, _ := json.Marshal(a)
 	return append(b, '\n')
+}
+
+func TestWriteRefusalStatusCodes(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		code string
+		want int
+	}{
+		{"no_session", http.StatusNotFound},
+		{"not_found", http.StatusNotFound},
+		{"bad_request", http.StatusBadRequest},
+		{"needs_session", http.StatusBadRequest},
+		{"bad_name", http.StatusBadRequest},
+		{"doesnt_fit", http.StatusUnprocessableEntity},
+		{"failed", http.StatusInternalServerError},
+		{"not_saved", http.StatusInternalServerError},
+		{"unconfirmed", http.StatusServiceUnavailable},
+		{"pending", http.StatusServiceUnavailable},
+		{"stale", http.StatusConflict},
+		{"descriptions_changed", http.StatusConflict},
+	}
+	for _, tc := range cases {
+		rec := httptest.NewRecorder()
+		writeRefusal(rec, ErrorDetail{Code: tc.code, Text: "test"})
+		if rec.Code != tc.want {
+			t.Errorf("writeRefusal(%q): status %d, want %d", tc.code, rec.Code, tc.want)
+		}
+	}
 }

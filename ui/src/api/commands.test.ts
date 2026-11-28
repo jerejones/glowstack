@@ -112,6 +112,18 @@ test('a refusal is the server\'s words', async () => {
   const late = r.cmds.send('dimmer.set', { zone: '', level: 1 });
   r.post(1).answer(409, { error: { code: 'stale', text: 'That got here too late to be done, so nothing changed.', fix: 'Try again.' } });
   assert.deepEqual(await late.outcome, { kind: 'refused', code: 'stale', text: 'That got here too late to be done, so nothing changed.', fix: 'Try again.' });
+  const badName = r.cmds.send('place.rename', { place: 'porch', name: '' });
+  r.post(2).answer(400, { error: { code: 'bad_name', text: 'A name needs at least one character.' } });
+  assert.deepEqual(await badName.outcome, { kind: 'refused', code: 'bad_name', text: 'A name needs at least one character.' });
+  const doesntFit = r.cmds.send('travel.save', { name: 'Nowhere', def: {} });
+  r.post(3).answer(422, { error: { code: 'doesnt_fit', text: "That travel doesn't fit the house." } });
+  assert.deepEqual(await doesntFit.outcome, { kind: 'refused', code: 'doesnt_fit', text: "That travel doesn't fit the house." });
+  const failed = r.cmds.send('dimmer.set', { zone: '', level: 1 });
+  r.post(4).answer(500, { error: { code: 'failed', text: "Something went wrong in Glowstack, so that wasn't done and nothing changed." } });
+  assert.deepEqual(await failed.outcome, { kind: 'refused', code: 'failed', text: "Something went wrong in Glowstack, so that wasn't done and nothing changed." });
+  const notSaved = r.cmds.send('place.rename', { place: 'porch', name: 'Entry' });
+  r.post(5).answer(500, { error: { code: 'not_saved', text: "That couldn't be saved, so nothing changed." } });
+  assert.deepEqual(await notSaved.outcome, { kind: 'refused', code: 'not_saved', text: "That couldn't be saved, so nothing changed." });
 });
 
 test('no answer in 5 s is unconfirmed, and nothing is sent again', async () => {

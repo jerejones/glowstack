@@ -266,7 +266,7 @@ func lookDescribe(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, &ErrorDetail{Code: "descriptions_unreadable", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed.",
 			Fix: "Fix " + descriptionsFile + " in the data folder, then reload the config."}
 	case errors.Is(err, app.ErrKeptChanged):
-		return CommandReply{}, &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + descriptionsFile + " changed on disk since Glowstack read it), so nothing changed.",
+		return CommandReply{}, &ErrorDetail{Code: "descriptions_changed", Text: "That couldn't be saved (" + descriptionsFile + " changed on disk since Glowstack read it), so nothing changed.",
 			Fix: "Reload the config to read it again, then try again."}
 	case err != nil:
 		return CommandReply{}, &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
