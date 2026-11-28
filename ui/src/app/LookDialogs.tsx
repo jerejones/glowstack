@@ -17,8 +17,8 @@ import type { LibraryLook } from '../api/types.gen.ts';
 import { ConfirmDialog } from '../kit/Overlays.tsx';
 import { useSubjectOf } from '../kit/subject.ts';
 import { TextField } from '../kit/TextField.tsx';
+import { outcomeText } from './edits.ts';
 import { deleteLine, restoreLine } from './manage.ts';
-import { WORDS } from './tryWords.ts';
 import styles from './LookDialogs.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -38,10 +38,7 @@ const SAY = {
 
 /** said is an answer's words when it was not done. */
 export function said(out: Outcome): string | null {
-  if (out.kind === 'done') return null;
-  if (out.kind === 'refused') return out.fix ? `${out.text} ${out.fix}` : out.text;
-  if (out.kind === 'restarted') return WORDS.restartedPending;
-  return SAY.unconfirmed;
+  return outcomeText(out, SAY.unconfirmed);
 }
 
 /** RenameDialog is the kit's dialog with one text field: the new name, sent once; it closes when the library has it. */

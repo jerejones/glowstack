@@ -23,7 +23,8 @@ import type { Phase } from '../../kit/setting.ts';
 import type { Reading } from '../../kit/seeThrough.ts';
 import { lockedFor, useLock } from '../../app/lock.ts';
 import { forget, useShownTryOn } from '../../app/putting.ts';
-import { refuse, track } from '../../app/edits.ts';
+import { outcomeText, refuse, track } from '../../app/edits.ts';
+import { guarded } from '../../app/tryEdit.ts';
 import { WORDS } from '../../app/tryWords.ts';
 import { useSiteDoc } from './useLookScreen.ts';
 
@@ -74,10 +75,8 @@ export function useTryScreen(): TryScreen {
   const done = (key: string, out: Outcome) =>
     setErrors((e) => {
       const { [key]: _, ...rest } = e;
-      if (out.kind === 'refused') return { ...rest, [key]: out.fix ? `${out.text} ${out.fix}` : out.text };
-      if (out.kind === 'unconfirmed') return { ...rest, [key]: WORDS.editUnconfirmed };
-      if (out.kind === 'restarted') return { ...rest, [key]: WORDS.restartedPending };
-      return rest;
+      const msg = outcomeText(out, WORDS.editUnconfirmed);
+      return msg ? { ...rest, [key]: msg } : rest;
     });
 
   // Made once: another item is another instance (kit/subject.ts).
@@ -94,20 +93,23 @@ export function useTryScreen(): TryScreen {
   // Leaving (the screen, or its item): what is not sent is retired, its leases revoked; at commit (decision 29).
   useLayoutEffect(() => () => sender.leave(), [sender]);
 
+  const [guardedSender] = useState(() =>
+    guarded(sender, {
+      locked: () => {
+        const why = lockedFor();
+        return why ? WORDS.notChanged(why) : null;
+      },
+      refused: (key, why) => {
+        refuse(settingsPart(item), why);
+        setErrors((e) => ({ ...e, [key]: why }));
+      },
+      sending: () => forget(),
+    }),
+  );
+
   const set = (values: Values, phase: Phase) => {
-    if (phase === 'claim') {
-      sender.set(values, 'claim'); // the gesture's claim of the key: nothing is sent, and no lock asked
-      return;
-    }
-    if (!tried && phase !== 'cancel') return;
-    // Put on is unanswered: the sentence holds still. The gesture is abandoned ('cancel'): nothing of it is sent,
-    // and a step already waiting is retired (lock.ts).
-    const why = phase === 'cancel' ? null : lockedFor();
-    if (why) {
-      refuse(settingsPart(item), WORDS.notChanged(why));
-      setErrors((e) => ({ ...e, [Object.keys(values).sort().join('+')]: WORDS.notChanged(why) }));
-    } else if (phase !== 'cancel') forget();
-    sender.set(values, why ? 'cancel' : phase);
+    if (!tried && phase !== 'cancel' && phase !== 'claim') return;
+    guardedSender.set(values, phase);
   };
 
   const look: TriedLook | null | undefined = tried === undefined ? undefined : tried && !tried.gone ? { name: tried.name, pattern: tried.pattern, main: null, spans: tried.place.spans ?? [] } : null;

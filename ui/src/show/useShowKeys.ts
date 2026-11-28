@@ -14,9 +14,10 @@
 // Alt for a tenth: show/drags.ts, nudge), so a cue, a handle, an act and
 // the playhead step by the same key the table gives them.
 
-import { useEffect, useRef, useLayoutEffect, type RefObject } from 'react';
+import { useEffect, type RefObject } from 'react';
 import { showKeyFor, showWhereOf, type Key, type ShowAction, type ShowContext, type ShowFacts } from '../app/keys.ts';
 import { factsOf } from '../app/deskKeys.ts';
+import { useCommitted } from '../kit/committed.ts';
 import { escapePress } from '../kit/press.ts';
 
 export type ShowDoers = Record<Exclude<ShowAction, 'native' | 'quiet'>, (e: KeyboardEvent) => void>;
@@ -46,14 +47,8 @@ function keyOf(e: KeyboardEvent): Key | null {
 
 /** useShowKeys installs the dispatcher while the editor is on screen; context is asked at each key (it reads where the keyboard is). */
 export function useShowKeys(context: () => ShowContext, doers: ShowDoers, save: RefObject<(() => void) | null> | null = null): void {
-  const ctx = useRef(context);
-  useLayoutEffect(() => {
-    ctx.current = context;
-  });
-  const act = useRef(doers);
-  useLayoutEffect(() => {
-    act.current = doers;
-  });
+  const ctx = useCommitted(context);
+  const doer = useCommitted(doers);
   useEffect(() => {
     // A held key belongs to the subject it went down on, and its sequence ends when the keyboard moves at all (the
     // kit's rule on every shell: kit/heldKey.ts, listenHeld, which the editor's controls start as they first render,
@@ -79,16 +74,16 @@ export function useShowKeys(context: () => ShowContext, doers: ShowDoers, save: 
       }
       // A held Space repeats: the rehearsal is played or paused once a press.
       if (key === 'Space' && e.repeat) {
-        if (showKeyFor('Space', showWhereOf(showFactsOf(document.activeElement)), ctx.current()) === 'play') e.preventDefault();
+        if (showKeyFor('Space', showWhereOf(showFactsOf(document.activeElement)), ctx()()) === 'play') e.preventDefault();
         return;
       }
-      const a = showKeyFor(key, showWhereOf(showFactsOf(document.activeElement)), ctx.current());
+      const a = showKeyFor(key, showWhereOf(showFactsOf(document.activeElement)), ctx()());
       if (a === 'native') return;
       e.preventDefault();
       e.stopPropagation();
-      if (a !== 'quiet') act.current[a](e);
+      if (a !== 'quiet') doer()[a](e);
     };
     document.addEventListener('keydown', down, true);
     return () => document.removeEventListener('keydown', down, true);
-  }, []);
+  }, [ctx, doer]);
 }

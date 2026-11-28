@@ -14,6 +14,7 @@
 
 import { useState } from 'react';
 import { act } from '../api/client.ts';
+import { refusedText } from '../app/edits.ts';
 import { useLights } from '../app/LightsGate.tsx';
 import { Switch } from '../kit/Switch.tsx';
 import { useSubjectOf } from '../kit/subject.ts';
@@ -35,7 +36,7 @@ export function MarkSwitch({ controller }: { controller: ControllerHealth }) {
     setBusy(true);
     void act('controller.mark_off', { controller: id, off }).outcome.then((out) => {
       setBusy(false);
-      if (out.kind === 'refused') setError(out.fix ? `${out.text} ${out.fix}` : out.text);
+      if (out.kind === 'refused') setError(refusedText(out));
       else if (out.kind === 'unconfirmed') setError('We couldn’t confirm the note was kept. Checking…');
     });
   };

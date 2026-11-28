@@ -27,6 +27,7 @@ import { currentLocation, navigate } from './router.ts';
 import { pathTo } from './routes.ts';
 import { clearEdits, partOf } from './edits.ts';
 import { addTryOn, changeTryOn, ending, lockedFor, useLock } from './lock.ts';
+import { outcomeText } from './edits.ts';
 import { beginTry, settleTry } from './tryOrigin.ts';
 import { forget } from './putting.ts';
 import { WORDS } from './tryWords.ts';
@@ -121,7 +122,7 @@ export function useSeed(query: Record<string, string>): { error: string | null; 
         setState((x) => ({ ...x, starting: false }));
         return;
       }
-      setState({ error: out.kind === 'refused' ? out.text : out.kind === 'done' ? null : WORDS.tryOnNotStarted, starting: false, ask: null });
+      setState({ error: outcomeText(out, WORDS.tryOnNotStarted, WORDS.tryOnNotStarted), starting: false, ask: null });
       if (out.kind === 'done') navigate(pathTo('try'), { replace: true });
     });
   }, [key, wants, mine, lights.live, query, state.ask, lock]);

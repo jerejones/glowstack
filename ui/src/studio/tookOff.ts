@@ -9,6 +9,7 @@
 // newer choice alone (WP9 review 1, S3). Pure, so node --test runs it.
 
 import type { Outcome } from '../api/commands.ts';
+import { refusedText } from '../app/edits.ts';
 
 export interface TookOffNow {
   /** The look the address names now (the chosen row), or null. */
@@ -30,7 +31,7 @@ export interface TookOffDoes {
 export const droppedNote = (look: string, place: string) => `${look} is off ${place}. The change to it waiting here was on ${place} only, so it was let go of; what else waits here is kept.`;
 
 export function afterTakeOff(look: string, place: string | null, out: Outcome, now: TookOffNow, unconfirmed: string, names: { look: string; place: (id: string) => string } = { look, place: (id) => id }): TookOffDoes {
-  if (out.kind === 'refused') return { line: out.fix ? `${out.text} ${out.fix}` : out.text, letGo: false };
+  if (out.kind === 'refused') return { line: refusedText(out), letGo: false };
   if (out.kind !== 'done') return { line: unconfirmed, letGo: false };
   // The server's word that this screen's change waiting was on that place only and was let go of (trimEdit).
   if (place !== null && out.reply.dropped) return { note: droppedNote(names.look, names.place(place)), letGo: false };

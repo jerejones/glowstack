@@ -51,6 +51,8 @@ import { WORDS } from '../app/tryWords.ts';
 import { aboutPlace, hereWords, lightAt, rungIndex, sample, stripOf, tapped } from './place.ts';
 import { CHECKING, useClaim } from '../app/claim.ts';
 import { placeLine } from '../app/why.ts';
+import type { Outcome } from '../api/commands.ts';
+import { outcomeText } from '../app/edits.ts';
 import { useNow } from '../app/useNow.ts';
 import { thumbFor } from './Tonight.tsx';
 import { FULL, timeLeft } from '../app/tonight.ts';
@@ -114,8 +116,7 @@ const FOR_OPTIONS: { id: For; label: string }[] = [
 /** The time Quick light was last given, for the rest of the visit: 10 minutes at first. */
 let lastFor: For = '10 min';
 
-const words = (out: { kind: string; text?: string; fix?: string }) =>
-  out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : (out.text ?? '')) : out.kind === 'unconfirmed' ? SAY.unconfirmed : WORDS.restartedPending;
+const words = (out: Outcome) => outcomeText(out, SAY.unconfirmed) ?? '';
 
 /** useLight reads one light from the server; null while it loads, or the words when it can't. */
 function useLight(pixel: number | null, gen: number | undefined): Light | string | null {

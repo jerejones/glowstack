@@ -23,6 +23,7 @@
 import { useSubjectOf } from '../kit/subject.ts';
 import { useState } from 'react';
 import { act, press } from '../api/client.ts';
+import { outcomeText } from '../app/edits.ts';
 import type { HouseLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { hrefFor, navigate } from '../app/router.ts';
@@ -159,8 +160,7 @@ export function SaveDialog({ look, onDone }: { look: HouseLook; onDone: () => vo
     void act('looks.save', { look: id, name: n }).outcome.then((out) => {
       setBusy(false);
       if (out.kind === 'done') onDone();
-      else if (out.kind === 'refused') setError(out.fix ? `${out.text} ${out.fix}` : out.text);
-      else setError("We couldn't confirm it was saved. Looks shows what is kept.");
+      else setError(outcomeText(out, "We couldn't confirm it was saved. Looks shows what is kept.", "We couldn't confirm it was saved. Looks shows what is kept."));
     });
   };
   return (

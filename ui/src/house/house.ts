@@ -421,7 +421,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let lightSpacing = 0;
   let colors = new Uint8Array(0);
   let lit = new Uint8Array(0);
-  let stripStates: readonly StripStateIn[] | null = null;
+  let stripStateById = new Map<string, StripStateIn>();
   let mode: Mode = 'live';
   let inks: readonly (Ink | null)[] | null = null;
   let lightInk: Uint8Array | null = null;
@@ -866,14 +866,14 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   /** conditionOf is a strip's condition: the strips topic's, else the site document's. */
   function conditionOf(i: number): Condition {
     const s = site!.strips[i]!;
-    return stripStates?.find((x) => x.id === s.id)?.condition ?? s.condition;
+    return stripStateById.get(s.id)?.condition ?? s.condition;
   }
 
   /** rebuildStrips redraws what depends on the strips' conditions and controllers: kinds, lines, outline, ticks. */
   function rebuildStrips() {
     if (!geo || !site) return;
     const g = geo;
-    const byId = new Map((stripStates ?? []).map((s) => [s.id, s]));
+    const byId = stripStateById;
     const kind = lightGeo.getAttribute('aKind') as BufferAttribute;
     const k = kind.array as Uint8Array;
     const cond: Condition[] = site.strips.map((_, i) => conditionOf(i));
@@ -978,7 +978,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   /** updateLooks works out each strip's state, and tells the key when the set changed. */
   function updateLooks() {
     if (!site) return;
-    const byId = new Map((stripStates ?? []).map((s) => [s.id, s]));
+    const byId = stripStateById;
     const next = site.strips.map((s, i) => stripLook(conditionOf(i), byId.get(s.id)?.answers ?? null, lit[i] === 1, mode));
     if (!sameLooks(next, looks)) {
       looks = next;
@@ -1663,7 +1663,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       apply(rgb, ranges, still);
     },
     setStrips(states) {
-      stripStates = states;
+      stripStateById = new Map((states ?? []).map((s) => [s.id, s]));
       rebuildStrips();
       invalidate();
     },

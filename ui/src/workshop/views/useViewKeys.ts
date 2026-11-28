@@ -10,11 +10,12 @@
 // Enter keeps it, Escape lets go and then ends the walk, Ctrl and an arrow
 // hand the plain arrow to the picture to turn it.
 
-import { useEffect, useRef, useLayoutEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { StageAPI } from '../../app/HouseStage.tsx';
 import { keyFor, whereOf } from '../../app/keys.ts';
 import { factsOf, keyOf, passOn, turnHouse } from '../../app/deskKeys.ts';
 import { directionOf, step } from '../../app/walk.ts';
+import { useCommitted } from '../../kit/committed.ts';
 
 export interface ViewKeys {
   walking: boolean;
@@ -28,10 +29,7 @@ export interface ViewKeys {
 }
 
 export function useViewKeys(keys: ViewKeys): void {
-  const ref = useRef(keys);
-  useLayoutEffect(() => {
-    ref.current = keys;
-  });
+  const ref = useCommitted(keys);
   const at = useRef<number | null>(null);
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -40,7 +38,7 @@ export function useViewKeys(keys: ViewKeys): void {
       if (!(el instanceof HTMLCanvasElement) || whereOf(factsOf(el)) !== 'view') return;
       const key = keyOf(e);
       if (!key) return;
-      const k = ref.current;
+      const k = ref();
       if (!k.walking) at.current = null;
       const a = keyFor(key, 'view', { waiting: false, canPutOn: false, pending: false, sub: false, chosen: k.chosen, holding: false, walking: k.walking, place: false });
       if (a === 'native') return;
@@ -63,5 +61,5 @@ export function useViewKeys(keys: ViewKeys): void {
     };
     window.addEventListener('keydown', down, true);
     return () => window.removeEventListener('keydown', down, true);
-  }, []);
+  }, [ref]);
 }

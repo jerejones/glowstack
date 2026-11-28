@@ -53,6 +53,8 @@ import { Swatches, TravelTiles } from '../kit/Settings.tsx';
 import { errorFor, SettingRow } from '../kit/SettingsColumn.tsx';
 import { read, rowFor, sections, type Row } from '../kit/settings.ts';
 import { rowOf, rowWords } from '../kit/seeThrough.ts';
+import type { Outcome } from '../api/commands.ts';
+import { outcomeText } from '../app/edits.ts';
 import { useNow } from '../app/useNow.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { WORDS } from '../app/tryWords.ts';
@@ -98,8 +100,7 @@ const SAY = {
   forFromNow: (label: string) => `For ${label} from now`,
 };
 
-const outcomeWords = (out: { kind: string; text?: string; fix?: string }): string | null =>
-  out.kind === 'done' ? null : out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : (out.text ?? SAY.unconfirmed)) : SAY.unconfirmed;
+const outcomeWords = (out: Outcome): string | null => outcomeText(out, SAY.unconfirmed, SAY.unconfirmed);
 
 /** Adjust is the look open here (its subject, decision 31: PhoneShell opens it, the same key under Stays on's sheet). */
 export function Adjust() {

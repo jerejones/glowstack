@@ -24,6 +24,7 @@ import { Button } from '../../kit/Button.tsx';
 import { BrightnessStrip } from '../../kit/BrightnessStrip.tsx';
 import { Choice } from '../../kit/Choice.tsx';
 import { Guarded, Reasoned, useGated, type Demo } from '../../kit/control.tsx';
+import { upperFirst } from '../../kit/labels.ts';
 import { Icon } from '../../kit/Icon.tsx';
 import { MARKS } from '../../kit/marks.ts';
 import { NumberEditor, usePressRepeat } from '../../kit/Settings.tsx';
@@ -1179,7 +1180,3 @@ function PassButton({ total, shell, rev }: { total: number; shell: Shell; rev: n
 }
 
 export { header };
-
-function upperFirst(t: string): string {
-  return t && t[0]!.toUpperCase() + t.slice(1);
-}

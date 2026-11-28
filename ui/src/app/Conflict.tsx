@@ -15,7 +15,9 @@ import { act } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import { Button, ButtonRow } from '../kit/Button.tsx';
 import { Notice } from '../kit/Notes.tsx';
+import type { Outcome } from '../api/commands.ts';
 import { settleCommand } from './conflict.ts';
+import { outcomeText } from './edits.ts';
 import { useSubjectIn } from '../kit/subject.ts';
 import styles from './Conflict.module.css';
 import text from '../styles/type.module.css';
@@ -29,8 +31,7 @@ const SAY = {
   unconfirmed: "We couldn't confirm it. The screen shows what the house has.",
 };
 
-const outcomeWords = (out: { kind: string; text?: string; fix?: string }): string | null =>
-  out.kind === 'done' ? null : out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : (out.text ?? SAY.unconfirmed)) : SAY.unconfirmed;
+const outcomeWords = (out: Outcome): string | null => outcomeText(out, SAY.unconfirmed, SAY.unconfirmed);
 
 /**
  * Conflict is the notice for the look of the subject it is in (a look's screen, kind look; the studio's panel on a

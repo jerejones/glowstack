@@ -19,6 +19,7 @@
 //   - Every press that acts on the session names what its screen showed
 //     (expect, decision 19), so a press on an old view does nothing.
 
+import { upperFirst } from '../../kit/labels.ts';
 import { MARKS, type MarkIcon } from '../../kit/marks.ts';
 import type { Outcome } from '../../api/commands.ts';
 import type { CalibrationTopic, CornerInfo, Cursor, Expect, GapProgress, ScreenOn, Site, State, StripProgress, Target, WalkStep } from '../../api/types.gen.ts';
@@ -477,10 +478,6 @@ export function instruction(s: Session): string {
   if (t.kind === 'gap') return s.gap?.instruction ? upperFirst(s.gap.instruction.replace(/\.$/, '')) : 'Measure from the green light to the pink light';
   if (t.kind === 'end') return SAY.instructionEnd;
   return mark(s)?.dead ? SAY.instructionDead : SAY.instruction;
-}
-
-function upperFirst(x: string): string {
-  return x ? x[0]!.toUpperCase() + x.slice(1) : x;
 }
 
 /** ruler says which way each side of the ruler points in house terms (red toward light 1, green toward the end). */

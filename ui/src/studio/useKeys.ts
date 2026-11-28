@@ -13,10 +13,11 @@
 // and ends a held Space when it is let go, when focus moves, or when the
 // window loses focus (rule 4).
 
-import { useEffect, useRef, useLayoutEffect } from 'react';
+import { useEffect } from 'react';
 import { keyFor, type Action, type Context } from '../app/keys.ts';
 import { keyOf, passOn, whereNow } from '../app/deskKeys.ts';
 import { studio } from './state.ts';
+import { useCommitted } from '../kit/committed.ts';
 import { escapePress } from '../kit/press.ts';
 import { createHeldKeys } from '../kit/heldKey.ts';
 
@@ -28,24 +29,18 @@ export type Doers = Record<Exclude<Action, 'native' | 'holdStart' | 'holdEnd'>, 
  * is read at each key, so it is always what the screen shows now.
  */
 export function useKeys(context: Omit<Context, 'holding'>, doers: Doers): void {
-  const ctx = useRef(context);
-  useLayoutEffect(() => {
-    ctx.current = context;
-  });
-  const act = useRef(doers);
-  useLayoutEffect(() => {
-    act.current = doers;
-  });
+  const ctx = useCommitted(context);
+  const doer = useCommitted(doers);
 
   useEffect(() => {
-    const now = (): Context => ({ ...ctx.current, holding: studio.get().holding });
+    const now = (): Context => ({ ...ctx(), holding: studio.get().holding });
     const run = (a: Action, e: KeyboardEvent) => {
       if (a === 'native') return;
       e.preventDefault();
       e.stopPropagation();
       if (a === 'holdStart') studio.setHolding(true);
       else if (a === 'holdEnd') studio.setHolding(false);
-      else act.current[a](e);
+      else doer()[a](e);
     };
     const held = createHeldKeys<Element | null>();
     const down = (e: KeyboardEvent) => {
@@ -102,5 +97,5 @@ export function useKeys(context: Omit<Context, 'holding'>, doers: Doers): void {
       window.removeEventListener('blur', blur);
       studio.setHolding(false);
     };
-  }, []);
+  }, [ctx, doer]);
 }

@@ -31,6 +31,7 @@
 import { useSyncExternalStore } from 'react';
 import { abandonEverywhere } from '../kit/press.ts';
 import { act, heardSince } from '../api/client.ts';
+import { refusedText as refusedWords } from './edits.ts';
 import { useMine } from '../api/mine.ts';
 import { store } from '../api/store.ts';
 import type { TryOn } from '../api/types.gen.ts';
@@ -115,7 +116,7 @@ export function putOn(held: TryOn, only: boolean, id?: string): void {
     if (state.kind !== 'putting' || state.id !== sent.id) return;
     if (out.kind === 'done') wentOn();
     else if (out.kind === 'refused' && out.code === 'changed') set({ kind: 'refused', text: WORDS.changed, changed: expect });
-    else if (out.kind === 'refused') set({ kind: 'refused', text: out.fix ? `${out.text} ${out.fix}` : out.text });
+    else if (out.kind === 'refused') set({ kind: 'refused', text: refusedWords(out) });
     else if (out.kind === 'unconfirmed') set({ kind: 'checking', id: sent.id, only, name, expect, held, since: Date.now() });
     else set({ kind: 'restarted' });
   });

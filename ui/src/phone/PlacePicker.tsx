@@ -48,7 +48,7 @@ import { TextField } from '../kit/TextField.tsx';
 import { thumbFor } from './Tonight.tsx';
 import { changeTryOn, useLock } from '../app/lock.ts';
 import { useShownTryOn } from '../app/putting.ts';
-import { useEdits, partOf } from '../app/edits.ts';
+import { outcomeText, partOf, useEdits } from '../app/edits.ts';
 import { WORDS } from '../app/tryWords.ts';
 import { Link } from '../app/Link.tsx';
 import { CONDITION_WORDS, chosenPlace, holders, parentOfChosen, placeRows, placeSub, type PlaceRow } from '../app/places.ts';
@@ -160,7 +160,7 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
       const sent = act('look.change', { look: lookId, place: { targets: [id], except: [] } }, { group: visitGroup(lookId) });
       // The house moves at once: back at the look's screen once the house has it; a refusal stays here, said.
       void sent.outcome.then((out) => {
-        const words = out.kind === 'done' ? null : out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : SAY.unconfirmed;
+        const words = outcomeText(out, SAY.unconfirmed, SAY.unconfirmed);
         setMoving({ busy: false, error: words });
         if (out.kind === 'done' && here.current) close();
       });

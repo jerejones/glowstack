@@ -61,7 +61,7 @@ import { TextField } from '../kit/TextField.tsx';
 import { Token } from '../kit/Settings.tsx';
 import { clock } from '../words.ts';
 import { WORDS } from '../app/tryWords.ts';
-import { partOf, putOnHeld, refuse, track, useEdits } from '../app/edits.ts';
+import { outcomeText, partOf, putOnHeld, refuse, track, useEdits } from '../app/edits.ts';
 import { changeTryOn, dropTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from '../app/lock.ts';
 import { useSeed } from '../app/useSeed.ts';
 import { SeedQuestion } from '../app/SeedQuestion.tsx';
@@ -386,7 +386,7 @@ function SaveTryOnDialog({ look, version, held, replace, onDone }: { look: TryOn
     void act('looks.save', replacing ? { item, replace: replacing, name: n, expect: version } : { item, name: n, expect: version }).outcome.then((out) => {
       setBusy(false);
       if (out.kind === 'done') onDone();
-      else setError(out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'restarted' ? WORDS.restartedPending : WORDS.saveUnconfirmed);
+      else setError(outcomeText(out, WORDS.saveUnconfirmed));
     });
   };
   return (

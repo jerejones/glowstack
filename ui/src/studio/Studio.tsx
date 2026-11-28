@@ -41,7 +41,7 @@ import { useMine } from '../api/mine.ts';
 import type { LibraryLook, TryOn } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { pressRedo, pressUndo } from './StepLine.tsx';
-import { clearEdits, useEdits } from '../app/edits.ts';
+import { clearEdits, outcomeText, useEdits } from '../app/edits.ts';
 import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
 import { addTryOn, lockedFor, useLock } from '../app/lock.ts';
@@ -433,8 +433,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
       // Where it is begun goes with the try-on, not the address (FX2c, TB10; reviews 1 and 2: tryOrigin.ts, marked by
       // the start itself once admitted): Discard and Escape go back there (actions.ts).
       void startTryOn(lookRef(look), place, from ?? null).then((out) => {
-        if (out.kind === 'refused') setStartError(out.fix ? `${out.text} ${out.fix}` : out.text);
-        else if (out.kind !== 'done') setStartError(WORDS.tryOnNotStarted);
+        const msg = outcomeText(out, WORDS.tryOnNotStarted, WORDS.tryOnNotStarted);
+        if (msg) setStartError(msg);
         if (out.kind === 'done' && (match.route.name !== 'try' || match.query.setting)) navigate(pathTo('try'));
         if (out.kind !== 'done') wantPutOn.current = false;
       });
@@ -608,9 +608,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         closeBar(true, false);
         requestAnimationFrame(() => keyboardHome(studio.get().menu?.row ?? null));
       }
-      else if (out.kind === 'refused') setBarError(out.fix ? `${out.text} ${out.fix}` : out.text);
-      else if (out.kind === 'unconfirmed') setBarError(WORDS.barUnconfirmed);
-      else setBarError(WORDS.restartedPending);
+      else setBarError(outcomeText(out, WORDS.barUnconfirmed));
     });
   };
   // Where a light path is (S1): a look's, or a place's.

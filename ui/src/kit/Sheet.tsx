@@ -18,8 +18,9 @@
 // SheetFrame draws the same panel without the dialog, for /kit to show the
 // sheet's look in place.
 
-import { useEffect, useId, useRef, type ReactNode, useLayoutEffect } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
+import { useCommitted } from './committed.ts';
 import { followDialog } from './dialog.ts';
 import { Icon, type IconName } from './Icon.tsx';
 import { IconButton } from './IconButton.tsx';
@@ -33,10 +34,7 @@ export function Sheet({ title, icon, onClose, children, big = false }: { title: 
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
-  const close = useRef(onClose);
-  useLayoutEffect(() => {
-    close.current = onClose;
-  });
+  const close = useCommitted(onClose);
 
   // Open, focus, the route's close on cancel or the browser's own close, and focus back: followDialog.
   useEffect(() => {
@@ -48,9 +46,9 @@ export function Sheet({ title, icon, onClose, children, big = false }: { title: 
       opener,
       page: document.body,
       heading: () => document.querySelector<HTMLElement>('[data-heading]'),
-      close: () => close.current(),
+      close: () => close()(),
     });
-  }, []);
+  }, [close]);
 
   return (
     <dialog
@@ -59,7 +57,7 @@ export function Sheet({ title, icon, onClose, children, big = false }: { title: 
       aria-labelledby={titleId}
       onClick={(e) => {
         // A tap on the backdrop lands on the dialog itself, outside its panel.
-        if (e.target === e.currentTarget) close.current();
+        if (e.target === e.currentTarget) close()();
       }}
     >
       <div className={styles.panel}>
@@ -73,7 +71,7 @@ export function Sheet({ title, icon, onClose, children, big = false }: { title: 
               {icon && <Icon name={icon} size={26} className={styles.titleIcon} />}
               {title}
             </h2>
-            <IconButton icon="down" filled label={WORDS.close} className={cx(styles.close, big && styles.closeBig)} onPress={() => close.current()} />
+            <IconButton icon="down" filled label={WORDS.close} className={cx(styles.close, big && styles.closeBig)} onPress={() => close()()} />
           </div>
           {children}
         </GateRegion>

@@ -23,6 +23,7 @@ import { seqOf, type Pressed } from '../api/commands.ts';
 import type { PacedOptions } from '../api/paced.ts';
 import { createSender, type Values } from '../api/sender.ts';
 import type { TryOnBar } from '../api/types.gen.ts';
+import { outcomeText } from '../app/edits.ts';
 import { lockedFor, subscribeLock } from '../app/lock.ts';
 import { BAR_KEY, NONE } from './barTry.ts';
 import { WORDS } from './words.ts';
@@ -103,9 +104,7 @@ export function createBarTry(o: BarTryOptions = {}): BarTry {
         // shown; an older one's says nothing now (read once the queue has let it go).
         let failed: string | null = null;
         if (out.kind === 'done' && out.reply.why) failed = out.reply.why.fix ? `${out.reply.why.text} ${out.reply.why.fix}` : out.reply.why.text;
-        else if (out.kind === 'refused') failed = out.fix ? `${out.text} ${out.fix}` : out.text;
-        else if (out.kind === 'unconfirmed') failed = WORDS.barNotShown;
-        else if (out.kind === 'restarted') failed = WORDS.barNotShown;
+        else failed = outcomeText(out, WORDS.barNotShown, WORDS.barNotShown);
         if (out.kind === 'done' && out.reply.skipped) failed = null;
         queueMicrotask(() => set({ failed: sender.idle() ? failed : state.failed, idle: sender.idle() }));
       },

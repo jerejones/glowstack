@@ -23,6 +23,7 @@ import { visitGroup } from './visit.ts';
 import { press } from '../../api/client.ts';
 import type { HouseLook } from '../../api/types.gen.ts';
 import { useTopic } from '../../api/useTopic.ts';
+import { outcomeText } from '../../app/edits.ts';
 import { createSender, type Values } from '../../api/sender.ts';
 import { useSubjectOf } from '../../kit/subject.ts';
 
@@ -66,10 +67,8 @@ export function useLookEdit(): LookEdit {
   const done = (key: string, out: Outcome) => {
     setErrors((e) => {
       const { [key]: _, ...rest } = e;
-      if (out.kind === 'refused') return { ...rest, [key]: out.fix ? `${out.text} ${out.fix}` : out.text };
-      if (out.kind === 'unconfirmed') return { ...rest, [key]: WORDS.unconfirmed };
-      if (out.kind === 'restarted') return { ...rest, [key]: WORDS.restarted };
-      return rest;
+      const msg = outcomeText(out, WORDS.unconfirmed, WORDS.restarted);
+      return msg ? { ...rest, [key]: msg } : rest;
     });
   };
 

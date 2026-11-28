@@ -19,7 +19,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { colorAt, loadSprite, restColors, thumbKey, type Sprite, type ThumbOf } from '../api/thumbs.ts';
 import { Ribbon } from '../kit/Ribbon.tsx';
-import type { RGB } from '../kit/Ribbon.tsx';
+import { WARM } from '../kit/ledColor.ts';
 import { cx } from '../styles/cx.ts';
 import { cssColor } from '../styles/color.ts';
 import styles from './Thumb.module.css';
@@ -41,9 +41,6 @@ export function useSprite(of: ThumbOf | null): Sprite | null | undefined {
   if (of === null) return null;
   return got?.key === key ? got.sprite : undefined;
 }
-
-/** The warm white a picture is drawn in when the look gives it no color. */
-const WARM: RGB = [255, 217, 168];
 
 /** LookRibbon is the still picture of a look: dots in its colors at rest. */
 export function LookRibbon({ of, width = 32, height = 32, round = true, off = false }: { of: ThumbOf | null; width?: number; height?: number; round?: boolean; off?: boolean }) {

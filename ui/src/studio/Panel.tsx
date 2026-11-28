@@ -30,7 +30,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, ty
 import { restColors } from '../api/thumbs.ts';
 import type { HouseLook, LifetimeSet, Site, TryOn } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { useEdits } from '../app/edits.ts';
+import { outcomeText, useEdits } from '../app/edits.ts';
 import { raise, useLock } from '../app/lock.ts';
 import { placeRows } from '../app/places.ts';
 import { putOn, refusedText, usePutting } from '../app/putting.ts';
@@ -475,7 +475,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
     void act('look.take_off', { look }).outcome.then((out) => {
       setOffBusy(false);
       if (out.kind === 'done') onClose();
-      else setOffError(out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : WORDS.barUnconfirmed);
+      else setOffError(outcomeText(out, WORDS.barUnconfirmed, WORDS.barUnconfirmed));
     });
   };
   const was = useRef(sub);

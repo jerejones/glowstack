@@ -48,6 +48,7 @@ import { pathTo } from '../app/routes.ts';
 import { storedTryFirst } from '../app/deviceStore.ts';
 import { forgetHidden, undoHideTools, useJustHid } from '../app/device.ts';
 import { clock, WORDS } from '../words.ts';
+import { outcomeText } from '../app/edits.ts';
 import { useNow } from '../app/useNow.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from '../app/useSite.ts';
@@ -560,7 +561,7 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
     }
     byKeys.current.delete(id);
     drop(id);
-    const words = out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'unconfirmed' ? WORDS.takeOffUnconfirmed : RESTARTED_PENDING;
+    const words = outcomeText(out, WORDS.takeOffUnconfirmed, RESTARTED_PENDING) ?? WORDS.takeOffUnconfirmed;
     setErrors((m) => new Map(m).set(id, words));
   };
   const sender = useRef<Sender | null>(null);

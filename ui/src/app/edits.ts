@@ -43,18 +43,28 @@ const emit = () => {
   for (const fn of listeners) fn();
 };
 
-/** says is what a part shows after an answer that was not done; null when it was. */
-export function says(out: Outcome): string | null {
+/** refusedText formats a refused command outcome as one sentence (text plus optional fix). */
+export function refusedText(out: Extract<Outcome, { kind: 'refused' }>): string {
+  return out.fix ? `${out.text} ${out.fix}` : out.text;
+}
+
+/** outcomeText formats any non-done command outcome using caller-supplied unconfirmed/restarted wording; null when done. */
+export function outcomeText(out: Outcome, unconfirmed: string, restarted: string = WORDS.restartedPending): string | null {
   switch (out.kind) {
     case 'done':
       return null;
     case 'refused':
-      return out.fix ? `${out.text} ${out.fix}` : out.text;
+      return refusedText(out);
     case 'unconfirmed':
-      return WORDS.editUnconfirmed;
+      return unconfirmed;
     case 'restarted':
-      return WORDS.restartedPending;
+      return restarted;
   }
+}
+
+/** says is what a part shows after an answer that was not done; null when it was. */
+export function says(out: Outcome): string | null {
+  return outcomeText(out, WORDS.editUnconfirmed);
 }
 
 /** track counts a change of a part until it is resolved, keeps its answer, and resolves with it. */

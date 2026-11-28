@@ -14,6 +14,8 @@
 
 import { NOT_SENT, type Outcome } from '../api/commands.ts';
 import type { UndoState } from '../api/client.ts';
+import { CUT_LEAST, middleCut } from '../kit/cut.ts';
+import { refusedText } from './edits.ts';
 import { WORDS } from './tryWords.ts';
 
 /** The words of one of the two keys: Undo, and Redo (decision 33), which asks first and is refused as Undo is, in its own words. */
@@ -85,7 +87,7 @@ export function answered(step: string, out: Outcome, pressed: string, w: StepWor
   if (out.kind === 'refused' && out.code === 'needs_confirm') return { ask: { text: out.text, fix: out.fix ?? w.anyway, step } };
   if (out.kind === 'refused' && out.code === 'changed') return { say: w.changed };
   if (out.kind === 'refused' && out.code === w.nothing) return { say: w.none };
-  if (out.kind === 'refused') return { say: out.fix ? `${out.text} ${out.fix}` : out.text };
+  if (out.kind === 'refused') return { say: refusedText(out) };
   if (out.kind === 'unconfirmed') return { say: w.unconfirmed };
   if (out.kind === 'restarted') return { say: WORDS.restartedUndo };
   return { say: w.done(doneWords(w, out, pressed)) };
@@ -142,7 +144,7 @@ export function fitLabel(text: string, names: readonly string[], budget: number)
   const shown = (f: { name: string; keep: number }) => (f.keep < f.name.length ? f.keep + 1 : f.keep);
   let over = text.length - budget;
   while (over > 0) {
-    const longest = found.filter((f) => f.keep > 8).sort((a, b) => shown(b) - shown(a))[0];
+    const longest = found.filter((f) => f.keep > CUT_LEAST).sort((a, b) => shown(b) - shown(a))[0];
     if (!longest) break;
     const before = shown(longest);
     longest.keep -= longest.keep === longest.name.length ? 2 : 1;
@@ -151,9 +153,7 @@ export function fitLabel(text: string, names: readonly string[], budget: number)
   let out = text;
   for (const f of [...found].sort((a, b) => b.at - a.at)) {
     if (f.keep >= f.name.length) continue;
-    const head = Math.ceil(f.keep / 2);
-    const short = `${f.name.slice(0, head).trimEnd()}…${f.name.slice(f.name.length - (f.keep - head)).trimStart()}`;
-    out = out.slice(0, f.at) + short + out.slice(f.at + f.name.length);
+    out = out.slice(0, f.at) + middleCut(f.name, f.keep) + out.slice(f.at + f.name.length);
   }
   return out;
 }

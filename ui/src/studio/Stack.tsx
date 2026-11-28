@@ -113,10 +113,10 @@ export interface StackNeed {
   /** Its parts outside the rows' window (the title, the names, the result row): what it keeps while its rows scroll. */
   fixed: number;
 }
+import { WARM } from '../kit/ledColor.ts';
+
 /** The name column's width (the design's 250 px). */
 export const NAMES = 250;
-
-const WARM: RGB = [255, 217, 168];
 
 /** useColors loads each picture's colors at rest, by its key: a row's sprite once, however many cells it has. */
 function useColors(pictures: readonly Picture[]): Map<string, RGB[]> {

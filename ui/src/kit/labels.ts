@@ -12,10 +12,14 @@ import { SETTING_LABELS } from '../api/types.gen.ts';
 /** The design's names for the engine's settings, by the setting's own name (the last part of a part's): one dictionary, kept in Go (uiapi.SettingLabels) and written to types.gen.ts, which the engine's words read too. */
 export const LABELS: Readonly<Record<string, string>> = SETTING_LABELS;
 
+/** upperFirst uppercases the first character of s, returning s unchanged if empty. */
+export function upperFirst(s: string): string {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
 /** humanize names a setting from its own name: "spill_tail" is "Spill tail", "act-01-ground" is "Act 01 ground". */
 export function humanize(id: string): string {
-  const t = id.replace(/[_-]+/g, ' ').trim();
-  return t.charAt(0).toUpperCase() + t.slice(1);
+  return upperFirst(id.replace(/[_-]+/g, ' ').trim());
 }
 
 /** labelFor is a setting's name in words (the last part of a part's setting). */

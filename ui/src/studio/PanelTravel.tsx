@@ -30,7 +30,7 @@ import { humanize } from '../kit/labels.ts';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { TravelTiles, Token } from '../kit/Settings.tsx';
 import { TextField } from '../kit/TextField.tsx';
-import { saveTravelHeld, useEdits } from '../app/edits.ts';
+import { outcomeText, saveTravelHeld, useEdits } from '../app/edits.ts';
 import { lockedFor, useLock } from '../app/lock.ts';
 import type { EditSet } from './useTryEdit.ts';
 import { TRAVEL_ICON } from '../kit/travels.ts';
@@ -130,7 +130,7 @@ export function PanelTravel({ site, lookName, speed, values, effective, tried, s
         setNaming(null);
         if (says.save === 'library') setKept({ name: n, def: shownDef });
       }
-      else setError(out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'restarted' ? WORDS.restartedPending : WORDS.saveUnconfirmed);
+      else setError(outcomeText(out, WORDS.saveUnconfirmed));
     });
   };
 

@@ -6,16 +6,13 @@
 // a palette setting's row). Pure, so node --test runs it.
 
 import type { Palette } from '../api/types.gen.ts';
-import { parseLed, type RGB } from './ledColor.ts';
+import { parseLed, WARM, type RGB } from './ledColor.ts';
 
 /** paletteColors gives a palette's colors left to right, for its strip. */
 export function paletteColors(p: Pick<Palette, 'stops'>): RGB[] {
   const out = (p.stops ?? []).map((s) => parseLed(s.color)?.rgb).filter((c): c is RGB => !!c);
   return out.length ? out : [[0, 0, 0]];
 }
-
-/** The warm white a strip is drawn in when nothing gives it a color (tokens.css --lit-warm). */
-const WARM: RGB = [255, 217, 168];
 
 /** Four hues apart, for WLED's random palette (its colors change every few seconds, so no one set is true). */
 const RANDOM_HUES: RGB[] = [[255, 42, 31], [255, 225, 79], [61, 220, 90], [42, 85, 255]];
