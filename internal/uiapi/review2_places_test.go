@@ -101,7 +101,7 @@ func TestPlacesFileIsOneDocument(t *testing.T) {
 		if err := r.a.Current().Config.PlacesErr; err == nil || !strings.Contains(err.Error(), "places.yaml") {
 			t.Errorf("%q loaded: %v", text, err)
 		}
-		if r.site().place(t, "yard").Renamed {
+		if sitePlace(r.site(), t, "yard").Renamed {
 			t.Errorf("%q: its first document was used", text)
 		}
 		sc := r.screen("Hall phone")
@@ -156,7 +156,7 @@ func TestAGroupWithAConfigIDRefusesTheOverlay(t *testing.T) {
 	if err := r.a.Current().Config.PlacesErr; err == nil || !strings.Contains(err.Error(), ":4") {
 		t.Errorf("a config id: %v", err)
 	}
-	if r.site().place(t, "yard").Renamed {
+	if sitePlace(r.site(), t, "yard").Renamed {
 		t.Errorf("the overlay was used")
 	}
 }
@@ -260,10 +260,10 @@ func TestAConfigPlaceWithAGroupIDGetsItsNameBack(t *testing.T) {
 	cfg := withArea(t, "  - id: group:entry\n    include: [porch]")
 	r := newRig(t, rigOptions{config: cfg})
 	sc := r.screen("Hall phone")
-	name := r.site().place(t, "group:entry").Name
+	name := sitePlace(r.site(), t, "group:entry").Name
 	sc.do("place.rename", "r1", map[string]any{"place": "group:entry", "name": "Entrance"}).must(t)
 	sc.do("place.rename", "r2", map[string]any{"place": "group:entry", "name": ""}).must(t)
-	if p := r.site().place(t, "group:entry"); p.Renamed || p.Name != name {
+	if p := sitePlace(r.site(), t, "group:entry"); p.Renamed || p.Name != name {
 		t.Errorf("after the config's name: %+v", p)
 	}
 }
@@ -282,7 +282,7 @@ func TestAWriteAfterItsDeadlineIsRefused(t *testing.T) {
 	if got := readFile(t, r.placesFile()); strings.Contains(got, "Garden") {
 		t.Errorf("written after its deadline:\n%s", got)
 	}
-	if r.site().place(t, "yard").Renamed {
+	if sitePlace(r.site(), t, "yard").Renamed {
 		t.Errorf("renamed after its deadline")
 	}
 }

@@ -59,6 +59,7 @@ var surfaces = map[string]bool{
 	"mapview":     true,
 	"uiapi":       true,
 	"uiapi/claim": true,
+	"uiapi/wire":  true,
 	"wled":        true,
 }
 

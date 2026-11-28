@@ -38,7 +38,7 @@ func siteOf(t *testing.T, a *app.App) *Site {
 	return buildSite(a.Current(), a.Effects)
 }
 
-func (s *Site) strip(t *testing.T, id string) Strip {
+func siteStrip(s *Site, t *testing.T, id string) Strip {
 	t.Helper()
 	for _, st := range s.Strips {
 		if st.ID == id {
@@ -49,7 +49,7 @@ func (s *Site) strip(t *testing.T, id string) Strip {
 	return Strip{}
 }
 
-func (s *Site) zone(t *testing.T, id string) Zone {
+func zoneOfSite(s *Site, t *testing.T, id string) Zone {
 	t.Helper()
 	for _, z := range s.Zones {
 		if z.ID == id {
@@ -169,7 +169,7 @@ func checkShape(t *testing.T, s *Site) {
 			if !slices.Contains(c.Strips, k) {
 				continue
 			}
-			inside := st.Zone == "" || subset(lightsOf(s, c.Place), lightsOf(s, s.zone(t, st.Zone).Place))
+			inside := st.Zone == "" || subset(lightsOf(s, c.Place), lightsOf(s, zoneOfSite(s, t, st.Zone).Place))
 			if inside && !slices.ContainsFunc(lad, func(r Rung) bool {
 				return r.Place == c.Place || slices.Contains(r.Also, c.Place)
 			}) {
@@ -239,20 +239,20 @@ func TestSiteFictional(t *testing.T) {
 			t.Errorf("strip %s: condition %s, drawn %v", st.ID, st.Condition, st.Drawn)
 		}
 	}
-	if got := columnPlaces(s.zone(t, "front")); !slices.Equal(got, []string{"shed", "yard", "porch"}) {
+	if got := columnPlaces(zoneOfSite(s, t, "front")); !slices.Equal(got, []string{"shed", "yard", "porch"}) {
 		t.Errorf("front's columns %v", got)
 	}
-	if got := columnPlaces(s.zone(t, "porch")); !slices.Equal(got, []string{"porch"}) {
+	if got := columnPlaces(zoneOfSite(s, t, "porch")); !slices.Equal(got, []string{"porch"}) {
 		t.Errorf("porch's columns %v", got)
 	}
 	// The porch strip is the porch place and the porch zone; everything is
 	// the front zone.
-	porch := s.strip(t, "porch")
+	porch := siteStrip(s, t, "porch")
 	if porch.Place != "porch" || porch.Zone != "porch" || !slices.Equal(ladderPlaces(porch), []string{"porch", "everything"}) ||
 		porch.Ladder[0].Zone != "porch" || porch.Ladder[1].Zone != "front" || porch.Ladder[1].Name != "Everything" {
 		t.Errorf("porch %+v", porch)
 	}
-	eave := s.strip(t, "shed-eave")
+	eave := siteStrip(s, t, "shed-eave")
 	if eave.Place != "run:shed-eave" || eave.Name != "Shed eave" || !slices.Equal(ladderPlaces(eave), []string{"run:shed-eave", "shed", "everything"}) {
 		t.Errorf("shed eave %s: ladder %v", eave.Place, ladderPlaces(eave))
 	}
@@ -295,11 +295,11 @@ func TestSiteLargeColumns(t *testing.T) {
 		"porch":  {"porch-rail", "porch-steps", "porch-posts", "porch-hoops"},
 		"awning": {"awning-west", "run:awning-slat-5", "awning-east"},
 	} {
-		if got := columnPlaces(s.zone(t, zone)); !slices.Equal(got, want) {
+		if got := columnPlaces(zoneOfSite(s, t, zone)); !slices.Equal(got, want) {
 			t.Errorf("%s's columns\n got %v\nwant %v", zone, got, want)
 		}
 	}
-	gates := s.zone(t, "west-fence").Columns[1]
+	gates := zoneOfSite(s, t, "west-fence").Columns[1]
 	if gates.Name != "All gates" || len(gates.Strips) != 3 {
 		t.Errorf("gates column %+v", gates)
 	}
@@ -335,11 +335,11 @@ func TestSiteLargeLadders(t *testing.T) {
 		// The place "west side" is only part of this strip.
 		"west-fence-stretch": {"run:west-fence-stretch", "west-fence", "everything"},
 	} {
-		if got := ladderPlaces(s.strip(t, strip)); !slices.Equal(got, want) {
+		if got := ladderPlaces(siteStrip(s, t, strip)); !slices.Equal(got, want) {
 			t.Errorf("%s's ladder\n got %v\nwant %v", strip, got, want)
 		}
 	}
-	door := s.strip(t, "shed-door")
+	door := siteStrip(s, t, "shed-door")
 	if r := door.Ladder[0]; !r.Strip || r.Name != "Shed door" || r.Zone != "" {
 		t.Errorf("door's first rung %+v", r)
 	}
@@ -355,8 +355,8 @@ func TestSiteLargeConditionsAndScene(t *testing.T) {
 	for _, st := range s.Strips {
 		counts[st.Condition]++
 	}
-	if s.strip(t, "shed-eave-west").Condition != ConditionRepair || s.strip(t, "fence-w2").Condition != ConditionReplace ||
-		s.strip(t, "shed-door").Condition != ConditionNotWired || s.strip(t, "fence-w1").Condition != ConditionWorking {
+	if siteStrip(s, t, "shed-eave-west").Condition != ConditionRepair || siteStrip(s, t, "fence-w2").Condition != ConditionReplace ||
+		siteStrip(s, t, "shed-door").Condition != ConditionNotWired || siteStrip(s, t, "fence-w1").Condition != ConditionWorking {
 		t.Errorf("conditions %v", counts)
 	}
 	if counts[ConditionRepair] != 1 || counts[ConditionReplace] != 1 || counts[ConditionNotWired] <= counts[ConditionWorking] {
@@ -502,7 +502,7 @@ func TestPlacePartOfAStrip(t *testing.T) {
 	t.Parallel()
 	a := newSiteApp(t, "fictional-large")
 	s := siteOf(t, a)
-	stretch := s.strip(t, "west-fence-stretch")
+	stretch := siteStrip(s, t, "west-fence-stretch")
 	k := slices.IndexFunc(s.Strips, func(st Strip) bool { return st.ID == "west-fence-stretch" })
 	var side Place
 	for _, p := range s.Places {
@@ -536,7 +536,7 @@ func TestPlacePartOfAStrip(t *testing.T) {
 			t.Errorf("west-side is a column of %s", z.ID)
 		}
 	}
-	if !slices.Contains(columnPlaces(s.zone(t, "west-fence")), "run:west-fence-stretch") {
+	if !slices.Contains(columnPlaces(zoneOfSite(s, t, "west-fence")), "run:west-fence-stretch") {
 		t.Errorf("the stretch is not its own column")
 	}
 	for _, st := range s.Strips {
@@ -660,7 +660,7 @@ func TestARungIsANamedPlaceByItsIdentity(t *testing.T) {
 		{"shed-eave", "eave-only", "Shed eave", true},
 		{"fence-east", "run:fence-east", "Fence east", false},
 	} {
-		st := s.strip(t, tc.strip)
+		st := siteStrip(s, t, tc.strip)
 		r := st.Ladder[0]
 		if tc.named && r.Name != st.Name {
 			t.Errorf("%s: the place is named %q and the strip %q: the case needs them alike", tc.strip, r.Name, st.Name)
@@ -686,13 +686,13 @@ func TestStripsInNoZone(t *testing.T) {
 	if len(none.Zones) != 0 || !slices.Equal(houseColumns(none), []string{"shed", "yard", "porch"}) {
 		t.Errorf("no zones: zones %v, columns %v", none.Zones, houseColumns(none))
 	}
-	if eave := none.strip(t, "shed-eave"); eave.Zone != "" || !slices.Equal(ladderPlaces(eave), []string{"run:shed-eave", "shed", "everything"}) {
+	if eave := siteStrip(none, t, "shed-eave"); eave.Zone != "" || !slices.Equal(ladderPlaces(eave), []string{"run:shed-eave", "shed", "everything"}) {
 		t.Errorf("no zones: eave in zone %q, ladder %v", eave.Zone, ladderPlaces(eave))
 	}
 	porchOnly := fictionalWithZones(t, `[{ id: porch, area: porch }]`)
 	if !slices.Equal(houseColumns(porchOnly), []string{"shed", "yard", "porch"}) ||
-		!slices.Equal(columnPlaces(porchOnly.zone(t, "porch")), []string{"porch"}) {
-		t.Errorf("porch zone only: columns %v, porch's %v", houseColumns(porchOnly), columnPlaces(porchOnly.zone(t, "porch")))
+		!slices.Equal(columnPlaces(zoneOfSite(porchOnly, t, "porch")), []string{"porch"}) {
+		t.Errorf("porch zone only: columns %v, porch's %v", houseColumns(porchOnly), columnPlaces(zoneOfSite(porchOnly, t, "porch")))
 	}
 }
 
@@ -750,16 +750,16 @@ func TestLadderGoesThroughItsColumn(t *testing.T) {
     include: [fence-west, fence-east]`, `[{ id: front, area: everything }]`)
 	// "tower only" is now the smallest place for the tower, so the eave
 	// is a column of its own.
-	if got := columnPlaces(s.zone(t, "front")); !slices.Equal(got, []string{"run:shed-eave", "tower-only", "yard", "porch"}) {
+	if got := columnPlaces(zoneOfSite(s, t, "front")); !slices.Equal(got, []string{"run:shed-eave", "tower-only", "yard", "porch"}) {
 		t.Errorf("columns %v", got)
 	}
-	east := s.strip(t, "fence-east")
+	east := siteStrip(s, t, "fence-east")
 	if got := ladderPlaces(east); !slices.Equal(got, []string{"run:fence-east", "yard", "everything"}) || !slices.Equal(east.Ladder[1].Also, []string{"fences"}) {
 		t.Errorf("east fence's ladder %v, also %v", got, east.Ladder[1].Also)
 	}
 	// The tower's column is the tower itself, so nothing constrains its
 	// ladder: "tower and east" holds it, and the shed doesn't hold that.
-	if got := ladderPlaces(s.strip(t, "tower")); !slices.Equal(got, []string{"tower-only", "tower-and-east", "everything"}) {
+	if got := ladderPlaces(siteStrip(s, t, "tower")); !slices.Equal(got, []string{"tower-only", "tower-and-east", "everything"}) {
 		t.Errorf("tower's ladder %v", got)
 	}
 }
@@ -770,7 +770,7 @@ func TestZoneInsideAZone(t *testing.T) {
 	t.Parallel()
 	s := fictionalWith(t, `  - id: grounds
     include: [{ area: yard }, { area: porch }]`, `[{ id: front, area: everything }, { id: porch, area: porch }, { id: grounds, area: grounds }]`)
-	porch := s.strip(t, "porch")
+	porch := siteStrip(s, t, "porch")
 	if got := ladderPlaces(porch); !slices.Equal(got, []string{"porch", "grounds", "everything"}) ||
 		porch.Ladder[0].Zone != "porch" || porch.Ladder[1].Zone != "grounds" || porch.Ladder[2].Zone != "front" {
 		t.Errorf("porch's ladder %v (%+v)", got, porch.Ladder)

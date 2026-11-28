@@ -114,7 +114,7 @@ func TestAGroupNeverTakesAConfigID(t *testing.T) {
 	cfg := withArea(t, "  - id: group:entry\n    include: [porch]")
 	r := newRig(t, rigOptions{config: cfg})
 	sc := r.screen("Hall phone")
-	area := r.site().place(t, "group:entry")
+	area := sitePlace(r.site(), t, "group:entry")
 	rep := sc.do("place.group", "g1", map[string]any{"name": "Entry", "places": []string{"shed", "yard"}}).must(t)
 	if rep.IDs[0] == "group:entry" {
 		t.Fatalf("the group took the config's id %s", rep.IDs[0])
@@ -137,7 +137,7 @@ func TestAGroupFromDiskNeverShadowsTheConfig(t *testing.T) {
 	}
 	r := newRig(t, rigOptions{config: cfg, data: data})
 	s := r.site()
-	area := s.place(t, "group:entry")
+	area := sitePlace(s, t, "group:entry")
 	for _, g := range s.Groups {
 		if g.ID == "group:entry" && !g.Config {
 			t.Errorf("the overlay's group is listed: %+v", g)
@@ -177,7 +177,7 @@ func TestOrderInOneZoneKeepsAnother(t *testing.T) {
 		if !before(ids, "porch-steps", "porch-rail") || !before(ids, "awning-east", "awning-west") {
 			t.Errorf("%s: places %v", when, ids)
 		}
-		cols := columnPlaces(s.zone(t, "porch"))
+		cols := columnPlaces(zoneOfSite(s, t, "porch"))
 		if !before(cols, "porch-steps", "porch-rail") {
 			t.Errorf("%s: the porch's columns %v", when, cols)
 		}
@@ -254,13 +254,13 @@ func TestAFailedUndoChangesNothing(t *testing.T) {
 	if len(r.history()) != history {
 		t.Errorf("a refused undo was recorded: %+v", r.history()[history:])
 	}
-	if r.site().place(t, "shed").Name != "Barn" {
+	if sitePlace(r.site(), t, "shed").Name != "Barn" {
 		t.Errorf("a refused undo renamed the shed back")
 	}
 	os.Remove(r.placesFile())
 	os.WriteFile(r.placesFile(), []byte(saved), 0o644)
 	sc.do("undo", "u2", nil).must(t)
-	if _, still := r.a.Stack.Get(on.IDs[0]); !still || r.site().place(t, "shed").Name == "Barn" {
+	if _, still := r.a.Stack.Get(on.IDs[0]); !still || sitePlace(r.site(), t, "shed").Name == "Barn" {
 		t.Errorf("the undo did not take back the rename, and only it")
 	}
 }
@@ -282,7 +282,7 @@ func TestAddAGroupToALook(t *testing.T) {
 	gid := sc.do("place.group", "g1", map[string]any{"name": "Out back", "places": []string{"yard", "porch"}}).must(t).IDs[0]
 	on := sc.do("quick_light", "q1", map[string]any{"place": "shed", "color": "white"}).must(t).IDs[0]
 	sc.do("look.change", "c1", map[string]any{"look": on, "add": gid}).must(t)
-	if l := r.lookOn(on); len(l.Place.Targets) != 3 || l.Place.Lights != r.site().place(t, "everything").Lights {
+	if l := r.lookOn(on); len(l.Place.Targets) != 3 || l.Place.Lights != sitePlace(r.site(), t, "everything").Lights {
 		t.Errorf("after adding the group: %+v", l.Place)
 	}
 	sc.do("undo", "u1", nil).must(t)
@@ -341,7 +341,7 @@ func TestLastFiguresAreFromTheCheck(t *testing.T) {
 	no := false
 	f.set("shed", output.ControllerHealth{Reachable: &no, LastSeen: &seen, Sending: true})
 	u.health.sample()
-	c := u.healthTopic().controller(t, "shed")
+	c := healthController(u.healthTopic(), t, "shed")
 	if c.Last == nil || !c.Last.At.Equal(seen) {
 		t.Errorf("last figures at %v, the check that answered was at %v", c.Last, seen)
 	}

@@ -219,7 +219,7 @@ func (r *rig) health() Health {
 }
 
 // controllerHealth is one controller's row.
-func (h Health) controller(t *testing.T, id string) ControllerHealth {
+func healthController(h Health, t *testing.T, id string) ControllerHealth {
 	t.Helper()
 	for _, c := range h.Controllers {
 		if c.ID == id {
@@ -297,7 +297,7 @@ func TestHealthWithNothingWrong(t *testing.T) {
 		t.Fatalf("%d controllers, the config has %d", len(h.Controllers), len(r.a.Config.Controllers))
 	}
 	for id, state := range want {
-		c := h.controller(t, id)
+		c := healthController(h, t, id)
 		if c.State != state {
 			t.Errorf("%s is %s, want %s", id, c.State, state)
 		}
@@ -312,7 +312,7 @@ func TestHealthWithNothingWrong(t *testing.T) {
 		t.Errorf("needs with nothing wrong: %+v", h.Needs)
 	}
 	// Marked as expected to be off, and answering: its real state, noted.
-	if fe := h.controller(t, "fence-east"); !fe.Expected || !fe.CanMark || !slices.Contains(fe.Notes, "expected_off") {
+	if fe := healthController(h, t, "fence-east"); !fe.Expected || !fe.CanMark || !slices.Contains(fe.Notes, "expected_off") {
 		t.Errorf("the marked controller %+v", fe)
 	}
 	// Ordered: lighting, then idle, then powered off, config order inside.
@@ -346,15 +346,15 @@ func TestHealthWhenAControllerStopsAnswering(t *testing.T) {
 	}
 	r, f := healthRig(t, data)
 	r.waitHealth("checked every started fake", func(h Health) bool {
-		return h.controller(t, "awning").Answers != nil && h.controller(t, "porch").Answers != nil
+		return healthController(h, t, "awning").Answers != nil && healthController(h, t, "porch").Answers != nil
 	})
 	f.stop("awning")
 	f.failHTTP("porch", true)
 	h := r.waitHealth("saw both stop answering", func(h Health) bool {
-		return h.controller(t, "awning").State == "not_answering" && h.controller(t, "porch").State == "not_answering"
+		return healthController(h, t, "awning").State == "not_answering" && healthController(h, t, "porch").State == "not_answering"
 	})
 	for _, id := range []string{"awning", "porch"} {
-		c := h.controller(t, id)
+		c := healthController(h, t, id)
 		if !c.LightUnknown || !c.CanMark || c.Last == nil || c.Power != nil || c.Frames != nil || c.LastAnswered == nil || c.Since == nil {
 			t.Errorf("%s: %+v", id, c)
 		}
@@ -377,7 +377,7 @@ func TestHealthWhenAControllerStopsAnswering(t *testing.T) {
 	sc := r.screen("Hall phone")
 	sc.do("controller.mark_off", "m1", map[string]any{"controller": "awning", "off": true}).must(t)
 	h = r.health()
-	aw := h.controller(t, "awning")
+	aw := healthController(h, t, "awning")
 	if aw.State != "powered_off" || aw.Why != "expected" || !aw.Expected || !aw.CanMark || !aw.LightUnknown {
 		t.Errorf("marked: %+v", aw)
 	}
@@ -392,15 +392,15 @@ func TestHealthWhenAControllerStopsAnswering(t *testing.T) {
 	// It answers again while marked: its real state, with the note.
 	f.failHTTP("awning", false)
 	h = r.waitHealth("saw the awning answer again", func(h Health) bool {
-		return h.controller(t, "awning").Answers != nil && *h.controller(t, "awning").Answers
+		return healthController(h, t, "awning").Answers != nil && *healthController(h, t, "awning").Answers
 	})
-	aw = h.controller(t, "awning")
+	aw = healthController(h, t, "awning")
 	if aw.State != "idle" && aw.State != "lighting" || !slices.Contains(aw.Notes, "expected_off") || !aw.Expected || !aw.CanMark || aw.LightUnknown {
 		t.Errorf("answering while marked: %+v", aw)
 	}
 	// Undo takes the mark off again.
 	sc.do("undo", "u1", nil).must(t)
-	if aw := r.health().controller(t, "awning"); aw.Expected || slices.Contains(aw.Notes, "expected_off") {
+	if aw := healthController(r.health(), t, "awning"); aw.Expected || slices.Contains(aw.Notes, "expected_off") {
 		t.Errorf("after undo: %+v", aw)
 	}
 	// Not offered where it changes nothing.
@@ -543,7 +543,7 @@ func TestHealthGivesEachStripAndEachControllersLateFrames(t *testing.T) {
 	u.healthTopic() // asks the stage for strips' estimates on the next frame
 	r.frame()
 	h := u.healthTopic()
-	c := h.controller(t, "shed-low")
+	c := healthController(h, t, "shed-low")
 	if c.Power == nil || !c.Power.Known || len(c.Power.Strips) != 4 {
 		t.Fatalf("shed-low's power: %+v", c.Power)
 	}
@@ -588,7 +588,7 @@ func TestHealthGivesEachStripAndEachControllersLateFrames(t *testing.T) {
 	u.health.sample() // 3 late in the minute that ended
 	report(6)
 	u.health.sample() // 1 in this one
-	f := u.healthTopic().controller(t, "shed-low").Frames
+	f := healthController(u.healthTopic(), t, "shed-low").Frames
 	if f == nil || f.Late != 6 || f.LateHour != 4 {
 		t.Fatalf("shed-low's frames: %+v, want 6 late since the start and 4 in the hour", f)
 	}
@@ -612,7 +612,7 @@ func TestTheLastFiguresAreKeptWithNoSampleBetweenTwoChecks(t *testing.T) {
 		t.Helper()
 		// Built again every 20 ms (the checks' own interval here), a recheck, not a deadline: the test's own timeout is the only one.
 		for {
-			if c := u.healthTopic().controller(t, "awning"); ok(c) {
+			if c := healthController(u.healthTopic(), t, "awning"); ok(c) {
 				return c
 			}
 			time.Sleep(20 * time.Millisecond)
@@ -709,7 +709,7 @@ func TestRegistrationKeepsTheAnsweredRoundAroundIt(t *testing.T) {
 				close(release)
 			}
 			<-out.CheckNow() // the down round
-			c := u.healthTopic().controller(t, "awning")
+			c := healthController(u.healthTopic(), t, "awning")
 			if c.State != "not_answering" || c.Last == nil || c.Last.Power == nil || !c.Last.Power.Known || !c.Last.At.Equal(*answered) {
 				t.Fatalf("after the down round: state %s, last %+v; want the answered round's figures at %v", c.State, c.Last, *answered)
 			}
@@ -764,7 +764,7 @@ func TestAControllerIsLightingOnlyWhileALightOfItIsSentLit(t *testing.T) {
 	if got := lighting(h); len(got) != 0 {
 		t.Errorf("dark house: lighting %v", got)
 	}
-	porch := h.controller(t, "porch")
+	porch := healthController(h, t, "porch")
 	if porch.State != "idle" || porch.Lit == nil || *porch.Lit != 0 || !porch.Sending {
 		t.Errorf("dark house, porch: state %s, lit %v, sending %v; want idle, 0, sent to", porch.State, porch.Lit, porch.Sending)
 	}
@@ -775,7 +775,7 @@ func TestAControllerIsLightingOnlyWhileALightOfItIsSentLit(t *testing.T) {
 	if got := lighting(h); !slices.Equal(got, []string{"porch"}) {
 		t.Errorf("a look on the porch rail: lighting %v, want [porch]", got)
 	}
-	if p := h.controller(t, "porch"); p.Lit == nil || *p.Lit != 4 {
+	if p := healthController(h, t, "porch"); p.Lit == nil || *p.Lit != 4 {
 		t.Errorf("porch lit strips %v, want 4 (the rail)", p.Lit)
 	}
 
@@ -812,7 +812,7 @@ func TestAControllerIsLightingOnlyWhileALightOfItIsSentLit(t *testing.T) {
 
 	// Not answering, and no working strip, keep their states whatever is sent.
 	f.stop("awning")
-	h = r.waitHealth("awning found down", func(h Health) bool { return h.controller(t, "awning").State == "not_answering" })
+	h = r.waitHealth("awning found down", func(h Health) bool { return healthController(h, t, "awning").State == "not_answering" })
 	if s := states(h); s["shed-side"] != "powered_off" {
 		t.Errorf("shed-side (no working strip): %s", s["shed-side"])
 	}
@@ -850,7 +850,7 @@ func TestLateFramesAreANeedAboveTheThreshold(t *testing.T) {
 				got = &h.Needs[i]
 			}
 		}
-		f := h.controller(t, "porch").Frames
+		f := healthController(h, t, "porch").Frames
 		if f == nil || f.LateHour != tc.late || f.SentHour != tc.sent {
 			t.Errorf("%s: porch's frames %+v", tc.name, f)
 		}
@@ -926,7 +926,7 @@ func TestALateBurstIsNotANeedAfterAGapOfTwoHours(t *testing.T) {
 		return slices.ContainsFunc(h.Needs, func(n Need) bool { return n.Kind == "late_frames" && n.Controller == "porch" })
 	}
 	if h := u.healthTopic(); !need(h) {
-		t.Fatalf("the burst: no need; porch's frames %+v", h.controller(t, "porch").Frames)
+		t.Fatalf("the burst: no need; porch's frames %+v", healthController(h, t, "porch").Frames)
 	}
 	// Frames sent during the gap: the porch's sender has sent some, and the last sample before the gap saw none of them.
 	// A health answer is no barrier for a send (FX3a review 2, M5r): the sender's own count of frames whose send
@@ -945,7 +945,7 @@ func TestALateBurstIsNotANeedAfterAGapOfTwoHours(t *testing.T) {
 	clk.Advance(2 * time.Hour)
 	u.health.sample()
 	h := u.healthTopic()
-	if f := h.controller(t, "porch").Frames; f == nil || f.LateHour != 0 || f.SentHour != 0 || need(h) {
+	if f := healthController(h, t, "porch").Frames; f == nil || f.LateHour != 0 || f.SentHour != 0 || need(h) {
 		t.Errorf("two hours on: porch's frames %+v, need %v; want none counted and no need", f, need(h))
 	}
 }

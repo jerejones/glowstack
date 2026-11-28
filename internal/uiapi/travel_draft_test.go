@@ -41,7 +41,7 @@ func TestATravelsDraft(t *testing.T) {
 		sc := r.screen("Desk")
 		made = sc.do("travel.save", "m", map[string]any{"name": "Drift", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t)
 		id := made.IDs[0]
-		return r, sc, id, r.site().travel(t, id).Version
+		return r, sc, id, siteTravel(r.site(), t, id).Version
 	}
 	// A move as the screen makes it: the travel, its new definition, and the saved version it shows.
 	move := func(id, node, shown string) map[string]any {
@@ -65,7 +65,7 @@ func TestATravelsDraft(t *testing.T) {
 		if d := drafts(r, sc)[id]; d.Def["center"] != "shed-sw" || d.Base != v {
 			t.Fatalf("the second move: %+v", d)
 		}
-		if got := r.site().travel(t, id).Version; got != v || r.a.Current().Config.Travels.Find(id) != file.Find(id) {
+		if got := siteTravel(r.site(), t, id).Version; got != v || r.a.Current().Config.Travels.Find(id) != file.Find(id) {
 			t.Error("a move changed the saved travel")
 		}
 		// Another screen sees none of it.
@@ -115,7 +115,7 @@ func TestATravelsDraft(t *testing.T) {
 		if len(drafts(r, sc)) != 0 {
 			t.Fatal("the save left the draft")
 		}
-		if got := r.site().travel(t, id); got.Def["center"] != "gate-w" {
+		if got := siteTravel(r.site(), t, id); got.Def["center"] != "gate-w" {
 			t.Fatalf("saved: %+v", got.Def)
 		}
 		if got := r.send("travel.draft", late, move(id, "shed-sw", v)).must(t); !got.Skipped || len(drafts(r, sc)) != 0 {
@@ -129,7 +129,7 @@ func TestATravelsDraft(t *testing.T) {
 		if len(drafts(r, sc)) != 0 || got.IDs[0] == id {
 			t.Fatalf("saved as new: %+v, drafts %v", got, drafts(r, sc))
 		}
-		if r.site().travel(t, id).Version != v {
+		if siteTravel(r.site(), t, id).Version != v {
 			t.Error("the path moved from changed")
 		}
 	})
@@ -138,7 +138,7 @@ func TestATravelsDraft(t *testing.T) {
 		r.send("travel.draft", sc.req(""), move(id, "gate-w", v)).must(t)
 		other := r.screen("Phone")
 		other.do("travel.save", "o", map[string]any{"travel": id, "def": map[string]any{"kind": "radial", "center": "shed-sw"}, "version": v}).must(t)
-		if d := drafts(r, sc)[id]; d.Base != v || r.site().travel(t, id).Version == v {
+		if d := drafts(r, sc)[id]; d.Base != v || siteTravel(r.site(), t, id).Version == v {
 			t.Fatalf("the draft %+v after another screen's save: its base should still be %s, not the site's", d, v)
 		}
 	})
@@ -153,7 +153,7 @@ func TestATravelsDraft(t *testing.T) {
 			t.Fatalf("a draft was made from a version this screen never saw: %v", drafts(r, sc))
 		}
 		// Shown the new version, the move is kept, made from it.
-		now := r.site().travel(t, id).Version
+		now := siteTravel(r.site(), t, id).Version
 		r.send("travel.draft", sc.req(""), move(id, "gate-w", now)).must(t)
 		if d := drafts(r, sc)[id]; d.Base != now {
 			t.Fatalf("the draft's base %s, want the version shown %s", d.Base, now)
@@ -179,7 +179,7 @@ func TestATravelsDraft(t *testing.T) {
 				r.send("travel.discard", sc.req(""), map[string]any{"travel": id}).must(t)
 			} else {
 				got := r.send("travel.save", sc.req(""), map[string]any{"name": "Drift 2", "def": d.Def, "ends": id}).must(t)
-				if nt := r.site().travel(t, got.IDs[0]); nt.Def["center"] != "gate-w" {
+				if nt := siteTravel(r.site(), t, got.IDs[0]); nt.Def["center"] != "gate-w" {
 					t.Fatalf("saved as new: %+v", nt.Def)
 				}
 			}
@@ -200,17 +200,17 @@ func TestATravelsDraft(t *testing.T) {
 			ids = append(ids, id)
 		}
 		for _, id := range ids[:maxPathDrafts] {
-			r.send("travel.draft", sc.req(""), move(id, "gate-w", r.site().travel(t, id).Version)).must(t)
+			r.send("travel.draft", sc.req(""), move(id, "gate-w", siteTravel(r.site(), t, id).Version)).must(t)
 		}
 		last := ids[maxPathDrafts]
-		r.send("travel.draft", sc.req(""), move(last, "gate-w", r.site().travel(t, last).Version)).refused(t, "too_many")
+		r.send("travel.draft", sc.req(""), move(last, "gate-w", siteTravel(r.site(), t, last).Version)).refused(t, "too_many")
 		if got := drafts(r, sc); len(got) != maxPathDrafts {
 			t.Fatalf("drafts after the refusal: %d, want %d, none dropped", len(got), maxPathDrafts)
 		}
 		// One already moved moves again; one ended makes room.
 		r.send("travel.draft", sc.req(""), move(ids[0], "shed-sw", "")).must(t)
 		r.send("travel.discard", sc.req(""), map[string]any{"travel": ids[1]}).must(t)
-		r.send("travel.draft", sc.req(""), move(last, "gate-w", r.site().travel(t, last).Version)).must(t)
+		r.send("travel.draft", sc.req(""), move(last, "gate-w", siteTravel(r.site(), t, last).Version)).must(t)
 	})
 	t.Run("refusals change nothing", func(t *testing.T) {
 		r, sc, id, _ := setup(t)

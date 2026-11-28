@@ -28,7 +28,7 @@ import (
 )
 
 // travel is the site document's travel id, or a failure.
-func (s *Site) travel(t *testing.T, id string) Travel {
+func siteTravel(s *Site, t *testing.T, id string) Travel {
 	t.Helper()
 	for _, tr := range s.Travels {
 		if tr.ID == id {
@@ -40,7 +40,7 @@ func (s *Site) travel(t *testing.T, id string) Travel {
 }
 
 // hasTravel reports whether the site document lists travel id.
-func (s *Site) hasTravel(id string) bool {
+func siteHasTravel(s *Site, id string) bool {
 	for _, tr := range s.Travels {
 		if tr.ID == id {
 			return true
@@ -96,7 +96,7 @@ func TestATravelOfEachKindSurvivesARestart(t *testing.T) {
 		rep := sc.do("travel.save", "m"+k.name, map[string]any{"name": k.name, "def": k.made}).must(t)
 		id := rep.IDs[0]
 		ids[k.name] = id
-		tr := r.site().travel(t, id)
+		tr := siteTravel(r.site(), t, id)
 		if tr.Name != k.name || tr.Source != "saved" || !tr.Path || tr.Version != config.TravelVersion(k.made) {
 			t.Errorf("%s made: %+v", k.name, tr)
 		}
@@ -109,8 +109,8 @@ func TestATravelOfEachKindSurvivesARestart(t *testing.T) {
 	// look on one stays on.
 	gone, goneFlow := ids["Ripple"], ids["Roof wave"]
 	look := r.pushLook("yard", "gradient", map[string]any{"mapping": gone})
-	sc.yes("travel.delete", "d", map[string]any{"travel": gone, "version": r.site().travel(t, gone).Version}).must(t)
-	sc.do("travel.delete", "e", map[string]any{"travel": goneFlow, "version": r.site().travel(t, goneFlow).Version}).must(t)
+	sc.yes("travel.delete", "d", map[string]any{"travel": gone, "version": siteTravel(r.site(), t, gone).Version}).must(t)
+	sc.do("travel.delete", "e", map[string]any{"travel": goneFlow, "version": siteTravel(r.site(), t, goneFlow).Version}).must(t)
 	r.stop()
 
 	r2 := newRig(t, rigOptions{data: r.data})
@@ -118,12 +118,12 @@ func TestATravelOfEachKindSurvivesARestart(t *testing.T) {
 	for i, k := range kinds {
 		id := ids[k.name]
 		if id == gone || id == goneFlow {
-			if s.hasTravel(id) {
+			if siteHasTravel(s, id) {
 				t.Errorf("deleted %s is listed after a restart", id)
 			}
 			continue
 		}
-		tr := s.travel(t, id)
+		tr := siteTravel(s, t, id)
 		if tr.Name != k.name+" "+string(rune('A'+i)) || tr.Version != config.TravelVersion(k.now) || tr.Source != "saved" {
 			t.Errorf("%s after a restart: %+v", k.name, tr)
 		}
@@ -164,7 +164,7 @@ func TestALookThatIsOnFollowsItsSavedPath(t *testing.T) {
 
 	// Saving the config travel asks first, naming the show and that it is
 	// on; confirmed, the shed changes at once and the yard does not.
-	sweep := r.site().travel(t, "front-sweep")
+	sweep := siteTravel(r.site(), t, "front-sweep")
 	moved := sweep.Def
 	moved["origin"] = "gate-w"
 	save := map[string]any{"travel": "front-sweep", "def": moved, "version": sweep.Version}
@@ -181,24 +181,24 @@ func TestALookThatIsOnFollowsItsSavedPath(t *testing.T) {
 	if !sameLight(f1["yard"], f0["yard"]) {
 		t.Error("a look on another travel changed when front-sweep was saved")
 	}
-	if !r.site().travel(t, "front-sweep").ChangedHere {
+	if !siteTravel(r.site(), t, "front-sweep").ChangedHere {
 		t.Error("a config travel saved here is not Changed here")
 	}
 	// Restored: back exactly as it was.
-	sc.yes("travel.restore", "s3", map[string]any{"travel": "front-sweep", "version": r.site().travel(t, "front-sweep").Version}).must(t)
+	sc.yes("travel.restore", "s3", map[string]any{"travel": "front-sweep", "version": siteTravel(r.site(), t, "front-sweep").Version}).must(t)
 	if f := r.frame(); !sameLight(f["shed"], f0["shed"]) {
 		t.Error("restored to its original, the show's cue did not go back")
 	}
 
 	// The travel made here, changed and then deleted: the gradient on it
 	// follows each time; undo brings the deleted path back.
-	drift := r.site().travel(t, made)
+	drift := siteTravel(r.site(), t, made)
 	sc.yes("travel.save", "s4", map[string]any{"travel": made, "def": map[string]any{"kind": "radial", "center": "gate-w"}, "version": drift.Version}).must(t)
 	g1 := r.frame()
 	if sameLight(g1["yard"], f0["yard"]) {
 		t.Error("a look on a travel made here did not follow its save")
 	}
-	sc.yes("travel.delete", "s5", map[string]any{"travel": made, "version": r.site().travel(t, made).Version}).must(t)
+	sc.yes("travel.delete", "s5", map[string]any{"travel": made, "version": siteTravel(r.site(), t, made).Version}).must(t)
 	if g := r.frame(); sameLight(g["yard"], g1["yard"]) {
 		t.Error("a look on a deleted travel did not change to each strip by itself")
 	}
@@ -217,15 +217,15 @@ func TestTravelRefusals(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	id := sc.do("travel.save", "m", map[string]any{"name": "Drift", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t).IDs[0]
-	v := r.site().travel(t, id).Version
+	v := siteTravel(r.site(), t, id).Version
 	sc.do("travel.save", "a", map[string]any{"travel": id, "def": map[string]any{"kind": "radial", "center": "gate-w"}}).refused(t, "bad_request")
 	sc.do("travel.save", "b", map[string]any{"travel": id, "def": map[string]any{"kind": "radial", "center": "gate-w"}, "version": "old"}).refused(t, "changed")
 	sc.do("travel.save", "c", map[string]any{"name": "drift", "def": map[string]any{"kind": "axis", "angle": "0 deg"}}).refused(t, "name_taken")
 	sc.do("travel.save", "d", map[string]any{"name": "Wiring", "def": map[string]any{"kind": "index"}}).refused(t, "not_a_path")
 	sc.do("travel.save", "e", map[string]any{"name": "Nowhere", "def": map[string]any{"origin": "no-such-node"}}).refused(t, "doesnt_fit")
 	sc.do("travel.save", "f", map[string]any{"name": "Odd", "def": map[string]any{"kind": "axis", "angel": "0 deg"}}).refused(t, "bad_travel")
-	sc.do("travel.delete", "g", map[string]any{"travel": "front-sweep", "version": r.site().travel(t, "front-sweep").Version}).refused(t, "from_config")
-	sc.do("travel.restore", "h", map[string]any{"travel": "front-sweep", "version": r.site().travel(t, "front-sweep").Version}).refused(t, "not_changed")
+	sc.do("travel.delete", "g", map[string]any{"travel": "front-sweep", "version": siteTravel(r.site(), t, "front-sweep").Version}).refused(t, "from_config")
+	sc.do("travel.restore", "h", map[string]any{"travel": "front-sweep", "version": siteTravel(r.site(), t, "front-sweep").Version}).refused(t, "not_changed")
 	r.pushLook("yard", "gradient", map[string]any{"mapping": id})
 	ask := sc.do("travel.delete", "i", map[string]any{"travel": id, "version": v})
 	ask.refused(t, "needs_confirm")
@@ -249,7 +249,7 @@ func TestTravelUndoAsksWhenAnotherChangedIt(t *testing.T) {
 	b.do("travel.rename", "r", map[string]any{"travel": id, "name": "Slow drift"}).must(t)
 	a.do("undo", "u1", nil).refused(t, "needs_confirm")
 	rep := a.yes("undo", "u2", nil).must(t)
-	if r.site().hasTravel(id) {
+	if siteHasTravel(r.site(), id) {
 		t.Errorf("undoing the making left the travel: %+v", rep)
 	}
 	if mp, ok := r.a.Current().Mappings.Get(id); !ok || mp.Kind != config.KindLocal {
@@ -285,7 +285,7 @@ func TestTravelsFileIsTheOwners(t *testing.T) {
 	if _, err := r.a.Reload(); err != nil {
 		t.Fatal(err)
 	}
-	if r.site().hasTravel("drift") || !r.site().hasTravel("front-sweep") {
+	if siteHasTravel(r.site(), "drift") || !siteHasTravel(r.site(), "front-sweep") {
 		t.Error("with the file not loading, the config's travels alone are not the ones used")
 	}
 	sc.do("travel.save", "p", map[string]any{"name": "Another", "def": map[string]any{"kind": "axis", "angle": "0 deg"}}).refused(t, "travels_unreadable")
@@ -343,7 +343,7 @@ func TestSavingATravelNamesTheTryOnShown(t *testing.T) {
 	released := map[string]any{"kind": "radial", "center": "gate-w"}
 	sc.do("tryon.change", "c", map[string]any{"item": start.Item, "settings": map[string]any{"mapping": released}}).must(t)
 	sc.do("travel.save", "s", map[string]any{"name": "Drift", "def": first, "item": start.Item, "expect": shown}).refused(t, "changed")
-	if r.site().hasTravel("drift") {
+	if siteHasTravel(r.site(), "drift") {
 		t.Error("a save refused kept the travel")
 	}
 	st := r.uiOf().sessions.get(sc.session.Session).try.Load().load()
@@ -364,16 +364,16 @@ func TestTravelHandles(t *testing.T) {
 	around := sc.do("travel.save", "a", map[string]any{"name": "Round", "def": map[string]any{"kind": "angular", "center": []any{5, 5}, "lap": "20 m", "angle": "90 deg"}}).must(t).IDs[0]
 	route := sc.do("travel.save", "r", map[string]any{"name": "Walk", "def": map[string]any{"kind": "route", "points": []any{"shed-se", []any{0, 0}}, "closed": false}}).must(t).IDs[0]
 	s := r.site()
-	flow := s.travel(t, "front-sweep").Handle
+	flow := siteTravel(s, t, "front-sweep").Handle
 	if flow.Kind != "path" || flow.Start == nil || flow.Start.Node != "shed-se" || flow.Start.At == nil || flow.Forward != "Away from the start" {
 		t.Errorf("a flow's handle: %+v", flow)
 	}
-	arrow := s.travel(t, "east-west").Handle
+	arrow := siteTravel(s, t, "east-west").Handle
 	if arrow.Kind != "arrow" || arrow.Heading == nil || *arrow.Heading != 0 || arrow.Upright || arrow.Forward != "The way the arrow points" ||
 		arrow.Near == nil || arrow.Far == nil || arrow.Near.Distance >= arrow.Far.Distance {
 		t.Errorf("an arrow's handle: %+v", arrow)
 	}
-	fall := s.travel(t, down).Handle
+	fall := siteTravel(s, t, down).Handle
 	if fall.Kind != "arrow" || !fall.Upright || fall.Heading != nil || fall.Forward != "Down" || fall.Backward != "Up" {
 		t.Errorf("an arrow straight down: %+v", fall)
 	}
@@ -382,16 +382,16 @@ func TestTravelHandles(t *testing.T) {
 	if fall.Near == nil || fall.Near.Light != 0 {
 		t.Errorf("a tie for nearest: %+v", fall.Near)
 	}
-	pin := s.travel(t, "around-gate").Handle
+	pin := siteTravel(s, t, "around-gate").Handle
 	if pin.Kind != "pin" || pin.Start == nil || pin.Start.Node != "gate-w" || pin.Forward != "Out from the pin" {
 		t.Errorf("a pin's handle: %+v", pin)
 	}
-	round := s.travel(t, around).Handle
+	round := siteTravel(s, t, around).Handle
 	if round.Kind != "around" || round.Start == nil || round.Start.At == nil || round.Start.At.X != 5 || round.Start.At.Y != 5 ||
 		round.Lap != 20 || round.Angle != 90 || round.Forward != "Counter-clockwise, seen from above" {
 		t.Errorf("an angular travel's handle: %+v", round)
 	}
-	walk := s.travel(t, route).Handle
+	walk := siteTravel(s, t, route).Handle
 	if walk.Kind != "route" || len(walk.Points) != 2 || walk.Points[0].Node != "shed-se" || walk.Points[1].At == nil || walk.Closed || walk.Lap <= 0 {
 		t.Errorf("a route's handle: %+v", walk)
 	}
@@ -399,7 +399,7 @@ func TestTravelHandles(t *testing.T) {
 	// its own kind (review 1, S3).
 	for id, want := range map[string]string{"local": "Along each strip", "porch-local": "Along each strip",
 		"index": "In wiring order", "plan": "Across the plan"} {
-		if h := s.travel(t, id).Handle; h.Kind != "none" || h.Forward != want {
+		if h := siteTravel(s, t, id).Handle; h.Kind != "none" || h.Forward != want {
 			t.Errorf("%s: %+v, want %q", id, h, want)
 		}
 	}
@@ -459,7 +459,7 @@ func TestTheQuestionCountsALookOnTheHouseByItsOwnCopy(t *testing.T) {
 	}
 	question := func(cmd, travel string) ErrorDetail {
 		t.Helper()
-		a := sc.do(cmd, "", map[string]any{"travel": travel, "version": r.site().travel(t, travel).Version})
+		a := sc.do(cmd, "", map[string]any{"travel": travel, "version": siteTravel(r.site(), t, travel).Version})
 		if a.status == 200 {
 			t.Fatalf("%s %s did not ask: %s", cmd, travel, a.raw)
 		}
@@ -494,14 +494,14 @@ func TestATravelThatFellBackIsRepairedUnderItsID(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newRig(t, rigOptions{data: data})
-	tr := r.site().travel(t, "lost")
+	tr := siteTravel(r.site(), t, "lost")
 	if tr.Kind != "radial" || !tr.Path || tr.Handle.Kind != "pin" || tr.Handle.Near != nil || tr.Fallback == nil ||
 		tr.Fallback.Kind != "local" || !strings.Contains(tr.Fallback.Problem, "missing-node") {
 		t.Errorf("a travel that fell back: %+v, fallback %+v", tr, tr.Fallback)
 	}
 	sc := r.screen("Hall phone")
 	sc.do("travel.save", "s", map[string]any{"travel": "lost", "version": tr.Version, "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t)
-	if now := r.site().travel(t, "lost"); now.Fallback != nil || now.Handle.Near == nil {
+	if now := siteTravel(r.site(), t, "lost"); now.Fallback != nil || now.Handle.Near == nil {
 		t.Errorf("repaired, it still falls back: %+v", now.Fallback)
 	}
 	if mp, _ := r.a.Current().Mappings.Get("lost"); mp.Kind != config.KindRadial {
@@ -526,7 +526,7 @@ func TestTravelDuplicateAndMove(t *testing.T) {
 	}
 	before := order()
 	copyID := sc.do("travel.duplicate", "d", map[string]any{"travel": "front-sweep"}).must(t).IDs[0]
-	c, orig := r.site().travel(t, copyID), r.site().travel(t, "front-sweep")
+	c, orig := siteTravel(r.site(), t, copyID), siteTravel(r.site(), t, "front-sweep")
 	if c.Name != "Front sweep 2" || c.Source != "saved" || c.Version != orig.Version {
 		t.Errorf("the copy: %+v", c)
 	}
@@ -568,7 +568,7 @@ func TestTheQuestionCountsALookOnItsPlacesDefault(t *testing.T) {
 	def := r.a.Engine.Mapping(&l)
 	clk.Advance(time.Second)
 	before := r.frame()
-	tr := r.site().travel(t, def)
+	tr := siteTravel(r.site(), t, def)
 	moved := map[string]any{"travel": def, "version": tr.Version, "def": map[string]any{"kind": "axis", "direction": []any{0, 1, 0}}}
 	ask := sc.do("travel.save", "s1", moved)
 	if ask.status == 200 {
@@ -595,7 +595,7 @@ func TestALibraryShowWhoseCueNamesTheDefaultUsesIt(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	r.clear()
 	sc := r.screen("Hall phone")
-	tr := r.site().travel(t, "front-sweep")
+	tr := siteTravel(r.site(), t, "front-sweep")
 	moved := tr.Def
 	moved["origin"] = "gate-w"
 	a := sc.do("travel.save", "s", map[string]any{"travel": "front-sweep", "def": moved, "version": tr.Version})
@@ -632,7 +632,7 @@ func TestAShowInsideAShowFollowsItsSavedPath(t *testing.T) {
 	r.pushLook("everything", "night", nil)
 	clk.Advance(10 * time.Second)
 	f0 := r.frame()
-	sweep := r.site().travel(t, "front-sweep")
+	sweep := siteTravel(r.site(), t, "front-sweep")
 	moved := sweep.Def
 	moved["origin"] = "gate-w"
 	save := map[string]any{"travel": "front-sweep", "def": moved, "version": sweep.Version}
@@ -643,7 +643,7 @@ func TestAShowInsideAShowFollowsItsSavedPath(t *testing.T) {
 	if f := r.frame(); sameLight(f["shed"], f0["shed"]) {
 		t.Error("the show inside a show did not follow the saved travel")
 	}
-	sc.yes("travel.restore", "s3", map[string]any{"travel": "front-sweep", "version": r.site().travel(t, "front-sweep").Version}).must(t)
+	sc.yes("travel.restore", "s3", map[string]any{"travel": "front-sweep", "version": siteTravel(r.site(), t, "front-sweep").Version}).must(t)
 	if f := r.frame(); !sameLight(f["shed"], f0["shed"]) {
 		t.Error("restored, the show inside a show did not go back")
 	}
@@ -673,7 +673,7 @@ func TestAShowSavedHereUsesItsTravels(t *testing.T) {
 	}
 	ask := func(when string, on bool) {
 		t.Helper()
-		tr := r.site().travel(t, "front-sweep")
+		tr := siteTravel(r.site(), t, "front-sweep")
 		moved := tr.Def
 		moved["origin"] = "gate-w"
 		a := sc.do("travel.save", "", map[string]any{"travel": "front-sweep", "def": moved, "version": tr.Version})
@@ -710,22 +710,22 @@ func TestALookPutOnDuringATravelsWriteFollowsIt(t *testing.T) {
 		{"save", func(w world) string {
 			return w.sc.do("travel.save", "", map[string]any{"name": "Drift", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t).IDs[0]
 		}, func(w world, id string) answer {
-			return w.sc.do("travel.save", "", map[string]any{"travel": id, "def": map[string]any{"kind": "radial", "center": "gate-w"}, "version": w.r.site().travel(t, id).Version})
+			return w.sc.do("travel.save", "", map[string]any{"travel": id, "def": map[string]any{"kind": "radial", "center": "gate-w"}, "version": siteTravel(w.r.site(), t, id).Version})
 		}},
 		{"delete", func(w world) string {
 			return w.sc.do("travel.save", "", map[string]any{"name": "Drift", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t).IDs[0]
 		}, func(w world, id string) answer {
-			return w.sc.do("travel.delete", "", map[string]any{"travel": id, "version": w.r.site().travel(t, id).Version})
+			return w.sc.do("travel.delete", "", map[string]any{"travel": id, "version": siteTravel(w.r.site(), t, id).Version})
 		}},
 		{"restore", func(w world) string {
-			tr := w.r.site().travel(t, "front-sweep")
+			tr := siteTravel(w.r.site(), t, "front-sweep")
 			moved := tr.Def
 			moved["origin"] = "gate-w"
 			w.sc.yes("travel.save", "", map[string]any{"travel": "front-sweep", "def": moved, "version": tr.Version}).must(t)
 			return "front-sweep"
 		}, func(w world, id string) answer {
 			// Evening, in the library, travels it: the person says yes.
-			return w.sc.yes("travel.restore", "", map[string]any{"travel": id, "version": w.r.site().travel(t, id).Version})
+			return w.sc.yes("travel.restore", "", map[string]any{"travel": id, "version": siteTravel(w.r.site(), t, id).Version})
 		}},
 	}
 	for _, c := range cases {
@@ -905,7 +905,7 @@ func TestTheUndoOfferSaysWhichPathItDeleted(t *testing.T) {
 	of := func(sc *screen) *UndoOf { return u.mine(sc.sess()).UndoOf }
 	del := func(id, req string) {
 		t.Helper()
-		sc.do("travel.delete", req, map[string]any{"travel": id, "version": r.site().travel(t, id).Version}).must(t)
+		sc.do("travel.delete", req, map[string]any{"travel": id, "version": siteTravel(r.site(), t, id).Version}).must(t)
 	}
 	made := sc.do("travel.save", "m", map[string]any{"name": "LED arc", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t).IDs[0]
 	if o := of(sc); o != nil {

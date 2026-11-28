@@ -87,7 +87,7 @@ func TestWhyAgreesWithTheFakes(t *testing.T) {
 			t.Errorf("%s: why says %d lit, dark %v; the fake shows %d", c.name, w.Lit, w.DarkStrips, n)
 		}
 		if n == 0 {
-			if step, cause := w.first(); step != "look" || cause != "no_light" || w.Steps[0].Title != "The look: Solid darkens these lights" {
+			if step, cause := whyFirst(w); step != "look" || cause != "no_light" || w.Steps[0].Title != "The look: Solid darkens these lights" {
 				t.Errorf("%s: %s %s %q", c.name, step, cause, w.Steps[0].Title)
 			}
 			if wt, hl := look(top); wt.Lit != 0 || hl.NotShowing == nil {

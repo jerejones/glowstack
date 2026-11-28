@@ -54,7 +54,7 @@ func TestAfterAFixTheRecordSays(t *testing.T) {
 			if after.Lit != lit {
 				t.Errorf("why says %d lit; the fakes %d", after.Lit, lit)
 			}
-			step, cause := after.first()
+			step, cause := whyFirst(after)
 			switch {
 			case c.lit && after.Steps[0].Text != "Solid shows on Porch.":
 				t.Errorf("look step %q with %d lit", after.Steps[0].Text, after.Lit)

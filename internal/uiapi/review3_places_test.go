@@ -51,7 +51,7 @@ func TestPlacesFileWithAKeyTwiceIsRefused(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), "places.yaml:") {
 					t.Errorf("%s: loaded (%v)", when, err)
 				}
-				if r.site().place(t, "yard").Renamed || r.site().place(t, "shed").Renamed {
+				if sitePlace(r.site(), t, "yard").Renamed || sitePlace(r.site(), t, "shed").Renamed {
 					t.Errorf("%s: part of it was used", when)
 				}
 			}
@@ -100,12 +100,12 @@ func TestAFailureBeforeTheRenameChangesNothing(t *testing.T) {
 		if got := string(r.a.Current().Config.PlacesRead); got != disk {
 			t.Errorf("%s: the app and the file disagree", c.name)
 		}
-		if _, still := r.a.Stack.Get(on); !still || r.site().place(t, "yard").Name != "Garden" {
+		if _, still := r.a.Stack.Get(on); !still || sitePlace(r.site(), t, "yard").Name != "Garden" {
 			t.Errorf("%s: a refused command changed the house", c.name)
 		}
 	}
 	sc.do("undo", "u2", nil).must(t)
-	if _, still := r.a.Stack.Get(on); !still || r.site().place(t, "yard").Name == "Garden" {
+	if _, still := r.a.Stack.Get(on); !still || sitePlace(r.site(), t, "yard").Name == "Garden" {
 		t.Errorf("the undo did not take back the name, and only it")
 	}
 }
@@ -136,7 +136,7 @@ func TestAFailureAfterTheRenameIsNotARefusal(t *testing.T) {
 	agree("after the rename")
 	sc.do("undo", "u1", nil).must(t)
 	agree("after the undo")
-	if _, still := r.a.Stack.Get(on); !still || r.site().place(t, "yard").Renamed {
+	if _, still := r.a.Stack.Get(on); !still || sitePlace(r.site(), t, "yard").Renamed {
 		t.Errorf("the undo did not take back the name, and only it")
 	}
 	sc.do("place.rename", "r2", map[string]any{"place": "shed", "name": "Barn"}).must(t)

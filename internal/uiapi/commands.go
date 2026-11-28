@@ -1012,7 +1012,7 @@ func (u *ui) finalize(rec commandRecord) (commandRecord, bool) {
 		}
 		rec.out.V = v
 		// A places write's generation, once published: a site document of it or later holds the write.
-		if w := rec.out.Wrote; w != nil && w.places {
+		if w := rec.out.Wrote; w != nil && w.Places {
 			w.Gen = u.app.Current().Gen
 		}
 		rec.reply, _ = json.Marshal(rec.out)

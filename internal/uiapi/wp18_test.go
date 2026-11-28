@@ -249,7 +249,7 @@ func TestAKeptFileEditorNamesWhatItShowed(t *testing.T) {
 	t.Run("rename", func(t *testing.T) {
 		b.do("place.rename", "", map[string]any{"place": "shed", "name": "Barn"}).must(t)
 		a.do("place.rename", "", map[string]any{"place": "shed", "name": "Workshop", "expect": "Shed"}).refused(t, "changed")
-		if n := r.site().place(t, "shed").Name; n != "Barn" {
+		if n := sitePlace(r.site(), t, "shed").Name; n != "Barn" {
 			t.Fatalf("B's name lost: %q", n)
 		}
 		// Back to the config's name, naming what is shown now.
@@ -403,7 +403,7 @@ func TestAPlacesOtherNames(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{})
 	a, b := r.screen("Desk A"), r.screen("Desk B")
-	also := func() []string { return r.site().place(t, "yard").Also }
+	also := func() []string { return sitePlace(r.site(), t, "yard").Also }
 	a.do("place.also", "", map[string]any{"place": "yard", "also": []string{" Garden ", "Lawn"}}).must(t)
 	if got := also(); !slices.Equal(got, []string{"Garden", "Lawn"}) {
 		t.Fatalf("other names %v", got)

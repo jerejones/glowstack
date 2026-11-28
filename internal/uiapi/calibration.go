@@ -36,10 +36,7 @@ func (u *ui) calibration() CalibrationTopic {
 func calCommand(args func() any, fn func(op calibrate.Op, x *run, a any) (calibrate.State, error)) command {
 	return command{args: args, direct: func(x *run, a any) (CommandReply, *ErrorDetail) {
 		x.noUndo = true
-		var expect *calibrate.Expect
-		if e, ok := a.(interface{ expected() *calibrate.Expect }); ok {
-			expect = e.expected()
-		}
+		expect := calExpect(a)
 		var seq uint64 // a session's command's, for its writes' listing (Touch.Seq)
 		if x.s != nil {
 			seq = x.seq
@@ -110,19 +107,36 @@ func badPoint(key string) error {
 	return &calibrate.Error{Status: calibrate.StatusInvalid, Message: fmt.Sprintf("point: %q is not a point", key)}
 }
 
-// expected is what a cal.* command's screen showed, for the session to
+// calExpect is what a cal.* command's screen showed, for the session to
 // check (calibrate.Expect).
-func (c *CalAim) expected() *calibrate.Expect     { return c.Expect }
-func (c *CalStart) expected() *calibrate.Expect   { return c.Expect }
-func (c *CalNudge) expected() *calibrate.Expect   { return c.Expect }
-func (c *CalSet) expected() *calibrate.Expect     { return c.Expect }
-func (c *CalSide) expected() *calibrate.Expect    { return c.Expect }
-func (c *CalConfirm) expected() *calibrate.Expect { return c.Expect }
-func (c *CalOut) expected() *calibrate.Expect     { return c.Expect }
-func (c *CalRestore) expected() *calibrate.Expect { return c.Expect }
-func (c *CalPass) expected() *calibrate.Expect    { return c.Expect }
-func (c *CalPhoto) expected() *calibrate.Expect   { return c.Expect }
-func (c *CalAt) expected() *calibrate.Expect      { return c.Expect }
+func calExpect(a any) *calibrate.Expect {
+	switch c := a.(type) {
+	case *CalAim:
+		return c.Expect
+	case *CalStart:
+		return c.Expect
+	case *CalNudge:
+		return c.Expect
+	case *CalSet:
+		return c.Expect
+	case *CalSide:
+		return c.Expect
+	case *CalConfirm:
+		return c.Expect
+	case *CalOut:
+		return c.Expect
+	case *CalRestore:
+		return c.Expect
+	case *CalPass:
+		return c.Expect
+	case *CalPhoto:
+		return c.Expect
+	case *CalAt:
+		return c.Expect
+	default:
+		return nil
+	}
+}
 
 // ending marks a command as one that ends the light (command.ends).
 func ending(c command) command {

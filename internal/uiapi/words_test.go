@@ -129,12 +129,12 @@ func TestEveryKindOfStepIsSaidAsWhatWasDone(t *testing.T) {
 			g.sc.do("travel.duplicate", "", map[string]any{"travel": "front-sweep", "name": "Sweep two"}).must(g.r.t)
 		}, "Sweep two copied from Front sweep", "Sweep two copied from Front sweep"},
 		{"a travel's original restored", func(g *rig2) {
-			sweep := g.r.site().travel(g.r.t, "front-sweep")
+			sweep := siteTravel(g.r.site(), g.r.t, "front-sweep")
 			def := sweep.Def
 			def["origin"] = "gate-w"
 			g.r.screen("B").yes("travel.save", "", map[string]any{"travel": "front-sweep", "def": def, "version": sweep.Version}).must(g.r.t)
 		}, func(g *rig2) {
-			g.sc.yes("travel.restore", "", map[string]any{"travel": "front-sweep", "version": g.r.site().travel(g.r.t, "front-sweep").Version}).must(g.r.t)
+			g.sc.yes("travel.restore", "", map[string]any{"travel": "front-sweep", "version": siteTravel(g.r.site(), g.r.t, "front-sweep").Version}).must(g.r.t)
 		}, "Front sweep's original restored", "Front sweep's original restored"},
 		{"a place's other names", nil, func(g *rig2) {
 			g.sc.do("place.also", "", map[string]any{"place": "yard", "also": []string{"Lawn"}}).must(g.r.t)

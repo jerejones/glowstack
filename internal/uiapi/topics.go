@@ -246,7 +246,7 @@ func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
 	ref := func(ids []string) []PlaceRef {
 		out := make([]PlaceRef, 0, len(ids))
 		for _, id := range ids {
-			out = append(out, PlaceRef{ID: id, Name: u.app.PlaceWord(id), Listed: site.listed(id)})
+			out = append(out, PlaceRef{ID: id, Name: u.app.PlaceWord(id), Listed: siteListed(site, id)})
 		}
 		return out
 	}
@@ -282,8 +282,8 @@ func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
 	return f
 }
 
-// listed reports whether the site document has a place with the id.
-func (s *Site) listed(id string) bool {
+// siteListed reports whether the site document has a place with the id.
+func siteListed(s *Site, id string) bool {
 	return slices.ContainsFunc(s.Places, func(p Place) bool { return p.ID == id })
 }
 

@@ -19,7 +19,7 @@ import (
 )
 
 // place is the site document's place id.
-func (s *Site) place(t *testing.T, id string) Place {
+func sitePlace(s *Site, t *testing.T, id string) Place {
 	t.Helper()
 	for _, p := range s.Places {
 		if p.ID == id {
@@ -102,13 +102,13 @@ func TestARenamedPlaceShowsEverywhere(t *testing.T) {
 		t.Errorf("reply %+v", rep)
 	}
 	s := r.site()
-	if p := s.place(t, "yard"); p.Name != "Back garden" || !p.Renamed || p.ConfigName != "Yard" {
+	if p := sitePlace(s, t, "yard"); p.Name != "Back garden" || !p.Renamed || p.ConfigName != "Yard" {
 		t.Errorf("place %+v", p)
 	}
-	if got := s.zone(t, "front").Columns[1]; got.Place != "yard" || got.Name != "Back garden" {
+	if got := zoneOfSite(s, t, "front").Columns[1]; got.Place != "yard" || got.Name != "Back garden" {
 		t.Errorf("column %+v", got)
 	}
-	rung := s.strip(t, "fence-west").Ladder[1]
+	rung := siteStrip(s, t, "fence-west").Ladder[1]
 	if rung.Place != "yard" || rung.Name != "Back garden" {
 		t.Errorf("rung %+v", rung)
 	}
@@ -121,7 +121,7 @@ func TestARenamedPlaceShowsEverywhere(t *testing.T) {
 	}
 	// A zone's name, in the dimmers and the document.
 	sc.do("place.rename", "r2", map[string]any{"place": "porch", "name": "Veranda"}).must(t)
-	if z := r.site().zone(t, "porch"); z.Name != "Veranda" {
+	if z := zoneOfSite(r.site(), t, "porch"); z.Name != "Veranda" {
 		t.Errorf("zone %+v", z)
 	}
 	found := false
@@ -151,7 +151,7 @@ func TestARenamedPlaceShowsEverywhere(t *testing.T) {
 	// Strips may share a name, and are numbered.
 	sc.do("place.rename", "r8", map[string]any{"place": "run:fence-west", "name": "Fence"}).must(t)
 	sc.do("place.rename", "r9", map[string]any{"place": "run:fence-east", "name": "Fence"}).must(t)
-	if a, b := r.site().strip(t, "fence-west").Name, r.site().strip(t, "fence-east").Name; a != "Fence 1" || b != "Fence 2" {
+	if a, b := siteStrip(r.site(), t, "fence-west").Name, siteStrip(r.site(), t, "fence-east").Name; a != "Fence 1" || b != "Fence 2" {
 		t.Errorf("strips %q %q", a, b)
 	}
 
@@ -172,7 +172,7 @@ func TestARenamedPlaceShowsEverywhere(t *testing.T) {
 	// Its config name typed in is its config name again, not a rename.
 	sc.do("place.rename", "r13", map[string]any{"place": "yard", "name": "Back garden"}).must(t)
 	sc.do("place.rename", "r14", map[string]any{"place": "yard", "name": "Yard"}).must(t)
-	if p := r.site().place(t, "yard"); p.Renamed {
+	if p := sitePlace(r.site(), t, "yard"); p.Renamed {
 		t.Errorf("renamed to its config name: %+v", p)
 	}
 }
@@ -197,7 +197,7 @@ func TestGroups(t *testing.T) {
 	if len(s.Groups) != 1 || s.Groups[0].ID != gid || !slices.Equal(s.Groups[0].Places, []string{"shed", "porch"}) || s.Groups[0].Config {
 		t.Errorf("groups %+v", s.Groups)
 	}
-	if g := s.Groups[0]; g.Lights != s.place(t, "shed").Lights+s.place(t, "porch").Lights || g.Name != "Entrance" || len(g.Spans) == 0 {
+	if g := s.Groups[0]; g.Lights != sitePlace(s, t, "shed").Lights+sitePlace(s, t, "porch").Lights || g.Name != "Entrance" || len(g.Spans) == 0 {
 		t.Errorf("group %+v", g)
 	}
 	for _, c := range s.Columns {
@@ -275,7 +275,7 @@ func TestPlacesMove(t *testing.T) {
 	}
 	sc.do("place.move", "m2", map[string]any{"place": "yard", "before": "shed"}).must(t)
 	s := r.site()
-	if got := columnPlaces(s.zone(t, "front")); !slices.Equal(got, []string{"yard", "shed", "porch"}) {
+	if got := columnPlaces(zoneOfSite(s, t, "front")); !slices.Equal(got, []string{"yard", "shed", "porch"}) {
 		t.Errorf("columns %v", got)
 	}
 	var places []string
@@ -289,7 +289,7 @@ func TestPlacesMove(t *testing.T) {
 	sc.do("place.move", "m4", map[string]any{"place": "run:fence-west", "before": ""}).refused(t, "not_moved")
 	sc.do("place.move", "m5", map[string]any{"place": "shed-north", "before": ""}).refused(t, "not_moved")
 	sc.do("undo", "u1", nil).must(t)
-	if got := columnPlaces(r.site().zone(t, "front")); !slices.Equal(got, []string{"shed", "yard", "porch"}) {
+	if got := columnPlaces(zoneOfSite(r.site(), t, "front")); !slices.Equal(got, []string{"shed", "yard", "porch"}) {
 		t.Errorf("after undo %v", got)
 	}
 }
@@ -315,7 +315,7 @@ func TestOverlayColumns(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = a.Close() })
 	s := siteOf(t, a)
-	if got := columnPlaces(s.zone(t, "front")); !slices.Equal(got, []string{"shed-and-yard", "porch"}) {
+	if got := columnPlaces(zoneOfSite(s, t, "front")); !slices.Equal(got, []string{"shed-and-yard", "porch"}) {
 		t.Errorf("columns %v", got)
 	}
 	for _, st := range s.Strips {
@@ -375,7 +375,7 @@ func TestLargeSiteOverlay(t *testing.T) {
 	if len(s.Groups) == 0 || s.Groups[0].ID != "group:way-in" || s.Groups[0].Name != "Way in" || s.Groups[0].Config {
 		t.Fatalf("groups %+v", s.Groups)
 	}
-	if g := s.Groups[0]; g.Lights != s.place(t, "porch-steps").Lights+s.place(t, "awning-west").Lights {
+	if g := s.Groups[0]; g.Lights != sitePlace(s, t, "porch-steps").Lights+sitePlace(s, t, "awning-west").Lights {
 		t.Errorf("the group %+v", g)
 	}
 }

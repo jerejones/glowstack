@@ -55,7 +55,7 @@ func checkFix(t *testing.T, s WhyStep) {
 }
 
 // first is the first blocking step's step and cause.
-func (w Why) first() (string, string) {
+func whyFirst(w Why) (string, string) {
 	if w.First < 0 {
 		return "", ""
 	}
@@ -85,7 +85,7 @@ func TestWhyEachCauseAlone(t *testing.T) {
 	// A zone at 0%: the fix raises it, and says what else it lights.
 	sc.do("dimmer.set", "d1", map[string]any{"zone": "porch", "level": 0}).must(t)
 	w = r.whyOf("look=" + lit)
-	if step, cause := w.first(); step != "dimmers" || cause != "zone_dimmer" || w.Lit != 0 {
+	if step, cause := whyFirst(w); step != "dimmers" || cause != "zone_dimmer" || w.Lit != 0 {
 		t.Errorf("a zone at 0%%: %s %s, %d lit", step, cause, w.Lit)
 	}
 	d := w.Steps[1]
@@ -111,7 +111,7 @@ func TestWhyEachCauseAlone(t *testing.T) {
 	// The whole house at 0%.
 	sc.do("dimmer.set", "d3", map[string]any{"zone": "", "level": 0}).must(t)
 	w = r.whyOf("look=" + lit)
-	if step, cause := w.first(); step != "dimmers" || cause != "house_dimmer" || w.Steps[1].Title != "Dimmers: the whole house is at 0%" {
+	if step, cause := whyFirst(w); step != "dimmers" || cause != "house_dimmer" || w.Steps[1].Title != "Dimmers: the whole house is at 0%" {
 		t.Errorf("the house at 0%%: %s %s %q", step, cause, w.Steps[1].Title)
 	}
 	if ns := r.houseLook(lit).NotShowing; ns == nil || ns.Text != "the whole house is at 0%" {
@@ -122,7 +122,7 @@ func TestWhyEachCauseAlone(t *testing.T) {
 	// The look's own brightness at 0.
 	off := r.pushLook("yard", "solid", map[string]any{"color": "#ff0000", "brightness": 0})
 	w = r.whyOf("look=" + off)
-	if step, cause := w.first(); step != "look" || cause != "no_light" || w.Steps[0].Fix == nil {
+	if step, cause := whyFirst(w); step != "look" || cause != "no_light" || w.Steps[0].Fix == nil {
 		t.Errorf("brightness 0: %s %s", step, cause)
 	}
 	if ns := r.houseLook(off).NotShowing; ns == nil || ns.Cause != "no_light" {
@@ -133,14 +133,14 @@ func TestWhyEachCauseAlone(t *testing.T) {
 	under := r.pushLook("porch", "solid", map[string]any{"color": "#00ff00"})
 	r.pushLook("porch", "solid", map[string]any{"color": "#0000ff"})
 	w = r.whyOf("look=" + under)
-	if step, cause := w.first(); step != "look" || cause != "covered" || !strings.HasPrefix(w.Steps[0].Title, "The look: hidden under") {
+	if step, cause := whyFirst(w); step != "look" || cause != "covered" || !strings.HasPrefix(w.Steps[0].Title, "The look: hidden under") {
 		t.Errorf("covered: %s %s %q", step, cause, w.Steps[0].Title)
 	}
 
 	// No look covers a strip.
 	r.clear()
 	w = r.whyOf("strip=fence-east")
-	if step, cause := w.first(); step != "look" || cause != "no_look" || w.Steps[0].Title != "No look covers this" || w.Kind != "strip" {
+	if step, cause := whyFirst(w); step != "look" || cause != "no_look" || w.Steps[0].Title != "No look covers this" || w.Kind != "strip" {
 		t.Errorf("an empty strip: %s %s %+v", step, cause, w.Steps[0])
 	}
 	// … and one that a look covers, under a zone at 0%: the fix raises it
@@ -148,7 +148,7 @@ func TestWhyEachCauseAlone(t *testing.T) {
 	yard := r.pushLook("yard", "solid", map[string]any{"color": "#ff0000"})
 	sc.do("dimmer.set", "d5", map[string]any{"zone": "front", "level": 0}).must(t)
 	w = r.whyOf("strip=fence-east")
-	if step, _ := w.first(); step != "dimmers" || w.Steps[1].Fix.Look != yard {
+	if step, _ := whyFirst(w); step != "dimmers" || w.Steps[1].Fix.Look != yard {
 		t.Errorf("a strip under a zone at 0%%: %s %+v", step, w.Steps[1].Fix)
 	}
 }
