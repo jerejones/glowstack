@@ -165,6 +165,15 @@ func measure(def *render.Def, v *render.Values) motion {
 			}
 		}
 	}
+	if def.ID == "bulbs" {
+		tw := v.Has("twinkle") && v.Fraction("twinkle") > 0
+		sw := v.Has("swaps") && v.Rate("swaps") > 0
+		m.moves = tw || sw
+		m.sparkly = tw
+		if !sw {
+			m.speed = 0
+		}
+	}
 	m.slow = m.moves && m.speed > 0 && m.speed < slowSpeed
 	m.fast = m.speed >= fastSpeed
 	return m
@@ -207,6 +216,11 @@ func line(l Look, m motion) string {
 			return "Breathes " + color
 		}
 		return "Breathes"
+	case "bulbs":
+		if color != "" {
+			return "Twinkling " + color + " bulbs"
+		}
+		return "Twinkling bulbs"
 	}
 	return verb(l.TravelKind, m) + " " + where(l)
 }

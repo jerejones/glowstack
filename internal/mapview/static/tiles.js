@@ -44,6 +44,7 @@ export const MOTION = {
   chase: 'Pulses run along',
   noise: 'Drifting noise',
   burst: 'Bursts outward',
+  bulbs: 'Twinkle and swap',
   glitter: 'Sparkly gradient',
   'spatial-field': 'Sweeps across',
 };

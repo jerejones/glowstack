@@ -546,6 +546,13 @@ var volatile = map[string]bool{
 	"late_frames": true,
 }
 
+// addedEffects are built-in effects added after OldTag. Filtering them out
+// of the effects catalog when comparing against OldTag keeps every pre-existing
+// effect checked bit-for-bit without blocking new additive effects.
+var addedEffects = map[string]bool{
+	"bulbs": true,
+}
+
 // normalize sets aside volatile fields in a JSON reply (any other text is
 // returned as is) and prints it with sorted keys.
 func normalize(s string) string {
@@ -565,6 +572,21 @@ func normalize(s string) string {
 			for _, k := range keys {
 				if volatile[k] {
 					v[k] = "…"
+				} else if k == "effects" {
+					if list, ok := v[k].([]any); ok {
+						filtered := make([]any, 0, len(list))
+						for _, item := range list {
+							if m, ok := item.(map[string]any); ok {
+								if id, ok := m["id"].(string); ok && addedEffects[id] {
+									continue
+								}
+							}
+							filtered = append(filtered, walk(item))
+						}
+						v[k] = filtered
+					} else {
+						v[k] = walk(v[k])
+					}
 				} else {
 					v[k] = walk(v[k])
 				}

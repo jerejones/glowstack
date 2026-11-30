@@ -1,0 +1,821 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package effects
+
+import (
+	"math"
+
+	"github.com/jerejones/glowstack/internal/color"
+	"github.com/jerejones/glowstack/internal/render"
+)
+
+// Bulbs draws spaced lights along u that independently twinkle in brightness
+// and occasionally run along the strand to trade sockets with nearby bulbs of
+// a different color.
+//
+// Colors are distributed in balanced bags of `colors` (repeat a color in the
+// list to give it a larger share — e.g. 4 warm white, 3 red, 3 green for a
+// 40/30/30 mix). When `order` is "shuffled" each bag is shuffled with an
+// anti-clump pass; "repeat" lays them out in order.
+//
+// Swaps are completely deterministic from (t, seed) with no cross-frame state
+// so any subset of pixels and any preview scrub time match the live house
+// bit-for-bit. Sockets are partitioned into 16-bulb tiles running reversible
+// half-epochs (20 forward swaps followed by 20 inverse swaps), alternating
+// tile alignment by half a tile (8 sockets) between half-epochs so bulbs can
+// swap across every seam with zero discontinuity at epoch boundaries.
+func Bulbs() *render.Def {
+	return &render.Def{
+		ID:     "bulbs",
+		Name:   "Bulbs",
+		Coords: render.CoordU,
+		Params: []render.Param{
+			{Name: "colors", Type: render.TColors, Default: []any{
+				"#000000/c0", "#e81e12", "#000000/c0", "#18b83c",
+				"#000000/c0", "#e81e12", "#18b83c", "#000000/c0",
+				"#e81e12", "#18b83c",
+			}, Doc: "bulb colors; repeat a color to give it a larger share"},
+			{Name: "order", Type: render.TEnum, Default: "shuffled", Enum: []string{"shuffled", "repeat"}, Doc: "how colors are arranged along the strand"},
+			{Name: "width", Type: render.TLength, Default: "0.03 m", Doc: "size of each lit bulb"},
+			{Name: "spacing", Type: render.TLength, Default: "0.43 m", Doc: "from one bulb center to the next"},
+			{Name: "twinkle", Type: render.TFraction, Default: 0.55, Doc: "how much each bulb shimmers and glints"},
+			{Name: "swaps", Type: render.TRate, Default: "0.14 /s", Doc: "how often bulbs run to trade places (per 16-bulb section)"},
+			{Name: "swap_style", Type: render.TEnum, Default: "mix", Enum: []string{"mix", "pass", "tag", "shuffle"}, Doc: "how trading bulbs move"},
+			{Name: "swap_speed", Type: render.TSpeed, Default: "1.6 m/s", Unsigned: true, Doc: "how fast running bulbs travel between sockets"},
+			{Name: "tail", Type: render.TLength, Default: "0.06 m", Doc: "short motion trail behind a running bulb"},
+			{Name: "background", Type: render.TColor, Default: "#000000"},
+			{Name: "overlay", Type: render.TBool, Default: false, Doc: "leave the dark space transparent instead of painting background"},
+			{Name: "seed", Type: render.TSeed, Default: 0, Doc: "mixed with the layer's seed"},
+		},
+		New:  func() render.Effect { return render.Func(renderBulbs) },
+		Gaps: render.Gaps{When: "overlay"},
+	}
+}
+
+const (
+	bulbTileSize = 16
+	bulbHalfK    = 20
+
+	swapKindPass    uint8 = 0
+	swapKindTag     uint8 = 1
+	swapKindShuffle uint8 = 2
+)
+
+type bulbSwapOp struct {
+	valid   bool
+	kind    uint8
+	a, b, c int
+}
+
+type bulbMover struct {
+	posU    float64
+	col     color.Color
+	bright  float64
+	tailDir float64 // +1 extends tail toward +u, -1 toward -u, 0 none
+	tailMul float64 // 0..1 multiplier on configured tail length
+}
+
+type bulbTileState struct {
+	valid      bool
+	tileID     int64
+	baseSocket int64
+	colors     [bulbTileSize]int
+	busy       [bulbTileSize]bool
+	movers     [4]bulbMover
+	nMovers    int
+}
+
+type bulbParams struct {
+	cols        []color.Color
+	shuffled    bool
+	pitch       float64
+	twinkle     float64
+	swapsActive bool
+	swapStyle   string
+	swapSpeed   float64
+	slotDur     float64
+	slotStart   float64
+	localT      float64
+	cycleNum    int64
+	halfEpoch   int
+	tileShift   int64
+	stepInHalf  int
+	seed        uint64
+	t           float64
+}
+
+func renderBulbs(ctx *render.Context, out []color.Color) {
+	v := ctx.Params
+	cols := v.Colors("colors")
+	if len(cols) == 0 {
+		cols = []color.Color{color.Black}
+	}
+	width := v.Length("width")
+	spacing := v.Length("spacing")
+	tailLen := v.Length("tail")
+	twinkle := v.Fraction("twinkle")
+	swapRate := v.Rate("swaps")
+	swapSpeed := math.Abs(v.Speed("swap_speed"))
+	bg := v.Color("background")
+	overlay := v.Bool("overlay")
+	seed := hash(ctx.Seed, v.Seed("seed"))
+
+	pitch := spacing.Meters
+	if !(pitch > 0) || math.IsInf(pitch, 0) || math.IsNaN(pitch) {
+		fill := bg
+		if overlay {
+			fill = color.Transparent
+		}
+		for i := range out {
+			out[i] = fill
+		}
+		return
+	}
+
+	hasDistinct := false
+	for i := 1; i < len(cols); i++ {
+		if cols[i] != cols[0] {
+			hasDistinct = true
+			break
+		}
+	}
+
+	bp := bulbParams{
+		cols:      cols,
+		shuffled:  v.Enum("order") != "repeat",
+		pitch:     pitch,
+		twinkle:   twinkle,
+		swapStyle: v.Enum("swap_style"),
+		swapSpeed: swapSpeed,
+		seed:      seed,
+		t:         ctx.T,
+	}
+
+	if swapRate > 0 && swapSpeed > 0 && hasDistinct && !math.IsInf(swapRate, 0) && !math.IsNaN(swapRate) {
+		slotDur := 1.0 / swapRate
+		slotF := math.Floor(ctx.T / slotDur)
+		if !math.IsNaN(slotF) && !math.IsInf(slotF, 0) && slotF > -1e15 && slotF < 1e15 {
+			slotIdx := int64(slotF)
+			bp.swapsActive = true
+			bp.slotDur = slotDur
+			bp.slotStart = float64(slotIdx) * slotDur
+			bp.localT = ctx.T - bp.slotStart
+			cycleLen := int64(4 * bulbHalfK)
+			cyclePos := mod(slotIdx, cycleLen)
+			bp.cycleNum = (slotIdx - cyclePos) / cycleLen
+			if cyclePos < int64(2*bulbHalfK) {
+				bp.halfEpoch = 0
+				bp.tileShift = 0
+				bp.stepInHalf = int(cyclePos)
+			} else {
+				bp.halfEpoch = 1
+				bp.tileShift = bulbTileSize / 2
+				bp.stepInHalf = int(cyclePos - int64(2*bulbHalfK))
+			}
+		}
+	}
+
+	// Small 2-entry tile cache lives on the stack for this Render call only:
+	// zero heap allocations, race-free, and hits >99% as pixels walk along u.
+	var cache [2]bulbTileState
+	cacheNext := 0
+	getTile := func(tileID int64) *bulbTileState {
+		if cache[0].valid && cache[0].tileID == tileID {
+			return &cache[0]
+		}
+		if cache[1].valid && cache[1].tileID == tileID {
+			return &cache[1]
+		}
+		slot := &cache[cacheNext]
+		cacheNext ^= 1
+		solveBulbTile(tileID, &bp, slot)
+		return slot
+	}
+
+	for i := range out {
+		u := float64(ctx.U[i])
+		st := stretchAt(ctx, i)
+		w := width.InU(st)
+		if w < 0 {
+			w = 0
+		}
+		if w > pitch {
+			w = pitch
+		}
+		tl := tailLen.InU(st)
+		if tl < 0 {
+			tl = 0
+		}
+		fw := 0.0
+		if ctx.Smooth {
+			fw = footprint(ctx, i)
+			if fw < pitch*1e-6 {
+				fw = 0
+			}
+		}
+		halfW := w * 0.5
+		reach := halfW + fw*0.5
+
+		var lit color.Color
+		var covSum float32
+
+		// 1. Stationary sockets whose bulb body overlaps pixel i.
+		kLo := int64(math.Floor((u - reach) / pitch))
+		kHi := int64(math.Floor((u + reach) / pitch))
+		for k := kLo; k <= kHi; k++ {
+			tID := bulbFloorDiv(k-bp.tileShift, bulbTileSize)
+			ts := getTile(tID)
+			idx := int(k - ts.baseSocket)
+			if ts.busy[idx] {
+				continue
+			}
+			center := (float64(k) + 0.5) * pitch
+			cov := bulbBodyCov(u, fw, center, halfW)
+			if cov <= 0 {
+				continue
+			}
+			br := bulbTwinkleLevel(k, bp.t, bp.twinkle, bp.seed)
+			scale := float32(cov) * perceived(br)
+			lit = add(lit, cols[ts.colors[idx]], scale)
+			covSum += float32(cov)
+		}
+
+		// 2. Active movers in the pixel's tile (and adjacent tile if within tail reach of seam).
+		if bp.swapsActive {
+			mReach := halfW + tl + fw*0.5
+			kMLo := int64(math.Floor((u - mReach) / pitch))
+			kMHi := int64(math.Floor((u + mReach) / pitch))
+			tLo := bulbFloorDiv(kMLo-bp.tileShift, bulbTileSize)
+			tHi := bulbFloorDiv(kMHi-bp.tileShift, bulbTileSize)
+			for tID := tLo; tID <= tHi; tID++ {
+				ts := getTile(tID)
+				for m := range ts.nMovers {
+					mv := &ts.movers[m]
+					cov := bulbMoverCov(u, fw, mv.posU, halfW, mv.tailDir, tl*mv.tailMul)
+					if cov <= 0 {
+						continue
+					}
+					scale := float32(cov) * perceived(mv.bright)
+					lit = add(lit, mv.col, scale)
+					covSum += float32(cov)
+				}
+			}
+		}
+
+		alpha := clamp01(covSum)
+		if overlay {
+			if alpha <= 0 {
+				out[i] = color.Transparent
+			} else {
+				inv := 1 / alpha
+				out[i] = color.Color{
+					R: clamp01(lit.R * inv),
+					G: clamp01(lit.G * inv),
+					B: clamp01(lit.B * inv),
+					W: clamp01(lit.W * inv),
+					A: alpha,
+				}
+			}
+		} else {
+			keep := 1 - alpha
+			out[i] = color.Color{
+				R: clamp01(bg.R*keep + lit.R),
+				G: clamp01(bg.G*keep + lit.G),
+				B: clamp01(bg.B*keep + lit.B),
+				W: clamp01(bg.W*keep + lit.W),
+				A: 1,
+			}
+		}
+	}
+}
+
+func solveBulbTile(tileID int64, bp *bulbParams, st *bulbTileState) {
+	st.valid = true
+	st.tileID = tileID
+	st.baseSocket = tileID*bulbTileSize + bp.tileShift
+	st.busy = [bulbTileSize]bool{}
+	st.nMovers = 0
+
+	for j := range bulbTileSize {
+		st.colors[j] = bulbBaseColorIndex(st.baseSocket+int64(j), bp.cols, bp.shuffled, bp.seed)
+	}
+	if !bp.swapsActive {
+		return
+	}
+
+	tileSeed := hash(bp.seed, uint64(bp.cycleNum), uint64(bp.halfEpoch), uint64(tileID), 0x574150)
+
+	var fwd [bulbHalfK]bulbSwapOp
+	fwdLimit := bp.stepInHalf + 1
+	if fwdLimit > bulbHalfK {
+		fwdLimit = bulbHalfK
+	}
+	for s := range fwdLimit {
+		op := pickBulbSwap(tileSeed, s, &st.colors, bp.cols, bp.swapStyle)
+		fwd[s] = op
+		if s < bp.stepInHalf {
+			applyBulbSwap(&st.colors, op)
+		} else {
+			animateBulbSwap(tileSeed, s, op, bp, st)
+			return
+		}
+	}
+
+	// Second half of half-epoch: replay exact inverses in reverse order so every
+	// socket returns smoothly to its base color by the half-epoch boundary.
+	for r := bulbHalfK; r <= bp.stepInHalf; r++ {
+		src := 2*bulbHalfK - 1 - r
+		op := invertBulbSwap(fwd[src], tileSeed, r, bp.swapStyle)
+		if r < bp.stepInHalf {
+			applyBulbSwap(&st.colors, op)
+		} else {
+			animateBulbSwap(tileSeed, r, op, bp, st)
+			return
+		}
+	}
+}
+
+func pickBulbSwap(tileSeed uint64, step int, tileCols *[bulbTileSize]int, cols []color.Color, style string) bulbSwapOp {
+	kind := swapKindPass
+	switch style {
+	case "pass":
+		kind = swapKindPass
+	case "tag":
+		kind = swapKindTag
+	case "shuffle":
+		kind = swapKindShuffle
+	default: // "mix"
+		r := unit(hash(tileSeed, uint64(step), 1))
+		switch {
+		case r < 0.54:
+			kind = swapKindPass
+		case r < 0.89:
+			kind = swapKindTag
+		default:
+			kind = swapKindShuffle
+		}
+	}
+
+	for attempt := range 16 {
+		h := hash(tileSeed, uint64(step), uint64(attempt), 10)
+		a := int(h % bulbTileSize)
+		colA := cols[tileCols[a]]
+
+		if kind == swapKindShuffle {
+			const maxSpan = 4
+			var near [2 * maxSpan]int
+			nNear := 0
+			lo := max(0, a-maxSpan)
+			hi := min(bulbTileSize-1, a+maxSpan)
+			for j := lo; j <= hi; j++ {
+				if j != a {
+					near[nNear] = j
+					nNear++
+				}
+			}
+			if nNear < 2 {
+				continue
+			}
+			h2 := hash(h, 1)
+			bi := int(h2 % uint64(nNear))
+			ci := int((h2 / uint64(nNear)) % uint64(nNear-1))
+			if ci >= bi {
+				ci++
+			}
+			b, c := near[bi], near[ci]
+			colB, colC := cols[tileCols[b]], cols[tileCols[c]]
+			if colA == colB && colB == colC {
+				continue
+			}
+			// Require at least two of the three moves to visibly change color.
+			diff := 0
+			if colA != colB {
+				diff++
+			}
+			if colB != colC {
+				diff++
+			}
+			if colC != colA {
+				diff++
+			}
+			if diff < 2 {
+				continue
+			}
+			return bulbSwapOp{valid: true, kind: swapKindShuffle, a: a, b: b, c: c}
+		}
+
+		maxSpan := 3
+		if unit(hash(h, 2)) < 0.22 {
+			maxSpan = 5
+		}
+		var cands [10]int
+		nCand := 0
+		lo := max(0, a-maxSpan)
+		hi := min(bulbTileSize-1, a+maxSpan)
+		for j := lo; j <= hi; j++ {
+			if j != a && cols[tileCols[j]] != colA {
+				cands[nCand] = j
+				nCand++
+			}
+		}
+		if nCand > 0 {
+			b := cands[int(hash(h, 3)%uint64(nCand))]
+			return bulbSwapOp{valid: true, kind: kind, a: a, b: b}
+		}
+	}
+
+	// Deterministic fallback scan so sparse palettes still find a valid pair.
+	for a := range bulbTileSize {
+		colA := cols[tileCols[a]]
+		hi := min(bulbTileSize-1, a+5)
+		for b := a + 1; b <= hi; b++ {
+			if cols[tileCols[b]] != colA {
+				if kind == swapKindShuffle {
+					kind = swapKindPass
+				}
+				return bulbSwapOp{valid: true, kind: kind, a: a, b: b}
+			}
+		}
+	}
+	return bulbSwapOp{}
+}
+
+func invertBulbSwap(op bulbSwapOp, tileSeed uint64, step int, style string) bulbSwapOp {
+	if !op.valid {
+		return op
+	}
+	if op.kind == swapKindShuffle {
+		// Inverse of a->b->c->a is a->c->b->a.
+		op.b, op.c = op.c, op.b
+		return op
+	}
+	// Pair swaps are self-inverse; pick a fresh pass/tag style on the return
+	// half when in mix mode so it feels spontaneous rather than mirrored.
+	if style == "mix" {
+		if unit(hash(tileSeed, uint64(step), 2)) < 0.58 {
+			op.kind = swapKindPass
+		} else {
+			op.kind = swapKindTag
+		}
+	}
+	if hash(tileSeed, uint64(step), 3)&1 == 1 {
+		op.a, op.b = op.b, op.a
+	}
+	return op
+}
+
+func applyBulbSwap(tileCols *[bulbTileSize]int, op bulbSwapOp) {
+	if !op.valid {
+		return
+	}
+	if op.kind == swapKindShuffle {
+		c0, c1, c2 := tileCols[op.a], tileCols[op.b], tileCols[op.c]
+		tileCols[op.b] = c0
+		tileCols[op.c] = c1
+		tileCols[op.a] = c2
+		return
+	}
+	tileCols[op.a], tileCols[op.b] = tileCols[op.b], tileCols[op.a]
+}
+
+func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, st *bulbTileState) {
+	if !op.valid {
+		return
+	}
+	posOf := func(idx int) float64 {
+		return (float64(st.baseSocket+int64(idx)) + 0.5) * bp.pitch
+	}
+	posA, posB := posOf(op.a), posOf(op.b)
+
+	anticipate := 0.20
+	settle := 0.18
+	var runDur, legDur, tagPause, totalDur float64
+
+	switch op.kind {
+	case swapKindShuffle:
+		posC := posOf(op.c)
+		dist := math.Max(math.Abs(posA-posB), math.Max(math.Abs(posB-posC), math.Abs(posC-posA)))
+		anticipate = 0.22
+		runDur = 0.30 + dist/bp.swapSpeed
+		totalDur = anticipate + runDur + settle
+	case swapKindTag:
+		dist := math.Abs(posA - posB)
+		anticipate = 0.16
+		legDur = 0.16 + dist/(bp.swapSpeed*1.25)
+		tagPause = 0.08
+		totalDur = anticipate + legDur + tagPause + legDur + settle
+	default: // swapKindPass
+		dist := math.Abs(posA - posB)
+		runDur = 0.24 + dist/bp.swapSpeed
+		totalDur = anticipate + runDur + settle
+	}
+
+	// Fit cleanly inside the slot with breathing room at both ends so adjacent
+	// slots never clip or jump.
+	maxDur := bp.slotDur * 0.92
+	if totalDur > maxDur {
+		k := maxDur / totalDur
+		anticipate *= k
+		runDur *= k
+		legDur *= k
+		tagPause *= k
+		settle *= k
+		totalDur = maxDur
+	}
+
+	slack := bp.slotDur - totalDur
+	startDelay := unit(hash(tileSeed, uint64(step), 4)) * slack
+	elapsed := bp.localT - startDelay
+
+	if elapsed < 0 {
+		return // hasn't started yet; bulbs stay in pre-swap colors
+	}
+	if elapsed >= totalDur {
+		applyBulbSwap(&st.colors, op)
+		return // already landed; bulbs rest in post-swap colors
+	}
+
+	tStart := bp.slotStart + startDelay
+	tEnd := tStart + totalDur
+	colA := bp.cols[st.colors[op.a]]
+	colB := bp.cols[st.colors[op.b]]
+
+	switch op.kind {
+	case swapKindPass:
+		st.busy[op.a] = true
+		st.busy[op.b] = true
+		if elapsed < anticipate {
+			u := elapsed / anticipate
+			s := smoothstep(u)
+			bA := lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.a), tStart, bp.twinkle, bp.seed), 1.0, s)
+			bB := lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.b), tStart, bp.twinkle, bp.seed), 1.0, s)
+			st.movers[0] = bulbMover{posU: posA, col: colA, bright: bA}
+			st.movers[1] = bulbMover{posU: posB, col: colB, bright: bB}
+			st.nMovers = 2
+		} else if elapsed < anticipate+runDur {
+			u := (elapsed - anticipate) / runDur
+			e := easeInOutCubic(u)
+			vel := 6 * u * (1 - u)
+			dirA := signFloat(posA - posB) // behind A's motion
+			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), col: colA, bright: 1.0, tailDir: dirA, tailMul: vel}
+			st.movers[1] = bulbMover{posU: lerpFloat(posB, posA, e), col: colB, bright: 1.0, tailDir: -dirA, tailMul: vel}
+			st.nMovers = 2
+		} else {
+			u := (elapsed - anticipate - runDur) / settle
+			s := smoothstep(u)
+			// A landed in B's socket; B landed in A's socket.
+			bInB := lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.b), tEnd, bp.twinkle, bp.seed), s)
+			bInA := lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.a), tEnd, bp.twinkle, bp.seed), s)
+			st.movers[0] = bulbMover{posU: posB, col: colA, bright: bInB}
+			st.movers[1] = bulbMover{posU: posA, col: colB, bright: bInA}
+			st.nMovers = 2
+		}
+
+	case swapKindTag:
+		tLeg1End := anticipate + legDur
+		tTagEnd := tLeg1End + tagPause
+		tLeg2End := tTagEnd + legDur
+		if elapsed < anticipate {
+			st.busy[op.a] = true
+			u := elapsed / anticipate
+			bA := lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.a), tStart, bp.twinkle, bp.seed), 1.0, smoothstep(u))
+			st.movers[0] = bulbMover{posU: posA, col: colA, bright: bA}
+			st.nMovers = 1
+		} else if elapsed < tLeg1End {
+			st.busy[op.a] = true
+			u := (elapsed - anticipate) / legDur
+			e := easeInOutCubic(u)
+			vel := 6 * u * (1 - u)
+			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), col: colA, bright: 1.0, tailDir: signFloat(posA - posB), tailMul: vel}
+			st.nMovers = 1
+		} else if elapsed < tTagEnd {
+			st.busy[op.a] = true
+			st.busy[op.b] = true
+			// Additive tag flash at B's socket as A claims B's spot and launches B!
+			st.movers[0] = bulbMover{posU: posB, col: colA, bright: 0.92}
+			st.movers[1] = bulbMover{posU: posB, col: colB, bright: 0.92}
+			st.nMovers = 2
+		} else if elapsed < tLeg2End {
+			st.busy[op.a] = true
+			st.busy[op.b] = true
+			u := (elapsed - tTagEnd) / legDur
+			e := easeInOutCubic(u)
+			vel := 6 * u * (1 - u)
+			// A settles smoothly into B's socket while B shoots back to A's empty socket.
+			tLeg2Abs := tStart + tLeg2End
+			bInB := lerpFloat(0.95, bulbTwinkleLevel(st.baseSocket+int64(op.b), tLeg2Abs, bp.twinkle, bp.seed), smoothstep(u))
+			st.movers[0] = bulbMover{posU: posB, col: colA, bright: bInB}
+			st.movers[1] = bulbMover{posU: lerpFloat(posB, posA, e), col: colB, bright: 1.0, tailDir: signFloat(posB - posA), tailMul: vel}
+			st.nMovers = 2
+		} else {
+			st.busy[op.a] = true
+			st.busy[op.b] = true
+			u := (elapsed - tLeg2End) / settle
+			s := smoothstep(u)
+			bInB := bulbTwinkleLevel(st.baseSocket+int64(op.b), bp.t, bp.twinkle, bp.seed)
+			bInA := lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.a), tEnd, bp.twinkle, bp.seed), s)
+			st.movers[0] = bulbMover{posU: posB, col: colA, bright: bInB}
+			st.movers[1] = bulbMover{posU: posA, col: colB, bright: bInA}
+			st.nMovers = 2
+		}
+
+	case swapKindShuffle:
+		posC := posOf(op.c)
+		colC := bp.cols[st.colors[op.c]]
+		st.busy[op.a] = true
+		st.busy[op.b] = true
+		st.busy[op.c] = true
+		if elapsed < anticipate {
+			s := smoothstep(elapsed / anticipate)
+			st.movers[0] = bulbMover{posU: posA, col: colA, bright: lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.a), tStart, bp.twinkle, bp.seed), 1.0, s)}
+			st.movers[1] = bulbMover{posU: posB, col: colB, bright: lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.b), tStart, bp.twinkle, bp.seed), 1.0, s)}
+			st.movers[2] = bulbMover{posU: posC, col: colC, bright: lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.c), tStart, bp.twinkle, bp.seed), 1.0, s)}
+			st.nMovers = 3
+		} else if elapsed < anticipate+runDur {
+			u := (elapsed - anticipate) / runDur
+			e := easeInOutCubic(u)
+			vel := 6 * u * (1 - u)
+			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), col: colA, bright: 1.0, tailDir: signFloat(posA - posB), tailMul: vel}
+			st.movers[1] = bulbMover{posU: lerpFloat(posB, posC, e), col: colB, bright: 1.0, tailDir: signFloat(posB - posC), tailMul: vel}
+			st.movers[2] = bulbMover{posU: lerpFloat(posC, posA, e), col: colC, bright: 1.0, tailDir: signFloat(posC - posA), tailMul: vel}
+			st.nMovers = 3
+		} else {
+			s := smoothstep((elapsed - anticipate - runDur) / settle)
+			st.movers[0] = bulbMover{posU: posB, col: colA, bright: lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.b), tEnd, bp.twinkle, bp.seed), s)}
+			st.movers[1] = bulbMover{posU: posC, col: colB, bright: lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.c), tEnd, bp.twinkle, bp.seed), s)}
+			st.movers[2] = bulbMover{posU: posA, col: colC, bright: lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.a), tEnd, bp.twinkle, bp.seed), s)}
+			st.nMovers = 3
+		}
+	}
+}
+
+// bulbBaseColorIndex returns socket k's base color index in cols. In shuffled
+// mode, sockets are grouped into balanced bags of len(cols) so the exact color
+// ratio holds evenly across every section of the strand, with an anti-clump
+// pass to avoid adjacent duplicates.
+func bulbBaseColorIndex(k int64, cols []color.Color, shuffled bool, seed uint64) int {
+	n := len(cols)
+	if n <= 1 {
+		return 0
+	}
+	if !shuffled {
+		return int(mod(k, int64(n)))
+	}
+	bag := bulbFloorDiv(k, int64(n))
+	pos := int(k - bag*int64(n))
+
+	var stackBuf [32]int
+	var perm []int
+	if n <= len(stackBuf) {
+		perm = stackBuf[:n]
+	} else {
+		perm = make([]int, n)
+	}
+	for i := range n {
+		perm[i] = i
+	}
+	bagSeed := hash(seed, uint64(bag), 0x424147)
+	for i := n - 1; i > 0; i-- {
+		j := int(hash(bagSeed, uint64(i)) % uint64(i+1))
+		perm[i], perm[j] = perm[j], perm[i]
+	}
+	// Anti-clump: avoid identical adjacent colors inside the bag when possible.
+	for i := 1; i < n; i++ {
+		if cols[perm[i]] == cols[perm[i-1]] {
+			for j := i + 1; j < n; j++ {
+				if cols[perm[j]] != cols[perm[i-1]] {
+					perm[i], perm[j] = perm[j], perm[i]
+					break
+				}
+			}
+		}
+	}
+	return perm[pos]
+}
+
+// bulbTwinkleLevel returns the perceptual brightness (0..1) of socket k at
+// time t: two slow incommensurate organic waves plus occasional crisp glints.
+func bulbTwinkleLevel(k int64, t, twinkle float64, seed uint64) float64 {
+	if twinkle <= 0 {
+		return 1.0
+	}
+	h1 := hash(seed, uint64(k), 101)
+	h2 := hash(seed, uint64(k), 202)
+	// Keep periods exact and reduce t modulo period for full precision at Unix epoch.
+	p1 := 2.4 + unit(h1)*2.4 // 2.4–4.8 s
+	p2 := 1.2 + unit(h2)*1.5 // 1.2–2.7 s
+	ph1 := unit(hash(h1, 1)) * 2 * math.Pi
+	ph2 := unit(hash(h2, 1)) * 2 * math.Pi
+	w1 := math.Sin(math.Mod(t, p1)/p1*2*math.Pi + ph1)
+	w2 := math.Sin(math.Mod(t, p2)/p2*2*math.Pi + ph2)
+
+	// Base sits slightly below 1.0 when twinkle > 0 so glints have clear headroom.
+	base := 1.0 - 0.34*twinkle
+	br := base + (0.55*w1+0.45*w2)*(0.20*twinkle)
+
+	// Occasional crisp bright glint (like pre-lit twinkling tree lights).
+	const glintWindow = 5.5
+	const glintDur = 0.32
+	glintPhase := unit(hash(seed, uint64(k), 303)) * glintWindow
+	shifted := t + glintPhase
+	win := int64(math.Floor(shifted / glintWindow))
+	if unit(hash(seed, uint64(k), uint64(win), 404)) < 0.72*twinkle {
+		inWin := shifted - float64(win)*glintWindow
+		start := unit(hash(seed, uint64(k), uint64(win), 505)) * (glintWindow - glintDur)
+		dt := inWin - start
+		if dt >= 0 && dt <= glintDur {
+			g := math.Sin((dt / glintDur) * math.Pi)
+			br += g * g * (0.44 * twinkle)
+		}
+	}
+	if br < 0.15 {
+		return 0.15
+	}
+	if br > 1.0 {
+		return 1.0
+	}
+	return br
+}
+
+func bulbBodyCov(u, fw, center, halfW float64) float64 {
+	if halfW <= 0 {
+		return 0
+	}
+	if fw <= 0 {
+		if math.Abs(u-center) <= halfW {
+			return 1
+		}
+		return 0
+	}
+	lo := math.Max(u-fw*0.5, center-halfW)
+	hi := math.Min(u+fw*0.5, center+halfW)
+	if hi <= lo {
+		return 0
+	}
+	return (hi - lo) / fw
+}
+
+func bulbMoverCov(u, fw, center, halfW, tailDir, tailLen float64) float64 {
+	cov := bulbBodyCov(u, fw, center, halfW)
+	if tailLen > 1e-5 && tailDir != 0 {
+		behind := (u - center) * tailDir
+		if behind > halfW && behind < halfW+tailLen {
+			f := 1 - (behind-halfW)/tailLen
+			tCov := f * f * 0.45
+			if tCov > cov {
+				cov = tCov
+			}
+		}
+	}
+	return cov
+}
+
+func bulbFloorDiv(a, b int64) int64 {
+	q := a / b
+	if (a^b) < 0 && a%b != 0 {
+		q--
+	}
+	return q
+}
+
+func easeInOutCubic(t float64) float64 {
+	if t < 0.5 {
+		return 4 * t * t * t
+	}
+	x := -2*t + 2
+	return 1 - x*x*x*0.5
+}
+
+func smoothstep(t float64) float64 {
+	if t <= 0 {
+		return 0
+	}
+	if t >= 1 {
+		return 1
+	}
+	return t * t * (3 - 2*t)
+}
+
+func lerpFloat(a, b, t float64) float64 { return a + (b-a)*t }
+
+func signFloat(x float64) float64 {
+	if x > 0 {
+		return 1
+	}
+	if x < 0 {
+		return -1
+	}
+	return 0
+}
+
+func clamp01(x float32) float32 {
+	if x < 0 {
+		return 0
+	}
+	if x > 1 {
+		return 1
+	}
+	return x
+}

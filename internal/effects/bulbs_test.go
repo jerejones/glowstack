@@ -1,0 +1,209 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package effects
+
+import (
+	"math"
+	"testing"
+
+	"github.com/jerejones/glowstack/internal/color"
+)
+
+func TestBulbsLayoutAndRatio(t *testing.T) {
+	// 10-bulb strip with 40% warm white, 30% red, 30% green, steady (no twinkle/swaps).
+	const pitch = 0.40
+	s := newStrip(400, 0.01, 1) // 4.0 m = 10 sockets at 0.40 m pitch
+	wCol := lin("#000000/c0")
+	rCol := lin("#e81e12")
+	gCol := lin("#18b83c")
+	out := s.render(t, Bulbs(), map[string]any{
+		"width":   "0.04 m",
+		"spacing": "0.40 m",
+		"twinkle": 0,
+		"swaps":   "0 /s",
+	}, epoch)
+
+	counts := map[color.Color]int{}
+	for k := range 10 {
+		// Socket k center is at (k + 0.5) * 0.40 m -> pixel index 40*k + 20.
+		centerPx := 40*k + 20
+		got := out[centerPx]
+		switch {
+		case near(got, wCol, 1e-4):
+			counts[wCol]++
+		case near(got, rCol, 1e-4):
+			counts[rCol]++
+		case near(got, gCol, 1e-4):
+			counts[gCol]++
+		default:
+			t.Fatalf("socket %d center = %+v, not one of W/R/G", k, got)
+		}
+		// Midpoint of gap between socket k and k+1 should be black.
+		gapPx := 40*k + 2
+		if !near(out[gapPx], color.Black, 1e-6) {
+			t.Fatalf("socket %d gap pixel %d = %+v, want black", k, gapPx, out[gapPx])
+		}
+	}
+	if counts[wCol] != 4 || counts[rCol] != 3 || counts[gCol] != 3 {
+		t.Fatalf("bag color ratio = W:%d R:%d G:%d, want 4/3/3", counts[wCol], counts[rCol], counts[gCol])
+	}
+}
+
+func TestBulbsTwinkleVariesOverTime(t *testing.T) {
+	s := newStrip(60, 0.01, 1) // covers socket 0 center at 0.215 m (px 21)
+	raw := map[string]any{
+		"colors":  []any{"#000000/ff"},
+		"width":   "0.04 m",
+		"spacing": "0.43 m",
+		"twinkle": 0.7,
+		"swaps":   "0 /s",
+	}
+	minW, maxW := float32(1), float32(0)
+	for step := range 80 {
+		tm := epoch + float64(step)*0.15
+		out := s.render(t, Bulbs(), raw, tm)
+		w := out[21].W
+		if w < minW {
+			minW = w
+		}
+		if w > maxW {
+			maxW = w
+		}
+	}
+	if maxW-minW < 0.15 {
+		t.Fatalf("twinkle range too narrow: minW=%.3f maxW=%.3f", minW, maxW)
+	}
+}
+
+func TestBulbsSwapStylesMoveAndCommit(t *testing.T) {
+	// 16 bulbs = 6.4 m at 0.40 m pitch; 640 pixels at 1 cm each.
+	s := newStrip(640, 0.01, 1)
+	for _, style := range []string{"pass", "tag", "shuffle", "mix"} {
+		t.Run(style, func(t *testing.T) {
+			raw := map[string]any{
+				"width":      "0.04 m",
+				"spacing":    "0.40 m",
+				"twinkle":    0,
+				"swaps":      "0.25 /s", // slotDur = 4.0 s
+				"swap_style": style,
+				"swap_speed": "1.6 m/s",
+			}
+			v := resolve(t, Bulbs(), raw, s.pitch)
+			fx := Bulbs().New()
+
+			// Sample at start of slot 0 (t=0) and end of slot 0 (t=3.999) and mid-frames.
+			startOut := make([]color.Color, len(s.pixels))
+			endOut := make([]color.Color, len(s.pixels))
+			fx.Render(s.ctx(v, 0.0), startOut)
+			fx.Render(s.ctx(v, 3.999), endOut)
+
+			// At least two sockets must have visibly changed color after the swap committed.
+			changed := 0
+			for k := range 16 {
+				px := 40*k + 20
+				if !near(startOut[px], endOut[px], 1e-3) {
+					changed++
+				}
+			}
+			if changed < 2 {
+				t.Fatalf("style %s: only %d sockets changed color after slot 0", style, changed)
+			}
+
+			// Verify a moving bulb actually illuminates dark gap pixels during the slot.
+			sawGapLight := false
+			frame := make([]color.Color, len(s.pixels))
+			for step := range 80 {
+				fx.Render(s.ctx(v, float64(step)*0.05), frame)
+				for k := range 15 {
+					midGap := 40*k + 40 // exact boundary between socket k and k+1
+					c := frame[midGap]
+					if c.R+c.G+c.B+c.W > 0.05 {
+						sawGapLight = true
+						break
+					}
+				}
+				if sawGapLight {
+					break
+				}
+			}
+			if !sawGapLight {
+				t.Fatalf("style %s: never saw a running bulb traverse a gap", style)
+			}
+		})
+	}
+}
+
+func TestBulbsEpochBoundaryContinuous(t *testing.T) {
+	// Verify zero color discontinuity across half-epoch A -> B and B -> A boundaries
+	// (where tileShift flips between 0 and 8).
+	s := newStrip(960, 0.01, 1) // 9.6 m = 24 bulbs, spanning multiple tiles
+	raw := map[string]any{
+		"width":      "0.04 m",
+		"spacing":    "0.40 m",
+		"twinkle":    0.55,
+		"swaps":      "0.25 /s", // slotDur = 4 s
+		"swap_style": "mix",
+		"swap_speed": "1.6 m/s",
+	}
+	v := resolve(t, Bulbs(), raw, s.pitch)
+	fx := Bulbs().New()
+	before := make([]color.Color, len(s.pixels))
+	after := make([]color.Color, len(s.pixels))
+
+	slotDur := 4.0
+	for _, slotBoundary := range []int64{int64(2 * bulbHalfK), int64(4 * bulbHalfK)} {
+		boundaryT := float64(slotBoundary) * slotDur
+		fx.Render(s.ctx(v, boundaryT-1e-4), before)
+		fx.Render(s.ctx(v, boundaryT+1e-4), after)
+		for i := range before {
+			if !near(before[i], after[i], 1e-3) {
+				t.Fatalf("discontinuity at slot %d (t=%.4f) pixel %d: before=%+v after=%+v",
+					slotBoundary, boundaryT, i, before[i], after[i])
+			}
+		}
+	}
+}
+
+func TestBulbsOverlayAndNegativeU(t *testing.T) {
+	s := newStrip(100, 0.01, 1)
+	for i := range s.u {
+		s.u[i] -= 1.0 // negative coordinates
+	}
+	out := s.render(t, Bulbs(), map[string]any{
+		"width":   "0.04 m",
+		"spacing": "0.40 m",
+		"twinkle": 0,
+		"swaps":   "0 /s",
+		"overlay": true,
+	}, epoch)
+
+	var lit, clear int
+	for _, c := range out {
+		if c.A == 0 {
+			clear++
+		} else if c.A > 0.99 {
+			lit++
+		}
+	}
+	if lit == 0 || clear == 0 {
+		t.Fatalf("overlay negative-u: lit=%d clear=%d, want both > 0", lit, clear)
+	}
+}
+
+func BenchmarkBulbs22k(b *testing.B) {
+	s := newStrip(22000, 1.0/60, 1)
+	v := resolve(b, Bulbs(), map[string]any{}, s.pitch)
+	fx := Bulbs().New()
+	out := make([]color.Color, len(s.pixels))
+	ctx := s.ctx(v, epoch+1.23)
+	b.ResetTimer()
+	for i := range b.N {
+		ctx.T = epoch + float64(i)*0.025
+		fx.Render(ctx, out)
+	}
+	if math.IsNaN(float64(out[0].R)) {
+		b.Fatal("NaN output")
+	}
+}
