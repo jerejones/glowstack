@@ -192,6 +192,47 @@ func TestBulbsOverlayAndNegativeU(t *testing.T) {
 	}
 }
 
+func TestBulbsConsistentTwoLEDWidth(t *testing.T) {
+	// At 60 LEDs/m and spacing 0.43 m (25.8 px pitch), every stationary bulb
+	// must light strictly 2 LEDs across unstretched and stretched runs alike.
+	for _, stretch := range []float64{1.0, 0.98, 1.37} {
+		s := newStrip(1500, 1.0/60, stretch) // ~25 m, ~50+ bulbs
+		out := s.render(t, Bulbs(), map[string]any{
+			"width":   "2 px physical",
+			"spacing": "0.43 m",
+			"twinkle": 0.65,
+			"swaps":   "0 /s",
+		}, epoch)
+
+		// Count each contiguous lit run (ignoring the very first/last pixel edges).
+		runs := 0
+		i := 1
+		for i < len(out)-1 {
+			lit := out[i].R+out[i].G+out[i].B+out[i].W > 0
+			if !lit {
+				i++
+				continue
+			}
+			start := i
+			for i < len(out)-1 && out[i].R+out[i].G+out[i].B+out[i].W > 0 {
+				i++
+			}
+			// Skip if touching strip boundary
+			if start == 1 || i == len(out)-1 {
+				continue
+			}
+			width := i - start
+			if width != 2 {
+				t.Fatalf("stretch %.2f: lit bulb at px [%d..%d) is %d LEDs wide, want strictly 2", stretch, start, i, width)
+			}
+			runs++
+		}
+		if runs < 25 {
+			t.Fatalf("stretch %.2f: only found %d bulbs", stretch, runs)
+		}
+	}
+}
+
 func BenchmarkBulbs22k(b *testing.B) {
 	s := newStrip(22000, 1.0/60, 1)
 	v := resolve(b, Bulbs(), map[string]any{}, s.pitch)

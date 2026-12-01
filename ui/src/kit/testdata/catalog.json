@@ -454,7 +454,7 @@
     {
      "name": "width",
      "type": "length",
-     "default": "0.03 m",
+     "default": "2 px physical",
      "doc": "size of each lit bulb",
      "measure": "flow"
     },

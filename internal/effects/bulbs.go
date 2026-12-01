@@ -38,7 +38,7 @@ func Bulbs() *render.Def {
 				"#e81e12", "#18b83c",
 			}, Doc: "bulb colors; repeat a color to give it a larger share"},
 			{Name: "order", Type: render.TEnum, Default: "shuffled", Enum: []string{"shuffled", "repeat"}, Doc: "how colors are arranged along the strand"},
-			{Name: "width", Type: render.TLength, Default: "0.03 m", Doc: "size of each lit bulb"},
+			{Name: "width", Type: render.TLength, Default: "2 px physical", Doc: "size of each lit bulb"},
 			{Name: "spacing", Type: render.TLength, Default: "0.43 m", Doc: "from one bulb center to the next"},
 			{Name: "twinkle", Type: render.TFraction, Default: 0.55, Doc: "how much each bulb shimmers and glints"},
 			{Name: "swaps", Type: render.TRate, Default: "0.14 /s", Doc: "how often bulbs run to trade places (per 16-bulb section)"},
@@ -73,6 +73,7 @@ type bulbMover struct {
 	posU    float64
 	col     color.Color
 	bright  float64
+	moving  bool    // true while gliding between sockets (smooth anti-aliased); false while resting in socket (crisp)
 	tailDir float64 // +1 extends tail toward +u, -1 toward -u, 0 none
 	tailMul float64 // 0..1 multiplier on configured tail length
 }
@@ -194,10 +195,24 @@ func renderBulbs(ctx *render.Context, out []color.Color) {
 		return slot
 	}
 
+	// Precompute if width is an integer physical pixel count (e.g. "2 px physical")
+	// so stationary bulbs match each run's actual pixel step cleanly.
+	exactPx := 0.0
+	if width.Measure == render.MeasurePhysical && ctx.Pitch > 0 {
+		nPx := width.Meters / ctx.Pitch
+		if rounded := math.Round(nPx); rounded >= 1 && math.Abs(nPx-rounded) < 0.05 {
+			exactPx = rounded
+		}
+	}
+
 	for i := range out {
 		u := float64(ctx.U[i])
 		st := stretchAt(ctx, i)
+		pixStep := footprint(ctx, i)
 		w := width.InU(st)
+		if exactPx > 0 && pixStep > 0 {
+			w = exactPx * pixStep
+		}
 		if w < 0 {
 			w = 0
 		}
@@ -209,11 +224,8 @@ func renderBulbs(ctx *render.Context, out []color.Color) {
 			tl = 0
 		}
 		fw := 0.0
-		if ctx.Smooth {
-			fw = footprint(ctx, i)
-			if fw < pitch*1e-6 {
-				fw = 0
-			}
+		if ctx.Smooth && pixStep >= pitch*1e-6 {
+			fw = pixStep
 		}
 		halfW := w * 0.5
 		reach := halfW + fw*0.5
@@ -221,9 +233,11 @@ func renderBulbs(ctx *render.Context, out []color.Color) {
 		var lit color.Color
 		var covSum float32
 
-		// 1. Stationary sockets whose bulb body overlaps pixel i.
-		kLo := int64(math.Floor((u - reach) / pitch))
-		kHi := int64(math.Floor((u + reach) / pitch))
+		// 1. Stationary sockets whose bulb body covers pixel i.
+		// Stationary bulbs use crisp half-open sampling so a 2 px bulb always
+		// lights a consistent 2 LEDs instead of anti-aliasing across 2 or 3.
+		kLo := int64(math.Floor((u - halfW) / pitch))
+		kHi := int64(math.Floor((u + halfW) / pitch))
 		for k := kLo; k <= kHi; k++ {
 			tID := bulbFloorDiv(k-bp.tileShift, bulbTileSize)
 			ts := getTile(tID)
@@ -232,19 +246,18 @@ func renderBulbs(ctx *render.Context, out []color.Color) {
 				continue
 			}
 			center := (float64(k) + 0.5) * pitch
-			cov := bulbBodyCov(u, fw, center, halfW)
-			if cov <= 0 {
+			if !bulbStationaryLit(u, center, halfW, pixStep) {
 				continue
 			}
 			br := bulbTwinkleLevel(k, bp.t, bp.twinkle, bp.seed)
-			scale := float32(cov) * perceived(br)
+			scale := perceived(br)
 			lit = add(lit, cols[ts.colors[idx]], scale)
-			covSum += float32(cov)
+			covSum += 1
 		}
 
 		// 2. Active movers in the pixel's tile (and adjacent tile if within tail reach of seam).
 		if bp.swapsActive {
-			mReach := halfW + tl + fw*0.5
+			mReach := reach + tl
 			kMLo := int64(math.Floor((u - mReach) / pitch))
 			kMHi := int64(math.Floor((u + mReach) / pitch))
 			tLo := bulbFloorDiv(kMLo-bp.tileShift, bulbTileSize)
@@ -253,7 +266,12 @@ func renderBulbs(ctx *render.Context, out []color.Color) {
 				ts := getTile(tID)
 				for m := range ts.nMovers {
 					mv := &ts.movers[m]
-					cov := bulbMoverCov(u, fw, mv.posU, halfW, mv.tailDir, tl*mv.tailMul)
+					var cov float64
+					if mv.moving {
+						cov = bulbMoverCov(u, fw, mv.posU, halfW, mv.tailDir, tl*mv.tailMul)
+					} else if bulbStationaryLit(u, mv.posU, halfW, pixStep) {
+						cov = 1
+					}
 					if cov <= 0 {
 						continue
 					}
@@ -559,8 +577,8 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 			e := easeInOutCubic(u)
 			vel := 6 * u * (1 - u)
 			dirA := signFloat(posA - posB) // behind A's motion
-			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), col: colA, bright: 1.0, tailDir: dirA, tailMul: vel}
-			st.movers[1] = bulbMover{posU: lerpFloat(posB, posA, e), col: colB, bright: 1.0, tailDir: -dirA, tailMul: vel}
+			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), col: colA, bright: 1.0, moving: true, tailDir: dirA, tailMul: vel}
+			st.movers[1] = bulbMover{posU: lerpFloat(posB, posA, e), col: colB, bright: 1.0, moving: true, tailDir: -dirA, tailMul: vel}
 			st.nMovers = 2
 		} else {
 			u := (elapsed - anticipate - runDur) / settle
@@ -588,7 +606,7 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 			u := (elapsed - anticipate) / legDur
 			e := easeInOutCubic(u)
 			vel := 6 * u * (1 - u)
-			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), col: colA, bright: 1.0, tailDir: signFloat(posA - posB), tailMul: vel}
+			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), col: colA, bright: 1.0, moving: true, tailDir: signFloat(posA - posB), tailMul: vel}
 			st.nMovers = 1
 		} else if elapsed < tTagEnd {
 			st.busy[op.a] = true
@@ -607,7 +625,7 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 			tLeg2Abs := tStart + tLeg2End
 			bInB := lerpFloat(0.95, bulbTwinkleLevel(st.baseSocket+int64(op.b), tLeg2Abs, bp.twinkle, bp.seed), smoothstep(u))
 			st.movers[0] = bulbMover{posU: posB, col: colA, bright: bInB}
-			st.movers[1] = bulbMover{posU: lerpFloat(posB, posA, e), col: colB, bright: 1.0, tailDir: signFloat(posB - posA), tailMul: vel}
+			st.movers[1] = bulbMover{posU: lerpFloat(posB, posA, e), col: colB, bright: 1.0, moving: true, tailDir: signFloat(posB - posA), tailMul: vel}
 			st.nMovers = 2
 		} else {
 			st.busy[op.a] = true
@@ -637,9 +655,9 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 			u := (elapsed - anticipate) / runDur
 			e := easeInOutCubic(u)
 			vel := 6 * u * (1 - u)
-			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), col: colA, bright: 1.0, tailDir: signFloat(posA - posB), tailMul: vel}
-			st.movers[1] = bulbMover{posU: lerpFloat(posB, posC, e), col: colB, bright: 1.0, tailDir: signFloat(posB - posC), tailMul: vel}
-			st.movers[2] = bulbMover{posU: lerpFloat(posC, posA, e), col: colC, bright: 1.0, tailDir: signFloat(posC - posA), tailMul: vel}
+			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), col: colA, bright: 1.0, moving: true, tailDir: signFloat(posA - posB), tailMul: vel}
+			st.movers[1] = bulbMover{posU: lerpFloat(posB, posC, e), col: colB, bright: 1.0, moving: true, tailDir: signFloat(posB - posC), tailMul: vel}
+			st.movers[2] = bulbMover{posU: lerpFloat(posC, posA, e), col: colC, bright: 1.0, moving: true, tailDir: signFloat(posC - posA), tailMul: vel}
 			st.nMovers = 3
 		} else {
 			s := smoothstep((elapsed - anticipate - runDur) / settle)
@@ -696,7 +714,8 @@ func bulbBaseColorIndex(k int64, cols []color.Color, shuffled bool, seed uint64)
 }
 
 // bulbTwinkleLevel returns the perceptual brightness (0..1) of socket k at
-// time t: two slow incommensurate organic waves plus occasional crisp glints.
+// time t: two organic shimmering waves plus frequent bright glints and quick
+// tree-light wink dips.
 func bulbTwinkleLevel(k int64, t, twinkle float64, seed uint64) float64 {
 	if twinkle <= 0 {
 		return 1.0
@@ -704,39 +723,55 @@ func bulbTwinkleLevel(k int64, t, twinkle float64, seed uint64) float64 {
 	h1 := hash(seed, uint64(k), 101)
 	h2 := hash(seed, uint64(k), 202)
 	// Keep periods exact and reduce t modulo period for full precision at Unix epoch.
-	p1 := 2.4 + unit(h1)*2.4 // 2.4–4.8 s
-	p2 := 1.2 + unit(h2)*1.5 // 1.2–2.7 s
+	p1 := 1.6 + unit(h1)*1.8 // 1.6–3.4 s
+	p2 := 0.75 + unit(h2)*1.05 // 0.75–1.8 s
 	ph1 := unit(hash(h1, 1)) * 2 * math.Pi
 	ph2 := unit(hash(h2, 1)) * 2 * math.Pi
 	w1 := math.Sin(math.Mod(t, p1)/p1*2*math.Pi + ph1)
 	w2 := math.Sin(math.Mod(t, p2)/p2*2*math.Pi + ph2)
 
-	// Base sits slightly below 1.0 when twinkle > 0 so glints have clear headroom.
-	base := 1.0 - 0.34*twinkle
-	br := base + (0.55*w1+0.45*w2)*(0.20*twinkle)
+	// Base sits lower with more twinkle so both bright glints and dips read clearly
+	// outdoors at night.
+	base := 1.0 - 0.48*twinkle
+	br := base + (0.55*w1+0.45*w2)*(0.36*twinkle)
 
-	// Occasional crisp bright glint (like pre-lit twinkling tree lights).
-	const glintWindow = 5.5
-	const glintDur = 0.32
+	// Frequent crisp bright glints and quick incandescent-style wink dips.
+	const glintWindow = 2.8
+	const glintDur = 0.30
 	glintPhase := unit(hash(seed, uint64(k), 303)) * glintWindow
 	shifted := t + glintPhase
 	win := int64(math.Floor(shifted / glintWindow))
-	if unit(hash(seed, uint64(k), uint64(win), 404)) < 0.72*twinkle {
+	if unit(hash(seed, uint64(k), uint64(win), 404)) < 0.80*twinkle {
 		inWin := shifted - float64(win)*glintWindow
 		start := unit(hash(seed, uint64(k), uint64(win), 505)) * (glintWindow - glintDur)
 		dt := inWin - start
 		if dt >= 0 && dt <= glintDur {
 			g := math.Sin((dt / glintDur) * math.Pi)
-			br += g * g * (0.44 * twinkle)
+			if unit(hash(seed, uint64(k), uint64(win), 606)) < 0.55 {
+				br += g * g * (0.60 * twinkle) // bright sparkle glint
+			} else {
+				br -= g * g * (0.52 * twinkle) // quick tree-light wink dip
+			}
 		}
 	}
-	if br < 0.15 {
-		return 0.15
+	if br < 0.14 {
+		return 0.14
 	}
 	if br > 1.0 {
 		return 1.0
 	}
 	return br
+}
+
+// bulbStationaryLit uses crisp half-open point sampling with a tiny irrational
+// sub-pixel tie-breaker (~0.003 px) so rational spacings (such as 0.43 m on a
+// 60 LED/m strip) never straddle a float32 lattice tie and drop or gain an LED.
+func bulbStationaryLit(u, center, halfW, pixStep float64) bool {
+	if halfW <= 0 {
+		return false
+	}
+	c := center + 0.00314159*pixStep
+	return u >= c-halfW && u < c+halfW
 }
 
 func bulbBodyCov(u, fw, center, halfW float64) float64 {
