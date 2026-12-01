@@ -122,7 +122,6 @@ func (ls layerRoutes) get(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (api *API) buildPushLayer(req *request) (stack.Layer, error) {
-	}
 	l := stack.Layer{
 		ID: req.id, Owner: cmp.Or(req.owner, stack.OwnerAPI),
 		Params: map[string]any{},
