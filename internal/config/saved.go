@@ -23,10 +23,12 @@ func DecodePresetsFile(name string, data []byte) (*PresetsFile, error) {
 // EncodePresetsFile writes f as presets.saved.yaml, readable by Load.
 func EncodePresetsFile(f *PresetsFile) ([]byte, error) {
 	type preset struct {
-		ID     string         `yaml:"id"`
-		Name   string         `yaml:"name,omitempty"`
-		Effect string         `yaml:"effect"`
-		Params map[string]any `yaml:"params,omitempty"`
+		ID      string         `yaml:"id"`
+		Name    string         `yaml:"name,omitempty"`
+		Targets []string       `yaml:"targets,omitempty"`
+		Except  []string       `yaml:"except,omitempty"`
+		Effect  string         `yaml:"effect"`
+		Params  map[string]any `yaml:"params,omitempty"`
 	}
 	type layer struct {
 		Name    string         `yaml:"name,omitempty"`
@@ -48,7 +50,7 @@ func EncodePresetsFile(f *PresetsFile) ([]byte, error) {
 		Composites []composite     `yaml:"composites,omitempty"`
 	}{Schema: 1, Presets: []preset{}, Hidden: f.Hidden, Pins: f.Pins}
 	for _, p := range f.Presets {
-		out.Presets = append(out.Presets, preset{p.ID, p.Name, p.Effect, p.Params})
+		out.Presets = append(out.Presets, preset{p.ID, p.Name, p.Targets, p.Except, p.Effect, p.Params})
 	}
 	for _, c := range f.Composites {
 		oc := composite{ID: c.ID, Name: c.Name}

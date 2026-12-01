@@ -74,6 +74,21 @@ func (a *App) SavePreset(by journal.By, p config.Preset, options ...PresetOption
 	if err := preset.CheckSpec(preset.Expand(p, nil), a.Effects, v.Palettes, v.Layout.Pitch, v.Engine.CheckMapping); err != nil {
 		return false, nil, fmt.Errorf("%w %s: %v", ErrBadPreset, p.ID, err)
 	}
+	if len(p.Except) > 0 && len(p.Targets) == 0 {
+		return false, nil, fmt.Errorf("%w %s: except requires targets", ErrBadPreset, p.ID)
+	}
+	for _, areaID := range append(slices.Clone(p.Targets), p.Except...) {
+		if _, ok := v.Layout.Area(areaID); !ok {
+			return false, nil, fmt.Errorf("%w %s: unknown area %q", ErrBadPreset, p.ID, areaID)
+		}
+	}
+	if len(p.Targets) > 0 {
+		probe := stack.Layer{Effect: p.Effect, Params: p.Params}
+		probe.SetPlace(p.Targets, p.Except)
+		if err := v.Engine.Check(&probe); err != nil {
+			return false, nil, fmt.Errorf("%w %s: %v", ErrBadPreset, p.ID, err)
+		}
+	}
 	p.Pos, p.Saved = config.Pos{}, false
 	if i >= 0 {
 		f.Presets[i] = p

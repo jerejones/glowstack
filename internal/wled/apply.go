@@ -11,8 +11,10 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/render"
@@ -408,7 +410,8 @@ func (d *Devices) commit(v *view, sv segView, l *stack.Layer, e *edit, on bool, 
 	}
 }
 
-// applyPreset shows preset n on the main segment and turns the device on.
+// applyPreset shows preset n on the main segment (or the preset's own targets
+// and exclusions when it defines them) and turns the device on.
 func (d *Devices) applyPreset(v *view, zm *zoneMem, n, fade int) {
 	id, ok := d.presetByNumber(v.Config, n)
 	if !ok || len(v.segs) == 0 {
@@ -417,9 +420,60 @@ func (d *Devices) applyPreset(v *view, zm *zoneMem, n, fade int) {
 	i := min(zm.mainseg, len(v.segs)-1)
 	sv := v.segs[i]
 	sm := d.segMem(v, i)
+	p, hasPreset := v.Config.Preset(id)
+	var targets, except []string
+	if hasPreset && len(p.Targets) > 0 {
+		targets, except = p.Targets, p.Except
+		// Clear other segment layers on this zone so the preset's place is
+		// cleanly shown without stray segment layers underneath.
+		clearFade := time.Duration(0)
+		if fade > 0 && d.a.Brightness().Zones[v.zone.ID] > 0 {
+			clearFade = time.Duration(fade) * 100 * time.Millisecond
+		}
+		for j, other := range v.segs {
+			if j == i {
+				continue
+			}
+			for _, x := range d.a.Stack.ByOwner(other.owner) {
+				_ = d.a.Stack.RemoveWithFade(v.by(), x.ID, clearFade)
+			}
+		}
+	} else {
+		targets = []string{sv.area}
+	}
+
 	e := &edit{lk: look{Preset: id, Params: map[string]any{}}, changed: true}
 	sm.look = e.lk
-	d.commit(v, sv, d.layer(sv.owner), e, true, fade)
+	l := d.layer(sv.owner)
+	samePlace := l != nil && slices.Equal(l.Areas(), targets) && slices.Equal(l.Except, except)
+	if l != nil && fade > 0 && (l.Preset != id || !samePlace) {
+		// Deterministic fade-in when switching presets/places with an explicit transition.
+		rmFade := time.Duration(fade) * 100 * time.Millisecond
+		if d.a.Brightness().Zones[v.zone.ID] == 0 {
+			rmFade = 0
+		}
+		_ = d.a.Stack.RemoveWithFade(v.by(), l.ID, rmFade)
+		l = nil
+	}
+	if l != nil {
+		_, err := d.a.Stack.Edit(v.by(), l.ID, func(x *stack.Layer) {
+			x.SetPlace(targets, except)
+			x.Effect, x.Preset, x.Params, x.Base = e.lk.Effect, e.lk.Preset, withFades(e.lk.Params, x.Params), e.lk.Base
+		})
+		if err != nil {
+			d.log.Warn("wled: preset change not applied", "segment", sv.owner, "err", err)
+		}
+	} else {
+		params := cloneRaw(e.lk.Params)
+		if fade >= 0 {
+			params[render.ParamFadeIn] = fadeValue(fade)
+		}
+		nl := stack.Layer{Owner: sv.owner, Effect: e.lk.Effect, Preset: e.lk.Preset, Params: params, Base: e.lk.Base}
+		nl.SetPlace(targets, except)
+		if _, err := d.a.Stack.Push(v.by(), nl); err != nil {
+			d.log.Warn("wled: preset not applied", "segment", sv.owner, "err", err)
+		}
+	}
 	if d.a.Brightness().Zones[v.zone.ID] == 0 {
 		if err := d.a.SetZoneBrightness(v.by(), v.zone.ID, float64(zm.bri)/255); err != nil {
 			d.log.Warn("setting zone brightness", "zone", v.zone.ID, "err", err)

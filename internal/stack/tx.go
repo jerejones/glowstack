@@ -356,6 +356,12 @@ func (tx *Tx) edit(by journal.By, id string, owner *string, fn func(*Layer)) (La
 
 // Remove is Stack.Remove in the transaction. It says how the layer was.
 func (tx *Tx) Remove(by journal.By, id string) (Was, error) {
+	return tx.RemoveWithFade(by, id, -1)
+}
+
+// RemoveWithFade removes id in the transaction, overriding its fade-out
+// duration when fadeOut >= 0 (negative keeps the layer's own fade_out).
+func (tx *Tx) RemoveWithFade(by journal.By, id string, fadeOut time.Duration) (Was, error) {
 	i := findIn(tx.entries, id)
 	if i < 0 {
 		return Was{}, fmt.Errorf("%w: %q", ErrNotFound, id)
@@ -364,10 +370,41 @@ func (tx *Tx) Remove(by journal.By, id string) (Was, error) {
 	ev := tx.s.event(by, journal.TakeOff, tx.now)
 	ev.Off, ev.Places = []Layer{was.Layer}, []Place{was.Place}
 	off := *tx.entries[i]
+	if fadeOut >= 0 {
+		off.fadeOut = fadeOut
+	}
 	tx.s.remove(&off, tx.now)
 	tx.entries[i] = &off
 	tx.add(ev)
 	return was, nil
+}
+
+// ClearWithFade removes every live layer in the transaction, overriding each
+// layer's fade-out duration when fadeOut >= 0, and returns the removed layers
+// (bottom first).
+func (tx *Tx) ClearWithFade(by journal.By, fadeOut time.Duration) []Layer {
+	ev := tx.s.event(by, journal.TakeOffAll, tx.now)
+	for i, e := range tx.entries {
+		if e.removedAt.IsZero() {
+			ev.Off = append(ev.Off, e.Layer)
+			ev.Places = append(ev.Places, placeIn(tx.entries, i))
+		}
+	}
+	if len(ev.Off) == 0 {
+		return nil
+	}
+	for i, e := range tx.entries {
+		if e.removedAt.IsZero() {
+			off := *e
+			if fadeOut >= 0 {
+				off.fadeOut = fadeOut
+			}
+			tx.s.remove(&off, tx.now)
+			tx.entries[i] = &off
+		}
+	}
+	tx.add(ev)
+	return ev.Off
 }
 
 // Version is the stack's version as the transaction found it (Stack.Version).

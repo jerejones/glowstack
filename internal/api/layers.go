@@ -41,10 +41,10 @@ type Layer struct {
 //
 //	id        push only: choose the layer id (default: the next number)
 //	owner     push only: api (default) | cli | wled-device:<zone>/<n>
-//	target    area id. In an edit it replaces the whole place, even a
-//	          set of areas (replies show a set as targets and except,
-//	          beside target, which is the first of targets; neither is
-//	          accepted here)
+//	target    single area id (mutually exclusive with targets). In an edit
+//	          without except it replaces the whole place with that one area.
+//	targets   list of area ids (union of areas; mutually exclusive with target)
+//	except    list of area ids subtracted from target/targets
 //	effect    effect id, with params as its parameters; or
 //	preset    preset id, with params as overrides; or
 //	use       an effect or preset id (effects win a clash)
@@ -56,7 +56,7 @@ type Layer struct {
 //	for       shorthand for lifetime.for. In an edit it counts from now.
 //	until     shorthand for lifetime.until
 //	preview   push only: put the layer on the preview stack
-var requestFields = []string{"id", "owner", "target", "effect", "preset", "use", "params", "replace", "lifetime", "for", "until", "preview"}
+var requestFields = []string{"id", "owner", "target", "targets", "except", "effect", "preset", "use", "params", "replace", "lifetime", "for", "until", "preview"}
 
 type layerRoutes struct {
 	api     *API
@@ -121,6 +121,47 @@ func (ls layerRoutes) get(w http.ResponseWriter, r *http.Request) error {
 	return httpserver.WritePrettyJSON(w, http.StatusOK, l)
 }
 
+func (api *API) buildPushLayer(req *request) (stack.Layer, error) {
+	}
+	l := stack.Layer{
+		ID: req.id, Owner: cmp.Or(req.owner, stack.OwnerAPI),
+		Params: map[string]any{},
+	}
+	if err := api.setLook(&l, req); err != nil {
+		return stack.Layer{}, err
+	}
+	switch {
+	case req.targetsSet:
+		l.SetPlace(req.targets, req.except)
+	case req.target != "":
+		l.SetPlace([]string{req.target}, req.except)
+	case l.Preset != "":
+		if p, ok := api.app.Current().Config.Preset(l.Preset); ok && len(p.Targets) > 0 {
+			except := p.Except
+			if req.exceptSet {
+				except = req.except
+			}
+			l.SetPlace(p.Targets, except)
+		} else {
+			return stack.Layer{}, errorf(http.StatusBadRequest, "a layer needs a target area")
+		}
+	default:
+		return stack.Layer{}, errorf(http.StatusBadRequest, "a layer needs a target area")
+	}
+	for k, v := range req.params {
+		if v != nil {
+			l.Params[k] = v
+		}
+	}
+	if req.lifetime != nil {
+		l.Lifetime = *req.lifetime
+	}
+	if err := api.check(&l); err != nil {
+		return stack.Layer{}, err
+	}
+	return l, nil
+}
+
 func (ls layerRoutes) push(w http.ResponseWriter, r *http.Request) error {
 	body, err := readJSON(r)
 	if err != nil {
@@ -132,31 +173,14 @@ func (ls layerRoutes) push(w http.ResponseWriter, r *http.Request) error {
 	}
 	preview := ls.preview || req.preview
 	routes := layerRoutes{api: ls.api, preview: preview}
-	l := stack.Layer{
-		ID: req.id, Owner: cmp.Or(req.owner, stack.OwnerAPI), Target: req.target,
-		Params: map[string]any{},
-	}
-	if l.Target == "" {
-		return errorf(http.StatusBadRequest, "a layer needs a target area")
-	}
-	if err := ls.api.setLook(&l, req); err != nil {
+	l, err := ls.api.buildPushLayer(req)
+	if err != nil {
 		return err
-	}
-	for k, v := range req.params {
-		if v != nil {
-			l.Params[k] = v
-		}
-	}
-	if req.lifetime != nil {
-		l.Lifetime = *req.lifetime
 	}
 	if l.ID != "" {
 		if _, ok := routes.stack().Get(l.ID); ok {
 			return errorf(http.StatusConflict, "layer %q already exists", l.ID)
 		}
-	}
-	if err := ls.api.check(&l); err != nil {
-		return err
 	}
 	pushed, err := ls.api.pushTo(httpserver.Source(r), routes.stack(), l, preview)
 	if err != nil {
@@ -164,6 +188,127 @@ func (ls layerRoutes) push(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.Header().Set("Location", routes.path(pushed.ID))
 	return httpserver.WritePrettyJSON(w, http.StatusCreated, ls.api.toLayer(pushed, 0, preview))
+}
+
+// replaceAll atomically replaces the entire stack (PUT /api/v1/layers),
+// optionally applying fade_out to removed layers and setting master/zone
+// brightness in the same call.
+func (ls layerRoutes) replaceAll(w http.ResponseWriter, r *http.Request) error {
+	body, err := readJSON(r)
+	if err != nil {
+		return err
+	}
+	for k := range body {
+		switch k {
+		case "layers", "fade_out", "master", "zones":
+		default:
+			return errorf(http.StatusBadRequest, "unknown field %q (fields: layers, fade_out, master, zones)", k)
+		}
+	}
+	fadeOut := time.Duration(-1)
+	if raw, ok := body["fade_out"]; ok && string(raw) != "null" {
+		var d units.Duration
+		if err := json.Unmarshal(raw, &d); err != nil {
+			return errorf(http.StatusBadRequest, `fade_out: want a duration such as "60 s": %v`, err)
+		}
+		if d < 0 {
+			return errorf(http.StatusBadRequest, "fade_out must be non-negative")
+		}
+		fadeOut = time.Duration(d)
+	}
+	var master *float64
+	if raw, ok := body["master"]; ok && string(raw) != "null" {
+		if ls.preview {
+			return errorf(http.StatusBadRequest, "master cannot be set on preview layers")
+		}
+		v, err := level(raw)
+		if err != nil {
+			return errorf(http.StatusBadRequest, "master: %v", err)
+		}
+		master = &v
+	}
+	zones := map[string]float64{}
+	if raw, ok := body["zones"]; ok && string(raw) != "null" {
+		if ls.preview {
+			return errorf(http.StatusBadRequest, "zones cannot be set on preview layers")
+		}
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return errorf(http.StatusBadRequest, `zones: want {"zone-id": 0.5, …}`)
+		}
+		cfg := ls.api.app.Current().Config
+		for z, raw := range m {
+			v, err := level(raw)
+			if err != nil {
+				return errorf(http.StatusBadRequest, "zones.%s: %v", z, err)
+			}
+			if !hasZone(cfg, z) {
+				return errorf(http.StatusBadRequest, "no zone %q", z)
+			}
+			zones[z] = v
+		}
+	}
+	var built []stack.Layer
+	if raw, ok := body["layers"]; ok && string(raw) != "null" {
+		var items []map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &items); err != nil {
+			return errorf(http.StatusBadRequest, "layers: want an array of layer objects")
+		}
+		seenIDs := map[string]bool{}
+		for i, item := range items {
+			req, err := parseRequest(item, false)
+			if err != nil {
+				return errorf(http.StatusBadRequest, "layers[%d]: %v", i, err)
+			}
+			if req.preview && !ls.preview {
+				return errorf(http.StatusBadRequest, "layers[%d]: use PUT /api/v1/preview/layers for preview layers", i)
+			}
+			l, err := ls.api.buildPushLayer(req)
+			if err != nil {
+				return err
+			}
+			if l.ID != "" {
+				if seenIDs[l.ID] {
+					return errorf(http.StatusConflict, "duplicate layer id %q", l.ID)
+				}
+				seenIDs[l.ID] = true
+			}
+			built = append(built, l)
+		}
+	}
+
+	// Everything validated — apply atomically.
+	by := httpserver.Source(r)
+	s := ls.stack()
+	tx := s.Begin()
+	tx.ClearWithFade(by, fadeOut)
+	// Input is top-first (matching GET /api/v1/layers); push bottom-first.
+	for i := len(built) - 1; i >= 0; i-- {
+		l := built[i]
+		if ls.preview && l.ID == "" {
+			l.ID = ls.api.app.NextPreviewID()
+		}
+		if _, err := tx.Push(by, l); err != nil {
+			tx.Abort()
+			return invalid(err)
+		}
+	}
+	notify, err := tx.Commit(nil)
+	if err != nil {
+		return invalid(err)
+	}
+	notify()
+	if master != nil {
+		if err := ls.api.app.SetMaster(by, *master); err != nil {
+			return invalid(err)
+		}
+	}
+	for z, v := range zones {
+		if err := ls.api.app.SetZoneBrightness(by, z, v); err != nil {
+			return invalid(err)
+		}
+	}
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"layers": ls.api.layers(s, ls.preview)})
 }
 
 // pushTo pushes l (see App.PushPreview for preview ids).
@@ -196,9 +341,21 @@ func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
 	if next.Params == nil || req.replace {
 		next.Params = map[string]any{}
 	}
-	if req.target != "" {
-		next.SetTarget(req.target)
+	applyPlace := func(l *stack.Layer) {
+		switch {
+		case req.targetsSet:
+			l.SetPlace(req.targets, req.except)
+		case req.target != "":
+			if req.exceptSet {
+				l.SetPlace([]string{req.target}, req.except)
+			} else {
+				l.SetTarget(req.target)
+			}
+		case req.exceptSet:
+			l.SetPlace(l.Areas(), req.except)
+		}
 	}
+	applyPlace(&next)
 	if req.effect != "" || req.preset != "" || req.use != "" {
 		if err := ls.api.setLook(&next, req); err != nil {
 			return err
@@ -238,9 +395,7 @@ func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
 		if req.replace {
 			l.Params = map[string]any{}
 		}
-		if req.target != "" {
-			l.SetTarget(req.target)
-		}
+		applyPlace(l)
 		if req.effect != "" || req.preset != "" || req.use != "" {
 			changed := l.Effect != next.Effect || l.Preset != next.Preset
 			l.Effect, l.Preset, l.Base = next.Effect, next.Preset, next.Base
@@ -269,16 +424,44 @@ func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
 	return httpserver.WritePrettyJSON(w, http.StatusOK, l)
 }
 
+func parseFadeOutQuery(r *http.Request) (time.Duration, error) {
+	vals, ok := r.URL.Query()["fade_out"]
+	if !ok || len(vals) == 0 || vals[0] == "" {
+		return -1, nil
+	}
+	d, err := units.ParseDuration(vals[0])
+	if err != nil {
+		return -1, errorf(http.StatusBadRequest, `fade_out: want a duration such as "60 s": %v`, err)
+	}
+	if d < 0 {
+		return -1, errorf(http.StatusBadRequest, "fade_out must be non-negative")
+	}
+	return time.Duration(d), nil
+}
+
 func (ls layerRoutes) remove(w http.ResponseWriter, r *http.Request) error {
-	if err := ls.stack().Remove(httpserver.Source(r), r.PathValue("id")); err != nil {
+	fadeOut, err := parseFadeOutQuery(r)
+	if err != nil {
+		return err
+	}
+	if fadeOut >= 0 {
+		err = ls.stack().RemoveWithFade(httpserver.Source(r), r.PathValue("id"), fadeOut)
+	} else {
+		err = ls.stack().Remove(httpserver.Source(r), r.PathValue("id"))
+	}
+	if err != nil {
 		return invalid(err)
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
-// clear removes every layer, or only those of ?owner=.
+// clear removes every layer, or only those of ?owner=, with optional ?fade_out=.
 func (ls layerRoutes) clear(w http.ResponseWriter, r *http.Request) error {
+	fadeOut, err := parseFadeOutQuery(r)
+	if err != nil {
+		return err
+	}
 	s := ls.stack()
 	owner, filtered := r.URL.Query()["owner"]
 	var removed []string
@@ -286,10 +469,20 @@ func (ls layerRoutes) clear(w http.ResponseWriter, r *http.Request) error {
 		for _, l := range s.List() {
 			removed = append(removed, l.ID)
 		}
-		s.Clear(httpserver.Source(r))
+		if fadeOut >= 0 {
+			s.ClearWithFade(httpserver.Source(r), fadeOut)
+		} else {
+			s.Clear(httpserver.Source(r))
+		}
 	} else {
 		for _, l := range s.ByOwner(owner[0]) {
-			if s.Remove(httpserver.Source(r), l.ID) == nil {
+			var rerr error
+			if fadeOut >= 0 {
+				rerr = s.RemoveWithFade(httpserver.Source(r), l.ID, fadeOut)
+			} else {
+				rerr = s.Remove(httpserver.Source(r), l.ID)
+			}
+			if rerr == nil {
 				removed = append(removed, l.ID)
 			}
 		}
@@ -300,6 +493,10 @@ func (ls layerRoutes) clear(w http.ResponseWriter, r *http.Request) error {
 // request is a parsed push or edit body.
 type request struct {
 	id, owner, target   string
+	targets             []string
+	except              []string
+	targetsSet          bool
+	exceptSet           bool
 	effect, preset, use string
 	params              map[string]any // nil values delete (edit)
 	replace, preview    bool
@@ -335,8 +532,6 @@ func parseRequest(body map[string]json.RawMessage, edit bool) (*request, error) 
 	for k := range body {
 		switch {
 		case render.IsCommon(k):
-		case k == "targets" || k == "except":
-			return nil, errorf(http.StatusBadRequest, "%s can't be set here: give target, which makes the place that one area", k)
 		case !slices.Contains(requestFields, k):
 			unknown = append(unknown, k)
 		case edit && pushOnly[k]:
@@ -354,6 +549,37 @@ func parseRequest(body map[string]json.RawMessage, edit bool) (*request, error) 
 		if err := str(name, dst); err != nil {
 			return nil, err
 		}
+	}
+	strSlice := func(name string, dst *[]string, set *bool) error {
+		raw, ok := body[name]
+		if !ok {
+			return nil
+		}
+		*set = true
+		if string(raw) == "null" {
+			return nil
+		}
+		if err := json.Unmarshal(raw, dst); err != nil {
+			return errorf(http.StatusBadRequest, "%s: want an array of area ids", name)
+		}
+		for _, a := range *dst {
+			if a == "" {
+				return errorf(http.StatusBadRequest, "%s: area id must not be empty", name)
+			}
+		}
+		return nil
+	}
+	if err := strSlice("targets", &req.targets, &req.targetsSet); err != nil {
+		return nil, err
+	}
+	if err := strSlice("except", &req.except, &req.exceptSet); err != nil {
+		return nil, err
+	}
+	if req.target != "" && req.targetsSet {
+		return nil, errorf(http.StatusBadRequest, "give target or targets, not both")
+	}
+	if req.targetsSet && len(req.targets) == 0 {
+		return nil, errorf(http.StatusBadRequest, "targets must not be empty")
 	}
 	for name, dst := range map[string]*bool{"replace": &req.replace, "preview": &req.preview} {
 		if err := flag(name, dst); err != nil {

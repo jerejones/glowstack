@@ -469,6 +469,12 @@ func (s *Stack) Remove(by journal.By, id string) error {
 	return s.one(func(tx *Tx) error { _, err := tx.Remove(by, id); return err })
 }
 
+// RemoveWithFade starts a layer's fade-out using fadeOut (when >= 0) instead
+// of the layer's stored fade_out.
+func (s *Stack) RemoveWithFade(by journal.By, id string, fadeOut time.Duration) error {
+	return s.one(func(tx *Tx) error { _, err := tx.RemoveWithFade(by, id, fadeOut); return err })
+}
+
 // one makes one change as a transaction of its own.
 func (s *Stack) one(fn func(*Tx) error) error {
 	tx := s.Begin()
@@ -486,6 +492,12 @@ func (s *Stack) one(fn func(*Tx) error) error {
 
 // Clear removes every layer (each fading out).
 func (s *Stack) Clear(by journal.By) {
+	s.ClearWithFade(by, -1)
+}
+
+// ClearWithFade removes every layer, overriding each layer's fade-out duration
+// when fadeOut >= 0 (negative keeps each layer's stored fade_out).
+func (s *Stack) ClearWithFade(by journal.By, fadeOut time.Duration) {
 	s.lock()
 	defer s.mu.Unlock()
 	now := s.clock.Now()
@@ -498,6 +510,9 @@ func (s *Stack) Clear(by journal.By) {
 	}
 	for _, e := range s.entries {
 		if e.removedAt.IsZero() {
+			if fadeOut >= 0 {
+				e.fadeOut = fadeOut
+			}
 			s.remove(e, now)
 		}
 	}

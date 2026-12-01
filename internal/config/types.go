@@ -750,11 +750,13 @@ type PresetsFile struct {
 // effects are registered in code, not config. Common layer parameters
 // (blend, opacity, mapping, …) may appear in Params too.
 type Preset struct {
-	Pos    `json:"-"`
-	ID     string         `yaml:"id" json:"id"`
-	Name   string         `yaml:"name" json:"name,omitempty"`
-	Effect string         `yaml:"effect" json:"effect"`
-	Params map[string]any `yaml:"params" json:"params,omitempty"`
+	Pos     `json:"-"`
+	ID      string         `yaml:"id" json:"id"`
+	Name    string         `yaml:"name" json:"name,omitempty"`
+	Targets []string       `yaml:"targets,omitempty" json:"targets,omitempty"`
+	Except  []string       `yaml:"except,omitempty" json:"except,omitempty"`
+	Effect  string         `yaml:"effect" json:"effect"`
+	Params  map[string]any `yaml:"params" json:"params,omitempty"`
 	// Describe is how the look is described to a person, optional: what
 	// is set replaces what is worked out from its pattern.
 	Describe *Describe `yaml:"describe" json:"describe,omitempty"`

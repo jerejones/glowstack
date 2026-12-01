@@ -96,6 +96,7 @@ func (api *API) Register(s *httpserver.Server) {
 		ls := layerRoutes{api: api, preview: pv}
 		h("GET "+base, ls.list)
 		h("POST "+base, ls.push)
+		h("PUT "+base, ls.replaceAll)
 		h("DELETE "+base, ls.clear)
 		h("GET "+base+"/{id}", ls.get)
 		h("PATCH "+base+"/{id}", ls.edit)

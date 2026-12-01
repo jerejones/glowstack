@@ -292,13 +292,32 @@ func (d *Devices) state(v *view) *State {
 		st.Bri = max(1, int(math.Round(zb*255)))
 		d.setLastBri(v.zone.ID, zm, st.Bri)
 	}
+	commonPreset := ""
+	commonOK := true
+	anyOn := false
 	for i := range v.segs {
 		seg, l := d.segment(v, i)
 		st.Seg = append(st.Seg, seg)
-		if i == zm.mainseg && l != nil && d.a.Shown(*l).Preset != "" {
-			if n, ok := d.presetNumber(v.Config, l.Preset); ok {
-				st.PS = n
+		if l != nil {
+			anyOn = true
+			shown := d.a.Shown(*l).Preset
+			if i == zm.mainseg && shown != "" {
+				if n, ok := d.presetNumber(v.Config, shown); ok {
+					st.PS = n
+				}
 			}
+			if shown == "" {
+				commonOK = false
+			} else if commonPreset == "" {
+				commonPreset = shown
+			} else if commonPreset != shown {
+				commonOK = false
+			}
+		}
+	}
+	if st.PS == -1 && anyOn && commonOK && commonPreset != "" {
+		if n, ok := d.presetNumber(v.Config, commonPreset); ok {
+			st.PS = n
 		}
 	}
 	return st

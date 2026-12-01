@@ -314,6 +314,11 @@ type Observed struct {
 // newer than the buffer the observer was given.
 func (a *App) Observed() Observed { return a.observed }
 
+// NextPreviewID returns the next preview layer id ("p1", "p2", …).
+func (a *App) NextPreviewID() string {
+	return "p" + strconv.FormatUint(a.previewID.Add(1), 10)
+}
+
 // PushPreview pushes l onto the preview stack, as by. Layers without an
 // id get "p1", "p2", … so they can't be mistaken for layers on the house
 // stack.

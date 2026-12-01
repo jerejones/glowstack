@@ -38,8 +38,8 @@ func strs(v any) []string {
 	return out
 }
 
-// /api/v1 reports a set (targets, except, and target as the first of
-// targets), never accepts one, and a target written there replaces it.
+// /api/v1 reports and accepts a set (targets, except, and target as the first
+// of targets), and a plain target edit replaces it.
 func TestAPIReportsASetAndTargetReplacesIt(t *testing.T) {
 	f := newFixture(t, nil)
 	single := f.push("yard", "#0000ff", nil)
@@ -53,19 +53,22 @@ func TestAPIReportsASetAndTargetReplacesIt(t *testing.T) {
 		t.Errorf("a one-area look gained a set: %v", l)
 	}
 
-	// Neither field is accepted.
-	for _, body := range []string{
-		`{"targets": ["porch", "yard"], "effect": "solid"}`,
-		`{"target": "porch", "except": ["porch"], "effect": "solid"}`,
-	} {
-		code, out := f.do("POST", "/api/v1/layers", body)
-		if code != http.StatusBadRequest || !strings.Contains(out["error"].(string), "give target") {
-			t.Errorf("push %s: %d %v", body, code, out)
-		}
+	// Pushing with targets and except creates a place set; invalid combinations are rejected.
+	pushed := f.must(http.StatusCreated, "POST", "/api/v1/layers", map[string]any{
+		"targets": []string{"porch", "shed"},
+		"except":  []string{"shed-north"},
+		"effect":  "solid",
+	})
+	if pushed["target"] != "porch" || !slices.Equal(strs(pushed["targets"]), []string{"porch", "shed"}) || !slices.Equal(strs(pushed["except"]), []string{"shed-north"}) {
+		t.Errorf("pushed set reply %v", pushed)
 	}
-	code, out := f.do("PATCH", "/api/v1/layers/"+set.ID, `{"except": []}`)
-	if code != http.StatusBadRequest || !strings.Contains(out["error"].(string), "except") {
-		t.Errorf("edit with except: %d %v", code, out)
+	f.must(http.StatusNoContent, "DELETE", "/api/v1/layers/"+pushed["id"].(string), nil)
+
+	if code, out := f.do("POST", "/api/v1/layers", `{"target": "porch", "targets": ["porch"], "effect": "solid"}`); code != http.StatusBadRequest || !strings.Contains(out["error"].(string), "not both") {
+		t.Errorf("push with both target and targets: %d %v", code, out)
+	}
+	if code, out := f.do("POST", "/api/v1/layers", `{"target": "porch", "except": ["porch"], "effect": "solid"}`); code != http.StatusBadRequest {
+		t.Errorf("push empty place: %d %v", code, out)
 	}
 
 	// An edit that doesn't name a target keeps the set, and its order.
@@ -89,12 +92,19 @@ func TestAPIReportsASetAndTargetReplacesIt(t *testing.T) {
 		t.Errorf("undo: %+v", got)
 	}
 
+	// Editing except alone keeps targets intact.
+	l = f.must(http.StatusOK, "PATCH", "/api/v1/layers/"+set.ID, map[string]any{"except": []string{}})
+	if !slices.Equal(strs(l["targets"]), []string{"porch", "shed"}) || l["except"] != nil {
+		t.Errorf("edit clearing except: %v", l)
+	}
+	f.must(http.StatusOK, "PATCH", "/api/v1/layers/"+set.ID, map[string]any{"except": []string{"shed-north"}})
+
 	// A restart keeps it.
 	f.restart()
 	if got := f.layer(set.ID); !slices.Equal(got.Targets, set.Targets) || !slices.Equal(got.Except, set.Except) || len(f.app.Restored) != 0 {
 		t.Errorf("after a restart: %+v %v", got, f.app.Restored)
 	}
-	if e := f.lastEntries(3); !slices.ContainsFunc(e, func(e journal.Entry) bool { return e.Text == "API changed Solid on Porch and Shed, except Shed north" }) {
+	if e := f.lastEntries(5); !slices.ContainsFunc(e, func(e journal.Entry) bool { return e.Text == "API changed Solid on Porch and Shed, except Shed north" }) {
 		t.Errorf("history %+v", e)
 	}
 }

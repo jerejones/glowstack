@@ -28,11 +28,13 @@ const (
 // Preset is a preset as the API lists it: the effective presets, where a
 // saved preset replaces a configured one with the same id.
 type Preset struct {
-	Pinned bool           `json:"pinned"`
-	ID     string         `json:"id"`
-	Name   string         `json:"name,omitempty"`
-	Effect string         `json:"effect"`
-	Params map[string]any `json:"params,omitempty"`
+	Pinned  bool           `json:"pinned"`
+	ID      string         `json:"id"`
+	Name    string         `json:"name,omitempty"`
+	Targets []string       `json:"targets,omitempty"`
+	Except  []string       `json:"except,omitempty"`
+	Effect  string         `json:"effect"`
+	Params  map[string]any `json:"params,omitempty"`
 	// Source is "saved" for presets saved through the API (or written into
 	// presets.saved.yaml), "config" for presets.yaml's, which the API can't
 	// change.
@@ -43,7 +45,7 @@ type Preset struct {
 }
 
 func toPreset(cfg *config.Config, p config.Preset) Preset {
-	out := Preset{Pinned: cfg.PresetPins[p.ID], ID: p.ID, Name: p.Name, Effect: p.Effect, Params: p.Params, Source: SourceConfig}
+	out := Preset{Pinned: cfg.PresetPins[p.ID], ID: p.ID, Name: p.Name, Targets: p.Targets, Except: p.Except, Effect: p.Effect, Params: p.Params, Source: SourceConfig}
 	if p.Saved {
 		out.Source = SourceSaved
 		out.Shadows = slices.ContainsFunc(cfg.Presets, func(q config.Preset) bool { return q.ID == p.ID && !q.Saved })
@@ -80,7 +82,7 @@ func (api *API) preset(w http.ResponseWriter, r *http.Request) error {
 //	name        display name
 //	params      parameter values, common ones (blend, mapping, …) too
 //	id          optional; must match the path
-var presetFields = []string{"id", "name", "effect", "params", "from_layer", "preview", "pinned"}
+var presetFields = []string{"id", "name", "targets", "except", "effect", "params", "from_layer", "preview", "pinned"}
 
 // SavedPreset is the reply to a save or delete.
 type SavedPreset struct {
@@ -109,6 +111,8 @@ func (api *API) savePreset(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
 		ID        string         `json:"id"`
 		Name      string         `json:"name"`
+		Targets   []string       `json:"targets"`
+		Except    []string       `json:"except"`
 		Effect    string         `json:"effect"`
 		Params    map[string]any `json:"params"`
 		FromLayer string         `json:"from_layer"`
@@ -122,7 +126,7 @@ func (api *API) savePreset(w http.ResponseWriter, r *http.Request) error {
 	if req.ID != "" && req.ID != id {
 		return errorf(http.StatusBadRequest, "id %q doesn't match the path's %q", req.ID, id)
 	}
-	p := config.Preset{ID: id, Name: req.Name, Effect: req.Effect, Params: map[string]any{}}
+	p := config.Preset{ID: id, Name: req.Name, Targets: req.Targets, Except: req.Except, Effect: req.Effect, Params: map[string]any{}}
 	switch {
 	case req.FromLayer != "" && req.Effect != "":
 		return errorf(http.StatusBadRequest, "give effect or from_layer, not both")
