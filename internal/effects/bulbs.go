@@ -507,7 +507,7 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 	}
 	posA, posB := posOf(op.a), posOf(op.b)
 
-	anticipate := 0.20
+	anticipate := 0.70
 	settle := 0.18
 	var runDur, legDur, tagPause, totalDur float64
 
@@ -515,12 +515,10 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 	case swapKindShuffle:
 		posC := posOf(op.c)
 		dist := math.Max(math.Abs(posA-posB), math.Max(math.Abs(posB-posC), math.Abs(posC-posA)))
-		anticipate = 0.22
 		runDur = 0.30 + dist/bp.swapSpeed
 		totalDur = anticipate + runDur + settle
 	case swapKindTag:
 		dist := math.Abs(posA - posB)
-		anticipate = 0.16
 		legDur = 0.16 + dist/(bp.swapSpeed*1.25)
 		tagPause = 0.08
 		totalDur = anticipate + legDur + tagPause + legDur + settle
@@ -565,8 +563,8 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 		st.busy[op.a] = true
 		st.busy[op.b] = true
 		if elapsed < anticipate {
-			u := elapsed / anticipate
-			s := smoothstep(u)
+			// Ramp up over the first ~175 ms, then hold steady at full bright.
+			s := smoothstep(elapsed / (anticipate * 0.25))
 			bA := lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.a), tStart, bp.twinkle, bp.seed), 1.0, s)
 			bB := lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.b), tStart, bp.twinkle, bp.seed), 1.0, s)
 			st.movers[0] = bulbMover{posU: posA, col: colA, bright: bA}
@@ -597,8 +595,8 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 		tLeg2End := tTagEnd + legDur
 		if elapsed < anticipate {
 			st.busy[op.a] = true
-			u := elapsed / anticipate
-			bA := lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.a), tStart, bp.twinkle, bp.seed), 1.0, smoothstep(u))
+			s := smoothstep(elapsed / (anticipate * 0.25))
+			bA := lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.a), tStart, bp.twinkle, bp.seed), 1.0, s)
 			st.movers[0] = bulbMover{posU: posA, col: colA, bright: bA}
 			st.nMovers = 1
 		} else if elapsed < tLeg1End {
@@ -646,7 +644,7 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 		st.busy[op.b] = true
 		st.busy[op.c] = true
 		if elapsed < anticipate {
-			s := smoothstep(elapsed / anticipate)
+			s := smoothstep(elapsed / (anticipate * 0.25))
 			st.movers[0] = bulbMover{posU: posA, col: colA, bright: lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.a), tStart, bp.twinkle, bp.seed), 1.0, s)}
 			st.movers[1] = bulbMover{posU: posB, col: colB, bright: lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.b), tStart, bp.twinkle, bp.seed), 1.0, s)}
 			st.movers[2] = bulbMover{posU: posC, col: colC, bright: lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.c), tStart, bp.twinkle, bp.seed), 1.0, s)}
