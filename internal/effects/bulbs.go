@@ -71,11 +71,14 @@ type bulbSwapOp struct {
 
 type bulbMover struct {
 	posU    float64
+	startU  float64 // starting socket position for true motion-fade persistence
+	endU    float64 // destination socket position
+	progU   float64 // normalized travel progress (>= 0; may exceed 1 during settle as trail finishes fading)
+	runDur  float64 // travel leg duration in seconds
 	col     color.Color
 	bright  float64
-	moving  bool    // true while gliding between sockets (smooth anti-aliased); false while resting in socket (crisp)
-	tailDir float64 // +1 extends tail toward +u, -1 toward -u, 0 none
-	tailMul float64 // 0..1 multiplier on configured tail length
+	moving  bool // true while gliding between sockets (smooth anti-aliased); false while resting in socket (crisp)
+	hasFade bool // true when motion-fade trail along [startU, posU] is active
 }
 
 type bulbTileState struct {
@@ -257,7 +260,11 @@ func renderBulbs(ctx *render.Context, out []color.Color) {
 
 		// 2. Active movers in the pixel's tile (and adjacent tile if within tail reach of seam).
 		if bp.swapsActive {
-			mReach := reach + tl
+			persistDur := 0.0
+			if tl > 0 && bp.swapSpeed > 0 {
+				persistDur = tl / bp.swapSpeed
+			}
+			mReach := reach + tl*2
 			kMLo := int64(math.Floor((u - mReach) / pitch))
 			kMHi := int64(math.Floor((u + mReach) / pitch))
 			tLo := bulbFloorDiv(kMLo-bp.tileShift, bulbTileSize)
@@ -268,9 +275,14 @@ func renderBulbs(ctx *render.Context, out []color.Color) {
 					mv := &ts.movers[m]
 					var cov float64
 					if mv.moving {
-						cov = bulbMoverCov(u, fw, mv.posU, halfW, mv.tailDir, tl*mv.tailMul)
+						cov = bulbBodyCov(u, fw, mv.posU, halfW)
 					} else if bulbStationaryLit(u, mv.posU, halfW, pixStep) {
 						cov = 1
+					}
+					if mv.hasFade && persistDur > 0 {
+						if tCov := bulbMotionFadeCov(u, mv, halfW, persistDur); tCov > cov {
+							cov = tCov
+						}
 					}
 					if cov <= 0 {
 						continue
@@ -573,19 +585,19 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 		} else if elapsed < anticipate+runDur {
 			u := (elapsed - anticipate) / runDur
 			e := easeInOutCubic(u)
-			vel := 6 * u * (1 - u)
-			dirA := signFloat(posA - posB) // behind A's motion
-			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), col: colA, bright: 1.0, moving: true, tailDir: dirA, tailMul: vel}
-			st.movers[1] = bulbMover{posU: lerpFloat(posB, posA, e), col: colB, bright: 1.0, moving: true, tailDir: -dirA, tailMul: vel}
+			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), startU: posA, endU: posB, progU: u, runDur: runDur, col: colA, bright: 1.0, moving: true, hasFade: true}
+			st.movers[1] = bulbMover{posU: lerpFloat(posB, posA, e), startU: posB, endU: posA, progU: u, runDur: runDur, col: colB, bright: 1.0, moving: true, hasFade: true}
 			st.nMovers = 2
 		} else {
 			u := (elapsed - anticipate - runDur) / settle
 			s := smoothstep(u)
-			// A landed in B's socket; B landed in A's socket.
+			prog := (elapsed - anticipate) / runDur
+			// A landed in B's socket; B landed in A's socket. Let any residual
+			// motion fade behind the landing socket finish decaying cleanly.
 			bInB := lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.b), tEnd, bp.twinkle, bp.seed), s)
 			bInA := lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.a), tEnd, bp.twinkle, bp.seed), s)
-			st.movers[0] = bulbMover{posU: posB, col: colA, bright: bInB}
-			st.movers[1] = bulbMover{posU: posA, col: colB, bright: bInA}
+			st.movers[0] = bulbMover{posU: posB, startU: posA, endU: posB, progU: prog, runDur: runDur, col: colA, bright: bInB, hasFade: true}
+			st.movers[1] = bulbMover{posU: posA, startU: posB, endU: posA, progU: prog, runDur: runDur, col: colB, bright: bInA, hasFade: true}
 			st.nMovers = 2
 		}
 
@@ -603,14 +615,14 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 			st.busy[op.a] = true
 			u := (elapsed - anticipate) / legDur
 			e := easeInOutCubic(u)
-			vel := 6 * u * (1 - u)
-			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), col: colA, bright: 1.0, moving: true, tailDir: signFloat(posA - posB), tailMul: vel}
+			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), startU: posA, endU: posB, progU: u, runDur: legDur, col: colA, bright: 1.0, moving: true, hasFade: true}
 			st.nMovers = 1
 		} else if elapsed < tTagEnd {
 			st.busy[op.a] = true
 			st.busy[op.b] = true
+			prog1 := (elapsed - anticipate) / legDur
 			// Additive tag flash at B's socket as A claims B's spot and launches B!
-			st.movers[0] = bulbMover{posU: posB, col: colA, bright: 0.92}
+			st.movers[0] = bulbMover{posU: posB, startU: posA, endU: posB, progU: prog1, runDur: legDur, col: colA, bright: 0.92, hasFade: true}
 			st.movers[1] = bulbMover{posU: posB, col: colB, bright: 0.92}
 			st.nMovers = 2
 		} else if elapsed < tLeg2End {
@@ -618,22 +630,22 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 			st.busy[op.b] = true
 			u := (elapsed - tTagEnd) / legDur
 			e := easeInOutCubic(u)
-			vel := 6 * u * (1 - u)
 			// A settles smoothly into B's socket while B shoots back to A's empty socket.
 			tLeg2Abs := tStart + tLeg2End
 			bInB := lerpFloat(0.95, bulbTwinkleLevel(st.baseSocket+int64(op.b), tLeg2Abs, bp.twinkle, bp.seed), smoothstep(u))
 			st.movers[0] = bulbMover{posU: posB, col: colA, bright: bInB}
-			st.movers[1] = bulbMover{posU: lerpFloat(posB, posA, e), col: colB, bright: 1.0, moving: true, tailDir: signFloat(posB - posA), tailMul: vel}
+			st.movers[1] = bulbMover{posU: lerpFloat(posB, posA, e), startU: posB, endU: posA, progU: u, runDur: legDur, col: colB, bright: 1.0, moving: true, hasFade: true}
 			st.nMovers = 2
 		} else {
 			st.busy[op.a] = true
 			st.busy[op.b] = true
 			u := (elapsed - tLeg2End) / settle
 			s := smoothstep(u)
+			prog2 := (elapsed - tTagEnd) / legDur
 			bInB := bulbTwinkleLevel(st.baseSocket+int64(op.b), bp.t, bp.twinkle, bp.seed)
 			bInA := lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.a), tEnd, bp.twinkle, bp.seed), s)
 			st.movers[0] = bulbMover{posU: posB, col: colA, bright: bInB}
-			st.movers[1] = bulbMover{posU: posA, col: colB, bright: bInA}
+			st.movers[1] = bulbMover{posU: posA, startU: posB, endU: posA, progU: prog2, runDur: legDur, col: colB, bright: bInA, hasFade: true}
 			st.nMovers = 2
 		}
 
@@ -652,16 +664,16 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 		} else if elapsed < anticipate+runDur {
 			u := (elapsed - anticipate) / runDur
 			e := easeInOutCubic(u)
-			vel := 6 * u * (1 - u)
-			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), col: colA, bright: 1.0, moving: true, tailDir: signFloat(posA - posB), tailMul: vel}
-			st.movers[1] = bulbMover{posU: lerpFloat(posB, posC, e), col: colB, bright: 1.0, moving: true, tailDir: signFloat(posB - posC), tailMul: vel}
-			st.movers[2] = bulbMover{posU: lerpFloat(posC, posA, e), col: colC, bright: 1.0, moving: true, tailDir: signFloat(posC - posA), tailMul: vel}
+			st.movers[0] = bulbMover{posU: lerpFloat(posA, posB, e), startU: posA, endU: posB, progU: u, runDur: runDur, col: colA, bright: 1.0, moving: true, hasFade: true}
+			st.movers[1] = bulbMover{posU: lerpFloat(posB, posC, e), startU: posB, endU: posC, progU: u, runDur: runDur, col: colB, bright: 1.0, moving: true, hasFade: true}
+			st.movers[2] = bulbMover{posU: lerpFloat(posC, posA, e), startU: posC, endU: posA, progU: u, runDur: runDur, col: colC, bright: 1.0, moving: true, hasFade: true}
 			st.nMovers = 3
 		} else {
 			s := smoothstep((elapsed - anticipate - runDur) / settle)
-			st.movers[0] = bulbMover{posU: posB, col: colA, bright: lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.b), tEnd, bp.twinkle, bp.seed), s)}
-			st.movers[1] = bulbMover{posU: posC, col: colB, bright: lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.c), tEnd, bp.twinkle, bp.seed), s)}
-			st.movers[2] = bulbMover{posU: posA, col: colC, bright: lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.a), tEnd, bp.twinkle, bp.seed), s)}
+			prog := (elapsed - anticipate) / runDur
+			st.movers[0] = bulbMover{posU: posB, startU: posA, endU: posB, progU: prog, runDur: runDur, col: colA, bright: lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.b), tEnd, bp.twinkle, bp.seed), s), hasFade: true}
+			st.movers[1] = bulbMover{posU: posC, startU: posB, endU: posC, progU: prog, runDur: runDur, col: colB, bright: lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.c), tEnd, bp.twinkle, bp.seed), s), hasFade: true}
+			st.movers[2] = bulbMover{posU: posA, startU: posC, endU: posA, progU: prog, runDur: runDur, col: colC, bright: lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.a), tEnd, bp.twinkle, bp.seed), s), hasFade: true}
 			st.nMovers = 3
 		}
 	}
@@ -790,19 +802,54 @@ func bulbBodyCov(u, fw, center, halfW float64) float64 {
 	return (hi - lo) / fw
 }
 
-func bulbMoverCov(u, fw, center, halfW, tailDir, tailLen float64) float64 {
-	cov := bulbBodyCov(u, fw, center, halfW)
-	if tailLen > 1e-5 && tailDir != 0 {
-		behind := (u - center) * tailDir
-		if behind > halfW && behind < halfW+tailLen {
-			f := 1 - (behind-halfW)/tailLen
-			tCov := f * f * 0.45
-			if tCov > cov {
-				cov = tCov
-			}
-		}
+// bulbMotionFadeCov computes true motion-fade persistence strictly along the
+// path the bulb has already swept from startU toward endU. Pixels behind the
+// starting socket (never visited) always return 0; visited pixels fade smoothly
+// based on the exact time elapsed since the bulb's trailing edge passed them.
+func bulbMotionFadeCov(u float64, mv *bulbMover, halfW, persistDur float64) float64 {
+	if persistDur <= 0 || mv.runDur <= 0 || mv.progU <= 0 {
+		return 0
 	}
-	return cov
+	span := mv.endU - mv.startU
+	dist := math.Abs(span)
+	if dist < 1e-6 {
+		return 0
+	}
+	dir := signFloat(span) // +1 moving toward +u, -1 moving toward -u
+	// Progress fraction at which the bulb's trailing edge passed pixel u:
+	//   trailingEdge(e) = startU + e*span - dir*halfW = u
+	//   => e = ((u - startU)*dir + halfW) / dist
+	eLeave := ((u-mv.startU)*dir + halfW) / dist
+	if eLeave < 0 || eLeave >= 1 {
+		return 0 // strictly behind starting socket or past destination
+	}
+	eNow := 1.0
+	if mv.progU < 1 {
+		eNow = easeInOutCubic(mv.progU)
+	}
+	if eLeave >= eNow {
+		return 0 // not yet left by the bulb's trailing edge
+	}
+	uLeave := invEaseInOutCubic(eLeave)
+	age := (mv.progU - uLeave) * mv.runDur
+	if age <= 0 || age >= persistDur {
+		return 0
+	}
+	f := 1 - age/persistDur
+	return f * f * 0.55
+}
+
+func invEaseInOutCubic(e float64) float64 {
+	if e <= 0 {
+		return 0
+	}
+	if e >= 1 {
+		return 1
+	}
+	if e < 0.5 {
+		return math.Cbrt(e * 0.25)
+	}
+	return 1 - math.Cbrt((1-e)*0.25)
 }
 
 func bulbFloorDiv(a, b int64) int64 {

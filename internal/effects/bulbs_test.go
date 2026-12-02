@@ -233,6 +233,69 @@ func TestBulbsConsistentTwoLEDWidth(t *testing.T) {
 	}
 }
 
+func TestBulbsMotionFadeNeverExtendsBehindStart(t *testing.T) {
+	// Inverse cubic easing round-trip check.
+	for _, u := range []float64{0, 0.05, 0.2, 0.5, 0.8, 0.95, 1} {
+		got := invEaseInOutCubic(easeInOutCubic(u))
+		if math.Abs(got-u) > 1e-12 {
+			t.Fatalf("invEaseInOutCubic(easeInOutCubic(%v)) = %v", u, got)
+		}
+	}
+
+	const halfW = 0.0167
+	const persistDur = 0.08
+	const runDur = 0.6
+
+	for _, tc := range []struct {
+		name         string
+		startU, endU float64
+	}{
+		{"forward", 1.0, 2.29},
+		{"backward", 2.29, 1.0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := signFloat(tc.endU - tc.startU)
+			for _, prog := range []float64{0.01, 0.05, 0.1, 0.2, 0.5, 0.9, 1.05} {
+				e := 1.0
+				if prog < 1 {
+					e = easeInOutCubic(prog)
+				}
+				mv := &bulbMover{
+					posU:    lerpFloat(tc.startU, tc.endU, e),
+					startU:  tc.startU,
+					endU:    tc.endU,
+					progU:   prog,
+					runDur:  runDur,
+					hasFade: true,
+				}
+				// Sample 20 cm behind the starting socket: must be strictly 0!
+				for k := 1; k <= 20; k++ {
+					behindStart := tc.startU - dir*(halfW+float64(k)*0.01)
+					if cov := bulbMotionFadeCov(behindStart, mv, halfW, persistDur); cov != 0 {
+						t.Fatalf("prog=%.2f: pixel %.3fm behind startU had cov=%v, want 0", prog, float64(k)*0.01, cov)
+					}
+				}
+			}
+
+			// At mid-travel (prog=0.5), a point 5 cm behind the bulb's current
+			// trailing edge (inside [startU, posU]) must have positive fade coverage.
+			mid := lerpFloat(tc.startU, tc.endU, 0.5)
+			mv := &bulbMover{
+				posU:    mid,
+				startU:  tc.startU,
+				endU:    tc.endU,
+				progU:   0.5,
+				runDur:  runDur,
+				hasFade: true,
+			}
+			visited := mid - dir*(halfW+0.05)
+			if cov := bulbMotionFadeCov(visited, mv, halfW, persistDur); cov <= 0 {
+				t.Fatalf("visited pixel behind mid-travel bulb had cov=%v, want > 0", cov)
+			}
+		})
+	}
+}
+
 func BenchmarkBulbs22k(b *testing.B) {
 	s := newStrip(22000, 1.0/60, 1)
 	v := resolve(b, Bulbs(), map[string]any{}, s.pitch)
