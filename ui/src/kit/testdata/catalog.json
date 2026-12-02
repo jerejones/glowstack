@@ -474,7 +474,7 @@
     {
      "name": "swaps",
      "type": "rate",
-     "default": "0.4 /s",
+     "default": "0.5 /s",
      "doc": "how often bulbs run to trade places (per 16-bulb section)"
     },
     {
@@ -492,13 +492,13 @@
     {
      "name": "swap_speed",
      "type": "speed",
-     "default": "3.2 m/s",
+     "default": "15 ft/s",
      "doc": "how fast running bulbs travel between sockets"
     },
     {
      "name": "tail",
      "type": "length",
-     "default": "0.2 m",
+     "default": "1 ft",
      "doc": "short motion trail behind a running bulb",
      "measure": "flow"
     },
