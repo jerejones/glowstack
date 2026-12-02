@@ -1956,6 +1956,8 @@ export const SETTING_LABELS: Readonly<Record<string, string>> = {
   "span": "Palette repeats every",
   "speed": "Speed",
   "spill_tail": "Tail on a spill, times",
+  "swap_cue": "Pre-dance",
+  "swap_cue_time": "Pre-dance duration",
   "swap_speed": "Swap speed",
   "swap_style": "Swap style",
   "swaps": "Swaps",

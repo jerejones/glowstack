@@ -296,6 +296,133 @@ func TestBulbsMotionFadeNeverExtendsBehindStart(t *testing.T) {
 	}
 }
 
+func TestBulbsSwapCueModes(t *testing.T) {
+	red := lin("#e81e12")
+
+	// Unit checks on bulbCueMover curves for each mode.
+	t.Run("halo_bloom_and_refocus", func(t *testing.T) {
+		mid := bulbCueMover(1.0, red, 0.5, 0.5, cueKindHalo)
+		if mid.halo < 0.8 {
+			t.Fatalf("halo mid-cue = %.3f, want >= 0.8", mid.halo)
+		}
+		end := bulbCueMover(1.0, red, 0.5, 1.0, cueKindHalo)
+		if end.halo > 1e-6 {
+			t.Fatalf("halo at launch = %.3f, want 0", end.halo)
+		}
+	})
+
+	t.Run("crouch_dip_then_white_pop", func(t *testing.T) {
+		dip := bulbCueMover(1.0, red, 0.7, 0.27, cueKindCrouch)
+		if dip.bright > 0.12 {
+			t.Fatalf("crouch dip bright = %.3f, want <= 0.12", dip.bright)
+		}
+		pop := bulbCueMover(1.0, red, 0.7, 0.52, cueKindCrouch)
+		if pop.bright < 0.99 {
+			t.Fatalf("crouch pop bright = %.3f, want 1.0", pop.bright)
+		}
+		if pop.col.W <= red.W+0.35 {
+			t.Fatalf("crouch pop W = %.3f, want warm-white spark above base %.3f", pop.col.W, red.W)
+		}
+		end := bulbCueMover(1.0, red, 0.7, 1.0, cueKindCrouch)
+		if math.Abs(float64(end.col.W-red.W)) > 1e-5 {
+			t.Fatalf("crouch end W = %.3f, want settled back to %.3f", end.col.W, red.W)
+		}
+	})
+
+	t.Run("wink_two_dips", func(t *testing.T) {
+		dip1 := bulbCueMover(1.0, red, 0.7, 0.27, cueKindWink)
+		between := bulbCueMover(1.0, red, 0.7, 0.45, cueKindWink)
+		dip2 := bulbCueMover(1.0, red, 0.7, 0.63, cueKindWink)
+		end := bulbCueMover(1.0, red, 0.7, 0.90, cueKindWink)
+		if dip1.bright > 0.2 || dip2.bright > 0.2 {
+			t.Fatalf("wink dips not deep enough: dip1=%.3f dip2=%.3f", dip1.bright, dip2.bright)
+		}
+		if between.bright < 0.99 || end.bright < 0.99 {
+			t.Fatalf("wink peaks not full bright: between=%.3f end=%.3f", between.bright, end.bright)
+		}
+	})
+
+	// End-to-end render check: halo lights 4 LEDs on a 2 px physical bulb during anticipation,
+	// and swap_cue_time="0 s" skips anticipation cleanly without NaN or missed swaps.
+	t.Run("halo_renders_four_leds_on_strip", func(t *testing.T) {
+		s := newStrip(600, 1.0/60, 1) // 10 m, 60 LEDs/m
+		raw := map[string]any{
+			"width":         "2 px physical",
+			"spacing":       "0.43 m",
+			"twinkle":       0,
+			"swaps":         "0.25 /s", // slotDur = 4 s
+			"swap_style":    "pass",
+			"swap_cue":      "halo",
+			"swap_cue_time": "1 s",
+			"swap_speed":    "4 m/s",
+			"tail":          "0 m",
+		}
+		v := resolve(t, Bulbs(), raw, s.pitch)
+		fx := Bulbs().New()
+		frame := make([]color.Color, len(s.pixels))
+		sawFourLEDs := false
+		for step := range 80 {
+			fx.Render(s.ctx(v, float64(step)*0.05), frame)
+			i := 1
+			for i < len(frame)-1 {
+				if frame[i].R+frame[i].G+frame[i].B+frame[i].W <= 0 {
+					i++
+					continue
+				}
+				start := i
+				for i < len(frame)-1 && frame[i].R+frame[i].G+frame[i].B+frame[i].W > 0 {
+					i++
+				}
+				if i-start == 4 {
+					sawFourLEDs = true
+					break
+				}
+			}
+			if sawFourLEDs {
+				break
+			}
+		}
+		if !sawFourLEDs {
+			t.Fatalf("halo cue never expanded a 2-LED bulb to 4 LEDs")
+		}
+	})
+
+	t.Run("zero_duration_disables_cue_cleanly", func(t *testing.T) {
+		s := newStrip(640, 0.01, 1)
+		raw := map[string]any{
+			"width":         "0.04 m",
+			"spacing":       "0.40 m",
+			"twinkle":       0,
+			"swaps":         "0.25 /s",
+			"swap_style":    "pass",
+			"swap_cue":      "crouch",
+			"swap_cue_time": "0 s",
+			"swap_speed":    "2 m/s",
+		}
+		v := resolve(t, Bulbs(), raw, s.pitch)
+		fx := Bulbs().New()
+		startOut := make([]color.Color, len(s.pixels))
+		endOut := make([]color.Color, len(s.pixels))
+		fx.Render(s.ctx(v, 0.0), startOut)
+		fx.Render(s.ctx(v, 3.999), endOut)
+		for i, c := range endOut {
+			if math.IsNaN(float64(c.R)) || math.IsNaN(float64(c.W)) {
+				t.Fatalf("NaN at pixel %d with 0 s cue duration", i)
+			}
+		}
+		changed := 0
+		for k := range 16 {
+			px := 40*k + 20
+			if !near(startOut[px], endOut[px], 1e-3) {
+				changed++
+			}
+		}
+		if changed < 2 {
+			t.Fatalf("0 s cue duration: only %d sockets swapped, want >= 2", changed)
+		}
+	})
+}
+
 func BenchmarkBulbs22k(b *testing.B) {
 	s := newStrip(22000, 1.0/60, 1)
 	v := resolve(b, Bulbs(), map[string]any{}, s.pitch)

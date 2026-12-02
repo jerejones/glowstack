@@ -490,6 +490,24 @@
      ]
     },
     {
+     "name": "swap_cue",
+     "type": "enum",
+     "default": "halo",
+     "doc": "how bulbs signal before trading places",
+     "enum": [
+      "halo",
+      "crouch",
+      "wink",
+      "bright"
+     ]
+    },
+    {
+     "name": "swap_cue_time",
+     "type": "duration",
+     "default": "700 ms",
+     "doc": "how long bulbs signal before trading places"
+    },
+    {
      "name": "swap_speed",
      "type": "speed",
      "default": "15 ft/s",

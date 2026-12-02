@@ -43,6 +43,8 @@ func Bulbs() *render.Def {
 			{Name: "twinkle", Type: render.TFraction, Default: 0.6, Doc: "how much each bulb shimmers and glints"},
 			{Name: "swaps", Type: render.TRate, Default: "0.5 /s", Doc: "how often bulbs run to trade places (per 16-bulb section)"},
 			{Name: "swap_style", Type: render.TEnum, Default: "mix", Enum: []string{"mix", "pass", "tag", "shuffle"}, Doc: "how trading bulbs move"},
+			{Name: "swap_cue", Type: render.TEnum, Default: "halo", Enum: []string{"halo", "crouch", "wink", "bright"}, Doc: "how bulbs signal before trading places"},
+			{Name: "swap_cue_time", Type: render.TDuration, Default: "700 ms", Doc: "how long bulbs signal before trading places"},
 			{Name: "swap_speed", Type: render.TSpeed, Default: "15 ft/s", Unsigned: true, Doc: "how fast running bulbs travel between sockets"},
 			{Name: "tail", Type: render.TLength, Default: "1 ft", Doc: "short motion trail behind a running bulb"},
 			{Name: "background", Type: render.TColor, Default: "#000000"},
@@ -61,6 +63,11 @@ const (
 	swapKindPass    uint8 = 0
 	swapKindTag     uint8 = 1
 	swapKindShuffle uint8 = 2
+
+	cueKindHalo   uint8 = 0
+	cueKindCrouch uint8 = 1
+	cueKindWink   uint8 = 2
+	cueKindBright uint8 = 3
 )
 
 type bulbSwapOp struct {
@@ -77,8 +84,9 @@ type bulbMover struct {
 	runDur  float64 // travel leg duration in seconds
 	col     color.Color
 	bright  float64
-	moving  bool // true while gliding between sockets (smooth anti-aliased); false while resting in socket (crisp)
-	hasFade bool // true when motion-fade trail along [startU, posU] is active
+	halo    float64 // 0..1 perceptual halo brightness on shoulder LEDs during pre-swap cue
+	moving  bool    // true while gliding between sockets (smooth anti-aliased); false while resting in socket (crisp)
+	hasFade bool    // true when motion-fade trail along [startU, posU] is active
 }
 
 type bulbTileState struct {
@@ -98,6 +106,8 @@ type bulbParams struct {
 	twinkle     float64
 	swapsActive bool
 	swapStyle   string
+	swapCue     uint8
+	swapCueTime float64
 	swapSpeed   float64
 	slotDur     float64
 	slotStart   float64
@@ -146,15 +156,31 @@ func renderBulbs(ctx *render.Context, out []color.Color) {
 		}
 	}
 
+	swapCue := cueKindHalo
+	switch v.Enum("swap_cue") {
+	case "crouch":
+		swapCue = cueKindCrouch
+	case "wink":
+		swapCue = cueKindWink
+	case "bright":
+		swapCue = cueKindBright
+	}
+	swapCueTime := v.Duration("swap_cue_time")
+	if math.IsNaN(swapCueTime) || math.IsInf(swapCueTime, 0) || swapCueTime < 0 {
+		swapCueTime = 0
+	}
+
 	bp := bulbParams{
-		cols:      cols,
-		shuffled:  v.Enum("order") != "repeat",
-		pitch:     pitch,
-		twinkle:   twinkle,
-		swapStyle: v.Enum("swap_style"),
-		swapSpeed: swapSpeed,
-		seed:      seed,
-		t:         ctx.T,
+		cols:        cols,
+		shuffled:    v.Enum("order") != "repeat",
+		pitch:       pitch,
+		twinkle:     twinkle,
+		swapStyle:   v.Enum("swap_style"),
+		swapCue:     swapCue,
+		swapCueTime: swapCueTime,
+		swapSpeed:   swapSpeed,
+		seed:        seed,
+		t:           ctx.T,
 	}
 
 	if swapRate > 0 && swapSpeed > 0 && hasDistinct && !math.IsInf(swapRate, 0) && !math.IsNaN(swapRate) {
@@ -258,13 +284,17 @@ func renderBulbs(ctx *render.Context, out []color.Color) {
 			covSum += 1
 		}
 
-		// 2. Active movers in the pixel's tile (and adjacent tile if within tail reach of seam).
+		// 2. Active movers in the pixel's tile (and adjacent tile if within tail/halo reach of seam).
 		if bp.swapsActive {
 			persistDur := 0.0
 			if tl > 0 && bp.swapSpeed > 0 {
 				persistDur = tl / bp.swapSpeed
 			}
-			mReach := reach + tl*2
+			haloExtra := pixStep
+			if haloExtra <= 0 {
+				haloExtra = halfW
+			}
+			mReach := reach + math.Max(tl*2, haloExtra)
 			kMLo := int64(math.Floor((u - mReach) / pitch))
 			kMHi := int64(math.Floor((u + mReach) / pitch))
 			tLo := bulbFloorDiv(kMLo-bp.tileShift, bulbTileSize)
@@ -278,6 +308,8 @@ func renderBulbs(ctx *render.Context, out []color.Color) {
 						cov = bulbBodyCov(u, fw, mv.posU, halfW)
 					} else if bulbStationaryLit(u, mv.posU, halfW, pixStep) {
 						cov = 1
+					} else if mv.halo > 0 && bulbStationaryLit(u, mv.posU, halfW+haloExtra, pixStep) {
+						cov = float64(perceived(mv.halo))
 					}
 					if mv.hasFade && persistDur > 0 {
 						if tCov := bulbMotionFadeCov(u, mv, halfW, persistDur); tCov > cov {
@@ -519,7 +551,7 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 	}
 	posA, posB := posOf(op.a), posOf(op.b)
 
-	anticipate := 0.70
+	anticipate := bp.swapCueTime
 	settle := 0.18
 	var runDur, legDur, tagPause, totalDur float64
 
@@ -575,12 +607,11 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 		st.busy[op.a] = true
 		st.busy[op.b] = true
 		if elapsed < anticipate {
-			// Ramp up over the first ~175 ms, then hold steady at full bright.
-			s := smoothstep(elapsed / (anticipate * 0.25))
-			bA := lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.a), tStart, bp.twinkle, bp.seed), 1.0, s)
-			bB := lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.b), tStart, bp.twinkle, bp.seed), 1.0, s)
-			st.movers[0] = bulbMover{posU: posA, col: colA, bright: bA}
-			st.movers[1] = bulbMover{posU: posB, col: colB, bright: bB}
+			p := elapsed / anticipate
+			bA0 := bulbTwinkleLevel(st.baseSocket+int64(op.a), tStart, bp.twinkle, bp.seed)
+			bB0 := bulbTwinkleLevel(st.baseSocket+int64(op.b), tStart, bp.twinkle, bp.seed)
+			st.movers[0] = bulbCueMover(posA, colA, bA0, p, bp.swapCue)
+			st.movers[1] = bulbCueMover(posB, colB, bB0, p, bp.swapCue)
 			st.nMovers = 2
 		} else if elapsed < anticipate+runDur {
 			u := (elapsed - anticipate) / runDur
@@ -607,9 +638,9 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 		tLeg2End := tTagEnd + legDur
 		if elapsed < anticipate {
 			st.busy[op.a] = true
-			s := smoothstep(elapsed / (anticipate * 0.25))
-			bA := lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.a), tStart, bp.twinkle, bp.seed), 1.0, s)
-			st.movers[0] = bulbMover{posU: posA, col: colA, bright: bA}
+			p := elapsed / anticipate
+			bA0 := bulbTwinkleLevel(st.baseSocket+int64(op.a), tStart, bp.twinkle, bp.seed)
+			st.movers[0] = bulbCueMover(posA, colA, bA0, p, bp.swapCue)
 			st.nMovers = 1
 		} else if elapsed < tLeg1End {
 			st.busy[op.a] = true
@@ -656,10 +687,13 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 		st.busy[op.b] = true
 		st.busy[op.c] = true
 		if elapsed < anticipate {
-			s := smoothstep(elapsed / (anticipate * 0.25))
-			st.movers[0] = bulbMover{posU: posA, col: colA, bright: lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.a), tStart, bp.twinkle, bp.seed), 1.0, s)}
-			st.movers[1] = bulbMover{posU: posB, col: colB, bright: lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.b), tStart, bp.twinkle, bp.seed), 1.0, s)}
-			st.movers[2] = bulbMover{posU: posC, col: colC, bright: lerpFloat(bulbTwinkleLevel(st.baseSocket+int64(op.c), tStart, bp.twinkle, bp.seed), 1.0, s)}
+			p := elapsed / anticipate
+			bA0 := bulbTwinkleLevel(st.baseSocket+int64(op.a), tStart, bp.twinkle, bp.seed)
+			bB0 := bulbTwinkleLevel(st.baseSocket+int64(op.b), tStart, bp.twinkle, bp.seed)
+			bC0 := bulbTwinkleLevel(st.baseSocket+int64(op.c), tStart, bp.twinkle, bp.seed)
+			st.movers[0] = bulbCueMover(posA, colA, bA0, p, bp.swapCue)
+			st.movers[1] = bulbCueMover(posB, colB, bB0, p, bp.swapCue)
+			st.movers[2] = bulbCueMover(posC, colC, bC0, p, bp.swapCue)
 			st.nMovers = 3
 		} else if elapsed < anticipate+runDur {
 			u := (elapsed - anticipate) / runDur
@@ -676,6 +710,71 @@ func animateBulbSwap(tileSeed uint64, step int, op bulbSwapOp, bp *bulbParams, s
 			st.movers[2] = bulbMover{posU: posA, startU: posC, endU: posA, progU: prog, runDur: runDur, col: colC, bright: lerpFloat(1.0, bulbTwinkleLevel(st.baseSocket+int64(op.a), tEnd, bp.twinkle, bp.seed), s), hasFade: true}
 			st.nMovers = 3
 		}
+	}
+}
+
+// bulbCueMover builds a stationary pre-swap cue mover at normalized progress
+// p in [0, 1] before the bulb launches out of its socket.
+func bulbCueMover(posU float64, col color.Color, startBr, p float64, cue uint8) bulbMover {
+	switch cue {
+	case cueKindHalo:
+		br := lerpFloat(startBr, 1.0, smoothstep(p/0.25))
+		var halo float64
+		switch {
+		case p < 0.30:
+			halo = 0.85 * smoothstep(p/0.30)
+		case p < 0.86:
+			halo = 0.85
+		default:
+			halo = 0.85 * (1 - smoothstep((p-0.86)/0.14))
+		}
+		return bulbMover{posU: posU, col: col, bright: br, halo: halo}
+
+	case cueKindCrouch:
+		var br, spark float64
+		switch {
+		case p < 0.18:
+			br = lerpFloat(startBr, 0.08, smoothstep(p/0.18))
+		case p < 0.36:
+			br = 0.08
+		case p < 0.48:
+			s := smoothstep((p - 0.36) / 0.12)
+			br = lerpFloat(0.08, 1.0, s)
+			spark = s
+		default:
+			br = 1.0
+			if p < 0.55 {
+				spark = 1.0
+			} else {
+				spark = 1.0 - smoothstep((p-0.55)/0.45)
+			}
+		}
+		if spark > 0 {
+			col.W = clamp01(col.W + float32(0.45*spark))
+		}
+		return bulbMover{posU: posU, col: col, bright: br}
+
+	case cueKindWink:
+		var br float64
+		switch {
+		case p < 0.14:
+			br = lerpFloat(startBr, 1.0, smoothstep(p/0.14))
+		case p < 0.40:
+			d := math.Sin(((p - 0.14) / 0.26) * math.Pi)
+			br = 1.0 - 0.90*d*d
+		case p < 0.50:
+			br = 1.0
+		case p < 0.76:
+			d := math.Sin(((p - 0.50) / 0.26) * math.Pi)
+			br = 1.0 - 0.90*d*d
+		default:
+			br = 1.0
+		}
+		return bulbMover{posU: posU, col: col, bright: br}
+
+	default: // cueKindBright
+		br := lerpFloat(startBr, 1.0, smoothstep(p/0.25))
+		return bulbMover{posU: posU, col: col, bright: br}
 	}
 }
 

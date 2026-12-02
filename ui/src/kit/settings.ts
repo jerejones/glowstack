@@ -86,6 +86,12 @@ const OPTION_WORDS: Readonly<Record<string, Readonly<Record<string, { label: str
     tag: { label: 'Tag' },
     shuffle: { label: '3-bulb' },
   },
+  swap_cue: {
+    halo: { label: 'Halo' },
+    crouch: { label: 'Crouch' },
+    wink: { label: 'Wink' },
+    bright: { label: 'Bright' },
+  },
 };
 
 /** A show's own settings; with them, a pattern whose settings have parts is a show, not a pattern of parts. */
@@ -361,6 +367,7 @@ const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   evolve: [0, 2],
   density: [0, 30],
   swaps: [0, 1],
+  swap_cue_time: [0, 2],
   at: [0, 600],
   for: [0, 600],
   length: [1, 1800],
