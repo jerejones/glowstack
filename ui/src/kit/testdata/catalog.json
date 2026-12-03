@@ -492,7 +492,7 @@
     {
      "name": "swap_cue",
      "type": "enum",
-     "default": "halo",
+     "default": "crouch",
      "doc": "how bulbs signal before trading places",
      "enum": [
       "halo",
@@ -504,7 +504,7 @@
     {
      "name": "swap_cue_time",
      "type": "duration",
-     "default": "700 ms",
+     "default": "1 s",
      "doc": "how long bulbs signal before trading places"
     },
     {
