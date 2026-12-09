@@ -4,12 +4,12 @@
 
 // Where the API is. The server writes the relative path from the page's
 // mount to the API into <meta name="glowstack-api">, and <base href> points
-// back at the mount, so resolving against document.baseURI works at /v2/,
+// back at the mount, so resolving against document.baseURI works at /,
 // at a deep path and behind a proxy under any prefix. Nothing in the client
 // builds an absolute path by hand.
 
 /** The meta tag's content when the page has none (the default mount). */
-export const DEFAULT_API = '../api/ui/v1/';
+export const DEFAULT_API = 'api/ui/v1/';
 
 /**
  * apiBase resolves the API's root URL from the meta tag's content and the

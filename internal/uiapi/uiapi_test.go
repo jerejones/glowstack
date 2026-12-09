@@ -26,7 +26,7 @@ import (
 // built is a stand-in for the front end's build output.
 var built = fstest.MapFS{
 	"index.html": {Data: []byte(`<!doctype html><html><head><base href="./">` +
-		`<meta name="glowstack-api" content="../api/ui/v1/">` +
+		`<meta name="glowstack-api" content="api/ui/v1/">` +
 		`<script type="module" src="./assets/index-abc.js"></script></head><body></body></html>`)},
 	"assets/index-abc.js":   {Data: []byte(`console.log("hi")`)},
 	"favicon.svg":           {Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)},
@@ -98,18 +98,18 @@ func TestPagePaths(t *testing.T) {
 	t.Parallel()
 	srv := serve(t, newApp(t), Options{Files: built})
 	for _, c := range []struct{ path, base string }{
-		{"/v2/", "./"},
-		{"/v2/index.html", "./"},
-		{"/v2/looks", "./"},
-		{"/v2/looks?for=porch", "./"},
-		{"/v2/place/porch", "../"},
-		{"/v2/look/12/more", "../../"},
-		{"/v2/look/12/", "../../"},
-		{"/v2/workshop/views/wiring", "../../"},
+		{"/", "./"},
+		{"/index.html", "./"},
+		{"/looks", "./"},
+		{"/looks?for=porch", "./"},
+		{"/place/porch", "../"},
+		{"/look/12/more", "../../"},
+		{"/look/12/", "../../"},
+		{"/workshop/views/wiring", "../../"},
 		// An encoded slash is part of one segment, as the browser sees it.
-		{"/v2/a%2Fb", "./"},
-		{"/v2/place/a%2Fb", "../"},
-		{"/v2/place/a%2Fb/more", "../../"},
+		{"/a%2Fb", "./"},
+		{"/place/a%2Fb", "../"},
+		{"/place/a%2Fb/more", "../../"},
 	} {
 		res, body := get(t, srv.URL+c.path)
 		if res.StatusCode != 200 {
@@ -123,13 +123,13 @@ func TestPagePaths(t *testing.T) {
 			t.Errorf("%s: Cache-Control %q", c.path, cc)
 		}
 		base, api := tags(t, body)
-		if base != c.base || api != "../api/ui/v1/" {
-			t.Errorf("%s: base %q api %q, want %q and ../api/ui/v1/", c.path, base, api, c.base)
+		if base != c.base || api != "api/ui/v1/" {
+			t.Errorf("%s: base %q api %q, want %q and api/ui/v1/", c.path, base, api, c.base)
 		}
 		// Resolved the way a browser does, both land where they should.
 		page, _ := url.Parse(srv.URL + c.path)
 		mount := page.ResolveReference(&url.URL{Path: base})
-		if mount.Path != "/v2/" {
+		if mount.Path != "/" {
 			t.Errorf("%s: base resolves to %s", c.path, mount.Path)
 		}
 		if p := mount.ResolveReference(&url.URL{Path: api}).Path; p != "/api/ui/v1/" {
@@ -142,7 +142,7 @@ func TestPageFiles(t *testing.T) {
 	t.Parallel()
 	srv := serve(t, newApp(t), Options{Files: built})
 
-	res, body := get(t, srv.URL+"/v2/assets/index-abc.js")
+	res, body := get(t, srv.URL+"/assets/index-abc.js")
 	if res.StatusCode != 200 || body != `console.log("hi")` {
 		t.Errorf("asset: %d %q", res.StatusCode, body)
 	}
@@ -153,32 +153,43 @@ func TestPageFiles(t *testing.T) {
 		t.Errorf("asset Content-Type %q", ct)
 	}
 
-	if res, _ := get(t, srv.URL+"/v2/favicon.svg"); res.StatusCode != 200 || res.Header.Get("Cache-Control") != "" {
+	if res, _ := get(t, srv.URL+"/favicon.svg"); res.StatusCode != 200 || res.Header.Get("Cache-Control") != "" {
 		t.Errorf("favicon: %d, Cache-Control %q", res.StatusCode, res.Header.Get("Cache-Control"))
 	}
 
-	for p, want := range map[string]string{"/v2/manifest.webmanifest": "application/manifest+json", "/v2/assets/font-abc.woff2": "font/woff2"} {
+	for p, want := range map[string]string{"/manifest.webmanifest": "application/manifest+json", "/assets/font-abc.woff2": "font/woff2"} {
 		if res, _ := get(t, srv.URL+p); res.StatusCode != 200 || res.Header.Get("Content-Type") != want {
 			t.Errorf("%s: %d, Content-Type %q, want %q", p, res.StatusCode, res.Header.Get("Content-Type"), want)
 		}
 	}
 
 	// A missing script must not come back as the page.
-	if res, _ := get(t, srv.URL+"/v2/assets/gone-123.js"); res.StatusCode != 404 {
+	if res, _ := get(t, srv.URL+"/assets/gone-123.js"); res.StatusCode != 404 {
 		t.Errorf("missing asset: %d", res.StatusCode)
 	}
 
-	// The mount without its slash: relative, so a proxy's prefix survives.
-	res, _ = get(t, srv.URL+"/v2")
-	if res.StatusCode != http.StatusMovedPermanently || res.Header.Get("Location") != "v2/" {
-		t.Errorf("/v2: %d Location %q", res.StatusCode, res.Header.Get("Location"))
+	// Nor may a path under an API that no handler took.
+	for _, p := range []string{"/api", "/api/", "/api/nope", "/json", "/json/state"} {
+		if res, _ := get(t, srv.URL+p); res.StatusCode != 404 {
+			t.Errorf("%s: %d, want 404", p, res.StatusCode)
+		}
+	}
+
+	// The page is only read.
+	res, err := http.Post(srv.URL+"/looks", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusMethodNotAllowed || res.Header.Get("Allow") != "GET, HEAD" {
+		t.Errorf("POST /looks: %d, Allow %q", res.StatusCode, res.Header.Get("Allow"))
 	}
 }
 
 func TestNotBuilt(t *testing.T) {
 	t.Parallel()
 	srv := serve(t, newApp(t), Options{Files: fstest.MapFS{}})
-	for _, p := range []string{"/v2/", "/v2/look/3"} {
+	for _, p := range []string{"/", "/look/3"} {
 		res, body := get(t, srv.URL+p)
 		if res.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "npm --prefix ui run build") {
 			t.Errorf("%s: %d %q", p, res.StatusCode, body)
@@ -191,7 +202,7 @@ func TestNotBuilt(t *testing.T) {
 func TestEmbedded(t *testing.T) {
 	t.Parallel()
 	srv := serve(t, newApp(t), Options{})
-	res, body := get(t, srv.URL+"/v2/workshop/health")
+	res, body := get(t, srv.URL+"/workshop/health")
 	switch res.StatusCode {
 	case 200:
 		tags(t, body)
@@ -272,7 +283,7 @@ func TestBehindProxy(t *testing.T) {
 	proxy := httptest.NewServer(http.StripPrefix("/prefix", httputil.NewSingleHostReverseProxy(target)))
 	t.Cleanup(proxy.Close)
 
-	for _, p := range []string{"/prefix/v2/", "/prefix/v2/look/12/more"} {
+	for _, p := range []string{"/prefix/", "/prefix/look/12/more"} {
 		res, body := get(t, proxy.URL+p)
 		if res.StatusCode != 200 {
 			t.Fatalf("%s: %d", p, res.StatusCode)
@@ -290,12 +301,6 @@ func TestBehindProxy(t *testing.T) {
 				t.Errorf("%s: %s: %d", p, u.Path, res.StatusCode)
 			}
 		}
-	}
-
-	res, _ := get(t, proxy.URL+"/prefix/v2")
-	loc, _ := url.Parse(res.Header.Get("Location"))
-	if got := res.Request.URL.ResolveReference(loc).Path; got != "/prefix/v2/" {
-		t.Errorf("/prefix/v2 redirects to %s", got)
 	}
 }
 

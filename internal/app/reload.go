@@ -196,7 +196,7 @@ func (p *preparedReload) publish(h Held, by journal.By, preserve []string) *Relo
 // look it removed are dropped (gone). This is the reload's own work, for
 // the old entry points that reload (a hand edit and /api/v1/reload,
 // saving or deleting a look through /api/v1), which keep today's
-// behavior; the new UI's library commands don't reload (decision 17).
+// behavior; the web UI's library commands don't reload (decision 17).
 type followed struct {
 	new  map[string]*stack.Base
 	gone map[string]bool

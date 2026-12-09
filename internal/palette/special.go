@@ -268,7 +268,7 @@ func (c *Cache) Resolve(p *Palette, colors []color.Color, t float64, dflt *Palet
 		if t-slot*RandomCycle < RandomFade {
 			// A fade is a function of the exact frame time. Coarse cache
 			// buckets would reuse whichever time this instance saw first,
-			// making a scrubbed preview disagree with the house.
+			// so two layers drawing the same palette would disagree.
 			key = int64(math.Float64bits(t))
 		}
 	}

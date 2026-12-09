@@ -97,7 +97,7 @@ func TestBindingsDefaultGetWLED(t *testing.T) {
 	}
 }
 
-// TestDeterministic renders every effect twice at the same time, once on
+// TestDeterministic renders every stateless effect twice at the same time, once on
 // all pixels and once on every third pixel in a new instance with a
 // different frame number and dt: the shared pixels must match exactly.
 func TestDeterministic(t *testing.T) {
@@ -119,6 +119,9 @@ func TestDeterministic(t *testing.T) {
 		"glitter":  {"sparkle.density": "30 /m/s"},
 	}
 	for _, d := range registry(t).All() {
+		if d.Stateful {
+			continue
+		}
 		for _, tm := range []float64{epoch, epoch + 12.345} {
 			v := resolve(t, d, params[d.ID], s.pitch)
 			all := make([]color.Color, 300)

@@ -11,7 +11,7 @@ import (
 	"github.com/jerejones/glowstack/internal/render"
 )
 
-// SpatialField is a reusable stateless spatial motif. It has no cue list,
+// SpatialField is a reusable spatial motif. It has no cue list,
 // scheduling, epoch, or loop clock: native shows supply cue-local time.
 // The same physical point renders identically across controller boundaries.
 func SpatialField() *render.Def {

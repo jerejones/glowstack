@@ -87,7 +87,7 @@ test("a held try-on's Put on and Raise read on their fill at every frame as the 
       const page = await ctx.newPage();
       // Tonight first, live; then the try-on opened by the app's own navigation, its seed's answer held, inside a live
       // paused (the confirm timer cannot settle it there; harness.mjs) and let go there.
-      await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+      await goto(page, gs.url + '/', { waitUntil: 'load' });
       await within(page, 'Tonight live', page.waitForFunction(livePage, null, { timeout: 0 }));
       // Each read, in the page: both controls' state and words against their own fill as computed now. Read back to
       // back from here, on real time (CSS transitions run on it whatever the page's clock), so a fade is caught.
@@ -139,7 +139,7 @@ test("a held try-on's Put on and Raise read on their fill at every frame as the 
     const desk = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference' });
     try {
       const page = await desk.newPage();
-      await goto(page, gs.url + '/v2/kit', { waitUntil: 'load' });
+      await goto(page, gs.url + '/kit', { waitUntil: 'load' });
       const b = page.locator('button:not([data-disabled])').filter({ hasText: /\S/ }).first();
       await within(page, 'a button on /kit', b.waitFor({ timeout: 0 }));
       const css = await b.evaluate((e) => ({ own: getComputedStyle(e).transitionProperty, over: getComputedStyle(e, '::before').transitionProperty }));
@@ -195,7 +195,7 @@ test('a held try-on is not at rest; once its seed is answered it is at rest only
       const page = await ctx.newPage();
       // Tonight first, live; then the try-on opened by the app's own navigation, its seed's answer held, inside a live
       // paused (a held answer is made and released there), and let go there.
-      await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+      await goto(page, gs.url + '/', { waitUntil: 'load' });
       await within(page, 'Tonight live', page.waitForFunction(livePage, null, { timeout: 0 }));
       const drawn = () => page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => /^(Raise|Put )/.test(b.textContent.trim())).map((b) => (b.hasAttribute('data-disabled') ? 'held' : 'able')));
       const frames = [];

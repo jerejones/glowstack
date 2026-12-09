@@ -41,12 +41,12 @@ test("a page that never answers its reading: within fails at its bound and the r
 
 test('a page that answers: within fails with what it showed, at its bound; a page that rejects or throws: with that', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const shown = watch(within({ evaluate: async () => ({ at: '/v2/try' }) }, 'the seed', never, 1000, { diagnose: 500 }));
+  const shown = watch(within({ evaluate: async () => ({ at: '/try' }) }, 'the seed', never, 1000, { diagnose: 500 }));
   const rejects = watch(within({ evaluate: () => Promise.reject(new Error('closed')) }, 'the seed', never, 1000));
   const throws = watch(within({ evaluate: () => { throw new Error('gone'); } }, 'the seed', never, 1000));
   t.mock.timers.tick(1000);
   await flush();
-  assert.match(shown.state, /^rejected: the seed: not within 1 s; the page then: \{"at":"\/v2\/try"\}; its requests unanswered: none$/);
+  assert.match(shown.state, /^rejected: the seed: not within 1 s; the page then: \{"at":"\/try"\}; its requests unanswered: none$/);
   assert.match(rejects.state, /the page could not be read: closed/);
   assert.match(throws.state, /the page could not be read: gone/);
 });
@@ -95,7 +95,7 @@ test("an inner wait that fails first: within's failure names what it waited for,
 // The merge of S1r and T-unroute: an inner wait that fails first with a page: the operation's name, the inner words,
 // then what the page still waits for (its own reason and its requests unanswered), as at within's own bound.
 test("an inner wait that fails first, with a page: the name, the inner words, then what the page still waits for", async () => {
-  const page = { evaluate: async () => ({ at: '/v2/try', ready: false, notReady: "the try-on's lock holds" }) };
+  const page = { evaluate: async () => ({ at: '/try', ready: false, notReady: "the try-on's lock holds" }) };
   await assert.rejects(within(page, 'Put on drawn able', Promise.reject(new Error('page.waitForFunction: Timeout 20000ms exceeded.')), 1000), (e) => {
     assert.match(e.message, /^Put on drawn able: page\.waitForFunction: Timeout 20000ms exceeded\.; the page then: .*the try-on's lock holds.*; its requests unanswered: /);
     return true;

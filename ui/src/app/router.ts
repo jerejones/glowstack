@@ -6,10 +6,10 @@
 // is routes.ts; the path arithmetic is paths.ts (both tested in node).
 //
 // Every path is relative to the mount, which <base href> names. The server
-// writes <base> as a relative path ("../../" at /v2/look/12/more), and a
+// writes <base> as a relative path ("../../" at /look/12/more), and a
 // relative <base> would be read against whatever URL pushState sets next,
 // so startRouter() pins it to the absolute mount once, at boot. After that
-// every link, the API and the lazy chunks resolve the same way at /v2/,
+// every link, the API and the lazy chunks resolve the same way at /,
 // at a deep path and under a proxy's prefix.
 //
 // Each history entry made here carries its depth (`idx`) and where the

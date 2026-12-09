@@ -25,7 +25,7 @@ import (
 // Strip conditions (Strip.Condition). The scene model records a strip's
 // condition in its free-text status: "inop" is not wired yet, "repair"
 // needs repair and "replace" is to be replaced. A status Glowstack does
-// not know is read as not wired yet, as the live map hides it too.
+// not know is read as not wired yet.
 const (
 	ConditionWorking  = "working"
 	ConditionNotWired = "not_wired"

@@ -42,8 +42,8 @@ export const VOLATILE = '[data-volatile]';
 /** A channel must differ by more than this (of 255) for a pixel to count as changed: antialiasing noise stays under it. */
 export const CHANNEL = 8;
 
-/** slug names a route's file: "/v2/look/a/more" → "look_a_more"; the mount itself is "index". */
-export function slug(route, mount = '/v2/') {
+/** slug names a route's file: "/look/a/more" → "look_a_more"; the mount itself is "index". */
+export function slug(route, mount = '/') {
   const rel = route.startsWith(mount) ? route.slice(mount.length) : route.replace(/^\//, '');
   return (rel || 'index').replace(/[^\w.-]+/g, '_');
 }
@@ -77,7 +77,7 @@ function restState() {
  * out/shots.json. label says what was shot (a commit). Resolves to the
  * list of shots.
  */
-export async function takeShots(browser, base, routes, out, { mount = '/v2/', label = '', widths = WIDTHS } = {}) {
+export async function takeShots(browser, base, routes, out, { mount = '/', label = '', widths = WIDTHS } = {}) {
   const jobs = routes.flatMap((route) => widths.map((w) => async () => {
     const ctx = await browser.newContext({ viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch, reducedMotion: 'reduce' });
     await ctx.clock.setFixedTime(new Date(SHOT_TIME));
@@ -88,7 +88,7 @@ export async function takeShots(browser, base, routes, out, { mount = '/v2/', la
       // Loaded as the sweep loads it (loadRoute: the fixed now, the route's own commands answered, T-seed), once the
       // page says it is ready (inspect.mjs, atRest); its clock is fixed, so not on its frames. The wait is
       // Playwright's own, as every other wait in these tests: it only stops a page that never gets there. The
-      // sweep's readyCapMs is a judgment (a screen not settled by then is a finding), not a shot's: alone /v2/ is at
+      // sweep's readyCapMs is a judgment (a screen not settled by then is a finding), not a shot's: alone / is at
       // rest 0.2 to 1.3 s after load, but beside the whole step, the GPU at its peak, a shot took over 8 s.
       const loaded = await loadRoute(page, base, route, { rest: (p) => p.waitForFunction(atRest, null, { polling: 50 }) });
       // A page that never came to rest is no shot of the screen: it fails with what the wait said (K2d review 3, S2).
@@ -150,7 +150,8 @@ export async function compare(browser, beforeDir, afterDir, diffDir) {
   const before = read(beforeDir), after = read(afterDir);
   const problem = modeProblem(before, after, beforeDir, afterDir);
   if (problem) throw new Error(problem);
-  const key = (s) => s.width + ' ' + s.route;
+  // Commits before the cutover have the page at /v2/.
+  const key = (s) => s.width + ' ' + s.route.replace(/^\/v2(?=\/)/, '');
   const was = new Map(before.shots.map((s) => [key(s), s]));
   const is = new Map(after.shots.map((s) => [key(s), s]));
   const page = await browser.newPage();

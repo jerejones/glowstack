@@ -117,7 +117,7 @@ export function browserEntries(dir) {
       }
       return { functionName: f.name, isBlockCoverage: true, ranges };
     });
-    out.push({ url: 'http://glowstack.test/v2/' + key, source: sources.get(key), type: 'js', functions });
+    out.push({ url: 'http://glowstack.test/' + key, source: sources.get(key), type: 'js', functions });
   }
   return out;
 }

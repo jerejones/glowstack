@@ -4,8 +4,9 @@
 
 // Package clock is Glowstack's frame clock. One Ticker paces the house;
 // every layer and controller shares its frame time. Time comes from a
-// Source, so tests use a Manual source and the live map runs its own
-// Preview source (pause, step, scrub, speed) without touching the house.
+// Source, so tests use a Manual source, and a try-on or a show's rehearsal runs
+// on its own Preview source (pause, step, seek, speed) without touching
+// the house.
 package clock
 
 import (
@@ -62,9 +63,9 @@ func (m *Manual) Advance(d time.Duration) {
 }
 
 // Preview is a Source derived from a base source that can be paused,
-// stepped, scrubbed and run faster or slower. Because effects are functions
-// of place and time, the preview shows exactly what the house would show at
-// the preview's time.
+// stepped, moved and run faster or slower: a try-on's clock, and the playhead
+// of a show's rehearsal. Effects need not draw the same frame again after a
+// jump: one that keeps state carries on from what it has.
 type Preview struct {
 	mu       sync.Mutex
 	base     Source

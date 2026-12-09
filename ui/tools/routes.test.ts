@@ -18,7 +18,7 @@ const SRC: Sources = {
 
 const routeOf = (path: string) => {
   const [p, q = ''] = path.split('?');
-  return match(segments('http://h/v2/' + p, 'http://h/v2/') ?? [], q)?.route.name ?? null;
+  return match(segments('http://h/' + p, 'http://h/') ?? [], q)?.route.name ?? null;
 };
 
 test('every row of the route table is listed, with real ids', () => {

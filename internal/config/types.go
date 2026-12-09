@@ -31,7 +31,7 @@ type Settings struct {
 	Power PowerPolicy `yaml:"power"`
 	// Dither turns temporal dithering to 8 bits on or off; default on.
 	Dither *bool `yaml:"dither"`
-	// Map is how the live map presents the scene model.
+	// Map is how the web UI presents the scene model.
 	Map MapSettings `yaml:"map"`
 	// Location is where the house is, for a timed look that starts at
 	// sunset (slice E8). Optional: the schedule's own, set from the page
@@ -48,7 +48,7 @@ type Location struct {
 	TimeZone  string  `yaml:"time_zone"`
 }
 
-// MapSettings are the live map's 3-D presentation: where the camera opens
+// MapSettings are the web UI's 3-D presentation: where the camera opens
 // and how each scene layer looks. Layers are keyed by scene node name;
 // unlisted layers get a default by kind.
 type MapSettings struct {
@@ -790,8 +790,8 @@ type Composite struct {
 // id ID: a whole light show as one layer. Each cue is an effect with its
 // own mapping and target area, playing from `at` for `for` with fades. Cues
 // are listed bottom first, like a composite's layers. The show's clock is
-// the layer's age, so a show starts when it's pushed, scrubs in the
-// preview and continues across a restart.
+// the layer's age, so a show starts when it's pushed and continues across
+// a restart.
 type Show struct {
 	Pos    `yaml:",inline" json:"-"`
 	ID     string `yaml:"id" json:"id"`

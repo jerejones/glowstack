@@ -115,12 +115,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
     if (clock) await ctx.clock.install(); // the page's clock, so a held answer's window can be read with it stopped (paused)
     // The Schedule's "now" is fixed, as the sweep fixes it (WP18b; sweep.mjs, fixedNowOf): what its page draws does
     // not depend on when the test runs.
-    const fixed = fixedNowOf(`/v2/${path}`);
+    const fixed = fixedNowOf(`/${path}`);
     if (fixed.now) await ctx.addInitScript((n) => { window.__glowstackNow = n; }, fixed.now);
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await goto(page, `${server.url}/v2/${path}`);
+    await goto(page, `${server.url}/${path}`);
     return { page, ctx, errors };
   }
 
@@ -192,7 +192,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await page.locator('[data-row]').nth(1).waitFor();
       const other = await page.locator('[data-row]').nth(1).getAttribute('data-row');
       assert.notEqual(other, 'awning');
-      const to = (row) => `/v2/workshop/health/controllers?row=${row}`;
+      const to = (row) => `/workshop/health/controllers?row=${row}`;
       const sent = [];
       page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/do/controller.mark_off') && sent.push(JSON.parse(r.postData())));
       const heading = () => page.evaluate(() => (document.querySelector('main h1')?.textContent ?? '').trim());
@@ -232,13 +232,13 @@ describe('the Workshop', { concurrency: 1 }, () => {
     const { page, ctx } = await open(PHONE, 'workshop');
     try {
       await page.getByRole('button', { name: /Hide owner tools on this phone/ }).click();
-      await page.waitForURL(/\/v2\/$/);
+      await page.waitForURL(/\/$/);
       const tabs = page.getByRole('navigation', { name: 'Tabs' }).getByRole('link');
       await page.waitForFunction(() => document.querySelectorAll('nav[aria-label="Tabs"] a').length === 2);
       assert.deepEqual(await tabs.allInnerTexts(), ['Tonight', 'Looks']);
-      await goto(page, `${gs.url}/v2/device?tools=on`);
+      await goto(page, `${gs.url}/device?tools=on`);
       await page.waitForFunction(() => document.querySelectorAll('nav[aria-label="Tabs"] a').length === 3);
-      await goto(page, `${gs.url}/v2/?tools=off`);
+      await goto(page, `${gs.url}/?tools=off`);
       await page.waitForFunction(() => document.querySelectorAll('nav[aria-label="Tabs"] a').length === 2);
     } finally {
       await ctx.close();
@@ -249,7 +249,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
     const { page, ctx, errors } = await open(DESK, '');
     try {
       await page.getByRole('banner').getByRole('link', { name: 'Workshop' }).click();
-      await page.waitForURL(/\/v2\/workshop$/);
+      await page.waitForURL(/\/workshop$/);
       const first = page.locator('[data-controller]').first();
       await first.waitFor();
       assert.equal(await first.getAttribute('data-controller'), 'awning');
@@ -275,12 +275,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.deepEqual(small, []);
       // Review 1, M2: a tile's page at a desk is that tile's, with its row open: Power on a controller opens its outputs,
       // Strips on "Not wired yet" its strips.
-      await goto(page, `${gs.url}/v2/workshop/health/power?row=porch`);
+      await goto(page, `${gs.url}/workshop/health/power?row=porch`);
       const power = page.locator('[data-detail="power"] [data-row="porch"][data-open]');
       await power.waitFor();
       assert.match(await power.innerText(), /Output 1\n[\d.]+ of [\d.]+ A/);
       assert.equal(await power.locator('[class*="bar"]').count() > 0, true, 'each output with its bar');
-      await goto(page, `${gs.url}/v2/workshop/health/strips?row=not_wired`);
+      await goto(page, `${gs.url}/workshop/health/strips?row=not_wired`);
       const strips = page.locator('[data-detail="strips"] [data-row="not_wired"][data-open]');
       await strips.waitFor();
       assert.match(await strips.innerText(), /^Not wired yet\n\d+ strips[\s\S]*Its strips\n/);
@@ -502,7 +502,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // A read of a path's figures that fails says so, with Try again, which reads it again (review 1, S7).
       const failing = (r) => r.abort();
       await page.route(/\/api\/ui\/v1\/views\/travel\?/, failing);
-      await goto(page, `${gs.url}/v2/workshop/views/travel?path=around-the-tower`);
+      await goto(page, `${gs.url}/workshop/views/travel?path=around-the-tower`);
       const failed = page.locator('[aria-label="The path, laid straight"] [data-read-failed]');
       await within(page, 'the failed read, said', failed.waitFor());
       await page.unroute(/\/api\/ui\/v1\/views\/travel\?/, failing);
@@ -622,7 +622,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
 
       // K2d's foreign write (decision 34): A holds the new path's handle and moves it; B saves the path. A's press ends
       // there, its handle is drawn again on the saved path, and the rest of the held drag sends nothing.
-      await goto(page, `${gs.url}/v2/workshop/travel?path=${encodeURIComponent(kept.id)}`);
+      await goto(page, `${gs.url}/workshop/travel?path=${encodeURIComponent(kept.id)}`);
       await within(page, "the new path's handle", grip.waitFor());
       const hold = async () => {
         const box = await grip.boundingBox();
@@ -695,8 +695,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const p = await phone.newPage();
       for (const x of [d, p]) x.on('pageerror', (e) => errors.push(e.message));
       await api('DELETE', '/api/v1/layers');
-      await goto(d, `${own.url}/v2/workshop`);
-      await goto(p, `${own.url}/v2/workshop`);
+      await goto(d, `${own.url}/workshop`);
+      await goto(p, `${own.url}/workshop`);
       const tree = d.locator('li[data-controller][data-state]');
       // Settled when the porch says it is sent nothing lit: a sample of the dark house has reached Health ("idle" alone
       // is also the state before any sample, so it is not what is waited for).
@@ -718,7 +718,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.ok(box && box.height >= least, `${what}: the setup line is ${box?.height} px tall, at least ${least}`);
       }
       assert.equal(await tile.locator('[data-state="lighting"]').count(), 0, 'no glowing mark on the tile');
-      await goto(p, `${own.url}/v2/workshop/views/wiring`);
+      await goto(p, `${own.url}/workshop/views/wiring`);
       await within(p, "the Wiring view's porch badge, outlined", p.locator('[data-controller="porch"] [data-badge="outline"]').waitFor());
       assert.equal(await p.locator('[data-badge="filled"]').count(), 0, 'no filled badge on a dark house');
       // A look on, every dimmer at 0: still dark.
@@ -769,10 +769,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
       for (const x of [card, tree, p, pw]) x.on('pageerror', (e) => errors.push(e.message));
       await api('DELETE', '/api/v1/layers');
       await api('POST', '/api/v1/layers', { target: 'porch-rail', effect: 'solid', params: { color: '#ff0000', fade_in: '0 s', fade_out: '0 s' } });
-      await goto(card, `${own.url}/v2/workshop/views/wiring?strip=porch-rail-west`);
-      await goto(tree, `${own.url}/v2/workshop`);
-      await goto(p, `${own.url}/v2/workshop`);
-      await goto(pw, `${own.url}/v2/workshop/views/wiring`);
+      await goto(card, `${own.url}/workshop/views/wiring?strip=porch-rail-west`);
+      await goto(tree, `${own.url}/workshop`);
+      await goto(p, `${own.url}/workshop`);
+      await goto(pw, `${own.url}/workshop/views/wiring`);
       const open = card.locator('[data-card="porch-rail-west"]');
       const row = tree.locator('li[data-controller="porch"]');
       const tile = p.locator('a[aria-label^="Controllers:"]');
@@ -852,7 +852,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const page = await ctx.newPage();
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
-      await goto(page, `${own.url}/v2/workshop`);
+      await goto(page, `${own.url}/workshop`);
       // The porch's card, by where it leads (review 2, M2r): another controller may cross the threshold too, or first, on
       // a busy machine, and its card is no part of what is compared. The revision is frozen once the porch's is there.
       const card = page.locator('[data-need="late_frames"][href$="workshop/health/frames?row=porch"]');
@@ -913,7 +913,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       for (const [ctx, path, what] of [[desk, 'workshop/views/power', 'the desk\'s Power view'], [phone, 'workshop/views/power', 'the phone\'s Power view'], [desk, 'workshop/health/power', 'the desk\'s Health › Power'], [phone, 'workshop/health/power', 'the phone\'s Health › Power']]) {
         const page = await ctx.newPage();
         page.on('pageerror', (e) => errors.push(e.message));
-        await goto(page, `${own.url}/v2/${path}`);
+        await goto(page, `${own.url}/${path}`);
         await within(page, `${what}: the sentence`, page.getByText(sentence, { exact: false }).first().waitFor());
         assert.equal(await times(page), 1, `${what}: said once`);
         const words = await within(page, `${what}: its words`, page.locator('main').innerText());
@@ -1126,7 +1126,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       }
 
       // Travel paths: Rename in the panel, and from the row's menu.
-      await goto(page, `${gs.url}/v2/workshop/travel?path=yard-sweep`);
+      await goto(page, `${gs.url}/workshop/travel?path=yard-sweep`);
       const panel = page.locator('section[aria-label="The path"]');
       const pathForm = page.locator('[data-rename-path="yard-sweep"]');
       for (const close of ['Cancel', 'Escape']) {
@@ -1146,7 +1146,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await back("a path's Rename from its row, Escape", (w) => w.path === 'yard-sweep');
 
       // Schedule: a new timed look, and a timed look's change.
-      await goto(page, `${gs.url}/v2/workshop/schedule`);
+      await goto(page, `${gs.url}/workshop/schedule`);
       const add = page.getByRole('button', { name: 'Add a timed look' }).first();
       await within(page, 'the Schedule', add.waitFor());
       for (const close of ['Cancel', 'Escape']) {
@@ -1178,15 +1178,15 @@ describe('the Workshop', { concurrency: 1 }, () => {
     try {
       const { page, errors } = phone;
       for (const path of ['workshop', 'workshop/health/frames', 'workshop/views/wiring', 'workshop/calibrate', 'workshop/calibrate/menu']) {
-        await goto(page, `${gs.url}/v2/${path}`);
+        await goto(page, `${gs.url}/${path}`);
         await within(page, `${path}: the gate`, page.locator('[data-tools-off]').waitFor());
         assert.equal(await page.locator('[data-tools-off] a[href$="/device"]').count(), 1, `${path}: the way to This phone`);
         assert.equal(await page.locator('[data-row], [data-need], a[aria-label^="Controllers:"], [data-house-overlay]').count(), 0, `${path}: nothing under the gate`);
       }
-      await goto(page, `${gs.url}/v2/workshop/travel`);
+      await goto(page, `${gs.url}/workshop/travel`);
       await within(page, 'Travel paths: its own desk-job screen', page.getByText('This is done at a desk', { exact: false }).first().waitFor());
       assert.equal(await page.locator('[data-tools-off]').count(), 0);
-      await goto(page, `${gs.url}/v2/workshop?tools=on`);
+      await goto(page, `${gs.url}/workshop?tools=on`);
       await within(page, 'tools back on: the Workshop', page.locator('a[aria-label^="Controllers:"]').waitFor());
       assert.deepEqual(errors, []);
     } finally {
@@ -1203,14 +1203,14 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const { page, errors } = desk;
       const header = page.locator('[data-page-header]');
       for (const [path, name] of [['workshop', 'Health'], ['workshop/health/frames', 'Frames'], ['workshop/travel', 'Travel paths']]) {
-        await goto(page, `${gs.url}/v2/${path}`);
+        await goto(page, `${gs.url}/${path}`);
         await within(page, `${path}: its header`, header.waitFor());
         assert.equal(await within(page, `${path}: the name read`, header.locator('h1').innerText()), name, `${path}: the name`);
         assert.equal(await header.locator('p').count(), 1, `${path}: one line of what it is for`);
         assert.equal(await within(page, `${path}: the header's order`, header.evaluate((h) => h.firstElementChild?.querySelector('h1') !== null)), true, `${path}: the name first, no eyebrow`);
       }
       // A detail: its total with its title; the way to Health and between the details.
-      await goto(page, `${gs.url}/v2/workshop/health/frames`);
+      await goto(page, `${gs.url}/workshop/health/frames`);
       const nav = page.locator('nav[aria-label="Health’s pages"]');
       await within(page, "the detail's own way between Health's pages", nav.waitFor());
       assert.deepEqual(await nav.locator('a').allInnerTexts(), ['Overview', 'Frames', 'Power', 'Strips']);
@@ -1218,9 +1218,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, 'Power pressed', nav.getByRole('link', { name: 'Power', exact: true }).click());
       await within(page, 'to Power', page.waitForURL(/workshop\/health\/power$/));
       await within(page, 'Overview pressed', page.locator('nav[aria-label="Health’s pages"]').getByRole('link', { name: 'Overview', exact: true }).click());
-      await within(page, 'back to Health', page.waitForURL(/\/v2\/workshop$/));
+      await within(page, 'back to Health', page.waitForURL(/\/workshop$/));
       // The Views page: no eyebrow either.
-      await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+      await goto(page, `${gs.url}/workshop/views/wiring`);
       await within(page, "Wiring's cards", page.locator('[data-feed-strip]').first().waitFor());
       assert.equal(await page.getByText('View', { exact: true }).count(), 0, 'no "View" eyebrow');
       // WS17: a card's strips as rows with their outputs; pointing at one shows its card.
@@ -1293,7 +1293,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         return r.left >= 0 && r.right <= window.innerWidth;
       });
       for (const v of ['power', 'places']) {
-        await goto(page, `${gs.url}/v2/workshop/views/${v}`);
+        await goto(page, `${gs.url}/workshop/views/${v}`);
         await within(page, `${v}: its chip`, page.locator(`[data-view-chip="${v}"][aria-current="page"]`).waitFor());
         await within(page, `${v}: its chip brought into view`, page.waitForFunction((x) => {
           const r = document.querySelector(`[data-view-chip="${x}"]`)?.getBoundingClientRect();
@@ -1305,7 +1305,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // The site read whole, its body included, inside one bound (review 1, M2).
       const site = await within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
       const strip = site.strips.find((x) => x.condition === 'working').id;
-      await goto(page, `${gs.url}/v2/workshop/views/wiring?strip=${strip}`);
+      await goto(page, `${gs.url}/workshop/views/wiring?strip=${strip}`);
       const drawn = (what) => within(page, what, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && !!document.querySelector('main canvas')));
       await drawn('Wiring: the house drawn');
       // The guard of the work-round's going (FX5a2): Wiring alone gives an overlay, and the canvas drawn in Wiring is the
@@ -1387,7 +1387,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         };
         const reset = page.getByRole('button', { name: 'Reset view' });
         for (const v of ['wiring', 'travel', 'stretch', 'measured', 'places', 'power']) {
-          await goto(page, `${gs.url}/v2/workshop/views/${v}`);
+          await goto(page, `${gs.url}/workshop/views/${v}`);
           const rev = await fits(`${size}, ${v}, from the front`);
           assert.equal(await reset.count(), 0, `${size}, ${v}: no Reset view before the view moved`);
           await within(page, `${v}: the back`, page.getByRole('button', { name: 'From the back' }).click());
@@ -1438,7 +1438,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const sizes = await within(page, 'the switch and the chips', page.evaluate(() => [document.querySelector('[aria-label="From the back"]'), document.querySelector('[data-view-chip]')].map((e) => getComputedStyle(e).fontSize)));
       assert.equal(sizes[0], sizes[1], `the switch's words at the chips' size: ${sizes.join(' and ')}`);
       for (const v of ['measured', 'travel', 'stretch', 'places', 'power']) {
-        await goto(page, `${gs.url}/v2/workshop/views/${v}`);
+        await goto(page, `${gs.url}/workshop/views/${v}`);
         let rev = -1;
         for (const side of ['front', 'back']) {
           if (side === 'back') await within(page, `${v}: the back`, page.getByRole('button', { name: 'From the back' }).click());
@@ -1514,7 +1514,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
     const phone = await open(PHONE, 'workshop/health/controllers', { server: own });
     try {
       const kit = await within(desk.page, 'the kit\'s mark for no controller', desk.page.locator('[data-marks] [data-mark="noController"] svg').innerHTML());
-      await goto(desk.page, `${own.url}/v2/workshop`);
+      await goto(desk.page, `${own.url}/workshop`);
       const deskMark = await within(desk.page, 'the desk\'s no-controller row\'s mark', desk.page.locator('main [data-mark-meaning="noController"] svg').innerHTML());
       const phoneMark = await within(phone.page, 'the phone\'s no-controller row\'s mark', phone.page.locator('main [data-mark-meaning="noController"] svg').innerHTML());
       assert.equal(deskMark, kit, 'at a desk: the kit\'s mark for "no controller yet"');
@@ -1646,7 +1646,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // The field, in every view: a strip that is not chosen, found by its name.
       const target = site.strips.find((x) => x.id === 'porch-rail-west');
       for (const view of VIEWS) {
-        await goto(page, `${own.url}/v2/workshop/views/${view}`);
+        await goto(page, `${own.url}/workshop/views/${view}`);
         const field = page.getByRole('textbox', { name: 'Find a strip' });
         await within(page, `${view}: the field`, field.waitFor());
         assert.equal(await field.count(), 1, `${view}: one field`);
@@ -1691,7 +1691,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         const page = await ctx.newPage();
         const errors = [];
         page.on('pageerror', (e) => errors.push(e.message));
-        await goto(page, `${own.url}/v2/workshop/views/wiring`);
+        await goto(page, `${own.url}/workshop/views/wiring`);
         await within(page, `${width}: the cards drawn`, page.waitForFunction(() => !!window.__cardsFirst));
         await within(page, `${width}: the cards say they are not measured`, page.waitForFunction(() => window.__cardsNow().lately > 0));
         await within(null, `${width}: sampling started`, own.toggleSampling());
@@ -1798,12 +1798,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
         for (const x of g) assert.ok(Number(x.weight) < 600 && x.align !== 'center', `${x.id}: an ordinary link, left-aligned (${x.weight}, ${x.align})`);
       }
       // WS27.
-      await goto(page, `${gs.url}/v2/workshop/views/stretch?path=yard-sweep`);
+      await goto(page, `${gs.url}/workshop/views/stretch?path=yard-sweep`);
       const two = page.locator('[data-two-lengths]');
       await within(page, "Stretch's two lengths", two.waitFor());
       assert.match(await within(page, "Stretch's line", two.textContent()), /^The path is .+ long.*, as Travel says; it reaches .+ of strip/);
       await within(page, "Stretch's heading", page.locator('h2', { hasText: /The strip this path reaches · /i }).waitFor());
-      await goto(page, `${gs.url}/v2/workshop/views/travel?path=yard-sweep`);
+      await goto(page, `${gs.url}/workshop/views/travel?path=yard-sweep`);
       await within(page, "Travel's title, its path's own length", page.locator('h2', { hasText: /The path, laid straight · .+ · (.+ long|one lap, .+)/i }).first().waitFor());
       // WS28: the side none of the path shows from.
       const none = page.locator('[data-none-shows]');
@@ -1820,7 +1820,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // WS58, at the desk's width and at 1024.
       for (const width of [1440, 1024]) {
         await page.setViewportSize({ width, height: 900 });
-        await goto(page, `${gs.url}/v2/workshop/views/places`);
+        await goto(page, `${gs.url}/workshop/views/places`);
         await within(page, `${width}: the zone cards`, page.locator('[data-zone] h2').first().waitFor());
         const cards = await within(page, `${width}: the zone cards read`, page.locator('[data-zone] h2').evaluateAll((hs) => hs.map((h) => {
           const [title, figures] = [h.querySelector('[class*="zoneTitle"]'), h.querySelector('[class*="zoneFigures"]')].map((e) => e.getBoundingClientRect());
@@ -1849,7 +1849,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const words = (what) => within(page, `${what}: the page's words`, page.locator('main').innerText());
       const at = () => new URL(page.url()).searchParams.get('path');
       const copy = async (what) => {
-        await goto(page, `${gs.url}/v2/workshop/travel?path=yard-sweep`);
+        await goto(page, `${gs.url}/workshop/travel?path=yard-sweep`);
         await within(page, `${what}: Duplicate`, panel.getByRole('button', { name: 'Duplicate', exact: true }).click());
         await within(page, `${what}: the copy chosen`, page.waitForURL((u) => !!u.searchParams.get('path') && u.searchParams.get('path') !== 'yard-sweep'));
         const id = at();
@@ -1959,7 +1959,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       {
         const x = await copy('5a');
         const y = await copy('5b');
-        await goto(page, `${gs.url}/v2/workshop/travel?path=${x.id}`);
+        await goto(page, `${gs.url}/workshop/travel?path=${x.id}`);
         await within(page, "5: the first's panel", page.locator(`[data-path="${x.id}"][data-chosen]`).waitFor());
         const before5 = await decided();
         let landed;
@@ -2076,7 +2076,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         // Back at the deleted path's address, in the app (the page's own state kept): this screen's deletion, and not
         // the old attempt's refusal beside it.
         await within(page, "8: back to the deleted path's address", page.evaluate((id) => {
-          history.pushState(null, '', `/v2/workshop/travel?path=${encodeURIComponent(id)}`);
+          history.pushState(null, '', `/workshop/travel?path=${encodeURIComponent(id)}`);
           dispatchEvent(new PopStateEvent('popstate'));
         }, x.id));
         await within(page, "8: this screen's deletion said", page.getByText(`You deleted ${x.name} on this screen.`).waitFor());
@@ -2141,7 +2141,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const { page, errors } = phone;
       const site = await within(null, 'GET the site', fetch(`${gs.url}/api/ui/v1/site`).then((r) => r.json()), 10_000);
       for (const v of ['wiring', 'travel', 'stretch', 'measured', 'places', 'power']) {
-        await goto(page, `${gs.url}/v2/workshop/views/${v}`);
+        await goto(page, `${gs.url}/workshop/views/${v}`);
         const list = page.locator('main ul[aria-label$=": the list"]');
         await within(page, `${v}: the list's first row`, list.locator(':scope > li').first().waitFor());
         await within(page, `${v}: the house drawn`, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
@@ -2170,7 +2170,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         t.diagnostic(`${v}: the drawn house is ${Math.round(share * 100)}% of the card's width`);
       }
       // WR12, by name: part of a working strip's name, chosen from the field's matches.
-      await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+      await goto(page, `${gs.url}/workshop/views/wiring`);
       const wanted = site.strips.findIndex((x) => x.condition === 'working' && site.controllers[x.controller] && !site.controllers[x.controller].unassigned);
       const s = site.strips[wanted];
       const ctl = site.controllers[s.controller];
@@ -2187,7 +2187,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, 'its match chosen', page.locator(`[data-found="${s.id}"]`).click());
       await opened('found by name');
       // WR12, on the house: a tap on a strip of the picture opens its row the same way.
-      await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+      await goto(page, `${gs.url}/workshop/views/wiring`);
       await within(page, 'the house drawn again', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
       const spot = await within(page, 'a strip on the picture', page.evaluate(() => {
         const c = document.querySelector('main canvas').getBoundingClientRect();
@@ -2205,7 +2205,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, "the tapped strip's card names its controller", page.locator(`li[data-strip="${tapped.id}"]`).getByText(new RegExp(`^${site.controllers[tapped.controller].name}, output`)).first().waitFor());
       // WR15: on Wiring and on Frames, no part of a row's words is taller than one line while its row has room for it.
       for (const [path, what] of [['workshop/views/wiring', 'Wiring'], ['workshop/health/frames', 'Frames']]) {
-        await goto(page, `${gs.url}/v2/${path}`);
+        await goto(page, `${gs.url}/${path}`);
         await within(page, `${what}: its rows`, page.locator('main [data-phrase]').first().waitFor());
         const broken = await within(page, `${what}: its phrases measured`, page.locator('main [data-phrase]').evaluateAll((els) => els.filter((e) => {
           const line = parseFloat(getComputedStyle(e).lineHeight);
@@ -2234,7 +2234,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         const edges = new Set();
         const heads = new Set();
         for (const p of ['workshop', 'workshop/calibrate', 'workshop/views/wiring', 'workshop/places', 'workshop/travel', 'workshop/schedule', 'workshop/health/frames']) {
-          await goto(page, `${gs.url}/v2/${p}`);
+          await goto(page, `${gs.url}/${p}`);
           await within(page, `${width}, ${p}: the page's heading`, page.locator('main h1').first().waitFor());
           const at = await within(page, `${width}, ${p}: measured`, page.evaluate(() => ({
             side: Math.round(document.querySelector('nav[aria-label="The Workshop’s pages"]').getBoundingClientRect().right),
@@ -2249,7 +2249,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
           // WR28: the way among Health's four pages on all four, the current one marked.
           // FX6a, WT35: the first page's pill is "Overview", under the title "Health", not the title again.
           for (const [p, current] of [['workshop', 'Overview'], ['workshop/health/frames', 'Frames'], ['workshop/health/power', 'Power'], ['workshop/health/strips', 'Strips']]) {
-            await goto(page, `${gs.url}/v2/${p}`);
+            await goto(page, `${gs.url}/${p}`);
             const nav = page.locator('nav[aria-label="Health’s pages"]');
             await within(page, `${p}: Health's pages`, nav.waitFor());
             assert.deepEqual(await within(page, `${p}: its links`, nav.locator('a').allInnerTexts()), ['Overview', 'Frames', 'Power', 'Strips']);
@@ -2257,7 +2257,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
           }
         }
         // WR16: Views, a strip chosen from a row below the fold, the page scrolled to its foot.
-        await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+        await goto(page, `${gs.url}/workshop/views/wiring`);
         const last = page.locator('[data-feed-strip] [data-point-strip]').last();
         await within(page, `${width}: Wiring's last strip row`, last.waitFor());
         await within(page, `${width}: brought into view`, last.scrollIntoViewIfNeeded());
@@ -2334,7 +2334,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       };
       for (const earlier of [true, false]) {
         const t = await made();
-        await goto(page, `${gs.url}/v2/workshop/travel?path=${encodeURIComponent(t.id)}`);
+        await goto(page, `${gs.url}/workshop/travel?path=${encodeURIComponent(t.id)}`);
         await within(page, `${t.id}'s handle`, grip.waitFor());
         let kept = null;
         if (earlier) {
@@ -2401,7 +2401,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const page = await ctx.newPage();
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
-      await goto(page, `${own.url}/v2/workshop/views/power`);
+      await goto(page, `${own.url}/workshop/views/power`);
       const card = page.locator('[data-controller="awning"]');
       await within(page, "awning's card, with its figures", card.locator('h2', { hasText: ' A' }).waitFor());
       assert.doesNotMatch(await card.innerText(), /then/);
@@ -2425,7 +2425,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.match(await heading.locator('[data-total-then]').innerText(), /^Not in it: Awning, not answering, last drew \d+\.\d A, then, at /);
       const p = await phone.newPage();
       p.on('pageerror', (e) => errors.push(e.message));
-      await goto(p, `${own.url}/v2/workshop/views/power`);
+      await goto(p, `${own.url}/workshop/views/power`);
       const rows = p.locator('[data-row^="awning/"]');
       await within(p, "the phone's rows of awning's outputs", rows.first().waitFor());
       for (const r of await rows.allInnerTexts()) assert.match(r, /not answering: its last figure[\s\S]*then, at /, `a phone row: ${r}`);
@@ -2481,7 +2481,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       page.on('request', (r) => {
         if (r.url().includes('/api/ui/v1/do/')) sent.push(r.url().split('/do/')[1]);
       });
-      await goto(page, `${gs.url}/v2/${path}`);
+      await goto(page, `${gs.url}/${path}`);
       return { ctx, page, sent, errors };
     };
     const small = async (page, what) => {
@@ -2667,7 +2667,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         const page = await ctx.newPage();
         const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry\?/); // its answer held (harness.mjs)
         try {
-          await goto(page, `${gs.url}/v2/workshop/calibrate`);
+          await goto(page, `${gs.url}/workshop/calibrate`);
           await within(page, 'the corner, its picture waiting for its geometry', page.locator('[data-calibrate="corner"]').waitFor());
           await within(page, 'the picture asking for its geometry', geometry.arrived);
           assert.notEqual(await page.evaluate(() => window.glowstack.house()?.state), 'drawn', 'the picture is not drawn while its geometry is held');
@@ -2782,7 +2782,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await within(phone.page, 'no answer, and the write found done: the sheet closed', phone.page.locator('dialog[open]').waitFor({ state: 'detached' }));
         await within(phone.page, 'no answer, and the write found done: the line says it', phone.page.locator('[data-done]', { hasText: /^Light [\d,]+ .*recorded as out/ }).waitFor());
         assert.equal(await phone.page.getByRole('alert').filter({ hasText: /was not (saved|done)|not known/ }).count(), 0, 'nothing says it was not done, or not known');
-        await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+        await goto(phone.page, `${gs.url}/workshop/calibrate`);
         await within(phone.page, 'back on the walk, the light recorded out', phone.page.locator('[data-calibrate="corner"]').waitFor());
         {
           const strips = await opened(PHONE, 'workshop/health/strips');
@@ -2908,7 +2908,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
           };
           const was = (await cal()).target;
           await aimAt({ kind: 'anchor', ...again }, 'aimed at a measured corner');
-          await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+          await goto(phone.page, `${gs.url}/workshop/calibrate`);
           await within(phone.page, 'a corner measured again, the gap\'s line above it', phone.page.locator('[data-calibrate="corner"] [data-done]', { hasText: 'saved as' }).waitFor());
           await fits(phone.page, 'a corner measured again with a gap\'s step as the last', ['[data-ruler]', '[data-instruction]'], { readout: true });
           await aimAt(was, 'back on the point it was on'); // the reads after this one start where the gap's left it
@@ -2987,7 +2987,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         // Leaving ends nothing (review 1's ruling): the phone goes to another page, sending nothing, and the session
         // still lights; the desk's Stop calibrating ends it at once.
         const sends = phone.sent.length;
-        await goto(phone.page, `${gs.url}/v2/workshop`);
+        await goto(phone.page, `${gs.url}/workshop`);
         assert.equal(phone.sent.length, sends, 'leaving sends nothing');
         assert.equal((await cal()).lighting, true, 'leaving ends nothing');
         await desk.page.getByRole('button', { name: 'Stop calibrating' }).click();
@@ -2998,7 +2998,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         // server refuses while a pass is open: "… is being measured again; finish or stop that first", with no way out
         // on the screen), and "Stop measuring again" ends it.
         const passFromStopped = async () => {
-          await goto(phone.page, `${gs.url}/v2/workshop/calibrate/strips?strip=${encodeURIComponent(measured.run)}`);
+          await goto(phone.page, `${gs.url}/workshop/calibrate/strips?strip=${encodeURIComponent(measured.run)}`);
           const r = phone.page.locator(`[data-strip="${measured.run}"]`);
           await r.waitFor();
           if ((await r.getAttribute('aria-expanded')) !== 'true') await r.click();
@@ -3030,7 +3030,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
           const s3 = strips.find((p) => p.lights && (p.corners ?? []).filter((c) => c.source !== 'measured').length >= 3);
           assert.ok(s3, 'the large site has a strip with three corners estimated');
           const est = s3.corners.filter((c) => c.source !== 'measured');
-          await goto(phone.page, `${gs.url}/v2/workshop/calibrate/strips?strip=${encodeURIComponent(s3.run)}`);
+          await goto(phone.page, `${gs.url}/workshop/calibrate/strips?strip=${encodeURIComponent(s3.run)}`);
           await within(phone.page, 'the strip\'s corners in progress by strip', phone.page.getByRole('button', { name: new RegExp(`^Corner ${est[0].number}\\b`) }).first().waitFor());
           await phone.page.getByRole('button', { name: new RegExp(`^Corner ${est[0].number}\\b`) }).first().click();
           const start2 = phone.page.getByRole('button', { name: /lights the real house$/ });
@@ -3103,8 +3103,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
           // Idle, one press leaves to the Workshop from progress by strip (WS12).
           await within(phone.page, 'progress by strip\'s Close, idle', phone.page.locator('[data-calibrate="strips"] [data-x="close"]').waitFor());
           await phone.page.locator('[data-calibrate="strips"] [data-x="close"]').click();
-          await within(phone.page, 'the Workshop in one press', phone.page.waitForURL(/\/v2\/workshop$/));
-          await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(s3.run)}`);
+          await within(phone.page, 'the Workshop in one press', phone.page.waitForURL(/\/workshop$/));
+          await goto(phone.page, `${gs.url}/workshop/calibrate?strip=${encodeURIComponent(s3.run)}`);
           const idleRead = async (where) => {
             // A later arrival (by way of the Workshop), aimed at the strip: the stop carries its time, after what is left (FX5b, WR3).
             await within(phone.page, `the idle line says it stopped, with its time (${where})`, phone.page.locator('[data-idle-line]', { hasText: /^Nothing is lit\. .* Stopped at \d{1,2}:\d{2} (am|pm)\. 2 measurements kept; nothing measured is lost\./ }).waitFor());
@@ -3113,7 +3113,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
             await until(phone.page, `a tick for each corner measured (${where})`, async () => (await phone.page.locator('[data-locator] [data-tick]').count()) === measured);
           };
           await idleRead('after the stop');
-          await goto(phone.page, `${gs.url}/v2/workshop`);
+          await goto(phone.page, `${gs.url}/workshop`);
           await phone.page.getByRole('link', { name: /^Calibrate/ }).click();
           await idleRead('opened again from the Workshop');
           // What a stop says was kept is what is still held (FX5b, WR5): on a strip with two corners still estimated, a
@@ -3129,7 +3129,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
             assert.ok(other.corners.filter((c) => c.source !== 'measured').length >= 2, 'the strip has two corners estimated again');
             const count = phone.page.locator('[data-progress-button]');
             const lightAndDo = async (what, confirms, undos) => {
-              await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(other.run)}`);
+              await goto(phone.page, `${gs.url}/workshop/calibrate?strip=${encodeURIComponent(other.run)}`);
               await within(phone.page, `${what}: the Start`, phone.page.getByRole('button', { name: /lights the real house$/ }).waitFor());
               const before = await count.getAttribute('aria-label');
               await phone.page.getByRole('button', { name: /lights the real house$/ }).click();
@@ -3181,7 +3181,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
               const second = (await cal()).strips.find((p) => p.run !== s3.run && p.lights && p.group !== 'waiting' && (p.corners ?? []).length > 0);
               assert.ok(second, 'the large site has a second strip that lights, with a corner');
               const c2 = second.corners.find((c) => c.source !== 'measured') ?? second.corners[0];
-              await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(second.run)}&corner=${encodeURIComponent(c2.node)}&from=progress`);
+              await goto(phone.page, `${gs.url}/workshop/calibrate?strip=${encodeURIComponent(second.run)}&corner=${encodeURIComponent(c2.node)}&from=progress`);
               await within(phone.page, 'the second strip\'s Start', phone.page.getByRole('button', { name: /lights the real house$/ }).waitFor());
               await phone.page.getByRole('button', { name: /lights the real house$/ }).click();
               await within(phone.page, 'the second strip\'s corner lit', phone.page.locator('[data-calibrate="corner"]').waitFor());
@@ -3214,7 +3214,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         // At a desk nothing opens over the house (WS15): the menu's and Can't see it's addresses are the Calibrate page,
         // titled so; with no corner being measured, the page says there is none to answer for.
         for (const sub of ['menu', 'problem']) {
-          await goto(desk.page, `${gs.url}/v2/workshop/calibrate/${sub}`);
+          await goto(desk.page, `${gs.url}/workshop/calibrate/${sub}`);
           await within(desk.page, `the desk's Calibrate page at /${sub}`, desk.page.locator('[data-panel="idle"]').waitFor());
           assert.equal(await desk.page.locator('main h1').first().innerText(), 'Calibrate', `the heading at /${sub}`);
           assert.match(await desk.page.title(), /^Calibrate\b/, `the title at /${sub}`);
@@ -3223,8 +3223,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
         // screen, with no sheet, on the phone and at a desk; the start button is in view and the page says how the light
         // ended. Holds the address reached while idle; not a sheet open at the moment the light ends (the same effect).
         for (const [who, page] of [['the phone', phone.page], ['the desk', desk.page]]) {
-          await goto(page, `${gs.url}/v2/workshop/calibrate/problem`);
-          await within(page, `${who}: Can't see it's address while idle is the start screen`, page.waitForURL(/\/v2\/workshop\/calibrate$/));
+          await goto(page, `${gs.url}/workshop/calibrate/problem`);
+          await within(page, `${who}: Can't see it's address while idle is the start screen`, page.waitForURL(/\/workshop\/calibrate$/));
           await within(page, `${who}: the start button`, page.getByRole('button', { name: /lights the real house$/ }).waitFor());
           assert.equal(await page.locator('dialog[open]').count(), 0, `${who}: no sheet open`);
           const b = await page.getByRole('button', { name: /lights the real house$/ }).boundingBox();
@@ -3234,7 +3234,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         // The Workshop's one page header at a desk (FX3a, WS52), at each of Calibrate's desk addresses, read on the page
         // loaded: the name with no eyebrow over it, then its one line under it, as Health's.
         for (const [sub, name] of [['', 'Calibrate'], ['/menu', 'Calibrate'], ['/problem', 'Calibrate'], ['/strips', 'Progress by strip']]) {
-          await goto(desk.page, `${gs.url}/v2/workshop/calibrate${sub}`);
+          await goto(desk.page, `${gs.url}/workshop/calibrate${sub}`);
           const head = desk.page.locator('main [data-page-header]');
           await within(desk.page, `the page header at /calibrate${sub}`, head.waitFor());
           const read = await head.evaluate((h) => {
@@ -3298,7 +3298,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const endT = { kind: 'end', run: strip.run, end: strip.end.end };
       const cornerT = { kind: 'anchor', run: strip.run, node: strip.corners[0].node };
       await api(s.lighting ? 'target' : 'start', s.lighting ? gapT : { target: gapT });
-      await goto(page, `${gs.url}/v2/workshop/calibrate`);
+      await goto(page, `${gs.url}/workshop/calibrate`);
 
       const alert = page.getByRole('alert');
       /**
@@ -3393,20 +3393,20 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await lost('the gap', way, 'cal.confirm', () => gapMain().click(), gapMain, true);
         await api('forget', { target: gapT });
         await api('target', gapT);
-        await goto(page, `${gs.url}/v2/workshop/calibrate`);
+        await goto(page, `${gs.url}/workshop/calibrate`);
       }
       // The end: the same.
       const endMain = () => page.getByRole('button', { name: /^It’s the last light/ });
       for (const way of ways) {
         await api('target', endT);
-        await goto(page, `${gs.url}/v2/workshop/calibrate`);
+        await goto(page, `${gs.url}/workshop/calibrate`);
         await within(page, `the end step (${way})`, page.locator('[data-calibrate="end"]').waitFor());
         await lost('the end', way, 'cal.confirm', () => endMain().click(), endMain, false);
         await api('forget', { target: endT });
       }
       // The out record: That light is out, then That light works after all, by turns, from Can't see it on a corner.
       await api('target', cornerT);
-      await goto(page, `${gs.url}/v2/workshop/calibrate`);
+      await goto(page, `${gs.url}/workshop/calibrate`);
       for (const [i, way] of ways.entries()) {
         const words = i % 2 === 0 ? /^That light is out/ : /^That light works after all/;
         const answerOf = () => page.locator('dialog[open]').getByRole('button', { name: words });
@@ -3421,7 +3421,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // A gap's save the server never saw: not known while it could still arrive (the page's clock stopped, the read
       // answering that nothing changed), then not saved, with what is set and Try again, once it no longer can.
       await api('target', gapT);
-      await goto(page, `${gs.url}/v2/workshop/calibrate`);
+      await goto(page, `${gs.url}/workshop/calibrate`);
       await within(page, 'the gap step, for a save never seen', page.locator('[data-calibrate="gap"]').waitFor());
       await paused(page, async () => {
         const unsent = await commandAnswer(page, 'cal.confirm', { unsent: true });
@@ -3440,7 +3440,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.equal(await page.locator('[data-gap-entered]').getAttribute('data-gap-entered'), 'not-saved', 'the typed length labeled not saved');
       // A refusal's retry is the same on every save (FX3b review 3, S1): an end's, refused, says Try again.
       await api('target', endT);
-      await goto(page, `${gs.url}/v2/workshop/calibrate`);
+      await goto(page, `${gs.url}/workshop/calibrate`);
       await within(page, 'the end step, for a refusal', page.locator('[data-calibrate="end"]').waitFor());
       await paused(page, async () => {
         const refused = await commandAnswer(page, 'cal.confirm', { refuse: { code: 'changed', text: 'Calibrate moved on before this press arrived; nothing was done.' } });
@@ -3475,7 +3475,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
     const phone = await open(PHONE, 'workshop/calibrate');
     try {
       const lightConfirmStop = async (what) => {
-        await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(strip.run)}&corner=${encodeURIComponent(corner.node)}&from=progress`);
+        await goto(phone.page, `${gs.url}/workshop/calibrate?strip=${encodeURIComponent(strip.run)}&corner=${encodeURIComponent(corner.node)}&from=progress`);
         const start = phone.page.getByRole('button', { name: /lights the real house$/ });
         await within(phone.page, `${what}: the Start`, start.waitFor());
         await start.click();
@@ -3507,7 +3507,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const light = (await cal()).strips.find((p) => p.run === strip.run).corners.find((c) => c.node === corner.node).light;
       await lightConfirmStop('confirmed again where it was');
       assert.equal((await cal()).strips.find((p) => p.run === strip.run).corners.find((c) => c.node === corner.node).light, light, 'the corner is where it was');
-      await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+      await goto(phone.page, `${gs.url}/workshop/calibrate`);
       const line = phone.page.locator('[data-idle-line]');
       await within(phone.page, 'the phone\'s start screen says it was kept', line.filter({ hasText: /1 measurement kept; nothing measured is lost\./ }).waitFor());
       assert.ok(!/undone/.test(await line.innerText()), `nothing says undone: ${await line.innerText()}`);
@@ -3543,7 +3543,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         // (480 px), where the body is always fuller than its room. Aimed at the lightable strip with the longest name, so
         // the Start's words take three lines, more than its least height holds.
         const named = (await cal()).strips.filter((p) => p.lights && p.group !== 'waiting' && (p.corners ?? []).some((c) => c.source !== 'measured')).sort((a, b) => b.name.length - a.name.length)[0];
-        await goto(desk.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(named.run)}`);
+        await goto(desk.page, `${gs.url}/workshop/calibrate?strip=${encodeURIComponent(named.run)}`);
         await desk.page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
         await within(desk.page, 'the desk\'s Start aimed at the longest name', desk.page.locator('[data-panel="idle"]').getByRole('button', { name: /lights the real house$/ }).filter({ hasText: named.name }).waitFor());
         for (const height of [768, 480]) {
@@ -3572,7 +3572,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // whole words are its spoken name (FX6b, WT1). Holds a lit corner after a stop; a gap and wall photo mode draw the
       // same row (DoneLine).
       {
-        await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+        await goto(phone.page, `${gs.url}/workshop/calibrate`);
         const start = phone.page.getByRole('button', { name: /lights the real house$/ });
         await within(phone.page, 'lit again: the Start', start.waitFor());
         await start.click();
@@ -3680,7 +3680,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await new Promise((ok) => setTimeout(ok, 100));
         }
       })());
-      if (/\/strips/.test(phone.page.url())) await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+      if (/\/strips/.test(phone.page.url())) await goto(phone.page, `${gs.url}/workshop/calibrate`);
       const said = /^Nothing is lit\. .*The walk ended at \d{1,2}:\d{2} (am|pm)\. \d+ measurements? kept; nothing measured is lost\./;
       const line = phone.page.locator('[data-idle-line]');
       await within(phone.page, 'the phone\'s start screen says the walk ended', line.filter({ hasText: said }).waitFor());
@@ -3743,8 +3743,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await until(`${what}: stopped`, async () => !(await cal()).lighting);
       };
       const laterArrival = async () => {
-        await goto(page, `${gc.url}/v2/workshop`);
-        await goto(page, `${gc.url}/v2/workshop/calibrate`);
+        await goto(page, `${gc.url}/workshop`);
+        await goto(page, `${gc.url}/workshop/calibrate`);
       };
 
       // A Stop at a set instant; a later arrival says its time.
@@ -3790,7 +3790,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await post('confirm', walk[0].target.kind === 'gap' ? { length: '1.5 m' } : {});
       }
       await post('end', {});
-      await goto(page, `${gc.url}/v2/workshop/calibrate`);
+      await goto(page, `${gc.url}/workshop/calibrate`);
       // Set before Start: a move past the lease's ten minutes would end the light itself.
       const walkAt = minute(21, 37);
       await set(walkAt, 'the walk\'s last step');
@@ -3799,7 +3799,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, 'the walk\'s last point lit', main.waitFor());
       await main.click();
       await until('the walk ended', async () => !(await cal()).lighting);
-      if (/\/strips/.test(page.url())) await goto(page, `${gc.url}/v2/workshop/calibrate`);
+      if (/\/strips/.test(page.url())) await goto(page, `${gc.url}/workshop/calibrate`);
       await within(page, 'the walk\'s end with its time', line.filter({ hasText: `The walk ended at ${clockTime(walkAt)}.` }).waitFor());
       assert.deepEqual(phone.errors, []);
     } finally {
@@ -5153,9 +5153,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
     // FX5c, WR22: under "This is done at a desk.", each says in one line where the phone shows what the page is
     // about, and its link goes there; the way back is kept. (Plant: no line for Travel paths fails there.)
     const also = {
-      'workshop/places': ['A place’s strips and its zone are shown in the Places view. Open the Places view', 'Open the Places view', '/v2/workshop/views/places'],
-      'workshop/travel': ['A path’s strips and its length are shown in the Travel view. Open the Travel view', 'Open the Travel view', '/v2/workshop/views/travel'],
-      'workshop/schedule': ['A timed look that is on is tagged on Tonight; when one next runs is read at a desk. Open Tonight', 'Open Tonight', '/v2/'],
+      'workshop/places': ['A place’s strips and its zone are shown in the Places view. Open the Places view', 'Open the Places view', '/workshop/views/places'],
+      'workshop/travel': ['A path’s strips and its length are shown in the Travel view. Open the Travel view', 'Open the Travel view', '/workshop/views/travel'],
+      'workshop/schedule': ['A timed look that is on is tagged on Tonight; when one next runs is read at a desk. Open Tonight', 'Open Tonight', '/'],
     };
     for (const path of ['workshop/places', 'workshop/travel', 'workshop/schedule']) {
       const phone = await open(PHONE, path);
@@ -5233,13 +5233,13 @@ describe('the Workshop', { concurrency: 1 }, () => {
     const pageWith = async (path) => {
       const ctx = await browser.newContext(DESK);
       await ctx.clock.install(); // the page's clock, stopped (paused) to read a save with no answer yet
-      const fixed = fixedNowOf(`/v2/${path}`);
+      const fixed = fixedNowOf(`/${path}`);
       if (fixed.now) await ctx.addInitScript((n) => { window.__glowstackNow = n; }, fixed.now);
       const link = await socketSwitch(ctx);
       const page = await ctx.newPage();
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
-      await goto(page, `${gs.url}/v2/${path}`);
+      await goto(page, `${gs.url}/${path}`);
       return { ctx, page, link, errors };
     };
     const sched = await pageWith('workshop/schedule');
@@ -5417,11 +5417,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await goto(page, `${server.url}/v2/${path}`);
+    await goto(page, `${server.url}/${path}`);
     const other = async () => {
       const c = await browser.newContext({ viewport });
       const pg = await c.newPage();
-      await goto(pg, `${server.url}/v2/${path}`);
+      await goto(pg, `${server.url}/${path}`);
       return { ctx: c, page: pg };
     };
     const close = async () => {
@@ -5758,7 +5758,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       let b = null;
       try {
         const page = await ctx.newPage();
-        await goto(page, `${first.url}/v2/workshop/places`);
+        await goto(page, `${first.url}/workshop/places`);
         const row = page.locator('[data-row="zone:shed/shed-ridge"]');
         await within(page, 'the Shed ridge row', row.waitFor());
         const rename = async (pg, r, name) => {
@@ -5803,7 +5803,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         }
         b = await browser.newContext(DESK);
         const bp = await b.newPage();
-        await goto(bp, `${second.url}/v2/workshop/places`);
+        await goto(bp, `${second.url}/workshop/places`);
         const brow = bp.locator('[data-row="zone:shed/shed-ridge"]');
         await within(bp, 'the row there', brow.waitFor());
         await rename(bp, brow, 'Other after restart');
@@ -5831,13 +5831,13 @@ describe('the Workshop', { concurrency: 1 }, () => {
     const pageWith = async (path) => {
       const ctx = await browser.newContext(DESK);
       await ctx.clock.install(); // the page's clock, stopped (paused) to hold a save unanswered
-      const fixed = fixedNowOf(`/v2/${path}`);
+      const fixed = fixedNowOf(`/${path}`);
       if (fixed.now) await ctx.addInitScript((n) => { window.__glowstackNow = n; }, fixed.now);
       const link = await socketSwitch(ctx);
       const page = await ctx.newPage();
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
-      await goto(page, `${gs.url}/v2/${path}`);
+      await goto(page, `${gs.url}/${path}`);
       return { ctx, page, link, errors };
     };
     const sched = await pageWith('workshop/schedule');
@@ -5999,7 +5999,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const page = await ctx.newPage();
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
-      await goto(page, `${first.url}/v2/workshop/places`);
+      await goto(page, `${first.url}/workshop/places`);
       const row = page.locator('[data-row="zone:shed/shed-ridge"]');
       await within(page, 'the Shed ridge row', row.waitFor());
       await row.getByRole('button', { name: 'What to do with Shed ridge' }).click();

@@ -60,12 +60,12 @@ test("measureLoad reaches its measurements, its expectations read under the rout
     return { title: 'Looks', heading: 'Looks', link: () => true, needs: [], count: [{ role: 'main' }] };
   };
   const w = { width: 390, height: 844, touch: true, minTarget: 44 };
-  const entry = await measureLoad(fakeBrowser(page), 'http://x', '/v2/workshop/schedule#now=from+30', w, { edges: false, expect });
+  const entry = await measureLoad(fakeBrowser(page), 'http://x', '/workshop/schedule#now=from+30', w, { edges: false, expect });
   assert.equal(entry.failed, undefined, `the load failed: ${entry.failed}`);
-  assert.equal(entry.route, '/v2/workshop/schedule#now=from+30', 'the entry names the route as listed');
+  assert.equal(entry.route, '/workshop/schedule#now=from+30', 'the entry names the route as listed');
   assert.equal(entry.screens.length, SETTINGS.length, 'a screen measured in every setting');
   assert.deepEqual(entry.landmarks, { main: 1 });
-  assert.ok(asked.length > SETTINGS.length && asked.every(([route]) => route === '/v2/workshop/schedule'), `expect asked of ${JSON.stringify(asked)}`);
+  assert.ok(asked.length > SETTINGS.length && asked.every(([route]) => route === '/workshop/schedule'), `expect asked of ${JSON.stringify(asked)}`);
   assert.equal(page.listeners.size, 2, "measureLoad's own two (its fonts, its scripts): the route's own commands are no longer listened for");
 });
 
@@ -73,7 +73,7 @@ test('a shot of a page that never came to rest fails with what the wait said, an
   const out = mkdtempSync(join(tmpdir(), 'shots-unit-'));
   t.after(() => rmSync(out, { recursive: true, force: true }));
   const page = fakePage({ rest: async () => { throw new Error('page.waitForFunction: Timeout 30000ms exceeded.\n  waiting for…'); } });
-  const [shot] = await takeShots(fakeBrowser(page), 'http://x', ['/v2/looks'], out, { widths: [{ width: 390, height: 844, touch: true }] });
+  const [shot] = await takeShots(fakeBrowser(page), 'http://x', ['/looks'], out, { widths: [{ width: 390, height: 844, touch: true }] });
   assert.equal(shot.failed, 'page.waitForFunction: Timeout 30000ms exceeded.');
   assert.equal(shot.file, undefined);
   assert.deepEqual(page.shots, []);

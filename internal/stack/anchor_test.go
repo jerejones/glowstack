@@ -136,30 +136,3 @@ func TestStateWithoutAnchorsLoads(t *testing.T) {
 		t.Errorf("layer %+v", l)
 	}
 }
-
-// TestDrawnClockAnchors: a stack drawn on another clock (the preview's)
-// anchors changes at that clock's time.
-func TestDrawnClockAnchors(t *testing.T) {
-	s, c := newStack()
-	drawn := clock.NewManual(t0.Add(-time.Hour)) // a preview sought back an hour
-	s.SetDrawnClock(drawn)
-	var got []time.Time
-	s.Reanchor = func(_ Layer, _ *Layer, now time.Time) { got = append(got, now) }
-	l, err := s.Push(journal.API, Layer{Target: "fence", Effect: "chase", Params: map[string]any{"speed": "1 m/s"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Advance(time.Minute)
-	if _, err := s.Edit(journal.API, l.ID, func(x *Layer) { x.Params["speed"] = "2 m/s" }); err != nil {
-		t.Fatal(err)
-	}
-	s.Rebase(func(_ *Layer, now time.Time) bool { got = append(got, now); return false })
-	for _, at := range got {
-		if !at.Equal(drawn.Now()) {
-			t.Errorf("anchored at %s, want the drawn clock's %s", at, drawn.Now())
-		}
-	}
-	if len(got) != 2 {
-		t.Errorf("%d anchorings, want 2", len(got))
-	}
-}

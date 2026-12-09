@@ -9,20 +9,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { filterRoutes, sweep } from './sweep.mjs';
 
-const ROUTES = ['/v2/', '/v2/looks', '/v2/look/busy-01', '/v2/look/busy-01/more', '/v2/kit'];
+const ROUTES = ['/', '/looks', '/look/busy-01', '/look/busy-01/more', '/kit'];
 
 test('no list keeps every route', () => {
   assert.deepEqual(filterRoutes(ROUTES, undefined), ROUTES);
 });
 
 test('exact paths and prefixes, with or without the mount', () => {
-  assert.deepEqual(filterRoutes(ROUTES, 'looks,/v2/kit'), ['/v2/looks', '/v2/kit']);
-  assert.deepEqual(filterRoutes(ROUTES, 'look/*'), ['/v2/look/busy-01', '/v2/look/busy-01/more']);
+  assert.deepEqual(filterRoutes(ROUTES, 'looks,/kit'), ['/looks', '/kit']);
+  assert.deepEqual(filterRoutes(ROUTES, 'look/*'), ['/look/busy-01', '/look/busy-01/more']);
 });
 
 test('an item that matches nothing fails, prefix or exact, and names itself', () => {
-  assert.throws(() => filterRoutes(ROUTES, 'no-such-route*'), /no route matches \/v2\/no-such-route\*/);
-  assert.throws(() => filterRoutes(ROUTES, 'looks,lokos'), /no route matches \/v2\/lokos/);
+  assert.throws(() => filterRoutes(ROUTES, 'no-such-route*'), /no route matches \/no-such-route\*/);
+  assert.throws(() => filterRoutes(ROUTES, 'looks,lokos'), /no route matches \/lokos/);
 });
 
 test('an empty list fails rather than measuring nothing', () => {

@@ -7,12 +7,11 @@
 // pixel ranges a viewer subscribes to, and the bookkeeping that hands the
 // newest frame to each viewer at its own rate.
 //
-// The live map (internal/mapview) streams these at /api/map/ws, and the
-// new UI's socket sends the same message. A frame is one binary websocket
-// message, little-endian:
+// The web UI's socket (internal/uiapi) sends these. A frame is one binary
+// websocket message, little-endian:
 //
 //	0   u8   version (1)
-//	1   u8   flags: bit 0 this viewer only (the map's preview, a try-on),
+//	1   u8   flags: bit 0 this viewer only (a try-on, a rehearsal),
 //	         bit 1 its clock is paused
 //	2   u16  reserved (0)
 //	4   u32  frame number
@@ -171,7 +170,7 @@ func Display(v float32) byte {
 }
 
 // DisplayRGBW is a color as display RGB: the dedicated white channel has a
-// warm screen tint (the live map's static/util.js displayColor matches).
+// warm screen tint.
 // This is a display-space approximation, not a photometric model, and
 // never changes the RGBW output buffer.
 func DisplayRGBW(c color.Color) [3]byte {

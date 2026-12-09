@@ -29,11 +29,10 @@ after(async () => {
 // (The mount itself resolves as the deep path does, which tests <base> the harder; an encoded slash
 // served directly is the proxy's case without the prefix, and its decoding is routes.test.ts's.)
 const cases = () => [
-  { name: 'a deep path', page: gs.url + '/v2/look/12/more', under: [gs.url + '/v2/', gs.url + '/api/ui/v1/'] },
-  { name: 'behind a proxy', page: px.url + '/prefix/v2/look/12/more', under: [px.url + '/prefix/'] },
-  { name: 'the mount without its slash', page: px.url + '/prefix/v2', under: [px.url + '/prefix/'] },
+  { name: 'a deep path', page: gs.url + '/look/12/more', under: [gs.url + '/'] },
+  { name: 'behind a proxy', page: px.url + '/prefix/look/12/more', under: [px.url + '/prefix/'] },
   // An id with a slash in it, encoded: one path segment to the browser.
-  { name: 'an encoded slash behind a proxy', page: px.url + '/prefix/v2/place/a%2Fb/more', under: [px.url + '/prefix/'] },
+  { name: 'an encoded slash behind a proxy', page: px.url + '/prefix/place/a%2Fb/more', under: [px.url + '/prefix/'] },
 ];
 
 async function check(browser, ctxOptions, c) {

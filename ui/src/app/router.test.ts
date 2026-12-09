@@ -10,7 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const entries: { url: string; state: unknown }[] = [{ url: 'http://h/v2/', state: null }];
+const entries: { url: string; state: unknown }[] = [{ url: 'http://h/', state: null }];
 let at = 0;
 const popped: (() => void)[] = [];
 const g = globalThis as Record<string, unknown>;
@@ -28,10 +28,10 @@ g.scrollY = 0;
 g.addEventListener = (kind: string, fn: () => void) => { if (kind === 'popstate') popped.push(fn); };
 const { closeTo, currentLocation, navigate, onLocation, startRouter } = await import('./router.ts');
 let base = '';
-startRouter({ baseURI: 'http://h/v2/', querySelector: () => ({ setAttribute: (_: string, v: string) => (base = v) }) } as unknown as Document);
+startRouter({ baseURI: 'http://h/', querySelector: () => ({ setAttribute: (_: string, v: string) => (base = v) }) } as unknown as Document);
 
 test('started: <base> pinned to the mount, the first entry marked', () => {
-  assert.equal(base, 'http://h/v2/');
+  assert.equal(base, 'http://h/');
   assert.deepEqual(entries[0]!.state, { glowstack: { idx: 0, scroll: 0 } });
   assert.equal(currentLocation().how, 'load');
 });

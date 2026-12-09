@@ -44,11 +44,11 @@ test('routes.sh lists every screen on a site whose presets have no names, odd id
     const { stdout } = await routes(s.url);
     const paths = stdout.trim().split('\n');
     assert.deepEqual(paths, await listRoutes(s.url), 'the lister\'s paths, one per line');
-    assert.ok(paths.includes('/v2/place/porch%2Frail'));
-    assert.ok(paths.includes('/v2/why/strip/porch-rail-%C3%A4'));
-    assert.ok(paths.includes('/v2/look/not-on'));
-    assert.ok(paths.includes('/v2/shows/no-such-show'));
-    assert.ok(paths.includes('/v2/try?look=warm+two&on=porch%2Frail'), 'an unnamed saved look is called by its id');
+    assert.ok(paths.includes('/place/porch%2Frail'));
+    assert.ok(paths.includes('/why/strip/porch-rail-%C3%A4'));
+    assert.ok(paths.includes('/look/not-on'));
+    assert.ok(paths.includes('/shows/no-such-show'));
+    assert.ok(paths.includes('/try?look=warm+two&on=porch%2Frail'), 'an unnamed saved look is called by its id');
     const { stdout: csv } = await routes(s.url, '--csv');
     assert.deepEqual(csv.trim().split(','), paths);
   } finally {

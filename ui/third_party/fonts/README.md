@@ -1,6 +1,6 @@
 # The shipped fonts
 
-The new UI draws all its text with two families, served by Glowstack itself.
+The web UI draws all its text with two families, served by Glowstack itself.
 No page asks any other host for a font, and no rule names a font installed on
 the device (`local()`), so every screen draws the same letters.
 

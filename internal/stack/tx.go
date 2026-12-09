@@ -340,7 +340,7 @@ func (tx *Tx) edit(by journal.By, id string, owner *string, fn func(*Layer)) (La
 	}
 	l.Phase = e.Phase
 	if s.Reanchor != nil {
-		s.Reanchor(e.Layer, &l, s.drawnNow(now))
+		s.Reanchor(e.Layer, &l, now)
 	}
 	next := *e
 	next.Layer = l

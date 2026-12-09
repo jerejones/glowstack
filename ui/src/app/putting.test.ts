@@ -20,7 +20,7 @@ import type { TryOn } from '../api/types.gen.ts';
 // The page's address and history, as the router reads and moves them: the
 // page starts on Looks, which is not the try-on, so "it went on" leaves the
 // screen where it is until a test goes to the try-on (go).
-const page = new URL('http://h/v2/looks');
+const page = new URL('http://h/looks');
 const moves: string[] = [];
 /** go puts the page at a path, as a load would. */
 const go = (path: string) => { page.href = new URL(path, page).href; };
@@ -35,7 +35,7 @@ const fakeHistory = {
 g.history = fakeHistory;
 g.addEventListener = () => {};
 const { startRouter } = await import('../app/router.ts');
-startRouter({ baseURI: 'http://h/v2/', querySelector: () => null } as unknown as Document);
+startRouter({ baseURI: 'http://h/', querySelector: () => null } as unknown as Document);
 
 const { provideCommands } = await import('../api/client.ts');
 const { store } = await import('../api/store.ts');
@@ -239,7 +239,7 @@ test('the sentence shows the try-on pressed from the press until the answer, wha
 });
 
 test('it went on while the try-on or one of its sheets is on screen: Tonight, in the try-on\'s own history entry; on another screen, the screen stays', async () => {
-  for (const [at, want] of [['/v2/try', '/v2/'], ['/v2/try/place', '/v2/'], ['/v2/try/time', '/v2/'], ['/v2/looks', '/v2/looks'], ['/v2/look/1', '/v2/look/1']] as [string, string][]) {
+  for (const [at, want] of [['/try', '/'], ['/try/place', '/'], ['/try/time', '/'], ['/looks', '/looks'], ['/look/1', '/look/1']] as [string, string][]) {
     for (const first of ['state', 'reply']) {
       go(at);
       moves.length = 0;
@@ -262,7 +262,7 @@ test('it went on while the try-on or one of its sheets is on screen: Tonight, in
       assert.equal(putting().kind, 'idle');
     }
   }
-  go('/v2/looks');
+  go('/looks');
 });
 
 test('the raise sends what its button names: each dimmer at 0% set to the level shown, one undo group, tracked as the raise', async () => {

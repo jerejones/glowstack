@@ -321,7 +321,7 @@ describe('the try-on', { concurrency: 16 }, () => {
   };
 
   c1.test('two phones under a prefix: a try-on built part by part reaches nothing; Put on reaches the fakes and the other phone; Take off takes it off', { skip }, async () => {
-    const base = gs.px.url + '/prefix/v2/';
+    const base = gs.px.url + '/prefix/';
     const { ctx, page, plans } = await phone();
     await ctx.clock.install(); // this phone's clock, so a read can stop it (paused)
     const other = await phone();
@@ -369,7 +369,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(await tabs.getByRole('link').allInnerTexts(), ['Tonight', 'Looks', 'Workshop'], 'the tab bar: Tonight, Looks and the Workshop (W1: a new phone shows the owner\'s tools)');
       assert.equal(await page.getByRole('main').count(), 1, 'one main');
       assert.equal(await page.getByRole('banner').count(), 0, 'no top bar on the phone');
-      await reach(page, () => tabs.getByRole('link', { name: 'Looks', exact: true }).click({ timeout: 2_000 }), /\/prefix\/v2\/looks$/);
+      await reach(page, () => tabs.getByRole('link', { name: 'Looks', exact: true }).click({ timeout: 2_000 }), /\/prefix\/looks$/);
       assert.equal(await page.title(), 'Looks · Glowstack');
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Looks', 'focus is on the new heading');
       assert.equal(await tabs.getByRole('link', { name: 'Looks', exact: true }).getAttribute('aria-current'), 'page');
@@ -594,7 +594,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         const ctx = await browser.newContext({ viewport: { width: 320, height: 844 }, hasTouch: true, isMobile: true });
         try {
           const page = await ctx.newPage();
-          await goto(page, `${gs.url}/v2/try?look=${DARK_LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
+          await goto(page, `${gs.url}/try?look=${DARK_LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
           await live(page);
           const raise = page.locator('[data-dark] button');
           await raise.waitFor();
@@ -612,7 +612,7 @@ describe('the try-on', { concurrency: 16 }, () => {
             const desk = await browser.newContext({ viewport: { width: 1024, height: 768 } });
             try {
               const d = await desk.newPage();
-              await goto(d, `${gs.url}/v2/try?look=${DARK_LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
+              await goto(d, `${gs.url}/try?look=${DARK_LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
               const deskRaise = d.locator('[data-panel="settings"] [data-dark] button');
               await deskRaise.waitFor();
               assert.match(await d.locator('[data-panel="settings"] [data-dark] p').innerText(), /^Shed is at 0% now, so this won't show\./, 'the studio\'s amber line');
@@ -766,7 +766,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       if (!hold) await touch('touchEnd');
     };
     try {
-      await goto(page, g.url + '/v2/', { waitUntil: 'load' });
+      await goto(page, g.url + '/', { waitUntil: 'load' });
       await live(page);
       let card = page.locator(`li[data-look="${id}"]`);
       const strip = card.getByRole('slider', { name: /^Brightness of / });
@@ -846,7 +846,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await live(page);
       await until(async () => (await row.inputValue()) === '30', `the row shows the server's 30%, not ${await row.inputValue()}`);
       await page.getByRole('button', { name: 'Close' }).first().click();
-      await page.waitForURL(g.url + '/v2/');
+      await page.waitForURL(g.url + '/');
 
       // R1 and E9: the zone at 0%: the card's line is the server's. It opens the light path, whose words are the
       // server's measured answer; its fix sets the dimmer it shows (dimmer.set) and the path says "Checking…" until
@@ -879,10 +879,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       // keyboard's focus, pressed by Space with the pointer away, keeps a readable name and a visible ring;
       // with the link lost (disabled) its name stays readable. Read as computed.
       await page.getByRole('button', { name: 'Close' }).first().click();
-      await page.waitForURL(g.url + '/v2/');
+      await page.waitForURL(g.url + '/');
       await card.getByRole('button', { name: 'More for Solid' }).click();
       await page.getByRole('menuitem', { name: /^Change where it is/ }).click();
-      await page.waitForURL(new RegExp(`/v2/look/${id}/place$`));
+      await page.waitForURL(new RegExp(`/look/${id}/place$`));
       const chosen = page.locator('button[aria-pressed="true"]').first();
       await chosen.waitFor();
       await page.mouse.move(0, 0);
@@ -903,7 +903,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok((await contrast(off.name, off.bg)) >= 4.5, `chosen with the link lost, the name: ${JSON.stringify(off)}`);
       await relink();
       await page.getByRole('button', { name: 'Close' }).first().click();
-      await page.waitForURL(g.url + '/v2/');
+      await page.waitForURL(g.url + '/');
 
       // R1 and P5: the list of places leads to a place; each look's line there is the server's claim over exactly
       // its lights, before and after a setting changes; the place's line is the server's.
@@ -915,7 +915,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       for (let k = 0; k < 8 && (await rowName()) !== 'Shed'; k++) await page.keyboard.press('Tab');
       assert.equal(await rowName(), 'Shed', 'Tab reaches the row the filter leaves');
       await page.keyboard.press('Enter');
-      await page.waitForURL(/\/v2\/place\/shed$/);
+      await page.waitForURL(/\/place\/shed$/);
       // The place's ladder opens on a whole chip, never one cut mid-word (FX1, D26): its rule is chipRow.test.ts's.
       const cut = await page.locator('[role="radiogroup"], [class*="ladder"]').first().evaluate((g) => {
         let row = g.parentElement;
@@ -943,14 +943,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Its Why answers for the shed, not one strip (FX1, D18): its strips counted by state and each named, under a
       // heading true of it (D11). The counting is why.test.ts's; this is the link and the screen wiring it.
       await page.getByRole('link', { name: /^Why is (part of )?this dark\?$/ }).click();
-      await page.waitForURL(/\/v2\/why\/place\/shed$/);
+      await page.waitForURL(/\/why\/place\/shed$/);
       const ofShed = page.locator('[data-place-strips]');
       await ofShed.waitFor();
       assert.match(await ofShed.locator('h2').innerText(), /^(\d+ of its \d+ strips: dark|Of its \d+ strips: .+)$/, 'its strips counted');
       assert.ok((await ofShed.locator('li').count()) >= 2, 'each strip named');
       assert.match(await page.locator('main h1').first().innerText(), /^Why is (part of )?Shed dark\?$/);
       await leave(page, () => page.goBack());
-      await page.waitForURL(/\/v2\/place\/shed$/);
+      await page.waitForURL(/\/place\/shed$/);
       ctl4('edit', id, 'color="#ff9a40"');
       await shows('Shows here.');
       // Take off here (review 3, S3), on part of the shed: its command names the look and this place, and the
@@ -964,11 +964,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       await until(async () => (probe.get('house')?.looks ?? []).find((l) => l.id === id)?.place?.except?.some((x) => x.id === 'shed-north'), 'the look stays on the rest of the shed');
       // Close is Back to the screen that opened it (router.ts, closeTo): the shed, the list, then Tonight.
       await page.getByRole('button', { name: 'Close' }).first().click();
-      await page.waitForURL(/\/v2\/place\/shed$/);
+      await page.waitForURL(/\/place\/shed$/);
       await page.getByRole('button', { name: 'Close' }).first().click();
-      await page.waitForURL(g.url + '/v2/places');
+      await page.waitForURL(g.url + '/places');
       await page.getByRole('button', { name: 'Close' }).first().click();
-      await page.waitForURL(g.url + '/v2/');
+      await page.waitForURL(g.url + '/');
 
       // R1 (review 3): a page left on the light path asks again when the measurement changes, the house not:
       // a breathing look, its samples each new, read by the page after the power topic's measured moves.
@@ -985,7 +985,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       ctl4('rm', breath);
       // Its look gone, the light path is the one "no longer on" screen, whose way is back to Tonight (FX1, D23).
       await page.getByRole('link', { name: 'Back to Tonight' }).click();
-      await page.waitForURL(g.url + '/v2/');
+      await page.waitForURL(g.url + '/');
 
       // S1: a look that has gone: its light path leads back to Tonight by a 44 px target. It goes by its card's
       // menu (review 3, S3): Take off, the look's id gone from the house.
@@ -1030,7 +1030,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Their answers held (fetched at once, given to the page on release: harness.mjs, holdAnswer).
       const fonts = await holdAnswer(page, /\/assets\/[^/]*\.woff2$/, { times: 0 });
       const sheet = await holdAnswer(page, /\/assets\/Sheet-[^/]*\.js$/, { times: 0 });
-      await goto(page, `${gs.url}/v2/dimmers`, { waitUntil: 'domcontentloaded' });
+      await goto(page, `${gs.url}/dimmers`, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => window.glowstack && document.fonts.status === 'loading');
       assert.equal(await page.evaluate(atRest), false, 'fonts loading: not at rest');
       assert.match(await page.evaluate(() => window.glowstack.notReady()), /fonts/);
@@ -1066,7 +1066,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Review 1, S5: with the studio's chunk held, the page is its loading shape, and the sweep's and the shots'
       // wait (atRest, on the app's own signal, app/ready.ts) does not take it for settled; let go, it does.
       const chunk = await holdAnswer(page, /\/assets\/DesktopShell-[^/]*\.js$/); // its answer held (harness.mjs)
-      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/`, { waitUntil: 'load' });
       await page.evaluate(() => document.fonts.ready);
       await page.locator('[data-shape="studio"]').waitFor();
       assert.equal(await page.evaluate(atRest), false, 'the loading shape is not at rest');
@@ -1739,7 +1739,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // Review 1, S3: a setting open in the panel is in the address (subRoute.ts, its unit test): loaded straight, it
       // opens; closed (Enter on Back, then Escape), the address follows and the keyboard is back on its row.
-      const settingAt = `/v2/look/${second.id}/setting?name=see-through`;
+      const settingAt = `/look/${second.id}/setting?name=see-through`;
       await goto(page, `${gs.url}${settingAt}`, { waitUntil: 'load' });
       await live(page);
       await page.locator('[data-panel="settings"]').getByRole('heading', { name: 'See-through' }).waitFor();
@@ -2340,7 +2340,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const strips = (siteDoc.strips ?? []).filter((x) => x.last >= x.first);
       const places = [...new Set(strips.map((x) => x.place))].slice(0, 2);
       // A try-on of two sentences, for the routes that name an item.
-      await goto(page, `${url}/v2/`);
+      await goto(page, `${url}/`);
       await live(page);
       const library = (await (await fetch(url + '/api/v1/presets')).json()).presets;
       await page.evaluate(async ([a, b]) => {
@@ -2366,7 +2366,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         const q = new URLSearchParams();
         if ((r.query ?? []).includes('item')) q.set('item', ids.item[which]);
         if ((r.query ?? []).includes('name')) q.set('name', 'see-through');
-        return `/v2/${p}${q.size ? `?${q}` : ''}`;
+        return `/${p}${q.size ? `?${q}` : ''}`;
       };
       const settled = () => page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 15_000 }).catch(() => {});
       // The screen: a sheet (a native dialog, open) over what it is opened on, or else the main screen.
@@ -2390,7 +2390,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       });
       const nameOf = {};
       for (const which of [0, 1]) {
-        await goto(page, `${url}/v2/look/${ids.look[which]}`);
+        await goto(page, `${url}/look/${ids.look[which]}`);
         await settled();
         nameOf[ids.look[which]] = await heading();
       }
@@ -2427,7 +2427,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const onSent = (r) => r.method() === 'POST' && /\/do\/(quick_light|tryon\.change)$/.test(r.url()) && sentTo.push({ url: r.url().split('/').pop(), body: JSON.parse(r.postData()) });
       page.on('request', onSent);
       const placeName = (id) => siteDoc.places?.find((p) => p.id === id)?.name ?? strips.find((x) => x.place === id)?.name ?? id;
-      await goto(page, `${url}/v2/place/${places[0]}`);
+      await goto(page, `${url}/place/${places[0]}`);
       await live(page);
       const white = page.getByRole('button', { name: `White on ${placeName(places[0])}` });
       await white.focus();
@@ -2436,14 +2436,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.evaluate((to) => {
         history.pushState(null, '', to);
         dispatchEvent(new PopStateEvent('popstate'));
-      }, `/v2/place/${places[1]}`);
+      }, `/place/${places[1]}`);
       await page.getByRole('button', { name: `White on ${placeName(places[1])}` }).waitFor();
       assert.equal(await whiteEl.evaluate((e) => e.isConnected), false, "the first place's White is gone once the second place is shown");
       await page.keyboard.up('Space');
       // K2 review 1, M2, the reviewer's schedule: For how long with no item named (the first sentence, resolved), a time
       // typed for it, the first sentence dropped, then Until then: the sheet is the second sentence's now, a new one,
       // and the time typed for the first is sent to nobody.
-      await goto(page, `${url}/v2/try/time`);
+      await goto(page, `${url}/try/time`);
       await live(page);
       const field = page.getByLabel(/^Until/).first();
       await field.waitFor();
@@ -2473,7 +2473,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await window.glowstack.send('tryon.clear', {});
         await window.glowstack.send('tryon.start', { look: first });
       }, library[0].id);
-      await goto(page, `${url}/v2/try`);
+      await goto(page, `${url}/try`);
       await live(page);
       await page.getByRole('button', { name: `More for ${library[0].name}`, exact: true }).click();
       await page.getByRole('menuitem', { name: new RegExp(`^Save the changes to ${library[0].name}`) }).click();
@@ -2484,7 +2484,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.evaluate((to) => {
         history.pushState(null, '', to);
         dispatchEvent(new PopStateEvent('popstate'));
-      }, `/v2/try?look=${library[1].id}&swap=1`);
+      }, `/try?look=${library[1].id}&swap=1`);
       await page.waitForFunction((l) => window.glowstack.mine()?.tryon?.looks?.[0]?.look === l, library[1].id);
       await page.keyboard.up('Space');
       const saveMark = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?k2b-save'));
@@ -2524,7 +2524,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           return real.apply(this, arguments);
         };
       });
-      await goto(page, `${url}/v2/look/${la}`);
+      await goto(page, `${url}/look/${la}`);
       await live(page);
       await page.locator('main input[type=range]').first().waitFor();
       const strip = (type, at, id) => page.evaluate(([type, at, id]) => {
@@ -2543,7 +2543,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         window.__k2old = document.querySelector('main input[type=range]');
         history.pushState(null, '', to);
         dispatchEvent(new PopStateEvent('popstate'));
-      }, `/v2/look/${lb}`);
+      }, `/look/${lb}`);
       await page.locator('main h1', { hasText: nameOf[lb] }).waitFor();
       assert.equal(await page.evaluate(() => window.__k2old.isConnected), false, 'the old control is gone once the other look is shown');
       await strip('pointermove', 0.2, 7);
@@ -2605,7 +2605,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       page.on('request', (r) => {
         if (r.method() === 'POST' && r.url().endsWith('/do/dimmer.set')) posts.push(JSON.parse(r.postData()));
       });
-      await goto(page, `${url}/v2/dimmers`);
+      await goto(page, `${url}/dimmers`);
       await live(page);
       const sliders = page.getByRole('slider', { name: / dimmer$/ });
       await within(page, 'the dimmers drawn', sliders.nth(2).waitFor());
@@ -2672,11 +2672,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       // be sent (K2b review 1, M4). So it is committed once in this document with the clock running (Nothing is being
       // tried on), and left for Tonight in the same document, before the clock stops; then nothing the window needs
       // waits on the page's time. Each wait is bounded and names what it waited for (within, harness.mjs).
-      await goto(page, `${url}/v2/try`);
+      await goto(page, `${url}/try`);
       await live(page);
       await within(page, 'the try-on screen committed once, the clock running', page.getByRole('heading', { name: 'Nothing is being tried on' }).waitFor());
       await page.evaluate(() => {
-        history.pushState(null, '', '/v2/');
+        history.pushState(null, '', '/');
         dispatchEvent(new PopStateEvent('popstate'));
       });
       await live(page);
@@ -2685,7 +2685,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.evaluate((to) => {
           history.pushState(null, '', to);
           dispatchEvent(new PopStateEvent('popstate'));
-        }, `/v2/try?look=${library[0].id}&on=${place}`);
+        }, `/try?look=${library[0].id}&on=${place}`);
         await start.arrived;
         await within(page, "the seed's try-on on the socket, its start unanswered", page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 1));
         await within(page, "the try-on's Leave drawn", page.getByRole('button', { name: 'Leave, and drop the try-on' }).waitFor());
@@ -2714,7 +2714,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The read below asks that the page holds no try-on: the clear's state first (T-puton).
       await within(page, 'the page holds no try-on after the clear', page.waitForFunction(() => !window.glowstack.mine()?.tryon));
       await page.evaluate(() => {
-        history.pushState(null, '', '/v2/');
+        history.pushState(null, '', '/');
         dispatchEvent(new PopStateEvent('popstate'));
       });
       await live(page);
@@ -2723,7 +2723,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.evaluate((to) => {
           history.pushState(null, '', to);
           dispatchEvent(new PopStateEvent('popstate'));
-        }, `/v2/try?look=${library[0].id}&on=${place}`);
+        }, `/try?look=${library[0].id}&on=${place}`);
         await unsent.arrived;
         await within(page, "the try-on's Leave drawn, the seed not yet at the server", page.getByRole('button', { name: 'Leave, and drop the try-on' }).waitFor());
         const out = await page.evaluate(() =>
@@ -2747,16 +2747,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       const dp = await desk.newPage();
       try {
         await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
-        await goto(dp, `${url}/v2/`);
+        await goto(dp, `${url}/`);
         await live(dp);
         const deskStart = await commandAnswer(dp, 'tryon.start', { hold: true });
         const deskRead = await paused(dp, async () => {
           await dp.evaluate((to) => {
             history.pushState(null, '', to);
             dispatchEvent(new PopStateEvent('popstate'));
-          }, `/v2/try?look=${library[0].id}&on=${place}`);
+          }, `/try?look=${library[0].id}&on=${place}`);
           await deskStart.arrived;
-          // The studio is loaded at /v2/ and its panel is not lazy: nothing here waits on a first lazy render.
+          // The studio is loaded at / and its panel is not lazy: nothing here waits on a first lazy render.
           await within(dp, "the panel's place token drawn, the start unanswered", dp.locator('[data-panel="settings"] [data-part="place"]').waitFor());
           const out = await dp.evaluate(() =>
             [...document.querySelectorAll('[data-panel="settings"] button, [data-panel="settings"] [role="slider"], [data-panel="settings"] input')]
@@ -2803,7 +2803,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The site document refused: the screen says so, and comes with Try again.
       // Brightness, the look's main settings and See-through are Adjust's (WP6); More settings has the rest.
       await page.route('**/api/ui/v1/site*', (r) => r.fulfill({ status: 503, body: 'down' }));
-      await goto(page, `${gs.url}/v2/look/${id}`);
+      await goto(page, `${gs.url}/look/${id}`);
       await page.getByText("The house's settings could not be read").waitFor();
       await page.unroute('**/api/ui/v1/site*');
       await page.getByRole('button', { name: 'Try again' }).click();
@@ -2823,7 +2823,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The visit is one step: on Tonight, the phone's Undo takes back both.
       await page.getByRole('button', { name: 'Close' }).click();
       await bright.waitFor();
-      await goto(page, `${gs.url}/v2/`);
+      await goto(page, `${gs.url}/`);
       // FX11: a phone has no Undo, but its session keeps the visit as one step (the server's undo list, unchanged):
       // the session's own undo of its newest step, sent by the page's command path, restores both.
       await live(page);
@@ -2836,7 +2836,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       }, 'one undo restores the color and the brightness');
 
       // A second visit: a change from elsewhere shows; a refusal is said at its control, which shows the house's value.
-      await goto(page, `${gs.url}/v2/look/${id}`);
+      await goto(page, `${gs.url}/look/${id}`);
       await bright.waitFor();
       await live(page);
       await api('PATCH', `/api/v1/layers/${id}`, { params: { brightness: 0.4 } });
@@ -2908,7 +2908,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const probe = await topics(gs.url);
       const main = probe.get('house')?.looks?.find((l) => l.id === own)?.main ?? [];
       probe.close();
-      await goto(page, `${gs.url}/v2/look/${own}${main.includes('palette') ? '' : '/more'}`);
+      await goto(page, `${gs.url}/look/${own}${main.includes('palette') ? '' : '/more'}`);
       const row = page.getByRole('button', { name: /^Palette/ });
       await row.waitFor();
       await live(page);
@@ -3075,7 +3075,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const sent = [];
       page.on('request', (r) => { const m = /\/api\/ui\/v1\/do\/([^?]+)$/.exec(r.url()); if (m) sent.push(m[1]); });
       const seen = watch(page);
-      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/`, { waitUntil: 'load' });
       await live(page);
       await page.waitForSelector('[data-stack] [data-row="busy-12"]');
       // S38 (FX2): a look on the house that a newer look covers everywhere is "On, hidden under …" in Looks, never
@@ -3192,7 +3192,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // its own, so this case's page is untouched.
       {
         const gonePage = await ctx.newPage();
-        await goto(gonePage, `${gs.url}/v2/look/no-such-look`, { waitUntil: 'load' });
+        await goto(gonePage, `${gs.url}/look/no-such-look`, { waitUntil: 'load' });
         const notice = gonePage.locator('[role=alert], [role=status]').filter({ hasText: 'That look is no longer on the house' }).first();
         await within(gonePage, 'the studio says the look is no longer on', notice.waitFor());
         const ground = await notice.evaluate((n) => { for (let e = n.parentElement; e && !e.matches('section, main'); e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (/^rgb\(/.test(c)) return c; } return null; });
@@ -3438,7 +3438,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const bctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       try {
         const other = await bctx.newPage();
-        await goto(other, `${gs.url}/v2/`, { waitUntil: 'load' });
+        await goto(other, `${gs.url}/`, { waitUntil: 'load' });
         await live(other);
         // B's press is made with fresh evidence (decision F3b.10): it waits, in B's page, for the state its gate reads
         // (stamp() not null), and presses in the same task, so a machine that starves B between the two cannot make it
@@ -4202,7 +4202,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // and what is on it, by membership; Choose chooses its place.
       const strip = site.strips.find((x) => x.last >= x.first && x.place);
       const px = strip.reversed ? strip.last : strip.first; // its light 1
-      await goto(page, `${gs.url}/v2/light/${px}`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/light/${px}`, { waitUntil: 'load' });
       await live(page);
       await page.waitForSelector('[data-panel="light"] [data-light-on="house"]');
       assert.equal(await page.locator('#light-title').textContent(), `${strip.name} · light 1`);
@@ -4216,7 +4216,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Review 2, S2: a light that could not be read is not said to be absent; Read it again reads it.
       const errs0 = seen.errors.length;
       await page.route('**/api/ui/v1/lights/**', (r) => r.fulfill({ status: 503, body: 'held for the read' }));
-      await goto(page, `${gs.url}/v2/light/${px}`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/light/${px}`, { waitUntil: 'load' });
       await live(page);
       await page.waitForSelector('[data-panel="light"] [data-light-failed]');
       assert.equal(await page.locator('#light-title').textContent(), 'This light couldn’t be read');
@@ -4263,7 +4263,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.clock.runFor(600);
       }, { live: true }); // T-hold: without it the page's own pings stop with its clock, and evidence 2.5 s old at the down
       // shuts the gate inside runFor: the link's loss abandons every press, this hold with it, and nothing opens.
-      await page.waitForURL((u) => u.pathname === `/v2/light/${spot.pixel}`);
+      await page.waitForURL((u) => u.pathname === `/light/${spot.pixel}`);
       await page.mouse.up();
       await page.waitForSelector('[data-panel="light"]');
       assert.deepEqual((await picksNow()).slice(before), [true], 'one hold; its release told nothing more');
@@ -4304,7 +4304,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await (await reply).finished();
     };
     const onAdjust = async (id) => {
-      await page.waitForURL(new RegExp(`/v2/look/${id}$`));
+      await page.waitForURL(new RegExp(`/look/${id}$`));
       await page.getByRole('button', { name: /^Eyes up:/ }).waitFor();
       await live(page);
     };
@@ -4320,7 +4320,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     try {
       // A visit from Tonight's card arrow, one step of the session's undo list (E3, E6).
       const { id } = await api('POST', '/api/v1/layers', { effect: 'chase', target: 'porch-rail', params: { speed: '0.6 m/s', brightness: 0.5 } });
-      await goto(page, `${gs.url}/v2/`);
+      await goto(page, `${gs.url}/`);
       await live(page);
       await page.locator(`a[href$="look/${id}"]`).first().click();
       await onAdjust(id);
@@ -4357,7 +4357,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // is the server's to say (a state message's writes), never read from the number: here another hand writes a
       // value between where the run began and its newest. Every answer is held at the boundary, so nothing of this
       // read depends on when an answer arrives.
-      await goto(page, `${gs.url}/v2/look/${id}`);
+      await goto(page, `${gs.url}/look/${id}`);
       await onAdjust(id);
       const bright = page.getByRole('slider', { name: /^Brightness of/ });
       assert.equal(await bright.inputValue(), '50');
@@ -4394,7 +4394,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         const dimmerLevels = [];
         page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/do/dimmer.set')) dimmerLevels.push(JSON.parse(r.postData() ?? '{}').level); });
         await other(1);
-        await goto(page, `${gs.url}/v2/dimmers`);
+        await goto(page, `${gs.url}/dimmers`);
         const shed = page.getByRole('slider', { name: 'Shed dimmer' });
         await within(page, "the shed's dimmer at 100", until(async () => (await shed.inputValue()) === '100', 'the dimmer at 100'));
         const runOf = async (from, steps, foreign, shown) => {
@@ -4426,7 +4426,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // Put mine back names the conflict shown (R2).
       const solid = (await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000' } })).id;
-      await goto(page, `${gs.url}/v2/look/${solid}`);
+      await goto(page, `${gs.url}/look/${solid}`);
       await onAdjust(solid);
       await answered(() => page.getByRole('radio', { name: 'Green' }).click());
       await api('PATCH', `/api/v1/layers/${solid}`, { params: { color: '#0000ff' } });
@@ -4441,11 +4441,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       // the look's lights per meter, and neither says Stopped; the thumb stands off the zero mark. The words are
       // units.test.ts's; this is each screen's wiring of them. Two page loads.
       const { id: crawl } = await api('POST', '/api/v1/layers', { effect: 'chase', target: 'porch', params: { speed: '1 px/8s' } });
-      await goto(page, `${gs.url}/v2/look/${crawl}`);
+      await goto(page, `${gs.url}/look/${crawl}`);
       await onAdjust(crawl);
       const speed = page.getByRole('slider', { name: 'Speed', exact: true });
       const [spokenAdjust, thumb] = [await speed.getAttribute('aria-valuetext'), Number(await speed.inputValue())];
-      await goto(page, `${gs.url}/v2/look/${crawl}/eyes-up`);
+      await goto(page, `${gs.url}/look/${crawl}/eyes-up`);
       await page.getByText('Drag anywhere on the screen.').waitFor();
       const eyesWords = await page.locator('#eyes-speed').innerText();
       // Eyes up has no Undo (FX11), before a change there or after.
@@ -4463,7 +4463,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         w.steps[3] = { ...w.steps[3], status: 'not_checked', text: 'Shed high: not checked yet.' };
         await r.fulfill({ json: w });
       });
-      await goto(page, `${gs.url}/v2/why/look/${crawl}`);
+      await goto(page, `${gs.url}/why/look/${crawl}`);
       const ctl = page.locator('[data-step="controllers"]');
       await ctl.waitFor();
       const marks = await ctl.evaluate((e) => ({ tick: e.innerText.includes('Fine'), mark: e.querySelector('[data-mark="not-checked"]')?.textContent ?? null }));
@@ -4499,7 +4499,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // Eyes up: computed values, a drag, a refusal said, and no Undo after a change (FX11).
       const { id: eyes } = await api('POST', '/api/v1/layers', { effect: 'chase', target: 'porch', params: { speed: '0.6 m/s', brightness: 0.5 } });
-      await goto(page, `${gs.url}/v2/look/${eyes}/eyes-up`);
+      await goto(page, `${gs.url}/look/${eyes}/eyes-up`);
       const surface = page.locator('[data-eyes-surface]');
       await page.getByText('Drag anywhere on the screen.').waitFor();
       await live(page);
@@ -4546,14 +4546,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       const { id: sparkle } = await api('POST', '/api/v1/layers', { effect: 'sparkle', target: 'porch', params: { decay: '2 s' } });
       const cancelled = [];
       const listen = (r) => r.method() === 'POST' && r.url().includes('/do/look.change') && cancelled.push(r.postData());
-      await goto(page, `${gs.url}/v2/look/${sparkle}`);
+      await goto(page, `${gs.url}/look/${sparkle}`);
       await onAdjust(sparkle);
       const decay = page.locator('[data-setting="decay"]').getByRole('slider');
       await decay.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       const db = await decay.boundingBox();
       page.on('request', listen);
       await touchDrag(db.x + db.width * 0.3, db.y + db.height / 2, db.x + db.width * 0.8, db.y + db.height / 2, { cancel: true });
-      await goto(page, `${gs.url}/v2/look/${sparkle}/eyes-up`);
+      await goto(page, `${gs.url}/look/${sparkle}/eyes-up`);
       await page.getByText('Right is faster').waitFor();
       await live(page);
       await touchDrag(120, 450, 330, 455, { cancel: true });
@@ -4600,7 +4600,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The wheel (R3-M1): a mouse drag, a second color waiting, then a system cancel; the reply comes before
       // anything else can run. The owner hears the cancel in its own task: the waiting color is never sent.
       const { id: hue } = await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000' } });
-      await goto(page, `${gs.url}/v2/look/${hue}/setting?name=color`);
+      await goto(page, `${gs.url}/look/${hue}/setting?name=color`);
       const wheel = page.getByRole('slider', { name: 'Color wheel' });
       await wheel.waitFor();
       await wheel.evaluate((e) => e.scrollIntoView({ block: 'center' }));
@@ -4626,7 +4626,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Leaving Tonight mid-drag (R3-M2): a card's brightness dragged by a finger that stays down, the first
       // step in flight and the next waiting; a link to another screen (a card's arrow, to Adjust). Nothing is
       // sent on the next screen.
-      await goto(page, `${gs.url}/v2/`);
+      await goto(page, `${gs.url}/`);
       const card = page.getByRole('slider', { name: /^Brightness of/ }).first();
       await card.waitFor();
       // T-frame: nothing on Tonight moves under the thumb when the page is scrolled and a change the person did not
@@ -4757,8 +4757,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         await finger('touchMove', cb.x + cb.width * 0.7, cy);
         await page.clock.runFor(40);
         assert.equal((await sent()).length, 1, 'one step sent, the next waiting');
-        await page.locator('a[href*="/v2/look/"]').first().click({ force: true });
-        await page.waitForURL(/\/v2\/look\/[^/]+$/);
+        await page.locator('a[href*="/look/"]').first().click({ force: true });
+        await page.waitForURL(/\/look\/[^/]+$/);
         await first.answer();
         assert.equal((await sent()).length, 1, 'Tonight left: the step waiting is never sent on the next screen');
         await finger('touchCancel');
@@ -4770,7 +4770,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // goes left past the take-off threshold and stays down; the window blurs; the finger lifts. The swipe
       // was void at the blur: nothing is sent, and the look stays on.
       const { id: swiped } = await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000' } });
-      await goto(page, `${gs.url}/v2/`);
+      await goto(page, `${gs.url}/`);
       const swipeCard = page.locator(`li[data-look="${swiped}"]`);
       await swipeCard.waitFor();
       await live(page);
@@ -4802,7 +4802,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // A stepper held through a window blur (R3-M3), on the paused clock: the first step taken and answered,
       // the window blurs, the hold's time passes: no further step.
       const { id: striped } = await api('POST', '/api/v1/layers', { effect: 'bands', target: 'porch', params: { bands: [{ color: '#ff0000', width: '20 px' }, { color: '#00ff00', width: '20 px' }] } });
-      await goto(page, `${gs.url}/v2/look/${striped}/setting?name=bands`);
+      await goto(page, `${gs.url}/look/${striped}/setting?name=bands`);
       await page.getByRole('button', { name: /Red/ }).first().click();
       const more = page.getByRole('button', { name: /One more/ }).first();
       await more.waitFor();
@@ -4823,22 +4823,22 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // The site document refused (S2), a look not on, and "Try it on this screen first".
       await page.route('**/api/ui/v1/site*', (r) => r.fulfill({ status: 503, body: 'down' }));
-      await goto(page, `${gs.url}/v2/look/${eyes}`);
+      await goto(page, `${gs.url}/look/${eyes}`);
       await page.getByText("The house's settings could not be read").waitFor();
-      await goto(page, `${gs.url}/v2/look/${eyes}/eyes-up`);
+      await goto(page, `${gs.url}/look/${eyes}/eyes-up`);
       await page.getByText('Speed could not be read').waitFor();
       assert.equal(await page.getByText('This look has no speed to change.').count(), 0, 'not read is not "no speed"');
       await page.unroute('**/api/ui/v1/site*');
       await page.getByRole('button', { name: 'Try again' }).click();
       await page.getByText('Right is forward').waitFor();
-      await goto(page, `${gs.url}/v2/look/no-such-look/time`);
+      await goto(page, `${gs.url}/look/no-such-look/time`);
       await page.locator('main h1', { hasText: 'That look is no longer on' }).waitFor();
       assert.equal(await page.locator('dialog[open]').count(), 0, 'no sheet over a look not on');
-      await goto(page, `${gs.url}/v2/look/${solid}`);
+      await goto(page, `${gs.url}/look/${solid}`);
       await onAdjust(solid);
       await page.getByRole('button', { name: /^More for/ }).click();
       await answered(() => page.getByRole('menuitem', { name: /^Try it on this screen first/ }).click(), 'tryon.start');
-      await page.waitForURL(/\/v2\/try$/);
+      await page.waitForURL(/\/try$/);
       assert.equal(await page.evaluate(() => window.glowstack.mine()?.tryon?.looks?.[0]?.edit), solid, 'the try-on edits the look on the house');
       // the answers staged above, each reported once as an error and once as a response; and the 404s of the light
       // path asked for as its look was taken off (each question held then), each with the browser's own line for it
@@ -4877,7 +4877,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     const mineLook = () => page.evaluate(() => window.glowstack.mine()?.tryon?.looks?.[0] ?? null);
     const cleanup = [];
     try {
-      await goto(page, `${gs.url}/v2/try?look=signal-amber&on=porch`);
+      await goto(page, `${gs.url}/try?look=signal-amber&on=porch`);
       await page.locator('[data-part="look"][data-look="signal-amber"]').waitFor();
       await live(page);
       assert.match(await page.locator('[data-practice]').first().innerText(), /Practice mode: the real lights are not connected/);
@@ -4950,12 +4950,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       // A link to try another look while this try-on has work in it (FX1, D3): the screen says what the link asks
       // for and that what it shows is the try-on already open, and Keep leaves it as it is. The rule's cases are
       // seedRule.test.ts's; this is the screen wiring it. One page load.
-      await goto(page, `${gs.url}/v2/try?look=hearth-glow&on=porch`);
+      await goto(page, `${gs.url}/try?look=hearth-glow&on=porch`);
       const asks = page.getByRole('status').filter({ hasText: 'This link asks for Hearth glow on Porch. You are trying on Signal amber, shown below.' });
       await asks.waitFor();
       assert.equal(await page.locator('[data-part="look"][data-look="signal-amber"]').count(), 1, 'the try-on open is what is shown');
       await page.getByRole('button', { name: 'Keep it as it is' }).click();
-      await page.waitForURL(/\/v2\/try$/);
+      await page.waitForURL(/\/try$/);
       assert.equal(await asks.count(), 0, 'kept: the question is gone with the link');
 
       // FX1 review 1, M1: an answer never consumes an address newer than the one it answered. Each case holds the
@@ -4973,7 +4973,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await clearHeld.release();
       }, { live: true });
       await sentence('hearth-glow').waitFor();
-      await page.waitForURL(/\/v2\/try$/);
+      await page.waitForURL(/\/try$/);
       // Two links in a row, the first's start held: its answer does not take the second's address, which is asked about.
       await page.getByRole('button', { name: 'Leave, and drop the try-on' }).click();
       await page.waitForURL((u) => !/\/try/.test(u.pathname));
@@ -4985,9 +4985,9 @@ describe('the try-on', { concurrency: 16 }, () => {
         await startHeld.release();
       }, { live: true });
       await page.getByRole('status').filter({ hasText: 'This link asks for Signal amber on Porch. You are trying on Meadow crawl, shown below.' }).waitFor();
-      assert.match(page.url(), /\/v2\/try\?look=signal-amber&on=porch$/, 'the newer link keeps its address');
+      assert.match(page.url(), /\/try\?look=signal-amber&on=porch$/, 'the newer link keeps its address');
       await page.getByRole('button', { name: 'Try Signal amber with it' }).click();
-      await page.waitForURL(/\/v2\/try$/);
+      await page.waitForURL(/\/try$/);
       await sentence('signal-amber').waitFor();
       // Two sentences tried on: the try-on's own key at 390 px, as laid out (FX1 review 1, S1): no item alone on a line. The rows are keyRows.test.ts's.
       const keyRows = await page.locator('ul[aria-label="Key"]').evaluate((ul) => {
@@ -5005,11 +5005,11 @@ describe('the try-on', { concurrency: 16 }, () => {
         await putHeld.release();
       }, { live: true });
       await sentence('hearth-glow').waitFor();
-      await page.waitForURL(/\/v2\/try$/);
+      await page.waitForURL(/\/try$/);
       // The try-on the rest of this case reads, as it began.
       await page.getByRole('button', { name: 'Leave, and drop the try-on' }).click();
       await page.waitForURL((u) => !/\/try/.test(u.pathname));
-      await goto(page, `${gs.url}/v2/try?look=signal-amber&on=porch`);
+      await goto(page, `${gs.url}/try?look=signal-amber&on=porch`);
       await sentence('signal-amber').waitFor();
       await live(page);
 
@@ -5050,7 +5050,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await page.getByRole('link', { name: 'See all looks' }).count(), 1, 'one way to the looks');
 
       // N1 and M2: a saved look's color, edited in a try-on; its change held on its way: Save waits for it, then saves it.
-      await goto(page, `${gs.url}/v2/try?look=signal-amber&on=porch`);
+      await goto(page, `${gs.url}/try?look=signal-amber&on=porch`);
       await page.locator('[data-part="look"][data-look="signal-amber"]').waitFor();
       await live(page);
       const houseBefore = (await layers()).map((l) => l.id).sort();
@@ -5143,7 +5143,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         }
         return out;
       }));
-      await goto(page, `${gs.url}/v2/looks`);
+      await goto(page, `${gs.url}/looks`);
       await page.getByRole('listbox', { name: 'Looks' }).waitFor();
       const rows = await page.getByRole('option').count();
       const looksStops = await tabStops();
@@ -5151,7 +5151,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('option').first().focus();
       await page.keyboard.press('ArrowDown');
       assert.match(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''), /^Try on /, 'the arrow keys move from look to look');
-      await goto(page, `${gs.url}/v2/looks/manage`);
+      await goto(page, `${gs.url}/looks/manage`);
       await page.getByRole('button', { name: /show what you can do with it$/ }).first().waitFor();
       const manageStops = await tabStops();
       assert.ok(manageStops < 12, `the list of looks is one stop (${manageStops} on the page)`);
@@ -5173,9 +5173,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(await broken(page.locator('[data-manage]')), [], `no word breaks in Manage looks at 200% (${longest})`);
       await page.evaluate(() => (document.documentElement.style.fontSize = ''));
       // A setting's name and value at 200%, on a try-on's More settings (Palette, the longest one-word name there).
-      await goto(page, `${gs.url}/v2/try?look=hearth-glow`);
+      await goto(page, `${gs.url}/try?look=hearth-glow`);
       await page.locator('[data-part="look"]').first().waitFor();
-      await goto(page, `${gs.url}/v2/try/more`);
+      await goto(page, `${gs.url}/try/more`);
       await page.getByText('Every look').waitFor();
       await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
       await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
@@ -5189,9 +5189,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.evaluate(() => (document.documentElement.style.fontSize = ''));
 
       // This phone: the name sent and taken; ?tools=off kept; try changes on screen first.
-      await goto(page, `${gs.url}/v2/?tools=off`);
+      await goto(page, `${gs.url}/?tools=off`);
       await page.getByRole('link', { name: 'This phone' }).click();
-      await page.waitForURL(/\/v2\/device$/);
+      await page.waitForURL(/\/device$/);
       assert.equal(await page.getByRole('switch', { name: 'Owner tools on this phone' }).getAttribute('aria-checked'), 'false');
       await page.getByRole('textbox', { name: 'This screen’s name' }).fill('Porch tablet');
       const named = page.waitForResponse((r) => r.url().endsWith('/api/ui/v1/sessions'));
@@ -5223,10 +5223,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       const places = page.getByRole('button', { name: 'Places', exact: true });
       // The press lifts on Places, and the list opens.
       const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry(\?|$)/, { times: 0 });
-      await goto(page, `${gs.url}/v2/`);
+      await goto(page, `${gs.url}/`);
       // Its groups by condition, the largest first (FX1c, E9): what follows "wired yet" may be another cause.
       await partLine.filter({ hasText: /(wired yet\b.*|can't light), so part of .+ stays dark\. Why\?$/ }).waitFor();
-      assert.match(await partLine.getAttribute('href'), /\/v2\/why\/place\/[^/]+$/, "the line leads to the whole house's light path (FX1c, PT13)");
+      assert.match(await partLine.getAttribute('href'), /\/why\/place\/[^/]+$/, "the line leads to the whole house's light path (FX1c, PT13)");
       await within(page, 'Places', places.waitFor({ timeout: 0 }));
       assert.equal(await page.locator('section[data-house]').getAttribute('data-house'), 'loading', 'the house still loading at the press');
       const at = center(await places.boundingBox());
@@ -5243,16 +5243,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('textbox', { name: 'Search places' }).fill('doorstep');
       await page.getByRole('button', { name: /^Porch\b/ }).filter({ hasText: 'Also called Doorstep' }).first().waitFor();
       await leave(page, () => page.goBack());
-      await page.waitForURL(`${gs.url}/v2/`);
+      await page.waitForURL(`${gs.url}/`);
       ctl('rm', '--all');
       ctl('bri', '0');
-      await goto(page, `${gs.url}/v2/place/porch-rail`);
+      await goto(page, `${gs.url}/place/porch-rail`);
       await live(page);
       await answered(() => page.getByRole('button', { name: 'White on Porch rail' }).click(), 'quick_light');
       // Its ten minutes are said where it was pressed, as Tonight says them (FX1, D12).
       await page.locator('[data-look] [data-left]').filter({ hasText: /^ · (9|10) min left$/ }).waitFor();
       // Left by its own Close (in the app, so nothing of the place's is cut off).
-      await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/v2\/$/);
+      await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/$/);
       const card = page.locator('li[data-look]').first();
       await card.getByText(/^(9|10) min left$/).waitFor();
 
@@ -5332,7 +5332,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // does is sent, and X's own end goes. Before, Y's press was taken, and either finger's cancel could retire
       // the other's waiting step.
       const burst = (await (await fetch(gs.url + '/api/v1/layers', { method: 'POST', body: JSON.stringify({ effect: 'burst', target: 'porch', params: { centers: [{ x: '20 m', y: '4 m', z: '12 m' }, { x: '6 m', y: '-2 m', z: '6 m' }] } }) })).json()).id;
-      await goto(page, `${gs.url}/v2/look/${burst}/setting?name=centers`);
+      await goto(page, `${gs.url}/look/${burst}/setting?name=centers`);
       await page.getByRole('slider', { name: /^X\b/ }).first().waitFor();
       await live(page);
       const lists = [];
@@ -5377,12 +5377,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The card in a frame, as a dashboard holds it: the dashboard's page served by this test at an origin of its
       // own on this machine (Chrome lets only a page on this machine frame one on it), the card at the server's.
       // Take off from its menu by the keyboard, then its link lost.
-      const dashboard = createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><title>Home</title><link rel="icon" href="data:,"><iframe src="${gs.url}/v2/card" style="width:380px;height:900px;border:0"></iframe>`));
+      const dashboard = createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><title>Home</title><link rel="icon" href="data:,"><iframe src="${gs.url}/card" style="width:380px;height:900px;border:0"></iframe>`));
       await new Promise((ok) => dashboard.listen(0, '127.0.0.1', ok));
       cleanup.push(() => dashboard.close());
       await goto(page, `http://localhost:${dashboard.address().port}/`);
       let frame;
-      await until(async () => Boolean(frame = page.frames().find((f) => /\/v2\/card$/.test(f.url()))), 'the card in its frame', 10_000);
+      await until(async () => Boolean(frame = page.frames().find((f) => /\/card$/.test(f.url()))), 'the card in its frame', 10_000);
       await frame.getByRole('link', { name: 'Open Glowstack' }).waitFor();
       assert.equal(await frame.getByRole('link', { name: 'Open Glowstack' }).getAttribute('target'), '_blank');
       assert.equal(await frame.evaluate(() => typeof window.__THREE__), 'undefined', 'the card loads no three.js');
@@ -5429,7 +5429,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     await ctx.clock.install(); // the page's clock, so the reads can stop it (paused)
     try {
       const page = await ctx.newPage();
-      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/`, { waitUntil: 'load' });
       await live(page);
       await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
       const house = JSON.stringify((await layers()).map((l) => [l.id, l.brightness]));
@@ -5517,7 +5517,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {
       const page = await ctx.newPage();
-      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/`, { waitUntil: 'load' });
       await live(page);
       await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
       // One look on: the oldest (busy-01, on Everything); the rest taken off.
@@ -5631,7 +5631,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     await ctx.clock.install(); // the page's clock, so the reads can stop it (paused)
     try {
       const page = await ctx.newPage();
-      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/`, { waitUntil: 'load' });
       await live(page);
       await within(page, 'the stack', page.locator('[data-stack] [data-row="busy-02"]').waitFor());
       const sent = [];
@@ -5757,7 +5757,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {
       const page = await ctx.newPage();
-      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/`, { waitUntil: 'load' });
       await live(page);
       await within(page, 'the stack', page.locator('[data-stack] [data-row="busy-01"]').waitFor());
       for (const l of (await layers()).filter((x) => x.id !== 'busy-01' && x.id !== 'busy-07')) await page.evaluate((id) => window.glowstack.send('look.take_off', { look: id }), l.id);
@@ -5831,7 +5831,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     const ctx = await browser.newContext({ viewport: { width: w, height: h } });
     if (clock) await ctx.clock.install(); // the page's clock, so a read can stop it (paused)
     const page = await ctx.newPage();
-    await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+    await goto(page, `${gs.url}/`, { waitUntil: 'load' });
     await live(page);
     if (size) await page.evaluate((z) => { document.documentElement.style.fontSize = z; }, size);
     await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
@@ -6237,7 +6237,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const ctx = await browser.newContext({ viewport: { width: w, height: h } });
       try {
         const page = await ctx.newPage();
-        await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+        await goto(page, `${gs.url}/`, { waitUntil: 'load' });
         await live(page);
         if (size) await page.evaluate((z) => { document.documentElement.style.fontSize = z; }, size);
         await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
@@ -6264,7 +6264,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     const ctx = await browser.newContext({ viewport: { width: w, height: h } });
     if (init) await ctx.addInitScript(init);
     const page = await ctx.newPage();
-    await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+    await goto(page, `${gs.url}/`, { waitUntil: 'load' });
     await live(page);
     if (size) await page.evaluate((z) => { document.documentElement.style.fontSize = z; }, size);
     await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
@@ -6363,7 +6363,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     const ctx = await browser.newContext({ viewport: { width: w, height: h } });
     if (hidden) await ctx.addInitScript(() => localStorage.setItem('glowstack.device', JSON.stringify({ leftPanel: false })));
     const page = await ctx.newPage();
-    await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+    await goto(page, `${gs.url}/`, { waitUntil: 'load' });
     await live(page);
     if (size) await page.evaluate((z) => { document.documentElement.style.fontSize = z; }, size);
     await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
@@ -6454,7 +6454,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await button.getAttribute('aria-expanded'), 'false');
       assert.ok(hid.canvas.left < shown.canvas.left && hid.canvas.width > shown.canvas.width && hid.stack.left < shown.stack.left, `the picture and the stack take the column's room: ${JSON.stringify({ shown, hid })}`);
       assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('[data-left-column]')).visibility), 'hidden', 'the column away is out of the Tab order');
-      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' }); // a new load of the page
+      await goto(page, `${gs.url}/`, { waitUntil: 'load' }); // a new load of the page
       await live(page);
       await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
       await roomSettled(page);
@@ -6471,7 +6471,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     const still = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     try {
       const page = await still.newPage();
-      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/`, { waitUntil: 'load' });
       await live(page);
       await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
       await page.locator('header [aria-controls="studio-left-column"]').click();
@@ -7099,7 +7099,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       };
       try {
         const page = await ctx.newPage();
-        await goto(page, `${url}/v2/`, { waitUntil: 'load' });
+        await goto(page, `${url}/`, { waitUntil: 'load' });
         await within(page, 'the house drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
         await within(page, "Northern veil's row", page.locator('[data-stack] [data-row-line]').first().waitFor());
         await roomSettled(page);
@@ -7141,7 +7141,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     const sent = [];
     page.on('request', (r) => { const m = /\/api\/ui\/v1\/do\/([\w.]+)$/.exec(r.url()); if (m) sent.push(m[1]); });
     try {
-      await goto(page, `${url}/v2/`, { waitUntil: 'load' });
+      await goto(page, `${url}/`, { waitUntil: 'load' });
       await live(page);
       await within(page, 'the house drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
       let box = await page.locator('[data-house] canvas').boundingBox();
@@ -7323,7 +7323,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.up('Shift');
       await forIs(`${P.place},!${A.place}`, 'the strip taken out of its place: an exception');
       assert.equal((await marked()).chosen, P.lights - A.lights, 'none of the strip\'s lights still chosen');
-      await goto(page, `${url}/v2/looks?for=${encodeURIComponent(`${A.place},${P.place}`)}`, { waitUntil: 'load' });
+      await goto(page, `${url}/looks?for=${encodeURIComponent(`${A.place},${P.place}`)}`, { waitUntil: 'load' });
       await live(page);
       await within(page, 'the house drawn at the long address', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
       // A fresh load lays the picture out again: the strip's point and the canvas are read again from it.
@@ -7361,7 +7361,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       try {
         const ph = await phoneCtx.newPage();
         const phSeen = watch(ph);
-        await goto(ph, `${url}/v2/looks?for=${encodeURIComponent(except)}`, { waitUntil: 'load' });
+        await goto(ph, `${url}/looks?for=${encodeURIComponent(except)}`, { waitUntil: 'load' });
         await live(ph);
         await within(ph, 'the phone names the set as the desk does', ph.waitForFunction((n) => [...document.querySelectorAll('header a')].some((x) => x.textContent.trim() === `for ${n}`), deskName));
         await ph.getByLabel(/^Try on Quiet blue/).click();
@@ -7388,7 +7388,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     const link = await socketSwitch(ctx);
     try {
       const page = await ctx.newPage();
-      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/`, { waitUntil: 'load' });
       await live(page);
       await within(page, 'the house drawn', page.locator('section[data-house="drawn"]').waitFor());
       await page.locator('[data-stack] [data-row="busy-01"]').click();
@@ -7424,7 +7424,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const ctx = await browser.newContext({ viewport: { width: w, height: h } });
       try {
         const page = await ctx.newPage();
-        await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+        await goto(page, `${gs.url}/`, { waitUntil: 'load' });
         await live(page);
         await within(page, 'Looks', page.locator('[data-panel="looks"] [data-look]').first().waitFor());
         await roomSettled(page);
@@ -7484,7 +7484,7 @@ describe('the try-on', { concurrency: 16 }, () => {
   const discard = (page) => page.locator('[data-panel="settings"] button', { hasText: /^Discard/ }).click();
   // On the house's studio, All chosen: where a try-on that did not come from the shows goes back to.
   const atStudio = async (page, what) => {
-    await within(page, `${what}: the studio, All chosen`, page.waitForFunction(() => location.pathname.endsWith('/v2/') && /^All/.test(document.querySelector('[data-panel="looks"] [role="group"] [aria-pressed="true"]')?.textContent.trim() ?? '')));
+    await within(page, `${what}: the studio, All chosen`, page.waitForFunction(() => location.pathname === '/' && /^All/.test(document.querySelector('[data-panel="looks"] [role="group"] [aria-pressed="true"]')?.textContent.trim() ?? '')));
   };
 
   // FX2c, item 2 (the show editor's TB10 and TB17): a try-on begun from Looks on the shows comes back to them. From
@@ -7496,7 +7496,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     try {
       const page = await ctx.newPage();
       for (const how of ['Discard', 'Escape']) {
-        await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'load' });
+        await goto(page, `${gs.url}/looks?only=shows`, { waitUntil: 'load' });
         await live(page);
         await onShows(page, `arriving (${how})`);
         await tryFirst(page, `the show (${how})`);
@@ -7523,7 +7523,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     try {
       const page = await ctx.newPage();
       const fromShows = async (what) => {
-        await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'load' });
+        await goto(page, `${gs.url}/looks?only=shows`, { waitUntil: 'load' });
         await live(page);
         await onShows(page, `${what}, arriving`);
         await tryFirst(page, what);
@@ -7569,7 +7569,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await nothingWaits(page, '4, All');
       await atStudio(page, '4, after Discard');
 
-      await goto(page, `${gs.url}/v2/try?from=shows`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/try?from=shows`, { waitUntil: 'load' });
       await live(page);
       await within(page, '5: the shared link, nothing tried on: All', page.waitForFunction(() => /^All/.test(document.querySelector('[data-panel="looks"] [role="group"] [aria-pressed="true"]')?.textContent.trim() ?? '')));
       await nothingWaits(page, '5, the link');
@@ -7597,7 +7597,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     const link = await socketSwitch(ctx);
     try {
       const page = await ctx.newPage();
-      await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/looks?only=shows`, { waitUntil: 'load' });
       await live(page);
       await onShows(page, '1, arriving');
 
@@ -7624,7 +7624,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await onShows(page, '1, after Discard');
       assert.equal(await page.evaluate(() => new URLSearchParams(location.search).get('for')), place, '1: the place still chosen');
 
-      await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/looks?only=shows`, { waitUntil: 'load' });
       await live(page);
       await onShows(page, '2, arriving');
       const rows = page.locator('[data-panel="looks"] [data-look] [data-try] button');
@@ -7666,7 +7666,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     let other = null;
     try {
       const page = await ctx.newPage();
-      await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/looks?only=shows`, { waitUntil: 'load' });
       await live(page);
       await onShows(page, 'arriving');
       await tryFirst(page, 'the show');
@@ -7684,7 +7684,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         }
       }, kept);
       const there = await other.newPage();
-      await goto(there, `${gs.url}/v2/try`, { waitUntil: 'load' });
+      await goto(there, `${gs.url}/try`, { waitUntil: 'load' });
       await live(there);
       await within(there, 'the other screen: the same session, the show waiting', there.waitForFunction((items) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => items.includes(l.item)), first));
       await within(there, 'the other screen: its panel', there.locator('[data-panel="settings"] [data-panel-scroll]').waitFor());
@@ -7720,7 +7720,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const page = await ctx.newPage();
       // The fonts' answers held (harness.mjs: holdAnswer, every one until stop()).
       const fonts = await holdAnswer(page, /\.woff2(?:\?|$)/, { times: 0 });
-      await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'domcontentloaded' });
+      await goto(page, `${gs.url}/looks?only=shows`, { waitUntil: 'domcontentloaded' });
       await fonts.arrived;
       await within(page, '1: the shows drawn, the fonts held', page.waitForFunction(() => document.querySelector('[data-panel="looks"] [role="group"] [aria-pressed="true"]')?.textContent.trim() === 'Shows' && document.fonts.status !== 'loaded'));
       const before = await chosenChip(page);
@@ -7731,7 +7731,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await onShows(page, `1, the fonts arrived (before them: ${JSON.stringify(before)})`);
 
       await page.setViewportSize({ width: 1440, height: 900 });
-      await goto(page, `${gs.url}/v2/looks?only=shows`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/looks?only=shows`, { waitUntil: 'load' });
       await live(page);
       await onShows(page, '2, at 1440');
       const wide = await chosenChip(page);
@@ -7749,7 +7749,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const ctx = await browser.newContext({ viewport: { width: w, height: h } });
       try {
         const page = await ctx.newPage();
-        await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+        await goto(page, `${gs.url}/`, { waitUntil: 'load' });
         await live(page);
         if (size) await page.evaluate((z) => { document.documentElement.style.fontSize = z; }, size);
         await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
@@ -7785,7 +7785,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     const link = await socketSwitch(ctx);
     try {
       const page = await ctx.newPage();
-      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/`, { waitUntil: 'load' });
       await live(page);
       // A look taken off, then that undone by Ctrl Z (a redo waiting, the line saying the undo).
       const top = (await layers())[0].id;
@@ -7840,7 +7840,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
     try {
       const page = await ctx.newPage();
-      await goto(page, `${gs.url}/v2/shows/almanac`);
+      await goto(page, `${gs.url}/shows/almanac`);
       await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
       await within(page, 'almanac drawn', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
       await page.locator('[data-show-part=cue]').first().click();
@@ -7955,7 +7955,7 @@ describe('the try-on', { concurrency: 16 }, () => {
             });
           });
           const hp = await held.newPage();
-          await goto(hp, `${gs.url}/v2/shows/night-market`);
+          await goto(hp, `${gs.url}/shows/night-market`);
           await hp.getByRole('button', { name: 'Put the show on the house', exact: true }).click();
           await within(hp, 'R2-S3: the show on, its coverage held', hp.locator('[data-on-house]').waitFor({ timeout: 0 }));
           let readDone = false;
@@ -8005,7 +8005,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const rehearsal = () => page.evaluate(() => window.glowstack.mine()?.rehearsal ?? null);
 
       // Arriving: nothing is sent, the show is drawn from the library's view, and both pictures draw its rehearsal.
-      await goto(page, `${gs.url}/v2/shows/almanac`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/shows/almanac`, { waitUntil: 'load' });
       await live(page);
       await within(page, '[data-timeline] [data-cue-box] on the page', page.waitForSelector('[data-timeline] [data-cue-box]'));
       await within(page, '[...document.querySelectorAll(\'[data-rehearsal] [data-house]\')].every(', page.waitForFunction(() => [...document.querySelectorAll('[data-rehearsal] [data-house]')].every((e) => e.getAttribute('data-house') === 'drawn')));
@@ -8534,7 +8534,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // A show inside a show: opened by navigation (nothing sent), changed, undone across both shows on one list, and
       // saved with its outer show in one Save.
-      await goto(page, `${gs.url}/v2/shows/night-market`);
+      await goto(page, `${gs.url}/shows/night-market`);
       await within(page, '[data-cue-box] on the page', page.waitForSelector('[data-cue-box]'));
       // FX4b, TB2 (in place of FX4's T9, which grew the timeline at the frame's cost): the frame does not give; the rows
       // that do not fit go on under the window's foot, the scroller scrolls to them, and d-show's fade at its foot
@@ -8800,7 +8800,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // the cue let go (Escape), so its panel and its setting's sender's control go. Save still waits for both, saying
       // why, and the form's Enter sends nothing; both answered, Save keeps the second value (the reviewer's sequence).
       {
-        await goto(page, `${gs.url}/v2/shows/night-market-act-1`);
+        await goto(page, `${gs.url}/shows/night-market-act-1`);
         await within(page, 'the show\'s timeline', page.waitForSelector('[data-cue-box]', { timeout: 0 }));
         const lanterns = page.locator('[data-show-part=cue][aria-label^="lanterns, on "]');
         await lanterns.click();
@@ -8880,7 +8880,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Review 2, S4: a show opened inside one that is not there is its own state: what is gone is said once, in the
       // foot, and Put on and Save as wait; nothing is put on or saved for the show in view in its place.
       from = sent.length;
-      await goto(page, `${gs.url}/v2/shows/${innerId}?in=no-such-show:c1`);
+      await goto(page, `${gs.url}/shows/${innerId}?in=no-such-show:c1`);
       await within(page, 'the foot saying the show opened is gone', page.locator('[data-put-show]', { hasText: /no-such-show, the show you opened, is not in the library any more/ }).waitFor({ timeout: 0 }));
       assert.equal(await page.getByRole('button', { name: 'Put the show on the house' }).count(), 0, 'Put on waits: its quiet line, no button');
       assert.ok(await page.getByRole('button', { name: 'Save as a new show…' }).isDisabled(), 'Save as waits');
@@ -8888,7 +8888,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(names(from), [], 'nothing sent');
 
       // Job O4: a new show, two cues, rehearsed, saved, put on the house, undone; from the studio, by its New show (M6).
-      await goto(page, `${gs.url}/v2/`);
+      await goto(page, `${gs.url}/`);
       await page.getByRole('button', { name: 'New show', exact: true }).click();
       await within(page, 'the address: /\\/shows\\/(%3A|:)new$/', page.waitForURL(/\/shows\/(%3A|:)new$/));
       await within(page, '[data-show-editor][data-show=":new"] on the page', page.waitForSelector('[data-show-editor][data-show=":new"]'));
@@ -9007,7 +9007,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       {
         const layersNow = (n) => (async (k) => (await (await fetch('/api/v1/layers')).json()).layers.length === k);
         const saved = async () => (await page.evaluate(() => window.glowstack.shows()?.shows?.find((x) => x.show === 'lantern-trial')?.saved?.version ?? null));
-        await goto(page, `${gs.url}/v2/shows/lantern-trial`);
+        await goto(page, `${gs.url}/shows/lantern-trial`);
         await within(page, 'Lantern trial drawn', page.waitForSelector('[data-show-editor][data-show="lantern-trial"]', { timeout: 0 }));
         await live(page);
         // What the house has of it now, whatever came before: off first, and counted from there.
@@ -9028,7 +9028,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         const v2 = await saved();
         const ctxB = await browser.newContext({ viewport: { width: 1440, height: 900 } });
         const b = await ctxB.newPage();
-        await goto(b, `${gs.url}/v2/shows/lantern-trial`);
+        await goto(b, `${gs.url}/shows/lantern-trial`);
         await live(b);
         await within(b, 'B: the line, v1 on the house', b.locator('[data-on-house]').waitFor({ timeout: 0 }));
         await b.locator('[data-on-house]').getByRole('button', { name: 'Take it off' }).click();
@@ -9045,7 +9045,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'the save taken back', page.waitForFunction((v) => !!document.querySelector('dialog[open]') || window.glowstack.shows()?.shows?.find((x) => x.show === 'lantern-trial')?.saved?.version !== v, v2, { timeout: 0 }));
         if (await page.locator('dialog[open]').count()) await page.locator('dialog[open] button').last().click();
         await within(page, 'the library without v2', page.waitForFunction((v) => window.glowstack.shows()?.shows?.find((x) => x.show === 'lantern-trial')?.saved?.version !== v, v2, { timeout: 0 }));
-        await goto(page, `${gs.url}/v2/shows/lantern-trial`);
+        await goto(page, `${gs.url}/shows/lantern-trial`);
         const line = page.locator('[data-on-house]');
         await within(page, 'A: the line', line.waitFor({ timeout: 0 }));
         const said = await line.locator('p').innerText();
@@ -9067,7 +9067,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'thrown away: Put on beside the different version', page.waitForFunction(() => /^(Goes on top of it( and \d+ looks?)?; taking this one off shows it again|Over it( and \d+ looks?)?; taken off, it shows again)\.$/.test(document.querySelector('[data-put-show] [data-over]')?.innerText ?? ''), null, { timeout: 0 }));
         await line.getByRole('button', { name: 'Take it off' }).click();
         await within(page, 'taken off again', page.waitForFunction(layersNow(), base, { timeout: 0 }));
-        await goto(page, `${gs.url}/v2/`);
+        await goto(page, `${gs.url}/`);
         await within(page, 'back in the studio', page.waitForSelector('[data-studio]:not([data-loading])', { timeout: 0 }));
       }
 
@@ -9102,9 +9102,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       await opensNew('saved');
       // FX4, T12: after the save the page's heading may have the focus; it stays hidden, drawing nothing over the chip.
       assert.equal(await page.evaluate(() => { const r = document.querySelector('[data-show-editor] [data-heading]')?.getBoundingClientRect(); return !!r && r.right <= 0; }), true, 'the heading, focused or not, out of sight');
-      await goto(page, `${gs.url}/v2/shows/new`);
+      await goto(page, `${gs.url}/shows/new`);
       await opensNew('opened by its address');
-      await goto(page, `${gs.url}/v2/`);
+      await goto(page, `${gs.url}/`);
       // FX4, T19: its row in the studio's Looks tries it on like any look. A show saved in this session has no look of
       // its own, so the row names it by its pattern (app/lookRef.ts); named by a look id it was refused ("There is no
       // look new.").
@@ -9117,7 +9117,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.deepEqual([names(from), sent.at(-1).body.pattern, sent.at(-1).body.look], [['tryon.start'], 'new', undefined], 'one tryon.start, by its pattern');
         await page.getByRole('button', { name: 'Discard', exact: true }).click();
         await within(page, 'the try-on discarded', page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).length === 0, null, { timeout: 0 }));
-        await goto(page, `${gs.url}/v2/`);
+        await goto(page, `${gs.url}/`);
       }
       await page.getByRole('button', { name: 'Open New in the show editor' }).click();
       await within(page, 'the address: /\\/shows\\/new$/', page.waitForURL(/\/shows\/new$/));
@@ -9161,7 +9161,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.locator('[data-save] button').click();
         await within(page, 'A saved', page.waitForFunction(() => !(window.glowstack.mine()?.editing?.shows ?? []).some((x) => x.show === 'new' && x.unsaved), null, { timeout: 0 }));
         // B: the new show, which this session has no step of (the earlier new shows were saved as shows of their own).
-        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await goto(page, `${gs.url}/shows/%3Anew`);
         await within(page, 'B drawn', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
         assert.equal(await offered(':new'), null, 'B offers nothing of A');
         await live(page);
@@ -9177,7 +9177,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'B\'s own step offered', page.waitForFunction(() => { const o = window.glowstack.mine()?.editing?.offers?.[':new']?.undo; return !!o && o.show === ':new' && !o.refused; }, null, { timeout: 0 }));
         // B's change ended the line that said there was nothing (it stays until the next change).
         await within(page, 'the line gone with B\'s change', page.waitForFunction(() => document.querySelector('[data-editor-undo] [role="status"]')?.textContent === '', null, { timeout: 0 }));
-        await goto(page, `${gs.url}/v2/shows/new`);
+        await goto(page, `${gs.url}/shows/new`);
         await within(page, 'A drawn', page.waitForSelector('[data-show-editor][data-show="new"] [data-cue-box]', { timeout: 0 }));
         await within(page, 'A\'s step offered again, from before its last save', page.waitForFunction(() => { const o = window.glowstack.mine()?.editing?.offers?.new?.undo; return !!o && o.show === 'new' && o.saved === true; }, null, { timeout: 0 }));
 
@@ -9202,10 +9202,10 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.locator(`[data-show-part=cue][data-cue="${held}"]`).focus();
         await page.keyboard.press('Delete');
         await within(page, 'B taken out of A', changedFrom(v0));
-        await goto(page, `${gs.url}/v2/shows/${b.show}`);
+        await goto(page, `${gs.url}/shows/${b.show}`);
         await within(page, 'B drawn again', page.waitForSelector(`[data-show-editor][data-show="${b.show}"] [data-cue-box]`, { timeout: 0 }));
         await addShow('new');
-        await goto(page, `${gs.url}/v2/shows/new`);
+        await goto(page, `${gs.url}/shows/new`);
         await within(page, 'A drawn again', page.waitForSelector('[data-show-editor][data-show="new"] [data-cue-box]', { timeout: 0 }));
         await within(page, 'the refused step offered', page.waitForFunction(() => window.glowstack.mine()?.editing?.offers?.new?.undo?.refused?.code === 'contains', null, { timeout: 0 }));
         await live(page);
@@ -9218,7 +9218,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // FX4, review 1, S2: a new show saved, its save undone from the studio (taken out of Looks, its cues kept here): the
       // line says what the Save beside it does, and that Save puts it back with its cue.
       {
-        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await goto(page, `${gs.url}/shows/%3Anew`);
         await within(page, 'a new show', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
         // The creation slot may hold an earlier read's cue: Looks opened by its button, the new cue counted from there.
         const had = (await view(':new'))?.cues.length ?? 0;
@@ -9240,7 +9240,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
         await page.keyboard.press('Control+z');
         await within(page, 'taken out of the shows', page.waitForFunction(() => !window.glowstack.shows()?.shows?.some((x) => x.show === 'paper-boats'), null, { timeout: 0 }));
-        await goto(page, `${gs.url}/v2/shows/paper-boats`);
+        await goto(page, `${gs.url}/shows/paper-boats`);
         const status = page.locator('[data-panel=show] [data-saved], [data-panel=show] [class*=status]').first();
         await within(page, 'the line', page.locator('[data-panel=show]', { hasText: 'No longer in Looks: Save Paper boats puts it back, as it is here' }).waitFor({ timeout: 0 }));
         assert.ok(await status.count() > 0);
@@ -9488,7 +9488,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           const textSize = () => page.evaluate((x) => { document.documentElement.style.fontSize = x === 1 ? '' : `${x * 100}%`; }, t);
           await page.setViewportSize({ width: w, height: h });
           await within(page, 'the window at its width', page.waitForFunction((width) => document.documentElement.clientWidth === width, w));
-          await goto(page, `${gs.url}/v2/shows/:new`);
+          await goto(page, `${gs.url}/shows/:new`);
           await textSize();
           await within(page, 'the new show drawn', page.locator('[data-timeline] [data-row]').first().waitFor({ timeout: 0 }));
           // FX4b review 1, S1 (TB32): the new show's overlays, its key's entries whole on one line at 1440.
@@ -9496,7 +9496,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           if (w === 1440) assert.equal(empty.rest, 0, `${w} at ${Math.round(t * 100)}%: every entry of the new show's key on its one line`);
           console.log(`FX4b S1, the new show at ${w}×${h} at ${Math.round(t * 100)}%: ${JSON.stringify(empty)}`);
           const fresh = await layout();
-          await goto(page, `${gs.url}/v2/shows/almanac`);
+          await goto(page, `${gs.url}/shows/almanac`);
           await textSize();
           await within(page, 'almanac drawn', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
           const steps = [];
@@ -9740,13 +9740,13 @@ describe('the try-on', { concurrency: 16 }, () => {
         for (const [w, h, t, mark] of sizes) {
           const textSize = () => page.evaluate((x) => { document.documentElement.style.fontSize = x === 1 ? '' : `${x * 100}%`; }, t);
           await page.setViewportSize({ width: w, height: h });
-          await goto(page, `${gs.url}/v2/shows/:new`);
+          await goto(page, `${gs.url}/shows/:new`);
           await textSize();
           await within(page, 'a new show', page.locator('[data-editor-undo]').waitFor({ timeout: 0 }));
           await live(page);
           await key('Control+z');
           await says(/^Nothing to undo in /, '"Nothing to undo"');
-          await goto(page, `${gs.url}/v2/shows/almanac`);
+          await goto(page, `${gs.url}/shows/almanac`);
           await textSize();
           await within(page, 'almanac', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
           const name = page.locator('[data-panel=show]').getByRole('textbox', { name: 'Name', exact: true });
@@ -9803,7 +9803,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // goes. Then by Enter on the button, the keyboard brought to it from the field.
       {
         const newShowWithCue = async () => {
-          await goto(page, `${gs.url}/v2/shows/%3Anew`);
+          await goto(page, `${gs.url}/shows/%3Anew`);
           await within(page, 'a new show', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
           if (!(await view(':new'))?.cues?.length) {
             const had = (await view(':new'))?.cues.length ?? 0;
@@ -9861,7 +9861,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // added from Looks by Enter. The words: said.test.ts. Put back by Ctrl Z and taken out again by Ctrl Shift Z,
       // each is said once, by the top bar's line, and the region stays silent (FX11, the orchestrator's answer 5).
       {
-        await goto(page, `${gs.url}/v2/shows/almanac`);
+        await goto(page, `${gs.url}/shows/almanac`);
         await within(page, 'almanac', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
         const said = () => page.locator('[data-editor-said]').innerText();
         await page.evaluate(() => {
@@ -9927,7 +9927,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // the rows' visible box, the scale is the one before (the first cue as wide), and the fit control is there;
       // pressed, the note says the whole show is in view.
       {
-        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await goto(page, `${gs.url}/shows/%3Anew`);
         await within(page, 'a new show', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
         for (const k of ((await view(':new'))?.cues ?? []).map((c) => c.key)) {
           const v0 = await versions();
@@ -9987,7 +9987,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // sent, the keyboard is in Name with its words chosen, a line says to name it; the next Save saves under what is
       // there. A name another show or look has is said at the field, with one press for the next free name.
       {
-        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await goto(page, `${gs.url}/shows/%3Anew`);
         await within(page, 'a new show', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
         if (!(await view(':new'))?.cues?.length) {
           if (!(await page.locator('[data-panel=looks]').count())) await page.getByRole('button', { name: 'Looks', exact: true }).click();
@@ -10005,7 +10005,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'Ctrl S in an unchanged Name: asked to name it', page.locator('[data-name-says]', { hasText: /^Give it a name, then press Save again\./ }).waitFor({ timeout: 0 }));
         assert.deepEqual(names(from).filter((n) => n === 'show.save'), [], 'Ctrl S in an unchanged Name saves nothing');
         // Opened again, asked afresh: the first press on Save.
-        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await goto(page, `${gs.url}/shows/%3Anew`);
         await within(page, 'the new show again', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
         await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
@@ -10036,7 +10036,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // minute of ruler), one short cue added, named and saved: the editor moves to the show's own address, and the
       // ruler's marks and the scroll are as they were.
       {
-        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await goto(page, `${gs.url}/shows/%3Anew`);
         await within(page, 'a new show', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
         for (const k of ((await view(':new'))?.cues ?? []).map((c) => c.key)) {
           const v0 = await versions();
@@ -10044,7 +10044,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.keyboard.press('Delete');
           await within(page, 'an earlier cue taken out', changedFrom(v0));
         }
-        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await goto(page, `${gs.url}/shows/%3Anew`);
         await within(page, 'the new show, empty', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
         if (!(await page.locator('[data-panel=looks]').count())) await page.getByRole('button', { name: 'Looks', exact: true }).click();
         await within(page, 'Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
@@ -10068,7 +10068,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       }
       // FX4b, TB35: the playhead's Home and End (Page Up and Page Down: playhead.test.ts's table).
       {
-        await goto(page, `${gs.url}/v2/shows/almanac`);
+        await goto(page, `${gs.url}/shows/almanac`);
         await within(page, 'almanac', page.locator('[data-timeline] [data-cue-box]').first().waitFor({ timeout: 0 }));
         const len = (await view('almanac')).length;
         await page.locator('[data-playhead]').focus();
@@ -10093,7 +10093,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await ctx.clock.install(); // this desk's clock, so a held answer's reads can stop it (paused)
       const page = await ctx.newPage();
       const seen = watch(page);
-      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await goto(page, `${gs.url}/`, { waitUntil: 'load' });
       await live(page);
       await page.locator('[data-house="drawn"]').waitFor();
       await page.locator('[data-look]').first().click();
@@ -10419,7 +10419,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(on, `the look on the house travels along ${saved}`);
       // On the phone: the look's Travels names the saved travel.
       const phonePage = await phoneCtx.newPage();
-      await goto(phonePage, `${gs.url}/v2/look/${on.id}`, { waitUntil: 'load' });
+      await goto(phonePage, `${gs.url}/look/${on.id}`, { waitUntil: 'load' });
       await phonePage.locator('[data-setting="mapping"]', { hasText: 'Ripple from the yard' }).waitFor();
       // S2, S4 (all three reviewers): a travel moved on a look that is on, then put on the house, is said to be on the
       // house, in the neutral color, and Save this travel can be pressed: the panel no longer says "this screen only"
@@ -10453,7 +10453,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const narrow = await browser.newContext({ viewport: { width: 1024, height: 900 } });
       try {
         const np = await narrow.newPage();
-        await goto(np, `${gs.url}/v2/`, { waitUntil: 'load' });
+        await goto(np, `${gs.url}/`, { waitUntil: 'load' });
         await np.locator('[data-house="drawn"]').waitFor();
         await np.locator('[data-look]').first().click();
         await np.locator('[data-panel="settings"] [data-groups]').waitFor();

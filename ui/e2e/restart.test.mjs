@@ -65,7 +65,7 @@ async function reach(page, press, url, { needsLive = true } = {}) {
   }
   assert.fail(`the page did not reach ${url}`);
 }
-const tonight = (u) => u.pathname.endsWith('/v2/');
+const tonight = (u) => u.pathname === '/';
 
 /**
  * wayBack moves the page, in the same document (as Forward would), to path, a screen with one way on
@@ -81,10 +81,10 @@ async function wayBack(page, path, heading, line, way, home) {
   const words = await page.locator('main').innerText();
   await page.getByRole('link', { name: way, exact: true }).click();
   const at = await page.evaluate(() => location.pathname);
-  if (!at.endsWith('/v2/')) await page.evaluate(() => { history.pushState(null, '', '/v2/'); dispatchEvent(new PopStateEvent('popstate')); });
+  if (at !== '/') await page.evaluate(() => { history.pushState(null, '', '/'); dispatchEvent(new PopStateEvent('popstate')); });
   await page.locator('main h1').filter({ hasText: home }).waitFor();
   assert.match(words, line, `${path}: the words in main`);
-  assert.ok(at.endsWith('/v2/'), `${path}: "${way}" pressed, and the page is at ${at}, not the mount`);
+  assert.ok(at === '/', `${path}: "${way}" pressed, and the page is at ${at}, not the mount`);
 }
 
 /** colored counts the pixels of the house's picture that are not gray: lit light, as a person sees it. */
@@ -118,7 +118,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     const sent = [];
     page.on('request', (r) => { if (r.method() !== 'GET') sent.push(new URL(r.url()).pathname); });
     // Put one look on: a step on the session's undo list (a phone shows no Undo of it: FX11).
-    await goto(page, gs.url + '/v2/try?look=warm-white&on=porch', { waitUntil: 'load' });
+    await goto(page, gs.url + '/try?look=warm-white&on=porch', { waitUntil: 'load' });
     await live(page);
     await page.getByRole('button', { name: /^Porch/ }).waitFor();
     await reach(page, () => page.getByRole('button', { name: /^Put on (the house|\(practice\))$/ }).click({ timeout: 2_000 }), tonight);
@@ -129,7 +129,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     assert.equal(await page.getByRole('button', { name: /^(Undo|Redo|Undone|Redone)\b/ }).count(), 0, 'no Undo on the phone');
 
     // Try another on, leave it for Tonight: the cool bar keeps it, and brings it back.
-    await goto(page, gs.url + '/v2/try?look=candy-stripes&on=shed', { waitUntil: 'load' });
+    await goto(page, gs.url + '/try?look=candy-stripes&on=shed', { waitUntil: 'load' });
     await page.getByRole('button', { name: /^Shed/ }).waitFor();
     await page.getByRole('button', { name: 'Leave, and drop the try-on' }).waitFor();
     await leave(page, () => page.goBack()); // to Tonight, keeping the try-on
@@ -138,7 +138,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await reach(page, () => bar.click({ timeout: 2_000 }), /\/try$/);
     await page.getByRole('button', { name: /^Candy stripes/ }).waitFor();
     await leave(page, () => page.goBack());
-    await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
+    await page.waitForURL((u) => u.pathname === '/');
     await strip.waitFor();
     // The frame applied last is drawn (houseDrawn.mjs), whether its render came before this look or comes
     // after: the screenshot is of a frame drawn with its colors.
@@ -218,7 +218,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     const lb = await last.boundingBox();
     assert.deepEqual([Math.round(lb.width), Math.round(lb.height), Math.round(lb.x + lb.width)], [156, 36, 1420], 'the last button is 156 px, at the right edge');
     await leave(page, () => page.goBack());
-    await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
+    await page.waitForURL((u) => u.pathname === '/');
     // A page that is not there, at a desk: its words in main, and its way back works (the deleted not-found case).
     await wayBack(page, 'nope/at/all', 'There’s no page here', /no page at “\/nope\/at\/all”/, 'Go to the studio', 'Studio');
     // and at the deleted case's widths: the mark alone at 900 and 1279 px, the name from 1280.

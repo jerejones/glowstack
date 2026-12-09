@@ -3,7 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /* Every color, the six type styles, the spacing scale, the radii and the
- * durations of the new UI. The only file where a color or a font size is
+ * durations of the web UI. The only file where a color or a font size is
  * written as a value; everything else names a token (ui/tools/style.ts).
  *
  * Ported from the mockup system as slice M1a left it, glowstack-ui-design's

@@ -59,7 +59,6 @@ var surfaces = map[string]bool{
 	"ctl":            true,
 	"fakewled":       true,
 	"httpserver":     true,
-	"mapview":        true,
 	"uiapi":          true,
 	"uiapi/claim":    true,
 	"uiapi/describe": true,
@@ -75,7 +74,6 @@ var surfaces = map[string]bool{
 // TestGoPackageLayering fails closed when a new internal/ package is added.
 var otherInternal = map[string]bool{
 	"app":         true,
-	"compat":      true,
 	"uiapi/tsgen": true,
 }
 
@@ -180,7 +178,6 @@ func TestCanonicalHTTPHelpers(t *testing.T) {
 	checked := map[string]bool{
 		"api":       true,
 		"calibrate": true,
-		"mapview":   true,
 		"uiapi":     true,
 	}
 	walkInternalGo(t, 0, func(pkg, rel string, _ *token.FileSet, file *ast.File) {
@@ -212,9 +209,9 @@ func TestGoLicenseHeaderNotPackageDoc(t *testing.T) {
 	})
 }
 
-// TestEffectsDeterministic enforces that internal/effects stays pure with
-// respect to time and randomness (hashed from seed/pixel/time, never drawn
-// from math/rand, crypto/rand, or wall-clock time.Now).
+// TestEffectsDeterministic enforces that internal/effects takes time from its
+// Context and randomness from hashes of its seed, never from math/rand,
+// crypto/rand or wall-clock time.Now. Stateful effects follow this too.
 func TestEffectsDeterministic(t *testing.T) {
 	forbiddenImports := map[string]bool{
 		"math/rand":    true,

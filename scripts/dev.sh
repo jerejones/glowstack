@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Runs an example site for working on the UI: fake controllers on loopback,
-# Glowstack sending to them, and Vite serving the new page with hot reload.
+# Glowstack sending to them, and Vite serving the page with hot reload.
 # Prints the URLs and runs until Ctrl-C, then stops everything it started.
 # Started in the background from a script, it cannot catch SIGINT (bash
 # ignores it there), so stop it with SIGTERM (`kill PID`) instead.
@@ -14,7 +14,7 @@
 #   SITE        a folder under examples/ with config/ (and usually data/);
 #               default examples/fictional-large
 #   --built     no Vite: build the page, embed it and serve it from the
-#               binary at /v2/, as reviewers and measure.js see it
+#               binary at /, as reviewers and measure.js see it
 #   --practice  no fake controllers and no output (--output none)
 #   --dark      start with every zone at 0%
 #   --busy      put the site's standard looks on with its busy.sh
@@ -127,7 +127,7 @@ if [[ -n $busy ]]; then
   GLOWCTL=$tmp/bin/glowctl GLOWSTACK_URL=$server "$site/busy.sh"
 fi
 
-page=$server/v2/
+page=$server/
 if [[ -z $built ]]; then
   vite=$(free_block 1)
   (cd ui && GLOWSTACK_URL=$server exec node_modules/.bin/vite --host 127.0.0.1 --port "$vite" --strictPort \
@@ -138,15 +138,14 @@ if [[ -z $built ]]; then
     kill -0 "${pids[-1]}" 2>/dev/null || { cat "$tmp/vite.log" >&2; exit 1; }
     sleep 0.1
   done
-  page=http://127.0.0.1:$vite/v2/
+  page=http://127.0.0.1:$vite/
 fi
 
 cat <<EOF
 
   Site:      ${site#"$root"/} (data copied to $tmp/data)
   Output:    $output
-  New page:  $page${built:+ (the embedded build)}
-  Old page:  $server/
+  Page:      $page${built:+ (the embedded build)}
   API:       $server/api/v1/   (GLOWSTACK_URL=$server glowctl …)
   Logs:      $tmp/*.log
 

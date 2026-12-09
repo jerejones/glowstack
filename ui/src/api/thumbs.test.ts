@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-(globalThis as { document?: unknown }).document = { querySelector: () => null, baseURI: 'http://h/v2/looks' };
+(globalThis as { document?: unknown }).document = { querySelector: () => null, baseURI: 'http://h/looks' };
 const asked: string[] = [];
 let answer: () => Promise<Response> = () => Promise.resolve(new Response(null, { status: 404 }));
 globalThis.fetch = ((url: string) => {

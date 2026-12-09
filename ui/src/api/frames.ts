@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The binary frame message: the live map's, unchanged (internal/frames).
+// The binary frame message (internal/frames).
 // Little-endian: u8 version (1), u8 flags (bit 0 this screen only, bit 1
 // its clock is paused), u16 reserved, u32 frame number, f64 frame time in
 // Unix seconds, then 3 bytes of display RGB per light of the subscribed

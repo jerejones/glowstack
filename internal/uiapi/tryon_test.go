@@ -348,7 +348,7 @@ func TestTryOnNeedsASession(t *testing.T) {
 	}
 }
 
-// A try-on's stack is drawn on its own clock (SetDrawnClock). A speed
+// A try-on's stack is drawn on its own clock. A speed
 // change made in a try-on, turned round within half a second, draws the
 // same frame at a time after it whether the clock got there straight or
 // was moved back past the change (more than clock.Slack) and forward

@@ -1,5 +1,5 @@
 # The fictional installation with a small made-up 3-D scene, for checking the
-# live map's framing in a 3-D view. Nothing here describes a real place.
+# web UI's framing in a 3-D view. Nothing here describes a real place.
 schema: 1
 pitch: 1/30 m                  # 30 LEDs per meter
 

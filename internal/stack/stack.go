@@ -306,29 +306,6 @@ type Stack struct {
 	// change it was told of is made all the same, and the other listeners
 	// are told.
 	ListenerPanicked func(any)
-
-	// drawn is the clock the layers are drawn on, when it isn't the
-	// stack's own (SetDrawnClock).
-	drawn clock.Source
-}
-
-// SetDrawnClock says the stack's layers are drawn on c rather than on the
-// stack's own clock: the preview stack, drawn on the live map's preview
-// clock, which can be paused and moved. Reanchor is then told c's time, so
-// a change of speed keeps the pattern where it is as drawn. Lifetimes and
-// fades still run on the stack's own clock.
-func (s *Stack) SetDrawnClock(c clock.Source) {
-	s.lock()
-	s.drawn = c
-	s.mu.Unlock()
-}
-
-// drawnNow is now on the clock the layers are drawn on. The lock is held.
-func (s *Stack) drawnNow(now time.Time) time.Time {
-	if s.drawn != nil {
-		return s.drawn.Now()
-	}
-	return now
 }
 
 // New returns an empty stack.
@@ -559,7 +536,7 @@ func (s *Stack) Prune(by journal.By, check func(*Layer) error) (warnings []strin
 func (s *Stack) Rebase(fn func(l *Layer, now time.Time) bool) {
 	s.lock()
 	defer s.mu.Unlock()
-	now := s.drawnNow(s.clock.Now())
+	now := s.clock.Now()
 	changed := false
 	for _, e := range s.entries {
 		if !e.removedAt.IsZero() {
@@ -1121,7 +1098,7 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 			// as an Edit does.
 			e.Layer.Phase = old.Phase
 			if s.Reanchor != nil {
-				s.Reanchor(old.Layer, &e.Layer, s.drawnNow(now))
+				s.Reanchor(old.Layer, &e.Layer, now)
 			}
 			next := *old
 			next.Layer = e.Layer

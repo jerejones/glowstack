@@ -13,7 +13,7 @@
 /**
  * segments is where an absolute URL is inside the mount, as decoded
  * segments: [] at the mount itself, ["look", "12", "more"] at
- * /v2/look/12/more. Empty segments (a trailing or doubled slash) are
+ * /look/12/more. Empty segments (a trailing or doubled slash) are
  * dropped. A URL outside the mount is null.
  */
 export function segments(href: string, mount: string): string[] | null {

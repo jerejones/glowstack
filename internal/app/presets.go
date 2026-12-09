@@ -352,7 +352,7 @@ type SavedLooksChange struct {
 
 // WatchLibrary sets fn to be told of every change of presets.saved.yaml,
 // with the data gate held, at the one point each passes, before anyone
-// else can change it: a new UI library command's write (its undo
+// else can change it: a web UI library command's write (its undo
 // included) once it is published, an old entry point's write (/api/v1,
 // glowctl, the WLED devices), and every reload. It is the equivalent of
 // stack.Stack.Watch, for undo's marks. fn must be quick.
@@ -367,7 +367,7 @@ func (a *App) libraryChanged(c SavedLooksChange) {
 }
 
 // SetSavedLook makes one change to the library (LibraryChange): it is the
-// one change the new UI's library commands make, and their undo. A saved
+// one change the web UI's library commands make, and their undo. A saved
 // version set or taken away, a pin set or cleared; a config look hidden
 // by an older delete is shown again when a version is saved. The data
 // gate is held (h), by the command, from its first read to its last mark.
@@ -556,8 +556,7 @@ func (a *App) saveStep(step string) {
 	}
 }
 
-// Shown is l as the old interfaces (/api/v1, glowctl, the WLED devices,
-// the live map) show it (decision 17): naming its saved look while the
+// Shown is l as /api/v1, glowctl and the WLED devices show it (decision 17): naming its saved look while the
 // library's version of that look is the one the layer owns, and, once the
 // library has moved away from it, as the old program showed a look it
 // kept as it was: its pattern and settings written in, named as the

@@ -13,12 +13,12 @@
 //     output.Pipeline, reports power estimates (output.PowerReporter).
 //     A stage or sink that implements Rebuilder is rebuilt after Reload.
 //   - Options.Services: long-running parts that need the App, such as the
-//     HTTP API, the WLED-compatible devices and the live map. Each runs
+//     HTTP API, the WLED-compatible devices and the web UI. Each runs
 //     in its own goroutine for the life of Run.
-//   - App.OnFrame: per-frame observers (the live map).
+//   - App.OnFrame: per-frame observers (the web UI).
 //   - App.OnReload: told after a config reload replaced the layout.
-//   - App.Preview: a second stack for "try before applying" layers that
-//     only the live map renders.
+//   - App.Preview: a second stack for "try before applying" layers,
+//     never sent to the outputs.
 //   - Options.Effects: effect registration (default effects.Register).
 //   - App.SavePreset and App.DeletePreset: presets saved through the API
 //     (or the WLED devices) go to presets.saved.yaml, then the config
@@ -105,7 +105,7 @@ type App struct {
 	// Restored lists warnings from restoring state.json.
 	Restored []string
 	// Preview holds preview-only layers: validated like Stack's, never
-	// saved, and rendered only by the live map, not to the outputs.
+	// saved, and never sent to the outputs.
 	Preview *stack.Stack
 	// Journal is who changed what: the house stack, the dimmers and the
 	// library, kept in history.json. The preview stack isn't recorded.
@@ -355,7 +355,7 @@ func (a *App) RenderFrame(f clock.Frame) error {
 	ver := HouseVersion{Gen: gen, Stack: stackVer, Dimmers: dimmersVer}
 	// The outputs never show preview layers, but the preview stack still
 	// advances with the house clock: lifetimes end, removed layers finish
-	// and free their ids. The live map renders them on its own clock.
+	// and free their ids.
 	a.pactive = a.Preview.Frame(f.Time, a.pactive[:0])
 	// A sample asked for is taken from this frame, whole: it is consumed
 	// here, at the frame's start, so the compositor draws covered lights,

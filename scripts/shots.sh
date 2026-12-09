@@ -69,7 +69,7 @@ safe_rm_out() {
 
 # shoot REV OUT: build REV in the clone and take a set of it into OUT.
 shoot() {
-  local rev=$1 out=$2 sha
+  local rev=$1 out=$2 sha mount
   sha=$(git -C "$root" rev-parse --verify "$rev^{commit}")
   [[ -d $clone ]] || git clone --quiet --shared --no-checkout "$root" "$clone"
   git -C "$clone" checkout --quiet --force --detach "$sha"
@@ -84,9 +84,11 @@ shoot() {
   fi
   npm --prefix "$clone/ui" run --silent build -- --logLevel warn
   (cd "$clone" && go build -o "$tmp/glowstack" ./cmd/glowstack && go build -o "$tmp/glowctl" ./cmd/glowctl)
+  # Where that commit serves the page: /v2/ before the cutover.
+  mount=$(sed -nE 's/.*PagePath += "(.*)".*/\1/p' "$clone/internal/uiapi/uiapi.go")
   safe_rm_out "$out"
   node "$cli" take "$out" --bin "$tmp/glowstack" --ctl "$tmp/glowctl" \
-    --site "$clone/examples/fictional-large" --label "$(git -C "$root" log -1 --format='%h %s' "$sha")"
+    --site "$clone/examples/fictional-large" --mount "${mount:-/}" --label "$(git -C "$root" log -1 --format='%h %s' "$sha")"
 }
 
 if [[ $1 == *..* ]]; then

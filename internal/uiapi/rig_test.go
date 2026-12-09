@@ -35,7 +35,6 @@ import (
 	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/fakewled"
 	"github.com/jerejones/glowstack/internal/httpserver"
-	"github.com/jerejones/glowstack/internal/mapview"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/output/ddp"
 	"github.com/jerejones/glowstack/internal/render"
@@ -44,7 +43,7 @@ import (
 )
 
 // rig is the whole program in-process on an example site: the frame
-// loop, the control API, the live map, the new UI, and the zones' WLED
+// loop, the control API, the web UI, and the zones' WLED
 // devices on loopback. Nothing is sent to a controller.
 type rig struct {
 	t     *testing.T
@@ -114,7 +113,7 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		copyTree(t, filepath.Join(dir, "data"), o.data)
 	}
 	r := &rig{t: t, log: &logRecorder{}, wled: map[string]string{}, data: o.data}
-	srv := httpserver.New("127.0.0.1:0", api.Mount, mapview.Mount(mapview.Options{}), calibrate.Mount, Mount(Options{Practice: !o.live}))
+	srv := httpserver.New("127.0.0.1:0", api.Mount, calibrate.Mount, Mount(Options{Practice: !o.live}))
 	services := append([]app.Service{srv.Service()}, o.services...)
 	if o.wled {
 		services = append(services, wled.New(wled.Options{Bind: "127.0.0.1:0"}).Service())

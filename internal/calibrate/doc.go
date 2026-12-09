@@ -4,7 +4,7 @@
 
 // Package calibrate is calibration mode (docs/design.md, "Calibration
 // mode"): a guided way to turn the drawing's estimated anchors into
-// measured ones, using the live map and the real lights together.
+// measured ones, using the web UI and the real lights together.
 //
 // A session (one per Glowstack, shared by every client) calibrates one
 // target at a time: an anchor on a run, a run's first or last pixel, the
@@ -28,7 +28,7 @@
 // scratch copy is loaded and solved first, then the real file is written
 // atomically through storage), then App.Reload re-solves the layout: the
 // anchor becomes measured and the estimates on its run between measured
-// neighbors move with it. The live map follows the reload.
+// neighbors move with it. The web UI follows the reload.
 //
 // Routes are listed on Manager.Routes; `glowstack ctl cal …` is the CLI.
 package calibrate

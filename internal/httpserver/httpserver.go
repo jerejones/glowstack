@@ -3,11 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Package httpserver is Glowstack's one HTTP server. Features register
-// their routes on it (the control API under /api/v1/, the live map under
-// /map/ and /api/map/), and it runs as an app.Service: it listens on the
+// their routes on it (the control API under /api/v1/, the web UI at /
+// and /api/ui/v1/), and it runs as an app.Service: it listens on the
 // --http address and shuts down gracefully when the app stops.
 //
-// Long-lived connections (the live map's websockets) are hijacked, so
+// Long-lived connections (the web UI's websockets) are hijacked, so
 // Shutdown doesn't wait for them: their handlers end when the request
 // context, derived from the app's, is done.
 //
@@ -77,8 +77,7 @@ func (s *Server) HandleFunc(pattern string, fn func(http.ResponseWriter, *http.R
 	s.mux.HandleFunc(pattern, fn)
 }
 
-// Go adds background work for a mount, such as the live map's preview
-// renderer. Service runs fn with its context once the routes are mounted
+// Go adds background work for a mount, such as the web UI's socket hub. Service runs fn with its context once the routes are mounted
 // and waits for it before returning; an error from fn stops the server.
 // When the mounts are run directly (tests), fn isn't started.
 func (s *Server) Go(fn func(ctx context.Context) error) { s.workers = append(s.workers, fn) }

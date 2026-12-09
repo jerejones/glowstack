@@ -329,7 +329,7 @@ func (c ShowChange) edits() []ShowEdit {
 }
 
 // SetSavedShow makes one change to the shows kept in the app, of one show
-// or of several in one file (ShowChange.More): the one change the new UI's
+// or of several in one file (ShowChange.More): the one change the web UI's
 // show commands make, and their undo.
 //
 // It changes the shows and nothing else: no house lock, nothing written to

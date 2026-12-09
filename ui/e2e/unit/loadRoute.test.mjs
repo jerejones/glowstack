@@ -23,7 +23,7 @@ function fakePage(commands) {
     on: (ev, fn) => ev === 'request' && listeners.add(fn),
     off: (ev, fn) => ev === 'request' && listeners.delete(fn),
     context: () => ({ addInitScript: async () => {} }),
-    evaluate: async () => ({ at: '/v2/try' }),
+    evaluate: async () => ({ at: '/try' }),
     goto: async () => {
       for (const name of commands) {
         let answer;
@@ -47,7 +47,7 @@ const watch = (p) => {
 test('a route whose load sends tryon.start is read only after its answer, and at rest again after it', async () => {
   const { page, answer } = fakePage(['tryon.start']);
   let rests = 0;
-  const loaded = watch(loadRoute(page, 'http://x', '/v2/try?look=a&on=b', { rest: async () => { rests++; } }));
+  const loaded = watch(loadRoute(page, 'http://x', '/try?look=a&on=b', { rest: async () => { rests++; } }));
   await flush();
   assert.equal(loaded.state, 'pending', 'at rest, its own command unanswered: not read yet');
   assert.equal(rests, 1);
@@ -59,11 +59,11 @@ test('a route whose load sends tryon.start is read only after its answer, and at
 });
 
 test('a route that sends nothing is read at rest; held (FX1b\'s hook) reads the window on purpose', async () => {
-  const quiet = watch(loadRoute(fakePage([]).page, 'http://x', '/v2/looks', { rest: async () => {} }));
+  const quiet = watch(loadRoute(fakePage([]).page, 'http://x', '/looks', { rest: async () => {} }));
   await flush();
   assert.deepEqual(quiet.value, { rested: true, commands: [] });
   const { page } = fakePage(['tryon.start']);
-  const held = watch(loadRoute(page, 'http://x', '/v2/try?look=a&on=b', { rest: async () => {}, held: true }));
+  const held = watch(loadRoute(page, 'http://x', '/try?look=a&on=b', { rest: async () => {}, held: true }));
   await flush();
   assert.deepEqual(held.value, { rested: true, commands: ['tryon.start'] }, 'returned at rest, its command named, unanswered');
 });
@@ -71,7 +71,7 @@ test('a route that sends nothing is read at rest; held (FX1b\'s hook) reads the 
 test('an answer that never comes fails, bounded, naming the command it waited for', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { page } = fakePage(['tryon.start']);
-  const loaded = watch(loadRoute(page, 'http://x', '/v2/try?look=a&on=b', { rest: async () => {} }));
+  const loaded = watch(loadRoute(page, 'http://x', '/try?look=a&on=b', { rest: async () => {} }));
   await flush();
   t.mock.timers.tick(20_000);
   await flush();
@@ -83,7 +83,7 @@ test('an answer that never comes fails, bounded, naming the command it waited fo
 test("the route's own commands are let go of on every way out: answered, held, a failed rest, a failed load", async () => {
   // K2d review 3, S2: repeated held loads need not keep their collectors.
   const answered = fakePage(['tryon.start']);
-  const a = watch(loadRoute(answered.page, 'http://x', '/v2/try?look=a&on=b', { rest: async () => {} }));
+  const a = watch(loadRoute(answered.page, 'http://x', '/try?look=a&on=b', { rest: async () => {} }));
   await flush();
   answered.answer('tryon.start');
   await flush();
@@ -91,16 +91,16 @@ test("the route's own commands are let go of on every way out: answered, held, a
   assert.equal(answered.listeners.size, 0, 'answered');
 
   const held = fakePage(['tryon.start']);
-  await loadRoute(held.page, 'http://x', '/v2/try?look=a&on=b', { rest: async () => {}, held: true });
+  await loadRoute(held.page, 'http://x', '/try?look=a&on=b', { rest: async () => {}, held: true });
   assert.equal(held.listeners.size, 0, 'held');
 
   const unready = fakePage([]);
-  const r = await loadRoute(unready.page, 'http://x', '/v2/looks', { rest: async () => { throw new Error('Timeout 6000ms exceeded.\n  more'); } });
+  const r = await loadRoute(unready.page, 'http://x', '/looks', { rest: async () => { throw new Error('Timeout 6000ms exceeded.\n  more'); } });
   assert.deepEqual(r, { rested: false, commands: [], why: 'Timeout 6000ms exceeded.' }, 'a failed rest says what the wait said');
   assert.equal(unready.listeners.size, 0, 'a failed rest');
 
   const broken = fakePage([]);
   broken.page.goto = async () => { throw new Error('net::ERR_CONNECTION_REFUSED'); };
-  await assert.rejects(loadRoute(broken.page, 'http://x', '/v2/looks', { rest: async () => {} }), /ERR_CONNECTION_REFUSED/);
+  await assert.rejects(loadRoute(broken.page, 'http://x', '/looks', { rest: async () => {} }), /ERR_CONNECTION_REFUSED/);
   assert.equal(broken.listeners.size, 0, 'a failed load');
 });

@@ -4,7 +4,7 @@
 
 // K2e (decision 36): one adjustment is one visit to a stepped control, and the screen says which: a visit's keys on
 // a dimmer go with one identity as the command's group, and the server joins them into one undo step. Read on a
-// phone (the Dimmers sheet, /v2/dimmers) and at a desk (the studio's Dimmers popover), one server for the file, each case a
+// phone (the Dimmers sheet, /dimmers) and at a desk (the studio's Dimmers popover), one server for the file, each case a
 // session of its own:
 //
 //   - eight keys on a dimmer, then Undo: one step, back to where the keys began;
@@ -101,7 +101,7 @@ describe('one adjustment is one visit (K2e, decision 36)', () => {
       name: 'phone',
       viewport: VIEWPORTS[0],
       async open(page) {
-        await goto(page, `${gs.url}/v2/dimmers`);
+        await goto(page, `${gs.url}/dimmers`);
         await live(page);
         return page;
       },
@@ -111,7 +111,7 @@ describe('one adjustment is one visit (K2e, decision 36)', () => {
       name: 'desk',
       viewport: VIEWPORTS[1],
       async open(page) {
-        await goto(page, `${gs.url}/v2/`);
+        await goto(page, `${gs.url}/`);
         await live(page);
         await within(page, "the Dimmers button pressed", page.getByRole('button', { name: /^Dimmers ·/ }).click());
         await within(page, 'the Dimmers popover', page.locator('[data-dimmers-popover] input[type=range]').first().waitFor());
@@ -378,7 +378,7 @@ describe('one adjustment is one visit (K2e, decision 36)', () => {
         const raise = async () => {
           const t = await within(null, 'a page for the try-on', s.ctx.newPage());
           try {
-            await goto(t, `${gs.url}/v2/try?look=quiet-blue&on=shed-ridge`);
+            await goto(t, `${gs.url}/try?look=quiet-blue&on=shed-ridge`);
             const b = t.locator('[data-dark] button');
             await within(t, 'the raise drawn', b.waitFor());
             return await within(t, "the raise's words", b.innerText());
@@ -443,7 +443,7 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
       const able = site.zones.filter((z) => (z.strips ?? []).some((i) => site.strips[i].condition === 'working'));
       assert.ok(unable.length > 0 && able.length > 0, `the site has a zone none of whose strips can light (${unable.length}) and one with working strips (${able.length})`);
       const page = await ctx.newPage();
-      await goto(page, `${gs.url}/v2/dimmers`);
+      await goto(page, `${gs.url}/dimmers`);
       const line = (z) => page.locator(`li[data-zone="${z.id}"]`);
       await within(page, 'the Dimmers rows', line(able[0]).waitFor());
       // Each zone's line once the house topic has measured the look (a zone with working strips says it shows there).
@@ -473,7 +473,7 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
       }
       await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
       // The first such zone's own place screen says the same of it.
-      await goto(page, `${gs.url}/v2/place/${encodeURIComponent(unable[0].place)}`);
+      await goto(page, `${gs.url}/place/${encodeURIComponent(unable[0].place)}`);
       await within(page, "that zone's place screen says why it is dark", page.getByText(/Not wired yet|Needs repair|To be replaced|Can't light yet/).first().waitFor());
       // FX1c, review 1, M1: the line is the server's claim about the zone (house.zones), never where a look is. With
       // the look on the whole house taken off, a look only on a strip that cannot light, in a zone whose other strips
@@ -488,7 +488,7 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
       const claimed = (zone) => within(page, `the server's claim for ${zone}, measured`, page.waitForFunction((z) => { const c = window.glowstack.zones()?.find((x) => x.zone === z); const li = document.querySelector(`li[data-zone="${z}"]`); return c && c.on > 0 && c.not_known === 0 && li ? li.innerText : null; }, zone, { timeout: 0 }).then((h) => h.jsonValue()));
       const onMixed = await send({ effect: 'solid', target: mixed.place, params: { color: '#ffffff' } });
       try {
-        await goto(page, `${gs.url}/v2/dimmers`);
+        await goto(page, `${gs.url}/dimmers`);
         const said = await claimed(mixed.zone);
         assert.doesNotMatch(said, /\d+ looks? showing/, `${mixed.zone}: a look only on a strip that cannot light shows nothing there: "${said}"`);
       } finally {
@@ -498,7 +498,7 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
       const lit = await send({ effect: 'solid', target: workingStrip.place, params: { color: '#ffffff' } });
       try {
         await within(null, 'the whole house at 0%', fetch(gs.url + '/api/ui/v1/do/dimmer.set', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ zone: '', level: 0 }) }));
-        await goto(page, `${gs.url}/v2/dimmers`);
+        await goto(page, `${gs.url}/dimmers`);
         const atZero = await claimed(workingStrip.zone);
         assert.doesNotMatch(atZero, /\d+ looks? showing/, `the whole house at 0%: ${workingStrip.zone} shows nothing: "${atZero}"`);
       } finally {
@@ -507,7 +507,7 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
       }
       const dark = await send({ effect: 'solid', target: workingStrip.place, params: { color: '#000000' } });
       try {
-        await goto(page, `${gs.url}/v2/dimmers`);
+        await goto(page, `${gs.url}/dimmers`);
         const darkSaid = await claimed(workingStrip.zone);
         assert.doesNotMatch(darkSaid, /\d+ looks? showing/, `Dark on ${workingStrip.place}: its zone shows nothing: "${darkSaid}"`);
       } finally {
@@ -536,7 +536,7 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
       }
       const page = await ctx.newPage();
       const read = async (n) => {
-        await goto(page, `${gs.url}/v2/`);
+        await goto(page, `${gs.url}/`);
         return within(page, `Tonight at rest with ${n} looks`, page.waitForFunction((n) => {
           const rows = [...document.querySelectorAll('ol li[data-look]')];
           const favs = document.querySelector('[data-favs]');
@@ -572,7 +572,7 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
     const ctx = await browser.newContext(phone);
     try {
       const page = await ctx.newPage();
-      await goto(page, `${gs.url}/v2/why/strip/${encodeURIComponent(strip.id)}`);
+      await goto(page, `${gs.url}/why/strip/${encodeURIComponent(strip.id)}`);
       const br = page.locator('[data-break]');
       await within(page, 'the path and its break', br.waitFor());
       await within(page, 'the path, measured', page.waitForFunction(() => { const c = document.querySelector('[data-claim]'); return c && c.getAttribute('data-claim') !== 'checking' && document.querySelector('[data-break]')?.getAttribute('data-status') === 'blocking'; }, null, { timeout: 0 }));
@@ -616,7 +616,7 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
     let ctx = await browser.newContext(phone);
     try {
       let page = await ctx.newPage();
-      await goto(page, `${gs.url}/v2/look/${made.id}`);
+      await goto(page, `${gs.url}/look/${made.id}`);
       const slider = page.getByRole('slider').first();
       await within(page, 'Adjust', slider.waitFor());
       await within(page, 'the session read', page.waitForFunction(() => !!window.glowstack?.mine()));
@@ -630,7 +630,7 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
       await ctx.close();
       ctx = await browser.newContext(phone);
       page = await ctx.newPage();
-      await goto(page, `${gs.url}/v2/look/${made.id}/place`);
+      await goto(page, `${gs.url}/look/${made.id}/place`);
       const row = page.locator('[data-row-line] button', { hasText: second.name }).first();
       await within(page, 'the list of places', row.waitFor());
       await row.click();
@@ -659,7 +659,7 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
     try {
       const zone = site.zones.find((z) => (z.strips ?? []).length > 0 && z.strips.every((i) => site.strips[i].condition !== 'working'));
       const page = await ctx.newPage();
-      await goto(page, `${gs.url}/v2/why/place/${encodeURIComponent(zone.place)}`);
+      await goto(page, `${gs.url}/why/place/${encodeURIComponent(zone.place)}`);
       const says = page.locator('[data-claim]');
       await within(page, 'the light path, measured', page.waitForFunction(() => { const c = document.querySelector('[data-claim]'); return c && c.getAttribute('data-claim') !== 'checking'; }, null, { timeout: 0 }));
       const heading = await page.locator('main h1, main h2').first().innerText();
@@ -668,7 +668,7 @@ describe('Dimmers: a zone none of whose lights can light never says a look is sh
       await within(page, 'the way to the stopping step', page.getByRole('button', { name: /^See where it stops/ }).click());
       await within(page, 'the stopping step in view', page.waitForFunction(() => { const b = document.querySelector('[data-break]')?.getBoundingClientRect(); return !!b && b.top >= 0 && b.bottom <= innerHeight; }, null, { timeout: 0 }));
       // Tonight's line and the path it leads to.
-      await goto(page, `${gs.url}/v2/`);
+      await goto(page, `${gs.url}/`);
       const line = page.locator('[data-part-dark]');
       await within(page, "Tonight's line under the house", line.waitFor());
       const tonight = await line.innerText();
@@ -849,7 +849,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
     const read = async (page, width, scale, hist, n, short = false) => {
       await takeAllOff();
       for (let i = 0; i < n; i++) await putOn(place.id);
-      await open(page, `/v2/place/${encodeURIComponent(place.id)}`);
+      await open(page, `/place/${encodeURIComponent(place.id)}`);
       if (hist !== 'none') await historyHeld(page, hist);
       await within(page, `${n} looks listed`, page.waitForFunction((n) => document.querySelectorAll('[data-place-actions] li[data-look]').length === Math.min(n, 2), n, { timeout: 0 }));
       const at = await placeAt(page, `${width} px, ${scale}, ${hist}, ${n} looks`);
@@ -883,7 +883,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
             const ctx = await phoneAt(width, 844, scale);
             try {
               const page = await ctx.newPage();
-              await open(page, '/v2/');
+              await open(page, '/');
               await history(page, hist, zone);
               for (const n of [0, 1, 2, 5]) {
                 const at = await read(page, width, scale, hist, n);
@@ -901,7 +901,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
       const ctx = await phoneAt(390, 664, '100%');
       try {
         const page = await ctx.newPage();
-        await open(page, '/v2/');
+        await open(page, '/');
         await history(page, 'undo', zone);
         await read(page, 390, '100%', 'undo', 2, true);
       } finally {
@@ -936,7 +936,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
       const page = await ctx.newPage();
       let place = null;
       for (const p of places) {
-        await open(page, `/v2/place/${encodeURIComponent(p.id)}`);
+        await open(page, `/place/${encodeURIComponent(p.id)}`);
         const at = await placeAt(page, `${p.name} at 390 px, 130%`);
         if (/push:/.test(at.fitCut ?? '') && at.choose) {
           place = p;
@@ -967,7 +967,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         const fresh = await phoneAt(320, 568, scale);
         try {
           const other = await fresh.newPage();
-          await open(other, `/v2/place/${encodeURIComponent(place.id)}`);
+          await open(other, `/place/${encodeURIComponent(place.id)}`);
           const was = await placeAt(other, `${place.name} loaded at ${step}`);
           const near = (a, b) => Math.abs(a - b) <= 1;
           assert.ok(near(at.choose.t, was.choose.t) && near(at.choose.b, was.choose.b) && near(at.dock.t, was.dock.t), `${step}: Choose a look and the dock where a page loaded at this size draws them: ${JSON.stringify({ now: { choose: at.choose, dock: at.dock.t, fitCut: at.fitCut }, loaded: { choose: was.choose, dock: was.dock.t, fitCut: was.fitCut } })}`);
@@ -1002,7 +1002,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
     try {
       const page = await fresh.newPage();
       for (const p of places) {
-        await open(page, `/v2/place/${encodeURIComponent(p.id)}`);
+        await open(page, `/place/${encodeURIComponent(p.id)}`);
         await page.addStyleTag({ content: tall });
         const at = await placeAt(page, `${p.name} loaded at 320x568`);
         if (!(await dropped(page))) {
@@ -1018,7 +1018,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
     const ctx = await phoneAt(390, 844, '100%');
     try {
       const page = await ctx.newPage();
-      await open(page, `/v2/place/${encodeURIComponent(place.id)}`);
+      await open(page, `/place/${encodeURIComponent(place.id)}`);
       await page.addStyleTag({ content: tall });
       await within(page, `${place.name} at 390 px: the picture dropped, its key line tall there (the state this read is for)`, page.waitForFunction(() => document.querySelector('[data-fit-asked]')?.dataset.fitDrop === 'true'));
       await placeAt(page, `${place.name} at 390 px`);
@@ -1049,7 +1049,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
             const ctx = await phoneAt(width, 844, scale);
             try {
               const page = await ctx.newPage();
-              for (const path of ['/v2/', `/v2/place/${encodeURIComponent(place.id)}`]) {
+              for (const path of ['/', `/place/${encodeURIComponent(place.id)}`]) {
                 await goto(page, url + path, { waitUntil: 'load' });
                 const k = await within(page, `${house}, ${path}: the key drawn`, page.waitForFunction(() => {
                   if (!document.querySelector('section[data-house="drawn"]')) return null;
@@ -1140,9 +1140,9 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           await putOn(place.id);
           await putOn(place.id, longest.id);
           const page = await ctx.newPage();
-          await open(page, '/v2/');
+          await open(page, '/');
           await history(page, 'redo', site.zones[0].id);
-          await open(page, `/v2/place/${encodeURIComponent(place.id)}`);
+          await open(page, `/place/${encodeURIComponent(place.id)}`);
           const calm = await placeAt(page, `${size}: crowded`);
           await resting(page, `${size}: crowded`);
           const calmP = await promised(page);
@@ -1178,7 +1178,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           }
           // Nothing on: Choose a look, whole and hit where the promise is whole; printed where it is narrowed.
           await takeAllOff();
-          await open(page, `/v2/place/${encodeURIComponent(place.id)}`);
+          await open(page, `/place/${encodeURIComponent(place.id)}`);
           await within(page, `${size}: nothing listed`, page.waitForFunction(() => document.querySelectorAll('[data-place-actions] li[data-look]').length === 0, null, { timeout: 0 }));
           await placeAt(page, `${size}: nothing on, at rest`);
           await resting(page, `${size}: nothing on`);
@@ -1260,13 +1260,13 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         const ctx = await phoneAt(c.width, c.height, c.scale);
         try {
           const page = await ctx.newPage();
-          await open(page, '/v2/');
+          await open(page, '/');
           await history(page, c.hist, zone);
           for (const n of [1, 2, 5]) {
             for (const name of n === 2 ? ['ordinary', 'longest'] : ['ordinary']) {
               await takeAllOff();
               for (let i = 0; i < n; i++) await putOn(apart[i].id, name === 'longest' && i === n - 1 ? longest.id : undefined);
-              await open(page, '/v2/');
+              await open(page, '/');
               await within(page, `${n} cards`, page.waitForFunction((n) => document.querySelectorAll('ol li[data-look]').length === n, n, { timeout: 0 }));
               const tag = `${c.width}x${c.height}, ${c.scale}, ${c.hist}, ${n} look${n === 1 ? '' : 's'}${name === 'longest' ? ', the longest name newest' : ''}`;
               const at = await tonightAt(page, tag);
@@ -1291,11 +1291,11 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
       const ctx = await phoneAt(390, 664, '100%');
       try {
         const page = await ctx.newPage();
-        await open(page, '/v2/');
+        await open(page, '/');
         await history(page, 'redo', zone);
         await takeAllOff();
         for (let i = 0; i < 5; i++) await putOn(apart[i].id);
-        await open(page, '/v2/');
+        await open(page, '/');
         const at = await tonightAt(page, '390x664');
         console.error(`M4 read 2, 390x664, 100%, an undo and a redo waiting, 5 looks: ${JSON.stringify(at)}`);
         assert.ok(at.cards[0].b <= at.favs.t && at.favs.b <= at.tabs.t, `390x664: the newest card and the favorites whole: ${JSON.stringify(at)}`);
@@ -1325,7 +1325,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
       await putOn(unable.id);
       await putOn(working.id, longest.id);
       const page = await ctx.newPage();
-      await open(page, '/v2/');
+      await open(page, '/');
       await history(page, 'redo', site.zones[0].id);
       await within(page, 'two cards', page.waitForFunction(() => document.querySelectorAll('ol li[data-look]').length === 2, null, { timeout: 0 }));
       const calm = await tonightAt(page, 'Tonight crowded');
@@ -1378,10 +1378,10 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           const ctx = await phoneAt(width, 844, scale);
           try {
             const page = await ctx.newPage();
-            await open(page, '/v2/');
+            await open(page, '/');
             // A step about another look first, so after the session's undo below an older step is still waiting.
             assert.equal((await send(page, 'look.change', { look: other, settings: { brightness: 0.45 } })).kind, 'done');
-            await open(page, `/v2/look/${look}/eyes-up`);
+            await open(page, `/look/${look}/eyes-up`);
             const noRow = async (when) => assert.equal(await page.evaluate(() => document.querySelectorAll('[data-undo], [data-undo-half], [data-step-button]').length + [...document.querySelectorAll('button')].filter((b) => /^(Undo|Redo)\b/.test(b.textContent.trim())).length), 0, `${tag}: ${when}: no Undo or Redo on Eyes up`);
             const done = () => page.getByRole('button', { name: 'Done', exact: true }).first().evaluate((e) => {
               const r = e.getBoundingClientRect();
@@ -1500,7 +1500,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         const ctx = await phoneAt(320, 844, '130%');
         try {
           const page = await ctx.newPage();
-          await open(page, '/v2/');
+          await open(page, '/');
           await within(page, 'Tonight at rest', page.waitForFunction(() => window.__fitDone() && document.querySelector('section[data-house="drawn"]') && document.querySelectorAll('ol li[data-look]').length === 2, null, { timeout: 0 }));
           await noRow(page, 'Tonight before the press');
           const placesSel = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-house-keyline] button')].find((x) => x.textContent.trim() === 'Places'); b.dataset.testPlaces = ''; return '[data-test-places]'; });
@@ -1515,7 +1515,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           assert.ok(await hits(page, placesSel, at), 'the original point still hits Places');
           await noRow(page, 'Tonight under the finger');
           await page.mouse.up();
-          await within(page, 'Places opened by the lift', page.waitForURL(/\/v2\/places$/, { timeout: 0 }));
+          await within(page, 'Places opened by the lift', page.waitForURL(/\/places$/, { timeout: 0 }));
           // Places is a page of its own: back on Tonight, at rest, and still no row.
           await leave(page, () => page.goBack());
           await within(page, 'Tonight at rest again', page.waitForFunction(() => window.__fitDone() && document.querySelectorAll('ol li[data-look]').length === 2, null, { timeout: 0 }));
@@ -1536,7 +1536,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           const page = await ctx.newPage();
           const sent = sends(page);
           const claim = await holdAnswer(page, /\/api\/ui\/v1\/why\?/);
-          await goto(page, gs.url + `/v2/place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
+          await goto(page, gs.url + `/place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
           await claim.arrived;
           await within(page, `${tag}: its looks listed`, page.waitForFunction((n) => document.querySelectorAll('[data-place-actions] li[data-look]').length === n, n, { timeout: 0 }));
           await within(page, `${tag}: the house drawn`, page.locator('section[data-house="drawn"]').waitFor({ timeout: 0 }));
@@ -1578,7 +1578,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         const ctx = await phoneAt(390, 844, '100%');
         try {
           const page = await ctx.newPage();
-          await open(page, `/v2/place/${encodeURIComponent(place.id)}`);
+          await open(page, `/place/${encodeURIComponent(place.id)}`);
           await placeAt(page, 'another hand: at rest');
           const sent = sends(page);
           const take = `[data-place-actions] li[data-look="${other}"] button`;
@@ -1649,12 +1649,12 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
         const ctx = await phoneAt(390, 844, scale);
         try {
           const page = await ctx.newPage();
-          await open(page, '/v2/');
+          await open(page, '/');
           for (const level of [0.91, 0.82, 0.73]) assert.equal((await send(page, 'dimmer.set', { zone, level })).kind, 'done');
-          for (const path of [`/v2/place/${encodeURIComponent(place.id)}`, '/v2/']) {
+          for (const path of [`/place/${encodeURIComponent(place.id)}`, '/']) {
             const tag = `${path}, ${scale}`;
             await open(page, path);
-            const rest = () => (path === '/v2/' ? within(page, `${tag} at rest`, page.waitForFunction(() => window.__fitDone() && document.querySelector('section[data-house="drawn"]'), null, { timeout: 0 })) : placeAt(page, tag));
+            const rest = () => (path === '/' ? within(page, `${tag} at rest`, page.waitForFunction(() => window.__fitDone() && document.querySelector('section[data-house="drawn"]'), null, { timeout: 0 })) : placeAt(page, tag));
             await rest();
             // The session's undo twice, then its redo twice (its own commands: the phone has no Undo, FX11): after each,
             // nothing on the screen has moved, and no Undo or Redo is drawn.
@@ -1678,7 +1678,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
           // with the claim held (FX1d: on the joint tree a read taken there, its rounded tops a pixel off, was compared
           // with one at rest, and a card seemed to move as the answer came). While the sheet slides no fit is made, so
           // none is taken as done; the slide finished, the fit is made where the sheet rests.
-          const placePath = `/v2/place/${encodeURIComponent(place.id)}`;
+          const placePath = `/place/${encodeURIComponent(place.id)}`;
           await page.addInitScript(() => {
             if (!sessionStorage.getItem('fx1d-slide-tail')) return;
             sessionStorage.removeItem('fx1d-slide-tail');
@@ -1781,7 +1781,7 @@ describe('The phone\'s first screens (FX1c, M4)', () => {
       try {
         const page = await ctx.newPage();
         const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry\?/);
-        await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+        await goto(page, gs.url + '/', { waitUntil: 'load' });
         await geometry.arrived;
         await within(page, 'Tonight before the house draws', page.waitForFunction(() => window.__fitDone() && document.querySelector('section[data-house="loading"]') && document.querySelector('[data-house-keyline] button'), null, { timeout: 0 }));
         const outside = () => page.evaluate(() => [...document.querySelectorAll('button, a, [role="slider"]')].filter((c) => !c.closest('section[data-house]') || c.closest('[data-house-keyline]')).map((c) => { const q = c.getBoundingClientRect(); return `${c.textContent.trim().slice(0, 20)}@${Math.round(q.left)},${Math.round(q.top)},${Math.round(q.width)},${Math.round(q.height)}`; }));

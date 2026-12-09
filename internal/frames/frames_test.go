@@ -51,8 +51,7 @@ func TestDisplayRGBWTellsWarmWhiteFromRGBWhite(t *testing.T) {
 	}
 }
 
-// TestEncode pins the message byte for byte: the live map's page and the
-// new UI both read it.
+// TestEncode pins the message byte for byte: the web UI reads it.
 func TestEncode(t *testing.T) {
 	s := &Frame{Seq: 7, T: 1767290400.25, Preview: true, Paused: true, RGB: make([]byte, 3*10)}
 	for i := range s.RGB {

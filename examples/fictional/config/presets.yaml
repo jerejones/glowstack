@@ -128,9 +128,8 @@ composites:
 # Shows: a timeline of cues played as one effect, so a whole light show is
 # one layer. Cues are bottom first; each has its own effect, parameters,
 # mapping and target area and plays from `at` for `for` with fades. The
-# show's clock is the layer's age, so it starts when pushed, scrubs with
-# the preview clock and holds its last frame at the end. Apply to
-# `everything`.
+# show's clock is the layer's age, so it starts when pushed and holds its
+# last frame at the end. Apply to `everything`.
 shows:
   - id: evening
     name: Evening

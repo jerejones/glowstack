@@ -25,8 +25,8 @@ import (
 // shell dimly, so the burst reads as a flash and not just a ring. The
 // effect paints only the bursts, with alpha, so it overlays.
 //
-// Like sparkle, everything is hashed from the seed and the slot, never
-// drawn from a generator, so the house and the preview agree.
+// Like sparkle, everything is hashed from the seed and the slot,
+// so no state is kept.
 func Burst() *render.Def {
 	return &render.Def{
 		ID:     "burst",

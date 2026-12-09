@@ -7,7 +7,7 @@
 #           -p 8080:8080 glowstack:dev
 # See the "Container" section of README.md for ports, privileges and networks.
 
-# The new UI's front end. Vite writes it into internal/uiapi/static/app,
+# The web UI's front end. Vite writes it into internal/uiapi/static/app,
 # which the Go build below embeds. Dependencies are installed first, from
 # the lockfile alone, so they stay cached until it changes.
 FROM node:22 AS ui
@@ -52,7 +52,7 @@ COPY --from=build --chown=65532:65532 /out/data /data
 # presets.saved.yaml.
 VOLUME ["/config", "/data"]
 
-# 8080: control API (/api/v1/), live map (/map/) and the new UI (/v2/).
+# 8080: control API (/api/v1/) and the web UI (/).
 # 80: the WLED-compatible devices, which bind :80 on their own IPs. The image
 # runs as non-root. Docker (20.10+) already sets
 # net.ipv4.ip_unprivileged_port_start=0 in container namespaces, so binding :80

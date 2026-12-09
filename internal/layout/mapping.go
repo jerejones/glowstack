@@ -41,7 +41,7 @@ type Mapping struct {
 	Flow    *FlowInfo // flows only
 }
 
-// FlowInfo is the solved state of a flow, for the live map and reports.
+// FlowInfo is the solved state of a flow, for the web UI and reports.
 type FlowInfo struct {
 	Origin      int       // node index
 	NodeU       []float64 // u per node; NaN if unreached

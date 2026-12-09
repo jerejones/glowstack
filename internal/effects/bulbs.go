@@ -20,9 +20,8 @@ import (
 // 40/30/30 mix). When `order` is "shuffled" each bag is shuffled with an
 // anti-clump pass; "repeat" lays them out in order.
 //
-// Swaps are completely deterministic from (t, seed) with no cross-frame state
-// so any subset of pixels and any preview scrub time match the live house
-// bit-for-bit. Sockets are partitioned into 16-bulb tiles running reversible
+// Swaps are worked out from (t, seed) with no cross-frame state, so any
+// subset of the pixels can be drawn alone. Sockets are partitioned into 16-bulb tiles running reversible
 // half-epochs (20 forward swaps followed by 20 inverse swaps), alternating
 // tile alignment by half a tile (8 sockets) between half-epochs so bulbs can
 // swap across every seam with zero discontinuity at epoch boundaries.
@@ -832,7 +831,7 @@ func bulbTwinkleLevel(k int64, t, twinkle float64, seed uint64) float64 {
 	h1 := hash(seed, uint64(k), 101)
 	h2 := hash(seed, uint64(k), 202)
 	// Keep periods exact and reduce t modulo period for full precision at Unix epoch.
-	p1 := 1.6 + unit(h1)*1.8 // 1.6–3.4 s
+	p1 := 1.6 + unit(h1)*1.8   // 1.6–3.4 s
 	p2 := 0.75 + unit(h2)*1.05 // 0.75–1.8 s
 	ph1 := unit(hash(h1, 1)) * 2 * math.Pi
 	ph2 := unit(hash(h2, 1)) * 2 * math.Pi

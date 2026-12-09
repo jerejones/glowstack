@@ -447,7 +447,7 @@ export function traces(dir) {
 }
 
 /** firstUrl is a page's first address in the app, as the sweep names a route (path and query). */
-const firstUrl = (page) => page.urls.find((u) => u && u !== '/') ?? null;
+const firstUrl = (page) => page.urls.find((u) => u.startsWith('/')) ?? null;
 
 /**
  * sweepPages sorts the sweep file's pages by what they stand for. listed is

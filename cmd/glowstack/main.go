@@ -5,9 +5,8 @@
 // Command glowstack loads an installation's config and data folders,
 // solves the layout, prints a summary and runs the frame loop, sending
 // frames to the controllers over DDP and serving the control API
-// (/api/v1/, with calibration mode under /api/v1/calibration) and the
-// live map (/map/) on --http, and the new UI at /v2/ with its API under
-// /api/ui/v1/ (internal/uiapi).
+// (/api/v1/, with calibration mode under /api/v1/calibration) and the web
+// UI at / with its API under /api/ui/v1/ (internal/uiapi) on --http.
 //
 // Each zone with a `device:` block is also a WLED device for Home
 // Assistant (internal/wled), listening on its configured ip and port.
@@ -51,7 +50,6 @@ import (
 	"github.com/jerejones/glowstack/internal/ctl"
 	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/httpserver"
-	"github.com/jerejones/glowstack/internal/mapview"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/output/wire"
 	"github.com/jerejones/glowstack/internal/render"
@@ -70,7 +68,7 @@ func main() {
 	dataDir := flag.String("data", "/data", "data folder (writable): state.json, anchors.yaml, presets.saved.yaml")
 	fps := flag.Float64("fps", 0, "frame rate (default: glowstack.yaml's fps, else 40)")
 	check := flag.Bool("check", false, "load, solve and print the summary, then exit")
-	httpAddr := flag.String("http", ":8080", "HTTP listen address for the control API (/api/v1/), the live map (/map/) and the new UI (/v2/)")
+	httpAddr := flag.String("http", ":8080", "HTTP listen address for the control API (/api/v1/) and the web UI (/)")
 	outputs := flag.String("output", "none", "controllers to send to: all, none, or comma-separated ids (default none; with --loopback, default all)")
 	wledBind := flag.String("wled-bind", "", `listen address for the zones' WLED devices instead of their configured ones: HOST:PORT puts the first on PORT, the next on PORT+1 (PORT 0: free ports); "off" for none`)
 	mdnsOn := flag.Bool("mdns", false, "advertise the zones' WLED devices over mDNS (_wled._tcp), for Home Assistant's discovery")
@@ -145,7 +143,7 @@ func main() {
 		return out.Run(ctx)
 	})
 	page := uiapi.Mount(uiapi.Options{Practice: *outputs == "none", NoSampling: &noSampling})
-	opts.Services = append(opts.Services, httpserver.New(*httpAddr, api.Mount, mapview.Mount(mapview.Options{}), calibrate.Mount, page).Service())
+	opts.Services = append(opts.Services, httpserver.New(*httpAddr, api.Mount, calibrate.Mount, page).Service())
 	if *wledBind != "off" {
 		opts.Services = append(opts.Services, wled.New(wled.Options{Bind: *wledBind, MDNS: *mdnsOn}).Service())
 	}

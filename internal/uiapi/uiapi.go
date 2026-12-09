@@ -2,19 +2,18 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package uiapi serves the new web UI and its API.
+// Package uiapi serves the web UI and its API.
 //
 // The page is the front end in ui/, built into static/app and embedded in
-// the binary. It is mounted at /v2/ until cutover. Every path under the
-// mount that is not a file gets index.html, with two tags rewritten for
-// that path:
+// the binary. It is mounted at /. Every path that is not a file, nor under
+// /api/ or /json, gets index.html, with two tags rewritten for that path:
 //
 //   - <base href> becomes the relative path back to the mount ("./" at
-//     /v2/, "../../" at /v2/look/12/more);
+//     /, "../../" at /look/12/more);
 //   - <meta name="glowstack-api"> becomes the relative path from the mount
-//     to the API ("../api/ui/v1/").
+//     to the API ("api/ui/v1/").
 //
-// The client resolves every URL against those, so the page works at /v2/,
+// The client resolves every URL against those, so the page works at /,
 // at a deep path and behind a proxy under any prefix. When the front end
 // has not been built, the mount answers with how to build it.
 //
@@ -85,11 +84,11 @@ import (
 
 const (
 	// PagePath is where the page is mounted.
-	PagePath = "/v2/"
+	PagePath = "/"
 	// APIPath is the root of the UI API.
 	APIPath = "/api/ui/v1/"
 	// apiFromPage is APIPath relative to PagePath, for the meta tag.
-	apiFromPage = "../api/ui/v1/"
+	apiFromPage = "api/ui/v1/"
 )
 
 // Options configure the mount.
@@ -272,13 +271,9 @@ type ui struct {
 }
 
 func (u *ui) register(s *httpserver.Server) {
-	mount := strings.TrimSuffix(PagePath, "/")
-	s.HandleFunc("GET "+mount, func(w http.ResponseWriter, r *http.Request) {
-		// Relative, so a proxy's prefix is kept: /prefix/v2 → /prefix/v2/.
-		w.Header().Set("Location", mount[strings.LastIndex(mount, "/")+1:]+"/")
-		w.WriteHeader(http.StatusMovedPermanently)
-	})
-	s.HandleFunc("GET "+PagePath, u.page)
+	// Without a method: ServeMux refuses "GET /" beside a pattern such as
+	// "/api/ui/v1/", neither being the more specific. page checks it.
+	s.HandleFunc(PagePath, u.page)
 	get := func(path string, h http.HandlerFunc) {
 		s.HandleFunc("GET "+APIPath+path, h)
 		s.HandleFunc(APIPath+path, func(w http.ResponseWriter, r *http.Request) {
@@ -319,8 +314,24 @@ var contentTypes = map[string]string{
 	".woff2":       "font/woff2",
 }
 
+// notPage reports whether p belongs to an API, so that a path no handler
+// took is a plain 404 and never the page: /api/, and WLED's /json, which a
+// client pointed at the wrong port asks for.
+func notPage(p string) bool {
+	return p == "/api" || strings.HasPrefix(p, "/api/") || p == "/json" || strings.HasPrefix(p, "/json/")
+}
+
 // page serves a file of the build, or index.html for any other path.
 func (u *ui) page(w http.ResponseWriter, r *http.Request) {
+	if notPage(r.URL.Path) {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
 	rel := strings.TrimPrefix(r.URL.Path, PagePath)
 	if rel != "" && rel != "index.html" && !strings.HasSuffix(rel, "/") {
 		if st, err := fs.Stat(u.files, rel); err == nil && st.Mode().IsRegular() {
@@ -352,7 +363,7 @@ func (u *ui) page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The browser resolves <base> against the URL as written, so count the
-	// directories in the escaped path: /v2/a%2Fb is one level, not two.
+	// directories in the escaped path: /a%2Fb is one level, not two.
 	out, err := rewrite(index, baseFor(strings.TrimPrefix(r.URL.EscapedPath(), PagePath)), apiFromPage)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -390,7 +401,7 @@ func rewrite(index []byte, base, api string) ([]byte, error) {
 
 const notBuilt = `<!doctype html>
 <html lang="en"><meta charset="utf-8"><title>Glowstack: page not built</title>
-<h1>The new page has not been built</h1>
+<h1>The page has not been built</h1>
 <p>This binary was built before the front end. From the repository, run:</p>
 <pre>npm --prefix ui ci
 npm --prefix ui run build

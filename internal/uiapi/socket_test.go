@@ -432,7 +432,7 @@ func watchAll(c *client, fps float64) WatchingMessage {
 	return c.watch[n]
 }
 
-// Frames are the live map's message, for the subscribed lights, and a frame
+// Frames are sent for the subscribed lights, and a frame
 // the same as the last is not sent again.
 func TestFrames(t *testing.T) {
 	t.Parallel()

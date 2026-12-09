@@ -36,14 +36,14 @@ export const BUILT = /^(|looks|looks\/manage|dimmers|try|try\/(more|setting)|dev
 const KIT = { heading: 'Every control, in every state', links: /^workshop$/ };
 
 /**
- * appExpect says, for a route ("/v2/looks?for=porch") at a width, what
+ * appExpect says, for a route ("/looks?for=porch") at a width, what
  * its screen should show: its title, the heading shown, which links may
  * leave it, and which it must have: a screen that is not there, or a desk
  * job on the phone, or a view not built at the desk yet, leads back to the mount. site is the server's site document; mount, where the page is;
  * looks, the looks on the house ({ id, name }: tools/routes.ts's sources), by which a look's light path and
  * list of places are named.
  */
-export function appExpect(site, mount = '/v2/', looks = null) {
+export function appExpect(site, mount = '/', looks = null) {
   return (route, width) => {
     const url = new URL(route, 'http://h');
     const parts = segments(url.href, 'http://h' + mount) ?? [];
@@ -97,7 +97,7 @@ export async function readHeld(browser, base, route, w = { width: 390, height: 8
   const ctx = await browser.newContext({ viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch });
   try {
     const page = await ctx.newPage();
-    await goto(page, base + '/v2/', { waitUntil: 'load' });
+    await goto(page, base + '/', { waitUntil: 'load' });
     await within(page, 'Tonight live before the try-on is opened', page.waitForFunction(livePage, null, { timeout: 0 }));
     const lockDrawn = () => page.evaluate(() => {
       const b = [...document.querySelectorAll('button')].filter((x) => /^(Put |Raise)/.test(x.textContent.trim()));

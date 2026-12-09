@@ -4,7 +4,7 @@
 
 // Package api is Glowstack's native control API: JSON over HTTP under
 // /api/v1/. It manages the layer stack (push, edit, remove, clear, and the
-// preview-only stack the live map renders), lists what can be used
+// preview-only stack), lists what can be used
 // (effects with their parameter schemas, palettes, presets, areas, zones,
 // mappings, controllers), sets master and zone brightness, reports status
 // and reloads the config.

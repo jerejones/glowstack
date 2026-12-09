@@ -178,7 +178,7 @@ func TestPlaceMustKeepItsForm(t *testing.T) {
 }
 
 func TestStateBeforePlacesLoadsUnchanged(t *testing.T) {
-	// state.json as v1-ui-final writes it: one target per layer.
+	// state.json as written before places: one target per layer.
 	old := `{
   "schema": 1,
   "layers": [

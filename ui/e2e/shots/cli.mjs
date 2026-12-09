@@ -5,7 +5,7 @@
 // The Node half of scripts/shots.sh, which builds the commits and calls
 // this. Two commands:
 //
-//   take OUT --url URL [--mount /v2/] [--label TEXT]
+//   take OUT --url URL [--mount /] [--label TEXT]
 //   take OUT --bin GLOWSTACK --ctl GLOWCTL --site SITE [--label TEXT]
 //        a set of every route scripts/routes.sh lists, from a running
 //        instance, or from one started here on SITE with its standard looks on
@@ -27,7 +27,7 @@ const opt = (name) => {
 };
 const positional = rest.filter((a, i) => !a.startsWith('--') && !(i > 0 && rest[i - 1].startsWith('--')));
 const usage = () => {
-  console.error('usage: cli.mjs take OUT (--url URL | --bin BIN --ctl CTL --site SITE) [--mount /v2/] [--label TEXT]\n       cli.mjs compare BEFORE AFTER OUT');
+  console.error('usage: cli.mjs take OUT (--url URL | --bin BIN --ctl CTL --site SITE) [--mount /] [--label TEXT]\n       cli.mjs compare BEFORE AFTER OUT');
   process.exit(2);
 };
 
@@ -49,7 +49,7 @@ const browser = await chrome(pw);
 try {
   if (cmd === 'take' && positional.length === 1) {
     const out = positional[0];
-    const mount = opt('mount') ?? '/v2/';
+    const mount = opt('mount') ?? '/';
     let url = opt('url')?.replace(/\/$/, '');
     let gs;
     if (!url) {

@@ -15,8 +15,7 @@ import (
 // HouseCapture captures the house's own frames from the app's frame loop:
 // what the outputs are sent, after the dimmers. It captures at most FPS
 // frames a second, and only while someone wants them, so a house nobody
-// is watching costs nothing. The live map and the new UI's socket each
-// have one, with their own rule for who wants frames.
+// is watching costs nothing. wanted says whether anyone does.
 type HouseCapture struct {
 	app     *app.App
 	period  time.Duration

@@ -6,7 +6,7 @@
 // routes on scripts/dev.sh --built --busy, in seconds. scripts/check.sh
 // runs the full sweep through sweep.test.mjs instead.
 //
-//   PLAYWRIGHT=… node ui/e2e/sweep/cli.mjs URL [--routes PATHS] [--mount /v2/] [--out FILE]
+//   PLAYWRIGHT=… node ui/e2e/sweep/cli.mjs URL [--routes PATHS] [--mount /] [--out FILE]
 //
 //   URL       the server, on loopback (http://127.0.0.1:PORT)
 //   --routes  a comma list of paths from scripts/routes.sh, each exact or
@@ -29,7 +29,7 @@ const opt = (name, fallback) => {
 };
 const url = String(args.find((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--'))) ?? '').replace(/\/$/, '');
 if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(url)) {
-  console.error('usage: node ui/e2e/sweep/cli.mjs http://127.0.0.1:PORT [--routes PATHS] [--mount /v2/] [--out FILE]');
+  console.error('usage: node ui/e2e/sweep/cli.mjs http://127.0.0.1:PORT [--routes PATHS] [--mount /] [--out FILE]');
   process.exit(2);
 }
 const pw = playwright();
@@ -37,7 +37,7 @@ if (!pw) {
   console.error('sweep: set PLAYWRIGHT to the Playwright package (see scripts/check.sh)');
   process.exit(2);
 }
-const mount = opt('mount', '/v2/');
+const mount = opt('mount', '/');
 let routes;
 try {
   routes = filterRoutes(await listRoutes(url, mount), opt('routes', process.env.SWEEP_ROUTES), mount);

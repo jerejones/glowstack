@@ -19,7 +19,7 @@ func fieldContext(t testing.TB, mode string) *render.Context {
 	return &render.Context{Params: v, T: epoch + 6, LayerT: 4, Pixels: []int32{42, 43, 44}, X: []float32{3, 4, 5}, Y: []float32{1, 2, 3}, Z: []float32{.5, 3, 6}}
 }
 
-func TestSpatialFieldSeekAndSubset(t *testing.T) {
+func TestSpatialFieldSubset(t *testing.T) {
 	for _, mode := range []string{"trace", "tide", "aurora", "orbit", "weave", "nova", "ember"} {
 		t.Run(mode, func(t *testing.T) {
 			c := fieldContext(t, mode)
@@ -33,17 +33,6 @@ func TestSpatialFieldSeekAndSubset(t *testing.T) {
 					}
 				}
 			}
-			// Scrubbing away and back cannot alter the result.
-			c.LayerT += 7
-			fx.Render(c, make([]color.Color, 3))
-			c.LayerT -= 7
-			b := make([]color.Color, 3)
-			fx.Render(c, b)
-			for i := range a {
-				if a[i] != b[i] {
-					t.Fatal("seek changed result")
-				}
-			}
 			// Same point, different controller id, target subset, creation time,
 			// frame and seed: the spatial field remains synchronized.
 			c.Pixels = []int32{900}
@@ -53,7 +42,8 @@ func TestSpatialFieldSeekAndSubset(t *testing.T) {
 			c.T = 123
 			c.Seed = 999
 			c.Frame = 123
-			fx.Render(c, b[:1])
+			b := make([]color.Color, 1)
+			fx.Render(c, b)
 			if b[0] != a[1] {
 				t.Fatalf("subset/controller seam: %+v vs %+v", b[0], a[1])
 			}

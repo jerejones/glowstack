@@ -15,16 +15,20 @@
 // time and its parameter values. It writes one linear-light color with
 // alpha per pixel into out. Alpha below 1 lets lower layers show through.
 //
-// Effects should be functions of (coordinate, time, params, seed) wherever
-// possible. Stateless effects may be called with any subset of their target
+// Effects do not need to support arbitrary time-scrubbing or bit-exact seek
+// replay; stateful effects (Def.Stateful) are first-class. (Seeking a show
+// rehearsal's playhead remains supported, at the show level.)
+//
+// Stateless effects may be called with any subset of their target
 // (pixels already covered by layers above are skipped), so they must not
 // assume they see every pixel or that Pixels is the same from frame to
 // frame. Stateful effects (Def.Stateful) always get their full target in
 // the same order, and keep their state in the Effect value: New is called
 // once per layer, and the value survives parameter edits.
 //
-// Randomness must be hashed from (seed, global pixel id, time slot), never
-// drawn from a stateful generator, so the house and the preview agree.
+// Randomness comes from Context.Seed: a stateless effect hashes it with the
+// pixel id and time slot, since it cannot know which pixels it was last
+// asked for; a stateful one may keep a generator seeded from it.
 //
 // # Motion
 //
@@ -70,10 +74,12 @@ func (f Func) Render(ctx *Context, out []color.Color) { f(ctx, out) }
 
 // Def declares an effect.
 type Def struct {
-	ID       string // stable id, e.g. "bands"
-	Name     string // display name, e.g. "Bands"
-	Coords   Coords
-	Params   []Param
+	ID     string // stable id, e.g. "bands"
+	Name   string // display name, e.g. "Bands"
+	Coords Coords
+	Params []Param
+	// Stateful effects keep state from frame to frame, so they get every
+	// pixel of their target each frame, in the same order.
 	Stateful bool
 	WLED     *WLED // optional WLED fx binding
 	// Version, for a show, names what it was built from: the show and

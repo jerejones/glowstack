@@ -60,7 +60,7 @@ commands:
   reload                                  re-read the config folder
   cal [command]                           calibration mode; "cal help" lists its commands
   do [--id ID] [--boot B] <command> [k=v ...]
-                                          one of the new UI's commands (look.change,
+                                          one of the web UI's commands (look.change,
                                           dimmer.set, …), with no session, an id and the
                                           server's boot (fetched once per run). To send
                                           it again safely, give the same --id and the
@@ -1015,7 +1015,7 @@ func (c *client) removePreset(args []string) error {
 	return nil
 }
 
-// do sends one of the new UI's commands, POST /api/ui/v1/do/COMMAND, with
+// do sends one of the web UI's commands, POST /api/ui/v1/do/COMMAND, with
 // no session: the server records it as the command line's, with no undo.
 // It carries the server's boot (fetched once, here, unless --boot gives
 // it), so an id that ran before a restart is refused after it, and an id

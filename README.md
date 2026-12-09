@@ -7,7 +7,7 @@ zones and areas that can be controlled independently from Home Assistant,
 because Glowstack presents itself as ordinary WLED devices.
 
 > **Status: early.** The core, the first effects, DDP output with power
-> limiting, the control API and CLI, the live map and the WLED-compatible
+> limiting, the control API and CLI, the web UI and the WLED-compatible
 > devices for Home Assistant run.
 
 ## Why
@@ -38,10 +38,10 @@ control surface.
 - **Area map in YAML.** It maps zones and areas to pixel ranges on each
   controller, including corners, gaps and jumpers, so effects line up and
   move at an even speed.
-- **Live map.** A web page draws your site, as a 3-D model or as floor
+- **Web UI.** A web page draws your site, as a 3-D model or as floor
   plans, with live LED dots. It works on a phone in the yard as well as at a
-  desk: try looks on the map before they reach the lights, inspect any
-  pixel, and calibrate. Later, a Home Assistant dashboard.
+  desk: try looks before they reach the lights, build shows, inspect any
+  light, and calibrate. Later, a Home Assistant dashboard.
 - **Runs as one container.** Deployment is a single static Go binary in a
   Docker image. Site config (area map, addresses, floor plans) is mounted at
   runtime and never built into the image.
@@ -50,9 +50,11 @@ control surface.
 
 Everything below runs on your machine against a fictional installation
 (`examples/fictional`, a shed, a tower, a fence and a porch) and fake WLED
-controllers on loopback. No real controller is contacted. You need Go 1.26.
+controllers on loopback. No real controller is contacted. You need Go 1.26, and Node 22.18 or later to build
+the web UI, which `go build` embeds.
 
 ```sh
+npm --prefix ui ci && npm --prefix ui run build
 go build -o bin/ ./cmd/...
 cp -r examples/fictional/data /tmp/gs-data      # anchors.yaml; state is saved here
 
@@ -66,7 +68,7 @@ bin/glowstack --config examples/fictional/config --data /tmp/gs-data \
   --http 127.0.0.1:8080 --loopback=40481 --wled-bind 127.0.0.1:40080
 ```
 
-Open the live map at <http://127.0.0.1:8080/map/>, and the fakes' own
+Open the web UI at <http://127.0.0.1:8080/>, and the fakes' own
 pages at <http://127.0.0.1:40481/> and <http://127.0.0.1:40482/> to see
 what reaches the "controllers". Then, in a third terminal:
 
@@ -78,7 +80,7 @@ bin/glowstack ctl layers
 bin/glowstack ctl rm 3                          # … and rejoins the yard (use the id shown)
 bin/glowstack ctl bri 0.5                       # master brightness
 bin/glowstack ctl bri porch 30%                 # one zone
-bin/glowstack ctl push --preview porch solid color=#0040ff   # map only
+bin/glowstack ctl push --preview porch solid color=#0040ff   # never sent to the lights
 bin/glowstack ctl save-preset blue-porch --from-layer p1   # keep it (use the id shown)
 bin/glowstack ctl presets                       # saved ones say "saved"
 bin/glowstack ctl reload                        # re-read the config folder
@@ -98,43 +100,15 @@ and as `health` on each `/api/v1/controllers` entry. Every configured
 controller appears; disabled output has `sending: false` and
 `reachable: null`.
 
-`glowctl` is the same client on its own. The map's panel (a bottom sheet
-on a phone, a side panel on wider screens) has three tabs. *Looks* tries
-presets and effects on the map, with the preview clock (pause, scrub,
-speed), before **Apply to lights** sends them. *Setup* has the overlays,
-the camera and Calibrate, which on a phone fills the screen with big
-nudge and confirm buttons. *Status* shows frame timing, controller health,
-each output's estimated current, the output stage's figures after power
-limiting and the limit scale. By default Glowstack sends
+`glowctl` is the same client on its own. By default Glowstack sends
 nothing (`--output=none`); real controllers only receive frames with
 `--output=all` or `--output=<ids>`. `--loopback` defaults to all, because it
 only reaches local fakes.
 
-### Checking the keyboard
+### Working on the web UI
 
-Everything on the live map works without a pointer. `scripts/keyboard-check.js`
-proves it against a running instance by driving a browser with the keyboard
-only: it previews a look on a chosen run and puts it on the lights, undoes
-that, pins and unpins a preset, creates one, runs a calibration step
-(nudge, confirm, back), lists each tab's Tab order, and checks that every
-stop shows a focus ring and every control has an accessible name.
-
-It changes the looks, presets and calibration of the instance it is pointed
-at and puts them back, so run it only against an example config with fake
-controllers, started as above:
-
-```sh
-# Playwright is not a dependency of this repo: say where yours is.
-PLAYWRIGHT=/path/to/node_modules/playwright \
-  node scripts/keyboard-check.js --url http://127.0.0.1:8080
-#   --phone            the phone's shell (390 x 844, a coarse pointer)
-#   --axe axe.min.js   also scan each tab with axe-core (not vendored here)
-```
-
-### The new UI
-
-A new web UI is being built beside the live map, at `/v2/`. Its front end
-is in `ui/` and needs Node 22.18 or later, which runs TypeScript directly.
+Glowstack serves the web UI at `/`. Its front end is in `ui/` and needs
+Node 22.18 or later, which runs TypeScript directly.
 To work on it, run an example site with fake controllers and Vite's hot
 reload; the script prints the URLs:
 
@@ -224,7 +198,7 @@ uid 65532 (or run with `--user`). The entrypoint is
 `--http :8080`; add `--output=all` (or ids) to send to real controllers. It
 sends nothing by default. The healthcheck is `glowctl status`.
 
-Port 8080 carries the API and live map. Port 80 is for the WLED-compatible
+Port 8080 carries the API and web UI. Port 80 is for the WLED-compatible
 devices, which bind :80 on their own IPs. Docker already lets non-root
 processes bind it; if your runtime doesn't, add
 `--sysctl net.ipv4.ip_unprivileged_port_start=0`.

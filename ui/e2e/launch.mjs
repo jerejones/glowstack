@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Every browser this repo starts is started here: the end-to-end tests'
-// harness, the sweep, scripts/shots.sh, scripts/keyboard-check.js and
+// harness, the sweep, scripts/shots.sh and
 // ui/tools/icons.mjs (docs/architecture.md, C2.1). This is the only file
 // that names WebGL flags; ui/tools/gl-flags.test.ts fails if another does.
 //

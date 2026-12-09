@@ -108,7 +108,7 @@ type meter struct {
 	minApp float64 // lowest scale applied to its pixels this frame
 }
 
-// PowerReport is a snapshot of the power limiter, for the live map and
+// PowerReport is a snapshot of the power limiter, for the web UI and
 // metrics.
 type PowerReport struct {
 	Time  time.Time

@@ -45,7 +45,7 @@ type tryOn struct {
 	// clock is the clock its frames are drawn with. It follows the house;
 	// the rehearsal clock (slice E9a) moves it. A change of speed is
 	// anchored at this clock's time, so its pattern keeps its place as
-	// drawn (the drawn clock, as stack.SetDrawnClock gives a stack).
+	// drawn.
 	clock *clock.Preview
 	state atomic.Pointer[tryState]
 	// revs numbers its looks' changes, for the engines' caches.

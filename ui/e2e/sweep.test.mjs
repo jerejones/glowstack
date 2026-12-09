@@ -55,11 +55,11 @@ after(async () => {
 test('every route passes the sweep at every width and setting', { skip, timeout: 15 * 60_000 }, async (t) => {
   // The lister reads this server's documents as they are: the look on with the longest name, and the owner tools hidden.
   const listed = await listRoutes(gs.url);
-  for (const r of ['/v2/look/busy-01', '/v2/?tools=off', '/v2/device?tools=off']) assert.ok(listed.includes(r), `routes.sh lists ${r}`);
+  for (const r of ['/look/busy-01', '/?tools=off', '/device?tools=off']) assert.ok(listed.includes(r), `routes.sh lists ${r}`);
   const routes = filterRoutes(listed, process.env.SWEEP_ROUTES);
   for (const s of all) assert.deepEqual(filterRoutes(await listRoutes(s.url), process.env.SWEEP_ROUTES), routes, 'every server shows the same site');
   const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
-  const result = await sweep(browser, all.map((s) => s.url), routes, { boots: NO_BOOT, expect: appExpect(site, '/v2/', (await sources(gs.url)).looks) }); // sweep.mjs, BOOT: why none
+  const result = await sweep(browser, all.map((s) => s.url), routes, { boots: NO_BOOT, expect: appExpect(site, '/', (await sources(gs.url)).looks) }); // sweep.mjs, BOOT: why none
   if (process.env.SWEEP_OUT) {
     writeFileSync(process.env.SWEEP_OUT + '.md', markdown(result));
     writeFileSync(process.env.SWEEP_OUT + '.json', JSON.stringify(result, null, 2));
@@ -81,9 +81,9 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
   // is put to threeHome; no body is read, so what this reads is what the route's record holds (review 9,
   // finding 7). Each load's scripts are its own (measureLoad). At a desk the editor's own chunk must be among
   // them: the record is of the editor.
-  const editor = result.loads.filter((l) => /^\/v2\/shows\/[^/?]+$/.test(l.route));
-  if (routes.some((r) => /^\/v2\/shows\//.test(r))) assert.ok(editor.length, 'the sweep loaded the show editor');
-  const fromMount = (path) => path.split('?')[0].replace(/^\/v2\//, '');
+  const editor = result.loads.filter((l) => /^\/shows\/[^/?]+$/.test(l.route));
+  if (routes.some((r) => /^\/shows\//.test(r))) assert.ok(editor.length, 'the sweep loaded the show editor');
+  const fromMount = (path) => path.split('?')[0].replace(/^\//, '');
   const three = [];
   for (const l of editor) {
     if (l.width >= 900 && !l.scripts.some((s) => named(fromMount(s).split('/').pop(), 'ShowEditor'))) three.push(`${l.route} at ${l.width} px: no ShowEditor chunk among ${l.scripts.length} scripts`);
@@ -95,8 +95,8 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
   // The phone's one navigation landmark named Tabs, on Tonight as each fresh load at a phone's width first drew
   // it (the deleted shells case loaded at each width; review 9, finding 1). The sweep loads at 390 and 768; 320
   // and 899 are its edges, reached by resizing a load, so a fresh mount there is not read (the ledger says so).
-  const tonight = result.loads.filter((l) => l.route === '/v2/' && l.width < 900 && !l.boot);
-  if (routes.includes('/v2/')) assert.deepEqual(tonight.map((l) => l.width).sort((a, b) => a - b), [390, 768], 'Tonight loaded fresh at 390 and 768');
+  const tonight = result.loads.filter((l) => l.route === '/' && l.width < 900 && !l.boot);
+  if (routes.includes('/')) assert.deepEqual(tonight.map((l) => l.width).sort((a, b) => a - b), [390, 768], 'Tonight loaded fresh at 390 and 768');
   for (const l of tonight) assert.deepEqual([l.landmarks?.navigation, l.landmarks?.['navigation:Tabs']], [1, 1], `Tonight loaded at ${l.width} px: [navigation landmarks, named Tabs] by Playwright's role and name, not one and one`);
 });
 
@@ -126,7 +126,7 @@ test('no phone screen draws Undo or Redo, with names at their longest, after a c
   // session's undo: a rename back could not, since the site's own longest name may be longer than a rename allows.
   const renamer = await browser.newContext();
   const renamePage = await renamer.newPage();
-  await goto(renamePage, gs.url + '/v2/', { waitUntil: 'load' });
+  await goto(renamePage, gs.url + '/', { waitUntil: 'load' });
   await renamePage.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null, null, { timeout: 20_000 });
   const renamed = await within(renamePage, 'the rename answered', renamePage.evaluate(([place, n]) => window.glowstack.send('place.rename', { place, name: n }), [longest.id, PLACE]));
   assert.equal(renamed.kind, 'done', `the place was renamed: ${JSON.stringify(renamed)}`);
@@ -134,7 +134,7 @@ test('no phone screen draws Undo or Redo, with names at their longest, after a c
   const look = (await put('/api/v1/layers', 'POST', { preset: 'fx1b-longest', target: longest.id })).id;
   const site = await get('/api/ui/v1/site');
   const pixel = longest.spans[0][0];
-  const routes = ['/v2/', `/v2/place/${encodeURIComponent(longest.id)}`, `/v2/light/${pixel}`, '/v2/looks/manage', `/v2/look/${look}/eyes-up`, '/v2/card'];
+  const routes = ['/', `/place/${encodeURIComponent(longest.id)}`, `/light/${pixel}`, '/looks/manage', `/look/${look}/eyes-up`, '/card'];
   // Each prepared load sets a brightness of its own: the same value again would change nothing and leave nothing to undo.
   let nth = 0;
   const prepare = (state) => async (page, route) => {
@@ -178,7 +178,7 @@ test('no phone screen draws Undo or Redo, with names at their longest, after a c
     // done before the next page's begin; concurrent, one page's change crossed another's undo, rightly answered
     // needs_confirm (FX1b review 1, M2).
     for (const state of ['changed', 'redo', 'redone']) {
-      const result = await sweep(browser, gs.url, routes, { widths: [WIDTHS[0]], edges: false, boots: NO_BOOT, expect: appExpect(site, '/v2/', (await sources(gs.url)).looks), prepare: prepare(state), jobs: 1 });
+      const result = await sweep(browser, gs.url, routes, { widths: [WIDTHS[0]], edges: false, boots: NO_BOOT, expect: appExpect(site, '/', (await sources(gs.url)).looks), prepare: prepare(state), jobs: 1 });
       const text = report(result);
       console.log(`${state}:\n${text}`);
       assert.equal(findings(result).length, 0, `${state}:\n` + text);
@@ -254,7 +254,7 @@ test("Tonight's newest card and its slider against the tab bar; Done and Open on
       requestAnimationFrame(f);
     }), null, { timeout: 0 }));
     // (a) 100% text, one change.
-    await open('/v2/');
+    await open('/');
     assert.equal((await send('look.change', { look, settings: { brightness: 0.45 } })).kind, 'done');
     await within(page, 'the step in', page.waitForFunction(() => window.glowstack.mine()?.undo_step, null, { timeout: 0 }));
     assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row');
@@ -290,7 +290,7 @@ test("Tonight's newest card and its slider against the tab bar; Done and Open on
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return { inside: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, top: !!hit && (hit === e || e.contains(hit)), rect: [Math.round(r.top), Math.round(r.bottom)] };
     });
-    await open(`/v2/look/${look}/eyes-up`);
+    await open(`/look/${look}/eyes-up`);
     await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
     const stepBefore = await page.evaluate(() => window.glowstack.mine()?.undo_step ?? null);
     await page.locator('[data-eyes-surface]').focus();
@@ -305,7 +305,7 @@ test("Tonight's newest card and its slider against the tab bar; Done and Open on
     assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row on Eyes up');
     const done = await onTop({ role: 'button', name: 'Done' });
     assert.deepEqual([done.inside, done.top], [true, true], `Eyes up's Done on screen and on top: ${JSON.stringify(done)}`);
-    await open('/v2/card');
+    await open('/card');
     await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
     await within(page, 'the card at rest', page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 0 }));
     assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row on the card');
@@ -340,7 +340,7 @@ test('P7, P40 and P39 as drawn: a list keeps its top, a pressed quick light stay
         await within(page, `${path} at rest`, page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.ready(), null, { timeout: 0 }));
       };
       // P39: the place's sheet.
-      await open(`/v2/place/${encodeURIComponent(place.id)}`);
+      await open(`/place/${encodeURIComponent(place.id)}`);
       const sheet = await page.locator('[data-place-actions]').evaluate((e) => {
         let s = e.parentElement;
         while (s && getComputedStyle(s, '::before').width !== '36px') s = s.parentElement;
@@ -366,7 +366,7 @@ test('P7, P40 and P39 as drawn: a list keeps its top, a pressed quick light stay
       const after = await white.evaluate((e) => { const r = e.getBoundingClientRect(); const tabs = document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top ?? innerHeight; return { top: Math.round(r.top), bottom: Math.round(r.bottom), above: Math.round(tabs) }; });
       assert.ok(after.top >= 0 && after.bottom <= after.above, `White still on screen, above the tabs, once the list has its look: ${JSON.stringify(after)}`);
       // P7: a look's list of places, scrolled to its end: its top still on screen.
-      await open(`/v2/look/${encodeURIComponent(looksOn[0].id)}/place`);
+      await open(`/look/${encodeURIComponent(looksOn[0].id)}/place`);
       const top = await page.evaluate(() => {
         const box = (e) => (e ? (({ top, bottom }) => ({ top: Math.round(top), bottom: Math.round(bottom) }))(e.getBoundingClientRect()) : null);
         for (const e of [document.scrollingElement, ...document.querySelectorAll('*')]) if (e && e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight;
@@ -391,7 +391,7 @@ test("hiding owner tools says where This phone is, says it on Tonight with an Un
   const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
   try {
     const page = await ctx.newPage();
-    await goto(page, gs.url + '/v2/workshop?tools=on', { waitUntil: 'load' });
+    await goto(page, gs.url + '/workshop?tools=on', { waitUntil: 'load' });
     const row = page.getByRole('button', { name: /^Hide owner tools on this phone/ });
     await within(page, 'the Workshop on the phone, its row', row.waitFor({ timeout: 0 }));
     assert.match(await row.innerText(), /This phone, at the top of Tonight, brings the Workshop back/, 'the row says where This phone is');
@@ -417,7 +417,7 @@ test("hiding owner tools says where This phone is, says it on Tonight with an Un
   const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
     const page = await desk.newPage();
-    await goto(page, gs.url + '/v2/device', { waitUntil: 'load' });
+    await goto(page, gs.url + '/device', { waitUntil: 'load' });
     const says = page.getByText(/^Owner tools are a setting of a phone/);
     await within(page, '/device at a desk says the setting is a phone\'s', says.waitFor({ timeout: 0 }));
     assert.equal(await page.getByText(/not built at the desk yet/).count(), 0, 'no promise of a desk setting');
@@ -438,7 +438,7 @@ test('a quick light pressed, then the page touched before its row arrives: the p
   const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
   try {
     const page = await ctx.newPage();
-    await goto(page, `${px.url}/prefix/v2/place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
+    await goto(page, `${px.url}/prefix/place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
     await within(page, 'the place, live', page.waitForFunction(() => window.glowstack?.ready() && window.glowstack.stamp() !== null, null, { timeout: 0 }));
     const white = page.getByRole('button', { name: /^White on / }).first();
     await white.evaluate((e) => e.scrollIntoView({ block: 'end' }));
@@ -502,7 +502,7 @@ test("a card's menu names the look it acts on, with that look's own dots, as its
   const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
   try {
     const page = await ctx.newPage();
-    await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+    await goto(page, gs.url + '/', { waitUntil: 'load' });
     await within(page, 'Tonight at rest', page.waitForFunction(() => window.glowstack?.ready() && window.glowstack.looksOn().length > 1, null, { timeout: 0 }));
     const card = page.locator(`ol li[data-look="${mine.id}"]`);
     await within(page, 'its card, with its colors', card.locator('[style*="--look"]').first().waitFor({ timeout: 0 }));
@@ -552,7 +552,7 @@ test('a failure is said in the surface in use: the sheet over the screen, an ale
   const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
   try {
     const page = await ctx.newPage();
-    await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+    await goto(page, gs.url + '/', { waitUntil: 'load' });
     await within(page, 'Tonight at rest', page.waitForFunction(() => window.glowstack?.ready() && window.glowstack.looksOn().length > 1, null, { timeout: 0 }));
     const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
     const id = await page.locator('ol li[data-look]').first().getAttribute('data-look');
@@ -583,7 +583,7 @@ test('a failure is said in the surface in use: the sheet over the screen, an ale
   const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
     const page = await desk.newPage();
-    await goto(page, gs.url + '/v2/dimmers', { waitUntil: 'load' });
+    await goto(page, gs.url + '/dimmers', { waitUntil: 'load' });
     const row = page.locator('li[data-zone]').first();
     await within(page, "the desk's Dimmers", row.waitFor());
     const refused = await commandAnswer(page, 'dimmer.set', refusal);
@@ -611,7 +611,7 @@ test('a change not confirmed is said in view, above the tab bar, with a step and
   const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
   try {
     const page = await ctx.newPage();
-    await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+    await goto(page, gs.url + '/', { waitUntil: 'load' });
     await within(page, 'Tonight at rest', page.waitForFunction(() => window.glowstack?.ready() && window.glowstack.stamp() !== null && window.glowstack.looksOn().length > 1, null, { timeout: 0 }));
     const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
     const id = await page.locator('ol li[data-look]').first().getAttribute('data-look');
@@ -661,7 +661,7 @@ test('the key is whole entries; a place\'s quick lights on its first screen with
       await within(page, `${path} at rest`, page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.ready() && !document.querySelector('[data-opening]'), null, { timeout: 0 }));
     };
     const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
-    await open('/v2/');
+    await open('/');
     let level = 0.4;
     const change = async (look) => assert.equal((await send('look.change', { look, settings: { brightness: (level += 0.03) } })).kind, 'done');
     await change(layers[0].id);
@@ -694,7 +694,7 @@ test('the key is whole entries; a place\'s quick lights on its first screen with
     // A place with one look on it, read on the page itself (the place with the fewest lights that lists one look).
     let one = null;
     for (const p of site.places.filter((q) => !q.everything && q.lights > 0).sort((a, b) => a.lights - b.lights).slice(0, 12)) {
-      await open(`/v2/place/${encodeURIComponent(p.id)}`);
+      await open(`/place/${encodeURIComponent(p.id)}`);
       await within(page, `${p.id}: its looks measured`, page.waitForFunction(() => { const cs = [...document.querySelectorAll('[data-place-actions] [data-claim]')]; return cs.length > 0 && cs.every((c) => c.getAttribute('data-claim') !== 'checking'); }, null, { timeout: 0 }));
       if ((await page.locator('[data-place-actions] li[data-look]').count()) === 1) {
         one = p;
@@ -725,7 +725,7 @@ test('the key is whole entries; a place\'s quick lights on its first screen with
     };
     await change(lookHere);
     await within(page, 'a step waiting', page.waitForFunction(() => window.glowstack.mine()?.undo_step, null, { timeout: 0 }));
-    await open(`/v2/place/${encodeURIComponent(one.id)}`);
+    await open(`/place/${encodeURIComponent(one.id)}`);
     assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row as the sheet opens');
     await quick('one look on, a step waiting');
     assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) }, { confirm: true })).kind, 'done');
@@ -733,16 +733,16 @@ test('the key is whole entries; a place\'s quick lights on its first screen with
     assert.equal(await page.locator('[data-undo]').count(), 0, 'no Undo row with a redo waiting');
     await quick('one look on, a redo waiting');
     // One light, the try-on, the house's list of places: the key.
-    await open(`/v2/light/${one.spans[0][0]}`);
+    await open(`/light/${one.spans[0][0]}`);
     await key('one light');
     if (tryRoute) {
       await open(tryRoute);
       await key('the try-on');
     }
-    await open('/v2/places');
+    await open('/places');
     await key("Tonight's list of places");
     // A look's list of places as it opens.
-    await open(`/v2/look/${encodeURIComponent(layers[0].id)}/place`);
+    await open(`/look/${encodeURIComponent(layers[0].id)}/place`);
     const list = await page.evaluate(() => {
       const head = document.querySelector('[data-sheet] > div');
       const edge = head.getBoundingClientRect().bottom;
@@ -777,7 +777,7 @@ test("a place's strips open by a chevron, sideways then down, unlike Close (FX1c
   const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
   try {
     const page = await ctx.newPage();
-    await goto(page, gs.url + '/v2/places', { waitUntil: 'load' });
+    await goto(page, gs.url + '/places', { waitUntil: 'load' });
     const toggle = page.getByRole('button', { name: /^Show the strips of / }).first();
     await within(page, 'a place with strips', toggle.waitFor());
     const name = (await toggle.getAttribute('aria-label')).replace(/^Show the strips of /, '');
@@ -815,7 +815,7 @@ test("a place by search in view, or by a tap on the house above the list (FX1c, 
       await goto(page, gs.url + path, { waitUntil: 'load' });
       await within(page, `${path} at rest`, page.waitForFunction(() => window.glowstack?.session() && window.glowstack.ready() && !document.querySelector('[data-opening]'), null, { timeout: 0 }));
     };
-    await open(`/v2/look/${encodeURIComponent(layers[0].id)}/place`);
+    await open(`/look/${encodeURIComponent(layers[0].id)}/place`);
     const search = page.getByRole('button', { name: 'Search places' });
     const before = await search.evaluate((b) => { const r = b.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, scrolled: scrollY }; });
     assert.ok(before.top >= 0 && before.bottom <= 844 && before.scrolled > 0, `Search is in view as the list opens, scrolled to the look's place: ${JSON.stringify(before)}`);
@@ -830,7 +830,7 @@ test("a place by search in view, or by a tap on the house above the list (FX1c, 
     }, null, { timeout: 0 }).then((h) => h.jsonValue()));
     console.error(`PT21: the field after one tap: ${JSON.stringify(field)}`);
     // Tonight's list: a strip on the picture, tapped.
-    await open('/v2/places');
+    await open('/places');
     await within(page, 'the picture drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 0 }));
     const canvas = page.locator('[data-house] canvas');
     const box = await canvas.boundingBox();
@@ -843,7 +843,7 @@ test("a place by search in view, or by a tap on the house above the list (FX1c, 
     }, [box.width, box.height]);
     assert.ok(at, 'a strip on the picture');
     await page.touchscreen.tap(box.x + at.x, box.y + at.y);
-    await within(page, "the strip's place opened", page.waitForURL(/\/v2\/place\//, { timeout: 0 }));
+    await within(page, "the strip's place opened", page.waitForURL(/\/place\//, { timeout: 0 }));
   } finally {
     await ctx.close();
   }
@@ -861,7 +861,7 @@ test("a list of places is one Tab stop, its rows reached by the arrow keys (FX1c
     const page = await ctx.newPage();
     const stops = () => page.evaluate(() => [...document.querySelectorAll('ul[aria-label="Places"] *')].filter((e) => e instanceof HTMLElement && e.tabIndex >= 0 && !e.hasAttribute('disabled') && e.getClientRects().length > 0 && (e.matches('button, a[href], input, select, textarea, [tabindex]'))).length);
     const counts = {};
-    for (const path of ['/v2/places', `/v2/look/${encodeURIComponent(layers[0].id)}/place`]) {
+    for (const path of ['/places', `/look/${encodeURIComponent(layers[0].id)}/place`]) {
       await goto(page, gs.url + path, { waitUntil: 'load' });
       await within(page, `${path}: its rows`, page.locator('ul[aria-label="Places"] [data-row]').first().waitFor());
       counts[path] = await stops();
@@ -869,7 +869,7 @@ test("a list of places is one Tab stop, its rows reached by the arrow keys (FX1c
     console.error(`PT38: Tab stops in each list: ${JSON.stringify(counts)}`);
     for (const [path, n] of Object.entries(counts)) assert.equal(n, 1, `${path}: the list is one Tab stop (${n})`);
     // The arrow keys, on Tonight's list.
-    await goto(page, gs.url + '/v2/places', { waitUntil: 'load' });
+    await goto(page, gs.url + '/places', { waitUntil: 'load' });
     const rows = page.locator('ul[aria-label="Places"] [data-row]');
     await within(page, 'its rows', rows.first().waitFor());
     await rows.first().focus();
@@ -926,7 +926,7 @@ test('no word alone on a notice\'s last line, no name broken mid-word (FX1c, PT2
   let page;
   try {
     page = await ctx.newPage();
-    await goto(page, gs.url + `/v2/look/${encodeURIComponent(layers[0].id)}/place`, { waitUntil: 'load' });
+    await goto(page, gs.url + `/look/${encodeURIComponent(layers[0].id)}/place`, { waitUntil: 'load' });
     await within(page, 'the list at rest', page.waitForFunction(() => document.querySelector('[data-row-line]') && !document.querySelector('[data-opening]'), null, { timeout: 0 }));
     const warm = await lines('[data-sheet] > div:first-child p');
     const rows = await lines('[data-row-line]');
@@ -935,7 +935,7 @@ test('no word alone on a notice\'s last line, no name broken mid-word (FX1c, PT2
     assert.deepEqual(rows.split, [], 'no word of a row is split across lines');
     // A place with several looks on it: its looks' names.
     const place = site.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => a.lights - b.lights)[0];
-    await goto(page, gs.url + `/v2/place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
+    await goto(page, gs.url + `/place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
     await within(page, 'its looks listed', page.locator('[data-place-actions] li[data-look]').first().waitFor());
     const names = await lines('[data-place-actions] li[data-look]');
     assert.deepEqual(names.split, [], `no look's name on ${place.id} is split across lines`);
@@ -978,7 +978,7 @@ test("a line that carries state is one size up; the mark sits on the line's firs
     const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
     try {
       const page = await ctx.newPage();
-      await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+      await goto(page, gs.url + '/', { waitUntil: 'load' });
       await page.evaluate((s) => { document.documentElement.style.fontSize = `${s * 100}%`; }, scale);
       await within(page, 'a state line and the line under the house', page.waitForFunction(() => document.querySelector('[data-line-state]') && document.querySelector('[data-part-dark]'), null, { timeout: 0 }));
       const at = await page.evaluate(() => {
@@ -991,7 +991,7 @@ test("a line that carries state is one size up; the mark sits on the line's firs
         const first = range.getClientRects()[0];
         return { state: [...document.querySelectorAll('[data-line-state]')].map(size), mark: (mark.top + mark.bottom) / 2, first: [first.top, first.bottom] };
       });
-      await goto(page, gs.url + '/v2/dimmers', { waitUntil: 'load' });
+      await goto(page, gs.url + '/dimmers', { waitUntil: 'load' });
       await page.evaluate((s) => { document.documentElement.style.fontSize = `${s * 100}%`; }, scale);
       await within(page, "the Dimmers' rows", page.locator('li[data-zone] p span + span, li[data-zone] p > span:nth-child(2)').first().waitFor());
       const dimmers = await page.evaluate(() => [...document.querySelectorAll('li[data-zone] p > span:nth-child(2)')].map((e) => parseFloat(getComputedStyle(e).fontSize)));
@@ -1014,7 +1014,7 @@ test('a screen closed by the down arrow is a sheet (FX1c, PT34), at 390 px', { s
   const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
   try {
     const page = await ctx.newPage();
-    for (const path of [`/v2/look/${encodeURIComponent(layers[0].id)}`, '/v2/looks/manage', `/v2/look/${encodeURIComponent(layers[0].id)}/more`]) {
+    for (const path of [`/look/${encodeURIComponent(layers[0].id)}`, '/looks/manage', `/look/${encodeURIComponent(layers[0].id)}/more`]) {
       await goto(page, gs.url + path, { waitUntil: 'load' });
       const close = page.getByRole('button', { name: 'Close' }).first();
       await within(page, `${path}: its Close`, close.waitFor());
@@ -1035,7 +1035,7 @@ test("Tonight's title is whole at 320 px with 130% text (FX1c, review 1, S3)", {
   const ctx = await browser.newContext({ viewport: { width: 320, height: 844 }, hasTouch: true, isMobile: true });
   try {
     const page = await ctx.newPage();
-    await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+    await goto(page, gs.url + '/', { waitUntil: 'load' });
     await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
     const title = page.locator('header h1, header [data-heading]').first();
     await within(page, "Tonight's title", title.waitFor());

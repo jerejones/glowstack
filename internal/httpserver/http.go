@@ -31,7 +31,7 @@ func WriteJSON(w http.ResponseWriter, status int, v any) error {
 }
 
 // WritePrettyJSON writes v as two-space-indented JSON without altering
-// Cache-Control, matching the /api/v1/ compatibility contract.
+// Cache-Control, as /api/v1/ answers.
 func WritePrettyJSON(w http.ResponseWriter, status int, v any) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

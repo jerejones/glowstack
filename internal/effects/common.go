@@ -78,8 +78,8 @@ func perceived(level float64) float32 {
 }
 
 // hash mixes values into a well-distributed 64-bit hash (splitmix64's
-// finaliser applied per input). Effects use it instead of a random
-// number generator, so the house and the preview agree.
+// finaliser applied per input). Stateless effects use it instead of
+// a random number generator.
 func hash(vals ...uint64) uint64 {
 	h := uint64(0x6a09e667f3bcc909)
 	for _, v := range vals {

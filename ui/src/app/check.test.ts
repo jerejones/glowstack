@@ -9,7 +9,7 @@ import { segments } from './paths.ts';
 import { match, type Match } from './routes.ts';
 
 const at = (path: string): Match => {
-  const m = match(segments('http://h/v2/' + path, 'http://h/v2/') ?? []);
+  const m = match(segments('http://h/' + path, 'http://h/') ?? []);
   if (!m) throw new Error('no route for ' + path);
   return m;
 };

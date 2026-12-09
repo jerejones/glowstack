@@ -10,7 +10,7 @@
 // not know how to fill fails loudly here, so nobody adds a screen the
 // sweep cannot see.
 //
-//   node tools/routes.ts URL [--mount /v2/] [--csv]
+//   node tools/routes.ts URL [--mount /] [--csv]
 //
 // URL is the server (http://127.0.0.1:PORT). Paths are printed with the
 // mount in front, one per line, or comma-separated with --csv (for
@@ -225,8 +225,8 @@ export async function sources(base: string): Promise<Sources> {
   return normalize({ site, layers, presets, effects });
 }
 
-/** listRoutes is every path for a running instance, with the mount in front ("/v2/looks"). */
-export async function listRoutes(base: string, mount = '/v2/'): Promise<string[]> {
+/** listRoutes is every path for a running instance, with the mount in front ("/looks"). */
+export async function listRoutes(base: string, mount = '/'): Promise<string[]> {
   const m = mount.endsWith('/') ? mount : mount + '/';
   return concretePaths(await sources(base.replace(/\/$/, ''))).map((p) => m + p);
 }
@@ -235,10 +235,10 @@ export async function listRoutes(base: string, mount = '/v2/'): Promise<string[]
 async function main(args: string[]): Promise<number> {
   const csv = args.includes('--csv');
   const i = args.indexOf('--mount');
-  const mount = i < 0 ? '/v2/' : (args[i + 1] ?? '/v2/');
+  const mount = i < 0 ? '/' : (args[i + 1] ?? '/');
   const url = args.find((a, j) => !a.startsWith('--') && (i < 0 || j !== i + 1));
   if (!url || !/^https?:\/\//.test(url)) {
-    console.error('usage: node tools/routes.ts URL [--mount /v2/] [--csv]');
+    console.error('usage: node tools/routes.ts URL [--mount /] [--csv]');
     return 2;
   }
   try {

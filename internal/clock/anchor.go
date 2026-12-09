@@ -87,8 +87,8 @@ const TurnTime = 0.5
 // rounding at Unix-epoch times. Within Slack before a change, the way and
 // the track are already continuous (Way holds the turn at its start), so
 // such a frame differs from the one drawn before the change only by the
-// change of rate over its lead. Clocks seeking back further than that
-// past a change draw the look with no turn and no track until they pass
+// change of rate over its lead. A clock moved back further than that
+// past a change (a rehearsal's playhead) draws the look with no turn and no track until they pass
 // it again.
 const Slack = 0.25
 

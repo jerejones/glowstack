@@ -4,7 +4,7 @@
 
 // Package scene reads a site's 3-D scene model: a glTF binary (.glb) whose
 // nodes carry the runs' shapes in their extras. Only the JSON chunk is
-// read; mesh data is left to the live map, which draws it.
+// read; mesh data is left to the web UI, which draws it.
 //
 // # Frame
 //

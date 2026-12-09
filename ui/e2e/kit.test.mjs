@@ -76,7 +76,7 @@ describe('the controls kit', () => {
     });
     const page = await ctx.newPage();
     const seen = watch(page);
-    await goto(page, gs.url + '/v2/kit', { waitUntil: 'load' });
+    await goto(page, gs.url + '/kit', { waitUntil: 'load' });
     await page.locator('main h1').waitFor();
     await page.getByText('Loaded fonts, all from this server: Inter').waitFor();
     await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
@@ -2375,7 +2375,7 @@ describe('the controls kit', () => {
       await page.locator('[data-kit-long-sheet]').scrollIntoViewIfNeeded();
       await check('/kit', 'section[aria-labelledby="kit-sheets"] section h3', 2);
       // The Dimmers sheet itself, opened at its route.
-      await goto(page, gs.url + '/v2/dimmers', { waitUntil: 'load' });
+      await goto(page, gs.url + '/dimmers', { waitUntil: 'load' });
       await within(page, 'the Dimmers sheet', page.locator('dialog[open] h2 svg').waitFor());
       await check('the Dimmers sheet', 'dialog[open] h2', 1);
     } finally {

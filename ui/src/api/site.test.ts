@@ -11,7 +11,7 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from './types.gen.ts';
 
-(globalThis as Record<string, unknown>).document = { baseURI: 'http://h/v2/', querySelector: () => null };
+(globalThis as Record<string, unknown>).document = { baseURI: 'http://h/', querySelector: () => null };
 
 /** Each request the page makes, answered when the test says. */
 const asked: { url: string; answer: (status: number, body?: unknown) => void }[] = [];

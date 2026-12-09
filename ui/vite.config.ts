@@ -4,10 +4,10 @@
 
 // The build writes to internal/uiapi/static/app, which `go build` embeds.
 // Every URL in the built page is relative: uiapi rewrites <base href> to
-// point back at the mount, so the page works at /v2/, at a deep path and
+// point back at the mount, so the page works at /, at a deep path and
 // behind a proxy under any prefix (docs/architecture.md, F1a.1).
 //
-// In development (scripts/dev.sh) Vite serves the page at /v2/ and passes
+// In development (scripts/dev.sh) Vite serves the page at / and passes
 // /api/ to the Glowstack named by GLOWSTACK_URL.
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -17,11 +17,11 @@ import react from '@vitejs/plugin-react';
 const devBase: Plugin = {
   name: 'glowstack-dev-base',
   apply: 'serve',
-  transformIndexHtml: (html) => html.replace('<base href="./">', '<base href="/v2/">'),
+  transformIndexHtml: (html) => html.replace('<base href="./">', '<base href="/">'),
 };
 
 export default defineConfig(({ command }) => ({
-  base: command === 'build' ? './' : '/v2/',
+  base: command === 'build' ? './' : '/',
   plugins: [react(), devBase],
   build: {
     outDir: '../internal/uiapi/static/app',

@@ -18,9 +18,7 @@
 #   build, the first-load size (printed; past 300 kB gzipped a note in
 #   the last line that it is worth a look, never a failure: decision 23)
 #   and the chunk check (what loads only when used, which fails), go
-#   vet, go test -race (python-wled included), the compatibility test
-#   against v1-ui-final (always uncached),
-#   and the old page's Node tests.
+#   vet and go test -race (python-wled included).
 #
 # The end-to-end tests (Playwright: ui/e2e, the sweep included) run only on
 # request, before a cutover or a push, not on every change:
@@ -43,16 +41,13 @@
 # "check.sh: passed the fast check"; with them, "check.sh: passed". With a
 # step skipped they are "check.sh: passed WITHOUT" what it left out ("the
 # end-to-end tests" when asked for and PLAYWRIGHT is unset, "the
-# python-wled tests", "the compatibility test"). Nothing should be skipped
+# python-wled tests"). Nothing should be skipped
 # in a review run:
 #
 #   PLAYWRIGHT   path to the Playwright package, for the end-to-end tests
 #                (e.g. /usr/local/lib/node_modules/@playwright/cli/node_modules/playwright)
 #   python-wled  python3 -m venv /tmp/pywled-venv && /tmp/pywled-venv/bin/pip install wled
 #                (or GLOWSTACK_PYWLED_PYTHON, as internal/wled/pywled_test.go finds it)
-#   v1-ui-final  the git tag internal/compat builds the last release from
-#                (git fetch --tags); with it, the test is required
-#                (GLOWSTACK_REQUIRE_COMPAT=1), so it can't skip quietly
 #
 # WebKit is optional: where Playwright has it installed, the end-to-end
 # tests run a smoke test in it too.
@@ -136,22 +131,7 @@ run "end-to-end: a test's page loads go through leave" node ui/tools/navigation.
 run "the sweep's own tests, and the end-to-end step's" node --test ui/e2e/sweep/*.test.mjs ui/e2e/select/*.test.mjs ui/e2e/unit/*.test.mjs
 run 'go vet' go vet ./...
 have_pywled || { skipped+=('python-wled (no python with python-wled; see the top of this script)'); without+=('the python-wled tests'); }
-# internal/compat's OldTag.
-if git rev-parse --quiet --verify refs/tags/v1-ui-final >/dev/null; then
-  export GLOWSTACK_REQUIRE_COMPAT=1
-else
-  skipped+=('compatibility test (no v1-ui-final tag; git fetch --tags)')
-  without+=('the compatibility test')
-fi
-# internal/compat builds both binaries in a subprocess, so Go's test cache
-# can't see a change to the code it tests: it always runs uncached.
-all_pkgs=$(go list ./...)
-mapfile -t pkgs < <(grep -v '/internal/compat$' <<<"$all_pkgs")
-run 'go test -race' go test -race "${pkgs[@]}"
-run 'compatibility test' go test -race -count=1 ./internal/compat
-if compgen -G 'internal/mapview/*_test.js' >/dev/null; then
-  run 'old page: Node tests' node --test internal/mapview/*_test.js
-fi
+run 'go test -race' go test -race ./...
 
 fast=''
 if [[ -z ${GLOWSTACK_E2E:-} && -z ${GLOWSTACK_E2E_ALL:-} ]]; then

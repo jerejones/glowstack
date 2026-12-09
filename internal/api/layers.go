@@ -30,8 +30,8 @@ type Layer struct {
 	Position int `json:"position"`
 	// Expires is when the layer removes itself, if it has a lifetime.
 	Expires *time.Time `json:"expires,omitempty"`
-	// Preview is true for preview-only layers (rendered on the live map,
-	// not sent to the lights).
+	// Preview is true for preview-only layers, which are never sent to the
+	// lights.
 	Preview bool `json:"preview,omitempty"`
 }
 

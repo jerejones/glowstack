@@ -61,8 +61,7 @@ type ShowSpec struct {
 // or the layers below with `overlay`.
 //
 // The show's clock is the layer's age (Context.LayerT), times `rate`, so a
-// show starts when it's pushed, scrubs with the preview clock, and
-// continues across a restart; a change of rate carries on from the same
+// show starts when it's pushed and continues across a restart; a change of rate carries on from the same
 // moment (render.Values.Travel). Each cue's effect sees time counted from
 // the cue's start, so its motion begins at phase zero when the cue comes
 // in, and a change of a cue's speed is anchored on that clock (PartAge).
@@ -88,8 +87,8 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 		{Name: "overlay", Type: render.TBool, Default: false, Doc: "leave uncovered pixels transparent instead of painting background"},
 	}
 	if spec.End {
-		// Only a show that ends has the setting, so every other show's
-		// settings are as they always were (the old interfaces list them).
+		// Only a show that ends has the setting, so no other
+		// show lists one that would do nothing.
 		d.Params = append(d.Params, render.Param{Name: "hold", Type: render.TBool, Default: false, Doc: "at the end, hold the last frame (when it doesn't loop); off lets the cues end"})
 	}
 	blendParam := render.CommonParams[slices.IndexFunc(render.CommonParams, func(c render.Param) bool { return c.Name == render.ParamBlend })]
@@ -157,8 +156,7 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 			render.Param{Name: c.Name + ".reverse", Type: render.TBool, Default: c.Reverse, Doc: "flip " + c.Name + "'s direction"},
 		)
 		// A cue with a brightness of its own has it as a parameter of the show's; one without has none, and is drawn
-		// full (WP20b): so a show written before brightness lists the parameters it always did (the old interface's
-		// /api/v1/effects answers as before).
+		// full (WP20b).
 		if c.Brightness != nil {
 			d.Params = append(d.Params, render.Param{Name: c.Name + ".brightness", Type: render.TFraction, Default: bright, Doc: "how bright " + c.Name + "'s own light is"})
 		}

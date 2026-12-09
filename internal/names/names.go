@@ -3,9 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Package names turns config ids into what a person reads. It works at
-// display time and never changes the config. The live map's humanize in
-// static/util.js follows the same rules; testdata/humanize.json checks
-// both.
+// display time and never changes the config. testdata/humanize.json checks it.
 package names
 
 import (

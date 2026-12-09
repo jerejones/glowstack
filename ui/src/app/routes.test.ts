@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { segments } from './paths.ts';
 import { documentTitle, fill, heading, match, parentPath, pathTo, ROUTES, screenKey, type Match } from './routes.ts';
 
-const parts = (path: string) => segments('http://h/v2/' + path, 'http://h/v2/') ?? [];
+const parts = (path: string) => segments('http://h/' + path, 'http://h/') ?? [];
 const at = (path: string, search = ''): Match | null => match(parts(path), search);
 const named = (path: string) => at(path)?.route.name;
 

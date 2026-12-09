@@ -590,7 +590,7 @@ export function parallel(servers = 1) {
 
 /**
  * sweep measures every route at every width. Routes are paths with the
- * mount ("/v2/looks"); base is the server, or a list of servers showing
+ * mount ("/looks"); base is the server, or a list of servers showing
  * the same site, among which the pages are spread, at most MAX_PAGES on
  * each (a page is one of a server's sixteen screens). browser is one the
  * launch helper started; the sweep starts more like it as its lanes need
@@ -627,7 +627,7 @@ export async function sweep(browser, base, routes, { widths = WIDTHS, settings =
  * mount. Every item must match a route, so a typo fails instead of
  * measuring nothing.
  */
-export function filterRoutes(routes, spec, mount = '/v2/') {
+export function filterRoutes(routes, spec, mount = '/') {
   if (spec === undefined || spec === null) return routes;
   const want = spec.split(',').map((x) => x.trim()).filter(Boolean).map((x) => (x.startsWith(mount) ? x : mount + x.replace(/^\//, '')));
   if (!want.length) throw new Error(`sweep: the route list "${spec}" names no route`);
