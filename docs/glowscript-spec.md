@@ -1,4 +1,4 @@
-# GlowScript Language & Runtime Specification (Draft v0.4)
+# GlowScript Language & Runtime Specification (Draft v0.5)
 
 **GlowScript** (`.glow`) is a unified scripting language for Glowstack. A single file format expresses:
 
@@ -56,9 +56,10 @@ var       wled
 ```
 
 **Predeclared type names** (NOT reserved keywords — live in the predeclared scope like Go's `int`/`string`, so `param color color = #ffa000;`, `return color;`, `vec3(12m, 25m, 0.9m)`, and `param palette palette = "Default";` are all valid):
-`i32`, `i64`, `u64`, `f32`, `f64`, `string`, `color`, `vec2`, `vec3`, `length`, `palette`, `effect`, `speed`, `duration`, `rate`, `density`, `fraction`, `angle`, `seed`.
+- **Scalar & domain value types:** `i32`, `i64`, `u64`, `f32`, `f64`, `string`, `color`, `vec2`, `vec3`, `length`, `palette`, `effect`, `speed`, `duration`, `rate`, `density`, `fraction`, `angle`, `seed`.
+- **Host runtime struct/enum types:** `Frame`, `Pixel`, `Strip`, `Way`, `BlendMode`, `RunInfo`, `WallTime`, `Audio` (user `struct`/`enum` declarations may not redeclare these predeclared host type names).
 
-*(Namespaces & shadowing: GlowScript maintains separate **type** and **value** namespaces. Type annotations and `param` type slots resolve in the type namespace; expressions and bindings resolve in the value namespace. A `param` or local variable named `color` or `seed` shadows any predeclared value binding of that name, while `color(...)`, `vec2(...)`, `vec3(...)`, and struct names still resolve as type constructors when immediately followed by `(`. `bool` remains reserved only because `true`/`false` are literals, and `asset` is reserved as a top-level declaration keyword while remaining a valid `ParamType` and `field_name`.)*
+*(Namespaces & shadowing: GlowScript maintains separate **type** and **value** namespaces. Type annotations and `param` type slots resolve in the type namespace; expressions and bindings resolve in the value namespace. A `param` or local variable named `color` or `seed` shadows any predeclared value binding of that name, while `color(...)`, `vec2(...)`, `vec3(...)`, and struct names still resolve as type constructors when immediately followed by `(`. `bool`, `asset`, `area`, and `mapping` are reserved keywords that are also accepted as explicit terminals in `Type` and as `field_name`.)*
 
 **Contextual keywords** (recognized only in their specific grammar production, otherwise ordinary `IDENT`):
 - `meta`: `id`, `name`, `tags`, `coords`, `gaps`, `stateful`, `reads_below`, `fuel`, `memory`, `u`, `xy`, `index`, `pixel`, `when`, `never`, `always`, `auto`
@@ -112,10 +113,10 @@ quantity_lit = dec_num unit_suffix { unit_div }
 **Lexical rules for `quantity_lit`:**
 1. A `quantity_lit` contains **no whitespace** anywhere inside it, and each `unit_suffix` must not be immediately followed by an identifier character (`letter | digit | "_"`).
 2. A decimal exponent (`1e-2`, `1e3`) takes priority over unit suffixes before scanning a unit (`1e-2m` is `0.01m`).
-3. Binary division by a variable named `s` or `m` is written with spaces (`1 / s`, `dist / m`). Bare numeric fractions (`1/2`) have no `unit_suffix` and lex as `INT_LIT`, `/`, `INT_LIT`.
+3. Binary division by a variable named `s` or `m` (or a call like `1 / min(a, b)`) is written with spaces (`1 / s`, `dist / m`). Bare numeric fractions (`1/2`) have no `unit_suffix` and lex as `INT_LIT`, `/`, `INT_LIT`. When a `quantity_lit` causes a syntax or type mismatch (e.g. `1/min(a, b)` or `2/s` where a scalar/variable was intended), the parser/checker emits a targeted hint (`"write '2 / s' with spaces for division"`).
 4. Note for YAML migration: Glowstack YAML `"1/60 m"` means `(1/60) m`, whereas GlowScript `1/60m` means `1 / (60m)`; write `(1.0 / 60.0) * 1m` or `0.01667m` in GlowScript.
 5. An unrecognized immediately-attached identifier suffix on a number (e.g. `10foo`) is a lexical error. Zero divisors inside a `quantity_lit` (e.g. `15ft/0s`) are a compile error.
-6. **Dot-path segments:** Immediately following `.` (e.g. `gradient.colors.0` or `a.0.1` in `ParamPath`), digits lex as `INT_LIT` rather than scanning a `.` into a `FLOAT_LIT`, so `a.0.1` tokenizes cleanly as `IDENT`, `.`, `INT_LIT(0)`, `.`, `INT_LIT(1)`.
+6. **Range `..` and dot-path segments:** Lexing `0..n` uses 2-character lookahead so `0` followed by `..` lexes as `INT_LIT(0)`, `..` (never `FLOAT_LIT`). Immediately following a single `.` (never `..`), digits lex as `INT_LIT` rather than scanning a `.` into a `FLOAT_LIT`, so `a.0.1` in `ParamPath` tokenizes cleanly as `IDENT`, `.`, `INT_LIT(0)`, `.`, `INT_LIT(1)`.
 
 #### Color Literals
 
@@ -258,8 +259,7 @@ ParamAttr    = ( 'doc'      ':' STRING_LIT
 
 ```ebnf
 StructDecl   = 'struct' IDENT '{' { StructField } '}' ;
-StructField  = FIELD_NAME ':' FieldType [ '=' ConstExpr ] [ ParamAttrs ] ';' ;
-FieldType    = 'mapping' | Type ;   (* disjoint; param types like length/duration/asset are valid Types *)
+StructField  = FIELD_NAME ':' Type [ '=' ConstExpr ] [ ParamAttrs ] ';' ;
 
 EnumDecl     = 'enum' IDENT '{' CommaList(FIELD_NAME) '}' ;
 
@@ -276,8 +276,10 @@ ConstDecl    = 'const' IDENT [ ':' Type ] '=' ConstExpr ';' ;
 
 StateDecl    = 'state' IDENT ':' Type [ '=' ConstExpr ] ';' ;
 
-RecordBlock  = '{' { FIELD_NAME ':' Expr ';' } '}' ;
+RecordBlock  = '{' { ParamPath ':' Expr ';' } '}' ;
 ```
+
+*(Note: `ParamPath` keys in `RecordBlock` permit dotted composite/show overrides such as `gradient.palette: "Rainbow";` inside `use` and `cue` blocks, staying strictly LL(1).)*
 
 ### 3.5 Declarative Composition (`compose`)
 
@@ -318,11 +320,10 @@ TimelineItem = ActDecl
 
 TimelineIf   = 'if' Expr '{' { TimelineItem } '}'
                [ 'else' ( TimelineIf | '{' { TimelineItem } '}' ) ] ;
-TimelineFor  = 'for' ( '{' { TimelineItem } '}'
-                     | IDENT 'in' Expr [ ( '..' | '..=' ) Expr ] '{' { TimelineItem } '}'
-                     | Expr '{' { TimelineItem } '}' ) ;
+TimelineFor  = 'for' IDENT 'in' Expr [ ( '..' | '..=' ) Expr ] '{' { TimelineItem } '}' ;
 
-ActDecl      = 'act' Expr ConstExpr '..' [ ConstExpr ] ';' ;
+ActDecl      = 'act' ActName Expr '..' [ Expr ] ';' ;
+ActName      = STRING_LIT | '(' Expr ')' ;  (* bounded name prevents absorbing following Expr *)
 (* omitted end infers the next act's start or show length, matching config.ShowAct *)
 
 CueDecl      = 'cue' CueName ':' CueTarget { CueClause } [ RecordBlock ] ';' ;
@@ -349,8 +350,10 @@ CueClause    = 'on' ( IDENT | STRING_LIT )
 ```ebnf
 Type         = 'bool'
              | 'asset'
+             | 'area'
+             | 'mapping'
              | 'fn' '(' [ CommaList(Type) ] ')' [ '->' Type ]
-             | IDENT                               (* predeclared scalar/domain type, StructDecl, or EnumDecl *)
+             | IDENT                               (* predeclared scalar/domain/host type, StructDecl, or EnumDecl *)
              | '[' Type [ ';' INT_LIT ] ']' ;      (* slice `[T]` or fixed-size array `[T; N]` *)
 ```
 
@@ -502,9 +505,10 @@ ConstExpr    = Expr ;                      (* compile-time constant expression *
 
 **Value vs. reference semantics (and progressive-disclosure dynamic slices):**
 - Scalars, `color`, `vec2`, `vec3`, `length`, enums, structs, and fixed arrays (`[T; N]`) are **value types** (copied on assignment).
-- Dynamic slices (`[T]`) are **reference headers** `{ ptr: i32, len: i32, cap: i32 }` pointing into linear memory:
+- Dynamic slices (`[T]`) are single-word `i32` **reference handles** pointing to an inline `{ len: i32, cap: i32, data: [T...] }` header in linear memory (`0` = empty slice; read-only `param` slices have `cap = 0` and reject mutating list ops at compile time). Because `len` lives in linear memory at the handle address, passing a slice to a helper function or aliasing `var ys = xs;` sees `push`/`pop` length updates immediately with zero header-copy bugs.
   - **Simple fixed-size usage:** `array(n, init)` allocates `len = n, cap = n` — users never mention capacity when they don't need dynamic sizing.
   - **Opt-in dynamic list usage:** `array(0, zero, cap: 64)` allocates `len = 0, cap = 64` in the persistent arena during `fn init`; `push`, `pop`, `swap_remove`, and `clear_list` then mutate `len` in place up to `cap` inside `fn frame` with zero reallocation and zero dangling pointers.
+  - **No nested slices:** Slice types `[T]` may not be used as element types of arrays/slices (`[[T]]`, `[[T]; N]`) or as field types of `struct`s, guaranteeing at compile time that no scratch-arena pointer can ever be stored inside persistent `state`.
 - **Struct construction:** User `struct`s construct with named arguments (`Swap(a: 0, b: 1, ...)`, omitted fields take their declared default or zero value). Small built-in value constructors (`color`, `vec2`, `vec3`) accept positional or named arguments.
 - **Equality (`==`, `!=`)**: supported on scalars, enums, `string`, `color`, `vec2`, `vec3`, and `length` (component-wise).
 
@@ -534,13 +538,16 @@ Each `/[n]unit` divisor divides the coefficient by `(n ?? 1) * factor(unit)` and
 ### 4.4 Safety Rules (No Crashes on the Render Thread)
 
 - **Slice/array indexing**: out-of-bounds reads return the zero value; out-of-bounds writes are ignored.
-- **Integer division/modulo by zero**: returns `0`.
-- **Float `NaN`/`Inf` in output color**: sanitized to `0.0` before compositing.
+- **Trap-free arithmetic & casts**:
+  - Integer division/modulo by zero returns `0`.
+  - Signed overflow division `INT_MIN / -1` wraps to `INT_MIN` (`INT_MIN % -1` returns `0`).
+  - Float → integer `as` casts compile to saturating truncation (`trunc_sat`: `NaN` → `0`, out-of-range clamps to target min/max; never traps even if e.g. `spacing.meters == 0`).
+  - Float `NaN`/`Inf` in output color is sanitized to `0.0` before compositing.
 - **Recursion**: bounded call depth (default **32 frames**) enforced via a compiler-maintained `__depth: i32` global.
-- **Execution fuel**: the compiler injects a deterministic `__fuel: i32` counter decremented at every loop back-edge (including the compiler-generated pixel loop over `0..n` and inner loops of embedded stdlib kernels such as `fbm`, `draw_*`, and `shuffled_bags`) and function call. Both `gs_init` and `gs_render` receive the default budget (**5,000,000 units/call** per layer; scripts may request a higher `meta { fuel: N; }` clamped by the server's configured ceiling). Exhausting fuel aborts the current call cleanly, returns `FUEL_EXHAUSTED`, renders transparent for that frame, logs a rate-limited warning, and sets an internal `needs_reinit` flag so stateful scripts re-run `gs_init` cleanly on the next frame (preventing corrupted half-mutated state without tearing down the Wasm module).
+- **Execution fuel & host trap recovery**: the compiler injects a deterministic `__fuel: i32` counter decremented at every loop back-edge (including the compiler-generated pixel loop over `0..n` and inner loops of embedded stdlib kernels such as `fbm`, `draw_*`, and `shuffled_bags`) and function call. Both `gs_init` and `gs_render` receive the default budget (**5,000,000 units/call** per layer; scripts may request a higher `meta { fuel: N; }` clamped by the server's configured ceiling). Exhausting fuel — or any residual Wasm trap caught by the host — aborts the current call cleanly, returns `FUEL_EXHAUSTED`, renders transparent for that frame, logs a rate-limited warning, and sets an internal `needs_reinit` flag so stateful scripts re-run `gs_init` cleanly on the next frame (preventing corrupted half-mutated state without tearing down the Wasm module).
 - **Memory regions (3 disjoint arenas inside a default 16 MiB linear-memory cap per layer instance, optionally raised via `meta { memory: BYTES; }` up to the server's configured ceiling):**
   - **Params & frame I/O region**: owned by `gs_set_params` and `gs_render` (holds `FrameHeader`, per-pixel input/output slices, resolved color/struct lists, baked palette stop tables, and any declared `asset` textures / spatial grid / topology tables). Never reset by `gs_init`.
-  - **Persistent arena**: owned by `gs_init` (holds `state` slices allocated via `array(...)` / `shuffled_bags(...)`). Reset cleanly whenever `gs_init` re-runs. **Compile-time safety rule:** rebinding a slice-typed `state` variable (`state xs: [T]`) is permitted **only inside `fn init`** (mutating elements `xs[i] = v` and in-place `push`/`pop`/`swap_remove`/`clear_list` within `cap` are permitted in `fn frame`), eliminating dangling slice pointers across frames with zero copy overhead.
+  - **Persistent state & arena**: scalar and fixed-array `state` variables live in dedicated static state slots, and `state` slices (`array(...)` / `shuffled_bags(...)`) allocate in the persistent arena. On every `gs_init` call, the runtime resets the persistent arena **and re-applies every `state` variable's declared default/zero initializer before running `fn init`** (so scalar counters like `spawn_accum` and `rng_step` always reset cleanly). **Compile-time safety rule:** rebinding a slice-typed `state` variable (`state xs: [T]`) is permitted **only inside `fn init`**, and nested slices / slice-typed struct fields are forbidden (§4.1), eliminating dangling slice pointers across frames with zero copy overhead.
   - **Scratch arena**: owned by `gs_render` (holds temporary per-frame slices). Automatically reset to `0` at the end of every frame so per-frame allocations never leak.
   - Failed allocation returns an empty slice `[]` (`len == 0`) and records a rate-limited warning.
 
@@ -565,6 +572,11 @@ Every advanced feature is strictly opt-in at compile time; unused features emit 
 ## 5. Execution Model & Entry Points
 
 Every `.glow` file compiles to a Glowstack `render.Def` registered in `render.Registry`. All frame context is accessed through an explicit `ctx` parameter (`Frame`) rather than shadowed globals, so parameter names like `seed`, `dt`, or `t` never collide.
+
+**Entry-point exclusivity:**
+- A `.glow` file defines exactly one primary mode: `fn pixel`, OR `fn frame` (with optional `fn init`), OR `compose`, OR `timeline` (hybrid `timeline` + `fn frame` is permitted in Phase 7).
+- Combining `fn pixel` with `fn frame`/`fn init`/`state`, combining `compose` with `fn pixel`/`fn frame`, or setting `meta { stateful: false; }` alongside `fn frame`/`state` are compile errors.
+- Helper `fn` declarations are permitted alongside `fn pixel` or `fn frame`. Omitting `coords:` in `meta` defaults to `0` (no per-pixel coordinates needed, matching Go's `Solid()`).
 
 ### 5.1 Stateless Shader (`fn pixel`)
 
@@ -735,7 +747,7 @@ Exported Wasm functions:
 Because transcendentals (`sin`/`cos`/`exp`/`pow`/`cbrt`), `hash`, `perlin`, `fbm`, palette-stop interpolation, and default `travel`/`way` lookups all compile into Wasm instructions or frame-header reads, **0 host calls occur inside per-pixel loops**. Host imports are strictly cold-path / once-per-object:
 - `gs.travel(param_idx: i32, t: f64, age: f64) -> f64` (cold-path fallback when `travel(...)` is called with custom `(t, age)` other than `(ctx.t, ctx.layer_t)`)
 - `gs.travel_since(param_idx: i32, t0: f64) -> f64` (used only by effects with `reach`, e.g. once per live burst shell)
-- `gs.render_child(child_idx: i32, out_ptr: i32)` / `gs.blend_child(child_idx: i32, mode: i32, opacity: f32)` (used only by imperative `fn frame` composites)
+- `gs.render_child(child_idx: i32, area_idx: i32, map_idx: i32, out_ptr: i32)` / `gs.blend_child(child_idx: i32, area_idx: i32, map_idx: i32, mode: i32, opacity: f32)` (used only by imperative `fn frame` composites/combinators; `area_idx`/`map_idx` of `-1` inherit the layer's target/mapping; declarative `compose` lowers to `effects.Composite` and never calls these)
 - `gs.diag_warn(ptr: i32, len: i32)` (rate-limited diagnostic message)
 
 ### 7.4 Performance & Conformance Bar
@@ -781,12 +793,13 @@ Pure declarative `timeline` scripts and `config.Show` form a **lossless 1-to-1 m
 
 Because `effects.Show` today passes wall-clock `ctx.Dt` straight to cues (which is nonzero while paused, unscaled by `rate`, and ignores loop wraps and seeks), Phase 2 updates `effects.Show` so the **show runtime owns child time for stateful cues**:
 
-1. For each cue `k` with `c.Effect.Stateful == true`, `effects.Show` tracks `active bool`, `lastLap uint64`, and `lastT float64` (the cue's show-clock time `childT = t - tm.at`).
-2. Each frame the cue is active (`op > 0`), `effects.Show` computes `childDt = childT - lastT` (so `childDt == 0` when a rehearsal is paused, and automatically scales with `rate`!).
-3. **Discontinuity detection & capped fast-forward:** whenever a stateful cue becomes active after being inactive, `child.Lap != lastLap`, `childDt < 0`, or `childDt > 0.25s` (e.g. after a rehearsal playhead seek in `uiapi/rehearse.go` or a loop wrap):
-   - Call `Reset()` (via `render.Resetter`) on `s.fx[k]`.
-   - Fast-forward `s.fx[k]` from `0` to `childT` in fixed `dt = 1/40s` steps, capped at a warmup window (e.g. up to **10 s / 400 steps**, jumping directly to `max(0, childT - 10s)` if `childT > 10s`), updating `child.T`, `child.LayerT`, and `child.Dt` on each step.
-4. `uiapi/rehearse.go` continues to just move `clock.Preview` on seek — `effects.Show` handles re-init and fast-forward automatically for every stateful cue (including `bulbs.glow` in Phase 3!).
+1. For each cue `k` with `c.Effect.Stateful == true`, `effects.Show` tracks `active bool`, `lastLap uint64`, and `lastT float64` (the cue's show-clock time `childT = t - tm.at`). When a cue becomes inactive (`op <= 0`), `active` clears to `false`.
+2. Each frame a stateful cue is active (`op > 0`):
+   - **Reset triggers:** call `Reset()` (via `render.Resetter`) **only** when the cue enters after being inactive (`!active`), `child.Lap != lastLap`, or `childT < lastT` (backward seek). Never reset on a forward step or frame stall.
+   - **Paused / zero-rate (`childDt == 0`):** step once with `child.Dt = 0` and no reset.
+   - **Normal & fast-forward stepping (`childDt > 0`):** advance from `startT` (`0` after a reset, or `lastT` otherwise) to `childT` in sub-steps of at most `1/40s` (`0.025s`). If a single jump exceeds the warmup window (**10 s**), clamp `startT = max(startT, childT - 10s)`. To guarantee seeks and high `rate` never stall the 40 fps render loop, synchronous catch-up shares a per-frame wall-clock budget (e.g. **12 ms** shared across nested shows); any remaining catch-up completes on subsequent frames.
+3. **Nested shows:** `effects.Show.Reset()` clears its own per-cue `active`/`lastLap`/`lastT` tracking before forwarding `Reset()` to its child effects, and nested shows share the outer show's per-frame warmup budget (preventing quadratic $N \times N$ catch-up storms).
+4. `uiapi/rehearse.go` continues to just move `clock.Preview` on seek — `effects.Show` handles re-init and budgeted catch-up automatically for every stateful cue (including `bulbs.glow` in Phase 3!).
 
 *(Note: when a show contains any stateful cue such as `bulbs`, `effects.Show` sets `Def.Stateful = true` as it already does at `show.go:171`, disabling partial-pixel culling for that show layer so stateful cues always see their full target.)*
 
@@ -864,7 +877,6 @@ All four examples below strictly conform to the §3 EBNF grammar and §9 `glowfm
 meta {
   id: "solid";
   name: "Solid";
-  coords: u;
   gaps: never;
 }
 
@@ -1263,7 +1275,7 @@ timeline(length: 120s, loop: true) {
 
   cue dusk: "solid" at 0s for 40s { color: #1a0800; };
   cue lanterns: "gradient" on porch via yard_sweep at 5s for 35s fade(2s, 2s) {
-    palette: "ember";
+    palette: "Sunset";
     span: 3m;
     speed: 0.1m/s;
   };
@@ -1302,14 +1314,16 @@ Mirroring `internal/app/shows.go`:
 
 ### 11.2 Phased Implementation Roadmap
 
-1. **Phase 1 — Lexer, CST Parser, Type Checker & `glowfmt` (Core + Full v0.4 Grammar):**
+1. **Phase 1 — Lexer, CST Parser, Type Checker & `glowfmt` (Core + Full v0.5 Grammar):**
    - Package `internal/glowscript/{syntax,fmt,types}`.
+   - The parser accepts the full v0.5 grammar (including Phases 5–7 syntax hooks), while the type checker emits a clear `"<feature> is not yet supported in this version"` diagnostic for unimplemented Phase 5–7 constructs so nothing leaks silently into Phase 2 codegen.
+   - Supports `gaps: never | always | when <bool_param>` and `coords` with `HostPred` (needed for `bulbs`, `chase`, and `noise` in Phase 3).
    - Full unit tests: make all four §10 examples executable golden fixtures, fuzz testing, `fmt(fmt(x)) == fmt(x)` property tests, comment-preservation tests.
 2. **Phase 2 — Wasm Compiler, `wazero` Runtime & Stateful Show Lifecycle:**
    - Package `internal/glowscript/{wasmgen,runtime}`.
-   - Implement `pixel` + `init`/`frame` Wasm ABI, declarative `compose` lowering to `effects.Composite`, compiler-injected fuel counter, 3-region memory model, dead-code-eliminated pure-Wasm math/noise/palette kernels, and differential performance benchmarks.
+   - Implement `pixel` + `init`/`frame` Wasm ABI, declarative `compose` lowering to `effects.Composite`, compiler-injected fuel counter, trap-free `trunc_sat` / safe division, 3-region memory model with inline `{len, cap, data}` slices, dead-code-eliminated pure-Wasm math/noise/palette kernels, and differential performance benchmarks.
    - Add optional `io.Closer` cleanup in `engine.Engine` / `effects.Composite` / `effects.Show` (and verify `build(full=false)` never instantiates).
-   - Add optional `render.Resetter` and update `effects.Show` to own stateful-cue `dt`, reset on discontinuity, and fast-forward on rehearsal seeks (§8.3) — ready before `bulbs.glow` lands in Phase 3.
+   - Add optional `render.Resetter` and update `effects.Show` to own stateful-cue `dt`, reset on re-entry/lap/backward seek, and perform budgeted forward sub-stepping (§8.3) — ready before `bulbs.glow` lands in Phase 3.
 3. **Phase 3 — Conformance Port of All 10 Built-in Effects + `glitter`:**
    - Port `solid`, `breathe`, `gradient`, `noise`, `sparkle`, `chase`, `bands`, `burst`, `spatial-field`, `bulbs`, and `glitter` to embedded `.glow` scripts.
    - Verify Go effect, show rehearsal, and WLED tests pass (within ≤ 1 LSB quantized tolerance on stateless ports; dedicated behavioral suite for stateful `bulbs.glow` covering all 14 parameters including `order` and `swap_style`).
@@ -1317,7 +1331,7 @@ Mirroring `internal/app/shows.go`:
    - Lower pure declarative `timeline`/`act`/`cue` directly to `config.Show` / `effects.ShowSpec` (§8.1), keeping all `ShowEditor` commands (`show.*`, `rehearse`), drafts, undo, `ShowCopy` pinning, and atomic `scripts.meta.json` commits intact; add code-editor tab with `glowfmt` format-on-save.
 5. **Phase 5 — Retire Legacy Go Effects & Core Language Extensions:**
    - Remove duplicate Go effect implementations (keeping `internal/calibrate/effect.go`, `effects.Composite`, and `effects.Show` in Go), keeping YAML `presets.yaml` / `shows` read compatibility or one-shot migration to `.glow`.
-   - Enable low-friction core upgrades: `pixel` coord (`CoordPixel`), configurable `meta.fuel`/`meta.memory` ceilings, `Def.Extra` `area`/`mapping` queries in leaf effects (`p.u_in`/`p.in_area`) and `compose` (`on`/`via`), opt-in dynamic `array(..., cap: N)` + `push`/`pop`/`swap_remove`/`clear_list`, compound `GapsSpec` (`when HostPred`), and function-reference / `effect`-arg combinators.
+   - Enable low-friction core upgrades: `pixel` coord (`CoordPixel`), configurable `meta.fuel`/`meta.memory` ceilings, `Def.Extra` `area`/`mapping` queries in leaf effects (`p.u_in`/`p.in_area`) and `compose` (`on`/`via`), opt-in dynamic `array(..., cap: N)` + `push`/`pop`/`swap_remove`/`clear_list`, compound `GapsSpec` predicates lowering to `render.Gaps{Func: ...}`, and function-reference / `effect`-arg combinators.
 6. **Phase 6 — 2D/3D Rendering, Assets, Text, Topology, Post-Processing & Dynamic Composites:**
    - Compositor `reads_below: true` (`below(i)`) and cross-layer `bus_read`/`bus_write`.
    - Lazily-built 2D/3D spatial grid + `draw_sphere`/`draw_box`/`draw_plane`/`draw_disc_xy`/`draw_line_3d`/`emit_trail_3d`.
