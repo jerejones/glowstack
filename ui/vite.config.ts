@@ -32,7 +32,9 @@ export default defineConfig(({ command }) => ({
   },
   server: {
     // ws: the socket goes through too. The Host header is passed unchanged,
-    // as uiapi asks of any proxy.
-    proxy: { '/api/': { target: process.env.GLOWSTACK_URL ?? 'http://127.0.0.1:8080', ws: true } },
+    // as uiapi asks of any proxy. Proxy exact /api and /json paths (and their
+    // descendants) so reserved backend paths match production 404s instead of
+    // falling through to Vite's SPA index.html.
+    proxy: { '^/(?:api|json)(?:/|$)': { target: process.env.GLOWSTACK_URL ?? 'http://127.0.0.1:8080', ws: true } },
   },
 }));

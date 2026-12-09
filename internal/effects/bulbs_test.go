@@ -93,11 +93,36 @@ func TestBulbsSwapStylesMoveAndCommit(t *testing.T) {
 			v := resolve(t, Bulbs(), raw, s.pitch)
 			fx := Bulbs().New()
 
-			// Sample at start of slot 0 (t=0) and end of slot 0 (t=3.999) and mid-frames.
+			// Walk chronologically through slot 0 (t=0 -> t=3.999) so the test
+			// never rewinds a leaf effect: capture t=0, watch for gap light as
+			// moving bulbs traverse between sockets, then check committed colors
+			// at t=3.999.
 			startOut := make([]color.Color, len(s.pixels))
 			endOut := make([]color.Color, len(s.pixels))
-			fx.Render(s.ctx(v, 0.0), startOut)
+			frame := make([]color.Color, len(s.pixels))
+			sawGapLight := false
+			for step := range 80 {
+				ts := float64(step) * 0.05
+				fx.Render(s.ctx(v, ts), frame)
+				if step == 0 {
+					copy(startOut, frame)
+				}
+				if !sawGapLight {
+					for k := range 15 {
+						midGap := 40*k + 40 // exact boundary between socket k and k+1
+						c := frame[midGap]
+						if c.R+c.G+c.B+c.W > 0.05 {
+							sawGapLight = true
+							break
+						}
+					}
+				}
+			}
 			fx.Render(s.ctx(v, 3.999), endOut)
+
+			if !sawGapLight {
+				t.Fatalf("style %s: never saw a running bulb traverse a gap", style)
+			}
 
 			// At least two sockets must have visibly changed color after the swap committed.
 			changed := 0
@@ -109,27 +134,6 @@ func TestBulbsSwapStylesMoveAndCommit(t *testing.T) {
 			}
 			if changed < 2 {
 				t.Fatalf("style %s: only %d sockets changed color after slot 0", style, changed)
-			}
-
-			// Verify a moving bulb actually illuminates dark gap pixels during the slot.
-			sawGapLight := false
-			frame := make([]color.Color, len(s.pixels))
-			for step := range 80 {
-				fx.Render(s.ctx(v, float64(step)*0.05), frame)
-				for k := range 15 {
-					midGap := 40*k + 40 // exact boundary between socket k and k+1
-					c := frame[midGap]
-					if c.R+c.G+c.B+c.W > 0.05 {
-						sawGapLight = true
-						break
-					}
-				}
-				if sawGapLight {
-					break
-				}
-			}
-			if !sawGapLight {
-				t.Fatalf("style %s: never saw a running bulb traverse a gap", style)
 			}
 		})
 	}
