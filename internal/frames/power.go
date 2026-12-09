@@ -62,10 +62,15 @@ func EstimatePower(l *layout.Layout, buf *render.Buffer) []OutputPower {
 				for k := o.start; k < o.start+o.count && k < c.Pixels; k++ {
 					px := buf.Pix[int(c.Base)+k]
 					pr, pg, pb, pw := clamp1(px.R), clamp1(px.G), clamp1(px.B), clamp1(px.W)
-					if !rgbw || cfg.White == "auto" {
+					autoWhite := rgbw && cfg.White == "auto"
+					if !rgbw || autoWhite {
 						pr, pg, pb, pw = clamp1(pr+pw), clamp1(pg+pw), clamp1(pb+pw), 0
 					}
-					total += float64(pr)*r + float64(pg)*g + float64(pb)*b + float64(pw)*w + idle
+					wEst := pw
+					if autoWhite {
+						wEst = max(pr, pg, pb)
+					}
+					total += float64(pr)*r + float64(pg)*g + float64(pb)*b + float64(wEst)*w + idle
 				}
 			}
 			out = append(out, OutputPower{Controller: c.ID, Output: o.output, Start: o.start, Count: o.count,

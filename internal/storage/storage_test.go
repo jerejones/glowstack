@@ -262,3 +262,18 @@ func TestSaverFlushCancelsChangesQueuedDuringSave(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDirRejectsNonLocalNames(t *testing.T) {
+	d := Dir(t.TempDir())
+	for _, bad := range []string{"", ".", "..", "../escape.json", "/etc/passwd", "sub/file.json", `sub\file.json`} {
+		if _, err := d.Read(bad); err == nil {
+			t.Errorf("Read(%q): want error", bad)
+		}
+		if err := d.Write(bad, []byte("x")); err == nil {
+			t.Errorf("Write(%q): want error", bad)
+		}
+		if _, err := d.Replace(bad, []byte("x"), nil, false, nil); err == nil {
+			t.Errorf("Replace(%q): want error", bad)
+		}
+	}
+}

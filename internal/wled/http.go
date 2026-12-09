@@ -202,7 +202,7 @@ func (d *Devices) zoneHandler(zone string, dev *device) http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = io.WriteString(w, "<!doctype html><title>Glowstack</title><p>A Glowstack zone, as a WLED device. Use the JSON API at /json.</p>\n")
 	})
-	return mux
+	return http.NewCrossOriginProtection().Handler(mux)
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
@@ -221,7 +221,7 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 // {"v": true} asks for the state and info.
 func (dev *device) serveWS(w http.ResponseWriter, r *http.Request) {
 	d := dev.d
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
 	}

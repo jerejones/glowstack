@@ -1899,7 +1899,7 @@ function main(ui: string): number {
   const tokens = rootTokens(readFileSync(join(ui, TOKENS_FILE), 'utf8'));
   const files = readdirSync(join(ui, 'src'), { recursive: true })
     .map((f) => 'src/' + f.replaceAll('\\', '/'))
-    .filter((f) => /\.(css|ts|tsx|js|jsx|mjs)$/.test(f) && !/\.test\.ts$/.test(f) && f !== TOKENS_FILE)
+    .filter((f) => /\.(css|ts|tsx|js|jsx|mjs)$/.test(f) && !/\.test\.tsx?$/.test(f) && f !== TOKENS_FILE)
     .sort();
   const problems: string[] = [];
   const texts = new Map(files.map((f) => [f, readFileSync(join(ui, f), 'utf8')]));

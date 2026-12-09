@@ -72,6 +72,31 @@ func TestBindingsRoundTrip(t *testing.T) {
 	}
 }
 
+// TestBindingsDefaultGetWLED verifies that every effect's WLED bindings
+// (other than optional secondary color slots in a shorter default color list)
+// read back cleanly from resolved default parameters.
+func TestBindingsDefaultGetWLED(t *testing.T) {
+	env := render.Env{Pitch: 1.0 / 60, Palettes: palettes}
+	for _, d := range registry(t).All() {
+		if d.WLED == nil {
+			continue
+		}
+		v, err := render.Resolve(d.Params, map[string]any{}, env)
+		if err != nil {
+			t.Fatalf("%s defaults: %v", d.ID, err)
+		}
+		for _, b := range d.WLED.Bindings {
+			if (b.Slider == render.SliderColor1 || b.Slider == render.SliderColor2) &&
+				strings.HasPrefix(b.Param, "colors.") {
+				continue // secondary color list slot may be omitted in defaults
+			}
+			if _, ok, err := d.GetWLED(v, b.Slider, env); err != nil || !ok {
+				t.Errorf("%s default GetWLED(%s) [%s]: ok=%v err=%v", d.ID, b.Slider, b.Param, ok, err)
+			}
+		}
+	}
+}
+
 // TestDeterministic renders every effect twice at the same time, once on
 // all pixels and once on every third pixel in a new instance with a
 // different frame number and dt: the shared pixels must match exactly.

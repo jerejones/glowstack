@@ -7,6 +7,7 @@ package config
 import (
 	"math"
 	"net"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -228,8 +229,25 @@ func (v *validator) controllers(cs []Controller) {
 		if c.Pixels <= 0 {
 			v.errorf(c.Pos, "controller %q: needs outputs, each with a positive count", c.ID)
 		}
-		if c.MaxFPS < 0 {
-			v.errorf(c.Pos, "max_fps must not be negative")
+		if c.MaxFPS < 0 || math.IsNaN(c.MaxFPS) || math.IsInf(c.MaxFPS, 0) {
+			v.errorf(c.Pos, "max_fps must be finite and not negative")
+		}
+		if pw := c.Power; pw != nil {
+			for _, f := range []struct {
+				name string
+				val  float64
+			}{
+				{"power.max_ma", pw.MaxMA},
+				{"power.led_ma.r", pw.LedMA.R},
+				{"power.led_ma.g", pw.LedMA.G},
+				{"power.led_ma.b", pw.LedMA.B},
+				{"power.led_ma.w", pw.LedMA.W},
+				{"power.led_ma.idle", pw.LedMA.Idle},
+			} {
+				if math.IsNaN(f.val) || math.IsInf(f.val, 0) || f.val < 0 {
+					v.errorf(pw.Pos, "%s must be finite and not negative", f.name)
+				}
+			}
 		}
 		for j := range c.Outputs {
 			o := &c.Outputs[j]
@@ -241,6 +259,9 @@ func (v *validator) controllers(cs []Controller) {
 			}
 			if o.GPIO != nil && *o.GPIO < 0 {
 				v.errorf(o.Pos, "%s: gpio must not be negative", o.Name())
+			}
+			if math.IsNaN(o.MaxMA) || math.IsInf(o.MaxMA, 0) || o.MaxMA < 0 {
+				v.errorf(o.Pos, "%s: max_ma must be finite and not negative", o.Name())
 			}
 		}
 	}
@@ -269,11 +290,15 @@ func (v *validator) layout(c *Config) {
 	unique(v, "node", l.Nodes, func(n *Node) (string, Pos) { return n.ID, n.Pos })
 	unique(v, "run", l.Runs, func(r *Run) (string, Pos) { return r.ID, r.Pos })
 	if l.Scene != nil {
-		v.required(l.Scene.Pos, "glb", l.Scene.GLB)
+		if v.required(l.Scene.Pos, "glb", l.Scene.GLB) && !filepath.IsLocal(l.Scene.GLB) {
+			v.errorf(l.Scene.Pos, "glb %q must be a relative path inside the config folder", l.Scene.GLB)
+		}
 	}
 	for i := range l.Plans {
 		p := &l.Plans[i]
-		v.required(p.Pos, "svg", p.SVG)
+		if v.required(p.Pos, "svg", p.SVG) && !filepath.IsLocal(p.SVG) {
+			v.errorf(p.Pos, "svg %q must be a relative path inside the config folder", p.SVG)
+		}
 		if p.Scale != nil && (p.Scale.PX || p.Scale.Value <= 0) {
 			v.errorf(p.Pos, "plan scale must be a positive length in meters per plan unit")
 		}

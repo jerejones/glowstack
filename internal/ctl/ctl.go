@@ -174,9 +174,13 @@ func (c *client) call(method, path string, body, out any) ([]byte, error) {
 		return nil, err
 	}
 	defer res.Body.Close()
-	raw, err := io.ReadAll(res.Body)
+	const maxReplyBytes = 16 << 20
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxReplyBytes+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(raw) > maxReplyBytes {
+		return nil, fmt.Errorf("reply exceeds %d bytes", maxReplyBytes)
 	}
 	if res.StatusCode >= 300 {
 		e := &apiError{Status: res.StatusCode}
@@ -1057,7 +1061,7 @@ func (c *client) do(args []string) error {
 	var reply struct {
 		Text string `json:"text"`
 	}
-	raw, err := ui.call("POST", "do/"+rest[0], body, &reply)
+	raw, err := ui.call("POST", "do/"+url.PathEscape(rest[0]), body, &reply)
 	var ae *apiError
 	if errors.As(err, &ae) {
 		var refused struct {

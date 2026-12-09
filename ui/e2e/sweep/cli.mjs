@@ -20,7 +20,7 @@ import { writeFileSync } from 'node:fs';
 import { listRoutes, sources } from '../../tools/routes.ts';
 import { chrome, playwright } from '../harness.mjs';
 import { appExpect } from './app.mjs';
-import { NO_BOOT, filterRoutes, markdown, report, sweep } from './sweep.mjs';
+import { NO_BOOT, filterRoutes, findings, markdown, report, sweep } from './sweep.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -55,7 +55,7 @@ try {
     writeFileSync(out + '.md', markdown(result));
     writeFileSync(out + '.json', JSON.stringify(result, null, 2));
   }
-  process.exitCode = report(result).includes('No findings.') ? 0 : 1;
+  process.exitCode = findings(result).length === 0 ? 0 : 1;
 } finally {
   await browser.close();
 }

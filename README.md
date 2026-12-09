@@ -8,8 +8,7 @@ because Glowstack presents itself as ordinary WLED devices.
 
 > **Status: early.** The core, the first effects, DDP output with power
 > limiting, the control API and CLI, the live map and the WLED-compatible
-> devices for Home Assistant run. This README describes the design being
-> built; `docs/architecture.md` maps it to code.
+> devices for Home Assistant run.
 
 ## Why
 
@@ -97,7 +96,7 @@ bin/glowstack ctl layers                        # owner wled-device:porch/0
 Controller health is available as `health.controllers` in `/api/v1/status`
 and as `health` on each `/api/v1/controllers` entry. Every configured
 controller appears; disabled output has `sending: false` and
-`reachable: null`. See [the health API contract](docs/design.md#controller-health-api).
+`reachable: null`.
 
 `glowctl` is the same client on its own. The map's panel (a bottom sheet
 on a phone, a side panel on wider screens) has three tabs. *Looks* tries
@@ -113,8 +112,7 @@ only reaches local fakes.
 
 ### Checking the keyboard
 
-Everything on the live map works without a pointer (see "Keyboard and
-assistive technology" in `docs/design.md`). `scripts/keyboard-check.js`
+Everything on the live map works without a pointer. `scripts/keyboard-check.js`
 proves it against a running instance by driving a browser with the keyboard
 only: it previews a look on a chosen run and puts it on the lights, undoes
 that, pins and unpins a preset, creates one, runs a calibration step
@@ -167,7 +165,7 @@ Every browser the checks and tools start draws WebGL on the GPU when
 there is one, and says which renderer it got in a line beginning `GL:`.
 Without a GPU it falls back to software rendering by itself;
 `GLOWSTACK_GL=software` asks for software outright. The launch helper
-is `ui/e2e/launch.mjs` (`docs/architecture.md`, C2.1).
+is `ui/e2e/launch.mjs`.
 
 ## Home Assistant
 
@@ -205,8 +203,7 @@ zones:
 To try it locally, `--wled-bind 127.0.0.1:0` puts every device on a free
 loopback port and logs each address (`wled device listening … addr=…`);
 `curl http://ADDR/json/state` or python-wled can talk to them there (Home
-Assistant can't: port 80 only). `--wled-bind off` runs no devices. See
-`docs/design.md`, "WLED devices", for what maps to what.
+Assistant can't: port 80 only). `--wled-bind off` runs no devices.
 
 ## Container
 

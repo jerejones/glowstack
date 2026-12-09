@@ -610,10 +610,10 @@ export function createCalibrate(S, root) {
         if (isGap) parts.push(`<p class="cal-how">${NO_CURSOR_HOW.gap}</p>`); // a pixel's −/+ is explained at its buttons
         const was = $$('#caBody details.tech'), wasIds = $$('#caBody details.ids');
         parts.push(`<details class="tech"${was && was.open ? ' open' : ''}><summary>Details</summary><p class="muted small">Red marks every 10th pixel toward the start, green toward the end. The picture on the map stays fixed.</p><table class="kv">
-          <tr><th>Test pixel</th><td>${c.index < 0 ? '—' : `Pixel ${c.index} on ${esc(controllerName(g, c.controller))}`}</td></tr>
-          <tr><th>The layout puts it at</th><td>Pixel ${c.estimate}</td></tr><tr><th>Position</th><td>${esc(sourceWords(c.source))}</td></tr></table>
-          <details class="ids"${wasIds && wasIds.open ? ' open' : ''}><summary>Technical names</summary><p class="muted small">${esc(st.label || '—')}${c.index < 0 ? '' : ` · ${esc(c.controller)}:${c.index}`}</p></details>
-          ${!c.fixed && c.index >= 0 ? `<form class="row" data-form="set"><input type="number" inputmode="numeric" name="i" aria-label="Pixel number" placeholder="Pixel number" min="${c.min}" max="${c.max}" class="cal-pixel"><button type="submit">Go to pixel</button></form>` : ''}</details>`);
+          <tr><th>Test pixel</th><td>${c.index < 0 ? '—' : `Pixel ${esc(c.index)} on ${esc(controllerName(g, c.controller))}`}</td></tr>
+          <tr><th>The layout puts it at</th><td>Pixel ${esc(c.estimate)}</td></tr><tr><th>Position</th><td>${esc(sourceWords(c.source))}</td></tr></table>
+          <details class="ids"${wasIds && wasIds.open ? ' open' : ''}><summary>Technical names</summary><p class="muted small">${esc(st.label || '—')}${c.index < 0 ? '' : ` · ${esc(c.controller)}:${esc(c.index)}`}</p></details>
+          ${!c.fixed && c.index >= 0 ? `<form class="row" data-form="set"><input type="number" inputmode="numeric" name="i" aria-label="Pixel number" placeholder="Pixel number" min="${esc(c.min)}" max="${esc(c.max)}" class="cal-pixel"><button type="submit">Go to pixel</button></form>` : ''}</details>`);
       }
       if (st.target && st.target.kind === 'gap') {
         parts.push(`<form class="row" data-form="gap"><label>Length <input name="len" value="${st.length != null ? st.length.toFixed(3) + ' m' : ''}" size="9" placeholder="2.5 m"></label><button type="submit">Confirm length</button></form>`);
@@ -663,7 +663,7 @@ export function createCalibrate(S, root) {
         if (active) tb.push(btn('Bands', () => showBands({ kind: 'bands', run: r.id })));
       }
       if (active) tb.push(btn('Mark as dead', () => session.target({ kind: 'dead', controller: ctl.id, indices: [px.index[p]] })));
-      parts.push(`<div class="cal-tap"><div>Tapped <b>pixel ${px.index[p]}</b>${r ? ' on ' + esc(runLabel(r.id)) : ' on ' + esc(controllerName(g, ctl.id))}</div><div class="row">${tb.join('')}${btn(icon('close'), () => { tapped = -1; render(); }, 'quiet icon-btn', false, 'Dismiss')}</div></div>`);
+      parts.push(`<div class="cal-tap"><div>Tapped <b>pixel ${esc(px.index[p])}</b>${r ? ' on ' + esc(runLabel(r.id)) : ' on ' + esc(controllerName(g, ctl.id))}</div><div class="row">${tb.join('')}${btn(icon('close'), () => { tapped = -1; render(); }, 'quiet icon-btn', false, 'Dismiss')}</div></div>`);
     }
 
     // Progress at a glance: the runs with something left first ("To do",

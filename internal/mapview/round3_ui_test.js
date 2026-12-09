@@ -13,7 +13,6 @@ const test = require('node:test');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, 'static', f), 'utf8');
 const css = read('ui.css');
-const design = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'design.md'), 'utf8');
 
 test('B141: the camera fits the free rectangle, its width as well as its height', async () => {
   const { fitDepth, framePad, frameInsets } = await import('./static/map-frame.js');
@@ -40,7 +39,6 @@ test('B141: the camera fits the free rectangle, its width as well as its height'
   assert.match(scene, /fitDepth\(x, pitch, k, W \/ 2, padSide\) - z, fitDepth\(y, pitch, k, hf \/ 2, padEdge\) - z/);
   assert.match(read('app.js'), /S\.view\.setInsets\(top, bottom, framePad\(/);
   assert.match(read('sheet.js'), /const HALF = 0\.64;/, 'the half sheet keeps its height');
-  assert.match(design, /at least 12 px clear of the left and right edges/);
 });
 
 test('B142: the Status tiles are one component with one color rule', async () => {
@@ -78,7 +76,6 @@ test('B142: the Status tiles are one component with one color rule', async () =>
   assert.match(css, /\.tiles \.stat b \{ height: 26px; line-height: 26px; white-space: nowrap; overflow: hidden; color: var\(--fg\); \}/);
   assert.match(css, /\.tiles \.stat span \{ white-space: nowrap;/);
   assert.match(css, /\.stat b \{[^}]*font-variant-numeric: tabular-nums;/);
-  assert.match(design, /\*\*Status tiles\.\*\*[\s\S]*a count is neutral, and color is for state only/);
 });
 
 test('B143: the half sheet folds two or more previews to one line, and the 0% line is one line', async () => {
@@ -131,7 +128,7 @@ test('B3: a swatch shows the look as a motion trail, wherever a look is a card o
   assert.equal(trailOffset(), 'calc(var(--swatch-h, 30px) * (29 - var(--tile-row, 15)) / 30)');
   for (const r of [0, 15, 29]) assert.equal((r + (29 - r) + 1), 30, 'row r ends at the swatch bottom');
   const style = spriteStyle('/s.png', 'rgb(1,2,3)');
-  assert.ok(style.startsWith(`background-image: ${FADE}, url(/s.png), `), 'the fade is over the sprite');
+  assert.ok(style.startsWith(`background-image: ${FADE}, url("/s.png"), `), 'the fade is over the sprite');
   assert.match(style, /background-repeat: no-repeat, repeat-y, no-repeat/);
   assert.match(FADE, /^linear-gradient\(to bottom, rgba\(13, 14, 16, 0\.\d+\), rgba\(13, 14, 16, 0\) \d+%\)$/, 'fading toward the top; full strength at the bottom');
   // No sprite (a show): the drawn strip fills the block, no fade over nothing.
@@ -176,7 +173,6 @@ test('C: one target control, a button with a border and a chevron, labeled for w
   // Selecting on the map changes its text in the same task: the select event is synchronous.
   assert.match(looks, /S\.on\('select', \(\) => \{ fillTargets\(\); renderStage\(\); \}\);/);
   assert.match(read('app.js'), /applySelection\(\);[\s\S]{0,260}?S\.emit\('select', S\.sel\);/); // the announcement sits between them since series 2 round 5
-  assert.match(design, /\*\*Next look:\*\*/);
 });
 
 test('C: the tap is taught once per device, in one line', async () => {
@@ -429,7 +425,6 @@ test('Refinement 3: one toggle idiom: a box with a check, never a circle', () =>
   assert.match(read('panel/calibrate.js'), /<label class="check small"><input type="checkbox" id="caNext"> Go to next after<\/label>/);
   // Circles stay for one-of-many only; segmented bars are unchanged.
   assert.doesNotMatch(css, /\.seg > button::before/);
-  assert.match(design, /\*\*Toggles\.\*\*[\s\S]{0,400}a box with a check/);
 });
 
 test('Refinement 4: one apply bar: Clear beside the primary, at the panel\'s foot, and one verb', async () => {
@@ -546,7 +541,6 @@ test('E follow-up: undo is withdrawn when the stack is no longer the one this pa
   assert.match(looks, /const stackKey = \(\) => S\.house\.filter\(\(l\) => !l\.ephemeral\)\.map\(\(l\) => l\.id\)\.join\(','\);/);
   assert.match(looks, /undo\.set\(id, what\);\s*undoStack = stackKey\(\);/);
   assert.match(looks, /if \(undo\.point\(\) && S\.houseStatus === 'available' && stackKey\(\) !== undoStack\) \{ undo\.clear\(\); clearTimeout\(undoTimer\); \}/);
-  assert.match(design, /the\s+offer is withdrawn rather than take that change back too/);
 });
 
 test('C follow-up: the caption has its line of the map, and a focused controller row keeps its focus', () => {

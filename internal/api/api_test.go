@@ -707,3 +707,22 @@ func TestZonesReportTheLevelTheyTurnOnAt(t *testing.T) {
 		t.Errorf("remembered level: %v", got)
 	}
 }
+
+func TestRejectCalibrationOwnerAndInternalEffects(t *testing.T) {
+	f := newFixture(t, nil)
+	if err := f.app.Effects.Register(&render.Def{ID: "internal-test", Internal: true, New: func() render.Effect { return nil }}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := f.do("POST", "/api/v1/layers", map[string]any{"owner": "calibration", "target": "all", "effect": "solid"}); code != http.StatusBadRequest {
+		t.Errorf("owner=calibration: status %d, want 400", code)
+	}
+	if code, _ := f.do("POST", "/api/v1/layers", map[string]any{"target": "all", "effect": "internal-test"}); code != http.StatusBadRequest {
+		t.Errorf("internal effect: status %d, want 400", code)
+	}
+	if code, _ := f.do("POST", "/api/v1/layers", map[string]any{"target": "all", "use": "internal-test"}); code != http.StatusBadRequest {
+		t.Errorf("use internal effect: status %d, want 400", code)
+	}
+	if code, _ := f.do("PUT", "/api/v1/presets/bad-internal", map[string]any{"effect": "internal-test"}); code != http.StatusBadRequest {
+		t.Errorf("preset with internal effect: status %d, want 400", code)
+	}
+}

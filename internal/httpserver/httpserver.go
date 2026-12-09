@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -54,6 +55,7 @@ type Server struct {
 	log *slog.Logger
 
 	mux     *http.ServeMux
+	csrf    http.CrossOriginProtection
 	mounts  []Mount
 	workers []func(context.Context) error
 	addr    chan net.Addr
@@ -81,9 +83,10 @@ func (s *Server) HandleFunc(pattern string, fn func(http.ResponseWriter, *http.R
 // When the mounts are run directly (tests), fn isn't started.
 func (s *Server) Go(fn func(ctx context.Context) error) { s.workers = append(s.workers, fn) }
 
-// Handler returns the server's handler, with the Authorize hook applied.
-// Tests can drive it with httptest.
+// Handler returns the server's handler, with cross-origin CSRF protection
+// and the Authorize hook applied. Tests can drive it with httptest.
 func (s *Server) Handler() http.Handler {
+	protected := s.csrf.Handler(s.mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.log != nil && r.Header.Get("Upgrade") == "" {
 			defer s.watchAnswer(r)()
@@ -94,7 +97,7 @@ func (s *Server) Handler() http.Handler {
 				return
 			}
 		}
-		s.mux.ServeHTTP(w, r)
+		protected.ServeHTTP(w, r)
 	})
 }
 
@@ -104,8 +107,9 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) watchAnswer(r *http.Request) func() {
 	start := time.Now()
 	logged := make(chan struct{})
+	path := safeRequestURI(r.URL)
 	t := time.AfterFunc(UnansweredAfter, func() {
-		s.log.Warn("http request unanswered", "method", r.Method, "path", r.URL.RequestURI(), "after", UnansweredAfter)
+		s.log.Warn("http request unanswered", "method", r.Method, "path", path, "after", UnansweredAfter)
 		close(logged)
 	})
 	return func() {
@@ -113,8 +117,20 @@ func (s *Server) watchAnswer(r *http.Request) func() {
 			return
 		}
 		<-logged // the timer has fired: its line first
-		s.log.Warn("http request answered late", "method", r.Method, "path", r.URL.RequestURI(), "took", time.Since(start).Round(time.Millisecond))
+		s.log.Warn("http request answered late", "method", r.Method, "path", path, "took", time.Since(start).Round(time.Millisecond))
 	}
+}
+
+func safeRequestURI(u *url.URL) string {
+	if u.RawQuery == "" {
+		return u.RequestURI()
+	}
+	q := u.Query()
+	if !q.Has("session") {
+		return u.RequestURI()
+	}
+	q.Set("session", "REDACTED")
+	return u.Path + "?" + q.Encode()
 }
 
 // Mount runs the mounts against a. Service calls it; tests may call it

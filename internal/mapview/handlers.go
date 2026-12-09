@@ -123,6 +123,10 @@ func (m *Map) handlePlan(w http.ResponseWriter, r *http.Request) {
 	if p.IsScene() {
 		name, ctype = p.GLB, "model/gltf-binary"
 	}
+	if !filepath.IsLocal(name) {
+		httpError(w, http.StatusNotFound, "plan %d: invalid path", n)
+		return
+	}
 	b, err := os.ReadFile(filepath.Join(v.Config.Dir, name))
 	if err != nil {
 		httpError(w, http.StatusNotFound, "plan %d: %v", n, err)

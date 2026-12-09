@@ -63,7 +63,8 @@ export function effectMotion(e, fallback) {
 // drawn strip.
 export function spriteURL(kind, id, params, effect) {
   if (effect && effect.show) return '';
-  const base = `/api/v1/${kind === 'preset' ? 'presets' : 'effects'}/${encodeURIComponent(id)}/strip.png`;
+  const enc = encodeURIComponent(id).replace(/[()'"]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  const base = `/api/v1/${kind === 'preset' ? 'presets' : 'effects'}/${enc}/strip.png`;
   return kind === 'preset' ? `${base}?v=${hashParams(params)}&r=${SPRITE_REV}` : `${base}?r=${SPRITE_REV}`;
 }
 
@@ -98,7 +99,8 @@ export function spriteStyle(url, fallback) {
   const under = layers.length ? layers.join(', ') : `linear-gradient(${color}, ${color})`;
   const tint = color && layers.length ? `; background-color: ${color}` : '';
   if (!url) return `background-image: ${under}; background-size: auto; background-position: 0 0; background-repeat: no-repeat${tint}`;
-  return `background-image: ${FADE}, url(${url}), ${under}; background-size: auto, 100% ${FRAMES / TRAIL * 100}%, auto; background-position: 0 0, 0 ${trailOffset()}, 0 0; background-repeat: no-repeat, repeat-y, no-repeat${tint}`;
+  const safe = String(url).replace(/[\\"\r\n()]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  return `background-image: ${FADE}, url("${safe}"), ${under}; background-size: auto, 100% ${FRAMES / TRAIL * 100}%, auto; background-position: 0 0, 0 ${trailOffset()}, 0 0; background-repeat: no-repeat, repeat-y, no-repeat${tint}`;
 }
 
 // trailOffset is the sprite's vertical position, as CSS: row --tile-row at

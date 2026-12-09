@@ -155,7 +155,11 @@ func ParseDuration(s string) (Duration, error) {
 			if v < 0 {
 				return 0, unitError("duration", s, "must not be negative")
 			}
-			return Duration(math.Round(v * f * float64(time.Second))), nil
+			ns := math.Round(v * f * float64(time.Second))
+			if math.IsNaN(ns) || math.IsInf(ns, 0) || ns >= float64(math.MaxInt64) {
+				return 0, unitError("duration", s, "too large")
+			}
+			return Duration(int64(ns)), nil
 		}
 	}
 	d, gerr := time.ParseDuration(strings.ReplaceAll(s, " ", ""))

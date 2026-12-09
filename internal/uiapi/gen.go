@@ -98,8 +98,12 @@ func newGenData(v app.View, st *Site, log *slog.Logger) *genData {
 	st.GeometryVersion = version(unpinned)
 	read := func(name string) string {
 		if _, ok := d.files[name]; !ok {
-			b, err := os.ReadFile(filepath.Join(v.Config.Dir, name))
-			d.files[name] = sceneData{blob: newBlob(b), err: err}
+			if !filepath.IsLocal(name) {
+				d.files[name] = sceneData{err: os.ErrPermission}
+			} else {
+				b, err := os.ReadFile(filepath.Join(v.Config.Dir, name))
+				d.files[name] = sceneData{blob: newBlob(b), err: err}
+			}
 		}
 		if f := d.files[name]; f.err == nil {
 			return strings.Trim(f.tag, `"`)

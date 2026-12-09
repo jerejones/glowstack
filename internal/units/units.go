@@ -51,14 +51,18 @@ func parseNumber(s string) (float64, error) {
 	}
 	if num, den, ok := strings.Cut(s, "/"); ok {
 		n, err := strconv.ParseFloat(strings.TrimSpace(num), 64)
-		if err != nil {
+		if err != nil || math.IsInf(n, 0) || math.IsNaN(n) {
 			return 0, fmt.Errorf("bad number %q", s)
 		}
 		d, err := strconv.ParseFloat(strings.TrimSpace(den), 64)
-		if err != nil || d == 0 {
+		if err != nil || math.IsInf(d, 0) || math.IsNaN(d) || d == 0 {
 			return 0, fmt.Errorf("bad fraction %q", s)
 		}
-		return n / d, nil
+		v := n / d
+		if math.IsInf(v, 0) || math.IsNaN(v) {
+			return 0, fmt.Errorf("bad fraction %q", s)
+		}
+		return v, nil
 	}
 	v, err := strconv.ParseFloat(s, 64)
 	if err != nil || math.IsInf(v, 0) || math.IsNaN(v) {

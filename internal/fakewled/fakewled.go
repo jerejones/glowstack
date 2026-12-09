@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -348,7 +349,8 @@ func (d *Device) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, page, d.cfg.Name, d.cfg.Name, d.channels)
+		name := html.EscapeString(d.cfg.Name)
+		fmt.Fprintf(w, page, name, name, d.channels)
 	})
 	return d.record(mux)
 }

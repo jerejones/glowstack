@@ -13,7 +13,6 @@ const test = require('node:test');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, 'static', f), 'utf8');
 const css = () => read('ui.css');
-const design = () => fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'design.md'), 'utf8');
 
 test('B147: the breadcrumb folds older ancestors into one crumb instead of scrolling', async () => {
   const { crumbPlans, reachTaps, fitCrumbs, crumbKind } = await import('./static/crumbs.js');
@@ -351,7 +350,6 @@ test('Refinement 8: Calibrate keeps the panel\'s one width', () => {
   assert.match(c, /\.panel \{[^}]*width: var\(--panel-w\);/);
   assert.match(c, /\.calibrate \{[^}]*width: var\(--panel-w\);/);
   assert.match(c, /^body\.calibrating \{ --panel-space: var\(--panel-w\); \}/m);
-  assert.match(design(), /The panel is one width on every tab and in Calibrate/);
 });
 
 test('H: the phone shell has its tabs in a bottom bar and a sheet that follows the finger', async () => {
@@ -414,7 +412,6 @@ test('H: the phone shell has its tabs in a bottom bar and a sheet that follows t
   assert.match(read('panel/looks.js'), /S\.panel\.setPeekExtra\?\.\(shown \? bar\.offsetHeight : 0\);/);
   // Beside the map nothing changes: the handle and the peek's line are the phone's, and are not drawn there.
   assert.match(c.slice(0, c.indexOf('/* bottom sheet */')), /^\.handle, \.peek-line \{ display: none; \}/m);
-  assert.match(design(), /a fixed bar at the bottom of the\s+screen/);
 });
 
 test('H: the peek says the current tab\'s state in one line', async () => {
@@ -612,9 +609,5 @@ test('G: reduced motion, the focus ring, and the documented keys', () => {
   assert.match(c, /^:focus-visible \{ outline: 2px solid #f8fafc; outline-offset: 2px; \}/m);
   // No visible chrome was added for any of this: the live region and the map's description are for a screen reader only.
   assert.match(c, /^\.sr-only \{ position: absolute; width: 1px; height: 1px;/m);
-  // The keys are written down.
-  const d = design();
-  assert.match(d, /### Keyboard and assistive technology/);
-  for (const k of ['Tab', 'Arrow keys', 'Home', 'End', 'Enter', 'Space', 'Escape']) assert.ok(d.slice(d.indexOf('### Keyboard and assistive technology')).includes(k), k);
   assert.match(fs.readFileSync(path.join(__dirname, '..', '..', 'README.md'), 'utf8'), /scripts\/keyboard-check\.js/);
 });

@@ -599,3 +599,37 @@ func TestEffectSwitchColors(t *testing.T) {
 		t.Errorf("col0 not carried over: %v", l.Params["gradient.colors"])
 	}
 }
+
+func TestWLEDCrossOriginBlocked(t *testing.T) {
+	f := newFixture(t)
+	req := httptest.NewRequest("POST", "http://front.local/json/state", strings.NewReader(`{"on":true}`))
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.Header.Set("Origin", "https://evil.example")
+	rec := httptest.NewRecorder()
+	f.front.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-site POST /json/state: status %d, want 403", rec.Code)
+	}
+
+	// Cross-origin WebSocket upgrade must also be rejected.
+	a := f.a
+	d := New(Options{Bind: "127.0.0.1:0"})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() { _ = d.Service()(ctx, a) }()
+	var addr string
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if a := d.Addrs()["front"]; a != nil {
+			addr = a.String()
+			break
+		}
+	}
+	if addr == "" {
+		t.Fatal("wled device did not start")
+	}
+	hdr := http.Header{"Origin": {"https://evil.example"}}
+	if conn, _, err := websocket.Dial(t.Context(), "ws://"+addr+"/ws", &websocket.DialOptions{HTTPHeader: hdr}); err == nil {
+		conn.CloseNow()
+		t.Fatal("cross-origin WebSocket connected; want rejection")
+	}
+}

@@ -52,6 +52,21 @@ tmp=$(mktemp -d -t glowstack-shots.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 clone=$tmp/repo
 
+# safe_rm_out refuses to delete /, ., .., $HOME, or the repo root.
+safe_rm_out() {
+  local target=$1 resolved
+  if [[ -z $target || $target == / || $target == . || $target == .. ]]; then
+    echo "shots.sh: refusing to remove unsafe output path: $target" >&2
+    exit 2
+  fi
+  resolved=$(realpath -m -- "$target")
+  if [[ $resolved == / || $resolved == "${HOME:-/}" || $resolved == "$root" ]]; then
+    echo "shots.sh: refusing to remove unsafe output path: $target ($resolved)" >&2
+    exit 2
+  fi
+  rm -rf -- "$target"
+}
+
 # shoot REV OUT: build REV in the clone and take a set of it into OUT.
 shoot() {
   local rev=$1 out=$2 sha
@@ -69,7 +84,7 @@ shoot() {
   fi
   npm --prefix "$clone/ui" run --silent build -- --logLevel warn
   (cd "$clone" && go build -o "$tmp/glowstack" ./cmd/glowstack && go build -o "$tmp/glowctl" ./cmd/glowctl)
-  rm -rf "$out"
+  safe_rm_out "$out"
   node "$cli" take "$out" --bin "$tmp/glowstack" --ctl "$tmp/glowctl" \
     --site "$clone/examples/fictional-large" --label "$(git -C "$root" log -1 --format='%h %s' "$sha")"
 }

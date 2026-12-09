@@ -13,7 +13,6 @@ const test = require('node:test');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, 'static', f), 'utf8');
 const css = () => read('ui.css');
-const design = () => fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'design.md'), 'utf8');
 
 // fakeCtx records what is stroked: each stroke as { width, op, color, path }.
 function fakeCtx() {
@@ -52,7 +51,6 @@ test('B150: what the panel points at is a thin outline, never a tube over every 
   assert.match(overlay, /drawOutline\(rangeParts\(pt\.ranges, 'pointed' \+ pt\.key\), OUTLINE\.pointed \* k\);/);
   assert.match(overlay, /for \(const ri of unlit\) strokeLine\(ctx, all\[ri\], RUN_LINE\.installed\);/, 'the unlit line has one style');
   assert.ok(RUN_LINE.installed.width <= 2);
-  assert.match(design(), /a thin outline at half strength/);
 });
 
 test('B151: the state card is as tall as what it shows', () => {
@@ -69,7 +67,6 @@ test('B151: the state card is as tall as what it shows', () => {
   assert.match(sheet, /\.stage-undo \{ margin: 4px 4px 2px;/);
   // A phone's rows bring no padding of their own under them, so the card gives all of it: 10 px at full, 6 px at half.
   assert.match(sheet, /\n  \.stage:has\(> #lkRows > \.layer\)[^{]*\{ padding-bottom: 10px; \}\n  body\[data-detent=half\] \.stage:has\(> #lkRows > \.layer\)[^{]*\{ padding-bottom: 6px; \}\n  #lkRows > \.layer\.two-line:last-of-type \.name-line \{ padding-bottom: 0; \}/);
-  assert.match(design(), /keeps no room for one/);
 });
 
 test('B152: Escape always reaches "Stop calibrating?", and Enter then stops', async () => {
@@ -114,7 +111,6 @@ test('B152: a phone step\'s controls show together above the dock', async () => 
   assert.match(cal, /const head = body\.querySelector\('\.cal-step'\), nav = body\.querySelector\('\.cal-step ~ \.cal-nav'\);/);
   assert.match(cal, /const rise = span \? stepRise\(span\.bottom - span\.top, body\.clientHeight, root\.getBoundingClientRect\(\)\.top - MIN_MAP\) : 0;/);
   assert.match(cal, /if \(span && stepChanged\) body\.scrollTop = Math\.min\(span\.top, Math\.max\(body\.scrollTop, span\.bottom - body\.clientHeight\)\);/, 'only a new step moves the scroll: a poll never does');
-  assert.match(design(), /Escape then Enter stops/);
 });
 
 // ---------- C3: three states of a run ----------
@@ -214,8 +210,6 @@ test('C3: the key lists the states on screen, with swatches the map\'s own strok
   assert.match(css(), /body\[data-detent=half\]:not\(\.calibrating\) \.legend\.states-only, body\[data-detent=full\]:not\(\.calibrating\) \.legend\.states-only \{ display: flex; \}/, 'the one-line key is on the map at every detent, on Setup too');
   assert.match(setup, /paintSwatches\(key\); paintSwatches\(\$\$\('#suLegend'\)\);/);
   assert.match(css(), /canvas\.sw\.rs, #stage canvas\.sw\.rs \{ position: static;/);
-  const doc = design();
-  assert.match(doc, /\*\*not lit is a line, lit is light,\s+selected is an outline\.\*\*/);
 });
 
 test('C3: a Reset view button, only while the camera is away from the default framing', async () => {
@@ -259,7 +253,6 @@ test('C3: a Reset view button, only while the camera is away from the default fr
   assert.match(app, /if \(was\.cleared && !S\.sel\) select\(was\.cleared\.node, was\.cleared\.chain\);/, 'seeing the whole house does not cost the selection');
   // One button, not a toolbar: no view buttons came back.
   assert.doesNotMatch(page + app, /Fit lights|map-toolbar|data-view="(street|overhead|free|fit)"|>(Street|Overhead|Free|Fit)</i);
-  assert.match(design(), /\*\*Reset view\*\*/);
 });
 
 test('C3: a double-tap fit leaves the view framed, not handed back to the user', () => {
@@ -320,9 +313,6 @@ test('T: primary against secondary, the floor, weights, numerals and line length
   assert.match(sheet, /html, body \{[^}]*font-variant-numeric: tabular-nums;/);
   // Prose wraps at about 70 characters.
   assert.match(sheet, /p\.help, div\.help, \.tab > p\.muted, \.cal-nudge-how, \.stage-head small \{ max-width: 70ch; \}/);
-  const doc = design();
-  for (const t of ['--t-title', '--t-section', '--t-body', '--t-sub', '--t-fine']) assert.ok(doc.includes('`' + t + '`'), t);
-  assert.match(doc, /Five sizes per pointer type/);
 });
 
 // ---------- Refinements ----------
@@ -403,7 +393,6 @@ test('Refinement 2: Status tiles that read alone', async () => {
   const status = read('panel/status.js');
   assert.match(status, /\$\$\('#stLateTile'\)\.onclick = \(\) => openDiagnostics\(\);/);
   assert.match(status, /<details id="stDiag"[^>]*><summary>Diagnostics<\/summary>[\s\S]*?id="stLateNote">\$\{LATE_NOTE\}<\/p><\/details>/);
-  assert.match(design(), /"since start ·\s+0\.2%"/);
   // A phone's two rows of tiles are each as tall as their own tiles: no blank third line in the row that has none.
   assert.match(css(), /@media \(max-width: 699\.98px\) \{ \.tiles \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); grid-auto-rows: auto; \} \}/);
 });
@@ -422,7 +411,6 @@ test('Refinement 3: even card rows: a grid with a two-line name keeps a two-line
   assert.match(read('panel/looks.js'), /grid\.classList\.toggle\('tall-names', tallNames\(/);
   // The one place it is not used: a phone's half detent, where it cost a floor (a whole row of the library).
   assert.match(sheet, /\nbody\[data-detent=half\] \.cards\.tall-names \.preset \.name \{ min-height: 0; \}/);
-  assert.match(design(), /two-line title slot/);
 });
 
 test('Refinement 4: Calibrate\'s cluster marker is a count, and the key explains it', async () => {
@@ -462,7 +450,6 @@ test('Refinement 4: Calibrate\'s cluster marker is a count, and the key explains
   // Every marker type Calibrate draws has its key entry: measured, estimated, point, shared corner (the points' key), the target and the cluster (the states').
   assert.match(overlay, /<i class="sw ring" style="color:#5ddc8a"><\/i>measured<\/span><span><i class="sw ring dash" style="color:#ffb347"><\/i>estimated<\/span>/);
   assert.ok(STATE_KEY.some(([id, words]) => id === 'target' && words === 'Calibrating this point'));
-  assert.match(design(), /"×3" in a ring/);
 });
 
 test('Refinement 5: icon buttons say what they are, in a tooltip drawn in the page', async () => {
@@ -524,7 +511,6 @@ test('Refinement 5: icon buttons say what they are, in a tooltip drawn in the pa
   const all = ['index.html', 'app.js', 'field.js', 'form.js', 'sheet.js', 'panel/looks.js', 'panel/presets.js', 'panel/setup.js', 'panel/status.js', 'panel/calibrate.js'].map(read).join('\n');
   assert.equal((all.match(/data-tip[=`]|dataset\.tip = /g) || []).length, 14); // the handle's is also set as its detent changes
   assert.doesNotMatch(read('panel/setup.js'), /data-tip|dataset\.tip/);
-  assert.match(design(), /one small tooltip, drawn in the page/);
 });
 
 test('Refinement 6: the phone shell\'s edges: a toast row, a handle that says which way, Pinned the same on both', async () => {
@@ -567,5 +553,4 @@ test('Refinement 6: the phone shell\'s edges: a toast row, a handle that says wh
   assert.match(looks, /<details id="lkMoreBox" class="lib-more" hidden><summary class="lib-group" id="lkMoreHead">More looks<\/summary><div class="cards" id="lkMore"><\/div><\/details>/);
   assert.match(looks, /\$\$\('#lkMoreHead'\)\.onclick = \(e\) => \{ e\.preventDefault\(\); save\(MORE_OPEN, !\$\$\('#lkMoreBox'\)\.open\); refitMore\(\); \};/);
   assert.match(looks, /for \(const ev of \['layout', 'preview', 'house', 'ready', 'detent'\]\) S\.on\(ev, refitMore\);/);
-  assert.match(design(), /More looks \(9\)/);
 });

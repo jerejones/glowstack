@@ -61,6 +61,9 @@ type burst struct {
 	pal palette.Cache
 }
 
+// maxLiveShells bounds per-frame burst work and allocations when rate*life is large.
+const maxLiveShells = 64
+
 // shell is one live burst.
 type shell struct {
 	cx, cy, cz float64
@@ -78,17 +81,28 @@ func (b *burst) Render(ctx *render.Context, out []color.Color) {
 	scatter := v.Length("scatter").Meters
 	centers := v.List("centers")
 	seed := hash(ctx.Seed, v.Seed("seed"))
-	if rate <= 0 || life <= 0 || len(centers) == 0 || ctx.X == nil {
+	if !(rate > 0) || !(life > 0) || math.IsInf(rate, 0) || math.IsInf(life, 0) || len(centers) == 0 || ctx.X == nil {
 		for i := range out {
 			out[i] = color.Transparent
 		}
 		return
 	}
 	slot := 1 / rate
-	// Live shells: those that went off within the last `life` seconds.
+	lastF := math.Floor(ctx.T / slot)
+	if math.IsNaN(lastF) || math.IsInf(lastF, 0) || lastF < -1e15 || lastF > 1e15 {
+		for i := range out {
+			out[i] = color.Transparent
+		}
+		return
+	}
+	last := int64(lastF)
+	firstF := math.Floor((ctx.T - life) / slot)
+	first := last - maxLiveShells + 1
+	if !math.IsNaN(firstF) && !math.IsInf(firstF, 0) && firstF > float64(first) {
+		first = int64(firstF)
+	}
+	// Live shells: those that went off within the last `life` seconds (capped at maxLiveShells).
 	var live []shell
-	first := int64(math.Floor((ctx.T - life) / slot))
-	last := int64(math.Floor(ctx.T / slot))
 	for k := first; k <= last; k++ {
 		h := hash(seed, uint64(k))
 		t0 := (float64(k) + unit(h)) * slot

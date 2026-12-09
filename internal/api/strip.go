@@ -49,7 +49,11 @@ func (api *API) presetStrip(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return errorf(http.StatusNotFound, "no preset %q", r.PathValue("id"))
 	}
-	return api.strip(w, r, presetDef(api, p), p.Params)
+	d := presetDef(api, p)
+	if d == nil {
+		return errorf(http.StatusNotFound, "preset %q: unknown effect %q", p.ID, p.Effect)
+	}
+	return api.strip(w, r, d, p.Params)
 }
 
 func presetDef(api *API, p *config.Preset) *render.Def {

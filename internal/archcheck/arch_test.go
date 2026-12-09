@@ -7,10 +7,13 @@
 package archcheck
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -68,6 +71,14 @@ var surfaces = map[string]bool{
 	"wled":           true,
 }
 
+// otherInternal lists non-domain, non-surface internal packages so
+// TestGoPackageLayering fails closed when a new internal/ package is added.
+var otherInternal = map[string]bool{
+	"app":         true,
+	"compat":      true,
+	"uiapi/tsgen": true,
+}
+
 func walkInternalGo(t *testing.T, mode parser.Mode, fn func(pkg, rel string, fset *token.FileSet, file *ast.File)) {
 	t.Helper()
 	root := filepath.Join("..")
@@ -107,7 +118,14 @@ func walkInternalGo(t *testing.T, mode parser.Mode, fn func(pkg, rel string, fse
 }
 
 func TestGoPackageLayering(t *testing.T) {
+	seen := map[string]bool{}
 	walkInternalGo(t, parser.ImportsOnly, func(pkg, rel string, _ *token.FileSet, file *ast.File) {
+		if !seen[pkg] {
+			seen[pkg] = true
+			if !coreDomain[pkg] && !surfaces[pkg] && !otherInternal[pkg] {
+				t.Errorf("%s: internal package %q is not classified in arch_test.go (coreDomain, surfaces, or otherInternal)", rel, pkg)
+			}
+		}
 		for _, imp := range file.Imports {
 			p, err := strconv.Unquote(imp.Path.Value)
 			if err != nil || !strings.HasPrefix(p, modulePrefix) {
@@ -182,4 +200,159 @@ func TestCanonicalHTTPHelpers(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestGoLicenseHeaderNotPackageDoc verifies that no Go file attaches its
+// MPL-2.0 header as a package doc comment (requires a blank line before package).
+func TestGoLicenseHeaderNotPackageDoc(t *testing.T) {
+	walkInternalGo(t, parser.PackageClauseOnly|parser.ParseComments, func(_ string, rel string, _ *token.FileSet, file *ast.File) {
+		if file.Doc != nil && strings.Contains(file.Doc.Text(), "Mozilla Public") {
+			t.Errorf("%s: MPL-2.0 header is attached as package doc; add a blank line before 'package'", rel)
+		}
+	})
+}
+
+// TestEffectsDeterministic enforces that internal/effects stays pure with
+// respect to time and randomness (hashed from seed/pixel/time, never drawn
+// from math/rand, crypto/rand, or wall-clock time.Now).
+func TestEffectsDeterministic(t *testing.T) {
+	forbiddenImports := map[string]bool{
+		"math/rand":    true,
+		"math/rand/v2": true,
+		"crypto/rand":  true,
+	}
+	walkInternalGo(t, 0, func(pkg, rel string, _ *token.FileSet, file *ast.File) {
+		if pkg != "effects" {
+			return
+		}
+		for _, imp := range file.Imports {
+			p, err := strconv.Unquote(imp.Path.Value)
+			if err == nil && forbiddenImports[p] {
+				t.Errorf("%s: effect must not import %q; hash randomness from seed, pixel id and time", rel, p)
+			}
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			if id, ok := sel.X.(*ast.Ident); ok && id.Name == "time" && sel.Sel.Name == "Now" {
+				t.Errorf("%s: effect must not call time.Now(); use ctx.T / ctx.Params.Travel", rel)
+			}
+			return true
+		})
+	})
+}
+
+// TestNoDirectCompositorBrightness enforces that only app and render mutate
+// Compositor.Master or Compositor.Gain; callers must go through App.SetMaster
+// and App.SetZoneBrightness.
+func TestNoDirectCompositorBrightness(t *testing.T) {
+	walkInternalGo(t, 0, func(pkg, rel string, _ *token.FileSet, file *ast.File) {
+		if pkg == "app" || pkg == "render" || pkg == "layout" {
+			return
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			assign, ok := n.(*ast.AssignStmt)
+			if !ok {
+				return true
+			}
+			for _, lhs := range assign.Lhs {
+				sel, ok := lhs.(*ast.SelectorExpr)
+				if !ok {
+					continue
+				}
+				if sel.Sel.Name == "Master" || sel.Sel.Name == "Gain" {
+					t.Errorf("%s: direct assignment to .%s outside app/render; use App.SetMaster / App.SetZoneBrightness", rel, sel.Sel.Name)
+				}
+			}
+			return true
+		})
+	})
+}
+
+// TestStorageWritesThroughStore enforces that persisted runtime writes go
+// through internal/storage's atomic Store rather than raw os file writes.
+func TestStorageWritesThroughStore(t *testing.T) {
+	allowed := map[string]bool{
+		"storage":     true,
+		"uiapi/tsgen": true,
+	}
+	forbidden := map[string]bool{
+		"WriteFile":  true,
+		"Create":     true,
+		"CreateTemp": true,
+		"OpenFile":   true,
+	}
+	walkInternalGo(t, 0, func(pkg, rel string, _ *token.FileSet, file *ast.File) {
+		if allowed[pkg] {
+			return
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			if id, ok := sel.X.(*ast.Ident); ok && id.Name == "os" && forbidden[sel.Sel.Name] {
+				t.Errorf("%s: direct os.%s outside storage; persist through storage.Store", rel, sel.Sel.Name)
+			}
+			return true
+		})
+	})
+}
+
+// TestCheckScripts exercises scripts/check-license-headers.sh and
+// scripts/check-no-site-data.sh on synthetic pass/fail fixtures.
+func TestCheckScripts(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	runScript := func(script string, file string) error {
+		cmd := exec.Command("bash", filepath.Join(repoRoot, "scripts", script), "--files", file)
+		cmd.Dir = repoRoot
+		return cmd.Run()
+	}
+
+	goodGo := write("good.go", "// This Source Code Form is subject to the terms of the Mozilla Public\n// License, v. 2.0. If a copy of the MPL was not distributed with this\n// file, You can obtain one at https://mozilla.org/MPL/2.0/.\n\npackage sample\n")
+	if err := runScript("check-license-headers.sh", goodGo); err != nil {
+		t.Errorf("valid Go header rejected: %v", err)
+	}
+	noBlankGo := write("noblank.go", "// This Source Code Form is subject to the terms of the Mozilla Public\n// License, v. 2.0. If a copy of the MPL was not distributed with this\n// file, You can obtain one at https://mozilla.org/MPL/2.0/.\npackage sample\n")
+	if err := runScript("check-license-headers.sh", noBlankGo); err == nil {
+		t.Errorf("Go header without blank line before package was not rejected")
+	}
+	badHeader := write("bad.ts", "export const x = 1;\n")
+	if err := runScript("check-license-headers.sh", badHeader); err == nil {
+		t.Errorf("TS file without MPL header was not rejected")
+	}
+
+	goodNet := write("good.yaml", "host: 192.0.2.21\nmac: 02:00:00:00:00:01\n")
+	if err := runScript("check-no-site-data.sh", goodNet); err != nil {
+		t.Errorf("RFC 5737 IP and locally administered MAC rejected: %v", err)
+	}
+	badIP := write("badip.yaml", fmt.Sprintf("host: %d.%d.%d.%d\n", 10, 0, 0, 1))
+	if err := runScript("check-no-site-data.sh", badIP); err == nil {
+		t.Errorf("RFC 1918 private LAN IP was not rejected")
+	}
+	badMAC := write("badmac.yaml", fmt.Sprintf("mac: %02x:%02x:%02x:%02x:%02x:%02x\n", 0x00, 0x11, 0x22, 0x33, 0x44, 0x55))
+	if err := runScript("check-no-site-data.sh", badMAC); err == nil {
+		t.Errorf("globally-administered MAC was not rejected")
+	}
 }

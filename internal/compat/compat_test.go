@@ -198,10 +198,27 @@ func buildBoth() {
 		built.fail = err.Error()
 		return
 	}
-	archive := exec.Command("sh", "-c", fmt.Sprintf("git archive %s | tar -x -C %q", OldTag, oldSrc))
+	archive := exec.Command("git", "archive", OldTag)
 	archive.Dir = root
-	if out, err := archive.CombinedOutput(); err != nil {
-		built.skip = fmt.Sprintf("no %s to build the old binary from: %v\n%s", OldTag, err, out)
+	var archiveErr, tarErr bytes.Buffer
+	archive.Stderr = &archiveErr
+	rc, err := archive.StdoutPipe()
+	if err != nil {
+		built.fail = fmt.Sprintf("git archive pipe: %v", err)
+		return
+	}
+	untar := exec.Command("tar", "-x", "-C", oldSrc)
+	untar.Stdin = rc
+	untar.Stderr = &tarErr
+	if err := archive.Start(); err != nil {
+		built.skip = fmt.Sprintf("no %s to build the old binary from: %v", OldTag, err)
+		return
+	}
+	untarRunErr := untar.Run()
+	archiveWaitErr := archive.Wait()
+	if archiveWaitErr != nil || untarRunErr != nil {
+		built.skip = fmt.Sprintf("no %s to build the old binary from: git=%v (%s) tar=%v (%s)",
+			OldTag, archiveWaitErr, strings.TrimSpace(archiveErr.String()), untarRunErr, strings.TrimSpace(tarErr.String()))
 		return
 	}
 	built.oldBin, built.fail = build(oldSrc, filepath.Join(tmp, "old"))

@@ -122,6 +122,9 @@ func (ls layerRoutes) get(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (api *API) buildPushLayer(req *request) (stack.Layer, error) {
+	if req.owner == stack.OwnerCalibration {
+		return stack.Layer{}, errorf(http.StatusBadRequest, "owner %q is reserved for calibration mode", req.owner)
+	}
 	l := stack.Layer{
 		ID: req.id, Owner: cmp.Or(req.owner, stack.OwnerAPI),
 		Params: map[string]any{},
@@ -659,7 +662,7 @@ func (api *API) setLook(l *stack.Layer, req *request) error {
 	v := api.app.Current()
 	effect, preset := req.effect, req.preset
 	if req.use != "" {
-		if _, ok := api.app.Effects.Get(req.use); ok {
+		if d, ok := api.app.Effects.Get(req.use); ok && !d.Internal {
 			effect = req.use
 		} else if _, ok := v.Config.Preset(req.use); ok {
 			preset = req.use
@@ -669,7 +672,7 @@ func (api *API) setLook(l *stack.Layer, req *request) error {
 		}
 	}
 	if effect != "" {
-		if _, ok := api.app.Effects.Get(effect); !ok {
+		if d, ok := api.app.Effects.Get(effect); !ok || d.Internal {
 			return errorf(http.StatusBadRequest, "no effect %q (effects: %s)", effect, quoteList(api.effectIDs()))
 		}
 	}

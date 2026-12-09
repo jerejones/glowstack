@@ -120,10 +120,11 @@ func TestPowerEstimateUsesAutoWhiteWireChannels(t *testing.T) {
 	l := &layout.Layout{Controllers: []layout.Controller{{ID: "shed", Pixels: 1, Config: cfg}}}
 	b := render.NewBuffer(1)
 	b.Pix[0] = color.Color{W: 1, A: 1}
-	// Auto mode folds authored W into RGB before output: 30 mA + idle,
-	// rather than the 20 mA W channel used by explicit mode.
-	if got := EstimatePower(l, b)[0].MA; got != 31 {
-		t.Errorf("auto-white estimate = %v mA, want 31", got)
+	// Auto mode folds authored W into RGB (30 mA) and conservatively counts
+	// WLED's derived W channel (up to max(R, G, B) = 20 mA) plus idle (1 mA),
+	// rather than explicit mode's 20 mA W + 1 mA idle.
+	if got := EstimatePower(l, b)[0].MA; got != 51 {
+		t.Errorf("auto-white estimate = %v mA, want 51", got)
 	}
 	cfg.White = "explicit"
 	if got := EstimatePower(l, b)[0].MA; got != 21 {

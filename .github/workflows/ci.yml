@@ -16,12 +16,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: License headers
-        run: scripts/check-license-headers.sh --all
-      - name: go vet
-        run: go vet ./...
-      - name: go test -race
-        run: go test -race ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install python-wled
+        run: python3 -m pip install --no-cache-dir wled
+      - name: Full check
+        env:
+          GLOWSTACK_REQUIRE_COMPAT: "1"
+          GLOWSTACK_REQUIRE_PYWLED: "1"
+        run: scripts/check.sh

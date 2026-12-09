@@ -113,6 +113,7 @@ have_pywled() {
 }
 
 run 'license headers' scripts/check-license-headers.sh --all
+run 'no site data' scripts/check-no-site-data.sh --all
 run 'front end: dependencies' ui_deps
 run 'front end: dependency limit' node ui/tools/deps.ts
 run 'front end: type check' npm --prefix ui run --silent typecheck
@@ -144,7 +145,8 @@ else
 fi
 # internal/compat builds both binaries in a subprocess, so Go's test cache
 # can't see a change to the code it tests: it always runs uncached.
-mapfile -t pkgs < <(go list ./... | grep -v '/internal/compat$')
+all_pkgs=$(go list ./...)
+mapfile -t pkgs < <(grep -v '/internal/compat$' <<<"$all_pkgs")
 run 'go test -race' go test -race "${pkgs[@]}"
 run 'compatibility test' go test -race -count=1 ./internal/compat
 if compgen -G 'internal/mapview/*_test.js' >/dev/null; then

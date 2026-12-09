@@ -114,7 +114,7 @@ func (l *Library) Check(effects *render.Registry, palettes *palette.Registry, pi
 // and its mapping if mapping isn't nil.
 func CheckSpec(s Spec, effects *render.Registry, palettes *palette.Registry, pitch float64, mapping MappingCheck) error {
 	d, ok := effects.Get(s.Effect)
-	if !ok {
+	if !ok || d.Internal {
 		return fmt.Errorf("no effect %q", s.Effect)
 	}
 	env := render.Env{Pitch: pitch, Palettes: palettes}

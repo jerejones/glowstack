@@ -17,6 +17,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -34,17 +35,32 @@ type Store interface {
 // Dir is a Store backed by a folder on disk.
 type Dir string
 
+func (d Dir) localPath(name string) (string, error) {
+	if name == "" || !filepath.IsLocal(name) || strings.ContainsAny(name, `/\`) {
+		return "", fmt.Errorf("storage: invalid file name %q", name)
+	}
+	return filepath.Join(string(d), name), nil
+}
+
 // Read implements Store.
 func (d Dir) Read(name string) ([]byte, error) {
-	return os.ReadFile(filepath.Join(string(d), name))
+	path, err := d.localPath(name)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
 }
 
 // Write implements Store.
 func (d Dir) Write(name string, data []byte) error {
+	path, err := d.localPath(name)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(string(d), 0o755); err != nil {
 		return err
 	}
-	return WriteFileAtomic(filepath.Join(string(d), name), data, 0o644)
+	return WriteFileAtomic(path, data, 0o644)
 }
 
 // ErrChanged is Replace's refusal: the file is not what was read.
@@ -87,10 +103,13 @@ var (
 
 // Replace implements Replacer.
 func (d Dir) Replace(name string, data, want []byte, present bool, last func() error) (after, err error) {
+	path, err := d.localPath(name)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(string(d), 0o755); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(string(d), name)
 	var temps []string
 	defer func() {
 		if err != nil {

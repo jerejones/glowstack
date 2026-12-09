@@ -321,7 +321,7 @@ export function createOverlay(S) {
     let html = `<div class="muted">Rings mark where each output starts. ${S.coarse ? 'Tap' : 'Point at'} a controller to pick it out.</div>`;
     for (const [id, list] of byController) {
       const name = controllerName(g, id);
-      html += `<div class="key-row" data-controller="${esc(id)}"><b>${esc(name)}</b>${list.map((o) => `<span title="${esc(`${name} ${outputName(o)}: ${count(o.count)} lights`)}"><i class="sw" style="background:rgb(${o.color})"></i>${o.output}${o.gpio != null ? `<span class="muted"> GPIO ${o.gpio}</span>` : ''}</span>`).join('')}</div>`;
+      html += `<div class="key-row" data-controller="${esc(id)}"><b>${esc(name)}</b>${list.map((o) => `<span title="${esc(`${name} ${outputName(o)}: ${count(o.count)} lights`)}"><i class="sw" style="background:rgb(${esc(o.color)})"></i>${esc(o.output)}${o.gpio != null ? `<span class="muted"> GPIO ${esc(o.gpio)}</span>` : ''}</span>`).join('')}</div>`;
     }
     return { rgb: out, legend: html };
   }

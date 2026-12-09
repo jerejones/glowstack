@@ -764,7 +764,7 @@ function renderInspect() {
     </table>
     <details class="more"${inspectMore ? ' open' : ''}><summary>Details</summary>
     <table>
-    ${d.run ? r('Pixel', `${d.id}${d.dead ? ' (dead)' : ''}`) : ''}
+    ${d.run ? r('Pixel', `${esc(d.id)}${d.dead ? ' (dead)' : ''}`) : ''}
     ${r('Color', `<span class="chip-color" data-color-chip></span><span data-color-text></span>`)}
     ${r('Output', o ? `${esc(controllerName(S.geo, o.controller))} ${esc(outputName(o))}` : '<span class="muted">None</span>')}
     </table>

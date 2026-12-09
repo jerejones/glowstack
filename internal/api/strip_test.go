@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/strip"
 )
 
@@ -232,5 +233,14 @@ func TestStripIsNeverSparse(t *testing.T) {
 		if share := litShare(rows); share < 0.08 {
 			t.Errorf("%s: %.1f%% of the sprite is lit, want at least 8%%", id, share*100)
 		}
+	}
+}
+
+func TestPresetStripUnknownEffectReturns404(t *testing.T) {
+	f := newFixture(t, nil)
+	cfg := f.app.Current().Config
+	cfg.Presets = append(cfg.Presets, config.Preset{ID: "broken-effect", Effect: "no-such-effect"})
+	if code, _ := f.do("GET", "/api/v1/presets/broken-effect/strip.png", nil); code != http.StatusNotFound {
+		t.Errorf("preset with unknown effect: status %d, want 404", code)
 	}
 }

@@ -146,6 +146,16 @@ func Mismatches(t Target, info *Info, cfg *Cfg) []string {
 				}
 			}
 		}
+	} else if t.White == "auto" && t.Channels == "rgbw" {
+		if g := cfg.HW.LED.RGBWM; g != nil && *g == 0 {
+			add("global auto-white is off; with white: auto the controller must derive W")
+		} else if g == nil || *g == 255 {
+			for _, b := range cfg.HW.LED.Ins {
+				if b.RGBWM != nil && *b.RGBWM == 0 {
+					add("output at %d+%d has auto-white off; with white: auto the controller must derive W", b.Start, b.Len)
+				}
+			}
+		}
 	}
 	return out
 }

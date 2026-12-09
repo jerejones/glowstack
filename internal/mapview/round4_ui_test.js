@@ -13,7 +13,6 @@ const test = require('node:test');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, 'static', f), 'utf8');
 const css = read('ui.css');
-const design = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'design.md'), 'utf8');
 
 // fakeDoc answers querySelectorAll from a table of selector to elements, each
 // { rect: [left, top, right, bottom], hidden }.
@@ -94,7 +93,6 @@ test('B145: the fit margin scales with the pane and counts a marker\'s ring', as
   assert.match(read('scene.js'), /Math\.floor\(n \/ 30000\)/);
   assert.match(read('plan.js'), /Math\.max\(W - 2 \* padSide, 1\) \/ w/);
   assert.doesNotMatch(read('index.html') + app, /Fit lights|map-toolbar/i, 'default framing only: no toolbar'); // one Reset view button is allowed (owner correction, 2026-11-09); the view buttons and a toolbar are not
-  assert.match(design, /at least 4% of the free rectangle/);
 });
 
 test('B146: the sheet\'s grabber and tabs are an opaque header; the first card is whole at rest', () => {
@@ -136,7 +134,6 @@ test('C2: the tap hint is said once, on the Looks map, and says what the tap doe
   // No string describes selecting as lighting.
   for (const src of sources) assert.doesNotMatch(src, /to light just|light just that part|run on the map to light/i);
   assert.doesNotMatch(read('panel/looks.js'), /lkTip/);
-  assert.match(design, /choose where the\s+next look goes/);
 });
 
 test('C2: no halo at rest; the halo is for a selection or for what the panel points at', async () => {
@@ -191,7 +188,6 @@ test('C2: one state language for runs on the map', async () => {
   // The key is repainted when the states change, and a states-only key takes nothing from the framing.
   assert.match(read('panel/setup.js'), /key\.classList\.toggle\('states-only', !!states && !\(legendHTML \+ note\)\);/);
   assert.match(read('app.js'), /\|\| \$\('legend'\)\.classList\.contains\('states-only'\);/);
-  for (const word of ['Not lit', 'Lit', 'Selected', 'Hovered', 'Calibration target']) assert.ok(design.includes(`| ${word}`), word);
 });
 
 test('C2: the map points at the panel, and a warning outlines its run in amber', async () => {
@@ -459,7 +455,6 @@ test('F: progress reads at a glance: To do first and open, Done folded to a coun
   // The map's hover shows on a run's row here too.
   assert.match(cal, /data-group="\$\{esc\(k\)\}" data-run-row="\$\{esc\(k\)\}"/);
   assert.match(cal, /S\.on\('hoverRun', markHover\);/);
-  assert.match(design, /\*\*To do\*\*/);
 });
 
 test('Refinement 1: a phone\'s layer controls are grouped and the disclosure is labeled', () => {

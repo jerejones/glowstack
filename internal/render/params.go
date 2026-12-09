@@ -308,7 +308,14 @@ func Resolve(params []Param, raw map[string]any, env Env) (*Values, error) {
 func resolveOne(p Param, x any, env Env) (any, error) {
 	switch p.Type {
 	case TLength:
-		return parseLength(x, p.Measure, env.Pitch)
+		l, err := parseLength(x, p.Measure, env.Pitch)
+		if err != nil {
+			return nil, err
+		}
+		if p.Min != nil && l.Meters < *p.Min || p.Max != nil && l.Meters > *p.Max {
+			return nil, fmt.Errorf("%v is out of range", x)
+		}
+		return l, nil
 	case TSpeed:
 		s, err := quantity(x, units.ParseSpeed)
 		return s.MetersPerSecond(env.Pitch), err

@@ -459,3 +459,37 @@ export const PLANTS = {
   rest: { expect: { restFonts: LOADS }, html: '<p style="font-family: Rest">Ж</p>' },
   error: { expect: { errors: LOADS }, html: '<script>console.error("planted")</script>' },
 };
+
+/**
+ * Executable guarantee catalog: every sweep guarantee names the PLANTS rows
+ * that verify it, and guarantees.test.mjs enforces complete bidirectional
+ * coverage with PLANTS. Pixel reads use a consistency check (not a proof of
+ * current GPU pixels).
+ */
+export const GUARANTEES = Object.freeze([
+  { id: 1, summary: 'Clean pages on thresholds report nothing', rows: ['clean', 'cleanCanvas', 'cleanImage', 'cleanLayer', 'cleanPixels', 'cleanInline', 'cleanRotated', 'cleanHidden', 'cleanBottomBar', 'calm', 'cleanGallery'] },
+  { id: 2, summary: 'Horizontal overflow or shrunk viewport is reported', rows: ['sideways', 'narrow', 'shrunk', 'shrunkContrast'] },
+  { id: 3, summary: 'Clipped, ellipsized, or line-clamped text is reported', rows: ['clipped', 'ellipsis', 'clamp', 'clipped130'] },
+  { id: 4, summary: 'Text under clip-path is reported', rows: ['clipPath', 'clipPathAncestor'] },
+  { id: 5, summary: 'Text covered by opaque/blur elements on load is reported', rows: ['stickyTop', 'covered', 'overlap', 'clearOverTop', 'scrolledAboveCrossed', 'scrolledSliver'] },
+  { id: 6, summary: 'Overlapping sibling texts and fixed footers are reported', rows: ['overlap', 'scrolledAbove', 'scrolledAboveCrossed', 'narrowOver', 'cleanFootUnderBar', 'footerClear', 'footerHalfClear', 'footerOverFoot', 'footerOverAll'] },
+  { id: 7, summary: 'Text contrast under WCAG AA is reported against painted pixels', rows: ['contrast', 'light', 'runtime', 'mixOpaque', 'gradient', 'gradientEdge', 'gradientLarge', 'canvas', 'image', 'layer', 'pseudo', 'inline', 'shrunkContrast', 'shrunkStyle', 'alpha', 'alpha20', 'mixAlpha', 'scrolledSliverTop', 'scrolledInkLow', 'scrolledInkGood', 'scrolledBlankLow', 'sameColorLow'] },
+  { id: 8, summary: 'Faded text via opacity or alpha is reported', rows: ['faded', 'fadedOwn', 'fadedAncestor', 'alpha', 'alpha20', 'alpha80', 'mixAlpha'] },
+  { id: 9, summary: 'Text under CSS filter is reported', rows: ['filtered', 'filteredOwn'] },
+  { id: 10, summary: 'Scaled-down text is reported; rotation is not', rows: ['scaled', 'scaledX', 'scaledY', 'scaleProperty', 'zoomed', 'cleanRotated'] },
+  { id: 11, summary: 'Text under 12 px is reported, including at boot', rows: ['small', 'small11', 'smallAtBoot'] },
+  { id: 12, summary: 'Controls under 44 px (phone) or 24 px (desk) are reported', rows: ['target', 'targetPhone', 'targetMid'] },
+  { id: 13, summary: 'Controls without accessible names are reported', rows: ['unnamed', 'unnamedLink'] },
+  { id: 14, summary: 'Tab stops without visible focus rings are reported', rows: ['ring', 'ringClear', 'ringUnseen', 'ringAutoClear', 'ringShadow', 'ring130'] },
+  { id: 15, summary: 'Animations outside [data-light] under reduced motion are reported', rows: ['moving', 'movingCanvas', 'calm'] },
+  { id: 16, summary: 'Non-latin font loads and console errors are reported per load', rows: ['rest', 'error'] },
+  { id: 17, summary: 'Screens wait for render; empty/unsettled screens report incomplete', rows: ['delayed', 'empty', 'unsettled'] },
+  { id: 18, summary: 'Pixel contrast uses a consistency check without altering scene state', rows: ['midAnimation', 'midTransition', 'repainted', 'reflowed', 'reflowedOnMeasure', 'layeredOver', 'cleanGallery'] },
+  { id: 19, summary: 'Unpainted/clipped-out text is skipped; painted portions are measured', rows: ['scrollerHidden', 'scrollerShown', 'scrollerHalf', 'scrollerFine', 'paintedVisibleLow', 'paintedVisibleFine', 'paintedScaledLow', 'paintedScaledFine', 'paintedMarginLow', 'paintedMarginFine', 'overlappedLow', 'overlappedFine', 'unpaintedScaled', 'unpaintedMargin'] },
+  { id: 20, summary: 'Disabled and below-the-fold controls are checked for size', rows: ['targetDisabled', 'targetBelow'] },
+  { id: 21, summary: 'Disabled controls must explain why via aria-describedby', rows: ['undescribed', 'undescribedGroup', 'undescribedEmpty', 'cleanDisabled'] },
+  { id: 22, summary: 'Document title and main heading must match route expectations', rows: ['untitled', 'misheaded'] },
+  { id: 23, summary: 'Outbound links must be allowed and required ways-on must be present', rows: ['deadLink', 'noWayOn', 'wayOn', 'wayOnHidden', 'wayOnWords'] },
+  { id: 24, summary: 'Screen content must sit inside [data-gate]', rows: ['ungated'] },
+  { id: 25, summary: 'Owner-tools-off gate is detected when unexpected', rows: ['toolsGated'] },
+]);

@@ -562,7 +562,7 @@ export function createStatus(S, root) {
     $$('#stHealth').innerHTML = `${mark(health.cls === 'ok' && !readAt ? 'ok' : health.cls === 'bad' ? 'bad' : 'idle')}<span>${esc(asOf(health.text, readAt))}</span>`;
     // Facts about the installation, once: the verdict above answers the question.
     $$('#stStats').textContent = [`${count(st.solve.pixels)} lights`, `${plural(st.preview_layers, 'look')} in preview`, `Up ${readableDuration(st.uptime)}`].join(' · ');
-    const stat = (v, label, title) => `<div class="stat"${title ? ` title="${esc(title)}"` : ''}><b>${v}</b><span>${label}</span></div>`;
+    const stat = (v, label, title) => `<div class="stat"${title ? ` title="${esc(title)}"` : ''}><b>${esc(v)}</b><span>${esc(label)}</span></div>`;
     // What the owner asks; how the renderer is doing is below, in Diagnostics.
     $$('#stDiagStats').innerHTML = [
       stat(`${fmt(st.measured_fps, 1)}`, `fps of ${st.fps}`),
@@ -597,12 +597,12 @@ export function createStatus(S, root) {
         // Only worth saying when it isn't simply working.
         if (h.lastSeen && !(h.reachable === true && h.sending === true)) line = nb('Last answered ' + ago(h.lastSeen));
         const faults = [];
-        if (h.errors) faults.push(`${h.errors} send error${h.errors === 1 ? '' : 's'}`);
-        if (h.reboots) faults.push(`${h.reboots} reboot${h.reboots === 1 ? '' : 's'}`);
+        if (h.errors) faults.push(esc(`${h.errors} send error${h.errors === 1 ? '' : 's'}`));
+        if (h.reboots) faults.push(esc(`${h.reboots} reboot${h.reboots === 1 ? '' : 's'}`));
         if (faults.length) line += `${line ? '<br>' : ''}${faults.join(' · ')}`;
         if (h.error) line += `${line ? '<br>' : ''}<span class="error">${esc(h.error)}</span>`;
       }
-      return `<li data-ctl="${esc(c.id)}" tabindex="0"${pointedCtl === c.id ? ' class="pointing"' : ''}>${mark(dot)}<span class="what"><b title="${esc(titled)}">${esc(controllerName(g, c.id))}</b><small>${line ? `${line}<br>` : ''}${kit.join(' · ')}</small></span>${shared ? '' : `<span class="fact ${readAt ? '' : fact.cls}">${asOf(fact.text, readAt)}</span>`}</li>`;
+      return `<li data-ctl="${esc(c.id)}" tabindex="0"${pointedCtl === c.id ? ' class="pointing"' : ''}>${mark(dot)}<span class="what"><b title="${esc(titled)}">${esc(controllerName(g, c.id))}</b><small>${line ? `${line}<br>` : ''}${kit.join(' · ')}</small></span>${shared ? '' : `<span class="fact ${readAt ? '' : esc(fact.cls)}">${esc(asOf(fact.text, readAt))}</span>`}</li>`;
     }).join('');
 
     if (focusedCtl) [...$$('#stCtl').children].find((li) => li.dataset.ctl === focusedCtl)?.focus({ preventScroll: true });
@@ -672,13 +672,13 @@ export function createStatus(S, root) {
     }
     const rows = known.map((o) => {
       const pct = o.max_ma ? Math.min(100, 100 * o.ma / o.max_ma) : 0;
-      return `<tr><td>${esc(controllerName(g, o.controller))} output ${o.output}${o.max_ma ? `<div class="bar"><span class="${o.ma > o.max_ma ? 'hot' : ''}" style="width:${pct}%"></span></div>` : ''}</td><td>${amps(o.ma)}</td><td>${limit(o.max_ma)}</td></tr>`;
+      return `<tr><td>${esc(controllerName(g, o.controller))} output ${esc(o.output)}${o.max_ma ? `<div class="bar"><span class="${o.ma > o.max_ma ? 'hot' : ''}" style="width:${pct}%"></span></div>` : ''}</td><td>${esc(amps(o.ma))}</td><td>${esc(limit(o.max_ma))}</td></tr>`;
     }).join('');
     const sum = powerSummary(pw, (id) => controllerName(g, id));
-    const ctlRow = (c) => `<tr class="total"><td>${esc(controllerName(g, c.controller))}</td><td>${c.known === false ? '<span class="muted">Unknown</span>' : amps(c.ma)}</td><td>${limit(c.max_ma)}</td></tr>`;
-    const overall = pw.controllers.length > 1 ? `<tr class="total"><td>All controllers</td><td>${sum.overall}</td><td></td></tr>` : '';
+    const ctlRow = (c) => `<tr class="total"><td>${esc(controllerName(g, c.controller))}</td><td>${c.known === false ? '<span class="muted">Unknown</span>' : esc(amps(c.ma))}</td><td>${esc(limit(c.max_ma))}</td></tr>`;
+    const overall = pw.controllers.length > 1 ? `<tr class="total"><td>All controllers</td><td>${esc(sum.overall)}</td><td></td></tr>` : '';
     const stg = pw.stage;
-    const stageRow = (o) => o.known === false ? '' : `<tr><td>${esc(controllerName(g, o.controller))}${o.output ? ' output ' + o.output : ' total'}</td><td>${amps(o.ma)}${o.requested_ma > o.ma + 0.5 ? ` <span class="muted">(asked ${amps(o.requested_ma)})</span>` : ''}</td><td>${limit(o.max_ma)}${o.need < 0.9995 ? ` · ×${o.need.toFixed(3)}` : ''}</td></tr>`;
+    const stageRow = (o) => o.known === false ? '' : `<tr><td>${esc(controllerName(g, o.controller))}${o.output ? ' output ' + esc(o.output) : ' total'}</td><td>${esc(amps(o.ma))}${o.requested_ma > o.ma + 0.5 ? ` <span class="muted">(asked ${esc(amps(o.requested_ma))})</span>` : ''}</td><td>${esc(limit(o.max_ma))}${o.need < 0.9995 ? ` · ×${esc(o.need.toFixed(3))}` : ''}</td></tr>`;
     const stage = stg ? `<details><summary>After limiting</summary><table class="power"><tbody>${(stg.outputs || []).map(stageRow).join('')}${(stg.controllers || []).map(stageRow).join('')}</tbody></table></details>` : '';
     // Polling redraws this: an open disclosure stays open.
     const wasOpen = box.querySelector('details')?.open;

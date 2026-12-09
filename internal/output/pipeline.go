@@ -227,6 +227,21 @@ func NewPipeline(l *layout.Layout, cfg *config.Config) (*Pipeline, error) {
 		cc := c.Config
 		if pw := cc.Power; pw != nil {
 			m := pw.LedMA
+			for _, f := range []struct {
+				name string
+				v    float64
+			}{
+				{"power.max_ma", pw.MaxMA},
+				{"power.led_ma.r", m.R},
+				{"power.led_ma.g", m.G},
+				{"power.led_ma.b", m.B},
+				{"power.led_ma.w", m.W},
+				{"power.led_ma.idle", m.Idle},
+			} {
+				if math.IsNaN(f.v) || math.IsInf(f.v, 0) || f.v < 0 {
+					return nil, fmt.Errorf("controller %s: %s must be finite and non-negative", c.ID, f.name)
+				}
+			}
 			p.ctlMA[ci] = [5]float32{float32(m.R), float32(m.G), float32(m.B), float32(m.W), float32(m.Idle)}
 		}
 		idle := float64(p.ctlMA[ci][4])
@@ -234,6 +249,9 @@ func NewPipeline(l *layout.Layout, cfg *config.Config) (*Pipeline, error) {
 			p.pixMeters[int(c.Base)+k][0] = -1
 		}
 		for _, o := range cc.Outputs {
+			if math.IsNaN(o.MaxMA) || math.IsInf(o.MaxMA, 0) || o.MaxMA < 0 {
+				return nil, fmt.Errorf("controller %s: %s: max_ma must be finite and non-negative", c.ID, o.Name())
+			}
 			mi := int32(len(p.meters))
 			p.meters = append(p.meters, meter{ctl: ci, output: o.Number, maxMA: o.MaxMA, idle: idle * float64(o.Count), scale: 1})
 			for k := o.Start; k < o.Start+o.Count && k < c.Pixels; k++ {
@@ -414,7 +432,8 @@ func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 	// 1. White handling and current estimate.
 	for ci, c := range p.l.Controllers {
 		ch := c.Config.ChannelCount()
-		fold := ch == 3 || c.Config.White == "auto"
+		autoWhite := ch == 4 && c.Config.White == "auto"
+		fold := ch == 3 || autoWhite
 		ma := p.ctlMA[ci]
 		w := p.wire[p.wireBase[ci]:p.wireBase[ci+1]]
 		for k := range c.Pixels {
@@ -430,7 +449,14 @@ func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 			if ch == 4 {
 				d[3] = wh
 			}
-			cur := r*ma[0] + gr*ma[1] + b*ma[2] + wh*ma[3]
+			wEst := wh
+			if autoWhite {
+				// WLED derives W from RGB when white: auto is used; under
+				// additive modes (brighter, dual, max), W can be up to
+				// max(R, G, B) on top of RGB, so count it conservatively.
+				wEst = max(r, gr, b)
+			}
+			cur := r*ma[0] + gr*ma[1] + b*ma[2] + wEst*ma[3]
 			p.pixMA[g] = cur
 			pm := p.pixMeters[g]
 			if pm[0] >= 0 {

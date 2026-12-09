@@ -69,6 +69,10 @@ const (
 // the same picture every time it is drawn, and can be cached.
 const stripEpoch = 1_700_000_000.0
 
+// maxCachedSprites bounds the in-memory sprite cache so repeated preset
+// edits or reloads cannot grow it without limit.
+const maxCachedSprites = 512
+
 // Strips draws strip sprites and keeps each by what it shows. The zero
 // value is ready to use.
 type Strips struct {
@@ -95,6 +99,9 @@ func (e noStrip) Is(target error) bool { return target == ErrNoStrip }
 // sprite does. env's palettes are used; the key does not cover them, so
 // use one Strips per set of palettes.
 func (s *Strips) Sprite(def *render.Def, raw map[string]any, env render.Env) ([]byte, string, error) {
+	if def == nil {
+		return nil, "", errors.New("unknown effect")
+	}
 	keyBytes, _ := json.Marshal(raw)
 	sum := sha256.Sum256(append([]byte(def.ID+"\x00"), keyBytes...))
 	key := hex.EncodeToString(sum[:8])
@@ -109,7 +116,7 @@ func (s *Strips) Sprite(def *render.Def, raw map[string]any, env render.Env) ([]
 		return nil, "", err
 	}
 	s.mu.Lock()
-	if s.pngs == nil {
+	if s.pngs == nil || len(s.pngs) >= maxCachedSprites {
 		s.pngs = map[string][]byte{}
 	}
 	s.pngs[key] = b

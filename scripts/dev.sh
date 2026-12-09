@@ -152,6 +152,8 @@ cat <<EOF
 
   Ctrl-C stops everything and deletes $tmp.
 EOF
-wait -n "${pids[@]}" || true
-echo "dev.sh: a process stopped; see the logs above" >&2
+status=0
+wait -n "${pids[@]}" || status=$?
+echo "dev.sh: a process stopped (exit $status); see the logs above" >&2
 for f in "$tmp"/*.log; do echo "== $f" >&2; tail -n 20 "$f" >&2; done
+exit "${status:-1}"

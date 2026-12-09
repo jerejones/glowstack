@@ -86,3 +86,60 @@ func TestUnansweredIsLogged(t *testing.T) {
 	default:
 	}
 }
+
+func TestSessionQueryRedactedInUnansweredLog(t *testing.T) {
+	was := UnansweredAfter
+	UnansweredAfter = time.Millisecond
+	t.Cleanup(func() { UnansweredAfter = was })
+	got := make(lines, 4)
+	gate := make(chan struct{})
+	s := New("")
+	s.log = slog.New(got)
+	s.HandleFunc("GET /ws", func(http.ResponseWriter, *http.Request) { <-gate })
+	h := s.Handler()
+	done := make(chan struct{})
+	go func() {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/ws?session=secret-token&gen=2", nil))
+		close(done)
+	}()
+	l := <-got
+	close(gate)
+	<-done
+	if l[1] != "/ws?gen=2&session=REDACTED" {
+		t.Fatalf("logged path = %q, want session redacted", l[1])
+	}
+}
+
+func TestCrossOriginPostRejected(t *testing.T) {
+	s := New("")
+	s.HandleFunc("POST /mutate", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	h := s.Handler()
+
+	// Cross-site browser POST is blocked.
+	req := httptest.NewRequest("POST", "http://glowstack.local/mutate", nil)
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.Header.Set("Origin", "https://evil.example")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-site POST: status %d, want 403", rec.Code)
+	}
+
+	// Same-origin browser POST succeeds.
+	same := httptest.NewRequest("POST", "http://glowstack.local/mutate", nil)
+	same.Header.Set("Sec-Fetch-Site", "same-origin")
+	same.Header.Set("Origin", "http://glowstack.local")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, same)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("same-origin POST: status %d, want 204", rec.Code)
+	}
+
+	// Non-browser client (no Origin / Sec-Fetch-Site) succeeds.
+	cli := httptest.NewRequest("POST", "http://glowstack.local/mutate", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, cli)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("non-browser POST: status %d, want 204", rec.Code)
+	}
+}

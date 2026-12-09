@@ -102,3 +102,17 @@ func TestBurstNoPositions(t *testing.T) {
 		}
 	}
 }
+
+func TestBurstBoundedShells(t *testing.T) {
+	d := Burst()
+	v := resolve(t, d, map[string]any{
+		"centers": []any{map[string]any{"x": "0 m", "y": "0 m", "z": "0 m"}},
+		"rate":    "100000 /s",
+		"life":    "60 s",
+	}, 0.1)
+	ctx := burstLine()
+	ctx.Params = v
+	ctx.T = 100
+	out := make([]color.Color, 100)
+	d.New().Render(ctx, out)
+}

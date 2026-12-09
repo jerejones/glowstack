@@ -103,6 +103,15 @@ func TestMisconfiguredController(t *testing.T) {
 	if got := strings.Join(m2.Status()[0].Mismatches, "\n"); strings.Contains(got, "auto-white") {
 		t.Errorf("auto-white flagged under white: auto")
 	}
+	// With white: auto on an RGBW controller, WLED auto-white being off IS a mismatch.
+	offSrv := server(t, fakewled.Config{Name: "yard", Pixels: 480, Channels: "rgbw", AutoWhite: 0})
+	m3 := &health.Monitor{Log: quiet(), Targets: []health.Target{
+		{ID: "yard", URL: offSrv.URL, Pixels: 480, Channels: "rgbw", White: "auto"},
+	}}
+	m3.Check(t.Context())
+	if got := strings.Join(m3.Status()[0].Mismatches, "\n"); !strings.Contains(got, "auto-white off") {
+		t.Errorf("auto-white off not flagged under white: auto; got:\n%s", got)
+	}
 }
 
 func TestRebootAndUnreachable(t *testing.T) {

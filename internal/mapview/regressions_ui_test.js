@@ -2481,7 +2481,6 @@ test('B136: a configured camera distance never holds the lights small in the map
   assert.match(scene, /return \{ dir: from\.clone\(\)\.sub\(to\)\.normalize\(\), target: to \};/);
   assert.match(scene, /let d = fitDistance\(cam\.dir, target, corners\(\)\);/);
   assert.match(scene, /if \(lights\.length\) d = centerOn\(cam\.dir, target, lights\);/);
-  assert.match(read('../../../docs/design.md'), /it gives the angle, and the\s+distance is worked out the same way/);
 });
 
 test('B137: the palette hint is said by the layer that ignores the colors, under its own rows', async () => {
@@ -2525,8 +2524,10 @@ test('Move B: library tiles show the effect moving, from the renderer\'s own spr
   assert.notEqual(hashParams({ color: '#fff' }), hashParams({ color: '#000' }), 'an edited preset gets a new picture');
   // The sprite's trail fills the swatch under the fade (B3); the drawn strip shows beneath it until it loads, or when there is none.
   const style = spriteStyle('/api/v1/effects/solid/strip.png', 'rgb(255,160,0)');
-  assert.match(style, /url\(\/api\/v1\/effects\/solid\/strip\.png\), linear-gradient\(rgb\(255,160,0\), rgb\(255,160,0\)\)/, 'a plain color is a flat gradient layer, so the declaration holds');
-  assert.match(spriteStyle('/x.png', 'linear-gradient(90deg, red, blue)'), /url\(\/x\.png\), linear-gradient\(90deg, red, blue\);/);
+  assert.match(style, /url\("\/api\/v1\/effects\/solid\/strip\.png"\), linear-gradient\(rgb\(255,160,0\), rgb\(255,160,0\)\)/, 'a plain color is a flat gradient layer, so the declaration holds');
+  assert.match(spriteStyle('/x.png', 'linear-gradient(90deg, red, blue)'), /url\("\/x\.png"\), linear-gradient\(90deg, red, blue\);/);
+  assert.doesNotMatch(spriteURL('preset', 'a)"(b', {}), /[()"']/, 'spriteURL percent-encodes CSS url-breaking characters');
+  assert.match(spriteStyle('/a)"(b.png', 'rgb(1,2,3)'), /url\("\/a%29%22%28b\.png"\)/, 'spriteStyle quotes and encodes url-breaking characters');
   assert.match(style, /background-size: auto, 100% 100%, auto/);
   assert.match(style, /background-position: 0 0, 0 calc\(var\(--swatch-h, 30px\) \* \(29 - var\(--tile-row, 15\)\) \/ 30\), 0 0/);
   // When the tiles step, hold, or hold the still frame.
@@ -2605,7 +2606,7 @@ test('Refinement 3: map labels readable', async () => {
   assert.match(overlay, /CTRL_OFF, MAJOR/, 'gray not-in-config controllers are labels like the rest, so they get it too');
   // A Wiring label on the map never carries the GPIO: that lives in the key, with the swatch's title, so no label is cut for it.
   assert.doesNotMatch(overlay, /label\(`\$\{controllerName\(g, o\.controller\)\} \$\{outputName\(o\)\}`/);
-  assert.match(overlay, /GPIO \$\{o\.gpio\}<\/span>/);
+  assert.match(overlay, /GPIO \$\{esc\(o\.gpio\)\}<\/span>/);
   assert.match(overlay, /<span title="\$\{esc\(`\$\{name\} \$\{outputName\(o\)\}: /);
   // Pointing at a controller in the key picks it out: the others' runs recolor dimmer and their labels fade.
   assert.match(overlay, /async function focus\(id\)/);
@@ -2705,10 +2706,6 @@ test('Refinement 3 (round 2): one primary-action shape per role', () => {
   // Labels: a verb first, sentence case.
   for (const label of ['Create a preset', 'Save preset', 'Confirm', 'Start calibrating', 'Change effect']) assert.match(all, new RegExp(label));
   assert.doesNotMatch(all, /label: 'New preset'/, 'the empty-state primary is verb first');
-  // The rule is written down.
-  const design = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'design.md'), 'utf8');
-  assert.match(design, /\*\*Primary actions\.\*\* One shape per role\. A primary \(the green `\.go`\s+button\) is full width only in a sticky action bar/);
-  assert.match(design, /Labels are a verb first in sentence case/);
 });
 
 test('Refinement 4 (round 2): the chip names what is on the lights, with weight', async () => {
@@ -2873,7 +2870,7 @@ test('B139: a sprite shows the whole look, a show asks for none, and a dark spri
   // whole declaration, a black tile): it is the background color under the layers.
   const specks = 'linear-gradient(90deg, #0b0d10 0 7%, transparent 7% 9%, #0b0d10 9% 100%), rgb(255,255,255)';
   const sparkle = spriteStyle('/api/v1/effects/sparkle/strip.png?r=2', specks);
-  assert.match(sparkle, /^background-image: linear-gradient\(to bottom, [^;]*\), url\(\/api\/v1\/effects\/sparkle\/strip\.png\?r=2\), linear-gradient\(90deg, #0b0d10 0 7%, transparent 7% 9%, #0b0d10 9% 100%\); /);
+  assert.match(sparkle, /^background-image: linear-gradient\(to bottom, [^;]*\), url\("\/api\/v1\/effects\/sparkle\/strip\.png\?r=2"\), linear-gradient\(90deg, #0b0d10 0 7%, transparent 7% 9%, #0b0d10 9% 100%\); /);
   assert.match(sparkle, /; background-color: rgb\(255,255,255\)$/);
   assert.deepEqual(splitLayers(specks), ['linear-gradient(90deg, #0b0d10 0 7%, transparent 7% 9%, #0b0d10 9% 100%)', 'rgb(255,255,255)']);
   assert.doesNotMatch(spriteStyle('/x.png', 'rgb(1,2,3)'), /background-color/, 'a strip of one color is a flat layer, as before');
@@ -3012,9 +3009,6 @@ test('D: the preview has no clock controls; the room went to the Library', () =>
   assert.doesNotMatch(css, /clock|step-pair/, 'no clock styles');
   assert.doesNotMatch(read('sheet.js'), /keepsPlace|quietOpen/, 'nothing asks to open quietly any more');
   assert.doesNotMatch(looks, /data-quiet-open/);
-  const design = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'design.md'), 'utf8');
-  assert.doesNotMatch(design, /\*\*Time control\*\*/);
-  assert.doesNotMatch(design, /Space\s+pauses or resumes the preview clock/);
 });
 
 test('Refinement 1 (round 2): a toggle pill says off as well as on', () => {

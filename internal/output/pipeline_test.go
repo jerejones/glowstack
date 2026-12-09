@@ -539,3 +539,40 @@ func TestStripEstimate(t *testing.T) {
 		t.Errorf("strip a: %+v", byID["a"])
 	}
 }
+
+func TestAutoWhitePowerLimitAndInvalidPowerConfig(t *testing.T) {
+	// RGBW with white: auto conservatively counts W up to max(R, G, B) on top
+	// of folded RGB so additive WLED modes (brighter/dual/max) cannot exceed max_ma.
+	l := testLayout(config.Controller{
+		ID: "shed", Pixels: 1, Channels: "rgbw", White: "auto",
+		Power: &config.Power{MaxMA: 25, LedMA: config.LedMA{R: 10, G: 10, B: 10, W: 20}},
+	})
+	p, err := NewPipeline(l, settings(GroupGlobal, 0, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := render.NewBuffer(1)
+	fill(buf, color.Color{W: 1, A: 1})
+	out := run(t, p, l, buf, 1, 1)
+	if got := p.Power().Controllers[0].RequestedMA; got != 50 {
+		t.Fatalf("requested = %v mA, want 50 (RGB 30 + conservative W 20)", got)
+	}
+	if got := out[0].Data[0]; got != 128 {
+		t.Errorf("scaled R = %d, want 128 (0.5 scale for 50 mA -> 25 mA)", got)
+	}
+	// NewPipeline rejects negative or non-finite max_ma / led_ma as defense-in-depth.
+	for _, tc := range []struct {
+		name string
+		ctl  config.Controller
+	}{
+		{"negative max_ma", config.Controller{ID: "a", Pixels: 1, Channels: "rgb", Power: &config.Power{MaxMA: -10}}},
+		{"nan led_ma", config.Controller{ID: "a", Pixels: 1, Channels: "rgb", Power: &config.Power{LedMA: config.LedMA{R: math.NaN()}}}},
+		{"negative output max_ma", config.Controller{ID: "a", Pixels: 1, Channels: "rgb", Outputs: []config.Output{{Number: 1, Start: 0, Count: 1, MaxMA: -5}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := NewPipeline(testLayout(tc.ctl), settings(GroupGlobal, 0, false)); err == nil {
+				t.Errorf("%s: want error", tc.name)
+			}
+		})
+	}
+}

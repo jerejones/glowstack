@@ -147,6 +147,16 @@ func TestLoadErrorsNameFileAndLine(t *testing.T) {
 			`presets.yaml:5: show "s": unknown area "nowhere"`},
 		{"show bad mapping", map[string]string{PresetsFileName: "schema: 1\nshows:\n  - id: s\n    cues:\n      - { effect: solid, mapping: { kind: nowhere } }\n"},
 			`presets.yaml:5: show "s": inline mapping`},
+		{"negative controller max_ma", map[string]string{ControllersFileName: "schema: 1\ncontrollers:\n  - id: shed\n    host: 192.0.2.1\n    power: { max_ma: -100, led_ma: { r: 10, g: 10, b: 10 } }\n    outputs: [{ output: 1, count: 10 }]\n"},
+			`power.max_ma must be finite and not negative`},
+		{"negative led_ma", map[string]string{ControllersFileName: "schema: 1\ncontrollers:\n  - id: shed\n    host: 192.0.2.1\n    power: { max_ma: 100, led_ma: { r: -10, g: 10, b: 10 } }\n    outputs: [{ output: 1, count: 10 }]\n"},
+			`power.led_ma.r must be finite and not negative`},
+		{"negative output max_ma", map[string]string{ControllersFileName: "schema: 1\ncontrollers:\n  - id: shed\n    host: 192.0.2.1\n    outputs: [{ output: 1, count: 10, max_ma: -50 }]\n"},
+			`max_ma must be finite and not negative`},
+		{"scene glb traversal", map[string]string{LayoutFileName: "schema: 1\npitch: 1 cm\nscene: { glb: ../secret.glb }\nruns:\n  - { id: a, controller: shed, output: 1 }\n"},
+			`must be a relative path inside the config folder`},
+		{"plan svg traversal", map[string]string{LayoutFileName: "schema: 1\npitch: 1 cm\nplans:\n  - { svg: ../secret.svg }\nruns:\n  - { id: a, controller: shed, output: 1 }\n"},
+			`must be a relative path inside the config folder`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

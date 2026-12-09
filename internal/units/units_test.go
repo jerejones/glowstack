@@ -233,3 +233,19 @@ func TestTextRoundTrip(t *testing.T) {
 		t.Errorf("round trip %s: got %+v want %+v", b, out, in)
 	}
 }
+
+func TestRejectNonFiniteFractionsAndDurationOverflow(t *testing.T) {
+	for _, bad := range []string{"NaN/1", "1/NaN", "Inf/1", "-Inf/1", "1e308/1e-308"} {
+		if _, err := ParseFraction(bad); err == nil {
+			t.Errorf("ParseFraction(%q): want error", bad)
+		}
+		if _, err := ParseLength(bad + " m"); err == nil {
+			t.Errorf("ParseLength(%q): want error", bad+" m")
+		}
+	}
+	for _, bad := range []string{"1e308 s", "1e20 h", "Inf/1 s", "NaN/1 s"} {
+		if _, err := ParseDuration(bad); err == nil {
+			t.Errorf("ParseDuration(%q): want error", bad)
+		}
+	}
+}
