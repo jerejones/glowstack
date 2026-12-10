@@ -65,7 +65,6 @@ type (
 	Camera             = wire.Camera
 	Scene              = wire.Scene
 	SceneLayer         = wire.SceneLayer
-	Plan               = wire.Plan
 	SessionRequest     = wire.SessionRequest
 	SessionReply       = wire.SessionReply
 	StateMessage       = wire.StateMessage
@@ -149,7 +148,6 @@ type (
 	DimmerRaise        = wire.DimmerRaise
 	TryOnLookSet       = wire.TryOnLookSet
 	TryOnChange        = wire.TryOnChange
-	TryOnBar           = wire.TryOnBar
 	TryOnItem          = wire.TryOnItem
 	TryOnPutOn         = wire.TryOnPutOn
 	LooksSave          = wire.LooksSave

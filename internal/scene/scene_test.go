@@ -8,8 +8,6 @@ import (
 	"bytes"
 	"strings"
 	"testing"
-
-	"github.com/jerejones/glowstack/internal/plan"
 )
 
 const frameOK = `"scenes":[{"extras":{"glowstack":{"schema":1,"units":"m","axes":"gltf-y-up"}}}]`
@@ -39,7 +37,7 @@ func TestParseRunAndLayers(t *testing.T) {
 		t.Fatal("run missing")
 	}
 	// glTF (x, y, z) is (x, -z, y) with Z up.
-	want := []plan.Point{{X: 0, Y: 0, Z: 3}, {X: 4, Y: 0, Z: 3}, {X: 4, Y: 2, Z: 3}}
+	want := []Point{{X: 0, Y: 0, Z: 3}, {X: 4, Y: 0, Z: 3}, {X: 4, Y: 2, Z: 3}}
 	for i, p := range r.Path.Points {
 		if p != want[i] {
 			t.Errorf("point %d = %v, want %v", i, p, want[i])
@@ -118,7 +116,7 @@ func TestParseControllers(t *testing.T) {
 		t.Errorf("controllers = %q", got)
 	}
 	c := s.Controllers["shed"]
-	if c.Point != (plan.Point{X: 2, Y: 3, Z: 2.4}) || c.Label != "Shed loft" || !strings.Contains(string(c.Basis), "estimated") {
+	if c.Point != (Point{X: 2, Y: 3, Z: 2.4}) || c.Label != "Shed loft" || !strings.Contains(string(c.Basis), "estimated") {
 		t.Errorf("shed = %+v", c)
 	}
 	if s.Controllers["spare"].Basis != nil {

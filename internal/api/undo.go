@@ -108,5 +108,5 @@ func (api *API) undoRestore(w http.ResponseWriter, r *http.Request) error {
 	u.id, u.layers = "", nil
 	u.mu.Unlock()
 	warnings := api.app.Stack.Reinstate(httpserver.Source(r), snapshot)
-	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"layers": api.layers(api.app.Stack, false), "warnings": nonNil(warnings)})
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"layers": api.layers(api.app.Stack), "warnings": nonNil(warnings)})
 }

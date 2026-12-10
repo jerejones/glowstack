@@ -187,7 +187,7 @@ func checkShape(t *testing.T, s *Site) {
 			t.Errorf("travel %s has kind %q", tr.ID, tr.Kind)
 		}
 	}
-	if !slices.Contains([]string{"model", "plan", "none"}, s.Scene.Kind) {
+	if !slices.Contains([]string{"model", "none"}, s.Scene.Kind) {
 		t.Errorf("scene kind %q", s.Scene.Kind)
 	}
 	for _, ly := range s.Scene.Layers {
@@ -212,8 +212,8 @@ func checkShape(t *testing.T, s *Site) {
 	}
 }
 
-// TestSiteFictional is the site with none of the new fields: a flat plan,
-// no cameras, no controller positions, no strip conditions.
+// TestSiteFictional is the site with none of the new fields: a bare
+// scene model, no cameras, no controller positions, no strip conditions.
 func TestSiteFictional(t *testing.T) {
 	t.Parallel()
 	s := siteOf(t, newSiteApp(t, "fictional"))
@@ -221,10 +221,8 @@ func TestSiteFictional(t *testing.T) {
 	if s.Gen != 0 || s.Lights != 1084 || len(s.Strips) != 5 || len(s.Controllers) != 2 || s.Everything != "everything" {
 		t.Errorf("gen %d, %d lights, %d strips, %d controllers, everything %q", s.Gen, s.Lights, len(s.Strips), len(s.Controllers), s.Everything)
 	}
-	// The flat plan is the scene.
 	sc := s.Scene
-	if sc.Kind != "plan" || sc.URL != "scene?gen=0" || len(sc.Plans) != 1 || sc.Plans[0].URL != sc.URL || sc.Plans[0].Scale != 0.05 ||
-		sc.Plans[0].ViewBox[2] == 0 || len(sc.Layers) != 0 {
+	if sc.Kind != "model" || sc.URL != "scene?gen=0" {
 		t.Errorf("scene %+v", sc)
 	}
 	if len(s.Cameras) != 0 {
@@ -364,7 +362,7 @@ func TestSiteLargeConditionsAndScene(t *testing.T) {
 		t.Errorf("conditions %v: most strips are not wired, one needs repair, one is to be replaced", counts)
 	}
 	sc := s.Scene
-	if sc.Kind != "model" || sc.URL != "scene?gen=0" || len(sc.Plans) != 0 || len(sc.Layers) == 0 {
+	if sc.Kind != "model" || sc.URL != "scene?gen=0" || len(sc.Layers) == 0 {
 		t.Errorf("scene %+v", sc)
 	}
 	styled := 0

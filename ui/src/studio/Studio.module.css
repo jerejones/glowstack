@@ -68,7 +68,7 @@
 
 /* The left column (FX10, 2026-11-16; it replaces FX2d's settings column at the right and the Looks panel in the band):
  * one box, the whole height of the studio from under the top bar to its foot, at the left, of one width. It holds Looks
- * at rest, the command bar's panel while the bar is open, and otherwise what is open: a look's settings, the light
+ * at rest, and otherwise what is open: a look's settings, the light
  * path, a light's card. What it holds changes in place: the picture and the stack are always to its right, with the
  * same boxes whatever it holds, so a click on a look or a row moves neither (the owner's report: the swap of Looks for
  * the settings moved the house 367 to 387 px). Its button in the top bar hides it (kept on the device): the picture

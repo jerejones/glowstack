@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/jerejones/glowstack/internal/config"
-	"github.com/jerejones/glowstack/internal/plan"
 	"github.com/jerejones/glowstack/internal/units"
 )
 
@@ -79,7 +78,7 @@ func (g *graph) build() *Layout {
 	if err := g.cfg.Validate(); err != nil {
 		g.t.Fatal(err)
 	}
-	l, err := BuildWith(g.cfg, func(string) (*plan.Drawing, error) { panic("no plans in graph tests") })
+	l, err := BuildWith(g.cfg, nil)
 	if err != nil {
 		g.t.Fatal(err)
 	}

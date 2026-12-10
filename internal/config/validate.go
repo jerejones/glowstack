@@ -294,18 +294,6 @@ func (v *validator) layout(c *Config) {
 			v.errorf(l.Scene.Pos, "glb %q must be a relative path inside the config folder", l.Scene.GLB)
 		}
 	}
-	for i := range l.Plans {
-		p := &l.Plans[i]
-		if v.required(p.Pos, "svg", p.SVG) && !filepath.IsLocal(p.SVG) {
-			v.errorf(p.Pos, "svg %q must be a relative path inside the config folder", p.SVG)
-		}
-		if p.Scale != nil && (p.Scale.PX || p.Scale.Value <= 0) {
-			v.errorf(p.Pos, "plan scale must be a positive length in meters per plan unit")
-		}
-		if p.Z != nil && p.Z.PX {
-			v.errorf(p.Pos, "plan z must be a length in meters")
-		}
-	}
 	for i := range l.Runs {
 		r := &l.Runs[i]
 		ctl, ok := c.Controller(r.Controller)
@@ -325,8 +313,8 @@ func (v *validator) layout(c *Config) {
 		if len(r.Path) == 1 {
 			v.errorf(r.Pos, "run %q: path needs at least two nodes (its two ends)", r.ID)
 		}
-		if len(r.Path) == 0 && r.Plan == nil && r.Model == nil {
-			v.errorf(r.Pos, "run %q: give a path, or a plan or model whose vertices are labeled", r.ID)
+		if len(r.Path) == 0 && r.Model == nil {
+			v.errorf(r.Pos, "run %q: give a path, or a model whose vertices are labeled", r.ID)
 		}
 		lo, hi := min(r.Indices[0], r.Indices[1]), max(r.Indices[0], r.Indices[1])
 		for j := range r.Anchors {
@@ -347,9 +335,6 @@ func (v *validator) layout(c *Config) {
 			if e.Length.PX || e.Length.Value <= 0 {
 				v.errorf(e.Pos, "length must be a positive length in meters")
 			}
-		}
-		if r.Plan != nil {
-			v.required(r.Plan.Pos, "svg", r.Plan.SVG)
 		}
 		if r.Model != nil && v.required(r.Model.Pos, "glb", r.Model.GLB) {
 			file, _, _ := strings.Cut(r.Model.GLB, "#")

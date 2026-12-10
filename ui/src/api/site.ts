@@ -207,7 +207,7 @@ export function loadGeometry(site: Site, fresh = false): Promise<ArrayBuffer> {
   return keep(`geometry:${site.geometry_version || site.gen}`, site.gen, `geometry?gen=${site.gen}`, fresh);
 }
 
-/** loadScene is the scene model (.glb) or the first plan drawing (SVG), kept while scene.version is the same; null for none; fresh asks again. */
+/** loadScene is the scene model (.glb), kept while scene.version is the same; null for none; fresh asks again. */
 export function loadScene(site: Site, fresh = false): Promise<ArrayBuffer> | null {
   if (site.scene.kind === 'none' || !site.scene.url) return null;
   return keep(`scene:${site.scene.version || site.gen}`, site.gen, site.scene.url, fresh);

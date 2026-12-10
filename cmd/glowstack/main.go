@@ -43,7 +43,6 @@ import (
 
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
-	"github.com/jerejones/glowstack/internal/asynclog"
 	"github.com/jerejones/glowstack/internal/calibrate"
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
@@ -83,22 +82,8 @@ func main() {
 		*outputs = "all"
 	}
 
-	// The log is written by one goroutine of its own, behind a bounded
-	// queue: a stalled stderr can't stop a frame, whoever logs (lines that
-	// don't fit are counted and the count said). The line that explains a
-	// failed run is kept aside and written last; shutting the log down
-	// waits a bounded time on stderr (internal/asynclog).
-	logs := asynclog.New(slog.NewTextHandler(os.Stderr, nil), 4096, os.Stderr)
-	log := slog.New(logs)
-	exit := func(code int) {
-		logs.Shutdown(clock.Real{})
-		os.Exit(code)
-	}
-	defer func() {
-		if logs.Recovered(recover(), clock.Real{}) {
-			os.Exit(2)
-		}
-	}()
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	exit := os.Exit
 	if strings.TrimSpace(*httpAddr) == "" {
 		fmt.Fprintln(os.Stderr, "--http cannot be empty; the web UI and HTTP API are required")
 		exit(2)
@@ -168,7 +153,6 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			exit(1)
 		}
-		logs.Shutdown(clock.Real{})
 		return
 	}
 
@@ -237,11 +221,10 @@ func main() {
 	}
 	log.Info("running", "fps", a.Ticker.FPS())
 	if err := a.Run(ctx); err != nil {
-		logs.Last("stopped", "err", err)
+		log.Error("stopped", "err", err)
 		exit(1)
 	}
 	log.Info("stopped", "late_frames", a.Ticker.Late())
-	logs.Shutdown(clock.Real{})
 }
 
 const anchorsUsage = `usage: glowstack anchors [--config DIR] [--data DIR] accept RUN

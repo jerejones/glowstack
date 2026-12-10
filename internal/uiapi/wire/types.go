@@ -23,54 +23,54 @@ import (
 // writes them to) and what a redo's words name it by (undo.go). One
 // dictionary, here (E-redo review 2, S3).
 var SettingLabels = map[string]string{
-	"color":       "Color",
-	"colors":      "Colors",
-	"background":  "Between the lights",
-	"accent":      "Second color",
-	"bands":       "Bands",
-	"palette":     "Palette",
-	"speed":       "Speed",
-	"span":        "Palette repeats every",
-	"edge":        "Edges",
-	"density":     "Sparkles",
-	"lifetime":    "Each one stays lit for",
-	"decay":       "Then fades over",
-	"seed":        "Seed",
-	"width":       "Width",
-	"spacing":     "From one to the next",
-	"order":       "Color order",
-	"twinkle":     "Twinkle",
+	"color":         "Color",
+	"colors":        "Colors",
+	"background":    "Between the lights",
+	"accent":        "Second color",
+	"bands":         "Bands",
+	"palette":       "Palette",
+	"speed":         "Speed",
+	"span":          "Palette repeats every",
+	"edge":          "Edges",
+	"density":       "Sparkles",
+	"lifetime":      "Each one stays lit for",
+	"decay":         "Then fades over",
+	"seed":          "Seed",
+	"width":         "Width",
+	"spacing":       "From one to the next",
+	"order":         "Color order",
+	"twinkle":       "Twinkle",
 	"swaps":         "Swaps",
 	"swap_style":    "Swap style",
 	"swap_cue":      "Pre-dance",
 	"swap_cue_time": "Pre-dance duration",
 	"swap_speed":    "Swap speed",
-	"tail":        "Tail",
-	"spill_tail":  "Tail on a spill, times",
-	"overlay":     "Leaves gaps",
-	"scale":       "Size",
-	"evolve":      "Changes in place",
-	"space":       "Spreads",
-	"period":      "One breath takes",
-	"min":         "Lowest",
-	"max":         "Highest",
-	"centers":     "Where bursts start",
-	"scatter":     "Scatter",
-	"rate":        "Bursts",
-	"life":        "Each burst lasts",
-	"glow":        "Glow inside",
-	"mode":        "Kind",
-	"level":       "Level",
-	"origin_x":    "Center, across",
-	"origin_y":    "Center, deep",
-	"origin_z":    "Center, up",
-	"phase":       "Phase",
-	"length":      "Lasts",
-	"loop":        "Plays again at the end",
-	"at":          "Starts at",
-	"for":         "Plays for",
-	"reverse":     "Runs the other way",
-	"see-through": "See-through",
+	"tail":          "Tail",
+	"spill_tail":    "Tail on a spill, times",
+	"overlay":       "Leaves gaps",
+	"scale":         "Size",
+	"evolve":        "Changes in place",
+	"space":         "Spreads",
+	"period":        "One breath takes",
+	"min":           "Lowest",
+	"max":           "Highest",
+	"centers":       "Where bursts start",
+	"scatter":       "Scatter",
+	"rate":          "Bursts",
+	"life":          "Each burst lasts",
+	"glow":          "Glow inside",
+	"mode":          "Kind",
+	"level":         "Level",
+	"origin_x":      "Center, across",
+	"origin_y":      "Center, deep",
+	"origin_z":      "Center, up",
+	"phase":         "Phase",
+	"length":        "Lasts",
+	"loop":          "Plays again at the end",
+	"at":            "Starts at",
+	"for":           "Plays for",
+	"reverse":       "Runs the other way",
+	"see-through":   "See-through",
 	// every look's
 	"mapping":    "Travel",
 	"offset":     "Shifted along by",
@@ -128,7 +128,6 @@ var Wire = []any{
 	TryOnChange{},
 	TryOnItem{},
 	TryOnPutOn{},
-	TryOnBar{},
 	LooksSave{},
 	LooksRename{},
 	LooksDuplicate{},
@@ -375,8 +374,7 @@ type Strip struct {
 	// "working", "not_wired", "repair" or "replace". Without a scene
 	// model, or a status on the strip, it is "working".
 	Condition string `json:"condition" ts:"'working' | 'not_wired' | 'repair' | 'replace'"`
-	// Drawn is set when its lights have positions (in the scene model or
-	// on a plan).
+	// Drawn is set when its lights have positions in the scene model.
 	Drawn bool `json:"drawn"`
 	// Zone is its zone: the smallest one it is wholly in, else the
 	// smallest with some of its lights ("" for none).
@@ -813,13 +811,11 @@ type Camera struct {
 	FOV float64 `json:"fov"`
 }
 
-// Scene says what GET /scene serves: the scene model, a plan drawing, or
-// nothing.
+// Scene says what GET /scene serves: the scene model, or nothing.
 type Scene struct {
-	// Kind is "model" (a .glb in meters, Y up, as glTF is), "plan" (an SVG
-	// drawing, whose units times Plans[i].Scale are the lights' x and y)
-	// or "none" (the lights have no positions to draw).
-	Kind string `json:"kind" ts:"'model' | 'plan' | 'none'"`
+	// Kind is "model" (a .glb in meters, Y up, as glTF is) or "none" (the
+	// lights have no positions to draw).
+	Kind string `json:"kind" ts:"'model' | 'none'"`
 	// URL is the scene relative to the API ("scene?gen=7"); "" for none.
 	URL string `json:"url"`
 	// Version names the file at URL: when it is the same after a reload,
@@ -827,10 +823,8 @@ type Scene struct {
 	// can't be read).
 	Version string `json:"version"`
 	// Layers are the model's drawing layers, with how the config styles
-	// them. Empty for a plan.
+	// them.
 	Layers []SceneLayer `json:"layers"`
-	// Plans are the drawings when Kind is "plan", the first at URL.
-	Plans []Plan `json:"plans"`
 	// AutoRotate asks for the model to turn slowly when nobody is
 	// moving it.
 	AutoRotate bool `json:"auto_rotate,omitempty"`
@@ -846,20 +840,6 @@ type SceneLayer struct {
 	Color   string   `json:"color,omitempty"`
 	Opacity *float64 `json:"opacity,omitempty"`
 	Visible *bool    `json:"visible,omitempty"`
-}
-
-// Plan is one plan drawing.
-type Plan struct {
-	URL string `json:"url"`
-	// Version names the drawing's content, as Scene.Version does.
-	Version string `json:"version"`
-	// ViewBox is the SVG's viewBox (min x, min y, width, height) in its
-	// own units; zero when it has none.
-	ViewBox [4]float64 `json:"view_box" ts:"[number, number, number, number]"`
-	// Scale is meters per drawing unit.
-	Scale float64 `json:"scale"`
-	// Z is the drawing's height in meters.
-	Z float64 `json:"z"`
 }
 
 // SessionRequest is the body of POST /api/ui/v1/sessions: a screen asks
@@ -1898,14 +1878,8 @@ type CommandReply struct {
 	// other looks that raising them lit too.
 	Raised []RaisedDimmer `json:"raised,omitempty"`
 	Also   []LookRef      `json:"also,omitempty"`
-	// Item is the try-on look tryon.start or tryon.add made, or "b" for
-	// the one tryon.bar set.
+	// Item is the try-on look tryon.start or tryon.add made.
 	Item string `json:"item,omitempty"`
-	// Why is set when tryon.bar's reading could not be tried on (a look
-	// that is gone, a place that lights nothing, the try-on full): it is
-	// answered done, the bar's look removed, and this says why (decision
-	// 30).
-	Why *ErrorDetail `json:"why,omitempty"`
 	// Look is the saved look looks.save or looks.duplicate made or
 	// changed.
 	Look string `json:"look,omitempty"`
@@ -2255,22 +2229,6 @@ type TryOnChange struct {
 	Lifetime *LifetimeSet   `json:"lifetime,omitempty"`
 }
 
-// TryOnBar is tryon.bar: the command bar's try-on (decision 30), one look
-// per screen with a fixed item ("b"), set whole by each reading. A saved
-// Look or a Quick light ("white", "dark") on Place, with Settings and a
-// Lifetime, put in place of the bar's look (or after the others); or
-// None, which takes the bar's look away. It touches no other look and is
-// not a step for Undo. A press older than the bar's last, or than a
-// Discard, a Put on or a replacing start, is skipped and changes nothing.
-type TryOnBar struct {
-	Look     string         `json:"look,omitempty"`
-	Quick    string         `json:"quick,omitempty" ts:"'white' | 'dark'"`
-	Place    *PlaceSet      `json:"place,omitempty"`
-	Settings map[string]any `json:"settings,omitempty"`
-	Lifetime *LifetimeSet   `json:"lifetime,omitempty"`
-	None     bool           `json:"none,omitempty"`
-}
-
 // TryOnItem is tryon.drop: take one look out of this screen's try-on.
 // tryon.clear has no fields: it drops them all.
 type TryOnItem struct {
@@ -2455,11 +2413,6 @@ type TryOnLook struct {
 	// Gone is set on an edit whose look is no longer on the house: it is
 	// not drawn, and Put on is refused until it is dropped.
 	Gone bool `json:"gone,omitempty"`
-	// Bar marks the command bar's look (tryon.bar, decision 30), and Seq
-	// is the seq of the press that wrote it: the screen compares it with
-	// its own newest press before Enter can put it on.
-	Bar bool   `json:"bar,omitempty"`
-	Seq uint64 `json:"seq,omitempty"`
 	// Sets is, for an edit, the values (undo.go's value keys) the try-on
 	// sets on the look it changes, sorted; the rest follow the house. An
 	// edit that sets none changes nothing yet (the desk's panel starts one

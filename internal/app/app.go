@@ -17,8 +17,6 @@
 //     in its own goroutine for the life of Run.
 //   - App.OnFrame: per-frame observers (the web UI).
 //   - App.OnReload: told after a config reload replaced the layout.
-//   - App.Preview: a second stack for "try before applying" layers,
-//     never sent to the outputs.
 //   - Options.Effects: effect registration (default effects.Register).
 //   - App.SavePreset and App.DeletePreset: presets saved through the API
 //     (or the WLED devices) go to presets.saved.yaml, then the config
@@ -37,7 +35,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -50,7 +47,6 @@ import (
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/palette"
-	"github.com/jerejones/glowstack/internal/preset"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/storage"
@@ -104,11 +100,8 @@ type App struct {
 	Log        *slog.Logger
 	// Restored lists warnings from restoring state.json.
 	Restored []string
-	// Preview holds preview-only layers: validated like Stack's, never
-	// saved, and never sent to the outputs.
-	Preview *stack.Stack
 	// Journal is who changed what: the house stack, the dimmers and the
-	// library, kept in history.json. The preview stack isn't recorded.
+	// library, kept in history.json.
 	Journal *journal.Journal
 	// SaveStep, when set (tests), is told each step of SetSavedLook as it
 	// is passed: "staged" (everything is ready; nothing has changed),
@@ -126,9 +119,7 @@ type App struct {
 	frames []output.Frame
 	active []stack.Active
 	layers []*render.Layer
-	// Frame-loop only: the preview stack's frame (discarded) and what the
-	// frame being observed was rendered with.
-	pactive  []stack.Active
+	// Frame-loop only: what the frame being observed was rendered with.
 	observed Observed
 	// sampleNext asks the next frame to be a sample (RequestSample).
 	sampleNext atomic.Bool
@@ -149,8 +140,6 @@ type App struct {
 	// held, when set (tests and benchmarks), is told how long each
 	// Change held the house's locks (OnHeld).
 	held atomic.Pointer[func(time.Duration)]
-
-	previewID atomic.Uint64
 
 	levels levels
 	stats  stats
@@ -218,18 +207,17 @@ func New(opts Options) (*App, error) {
 	s := a.Config.Settings
 	fades := stack.Fades{In: time.Duration(*s.Fade.In), Out: time.Duration(*s.Fade.Out)}
 	a.Stack = stack.New(a.Clock, fades)
-	a.Preview = stack.New(a.Clock, fades)
-	a.Stack.ListenerPanicked, a.Preview.ListenerPanicked = a.listenerPanicked, a.listenerPanicked
+	a.Stack.ListenerPanicked = a.listenerPanicked
 	// Validate through Current so a reload's new engine takes over.
 	validate := func(l *stack.Layer) error { return a.Current().Engine.Check(l) }
-	a.Stack.Validate, a.Preview.Validate = validate, validate
+	a.Stack.Validate = validate
 	// A layer given a saved look owns it from then on (decision 17).
-	a.Stack.Fill, a.Preview.Fill = a.FillBase, a.FillBase
+	a.Stack.Fill = a.FillBase
 	// A layer that plays a show owns its copy of it (E9b).
-	a.Stack.Pin, a.Preview.Pin = a.PinShow, a.PinShow
+	a.Stack.Pin = a.PinShow
 	// A change of speed keeps the pattern where it is.
 	reanchor := func(was stack.Layer, l *stack.Layer, now time.Time) { a.Current().Engine.Reanchor(was, l, now) }
-	a.Stack.Reanchor, a.Preview.Reanchor = reanchor, reanchor
+	a.Stack.Reanchor = reanchor
 	if opts.DataDir != "" {
 		a.Store = storage.Dir(opts.DataDir)
 	} else {
@@ -314,26 +302,6 @@ type Observed struct {
 // newer than the buffer the observer was given.
 func (a *App) Observed() Observed { return a.observed }
 
-// NextPreviewID returns the next preview layer id ("p1", "p2", …).
-func (a *App) NextPreviewID() string {
-	return "p" + strconv.FormatUint(a.previewID.Add(1), 10)
-}
-
-// PushPreview pushes l onto the preview stack, as by. Layers without an
-// id get "p1", "p2", … so they can't be mistaken for layers on the house
-// stack.
-func (a *App) PushPreview(by journal.By, l stack.Layer) (stack.Layer, error) {
-	if l.ID != "" {
-		return a.Preview.Push(by, l)
-	}
-	for {
-		l.ID = "p" + strconv.FormatUint(a.previewID.Add(1), 10)
-		if _, taken := a.Preview.Get(l.ID); !taken {
-			return a.Preview.Push(by, l)
-		}
-	}
-}
-
 // RenderFrame renders, observes and sends one frame. Run calls it on each
 // tick; tests call it directly.
 func (a *App) RenderFrame(f clock.Frame) error {
@@ -353,10 +321,6 @@ func (a *App) RenderFrame(f clock.Frame) error {
 	var stackVer uint64
 	a.active, stackVer = a.Stack.FrameVersion(f.Time, a.active[:0])
 	ver := HouseVersion{Gen: gen, Stack: stackVer, Dimmers: dimmersVer}
-	// The outputs never show preview layers, but the preview stack still
-	// advances with the house clock: lifetimes end, removed layers finish
-	// and free their ids.
-	a.pactive = a.Preview.Frame(f.Time, a.pactive[:0])
 	// A sample asked for is taken from this frame, whole: it is consumed
 	// here, at the frame's start, so the compositor draws covered lights,
 	// the observers see Sampled and the stage keeps its Capture, all for
@@ -470,7 +434,7 @@ func (a *App) Summary(w io.Writer) {
 	}
 	fmt.Fprintf(w, "mappings: %v (default %s)\n", ms.IDs(), ms.Default)
 	fmt.Fprintf(w, "effects: %d, palettes: %d, presets: %d, zones: %d\n",
-		len(a.Effects.All()), len(pal.All()), len(preset.New(cfg.Presets).List()), len(cfg.Zones))
+		len(a.Effects.All()), len(pal.All()), len(PresetList(cfg.Presets)), len(cfg.Zones))
 	boot := cmp.Or(cfg.Settings.Boot, BootRestore)
 	fmt.Fprintf(w, "stack: %d layers (boot: %s)\n", len(a.Stack.List()), boot)
 	var warnings []string

@@ -10,7 +10,7 @@
 // cells with real key events (the desk case in e2e/tryon.test.mjs).
 //
 // D2 creates it with Enter, Ctrl Enter, Ctrl Z, Escape and Space held.
-// D4 adds the command bar's row and Ctrl K; D5 the house's walk (the
+// D5 adds the house's walk (the
 // arrows, Enter choosing, Escape widening), Delete, and the audit: TABLE
 // is written out cell by cell, and a row or key without every cell is a
 // type error and fails keys.test.ts. D3a (WP9) adds the stack's stops
@@ -21,7 +21,7 @@
 //
 // The six rules it keeps (tested in keys.test.ts, cell by cell):
 //
-//   1. In a text field every key except Escape, Ctrl K and Ctrl Enter is
+//   1. In a text field every key except Escape and Ctrl Enter is
 //      the field's and never reaches the house.
 //   2. A focused control's own action wins: Space and Enter on a button do
 //      what the button says and nothing else.
@@ -49,8 +49,6 @@
 /** Where the keyboard is. */
 export type Where =
   | 'text' //   a text or number field: its keys are its own
-  | 'bar' //    the command bar (D4): a text field whose Enter, Ctrl Enter, arrows and Escape are the bar's own
-  | 'barPanel' // a button in the command bar's panel (its button, the raise): the bar is still open around it
   | 'button' // a button, link, switch, chip, tile, swatch, a look in Looks (Space and Enter press it)
   | 'value' //  a slider, a brightness strip, a dial: Left and Right are its own
   | 'house' //  the picture of the house
@@ -67,7 +65,7 @@ export type Where =
  * The keys the studio gives a meaning to. Any other key is a control's own. Arrow is any plain arrow key; ShiftArrow one
  * with Shift. Redo is Ctrl Shift Z or Ctrl Y: the design's keys name none for it, so it has the platform's two.
  */
-export type Key = 'Enter' | 'CtrlEnter' | 'ShiftEnter' | 'CtrlZ' | 'Redo' | 'Escape' | 'Space' | 'SpaceUp' | 'CtrlK' | 'Delete' | 'Arrow' | 'ShiftArrow' | 'CtrlArrow' | 'Menu';
+export type Key = 'Enter' | 'CtrlEnter' | 'ShiftEnter' | 'CtrlZ' | 'Redo' | 'Escape' | 'Space' | 'SpaceUp' | 'Delete' | 'Arrow' | 'ShiftArrow' | 'CtrlArrow' | 'Menu';
 
 /** What a key does. */
 export type Action =
@@ -81,8 +79,6 @@ export type Action =
   | 'unchoose' // the chosen row lets go
   | 'holdStart' // show what is on now, while held
   | 'holdEnd' // back to the try-on
-  | 'openBar' //  the caret to the command bar, its words chosen (D4)
-  | 'closeBar' // the command bar closes, the keyboard back where it was (D4); nothing else is dropped
   | 'walk' //     on the house, the keyboard moves to the next strip that way (D5)
   | 'turn' //     on the house, the picture turns (Left, Right) or tilts (Up, Down): what plain arrows do on the phone (review 1, S2)
   | 'choose' //   on the house, the strip the keyboard is on: a plain click on it (FX7: the strip, then each wider rung)
@@ -145,34 +141,27 @@ const release: Cell = (c) => (c.holding ? 'holdEnd' : 'native');
  * stops, the show editor's cue) must say what every key does there.
  */
 export const TABLE: Record<Where, Record<Key, Cell>> = {
-  // Rule 1: a field's keys are its own, but for Escape (it cancels itself), Ctrl K and Ctrl Enter.
-  text: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
-  // The command bar is a field (rule 1). Enter and Ctrl Enter do what its button says, Escape closes it,
-  // Up and Down move its list's highlight: all its own. Ctrl K chooses its words.
-  bar: { Enter: 'native', CtrlEnter: 'native', ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
-  // A button in the bar's panel (review 1, M4): Enter and Space press it (rule 2); Escape closes the bar around it, the
-  // innermost thing, and gives the keyboard back to where it was; Ctrl K goes back to the field. Ctrl Z and Ctrl Enter
-  // do nothing while the bar is open around it: the house is the bar's to change, through its button.
-  barPanel: { Enter: 'native', CtrlEnter: 'native', ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: 'closeBar', Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
+  // Rule 1: a field's keys are its own, but for Escape (it cancels itself) and Ctrl Enter.
+  text: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
   // Rule 2: a button's Enter and Space press it, a look in Looks included (Space tries it on, as Enter does).
   // Delete takes nothing off here (rule 5: only from a look's own row).
-  button: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
+  button: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
   // A slider's arrows step it, and Shift and an arrow a brightness strip a tenth (its own, kit/range.ts's shiftStep: the
   // chosen row's strip at a desk, D3a); Enter has no other job there, so it is Put on's (after a drag the keyboard is there).
-  value: { Enter: putOnKey, CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
+  value: { Enter: putOnKey, CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
   // The house (D5): arrows walk the strips; Enter on the strip the keyboard is on is a plain click on it (FX7: the strip
   // alone, then each wider rung), else it is Put on's; Shift Enter there is a Shift click (adds the strip to what is
   // chosen, or takes it out); Escape, after what is waiting, widens the chosen place a rung, and lets go of a set. Shift and an arrow, plus, minus and 0 are the picture's own.
-  house: { Enter: (c) => (c.walking ? 'choose' : (putOnKey as (c: Context) => Action)(c)), CtrlEnter: putOnKey, ShiftEnter: (c) => (c.walking ? 'add' : 'native'), CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: hold, SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'walk', ShiftArrow: 'native', CtrlArrow: 'turn', Menu: 'native' },
+  house: { Enter: (c) => (c.walking ? 'choose' : (putOnKey as (c: Context) => Action)(c)), CtrlEnter: putOnKey, ShiftEnter: (c) => (c.walking ? 'add' : 'native'), CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: hold, SpaceUp: release, Delete: 'native', Arrow: 'walk', ShiftArrow: 'native', CtrlArrow: 'turn', Menu: 'native' },
   // The house in a view (W2b, the review's N2): a view changes no light, so no key here reaches the house.
   // The arrows walk the strips, and the strip the keyboard is on counts as pointed at (its card shows it);
   // Enter keeps it, and never widens to its place or zone as the studio's choosing key does; Escape lets
   // go of the kept strip, then leaves the walk, one step a press. Ctrl Z is the page's own (nothing here
-  // to undo; it never falls through to the house), Ctrl K has no bar to open, Space holds nothing.
+  // to undo; it never falls through to the house), Space holds nothing.
   view: {
     Enter: (c) => (c.walking ? 'keep' : 'native'), CtrlEnter: 'native', ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native',
     Escape: (c) => (c.chosen ? 'unchoose' : c.walking ? 'endWalk' : 'native'),
-    Space: 'native', SpaceUp: release, CtrlK: 'native', Delete: 'native', Arrow: 'walk', ShiftArrow: 'native', CtrlArrow: 'turn', Menu: 'native',
+    Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'walk', ShiftArrow: 'native', CtrlArrow: 'turn', Menu: 'native',
   },
   // The house on Calibrate's page at a desk (W8). While Calibrate lights, Left and Right (and Down and Up) move the
   // mark one light, as the pad's one-light buttons do and through the same sender: the picture's spoken name says the
@@ -183,27 +172,27 @@ export const TABLE: Record<Where, Record<Key, Cell>> = {
   // Ctrl and an arrow turn the picture. (Its dispatcher, workshop/calibrate/useCalKeys.ts, says `walking` while
   // Calibrate lights: the mark is the thing the keyboard walks.)
   calibrate: {
-    Enter: 'native', CtrlEnter: 'native', ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: release, CtrlK: 'native', Delete: 'native',
+    Enter: 'native', CtrlEnter: 'native', ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: release, Delete: 'native',
     Arrow: (c) => (c.walking ? 'nudge' : 'native'), ShiftArrow: 'native', CtrlArrow: 'turn', Menu: 'native',
   },
-  // An open menu, list, popover or dialog is the innermost thing: every key is its own, Ctrl K and Ctrl Enter
+  // An open menu, list, popover or dialog is the innermost thing: every key is its own, Ctrl Enter
   // too, and Space and Enter choose its item; Delete does nothing (D5, by platform habit).
-  menu: { Enter: 'native', CtrlEnter: 'native', ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: release, CtrlK: 'native', Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
+  menu: { Enter: 'native', CtrlEnter: 'native', ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
   // The stack's place names (D3a): one Tab stop, the arrows its own way along it and down to the rows. Enter and
   // Space press the name (rule 2: it chooses that place); Delete and the menu key do nothing on a name.
-  names: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'stackArrow', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
+  names: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'stackArrow', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
   // A look's row, the keyboard on it and the row not chosen: Enter and Space choose it (its button's own); Up and
   // Down move along the rows; Left and Right do nothing; Delete does nothing (rule 5: not chosen); the menu key
   // chooses it and opens its menu.
-  row: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'stackArrow', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'rowMenu' },
+  row: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'stackArrow', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'rowMenu' },
   // The chosen row, the keyboard on it: Delete takes its look off (rule 5: its own row); Left and Right move the
   // chosen place along its bar; the menu key opens its menu.
-  chosenRow: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'takeOff', Arrow: 'stackArrow', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'rowMenu' },
+  chosenRow: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, Delete: 'takeOff', Arrow: 'stackArrow', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'rowMenu' },
   // A handle of the chosen row's bar: Left and Right move its end a column (its own); Enter has no other job there,
   // so it is Put on's, as on a slider; the menu key opens the row's menu.
-  handle: { Enter: putOnKey, CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'rowMenu' },
+  handle: { Enter: putOnKey, CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'rowMenu' },
   // On no control.
-  none: { Enter: putOnKey, CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: hold, SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
+  none: { Enter: putOnKey, CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: hold, SpaceUp: release, Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
 };
 
 /** keyFor is the table: what a key does from where. */
@@ -228,8 +217,8 @@ export function escapeHint(where: Where, c: Context): boolean {
 }
 
 /** The places the keyboard can be and the keys, every one: the table's rows and columns, for its tests and its audit. */
-export const WHERES: readonly Where[] = ['text', 'bar', 'barPanel', 'button', 'value', 'house', 'view', 'calibrate', 'menu', 'names', 'row', 'chosenRow', 'handle', 'none'];
-export const KEYS: readonly Key[] = ['Enter', 'CtrlEnter', 'ShiftEnter', 'CtrlZ', 'Redo', 'Escape', 'Space', 'SpaceUp', 'CtrlK', 'Delete', 'Arrow', 'ShiftArrow', 'CtrlArrow', 'Menu'];
+export const WHERES: readonly Where[] = ['text', 'button', 'value', 'house', 'view', 'calibrate', 'menu', 'names', 'row', 'chosenRow', 'handle', 'none'];
+export const KEYS: readonly Key[] = ['Enter', 'CtrlEnter', 'ShiftEnter', 'CtrlZ', 'Redo', 'Escape', 'Space', 'SpaceUp', 'Delete', 'Arrow', 'ShiftArrow', 'CtrlArrow', 'Menu'];
 
 /** The thing a DOM element is, for the dispatcher: what keyFor calls where. */
 export interface FocusFacts {
@@ -247,10 +236,6 @@ export interface FocusFacts {
   calibrate?: boolean;
   /** It is inside an open menu, list box, popover or dialog. */
   inMenu?: boolean;
-  /** It is the command bar's field. */
-  bar?: boolean;
-  /** It is inside the command bar's panel. */
-  barPanel?: boolean;
   /** Which of the stack's stops it is (D3a). */
   stack?: 'names' | 'row' | 'chosenRow' | 'handle' | undefined;
 }
@@ -262,8 +247,6 @@ const BUTTON_ROLES = new Set(['button', 'link', 'switch', 'checkbox', 'radio', '
 export function whereOf(f: FocusFacts | null): Where {
   if (!f) return 'none';
   if (f.inMenu) return 'menu';
-  if (f.bar) return 'bar';
-  if (f.barPanel) return 'barPanel';
   if (f.stack) return f.stack;
   if (f.contentEditable || f.tag === 'textarea' || f.tag === 'select') return 'text';
   if (f.tag === 'input') {
@@ -353,20 +336,20 @@ const showEscapeText: ShowCell = (c) => (c.typing ? 'native' : showEscape(c));
 
 /** SHOW_TABLE is key by where the keyboard is in the editor: every cell states its result (keys.test.ts, "no empty cell"). */
 export const SHOW_TABLE: Record<ShowWhere, Record<Key, ShowCell>> = {
-  text: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: showEscapeText, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  button: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  value: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  menu: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  house: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  timeline: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  text: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: showEscapeText, Space: 'native', SpaceUp: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  button: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'native', SpaceUp: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  value: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'native', SpaceUp: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  menu: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  house: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  timeline: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
   // A cue is a button: Enter and Space choose it (rule 2), and Enter on the chosen show inside the show opens it. Its
   // arrows move it: Left and Right in time, Up and Down to the row above or below, Alt with Up or Down a layer.
-  cue: { Enter: (c) => (c.chosen && c.showCue ? 'open' : 'native'), CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'remove', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  handle: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  cue: { Enter: (c) => (c.chosen && c.showCue ? 'open' : 'native'), CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'native', SpaceUp: 'native', Delete: 'remove', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  handle: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', Delete: 'native', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
   // An act is a button too: Enter and Space choose it; its arrows move it.
-  act: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  playhead: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'seek', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
-  none: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  act: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'native', SpaceUp: 'native', Delete: 'native', Arrow: 'nudge', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  playhead: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', Delete: 'native', Arrow: 'seek', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  none: { Enter: 'native', CtrlEnter: 'quiet', ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: showEscape, Space: 'play', SpaceUp: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
 };
 
 export const SHOW_WHERES: readonly ShowWhere[] = ['text', 'button', 'value', 'menu', 'house', 'timeline', 'cue', 'handle', 'act', 'playhead', 'none'];
@@ -396,7 +379,6 @@ export function showWhereOf(f: ShowFacts | null): ShowWhere {
       return f.part;
   }
   const w = whereOf(f);
-  if (w === 'bar' || w === 'barPanel') return 'text';
   // The studio's stack is not in the editor; were one of its stops focused, it is a button here (WP9's places).
   if (w === 'names' || w === 'row' || w === 'chosenRow' || w === 'handle') return 'button';
   // The editor's pictures are never a Workshop view nor Calibrate's; a house is a house.

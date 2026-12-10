@@ -19,7 +19,7 @@
 // The house's (HouseSteps): in the top bar of every desk screen but the
 // show editor's, whose own list says itself in the same line (SaidLine,
 // show/ShowEditor.tsx). Its keys are the studio's dispatcher's
-// (studio/useKeys.ts, the command bar's "undo" too) and, on the other desk
+// (studio/useKeys.ts) and, on the other desk
 // screens, the shell's (useStepKeys): pressUndo and pressRedo press them.
 
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';

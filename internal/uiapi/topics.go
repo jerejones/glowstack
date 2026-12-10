@@ -17,8 +17,6 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/journal"
-	"github.com/jerejones/glowstack/internal/names"
-	"github.com/jerejones/glowstack/internal/preset"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/uiapi/claim"
@@ -361,13 +359,13 @@ func (u *ui) library() Library {
 		}
 		return uidesc.About(L, name, travelWord(cfg, named), kind, describedAs(cfg, saved, l.Preset, effect)...)
 	}
-	list := preset.New(cfg.Presets).List()
+	list := app.PresetList(cfg.Presets)
 	out := Library{Looks: make([]LibraryLook, 0, len(list)+len(cfg.Shows)+len(cfg.SavedShows.Shows)), Shows: u.libraryShows(cfg)}
 	for _, p := range list {
-		l := LibraryLook{ID: p.ID, Name: cmp.Or(p.Name, names.Humanize(p.ID)), Pattern: p.Effect, Show: shows[p.Effect],
-			Favorite: cfg.PresetPins[p.ID], Source: preset.SourceConfig}
+		l := LibraryLook{ID: p.ID, Name: cmp.Or(p.Name, app.Humanize(p.ID)), Pattern: p.Effect, Show: shows[p.Effect],
+			Favorite: cfg.PresetPins[p.ID], Source: app.SourceConfig}
 		if p.Saved {
-			l.Source = preset.SourceSaved
+			l.Source = app.SourceSaved
 			if orig, ok := configOriginal(cfg, p.ID); ok {
 				l.Shadows = true
 				kept := u.lib.original(p.ID)
@@ -391,7 +389,7 @@ func (u *ui) library() Library {
 			continue
 		}
 		def, _ := json.Marshal(s)
-		l := LibraryLook{ID: s.ID, Name: cmp.Or(s.Name, names.Humanize(s.ID)), Pattern: s.ID, Show: true, Source: preset.SourceConfig,
+		l := LibraryLook{ID: s.ID, Name: cmp.Or(s.Name, app.Humanize(s.ID)), Pattern: s.ID, Show: true, Source: app.SourceConfig,
 			Thumb: "looks/" + url.PathEscape(s.ID) + "/thumb.png?v=" + version(def), Travels: u.libraryTravels(v, "", s.ID)}
 		l.About = describeLook(stack.Layer{Effect: s.ID}, l.Name)
 		out.Looks = append(out.Looks, l)

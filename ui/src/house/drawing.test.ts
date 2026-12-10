@@ -40,7 +40,6 @@ const TOKENS: Record<string, string> = {
   '--bad': 'rgb(255, 80, 80)',
   '--house-face': 'rgba(63, 90, 134, 0.1)',
   '--house-line': 'rgba(217, 232, 255, 0.28)',
-  '--house-edge': 'rgba(200, 210, 230, 0.4)',
   '--house-outline': 'rgb(124, 196, 255)',
 };
 

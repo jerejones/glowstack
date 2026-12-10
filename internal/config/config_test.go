@@ -36,7 +36,7 @@ func TestLoadExample(t *testing.T) {
 	if eave.Anchors[0].Source != SourceEstimated || eave.Anchors[1].Source != SourceMeasured || *eave.Anchors[1].Index != 305 {
 		t.Errorf("anchors = %+v", eave.Anchors)
 	}
-	if c.Layout.Runs[4].Indices != [2]int{479, 390} || !c.Layout.Runs[4].Plan.Reverse {
+	if c.Layout.Runs[4].Indices != [2]int{479, 390} || c.Layout.Runs[4].Model == nil {
 		t.Errorf("porch = %+v", c.Layout.Runs[4])
 	}
 	if len(c.Anchors) != 1 || c.Anchors[0].Index != 186 {
@@ -155,8 +155,8 @@ func TestLoadErrorsNameFileAndLine(t *testing.T) {
 			`max_ma must be finite and not negative`},
 		{"scene glb traversal", map[string]string{LayoutFileName: "schema: 1\npitch: 1 cm\nscene: { glb: ../secret.glb }\nruns:\n  - { id: a, controller: shed, output: 1 }\n"},
 			`must be a relative path inside the config folder`},
-		{"plan svg traversal", map[string]string{LayoutFileName: "schema: 1\npitch: 1 cm\nplans:\n  - { svg: ../secret.svg }\nruns:\n  - { id: a, controller: shed, output: 1 }\n"},
-			`must be a relative path inside the config folder`},
+		{"plans are gone", map[string]string{LayoutFileName: "schema: 1\npitch: 1 cm\nplans:\n  - { svg: plan.svg }\nruns:\n  - { id: a, controller: shed, output: 1 }\n"},
+			`unknown field "plans"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

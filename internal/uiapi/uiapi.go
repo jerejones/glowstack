@@ -33,8 +33,7 @@
 //	                           cameras and what /scene serves
 //	GET /api/ui/v1/geometry?gen=N  every light's position, strip and flags,
 //	                           binary (see geometry.go)
-//	GET /api/ui/v1/scene?gen=N     the scene model (.glb), or the plan drawing
-//	                           (SVG) on a site with none; &plan=I for another plan
+//	GET /api/ui/v1/scene?gen=N     the scene model (.glb)
 //	GET /api/ui/v1/looks/{id}/thumb.png     a look's moving thumbnail (see thumbs.go)
 //	GET /api/ui/v1/patterns/{id}/thumb.png  a raw pattern's, at its defaults
 //

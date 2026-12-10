@@ -62,16 +62,13 @@ func TestSavePreset(t *testing.T) {
 	if pp := p["params"].(map[string]any); p["effect"] != "solid" || pp["color"] != "#00ff00" || pp["opacity"] != 0.5 || pp["fade_out"] != nil {
 		t.Errorf("from layer: %v", p)
 	}
-	// From a preview layer.
-	pv := f.must(http.StatusCreated, "POST", "/api/v1/preview/layers", map[string]any{
+	// From a layer with an inline mapping.
+	gate := f.must(http.StatusCreated, "POST", "/api/v1/layers", map[string]any{
 		"target": "yard", "effect": "gradient", "params": map[string]any{"palette": "Ocean", "mapping": map[string]any{"origin": "gate-e"}}})
-	p = f.must(http.StatusCreated, "PUT", "/api/v1/presets/ocean-gate", map[string]any{"from_layer": pv["id"], "preview": true})
+	p = f.must(http.StatusCreated, "PUT", "/api/v1/presets/ocean-gate", map[string]any{"from_layer": gate["id"]})
 	if p["effect"] != "gradient" {
-		t.Errorf("from a preview layer: %v", p)
+		t.Errorf("from a layer with a mapping: %v", p)
 	}
-	// The preview stack is searched anyway; preview: true searches only it.
-	f.must(http.StatusOK, "PUT", "/api/v1/presets/ocean-gate", map[string]any{"from_layer": pv["id"]})
-	f.must(http.StatusNotFound, "PUT", "/api/v1/presets/dim-green", map[string]any{"from_layer": id, "preview": true})
 
 	// Saved presets survive a restart, inline mapping and all.
 	f.restart()
@@ -188,17 +185,14 @@ func TestPresetLibrary(t *testing.T) {
 	}
 	f.must(201, "PUT", "/api/v1/presets/warm-white?library=true", map[string]any{"name": "Evening", "effect": "solid", "params": map[string]any{"color": "#ff0000", "fade_in": "0s"}})
 	live := f.must(201, "POST", "/api/v1/layers", map[string]any{"target": "porch", "preset": "warm-white"})
-	preview := f.must(201, "POST", "/api/v1/preview/layers", map[string]any{"target": "porch", "preset": "warm-white"})
 	f.render(0)
 	f.expect(f.porch, "100", "before library edit")
 	f.must(200, "PUT", "/api/v1/presets/warm-white?library=true", map[string]any{"name": "Green evening", "effect": "solid", "params": map[string]any{"color": "#00ff00"}})
 	f.render(0)
 	f.expect(f.porch, "100", "saving must not change active lights")
-	for path, before := range map[string]map[string]any{"/api/v1/layers/": live, "/api/v1/preview/layers/": preview} {
-		after := f.must(200, "GET", path+before["id"].(string), nil)
-		if after["preset"] != nil || after["name"] != "Evening" || after["effect"] != "solid" || after["seed"] != before["seed"] || after["created"] != before["created"] {
-			t.Fatalf("detached look: %v", after)
-		}
+	after := f.must(200, "GET", "/api/v1/layers/"+live["id"].(string), nil)
+	if after["preset"] != nil || after["name"] != "Evening" || after["effect"] != "solid" || after["seed"] != live["seed"] || after["created"] != live["created"] {
+		t.Fatalf("detached look: %v", after)
 	}
 	f.must(200, "DELETE", "/api/v1/presets/warm-white?library=true", nil)
 	f.must(404, "GET", "/api/v1/presets/warm-white", nil)

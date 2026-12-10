@@ -53,18 +53,16 @@ type Frame struct {
 	Gen     uint64 // reload generation of the layout it was rendered on
 	T       float64
 	Time    time.Time
-	Preview bool          // rendered for this viewer only (FlagOwn): not the house's frame
-	Paused  bool          // its clock was paused (FlagPaused)
-	RGB     []byte        // display RGB per global id (see DisplayRGBW)
-	Top     []int32       // per pixel: index into Layers of the layer showing, or -1
-	Layers  []string      // layer ids, top first
-	Power   []OutputPower // estimated current per output (EstimatePower)
+	Preview bool     // rendered for this viewer only (FlagOwn): not the house's frame
+	Paused  bool     // its clock was paused (FlagPaused)
+	RGB     []byte   // display RGB per global id (see DisplayRGBW)
+	Top     []int32  // per pixel: index into Layers of the layer showing, or -1
+	Layers  []string // layer ids, top first
 }
 
 // Capture copies a rendered buffer into a frame: display RGB with W
-// folded in, the layer showing at each pixel, and the power estimate. v
-// is the view buf was rendered on; preview marks a frame that is not the
-// house's.
+// folded in and the layer showing at each pixel. v is the view buf was
+// rendered on; preview marks a frame that is not the house's.
 func Capture(f clock.Frame, v app.View, buf *render.Buffer, comp *render.Compositor, preview bool) *Frame {
 	n := len(buf.Pix)
 	s := &Frame{Gen: v.Gen, T: f.T, Time: f.Time, Preview: preview, RGB: make([]byte, 3*n), Top: make([]int32, n)}
@@ -73,7 +71,6 @@ func Capture(f clock.Frame, v app.View, buf *render.Buffer, comp *render.Composi
 		copy(s.RGB[3*p:3*p+3], rgb[:])
 	}
 	s.Layers = comp.Top(s.Top, nil)
-	s.Power = EstimatePower(v.Layout, buf)
 	return s
 }
 

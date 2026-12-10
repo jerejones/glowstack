@@ -26,8 +26,7 @@ import (
 )
 
 // The rehearsal (slice E9a; decision 32): one slot per session, set whole
-// by rehearse {show, …} and ordered by seq as the command bar's slot is
-// (decision 30), of one show on its own clock: play, pause, seek, step by
+// by rehearse {show, …} and ordered by seq, of one show on its own clock: play, pause, seek, step by
 // act, loop and speed. Playing is not editing: it makes no draft and no
 // undo step. The show is drawn as this session has it (asHad), alone, so
 // rehearsing a show inside another plays it by itself from its own 0:00.

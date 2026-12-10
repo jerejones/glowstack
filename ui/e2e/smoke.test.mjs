@@ -13,7 +13,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { listRoutes } from '../tools/routes.ts';
-import { busy, chrome, planAborted, planBlobs, playwright, startGlowstack, watch } from './harness.mjs';
+import { busy, chrome, playwright, startGlowstack, watch } from './harness.mjs';
 import { loadRoute, parallel, pool, WIDTHS } from './load.mjs';
 
 const pw = playwright();
@@ -60,14 +60,13 @@ after(async () => {
 async function check(route, w) {
   const ctx = await browser.newContext({ viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch });
   try {
-    const plans = await planBlobs(ctx);
     const page = await ctx.newPage();
     const seen = watch(page);
     const loaded = await loadRoute(page, gs.url, route);
     const problems = [];
     if (!loaded.rested) problems.push(`never at rest: ${loaded.why ?? '?'}`);
     else problems.push(...(await page.evaluate(overflow)).map((l) => 'overflow: ' + l));
-    problems.push(...seen.errors.filter((e) => !planAborted(e, plans)));
+    problems.push(...seen.errors);
     return problems.map((p) => `${route} at ${w.width}: ${p}`);
   } finally {
     await ctx.close();

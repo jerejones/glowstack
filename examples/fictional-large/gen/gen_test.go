@@ -24,7 +24,6 @@ import (
 	"github.com/jerejones/glowstack/internal/ctl"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/journal"
-	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/scene"
 	"github.com/jerejones/glowstack/internal/schedule"
@@ -116,7 +115,7 @@ func TestLoadsCleanly(t *testing.T) {
 		if len(warnings) > 0 {
 			t.Errorf("bare=%v: warnings:\n%s", o.bare, strings.Join(warnings, "\n"))
 		}
-		if !a.Layout.HasScene() {
+		if a.Layout.Scene == nil {
 			t.Errorf("bare=%v: no scene", o.bare)
 		}
 	}
@@ -247,7 +246,7 @@ func TestWorstCase(t *testing.T) {
 	}
 	longest := ""
 	for _, ar := range cfg.Areas {
-		if n := names.Humanize(ar.ID); len(n) > len(longest) {
+		if n := app.Humanize(ar.ID); len(n) > len(longest) {
 			longest = n
 		}
 	}

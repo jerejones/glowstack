@@ -11,7 +11,6 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/layout"
-	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/render"
 )
@@ -277,7 +276,7 @@ func (api *API) controllers(w http.ResponseWriter, r *http.Request) error {
 	var list []Controller
 	for _, c := range v.Layout.Controllers {
 		cc := c.Config
-		list = append(list, Controller{ID: c.ID, Name: names.Run(c.ID), Host: cc.Host, Port: cc.Port, Transport: cc.Transport,
+		list = append(list, Controller{ID: c.ID, Name: app.RunName(c.ID), Host: cc.Host, Port: cc.Port, Transport: cc.Transport,
 			Pixels: c.Pixels, Channels: cc.Channels, MaxFPS: cc.MaxFPS, Outputs: len(cc.Outputs), Base: c.Base, Health: health.Controllers[c.ID]})
 	}
 	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"controllers": nonNil(list), "health": health})

@@ -15,14 +15,13 @@ import (
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/httpserver"
-	"github.com/jerejones/glowstack/internal/preset"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
 // Preset sources.
 const (
-	SourceConfig = preset.SourceConfig
-	SourceSaved  = preset.SourceSaved
+	SourceConfig = app.SourceConfig
+	SourceSaved  = app.SourceSaved
 )
 
 // Preset is a preset as the API lists it: the effective presets, where a
@@ -56,7 +55,7 @@ func toPreset(cfg *config.Config, p config.Preset) Preset {
 func (api *API) presets(w http.ResponseWriter, r *http.Request) error {
 	cfg := api.app.Current().Config
 	var list []Preset
-	for _, p := range preset.New(cfg.Presets).List() {
+	for _, p := range app.PresetList(cfg.Presets) {
 		list = append(list, toPreset(cfg, p))
 	}
 	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"presets": nonNil(list)})
@@ -77,12 +76,10 @@ func (api *API) preset(w http.ResponseWriter, r *http.Request) error {
 //	from_layer  a layer id: save that layer's effect and params (a layer
 //	            showing a preset saves the preset expanded), with params
 //	            merged over them (null removes one)
-//	preview     with from_layer: the layer is on the preview stack (a
-//	            layer that's only there is found anyway)
 //	name        display name
 //	params      parameter values, common ones (blend, mapping, …) too
 //	id          optional; must match the path
-var presetFields = []string{"id", "name", "targets", "except", "effect", "params", "from_layer", "preview", "pinned"}
+var presetFields = []string{"id", "name", "targets", "except", "effect", "params", "from_layer", "pinned"}
 
 // SavedPreset is the reply to a save or delete.
 type SavedPreset struct {
@@ -116,7 +113,6 @@ func (api *API) savePreset(w http.ResponseWriter, r *http.Request) error {
 		Effect    string         `json:"effect"`
 		Params    map[string]any `json:"params"`
 		FromLayer string         `json:"from_layer"`
-		Preview   bool           `json:"preview"`
 		Pinned    *bool          `json:"pinned"`
 	}
 	b, _ := json.Marshal(body)
@@ -131,11 +127,7 @@ func (api *API) savePreset(w http.ResponseWriter, r *http.Request) error {
 	case req.FromLayer != "" && req.Effect != "":
 		return errorf(http.StatusBadRequest, "give effect or from_layer, not both")
 	case req.FromLayer != "":
-		l, ok := api.stackFor(req.Preview).Get(req.FromLayer)
-		if !ok && !req.Preview {
-			// Preview ids (p1, …) can't clash with house layers'.
-			l, ok = api.stackFor(true).Get(req.FromLayer)
-		}
+		l, ok := api.app.Stack.Get(req.FromLayer)
 		if !ok {
 			return errorf(http.StatusNotFound, "no layer %q", req.FromLayer)
 		}
@@ -145,8 +137,6 @@ func (api *API) savePreset(w http.ResponseWriter, r *http.Request) error {
 		}
 		p.Effect = effect
 		maps.Copy(p.Params, params)
-	case req.Preview:
-		return errorf(http.StatusBadRequest, "preview only applies with from_layer")
 	case req.Effect == "":
 		return errorf(http.StatusBadRequest, "a preset needs an effect or from_layer (effects: %s)", quoteList(api.effectIDs()))
 	}

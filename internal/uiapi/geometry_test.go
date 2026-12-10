@@ -83,10 +83,10 @@ func TestGeometry(t *testing.T) {
 					}
 				}
 				px := l.Pixels[i]
-				if px.HasPlan() && (lt.x != px.X || lt.y != px.Y || lt.z != px.Z) {
+				if px.Placed && (lt.x != px.X || lt.y != px.Y || lt.z != px.Z) {
 					t.Errorf("light %d at %v %v %v, want %v %v %v", i, lt.x, lt.y, lt.z, px.X, px.Y, px.Z)
 				}
-				if !px.HasPlan() && !math.IsNaN(float64(lt.x)) {
+				if !px.Placed && !math.IsNaN(float64(lt.x)) {
 					t.Errorf("light %d has no position but %v", i, lt.x)
 				}
 			}
@@ -100,9 +100,9 @@ func TestGeometry(t *testing.T) {
 	}
 }
 
-// TestGeometryFlatSiteHasHeights checks that a flat site's lights all
-// have positions, at the plan's height: the renderer draws it flat.
-func TestGeometryFlatSiteHasHeights(t *testing.T) {
+// TestGeometryLightsHavePositions checks that every light on a strip has
+// a position.
+func TestGeometryLightsHavePositions(t *testing.T) {
 	t.Parallel()
 	a := newSiteApp(t, "fictional")
 	d := (&genCache{}).get(a)
@@ -113,7 +113,7 @@ func TestGeometryFlatSiteHasHeights(t *testing.T) {
 			continue
 		}
 		onStrips++
-		if math.IsNaN(float64(lt.x)) || math.IsNaN(float64(lt.y)) || lt.z != 0 {
+		if math.IsNaN(float64(lt.x)) || math.IsNaN(float64(lt.y)) || math.IsNaN(float64(lt.z)) {
 			t.Fatalf("light %+v", lt)
 		}
 	}

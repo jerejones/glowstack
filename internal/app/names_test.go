@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package names
+package app
 
 import (
 	"encoding/json"
@@ -27,13 +27,13 @@ func TestHumanizeTable(t *testing.T) {
 }
 
 func TestRun(t *testing.T) {
-	if got := Run("unassigned-side-yard"); got != "Side yard" {
+	if got := RunName("unassigned-side-yard"); got != "Side yard" {
 		t.Error(got)
 	}
-	if got := Run("unassigned"); got != "Unassigned" {
+	if got := RunName("unassigned"); got != "Unassigned" {
 		t.Error(got)
 	}
-	if got := Run("shed-eave"); got != "Shed eave" {
+	if got := RunName("shed-eave"); got != "Shed eave" {
 		t.Error(got)
 	}
 	for id, want := range map[string]bool{"unassigned-side-yard": true, "unassigned_x": true, "unassigned": false,
@@ -52,8 +52,8 @@ func TestNode(t *testing.T) {
 		{"post-1", "Garden post (site estimate)", "Garden post"},
 	}
 	for _, c := range cases {
-		if got := Node(c.id, c.label); got != c.want {
-			t.Errorf("Node(%q, %q) = %q, want %q", c.id, c.label, got, c.want)
+		if got := NodeName(c.id, c.label); got != c.want {
+			t.Errorf("NodeName(%q, %q) = %q, want %q", c.id, c.label, got, c.want)
 		}
 	}
 }
@@ -68,8 +68,8 @@ func TestZone(t *testing.T) {
 		{"shed", "Shed lights", "Shed lights"},
 	}
 	for _, c := range cases {
-		if got := Zone(c.id, c.name); got != c.want {
-			t.Errorf("Zone(%q, %q) = %q, want %q", c.id, c.name, got, c.want)
+		if got := ZoneNameFrom(c.id, c.name); got != c.want {
+			t.Errorf("ZoneNameFrom(%q, %q) = %q, want %q", c.id, c.name, got, c.want)
 		}
 	}
 }

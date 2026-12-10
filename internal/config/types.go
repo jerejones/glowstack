@@ -186,27 +186,17 @@ type Layout struct {
 	Pos
 	Pitch units.Length `yaml:"pitch"` // default pitch; required, meters
 	Scene *Scene       `yaml:"scene"`
-	Plans []Plan       `yaml:"plans"`
 	Nodes []Node       `yaml:"nodes"`
 	Runs  []Run        `yaml:"runs"`
 	Edges []Edge       `yaml:"edges"`
 	Dead  []Dead       `yaml:"dead"`
 }
 
-// Scene declares the site's scene model. With a scene, run positions come
-// from `model:` shapes and `plan:` shapes are ignored.
+// Scene declares the site's scene model. Run positions come from the runs'
+// `model:` shapes.
 type Scene struct {
 	Pos
 	GLB string `yaml:"glb"` // path relative to the config dir
-}
-
-// Plan declares a plan SVG and, optionally, its scale. Runs may also name
-// SVGs that aren't declared here; their scale is then unknown.
-type Plan struct {
-	Pos
-	SVG   string        `yaml:"svg"`   // path relative to the config dir
-	Scale *units.Length `yaml:"scale"` // meters per plan unit
-	Z     *units.Length `yaml:"z"`     // elevation of the plan, meters; default 0
 }
 
 // Node is an optional node declaration. Anchors and run paths create nodes
@@ -238,7 +228,6 @@ type Run struct {
 	Path       []string      `yaml:"path"`    // node sequence; may be omitted if the shape labels vertices
 	Anchors    []Anchor      `yaml:"anchors"`
 	Lengths    []EdgeLength  `yaml:"lengths"` // measured lengths overriding count × pitch
-	Plan       *RunPlan      `yaml:"plan"`
 	Model      *RunModel     `yaml:"model"`
 
 	// Indices are the run's first and last controller index in run
@@ -272,7 +261,7 @@ const (
 
 // Anchor says which pixel sits at a node: Offset counts LEDs from the
 // run's first LED in data order (its lowest). With no offset, the anchor
-// is estimated from the run's plan drawing.
+// is estimated from the run's model shape.
 type Anchor struct {
 	Pos
 	Node   string `yaml:"node"`
@@ -288,13 +277,6 @@ type EdgeLength struct {
 	From   string       `yaml:"from"`
 	To     string       `yaml:"to"`
 	Length units.Length `yaml:"length"`
-}
-
-// RunPlan points a run at its drawn path: "file.svg#path-id".
-type RunPlan struct {
-	Pos
-	SVG     string `yaml:"svg"`
-	Reverse bool   `yaml:"reverse"` // the drawing runs from the last pixel to the first
 }
 
 // RunModel points a run at its shape in the scene model:

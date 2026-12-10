@@ -210,7 +210,7 @@ var halfFilled = []any{
 		Strips: []uiapi.Strip{{Ladder: []uiapi.Rung{{}}}}, Controllers: []uiapi.Controller{{At: &uiapi.Point{}}, {}},
 		Travels: []uiapi.Travel{{}}, Patterns: []uiapi.Pattern{{Settings: []uiapi.Setting{{Fields: []uiapi.Setting{{}}}}, WLED: &uiapi.WLEDEffect{}}},
 		CommonSettings: []uiapi.Setting{{}}, Palettes: []uiapi.Palette{{Stops: []uiapi.Stop{{}}}}, Cameras: []uiapi.Camera{{}},
-		Scene: uiapi.Scene{Layers: []uiapi.SceneLayer{{}}, Plans: []uiapi.Plan{{}}},
+		Scene: uiapi.Scene{Layers: []uiapi.SceneLayer{{}}},
 	},
 	uiapi.StateMessage{Changes: []uiapi.Change{{}}, Topics: uiapi.Topics{
 		Server: &uiapi.ServerInfo{}, House: &uiapi.House{Looks: []uiapi.HouseLook{{ChangedBy: &uiapi.Source{},

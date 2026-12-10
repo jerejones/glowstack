@@ -96,12 +96,12 @@ test('FX2c review 2, R2-M1: a refusal of the start drops its mark, and a lost st
   state([{ item: 't5', gone: false }]); // a later group of another start's (another tab's): from nowhere
   assert.equal(tryFrom(), null, 'a refused start labels nothing');
   state([]);
-  // A start whose answer was lost and that never made a group: the command bar's group after it is not the start's.
+  // A start whose answer was lost and that never made a group: an edit's group after it is not the start's.
   const lost = startTryOn({ pattern: 'show-a' }, null, 'shows');
   asked.at(-1)?.answer(LONG_AGO);
   await lost;
-  state([{ item: 'b', bar: true, gone: false } as never]);
-  assert.equal(tryFrom(), null, "the command bar's group is not the lost start's");
+  state([{ item: 'e7', edit: '7', gone: false } as never]);
+  assert.equal(tryFrom(), null, "an edit's group is not the lost start's");
   state([]);
   state([{ item: 't6', gone: false }]);
   assert.equal(tryFrom(), null, 'nor is any group after it');

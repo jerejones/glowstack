@@ -13,8 +13,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/layout"
-	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
@@ -148,7 +148,7 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 	id, old, configName := c.Place, "", ""
 	switch {
 	case st != nil:
-		id, old, configName = layout.AreaRunPrefix+st.ID, st.Name, names.Run(st.ID)
+		id, old, configName = layout.AreaRunPrefix+st.ID, st.Name, app.RunName(st.ID)
 	case g != nil:
 		old, configName = g.Name, cmp.Or(g.ConfigName, g.Name)
 	default:

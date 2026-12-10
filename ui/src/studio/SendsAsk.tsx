@@ -4,7 +4,7 @@
 
 // Put on's question (FX2 review 1, M2): Put on puts on everything waiting
 // (decision 30), and a person sees all of it before it goes. A press by any
-// route (its button, Enter, Ctrl Enter, the command bar's Enter) while no
+// route (its button, Enter, Ctrl Enter) while no
 // list of it is wholly in view (sendsSeen.ts) opens this, the list whole,
 // and only its own Put on sends: the try-on it shows, the version Put on
 // names, so what it lists is what goes. Cancel sends nothing.

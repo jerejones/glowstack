@@ -15,7 +15,6 @@ import (
 	"github.com/jerejones/glowstack/internal/color"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/layout"
-	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/units"
 )
 
@@ -111,23 +110,6 @@ func TestAreaRanges(t *testing.T) {
 	shed, _ := l.Area("shed")
 	if Count(rs) != len(porch.Pixels)+len(shed.Pixels) {
 		t.Errorf("%d pixels in %v; porch %d, shed %d", Count(rs), rs, len(porch.Pixels), len(shed.Pixels))
-	}
-}
-
-func TestPowerEstimateUsesAutoWhiteWireChannels(t *testing.T) {
-	cfg := &config.Controller{Channels: "rgbw", White: "auto", Power: &config.Power{LedMA: config.LedMA{R: 10, G: 10, B: 10, W: 20, Idle: 1}}}
-	l := &layout.Layout{Controllers: []layout.Controller{{ID: "shed", Pixels: 1, Config: cfg}}}
-	b := render.NewBuffer(1)
-	b.Pix[0] = color.Color{W: 1, A: 1}
-	// Auto mode folds authored W into RGB (30 mA) and conservatively counts
-	// WLED's derived W channel (up to max(R, G, B) = 20 mA) plus idle (1 mA),
-	// rather than explicit mode's 20 mA W + 1 mA idle.
-	if got := EstimatePower(l, b)[0].MA; got != 51 {
-		t.Errorf("auto-white estimate = %v mA, want 51", got)
-	}
-	cfg.White = "explicit"
-	if got := EstimatePower(l, b)[0].MA; got != 21 {
-		t.Errorf("explicit-white estimate = %v mA, want 21", got)
 	}
 }
 

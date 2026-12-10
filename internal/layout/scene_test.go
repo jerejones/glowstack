@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/jerejones/glowstack/internal/config"
-	"github.com/jerejones/glowstack/internal/plan"
 	"github.com/jerejones/glowstack/internal/scene"
 	"github.com/jerejones/glowstack/internal/units"
 )
@@ -41,9 +40,12 @@ func buildScene(t *testing.T, g *graph, doc string) (*Layout, error) {
 	if err := g.cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	return BuildWithLoaders(g.cfg,
-		func(string) (*plan.Drawing, error) { t.Fatal("plans are not loaded with a scene"); return nil, nil },
-		func(string) (*scene.Scene, error) { return scene.Parse(bytes.NewReader(scene.GLB([]byte(doc)))) })
+	return BuildWith(g.cfg, docLoader(doc))
+}
+
+// docLoader serves doc, a glTF JSON document, as the scene model.
+func docLoader(doc string) SceneLoader {
+	return func(string) (*scene.Scene, error) { return scene.Parse(bytes.NewReader(scene.GLB([]byte(doc)))) }
 }
 
 func TestSceneRunPositions(t *testing.T) {
@@ -51,17 +53,17 @@ func TestSceneRunPositions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(l.Plans) != 1 || !l.Plans[0].IsScene() || l.Plans[0].Scale != 1 || l.Plans[0].ScaleEstimated {
-		t.Fatalf("plans = %+v", l.Plans)
+	if l.Scene == nil || l.SceneGLB != "site.glb" {
+		t.Fatalf("scene = %+v, %q", l.Scene, l.SceneGLB)
 	}
 	r := l.Runs[0]
 	// b is 1 m along a 4 m drawing, a quarter of 40 pixels: pixel 10.
 	if len(r.Anchors) != 3 || r.Anchors[1].Index != 10 || r.Anchors[1].Source != SourceEstimated {
 		t.Fatalf("anchors = %+v", r.Anchors)
 	}
-	// Drawn in meters: no scale needed, and the length check is exact.
-	if !approx(r.DrawnMeters, 4) || !approx(r.LengthMismatch, 0) {
-		t.Errorf("drawn %v m, mismatch %v", r.DrawnMeters, r.LengthMismatch)
+	// Drawn in meters, so the length check is exact.
+	if !approx(r.DrawnLength, 4) || !approx(r.LengthMismatch, 0) {
+		t.Errorf("drawn %v m, mismatch %v", r.DrawnLength, r.LengthMismatch)
 	}
 	// b sits on pixel 10's center (cell 10.5), so pixel 5 (cell 5.5) is
 	// 5.5/10.5 of the way up the post, and pixel 25 (cell 25.5) is 15/29.5
@@ -69,43 +71,14 @@ func TestSceneRunPositions(t *testing.T) {
 	if px := l.Pixels[5]; !approx(float64(px.X), 0) || !approx(float64(px.Y), 0) || !approx(float64(px.Z), 5.5/10.5) {
 		t.Errorf("post pixel at %v,%v,%v", px.X, px.Y, px.Z)
 	}
-	if px := l.Pixels[25]; !approx(float64(px.Y), 15/29.5*3) || !approx(float64(px.Z), 1) || px.Plan != 0 {
-		t.Errorf("eave pixel at %v,%v,%v plan %d", px.X, px.Y, px.Z, px.Plan)
+	if px := l.Pixels[25]; !approx(float64(px.Y), 15/29.5*3) || !approx(float64(px.Z), 1) || !px.Placed {
+		t.Errorf("eave pixel at %v,%v,%v placed %v", px.X, px.Y, px.Z, px.Placed)
 	}
 	if n := l.Nodes[l.nodeByID["b"]]; !approx(n.Z, 1) || !approx(n.Y, 0) {
 		t.Errorf("node b at %v,%v,%v", n.X, n.Y, n.Z)
 	}
 	if len(l.Warnings) != 1 || !strings.Contains(l.Warnings[0].Error(), `run "spare" isn't used`) {
 		t.Errorf("warnings = %v", l.Warnings)
-	}
-}
-
-func TestSceneIgnoresPlans(t *testing.T) {
-	g := sceneGraph(t)
-	g.cfg.Layout.Plans = []config.Plan{{SVG: "p.svg"}}
-	g.cfg.Layout.Runs[0].Plan = &config.RunPlan{SVG: "p.svg#r"}
-	if _, err := buildScene(t, g, sceneDoc); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestPlanElevation(t *testing.T) {
-	g := newGraph(t).run("r", 40)
-	g.cfg.Layout.Runs[0].Plan = &config.RunPlan{SVG: "p.svg#r"}
-	g.cfg.Layout.Runs[0].Path = nil
-	g.cfg.Layout.Plans = []config.Plan{{SVG: "p.svg", Z: &units.Length{Value: 3.5}}}
-	g.cfg.Controllers[0].Pixels = 40
-	if err := g.cfg.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	l, err := BuildWith(g.cfg, svgLoader(map[string]string{
-		"p.svg": `<svg><path id="r" d="M0 0 h40" data-nodes="a,b"/></svg>`,
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if z := l.Pixels[7].Z; !approx(float64(z), 3.5) {
-		t.Errorf("plan pixel z = %v, want 3.5", z)
 	}
 }
 

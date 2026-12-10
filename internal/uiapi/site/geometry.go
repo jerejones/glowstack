@@ -22,9 +22,6 @@ import (
 //	      f32 x, f32 y, f32 z   meters, Z up; NaN where unknown
 //	      u16 strip             index in Site.Strips; NoStrip for none
 //	      u16 flags             bit 0: dead
-//
-// On a plan, x and y are the drawing's coordinates in meters (its units
-// times its scale, y down as SVG draws it) and z is the plan's height.
 const (
 	geometryMagic = "GSG1"
 	// GeometryHeader is the byte length of the GSG1 header.
@@ -48,7 +45,7 @@ func EncodeGeometry(v app.View, st *wire.Site) []byte {
 	for i := range l.Pixels {
 		px := &l.Pixels[i]
 		for _, f := range [3]float32{px.X, px.Y, px.Z} {
-			if !px.HasPlan() {
+			if !px.Placed {
 				f = float32(math.NaN())
 			}
 			b = binary.LittleEndian.AppendUint32(b, math.Float32bits(f))

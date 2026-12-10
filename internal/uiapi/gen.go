@@ -32,9 +32,8 @@ type genData struct {
 	// couldn't; the site endpoint then answers 500 with it.
 	siteErr  error
 	geometry blob
-	// files are the scene model and plan drawings by config file name,
-	// read once for this generation.
-	files map[string]sceneData
+	// scene is the scene model, read once for this generation.
+	scene sceneData
 	// strips are the thumbnails drawn with this generation's palettes.
 	strips strip.Strips
 	// cueLights caches show cues' resting-row colors for this generation.
@@ -88,7 +87,7 @@ func (c *genCache) get(a *app.App) *genData {
 // newGenData encodes site for v: the geometry, the drawings and the site
 // document, with the geometry's and the drawings' versions in it.
 func newGenData(v app.View, st *Site, log *slog.Logger) *genData {
-	d := &genData{view: v, site: st, files: map[string]sceneData{}, lights: newLightIndex(v, st)}
+	d := &genData{view: v, site: st, lights: newLightIndex(v, st)}
 	geom := site.EncodeGeometry(v, st)
 	d.geometry = newBlob(geom)
 	// The geometry's version leaves out its generation field, so a client
@@ -96,27 +95,16 @@ func newGenData(v app.View, st *Site, log *slog.Logger) *genData {
 	unpinned := append([]byte(nil), geom...)
 	clear(unpinned[4:8])
 	st.GeometryVersion = version(unpinned)
-	read := func(name string) string {
-		if _, ok := d.files[name]; !ok {
-			if !filepath.IsLocal(name) {
-				d.files[name] = sceneData{err: os.ErrPermission}
-			} else {
-				b, err := os.ReadFile(filepath.Join(v.Config.Dir, name))
-				d.files[name] = sceneData{blob: newBlob(b), err: err}
-			}
+	if v.Layout.Scene != nil {
+		name := v.Layout.SceneGLB
+		if !filepath.IsLocal(name) {
+			d.scene = sceneData{err: os.ErrPermission}
+		} else {
+			b, err := os.ReadFile(filepath.Join(v.Config.Dir, name))
+			d.scene = sceneData{blob: newBlob(b), err: err}
 		}
-		if f := d.files[name]; f.err == nil {
-			return strings.Trim(f.tag, `"`)
-		}
-		return ""
-	}
-	if i := site.SceneIndex(v.Layout); i >= 0 {
-		st.Scene.Version = read(v.Layout.Plans[i].GLB)
-	}
-	for i := range st.Scene.Plans {
-		st.Scene.Plans[i].Version = read(v.Layout.Plans[i].SVG)
-		if i == 0 && st.Scene.Kind == "plan" {
-			st.Scene.Version = st.Scene.Plans[0].Version
+		if d.scene.err == nil {
+			st.Scene.Version = strings.Trim(d.scene.tag, `"`)
 		}
 	}
 	b, err := json.Marshal(st)

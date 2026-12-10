@@ -89,7 +89,7 @@ type knot struct {
 // densityKnots lists a run's fixed points in run order. A run with no
 // drawing has none.
 func densityKnots(l *Layout, r *Run) []knot {
-	if r.PlanPath == nil || r.DrawnLength <= 0 {
+	if r.Shape == nil || r.DrawnLength <= 0 {
 		return nil
 	}
 	var ks []knot
@@ -103,7 +103,7 @@ func densityKnots(l *Layout, r *Run) []knot {
 		case a.Source != SourceMeasured:
 			continue
 		default:
-			_, dd, ok := r.PlanPath.Vertex(l.Nodes[a.Node].ID)
+			_, dd, ok := r.Shape.Vertex(l.Nodes[a.Node].ID)
 			if !ok {
 				continue
 			}

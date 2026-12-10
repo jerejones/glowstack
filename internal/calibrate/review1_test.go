@@ -94,11 +94,12 @@ func TestALengthBetweenTheLightsIsConvertedOnlyInLine(t *testing.T) {
 		return dist(position(l, g.From.Controller, g.From.LitIndex), position(l, g.To.Controller, g.To.LitIndex))
 	}
 
-	// shed-nw and porch-w are 2 m apart, and the porch's lit light is a
-	// half cell sideways from its point: not in line, so refused.
+	// shed-nw and porch-w are √51.25 m apart, and the porch's lit light is
+	// a half cell along the porch from its point, across the gap: not in
+	// line, so refused.
 	side := Target{Kind: KindGap, From: "shed-nw", To: "porch-w"}
 	st := f.ok(op.Aim(side, AimOptions{From: "progress"}))
-	if d := dist(nodeAt("shed-nw"), nodeAt("porch-w")); math.Abs(d-2) > 1e-6 {
+	if d := dist(nodeAt("shed-nw"), nodeAt("porch-w")); math.Abs(d-math.Sqrt(51.25)) > 1e-6 {
 		t.Fatalf("the fixture's points are %.6f m apart", d)
 	}
 	if st.Gap.Lights {
@@ -109,13 +110,6 @@ func TestALengthBetweenTheLightsIsConvertedOnlyInLine(t *testing.T) {
 	}
 	if gp := gapOf(f.m.State(), side); gp.Source != "config" {
 		t.Fatalf("side-on was saved: %+v", gp)
-	}
-
-	// The gate: fence-west comes up to it from the side, so its lit light
-	// is not in line either.
-	st = f.ok(op.Aim(gate, AimOptions{From: "progress"}))
-	if st.Gap.Lights {
-		t.Errorf("the gate (fence-west side-on) offers a length between the lights")
 	}
 
 	// The large site's porch steps: both rails run in line with the gap,

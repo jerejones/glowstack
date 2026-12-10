@@ -27,7 +27,7 @@
 // frame's own color, with a glow when lit and a small gray disc when off;
 // the six states of a strip as shapes (house/states.ts); a dead light as
 // a gap; every light whole, the house hiding none; the scene model's
-// surfaces as a faint tint and its edges quiet, or a plan drawing laid flat. Every color is a token
+// surfaces as a faint tint and its edges quiet. Every color is a token
 // read from the page's computed style (decision F1b.2).
 //
 // What it costs: it draws only when something changed (a frame that
@@ -37,15 +37,15 @@
 // pixel ratio is capped at 2.
 
 import {
-  AddEquation, AlwaysStencilFunc, CustomBlending, DepthTexture, FloatType, LessDepth, NoBlending, NearestFilter, OneFactor, OneMinusSrcAlphaFactor, RGFormat, WebGLRenderTarget, BufferAttribute, EqualStencilFunc, IncrementStencilOp, ReplaceStencilOp, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, Group,
+  AddEquation, AlwaysStencilFunc, CustomBlending, DepthTexture, FloatType, LessDepth, NoBlending, NearestFilter, OneFactor, OneMinusSrcAlphaFactor, RGFormat, WebGLRenderTarget, BufferAttribute, EqualStencilFunc, IncrementStencilOp, ReplaceStencilOp, BufferGeometry, DoubleSide, EdgesGeometry, Group,
   InstancedBufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
-  LineSegments, Mesh, NormalBlending, PropertyBinding, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Points, Scene, ShaderMaterial,
+  LineSegments, Mesh, NormalBlending, PropertyBinding, PerspectiveCamera, PlaneGeometry, Points, Scene, ShaderMaterial,
   UnsignedByteType, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, type Object3D,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseColor } from '../styles/color.ts';
-import { behind, boxAround, clearWindow, clipFor, corners, coveredEdges, coveredKey, DEFAULT_FOV, fitPoints, homeAlong, POLAR_MAX, POLAR_MIN, merge, planView, poseFor, ringLevel, turned, type Clear, type Covered, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
+import { behind, clearWindow, clipFor, corners, coveredEdges, coveredKey, DEFAULT_FOV, fitPoints, homeAlong, POLAR_MAX, POLAR_MIN, merge, poseFor, ringLevel, turned, type Covered, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
 import { applyFrame, inkColors, inkOf, litStrips, type Ink, type Range } from './frame.ts';
 import { bounds, neighbors, nextDead, NO_STRIP, placed, prevDead, spacing, type Box, type Geometry } from './geometry.ts';
 import { nearest } from './pick.ts';
@@ -62,10 +62,9 @@ export interface SiteInfo {
   layers: readonly { name: string; kind: 'lines' | 'surfaces'; visible?: boolean | undefined }[];
 }
 
-/** What GET /scene gave: the model, a plan drawing laid flat, or nothing to draw behind the lights. */
+/** What GET /scene gave: the model, or nothing to draw behind the lights. */
 export type SceneInput =
   | { kind: 'model'; glb: ArrayBuffer }
-  | { kind: 'plan'; image: CanvasImageSource; viewBox: readonly [number, number, number, number]; scale: number; z: number }
   | { kind: 'none' };
 
 /** A strip's state from the strips topic (api/types.gen.ts StripState). */
@@ -178,7 +177,7 @@ type Events = {
 };
 
 /**
- * A site made ready off screen (house.prepare): its model or plan built,
+ * A site made ready off screen (house.prepare): its model built,
  * its programs made, held by nothing the picture draws. Commit it to show
  * it, or release it.
  */
@@ -395,16 +394,15 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     bad: token(tokensEl, '--bad'),
     face: token(tokensEl, '--house-face'),
     line: token(tokensEl, '--house-line'),
-    edge: token(tokensEl, '--house-edge'),
     outline: token(tokensEl, '--house-outline'),
   };
 
   const scene = new Scene();
   const world = new Group();
   scene.add(world);
-  let camera: PerspectiveCamera | OrthographicCamera = new PerspectiveCamera(35, 1, 0.1, 2000);
+  let camera = new PerspectiveCamera(35, 1, 0.1, 2000);
   camera.up.set(0, 0, 1);
-  let controls: OrbitControls<PerspectiveCamera | OrthographicCamera> = new OrbitControls(camera, canvas);
+  let controls = new OrbitControls(camera, canvas);
   // The controls write `cursor: auto` on the canvas; the page's stylesheets say its cursor (the studio's pointer over a
   // strip a click chooses, FX2b SB30).
   const dropCursor = () => {
@@ -416,7 +414,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // State.
   let geo: Geometry | null = null;
   let site: SiteInfo | null = null;
-  let flat = false;
   let box: Box | null = null;
   let lightSpacing = 0;
   let colors = new Uint8Array(0);
@@ -498,15 +495,13 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // strip that is (uFrontStrip: two bytes a pixel, frontTarget's color).
   const frontDepth = new DepthTexture(1, 1, FloatType);
   const frontTarget = new WebGLRenderTarget(1, 1, { samples: 0, depthBuffer: true, stencilBuffer: false, format: RGFormat, type: UnsignedByteType, depthTexture: frontDepth });
-  // The lights behind another strip's cores, kept after those in front: off on a plan, where the strips are one level.
-  const uBehindOn = { value: 1 };
   const dotsMaterial = (depthOnly: boolean) =>
     new ShaderMaterial({
       vertexShader: S.LIGHTS_VERTEX,
       fragmentShader: S.LIGHTS_FRAGMENT,
       uniforms: {
         ...lightUniforms(1.5, 1, 0), uDepthOnly: { value: depthOnly ? 1 : 0 },
-        uOff: { value: T.off.rgb }, uFaint: { value: 1 }, uGlow: { value: 1 }, uBehindOn,
+        uOff: { value: T.off.rgb }, uFaint: { value: 1 }, uGlow: { value: 1 },
         // Read only by the colors' pass: bound to the pass that writes it, it would be a feedback loop.
         uFront: { value: depthOnly ? null : frontDepth }, uFrontStrip: { value: depthOnly ? null : frontTarget.texture }, uTie: { value: new Vector2(0, 0) }, uKey: { value: KEY_PX },
       },
@@ -643,7 +638,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   /** pxPerMeter is how many device pixels a meter at the target spans now. */
   function pxPerMeter(): number {
     const h = renderer.domElement.height || 1;
-    if (camera instanceof OrthographicCamera) return (h * camera.zoom) / (camera.top - camera.bottom);
     const d = camera.position.distanceTo(controls.target) || 1;
     return h / 2 / (d * Math.tan(((camera.fov * Math.PI) / 180) / 2));
   }
@@ -970,8 +964,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     dashes.visible = dpos.length > 0;
     rings.visible = rpos.length > 0;
     ticks.visible = tpos.length > 0;
-    const behind = !flat;
-    uBehindOn.value = behind ? 1 : 0;
     updateLooks();
   }
 
@@ -1019,19 +1011,14 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     invalidate();
   }
 
-  // ---- the model or the plan ----
+  // ---- the model ----
 
-  /** release frees what a built model or plan holds on the GPU. */
+  /** release frees what a built model holds on the GPU. */
   function release(part: Object3D) {
     part.traverse((o) => {
       const g = (o as Mesh).geometry as BufferGeometry | undefined;
       g?.dispose();
-      // A plan's material and texture are its own; the model's two materials are shared and kept.
-      const m = (o as Mesh).material as ShaderMaterial | undefined;
-      if (m && m !== faceMaterial && m !== edgeMaterial) {
-        (m.uniforms.uMap?.value as CanvasTexture | undefined)?.dispose();
-        m.dispose();
-      }
+      // The model's two materials are shared and kept.
     });
   }
 
@@ -1042,14 +1029,13 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     }
   }
 
-  /** A model or plan built on the side: put into the scene only by commit. */
+  /** A model built on the side: put into the scene only by commit. */
   interface Built {
     part: Object3D;
     box: Box | null;
   }
   interface PreparedSite extends Prepared {
     geometry: Geometry;
-    scene: SceneInput;
     site: SiteInfo;
     built: Built | null;
     used: boolean;
@@ -1126,31 +1112,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     return [...out];
   }
 
-  function loadPlan(s: Extract<SceneInput, { kind: 'plan' }>): Built {
-    const [vx, vy, vw, vh] = s.viewBox;
-    const w = vw * s.scale;
-    const h = vh * s.scale;
-    // Draw the drawing at a size that keeps its lines sharp, its own colors dropped in the shader.
-    const px = 2048;
-    const c = document.createElement('canvas');
-    c.width = vw >= vh ? px : Math.round((px * vw) / vh);
-    c.height = vw >= vh ? Math.round((px * vh) / vw) : px;
-    c.getContext('2d')!.drawImage(s.image, 0, 0, c.width, c.height);
-    const tex = new CanvasTexture(c);
-    const mat = new ShaderMaterial({
-      vertexShader: S.PLAN_VERTEX,
-      fragmentShader: S.PLAN_FRAGMENT,
-      uniforms: { uMap: { value: tex }, uColor: { value: T.edge.rgb }, uAlpha: { value: Math.min(1, T.edge.a * 3) } },
-      transparent: true, depthWrite: false, side: DoubleSide,
-    });
-    const plane = new Mesh(new PlaneGeometry(w, h), mat);
-    // The drawing is y down: its top edge is at the smallest y. A plane's
-    // texture is upright with y up, so it is turned over about x.
-    plane.position.set(vx * s.scale + w / 2, vy * s.scale + h / 2, s.z - 0.01);
-    plane.scale.y = -1;
-    return { part: plane, box: [vx * s.scale, vy * s.scale, s.z, (vx + vw) * s.scale, (vy + vh) * s.scale, s.z] };
-  }
-
   // ---- the camera ----
 
   function aspect() {
@@ -1165,12 +1126,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     controls.enableDamping = false;
     controls.screenSpacePanning = true;
     controls.zoomToCursor = true;
-    if (flat) {
-      controls.enableRotate = false;
-    } else {
-      controls.minPolarAngle = POLAR_MIN;
-      controls.maxPolarAngle = POLAR_MAX;
-    }
+    controls.minPolarAngle = POLAR_MIN;
+    controls.maxPolarAngle = POLAR_MAX;
     controls.addEventListener('change', onControls);
     // A person's press or gesture on the picture (HS3 review 1, M2), apart from whether it has moved anything yet: while
     // one is down, no automatic refit moves the picture under it; at its end, one waiting is made if it was not moved.
@@ -1213,15 +1170,13 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   function onControls() {
     // The near plane follows the eye in and the far plane out, so nothing is clipped away at any distance (FX13).
-    if (!flat && camera instanceof PerspectiveCamera) {
-      const d = camera.position.distanceTo(controls.target);
-      const near = nearFor(d);
-      const far = farFor(d);
-      if (near !== camera.near || far !== camera.far) {
-        camera.near = near;
-        camera.far = far;
-        camera.updateProjectionMatrix();
-      }
+    const d = camera.position.distanceTo(controls.target);
+    const near = nearFor(d);
+    const far = farFor(d);
+    if (near !== camera.near || far !== camera.far) {
+      camera.near = near;
+      camera.far = far;
+      camera.updateProjectionMatrix();
     }
     projected = null;
     dashStale = true;
@@ -1235,63 +1190,23 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   }
 
   function applyPose(p: Pose) {
-    if (flat) return;
-    const cam = camera as PerspectiveCamera;
-    cam.fov = p.fov;
-    cam.position.set(...p.from);
+    camera.fov = p.fov;
+    camera.position.set(...p.from);
     controls.target.set(...p.to);
-    const d = cam.position.distanceTo(controls.target);
+    const d = camera.position.distanceTo(controls.target);
     // The pose's own planes where it gives them (a home's, from its points' depths), else as always (clipFor).
     const clip = clipFor(p);
     poseNear = clip.near;
     poseFar = clip.far;
-    cam.near = nearFor(d);
-    cam.far = farFor(d);
+    camera.near = nearFor(d);
+    camera.far = farFor(d);
     // No nearest or farthest distance of ours (FX13; the old view set none): only the orbit's own soundness.
     controls.minDistance = NEAREST_M;
     controls.maxDistance = Infinity;
-    cam.updateProjectionMatrix();
+    camera.updateProjectionMatrix();
     placing = true;
     controls.update();
     placing = false;
-  }
-
-  function fitPlan(to: Box | null = box, win: Clear | null = null) {
-    if (!to) return;
-    const cam = camera as OrthographicCamera;
-    const a = aspect();
-    // With a part of the screen clear of what is drawn over it (HS3), the plan is sized for that part.
-    const v = win ? planView(to, a * ((win.x1 - win.x0) / (win.y1 - win.y0)), (win.y1 - win.y0) / 2) : planView(to, a);
-    cam.left = (-v.height * a) / 2;
-    cam.right = (v.height * a) / 2;
-    cam.top = v.height / 2;
-    cam.bottom = -v.height / 2;
-    cam.zoom = 1;
-    const top = (box ?? to)[5];
-    cam.position.set(v.x, v.y, top + 100);
-    controls.target.set(v.x, v.y, top);
-    cam.near = 1;
-    cam.far = 400;
-    // No zoom limits of ours (FX13), short of a zoom of nothing.
-    controls.minZoom = 1e-3;
-    controls.maxZoom = Infinity;
-    cam.updateProjectionMatrix();
-    placing = true;
-    controls.update();
-    placing = false;
-    if (win) {
-      // The plan's middle moved onto the clear part's middle, along the camera's own right and up.
-      cam.updateMatrixWorld();
-      const e = cam.matrixWorld.elements;
-      const mx = ((win.x0 + win.x1) / 2) * ((v.height * a) / 2);
-      const my = ((win.y0 + win.y1) / 2) * (v.height / 2);
-      const shift: Vec = [-(e[0]! * mx + e[4]! * my), -(e[1]! * mx + e[5]! * my), -(e[2]! * mx + e[6]! * my)];
-      cam.position.set(cam.position.x + shift[0], cam.position.y + shift[1], cam.position.z + shift[2]);
-      controls.target.set(controls.target.x + shift[0], controls.target.y + shift[1], controls.target.z + shift[2]);
-      placing = true;
-      controls.update();
-      placing = false;
-    }
   }
 
   /** homePoints is what a home frames: its box's corners, or every placed light. */
@@ -1321,16 +1236,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       renderer.setSize(w, h, false);
     }
     buffer = [w, h, pr, screen];
-    if (camera instanceof PerspectiveCamera) {
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-    } else if (box) {
-      const a = w / h;
-      const half = (camera.top - camera.bottom) / 2;
-      camera.left = -half * a;
-      camera.right = half * a;
-      camera.updateProjectionMatrix();
-    }
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
     viewSize = [w, h];
     sized = camera;
     return true;
@@ -1347,22 +1254,16 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       // from the site camera's direction, on the side shown, in the clear part.
       const pts = home !== null ? homePoints(home) : corners(box);
       if (pts.length) {
-        if (flat) fitPlan(boxAround(pts), win);
-        else {
-          const cam = site?.cameras[0] ?? null;
-          const along = homeAlong(cam);
-          startPose = fitPoints(pts, side === 'back' ? turned(along) : along, cam && cam.fov > 0 ? cam.fov : DEFAULT_FOV, aspect(), win);
-          applyPose(startPose);
-        }
+        const cam = site?.cameras[0] ?? null;
+        const along = homeAlong(cam);
+        startPose = fitPoints(pts, side === 'back' ? turned(along) : along, cam && cam.fov > 0 ? cam.fov : DEFAULT_FOV, aspect(), win);
+        applyPose(startPose);
         return;
       }
     }
-    if (flat) fitPlan();
-    else {
-      const front = poseFor(site?.cameras[0] ?? null, box, aspect());
-      startPose = side === 'back' ? behind(front, box, aspect()) : front;
-      applyPose(startPose);
-    }
+    const front = poseFor(site?.cameras[0] ?? null, box, aspect());
+    startPose = side === 'back' ? behind(front, box, aspect()) : front;
+    applyPose(startPose);
   }
 
   // ---- pointer: hover ----
@@ -1414,23 +1315,17 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     const step = Math.PI / 18;
     let handled = true;
     const zoom = (f: number) => {
-      if (camera instanceof OrthographicCamera) {
-        camera.zoom = Math.min(controls.maxZoom, Math.max(controls.minZoom, camera.zoom * f));
-        camera.updateProjectionMatrix();
-      } else {
-        const d = Math.min(controls.maxDistance, Math.max(controls.minDistance, offset.length() / f));
-        camera.position.copy(target.add(offset.setLength(d)));
-      }
+      const d = Math.min(controls.maxDistance, Math.max(controls.minDistance, offset.length() / f));
+      camera.position.copy(target.add(offset.setLength(d)));
     };
     const pan = (dx: number, dy: number) => {
-      const span = flat ? (camera as OrthographicCamera).top / (camera as OrthographicCamera).zoom : offset.length() * 0.4;
+      const span = offset.length() * 0.4;
       const right = new Vector3().setFromMatrixColumn(camera.matrix, 0).multiplyScalar(dx * span * 0.15);
       const up = new Vector3().setFromMatrixColumn(camera.matrix, 1).multiplyScalar(dy * span * 0.15);
       camera.position.add(right).add(up);
       controls.target.add(right).add(up);
     };
     const turn = (az: number, pol: number) => {
-      if (flat) return pan(-az / step, pol / step);
       const r = offset.length();
       const theta = Math.atan2(offset.y, offset.x) + az;
       let phi = Math.acos(Math.min(1, Math.max(-1, offset.z / r))) + pol;
@@ -1599,7 +1494,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       // the picture draws (lights, camera, strips) is touched here.
       let built: Built | null = null;
       if (sc.kind === 'model') built = await loadModel(sc.glb, s.layers);
-      else if (sc.kind === 'plan') built = loadPlan(sc);
       if (built && !disposed) {
         // Its programs are made now, off screen, so its first draw has every pass.
         const off = new Scene();
@@ -1607,7 +1501,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
         renderer.compile(off, camera);
         off.remove(built.part);
       }
-      const p: PreparedSite = { kind: 'prepared', geometry: g, scene: sc, site: s, built, used: false };
+      const p: PreparedSite = { kind: 'prepared', geometry: g, site: s, built, used: false };
       return p;
     },
     commit(prepared) {
@@ -1619,7 +1513,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
         if (p.built) release(p.built.part);
         return;
       }
-      const { geometry: g, scene: sc, site: s, built } = p;
+      const { geometry: g, site: s, built } = p;
       sites.superseded(); // a setSite still preparing is older than this
       geo = g;
       site = s;
@@ -1627,15 +1521,13 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       clearModel();
       if (built) model.add(built.part);
       showLayers();
-      flat = sc.kind === 'plan';
       lightSpacing = spacing(g);
       buildLights(g);
       const around = built?.box ?? null;
       const lights = bounds(g);
       box = merge(lights, around) ?? [0, 0, 0, 1, 1, 1];
-      const next = flat ? new OrthographicCamera(-1, 1, 1, -1, 1, 400) : new PerspectiveCamera(35, aspect(), 0.1, 2000);
-      next.up.set(...(flat ? ([0, -1, 0] as Vec) : ([0, 0, 1] as Vec)));
-      camera = next;
+      camera = new PerspectiveCamera(35, aspect(), 0.1, 2000);
+      camera.up.set(0, 0, 1);
       makeControls();
       rebuildStrips();
       paintInk();

@@ -20,7 +20,6 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/layout"
-	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -79,7 +78,7 @@ func travelName(cfg *config.Config, id string) string {
 	if n := cfg.Travels.Names[id]; n != "" {
 		return n
 	}
-	return names.Humanize(id)
+	return app.Humanize(id)
 }
 
 // listedTravels are the travels the site document lists, in their order:
@@ -170,7 +169,7 @@ func notAPath(t Travel, verb string) *ErrorDetail {
 
 // nodeAt is where a node is, or nil.
 func nodeAt(n layout.Node) *Point {
-	if n.Plan < 0 || math.IsNaN(n.X) || math.IsNaN(n.Y) {
+	if !n.Placed || math.IsNaN(n.X) || math.IsNaN(n.Y) {
 		return nil
 	}
 	return &Point{X: n.X, Y: n.Y, Z: n.Z}
@@ -345,7 +344,7 @@ func travelEnds(l *layout.Layout, mp *layout.Mapping) (near, far *TravelLight) {
 			return nil
 		}
 		t := &TravelLight{Light: int32(i), Distance: float64(mp.U[i])}
-		if p := l.Pixels[i]; p.HasPlan() {
+		if p := l.Pixels[i]; p.Placed {
 			t.At = &Point{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
 		}
 		return t
@@ -432,12 +431,12 @@ func (u *ui) travelUses(id string, layers []stack.Layer) []travelUse {
 	for _, p := range cfg.Presets {
 		// A copy on the house is what the library holds: its travels are the same.
 		if livePreset[p.ID] || slices.Contains(u.libraryTravels(v, p.ID, ""), id) {
-			lib = append(lib, travelUse{name: cmp.Or(p.Name, names.Humanize(p.ID)), show: u.isShow(p.Effect), on: livePreset[p.ID]})
+			lib = append(lib, travelUse{name: cmp.Or(p.Name, app.Humanize(p.ID)), show: u.isShow(p.Effect), on: livePreset[p.ID]})
 		}
 	}
 	for _, s := range shows {
 		if liveShow[s.ID] || slices.Contains(u.libraryTravels(v, "", s.ID), id) {
-			lib = append(lib, travelUse{name: cmp.Or(s.Name, names.Humanize(s.ID)), show: true, on: liveShow[s.ID]})
+			lib = append(lib, travelUse{name: cmp.Or(s.Name, app.Humanize(s.ID)), show: true, on: liveShow[s.ID]})
 		}
 	}
 	return append(lib, out...)
@@ -719,7 +718,7 @@ func travelRename(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, bad
 	}
 	name := strings.TrimSpace(c.Name)
-	configName := names.Humanize(t.ID)
+	configName := app.Humanize(t.ID)
 	if name == "" {
 		if !t.Renamed {
 			return CommandReply{}, &ErrorDetail{Code: "not_renamed", Text: t.Name + " already has its own name."}
@@ -1055,7 +1054,7 @@ func flowPath(l *layout.Layout, m *layout.Mapping) TravelPath {
 	}
 	at := func(n int) *Point {
 		nd := l.Nodes[n]
-		if nd.Plan < 0 || math.IsNaN(nd.X) || math.IsNaN(nd.Y) {
+		if !nd.Placed || math.IsNaN(nd.X) || math.IsNaN(nd.Y) {
 			return nil
 		}
 		return &Point{X: nd.X, Y: nd.Y, Z: nd.Z}

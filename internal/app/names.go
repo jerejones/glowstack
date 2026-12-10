@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package names turns config ids into what a person reads. It works at
-// display time and never changes the config. testdata/humanize.json checks it.
-package names
+package app
+
+// Names: config ids turned into what a person reads, at display time,
+// never changing the config. testdata/humanize.json checks Humanize.
 
 import (
 	"regexp"
@@ -57,9 +58,9 @@ func Humanize(id string) string {
 
 const unassigned = "unassigned"
 
-// Run is a run's or controller's name. An id's "unassigned" prefix marks
+// RunName is a run's or controller's name. An id's "unassigned" prefix marks
 // a state, not part of what the strip is called (see Unassigned).
-func Run(id string) string {
+func RunName(id string) string {
 	if Unassigned(id) {
 		return Humanize(id[len(unassigned)+1:])
 	}
@@ -74,10 +75,10 @@ func Unassigned(id string) bool {
 	return ok && rest != "" && strings.ContainsAny(rest[:1], "-_.")
 }
 
-// Node is a node's name from its id and configured label. A label can
+// NodeName is a node's name from its id and configured label. A label can
 // carry a slug and notes, "bend-1: pillar bend (estimate)": the slug is the
 // name, the rest is shown on hover.
-func Node(id, label string) string {
+func NodeName(id, label string) string {
 	label = strings.TrimSpace(label)
 	if label == "" {
 		return Humanize(id)
@@ -95,8 +96,8 @@ func Node(id, label string) string {
 // nothing inside the product's own page.
 const product = "glowstack"
 
-// Zone is a zone's name from its id and configured device name.
-func Zone(id, name string) string {
+// ZoneNameFrom is a zone's name from its id and configured device name.
+func ZoneNameFrom(id, name string) string {
 	name = strings.TrimSpace(name)
 	if len(name) >= len(product) && strings.EqualFold(name[:len(product)], product) {
 		name = strings.TrimLeft(name[len(product):], " -_.:")

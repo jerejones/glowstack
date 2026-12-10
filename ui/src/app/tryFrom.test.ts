@@ -57,9 +57,9 @@ test('FX2c review 2, R2-M1: a mark is its request\'s; only its own refusal drops
   assert.equal(settled(marked, shows, 'restarted').mark, undefined);
   // Nothing waiting yet keeps the mark: its group may still come.
   assert.equal(seen(marked, sight()).mark, shows);
-  // A group of the command bar's, or of an edit of a look on the house: not this start's. From nowhere, and the mark
+  // A group of an edit of a look on the house: not this start's. From nowhere, and the mark
   // retired, so it labels no later group either.
-  for (const other of [look('b', { bar: true }), look('t9', { edit: 'warm' })]) {
+  for (const other of [look('t9', { edit: 'warm' })]) {
     const o = seen(marked, sight(other));
     assert.deepEqual([o.from, o.mark], [null, undefined]);
     assert.equal(seen(seen(o, sight()), sight(look('t10'))).from, null);

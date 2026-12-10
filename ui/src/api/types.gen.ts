@@ -141,7 +141,6 @@ export interface CommandReply {
   raised?: RaisedDimmer[];
   also?: LookRef[];
   item?: string;
-  why?: ErrorDetail;
   look?: string;
   kept?: LookRef[];
   dropped?: boolean;
@@ -352,15 +351,6 @@ export interface TryOnItem {
 export interface TryOnPutOn {
   only?: boolean;
   expect?: string;
-}
-
-export interface TryOnBar {
-  look?: string;
-  quick?: 'white' | 'dark';
-  place?: PlaceSet;
-  settings?: Record<string, unknown>;
-  lifetime?: LifetimeSet;
-  none?: boolean;
 }
 
 export interface LooksSave {
@@ -788,11 +778,10 @@ export interface SiteNode {
 }
 
 export interface Scene {
-  kind: 'model' | 'plan' | 'none';
+  kind: 'model' | 'none';
   url: string;
   version: string;
   layers: SceneLayer[] | null;
-  plans: Plan[] | null;
   auto_rotate?: boolean;
 }
 
@@ -1124,14 +1113,6 @@ export interface SceneLayer {
   color?: string;
   opacity?: number;
   visible?: boolean;
-}
-
-export interface Plan {
-  url: string;
-  version: string;
-  view_box: [number, number, number, number];
-  scale: number;
-  z: number;
 }
 
 export interface House {
@@ -1849,8 +1830,6 @@ export interface TryOnLook {
   lifetime: LifetimeSet | null;
   ends: WallEnd | null;
   gone?: boolean;
-  bar?: boolean;
-  seq?: number;
   sets: string[] | null;
 }
 

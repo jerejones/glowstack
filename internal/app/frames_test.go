@@ -23,12 +23,14 @@ import (
 // unchangedFrames are the hashes of frames that looks whose speed never
 // changed drew before speed changes kept their place (computed on the
 // commit before), at frame times from a few seconds to months after they
-// were put on. A look whose speed never changes must draw exactly these.
+// were put on, and recorded again when the fictional site's plan drawing
+// gave way to its 3-D scene. A look whose speed never changes must draw
+// exactly these.
 var unchangedFrames = map[string]string{
 	"bands":                "85dae2895c05b882f9cd00ac",
 	"bands soft physical":  "d68ec02c03bd34d6f39dd32f",
 	"breathe":              "f913658e7c140ed4009540c3",
-	"burst":                "735a024f59199d92effef160",
+	"burst":                "3a8b86cc6ad93c7762789f13",
 	"chase":                "00c1cd80ee0a488a8a47af5e",
 	"chase smooth":         "512e271c128a826e4e0926df",
 	"config composite":     "bfad2da8c0a8dea1ce26efed",
@@ -37,7 +39,7 @@ var unchangedFrames = map[string]string{
 	"gradient physical":    "434fd4f7e10da757db35726f",
 	"noise drift":          "7d4d8ccb625faa2bf84dbc07",
 	"noise evolve":         "e02598a8c45873e040cf87da",
-	"noise xy drift":       "8ee7332b79d2855537e7c83a",
+	"noise xy drift":       "9cbda0b23c56ce298fc9c74e",
 	"preset":               "69574054200ea0e56bdeb544",
 	"preset aurora-drift":  "07b0b61e7fda4754d9dc37b1",
 	"preset breathe-below": "04fa5876948487816644d565",
@@ -50,18 +52,18 @@ var unchangedFrames = map[string]string{
 	"preset slow-breath":   "e50e91dee33635d58dec4715",
 	"preset slow-crawl":    "384b53ba4623f4896e975fca",
 	"preset warm-white":    "c322733fa8ee72fb904550af",
-	"show burst cue":       "d3fc3e4f32e38413d4367fc0",
-	"show composite cue":   "9dc1574dcdfe37799a3dabc5",
-	"show cue":             "d3fc3e4f32e38413d4367fc0",
-	"show rate":            "d3fc3e4f32e38413d4367fc0",
-	"show rate then cue":   "4e9e516a2608fd13c92939f8",
-	"spatial-field aurora": "7d04d8342b58936abf2d1518",
-	"spatial-field ember":  "dc5952add50dc23b6e89f166",
-	"spatial-field nova":   "0ed712b6957c8138305f9b58",
-	"spatial-field orbit":  "e1776cfbfda7defd1aa29726",
-	"spatial-field tide":   "ad5d4a009600858faae068ad",
-	"spatial-field trace":  "793d6b8659fac21e296c8fd4",
-	"spatial-field weave":  "713a21928c7511d1b9d07ef8",
+	"show burst cue":       "b81bba2e27c2906f56bc0c91",
+	"show composite cue":   "e6eb1c5f565d25b72ac100f6",
+	"show cue":             "b81bba2e27c2906f56bc0c91",
+	"show rate":            "b81bba2e27c2906f56bc0c91",
+	"show rate then cue":   "c13c12074ed3ed4b3a667f76",
+	"spatial-field aurora": "8e63bb9f3db2b27879cc0ee3",
+	"spatial-field ember":  "4b14ca087fb80f095e812c10",
+	"spatial-field nova":   "654837c01077bee4ed4f0810",
+	"spatial-field orbit":  "7abe2f36d65dec6cc377df31",
+	"spatial-field tide":   "2a1c409a48f6cdb266ef30c2",
+	"spatial-field trace":  "07264dcac230ff4a4019f6df",
+	"spatial-field weave":  "03176139057e67cbc6bec1c7",
 }
 
 // TestUnchangedLooksDrawAsBefore renders every look of speedCases, never
@@ -139,7 +141,7 @@ func speedCases() []speedCase {
 		return stack.Layer{Target: "everything", Effect: effect, Seed: 7, Params: p}
 	}
 	speeds := []any{"2 m/s", "0 m/s", "-1.5 m/s", "0.25 m/s"}
-	burst := map[string]any{"centers": []any{map[string]any{"x": "6 m", "y": "4 m", "z": "0 m"}},
+	burst := map[string]any{"centers": []any{map[string]any{"x": "6 m", "y": "-4 m", "z": "0 m"}},
 		"rate": "3 /s", "life": "2.5 s", "speed": "5 m/s", "width": "1 m"}
 	cases := []speedCase{
 		{name: "chase", layer: look("chase", map[string]any{"speed": "0.5 m/s", "tail": "1 m"}), path: "speed", to: speeds, stills: true},
@@ -169,7 +171,7 @@ func speedCases() []speedCase {
 	}
 	for _, mode := range []string{"trace", "tide", "aurora", "orbit", "weave", "nova", "ember"} {
 		cases = append(cases, speedCase{name: "spatial-field " + mode,
-			layer: look("spatial-field", map[string]any{"mode": mode, "speed": "1 m/s", "origin_x": 10, "origin_y": 8}), path: "speed", after: 2 * time.Second, to: speeds})
+			layer: look("spatial-field", map[string]any{"mode": mode, "speed": "1 m/s", "origin_x": 10, "origin_y": -8}), path: "speed", after: 2 * time.Second, to: speeds})
 	}
 	return cases
 }

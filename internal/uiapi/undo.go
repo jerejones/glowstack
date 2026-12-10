@@ -21,7 +21,6 @@ import (
 	"github.com/jerejones/glowstack/internal/color"
 	lookdesc "github.com/jerejones/glowstack/internal/describe"
 	"github.com/jerejones/glowstack/internal/journal"
-	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/units"
@@ -447,7 +446,7 @@ func (x *run) inverse(step *undoStep, text string, items []undoItem) {
 	if len(items) == 0 {
 		return
 	}
-	inv := &undoStep{items: items, kind: step.kind, did: names.LowerFirst(text)}
+	inv := &undoStep{items: items, kind: step.kind, did: app.LowerFirst(text)}
 	switch {
 	case exactInverse(step, items):
 		inv.say = step.did
@@ -651,7 +650,7 @@ func (x *run) judgeStep(a any, puts string) (*undoStep, string, *ErrorDetail) {
 // covers since the undo, and what it would put back over that.
 func redoAsks(said []string, text string) *ErrorDetail {
 	return &ErrorDetail{Code: "needs_confirm",
-		Text: "Since your undo, " + joinAnd(uniq(said)) + ". Redo puts back what you undid (" + names.LowerFirst(text) + ") over that.",
+		Text: "Since your undo, " + joinAnd(uniq(said)) + ". Redo puts back what you undid (" + app.LowerFirst(text) + ") over that.",
 		Fix:  "Redo it anyway?"}
 }
 
@@ -846,7 +845,7 @@ func didText(by journal.By, text string) string {
 			return rest
 		}
 	}
-	return names.LowerFirst(text)
+	return app.LowerFirst(text)
 }
 
 // cloneSteps is a copy of an undo list that can be changed without
@@ -922,7 +921,7 @@ func (u *ui) partsText(step *undoStep, say func(undoItem) string, none string) s
 		parts = append(parts[:3], strconv.Itoa(len(parts)-3)+" more changes")
 	}
 	for i := 1; i < len(parts); i++ {
-		parts[i] = names.LowerFirst(parts[i])
+		parts[i] = app.LowerFirst(parts[i])
 	}
 	return joinAnd(parts)
 }
@@ -1027,7 +1026,7 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	x.consume()
 	x.inverse(step, text, inv)
-	out := CommandReply{IDs: ids, Text: x.by.Name() + " " + w.verb + ": " + names.LowerFirst(text)}
+	out := CommandReply{IDs: ids, Text: x.by.Name() + " " + w.verb + ": " + app.LowerFirst(text)}
 	rest := append(couldNot, left...)
 	switch {
 	case len(ids) == 0 && len(rest) > 0:
@@ -1092,7 +1091,7 @@ func placesUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	x.consume()
 	x.inverse(step, text, inv)
-	x.placesText = x.by.Name() + " " + w.verb + ": " + names.LowerFirst(text)
+	x.placesText = x.by.Name() + " " + w.verb + ": " + app.LowerFirst(text)
 	x.travelsText = x.placesText
 	if len(ids) == 0 {
 		return CommandReply{IDs: ids, Text: w.already}, nil

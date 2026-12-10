@@ -78,7 +78,6 @@ func withoutGen(s *Site) string {
 	c := *s
 	c.Gen = 0
 	c.Scene.URL = ""
-	c.Scene.Plans = nil
 	b, _ := json.Marshal(c)
 	return string(b)
 }

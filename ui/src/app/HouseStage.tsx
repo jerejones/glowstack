@@ -16,8 +16,7 @@
 //
 // When the browser makes no WebGL context, or the site's lights have no
 // positions, the places are listed instead, with a line saying why: never
-// a blank frame. With a plan and no scene model, the same renderer draws
-// the plan flat.
+// a blank frame.
 //
 // The canvas takes the keyboard (arrows turn it, Shift and an arrow move
 // it, plus and minus zoom, 0 puts it back) and lets Tab go on. Choosing a
@@ -80,26 +79,10 @@ function siteInfo(s: Site): SiteInfo {
   };
 }
 
-/** svgImage turns a plan drawing's bytes into an image the renderer can draw; an SVG shown as an image runs no script. */
-async function svgImage(bytes: ArrayBuffer): Promise<HTMLImageElement> {
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'image/svg+xml' }));
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    return img;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
 async function sceneInput(site: Site, fresh = false): Promise<SceneInput> {
   const bytes = loadScene(site, fresh);
   if (!bytes) return { kind: 'none' };
-  if (site.scene.kind === 'model') return { kind: 'model', glb: await bytes };
-  const plan = site.scene.plans?.[0];
-  if (!plan) return { kind: 'none' };
-  return { kind: 'plan', image: await svgImage(await bytes), viewBox: plan.view_box, scale: plan.scale, z: plan.z };
+  return { kind: 'model', glb: await bytes };
 }
 
 /** The mark beside each word of the key: the shape the house draws for it. */
@@ -423,7 +406,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   const middles = useRef<{ strip: number; at: [number, number, number] }[]>([]);
   const geometry = useRef<Geometry | null>(null);
   const camera = useRef<SiteCamera | null>(null);
-  const sceneKind = useRef<'model' | 'plan' | 'none' | null>(null);
+  const sceneKind = useRef<'model' | 'none' | null>(null);
   const [renderer, setRenderer] = useState<Renderer>({ kind: 'pending' });
   const [view, setView] = useState<View<Site>>({ kind: 'loading' });
   // Try again (HS): each press is a newer load, asking afresh for what the last one waited on. asked is the attempt the

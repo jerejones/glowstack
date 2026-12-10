@@ -15,7 +15,6 @@ import (
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
-	"github.com/jerejones/glowstack/internal/preset"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/storage"
 )
@@ -71,7 +70,7 @@ func (a *App) SavePreset(by journal.By, p config.Preset, options ...PresetOption
 	if q, ok := v.Config.Preset(p.ID); ok && !q.Saved && i < 0 && !opt.Library {
 		return false, nil, fmt.Errorf("preset %q: %w; save it under another id", p.ID, ErrReadOnlyPreset)
 	}
-	if err := preset.CheckSpec(preset.Expand(p, nil), a.Effects, v.Palettes, v.Layout.Pitch, v.Engine.CheckMapping); err != nil {
+	if err := checkPreset(p, a.Effects, v.Palettes, v.Layout.Pitch, v.Engine.CheckMapping); err != nil {
 		return false, nil, fmt.Errorf("%w %s: %v", ErrBadPreset, p.ID, err)
 	}
 	if len(p.Except) > 0 && len(p.Targets) == 0 {
@@ -373,7 +372,7 @@ func (a *App) libraryChanged(c SavedLooksChange) {
 // gate is held (h), by the command, from its first read to its last mark.
 //
 // It changes the library and nothing else (decision 17). Every look on the
-// house, in the previews and in a try-on owns the look it was given
+// house and in a try-on owns the look it was given
 // (stack.Layer.Base), so what plays doesn't follow the library: no house
 // lock is taken, nothing is written to state.json, and the engine, the
 // compositor and every pattern's state are left as they are. A look put
@@ -426,7 +425,7 @@ func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), note st
 	if s.Preset != nil {
 		p := *s.Preset
 		p.ID, p.Pos, p.Saved = id, config.Pos{}, false
-		if err := preset.CheckSpec(preset.Expand(p, nil), a.Effects, v.Palettes, v.Layout.Pitch, v.Engine.CheckMapping); err != nil {
+		if err := checkPreset(p, a.Effects, v.Palettes, v.Layout.Pitch, v.Engine.CheckMapping); err != nil {
 			return nil, "", fmt.Errorf("%w %s: %v", ErrBadPreset, id, err)
 		}
 		if i >= 0 {

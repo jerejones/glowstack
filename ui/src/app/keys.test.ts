@@ -36,24 +36,18 @@ test('no empty cell: every key has a stated result from every place the keyboard
     for (const k of KEYS) assert.ok(row[k] !== undefined, `${k} on ${w} has no stated result`);
     assert.deepEqual(Object.keys(row).sort(), [...KEYS].sort(), `the row ${w} has exactly the table's keys`);
   }
-  const ACTIONS: readonly Action[] = ['native', 'putOn', 'notNow', 'undo', 'redo', 'discard', 'closeSub', 'unchoose', 'holdStart', 'holdEnd', 'openBar', 'closeBar', 'walk', 'turn', 'choose', 'add', 'widen', 'endWalk', 'stackArrow', 'takeOff', 'rowMenu', 'keep', 'nudge'];
+  const ACTIONS: readonly Action[] = ['native', 'putOn', 'notNow', 'undo', 'redo', 'discard', 'closeSub', 'unchoose', 'holdStart', 'holdEnd', 'walk', 'turn', 'choose', 'add', 'widen', 'endWalk', 'stackArrow', 'takeOff', 'rowMenu', 'keep', 'nudge'];
   every((k, w, c, a) => assert.ok(ACTIONS.includes(a), `${k} on ${w} with ${JSON.stringify(c)} gives ${String(a)}`));
 });
 
-test('rule 1: in a text field every key but Escape, Ctrl K and Ctrl Enter is the field’s', () => {
+test('rule 1: in a text field every key but Escape and Ctrl Enter is the field’s', () => {
   every((k, w, c, a) => {
     // Letting go of a held Space ends the hold wherever focus went (it changes no lights).
-    if ((w !== 'text' && w !== 'bar') || k === 'CtrlEnter' || k === 'CtrlK' || k === 'Escape' || (k === 'SpaceUp' && c.holding)) return;
+    if (w !== 'text' || k === 'CtrlEnter' || k === 'Escape' || (k === 'SpaceUp' && c.holding)) return;
     assert.equal(a, 'native', `${k} in a field`);
   });
-  // Escape in a field cancels the field, never the house; in the bar it closes the bar (the bar's own).
-  for (const c of contexts()) {
-    assert.equal(keyFor('Escape', 'text', c), 'native');
-    assert.equal(keyFor('Escape', 'bar', c), 'native');
-    // Ctrl K from a field goes to the bar; Ctrl Enter in the bar is the bar's button, not what is waiting.
-    assert.equal(keyFor('CtrlK', 'text', c), 'openBar');
-    assert.equal(keyFor('CtrlEnter', 'bar', c), 'native');
-  }
+  // Escape in a field cancels the field, never the house.
+  for (const c of contexts()) assert.equal(keyFor('Escape', 'text', c), 'native');
 });
 
 test('rule 2: Space and Enter on a focused button do what the button says, nothing else', () => {
@@ -126,9 +120,8 @@ test('rule 5: Delete takes a look off only from its own chosen row; anywhere els
     if (a === 'takeOff') assert.ok(k === 'Delete' && w === 'chosenRow', `${k} on ${w} takes a look off`);
     if (k === 'Delete') assert.equal(a, w === 'chosenRow' ? 'takeOff' : 'native', `Delete on ${w}`);
   });
-  // The cases D3a's entry names: Delete in the command bar and in a settings field, with a row chosen, take nothing off.
+  // The cases D3a's entry names: Delete in a settings field, with a row chosen, take nothing off.
   for (const c of contexts()) {
-    assert.equal(keyFor('Delete', 'bar', { ...c, chosen: true }), 'native');
     assert.equal(keyFor('Delete', 'text', { ...c, chosen: true }), 'native');
     assert.equal(keyFor('Delete', 'row', { ...c, chosen: true }), 'native', 'Up or Down to another row: Delete there does nothing');
   }
@@ -152,30 +145,6 @@ test('D3a: the stack\'s stops: the arrows move along it, the menu key opens a ro
   assert.equal(whereOf({ tag: 'button', stack: 'chosenRow' }), 'chosenRow');
   assert.equal(whereOf({ tag: 'div', role: 'slider', stack: 'handle' }), 'handle');
   assert.equal(whereOf({ tag: 'button', stack: 'row', inMenu: true }), 'menu');
-});
-
-test('review 1, M4: on a button in the bar\'s panel, Escape closes the bar, Ctrl K goes to its field, Enter and Space press the button', () => {
-  for (const c of contexts()) {
-    assert.equal(keyFor('Escape', 'barPanel', c), 'closeBar');
-    assert.equal(keyFor('CtrlK', 'barPanel', c), 'openBar');
-    assert.equal(keyFor('Enter', 'barPanel', c), 'native');
-    assert.equal(keyFor('Space', 'barPanel', c), 'native');
-    for (const k of ['CtrlEnter', 'CtrlZ', 'Delete', 'Arrow'] as const) assert.equal(keyFor(k, 'barPanel', c), 'native', `${k}: nothing reaches the house from inside the open bar`);
-  }
-  assert.equal(whereOf({ tag: 'button', barPanel: true }), 'barPanel');
-  assert.equal(whereOf({ tag: 'button', barPanel: true, inMenu: true }), 'menu', 'a dialog opened over it is its own');
-});
-
-test('D4: Ctrl K goes to the bar from anywhere but an open menu or dialog', () => {
-  for (const c of contexts()) {
-    // A Workshop view has no command bar (W2b).
-    for (const w of WHERES) assert.equal(keyFor('CtrlK', w, c), w === 'menu' || w === 'view' || w === 'calibrate' ? 'native' : 'openBar', w);
-    // In the bar every key is the bar's: none reaches the house.
-    for (const k of KEYS) {
-      if (k === 'CtrlK' || (k === 'SpaceUp' && c.holding)) continue;
-      assert.equal(keyFor(k, 'bar', c), 'native', `${k} in the bar`);
-    }
-  }
 });
 
 test('D5: on the house the arrows walk the strips, Enter chooses the one the keyboard is on, Escape widens', () => {
@@ -363,12 +332,12 @@ test("Redo is wherever Undo is, and the field's where Ctrl Z is", () => {
 
 // W8: the house on Calibrate's page at a desk. While Calibrate lights (walking), the arrows move the mark one light;
 // idle they do nothing. No other key there changes anything: Enter and Space are the focused button's (rule 2), Escape
-// changes nothing (rule 6), Ctrl Z is never the session's Undo, Ctrl K opens no bar.
+// changes nothing (rule 6), Ctrl Z is never the session's Undo.
 test('Calibrate\'s row: the arrows move the mark only while it lights; nothing else is the page\'s', () => {
   for (const c of contexts()) {
     assert.equal(keyFor('Arrow', 'calibrate', c), c.walking ? 'nudge' : 'native');
     assert.equal(keyFor('CtrlArrow', 'calibrate', c), 'turn');
-    for (const k of ['Enter', 'CtrlEnter', 'CtrlZ', 'Escape', 'Space', 'CtrlK', 'Delete'] as const) assert.equal(keyFor(k, 'calibrate', c), 'native', k);
+    for (const k of ['Enter', 'CtrlEnter', 'CtrlZ', 'Escape', 'Space', 'Delete'] as const) assert.equal(keyFor(k, 'calibrate', c), 'native', k);
   }
   assert.equal(whereOf({ tag: 'canvas', house: true, calibrate: true }), 'calibrate');
 });

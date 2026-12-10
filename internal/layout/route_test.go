@@ -20,7 +20,7 @@ func routeGrid() (*Layout, map[string]int) {
 	at := map[string]int{}
 	add := func(name string, x, y float32) {
 		at[name] = len(l.Pixels)
-		l.Pixels = append(l.Pixels, Pixel{X: x, Y: y, Z: 3, Run: -1, Edge: -1})
+		l.Pixels = append(l.Pixels, Pixel{X: x, Y: y, Z: 3, Placed: true, Run: -1, Edge: -1})
 	}
 	add("start", 0, 0)
 	add("bottom-mid", 1, 0.05) // within snap
@@ -28,7 +28,7 @@ func routeGrid() (*Layout, map[string]int) {
 	add("top-mid", 1, 1)
 	add("spill-in", 1, -0.25)  // on the crossing strip, 0.25 m out
 	add("spill-edge", 1, -0.6) // 0.6 m out: past snap + spread
-	l.Pixels = append(l.Pixels, Pixel{Plan: -1, Run: -1, Edge: -1})
+	l.Pixels = append(l.Pixels, Pixel{Run: -1, Edge: -1})
 	return l, at
 }
 
@@ -127,11 +127,10 @@ func TestAngularMapping(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := func(name string) float64 { return float64(mp.U[at[name]]) }
-	// right-mid is straight +x (0). This layout is a plan, not a scene, so
-	// plan y points down: top-mid (plan y 1) is three quarters of a turn
-	// and start, the corner at (-1, -0.5) from the center, is at
-	// atan2(0.5, -1) seen from above.
-	for name, want := range map[string]float64{"right-mid": 0, "top-mid": 6, "start": math.Atan2(0.5, -1) / (2 * math.Pi) * 8} {
+	// right-mid is straight +x (0), top-mid (+y) a quarter turn, and
+	// start, the corner at (-1, -0.5) from the center, is at
+	// atan2(-0.5, -1) + 2π seen from above.
+	for name, want := range map[string]float64{"right-mid": 0, "top-mid": 2, "start": (math.Atan2(-0.5, -1) + 2*math.Pi) / (2 * math.Pi) * 8} {
 		if !approx(u(name), want) {
 			t.Errorf("%s: u %v, want %v", name, u(name), want)
 		}
@@ -150,7 +149,7 @@ func TestAngularMapping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !approx(u("top-mid"), 4) || !approx(u("right-mid"), 6) {
+	if !approx(u("top-mid"), 0) || !approx(u("right-mid"), 6) {
 		t.Errorf("with angle 90°: top-mid %v right-mid %v", u("top-mid"), u("right-mid"))
 	}
 }

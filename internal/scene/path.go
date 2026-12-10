@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package plan
+package scene
 
 import (
 	"math"
@@ -10,9 +10,12 @@ import (
 	"sync/atomic"
 )
 
-// Path is a shape flattened to a polyline in plan units, all transforms
-// applied. Paths from a scene model are 3-D, in meters. Callers must treat Points and Labels as read-only; Drawing
-// returns the same *Path to every caller.
+// Point is a point in meters, Z up.
+type Point struct{ X, Y, Z float64 }
+
+// Path is a run's shape as a polyline, in meters. Callers must treat
+// Points and Labels as read-only; the scene returns the same *Path to
+// every caller.
 type Path struct {
 	ID     string
 	Points []Point  // polyline vertices in order
@@ -103,19 +106,6 @@ func (p *Path) At(dist float64) Point {
 	t := (dist - cum[i-1]) / seg
 	a, b := p.Points[i-1], p.Points[i]
 	return Point{X: a.X + t*(b.X-a.X), Y: a.Y + t*(b.Y-a.Y), Z: a.Z + t*(b.Z-a.Z)}
-}
-
-// Reversed returns a new Path with points and labels in reverse order. The
-// ID is kept.
-func (p *Path) Reversed() *Path {
-	n := len(p.Points)
-	pts := make([]Point, n)
-	labels := make([]string, n)
-	for i := 0; i < n; i++ {
-		pts[i] = p.Points[n-1-i]
-		labels[i] = p.Labels[n-1-i]
-	}
-	return NewPath(p.ID, pts, labels)
 }
 
 // Vertex finds the vertex labeled label: its point index and distance

@@ -72,8 +72,6 @@ export const WORDS = {
   /** The panel's Take off (FX2b review 1, M1): named for the look, and that it acts at once. */
   takeOffLook: (name: string) => `Take off ${name}`,
   takeOffNow: 'The house changes now: it is not tried on first.',
-  /** On a tie in the bar (SB16): what Tab takes. */
-  tabTakes: (name: string) => (name ? `takes ${name}` : 'takes the highlighted one'),
   /** By the pointer over a strip of the picture (SB30): what a click there chooses. */
   clickChooses: (place: string) => `Click: ${place}`,
   /** With Shift down over a strip (FX7): what Shift and a click there does to what is chosen. */
@@ -142,27 +140,8 @@ export const WORDS = {
   raiseSets: 'Raising sets:',
   /** The key on the house while trying on. */
   shownAsItWillLook: 'Not wired yet, shown as it will look',
-  /** The command bar (D4). */
-  barLabel: 'Type what you want',
-  barHint: 'Type what you want: porch white for 10 min',
-  ctrlK: 'Ctrl K',
   esc: 'Esc',
-  barPanel: 'The command bar',
-  barReads: 'The bar reads',
-  barEmpty: 'A look, a place, a time and a level, in any order. Or start with “take off”, “dim” or “undo”: “dim house to 40%”.',
-  barList: 'Names that fit',
-  startingWith: (kind: 'Looks' | 'Places', typed: string, n: number) => `${kind} starting with “${typed}” · ${n}`,
-  completes: 'completes',
-  onTopOfMany: (first: string, more: number, place: string) => `Goes on top of ${first} and ${more} more on ${place}.`,
-  removeBarLook: (name: string) => `Remove ${name}, from the command bar`,
-  barShowing: 'Showing it on this screen first.',
-  barNotShown: "We couldn't confirm this screen is showing that. Type on, or press Escape.",
   barUnconfirmed: "We couldn't confirm that went through. The house and the stack show what is on now.",
-  choose: 'choose',
-  quickLine: 'A quick light, on top of everything',
-  aGroup: 'A group',
-  aZone: 'A zone',
-  lightsN: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'light' : 'lights'}`,
   /** Walking the strips on the house (D5). */
   /** Walking the strips (S39): a strip is read by the nearest named place that holds it, never its own file name. */
   /** Walking the strips: the nearest named place the strip is in, and what Enter on it would choose (FX7: the strip, then wider). */
@@ -198,7 +177,6 @@ export const WORDS = {
   addALook: 'Add a look',
   findPlace: 'Find a place',
   noPlaceFits: (q: string) => `No place is called “${q}”.`,
-  tieWhy: (name: string | null) => (name ? `Choose one: Tab takes the highlighted ${name}, or ↑ ↓ moves the highlight.` : 'Choose one: Tab takes the highlighted name.'),
   manageLooks: 'Manage looks',
   manageLine: 'Each look’s menu (•••) renames it, duplicates it, makes it a favorite or deletes it.',
   movedByHand: 'Moved by hand',

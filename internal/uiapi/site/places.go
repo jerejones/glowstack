@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/layout"
-	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/uiapi/wire"
 )
 
@@ -78,9 +78,9 @@ func (g *placeGraph) configName(a *areaInfo) string {
 		return "Everything"
 	}
 	if z := g.zoneFor(a); z != nil {
-		return names.Zone(z.cfg.ID, z.cfg.Device.Name)
+		return app.ZoneNameFrom(z.cfg.ID, z.cfg.Device.Name)
 	}
-	return names.Humanize(a.id)
+	return app.Humanize(a.id)
 }
 
 // place is the named place or zone place id, or nil.
@@ -136,7 +136,7 @@ func (g *placeGraph) groupName(id string) string {
 	if n := g.given(id); n != "" {
 		return n
 	}
-	return names.Humanize(strings.TrimPrefix(id, GroupPrefix))
+	return app.Humanize(strings.TrimPrefix(id, GroupPrefix))
 }
 
 // groups are the groups: the app's first, in their order, then the
@@ -252,7 +252,7 @@ func (g *placeGraph) stripName(k int) string {
 	if n := g.given(layout.AreaRunPrefix + id); n != "" {
 		return n
 	}
-	return names.Run(id)
+	return app.RunName(id)
 }
 
 // numberSameNames numbers strips that share a name given here ("Rail 1",

@@ -64,7 +64,7 @@ func TestALongDragKeepsTheEngineItsSize(t *testing.T) {
 		{stack.Layer{Target: "shed", Effect: "chase", Params: map[string]any{"tail": "1 m"}},
 			speed("speed", func(x float64) float64 { return 1.2 * math.Cos(x/60) })},
 		{stack.Layer{Target: "everything", Effect: "burst", Params: map[string]any{"life": "2.5 s", "rate": "3 /s",
-			"centers": []any{map[string]any{"x": "6 m", "y": "4 m", "z": "0 m"}}}},
+			"centers": []any{map[string]any{"x": "6 m", "y": "-4 m", "z": "0 m"}}}},
 			speed("speed", func(x float64) float64 { return 5 + 4*math.Sin(x/90) })},
 		{stack.Layer{Target: "yard", Effect: "gradient", Params: map[string]any{"speed": "0.3 m/s"}},
 			func(l *stack.Layer, x float64) {

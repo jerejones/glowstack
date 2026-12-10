@@ -13,7 +13,6 @@ import (
 
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/layout"
-	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -119,7 +118,7 @@ func cmpName(name, id string) string {
 	if name != "" {
 		return name
 	}
-	return names.Humanize(id)
+	return Humanize(id)
 }
 
 // PlaceName is where a layer is, in words: "Porch", "Porch and Yard",
@@ -158,7 +157,7 @@ func (a *App) PlaceWord(id string) string {
 	}
 	for _, prefix := range []string{layout.AreaRunPrefix, layout.AreaControllerPrefix} {
 		if rest, ok := strings.CutPrefix(id, prefix); ok {
-			return names.Run(rest)
+			return RunName(rest)
 		}
 	}
 	all, _ := v.Layout.Area(layout.AreaAll)
@@ -167,10 +166,10 @@ func (a *App) PlaceWord(id string) string {
 	}
 	for _, z := range v.Config.Zones {
 		if z.Area == id {
-			return names.Zone(z.ID, z.Device.Name)
+			return ZoneNameFrom(z.ID, z.Device.Name)
 		}
 	}
-	return names.Humanize(id)
+	return Humanize(id)
 }
 
 // ChangeText says an edit of a layer from was to now as the history says
@@ -288,10 +287,10 @@ func (a *App) LookName(l stack.Layer) string {
 		if p, ok := a.Current().Config.Preset(l.Preset); ok && p.Name != "" {
 			return p.Name
 		}
-		return names.Humanize(l.Preset)
+		return Humanize(l.Preset)
 	}
 	if def, ok := a.Effects.Get(l.Effect); ok && def.Name != "" {
 		return def.Name
 	}
-	return names.Humanize(l.Effect)
+	return Humanize(l.Effect)
 }

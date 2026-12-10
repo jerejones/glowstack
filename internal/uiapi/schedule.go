@@ -24,7 +24,6 @@ import (
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/journal"
-	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/schedule"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/storage"
@@ -760,7 +759,7 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 		st.lock()
 		st.publish(next, data, nil, site, from)
 		st.gen.Add(1)
-		u.marks.touched(touch{by: x.by, what: "schedule", words: names.LowerFirst(text)}, things)
+		u.marks.touched(touch{by: x.by, what: "schedule", words: app.LowerFirst(text)}, things)
 		st.mu.Unlock()
 	}
 	after, err := x.held.Keep(schedule.File, v.read, data, x.guard, publish, x.register)
@@ -782,7 +781,7 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 	}
 	by := x.by
 	x.told = func() {
-		u.app.Journal.Record(journal.Entry{By: by, What: journal.Timed, IDs: ids, Text: by.Name() + " " + names.LowerFirst(text)})
+		u.app.Journal.Record(journal.Entry{By: by, What: journal.Timed, IDs: ids, Text: by.Name() + " " + app.LowerFirst(text)})
 	}
 	return nil
 }
@@ -1100,8 +1099,8 @@ func scheduleUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	if len(items) == 0 {
 		return CommandReply{IDs: ids, Text: w.already}, nil
 	}
-	said := x.by.Name() + " " + w.verb + ": " + names.LowerFirst(text)
-	if bad := x.schedChange(doc, items, w.verb+": "+names.LowerFirst(text), ids); bad != nil {
+	said := x.by.Name() + " " + w.verb + ": " + app.LowerFirst(text)
+	if bad := x.schedChange(doc, items, w.verb+": "+app.LowerFirst(text), ids); bad != nil {
 		x.unconsume()
 		x.pushUndo, x.pushRedo = nil, nil
 		if bad.Code == errNotValid {

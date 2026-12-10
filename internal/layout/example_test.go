@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/jerejones/glowstack/internal/config"
-	"github.com/jerejones/glowstack/internal/plan"
 )
 
 const (
@@ -49,9 +48,9 @@ func anchorOf(t *testing.T, l *Layout, run, node string) Anchor {
 }
 
 func TestExampleAnchors(t *testing.T) {
-	// Without the data folder: shed-sw is estimated from the drawing,
+	// Without the data folder: shed-sw is estimated from the model,
 	// piecewise between the run start and the measured shed-nw (305). It
-	// is 120 of the 200 drawn units to shed-nw, so cell 0.6 × 305.5 =
+	// is 6 of the 10 drawn meters to shed-nw, so cell 0.6 × 305.5 =
 	// 183.3, the center of pixel 183.
 	_, l, _ := loadExample(t, "")
 	if a := anchorOf(t, l, "shed-eave", "shed-sw"); a.Index != 183 || a.Source != SourceEstimated {
@@ -61,7 +60,7 @@ func TestExampleAnchors(t *testing.T) {
 	if a := anchorOf(t, l, "shed-eave", "shed-eave-mid"); a.Index != 393 || a.Source != SourceEstimated {
 		t.Errorf("mid = %+v", a)
 	}
-	// The tower's path comes from the drawing's labels; its top is halfway.
+	// The tower's path comes from the model's labels; its top is halfway.
 	if a := anchorOf(t, l, "tower", "tower-top"); a.Index != 544 || a.Source != SourceEstimated {
 		t.Errorf("tower-top = %+v", a)
 	}
@@ -84,21 +83,23 @@ func TestExamplePixelTable(t *testing.T) {
 	if shed.Base != 0 || yard.Base != 604 {
 		t.Errorf("bases %d %d", shed.Base, yard.Base)
 	}
-	// Corners land on drawn corners: shed-sw at plan (100,180) × 0.05 m.
+	// Corners land on drawn corners: shed-sw at glTF (5, 2.5, 9), which is
+	// (5, -9, 2.5) with Z up.
 	g, _ := l.PixelID("shed", 186)
-	if p := l.Pixels[g]; !approx(float64(p.X), 5) || !approx(float64(p.Y), 9) {
+	if p := l.Pixels[g]; !approx(float64(p.X), 5) || !approx(float64(p.Y), -9) || !approx(float64(p.Z), 2.5) {
 		t.Errorf("shed-sw pixel at %v,%v", p.X, p.Y)
 	}
 	g, _ = l.PixelID("shed", 305)
-	if p := l.Pixels[g]; !approx(float64(p.X), 5) || !approx(float64(p.Y), 5) {
+	if p := l.Pixels[g]; !approx(float64(p.X), 5) || !approx(float64(p.Y), -5) {
 		t.Errorf("shed-nw pixel at %v,%v", p.X, p.Y)
 	}
 	// Dead pixels are flagged and in no run.
 	g, _ = l.PixelID("shed", 482)
-	if p := l.Pixels[g]; !p.Dead || p.Run != -1 || p.HasPlan() {
+	if p := l.Pixels[g]; !p.Dead || p.Run != -1 || p.Placed {
 		t.Errorf("dead pixel = %+v", p)
 	}
-	// The porch is wired east to west and drawn west to east (reverse).
+	// The porch is wired and drawn east to west, 3 m drawn for 3 m of
+	// pixels, so its first pixel's center is 1/60 m in.
 	g, _ = l.PixelID("yard", 479)
 	if p := l.Pixels[g]; !approx(float64(p.X), 8-1.0/60) || !approx(float64(p.RunDist), 1.0/60) {
 		t.Errorf("porch first pixel = %+v", p)
@@ -120,10 +121,10 @@ func TestExampleLengthReport(t *testing.T) {
 	_, l, _ := loadExample(t, exampleData)
 	ri, _ := l.RunIndex("tower")
 	r := &l.Runs[ri]
-	if !approx(r.Length, 4) || math.Abs(r.LengthMismatch-0.118) > 0.001 {
+	if !approx(r.Length, 4) || math.Abs(r.LengthMismatch+0.0138) > 0.001 {
 		t.Errorf("tower length %v mismatch %v", r.Length, r.LengthMismatch)
 	}
-	if s := r.LengthReport(l); !strings.Contains(s, "4.00 m of pixels, 4.47 m drawn, +11.8%") {
+	if s := r.LengthReport(l); !strings.Contains(s, "4.00 m of pixels, 3.94 m drawn, -1.4%") {
 		t.Errorf("report = %q", s)
 	}
 }
@@ -160,8 +161,8 @@ func TestExampleMappings(t *testing.T) {
 		t.Errorf("east-west at shed-nw = %v", ew.U[g])
 	}
 	rad, _ := ms.Get("around-gate")
-	g, _ = l.PixelID("yard", 240) // first pixel past the gate, 1.2 m + half a pitch east
-	if !approx(float64(rad.U[g]), 1.2+1.0/60) {
+	g, _ = l.PixelID("yard", 240) // first pixel past the gate: 1.2 m + half a pitch, drawn at 4.8 m per 5
+	if !approx(float64(rad.U[g]), 1.2+0.96/60) {
 		t.Errorf("radial = %v", rad.U[g])
 	}
 	idx, _ := ms.Get("wled-order")
@@ -173,44 +174,6 @@ func TestExampleMappings(t *testing.T) {
 	g, _ = l.PixelID("yard", 240)
 	if !approx(float64(local.U[g]), 1.0/60) {
 		t.Errorf("local = %v", local.U[g])
-	}
-}
-
-// svgLoader serves inline SVGs.
-func svgLoader(files map[string]string) PlanLoader {
-	return func(name string) (*plan.Drawing, error) {
-		return plan.Parse(strings.NewReader(files[name]))
-	}
-}
-
-func TestDrawingEstimatesWithoutPath(t *testing.T) {
-	// A path-less run takes its nodes from the drawing; vertex b is 1/4 of
-	// the way along a 40-pixel run, so it's estimated at cell 10, pixel 10
-	// (cell 10 is pixel 9's far edge; round(9.5) = 10).
-	g := newGraph(t).run("r", 40)
-	g.cfg.Layout.Runs[0].Plan = &config.RunPlan{SVG: "p.svg#r"}
-	g.cfg.Layout.Runs[0].Path = nil
-	if err := g.cfg.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	g.cfg.Controllers[0].Pixels = 40
-	l, err := BuildWith(g.cfg, svgLoader(map[string]string{
-		"p.svg": `<svg><path id="r" d="M0 0 h10 v30" data-nodes="a,b,c"/></svg>`,
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := l.Runs[0]
-	if len(r.Anchors) != 3 || r.Anchors[1].Index != 10 || r.Anchors[1].Source != SourceEstimated {
-		t.Fatalf("anchors = %+v", r.Anchors)
-	}
-	// Scale estimated from pixel lengths: 4 m over 40 units.
-	if p := l.Plans[0]; !p.ScaleEstimated || !approx(p.Scale, 0.1) {
-		t.Errorf("plan = %+v", p)
-	}
-	// Pixel 10 sits on the corner.
-	if px := l.Pixels[10]; !approx(float64(px.X), 1) || !approx(float64(px.Y), 0) {
-		t.Errorf("corner pixel at %v,%v", px.X, px.Y)
 	}
 }
 
@@ -298,12 +261,12 @@ func TestMeasuredLengthRejectsUnknownEndpoint(t *testing.T) {
 func TestDrawingLabelsMustFollowMeasuredAnchorOrder(t *testing.T) {
 	g := newGraph(t).run("r", 40, "a", "b@9", "c@29", "d")
 	g.cfg.Controllers[0].Pixels = 40
-	g.cfg.Layout.Runs[0].Plan = &config.RunPlan{SVG: "p.svg#r"}
+	g.cfg.Layout.Runs[0].Model = &config.RunModel{GLB: "site.glb#r"}
+	g.cfg.Layout.Scene = &config.Scene{GLB: "site.glb"}
 	if err := g.cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	_, err := BuildWith(g.cfg, svgLoader(map[string]string{
-		"p.svg": `<svg><path id="r" d="M0 0 H10 H30 H40" data-nodes="a,c,b,d"/></svg>`,
-	}))
+	_, err := BuildWith(g.cfg, docLoader(`{"scenes":[{"extras":{"glowstack":{"schema":1,"units":"m","axes":"gltf-y-up"}}}],
+		"nodes":[{"extras":{"glowstack_run":"r","controller":"c","points":[[0,0,0],[1,0,0],[3,0,0],[4,0,0]],"nodes":"a,c,b,d"}}]}`))
 	errContains(t, err, "out of order")
 }

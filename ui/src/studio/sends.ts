@@ -3,8 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // What Put on will send, said beside every place it can be pressed (S5,
-// S7): the settings panel's button, the command bar's, Enter and Ctrl
-// Enter. Put on names the try-on's version the screen shows (decision 19)
+// S7): the settings panel's button, Enter and Ctrl Enter. Put on names the try-on's version the screen shows (decision 19)
 // and puts on everything in it (decision 30, the design's "one Enter puts
 // on everything that is waiting"), so the list is written from that same
 // try-on and nothing else: whatever the list shows when the key goes down
@@ -23,8 +22,6 @@ export interface SendRow {
   item: string;
   /** "Change Cinder walk on North fence" or "Hearth glow on Shed · for 10 minutes". */
   words: string;
-  /** The look typed in the command bar (its one slot), as against what was waiting from before. */
-  bar: boolean;
 }
 
 export interface Sends {
@@ -53,7 +50,7 @@ export function sends(looks: readonly TryOnLook[] | null | undefined, w: SendsWo
       const where = place(l);
       const t = time(l);
       const words = l.edit ? w.change(l.name, where) : w.put(l.name, where);
-      return { item: l.item, words: t ? `${words}${w.time(t)}` : words, bar: l.bar === true };
+      return { item: l.item, words: t ? `${words}${w.time(t)}` : words };
     }),
   };
 }

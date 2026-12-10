@@ -76,7 +76,7 @@ import type { StageAPI } from '../app/HouseStage.tsx';
 import styles from './Panel.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
-import { discardTryOn, dropBarLook } from './actions.ts';
+import { discardTryOn } from './actions.ts';
 
 export interface PanelProps {
   subject: Subject;
@@ -317,7 +317,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // a first change unanswered and nothing yet to put on, Discard alone (footOf, review 5, S1).
   const waiting = changing(tryon?.looks).length > 0;
   const showsDark = (tryon?.dark ?? []).length > 0 && (waiting || subject.kind !== 'house');
-  const ft = footTable({ waiting: changing(tryon?.looks).length, pending: edits.pending, onHouse: onHouse !== null, put: put.kind === 'idle' || put.kind === 'putting' || put.kind === 'checking' || put.kind === 'notOn' || put.kind === 'refused' || put.kind === 'restarted' ? put.kind : 'idle', held: lock !== null, dark: showsDark, barLeftover: subject.kind === 'item' && Boolean(subject.item.bar) });
+  const ft = footTable({ waiting: changing(tryon?.looks).length, pending: edits.pending, onHouse: onHouse !== null, put: put.kind === 'idle' || put.kind === 'putting' || put.kind === 'checking' || put.kind === 'notOn' || put.kind === 'refused' || put.kind === 'restarted' ? put.kind : 'idle', held: lock !== null, dark: showsDark });
   const where = placeLine(look.place, { places: site.places });
   const underneath = (() => {
     const list = house?.looks ?? [];
@@ -410,7 +410,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // The group open is the studio's (FX2d's column, point 8): another row chosen keeps it.
   const group: Group = st.group;
   const setGroup = studio.setGroup;
-  // The look's travel changed while another group is open (its handles on the house, the command bar): the Travels group
+  // The look's travel changed while another group is open (its handles on the house): the Travels group
   // opens, so the panel shows what changed and what it says of it (FX2d). Not as the panel opens.
   const travelNow = JSON.stringify(shown.values?.mapping ?? null);
   const travelWas = useRef(travelNow);
@@ -848,7 +848,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             {ft.note === 'triedFirstTakeOff' ? WORDS.triedFirstTakeOff : WORDS.triedFirstShort}
           </p>
         )}
-        {(ft.sends !== 'none' || ft.notice || ft.dark || ft.barLeftover || notDone) && (
+        {(ft.sends !== 'none' || ft.notice || ft.dark || notDone) && (
           // Everything above the buttons: what Put on is doing, the 0% line, what it sends. It takes what it needs, up
           // to part of the panel, and scrolls inside itself only past that, so the buttons and the settings above both
           // keep their room at every width and text size (S13).
@@ -900,15 +900,6 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               <p className={cx(text.m, styles.line)} role="status" data-not-done>
                 {WORDS.notPutOn}
               </p>
-            )}
-            {/* The command bar's look, left behind when the bar closed without taking it away (a lost none, a reload):
-                its own remove, beside Discard of everything (WP10 review 2, S1). */}
-            {ft.barLeftover && subject.kind === 'item' && (
-              <div data-bar-leftover>
-                <Button tone="quiet" size="sm" block disabled={lock ?? (main.busy ? WORDS.waitForIt : null)} onPress={dropBarLook}>
-                  {WORDS.removeBarLook(subject.item.name)}
-                </Button>
-              </div>
             )}
             {/* Everything Put on sends, by name and place, beside it (S5, S7): one thing on one line with its label
                 (FX2d), from the try-on shown, the version Put on names. Where the panel is too short for all of it, Put

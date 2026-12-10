@@ -163,7 +163,7 @@ shows:
         for: 15 s
         fade_out: 2 s
         params:
-          centers: [{ x: 6 m, y: 4 m, z: 4 m }, { x: 14 m, y: 4 m, z: 4 m }]
+          centers: [{ x: 6 m, y: -4 m, z: 4 m }, { x: 14 m, y: -4 m, z: 4 m }]
           scatter: 1 m
           rate: 0.8 /s
           speed: 5 m/s

@@ -293,8 +293,6 @@ func TestPersistence(t *testing.T) {
 	a := f.push("everything", "#ff0000", nil)
 	b := f.push("porch", "#00ff00", map[string]any{"owner": "cli"})
 	f.must(http.StatusOK, "PUT", "/api/v1/brightness", map[string]any{"master": 0.5, "zones": map[string]any{"porch": "25%"}})
-	// Preview layers aren't saved.
-	f.must(http.StatusCreated, "POST", "/api/v1/layers", map[string]any{"target": "porch", "effect": "solid", "preview": true})
 
 	f.restart() // boot: restore
 	if got := f.ids("/api/v1/layers"); got != b+","+a {
@@ -302,9 +300,6 @@ func TestPersistence(t *testing.T) {
 	}
 	if l := f.must(http.StatusOK, "GET", "/api/v1/layers/"+b, nil); l["owner"] != "cli" {
 		t.Errorf("restored layer %v", l)
-	}
-	if got := f.ids("/api/v1/preview/layers"); got != "" {
-		t.Errorf("preview layers survived a restart: %q", got)
 	}
 	bri := f.must(http.StatusOK, "GET", "/api/v1/brightness", nil)
 	if bri["master"] != 0.5 || bri["zones"].(map[string]any)["porch"] != 0.25 {
@@ -438,24 +433,6 @@ func TestClearAndOwners(t *testing.T) {
 	if got := f.ids("/api/v1/layers"); got != "" {
 		t.Errorf("after clear: %q", got)
 	}
-}
-
-func TestPreviewLayers(t *testing.T) {
-	f := newFixture(t, nil)
-	out := f.must(http.StatusCreated, "POST", "/api/v1/layers", map[string]any{
-		"target": "porch", "effect": "solid", "params": map[string]any{"color": "#ff0000"}, "fade_in": "0s", "preview": true})
-	id := out["id"].(string)
-	if out["preview"] != true {
-		t.Errorf("preview push %v", out)
-	}
-	if f.ids("/api/v1/layers") != "" || f.ids("/api/v1/preview/layers") != id {
-		t.Errorf("preview layer on the wrong stack")
-	}
-	f.render(time.Second)
-	f.expect(f.porch, "000", "the lights don't show preview layers")
-	f.must(http.StatusOK, "PATCH", "/api/v1/preview/layers/"+id, map[string]any{"opacity": 0.5})
-	f.must(http.StatusNotFound, "PATCH", "/api/v1/layers/"+id, map[string]any{"opacity": 0.5})
-	f.must(http.StatusNoContent, "DELETE", "/api/v1/preview/layers/"+id, nil)
 }
 
 func TestCatalog(t *testing.T) {

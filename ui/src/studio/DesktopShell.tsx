@@ -4,8 +4,8 @@
 
 // The desktop shell: a studio for a house you cannot see. Every desktop
 // screen has the same top bar (the design's "Desktop"): Glowstack, then
-// the screen's own slot (the command bar in the studio, where you are
-// elsewhere), then the line that says what Ctrl Z or Ctrl Shift Z did (FX11:
+// the screen's own slot (the left column's button in the studio, where
+// you are elsewhere), then the line that says what Ctrl Z or Ctrl Shift Z did (FX11:
 // Undo and Redo have no control, only their keys), who else is here, and one
 // last button, each in the same place every time.
 //
@@ -53,7 +53,7 @@ function skipToScreen(e: MouseEvent) {
   target?.focus();
 }
 
-/** The top bar's slot: where you are, when it is not the studio (whose slot is the command bar). */
+/** The top bar's slot: where you are, when it is not the studio (whose slot holds its left column's button). */
 function Slot({ page }: { page: Page }) {
   if (page.kind !== 'page') return null;
   switch (page.match.route.desk) {
@@ -111,7 +111,7 @@ export default function DesktopShell({ loc }: { loc: Location }) {
   const inStudio = route?.desk === 'studio';
   const atStudio = route?.path === '';
   const practice = useTopic('server')?.practice ?? false;
-  // The slot's element: the studio draws its command bar there (barSlot.ts).
+  // The slot's element: the studio draws its left column's button there (barSlot.ts).
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   // The show editor's: its trail in the slot, its own Undo where the house's stands (editorSlot.ts).
   const inEditor = route?.desk === 'editor';

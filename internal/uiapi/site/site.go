@@ -16,7 +16,6 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/layout"
-	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/uiapi/wire"
 	"github.com/jerejones/glowstack/internal/units"
@@ -66,7 +65,7 @@ func Build(v app.View, effects *render.Registry, travels func(app.View) ([]wire.
 	s.Groups = g.groups(s.Columns)
 	s.NewGroupAfter = g.newGroupAfter(s.Groups)
 	for i, c := range l.Controllers {
-		cj := wire.Controller{ID: c.ID, Name: names.Run(c.ID), Unassigned: names.Unassigned(c.ID), First: c.Base, Lights: c.Pixels, Strips: []int{}, Outputs: []wire.ControllerOutput{}}
+		cj := wire.Controller{ID: c.ID, Name: app.RunName(c.ID), Unassigned: app.Unassigned(c.ID), First: c.Base, Lights: c.Pixels, Strips: []int{}, Outputs: []wire.ControllerOutput{}}
 		if v.Config != nil {
 			if cc, ok := v.Config.Controller(c.ID); ok {
 				for _, o := range cc.Outputs {
@@ -79,11 +78,9 @@ func Build(v app.View, effects *render.Registry, travels func(app.View) ([]wire.
 				cj.Strips = append(cj.Strips, k)
 			}
 		}
-		for _, p := range l.Plans {
-			if p.IsScene() {
-				if sc := p.Scene.Controllers[c.ID]; sc != nil {
-					cj.At = &wire.Point{X: sc.Point.X, Y: sc.Point.Y, Z: sc.Point.Z}
-				}
+		if l.Scene != nil {
+			if sc := l.Scene.Controllers[c.ID]; sc != nil {
+				cj.At = &wire.Point{X: sc.Point.X, Y: sc.Point.Y, Z: sc.Point.Z}
 			}
 		}
 		s.Controllers = append(s.Controllers, cj)
@@ -158,36 +155,17 @@ func settings(ps []render.Param) []wire.Setting {
 // SceneInfo says what GET /scene serves for v.
 func SceneInfo(v app.View) wire.Scene {
 	l := v.Layout
-	sc := wire.Scene{Kind: "none", Layers: []wire.SceneLayer{}, Plans: []wire.Plan{}, AutoRotate: v.Config.Settings.Map.AutoRotate}
-	url := "scene?gen=" + strconv.FormatUint(v.Gen, 10)
-	if i := SceneIndex(l); i >= 0 {
-		sc.Kind, sc.URL = "model", url
-		styles := v.Config.Settings.Map.Layers
-		for _, ly := range l.Plans[i].Scene.Layers {
-			st := styles[ly.Name]
-			sc.Layers = append(sc.Layers, wire.SceneLayer{Name: ly.Name, Kind: ly.Kind, Color: st.Color, Opacity: st.Opacity, Visible: st.Visible})
-		}
+	sc := wire.Scene{Kind: "none", Layers: []wire.SceneLayer{}, AutoRotate: v.Config.Settings.Map.AutoRotate}
+	if l.Scene == nil {
 		return sc
 	}
-	for i, p := range l.Plans {
-		pj := wire.Plan{URL: url + "&plan=" + strconv.Itoa(i), Scale: p.Scale, Z: p.Z}
-		if i == 0 {
-			pj.URL = url
-		}
-		if p.Drawing != nil {
-			pj.ViewBox = p.Drawing.ViewBox
-		}
-		sc.Plans = append(sc.Plans, pj)
-	}
-	if len(sc.Plans) > 0 {
-		sc.Kind, sc.URL = "plan", url
+	sc.Kind, sc.URL = "model", "scene?gen="+strconv.FormatUint(v.Gen, 10)
+	styles := v.Config.Settings.Map.Layers
+	for _, ly := range l.Scene.Layers {
+		st := styles[ly.Name]
+		sc.Layers = append(sc.Layers, wire.SceneLayer{Name: ly.Name, Kind: ly.Kind, Color: st.Color, Opacity: st.Opacity, Visible: st.Visible})
 	}
 	return sc
-}
-
-// sceneIndex is the index of the scene model in l.Plans, or -1.
-func SceneIndex(l *layout.Layout) int {
-	return slices.IndexFunc(l.Plans, func(p layout.Plan) bool { return p.IsScene() })
 }
 
 // placeGraph works out how the places, strips and zones relate, from
@@ -232,7 +210,7 @@ func newPlaceGraph(cfg *config.Config, l *layout.Layout) *placeGraph {
 		g.runs = append(g.runs, stripInfo{run: &l.Runs[i], pixels: a.Pixels})
 	}
 	for i, a := range l.Areas {
-		if names.InternalArea(a.ID) {
+		if app.InternalArea(a.ID) {
 			continue
 		}
 		ai := g.info(a.ID, i, a.Pixels)
@@ -372,7 +350,7 @@ func (g *placeGraph) places() []wire.Place {
 func (g *placeGraph) zones(cols []wire.Column) []wire.Zone {
 	out := make([]wire.Zone, 0, len(g.zs))
 	for _, z := range g.zs {
-		zj := wire.Zone{ID: z.cfg.ID, Name: cmp.Or(g.given(z.area.id), names.Zone(z.cfg.ID, z.cfg.Device.Name)), Place: z.area.id, Travel: z.cfg.Mapping,
+		zj := wire.Zone{ID: z.cfg.ID, Name: cmp.Or(g.given(z.area.id), app.ZoneNameFrom(z.cfg.ID, z.cfg.Device.Name)), Place: z.area.id, Travel: z.cfg.Mapping,
 			Strips: z.area.stripList(), Columns: []wire.Column{}}
 		for _, c := range cols {
 			if firstIn(c.Strips, z.area.per) >= 0 {
@@ -493,7 +471,7 @@ func (g *placeGraph) strips(cols []wire.Column) []wire.Strip {
 		c := l.Controllers[r.Controller]
 		place, _ := g.stripPlace(k)
 		st := wire.Strip{
-			ID: r.ID, Name: g.stripName(k), Renamed: g.given(layout.AreaRunPrefix+r.ID) != "", Unassigned: names.Unassigned(r.ID), Place: place, Controller: r.Controller,
+			ID: r.ID, Name: g.stripName(k), Renamed: g.given(layout.AreaRunPrefix+r.ID) != "", Unassigned: app.Unassigned(r.ID), Place: place, Controller: r.Controller,
 			First: c.Base + int32(min(r.First, r.Last)), Last: c.Base + int32(max(r.First, r.Last)),
 			Reversed: r.Step < 0, Lights: r.Count, Length: r.Length, Condition: ConditionWorking,
 		}
@@ -502,9 +480,9 @@ func (g *placeGraph) strips(cols []wire.Column) []wire.Strip {
 				st.Dead++
 			}
 		}
-		st.Drawn = len(si.pixels) > 0 && l.Pixels[si.pixels[0]].HasPlan()
-		if r.Plan >= 0 && r.PlanPath != nil && l.Plans[r.Plan].Scene != nil {
-			if sr := l.Plans[r.Plan].Scene.Runs[r.PlanPath.ID]; sr != nil {
+		st.Drawn = len(si.pixels) > 0 && l.Pixels[si.pixels[0]].Placed
+		if r.Shape != nil && l.Scene != nil {
+			if sr := l.Scene.Runs[r.Shape.ID]; sr != nil {
 				st.Condition = Condition(sr.Status)
 			}
 		}

@@ -27,7 +27,7 @@ func line(rows ...[][4]float64) (*layout.Layout, *layout.Mapping) {
 		first := len(l.Pixels)
 		for _, p := range row {
 			g := int32(len(l.Pixels))
-			l.Pixels = append(l.Pixels, layout.Pixel{Run: int32(k), Edge: int32(len(l.Edges)), X: float32(p[0]), Y: float32(p[1]), Z: float32(p[2]), Dl: 0.5})
+			l.Pixels = append(l.Pixels, layout.Pixel{Run: int32(k), Edge: int32(len(l.Edges)), Placed: true, X: float32(p[0]), Y: float32(p[1]), Z: float32(p[2]), Dl: 0.5})
 			e.Pixels = append(e.Pixels, g)
 			mp.U = append(mp.U, float32(p[3]))
 			mp.Stretch = append(mp.Stretch, 1)

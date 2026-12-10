@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package plan
+package scene
 
 import (
 	"math"
@@ -79,35 +79,6 @@ func TestAt(t *testing.T) {
 	}
 }
 
-func TestReversed(t *testing.T) {
-	p := testPath()
-	r := p.Reversed()
-	if r == p {
-		t.Fatal("Reversed must return a new Path")
-	}
-	checkPoints(t, r.Points, []Point{{10, 10, 0}, {10, 0, 0}, {0, 0, 0}})
-	if !reflect.DeepEqual(r.Labels, []string{"end", "corner", "start"}) {
-		t.Errorf("reversed Labels = %v", r.Labels)
-	}
-	if r.ID != p.ID {
-		t.Errorf("reversed ID = %q, want %q", r.ID, p.ID)
-	}
-	if !within(r.Length(), p.Length(), 1e-12) {
-		t.Errorf("reversed Length = %g, want %g", r.Length(), p.Length())
-	}
-	// A vertex at distance d sits at Length-d on the reverse.
-	_, d, ok := p.Vertex("corner")
-	_, rd, rok := r.Vertex("corner")
-	if !ok || !rok || !within(rd, p.Length()-d, 1e-12) {
-		t.Errorf("corner at %g reversed to %g, want %g", d, rd, p.Length()-d)
-	}
-	if got := r.At(0); !pointNear(got, Point{10, 10, 0}, 1e-12) {
-		t.Errorf("reversed At(0) = %v, want old end", got)
-	}
-	// The original is untouched.
-	checkPoints(t, p.Points, []Point{{0, 0, 0}, {10, 0, 0}, {10, 10, 0}})
-}
-
 func TestVertex(t *testing.T) {
 	p := testPath()
 	idx, dist, ok := p.Vertex("corner")
@@ -128,34 +99,11 @@ func TestVertex(t *testing.T) {
 	}
 }
 
-func TestEndToEndDistances(t *testing.T) {
-	// A labeled run through a transform: distances are in plan units.
-	d := parseSVG(t, `<svg viewBox="0 0 400 300">
-		<g transform="scale(2)">
-			<path id="porch" d="M0 0 H50 V30" data-nodes="porch-w,porch-e,porch-se"/>
-		</g>
-	</svg>`)
-	p := mustPath(t, d, "porch")
-	if got := p.Length(); !within(got, 160, 1e-9) {
-		t.Errorf("Length = %g, want 160 (scaled by 2)", got)
-	}
-	idx, dist, ok := p.Vertex("porch-e")
-	if !ok || idx != 1 || !within(dist, 100, 1e-9) {
-		t.Errorf("Vertex(porch-e) = (%d, %g, %v), want (1, 100, true)", idx, dist, ok)
-	}
-	if got := p.At(130); !pointNear(got, Point{100, 30, 0}, 1e-9) {
-		t.Errorf("At(130) = %v, want (100,30)", got)
-	}
-	if got := math.Abs(p.At(1e9).X - 100); got > 1e-9 {
-		t.Errorf("clamped end X off by %g", got)
-	}
-}
-
 func TestCumulativeConcurrent(t *testing.T) {
 	t.Parallel()
 	paths := []*Path{
 		testPath(), // struct literal without NewPath
-		NewPath("new", []Point{{0, 0, 0}, {10, 0, 0}, {10, 10, 0}}, []string{"a", "b", "c"}).Reversed(),
+		NewPath("new", []Point{{0, 0, 0}, {10, 0, 0}, {10, 10, 0}}, []string{"a", "b", "c"}),
 	}
 	for _, p := range paths {
 		var wg sync.WaitGroup
@@ -171,4 +119,10 @@ func TestCumulativeConcurrent(t *testing.T) {
 		}
 		wg.Wait()
 	}
+}
+
+func within(a, b, tol float64) bool { return math.Abs(a-b) <= tol }
+
+func pointNear(a, b Point, tol float64) bool {
+	return within(a.X, b.X, tol) && within(a.Y, b.Y, tol) && within(a.Z, b.Z, tol)
 }

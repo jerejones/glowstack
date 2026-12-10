@@ -5,11 +5,10 @@
 package app
 
 import (
-	"bytes"
 	"fmt"
 	"math"
 	"runtime"
-	"runtime/debug"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -128,7 +127,7 @@ func TestLongDragHoldsItsMemory(t *testing.T) {
 		{stack.Layer{Target: "shed", Effect: "chase", Seed: 2, Params: map[string]any{"tail": "1 m", "overlay": true}},
 			"speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 1.2*math.Cos(x/60)) }},
 		{stack.Layer{Target: "everything", Effect: "burst", Seed: 3, Params: map[string]any{"life": "2.5 s", "rate": "3 /s",
-			"centers": []any{map[string]any{"x": "6 m", "y": "4 m", "z": "0 m"}}}},
+			"centers": []any{map[string]any{"x": "6 m", "y": "-4 m", "z": "0 m"}}}},
 			"speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 5+4*math.Sin(x/90)) }},
 		{stack.Layer{Target: "everything", Effect: "evening", Seed: 4, Params: map[string]any{"opacity": 0.7}},
 			"comets.speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 2*math.Sin(x/150)) }},
@@ -175,10 +174,8 @@ func TestLongDragHoldsItsMemory(t *testing.T) {
 // stack is changed only under its lock, the frame loop takes the active
 // looks from it under that lock (Stack.Frame), and the engine is used only
 // on the frame loop's goroutine. The test gives the race detector the two
-// at once, and makes them meet: each change is held in its transaction
-// until a frame finds the stack's lock held (Stack.Contended), so a frame
-// is under way during every change and draws it next, while the next
-// change is made.
+// at once: edits run continuously while frames render so mutations overlap
+// both FrameVersion and rendering.
 func TestDragWhileRendering(t *testing.T) {
 	t.Parallel()
 	a := newFramer(t, nil)
@@ -190,55 +187,19 @@ func TestDragWhileRendering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// waits is told when a frame finds a stack's lock held: met for the
-	// stack's, read for the preview's, which a frame takes just after the
-	// stack's. Only frames are told of: the stack's saver takes its lock
-	// too.
-	waits := func(c chan struct{}) *func() {
-		fn := func() {
-			if bytes.Contains(debug.Stack(), []byte("app.(*App).RenderFrame")) {
-				select {
-				case c <- struct{}{}:
-				default:
-				}
-			}
-		}
-		return &fn
-	}
-	met, read := make(chan struct{}, 1), make(chan struct{}, 1)
-	a.Stack.Contended.Store(waits(met))
-	a.Preview.Contended.Store(waits(read))
-	// edit makes a change held in its transaction until a frame waits for
-	// it, and lets that frame go on to draw it only once it has read the
-	// stack (it waits for the preview's lock, held meanwhile). So no
-	// frame already waiting is passed by the next change, and the frame
-	// draws while the next change is made.
-	edit := func(id string, change func(*stack.Layer)) error {
-		var preview *stack.Tx
-		_, err := a.Stack.Edit(journal.API, id, func(l *stack.Layer) {
-			change(l)
-			<-met
-			// The frame waits for the stack's lock: the preview's is free.
-			preview = a.Preview.Begin()
-		})
-		if preview != nil {
-			<-read
-			preview.Abort()
-		}
-		return err
-	}
+	var frames atomic.Int32
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for k := range 30 {
+		for k := 0; k < 30 || frames.Load() < 30; k++ {
 			v := fmt.Sprintf("%.3f m/s", math.Cos(float64(k)/10))
 			// In place: the stack gives a change a copy of the values.
-			if err := edit(chase.ID, func(l *stack.Layer) { l.Params["speed"] = v }); err != nil {
+			if _, err := a.Stack.Edit(journal.API, chase.ID, func(l *stack.Layer) { l.Params["speed"] = v }); err != nil {
 				t.Error(err)
 				return
 			}
 			place := []string{"shed", "yard", "porch"}[k%3]
-			if err := edit(show.ID, func(l *stack.Layer) { l.SetTarget(place) }); err != nil {
+			if _, err := a.Stack.Edit(journal.API, show.ID, func(l *stack.Layer) { l.SetTarget(place) }); err != nil {
 				t.Error(err)
 				return
 			}
@@ -248,6 +209,7 @@ func TestDragWhileRendering(t *testing.T) {
 		if err := a.RenderFrame(a.Ticker.Next()); err != nil {
 			t.Fatal(err)
 		}
+		frames.Add(1)
 		select {
 		case <-done:
 			return

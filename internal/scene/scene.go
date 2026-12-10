@@ -64,8 +64,6 @@ import (
 	"os"
 	"sort"
 	"strings"
-
-	"github.com/jerejones/glowstack/internal/plan"
 )
 
 // Scene is a parsed scene model.
@@ -77,9 +75,9 @@ type Scene struct {
 
 // Run is one run's shape and the facts the model states about it.
 type Run struct {
-	Status     string     // optional recorded strip condition; not controller reachability
-	Path       *plan.Path // meters, Z up; Path.ID is the run id
-	Controller string     // "" if the model doesn't say
+	Status     string // optional recorded strip condition; not controller reachability
+	Path       *Path  // meters, Z up; Path.ID is the run id
+	Controller string // "" if the model doesn't say
 	Basis      []json.RawMessage
 }
 
@@ -87,7 +85,7 @@ type Run struct {
 type Controller struct {
 	ID    string
 	Label string
-	Point plan.Point // meters, Z up
+	Point Point // meters, Z up
 	Basis json.RawMessage
 }
 
@@ -294,7 +292,7 @@ func (e *controllerExtras) controller() (*Controller, error) {
 		}
 	}
 	return &Controller{ID: e.ID, Label: e.Label, Basis: e.Basis,
-		Point: plan.Point{X: e.Point[0], Y: -e.Point[2], Z: e.Point[1]}}, nil
+		Point: Point{X: e.Point[0], Y: -e.Point[2], Z: e.Point[1]}}, nil
 }
 
 type runExtras struct {
@@ -320,7 +318,7 @@ func (e *runExtras) run() (*Run, error) {
 	if e.Basis != nil && len(e.Basis) != len(e.Points) {
 		return nil, fmt.Errorf("%d basis entries for %d points; want one per point", len(e.Basis), len(e.Points))
 	}
-	pts := make([]plan.Point, 0, len(e.Points))
+	pts := make([]Point, 0, len(e.Points))
 	nodeLabels := make([]string, 0, len(e.Points))
 	seen := map[string]bool{}
 	for i, q := range e.Points {
@@ -332,8 +330,8 @@ func (e *runExtras) run() (*Run, error) {
 				return nil, fmt.Errorf("point %d isn't finite", i)
 			}
 		}
-		pt := plan.Point{X: q[0], Y: -q[2], Z: q[1]}
-		if i > 0 && plan.Dist(pts[i-1], pt) < 1e-9 {
+		pt := Point{X: q[0], Y: -q[2], Z: q[1]}
+		if i > 0 && Dist(pts[i-1], pt) < 1e-9 {
 			return nil, fmt.Errorf("points %d and %d are the same", i-1, i)
 		}
 		l := strings.TrimSpace(labels[i])
@@ -344,6 +342,6 @@ func (e *runExtras) run() (*Run, error) {
 		pts = append(pts, pt)
 		nodeLabels = append(nodeLabels, l)
 	}
-	p := plan.NewPath(e.Run, pts, nodeLabels)
+	p := NewPath(e.Run, pts, nodeLabels)
 	return &Run{Status: e.Status, Path: p, Controller: e.Controller, Basis: e.Basis}, nil
 }

@@ -666,12 +666,17 @@ func TestSessionSurvivesTargetRemovedDuringStackChange(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, e := range entries {
+			if filepath.Ext(e.Name()) != ".yaml" {
+				continue
+			}
 			p := filepath.Join(f.config, e.Name())
 			b, err := os.ReadFile(p)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(p, []byte(strings.ReplaceAll(string(b), "shed-eave", "upper-eave")), 0o644); err != nil {
+			// The scene model keeps its own names for the run and its nodes.
+			s := strings.NewReplacer("site.glb#shed-eave", "site.glb#shed-eave", "shed-eave-mid", "shed-eave-mid", "shed-eave", "upper-eave").Replace(string(b))
+			if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}

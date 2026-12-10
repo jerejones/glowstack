@@ -165,7 +165,7 @@ func BuildGeometry(l *layout.Layout, m *layout.Mapping, target []int32, coords C
 		if coords&CoordPixel != 0 {
 			u = 0 // physical pixel ids do not depend on mapping coordinates
 		}
-		if math.IsNaN(u) || needXY && !l.Pixels[p].HasPlan() {
+		if math.IsNaN(u) || needXY && !l.Pixels[p].Placed {
 			g.Dark = append(g.Dark, p)
 			continue
 		}

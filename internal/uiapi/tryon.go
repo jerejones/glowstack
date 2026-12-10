@@ -92,9 +92,6 @@ type tryItem struct {
 	life *LifetimeSet
 	// gone is set on an edit whose look is no longer on the house.
 	gone bool
-	// bar marks the command bar's item, the one with key barKey (decision 30); seq is the press that wrote it.
-	bar bool
-	seq uint64
 }
 
 // tryBy is who a try-on's changes are recorded as, where anything asks:
@@ -469,7 +466,7 @@ func (x *run) tryOnAdd(c *TryOnLookSet, start bool) (CommandReply, *ErrorDetail)
 	return CommandReply{IDs: []string{it.key}, Item: it.key, Text: fmt.Sprintf("%s %s %s on %s, on this screen only", x.by.Name(), verb, name, u.app.PlaceName(l))}, nil
 }
 
-// newLayer is a new look to try, as tryon.add and tryon.bar make it: a saved look or a raw pattern, the
+// newLayer is a new look to try, as tryon.add makes it: a saved look or a raw pattern, the
 // screen's, on Everything until shaped, with a seed of its own.
 func (x *run) newLayer(look, pattern string) (stack.Layer, *ErrorDetail) {
 	u := x.u
@@ -485,7 +482,7 @@ func (x *run) newLayer(look, pattern string) (stack.Layer, *ErrorDetail) {
 	return l, nil
 }
 
-// shape gives a look being tried its place, settings and lifetime, as tryon.add and tryon.bar both do, and
+// shape gives a look being tried its place, settings and lifetime, as tryon.add does, and
 // records on it what the try-on sets.
 func (x *run) shape(l *stack.Layer, it *tryItem, place *PlaceSet, settings map[string]any, lifetime *LifetimeSet) *ErrorDetail {
 	if place != nil {

@@ -537,7 +537,7 @@ export interface StackProps {
    * cool line, a heading): the studio gives it that, down to the house's floor. Null with no row chosen.
    */
   onNeed?: (need: StackNeed) => void;
-  /** A panel or the command bar is open (FX2d, SC3): a row that is not the chosen one is its two lines, its amber sentence
+  /** A panel is open (FX2d, SC3): a row that is not the chosen one is its two lines, its amber sentence
       folded into its mark and its "Why?" on its last line, the sentence their tip and the row's description. */
   folded?: boolean;
   /** The left column is beside the stack (FX10; FX2d's settings column at its right end before): the title's row keeps the
@@ -1034,9 +1034,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   // when it becomes the one, and within the rows only (the page and the
   // studio never move for it).
   // A row that starts waiting is the newest one (S5: everything Put on sends is in view, in the list beside it and here),
-  // so a second look tried on with the first, or the command bar's look beside an edit, comes into view too; and its
+  // so a second look tried on with the first, or beside an edit, comes into view too; and its
   // bar comes into the columns' window when none of it shows there.
-  // A waiting row is new while its place is: the command bar's one slot keeps its key as the reading moves on.
+  // A waiting row is new while its place is.
   const waitingKeys = rows.filter((r) => r.section === 'try' || r.edit).map((r) => `${r.key}\u0000${r.place}`);
   const seenWaiting = useRef<readonly string[]>([]);
   const newest = waitingKeys.filter((k) => !seenWaiting.current.includes(k)).at(-1)?.split('\u0000')[0] ?? null;

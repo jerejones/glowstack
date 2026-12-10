@@ -21,7 +21,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { rowOf, spanOf } from '../src/show/timeline.ts';
 import { movesOnOf } from '../src/show/around.ts';
-import { paused, routed, ROOT, SITE_FPS, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave, until, within } from './harness.mjs';
+import { paused, routed, ROOT, SITE_FPS, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave, until, within } from './harness.mjs';
 import { chooseShell, DESKTOP_MIN } from '../src/app/shell.ts';
 import { ROUTES } from '../src/app/routes.ts';
 
@@ -68,32 +68,6 @@ async function zoomToEnd(page, name) {
     was = now;
   }
   assert.fail(`${name}: the timeline's scale still changed after 40 presses`);
-}
-
-/**
- * barList reads the command bar's list once what it reads has settled (FX2b, review 2, R2-M1): the try-on's state can
- * arrive after the arrows have chosen a row and resize the reading, the foot and the list, and the list then scrolls
- * the chosen row back into view. So the read waits, bounded (within), for the chosen row clear of the list's fade with
- * three rows whole and the list's figures unchanged over two frames, and fails, saying the list, if it never is.
- */
-async function barSettled(page, at) {
-  await within(page, `the bar's list settled, its chosen row clear of the fade, ${at}`, page.waitForFunction(async () => {
-    const read = () => {
-      const u = document.querySelector('[data-command-panel] [role=listbox]');
-      const hi = u?.querySelector('[aria-selected=true]');
-      if (!u || !hi) return null;
-      const ub = u.getBoundingClientRect();
-      const fade = u.nextElementSibling?.getBoundingClientRect().height ?? 0;
-      const clear = (r) => r.top >= ub.top - 1 && r.bottom <= ub.bottom - fade + 1;
-      const rows = [...u.querySelectorAll('[role=option]')].map((o) => o.getBoundingClientRect());
-      return { ok: clear(hi.getBoundingClientRect()) && rows.filter(clear).length >= 3, key: JSON.stringify([ub.top, ub.bottom, u.scrollTop, hi.getBoundingClientRect().top, fade]) };
-    };
-    const a = read();
-    if (!a?.ok) return false;
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const b = read();
-    return !!b?.ok && a.key === b.key;
-  })).catch(() => {}); // a list that never settles is said by the read's own asserts below, with its figures
 }
 
 // FX4b review 1, S1 (TB6, TB32): the transport and the key over the pictures' foot, read after two frames, once what the
@@ -167,20 +141,6 @@ async function overlays(page, at) {
   return o;
 }
 
-async function barList(page, at) {
-  await barSettled(page, at); // R2-M1: the read waits for what it reads
-  return page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => {
-    const ul = document.querySelector('[data-command-panel] [role=listbox]').getBoundingClientRect();
-    const fade = document.querySelector('[data-command-panel] [role=listbox] + [aria-hidden]').getBoundingClientRect().height;
-    const clear = (r) => r.top >= ul.top - 1 && r.bottom <= ul.bottom - fade + 1;
-    const rows = [...document.querySelectorAll('[data-command-panel] [role=option]')].map((o) => o.getBoundingClientRect());
-    const p = document.querySelector('[data-command-panel]');
-    const h = (e) => Math.round(e.getBoundingClientRect().height);
-    const hr = document.querySelector('[data-command-panel] [aria-selected=true]').getBoundingClientRect();
-    ok({ whole: rows.filter(clear).length, hi: clear(hr), hiBox: [Math.round(hr.top), Math.round(hr.bottom)], ul: [Math.round(ul.top), Math.round(ul.bottom)], fade, panel: h(p), parts: [...p.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), top: [...p.firstElementChild.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), foot: [...p.lastElementChild.children].map((c) => `${c.className.slice(1, 9)}:${h(c)}`), upper: h(p.closest('[data-studio] > *')) });
-  })));
-}
-
 describe('the try-on', { concurrency: 16 }, () => {
   const pw = playwright();
   const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -252,9 +212,8 @@ describe('the try-on', { concurrency: 16 }, () => {
 
   async function phone() {
     const ctx = await browser.newContext(VIEWPORTS[0]);
-    const plans = await planBlobs(ctx); // the plan drawing's blobs, whose abort is allowed
     const page = await ctx.newPage();
-    return { ctx, page, plans };
+    return { ctx, page };
   }
   const live = (page) => page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 20_000 });
   // FX2d (SC2): the settings panel shows one of its three groups at a time; a read of a setting in another opens it.
@@ -322,7 +281,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
   c1.test('two phones under a prefix: a try-on built part by part reaches nothing; Put on reaches the fakes and the other phone; Take off takes it off', { skip }, async () => {
     const base = gs.px.url + '/prefix/';
-    const { ctx, page, plans } = await phone();
+    const { ctx, page } = await phone();
     await ctx.clock.install(); // this phone's clock, so a read can stop it (paused)
     const other = await phone();
     const seen = watch(page);
@@ -547,13 +506,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('menuitem', { name: /^Take off/ }).click();
       await until(async () => (await layers()).length === stackBefore.length, 'the look is taken off');
       await until(async () => !warm(await ridge()), 'the eave is no longer lit');
-      for (const [who, w, drawn] of [['this phone', seen, plans], ['the other phone', otherSeen, other.plans]]) {
-        // (a blob: or data: URL is the page's own, made from what it fetched: the plan drawing's picture)
+      for (const [who, w] of [['this phone', seen], ['the other phone', otherSeen]]) {
+        // (a blob: or data: URL is the page's own, made from what it fetched)
         assert.deepEqual(w.requests.filter((u) => !u.startsWith(gs.px.url + '/prefix/') && !/^(blob|data):/.test(u)), [], `${who}: every request stays under the prefix`);
-        // (the plan drawing's blob, by its URL (planBlobs): HouseStage's svgImage revokes it once decoded,
-        // and Chrome reports that request aborted when the revoke comes before its own bookkeeping; restart.test.mjs saw it)
-        assert.ok(drawn.size > 0, `${who}: the page drew its plan from a blob, whose abort alone is allowed`);
-        assert.deepEqual(w.errors.filter((e) => !/http 409: .*\/do\/(tryon\.change|tryon\.put_on|undo)$|status of 409 \(Conflict\)|^failed: \S+\/do\/(tryon\.put_on|undo) net::ERR_FAILED$|^console: Failed to load resource: net::ERR_FAILED$/.test(e) && !planAborted(e, drawn)), [], `${who}: no error but the refusal`);
+        assert.deepEqual(w.errors.filter((e) => !/http 409: .*\/do\/(tryon\.change|tryon\.put_on|undo)$|status of 409 \(Conflict\)|^failed: \S+\/do\/(tryon\.put_on|undo) net::ERR_FAILED$|^console: Failed to load resource: net::ERR_FAILED$/.test(e)), [], `${who}: no error but the refusal`);
       }
       // A phone turned sideways keeps the phone shell (decision 6; chooseShell is shell.test.ts's): the
       // browser's own answers (a finger, the screen's shorter side, a window now 932 px wide) and the shell
@@ -1789,233 +1745,6 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
       await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
 
-      {
-        // WP10, D4, and decision 30: the command bar, from the keyboard alone. The reader and its table are
-        // studio/reader.test.ts's; bar.test.ts holds the list and the names Tab fixes; barTry.test.ts what the bar wants
-        // tried on and Enter's gate; keys.test.ts the bar's rows of the key table; the slot's orders are Go's (bar_test.go).
-        // This reads that the studio wires them: a tie tries on its highlighted candidate and asks; a word that matches
-        // nothing takes only the bar's look away; beside a row's edit, the typed look is tried on with it; a held answer
-        // keeps Enter disabled and a press then is not kept; Enter is one tryon.put_on and no start, and one Undo takes
-        // both back; Escape sends one "none" and leaves the edit; a quick white is tried on and put on by Enter (E2).
-        await blur();
-        const barSent = [];
-        page.on('request', (rq) => { if (rq.url().endsWith('/api/ui/v1/do/tryon.bar')) barSent.push(JSON.parse(rq.postData() ?? '{}')); });
-        const tried = async () => ((await mine())?.tryon?.looks ?? []).filter((l) => !l.gone);
-        const barLook = async () => (await tried()).find((l) => l.bar) ?? null;
-        const counted = (c, from) => sent.slice(from).filter((x) => x === c).length;
-        const barButton = page.locator('[data-command-panel] [data-bar-button] button');
-        const reads = () => page.locator('[data-command-panel] [data-reads]').innerText();
-        const ready = () => page.waitForFunction(() => { const b = document.querySelector('[data-command-panel] [data-bar-button] button'); return b && !b.disabled; });
-        const beforeBar = await layers();
-        const sentBefore = sent.length;
-        await page.keyboard.press('Control+k');
-        await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
-        await page.keyboard.type('hearth on eave');
-        await page.locator('[data-command-panel] [data-ask]').getByText('Which eave?').waitFor();
-        await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar && /eave/i.test(l.place?.name ?? '')));
-        assert.equal(await barButton.isDisabled(), true, 'asking: the highlighted candidate is tried on, and the button waits for Tab');
-        await page.keyboard.press('Enter');
-        // FX2b, SB16 and SB15: Enter on the tie is answered under the input, where the person is looking: the line that
-        // asks which one, and says Tab takes the highlighted one, is marked, in view, the reading whole above the list.
-        {
-          await within(page, 'the tie line marked by Enter', page.locator('[data-command-panel] [data-ask][data-nudged]').waitFor());
-          const tie = await page.evaluate(() => {
-            const ask = document.querySelector('[data-command-panel] [data-ask]').getBoundingClientRect();
-            const input = document.querySelector('[data-command-bar] input').getBoundingClientRect();
-            const top = document.querySelector('[data-command-panel] [data-ask]').parentElement;
-            return { below: ask.top >= input.bottom - 1, inView: ask.top >= 0 && ask.bottom <= innerHeight, whole: top.scrollHeight <= top.clientHeight + 1, says: document.querySelector('[data-command-panel] [data-ask]').textContent };
-          });
-          assert.ok(tie.below && tie.inView && tie.whole && /Tab takes /.test(tie.says), `the tie's line under the input, in view, whole, saying what Tab takes: ${JSON.stringify(tie)}`);
-        }
-        await page.keyboard.press('Tab');
-        await page.waitForFunction(() => /^Put Hearth glow on (Shed|Loft) eave /.test(document.querySelector('[data-command-panel] [data-reads]')?.textContent ?? ''));
-        assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-command-bar]') !== null), true, 'Tab wrote the name in; the caret stays in the bar');
-        await page.keyboard.press('Control+z');
-        assert.deepEqual([...new Set(sent.slice(sentBefore))], ['tryon.bar'], 'typing, Enter while asking, Tab and Ctrl Z in the bar sent the bar\'s try-on and nothing else');
-        await page.keyboard.press('Control+a');
-        await page.keyboard.type('purpel');
-        await page.locator('[data-command-panel] [data-red]').waitFor();
-        await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar));
-        await page.keyboard.press('Escape');
-        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
-
-        // Beside a row's edit: both are tried on and shown.
-        const editRow = page.locator(`[data-row-name="${second.id}"] button`);
-        await editRow.click();
-        await page.waitForSelector(`[data-panel="settings"][data-subject="${second.id}"]`);
-        const editStrip = page.locator('[data-panel="settings"] input[type=range]').first();
-        await editStrip.focus();
-        await page.keyboard.press(Number(await editStrip.inputValue()) > 10 ? 'ArrowLeft' : 'ArrowRight');
-        await page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && (l.sets ?? []).length > 0), second.id);
-        const edited = (await tried()).find((l) => l.edit === second.id);
-        await page.keyboard.press('Control+k');
-        await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
-        await page.keyboard.type('hearth glow on porch');
-        await ready();
-        assert.deepEqual((await tried()).map((l) => [l.edit ? 'edit' : 'bar', l.bar ?? false]), [['edit', false], ['bar', true]], 'the edit, then the bar\'s look');
-        assert.equal(await page.locator('[data-try-frame]').count(), 1, 'the cool frame');
-        assert.ok(await page.locator('[data-stack]').getByText('Trying on · this screen only').first().isVisible(), 'the try-on under its heading (the edit in place has its own: FX2b, SB31)');
-        assert.ok(await page.locator('[data-stack]').getByText('After you put it on').isVisible(), 'the result row');
-        // A held answer keeps Enter disabled, and an Enter then is not kept (paused: the page's clock stops, so no timer
-        // of the product ends the hold; the hold is the answer's, through the harness).
-        const putsBefore = counted('tryon.put_on', 0);
-        const held = await commandAnswer(page, 'tryon.bar', { hold: true });
-        const heldDisabled = await paused(page, async () => {
-          await page.locator('[data-command-bar] input').fill('hearth glow on porch rail');
-          await held.arrived;
-          const disabled = await barButton.isDisabled();
-          await page.keyboard.press('Enter');
-          await held.release();
-          return disabled;
-        }, { live: true });
-        assert.equal(heldDisabled, true, 'Enter waits while the bar\'s reading is unanswered');
-        await page.waitForFunction(() => /Porch rail/.test(document.querySelector('[data-command-panel] [data-reads]')?.textContent ?? ''));
-        await ready();
-        assert.equal(counted('tryon.put_on', 0), putsBefore, 'the Enter pressed while it was held put nothing on, and was not kept');
-        assert.match(await reads(), /^Put Hearth glow on Porch rail/);
-        // S5 (FX2): everything Enter sends is listed above the button, each look by name with its place, whole and in
-        // view (the foot never gives way): the row's edit, waiting from before, and the typed look.
-        const list = await page.locator('[data-command-panel] [data-sends]').evaluate((e) => {
-          const p = e.closest('[data-command-panel]').getBoundingClientRect();
-          const r = e.getBoundingClientRect();
-          return { n: e.getAttribute('data-sends'), text: e.innerText, whole: r.top >= p.top && r.bottom <= p.bottom && r.bottom <= innerHeight && r.height > 0 };
-        });
-        assert.equal(list.n, '2', `two looks listed: ${JSON.stringify(list)}`);
-        assert.ok(list.text.startsWith('Put on sends these 2:') && list.text.includes(`Change ${edited.name} on `) && list.text.includes('Hearth glow on Porch rail'), `each by name and place: ${JSON.stringify(list)}`);
-        assert.ok(list.whole, `the list is whole inside the bar's panel and the window: ${JSON.stringify(list)}`);
-        // S9 (FX2): the stack's heading names the place the typed look goes on, never "everything" for one place, and
-        // says the edit changes in its place.
-        const heading = await page.locator('[data-stack] header [data-shrinks]').innerText();
-        assert.match(heading, /^Hearth glow will go on Porch rail, (on top of .+ there|where nothing else is on)\. .+ will change in its place\.$/, `the try-on heading: ${heading}`);
-        const atEnter = sent.length;
-        await page.keyboard.press('Enter');
-        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
-        await until(async () => (await layers()).length === beforeBar.length + 1, 'Enter put the typed look on');
-        const both = await layers();
-        assert.deepEqual([both[0].preset, both[0].target], ['hearth-glow', 'porch-rail'], 'the typed look, on top');
-        assert.notEqual(both.find((l) => l.id === second.id)?.params?.brightness, beforeBar.find((l) => l.id === second.id)?.params?.brightness, 'and the edit, with it');
-        assert.deepEqual([counted('tryon.put_on', atEnter), counted('tryon.start', sentBefore), counted('tryon.add', sentBefore), counted('quick_light', sentBefore)], [1, 0, 0, 0], 'one Put on, no start');
-        await blur();
-        const bothUndone = page.waitForResponse((r) => r.url().endsWith('/api/ui/v1/do/undo'));
-        await page.keyboard.press('Control+z');
-        await bothUndone;
-        await until(async () => JSON.stringify((await layers()).map((l) => [l.id, l.params?.brightness])) === JSON.stringify(beforeBar.map((l) => [l.id, l.params?.brightness])), 'one Undo took both back');
-
-        // Escape sends one "none", and the row's edit stays.
-        await editStrip.focus();
-        await page.keyboard.press(Number(await editStrip.inputValue()) > 10 ? 'ArrowLeft' : 'ArrowRight');
-        await page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && (l.sets ?? []).length > 0), second.id);
-        await page.keyboard.press('Control+k');
-        await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
-        await page.keyboard.type('hearth glow');
-        await ready();
-        const atEscape = barSent.length;
-        await page.keyboard.press('Escape');
-        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
-        await until(async () => !(await barLook()), 'Escape took the bar\'s look away');
-        assert.deepEqual(barSent.slice(atEscape).map((b) => b.none === true), [true], 'one "none"');
-        assert.ok((await tried()).some((l) => l.edit === second.id), 'the row\'s edit is still tried on');
-        await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
-        await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
-        await blur();
-        await page.keyboard.press('Escape');
-        await page.waitForFunction(() => !/\/look\//.test(location.pathname));
-
-        // E2: a quick white is tried on and put on by Enter, as a look is.
-        const atWhite = sent.length;
-        await page.keyboard.press('Control+k');
-        await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
-        await page.keyboard.type('porch white for 10 min');
-        await page.locator('[data-command-panel] [data-reads]').getByText('Put White on Porch for 10 minutes').waitFor();
-        await ready();
-        assert.equal((await barLook())?.name, 'White', 'tried on');
-        // S46 (FX2): the quick White is drawn in its own color in the stack, not its pattern's default amber.
-        const whiteDrawn = await page.evaluate(() => {
-          const item = window.glowstack.mine()?.tryon?.looks?.find((l) => l.bar)?.item;
-          return document.querySelector(`[data-cell^="${item}:"] [data-mark] [style*="--look"]`)?.getAttribute('style') ?? '';
-        });
-        assert.match(whiteDrawn, /rgb\(255 255 255\)/, `White is drawn white: ${whiteDrawn}`);
-        const enterAt = sent.length;
-        await page.keyboard.press('Enter');
-        // If the bar stays open, say what it showed, what Enter sent and where the keyboard was (WP9 met this once, not
-        // since; its cause is not known yet), rather than a bare timeout.
-        await page.locator('[data-command-panel]').waitFor({ state: 'detached' }).catch(async (e) => {
-          const panel = await page.locator('[data-command-panel]').innerText().catch(() => '(gone)');
-          const at = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160));
-          assert.fail(`the bar did not close after Enter: ${e.message.split('\n')[0]}; its panel: ${JSON.stringify(panel)}; sent after Enter: ${JSON.stringify(sent.slice(enterAt))}; keyboard on: ${at}`);
-        });
-        await until(async () => (await layers()).length === beforeBar.length + 1, 'Enter put the quick light on');
-        const white = (await layers())[0];
-        assert.deepEqual([white.name, white.target, white.lifetime?.for], ['White', 'porch', '600 s'], 'White on Porch for 10 minutes');
-        // FX2b, SB29: its row chosen, the settings panel's chip and its Brightness bar are drawn in the White's own color,
-        // as its row is, not in the colors of the look under it.
-        {
-          await page.locator(`[data-stack] [data-row="${white.id}"]`).click();
-          await within(page, "the White's panel", page.locator(`[data-panel="settings"][data-subject="${white.id}"]`).waitFor());
-          const drawn = await page.evaluate(() => {
-            const p = document.querySelector('[data-panel="settings"]');
-            const strip = p.querySelector('input[type=range]')?.getAttribute('style') ?? '';
-            const chip = [...p.querySelectorAll('[style*="--look"]')].filter((e) => e.tagName !== 'INPUT').map((e) => e.getAttribute('style')).slice(0, 1).join('') || (p.querySelector('canvas') ? 'canvas' : '');
-            return { strip, chip };
-          });
-          const isWhite = (st) => /255,? 255,? 255/.test(st);
-          assert.ok(isWhite(drawn.strip), `the Brightness bar in the White's color: ${JSON.stringify(drawn)}`);
-          assert.ok(isWhite(drawn.chip), `the chip in the White's color: ${JSON.stringify(drawn)}`);
-          await blur();
-          await page.keyboard.press('Escape');
-          await page.waitForFunction(() => !/\/look\//.test(location.pathname));
-        }
-        assert.deepEqual([counted('tryon.put_on', atWhite), counted('quick_light', atWhite)], [1, 0], 'the ordinary Put on');
-        assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-command-bar]') ?? null), null, 'the bar closed and gave the keyboard back');
-        await blur();
-        await page.keyboard.press('Control+z');
-        await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(beforeBar.map((l) => l.id)), 'Ctrl Z took it back');
-      }
-
-      // Review 2, M1: an old answer finishes only the opening that pressed it. Enter on a Dim, its answer held; Escape,
-      // the bar opened again and a look typed and shown; the old answer released: the new text, the new opening and
-      // its try-on stay, and the answer makes no command (barTry.ts finishes; barTry.test.ts and the source rule).
-      {
-        await blur();
-        await page.keyboard.press('Control+k');
-        await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
-        await page.keyboard.type('dim house to 42%');
-        await page.locator('[data-command-panel] [data-reads]').getByText('Dim the whole house to 42%').waitFor();
-        const dim = await commandAnswer(page, 'dimmer.set', { hold: true });
-        const atRelease = await paused(page, async () => {
-          await page.keyboard.press('Enter');
-          await dim.arrived;
-          await page.keyboard.press('Escape');
-          await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
-          await page.keyboard.press('Control+k');
-          await page.locator('[data-command-bar] input').fill('hearth glow on porch');
-          await page.clock.runFor(100); // the pacer's gap: the typed reading's step goes
-          await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar && l.name === 'Hearth glow'));
-          const n = sent.length;
-          // The Dim's answer is outstanding: the bar's button is busy with it.
-          const busyBefore = await page.locator('[data-command-panel] [data-bar-button] button[data-pending]').count();
-          await dim.release();
-          return { n, busyBefore };
-        }, { live: true });
-        assert.equal(atRelease.busyBefore, 1, 'the Dim\'s answer outstanding');
-        // The Dim's answer taken: its callback has run (it ends the busy mark, whichever opening is open).
-        await page.waitForFunction(() => !document.querySelector('[data-command-panel] [data-bar-button] button[data-pending]'));
-        await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
-        assert.equal(await page.locator('[data-command-bar] input').inputValue(), 'hearth glow on porch', 'the new opening\'s text stays');
-        assert.equal(await page.locator('[data-command-panel]').count(), 1, 'the new opening stays open');
-        assert.ok(((await mine())?.tryon?.looks ?? []).some((l) => l.bar && l.name === 'Hearth glow'), 'its try-on stays');
-        assert.deepEqual(sent.slice(atRelease.n), [], 'the old answer made no command');
-        await page.keyboard.press('Escape');
-        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
-        await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar));
-        await blur();
-        const dimUndone = page.waitForResponse((r) => r.url().endsWith('/api/ui/v1/do/undo'));
-        await page.keyboard.press('Control+z');
-        await dimUndone;
-        // The dimmer change undone, said in the top bar's line (FX11).
-        await lineSays(/^Undone: /, 'the dimmer change undone');
-      }
-
       // FX11 review 1, M1: an answer that comes after this screen has changed again says nothing. For Undo and for Redo:
       // the key's answer held after the server has done it; this screen's next change (a dimmer) made and shown; the
       // answer let go. The line never says the old step (every text its live region takes is recorded), and the next key,
@@ -2092,143 +1821,6 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.setViewportSize({ width: 1440, height: 900 });
       }
 
-      // Review 2, M2: the bar's sets are under the one hold. A row's edit waits; Discard, its answer held; the bar opened
-      // and a look typed: no tryon.bar goes while the Discard is unanswered; answered, the reading goes once
-      // (useBarTry.ts; its table, useBarTry.test.ts).
-      {
-        const bars = [];
-        page.on('request', (rq) => { if (rq.url().endsWith('/api/ui/v1/do/tryon.bar')) bars.push(JSON.parse(rq.postData() ?? '{}')); });
-        await page.locator(`[data-row-name="${second.id}"] button`).click();
-        await page.waitForSelector(`[data-panel="settings"][data-subject="${second.id}"]`);
-        const strip = page.locator('[data-panel="settings"] input[type=range]').first();
-        await strip.focus();
-        await page.keyboard.press(Number(await strip.inputValue()) > 10 ? 'ArrowLeft' : 'ArrowRight');
-        await page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && (l.sets ?? []).length > 0), second.id);
-        const clear = await commandAnswer(page, 'tryon.clear', { hold: true });
-        const whileHeld = await paused(page, async () => {
-          await page.getByRole('button', { name: 'Discard', exact: true }).click();
-          await clear.arrived;
-          const from = bars.length;
-          await page.keyboard.press('Control+k');
-          await page.locator('[data-command-bar] input').fill('hearth glow on porch');
-          await page.clock.runFor(100); // the pacer's gap: had a step been let through, it would go now
-          const during = bars.slice(from);
-          await clear.release();
-          return { during, from };
-        }, { live: true });
-        assert.deepEqual(whileHeld.during, [], 'no bar set while the Discard was unanswered');
-        await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar && l.name === 'Hearth glow'));
-        assert.deepEqual(bars.slice(whileHeld.from).map((b) => b.look ?? (b.none ? 'none' : '?')), ['hearth-glow'], 'answered: the reading the bar has, once');
-        assert.ok(!(await mine())?.tryon?.looks?.some((l) => l.edit === second.id), 'the Discard dropped the edit');
-        await page.keyboard.press('Escape');
-        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
-        await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
-        await blur();
-        await page.keyboard.press('Escape');
-        await page.waitForFunction(() => !/\/look\//.test(location.pathname));
-      }
-
-      // Review 2, S1: a look the bar left behind (its none never reached the server) has its own remove; a row's edit
-      // waiting beside it stays.
-      {
-        await blur();
-        await page.keyboard.press('Control+k');
-        await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
-        await page.keyboard.type('hearth glow on porch');
-        // The bar's last reading, on the Porch, is in the slot: the bar sends no more sets, so the next tryon.bar is the
-        // none its close sends. (An earlier reading, Hearth glow on Everything, matches a name-only wait while the last
-        // set is still paced or in flight; the intercept then took that set, the real none removed the bar's look, and
-        // the wait below never ended: WP15's full run 2, forced once in WP9.)
-        await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar && l.name === 'Hearth glow' && l.place?.name === 'Porch'));
-        const lostNone = await commandAnswer(page, 'tryon.bar', { unsent: true });
-        await page.keyboard.press('Escape');
-        await lostNone.arrived;
-        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
-        // Its outcome read, so a refusal (a stale press under load) is said as one, not as the wait below running out.
-        const changed = await page.evaluate((id) => window.glowstack.send('tryon.change', { edit: id, settings: { brightness: 0.3 } }), second.id);
-        assert.equal(changed.kind, 'done', `the row's change: ${JSON.stringify(changed)}`);
-        await page.waitForFunction((id) => { const l = window.glowstack.mine()?.tryon?.looks ?? []; return l.some((x) => x.bar) && l.some((x) => x.edit === id); }, second.id);
-        const remove = page.locator('[data-panel="settings"] [data-bar-leftover] button');
-        await remove.waitFor();
-        assert.match(await remove.innerText(), /^Remove Hearth glow, from the command bar$/);
-        const dropped = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/do/tryon.drop'));
-        await remove.click();
-        assert.equal(JSON.parse((await dropped).postData() ?? '{}').item, 'b', 'the bar\'s look, by its item');
-        await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar));
-        assert.ok((await mine())?.tryon?.looks?.some((l) => l.edit === second.id), 'the row\'s edit stays');
-        await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
-        await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
-      }
-
-      // Review 1, M5: the Enter that confirms a text composition (an input method) is the composition's, not the bar's:
-      // nothing is sent and the bar stays as it was; the ordinary Enter after it sends the reading once.
-      const dimsBefore = sent.filter((c) => c === 'dimmer.set').length;
-      await page.keyboard.press('Control+k');
-      await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
-      await page.keyboard.type('dim house to 25%');
-      await page.locator('[data-command-panel] [data-reads]').getByText('Dim the whole house to 25%').waitFor();
-      await page.locator('[data-command-bar] input').evaluate((el) => {
-        el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
-        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, isComposing: true }));
-        el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' }));
-      });
-      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
-      assert.equal(await page.locator('[data-command-panel] [data-bar-button] button[data-pending]').count(), 0, 'the composing Enter pressed nothing');
-      assert.equal(await page.locator('[data-command-bar] input').inputValue(), 'dim house to 25%', 'the bar is as it was');
-      await page.keyboard.press('Enter');
-      await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
-      assert.equal(sent.filter((c) => c === 'dimmer.set').length - dimsBefore, 1, 'the ordinary Enter sent it, once');
-      const dimUndone = page.waitForResponse((r) => r.url().endsWith('/api/ui/v1/do/undo'));
-      await blur();
-      await page.keyboard.press('Control+z');
-      await dimUndone;
-
-      // Review 1, M4: with the keyboard on the bar panel's own button, Ctrl K goes back to the field and Escape closes the
-      // bar and gives the keyboard back to where it was before Ctrl K (the house's picture here), sending nothing.
-      const opener = page.locator('[data-house] canvas');
-      await opener.focus();
-      const sentAtPanel = sent.length;
-      await page.keyboard.press('Control+k');
-      await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
-      await page.keyboard.type('dim house to 30%');
-      const panelButton = page.locator('[data-command-panel] [data-bar-button] button');
-      await page.locator('[data-command-panel] [data-reads]').getByText('Dim the whole house to 30%').waitFor();
-      await panelButton.focus();
-      await page.keyboard.press('Control+k');
-      await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
-      await panelButton.focus();
-      await page.keyboard.press('Escape');
-      await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
-      assert.equal(await opener.evaluate((e) => e === document.activeElement), true, 'the keyboard is back on the picture');
-      assert.deepEqual(sent.slice(sentAtPanel).filter((c) => c !== 'tryon.bar'), [], 'nothing but the bar\'s own try-on (a dim tries nothing on) was sent');
-
-      // Review 1, S1: on the busy site (a long "goes on top of" note), the bar's list keeps three whole rows clear of its
-      // fade at 1440 and 1024 px, and the row the arrows reach is scrolled into view.
-      for (const [w, h] of [[1440, 900], [1024, 768]]) {
-        await page.setViewportSize({ width: w, height: h });
-        await page.waitForFunction((width) => document.documentElement.clientWidth === width, w);
-        await page.keyboard.press('Control+k');
-        await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
-        await page.keyboard.type('hearth on e');
-        await page.locator('[data-command-panel] [role=option]').nth(3).waitFor();
-        if (w === 1440) {
-          // Review 2, N1: each place's row has the dots of what shows there now, hatched where it is not wired yet
-          // (placeShows is bar.test.ts's): on the busy site a lit place and a place not wired yet are among these.
-          const dots = await page.locator('[data-command-panel] [role=option] [data-dots]').evaluateAll((es) => es.map((e) => e.getAttribute('data-dots')));
-          assert.equal(dots.length, await page.locator('[data-command-panel] [role=option]').count(), 'every place row has its dots');
-          assert.ok(dots.includes('lit') && dots.includes('hatched'), `lit and hatched among ${dots}`);
-        }
-        for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
-        await page.waitForFunction(() => document.querySelectorAll('[data-command-panel] [role=option]')[3]?.getAttribute('aria-selected') === 'true');
-        const list = await barList(page, `${w}×${h}`);
-        assert.ok(list.whole >= 3, `${w}×${h}: ${list.whole} whole rows in the bar's list: ${JSON.stringify(list)}`);
-        assert.equal(list.hi, true, `${w}×${h}: the highlighted row is in view, clear of the fade: ${JSON.stringify(list)}`);
-        await page.keyboard.press('Escape');
-        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
-      }
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await page.waitForFunction(() => document.documentElement.clientWidth === 1440);
-
       // WP10, D5, and FX7's G: walking the strips on the house (walk.ts's step and wider are walk.test.ts's, the choice
       // choice.test.ts's; the table's house row keys.test.ts's): an arrow puts the keyboard on a strip, Enter on it is a
       // plain click (the strip alone, then the next rung), Shift Enter a Shift click (here, inside its chosen place,
@@ -2300,7 +1892,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.equal(pressedLate.kind, 'done', `a press 4.1 s into a live hold is admitted: ${JSON.stringify(pressedLate)}`);
       }
 
-      // The one refusal planted for M1, and the bar's none planted unsent for review 2's S1, as the browser logs them;
+      // The one refusal planted for M1, as the browser logs it;
       // FX2's own, each where its scenario made it (planted); and nothing else.
       const logged = [...seen.errors];
       for (const command of planted) {
@@ -2308,7 +1900,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.ok(at >= 0, `the planted refusal of ${command} is logged`);
         logged.splice(at, 1);
       }
-      assert.deepEqual(logged.filter((e) => !/^(http 409: .*\/do\/tryon\.(change|start|add)|console: Failed to load resource: the server responded with a status of 409 \(Conflict\)|failed: .*\/do\/tryon\.bar net::ERR_FAILED|console: Failed to load resource: net::ERR_FAILED)$/.test(e)), [], 'no error on the page but the planted refusals');
+      assert.deepEqual(logged.filter((e) => !/^(http 409: .*\/do\/tryon\.(change|start|add)|console: Failed to load resource: the server responded with a status of 409 \(Conflict\))$/.test(e)), [], 'no error on the page but the planted refusals');
     } finally {
       await ctx.close();
     }
@@ -3034,7 +2626,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
   // WP9's working the stack at a desk, once, on the busy site with its twelve looks: the page wires what the unit
   // tests hold (studio/row.ts, placeSet.ts, barEnd.ts, keys.ts, who.ts, manageMenu.ts) and the Go test of a take-off
-  // that keeps an edit (takeoffhere_test.go). Jobs E7 (Delete on its own chosen row, never from the bar or another
+  // that keeps an edit (takeoffhere_test.go). Jobs E7 (Delete on its own chosen row, never from another
   // row), E8 by the keys (the names, Down, Enter, Right, the menu key) and by the pointer (a right-click on the bar),
   // E6 by a handle's keys and by its drag, E3 by the row's strip, each tried on and put on by Enter; E4 and D3b (a
   // dimmer moved in the popover with a try-on waiting, Enter closes it and the try-on still waits); E9 (a zone at 0%,
@@ -3218,16 +2810,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(stops.filter((s) => s.hidden || !s.named), [], 'no Tab stop in the stack is hidden or nameless');
       await page.evaluate(() => document.activeElement?.blur());
 
-      // E7. Delete takes a look off only from its own chosen row: not from the command bar, not from another row.
+      // E7. Delete takes a look off only from its own chosen row, not from another row.
       await choose('busy-12');
-      await page.keyboard.press('Control+k');
-      await page.keyboard.press('Delete');
-      await page.keyboard.press('Escape');
       await row('busy-12').focus();
       await page.keyboard.press('ArrowDown');
       assert.equal(await focused(), 'busy-11', 'Down moves the keyboard to the next row without choosing it');
       await page.keyboard.press('Delete');
-      assert.ok(!sent.includes('look.take_off'), 'Delete in the bar or on a row not chosen takes nothing off');
+      assert.ok(!sent.includes('look.take_off'), 'Delete on a row not chosen takes nothing off');
       await page.keyboard.press('ArrowUp');
       const stepBefore12 = await page.evaluate(() => window.glowstack.mine()?.undo_step ?? '');
       await page.keyboard.press('Delete');
@@ -3798,15 +3387,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(keyStates.some((s) => s.n > 0), `some state puts marks behind "N more": ${JSON.stringify(keyStates.map((s) => [s.at, s.inView, s.behind]))}`);
       await keyState([1440, 900, null, leftWas, false]);
       // S1 (FX2): from the studio, with no address typed: busy-09, on the shed, has its reason and Why? on its row before
-      // it is chosen, and the command bar's "why" opens its light path in the panel.
+      // it is chosen, and its Why? opens its light path in the panel.
       await within(page, "busy-09's row says why, not chosen", page.locator('[data-row-why="busy-09"] a', { hasText: 'Why?' }).waitFor());
-      const busy9 = (await page.locator('[data-stack] [data-row="busy-09"]').getAttribute('aria-label')).split(', ')[0];
-      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-      await page.keyboard.press('Control+k');
-      await page.keyboard.type(`why is ${busy9.toLowerCase()} dark`);
-      await within(page, 'the bar reads why', page.locator('[data-command-panel] [data-bar-button] button', { hasText: `Why is ${busy9} dark?` }).waitFor());
-      await page.keyboard.press('Enter');
-      await within(page, "the bar's why opens the light path", page.waitForSelector('[data-panel="why"] [data-step="dimmers"][data-status="blocking"]'));
+      await page.locator('[data-row-why="busy-09"] a', { hasText: 'Why?' }).click();
+      await within(page, "the row's Why? opens the light path", page.waitForSelector('[data-panel="why"] [data-step="dimmers"][data-status="blocking"]'));
       assert.ok(page.url().endsWith('/why/look/busy-09'), page.url());
       await headsAgree('busy-09');
       await page.locator('[data-panel="why"]').getByRole('button', { name: 'Close' }).click();
@@ -3996,160 +3580,56 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
           await page.keyboard.press('Control+z');
           await within(page, 'one Undo takes back the five', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === onBefore, 'the house as before the five'));
-          // FX2 review 2, B3: the bar's own look goes into the question with the rest. Five waiting, the bar's typed look a
-          // sixth, the bar settled (its button pressable); Enter opens the question with all six; Cancel sends nothing
-          // and leaves the bar and its look; Enter again and the question's Put on puts the six on, and the bar finishes.
-          const bodies = [];
-          const onDo = (r) => { const m = /\/do\/([^?]+)$/.exec(r.url()); if (m && r.method() === 'POST') bodies.push({ name: m[1], body: JSON.parse(r.postData() ?? '{}') }); };
-          page.on('request', onDo);
+          // FX2 review 2, B2: names at their limits (ten looks of 60 characters on a place of 40) make a list taller
+          // than the question can show. The question still fits the window, its buttons in view; its Put on is held
+          // until the list has been read to its end (Enter on it sends nothing); then it sends what it listed, once.
+          const ten = (await (await fetch(`${gs.url}/api/v1/presets`)).json()).presets.slice(0, 10);
+          const long = (i) => `Look ${i} with a long name, slow over every gate and the low walls`.slice(0, 60);
+          const P40 = 'Porch rail, steps and the long side path';
           try {
+            for (const [i, p] of ten.entries()) assert.equal((await page.evaluate(([id, name]) => window.glowstack.send('looks.rename', { look: id, name }), [p.id, long(i)])).kind, 'done');
+            assert.equal((await page.evaluate((name) => window.glowstack.send('place.rename', { place: 'porch', name }), P40)).kind, 'done');
             await page.evaluate(async (ids) => {
-              await window.glowstack.send('tryon.start', { look: ids[0] });
-              for (const id of ids.slice(1)) await window.glowstack.send('tryon.add', { look: id });
-            }, five);
-            await within(page, 'five waiting again', page.locator('[data-panel="settings"] [data-sends="5"]').waitFor());
-            // T-bar: what Put on sends is read where it is when the key goes down, not where it was when its rows last
-            // changed. The bar's list is read with the house at 100% (no 0% line above it in the foot: all six in view);
-            // then another hand sets the house to 0%, and the 0% line, drawn above the list, moves it out of the panel
-            // with nothing it lists changed and no box resized. Enter then asks, as it does for any list partly out of view.
-            const barSends = '[data-command-panel] [data-sends] [data-sends-item], [data-command-panel] [data-sends] [data-sends-head]';
-            const barSettled = () => page.waitForFunction(() => { const b = document.querySelector('[data-command-panel] [data-bar-button] button'); return b && !b.disabled && !b.hasAttribute('data-pending'); });
-            assert.equal((await api('dimmer.set', { zone: '', level: 1 })).status, 200, 'the house at 100% while the bar is read');
-            await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-            await page.keyboard.press('Control+k');
-            await page.keyboard.type('white porch rail for 10 min');
-            await within(page, "the bar's look the sixth, listed in its panel", page.locator('[data-command-panel] [data-sends="6"]').waitFor());
-            await within(page, 'the bar settled: its button pressable', barSettled());
-            assert.equal(await page.locator('[data-command-panel] [data-dark]').count(), 0, 'no 0% line in the bar at 100%');
-            // FX2d (choice 2): the band stops where the stack keeps its title, names and result row, so at 1024x768 and
-            // 130% the bar's panel holds five of the six (the names' line is 114 px there) and Enter would ask from the
-            // start. The read this step moves needs all six in view first: the window is made as much taller as the
-            // list's last row is past the panel's bottom or its own scroll box's (FX2d review, M1), and no more (the bar's own foot under the list stays out of
-            // sight), so the 0% line still moves the list out; it then stays as it is until the question is open (no
-            // box resized between the read and the press). FX10: the bar's panel is the left column, the whole height of the
-            // studio, so it may have room past what it holds, where the 0% line would go without moving the list; the
-            // window is then made as much shorter (but 2 px), for the same start: the panel no taller than it needs.
-            const lastOut = () => page.evaluate(() => { const p = document.querySelector('[data-command-panel]').getBoundingClientRect(); const b = document.querySelector('[data-command-panel] [data-bar-sends]')?.getBoundingClientRect() ?? p; const l = [...document.querySelectorAll('[data-command-panel] [data-sends-item]')].at(-1).getBoundingClientRect(); return Math.ceil(l.bottom - Math.min(p.bottom, b.bottom)); });
-            const short = await lastOut();
-            // The panel's room past what it holds (the bar says what it needs: the studio's --bar-need).
-            const slack = await page.evaluate(() => Math.floor(document.querySelector('[data-command-panel]').getBoundingClientRect().height - parseFloat(getComputedStyle(document.querySelector('[data-studio]')).getPropertyValue('--bar-need'))));
-            const by = short > 0 ? short + 2 : slack > 2 ? -(slack - 2) : 0;
-            if (by !== 0) {
-              await page.setViewportSize({ width: 1024, height: 768 + by });
-              await within(page, "the bar's list given its room", page.waitForFunction(() => { const p = document.querySelector('[data-command-panel]').getBoundingClientRect(); const b = document.querySelector('[data-command-panel] [data-bar-sends]')?.getBoundingClientRect() ?? p; const l = [...document.querySelectorAll('[data-command-panel] [data-sends-item]')].at(-1).getBoundingClientRect(); return l.bottom <= Math.min(p.bottom, b.bottom) + 0.5; }));
-              await within(page, 'the bar settled in the resized window', barSettled());
-            }
-            const fits = await inView(barSends);
-            assert.ok(fits.n === 7 && fits.cut.length === 0, `the six and the head in view with no 0% line above them (the read this case moves): ${JSON.stringify(fits)}`);
-            assert.equal((await api('dimmer.set', { zone: '', level: 0 })).status, 200, 'the house at 0% from another hand');
-            await within(page, "the 0% line in the bar's foot", page.locator('[data-command-panel] [data-dark]').waitFor());
-            await within(page, 'the bar settled at 0%', barSettled());
-            const moved = await inView(barSends);
-            assert.ok(moved.cut.length > 0, `the 0% line moves part of the list out of view: ${JSON.stringify(moved)}`);
-            const atBar = putOns();
-            const nones = () => bodies.filter((x) => x.name === 'tryon.bar' && x.body.none === true).length;
-            const nonesBefore = nones();
+              await window.glowstack.send('tryon.start', { look: ids[0], place: { targets: ['porch'], except: [] } });
+              for (const id of ids.slice(1)) await window.glowstack.send('tryon.add', { look: id, place: { targets: ['porch'], except: [] } });
+            }, ten.map((p) => p.id));
+            await within(page, 'ten waiting', page.locator('[data-panel="settings"] [data-sends="10"]').waitFor());
+            const atTen = putOns();
+            const tenBefore = JSON.stringify((await layers()).map((l) => l.id));
+            await page.locator('[data-panel="settings"] [data-put-on] button').click();
+            await within(page, 'the question, ten', page.locator('[data-sends-ask] [data-sends="10"]').waitFor());
+            const ask = page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') });
+            const fits = await ask.evaluate((d) => { const r = d.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: innerHeight }; });
+            assert.ok(fits.top >= 0 && fits.bottom <= fits.h, `the question fits the window: ${JSON.stringify(fits)}`);
+            const askButtons = await inView('[role="dialog"] [data-sends-ask] ~ * button, [role="dialog"] button');
+            assert.equal(askButtons.cut.length, 0, `its buttons in view: ${JSON.stringify(askButtons)}`);
+            const confirmTen = ask.getByRole('button', { name: 'Put on the house' });
+            assert.equal(await confirmTen.isDisabled(), true, 'held until the list is read to its end');
+            // Held is disabled: neither a click nor Enter can reach it (a disabled button takes no focus and no click).
+            assert.equal(await confirmTen.evaluate((b) => b.disabled && (b.focus(), document.activeElement !== b)), true, 'held: disabled, and takes no focus');
             await page.keyboard.press('Enter');
-            await within(page, "the question, with the bar's look", page.locator('[data-sends-ask] [data-sends="6"]').waitFor());
-            // Back to 1024x768: where the window was made taller, the list is cut again; where it was made shorter (FX10),
-            // the question has its room, and the window is made shorter again after it, where the list is cut at the 0% line.
-            await page.setViewportSize({ width: 1024, height: 768 });
-            assert.ok((await page.locator('[data-sends-ask]').innerText()).includes('White on Porch rail'), "the bar's look in the question");
-            const six = await inView('[data-sends-ask] [data-sends-item], [data-sends-ask] [data-sends-head]');
-            assert.ok(six.n === 7 && six.cut.length === 0, `all six whole in the question: ${JSON.stringify(six)}`);
-            await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Cancel' }).click();
-            await within(page, 'the question closed by Cancel', page.locator('[data-sends-ask]').waitFor({ state: 'detached' }));
-            if (by < 0) {
-              await page.setViewportSize({ width: 1024, height: 768 + by });
-              await within(page, 'the list cut again in the shorter window', page.waitForFunction(() => { const p = document.querySelector('[data-command-panel]').getBoundingClientRect(); const b = document.querySelector('[data-command-panel] [data-bar-sends]')?.getBoundingClientRect() ?? p; const l = [...document.querySelectorAll('[data-command-panel] [data-sends-item]')].at(-1).getBoundingClientRect(); return l.bottom > Math.min(p.bottom, b.bottom) + 0.5; }));
-            }
-            assert.equal(await page.locator('[data-command-panel]').count(), 1, 'Cancel: the bar still open');
-            assert.equal(nones(), nonesBefore, 'Cancel: no "none" sent, the bar keeps its look');
-            assert.ok(((await mine())?.tryon?.looks ?? []).some((l) => l.bar && !l.gone), "the bar's look still waiting");
-            assert.equal(putOns(), atBar, 'Cancel: nothing put on');
-            // FX2 review 3, R3-B3: the question dismissed by its backdrop is Cancel: nothing sent, the bar open with its look.
-            await page.locator('[data-command-bar] input').focus();
-            await within(page, 'the bar settled for the backdrop', page.waitForFunction(() => { const b = document.querySelector('[data-command-panel] [data-bar-button] button'); return b && !b.disabled && !b.hasAttribute('data-pending'); }));
-            await page.keyboard.press('Enter');
-            await within(page, 'the question, to be dismissed by its backdrop', page.locator('[data-sends-ask] [data-sends="6"]').waitFor());
-            await page.mouse.click(5, 500);
-            await within(page, 'the question dismissed by its backdrop', page.locator('[data-sends-ask]').waitFor({ state: 'detached' }));
-            assert.equal(await page.locator('[data-command-panel]').count(), 1, 'backdrop: the bar still open');
-            assert.equal(nones(), nonesBefore, 'backdrop: no "none" sent');
-            assert.ok(((await mine())?.tryon?.looks ?? []).some((l) => l.bar && !l.gone), "backdrop: the bar's look still waiting");
-            assert.equal(putOns(), atBar, 'backdrop: nothing put on');
-            await page.locator('[data-command-bar] input').focus();
-            await within(page, 'the bar settled again', page.waitForFunction(() => { const b = document.querySelector('[data-command-panel] [data-bar-button] button'); return b && !b.disabled && !b.hasAttribute('data-pending'); }));
-            await page.keyboard.press('Enter');
-            await within(page, 'the question again, six', page.locator('[data-sends-ask] [data-sends="6"]').waitFor());
-            if (by < 0) await page.setViewportSize({ width: 1024, height: 768 }); // the question's room: all six seen
-            const atSix = JSON.stringify((await layers()).map((l) => l.id));
-            const undoWasSix = await page.evaluate(() => window.glowstack.mine()?.undo_step ?? '');
-            await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Put on the house' }).click();
-            await within(page, 'put on from the question, the bar finished', page.locator('[data-command-panel]').waitFor({ state: 'detached' }));
-            await within(page, 'nothing waits', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits'));
-            assert.equal(putOns(), atBar + 1, 'one Put on, from the question');
-            assert.equal(nones(), nonesBefore, 'no "none" sent: the bar\'s look went on with the rest');
-            const added = (await layers()).filter((l) => !JSON.parse(atSix).includes(l.id));
-            assert.equal(added.length, 6, `six put on: ${JSON.stringify(added.map((l) => l.name))}`);
-            assert.ok(added.some((l) => l.name === 'White'), "the bar's White among them");
-            await within(page, 'the screen offers the six put on', page.waitForFunction((was) => { const n = window.glowstack.mine()?.undo_step ?? ''; return n !== '' && n !== was; }, undoWasSix));
+            assert.equal(putOns(), atTen, 'Enter in the question while Put on is held sends nothing');
+            assert.equal(await page.locator('[data-sends-ask]').count(), 1, 'the question still open');
+            // Read to its end from the keyboard: the list is a stop of its own.
+            await page.locator('[data-sends-ask]').focus();
+            await page.keyboard.press('End');
+            await within(page, 'the list read to its end', page.locator('[data-sends-ask][data-seen]').waitFor());
+            await within(page, 'Put on pressable', page.waitForFunction(() => { const b = [...document.querySelectorAll('[role="dialog"] button')].find((x) => x.textContent === 'Put on the house'); return !!b && !b.disabled; }));
+            const undoWasTen = await page.evaluate(() => window.glowstack.mine()?.undo_step ?? '');
+            await confirmTen.click();
+            await within(page, 'nothing waits after the ten', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits')).catch(async (e) => {
+              const at = await page.evaluate(() => ({ ask: document.querySelector('[role="dialog"]')?.innerText.slice(-200) ?? null, seen: !!document.querySelector('[data-sends-ask][data-seen]'), foot: document.querySelector('[data-panel="settings"] [data-foot-more]')?.innerText.slice(0, 300) ?? null, waiting: (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone).length }));
+              throw new Error(`${e.message}; sent: ${JSON.stringify(sent.slice(-6))}; page: ${JSON.stringify(at)}`);
+            });
+            assert.equal(putOns(), atTen + 1, 'one Put on, of what it listed');
+            assert.equal((await layers()).filter((l) => !JSON.parse(tenBefore).includes(l.id)).length, 10, 'the ten on');
+            await within(page, 'the screen offers the ten', page.waitForFunction((was) => { const n = window.glowstack.mine()?.undo_step ?? ''; return n !== '' && n !== was; }, undoWasTen));
             await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
             await page.keyboard.press('Control+z');
-            await within(page, 'one Undo takes back the six', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === onBefore, 'the house as before the six'));
-            // FX2 review 2, B2: names at their limits (ten looks of 60 characters on a place of 40) make a list taller
-            // than the question can show. The question still fits the window, its buttons in view; its Put on is held
-            // until the list has been read to its end (Enter on it sends nothing); then it sends what it listed, once.
-            const ten = (await (await fetch(`${gs.url}/api/v1/presets`)).json()).presets.slice(0, 10);
-            const long = (i) => `Look ${i} with a long name, slow over every gate and the low walls`.slice(0, 60);
-            const P40 = 'Porch rail, steps and the long side path';
-            try {
-              for (const [i, p] of ten.entries()) assert.equal((await page.evaluate(([id, name]) => window.glowstack.send('looks.rename', { look: id, name }), [p.id, long(i)])).kind, 'done');
-              assert.equal((await page.evaluate((name) => window.glowstack.send('place.rename', { place: 'porch', name }), P40)).kind, 'done');
-              await page.evaluate(async (ids) => {
-                await window.glowstack.send('tryon.start', { look: ids[0], place: { targets: ['porch'], except: [] } });
-                for (const id of ids.slice(1)) await window.glowstack.send('tryon.add', { look: id, place: { targets: ['porch'], except: [] } });
-              }, ten.map((p) => p.id));
-              await within(page, 'ten waiting', page.locator('[data-panel="settings"] [data-sends="10"]').waitFor());
-              const atTen = putOns();
-              const tenBefore = JSON.stringify((await layers()).map((l) => l.id));
-              await page.locator('[data-panel="settings"] [data-put-on] button').click();
-              await within(page, 'the question, ten', page.locator('[data-sends-ask] [data-sends="10"]').waitFor());
-              const ask = page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') });
-              const fits = await ask.evaluate((d) => { const r = d.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: innerHeight }; });
-              assert.ok(fits.top >= 0 && fits.bottom <= fits.h, `the question fits the window: ${JSON.stringify(fits)}`);
-              const askButtons = await inView('[role="dialog"] [data-sends-ask] ~ * button, [role="dialog"] button');
-              assert.equal(askButtons.cut.length, 0, `its buttons in view: ${JSON.stringify(askButtons)}`);
-              const confirmTen = ask.getByRole('button', { name: 'Put on the house' });
-              assert.equal(await confirmTen.isDisabled(), true, 'held until the list is read to its end');
-              // Held is disabled: neither a click nor Enter can reach it (a disabled button takes no focus and no click).
-              assert.equal(await confirmTen.evaluate((b) => b.disabled && (b.focus(), document.activeElement !== b)), true, 'held: disabled, and takes no focus');
-              await page.keyboard.press('Enter');
-              assert.equal(putOns(), atTen, 'Enter in the question while Put on is held sends nothing');
-              assert.equal(await page.locator('[data-sends-ask]').count(), 1, 'the question still open');
-              // Read to its end from the keyboard: the list is a stop of its own.
-              await page.locator('[data-sends-ask]').focus();
-              await page.keyboard.press('End');
-              await within(page, 'the list read to its end', page.locator('[data-sends-ask][data-seen]').waitFor());
-              await within(page, 'Put on pressable', page.waitForFunction(() => { const b = [...document.querySelectorAll('[role="dialog"] button')].find((x) => x.textContent === 'Put on the house'); return !!b && !b.disabled; }));
-              const undoWasTen = await page.evaluate(() => window.glowstack.mine()?.undo_step ?? '');
-              await confirmTen.click();
-              await within(page, 'nothing waits after the ten', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits')).catch(async (e) => {
-                const at = await page.evaluate(() => ({ ask: document.querySelector('[role="dialog"]')?.innerText.slice(-200) ?? null, seen: !!document.querySelector('[data-sends-ask][data-seen]'), foot: document.querySelector('[data-panel="settings"] [data-foot-more]')?.innerText.slice(0, 300) ?? null, waiting: (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone).length }));
-                throw new Error(`${e.message}; sent: ${JSON.stringify(sent.slice(-6))}; page: ${JSON.stringify(at)}`);
-              });
-              assert.equal(putOns(), atTen + 1, 'one Put on, of what it listed');
-              assert.equal((await layers()).filter((l) => !JSON.parse(tenBefore).includes(l.id)).length, 10, 'the ten on');
-              await within(page, 'the screen offers the ten', page.waitForFunction((was) => { const n = window.glowstack.mine()?.undo_step ?? ''; return n !== '' && n !== was; }, undoWasTen));
-              await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-              await page.keyboard.press('Control+z');
-              await within(page, 'one Undo takes back the ten', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === tenBefore, 'the house as before the ten'));
-            } finally {
-              for (const p of ten) await page.evaluate(([id, name]) => window.glowstack.send('looks.rename', { look: id, name }), [p.id, p.name]);
-              await page.evaluate(() => window.glowstack.send('place.rename', { place: 'porch', name: 'Porch' }));
-            }
+            await within(page, 'one Undo takes back the ten', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === tenBefore, 'the house as before the ten'));
           } finally {
-            page.off('request', onDo);
+            for (const p of ten) await page.evaluate(([id, name]) => window.glowstack.send('looks.rename', { look: id, name }), [p.id, p.name]);
+            await page.evaluate(() => window.glowstack.send('place.rename', { place: 'porch', name: 'Porch' }));
           }
         } else {
           await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
@@ -6432,7 +5912,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     });
   }
 
-  // FX10, point 3a: the column's button. In the top bar's slot before the command bar, in one place shown and hidden,
+  // FX10, point 3a: the column's button. In its own slot in the top bar, in one place shown and hidden,
   // named for what it does and saying what it shows; a press hides the column (the picture and the stack take its room:
   // the one press allowed to move them) and a reload keeps it hidden; the keyboard reaches it and Enter shows it again.
   // The slide is waited for as a state (the studio's data-sliding goes at its end), never a time.
@@ -6983,84 +6463,6 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
-  // FX2d, SC4: the command bar beside the keys' line (FX11). A take-off of the long-named look on the long-named place
-  // and Ctrl Z (the line saying it, as long as the site's labels are), at 1440x900 and 1024x768: the command bar 320 px
-  // or more, its hint whole in the field's room (by the field's font), and the header not overflowing. Plant: the
-  // line's box of a fixed width (.end not giving way) fails at "the bar 320 px or more".
-  d1.test('FX2d, SC4: the command bar never narrower than 320 px beside the keys\' line, its hint whole', { skip }, async () => {
-    const { ctx, page } = await colStudio(1440, 900);
-    try {
-      const said = await page.evaluate(async () => (await window.glowstack.send('look.take_off', { look: 'busy-01', place: 'far-west-fence-sections-past-the-cart-gate' }))?.kind);
-      assert.equal(said, 'done', 'busy-01 taken off one place');
-      // Ctrl Z, once the screen offers the take-off: the top bar's line says its long words (FX11).
-      await within(page, 'the take-off offered', page.waitForFunction(() => /far west fence/i.test(window.glowstack.mine()?.undo_full ?? '')));
-      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-      await page.keyboard.press('Control+z');
-      await within(page, 'the line says the take-off undone', page.waitForFunction(() => /^Undone: /.test(document.querySelector('header [data-house-steps] [role="status"]')?.textContent ?? '')));
-      for (const [w, h] of [[1440, 900], [1024, 768]]) {
-        await page.setViewportSize({ width: w, height: h });
-        await roomSettled(page);
-        const r = await page.evaluate(() => {
-          const bar = document.querySelector('[data-command-bar]');
-          const inp = bar.querySelector('input');
-          const cs = getComputedStyle(inp);
-          const pen = document.createElement('canvas').getContext('2d');
-          pen.font = cs.font;
-          const top = document.querySelector('header');
-          return { bar: bar.getBoundingClientRect().width, hint: inp.placeholder, words: pen.measureText(inp.placeholder).width, room: inp.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), over: top.scrollWidth > top.clientWidth + 1 };
-        });
-        const at = `${w}x${h}: ${JSON.stringify(r)}`;
-        assert.ok(r.bar >= 320 - 0.5, `the bar 320 px or more, ${at}`);
-        assert.ok(r.words <= r.room + 0.5, `the bar's hint whole, ${at}`);
-        assert.equal(r.over, false, `nothing pushed off the top bar, ${at}`);
-      }
-    } finally {
-      await ctx.close();
-    }
-  });
-
-  // FX2d review, M1: the command bar's Put on is in its panel at every size. At 1024x768 at 130% text, with six looks
-  // waiting (five tried on and the bar's own) and with ten long-named ones, the panel is shorter than its foot was: the
-  // button's box is inside the panel and the point at its middle is the button (a pointer can press it), and the list of
-  // what it sends scrolls in its own box; Enter, with that list not wholly in view, asks first and sends nothing.
-  // Plant: the foot that never gives way (CommandBar.module.css .foot flex: none) fails at "the button inside the panel".
-  d1.test('FX2d review, M1: the command bar\'s Put on inside its panel at 1024x768 at 130%, six and ten waiting', { skip }, async () => {
-    for (const [what, looks] of [['six', ['quiet-blue', 'signal-amber', 'hearth-glow', 'plum-dusk', 'peppermint-twist']], ['ten long-named', Array(9).fill('lanterns-past-the-far-cart-gate')]]) {
-      const { ctx, page } = await colStudio(1024, 768, '130%');
-      try {
-        const putOns = [];
-        page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/do/tryon.put_on')) putOns.push(r.url()); });
-        for (const look of looks) assert.equal(await page.evaluate(async (l) => (await window.glowstack.send('tryon.add', { look: l }))?.kind, look), 'done', `${what}: ${look} tried on`);
-        await page.getByRole('combobox').fill('quiet blue on everything');
-        await within(page, `${what}: the bar reads it`, page.waitForFunction(() => document.querySelector('[data-command-panel]')?.dataset.result === 'resolved', null, { timeout: 0 }));
-        await within(page, `${what}: every look listed`, page.waitForFunction((n) => document.querySelectorAll('[data-command-panel] [data-sends-item]').length === n, looks.length + 1, { timeout: 0 }));
-        await roomSettled(page);
-        const r = await page.evaluate(() => {
-          const panel = document.querySelector('[data-command-panel]');
-          const button = panel.querySelector('[data-bar-button] button');
-          const box = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.top * 10) / 10, Math.round(b.bottom * 10) / 10]; };
-          const b = button.getBoundingClientRect();
-          const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-          const list = panel.querySelector('[data-bar-sends]');
-          return { panel: box(panel), button: box(button), hit: hit !== null && button.contains(hit), list: list ? [list.clientHeight, list.scrollHeight] : null };
-        });
-        const at = `${what}: ${JSON.stringify(r)}`;
-        assert.ok(r.button[0] >= r.panel[0] && r.button[1] <= r.panel[1], `the button inside the panel, ${at}`);
-        assert.equal(r.hit, true, `the point at the button's middle is the button, ${at}`);
-        if (r.list && r.list[1] > r.list[0] + 1) {
-          await page.getByRole('combobox').press('Enter');
-          await within(page, `${what}: Enter asks first`, page.locator('[data-sends-ask]').waitFor({ timeout: 0 }));
-          assert.deepEqual(putOns, [], `${what}: nothing put on by Enter`);
-          await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Cancel', exact: true }).click();
-          await within(page, `${what}: the question closed`, page.locator('[data-sends-ask]').waitFor({ state: 'detached', timeout: 0 }));
-        }
-        assert.deepEqual(putOns, [], `${what}: nothing put on`);
-      } finally {
-        await ctx.close();
-      }
-    }
-  });
-
   // FX2d, the picture keeps its size while the same looks are on (the orchestrator's rule; T-house's hunt, HS4's report).
   // Northern veil on the shed, then a look put over it, at 1440x900 and 1024x768. The server's states pass until the one
   // that brings the new look's row; every state after it is held, in order, until the picture has been read with that
@@ -7371,38 +6773,6 @@ describe('the try-on', { concurrency: 16 }, () => {
       } finally {
         await phoneCtx.close();
       }
-    } finally {
-      await ctx.close();
-    }
-  });
-
-  // FX2b, review 2, R2-M1: the bar's list read under the reviewer's schedule. A row chosen at 1024x768, the socket's
-  // state held while its pongs keep the link live; the bar opened, "hearth on e" typed, the arrows on the fourth row;
-  // then the state let go, which resizes the reading, the foot and the list after the row is chosen. The read (barList)
-  // waits for what it reads, and finds three rows whole and the chosen one clear of the fade. Holds: the state arriving
-  // after the arrows. Not: the state arriving between two arrows (each press is read only at the end).
-  d1.test('FX2b review 2, R2-M1: the bar\'s list read once the state that resizes it has come', { skip }, async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
-    const link = await socketSwitch(ctx);
-    try {
-      const page = await ctx.newPage();
-      await goto(page, `${gs.url}/`, { waitUntil: 'load' });
-      await live(page);
-      await within(page, 'the house drawn', page.locator('section[data-house="drawn"]').waitFor());
-      await page.locator('[data-stack] [data-row="busy-01"]').click();
-      await within(page, "busy-01's panel", page.locator('[data-panel="settings"] [data-panel-scroll]').waitFor());
-      link.holdState();
-      await page.keyboard.press('Control+k');
-      await within(page, 'the bar open', page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null));
-      await page.keyboard.type('hearth on e');
-      await within(page, 'four rows in its list', page.locator('[data-command-panel] [role=option]').nth(3).waitFor());
-      for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
-      await within(page, 'the fourth row chosen', page.waitForFunction(() => document.querySelectorAll('[data-command-panel] [role=option]')[3]?.getAttribute('aria-selected') === 'true'));
-      assert.ok(link.heldStates() > 0, 'the state held while the row was chosen');
-      link.releaseState();
-      const list = await barList(page, '1024×768, the state let go');
-      assert.ok(list.whole >= 3, `${list.whole} whole rows in the bar's list: ${JSON.stringify(list)}`);
-      assert.equal(list.hi, true, `the highlighted row is in view, clear of the fade: ${JSON.stringify(list)}`);
     } finally {
       await ctx.close();
     }

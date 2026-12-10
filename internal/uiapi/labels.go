@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jerejones/glowstack/internal/names"
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/schedule"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -416,7 +416,7 @@ func (u *ui) placeNameAs(id string, v any) string {
 	case st != nil:
 		return st.Name
 	}
-	return names.Humanize(id)
+	return app.Humanize(id)
 }
 
 // travelNameAs is a travel's name as a value of its name holds it.
@@ -424,7 +424,7 @@ func travelNameAs(id string, v any) string {
 	if n, ok := v.(string); ok && n != "" {
 		return n
 	}
-	return names.Humanize(id)
+	return app.Humanize(id)
 }
 
 // movedIn is the one id whose move turns order from into order to; "" when
@@ -458,7 +458,7 @@ func (u *ui) libDone(id string, from, to libState) string {
 		case st.saved == nil && inConfig && orig.Name != "":
 			return orig.Name
 		}
-		return names.Humanize(id)
+		return app.Humanize(id)
 	}
 	exists := func(st libState) bool { return st.saved != nil || inConfig }
 	from_, to_ := nameOf(from), nameOf(to)

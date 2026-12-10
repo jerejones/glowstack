@@ -311,29 +311,6 @@ export function clearWindow(covered: Covered | null | undefined, w: number, h: n
   return { x0: -1 + (2 * x0) / w, x1: -1 + (2 * x1) / w, y0: 1 - (2 * y1) / h, y1: 1 - (2 * y0) / h };
 }
 
-/** boxAround is the box around points (lo, hi), or null for none. */
-export function boxAround(points: readonly Vec[]): Box | null {
-  if (!points.length) return null;
-  const b: Box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-  for (const p of points) for (let k = 0; k < 3; k++) {
-    b[k] = Math.min(b[k]!, p[k]!);
-    b[k + 3] = Math.max(b[k + 3]!, p[k]!);
-  }
-  return b;
-}
-
-/**
- * planView is the flat plan's view: the box's x and y on the screen (y
- * down, as the drawing is), with FILL of it used. It gives the center and
- * the height of the view in meters.
- */
-export function planView(box: Box, aspect: number, share = 1): { x: number; y: number; height: number } {
-  const w = Math.max(box[3] - box[0], 0.5);
-  const h = Math.max(box[4] - box[1], 0.5);
-  // share (HS3): the part of the screen's height the plan is fitted into (its aspect then that part's); 1, the whole.
-  return { x: (box[0] + box[3]) / 2, y: (box[1] + box[4]) / 2, height: share === 1 ? Math.max(h, w / aspect) / FILL : Math.max(h, w / aspect) / FILL / share };
-}
-
 /** merge is the box around two boxes, either of which may be missing. */
 export function merge(a: Box | null, b: Box | null): Box | null {
   if (!a) return b;

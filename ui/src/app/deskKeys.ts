@@ -32,9 +32,6 @@ export function factsOf(el: Element | null): FocusFacts | null {
     calibrate: el.tagName === 'CANVAS' && el.closest('[data-calibrate-locator]') !== null,
     // An open menu, popover or dialog: the innermost thing, which has its own keys.
     inMenu: el.closest('[role="menu"], [role="dialog"], [role="alertdialog"], dialog[open], [data-popover]') !== null,
-    bar: el.closest('[data-command-bar]') !== null,
-    // The command bar's panel has its own row (review 1, M4): Escape there closes the bar, Ctrl K goes to its field.
-    barPanel: el.closest('[data-command-panel]') !== null,
     // The stack's stops (D3a): a place's or zone's name, a look's row (chosen or not), a handle of the chosen bar.
     stack: el.closest('[data-stack-names]') ? 'names' : el.hasAttribute('data-handle') ? 'handle' : el.hasAttribute('data-row') && el.closest('[data-stack]') ? (el.getAttribute('aria-current') === 'true' ? 'chosenRow' : 'row') : undefined,
   };
@@ -56,7 +53,6 @@ export function keyOf(e: KeyboardEvent): Key | null {
   if ((((e.key === 'z' || e.key === 'Z') && e.shiftKey) || ((e.key === 'y' || e.key === 'Y') && !e.shiftKey)) && ctrl && !e.altKey) return 'Redo';
   if (e.key === 'Escape') return 'Escape';
   if (e.key === ' ' && !ctrl && !e.altKey) return 'Space';
-  if ((e.key === 'k' || e.key === 'K') && ctrl && !e.shiftKey && !e.altKey) return 'CtrlK';
   if (e.key === 'Delete' && !ctrl && !e.altKey && !e.shiftKey) return 'Delete';
   if (e.key.startsWith('Arrow') && !ctrl && !e.altKey && !e.shiftKey) return 'Arrow';
   if (e.key.startsWith('Arrow') && !ctrl && !e.altKey && e.shiftKey) return 'ShiftArrow';

@@ -377,8 +377,8 @@ func TestTravelHandles(t *testing.T) {
 	if fall.Kind != "arrow" || !fall.Upright || fall.Heading != nil || fall.Forward != "Down" || fall.Backward != "Up" {
 		t.Errorf("an arrow straight down: %+v", fall)
 	}
-	// Every light ties for nearest on a flat plan: the first in the
-	// house's order is the one named.
+	// The eave's lights, all at its height, tie for nearest: the first in
+	// the house's order is the one named.
 	if fall.Near == nil || fall.Near.Light != 0 {
 		t.Errorf("a tie for nearest: %+v", fall.Near)
 	}
@@ -836,8 +836,8 @@ func TestARooflinesPathRunsTheWayThePatternMoves(t *testing.T) {
 
 // Review 4, S2 and N1. GET /travels/path solves its travel and draws the
 // path from one layout, read once, and names that layout's generation: a
-// reload landing between the solve and the drawing (the plan's scale
-// changed, so every position moves) changes neither. A definition far
+// reload landing between the solve and the drawing (fence-east lost
+// its model, so its piece of the path is no longer drawn) changes neither. A definition far
 // longer than any travel's is refused before it is parsed.
 func TestARooflinesPathIsSolvedAndDrawnOnOneLayout(t *testing.T) {
 	t.Parallel()
@@ -860,9 +860,9 @@ func TestARooflinesPathIsSolvedAndDrawnOnOneLayout(t *testing.T) {
 
 	file := filepath.Join(cfg, "layout.yaml")
 	b, _ := os.ReadFile(file)
-	moved := strings.Replace(string(b), "scale: 0.05 m", "scale: 0.06 m", 1)
+	moved := strings.Replace(string(b), "\n    model: { glb: \"site.glb#fence-east\" }", "", 1)
 	if moved == string(b) {
-		t.Fatal("the layout has no plan scale to change")
+		t.Fatal("the layout has no fence-east model to remove")
 	}
 	reload := func() {
 		if err := os.WriteFile(file, []byte(moved), 0o644); err != nil {

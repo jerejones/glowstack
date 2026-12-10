@@ -31,11 +31,10 @@ type Status struct {
 	FrameMS    float64 `json:"frame_ms"`
 	MaxFrameMS float64 `json:"max_frame_ms"`
 	// LateFrames counts frames that started after the next was due.
-	LateFrames    uint64         `json:"late_frames"`
-	Layers        int            `json:"layers"`
-	PreviewLayers int            `json:"preview_layers"`
-	Brightness    app.Brightness `json:"brightness"`
-	Solve         Solve          `json:"solve"`
+	LateFrames uint64         `json:"late_frames"`
+	Layers     int            `json:"layers"`
+	Brightness app.Brightness `json:"brightness"`
+	Solve      Solve          `json:"solve"`
 	// Health includes every configured controller, even with output disabled.
 	Health Health `json:"health"`
 	// ConfigGen counts config reloads.
@@ -79,20 +78,19 @@ func (api *API) status(w http.ResponseWriter, r *http.Request) error {
 	v := a.Current()
 	st := a.Stats()
 	s := Status{
-		Started:       api.started.UTC(),
-		Uptime:        time.Since(api.started).Round(time.Second).String(),
-		Frames:        st.Frames,
-		FPS:           a.Ticker.FPS(),
-		MeasuredFPS:   round(st.FPS, 2),
-		FrameMS:       round(st.FrameTime.Seconds()*1000, 3),
-		MaxFrameMS:    round(st.MaxFrame.Seconds()*1000, 3),
-		LateFrames:    a.Ticker.Late(),
-		Layers:        len(a.Stack.List()),
-		PreviewLayers: len(a.Preview.List()),
-		Brightness:    a.Brightness(),
-		Solve:         solve(v),
-		Health:        api.health(v),
-		ConfigGen:     v.Gen,
+		Started:     api.started.UTC(),
+		Uptime:      time.Since(api.started).Round(time.Second).String(),
+		Frames:      st.Frames,
+		FPS:         a.Ticker.FPS(),
+		MeasuredFPS: round(st.FPS, 2),
+		FrameMS:     round(st.FrameTime.Seconds()*1000, 3),
+		MaxFrameMS:  round(st.MaxFrame.Seconds()*1000, 3),
+		LateFrames:  a.Ticker.Late(),
+		Layers:      len(a.Stack.List()),
+		Brightness:  a.Brightness(),
+		Solve:       solve(v),
+		Health:      api.health(v),
+		ConfigGen:   v.Gen,
 	}
 	return httpserver.WritePrettyJSON(w, http.StatusOK, s)
 }
@@ -104,7 +102,7 @@ func solve(v app.View) Solve {
 	for i := range l.Runs {
 		r := &l.Runs[i]
 		out := Run{ID: r.ID, Controller: l.Controllers[r.Controller].ID, Pixels: r.Count,
-			Length: round(r.Length, 3), Drawn: round(r.DrawnMeters, 3), Mismatch: round(r.LengthMismatch, 3)}
+			Length: round(r.Length, 3), Drawn: round(r.DrawnLength, 3), Mismatch: round(r.LengthMismatch, 3)}
 		for _, an := range r.Anchors {
 			switch an.Source {
 			case layout.SourceMeasured:

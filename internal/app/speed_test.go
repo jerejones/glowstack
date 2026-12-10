@@ -312,7 +312,7 @@ func TestDragAboutZero(t *testing.T) {
 	}{
 		{"chase, long tail", look("chase", map[string]any{"tail": "4 m", "spacing": "3 m", "smooth": true}), "speed",
 			func(a float64) float64 { return 0.3 * math.Sin(a*math.Pi/3) }, time.Second},
-		{"burst, long life", look("burst", map[string]any{"centers": []any{map[string]any{"x": "11 m", "y": "10 m", "z": "0 m"}},
+		{"burst, long life", look("burst", map[string]any{"centers": []any{map[string]any{"x": "11 m", "y": "-10 m", "z": "0 m"}},
 			"rate": "2 /s", "life": "8 s", "width": "1 m"}), "speed",
 			func(a float64) float64 { return 2 + 1.5*math.Sin(a*math.Pi/3) }, time.Second},
 		{"show cue chase", look("evening", nil), "comets.speed",
@@ -475,7 +475,7 @@ func TestFingerForMinutes(t *testing.T) {
 		maps.Copy(p, params)
 		return stack.Layer{Target: "everything", Effect: effect, Seed: 12, Params: p}
 	}
-	burst := map[string]any{"centers": []any{map[string]any{"x": "11 m", "y": "10 m", "z": "0 m"}},
+	burst := map[string]any{"centers": []any{map[string]any{"x": "11 m", "y": "-10 m", "z": "0 m"}},
 		"rate": "1 /s", "life": "8 s", "width": "1 m"}
 	// The evening show, looping, with only the cue under test showing, for
 	// the whole of each lap, so the twin's sudden lights are the cue's own.
@@ -748,7 +748,7 @@ func TestLongLivedFireworks(t *testing.T) {
 			a := newFramer(t, c)
 			l, err := a.Stack.Push(journal.API, stack.Layer{Target: "everything", Effect: "burst", Seed: 3, Params: map[string]any{
 				"fade_in": "0s", "life": fmt.Sprintf("%g s", life.Seconds()), "rate": "0.5 /s", "width": "1 m", "speed": "0.5 m/s",
-				"centers": []any{map[string]any{"x": "11 m", "y": "10 m", "z": "0 m"}}}})
+				"centers": []any{map[string]any{"x": "11 m", "y": "-10 m", "z": "0 m"}}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -794,7 +794,7 @@ func TestFrameStampedBeforeAChange(t *testing.T) {
 			Params: map[string]any{"fade_in": "0s", "speed": "0.5 m/s", "tail": "2 m", "smooth": true}}, "-0.5 m/s", "0.5 m/s", 1},
 		{"firework", stack.Layer{Target: "everything", Effect: "burst", Seed: 2,
 			Params: map[string]any{"fade_in": "0s", "speed": "5 m/s", "rate": "3 /s", "life": "8 s", "width": "1 m",
-				"centers": []any{map[string]any{"x": "11 m", "y": "10 m", "z": "0 m"}}}}, "1 m/s", "0.9 m/s", 0.1},
+				"centers": []any{map[string]any{"x": "11 m", "y": "-10 m", "z": "0 m"}}}}, "1 m/s", "0.9 m/s", 0.1},
 	} {
 		for _, early := range []time.Duration{5 * time.Millisecond, 30 * time.Millisecond} {
 			t.Run(fmt.Sprintf("%s, %s early", tc.name, early), func(t *testing.T) {

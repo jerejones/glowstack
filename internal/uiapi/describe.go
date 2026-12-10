@@ -14,7 +14,6 @@ import (
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	lookdesc "github.com/jerejones/glowstack/internal/describe"
-	"github.com/jerejones/glowstack/internal/names"
 	uidesc "github.com/jerejones/glowstack/internal/uiapi/describe"
 )
 
@@ -37,10 +36,10 @@ func lookDescribe(x *run, a any) (CommandReply, *ErrorDetail) {
 	cfg := x.u.app.Current().Config
 	name := ""
 	if p, ok := cfg.Preset(c.Look); ok {
-		name = cmp.Or(p.Name, names.Humanize(p.ID))
+		name = cmp.Or(p.Name, app.Humanize(p.ID))
 	} else if shows := cfg.ShowsInEffect(); slices.ContainsFunc(shows, func(s config.Show) bool { return s.ID == c.Look }) {
 		i := slices.IndexFunc(shows, func(s config.Show) bool { return s.ID == c.Look })
-		name = cmp.Or(shows[i].Name, names.Humanize(c.Look))
+		name = cmp.Or(shows[i].Name, app.Humanize(c.Look))
 	} else {
 		return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no look " + c.Look + "."}
 	}

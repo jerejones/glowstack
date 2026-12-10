@@ -78,11 +78,6 @@ func TestCommands(t *testing.T) {
 	if l, _ := a.Stack.Get("1"); l.Params["opacity"] != nil || l.Params["color"] != "#00ff00" {
 		t.Errorf("edited %+v", l)
 	}
-	run("pushed layer p1", "push", "--preview", "porch", "solid", `color="#0000ff"`)
-	if len(a.Preview.List()) != 1 || len(a.Stack.List()) != 2 {
-		t.Error("--preview pushed to the wrong stack")
-	}
-	run("removed layer p1", "rm", "--preview", "p1")
 	run("removed layer 1", "rm", "1")
 	run("master 100%", "bri")
 	run("master 40%", "bri", "0.4")

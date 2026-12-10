@@ -195,14 +195,12 @@ func TestAKeptWriteHeldOnTheDiskHoldsUpNoFrame(t *testing.T) {
 				}
 			}
 			r.a.OnContended(func(lock string) { signal("the app's " + lock + " lock") })
-			stackWait, previewWait, schedWait := func() { signal("the stack's lock") }, func() { signal("the previews' lock") }, func() { signal("the schedule's lock") }
+			stackWait, schedWait := func() { signal("the stack's lock") }, func() { signal("the schedule's lock") }
 			r.a.Stack.Contended.Store(&stackWait)
-			r.a.Preview.Contended.Store(&previewWait)
 			r.uiOf().sched.contended.Store(&schedWait)
 			t.Cleanup(func() {
 				r.a.OnContended(nil)
 				r.a.Stack.Contended.Store(nil)
-				r.a.Preview.Contended.Store(nil)
 				r.uiOf().sched.contended.Store(nil)
 			})
 			parked, freed := make(chan struct{}), make(chan struct{})

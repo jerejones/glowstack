@@ -6,8 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { footOf, type Foot, type FootFacts } from './foot.ts';
 
-const facts = (f: Partial<FootFacts>): FootFacts => ({ waiting: 0, pending: false, onHouse: false, put: 'idle', held: false, dark: false, barLeftover: false, ...f });
-const none: Foot = { note: null, sends: 'none', add: false, notice: null, dark: false, barLeftover: false, takeOff: false, discard: false, putOn: false, putOnHeld: false };
+const facts = (f: Partial<FootFacts>): FootFacts => ({ waiting: 0, pending: false, onHouse: false, put: 'idle', held: false, dark: false, ...f });
+const none: Foot = { note: null, sends: 'none', add: false, notice: null, dark: false, takeOff: false, discard: false, putOn: false, putOnHeld: false };
 
 test('FX2d, SC6: the foot holds each thing once, by its state', () => {
   const rows: [string, Partial<FootFacts>, Partial<Foot>][] = [
@@ -23,7 +23,6 @@ test('FX2d, SC6: the foot holds each thing once, by its state', () => {
     ['not on after a check', { waiting: 1, put: 'notOn' }, { sends: 'one', add: true, notice: 'notOn', discard: true, putOn: true }],
     ['someone else holding it (an end unanswered)', { waiting: 1, held: true }, { sends: 'one', add: true, discard: true, putOn: true, putOnHeld: true }],
     ['a dimmer at zero would keep it dark', { waiting: 1, dark: true }, { sends: 'one', add: true, dark: true, discard: true, putOn: true }],
-    ["the bar's look left behind", { waiting: 1, barLeftover: true }, { sends: 'one', add: true, barLeftover: true, discard: true, putOn: true }],
     // A first change unanswered and nothing yet to put on (review 5, S1): Discard alone, never Put on, and no line.
     ['a first change unanswered', { onHouse: true, pending: true }, { takeOff: true, discard: true }],
     ['a new look, nothing yet', {}, { note: 'triedFirst' }],

@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Box } from './geometry.ts';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { center, clearWindow, clipFor, corners as boxCorners, coveredKey, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, fitPoints, framePose, homeAlong, keptAlong, merge, planView, POLAR_MAX, POLAR_MIN, poseFor, ringLevel, turned, type Vec } from './camera.ts';
+import { center, clearWindow, clipFor, corners as boxCorners, coveredKey, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, fitPoints, framePose, homeAlong, keptAlong, merge, POLAR_MAX, POLAR_MIN, poseFor, ringLevel, turned, type Vec } from './camera.ts';
 
 const box: Box = [-10, -2, 0, 10, 2, 6];
 
@@ -49,13 +49,6 @@ test('from and to are kept as given; no camera looks from the default direction 
   assert.equal(p.fov, DEFAULT_FOV);
   assert.ok(p.from[1] < p.to[1] && p.from[2] > p.to[2], 'in front of the house and above it');
   assert.ok(fitDistance(box, center(box), [0, 0, 1], 35, 1) > 0, 'straight down works');
-});
-
-test('the plan view holds the box, y down, in the share it may fill', () => {
-  const v = planView([0, 0, 0, 20, 10, 0], 1);
-  assert.deepEqual([v.x, v.y], [10, 5]);
-  assert.ok(Math.abs(v.height - 20 / FILL) < 1e-9);
-  assert.ok(Math.abs(planView([0, 0, 0, 20, 10, 0], 4).height - 10 / FILL) < 1e-9);
 });
 
 test('merge', () => {

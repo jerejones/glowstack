@@ -12,7 +12,6 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/layout"
-	"github.com/jerejones/glowstack/internal/names"
 )
 
 // Places kept by the app (slice E7): the overlay in the data folder's
@@ -39,8 +38,8 @@ var (
 	ErrPlacesShadow = errors.New("that id is the config's")
 )
 
-// HouseHeld reports whether someone holds the dimmers', the stack's or
-// the previews' lock now, each of which the frame loop takes (tests: a
+// HouseHeld reports whether someone holds the dimmers' or the stack's
+// lock now, each of which the frame loop takes (tests: a
 // file's read or write must never happen with one held, decision 25). It
 // takes none for longer than a moment.
 func (a *App) HouseHeld() bool {
@@ -48,7 +47,7 @@ func (a *App) HouseHeld() bool {
 		return true
 	}
 	a.levels.mu.Unlock()
-	return a.Stack.Held() || a.Preview.Held()
+	return a.Stack.Held()
 }
 
 // DataHeld reports whether the data gate is held now (tests).
@@ -230,10 +229,10 @@ func (a *App) ZoneName(zone string) string {
 			if n := cfg.Places.Names[z.Area]; n != "" {
 				return n
 			}
-			return names.Zone(z.ID, z.Device.Name)
+			return ZoneNameFrom(z.ID, z.Device.Name)
 		}
 	}
-	return names.Humanize(zone)
+	return Humanize(zone)
 }
 
 // groupFor is the overlay group whose places are exactly ids, in any

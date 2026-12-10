@@ -117,7 +117,6 @@ func init() {
 		"tryon.drop":          {args: func() any { return &TryOnItem{} }, run: tryOnDrop, screen: true, private: true},
 		"tryon.clear":         {args: func() any { return &struct{}{} }, run: tryOnClear, screen: true, private: true},
 		"tryon.put_on":        {args: func() any { return &TryOnPutOn{} }, run: tryOnPutOn, screen: true},
-		"tryon.bar":           {args: func() any { return &TryOnBar{} }, run: tryOnBar, screen: true, private: true},
 		"looks.save":          {args: func() any { return &LooksSave{} }, run: looksSave, kept: true},
 		"looks.rename":        {args: func() any { return &LooksRename{} }, run: looksRename, kept: true},
 		"looks.duplicate":     {args: func() any { return &LooksDuplicate{} }, run: looksDuplicate, kept: true},

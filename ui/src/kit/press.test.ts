@@ -748,7 +748,7 @@ test('review 7, M1: at the sender, a leased value on a key that lease never clai
   under(lease, () => l.sender.set({ centers: [{ x: 0, y: 7 }] }, false));
   await l.settle();
   assert.deepEqual(l.fired, [{ x: 0, y: 7 }], 'claimed, its values go');
-  // A value with no Lease (a completed change, the command bar's own paced steps) is the caller's: it goes.
+  // A value with no Lease (a completed change) is the caller's: it goes.
   l.sender.set({ centers: [{ x: 0, y: 8 }] }, false);
   await l.settle();
   assert.deepEqual(l.fired.at(-1), { x: 0, y: 8 });

@@ -22,7 +22,6 @@ import (
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
-	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -465,7 +464,7 @@ func looksRename(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad != nil {
 		return CommandReply{}, bad
 	}
-	old := cmp.Or(p.Name, names.Humanize(p.ID))
+	old := cmp.Or(p.Name, app.Humanize(p.ID))
 	p.Name = name
 	text := fmt.Sprintf("%s renamed %s %s", x.by.Name(), old, name)
 	if bad := x.libSet(c.Look, st, x.changedHere(c.Look, st, p), journal.SaveLook, text); bad != nil {
@@ -483,7 +482,7 @@ func looksDuplicate(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	name := strings.TrimSpace(c.Name)
 	if name == "" {
-		name = cmp.Or(p.Name, names.Humanize(p.ID)) + " copy"
+		name = cmp.Or(p.Name, app.Humanize(p.ID)) + " copy"
 	}
 	if len([]rune(name)) > maxLookName {
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: fmt.Sprintf("A look's name is at most %d characters.", maxLookName)}
@@ -496,7 +495,7 @@ func looksDuplicate(x *run, a any) (CommandReply, *ErrorDetail) {
 	dup := config.Preset{ID: id, Name: name, Effect: p.Effect, Params: p.Params}
 	next := st
 	next.saved = &dup
-	text := fmt.Sprintf("%s made %s, a copy of %s", x.by.Name(), name, cmp.Or(p.Name, names.Humanize(p.ID)))
+	text := fmt.Sprintf("%s made %s, a copy of %s", x.by.Name(), name, cmp.Or(p.Name, app.Humanize(p.ID)))
 	if bad := x.libSet(id, st, next, journal.SaveLook, text); bad != nil {
 		return CommandReply{}, bad
 	}
@@ -512,7 +511,7 @@ func looksDelete(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad != nil {
 		return CommandReply{}, bad
 	}
-	name := cmp.Or(p.Name, names.Humanize(p.ID))
+	name := cmp.Or(p.Name, app.Humanize(p.ID))
 	if _, fromConfig := configOriginal(x.u.app.Current().Config, c.Look); fromConfig {
 		if st.saved != nil {
 			return CommandReply{}, &ErrorDetail{Code: "config_look", Text: name + " comes from the config files, so it can't be deleted here.",
@@ -535,7 +534,7 @@ func looksFavorite(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad != nil {
 		return CommandReply{}, bad
 	}
-	name := cmp.Or(p.Name, names.Humanize(p.ID))
+	name := cmp.Or(p.Name, app.Humanize(p.ID))
 	if st.pinned == c.Favorite {
 		return CommandReply{IDs: []string{c.Look}, Look: c.Look, Text: name + " was already so"}, nil
 	}
@@ -561,10 +560,10 @@ func looksRestore(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	orig, fromConfig := configOriginal(x.u.app.Current().Config, c.Look)
 	if !fromConfig || st.saved == nil {
-		return CommandReply{}, &ErrorDetail{Code: "not_changed", Text: cmp.Or(p.Name, names.Humanize(p.ID)) + " hasn't been changed here, so there is no original to restore."}
+		return CommandReply{}, &ErrorDetail{Code: "not_changed", Text: cmp.Or(p.Name, app.Humanize(p.ID)) + " hasn't been changed here, so there is no original to restore."}
 	}
 	kept := x.u.kept(c.Look)
-	text := fmt.Sprintf("%s restored the original %s", x.by.Name(), cmp.Or(orig.Name, names.Humanize(orig.ID)))
+	text := fmt.Sprintf("%s restored the original %s", x.by.Name(), cmp.Or(orig.Name, app.Humanize(orig.ID)))
 	if bad := x.libSet(c.Look, st, libState{pinned: st.pinned}, journal.SaveLook, text); bad != nil {
 		return CommandReply{}, bad
 	}
@@ -600,7 +599,7 @@ func libraryUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	// replaced is the step that takes it back (decision 33).
 	it := step.items[0].lib
 	x.consume()
-	said := x.by.Name() + " " + w.verb + ": " + names.LowerFirst(text)
+	said := x.by.Name() + " " + w.verb + ": " + app.LowerFirst(text)
 	if err := x.u.libChange(x, it.id, it.before, journal.SaveLook, said, func(was libState) {
 		x.inverse(step, text, []undoItem{{lib: &libItem{id: it.id, before: was, after: it.before}}})
 		x.register()
@@ -613,7 +612,7 @@ func libraryUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, &ErrorDetail{Code: "cannot_" + strings.ToLower(w.button), Text: "That can't be " + w.done + " (" + err.Error() + "), so nothing changed."}
 	}
 	ids := []string{it.id}
-	return CommandReply{IDs: ids, Text: x.by.Name() + " " + w.verb + ": " + names.LowerFirst(text)}, nil
+	return CommandReply{IDs: ids, Text: x.by.Name() + " " + w.verb + ": " + app.LowerFirst(text)}, nil
 }
 
 // watchLibrary is app.App.WatchLibrary: every change of presets.saved.yaml
@@ -640,7 +639,7 @@ func libName(it *libItem) string {
 			return s.saved.Name
 		}
 	}
-	return names.Humanize(it.id)
+	return app.Humanize(it.id)
 }
 
 // sameSaved reports whether two saved entries are the same look, as values:

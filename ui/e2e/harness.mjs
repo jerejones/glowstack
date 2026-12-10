@@ -726,29 +726,6 @@ export function watch(page) {
 }
 
 /**
- * planBlobs records, for a context (call it before the page loads), the URL
- * of every SVG blob a page makes: only HouseStage's svgImage makes one, for
- * the plan drawing, and revokes it once the image is decoded. Chrome may
- * report that request aborted when the revoke comes first, so a test that
- * reads the page's errors allows the abort of these URLs, and no other
- * blob's (aborted(e, urls)). The URLs reach the test before the request
- * does, and are read once the case is over.
- */
-export async function planBlobs(ctx) {
-  const urls = new Set();
-  await ctx.exposeBinding('__glowstackPlanBlob', (_source, url) => { urls.add(url); });
-  await ctx.addInitScript(() => {
-    const make = URL.createObjectURL;
-    URL.createObjectURL = function (o) {
-      const url = make.call(URL, o);
-      if (o instanceof Blob && o.type === 'image/svg+xml') window.__glowstackPlanBlob(url);
-      return url;
-    };
-  });
-  return urls;
-}
-
-/**
  * pathAborted says whether an error from watch is the abort of a roofline
  * path's request: the studio's handles end the request for a definition a
  * newer one superseded, or for a generation a reload ended (review 4, N1;
@@ -759,12 +736,6 @@ export async function planBlobs(ctx) {
  */
 export function pathAborted(e) {
   return /^failed: https?:\/\/[^/\s]+\/(?:[^?\s]*\/)?api\/ui\/v1\/(?:travels\/path|views\/travel)\?\S* net::ERR_ABORTED$/.test(e);
-}
-
-/** planAborted says whether an error from watch is the abort of one of the plan drawing's blobs (planBlobs). */
-export function planAborted(e, urls) {
-  const m = /^failed: (blob:\S+) net::ERR_ABORTED$/.exec(e);
-  return !!m && urls.has(m[1]);
 }
 
 /**

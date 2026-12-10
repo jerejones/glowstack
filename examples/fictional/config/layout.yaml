@@ -1,8 +1,9 @@
+# The fictional installation, with a small made-up 3-D scene. Nothing here
+# describes a real place.
 schema: 1
 pitch: 1/30 m                  # 30 LEDs per meter
 
-plans:
-  - { svg: plan.svg, scale: 0.05 m }   # one plan unit is 5 cm
+scene: { glb: site.glb }
 
 nodes:
   - { id: shed-ne, label: "shed NE corner" }
@@ -20,31 +21,31 @@ runs:
     leds: [0, 481]             # 482 and 483 are dead, below
     path: [shed-se, shed-sw, shed-nw, shed-eave-mid, shed-ne]
     anchors:
-      - { node: shed-sw }                                 # estimated from the drawing
+      - { node: shed-sw }                                 # estimated from the model
       - { node: shed-nw, offset: 305, source: measured }  # confirmed on site
       - { node: shed-eave-mid }                           # estimated; the tower links here
-    plan: { svg: "plan.svg#eave" }
+    model: { glb: "site.glb#shed-eave" }
 
   # A small tower: up one side and down the other. Its path comes from the
-  # drawing's vertex labels, and tower-top's anchor is estimated.
+  # model's vertex labels, and tower-top's anchor is estimated.
   - id: tower
     controller: shed
     output: 2
-    plan: { svg: "plan.svg#tower" }
+    model: { glb: "site.glb#tower" }
 
   - id: fence-west
     controller: yard
     output: 1
     leds: [0, 239]
     path: [shed-se, gate-w]
-    plan: { svg: "plan.svg#fence-west" }
+    model: { glb: "site.glb#fence-west" }
 
   - id: fence-east
     controller: yard
     output: 1
     leds: [240, 389]
     path: [gate-e, fence-end]
-    plan: { svg: "plan.svg#fence-east" }
+    model: { glb: "site.glb#fence-east" }
 
   # The porch rail isn't connected to anything else.
   - id: porch
@@ -52,7 +53,7 @@ runs:
     output: 2
     reverse: true              # wired from the east end: the path starts at its last LED
     path: [porch-e, porch-w]
-    plan: { svg: "plan.svg#porch", reverse: true }
+    model: { glb: "site.glb#porch" }
 
 edges:
   - { kind: gap,  from: gate-w, to: gate-e, length: 1.2 m }   # the gate

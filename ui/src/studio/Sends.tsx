@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // What Put on will send, beside the button that sends it (sends.ts; S5,
-// S7): in the settings panel's foot and the command bar's, and whole in
+// S7): in the settings panel's foot, and whole in
 // Put on's question when neither is wholly in view (sendsSeen.ts; FX2
 // review 1, M2). It is written from the try-on the screen shows, the
 // version Put on names.

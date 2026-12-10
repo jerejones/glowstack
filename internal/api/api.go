@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Package api is Glowstack's native control API: JSON over HTTP under
-// /api/v1/. It manages the layer stack (push, edit, remove, clear, and the
-// preview-only stack), lists what can be used
+// /api/v1/. It manages the layer stack (push, edit, remove, clear), lists
+// what can be used
 // (effects with their parameter schemas, palettes, presets, areas, zones,
 // mappings, controllers), sets master and zone brightness, reports status
 // and reloads the config.
@@ -18,7 +18,6 @@
 //	GET    /api/v1/layers/{id}            one layer
 //	PATCH  /api/v1/layers/{id}            edit in place (keeps position)
 //	DELETE /api/v1/layers/{id}            remove (fades out)
-//	…      /api/v1/preview/layers[/{id}]  the same for preview-only layers
 //	GET    /api/v1/effects[/{id}]         effects with parameter schemas
 //	GET    /api/v1/palettes               palettes
 //	GET    /api/v1/presets                presets, with source saved|config
@@ -88,20 +87,14 @@ func Mount(a *app.App, s *httpserver.Server) error {
 func (api *API) Register(s *httpserver.Server) {
 	h := func(pattern string, fn handlerFunc) { s.Handle(pattern, fn) }
 	h("GET /api/v1/{$}", api.index)
-	for _, pv := range []bool{false, true} {
-		base := "/api/v1/layers"
-		if pv {
-			base = "/api/v1/preview/layers"
-		}
-		ls := layerRoutes{api: api, preview: pv}
-		h("GET "+base, ls.list)
-		h("POST "+base, ls.push)
-		h("PUT "+base, ls.replaceAll)
-		h("DELETE "+base, ls.clear)
-		h("GET "+base+"/{id}", ls.get)
-		h("PATCH "+base+"/{id}", ls.edit)
-		h("DELETE "+base+"/{id}", ls.remove)
-	}
+	ls := layerRoutes{api: api}
+	h("GET /api/v1/layers", ls.list)
+	h("POST /api/v1/layers", ls.push)
+	h("PUT /api/v1/layers", ls.replaceAll)
+	h("DELETE /api/v1/layers", ls.clear)
+	h("GET /api/v1/layers/{id}", ls.get)
+	h("PATCH /api/v1/layers/{id}", ls.edit)
+	h("DELETE /api/v1/layers/{id}", ls.remove)
 	h("PUT /api/v1/undo", api.undoMark)
 	h("GET /api/v1/undo", api.undoGet)
 	h("POST /api/v1/undo", api.undoRestore)
@@ -134,7 +127,7 @@ func (api *API) index(w http.ResponseWriter, r *http.Request) error {
 		"name": "glowstack",
 		"api":  "v1",
 		"endpoints": []string{
-			"layers", "preview/layers", "effects", "palettes", "presets", "areas", "zones",
+			"layers", "effects", "palettes", "presets", "areas", "zones",
 			"mappings", "controllers", "brightness", "status", "reload", "calibration", "undo",
 		},
 	})

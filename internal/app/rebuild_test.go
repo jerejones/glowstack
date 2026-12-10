@@ -66,7 +66,7 @@ func TestAnEditDrawsWhatABuildAgainWould(t *testing.T) {
 		{"a gradient's direction, offset and travel", false, look("everything", "gradient", nil),
 			soon(set("reverse", true), set("offset", "1 m"), set("mapping", "east-west")), nil},
 		{"a firework's speed", false, look("everything", "burst", map[string]any{"life": "2.5 s", "rate": "3 /s",
-			"centers": []any{map[string]any{"x": "6 m", "y": "4 m", "z": "0 m"}}}),
+			"centers": []any{map[string]any{"x": "6 m", "y": "-4 m", "z": "0 m"}}}),
 			soon(set("speed", "3 m/s"), set("speed", "8 m/s")), nil},
 		// The comets play from 3 s to 23 s.
 		{"a show's opacity and a cue's speed", false, look("everything", "evening", map[string]any{"opacity": 0.7}),

@@ -4,7 +4,7 @@
 
 // Package layout is the layout solver. It turns the loaded config into an
 // immutable pixel table (every controller pixel gets a dense global id) with
-// runs, nodes, anchors, edges, plan positions and areas, and solves mappings
+// runs, nodes, anchors, edges, positions and areas, and solves mappings
 // into per-pixel coordinate arrays (see mapping.go and flow.go).
 //
 // # Positions along a run
@@ -20,20 +20,19 @@
 //
 // # Drawing first, measuring later
 //
-// Anchors without an index are estimated from the run's plan path: the
+// Anchors without an index are estimated from the run's model shape: the
 // drawn path is scaled to the run's pixel span and each labeled vertex is
 // placed in proportion to its distance along it, piecewise between the run
 // ends and any anchors with explicit indices. Explicit indices (from
 // layout.yaml or the data folder's anchors.yaml) are never moved. Pixels get
-// plan positions by the same piecewise mapping, so corners land on drawn
+// positions by the same piecewise mapping, so corners land on drawn
 // corners even when the drawing's proportions are off.
 //
-// # Drawings
+// # The scene
 //
-// A run's shape comes from a plan SVG or from the scene model. With a
-// `scene:`, the scene is the only drawing: run shapes come from `model:`,
-// and `plans:` and runs' `plan:` are not loaded. Positions are meters with
-// Z up; a plan's pixels sit at the plan's elevation.
+// A run's shape comes from the scene model (`scene:`), named by the run's
+// `model:`. Positions are meters with Z up. A run with no shape has no
+// positions.
 package layout
 
 import (
@@ -44,7 +43,6 @@ import (
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/config"
-	"github.com/jerejones/glowstack/internal/plan"
 	"github.com/jerejones/glowstack/internal/scene"
 )
 
@@ -58,7 +56,8 @@ type Layout struct {
 	Nodes       []Node
 	Edges       []Edge
 	Areas       []Area
-	Plans       []Plan
+	Scene       *scene.Scene // the scene model, or nil
+	SceneGLB    string       // the scene model's config-relative file name
 	Warnings    config.Errors
 	// Density lists stretches whose pixel density is off; each is in
 	// Warnings too.
@@ -89,12 +88,9 @@ type Pixel struct {
 	RunDist    float32 // meters along the run from its start
 	Dl         float32 // physical size of the pixel, meters
 	X, Y, Z    float32 // position, meters, Z up; NaN if unknown
-	Plan       int16   // index into Layout.Plans (the drawing), or -1
+	Placed     bool    // X, Y, Z come from the run's shape
 	Dead       bool    // physically present but unlit or hidden
 }
-
-// HasPlan reports whether the pixel has a position.
-func (p *Pixel) HasPlan() bool { return p.Plan >= 0 }
 
 // Run is a solved run.
 type Run struct {
@@ -110,11 +106,9 @@ type Run struct {
 	Anchors    []Anchor
 	Edges      []int // strip edge indices in run order
 
-	Plan           int        // index into Layout.Plans (the drawing), or -1
-	PlanPath       *plan.Path // the run's shape, in the drawing's units
-	DrawnLength    float64    // drawing units, 0 without a drawing
-	DrawnMeters    float64    // DrawnLength × plan scale
-	LengthMismatch float64    // DrawnMeters / Length - 1; 0 without a drawing
+	Shape          *scene.Path // the run's shape from the scene, or nil
+	DrawnLength    float64     // the shape's length, meters; 0 without one
+	LengthMismatch float64     // DrawnLength / Length - 1; 0 without a shape
 
 	Config *config.Run
 }
@@ -153,13 +147,13 @@ type Anchor struct {
 
 // Node is a point in the layout graph.
 type Node struct {
-	ID    string
-	Label string
-	Sync  bool
-	Edges []int   // incident edges
-	X, Y  float64 // position in meters, NaN if unknown
-	Z     float64
-	Plan  int // index into Layout.Plans, or -1
+	ID     string
+	Label  string
+	Sync   bool
+	Edges  []int   // incident edges
+	X, Y   float64 // position in meters, NaN if unknown
+	Z      float64
+	Placed bool // X, Y, Z come from a run's shape
 }
 
 // EdgeKind is strip, gap or link.
@@ -204,48 +198,21 @@ type Area struct {
 	Pixels []int32 // global ids, sorted, unique
 }
 
-// Plan is one drawing: a plan SVG, or the scene model (GLB set, Scale 1).
-type Plan struct {
-	SVG            string  // file name relative to the config dir; "" for the scene
-	GLB            string  // the scene model's file name; "" for a plan
-	Scale          float64 // meters per drawing unit
-	ScaleEstimated bool    // Scale came from pixel lengths, not config
-	Z              float64 // elevation of a plan, meters
-	Drawing        *plan.Drawing
-	Scene          *scene.Scene
-}
-
-// IsScene reports whether the drawing is the scene model.
-func (p *Plan) IsScene() bool { return p.Scene != nil }
-
-// PlanLoader loads a plan SVG by its config-relative file name.
-type PlanLoader func(name string) (*plan.Drawing, error)
-
 // SceneLoader loads a scene model by its config-relative file name.
 type SceneLoader func(name string) (*scene.Scene, error)
 
-// Build solves the layout, loading plan SVGs and the scene from cfg.Dir.
+// Build solves the layout, loading the scene, if any, from cfg.Dir.
 func Build(cfg *config.Config) (*Layout, error) {
-	return BuildWith(cfg, func(name string) (*plan.Drawing, error) {
-		return plan.ParseFile(filepath.Join(cfg.Dir, name))
-	})
-}
-
-// BuildWith solves the layout with a custom plan loader. The scene, if
-// any, is loaded from cfg.Dir.
-func BuildWith(cfg *config.Config, load PlanLoader) (*Layout, error) {
-	return BuildWithLoaders(cfg, load, func(name string) (*scene.Scene, error) {
+	return BuildWith(cfg, func(name string) (*scene.Scene, error) {
 		return scene.ParseFile(filepath.Join(cfg.Dir, name))
 	})
 }
 
-// BuildWithLoaders solves the layout with custom plan and scene loaders.
-func BuildWithLoaders(cfg *config.Config, load PlanLoader, loadScene SceneLoader) (*Layout, error) {
+// BuildWith solves the layout with a custom scene loader.
+func BuildWith(cfg *config.Config, loadScene SceneLoader) (*Layout, error) {
 	b := &builder{
 		cfg:       cfg,
-		load:      load,
 		loadScene: loadScene,
-		scene:     -1,
 		l: &Layout{
 			Pitch:    cfg.Layout.Pitch.Value,
 			nodeByID: map[string]int{},
@@ -253,18 +220,17 @@ func BuildWithLoaders(cfg *config.Config, load PlanLoader, loadScene SceneLoader
 			areaByID: map[string]int{},
 			implicit: map[string]*Area{},
 		},
-		planByFile: map[string]int{},
 	}
 	b.l.Warnings = append(b.l.Warnings, cfg.Warnings...)
 	b.controllers()
 	b.nodes()
-	b.plans()
+	b.loadSceneModel()
 	for i := range cfg.Layout.Runs {
 		b.run(&cfg.Layout.Runs[i])
 	}
 	b.unusedSceneRuns()
 	if len(b.errs) == 0 {
-		b.estimatePlanScales()
+		b.lengthMismatch()
 		for i := range b.l.Runs {
 			b.placeRun(i)
 			b.checkDensity(i)
@@ -350,15 +316,12 @@ func (l *Layout) Describe(p int32) string {
 }
 
 type builder struct {
-	cfg        *config.Config
-	load       PlanLoader
-	loadScene  SceneLoader
-	scene      int // index of the scene in l.Plans, or -1
-	l          *Layout
-	errs       config.Errors
-	planByFile map[string]int
-	owner      []int32  // global id → index into claimIDs, -1
-	claimIDs   []string // run ids in the order they claimed pixels
+	cfg       *config.Config
+	loadScene SceneLoader
+	l         *Layout
+	errs      config.Errors
+	owner     []int32  // global id → index into claimIDs, -1
+	claimIDs  []string // run ids in the order they claimed pixels
 }
 
 func (b *builder) errorf(pos config.Pos, format string, args ...any) {
@@ -382,7 +345,7 @@ func (b *builder) controllers() {
 	for ci, c := range b.l.Controllers {
 		for k := range c.Pixels {
 			b.l.Pixels[c.Base+int32(k)] = Pixel{
-				Controller: int16(ci), Index: int32(k), Run: -1, Edge: -1, X: nan, Y: nan, Z: nan, Plan: -1,
+				Controller: int16(ci), Index: int32(k), Run: -1, Edge: -1, X: nan, Y: nan, Z: nan,
 			}
 			b.owner[c.Base+int32(k)] = -1
 		}
@@ -394,7 +357,7 @@ func (b *builder) node(id string) int {
 	if i, ok := b.l.nodeByID[id]; ok {
 		return i
 	}
-	b.l.Nodes = append(b.l.Nodes, Node{ID: id, X: math.NaN(), Y: math.NaN(), Z: math.NaN(), Plan: -1})
+	b.l.Nodes = append(b.l.Nodes, Node{ID: id, X: math.NaN(), Y: math.NaN(), Z: math.NaN()})
 	b.l.nodeByID[id] = len(b.l.Nodes) - 1
 	return len(b.l.Nodes) - 1
 }
@@ -406,35 +369,23 @@ func (b *builder) nodes() {
 	}
 }
 
-func (b *builder) plans() {
-	if sc := b.cfg.Layout.Scene; sc != nil {
-		s, err := b.loadScene(sc.GLB)
-		if err != nil {
-			b.errorf(sc.Pos, "scene %s: %v", sc.GLB, err)
-			return
-		}
-		b.l.Plans = append(b.l.Plans, Plan{GLB: sc.GLB, Scale: 1, Scene: s})
-		b.scene = 0
-		return // the scene replaces the plans
+func (b *builder) loadSceneModel() {
+	sc := b.cfg.Layout.Scene
+	if sc == nil {
+		return
 	}
-	for _, p := range b.cfg.Layout.Plans {
-		i := b.plan(p.SVG, p.Pos)
-		if i < 0 {
-			continue
-		}
-		if p.Scale != nil {
-			b.l.Plans[i].Scale = p.Scale.Value
-		}
-		if p.Z != nil {
-			b.l.Plans[i].Z = p.Z.Value
-		}
+	s, err := b.loadScene(sc.GLB)
+	if err != nil {
+		b.errorf(sc.Pos, "scene %s: %v", sc.GLB, err)
+		return
 	}
+	b.l.Scene, b.l.SceneGLB = s, sc.GLB
 }
 
 // unusedSceneRuns warns about runs in the scene that no run's `model:`
 // names, which usually means a renamed run.
 func (b *builder) unusedSceneRuns() {
-	if b.scene < 0 {
+	if b.l.Scene == nil {
 		return
 	}
 	used := map[string]bool{}
@@ -444,57 +395,18 @@ func (b *builder) unusedSceneRuns() {
 			used[id] = true
 		}
 	}
-	for _, id := range b.l.Plans[b.scene].Scene.RunIDs() {
+	for _, id := range b.l.Scene.RunIDs() {
 		if !used[id] {
 			b.warnf(b.cfg.Layout.Scene.Pos, "scene %s: run %q isn't used by any run's `model:`", b.cfg.Layout.Scene.GLB, id)
 		}
 	}
 }
 
-// plan returns the index of the plan for file, loading it on first use, or
-// -1 on error.
-func (b *builder) plan(file string, pos config.Pos) int {
-	if i, ok := b.planByFile[file]; ok {
-		return i
-	}
-	d, err := b.load(file)
-	if err != nil {
-		b.errorf(pos, "plan %s: %v", file, err)
-		b.planByFile[file] = -1
-		return -1
-	}
-	b.l.Plans = append(b.l.Plans, Plan{SVG: file, Drawing: d})
-	b.planByFile[file] = len(b.l.Plans) - 1
-	return len(b.l.Plans) - 1
-}
-
-// estimatePlanScales fills in missing plan scales from pixel lengths: total
-// physical length of the runs drawn on the plan over their total drawn
-// length.
-func (b *builder) estimatePlanScales() {
-	for pi := range b.l.Plans {
-		p := &b.l.Plans[pi]
-		if p.Scale > 0 {
-			continue
-		}
-		var phys, drawn float64
-		for _, r := range b.l.Runs {
-			if r.Plan == pi {
-				phys += r.Length
-				drawn += r.DrawnLength
-			}
-		}
-		if drawn > 0 {
-			p.Scale, p.ScaleEstimated = phys/drawn, true
-		} else {
-			p.Scale, p.ScaleEstimated = 1, true
-		}
-	}
+// lengthMismatch compares each run's drawn length with its pixel length.
+func (b *builder) lengthMismatch() {
 	for ri := range b.l.Runs {
-		r := &b.l.Runs[ri]
-		if r.Plan >= 0 && r.DrawnLength > 0 {
-			r.DrawnMeters = r.DrawnLength * b.l.Plans[r.Plan].Scale
-			r.LengthMismatch = r.DrawnMeters/r.Length - 1
+		if r := &b.l.Runs[ri]; r.DrawnLength > 0 {
+			r.LengthMismatch = r.DrawnLength/r.Length - 1
 		}
 	}
 }

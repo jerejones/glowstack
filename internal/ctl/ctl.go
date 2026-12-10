@@ -40,19 +40,19 @@ const DefaultServer = "http://127.0.0.1:8080"
 const usage = `usage: glowstack ctl [--server URL] [--json] <command> [args]
 
 commands:
-  layers [--preview]                      show the stack, top first
-  push [--preview] [--id ID] <area> <effect|preset> [k=v ...]
+  layers                                  show the stack, top first
+  push [--id ID] <area> <effect|preset> [k=v ...]
                                           push a layer on top
-  edit [--preview] [--replace] <id> [k=v ...]
+  edit [--replace] <id> [k=v ...]
                                           change a layer in place (k= removes)
-  rm [--preview] <id>...                  remove layers (they fade out)
-  rm [--preview] --all [--owner O]        remove every layer (or one owner's)
+  rm <id>...                              remove layers (they fade out)
+  rm --all [--owner O]                    remove every layer (or one owner's)
   bri [value]                             show or set master brightness
   bri <zone> <value>                      set a zone's brightness
   effects [id]                            list effects, or one effect's parameters
   presets | palettes | areas | zones | mappings | controllers
   save-preset <id> <effect> [--name N] [k=v ...]
-  save-preset <id> --from-layer L [--preview] [--name N] [k=v ...]
+  save-preset <id> --from-layer L [--name N] [k=v ...]
                                           save a preset (presets.saved.yaml);
                                           from a layer, k=v override (k= removes)
   rm-preset <id>                          delete a saved preset
@@ -251,13 +251,6 @@ func (c *client) table() *tabwriter.Writer {
 	return tabwriter.NewWriter(c.out, 0, 4, 2, ' ', 0)
 }
 
-func layersPath(preview bool) string {
-	if preview {
-		return "preview/layers"
-	}
-	return "layers"
-}
-
 type layer struct {
 	ID       string         `json:"id"`
 	Owner    string         `json:"owner"`
@@ -293,12 +286,11 @@ func (l *layer) look() string {
 
 func (c *client) layers(args []string) error {
 	fs := flag.NewFlagSet("layers", flag.ContinueOnError)
-	preview := fs.Bool("preview", false, "the preview-only stack")
 	if err := fs.Parse(args); err != nil {
 		return usageError{err}
 	}
 	var reply struct{ Layers []layer }
-	raw, err := c.call("GET", layersPath(*preview), nil, &reply)
+	raw, err := c.call("GET", "layers", nil, &reply)
 	if err != nil {
 		return err
 	}
@@ -417,7 +409,6 @@ func parseUntil(s string, now time.Time) (time.Time, error) {
 
 func (c *client) push(args []string) error {
 	fs := flag.NewFlagSet("push", flag.ContinueOnError)
-	preview := fs.Bool("preview", false, "push to the preview-only stack")
 	id := fs.String("id", "", "choose the layer id")
 	if err := fs.Parse(args); err != nil {
 		return usageError{err}
@@ -436,27 +427,19 @@ func (c *client) push(args []string) error {
 	if *id != "" {
 		body["id"] = *id
 	}
-	if *preview {
-		body["preview"] = true
-	}
 	var l layer
 	raw, err := c.call("POST", "layers", body, &l)
 	if err != nil {
 		return err
 	}
 	c.show(raw, func() {
-		where := ""
-		if *preview {
-			where = " (preview only)"
-		}
-		fmt.Fprintf(c.out, "pushed layer %s: %s on %s%s\n", l.ID, l.look(), l.where(), where)
+		fmt.Fprintf(c.out, "pushed layer %s: %s on %s\n", l.ID, l.look(), l.where())
 	})
 	return nil
 }
 
 func (c *client) edit(args []string) error {
 	fs := flag.NewFlagSet("edit", flag.ContinueOnError)
-	preview := fs.Bool("preview", false, "a preview-only layer")
 	replace := fs.Bool("replace", false, "replace all params instead of merging")
 	if err := fs.Parse(args); err != nil {
 		return usageError{err}
@@ -472,7 +455,7 @@ func (c *client) edit(args []string) error {
 		body["replace"] = true
 	}
 	var l layer
-	raw, err := c.call("PATCH", layersPath(*preview)+"/"+url.PathEscape(fs.Arg(0)), body, &l)
+	raw, err := c.call("PATCH", "layers/"+url.PathEscape(fs.Arg(0)), body, &l)
 	if err != nil {
 		return err
 	}
@@ -484,17 +467,16 @@ func (c *client) edit(args []string) error {
 
 func (c *client) remove(args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
-	preview := fs.Bool("preview", false, "preview-only layers")
 	all := fs.Bool("all", false, "remove every layer")
 	owner := fs.String("owner", "", "with --all: only this owner's layers")
 	if err := fs.Parse(args); err != nil {
 		return usageError{err}
 	}
-	path := layersPath(*preview)
 	if *all {
 		if fs.NArg() > 0 {
 			return usagef("--all takes no ids")
 		}
+		path := "layers"
 		if *owner != "" {
 			path += "?owner=" + url.QueryEscape(*owner)
 		}
@@ -514,7 +496,7 @@ func (c *client) remove(args []string) error {
 	}
 	var errs []error
 	for _, id := range fs.Args() {
-		if _, err := c.call("DELETE", path+"/"+url.PathEscape(id), nil, nil); err != nil {
+		if _, err := c.call("DELETE", "layers/"+url.PathEscape(id), nil, nil); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", id, err))
 			continue
 		}
@@ -769,17 +751,16 @@ func cell(col string, v any) string {
 
 func (c *client) status() error {
 	var s struct {
-		Uptime        string     `json:"uptime"`
-		Frames        uint64     `json:"frames"`
-		FPS           float64    `json:"fps"`
-		MeasuredFPS   float64    `json:"measured_fps"`
-		FrameMS       float64    `json:"frame_ms"`
-		MaxFrameMS    float64    `json:"max_frame_ms"`
-		LateFrames    uint64     `json:"late_frames"`
-		Layers        int        `json:"layers"`
-		PreviewLayers int        `json:"preview_layers"`
-		Brightness    brightness `json:"brightness"`
-		Solve         struct {
+		Uptime      string     `json:"uptime"`
+		Frames      uint64     `json:"frames"`
+		FPS         float64    `json:"fps"`
+		MeasuredFPS float64    `json:"measured_fps"`
+		FrameMS     float64    `json:"frame_ms"`
+		MaxFrameMS  float64    `json:"max_frame_ms"`
+		LateFrames  uint64     `json:"late_frames"`
+		Layers      int        `json:"layers"`
+		Brightness  brightness `json:"brightness"`
+		Solve       struct {
 			Pixels      int `json:"pixels"`
 			Controllers int `json:"controllers"`
 			Areas       int `json:"areas"`
@@ -802,7 +783,7 @@ func (c *client) status() error {
 		w := c.out
 		fmt.Fprintf(w, "up %s, %d frames, %.1f fps (target %.0f), frame %.2f ms (max %.2f), %d late\n",
 			s.Uptime, s.Frames, s.MeasuredFPS, s.FPS, s.FrameMS, s.MaxFrameMS, s.LateFrames)
-		fmt.Fprintf(w, "layers %d (preview %d), master %s\n", s.Layers, s.PreviewLayers, percent(s.Brightness.Master))
+		fmt.Fprintf(w, "layers %d, master %s\n", s.Layers, percent(s.Brightness.Master))
 		v := s.Solve
 		fmt.Fprintf(w, "%d pixels, %d controllers, %d areas, %d zones, %d mappings; anchors %d measured, %d estimated\n",
 			v.Pixels, v.Controllers, v.Areas, v.Zones, v.Mappings, v.Anchors.Measured, v.Anchors.Estimated)
@@ -933,7 +914,6 @@ type savedPreset struct {
 func (c *client) savePreset(args []string) error {
 	fs := flag.NewFlagSet("save-preset", flag.ContinueOnError)
 	from := fs.String("from-layer", "", "save this layer's effect and params")
-	preview := fs.Bool("preview", false, "with --from-layer: a preview-only layer")
 	name := fs.String("name", "", "display name")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
@@ -946,9 +926,6 @@ func (c *client) savePreset(args []string) error {
 	body := map[string]any{}
 	if *from != "" {
 		body["from_layer"] = *from
-		if *preview {
-			body["preview"] = true
-		}
 	} else {
 		if len(rest) == 0 || strings.Contains(rest[0], "=") {
 			return usagef("want an effect, or --from-layer")

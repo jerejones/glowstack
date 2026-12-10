@@ -17,7 +17,6 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/httpserver"
-	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/units"
@@ -30,9 +29,6 @@ type Layer struct {
 	Position int `json:"position"`
 	// Expires is when the layer removes itself, if it has a lifetime.
 	Expires *time.Time `json:"expires,omitempty"`
-	// Preview is true for preview-only layers, which are never sent to the
-	// lights.
-	Preview bool `json:"preview,omitempty"`
 }
 
 // Request fields for push and edit, besides the common parameters (mapping,
@@ -55,45 +51,31 @@ type Layer struct {
 //	          makes the layer permanent
 //	for       shorthand for lifetime.for. In an edit it counts from now.
 //	until     shorthand for lifetime.until
-//	preview   push only: put the layer on the preview stack
-var requestFields = []string{"id", "owner", "target", "targets", "except", "effect", "preset", "use", "params", "replace", "lifetime", "for", "until", "preview"}
+var requestFields = []string{"id", "owner", "target", "targets", "except", "effect", "preset", "use", "params", "replace", "lifetime", "for", "until"}
 
 type layerRoutes struct {
-	api     *API
-	preview bool
+	api *API
 }
 
-func (ls layerRoutes) stack() *stack.Stack { return ls.api.stackFor(ls.preview) }
+func (ls layerRoutes) stack() *stack.Stack { return ls.api.app.Stack }
 
-func (api *API) stackFor(preview bool) *stack.Stack {
-	if preview {
-		return api.app.Preview
-	}
-	return api.app.Stack
-}
-
-func (ls layerRoutes) path(id string) string {
-	if ls.preview {
-		return Prefix + "preview/layers/" + id
-	}
-	return Prefix + "layers/" + id
-}
+func (ls layerRoutes) path(id string) string { return Prefix + "layers/" + id }
 
 // layers returns s's layers, top first, as the API shows them.
-func (api *API) layers(s *stack.Stack, preview bool) []Layer {
+func (api *API) layers(s *stack.Stack) []Layer {
 	list := s.List()
 	out := make([]Layer, len(list))
 	for i, l := range list {
-		out[i] = api.toLayer(l, i, preview)
+		out[i] = api.toLayer(l, i)
 	}
 	return out
 }
 
 // toLayer is l as the API shows it: as App.Shown says, naming its saved
 // look only while the library's version is the one it owns.
-func (api *API) toLayer(l stack.Layer, pos int, preview bool) Layer {
+func (api *API) toLayer(l stack.Layer, pos int) Layer {
 	l = api.app.Shown(l)
-	out := Layer{Layer: l, Position: pos, Preview: preview}
+	out := Layer{Layer: l, Position: pos}
 	if t, ok := l.Lifetime.Expires(l.Created); ok {
 		out.Expires = &t
 	}
@@ -101,11 +83,11 @@ func (api *API) toLayer(l stack.Layer, pos int, preview bool) Layer {
 }
 
 func (ls layerRoutes) list(w http.ResponseWriter, r *http.Request) error {
-	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"layers": ls.api.layers(ls.stack(), ls.preview)})
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"layers": ls.api.layers(ls.stack())})
 }
 
 func (ls layerRoutes) find(id string) (Layer, error) {
-	for _, l := range ls.api.layers(ls.stack(), ls.preview) {
+	for _, l := range ls.api.layers(ls.stack()) {
 		if l.ID == id {
 			return l, nil
 		}
@@ -173,23 +155,21 @@ func (ls layerRoutes) push(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	preview := ls.preview || req.preview
-	routes := layerRoutes{api: ls.api, preview: preview}
 	l, err := ls.api.buildPushLayer(req)
 	if err != nil {
 		return err
 	}
 	if l.ID != "" {
-		if _, ok := routes.stack().Get(l.ID); ok {
+		if _, ok := ls.stack().Get(l.ID); ok {
 			return errorf(http.StatusConflict, "layer %q already exists", l.ID)
 		}
 	}
-	pushed, err := ls.api.pushTo(httpserver.Source(r), routes.stack(), l, preview)
+	pushed, err := ls.stack().Push(httpserver.Source(r), l)
 	if err != nil {
 		return invalid(err)
 	}
-	w.Header().Set("Location", routes.path(pushed.ID))
-	return httpserver.WritePrettyJSON(w, http.StatusCreated, ls.api.toLayer(pushed, 0, preview))
+	w.Header().Set("Location", ls.path(pushed.ID))
+	return httpserver.WritePrettyJSON(w, http.StatusCreated, ls.api.toLayer(pushed, 0))
 }
 
 // replaceAll atomically replaces the entire stack (PUT /api/v1/layers),
@@ -220,9 +200,6 @@ func (ls layerRoutes) replaceAll(w http.ResponseWriter, r *http.Request) error {
 	}
 	var master *float64
 	if raw, ok := body["master"]; ok && string(raw) != "null" {
-		if ls.preview {
-			return errorf(http.StatusBadRequest, "master cannot be set on preview layers")
-		}
 		v, err := level(raw)
 		if err != nil {
 			return errorf(http.StatusBadRequest, "master: %v", err)
@@ -231,9 +208,6 @@ func (ls layerRoutes) replaceAll(w http.ResponseWriter, r *http.Request) error {
 	}
 	zones := map[string]float64{}
 	if raw, ok := body["zones"]; ok && string(raw) != "null" {
-		if ls.preview {
-			return errorf(http.StatusBadRequest, "zones cannot be set on preview layers")
-		}
 		var m map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &m); err != nil {
 			return errorf(http.StatusBadRequest, `zones: want {"zone-id": 0.5, …}`)
@@ -262,9 +236,6 @@ func (ls layerRoutes) replaceAll(w http.ResponseWriter, r *http.Request) error {
 			if err != nil {
 				return errorf(http.StatusBadRequest, "layers[%d]: %v", i, err)
 			}
-			if req.preview && !ls.preview {
-				return errorf(http.StatusBadRequest, "layers[%d]: use PUT /api/v1/preview/layers for preview layers", i)
-			}
 			l, err := ls.api.buildPushLayer(req)
 			if err != nil {
 				return err
@@ -286,11 +257,7 @@ func (ls layerRoutes) replaceAll(w http.ResponseWriter, r *http.Request) error {
 	tx.ClearWithFade(by, fadeOut)
 	// Input is top-first (matching GET /api/v1/layers); push bottom-first.
 	for i := len(built) - 1; i >= 0; i-- {
-		l := built[i]
-		if ls.preview && l.ID == "" {
-			l.ID = ls.api.app.NextPreviewID()
-		}
-		if _, err := tx.Push(by, l); err != nil {
+		if _, err := tx.Push(by, built[i]); err != nil {
 			tx.Abort()
 			return invalid(err)
 		}
@@ -310,15 +277,7 @@ func (ls layerRoutes) replaceAll(w http.ResponseWriter, r *http.Request) error {
 			return invalid(err)
 		}
 	}
-	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"layers": ls.api.layers(s, ls.preview)})
-}
-
-// pushTo pushes l (see App.PushPreview for preview ids).
-func (api *API) pushTo(by journal.By, s *stack.Stack, l stack.Layer, preview bool) (stack.Layer, error) {
-	if preview {
-		return api.app.PushPreview(by, l)
-	}
-	return s.Push(by, l)
+	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"layers": ls.api.layers(s)})
 }
 
 func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
@@ -501,7 +460,7 @@ type request struct {
 	exceptSet           bool
 	effect, preset, use string
 	params              map[string]any // nil values delete (edit)
-	replace, preview    bool
+	replace             bool
 	lifetime            *stack.Lifetime
 	lifetimeSet         bool // lifetime, for or until was given (null clears, in an edit)
 }
@@ -528,7 +487,7 @@ func parseRequest(body map[string]json.RawMessage, edit bool) (*request, error) 
 		}
 		return nil
 	}
-	pushOnly := map[string]bool{"id": true, "owner": true, "preview": true}
+	pushOnly := map[string]bool{"id": true, "owner": true}
 	editOnly := map[string]bool{"replace": true}
 	var unknown []string
 	for k := range body {
@@ -583,7 +542,7 @@ func parseRequest(body map[string]json.RawMessage, edit bool) (*request, error) 
 	if req.targetsSet && len(req.targets) == 0 {
 		return nil, errorf(http.StatusBadRequest, "targets must not be empty")
 	}
-	for name, dst := range map[string]*bool{"replace": &req.replace, "preview": &req.preview} {
+	for name, dst := range map[string]*bool{"replace": &req.replace} {
 		if err := flag(name, dst); err != nil {
 			return nil, err
 		}

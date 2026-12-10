@@ -257,8 +257,7 @@ func (x *run) trimEdit(look, place string) (dropped bool, bad *ErrorDetail) {
 	return false, nil
 }
 
-// quickLayer is a quick light's look, White or Dark, solid: what quick_light puts on and what the command
-// bar tries on for it (tryon.bar), one look either way. Dark is a black look, never a power command.
+// quickLayer is a quick light's look, White or Dark, solid: what quick_light puts on. Dark is a black look, never a power command.
 func quickLayer(color string) (stack.Layer, *ErrorDetail) {
 	colors := map[string]struct{ name, hex string }{"white": {"White", "#ffffff"}, "dark": {"Dark", "#000000"}}
 	col, ok := colors[color]

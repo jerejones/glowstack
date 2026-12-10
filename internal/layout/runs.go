@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/config"
-	"github.com/jerejones/glowstack/internal/plan"
+	"github.com/jerejones/glowstack/internal/scene"
 )
 
 // pathAnchor is a path node being solved.
@@ -35,7 +35,7 @@ func (b *builder) run(cr *config.Run) {
 	}
 	r := Run{
 		ID: cr.ID, Controller: ci, First: cr.Indices[0], Last: cr.Indices[1], Step: 1,
-		Pitch: b.l.Pitch, Plan: -1, Config: cr,
+		Pitch: b.l.Pitch, Config: cr,
 	}
 	if r.Last < r.First {
 		r.Step = -1
@@ -49,16 +49,11 @@ func (b *builder) run(cr *config.Run) {
 		return
 	}
 
-	switch {
-	case b.cfg.Layout.Scene != nil:
-		if cr.Model != nil {
-			r.Plan, r.PlanPath = b.runModel(cr, &r)
-		}
-	case cr.Plan != nil:
-		r.Plan, r.PlanPath = b.runPlan(cr)
+	if cr.Model != nil {
+		r.Shape = b.runModel(cr)
 	}
-	if r.PlanPath != nil {
-		r.DrawnLength = r.PlanPath.Length()
+	if r.Shape != nil {
+		r.DrawnLength = r.Shape.Length()
 	}
 	anchors := b.runPath(cr, &r)
 	if anchors == nil {
@@ -104,63 +99,34 @@ func (b *builder) claimPixels(r *Run, ci int) bool {
 	return ok
 }
 
-// runPlan loads the run's drawn path, oriented in run direction.
-func (b *builder) runPlan(cr *config.Run) (int, *plan.Path) {
-	file, id, ok := strings.Cut(cr.Plan.SVG, "#")
-	if !ok || id == "" || file == "" {
-		b.errorf(b.shapePos(cr), "run %s: plan svg %q: want file.svg#path-id", cr.ID, cr.Plan.SVG)
-		return -1, nil
-	}
-	pi := b.plan(file, b.shapePos(cr))
-	if pi < 0 {
-		return -1, nil
-	}
-	p, err := b.l.Plans[pi].Drawing.Path(id)
-	if err != nil {
-		b.errorf(b.shapePos(cr), "run %s: %v", cr.ID, err)
-		return -1, nil
-	}
-	if cr.Plan.Reverse {
-		p = p.Reversed()
-	}
-	if p.Length() == 0 {
-		b.errorf(b.shapePos(cr), "run %s: drawn path %q has no length", cr.ID, id)
-		return -1, nil
-	}
-	return pi, p
-}
-
 // runModel takes the run's shape from the scene model, checking what the
 // model says about the run against layout.yaml.
-func (b *builder) runModel(cr *config.Run, r *Run) (int, *plan.Path) {
+func (b *builder) runModel(cr *config.Run) *scene.Path {
 	pos := cr.Model.Pos
 	_, id, ok := strings.Cut(cr.Model.GLB, "#")
 	if !ok || id == "" {
 		b.errorf(pos, "run %s: model glb %q: want file.glb#run-id", cr.ID, cr.Model.GLB)
-		return -1, nil
+		return nil
 	}
-	if b.scene < 0 {
-		return -1, nil // the scene failed to load; reported
+	if b.l.Scene == nil {
+		return nil // the scene failed to load; reported
 	}
-	sr := b.l.Plans[b.scene].Scene.Runs[id]
+	sr := b.l.Scene.Runs[id]
 	if sr == nil {
 		b.errorf(pos, "run %s: the scene has no run %q (a node with glowstack_run: %s)", cr.ID, id, id)
-		return -1, nil
+		return nil
 	}
 	if sr.Controller != "" && sr.Controller != cr.Controller {
 		b.errorf(pos, "run %s: the scene says controller %q, layout.yaml says %q", cr.ID, sr.Controller, cr.Controller)
-		return -1, nil
+		return nil
 	}
-	return b.scene, sr.Path
+	return sr.Path
 }
 
 // shapePos is where the run's shape is configured, for messages.
 func (b *builder) shapePos(cr *config.Run) config.Pos {
-	switch {
-	case b.cfg.Layout.Scene != nil && cr.Model != nil:
+	if cr.Model != nil {
 		return cr.Model.Pos
-	case b.cfg.Layout.Scene == nil && cr.Plan != nil:
-		return cr.Plan.Pos
 	}
 	return cr.Pos
 }
@@ -169,7 +135,7 @@ func (b *builder) shapePos(cr *config.Run) config.Pos {
 // node, with ends placed and drawn distances filled in.
 func (b *builder) runPath(cr *config.Run, r *Run) []pathAnchor {
 	ids := cr.Path
-	pp := r.PlanPath
+	pp := r.Shape
 	if len(ids) == 0 {
 		if pp == nil {
 			b.errorf(cr.Pos, "run %s: no path, and no drawing to take one from", cr.ID)
@@ -189,11 +155,7 @@ func (b *builder) runPath(cr *config.Run, r *Run) []pathAnchor {
 	} else if pp != nil {
 		first, last := pp.Labels[0], pp.Labels[len(pp.Labels)-1]
 		if first == ids[len(ids)-1] && last == ids[0] && first != last {
-			msg := "set `reverse: true`"
-			if r.Plan == b.scene {
-				msg = "redraw it from the first pixel"
-			}
-			b.errorf(b.shapePos(cr), "run %s: the drawing runs from %s to %s, against the run's direction; %s", cr.ID, first, last, msg)
+			b.errorf(b.shapePos(cr), "run %s: the drawing runs from %s to %s, against the run's direction; redraw it from the first pixel", cr.ID, first, last)
 			return nil
 		}
 		if first != "" && first != ids[0] {
@@ -310,10 +272,10 @@ func (b *builder) solveAnchors(cr *config.Run, r *Run, anchors []pathAnchor) boo
 		}
 		name := b.l.Nodes[a.node].ID
 		if math.IsNaN(a.drawn) {
-			if r.PlanPath == nil {
+			if r.Shape == nil {
 				b.errorf(cr.Pos, "run %s: node %q has no anchor index and the run has no drawing to estimate it from", cr.ID, name)
 			} else {
-				b.errorf(cr.Pos, "run %s: node %q has no anchor index and the drawing doesn't label it (data-nodes)", cr.ID, name)
+				b.errorf(cr.Pos, "run %s: node %q has no anchor index and the model doesn't label it", cr.ID, name)
 			}
 			return false
 		}
@@ -437,14 +399,13 @@ func (b *builder) stripEdges(cr *config.Run, ri int, anchors []pathAnchor) {
 	r.Length = dist
 }
 
-// placeRun gives the run's pixels and path nodes plan positions, piecewise
+// placeRun gives the run's pixels and path nodes positions, piecewise
 // between the anchors the drawing labels.
 func (b *builder) placeRun(ri int) {
 	r := &b.l.Runs[ri]
-	if r.PlanPath == nil {
+	if r.Shape == nil {
 		return
 	}
-	scale, z0 := b.l.Plans[r.Plan].Scale, b.l.Plans[r.Plan].Z
 	// Knots: (cell position, drawn distance) for the ends and labeled nodes.
 	var ats, ds []float64
 	for _, a := range r.Anchors {
@@ -455,7 +416,7 @@ func (b *builder) placeRun(ri int) {
 		case a.Source == SourceEnd:
 			d = r.DrawnLength
 		default:
-			_, dd, ok := r.PlanPath.Vertex(b.l.Nodes[a.Node].ID)
+			_, dd, ok := r.Shape.Vertex(b.l.Nodes[a.Node].ID)
 			if !ok {
 				continue
 			}
@@ -473,28 +434,24 @@ func (b *builder) placeRun(ri int) {
 		return ds[0]
 	}
 	for k := range r.Count {
-		p := r.PlanPath.At(at2drawn(float64(k) + 0.5))
+		p := r.Shape.At(at2drawn(float64(k) + 0.5))
 		px := &b.l.Pixels[r.Pixel(b.l, k)]
-		px.X, px.Y, px.Z, px.Plan = float32(p.X*scale), float32(p.Y*scale), float32(z0+p.Z*scale), int16(r.Plan)
+		px.X, px.Y, px.Z, px.Placed = float32(p.X), float32(p.Y), float32(p.Z), true
 	}
 	for _, a := range r.Anchors {
 		n := &b.l.Nodes[a.Node]
-		if n.Plan >= 0 {
+		if n.Placed {
 			continue
 		}
-		p := r.PlanPath.At(at2drawn(a.At))
-		n.X, n.Y, n.Z, n.Plan = p.X*scale, p.Y*scale, z0+p.Z*scale, r.Plan
+		p := r.Shape.At(at2drawn(a.At))
+		n.X, n.Y, n.Z, n.Placed = p.X, p.Y, p.Z, true
 	}
 }
 
 // LengthReport describes a run's drawn length against its pixel length.
 func (r *Run) LengthReport(l *Layout) string {
-	if r.PlanPath == nil {
+	if r.Shape == nil {
 		return fmt.Sprintf("%s: %.2f m of pixels, not drawn", r.ID, r.Length)
 	}
-	note := ""
-	if l.Plans[r.Plan].ScaleEstimated {
-		note = " (plan scale estimated from pixel lengths)"
-	}
-	return fmt.Sprintf("%s: %.2f m of pixels, %.2f m drawn, %+.1f%%%s", r.ID, r.Length, r.DrawnMeters, r.LengthMismatch*100, note)
+	return fmt.Sprintf("%s: %.2f m of pixels, %.2f m drawn, %+.1f%%", r.ID, r.Length, r.DrawnLength, r.LengthMismatch*100)
 }

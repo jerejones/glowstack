@@ -283,7 +283,7 @@ func pathView(l *layout.Layout, f *config.Flow, m *config.Mapping, mp *layout.Ma
 		dir := 0 // the way the distance is going along this part: +1, -1, or 0 not known yet
 		for _, g := range e.Pixels {
 			i := int(g)
-			if !on(i) || !l.Pixels[i].HasPlan() {
+			if !on(i) || !l.Pixels[i].Placed {
 				flush()
 				dir = 0
 				continue
@@ -379,16 +379,12 @@ func pathView(l *layout.Layout, f *config.Flow, m *config.Mapping, mp *layout.Ma
 			c := *pv.Start
 			r := 0.0
 			for i := range n {
-				if px := &l.Pixels[i]; on(i) && px.HasPlan() {
+				if px := &l.Pixels[i]; on(i) && px.Placed {
 					r = max(r, math.Hypot(float64(px.X)-c.X, float64(px.Y)-c.Y))
 				}
 			}
 			a := h.Angle * math.Pi / 180
-			sy := 1.0
-			if !l.HasScene() {
-				sy = -1 // plan y points down
-			}
-			pv.LapLine = []Point{c, {X: c.X + r*math.Cos(a), Y: c.Y + sy*r*math.Sin(a), Z: c.Z}}
+			pv.LapLine = []Point{c, {X: c.X + r*math.Cos(a), Y: c.Y + r*math.Sin(a), Z: c.Z}}
 		}
 	case config.KindFlow:
 		fp := flowPath(l, mp)
@@ -458,7 +454,7 @@ func viewLight(l *layout.Layout, i int, d []float64) *TravelLight {
 		return nil
 	}
 	t := &TravelLight{Light: int32(i), Distance: d[i]}
-	if p := l.Pixels[i]; p.HasPlan() {
+	if p := l.Pixels[i]; p.Placed {
 		t.At = &Point{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
 	}
 	return t
@@ -473,7 +469,7 @@ func joins(l *layout.Layout, mp *layout.Mapping) []PathJoin {
 	}
 	for ni, nd := range l.Nodes {
 		u := mp.Flow.NodeU[ni]
-		if math.IsNaN(u) || nd.Plan < 0 || math.IsNaN(nd.X) || math.IsNaN(nd.Y) {
+		if math.IsNaN(u) || !nd.Placed || math.IsNaN(nd.X) || math.IsNaN(nd.Y) {
 			continue
 		}
 		runs := map[int]bool{}

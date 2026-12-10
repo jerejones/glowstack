@@ -259,7 +259,6 @@ export const LIGHTS_FRAGMENT = /* glsl */ `
 uniform vec3 uOff;
 uniform float uGray;
 uniform float uFaint;
-uniform float uBehindOn;
 uniform float uGlow;
 uniform float uSize;
 uniform float uDepthOnly;
@@ -302,7 +301,6 @@ void main() {
     vec2 id = floor(texture2D(uFrontStrip, at).rg * 255.0 + 0.5);
     float own = abs(id.x + id.y * 256.0 - vStrip - 1.0) < 0.5 ? 1.0 : 0.0;
     behind = step(texture2D(uFront, at).r + 1e-7, gl_FragCoord.z) * (1.0 - own);
-    if (behind > 0.5 && uBehindOn < 0.5) discard;
   }
   // How far apart the lights stand: 1 at two dots apart or more (each its own dot, as near), 0 at a dot apart or less
   // (a strip of them is one line).
@@ -561,27 +559,6 @@ uniform float uAlpha;
 uniform float uFace;
 void main() {
   gl_FragColor = vec4(uColor, uAlpha * uFace);
-}
-`;
-
-/** A plan drawing, its own colors dropped: where it has ink, the edge token. */
-export const PLAN_VERTEX = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
-
-export const PLAN_FRAGMENT = /* glsl */ `
-uniform sampler2D uMap;
-uniform vec3 uColor;
-uniform float uAlpha;
-varying vec2 vUv;
-void main() {
-  float ink = texture2D(uMap, vUv).a;
-  if (ink < 0.02) discard;
-  gl_FragColor = vec4(uColor, ink * uAlpha);
 }
 `;
 

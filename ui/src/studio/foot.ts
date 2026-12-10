@@ -19,8 +19,6 @@ export interface FootFacts {
   held: boolean;
   /** A dimmer at zero would keep what waits dark: the amber line and its one-press raise. */
   dark: boolean;
-  /** The panel's look is the command bar's, left behind: its own remove. */
-  barLeftover: boolean;
 }
 
 /** What the foot holds, top to bottom. */
@@ -35,8 +33,6 @@ export interface Foot {
   notice: 'checking' | 'notOn' | 'refused' | 'restarted' | null;
   /** The amber line and its raise. */
   dark: boolean;
-  /** The bar's look left behind: its own remove. */
-  barLeftover: boolean;
   /** "Take off {look}", gray, on its own line above the buttons, never between them. */
   takeOff: boolean;
   /** The buttons: Discard (with its Esc cap where Escape drops what waits) and Put on. */
@@ -56,7 +52,6 @@ export function footOf(f: FootFacts): Foot {
     add: waiting,
     notice: waiting ? notice : null,
     dark: waiting && f.dark,
-    barLeftover: waiting && f.barLeftover,
     takeOff: f.onHouse,
     discard: waiting || f.pending,
     putOn: waiting,

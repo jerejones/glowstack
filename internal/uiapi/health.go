@@ -7,7 +7,7 @@ package uiapi
 import (
 	"fmt"
 
-	"github.com/jerejones/glowstack/internal/names"
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/uiapi/health"
 )
 
@@ -27,7 +27,7 @@ func (u *ui) powerTopic() Power {
 }
 
 // controllerName is a controller as a person reads it.
-func (u *ui) controllerName(id string) string { return names.Run(id) }
+func (u *ui) controllerName(id string) string { return app.RunName(id) }
 
 // controllerMarkOff is controller.mark_off. It is a note for Glowstack,
 // never a power command: it switches nothing and sends nothing.

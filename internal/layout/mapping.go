@@ -270,9 +270,6 @@ func SolveSpatial(l *Layout, m *config.Mapping) (*Mapping, error) {
 		case m.Angle != nil:
 			a := float64(*m.Angle)
 			d = vec{math.Cos(a), math.Sin(a), 0}
-			if !l.HasScene() {
-				d[1] = -d[1] // plan y points down
-			}
 		case m.Direction != nil:
 			d = vec{m.Direction[0], m.Direction[1], m.Direction[2]}
 		default:
@@ -291,7 +288,7 @@ func SolveSpatial(l *Layout, m *config.Mapping) (*Mapping, error) {
 		}
 		d = d.scale(1 / d.len())
 		for i := range l.Pixels {
-			if px := &l.Pixels[i]; px.HasPlan() {
+			if px := &l.Pixels[i]; px.Placed {
 				out.U[i] = float32(px.pos().sub(o).dot(d))
 			}
 		}
@@ -302,7 +299,7 @@ func SolveSpatial(l *Layout, m *config.Mapping) (*Mapping, error) {
 		}
 		flat := m.Horizontal || !cz
 		for i := range l.Pixels {
-			if px := &l.Pixels[i]; px.HasPlan() {
+			if px := &l.Pixels[i]; px.Placed {
 				r := px.pos().sub(c)
 				if flat {
 					r[2] = 0
@@ -334,13 +331,10 @@ func SolveSpatial(l *Layout, m *config.Mapping) (*Mapping, error) {
 		}
 		for i := range l.Pixels {
 			px := &l.Pixels[i]
-			if !px.HasPlan() {
+			if !px.Placed {
 				continue
 			}
 			dx, dy := float64(px.X)-c[0], float64(px.Y)-c[1]
-			if !l.HasScene() {
-				dy = -dy // plan y points down
-			}
 			r := math.Hypot(dx, dy)
 			a := math.Atan2(dy, dx) - start
 			a -= math.Floor(a/(2*math.Pi)) * 2 * math.Pi
@@ -414,7 +408,7 @@ func (l *Layout) solveRoute(m *config.Mapping, out *Mapping) error {
 	out.Spill = newCoords(len(l.Pixels), 0)
 	for i := range l.Pixels {
 		px := &l.Pixels[i]
-		if !px.HasPlan() {
+		if !px.Placed {
 			continue
 		}
 		p := px.pos()
@@ -453,9 +447,6 @@ func (a vec) scale(k float64) vec { return vec{a[0] * k, a[1] * k, a[2] * k} }
 func (a vec) len() float64        { return math.Sqrt(a.dot(a)) }
 func (p *Pixel) pos() vec         { return vec{float64(p.X), float64(p.Y), float64(p.Z)} }
 
-// HasScene reports whether positions come from a scene model.
-func (l *Layout) HasScene() bool { return len(l.Plans) > 0 && l.Plans[0].IsScene() }
-
 // point resolves a point reference to meters. hasZ is false for an
 // explicit [x, y] point, which has no height.
 func (l *Layout) point(p *config.PointRef) (v vec, hasZ bool, err error) {
@@ -467,7 +458,7 @@ func (l *Layout) point(p *config.PointRef) (v vec, hasZ bool, err error) {
 		return v, false, config.Errorf(p.Pos, "unknown node %q", p.Node)
 	}
 	n := &l.Nodes[ni]
-	if n.Plan < 0 {
+	if !n.Placed {
 		return v, false, config.Errorf(p.Pos, "node %q has no position (no drawn run passes it)", p.Node)
 	}
 	return vec{n.X, n.Y, n.Z}, true, nil

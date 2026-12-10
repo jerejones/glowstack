@@ -17,7 +17,6 @@ import (
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/palette"
-	"github.com/jerejones/glowstack/internal/preset"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -180,7 +179,6 @@ func (p *preparedReload) publish(h Held, by journal.By, preserve []string) *Relo
 			name = p.Name
 		}
 		a.Stack.FreezePreset(by, id, name, old.Engine.Expand)
-		a.Preview.FreezePreset(by, id, name, old.Engine.Expand)
 	}
 	// The shows in effect, registered again (E9b): a show on the house
 	// plays its own copy, so this changes nothing that is on.
@@ -190,8 +188,7 @@ func (p *preparedReload) publish(h Held, by journal.By, preserve []string) *Relo
 	return res
 }
 
-// followed is what a reload does to the looks on the house and in the
-// previews that show a saved look as the library had it: those whose
+// followed is what a reload does to the looks on the house that show a saved look as the library had it: those whose
 // look the reload changed take the new version (new), and those whose
 // look it removed are dropped (gone). This is the reload's own work, for
 // the old entry points that reload (a hand edit and /api/v1/reload,
@@ -307,7 +304,6 @@ func (p *preparedReload) settle(h Held, by journal.By, old View, res *ReloadResu
 		return eng.ReanchorFrom(old.Engine, l, now)
 	}
 	a.Stack.Rebase(rebase)
-	a.Preview.Rebase(rebase)
 
 	// Prune after the swap: Validate goes through Current, so layers
 	// pushed from now on are checked by the new engine. A look that shows
@@ -321,11 +317,10 @@ func (p *preparedReload) settle(h Held, by journal.By, old View, res *ReloadResu
 		}
 		return eng.Check(l)
 	}
-	res.Dropped = append(a.Stack.Prune(by, check), a.Preview.Prune(by, check)...)
+	res.Dropped = a.Stack.Prune(by, check)
 	s := cfg.Settings
 	fades := stack.Fades{In: time.Duration(*s.Fade.In), Out: time.Duration(*s.Fade.Out)}
 	a.Stack.SetFades(fades)
-	a.Preview.SetFades(fades)
 	a.Ticker.SetFPS(cmp.Or(a.opts.FPS, s.FPS))
 	for _, e := range lay.Warnings {
 		res.Warnings = append(res.Warnings, e.Error())
@@ -375,7 +370,7 @@ func (a *App) Sink() output.Sink { return a.sink }
 // an error: layers can't use it, and the API says why.
 func (a *App) checkPresets(v View) []string {
 	var out []string
-	for _, err := range preset.New(v.Config.Presets).Check(a.Effects, v.Palettes, v.Layout.Pitch, v.Engine.CheckMapping) {
+	for _, err := range checkPresetList(v.Config.Presets, a.Effects, v.Palettes, v.Layout.Pitch, v.Engine.CheckMapping) {
 		a.Log.Warn("preset can't be used", "err", err)
 		out = append(out, err.Error())
 	}

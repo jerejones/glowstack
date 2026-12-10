@@ -11,7 +11,7 @@
 // box that clips it and inside the window, read where that changes (a
 // ResizeObserver on it and on what clips it, and a scroll of any of
 // them); and a press of Put on by any route (its button, Enter, Ctrl
-// Enter, the command bar's Enter) reads each list again where it is at
+// Enter) reads each list again where it is at
 // that moment and asks whether one is (T-bar: a list moved inside a box
 // of the same size is read by no observer). When none is, the
 // press opens the list whole in a question of its own first (SendsAsk in

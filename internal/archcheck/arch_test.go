@@ -26,7 +26,6 @@ const modulePrefix = "github.com/jerejones/glowstack/internal/"
 // and of app wiring (internal/frames is excluded from the app rule because
 // CaptureHouse wires onto app.App.OnFrame).
 var coreDomain = map[string]bool{
-	"asynclog":      true,
 	"clock":         true,
 	"color":         true,
 	"config":        true,
@@ -36,14 +35,11 @@ var coreDomain = map[string]bool{
 	"frames":        true,
 	"journal":       true,
 	"layout":        true,
-	"names":         true,
 	"output":        true,
 	"output/ddp":    true,
 	"output/health": true,
 	"output/wire":   true,
 	"palette":       true,
-	"plan":          true,
-	"preset":        true,
 	"render":        true,
 	"scene":         true,
 	"schedule":      true,

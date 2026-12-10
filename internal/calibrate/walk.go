@@ -10,9 +10,9 @@ import (
 	"math"
 	"slices"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/layout"
-	"github.com/jerejones/glowstack/internal/names"
 )
 
 // The walk (decision E6.3): what is left to measure, the corners not yet
@@ -111,11 +111,11 @@ type cache struct {
 // canLight reports whether a strip can light: it is not recorded as not
 // wired yet, and a real controller feeds it.
 func canLight(l *layout.Layout, r *layout.Run) bool {
-	if names.Unassigned(r.ID) || names.Unassigned(l.Controllers[r.Controller].ID) {
+	if app.Unassigned(r.ID) || app.Unassigned(l.Controllers[r.Controller].ID) {
 		return false
 	}
-	if r.Plan >= 0 && r.PlanPath != nil && l.Plans[r.Plan].Scene != nil {
-		if sr := l.Plans[r.Plan].Scene.Runs[r.PlanPath.ID]; sr != nil {
+	if r.Shape != nil && l.Scene != nil {
+		if sr := l.Scene.Runs[r.Shape.ID]; sr != nil {
 			switch sr.Status {
 			case "", "working", "repair", "replace":
 			default:
@@ -317,7 +317,7 @@ func (m *Manager) firstWalk() (Target, bool) {
 
 // Names, as the screens say them.
 
-func (m *Manager) stripName(run string) string { return names.Run(run) }
+func (m *Manager) stripName(run string) string { return app.RunName(run) }
 
 func (m *Manager) cornerName(run, node string) string {
 	l := m.view.Layout
@@ -328,15 +328,15 @@ func (m *Manager) cornerName(run, node string) string {
 			}
 		}
 	}
-	return names.Humanize(node)
+	return app.Humanize(node)
 }
 
 func (m *Manager) nodeName(id string) string {
 	l := m.view.Layout
 	if i, ok := l.NodeIndex(id); ok {
-		return names.Node(id, l.Nodes[i].Label)
+		return app.NodeName(id, l.Nodes[i].Label)
 	}
-	return names.Humanize(id)
+	return app.Humanize(id)
 }
 
 // gapName is a gap's short name (FX5b, WR17), the one every row, line,
@@ -378,11 +378,11 @@ func (m *Manager) gapName(t Target) string {
 func (m *Manager) targetName(t Target) string {
 	switch t.Kind {
 	case KindAnchor:
-		return names.LowerFirst(m.cornerName(t.Run, t.Node)) + " of " + m.stripName(t.Run)
+		return app.LowerFirst(m.cornerName(t.Run, t.Node)) + " of " + m.stripName(t.Run)
 	case KindEnd:
 		return "the end of " + m.stripName(t.Run)
 	case KindGap:
-		return names.LowerFirst(m.gapName(t))
+		return app.LowerFirst(m.gapName(t))
 	}
 	return t.String()
 }
@@ -434,7 +434,7 @@ func (m *Manager) cornerInfos(r *layout.Run) []CornerInfo {
 			ci.Source = config.SourceMeasured
 		}
 		if i, ok := l.NodeIndex(c.node); ok && l.Nodes[i].Label != "" {
-			ci.Name = names.Node(c.node, l.Nodes[i].Label)
+			ci.Name = app.NodeName(c.node, l.Nodes[i].Label)
 		}
 		if m.pass != nil && m.pass.run == r.ID {
 			if pc := m.pass.find(c.node); pc != nil {
@@ -492,7 +492,7 @@ func (m *Manager) toward(r *layout.Run, idx int) (red, green string) {
 		if dir > 0 {
 			end = r.Path[len(r.Path)-1]
 		}
-		return names.Node(l.Nodes[end].ID, l.Nodes[end].Label)
+		return app.NodeName(l.Nodes[end].ID, l.Nodes[end].Label)
 	}
 	return look(-1), look(1)
 }
@@ -507,7 +507,7 @@ func (m *Manager) runAreas(r *layout.Run) [][]string {
 	out := make([][]string, r.Count)
 	base := l.Controllers[r.Controller].Base
 	for _, a := range l.Areas {
-		if a.ID == layout.AreaAll || names.InternalArea(a.ID) {
+		if a.ID == layout.AreaAll || app.InternalArea(a.ID) {
 			continue
 		}
 		for k := range r.Count {

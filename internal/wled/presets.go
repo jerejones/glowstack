@@ -15,7 +15,6 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
-	"github.com/jerejones/glowstack/internal/preset"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/storage"
 )
@@ -95,7 +94,7 @@ func (d *Devices) setLastBri(zone string, zm *zoneMem, bri int) {
 // new ones get the lowest free id, in list order. Ids of presets that are
 // gone are kept for when they come back, unless every id is taken.
 func (d *Devices) presets(cfg *config.Config) []config.Preset {
-	list := preset.New(cfg.Presets).List()
+	list := app.PresetList(cfg.Presets)
 	used := map[int]string{}
 	for id, n := range d.saved.Presets {
 		used[n] = id

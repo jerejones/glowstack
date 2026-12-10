@@ -17,8 +17,6 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/journal"
-	"github.com/jerejones/glowstack/internal/names"
-	"github.com/jerejones/glowstack/internal/preset"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -70,7 +68,7 @@ type refusedAt struct{ detail *ErrorDetail }
 func (r refusedAt) Error() string { return r.detail.Text }
 
 // showName is how a show is called.
-func showName(s config.Show) string { return cmp.Or(s.Name, names.Humanize(s.ID)) }
+func showName(s config.Show) string { return cmp.Or(s.Name, app.Humanize(s.ID)) }
 
 // setShow makes the change c to the shows' entries (one show's, and
 // c.More's), at the deadline or not at all, and records its inverse: one
@@ -373,7 +371,7 @@ func (x *run) showLib(id string) (*config.Config, config.Show, *ErrorDetail) {
 // change may be made is judged by the write, under its lock.
 func (x *run) showWords(id string) (name, original string) {
 	cfg := x.u.app.Current().Config
-	name, original = names.Humanize(id), names.Humanize(id)
+	name, original = app.Humanize(id), app.Humanize(id)
 	if s, ok := showsByID(cfg.ShowsInEffect())[id]; ok {
 		name = showName(s)
 	}
@@ -506,7 +504,7 @@ func showPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 // since (its item's mark), and never compares.
 func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDetail) {
 	w := x.words()
-	undone := x.by.Name() + " " + w.verb + ": " + names.LowerFirst(text)
+	undone := x.by.Name() + " " + w.verb + ": " + app.LowerFirst(text)
 	if hook := x.u.hooks.beforeShowUndoWrite.Load(); hook != nil {
 		(*hook)()
 	}
@@ -621,10 +619,10 @@ func (u *ui) libraryShows(cfg *config.Config) []LibraryShow {
 	}
 	out := make([]LibraryShow, 0, len(shows))
 	for _, s := range shows {
-		ls := LibraryShow{ID: s.ID, Name: showName(s), Source: preset.SourceConfig, Version: effects.ShowVersion(all, s.ID),
+		ls := LibraryShow{ID: s.ID, Name: showName(s), Source: app.SourceConfig, Version: effects.ShowVersion(all, s.ID),
 			Loop: s.Loop, Hold: s.Holds(), Acts: len(s.Acts), Cues: len(s.Cues), Contains: []string{}, In: []string{}}
 		if orig, fromConfig := cfg.ConfigShow(s.ID); !fromConfig {
-			ls.Source = preset.SourceSaved
+			ls.Source = app.SourceSaved
 		} else if s.Saved {
 			ls.Shadows = true
 			kept := cfg.SavedShows.Originals[s.ID]

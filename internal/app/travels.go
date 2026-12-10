@@ -19,7 +19,7 @@ import (
 // Travels kept by the app (slice E4): the data folder's
 // mappings.saved.yaml, over mappings.yaml. A travel saved, restored or
 // deleted here changes every look that moves along it at once, on the
-// house, in the previews and in the try-ons, a look inside a show
+// house and in the try-ons, a look inside a show
 // included: the travel's new solve is put in the engine in place of the
 // old (engine.Engine.SetMappings), and each look on it is drawn along the
 // new path from its next frame, its pattern carrying on. Nothing is

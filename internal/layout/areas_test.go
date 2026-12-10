@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/jerejones/glowstack/internal/config"
-	"github.com/jerejones/glowstack/internal/plan"
 )
 
 func node(id string) *config.NodeOrIndex          { return &config.NodeOrIndex{Node: id} }
@@ -106,7 +105,7 @@ func TestAreaRangeEmpty(t *testing.T) {
 		if err := g.cfg.Validate(); err != nil {
 			t.Fatal(err)
 		}
-		_, err := BuildWith(g.cfg, func(string) (*plan.Drawing, error) { return nil, nil })
+		_, err := BuildWith(g.cfg, nil)
 		if err == nil || !strings.Contains(err.Error(), "range on run r is empty") {
 			t.Errorf("%+v: err = %v", part, err)
 		}

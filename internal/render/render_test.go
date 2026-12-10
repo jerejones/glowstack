@@ -14,7 +14,6 @@ import (
 	"github.com/jerejones/glowstack/internal/color"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/layout"
-	"github.com/jerejones/glowstack/internal/plan"
 	"github.com/jerejones/glowstack/internal/units"
 )
 
@@ -30,7 +29,7 @@ func tenPixels(t *testing.T) (*layout.Layout, *layout.Mapping) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	l, err := layout.BuildWith(cfg, func(string) (*plan.Drawing, error) { return nil, nil })
+	l, err := layout.BuildWith(cfg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,9 +351,9 @@ func TestUnreachedDarkAppliesToEffectsWithoutCoordinates(t *testing.T) {
 	l, m := tenPixels(t)
 	m.U[3] = float32(math.NaN())
 	for _, coords := range []Coords{0, CoordXY} {
-		// Supply plan positions so only the flow domain excludes pixel 3.
+		// Place the pixels so only the flow domain excludes pixel 3.
 		for i := range l.Pixels {
-			l.Pixels[i].Plan = 0
+			l.Pixels[i].Placed = true
 		}
 		top := layer(t, l, m, ids(0, 9), &recorder{c: red}, false, nil)
 		top.Def.Coords = coords

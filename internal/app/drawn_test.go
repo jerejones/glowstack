@@ -21,19 +21,21 @@ import (
 
 // draggedFrames are the hashes of the frames TestADragDrawsWhatItDrewBefore
 // draws, computed at 524a3515, before an edit kept a look's geometry was
-// tested against one built again rather than against stored frames.
+// tested against one built again rather than against stored frames, and
+// recorded again when the fictional site's plan drawing gave way to its
+// 3-D scene.
 var draggedFrames = []string{
-	"20c41fd2785d685afa2748e9",
-	"ba7a679e49a1c857f1ccb3e9",
-	"32a53b55d24b27b2b546579c",
-	"4749f66292a50a6cbf3d7701",
-	"9dda19f73075586e7495f6ac",
-	"27026d5ba55c9c4ad94ab649",
-	"656de9e287cae68290d3dae7",
-	"0acf2e90bbc14eec8aa6dc0d",
-	"d40d7f6998f910ada63b4a22",
-	"aef005c894039e7d7ac15d5d",
-	"4075f6d9fc3989015924855f",
+	"23d4e805d36dd6ab434f74a2",
+	"7864a4d9af371b2f2d0f1844",
+	"d4acda760db3e6f91decab08",
+	"f3d196cb38db6610d1154674",
+	"bc45c1dff0ea094704d6f12a",
+	"b64d91d6eaf0b194c58da460",
+	"c9bb735766ce334166d0c194",
+	"e3d7a2866d3afc5f67923809",
+	"02f02cb8c8cbb1fe246e1cf5",
+	"f7c94d2f854fe49dee105250",
+	"cfa858906f4d7eb4cff596e4",
 }
 
 // frameHash is a frame's channels hashed bit for bit.
@@ -109,7 +111,7 @@ func TestADragDrawsWhatItDrewBefore(t *testing.T) {
 	chaseLook.SetPlace([]string{"shed", "yard", "porch"}, []string{"shed-north"})
 	chase := push(chaseLook)
 	firework := push(stack.Layer{Target: "everything", Effect: "burst", Seed: 6, Params: map[string]any{"fade_in": "0s", "fade_out": "1s",
-		"centers": []any{map[string]any{"x": "6 m", "y": "4 m", "z": "0 m"}}, "rate": "3 /s", "life": "2.5 s", "speed": "5 m/s", "width": "1 m"}})
+		"centers": []any{map[string]any{"x": "6 m", "y": "-4 m", "z": "0 m"}}, "rate": "3 /s", "life": "2.5 s", "speed": "5 m/s", "width": "1 m"}})
 	show := push(stack.Layer{Target: "everything", Effect: "evening", Seed: 8, Params: map[string]any{"fade_in": "0s", "opacity": 0.7}})
 	draw(time.Second) // 0: the chase fading in, the show at dusk
 

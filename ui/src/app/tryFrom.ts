@@ -10,7 +10,7 @@
 // every try-on); a press refused before it was admitted makes none and drops none. An answer that says nothing for sure
 // (unconfirmed: the server may have taken it) settles nothing: what the screen's try-on then shows settles it, as
 // "only positive proof and a refusal are answers". A group seen that this screen did not know is the mark's when it
-// has a look such a start makes (not an edit of a look on the house, not the command bar's); one that has none is
+// has a look such a start makes (not an edit of a look on the house); one that has none is
 // proof the start did not make it, and the mark is retired, so it never labels a later, unrelated group. A newer
 // admitted start replaces the mark (only one start is ever admitted with nothing waiting).
 //
@@ -44,15 +44,15 @@ export const NO_ORIGIN: Origin = { from: null, items: [], mark: undefined };
 export interface Sight {
   items: readonly string[];
   waiting: boolean;
-  /** A look a start from Looks makes: neither an edit of a look on the house nor the command bar's. */
+  /** A look a start from Looks makes: not an edit of a look on the house. */
   started: boolean;
 }
 
 /** sightOf reads the screen's try-on (undefined: not yet known; null: none). */
-export function sightOf(looks: readonly { item: string; gone?: boolean; edit?: string; bar?: boolean }[] | null | undefined, known: boolean): Sight | undefined {
+export function sightOf(looks: readonly { item: string; gone?: boolean; edit?: string }[] | null | undefined, known: boolean): Sight | undefined {
   if (!known) return undefined;
   const all = looks ?? [];
-  return { items: all.map((l) => l.item), waiting: all.some((l) => !l.gone), started: all.some((l) => !l.gone && !l.edit && !l.bar) };
+  return { items: all.map((l) => l.item), waiting: all.some((l) => !l.gone), started: all.some((l) => !l.gone && !l.edit) };
 }
 
 /** seen is the origin once the screen's try-on is seen again (undefined: not yet known, which changes nothing). */

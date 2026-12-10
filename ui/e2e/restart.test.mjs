@@ -26,10 +26,10 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { ROOT, VIEWPORTS, chrome, planAborted, planBlobs, playwright, socketSwitch, startGlowstack, watch, within, goto, leave, until } from './harness.mjs';
+import { ROOT, VIEWPORTS, chrome, playwright, socketSwitch, startGlowstack, watch, within, goto, leave, until } from './harness.mjs';
 import { appliedDrawnInPage } from './houseDrawn.mjs';
 
-// On the small site (examples/fictional): the house must draw (its plan does), and nothing else needs size.
+// On the small site (examples/fictional): the house must draw (its model does), and nothing else needs size.
 const SMALL = join(ROOT, 'examples/fictional');
 
 const pw = playwright();
@@ -109,7 +109,6 @@ test('a try-on kept across screens; the server stopped and started again', { ski
   const first = gs;
   const ctx = await browser.newContext(VIEWPORTS[0]);
   const link = await socketSwitch(ctx); // what the page sends on its socket
-  const plans = await planBlobs(ctx); // the plan drawing's blobs, whose abort is allowed below
   try {
     const page = await ctx.newPage();
     const seen = watch(page); // the page's own errors, read at the end
@@ -362,13 +361,9 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     assert.deepEqual(sent.slice(posted).filter((u) => !u.endsWith('/api/ui/v1/sessions')), [], 'nothing posted');
     assert.deepEqual([...new Set(link.sent.slice(said).map((m) => m.type))].filter((t) => !['watch', 'ack', 'ping'].includes(t)), [], 'nothing on the socket either');
     // The page's own errors (the deleted socket case's): none but its socket's, the requests the
-    // stopped server refused (thumbnails, the session, the icon), each an ordinary network failure,
-    // and the plan drawing's own blob, by its URL (planBlobs): HouseStage's svgImage revokes it once the
-    // image is decoded, and Chrome reports that request aborted when the revoke comes before its own bookkeeping.
+    // stopped server refused (thumbnails, the session, the icon), each an ordinary network failure.
     const refused = (e) => / net::ERR_CONNECTION_REFUSED$/.test(e) || e === 'console: Failed to load resource: net::ERR_CONNECTION_REFUSED';
-    assert.ok(plans.size > 0, 'the page drew its plan from a blob, whose abort alone is allowed');
-    const revoked = (e) => planAborted(e, plans);
-    assert.deepEqual(seen.errors.filter((e) => !refused(e) && !revoked(e) && !/websocket|ws\?session/i.test(e)), [], 'no error of the page\'s own');
+    assert.deepEqual(seen.errors.filter((e) => !refused(e) && !/websocket|ws\?session/i.test(e)), [], 'no error of the page\'s own');
   } finally {
     await ctx.close();
     await gs.stop();

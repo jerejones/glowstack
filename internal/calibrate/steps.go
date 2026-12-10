@@ -11,9 +11,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
-	"github.com/jerejones/glowstack/internal/names"
 )
 
 // The session's steps (decision E6.6). Every confirm, answer and skip is
@@ -229,9 +229,9 @@ func (m *Manager) saveStep(o Op, text string, fn func(*measurements) error) erro
 		}
 	}
 	s.saved = true
-	s.undoText = "Take back: " + names.LowerFirst(text)
+	s.undoText = "Take back: " + app.LowerFirst(text)
 	m.push(o, s)
-	m.app.Journal.Record(journal.Entry{By: o.c.By, What: journal.Calibrate, Text: o.c.By.Name() + ": " + names.LowerFirst(text)})
+	m.app.Journal.Record(journal.Entry{By: o.c.By, What: journal.Calibrate, Text: o.c.By.Name() + ": " + app.LowerFirst(text)})
 	return nil
 }
 
@@ -261,7 +261,7 @@ func pointKeys(t *Target, p *pass) []string {
 // sessionStep is a step that saves nothing: a skip, a strip left for
 // now. Undo puts the session back where it was.
 func (m *Manager) sessionStep(o Op, text string) *step {
-	s := m.mark(o, text, "Take back: "+names.LowerFirst(text))
+	s := m.mark(o, text, "Take back: "+app.LowerFirst(text))
 	m.push(o, s)
 	return s
 }
@@ -310,7 +310,7 @@ func (o Op) Undo(opts UndoOptions) (State, error) {
 			if err != nil {
 				return err
 			}
-			m.app.Journal.Record(journal.Entry{By: o.c.By, What: journal.Calibrate, Text: o.c.By.Name() + " undid: " + names.LowerFirst(s.text)})
+			m.app.Journal.Record(journal.Entry{By: o.c.By, What: journal.Calibrate, Text: o.c.By.Name() + " undid: " + app.LowerFirst(s.text)})
 		} else if err := o.check(); err != nil {
 			return err
 		}
@@ -334,7 +334,7 @@ func (o Op) Undo(opts UndoOptions) (State, error) {
 		}
 		m.flash = nil
 		m.message = "undone: " + s.text
-		m.setDone(o, "Undone: "+names.LowerFirst(s.text), s.saved)
+		m.setDone(o, "Undone: "+app.LowerFirst(s.text), s.saved)
 		return nil
 	})
 }
