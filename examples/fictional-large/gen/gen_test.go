@@ -134,13 +134,13 @@ func TestWorstCase(t *testing.T) {
 	if n := len(cfg.Controllers); n != 10 {
 		t.Errorf("%d controllers, want 10", n)
 	}
-	if n := len(cfg.Zones); n != 6 {
+	if n := len(cfg.Dimmers()); n != 6 {
 		t.Errorf("%d zones, want 6", n)
 	}
-	if n := len(cfg.Areas); n < 34 {
+	if n := len(cfg.Zones); n < 34 {
 		t.Errorf("%d places, want at least 34", n)
 	}
-	if n := len(cfg.Layout.Runs); n < 70 {
+	if n := len(cfg.Layout.Strips); n < 70 {
 		t.Errorf("%d strips, want at least 70", n)
 	}
 	if n := len(lay.Pixels); n < 27000 || n > 29000 {
@@ -160,7 +160,7 @@ func TestWorstCase(t *testing.T) {
 	// Strip conditions: most not wired, one needing repair, one to be
 	// replaced, and every strip in the scene.
 	conditions := map[string]int{}
-	for _, r := range cfg.Layout.Runs {
+	for _, r := range cfg.Layout.Strips {
 		sr := sc.Runs[r.ID]
 		if sr == nil {
 			t.Errorf("run %s is not in the scene", r.ID)
@@ -168,14 +168,14 @@ func TestWorstCase(t *testing.T) {
 		}
 		conditions[sr.Status]++
 	}
-	if conditions[inop]*2 <= len(cfg.Layout.Runs) || conditions[repair] != 1 || conditions[replace] != 1 {
+	if conditions[inop]*2 <= len(cfg.Layout.Strips) || conditions[repair] != 1 || conditions[replace] != 1 {
 		t.Errorf("conditions %v: want most inop, one repair, one replace", conditions)
 	}
 
 	// A long strip: four digits of lights, fed by two outputs, with five
 	// or more named points along it.
 	longStrip := false
-	for _, r := range cfg.Layout.Runs {
+	for _, r := range cfg.Layout.Strips {
 		named := 0
 		for _, l := range sc.Runs[r.ID].Path.Labels {
 			if l != "" {
@@ -194,7 +194,7 @@ func TestWorstCase(t *testing.T) {
 	// not started, one stops on request; the fake's flags say the same.
 	roles := map[string]int{}
 	working := map[string]int{}
-	for _, r := range cfg.Layout.Runs {
+	for _, r := range cfg.Layout.Strips {
 		if sc.Runs[r.ID].Status != inop {
 			working[r.Controller]++
 		}
@@ -235,7 +235,7 @@ func TestWorstCase(t *testing.T) {
 	}
 	for _, id := range []string{"north-fence", "all-gates", "under-the-porch-roof"} {
 		in := 0
-		for _, z := range cfg.Zones {
+		for _, z := range cfg.Dimmers() {
 			if overlaps(pix(id), pix(z.Area)) {
 				in++
 			}
@@ -245,7 +245,7 @@ func TestWorstCase(t *testing.T) {
 		}
 	}
 	longest := ""
-	for _, ar := range cfg.Areas {
+	for _, ar := range cfg.Zones {
 		if n := app.Humanize(ar.ID); len(n) > len(longest) {
 			longest = n
 		}
@@ -305,7 +305,7 @@ func TestWorstCase(t *testing.T) {
 
 	// Calibration: some points measured, more still estimated.
 	var measured, estimated int
-	for _, r := range lay.Runs {
+	for _, r := range lay.Strips {
 		for _, an := range r.Anchors {
 			switch an.Source {
 			case config.SourceMeasured:
@@ -447,9 +447,9 @@ func presetParam(c *config.Config, id, key string) any {
 }
 
 func cfgZone(c *config.Config, id string) config.Zone {
-	for _, z := range c.Zones {
+	for _, z := range c.Dimmers() {
 		if z.ID == id {
-			return z
+			return *z
 		}
 	}
 	return config.Zone{}

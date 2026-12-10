@@ -24,7 +24,7 @@ func TestSetDimmersIsAllOrNone(t *testing.T) {
 	a := newFramer(t, clock.NewManual(levelsT0))
 	var told []BrightnessEvent
 	a.OnBrightness(func(ev BrightnessEvent) { told = append(told, ev) })
-	zone := a.Config.Zones[0].ID
+	zone := a.Config.Dimmers()[0].ID
 	late := errors.New("too late")
 	for _, bad := range []struct {
 		changes []DimmerChange
@@ -55,7 +55,7 @@ func TestLastLitSurvivesARestart(t *testing.T) {
 	t.Parallel()
 	data := dataDir(t)
 	a := newFramerOn(t, clock.NewManual(levelsT0), data)
-	zone := a.Config.Zones[0].ID
+	zone := a.Config.Dimmers()[0].ID
 	if _, ok := a.LastLit(zone); ok {
 		t.Fatal("a zone never at 0 has a last level")
 	}
@@ -93,10 +93,10 @@ var levelsT0 = time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC)
 func TestAChangeIsTheStackAndTheDimmersTogether(t *testing.T) {
 	t.Parallel()
 	a := newFramer(t, clock.NewManual(levelsT0))
-	zone := a.Config.Zones[0].ID
+	zone := a.Config.Dimmers()[0].ID
 	late := errors.New("too late")
 	stage := func(h *House) error {
-		if _, err := h.Stack.Push(journal.API, stack.Layer{Target: a.Config.Zones[0].Area, Effect: "solid"}); err != nil {
+		if _, err := h.Stack.Push(journal.API, stack.Layer{Target: a.Config.Dimmers()[0].Area, Effect: "solid"}); err != nil {
 			return err
 		}
 		_, err := h.SetDimmer(journal.API, zone, 0.3)
@@ -134,7 +134,7 @@ func TestAChangeIsTheStackAndTheDimmersTogether(t *testing.T) {
 func TestEveryDimmerChangeIsWatched(t *testing.T) {
 	t.Parallel()
 	a := newFramer(t, clock.NewManual(levelsT0))
-	zone := a.Config.Zones[0].ID
+	zone := a.Config.Dimmers()[0].ID
 	var seen []string
 	a.WatchDimmers(func(ev BrightnessEvent) {
 		if a.levels.mu.TryLock() {

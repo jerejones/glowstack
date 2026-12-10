@@ -270,18 +270,14 @@ func NewPipeline(l *layout.Layout, cfg *config.Config) (*Pipeline, error) {
 		p.wireBase[ci+1] = p.wireBase[ci] + c.Pixels*cc.ChannelCount()
 	}
 	p.pixRun = make([]int32, n)
-	for g := range p.pixRun {
+	p.runDrawn = make([]float64, len(l.Strips))
+	p.runIdle = make([]float64, len(l.Strips))
+	for g, px := range l.Pixels {
 		p.pixRun[g] = -1
-	}
-	p.runDrawn = make([]float64, len(l.Runs))
-	p.runIdle = make([]float64, len(l.Runs))
-	for ri, r := range l.Runs {
-		c := l.Controllers[r.Controller]
-		lo, hi := min(r.First, r.Last), max(r.First, r.Last)
-		for k := lo; k <= hi && k < c.Pixels; k++ {
-			p.pixRun[int(c.Base)+k] = int32(ri)
+		if px.Strip >= 0 && int(px.Strip) < len(l.Strips) {
+			p.pixRun[g] = px.Strip
+			p.runIdle[px.Strip] += float64(p.ctlMA[px.Controller][4])
 		}
-		p.runIdle[ri] = float64(p.ctlMA[r.Controller][4]) * float64(r.Count)
 	}
 	p.wire = make([]float32, p.wireBase[len(l.Controllers)])
 	p.residual = make([]float32, len(p.wire))
@@ -302,9 +298,16 @@ func NewPipeline(l *layout.Layout, cfg *config.Config) (*Pipeline, error) {
 	for i := range p.scales.Scale {
 		p.scales.Scale[i] = 1
 	}
-	for _, r := range l.Runs {
+	for _, r := range l.Strips {
 		c := l.Controllers[r.Controller]
-		p.report.Strips = append(p.report.Strips, StripReport{Run: r.ID, Controller: c.ID, Known: c.Config.Power.KnowsCurrent()})
+		known := c.Config.Power.KnowsCurrent()
+		for _, s := range r.Stretches {
+			if !l.Controllers[s.Controller].Config.Power.KnowsCurrent() {
+				known = false
+				break
+			}
+		}
+		p.report.Strips = append(p.report.Strips, StripReport{Run: r.ID, Controller: c.ID, Known: known})
 	}
 	for _, m := range p.meters {
 		c := l.Controllers[m.ctl]
@@ -385,7 +388,7 @@ func (p *Pipeline) buildClasses(cfg *config.Config) error {
 	case GroupOutput:
 		// Own output and controller limits only.
 	case GroupZone:
-		for _, z := range cfg.Zones {
+		for _, z := range cfg.Dimmers() {
 			a, ok := p.l.Area(z.Area)
 			if !ok {
 				return fmt.Errorf("zone %q: unknown area %q", z.ID, z.Area)

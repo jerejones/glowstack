@@ -224,14 +224,20 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	}
 	if o.wled {
 		// Each device logs that it listens: read the log at each record.
-		for len(r.wled) < len(a.Config.Zones) {
+		devices := 0
+		for _, z := range a.Config.Dimmers() {
+			if z.Device.Present() {
+				devices++
+			}
+		}
+		for len(r.wled) < devices {
 			more := r.log.logged() // before reading, so no record is missed
 			for _, rec := range r.log.all() {
 				if m := wledRE.FindStringSubmatch(rec); m != nil {
 					r.wled[m[1]] = m[2]
 				}
 			}
-			if len(r.wled) < len(a.Config.Zones) {
+			if len(r.wled) < devices {
 				<-more
 			}
 		}

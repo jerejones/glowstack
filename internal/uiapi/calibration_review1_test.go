@@ -246,11 +246,11 @@ func (w *walker) step(what string, do func(*walker), exempt string) {
 	switch exempt {
 	case "":
 		for _, run := range append(on(w.was), on(st)...) {
-			for i := range l.Runs {
-				if l.Runs[i].ID == run {
-					lo, hi := l.Runs[i].Config.Span()
+			for i := range l.Strips {
+				if l.Strips[i].ID == run {
+					lo, hi := l.Strips[i].Config.Span()
 					for k := lo; k <= hi; k++ {
-						allowed[l.Controllers[l.Runs[i].Controller].ID][k] = true
+						allowed[l.Controllers[l.Strips[i].Controller].ID][k] = true
 					}
 				}
 			}

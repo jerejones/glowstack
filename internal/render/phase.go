@@ -15,18 +15,18 @@ import (
 // every speed, and the parameters marked Moves.
 func (p Param) moves() bool { return p.Type == TSpeed || p.Moves }
 
-// SetAnchors gives the values a layer's anchors (by parameter path), so
+// SetPhases gives the values a layer's phases (by parameter path), so
 // that Travel keeps its patterns where they were when their rates
 // changed. The engine sets them; the map is shared, not copied.
-func (v *Values) SetAnchors(a clock.Anchors) { v.anchors = a }
+func (v *Values) SetPhases(a clock.Phases) { v.phases = a }
 
-// Anchors returns the anchors SetAnchors gave (by parameter path).
-func (v *Values) Anchors() clock.Anchors { return v.anchors }
+// Phases returns the phases SetPhases gave (by parameter path).
+func (v *Values) Phases() clock.Phases { return v.phases }
 
-// Anchored reports whether the rate parameter name has changed while the
-// layer was on (it has an anchor).
-func (v *Values) Anchored(name string) bool {
-	_, ok := v.anchors[name]
+// Phased reports whether the rate parameter name has changed while the
+// layer was on (it has a phase).
+func (v *Values) Phased(name string) bool {
+	_, ok := v.phases[name]
 	return ok
 }
 
@@ -65,8 +65,8 @@ func (v *Values) rate(name string) (r float64, ok bool) {
 
 // Travel is how far the rate parameter name has carried the pattern by
 // time t: rate × t for a layer whose rate never changed (exactly as it
-// was computed before anchors), and otherwise that plus the layer's
-// anchor, so the pattern carries on from where each change found it. age
+// was computed before phases), and otherwise that plus the layer's
+// phase, so the pattern carries on from where each change found it. age
 // is the layer's age at t as the effect reads it (Context.LayerT), so t −
 // age is the constant between the two times: an effect that reads
 // Context.T passes Context.T and Context.LayerT, one that reads its age
@@ -75,7 +75,7 @@ func (v *Values) rate(name string) (r float64, ok bool) {
 // For a TDuration (a period), the travel is in periods.
 func (v *Values) Travel(name string, t, age float64) float64 {
 	r, _ := v.rate(name)
-	a, ok := v.anchors[name]
+	a, ok := v.phases[name]
 	if !ok {
 		return r * t
 	}
@@ -90,7 +90,7 @@ func (v *Values) Travel(name string, t, age float64) float64 {
 // looks back as far as the parameter's Reach.
 func (v *Values) TravelSince(name string, t0, t, age float64, lap uint64) float64 {
 	r, _ := v.rate(name)
-	a, ok := v.anchors[name]
+	a, ok := v.phases[name]
 	if !ok {
 		return r * (t - t0)
 	}
@@ -100,10 +100,10 @@ func (v *Values) TravelSince(name string, t0, t, age float64, lap uint64) float6
 // Way is for an effect that draws behind its motion (a chase's tail):
 // which way the speed name moves the pattern at age in lap, and the weight
 // w (0 to 1) of what it draws behind it that way, the other way's being
-// 1 − w (clock.Anchor.Way). ok is false for a layer whose speed never
+// 1 − w (clock.Phase.Way). ok is false for a layer whose speed never
 // changed: it goes the speed's way (+1 at 0), all of it.
 func (v *Values) Way(name string, age float64, lap uint64) (dir, w float64, ok bool) {
-	a, ok := v.anchors[name]
+	a, ok := v.phases[name]
 	if !ok {
 		return 0, 1, false
 	}
@@ -123,16 +123,16 @@ func (d *Def) AgeOf(v *Values, age float64, lap uint64, path string) (float64, u
 	return d.PartAge(v, age, lap, path)
 }
 
-// Reanchor returns the anchors that keep a layer of effect d where its
+// Rephase returns the phases that keep a layer of effect d where its
 // patterns are when its values change from was to now with the layer age
-// seconds old. was carries the anchors before the change (SetAnchors).
+// seconds old. was carries the phases before the change (SetPhases).
 // Each moving parameter (a speed, or one marked Moves) whose rate differs
-// gets its anchor moved, at the age and lap its part of the effect reads
+// gets its phase moved, at the age and lap its part of the effect reads
 // (Def.AgeOf), so a cue inside a show keeps its place on the show's
 // clock, in the lap it is in. The others are kept. It returns nil when
 // there are none.
-func Reanchor(d *Def, was, now *Values, age float64) clock.Anchors {
-	out := was.anchors.Clone()
+func Rephase(d *Def, was, now *Values, age float64) clock.Phases {
+	out := was.phases.Clone()
 	for _, p := range d.Params {
 		if !p.moves() {
 			continue
@@ -143,7 +143,7 @@ func Reanchor(d *Def, was, now *Values, age float64) clock.Anchors {
 			continue
 		}
 		if out == nil {
-			out = clock.Anchors{}
+			out = clock.Phases{}
 		}
 		reach := 0.0
 		if p.Reach != "" {

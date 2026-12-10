@@ -52,7 +52,7 @@ func joinOr(s []string) string {
 // stray. Comparing with the run's own average, rather than the pitch, keeps
 // a drawing that is off in scale overall from warning everywhere.
 func (b *builder) checkDensity(ri int) {
-	r := &b.l.Runs[ri]
+	r := &b.l.Strips[ri]
 	ks := densityKnots(b.l, r)
 	avg := float64(r.Count) / r.DrawnLength
 	for i := 1; i < len(ks); i++ {
@@ -64,7 +64,7 @@ func (b *builder) checkDensity(ri int) {
 		if math.Abs(px-want) < densityMinPixels || math.Abs(px/want-1) <= DensityTolerance {
 			continue
 		}
-		d := DensityIssue{Run: r.ID, From: b.l.Nodes[p.node].ID, To: b.l.Nodes[q.node].ID, Pixels: px, Expected: want, Ratio: px / want}
+		d := DensityIssue{Run: r.ID, From: b.l.Corners[p.node].ID, To: b.l.Corners[q.node].ID, Pixels: px, Expected: want, Ratio: px / want}
 		pos := r.Config.Pos
 		if p.measured {
 			d.Measured, pos = append(d.Measured, d.From), p.pos.Pos
@@ -88,7 +88,7 @@ type knot struct {
 
 // densityKnots lists a run's fixed points in run order. A run with no
 // drawing has none.
-func densityKnots(l *Layout, r *Run) []knot {
+func densityKnots(l *Layout, r *Strip) []knot {
 	if r.Shape == nil || r.DrawnLength <= 0 {
 		return nil
 	}
@@ -103,13 +103,13 @@ func densityKnots(l *Layout, r *Run) []knot {
 		case a.Source != SourceMeasured:
 			continue
 		default:
-			_, dd, ok := r.Shape.Vertex(l.Nodes[a.Node].ID)
+			_, dd, ok := r.Shape.Vertex(l.Corners[a.Corner].ID)
 			if !ok {
 				continue
 			}
 			d = dd
 		}
-		ks = append(ks, knot{at: a.At, drawn: d, node: a.Node, measured: a.Source == SourceMeasured, pos: a})
+		ks = append(ks, knot{at: a.At, drawn: d, node: a.Corner, measured: a.Source == SourceMeasured, pos: a})
 	}
 	return ks
 }
@@ -123,8 +123,8 @@ func (l *Layout) Spacing() []float32 {
 	for i := range out {
 		out[i] = float32(math.NaN())
 	}
-	for ri := range l.Runs {
-		r := &l.Runs[ri]
+	for ri := range l.Strips {
+		r := &l.Strips[ri]
 		ks := densityKnots(l, r)
 		avg := float64(r.Count) / r.DrawnLength
 		for i := 1; i < len(ks); i++ {
@@ -134,7 +134,7 @@ func (l *Layout) Spacing() []float32 {
 				continue
 			}
 			for k := int(math.Ceil(p.at)); k < r.Count && float64(k) < q.at+1e-9; k++ {
-				out[r.Pixel(l, k)] = float32(want / px)
+				out[r.Pixels[k]] = float32(want / px)
 			}
 		}
 	}

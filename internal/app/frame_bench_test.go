@@ -27,7 +27,7 @@ func BenchmarkLargeFrame(b *testing.B) {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { _ = a.Close() })
-	for i, area := range a.Config.Areas[:12] {
+	for i, area := range a.Config.Zones[:12] {
 		effect := "solid"
 		if i%2 == 1 {
 			effect = "breathe"

@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -100,12 +101,62 @@ func lightsOf(s *Site, id string) []int32 {
 	}
 	for _, st := range s.Strips {
 		if "run:"+st.ID == id {
-			for q := st.First; q <= st.Last; q++ {
-				out = append(out, q)
+			for _, sp := range st.Spans {
+				for q := min(sp[0], sp[1]); q <= max(sp[0], sp[1]); q++ {
+					out = append(out, q)
+				}
 			}
 		}
 	}
+	slices.Sort(out)
 	return out
+}
+
+// TestStripSpans: a strip over outputs that skip one, and one that goes
+// backwards on one controller and on onto another, list their lights as
+// spans in strip order.
+func TestStripSpans(t *testing.T) {
+	cfg := t.TempDir()
+	for name, body := range map[string]string{
+		"controllers.yaml": `schema: 1
+controllers:
+  - { id: a, host: 192.0.2.1, outputs: [{ count: 10 }, { count: 10 }, { count: 10 }] }
+  - { id: b, host: 192.0.2.2, outputs: [{ count: 10 }] }
+`,
+		"layout.yaml": `schema: 1
+pitch: 1/10 m
+strips:
+  - { id: hop, controller: a, outputs: [1, 3], path: [h0, h1] }
+  - id: span
+    outputs: [{ controller: a, output: 2, reverse: true }, { controller: b, output: 1, leds: [0, 4] }]
+    path: [h1, s1]
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(cfg, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := app.New(app.Options{ConfigDir: cfg, DataDir: t.TempDir(), Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	s := siteOf(t, a)
+	for _, c := range []struct {
+		id          string
+		spans       string
+		first, last int32
+		lights      int
+	}{
+		{"hop", "[[0 9] [20 29]]", 0, 29, 20},
+		{"span", "[[19 10] [30 34]]", 10, 34, 15},
+	} {
+		st := siteStrip(s, t, c.id)
+		if fmt.Sprint(st.Spans) != c.spans || st.First != c.first || st.Last != c.last || st.Lights != c.lights {
+			t.Errorf("%s: spans %v, %d..%d, %d lights; want %s, %d..%d, %d", c.id, st.Spans, st.First, st.Last, st.Lights, c.spans, c.first, c.last, c.lights)
+		}
+	}
+	checkShape(t, s)
 }
 
 // checkShape holds for every site: each zone's columns cover its strips
@@ -133,6 +184,13 @@ func checkShape(t *testing.T, s *Site) {
 		}
 	}
 	for k, st := range s.Strips {
+		n := 0
+		for _, sp := range st.Spans {
+			n += int(max(sp[0]-sp[1], sp[1]-sp[0])) + 1
+		}
+		if n != st.Lights {
+			t.Errorf("strip %s: spans %v hold %d lights, not %d", st.ID, st.Spans, n, st.Lights)
+		}
 		lad := st.Ladder
 		if len(lad) < 2 || !lad[0].Strip || lad[0].Place != st.Place || !lad[len(lad)-1].Everything || lad[len(lad)-1].Place != s.Everything {
 			t.Errorf("strip %s: ladder %v", st.ID, ladderPlaces(st))
@@ -803,5 +861,17 @@ func TestAPlaceCarriesItsOtherNames(t *testing.T) {
 		if got := s.Places[i].Also; !slices.Equal(got, want) {
 			t.Errorf("%s: also %v, want %v", id, got, want)
 		}
+	}
+}
+
+// TestZoneWrappingAWrapper: a zone may wrap a zone that itself wraps an
+// area (house → front → everything); the layout and the site document
+// both follow the chain to everything's lights.
+func TestZoneWrappingAWrapper(t *testing.T) {
+	t.Parallel()
+	s := fictionalWithZones(t, `[{ id: house, area: front }, { id: front, area: everything }, { id: porch, area: porch }]`)
+	house, front := zoneOfSite(s, t, "house"), zoneOfSite(s, t, "front")
+	if house.Place != "everything" || front.Place != "everything" {
+		t.Errorf("house %+v, front %+v: both should show everything", house, front)
 	}
 }

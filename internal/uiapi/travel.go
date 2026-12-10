@@ -138,7 +138,7 @@ func buildTravels(v app.View) ([]Travel, []SiteNode) {
 		out = append(out, t)
 	}
 	nodes := []SiteNode{}
-	for _, n := range l.Nodes {
+	for _, n := range l.Corners {
 		nodes = append(nodes, SiteNode{ID: n.ID, At: nodeAt(n)})
 	}
 	return out, nodes
@@ -168,7 +168,7 @@ func notAPath(t Travel, verb string) *ErrorDetail {
 }
 
 // nodeAt is where a node is, or nil.
-func nodeAt(n layout.Node) *Point {
+func nodeAt(n layout.Corner) *Point {
 	if !n.Placed || math.IsNaN(n.X) || math.IsNaN(n.Y) {
 		return nil
 	}
@@ -1053,14 +1053,14 @@ func flowPath(l *layout.Layout, m *layout.Mapping) TravelPath {
 		return out
 	}
 	at := func(n int) *Point {
-		nd := l.Nodes[n]
+		nd := l.Corners[n]
 		if !nd.Placed || math.IsNaN(nd.X) || math.IsNaN(nd.Y) {
 			return nil
 		}
 		return &Point{X: nd.X, Y: nd.Y, Z: nd.Z}
 	}
 	for _, e := range l.Edges {
-		if e.Kind == layout.Link {
+		if e.Kind == layout.EdgeLink {
 			continue
 		}
 		ua, ub := m.Flow.NodeU[e.From], m.Flow.NodeU[e.To]
@@ -1075,11 +1075,11 @@ func flowPath(l *layout.Layout, m *layout.Mapping) TravelPath {
 		if a == nil || b == nil {
 			continue
 		}
-		if e.Kind == layout.Gap {
+		if e.Kind == layout.EdgeGap {
 			out.Gaps = append(out.Gaps, TravelGap{From: *a, To: *b, Length: e.Length})
 			continue
 		}
-		out.Pieces = append(out.Pieces, TravelPiece{Strip: e.Run, From: *a, To: *b, Rises: ub-ua > 1e-6})
+		out.Pieces = append(out.Pieces, TravelPiece{Strip: e.Strip, From: *a, To: *b, Rises: ub-ua > 1e-6})
 	}
 	return out
 }

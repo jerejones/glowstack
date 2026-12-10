@@ -47,7 +47,7 @@ func dimmerSet(x *run, a any) (CommandReply, *ErrorDetail) {
 
 // hasZone reports whether the config has the zone id.
 func (u *ui) hasZone(id string) bool {
-	for _, z := range u.app.Current().Config.Zones {
+	for _, z := range u.app.Current().Config.Dimmers() {
 		if z.ID == id {
 			return true
 		}

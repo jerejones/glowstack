@@ -37,7 +37,7 @@ func (g *graph) run(id string, n int, path ...string) *graph {
 	if rev, ok := strings.CutPrefix(id, "-"); ok {
 		id, first, last = rev, last, first
 	}
-	r := config.Run{ID: id, Controller: "c", Indices: [2]int{first, last}}
+	r := config.Strip{ID: id, Controller: "c", Indices: [2]int{first, last}}
 	for _, p := range path {
 		node, at, ok := strings.Cut(p, "@")
 		r.Path = append(r.Path, node)
@@ -50,7 +50,7 @@ func (g *graph) run(id string, n int, path ...string) *graph {
 			r.Anchors = append(r.Anchors, config.Anchor{Node: node, Index: &idx})
 		}
 	}
-	g.cfg.Layout.Runs = append(g.cfg.Layout.Runs, r)
+	g.cfg.Layout.Strips = append(g.cfg.Layout.Strips, r)
 	g.next += n
 	return g
 }
@@ -67,7 +67,7 @@ func (g *graph) link(from, to string) *graph {
 
 func (g *graph) sync(ids ...string) *graph {
 	for _, id := range ids {
-		g.cfg.Layout.Nodes = append(g.cfg.Layout.Nodes, config.Node{ID: id, Sync: true})
+		g.cfg.Layout.Corners = append(g.cfg.Layout.Corners, config.Corner{ID: id, Sync: true})
 	}
 	return g
 }
@@ -117,17 +117,17 @@ func approx(a, b float64) bool {
 
 // u returns the flow position of run id's k-th pixel.
 func pixU(l *Layout, m *Mapping, run string, k int) float64 {
-	ri, _ := l.RunIndex(run)
-	return float64(m.U[l.Runs[ri].Pixel(l, k)])
+	ri, _ := l.StripIndex(run)
+	return float64(m.U[l.Strips[ri].Pixels[k]])
 }
 
 func pixStretch(l *Layout, m *Mapping, run string, k int) float64 {
-	ri, _ := l.RunIndex(run)
-	return float64(m.Stretch[l.Runs[ri].Pixel(l, k)])
+	ri, _ := l.StripIndex(run)
+	return float64(m.Stretch[l.Strips[ri].Pixels[k]])
 }
 
 func nodeU(l *Layout, m *Mapping, node string) float64 {
-	n, _ := l.NodeIndex(node)
+	n, _ := l.CornerIndex(node)
 	return m.Flow.NodeU[n]
 }
 

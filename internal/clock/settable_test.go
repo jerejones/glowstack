@@ -15,7 +15,7 @@ import (
 // it, and an OnSet function hears of it. What it reads is bracketed by the
 // system's monotonic clock read before and after (FX5c review 2, B2): no
 // allowance for how long the test takes. (Plant: Now not adding the time
-// since its anchor fails "ran from its instant", once a Sleep separates them.)
+// since its reference fails "ran from its instant", once a Sleep separates them.)
 func TestSettableRunsFromItsInstantAndMoves(t *testing.T) {
 	within := func(what string, got, from time.Time, before, after time.Time) {
 		t.Helper()

@@ -14,11 +14,11 @@ import "math"
 func (s *flowSolver) smooth(m *Mapping) {
 	l, info := s.l, m.Flow
 	s.smoothStretch = map[int][2]float64{}
-	for ri := range l.Runs {
-		r := &l.Runs[ri]
+	for ri := range l.Strips {
+		r := &l.Strips[ri]
 		var knotAnchor []int
 		for j, a := range r.Anchors {
-			if j == 0 || j == len(r.Anchors)-1 || s.bp[s.group[a.Node]] {
+			if j == 0 || j == len(r.Anchors)-1 || s.bp[s.group[a.Corner]] {
 				knotAnchor = append(knotAnchor, j)
 			}
 		}
@@ -29,7 +29,7 @@ func (s *flowSolver) smooth(m *Mapping) {
 		ks := make([]float64, n)
 		ku := make([]float64, n)
 		for i, j := range knotAnchor {
-			ks[i], ku[i] = r.Anchors[j].Dist, info.NodeU[r.Anchors[j].Node]
+			ks[i], ku[i] = r.Anchors[j].Dist, info.NodeU[r.Anchors[j].Corner]
 		}
 		// Interval i spans edges knotAnchor[i] … knotAnchor[i+1]-1.
 		ok := make([]bool, n-1)
@@ -72,7 +72,7 @@ func (s *flowSolver) smooth(m *Mapping) {
 				t1 := (r.Anchors[j+1].Dist - ks[i]) / h
 				s.smoothStretch[r.Edges[j]] = splineStretchBounds(u0, u1, h, d0, d1, t0, t1)
 				for _, g := range l.Edges[r.Edges[j]].Pixels {
-					t := (float64(l.Pixels[g].RunDist) - ks[i]) / h
+					t := (float64(l.Pixels[g].StripDist) - ks[i]) / h
 					t2, t3 := t*t, t*t*t
 					u := (2*t3-3*t2+1)*u0 + (t3-2*t2+t)*h*d0 + (-2*t3+3*t2)*u1 + (t3-t2)*h*d1
 					du := ((6*t2-6*t)*u0+(-6*t2+6*t)*u1)/h + (3*t2-4*t+1)*d0 + (3*t2-2*t)*d1

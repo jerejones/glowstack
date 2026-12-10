@@ -1324,7 +1324,7 @@ func (u *ui) dimmerName(zone string) string {
 	if zone == "" {
 		return "the whole house"
 	}
-	for _, z := range u.app.Current().Config.Zones {
+	for _, z := range u.app.Current().Config.Dimmers() {
 		if z.ID == zone {
 			return u.app.PlaceWord(z.Area)
 		}

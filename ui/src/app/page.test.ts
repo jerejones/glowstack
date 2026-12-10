@@ -117,12 +117,20 @@ test('every path in the plan\'s table has its own name in each shell, and the do
 // the strip, a look's light path and its list of places by the look (the house topic's looks), and a
 // look's light path once it is gone by that.
 test('a light, a light path and a look\'s list of places are named by what they are about', () => {
-  const site = { places: SITE.places, strips: [{ id: 'porch-rail', name: 'Porch rail', first: 40, last: 49 }, { id: 'arch', name: 'Arch', first: 50, last: 59, reversed: true }] };
+  const site = { places: SITE.places, strips: [
+    { id: 'porch-rail', name: 'Porch rail', spans: [[40, 49]] as [number, number][] },
+    { id: 'arch', name: 'Arch', spans: [[59, 50]] as [number, number][] },
+    // Over two outputs: 60–64 backwards, then 80–84.
+    { id: 'eave', name: 'Eave', spans: [[64, 60], [80, 84]] as [number, number][] },
+  ] };
   const looks = [{ id: '7', name: 'Hearth glow' }];
   const name = (path: string, l: typeof looks | null = looks) => pageTitle(pageOf(match(path.split('/')), path, site, 'phone', l));
   assert.equal(name('light/40'), 'Porch rail · light 1');
   assert.equal(name('light/49'), 'Porch rail · light 10');
   assert.equal(name('light/50'), 'Arch · light 10', 'a reversed strip counts from its last light');
+  assert.equal(name('light/60'), 'Eave · light 5', 'a strip numbers its lights along its spans');
+  assert.equal(name('light/80'), 'Eave · light 6', 'across the outputs');
+  assert.equal(name('light/70'), 'A light', 'a light between the spans is on no strip');
   assert.equal(name('why/strip/porch-rail'), 'Why is Porch rail dark?');
   assert.equal(name('why/look/7'), 'Why is Hearth glow dark?');
   assert.equal(name('look/7/place'), 'Hearth glow is on');

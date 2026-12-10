@@ -44,7 +44,7 @@ import (
 type tryOn struct {
 	// clock is the clock its frames are drawn with. It follows the house;
 	// the rehearsal clock (slice E9a) moves it. A change of speed is
-	// anchored at this clock's time, so its pattern keeps its place as
+	// phased at this clock's time, so its pattern keeps its place as
 	// drawn.
 	clock *clock.Preview
 	state atomic.Pointer[tryState]
@@ -212,7 +212,7 @@ func (u *ui) changed(eng *engine.Engine, t *tryOn, was stack.Layer, fn func(*sta
 		return l, err
 	}
 	l.Phase = was.Phase
-	eng.Reanchor(was, &l, t.clock.Now())
+	eng.Rephase(was, &l, t.clock.Now())
 	return l, nil
 }
 

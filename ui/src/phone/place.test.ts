@@ -34,7 +34,7 @@ test('a see-through look lets the one under it show through; part covered is par
 });
 
 const strip = (id: string, rungs: string[]): Strip => ({
-  id, name: id, place: rungs[0]!, controller: 0, first: 0, last: 9, lights: 10, dead: 0, length: 1, condition: 'working', drawn: true, zone: 'z',
+  id, name: id, place: rungs[0]!, controller: 0, spans: [[0, 9]], first: 0, last: 9, lights: 10, dead: 0, length: 1, condition: 'working', drawn: true, zone: 'z',
   ladder: rungs.map((r) => ({ place: r, name: r, also: [], lights: 10 })),
 });
 

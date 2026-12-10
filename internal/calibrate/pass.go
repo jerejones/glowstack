@@ -41,11 +41,11 @@ type pass struct {
 type passCorner struct {
 	node     string
 	number   int
-	old      int // its light before the pass
-	oldIndex int
+	old      int  // its light before the pass
 	measured bool // the old light was measured
 	light    int  // held at this light; 0 not yet
-	index    int
+	ctl      string
+	index    int // the held light's controller index
 	skipped  bool
 }
 
@@ -65,11 +65,12 @@ func (p *pass) find(node string) *passCorner {
 	return nil
 }
 
-// heldList is the held corners as the effect's held parameter.
-func (p *pass) heldList() []any {
+// heldList is the held corners on controller ctl as the effect's held
+// parameter.
+func (p *pass) heldList(ctl string) []any {
 	out := []any{}
 	for _, c := range p.corners {
-		if c.light > 0 {
+		if c.light > 0 && c.ctl == ctl {
 			out = append(out, map[string]any{"index": c.index})
 		}
 	}
@@ -135,7 +136,7 @@ func (o Op) Pass(run string) (State, error) {
 			p.before = &t
 		}
 		for _, c := range cs {
-			p.corners = append(p.corners, passCorner{node: c.node, number: c.number, old: c.light, oldIndex: c.index, measured: c.measured})
+			p.corners = append(p.corners, passCorner{node: c.node, number: c.number, old: c.light, measured: c.measured})
 		}
 		m.pass = p
 		m.aimPass(0)
@@ -154,11 +155,15 @@ func (m *Manager) aimPass(i int) {
 	}
 	m.setTarget(t, p, "pass")
 	if c.light > 0 {
-		cur := &m.plan.cursors[0]
-		cur.Index = max(cur.Min, min(cur.Max, c.index))
-		cur.Light = lightOf(m.view.Layout, cur.Run, cur.Index)
-		cur.Dead = deadAt(m.view.Layout, cur.Controller, cur.Index)
-		cur.Moved = cur.Index != cur.Estimate
+		m.putPass(c.light)
+	}
+}
+
+// putPass puts the pass's cursor on light n, within its bounds.
+func (m *Manager) putPass(n int) {
+	cur := &m.plan.cursors[0]
+	if r, err := findRun(m.view.Layout, cur.Run); err == nil {
+		cur.put(m.view.Layout, r, max(cur.first, min(cur.last, n)))
 	}
 }
 
@@ -190,7 +195,7 @@ func (m *Manager) passConfirm(o Op) error {
 		return err
 	}
 	pc := &m.pass.corners[i]
-	pc.light, pc.index, pc.skipped = c.Light, c.Index, false
+	pc.light, pc.ctl, pc.index, pc.skipped = c.Light, c.Controller, c.Index, false
 	m.pass.order = append(slices.DeleteFunc(m.pass.order, func(j int) bool { return j == i }), i)
 	text := fmt.Sprintf("Corner %d held at light %s; it is saved with the rest at the end of the pass", pc.number, lightText(pc.light))
 	if o.c.Practice {
@@ -311,7 +316,7 @@ func (m *Manager) passFinish(o Op) error {
 	err := m.saveStep(o, text, func(ms *measurements) error {
 		for _, c := range save.corners {
 			if c.light > 0 {
-				ms.setAnchor(run, c.node, c.index)
+				ms.setAnchor(run, c.node, c.ctl, c.index)
 			}
 		}
 		return nil
@@ -367,14 +372,10 @@ func (o Op) Back() (State, error) {
 		i := m.pass.order[len(m.pass.order)-1]
 		m.pass.order = m.pass.order[:len(m.pass.order)-1]
 		pc := &m.pass.corners[i]
-		at := pc.index
+		at := pc.light
 		pc.light = 0
 		m.aimPass(i)
-		cur := &m.plan.cursors[0]
-		cur.Index = max(cur.Min, min(cur.Max, at))
-		cur.Light = lightOf(m.view.Layout, cur.Run, cur.Index)
-		cur.Dead = deadAt(m.view.Layout, cur.Controller, cur.Index)
-		cur.Moved = cur.Index != cur.Estimate
+		m.putPass(at)
 		m.setDone(o, fmt.Sprintf("Took back corner %d; it is not held any more", pc.number), false)
 		return nil
 	})

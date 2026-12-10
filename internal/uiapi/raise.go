@@ -72,7 +72,7 @@ func (u *ui) raiseFor(hv houseView, lights []int32, skip ...string) raise {
 	master := hv.Level("")
 	// Each zone's lights, for the zones at 0%.
 	zoneLights := map[string]map[int32]bool{}
-	for _, z := range v.Config.Zones {
+	for _, z := range v.Config.Dimmers() {
 		if hv.Level(z.ID) != 0 {
 			continue
 		}
@@ -97,7 +97,7 @@ func (u *ui) raiseFor(hv houseView, lights []int32, skip ...string) raise {
 		r.changes = append(r.changes, app.DimmerChange{Level: to("")})
 	}
 	raised := map[string]bool{}
-	for _, z := range v.Config.Zones {
+	for _, z := range v.Config.Dimmers() {
 		in, dark := zoneLights[z.ID]
 		if !dark {
 			continue

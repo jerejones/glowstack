@@ -77,7 +77,7 @@ func TestOutputCountChangeMovesNothingElse(t *testing.T) {
 		t.Errorf("pixels %d, output 3 starts at %d", ctl.Pixels, ctl.Outputs[2].Start)
 	}
 	want := map[string][2]int{"eave": {0, 1299}, "wall": {1300, 1449}, "tower": {1629, 1450}, "porch": {1630, 2129}}
-	for _, r := range after.Layout.Runs {
+	for _, r := range after.Layout.Strips {
 		if r.Indices != want[r.ID] {
 			t.Errorf("run %s indices %v, want %v", r.ID, r.Indices, want[r.ID])
 		}
@@ -110,7 +110,7 @@ func TestFarEndChangeWarnsOnce(t *testing.T) {
 	if got := anchorsAt(t, c)["porch/p"]; got != [2]int{5, 300} {
 		t.Errorf("porch anchor at %v", got)
 	}
-	porch := c.Layout.Runs[3]
+	porch := c.Layout.Strips[3]
 	if lo, hi := porch.Span(); hi-lo != 502 || porch.Indices[1] != ctl.Outputs[4].Start+499 {
 		t.Errorf("porch span %d–%d, indices %v (the measured end holds)", lo, hi, porch.Indices)
 	}
@@ -128,7 +128,7 @@ func TestRunOutputs(t *testing.T) {
 		{"reversed", "{ id: a, controller: shed, outputs: [2, 3], leds: [0, 39], reverse: true, path: [x, y] }", "[49 10]"},
 		{"no output", "{ id: a, controller: shed, path: [x, y] }", `run "a": missing output`},
 		{"both", "{ id: a, controller: shed, output: 1, outputs: [1, 2], path: [x, y] }", "give output or outputs, not both"},
-		{"gap in outputs", "{ id: a, controller: shed, outputs: [1, 3], path: [x, y] }", "aren't consecutive"},
+		{"gap in outputs", "{ id: a, controller: shed, outputs: [1, 3], path: [x, y] }", "[0 59]"},
 		{"no such output", "{ id: a, controller: shed, output: 4, path: [x, y] }", `controller "shed" has no output 4 (it has 3)`},
 		{"leds past the end", "{ id: a, controller: shed, output: 1, leds: [5, 10], path: [x, y] }", "leds [5, 10] outside the output's 0–9"},
 		{"leds backwards", "{ id: a, controller: shed, output: 1, leds: [5, 2], path: [x, y] }", "low to high; reverse sets direction"},
@@ -139,7 +139,7 @@ func TestRunOutputs(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got := fmt.Sprint(c.Layout.Runs[0].Indices); got != tt.want {
+				if got := fmt.Sprint(c.Layout.Strips[0].Indices); got != tt.want {
 					t.Errorf("indices %s, want %s", got, tt.want)
 				}
 				return
@@ -180,5 +180,33 @@ func TestDeadRanges(t *testing.T) {
 	}
 	if s := strings.Join(got, " "); s != "shed:[50 59] shed:[60 61] shed:[3 4]" {
 		t.Errorf("dead = %s", s)
+	}
+}
+
+// TestDeadRangeAcrossOutputs: a run dead range over outputs that are out
+// of order resolves to exactly the LEDs at those offsets, one range per
+// output, and none of the output it skips.
+func TestDeadRangeAcrossOutputs(t *testing.T) {
+	dir := writeConfig(t, map[string]string{
+		ControllersFileName: "schema: 1\ncontrollers:\n  - { id: shed, host: 192.0.2.1, outputs: [{ count: 1 }, { count: 1 }, { count: 1 }, { count: 1 }] }\n",
+		LayoutFileName: "schema: 1\npitch: 1 cm\nruns:\n  - { id: a, controller: shed, outputs: [1, 4, 3], path: [x, y] }\n" +
+			"dead:\n  - { run: a, offsets: [0, 2] }\n"})
+	for _, tt := range []struct{ name, data, want string }{
+		{"layout", "", "shed:[0 0] shed:[3 3] shed:[2 2]"},
+		{"anchors.yaml", "dead:\n  - { run: a, offsets: [1, 2], pixels: 3 }\n", "shed:[0 0] shed:[3 3] shed:[2 2] shed:[3 3] shed:[2 2]"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := Load(dir, writeData(t, tt.data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, d := range c.Layout.Dead {
+				got = append(got, fmt.Sprintf("%s:%v", d.Controller, d.Indices))
+			}
+			if s := strings.Join(got, " "); s != tt.want {
+				t.Errorf("dead = %s, want %s", s, tt.want)
+			}
+		})
 	}
 }

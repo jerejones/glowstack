@@ -18,6 +18,7 @@ type Bound struct {
 	Index int `json:"index"` // the same light as a controller index
 	// By is what sets it: "corner" (a measured corner, Node), "held" (a
 	// corner confirmed earlier in this pass), "end" (the strip's own end),
+	// "output" (the end of the output a run end is on),
 	// "config_end" (the config's last light) or "room" (lights kept for
 	// the Room corners between, which are still to be measured).
 	By     string `json:"by"`
@@ -32,19 +33,21 @@ type corner struct {
 	node     string
 	number   int // from 1, in the order of their lights
 	light    int
+	ctl      string // its controller and index
 	index    int
 	measured bool
 }
 
 // corners lists a run's corners (its anchors that are not its ends) in
 // the order of their lights.
-func corners(l *layout.Layout, r *layout.Run) []corner {
+func corners(l *layout.Layout, r *layout.Strip) []corner {
 	var out []corner
 	for _, a := range r.Anchors {
 		if a.Source == layout.SourceEnd {
 			continue
 		}
-		out = append(out, corner{node: l.Nodes[a.Node].ID, light: a.Index - dataStart(r) + 1, index: a.Index,
+		ctl := l.Controllers[a.Controller].ID
+		out = append(out, corner{node: l.Corners[a.Corner].ID, light: lightAt(r, ctl, a.Index), ctl: ctl, index: a.Index,
 			measured: a.Source == layout.SourceMeasured})
 	}
 	slices.SortFunc(out, func(a, b corner) int { return a.light - b.light })
@@ -56,15 +59,15 @@ func corners(l *layout.Layout, r *layout.Run) []corner {
 
 // lightSpan is the first and last light of a run as it is now (a
 // measured end moves them), counted from the config's light 1.
-func lightSpan(r *layout.Run) (lo, hi int) {
-	s := dataStart(r)
-	return min(r.First, r.Last) - s + 1, max(r.First, r.Last) - s + 1
+func lightSpan(r *layout.Strip) (lo, hi int) {
+	a, b := pathLights(r)
+	return min(a, b), max(a, b)
 }
 
 // farEnd is the end of a run at its highest light: the one a strip that
-// ends early loses. A run that counts down ends at its first index.
-func farEnd(r *layout.Run) string {
-	if r.Step < 0 {
+// ends early loses.
+func farEnd(r *layout.Strip) string {
+	if a, b := pathLights(r); a > b {
 		return EndFirst
 	}
 	return EndLast
@@ -121,7 +124,7 @@ func (m *Manager) bound(t Target, p *plan) {
 				break
 			}
 		}
-		m.setBounds(c, r, &lo, &hi, len(cs))
+		m.setBounds(c, r, &lo, &hi, len(cs), false)
 	case KindEnd:
 		if m.wide {
 			return
@@ -132,12 +135,13 @@ func (m *Manager) bound(t Target, p *plan) {
 			return
 		}
 		cs := corners(l, r)
+		var lo, hi Bound
 		if t.End == farEnd(r) {
 			// Up to the config's last light; down to just past the last
 			// measured corner, with a light kept for each estimated corner
 			// after it.
-			hi := Bound{Light: configLights(r), By: "config_end"}
-			lo := Bound{Light: len(cs) + 1, By: "room", Room: len(cs)}
+			hi = Bound{Light: configLights(r), By: "config_end"}
+			lo = Bound{Light: len(cs) + 1, By: "room", Room: len(cs)}
 			for i := len(cs) - 1; i >= 0; i-- {
 				if cs[i].measured {
 					lo = Bound{Light: cs[i].light + 1 + (len(cs) - 1 - i), By: "corner", Node: cs[i].node, Corner: cs[i].number, Room: len(cs) - 1 - i}
@@ -147,54 +151,56 @@ func (m *Manager) bound(t Target, p *plan) {
 			if len(cs) == 0 {
 				lo = Bound{Light: 1, By: "end"}
 			}
-			m.setBounds(c, r, &lo, &hi, len(cs))
-			return
-		}
-		lo := Bound{Light: 1, By: "config_end"}
-		hi := Bound{Light: configLights(r) - len(cs), By: "room", Room: len(cs)}
-		for i := 0; i < len(cs); i++ {
-			if cs[i].measured {
-				hi = Bound{Light: cs[i].light - 1 - i, By: "corner", Node: cs[i].node, Corner: cs[i].number, Room: i}
-				break
+		} else {
+			lo = Bound{Light: 1, By: "config_end"}
+			hi = Bound{Light: configLights(r) - len(cs), By: "room", Room: len(cs)}
+			for i := 0; i < len(cs); i++ {
+				if cs[i].measured {
+					hi = Bound{Light: cs[i].light - 1 - i, By: "corner", Node: cs[i].node, Corner: cs[i].number, Room: i}
+					break
+				}
+			}
+			if len(cs) == 0 {
+				hi = Bound{Light: configLights(r), By: "end"}
 			}
 		}
-		if len(cs) == 0 {
-			hi = Bound{Light: configLights(r), By: "end"}
+		// A run's end stays on the output at that end of it.
+		a, b := endLights(l, r, t.End)
+		if lo.Light < a {
+			lo = Bound{Light: a, By: "output"}
 		}
-		m.setBounds(c, r, &lo, &hi, len(cs))
+		if hi.Light > b {
+			hi = Bound{Light: b, By: "output"}
+		}
+		m.setBounds(c, r, &lo, &hi, len(cs), true)
 	}
 }
 
 // setBounds applies lo and hi to c, with their reasons, keeping the
 // cursor inside them.
-func (m *Manager) setBounds(c *Cursor, r *layout.Run, lo, hi *Bound, n int) {
-	s := dataStart(r)
+func (m *Manager) setBounds(c *Cursor, r *layout.Strip, lo, hi *Bound, n int, isEnd bool) {
 	if lo.Light > hi.Light {
 		// No room at all (the strip is shorter than its corners): the
 		// cursor stays where it is.
 		lo.Light, hi.Light = c.Light, c.Light
 	}
-	lo.Index, hi.Index = s+lo.Light-1, s+hi.Light-1
-	lo.Reason, hi.Reason = m.boundReason(r, lo, n, false), m.boundReason(r, hi, n, true)
+	_, lo.Index = ledAt(r, lo.Light)
+	_, hi.Index = ledAt(r, hi.Light)
+	lo.Reason, hi.Reason = m.boundReason(r, lo, n, false, isEnd), m.boundReason(r, hi, n, true, isEnd)
 	c.Lo, c.Hi = lo, hi
-	c.Min, c.Max = lo.Index, hi.Index
-	if c.Index < c.Min || c.Index > c.Max {
-		c.Index = max(c.Min, min(c.Max, c.Index))
-		c.Light, c.Dead = c.Index-s+1, deadAt(m.view.Layout, c.Controller, c.Index)
-		c.Moved = c.Index != c.Estimate
-	}
+	c.bound(m.view.Layout, r, lo.Light, hi.Light)
 }
 
 // boundReason says why a cursor stops at b, as a screen says it under the
 // pad. up is the upper bound.
-func (m *Manager) boundReason(r *layout.Run, b *Bound, corners int, up bool) string {
+func (m *Manager) boundReason(r *layout.Strip, b *Bound, corners int, up, isEnd bool) string {
 	stop := b.Light - 1
 	if up {
 		stop = b.Light + 1
 	}
 	switch b.By {
 	case "corner":
-		if m.target != nil && m.target.Kind == KindEnd {
+		if isEnd {
 			return fmt.Sprintf("Corner %d is measured at light %s. Measure that corner again first. If those lights no longer light, that is a repair, not a shorter strip.",
 				b.Corner, lightText(stop))
 		}
@@ -206,6 +212,8 @@ func (m *Manager) boundReason(r *layout.Run, b *Bound, corners int, up bool) str
 			return lightText(b.Light) + " is the last light the config sends."
 		}
 		return "Light 1 is where the config starts the strip."
+	case "output":
+		return fmt.Sprintf("Light %s is the last on the output this end of the strip is on.", lightText(b.Light))
 	case "room":
 		what := "corners"
 		if b.Room == 1 {

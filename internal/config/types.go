@@ -6,6 +6,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/jerejones/glowstack/internal/units"
@@ -184,12 +185,12 @@ type LayoutFile struct {
 // Layout describes runs, nodes, anchors and non-strip edges.
 type Layout struct {
 	Pos
-	Pitch units.Length `yaml:"pitch"` // default pitch; required, meters
-	Scene *Scene       `yaml:"scene"`
-	Nodes []Node       `yaml:"nodes"`
-	Runs  []Run        `yaml:"runs"`
-	Edges []Edge       `yaml:"edges"`
-	Dead  []Dead       `yaml:"dead"`
+	Pitch   units.Length `yaml:"pitch"` // default pitch; required, meters
+	Scene   *Scene       `yaml:"scene"`
+	Corners []Corner     `yaml:"nodes" alias:"corners"`
+	Strips  []Strip      `yaml:"runs" alias:"strips"`
+	Edges   []Edge       `yaml:"edges"`
+	Dead    []Dead       `yaml:"dead"`
 }
 
 // Scene declares the site's scene model. Run positions come from the runs'
@@ -199,58 +200,209 @@ type Scene struct {
 	GLB string `yaml:"glb"` // path relative to the config dir
 }
 
-// Node is an optional node declaration. Anchors and run paths create nodes
+// Corner is an optional node declaration. Anchors and run paths create nodes
 // too.
-type Node struct {
+type Corner struct {
 	Pos
 	ID    string `yaml:"id"`
 	Label string `yaml:"label"`
 	Sync  bool   `yaml:"sync"`
 }
 
-// Run is a physically continuous stretch of pixels on one controller.
+// Strip is a physically continuous stretch of pixels: the LEDs along one
+// path, fed by one or more outputs.
 //
 // Its LEDs are named by output: `output: 3` (or `outputs: [1, 2]` for a
-// strip fed by two consecutive outputs) and optionally `leds: [a, b]`,
+// strip fed by several outputs in turn) and optionally `leds: [a, b]`,
 // counted from the first output's first LED, inclusive. The default is the
-// whole output(s), so a run follows its output's count. The run's
-// direction along its path is data order (lowest LED first) unless
-// `reverse` is set.
-type Run struct {
+// whole output(s), so a strip follows its outputs' counts. An `outputs:`
+// entry may also be a mapping, `{controller, output, leds, reverse}`, for a
+// strip that continues on another controller or on part of an output, or
+// whose data runs against the strip on one output.
+//
+// Offsets along a strip (in anchors, dead ranges, ends and zones) count its
+// LEDs in this order: its outputs as listed, each from low LED to high
+// (high to low for an entry with `reverse`). The strip's direction along
+// its path is that order unless the strip sets `reverse`.
+type Strip struct {
 	Pos
 	ID         string        `yaml:"id"`
-	Controller string        `yaml:"controller"`
+	Controller string        `yaml:"controller"` // default for its outputs
 	Output     int           `yaml:"output"`
-	Outputs    []int         `yaml:"outputs"`
+	Outputs    []StripOutput `yaml:"outputs"`
 	LEDs       *[2]int       `yaml:"leds"`
-	Reverse    bool          `yaml:"reverse"` // the path starts at the run's highest LED
+	Reverse    bool          `yaml:"reverse"` // the path starts at the strip's last LED
 	Pitch      *units.Length `yaml:"pitch"`   // overrides the layout pitch
 	Path       []string      `yaml:"path"`    // node sequence; may be omitted if the shape labels vertices
 	Anchors    []Anchor      `yaml:"anchors"`
 	Lengths    []EdgeLength  `yaml:"lengths"` // measured lengths overriding count × pitch
-	Model      *RunModel     `yaml:"model"`
+	Model      *StripModel   `yaml:"model"`
 
-	// Indices are the run's first and last controller index in run
-	// direction. Load derives them from the outputs, then anchors.yaml's
+	// Indices are the controller indices of the strip's first and last
+	// pixel in path direction (on the first and last stretch's
+	// controllers). Load derives them from the outputs, then anchors.yaml's
 	// ends may move them. Code that builds a Config sets them directly.
 	Indices [2]int `yaml:"-"`
-	span    *[2]int
+	// Stretches are the strip's configured LEDs in offset order, merged
+	// where consecutive. Load derives them; a Config built in code may
+	// leave them nil for a strip on Controller from Indices[0] to
+	// Indices[1].
+	Stretches []Stretch `yaml:"-"`
+	span      *[2]int
 }
 
-// Span is the run's configured LEDs as controller indices, lowest first,
-// before anchors.yaml's ends move them. Offsets in anchors, dead ranges
-// and areas count from its first LED.
-func (r *Run) Span() (lo, hi int) {
+// StripOutput is one `outputs:` entry: an output number on the strip's
+// controller, or a mapping.
+type StripOutput struct {
+	Pos
+	Controller string  `yaml:"controller"` // default: the strip's
+	Output     int     `yaml:"output"`
+	LEDs       *[2]int `yaml:"leds"`    // within the output, low to high; default all
+	Reverse    bool    `yaml:"reverse"` // the strip takes these LEDs high to low
+}
+
+func (o *StripOutput) unmarshalNode(d *decoder, n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode {
+		*o = StripOutput{Pos: d.pos(n)}
+		d.decode(n, reflectValue(&o.Output))
+		return nil
+	}
+	type plain StripOutput
+	var p plain
+	d.decodeStruct(n, reflectValue(&p))
+	*o = StripOutput(p)
+	return nil
+}
+
+// Stretch is a stretch of a strip's LEDs on one controller, From to To
+// inclusive (From > To when it runs backwards).
+type Stretch struct {
+	Controller string
+	From, To   int
+}
+
+// Len is the stretch's LED count.
+func (s Stretch) Len() int { return max(s.From-s.To, s.To-s.From) + 1 }
+
+// Step is +1 or -1.
+func (s Stretch) Step() int {
+	if s.To < s.From {
+		return -1
+	}
+	return 1
+}
+
+// Span is the strip's configured LEDs as controller indices, lowest first,
+// before anchors.yaml's ends move them. For a strip on one stretch of one
+// controller, offsets in anchors, dead ranges and zones count from its
+// first LED.
+func (r *Strip) Span() (lo, hi int) {
 	if r.span != nil {
 		return r.span[0], r.span[1]
 	}
 	return min(r.Indices[0], r.Indices[1]), max(r.Indices[0], r.Indices[1])
 }
 
-// Count is the number of LEDs in the run's configured span.
-func (r *Run) Count() int {
+// Count is the number of LEDs in the strip's configured span.
+func (r *Strip) Count() int {
+	if len(r.Stretches) > 0 {
+		n := 0
+		for _, s := range r.Stretches {
+			n += s.Len()
+		}
+		return n
+	}
 	lo, hi := r.Span()
 	return hi - lo + 1
+}
+
+// stretches returns the configured stretches in offset order.
+func (r *Strip) stretches() []Stretch {
+	if len(r.Stretches) > 0 {
+		return r.Stretches
+	}
+	lo, hi := r.Span()
+	return []Stretch{{Controller: r.Controller, From: lo, To: hi}}
+}
+
+// LED returns the controller and index of the LED at offset, counting
+// past either end of the strip on its first or last stretch (as a
+// measured end may).
+func (r *Strip) LED(offset int) (controller string, index int) {
+	segs := r.stretches()
+	i := 0
+	for ; i < len(segs)-1 && offset >= segs[i].Len(); i++ {
+		offset -= segs[i].Len()
+	}
+	return segs[i].Controller, segs[i].From + offset*segs[i].Step()
+}
+
+// OffsetOf returns the offset of (controller, index) on the strip's
+// configured LEDs, or false.
+func (r *Strip) OffsetOf(controller string, index int) (int, bool) {
+	base := 0
+	for _, s := range r.stretches() {
+		if s.Controller == controller {
+			if k := (index - s.From) * s.Step(); k >= 0 && k < s.Len() {
+				return base + k, true
+			}
+		}
+		base += s.Len()
+	}
+	return 0, false
+}
+
+// OffsetAt is OffsetOf, counting on past either end of the strip on its
+// first or last stretch as LED does (a measured end may lie there).
+func (r *Strip) OffsetAt(controller string, index int) (int, bool) {
+	if k, ok := r.OffsetOf(controller, index); ok {
+		return k, true
+	}
+	segs := r.stretches()
+	if s := segs[0]; s.Controller == controller {
+		if k := (index - s.From) * s.Step(); k < 0 {
+			return k, true
+		}
+	}
+	if s := segs[len(segs)-1]; s.Controller == controller {
+		if k := (index - s.From) * s.Step(); k >= s.Len() {
+			return r.Count() - s.Len() + k, true
+		}
+	}
+	return 0, false
+}
+
+// StretchAt returns the configured stretch holding offset k (the first or
+// last for an offset past the strip's ends) and the offset of its first
+// LED.
+func (r *Strip) StretchAt(k int) (s Stretch, base int) {
+	segs := r.stretches()
+	for i, s := range segs {
+		if k < base+s.Len() || i == len(segs)-1 {
+			return s, base
+		}
+		base += s.Len()
+	}
+	return Stretch{}, 0
+}
+
+// PathStretches returns the strip's stretches in path order with
+// anchors.yaml's ends applied: the first starts at Indices[0] and the last
+// ends at Indices[1].
+func (r *Strip) PathStretches() []Stretch {
+	segs := slices.Clone(r.stretches())
+	if r.Reverse && len(r.Stretches) > 0 {
+		slices.Reverse(segs)
+		for i := range segs {
+			segs[i].From, segs[i].To = segs[i].To, segs[i].From
+		}
+	}
+	if len(segs) == 1 {
+		segs[0].From, segs[0].To = r.Indices[0], r.Indices[1]
+		return segs
+	}
+	segs[0].From, segs[len(segs)-1].To = r.Indices[0], r.Indices[1]
+	return segs
 }
 
 // Anchor sources.
@@ -268,6 +420,9 @@ type Anchor struct {
 	Offset *int   `yaml:"offset"`
 	Source string `yaml:"source"` // measured (default when Offset is set) | estimated
 	Index  *int   `yaml:"-"`      // controller index, derived from Offset by Load
+	// Controller is Index's controller, derived with it; "" means the
+	// strip's.
+	Controller string `yaml:"-"`
 }
 
 // EdgeLength is a measured physical length for the stretch of a run between
@@ -279,9 +434,9 @@ type EdgeLength struct {
 	Length units.Length `yaml:"length"`
 }
 
-// RunModel points a run at its shape in the scene model:
+// StripModel points a run at its shape in the scene model:
 // "file.glb#run-id", naming the node by its glowstack_run extra.
-type RunModel struct {
+type StripModel struct {
 	Pos
 	GLB string `yaml:"glb"`
 }
@@ -365,6 +520,9 @@ type AnchorOverride struct {
 	Pixels int    `yaml:"pixels" json:"-"`
 	Source string `yaml:"source" json:"source"` // default measured
 	Index  int    `yaml:"-" json:"index"`       // controller index, derived by Load
+	// Controller is Index's controller, derived with it; "" means the
+	// strip's.
+	Controller string `yaml:"-" json:"-"`
 }
 
 // EndOverride moves a run's first or last pixel (in run direction) to
@@ -394,35 +552,29 @@ type GapOverride struct {
 
 // ---- areas.yaml ----
 
-// AreasFile is areas.yaml.
+// AreasFile is areas.yaml. Its `areas:` and `zones:` lists both give
+// zones; see Config.Zones for how they merge.
 type AreasFile struct {
 	Schema int    `yaml:"schema"`
-	Areas  []Area `yaml:"areas"`
+	Areas  []Zone `yaml:"areas"`
 	Zones  []Zone `yaml:"zones"`
 }
 
-// Area is a named set of pixels: a union of runs, run sub-ranges and other
-// areas.
-type Area struct {
-	Pos
-	ID      string     `yaml:"id"`
-	Include []AreaPart `yaml:"include"`
-}
-
-// AreaPart is one entry of an area's include list. A bare string is a run
-// id. A mapping gives `{run, …}` with a start and an end, or `{area}`.
+// ZonePart is one entry of a zone's include list. A bare string is a
+// strip id. A mapping gives `{strip, …}` with a start and an end, or
+// `{zone}`.
 //
 // The start is `from` (inclusive) or `after` (exclusive) and the end is
 // `to` (inclusive) or `before` (exclusive), each a node id or a pixel
-// index. Either end may be omitted, meaning the run's end. Exclusive ends
-// let neighboring areas meet at a node without sharing its pixel:
+// index. Either end may be omitted, meaning the strip's end. Exclusive ends
+// let neighboring zones meet at a node without sharing its pixel:
 // `{to: shed-nw}` and `{after: shed-nw}`. "After" and "before" are along
-// the walk from the start to the end, so a range written against the run
+// the walk from the start to the end, so a range written against the strip
 // direction works too.
-type AreaPart struct {
+type ZonePart struct {
 	Pos
-	Run    string       `yaml:"run"`
-	Area   string       `yaml:"area"`
+	Strip  string       `yaml:"run" alias:"strip"`
+	Zone   string       `yaml:"area" alias:"zone"`
 	From   *NodeOrIndex `yaml:"from"`
 	After  *NodeOrIndex `yaml:"after"`
 	To     *NodeOrIndex `yaml:"to"`
@@ -430,7 +582,7 @@ type AreaPart struct {
 }
 
 // Start returns the range's start and whether it's exclusive (after).
-func (a *AreaPart) Start() (*NodeOrIndex, bool) {
+func (a *ZonePart) Start() (*NodeOrIndex, bool) {
 	if a.After != nil {
 		return a.After, true
 	}
@@ -438,22 +590,22 @@ func (a *AreaPart) Start() (*NodeOrIndex, bool) {
 }
 
 // End returns the range's end and whether it's exclusive (before).
-func (a *AreaPart) End() (*NodeOrIndex, bool) {
+func (a *ZonePart) End() (*NodeOrIndex, bool) {
 	if a.Before != nil {
 		return a.Before, true
 	}
 	return a.To, false
 }
 
-func (a *AreaPart) unmarshalNode(d *decoder, n *yaml.Node) error {
+func (a *ZonePart) unmarshalNode(d *decoder, n *yaml.Node) error {
 	if n.Kind == yaml.ScalarNode {
-		*a = AreaPart{Pos: d.pos(n), Run: n.Value}
+		*a = ZonePart{Pos: d.pos(n), Strip: n.Value}
 		return nil
 	}
-	type plain AreaPart
+	type plain ZonePart
 	var p plain
 	d.decodeStruct(n, reflectValue(&p))
-	*a = AreaPart(p)
+	*a = ZonePart(p)
 	return nil
 }
 
@@ -488,14 +640,39 @@ func (x NodeOrIndex) String() string {
 	return x.Node
 }
 
-// Zone is an area Home Assistant sees as one WLED device.
+// Zone is a named set of lights: a union of strips, strip sub-ranges and
+// other zones. Zones form an acyclic inclusion graph, so a zone may be in
+// several others. A zone may carry a dimmer, which scales its lights: a
+// light in several dimmed zones gets the product of their levels, each
+// once.
 type Zone struct {
 	Pos
-	ID       string    `yaml:"id"`
-	Area     string    `yaml:"area"`
+	ID      string     `yaml:"id"`
+	Include []ZonePart `yaml:"include"`
+	// Area is the zone whose lights this one shows: its own id, or for a
+	// zone given as `{id, area}` with no include (the older zones: form)
+	// the zone it names. Validate fills it in.
+	Area string `yaml:"area"`
+	// Dimmer gives the zone its own brightness level. A device implies it,
+	// and so does a zones: entry in the older `{id, area}` form.
+	Dimmer   bool      `yaml:"dimmer"`
 	Device   Device    `yaml:"device"`
 	Mapping  string    `yaml:"mapping"` // default mapping for layers on this zone
 	Segments []Segment `yaml:"segments"`
+}
+
+// children are the zones z takes its lights from.
+func (z *Zone) children() []string {
+	if z.Area != "" && z.Area != z.ID {
+		return []string{z.Area}
+	}
+	var out []string
+	for _, p := range z.Include {
+		if p.Zone != "" {
+			out = append(out, p.Zone)
+		}
+	}
+	return out
 }
 
 // Device is a zone's virtual WLED identity. A zone with a device block
@@ -513,10 +690,10 @@ type Device struct {
 // Present reports whether the zone has a device block.
 func (d *Device) Present() bool { return d.Line > 0 || d.MAC != "" }
 
-// Segment exposes an area as a WLED segment of a zone.
+// Segment exposes a zone's lights as a WLED segment of a zone.
 type Segment struct {
 	Pos
-	Area    string `yaml:"area"`
+	Area    string `yaml:"area" alias:"zone"`
 	Mapping string `yaml:"mapping"` // overrides the zone's mapping
 }
 

@@ -28,8 +28,8 @@ const sceneDoc = `{"scenes":[{"extras":{"glowstack":{"schema":1,"units":"m","axe
 // sceneGraph is a 40-pixel run at 0.1 m pitch whose shape is in the scene.
 func sceneGraph(t *testing.T) *graph {
 	g := newGraph(t).run("r", 40)
-	g.cfg.Layout.Runs[0].Path = nil
-	g.cfg.Layout.Runs[0].Model = &config.RunModel{GLB: "site.glb#r"}
+	g.cfg.Layout.Strips[0].Path = nil
+	g.cfg.Layout.Strips[0].Model = &config.StripModel{GLB: "site.glb#r"}
 	g.cfg.Layout.Scene = &config.Scene{GLB: "site.glb"}
 	g.cfg.Controllers[0].Pixels = 40
 	return g
@@ -56,7 +56,7 @@ func TestSceneRunPositions(t *testing.T) {
 	if l.Scene == nil || l.SceneGLB != "site.glb" {
 		t.Fatalf("scene = %+v, %q", l.Scene, l.SceneGLB)
 	}
-	r := l.Runs[0]
+	r := l.Strips[0]
 	// b is 1 m along a 4 m drawing, a quarter of 40 pixels: pixel 10.
 	if len(r.Anchors) != 3 || r.Anchors[1].Index != 10 || r.Anchors[1].Source != SourceEstimated {
 		t.Fatalf("anchors = %+v", r.Anchors)
@@ -74,7 +74,7 @@ func TestSceneRunPositions(t *testing.T) {
 	if px := l.Pixels[25]; !approx(float64(px.Y), 15/29.5*3) || !approx(float64(px.Z), 1) || !px.Placed {
 		t.Errorf("eave pixel at %v,%v,%v placed %v", px.X, px.Y, px.Z, px.Placed)
 	}
-	if n := l.Nodes[l.nodeByID["b"]]; !approx(n.Z, 1) || !approx(n.Y, 0) {
+	if n := l.Corners[l.cornerByID["b"]]; !approx(n.Z, 1) || !approx(n.Y, 0) {
 		t.Errorf("node b at %v,%v,%v", n.X, n.Y, n.Z)
 	}
 	if len(l.Warnings) != 1 || !strings.Contains(l.Warnings[0].Error(), `run "spare" isn't used`) {
@@ -89,12 +89,12 @@ func TestSceneErrors(t *testing.T) {
 		doc  string
 		want string
 	}{
-		{"missing run", func(g *graph) { g.cfg.Layout.Runs[0].Model.GLB = "site.glb#nope" }, sceneDoc,
+		{"missing run", func(g *graph) { g.cfg.Layout.Strips[0].Model.GLB = "site.glb#nope" }, sceneDoc,
 			`the scene has no run "nope"`},
 		{"controller mismatch", func(g *graph) {}, `{"scenes":[{"extras":{"glowstack":{"schema":1,"units":"m","axes":"gltf-y-up"}}}],
 			"nodes":[{"extras":{"glowstack_run":"r","controller":"other","points":[[0,0,0],[1,0,0]],"nodes":"a,b"}}]}`,
 			`the scene says controller "other", layout.yaml says "c"`},
-		{"drawn backward", func(g *graph) { g.cfg.Layout.Runs[0].Path = []string{"c", "b", "a"} }, sceneDoc,
+		{"drawn backward", func(g *graph) { g.cfg.Layout.Strips[0].Path = []string{"c", "b", "a"} }, sceneDoc,
 			"against the run's direction; redraw it from the first pixel"},
 		{"bad frame", func(g *graph) {}, `{"scenes":[{}]}`, "scene site.glb: scene: the scene's extras don't state its frame"},
 	}
@@ -110,7 +110,7 @@ func TestSceneErrors(t *testing.T) {
 
 func TestSceneConfigValidation(t *testing.T) {
 	g := newGraph(t).run("r", 40)
-	g.cfg.Layout.Runs[0].Model = &config.RunModel{GLB: "site.glb#r"}
+	g.cfg.Layout.Strips[0].Model = &config.StripModel{GLB: "site.glb#r"}
 	g.cfg.Controllers[0].Pixels = 40
 	errContains(t, g.cfg.Validate(), "model needs the layout's `scene: { glb: site.glb }`")
 	g.cfg.Layout.Scene = &config.Scene{GLB: "other.glb"}

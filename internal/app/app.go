@@ -216,8 +216,8 @@ func New(opts Options) (*App, error) {
 	// A layer that plays a show owns its copy of it (E9b).
 	a.Stack.Pin = a.PinShow
 	// A change of speed keeps the pattern where it is.
-	reanchor := func(was stack.Layer, l *stack.Layer, now time.Time) { a.Current().Engine.Reanchor(was, l, now) }
-	a.Stack.Reanchor = reanchor
+	rephase := func(was stack.Layer, l *stack.Layer, now time.Time) { a.Current().Engine.Rephase(was, l, now) }
+	a.Stack.Rephase = rephase
 	if opts.DataDir != "" {
 		a.Store = storage.Dir(opts.DataDir)
 	} else {
@@ -413,13 +413,13 @@ func (a *App) Summary(w io.Writer) {
 	l, cfg, ms, pal := v.Layout, v.Config, v.Mappings, v.Palettes
 	fmt.Fprintf(w, "config %s, data %s\n", cfg.Dir, cmp.Or(cfg.DataDir, "(none: state is not saved)"))
 	fmt.Fprintf(w, "%d pixels on %d controllers, %d runs, %d areas, %.0f fps\n",
-		len(l.Pixels), len(l.Controllers), len(l.Runs), len(l.Areas), a.Ticker.FPS())
+		len(l.Pixels), len(l.Controllers), len(l.Strips), len(l.Areas), a.Ticker.FPS())
 	for _, c := range l.Controllers {
 		fmt.Fprintf(w, "  controller %-10s %s:%d  %4d px  global %d–%d  %s\n", c.ID, c.Config.Host, c.Config.Port,
 			c.Pixels, c.Base, int(c.Base)+c.Pixels-1, c.Config.Channels)
 	}
-	for i := range l.Runs {
-		r := &l.Runs[i]
+	for i := range l.Strips {
+		r := &l.Strips[i]
 		measured, estimated := 0, 0
 		for _, an := range r.Anchors {
 			switch an.Source {
@@ -434,7 +434,7 @@ func (a *App) Summary(w io.Writer) {
 	}
 	fmt.Fprintf(w, "mappings: %v (default %s)\n", ms.IDs(), ms.Default)
 	fmt.Fprintf(w, "effects: %d, palettes: %d, presets: %d, zones: %d\n",
-		len(a.Effects.All()), len(pal.All()), len(PresetList(cfg.Presets)), len(cfg.Zones))
+		len(a.Effects.All()), len(pal.All()), len(PresetList(cfg.Presets)), len(cfg.Dimmers()))
 	boot := cmp.Or(cfg.Settings.Boot, BootRestore)
 	fmt.Fprintf(w, "stack: %d layers (boot: %s)\n", len(a.Stack.List()), boot)
 	var warnings []string

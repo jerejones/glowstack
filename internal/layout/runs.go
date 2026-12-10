@@ -23,24 +23,23 @@ type pathAnchor struct {
 	guess  bool // estimated in this solve, so not a knot for other estimates
 }
 
-func (b *builder) run(cr *config.Run) {
-	ci := -1
-	for i, c := range b.l.Controllers {
-		if c.ID == cr.Controller {
-			ci = i
+func (b *builder) run(cr *config.Strip) {
+	r := Strip{ID: cr.ID, Pitch: b.l.Pitch, Config: cr}
+	for _, cs := range cr.PathStretches() {
+		ci := b.controller(cs.Controller)
+		if ci < 0 {
+			return // reported by config validation
 		}
+		s := Stretch{Controller: ci, First: cs.From, Last: cs.To, K: r.Count}
+		s.g = b.l.Controllers[ci].Base + int32(s.First)
+		for k := range s.Len() {
+			r.Pixels = append(r.Pixels, s.g+int32(k*s.Step()))
+		}
+		r.Count += s.Len()
+		r.Stretches = append(r.Stretches, s)
 	}
-	if ci < 0 {
-		return // reported by config validation
-	}
-	r := Run{
-		ID: cr.ID, Controller: ci, First: cr.Indices[0], Last: cr.Indices[1], Step: 1,
-		Pitch: b.l.Pitch, Config: cr,
-	}
-	if r.Last < r.First {
-		r.Step = -1
-	}
-	r.Count = (r.Last-r.First)*r.Step + 1
+	first := r.Stretches[0]
+	r.Controller, r.First, r.Last, r.Step = first.Controller, first.First, first.Last, first.Step()
 	if cr.Pitch != nil {
 		r.Pitch = cr.Pitch.Value
 	}
@@ -63,45 +62,58 @@ func (b *builder) run(cr *config.Run) {
 		return
 	}
 
-	ri := len(b.l.Runs)
-	b.l.runByID[r.ID] = ri
-	b.l.Runs = append(b.l.Runs, r)
+	ri := len(b.l.Strips)
+	b.l.stripByID[r.ID] = ri
+	b.l.Strips = append(b.l.Strips, r)
 	b.stripEdges(cr, ri, anchors)
 }
 
 // claimPixels marks the run's pixels as owned by claim number ci (an index
 // into b.claimIDs), reporting overlaps.
-func (b *builder) claimPixels(r *Run, ci int) bool {
-	c := b.l.Controllers[r.Controller]
-	overlapStart, overlapWith := -1, int32(-1)
+func (b *builder) claimPixels(r *Strip, ci int) bool {
 	ok := true
-	flush := func(end int) {
-		if overlapStart >= 0 {
-			lo, hi := min(overlapStart, end), max(overlapStart, end)
-			b.errorf(r.Config.Pos, "run %s overlaps run %s at %s:%d–%d", r.ID, b.claimIDs[overlapWith], c.ID, lo, hi)
-			overlapStart, ok = -1, false
-		}
-	}
-	for k := range r.Count {
-		idx := r.First + k*r.Step
-		g := c.Base + int32(idx)
-		if prev := b.owner[g]; prev >= 0 {
-			if overlapStart < 0 || prev != overlapWith {
-				flush(idx - r.Step)
-				overlapStart, overlapWith = idx, prev
+	for _, s := range r.Stretches {
+		c := b.l.Controllers[s.Controller]
+		overlapStart, overlapWith := -1, int32(-1)
+		flush := func(end int) {
+			if overlapStart >= 0 {
+				lo, hi := min(overlapStart, end), max(overlapStart, end)
+				b.errorf(r.Config.Pos, "run %s overlaps run %s at %s:%d–%d", r.ID, b.claimIDs[overlapWith], c.ID, lo, hi)
+				overlapStart, ok = -1, false
 			}
-			continue
 		}
-		flush(idx - r.Step)
-		b.owner[g] = int32(ci)
+		step := s.Step()
+		for k := range s.Len() {
+			idx := s.First + k*step
+			g := c.Base + int32(idx)
+			if prev := b.owner[g]; prev >= 0 {
+				if overlapStart < 0 || prev != overlapWith {
+					flush(idx - step)
+					overlapStart, overlapWith = idx, prev
+				}
+				continue
+			}
+			flush(idx - step)
+			b.owner[g] = int32(ci)
+		}
+		flush(s.Last)
 	}
-	flush(r.Last)
 	return ok
+}
+
+// controller returns the index of controller id, or -1.
+func (b *builder) controller(id string) int {
+	for i, c := range b.l.Controllers {
+		if c.ID == id {
+			return i
+		}
+	}
+	return -1
 }
 
 // runModel takes the run's shape from the scene model, checking what the
 // model says about the run against layout.yaml.
-func (b *builder) runModel(cr *config.Run) *scene.Path {
+func (b *builder) runModel(cr *config.Strip) *scene.Path {
 	pos := cr.Model.Pos
 	_, id, ok := strings.Cut(cr.Model.GLB, "#")
 	if !ok || id == "" {
@@ -124,7 +136,7 @@ func (b *builder) runModel(cr *config.Run) *scene.Path {
 }
 
 // shapePos is where the run's shape is configured, for messages.
-func (b *builder) shapePos(cr *config.Run) config.Pos {
+func (b *builder) shapePos(cr *config.Strip) config.Pos {
 	if cr.Model != nil {
 		return cr.Model.Pos
 	}
@@ -133,7 +145,7 @@ func (b *builder) shapePos(cr *config.Run) config.Pos {
 
 // runPath works out the run's node sequence and returns one pathAnchor per
 // node, with ends placed and drawn distances filled in.
-func (b *builder) runPath(cr *config.Run, r *Run) []pathAnchor {
+func (b *builder) runPath(cr *config.Strip, r *Strip) []pathAnchor {
 	ids := cr.Path
 	pp := r.Shape
 	if len(ids) == 0 {
@@ -174,7 +186,7 @@ func (b *builder) runPath(cr *config.Run, r *Run) []pathAnchor {
 			return nil
 		}
 		seen[id] = true
-		anchors[j] = pathAnchor{node: b.node(id), at: math.NaN(), drawn: math.NaN(), pos: cr.Pos}
+		anchors[j] = pathAnchor{node: b.corner(id), at: math.NaN(), drawn: math.NaN(), pos: cr.Pos}
 		if pp != nil {
 			if _, d, ok := pp.Vertex(id); ok {
 				anchors[j].drawn = d
@@ -193,16 +205,16 @@ func (b *builder) runPath(cr *config.Run, r *Run) []pathAnchor {
 
 // solveAnchors applies explicit anchors, estimates the rest from the
 // drawing, and checks they're strictly increasing along the run.
-func (b *builder) solveAnchors(cr *config.Run, r *Run, anchors []pathAnchor) bool {
+func (b *builder) solveAnchors(cr *config.Strip, r *Strip, anchors []pathAnchor) bool {
 	byNode := map[string]int{}
 	for j := 1; j < len(anchors)-1; j++ {
-		byNode[b.l.Nodes[anchors[j].node].ID] = j
+		byNode[b.l.Corners[anchors[j].node].ID] = j
 	}
 	ok := true
-	set := func(node string, index int, source string, pos config.Pos) {
+	set := func(node, controller string, index int, source string, pos config.Pos) {
 		j, found := byNode[node]
 		if !found {
-			if node == b.l.Nodes[anchors[0].node].ID || node == b.l.Nodes[anchors[len(anchors)-1].node].ID {
+			if node == b.l.Corners[anchors[0].node].ID || node == b.l.Corners[anchors[len(anchors)-1].node].ID {
 				b.errorf(pos, "run %s: %q is an end of the run; its ends are fixed at the first and last pixel", cr.ID, node)
 			} else {
 				b.errorf(pos, "run %s: anchor node %q isn't on the run's path", cr.ID, node)
@@ -210,7 +222,12 @@ func (b *builder) solveAnchors(cr *config.Run, r *Run, anchors []pathAnchor) boo
 			ok = false
 			return
 		}
-		k := r.Offset(index)
+		k := -1
+		if controller == "" {
+			k = r.Offset(index)
+		} else if ci := b.controller(controller); ci >= 0 {
+			k = r.K(b.l.Controllers[ci].Base + int32(index))
+		}
 		if k < 0 {
 			b.errorf(pos, "run %s: anchor %q index %d is outside the run", cr.ID, node, index)
 			ok = false
@@ -220,14 +237,14 @@ func (b *builder) solveAnchors(cr *config.Run, r *Run, anchors []pathAnchor) boo
 	}
 	for _, a := range cr.Anchors {
 		if a.Index != nil {
-			set(a.Node, *a.Index, a.Source, a.Pos)
+			set(a.Node, a.Controller, *a.Index, a.Source, a.Pos)
 		} else if _, found := byNode[a.Node]; !found {
-			set(a.Node, r.First, "", a.Pos) // reports the error
+			set(a.Node, "", r.First, "", a.Pos) // reports the error
 		}
 	}
 	for _, a := range b.cfg.Anchors {
 		if a.Run == cr.ID {
-			set(a.Node, a.Index, a.Source, a.Pos)
+			set(a.Node, a.Controller, a.Index, a.Source, a.Pos)
 		}
 	}
 	if !ok {
@@ -242,7 +259,7 @@ func (b *builder) solveAnchors(cr *config.Run, r *Run, anchors []pathAnchor) boo
 		}
 		if anchors[j].at <= anchors[prev].at {
 			b.errorf(anchors[j].pos, "run %s: anchors aren't in order along the run: %s (index %d) comes at or before %s (index %d)",
-				cr.ID, b.l.Nodes[anchors[j].node].ID, r.indexAt(anchors[j].at), b.l.Nodes[anchors[prev].node].ID, r.indexAt(anchors[prev].at))
+				cr.ID, b.l.Corners[anchors[j].node].ID, b.l.Pixels[r.pixelAt(anchors[j].at)].Index, b.l.Corners[anchors[prev].node].ID, b.l.Pixels[r.pixelAt(anchors[prev].at)].Index)
 			return false
 		}
 		prev = j
@@ -257,7 +274,7 @@ func (b *builder) solveAnchors(cr *config.Run, r *Run, anchors []pathAnchor) boo
 		}
 		if anchors[j].drawn <= anchors[prevDrawn].drawn {
 			b.errorf(b.shapePos(cr), "run %s: the drawing labels %q out of order relative to %q", cr.ID,
-				b.l.Nodes[anchors[j].node].ID, b.l.Nodes[anchors[prevDrawn].node].ID)
+				b.l.Corners[anchors[j].node].ID, b.l.Corners[anchors[prevDrawn].node].ID)
 			return false
 		}
 		prevDrawn = j
@@ -270,7 +287,7 @@ func (b *builder) solveAnchors(cr *config.Run, r *Run, anchors []pathAnchor) boo
 		if !math.IsNaN(a.at) {
 			continue
 		}
-		name := b.l.Nodes[a.node].ID
+		name := b.l.Corners[a.node].ID
 		if math.IsNaN(a.drawn) {
 			if r.Shape == nil {
 				b.errorf(cr.Pos, "run %s: node %q has no anchor index and the run has no drawing to estimate it from", cr.ID, name)
@@ -292,7 +309,7 @@ func (b *builder) solveAnchors(cr *config.Run, r *Run, anchors []pathAnchor) boo
 		dl, dh := anchors[lo].drawn, anchors[hi].drawn
 		if a.drawn < dl || a.drawn > dh {
 			b.errorf(b.shapePos(cr), "run %s: the drawing labels %q out of order relative to %q and %q", cr.ID, name,
-				b.l.Nodes[anchors[lo].node].ID, b.l.Nodes[anchors[hi].node].ID)
+				b.l.Corners[anchors[lo].node].ID, b.l.Corners[anchors[hi].node].ID)
 			return false
 		}
 		at := anchors[lo].at
@@ -311,35 +328,34 @@ func (b *builder) solveAnchors(cr *config.Run, r *Run, anchors []pathAnchor) boo
 			continue
 		}
 		if !a.guess {
-			b.errorf(a.pos, "run %s: anchor %q collides with an estimated anchor before it; measure that one too", cr.ID, b.l.Nodes[a.node].ID)
+			b.errorf(a.pos, "run %s: anchor %q collides with an estimated anchor before it; measure that one too", cr.ID, b.l.Corners[a.node].ID)
 			return false
 		}
 		a.at = math.Floor(anchors[j-1].at) + 1.5
 		if a.at >= anchors[j+1].at {
-			b.errorf(cr.Pos, "run %s: no room for node %q between its neighbors; the run is too short for its path", cr.ID, b.l.Nodes[a.node].ID)
+			b.errorf(cr.Pos, "run %s: no room for node %q between its neighbors; the run is too short for its path", cr.ID, b.l.Corners[a.node].ID)
 			return false
 		}
 	}
 	return true
 }
 
-// indexAt returns the controller index of the pixel at cell position at.
-func (r *Run) indexAt(at float64) int {
-	k := max(0, min(r.Count-1, int(math.Floor(at))))
-	return r.First + k*r.Step
+// pixelAt returns the global id of the pixel at cell position at.
+func (r *Strip) pixelAt(at float64) int32 {
+	return r.Pixels[max(0, min(r.Count-1, int(math.Floor(at))))]
 }
 
 // stripEdges creates the run's edges between consecutive path nodes and
 // fills in its pixels.
-func (b *builder) stripEdges(cr *config.Run, ri int, anchors []pathAnchor) {
-	r := &b.l.Runs[ri]
+func (b *builder) stripEdges(cr *config.Strip, ri int, anchors []pathAnchor) {
+	r := &b.l.Strips[ri]
 	lengths := map[[2]int]float64{}
 	usedLength := make([]bool, len(cr.Lengths))
 	for j := 0; j+1 < len(anchors); j++ {
 		key := [2]int{anchors[j].node, anchors[j+1].node}
 		for li, el := range cr.Lengths {
-			from, okFrom := b.l.nodeByID[el.From]
-			to, okTo := b.l.nodeByID[el.To]
+			from, okFrom := b.l.cornerByID[el.From]
+			to, okTo := b.l.cornerByID[el.To]
 			if !okFrom || !okTo {
 				continue
 			}
@@ -360,8 +376,9 @@ func (b *builder) stripEdges(cr *config.Run, ri int, anchors []pathAnchor) {
 	for j := range anchors {
 		a := anchors[j]
 		r.Path = append(r.Path, a.node)
+		px := b.l.Pixels[r.pixelAt(a.at)]
 		r.Anchors = append(r.Anchors, Anchor{
-			Node: a.node, Index: r.indexAt(a.at), At: a.at, Dist: dist, Source: a.source, Pos: a.pos,
+			Corner: a.node, Controller: int(px.Controller), Index: int(px.Index), At: a.at, Dist: dist, Source: a.source, Pos: a.pos,
 		})
 		if j+1 == len(anchors) {
 			break
@@ -373,7 +390,7 @@ func (b *builder) stripEdges(cr *config.Run, ri int, anchors []pathAnchor) {
 			length = span * r.Pitch
 		}
 		e := Edge{
-			Kind: Strip, From: a.node, To: next.node, Length: length, Measured: measured, Run: ri,
+			Kind: EdgeStrip, From: a.node, To: next.node, Length: length, Measured: measured, Strip: ri,
 			StartAt: a.at, EndAt: next.at, StartDist: dist, Pos: cr.Pos,
 		}
 		lastEdge := j+2 == len(anchors)
@@ -382,17 +399,17 @@ func (b *builder) stripEdges(cr *config.Run, ri int, anchors []pathAnchor) {
 			if c >= next.at && !lastEdge {
 				break
 			}
-			e.Pixels = append(e.Pixels, r.Pixel(b.l, k))
+			e.Pixels = append(e.Pixels, r.Pixels[k])
 		}
 		ei := b.addEdge(e)
 		r.Edges = append(r.Edges, ei)
 		dl := length / span
 		for _, g := range e.Pixels {
 			px := &b.l.Pixels[g]
-			k := r.Offset(int(px.Index))
+			k := r.K(g)
 			d := (float64(k) + 0.5 - a.at) * dl
-			px.Run, px.Edge = int32(ri), int32(ei)
-			px.Dist, px.RunDist, px.Dl = float32(d), float32(dist+d), float32(dl)
+			px.Strip, px.Edge = int32(ri), int32(ei)
+			px.Dist, px.StripDist, px.Dl = float32(d), float32(dist+d), float32(dl)
 		}
 		dist += length
 	}
@@ -402,7 +419,7 @@ func (b *builder) stripEdges(cr *config.Run, ri int, anchors []pathAnchor) {
 // placeRun gives the run's pixels and path nodes positions, piecewise
 // between the anchors the drawing labels.
 func (b *builder) placeRun(ri int) {
-	r := &b.l.Runs[ri]
+	r := &b.l.Strips[ri]
 	if r.Shape == nil {
 		return
 	}
@@ -416,7 +433,7 @@ func (b *builder) placeRun(ri int) {
 		case a.Source == SourceEnd:
 			d = r.DrawnLength
 		default:
-			_, dd, ok := r.Shape.Vertex(b.l.Nodes[a.Node].ID)
+			_, dd, ok := r.Shape.Vertex(b.l.Corners[a.Corner].ID)
 			if !ok {
 				continue
 			}
@@ -435,11 +452,11 @@ func (b *builder) placeRun(ri int) {
 	}
 	for k := range r.Count {
 		p := r.Shape.At(at2drawn(float64(k) + 0.5))
-		px := &b.l.Pixels[r.Pixel(b.l, k)]
+		px := &b.l.Pixels[r.Pixels[k]]
 		px.X, px.Y, px.Z, px.Placed = float32(p.X), float32(p.Y), float32(p.Z), true
 	}
 	for _, a := range r.Anchors {
-		n := &b.l.Nodes[a.Node]
+		n := &b.l.Corners[a.Corner]
 		if n.Placed {
 			continue
 		}
@@ -449,7 +466,7 @@ func (b *builder) placeRun(ri int) {
 }
 
 // LengthReport describes a run's drawn length against its pixel length.
-func (r *Run) LengthReport(l *Layout) string {
+func (r *Strip) LengthReport(l *Layout) string {
 	if r.Shape == nil {
 		return fmt.Sprintf("%s: %.2f m of pixels, not drawn", r.ID, r.Length)
 	}

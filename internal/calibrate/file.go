@@ -54,14 +54,14 @@ func cloneInt(p *int) *int {
 }
 
 // setAnchor records a measured anchor.
-func (m *measurements) setAnchor(run, node string, index int) {
+func (m *measurements) setAnchor(run, node, controller string, index int) {
 	for i := range m.Anchors {
 		if a := &m.Anchors[i]; a.Run == run && a.Node == node {
-			a.Index, a.Pixels, a.Source = index, 0, config.SourceMeasured
+			a.Controller, a.Index, a.Pixels, a.Source = controller, index, 0, config.SourceMeasured
 			return
 		}
 	}
-	m.Anchors = append(m.Anchors, config.AnchorOverride{Run: run, Node: node, Index: index, Source: config.SourceMeasured})
+	m.Anchors = append(m.Anchors, config.AnchorOverride{Run: run, Node: node, Controller: controller, Index: index, Source: config.SourceMeasured})
 }
 
 // forgetAnchor drops a measured anchor, so layout.yaml's (or the drawing's
@@ -173,14 +173,14 @@ const Header = "# Written by Glowstack's calibration mode. Overrides layout.yaml
 // indices to run and output offsets.
 func (m *measurements) format(l *layout.Layout) []byte {
 	f := &config.AnchorsFile{Schema: 1, Gaps: m.Gaps}
-	runOf := func(id string) *config.Run {
-		if i, ok := l.RunIndex(id); ok {
-			return l.Runs[i].Config
+	runOf := func(id string) *config.Strip {
+		if i, ok := l.StripIndex(id); ok {
+			return l.Strips[i].Config
 		}
 		return nil
 	}
 	// pixels is what an entry records as the run's LED count when measured.
-	pixels := func(r *config.Run, kept int) int {
+	pixels := func(r *config.Strip, kept int) int {
 		if kept != 0 {
 			return kept
 		}
@@ -188,19 +188,21 @@ func (m *measurements) format(l *layout.Layout) []byte {
 	}
 	for _, a := range m.Anchors {
 		r := runOf(a.Run)
-		lo, _ := r.Span()
-		a.Offset, a.Pixels = a.Index-lo, pixels(r, a.Pixels)
+		a.Offset, _ = r.OffsetAt(cmp.Or(a.Controller, r.Controller), a.Index)
+		a.Pixels = pixels(r, a.Pixels)
 		f.Anchors = append(f.Anchors, a)
 	}
 	for _, e := range m.Ends {
 		r := runOf(e.Run)
-		lo, _ := r.Span()
+		ps := r.PathStretches()
 		out := config.EndOverride{Run: e.Run, Pixels: pixels(r, e.Pixels)}
 		if e.FirstIndex != nil {
-			out.First = new(*e.FirstIndex - lo)
+			k, _ := r.OffsetAt(ps[0].Controller, *e.FirstIndex)
+			out.First = &k
 		}
 		if e.LastIndex != nil {
-			out.Last = new(*e.LastIndex - lo)
+			k, _ := r.OffsetAt(ps[len(ps)-1].Controller, *e.LastIndex)
+			out.Last = &k
 		}
 		f.Ends = append(f.Ends, out)
 	}
@@ -208,12 +210,11 @@ func (m *measurements) format(l *layout.Layout) []byte {
 		for _, p := range deadPieces(l, d) {
 			switch {
 			case p.run != nil:
-				lo, _ := p.run.Span()
 				kept := 0
 				if d.Run == p.run.ID {
 					kept = d.Pixels
 				}
-				f.Dead = append(f.Dead, config.Dead{Run: p.run.ID, Offsets: &[2]int{p.lo - lo, p.hi - lo}, Pixels: pixels(p.run, kept)})
+				f.Dead = append(f.Dead, config.Dead{Run: p.run.ID, Offsets: &[2]int{p.lo, p.hi}, Pixels: pixels(p.run, kept)})
 			case p.out != nil:
 				f.Dead = append(f.Dead, config.Dead{Controller: d.Controller, Output: p.out.Number,
 					LEDs: &[2]int{p.lo - p.out.Start, p.hi - p.out.Start}})
@@ -229,17 +230,17 @@ func (m *measurements) format(l *layout.Layout) []byte {
 // cleanly in git.
 func encode(f *config.AnchorsFile, l *layout.Layout) []byte {
 	runOrder := func(id string) int {
-		if i, ok := l.RunIndex(id); ok {
+		if i, ok := l.StripIndex(id); ok {
 			return i
 		}
-		return len(l.Runs)
+		return len(l.Strips)
 	}
 	along := func(run, node string) float64 {
-		ri, ok := l.RunIndex(run)
-		n, ok2 := l.NodeIndex(node)
+		ri, ok := l.StripIndex(run)
+		n, ok2 := l.CornerIndex(node)
 		if ok && ok2 {
-			for _, a := range l.Runs[ri].Anchors {
-				if a.Node == n {
+			for _, a := range l.Strips[ri].Anchors {
+				if a.Corner == n {
 					return a.At
 				}
 			}
@@ -283,6 +284,18 @@ func encode(f *config.AnchorsFile, l *layout.Layout) []byte {
 			cmp.Compare(ctlOrder(a.Controller), ctlOrder(b.Controller)), strings.Compare(a.Controller, b.Controller),
 			cmp.Compare(a.Output, b.Output), cmp.Compare(first(a), first(b)))
 	})
+	// A run range split where the run changes output reads back as one.
+	merged := dead[:0]
+	for _, d := range dead {
+		if n := len(merged); n > 0 && d.Run != "" && d.Offsets != nil {
+			if p := &merged[n-1]; p.Run == d.Run && p.Pixels == d.Pixels && p.Offsets != nil && p.Offsets[1]+1 == d.Offsets[0] {
+				p.Offsets = &[2]int{p.Offsets[0], d.Offsets[1]}
+				continue
+			}
+		}
+		merged = append(merged, d)
+	}
+	dead = merged
 
 	var b strings.Builder
 	b.WriteString(Header)
@@ -333,17 +346,18 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// deadPiece is part of a dead range on one run, or failing that on one
-// output.
+// deadPiece is part of a dead range on one run (lo and hi are offsets
+// along it, ascending), or failing that on one output (controller
+// indices).
 type deadPiece struct {
 	lo, hi int
-	run    *config.Run
+	run    *config.Strip
 	out    *config.Output
 }
 
 // deadPieces splits a dead range (controller indices) at run and output
-// boundaries: the parts on a run are written run-relative, the rest
-// output-relative.
+// boundaries and where a run's offsets stop running on: the parts on a
+// run are written as run offsets, the rest output-relative.
 func deadPieces(l *layout.Layout, d config.Dead) []deadPiece {
 	var ctl *config.Controller
 	for _, c := range l.Controllers {
@@ -355,14 +369,14 @@ func deadPieces(l *layout.Layout, d config.Dead) []deadPiece {
 	if ctl == nil {
 		return nil
 	}
-	runAt := func(idx int) *config.Run {
-		for i := range l.Runs {
-			r := l.Runs[i].Config
-			if lo, hi := r.Span(); r.Controller == d.Controller && idx >= lo && idx <= hi {
-				return r
+	runAt := func(idx int) (*config.Strip, int) {
+		for i := range l.Strips {
+			r := l.Strips[i].Config
+			if k, ok := r.OffsetOf(d.Controller, idx); ok {
+				return r, k
 			}
 		}
-		return nil
+		return nil, 0
 	}
 	outAt := func(idx int) *config.Output {
 		for i := range ctl.Outputs {
@@ -374,15 +388,21 @@ func deadPieces(l *layout.Layout, d config.Dead) []deadPiece {
 		return nil
 	}
 	for idx := d.Indices[0]; idx <= d.Indices[1]; idx++ {
-		r, o := runAt(idx), (*config.Output)(nil)
+		r, k := runAt(idx)
+		o, at := (*config.Output)(nil), k
 		if r == nil {
-			o = outAt(idx)
+			o, at = outAt(idx), idx
 		}
-		if n := len(out); n > 0 && out[n-1].hi == idx-1 && out[n-1].run == r && out[n-1].out == o {
-			out[n-1].hi = idx
-			continue
+		if n := len(out); n > 0 && out[n-1].run == r && out[n-1].out == o {
+			if p := &out[n-1]; p.hi == at-1 {
+				p.hi = at
+				continue
+			} else if r != nil && p.lo == at+1 { // a run counting down
+				p.lo = at
+				continue
+			}
 		}
-		out = append(out, deadPiece{lo: idx, hi: idx, run: r, out: o})
+		out = append(out, deadPiece{lo: at, hi: at, run: r, out: o})
 	}
 	return out
 }

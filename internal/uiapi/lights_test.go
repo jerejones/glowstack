@@ -97,17 +97,16 @@ func TestLightAtEveryEnd(t *testing.T) {
 }
 
 func TestPositionKnown(t *testing.T) {
-	a := func(i int, src string) layout.Anchor { return layout.Anchor{Index: i, Source: src} }
-	ends := []layout.Anchor{a(0, "end"), a(10, "measured"), a(20, "measured"), a(30, "end")}
+	a := func(k int, src string) layout.Anchor { return layout.Anchor{At: float64(k) + 0.5, Source: src} }
+	run := &layout.Strip{Count: 31, Anchors: []layout.Anchor{a(0, "end"), a(10, "measured"), a(20, "measured"), a(30, "end")}}
 	for _, c := range []struct {
-		at, step int
-		want     string
+		at   int
+		want string
 	}{
-		{10, 1, "measured"}, {15, 1, "measured"}, {5, 1, "estimated"}, {25, 1, "estimated"},
-		{15, -1, "measured"}, {25, -1, "estimated"},
+		{10, "measured"}, {15, "measured"}, {5, "estimated"}, {25, "estimated"},
 	} {
-		if got := positionKnown(ends, c.at, c.step); got != c.want {
-			t.Errorf("light at %d (step %d): %s, want %s", c.at, c.step, got, c.want)
+		if got := positionKnown(run, c.at); got != c.want {
+			t.Errorf("light %d along the strip: %s, want %s", c.at, got, c.want)
 		}
 	}
 }

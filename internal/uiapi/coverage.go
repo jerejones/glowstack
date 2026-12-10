@@ -58,7 +58,7 @@ func newLightIndex(v app.View, site *Site) *lightIndex {
 			}
 		}
 	}
-	for _, z := range v.Config.Zones {
+	for _, z := range v.Config.Dimmers() {
 		if a, ok := v.Layout.Area(z.Area); ok {
 			x.zoneLights[z.ID] = a.Pixels
 		}

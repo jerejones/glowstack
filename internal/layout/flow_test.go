@@ -86,7 +86,7 @@ func TestFlowGap(t *testing.T) {
 	checkNodes(t, l, m, map[string]float64{"g1": 1, "g2": 2.5, "e": 3.5})
 	checkPix(t, l, m, "b", 0, 2.55, 1)
 	for ei, e := range l.Edges {
-		if e.Kind == Gap && !approx(m.Flow.EdgeStretch[ei], 1) {
+		if e.Kind == EdgeGap && !approx(m.Flow.EdgeStretch[ei], 1) {
 			t.Errorf("gap stretch = %v", m.Flow.EdgeStretch[ei])
 		}
 	}
@@ -193,7 +193,7 @@ func TestFlowLoops(t *testing.T) {
 		checkPix(t, l, m, "ab", 4, 1.45, 1)
 		checkPix(t, l, m, "ab", 7, 1.75, 1)
 		checkPix(t, l, m, "ab", 9, 1.55, 1)
-		e := l.Runs[1].Edges[0]
+		e := l.Strips[1].Edges[0]
 		if m.Flow.EdgeMode[e] != "meet" {
 			t.Errorf("mode = %q", m.Flow.EdgeMode[e])
 		}

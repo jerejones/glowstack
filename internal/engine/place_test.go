@@ -179,9 +179,9 @@ func TestAPlaceLessSomeAreas(t *testing.T) {
 func TestASetsPitchAndTravel(t *testing.T) {
 	// Make the porch's rail twice as dense, so places differ in pitch.
 	e, s, _ := setupWith(t, func(l *layout.Layout) {
-		for i := range l.Runs {
-			if l.Runs[i].ID == "porch" {
-				l.Runs[i].Pitch /= 2
+		for i := range l.Strips {
+			if l.Strips[i].ID == "porch" {
+				l.Strips[i].Pitch /= 2
 			}
 		}
 	})

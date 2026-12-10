@@ -69,8 +69,8 @@ func (m *Manual) Advance(d time.Duration) {
 type Preview struct {
 	mu       sync.Mutex
 	base     Source
-	baseAt   time.Time // base time at the last re-anchor
-	previewT time.Time // preview time at the last re-anchor
+	baseAt   time.Time // base time at the last re-phase
+	previewT time.Time // preview time at the last re-phase
 	speed    float64
 	paused   bool
 }
@@ -96,9 +96,9 @@ func (p *Preview) nowLocked() time.Time {
 	return p.previewT.Add(time.Duration(float64(elapsed) * p.speed))
 }
 
-// reanchor fixes the current preview time so speed or pause changes apply
+// rephase fixes the current preview time so speed or pause changes apply
 // from now on.
-func (p *Preview) reanchor() {
+func (p *Preview) rephase() {
 	p.previewT = p.nowLocked()
 	p.baseAt = p.base.Now()
 }
@@ -107,7 +107,7 @@ func (p *Preview) reanchor() {
 func (p *Preview) Pause() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.reanchor()
+	p.rephase()
 	p.paused = true
 }
 
@@ -115,7 +115,7 @@ func (p *Preview) Pause() {
 func (p *Preview) Resume() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.reanchor()
+	p.rephase()
 	p.paused = false
 }
 
@@ -138,7 +138,7 @@ func (p *Preview) Speed() float64 {
 func (p *Preview) SetSpeed(s float64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.reanchor()
+	p.rephase()
 	p.speed = s
 }
 
@@ -146,7 +146,7 @@ func (p *Preview) SetSpeed(s float64) {
 func (p *Preview) Seek(t time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.reanchor()
+	p.rephase()
 	p.previewT = t
 }
 
@@ -154,7 +154,7 @@ func (p *Preview) Seek(t time.Time) {
 func (p *Preview) Step(d time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.reanchor()
+	p.rephase()
 	p.previewT = p.previewT.Add(d)
 }
 

@@ -15,9 +15,9 @@ package config
 // them.
 func (c *Config) applyMeasured() error {
 	v := &validator{}
-	runs := map[string]*Run{}
-	for i := range c.Layout.Runs {
-		runs[c.Layout.Runs[i].ID] = &c.Layout.Runs[i]
+	runs := map[string]*Strip{}
+	for i := range c.Layout.Strips {
+		runs[c.Layout.Strips[i].ID] = &c.Layout.Strips[i]
 	}
 	seenEnds := map[string]Pos{}
 	for _, e := range c.Ends {
@@ -47,7 +47,7 @@ func (c *Config) applyMeasured() error {
 		// Subsequent validation and solving must name the measurement that
 		// supplied these indices, rather than the overridden layout entry.
 		r.Pos = e.Pos
-		if r.Indices[0] == r.Indices[1] {
+		if ps := r.PathStretches(); r.Indices[0] == r.Indices[1] && ps[0].Controller == ps[len(ps)-1].Controller {
 			v.errorf(e.Pos, "ends for run %q: first and last are both %d", e.Run, r.Indices[0])
 		}
 	}

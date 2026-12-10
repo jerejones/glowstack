@@ -11,12 +11,13 @@
 // brings (slice F3b), so their screens check them when they are built.
 
 import { tileOf, TILE_NAMES, viewName, type Match, type Param } from './routes.ts';
+import type { StripSpans } from '../house/geometry.ts';
 
 /** The part of the site document a check reads. */
 export interface Named {
   places: readonly { id: string; name: string }[] | null;
-  /** A strip's lights are first to last, numbered along the strip in its own direction (reversed: from last). */
-  strips: readonly { id: string; name: string; place?: string; first?: number; last?: number; reversed?: boolean }[] | null;
+  /** A strip's lights, numbered along the strip by its spans (stripLights). */
+  strips: readonly ({ id: string; name: string; place?: string } & Partial<StripSpans>)[] | null;
 }
 
 export type Check =

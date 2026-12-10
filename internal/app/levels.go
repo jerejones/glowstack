@@ -369,7 +369,7 @@ func (a *App) Dimmers() Dimmers {
 	defer a.levels.mu.Unlock()
 	m := a.levels.setters[""]
 	d := Dimmers{Master: Dimmer{Level: a.levels.master, By: m.By, At: m.At}, Zones: map[string]Dimmer{}}
-	for _, z := range cfg.Zones {
+	for _, z := range cfg.Dimmers() {
 		v, ok := a.levels.zones[z.ID]
 		if !ok {
 			v = 1
@@ -388,8 +388,8 @@ func validLevel(v float64) error {
 }
 
 func hasZone(cfg *config.Config, id string) bool {
-	for i := range cfg.Zones {
-		if cfg.Zones[i].ID == id {
+	for _, z := range cfg.Dimmers() {
+		if z.ID == id {
 			return true
 		}
 	}
@@ -403,7 +403,7 @@ func (a *App) Brightness() Brightness {
 	a.levels.lock()
 	defer a.levels.mu.Unlock()
 	b := Brightness{Master: a.levels.master, Zones: map[string]float64{}}
-	for _, z := range cfg.Zones {
+	for _, z := range cfg.Dimmers() {
 		b.Zones[z.ID] = 1
 		if v, ok := a.levels.zones[z.ID]; ok {
 			b.Zones[z.ID] = v
@@ -505,7 +505,7 @@ func zoneGains(cfg *config.Config, l *layout.Layout, zones map[string]float64, d
 	for i := range dst {
 		dst[i] = 1
 	}
-	for _, z := range cfg.Zones {
+	for _, z := range cfg.Dimmers() {
 		v, ok := zones[z.ID]
 		if !ok {
 			continue

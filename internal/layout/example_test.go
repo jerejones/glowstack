@@ -36,10 +36,10 @@ func loadExample(t *testing.T, dataDir string) (*config.Config, *Layout, *Mappin
 
 func anchorOf(t *testing.T, l *Layout, run, node string) Anchor {
 	t.Helper()
-	ri, _ := l.RunIndex(run)
-	n, _ := l.NodeIndex(node)
-	for _, a := range l.Runs[ri].Anchors {
-		if a.Node == n {
+	ri, _ := l.StripIndex(run)
+	n, _ := l.CornerIndex(node)
+	for _, a := range l.Strips[ri].Anchors {
+		if a.Corner == n {
 			return a
 		}
 	}
@@ -95,13 +95,13 @@ func TestExamplePixelTable(t *testing.T) {
 	}
 	// Dead pixels are flagged and in no run.
 	g, _ = l.PixelID("shed", 482)
-	if p := l.Pixels[g]; !p.Dead || p.Run != -1 || p.Placed {
+	if p := l.Pixels[g]; !p.Dead || p.Strip != -1 || p.Placed {
 		t.Errorf("dead pixel = %+v", p)
 	}
 	// The porch is wired and drawn east to west, 3 m drawn for 3 m of
 	// pixels, so its first pixel's center is 1/60 m in.
 	g, _ = l.PixelID("yard", 479)
-	if p := l.Pixels[g]; !approx(float64(p.X), 8-1.0/60) || !approx(float64(p.RunDist), 1.0/60) {
+	if p := l.Pixels[g]; !approx(float64(p.X), 8-1.0/60) || !approx(float64(p.StripDist), 1.0/60) {
 		t.Errorf("porch first pixel = %+v", p)
 	}
 	// Edge distances: the first eave pixel after shed-sw is 1 pitch along
@@ -109,7 +109,7 @@ func TestExamplePixelTable(t *testing.T) {
 	g, _ = l.PixelID("shed", 187)
 	p := l.Pixels[g]
 	e := l.Edges[p.Edge]
-	if l.Nodes[e.From].ID != "shed-sw" || !approx(float64(p.Dist), 1.0/30) || !approx(float64(p.Dl), 1.0/30) {
+	if l.Corners[e.From].ID != "shed-sw" || !approx(float64(p.Dist), 1.0/30) || !approx(float64(p.Dl), 1.0/30) {
 		t.Errorf("pixel 187: edge %s dist %v dl %v", e.Name(l), p.Dist, p.Dl)
 	}
 	if len(l.Warnings) != 0 {
@@ -119,8 +119,8 @@ func TestExamplePixelTable(t *testing.T) {
 
 func TestExampleLengthReport(t *testing.T) {
 	_, l, _ := loadExample(t, exampleData)
-	ri, _ := l.RunIndex("tower")
-	r := &l.Runs[ri]
+	ri, _ := l.StripIndex("tower")
+	r := &l.Strips[ri]
 	if !approx(r.Length, 4) || math.Abs(r.LengthMismatch+0.0138) > 0.001 {
 		t.Errorf("tower length %v mismatch %v", r.Length, r.LengthMismatch)
 	}
@@ -185,7 +185,7 @@ func TestLayoutValidation(t *testing.T) {
 	}{
 		{"overlap", func() *graph {
 			g := newGraph(t).run("a", 10, "x", "y").run("b", 10, "p", "q")
-			g.cfg.Layout.Runs[1].Indices = [2]int{5, 14}
+			g.cfg.Layout.Strips[1].Indices = [2]int{5, 14}
 			g.next = 15
 			return g
 		}, "run b overlaps run a at c:5–9"},
@@ -196,13 +196,13 @@ func TestLayoutValidation(t *testing.T) {
 		{"anchor on an end", func() *graph {
 			g := newGraph(t).run("a", 10, "x", "y")
 			i := 3
-			g.cfg.Layout.Runs[0].Anchors = []config.Anchor{{Node: "y", Index: &i}}
+			g.cfg.Layout.Strips[0].Anchors = []config.Anchor{{Node: "y", Index: &i}}
 			return g
 		}, `"y" is an end of the run`},
 		{"anchor off path", func() *graph {
 			g := newGraph(t).run("a", 10, "x", "y")
 			i := 3
-			g.cfg.Layout.Runs[0].Anchors = []config.Anchor{{Node: "z", Index: &i}}
+			g.cfg.Layout.Strips[0].Anchors = []config.Anchor{{Node: "z", Index: &i}}
 			return g
 		}, `anchor node "z" isn't on the run's path`},
 		{"edge to unknown node", func() *graph { return newGraph(t).run("a", 10, "x", "y").gap("y", "nowhere", 1) },
@@ -235,9 +235,9 @@ func TestUnassignedPixelsWarn(t *testing.T) {
 func TestMeasuredEdgeLength(t *testing.T) {
 	// A strip cut and jumped round an obstacle: 10 pixels over 1.5 m.
 	g := newGraph(t).run("a", 20, "x", "m@9", "y")
-	g.cfg.Layout.Runs[0].Lengths = []config.EdgeLength{{From: "m", To: "y", Length: unitsMeters(1.5)}}
+	g.cfg.Layout.Strips[0].Lengths = []config.EdgeLength{{From: "m", To: "y", Length: unitsMeters(1.5)}}
 	l := g.build()
-	r := l.Runs[0]
+	r := l.Strips[0]
 	if !approx(r.Length, 0.95+1.5) {
 		t.Errorf("length = %v", r.Length)
 	}
@@ -250,7 +250,7 @@ func TestMeasuredEdgeLength(t *testing.T) {
 func TestMeasuredLengthRejectsUnknownEndpoint(t *testing.T) {
 	g := newGraph(t).run("r", 10, "a", "b")
 	g.cfg.Controllers[0].Pixels = 10
-	g.cfg.Layout.Runs[0].Lengths = []config.EdgeLength{{From: "missing", To: "b", Length: unitsMeters(2)}}
+	g.cfg.Layout.Strips[0].Lengths = []config.EdgeLength{{From: "missing", To: "b", Length: unitsMeters(2)}}
 	if err := g.cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestMeasuredLengthRejectsUnknownEndpoint(t *testing.T) {
 func TestDrawingLabelsMustFollowMeasuredAnchorOrder(t *testing.T) {
 	g := newGraph(t).run("r", 40, "a", "b@9", "c@29", "d")
 	g.cfg.Controllers[0].Pixels = 40
-	g.cfg.Layout.Runs[0].Model = &config.RunModel{GLB: "site.glb#r"}
+	g.cfg.Layout.Strips[0].Model = &config.StripModel{GLB: "site.glb#r"}
 	g.cfg.Layout.Scene = &config.Scene{GLB: "site.glb"}
 	if err := g.cfg.Validate(); err != nil {
 		t.Fatal(err)

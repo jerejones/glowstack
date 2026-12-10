@@ -39,10 +39,10 @@ func withRuns(l *layout.Layout, size int) {
 	for ci, c := range l.Controllers {
 		for k := 0; k < c.Pixels; k += size {
 			n := min(size, c.Pixels-k)
-			ri := int32(len(l.Runs))
-			l.Runs = append(l.Runs, layout.Run{ID: fmt.Sprintf("%s-%d", c.ID, k/size), Controller: ci, First: k, Last: k + n - 1, Step: 1, Count: n})
+			ri := int32(len(l.Strips))
+			l.Strips = append(l.Strips, layout.Strip{ID: fmt.Sprintf("%s-%d", c.ID, k/size), Controller: ci, First: k, Last: k + n - 1, Step: 1, Count: n})
 			for j := k; j < k+n; j++ {
-				l.Pixels[int(c.Base)+j].Run = ri
+				l.Pixels[int(c.Base)+j].Strip = ri
 			}
 		}
 	}
@@ -163,7 +163,7 @@ func TestPowerZones(t *testing.T) {
 	}
 	// Zones: the shed alone, and the yard plus porch. Limit only the shed's
 	// tower output.
-	cfg.Zones = []config.Zone{{ID: "a", Area: "shed"}, {ID: "b", Area: "yard"}, {ID: "c", Area: "porch"}}
+	cfg.Zones = []config.Zone{{ID: "a", Area: "shed", Dimmer: true}, {ID: "b", Area: "yard", Dimmer: true}, {ID: "c", Area: "porch", Dimmer: true}}
 	shed := cfg.Controllers[0]
 	for i := range shed.Outputs {
 		shed.Outputs[i].MaxMA = 0
@@ -485,15 +485,15 @@ func TestStripEstimate(t *testing.T) {
 		ctl, lo, hi int
 	}{{"a", 0, 0, 3}, {"b", 0, 4, 9}, {"c", 0, 10, 19}, {"d", 1, 0, 4}}
 	for _, r := range runs {
-		ri := int32(len(l.Runs))
-		l.Runs = append(l.Runs, layout.Run{ID: r.id, Controller: r.ctl, First: r.lo, Last: r.hi, Step: 1, Count: r.hi - r.lo + 1})
+		ri := int32(len(l.Strips))
+		l.Strips = append(l.Strips, layout.Strip{ID: r.id, Controller: r.ctl, First: r.lo, Last: r.hi, Step: 1, Count: r.hi - r.lo + 1})
 		for k := r.lo; k <= r.hi; k++ {
-			l.Pixels[int(l.Controllers[r.ctl].Base)+k].Run = ri
+			l.Pixels[int(l.Controllers[r.ctl].Base)+k].Strip = ri
 		}
 	}
 	for i := range l.Pixels {
 		if l.Pixels[i].Controller == 1 && l.Pixels[i].Index > 4 {
-			l.Pixels[i].Run = -1
+			l.Pixels[i].Strip = -1
 		}
 	}
 	p, err := NewPipeline(l, settings(GroupGlobal, 0, false))

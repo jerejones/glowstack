@@ -79,9 +79,14 @@ type Cursor struct {
 	// Fixed cursors can't be nudged: a run end seen from a link or gap
 	// (calibrate it as the run's end instead).
 	Fixed bool `json:"fixed,omitempty"`
-	Min   int  `json:"min"` // bounds for Index
+	Min   int  `json:"min"` // bounds for Index (on a run, Light's bounds as indices)
 	Max   int  `json:"max"`
-	Moved bool `json:"moved,omitempty"` // nudged away from Estimate
+	// first and last bound Light for a cursor on a run, which moves by
+	// light so it can pass from one output to the next. estLight is
+	// Estimate's light number along the strip.
+	first, last int
+	estLight    int
+	Moved       bool `json:"moved,omitempty"` // nudged away from Estimate
 
 	// Light is Index as the screens number it: from 1 along its strip,
 	// from where the strip's data comes in (the config's lowest light in
@@ -96,28 +101,57 @@ type Cursor struct {
 	Hi *Bound `json:"hi,omitempty"`
 }
 
-// lightOf is controller index idx as light n along run, from 1.
-func lightOf(l *layout.Layout, run string, idx int) int {
+// lightOf is controller index idx on controller ctl as light n along
+// run, from 1; 0 off the run.
+func lightOf(l *layout.Layout, run, ctl string, idx int) int {
 	r, err := findRun(l, run)
 	if err != nil || idx < 0 {
 		return 0
 	}
-	return idx - dataStart(r) + 1
+	return lightAt(r, ctl, idx)
 }
 
-// dataStart is the controller index of a run's light 1: the config's
-// lowest light in data order, which a measured end does not move.
-func dataStart(r *layout.Run) int {
-	if r.Config != nil {
-		lo, _ := r.Config.Span()
-		return lo
+// lightAt is (ctl, idx) as light n along r: its offset in the config's
+// outputs, from 1. Lights number the strip from where its data comes in,
+// so a measured end does not renumber them, and count on past the
+// config's ends on the end outputs. 0 off the strip.
+func lightAt(r *layout.Strip, ctl string, idx int) int {
+	if k, ok := r.Config.OffsetAt(ctl, idx); ok {
+		return k + 1
 	}
-	return min(r.First, r.Last)
+	return 0
+}
+
+// ledAt is light n of r as a controller and index: lightAt's inverse.
+func ledAt(r *layout.Strip, n int) (ctl string, idx int) {
+	return r.Config.LED(n - 1)
+}
+
+// pathLights are the lights of r's first and last pixel in run order, as
+// it is now (a measured end moves them).
+func pathLights(r *layout.Strip) (first, last int) {
+	ps := r.Config.PathStretches()
+	return lightAt(r, ps[0].Controller, ps[0].From), lightAt(r, ps[len(ps)-1].Controller, ps[len(ps)-1].To)
+}
+
+// stretchOf is the stretch of r (in run order) that holds light n: the
+// first or last for a light past the strip's ends.
+func stretchOf(l *layout.Layout, r *layout.Strip, n int) layout.Stretch {
+	ctl, idx := ledAt(r, n)
+	for _, s := range r.Stretches {
+		if l.Controllers[s.Controller].ID == ctl && (idx-s.First)*s.Step() >= 0 && (idx-s.Last)*s.Step() <= 0 {
+			return s
+		}
+	}
+	if first, last := pathLights(r); (n < first) == (first < last) {
+		return r.Stretches[0]
+	}
+	return r.Stretches[len(r.Stretches)-1]
 }
 
 // configLights is how many lights the config gives a run, before any
 // measured end.
-func configLights(r *layout.Run) int {
+func configLights(r *layout.Strip) int {
 	if r.Config != nil {
 		return r.Config.Count()
 	}
@@ -153,37 +187,40 @@ func resolve(l *layout.Layout, cfg *config.Config, t Target) (*plan, error) {
 		if a.Source == layout.SourceEnd {
 			return nil, invalidf("%s is an end of run %s; calibrate it as the run's end (kind %q)", t.Node, r.ID, KindEnd)
 		}
-		p.cursors = []Cursor{runCursor(l, r, t.Node, a.Index, a.Source)}
+		p.cursors = []Cursor{runCursor(l, r, a)}
 	case KindEnd:
 		r, err := findRun(l, t.Run)
 		if err != nil {
 			return nil, err
 		}
-		idx := r.First
 		switch t.End {
-		case EndFirst:
+		case EndFirst, EndLast:
 		case "":
 			return nil, invalidf("end: want %q or %q", EndFirst, EndLast)
-		case EndLast:
-			idx = r.Last
 		default:
 			return nil, invalidf("end: want %q or %q, not %q", EndFirst, EndLast, t.End)
 		}
-		c := l.Controllers[r.Controller]
+		ps := r.Config.PathStretches()
+		ctl, idx := ps[0].Controller, ps[0].From
+		if t.End == EndLast {
+			ctl, idx = ps[len(ps)-1].Controller, ps[len(ps)-1].To
+		}
 		source := "configured"
 		if endMeasured(cfg, r.ID, t.End) {
 			source = config.SourceMeasured
 		}
-		p.cursors = []Cursor{{Label: t.End, Run: r.ID, Controller: c.ID, Index: idx, Estimate: idx,
-			Source: source, Min: 0, Max: c.Pixels - 1, Light: idx - dataStart(r) + 1, Dead: deadAt(l, c.ID, idx)}}
+		c := Cursor{Label: t.End, Run: r.ID, Controller: ctl, Index: idx, Estimate: idx, estLight: lightAt(r, ctl, idx), Source: source}
+		lo, hi := endLights(l, r, t.End)
+		c.bound(l, r, lo, hi)
+		p.cursors = []Cursor{c}
 	case KindLink, KindGap:
 		var edge *layout.Edge
-		want := layout.Link
+		want := layout.EdgeLink
 		if t.Kind == KindGap {
-			want = layout.Gap
+			want = layout.EdgeGap
 		}
-		from, ok1 := l.NodeIndex(t.From)
-		to, ok2 := l.NodeIndex(t.To)
+		from, ok1 := l.CornerIndex(t.From)
+		to, ok2 := l.CornerIndex(t.To)
 		if !ok1 || !ok2 {
 			return nil, notFound("no %s between %q and %q", t.Kind, t.From, t.To)
 		}
@@ -238,12 +275,12 @@ func resolve(l *layout.Layout, cfg *config.Config, t Target) (*plan, error) {
 	return p, nil
 }
 
-func findRun(l *layout.Layout, id string) (*layout.Run, error) {
-	ri, ok := l.RunIndex(id)
+func findRun(l *layout.Layout, id string) (*layout.Strip, error) {
+	ri, ok := l.StripIndex(id)
 	if !ok {
 		return nil, notFound("no run %q", id)
 	}
-	return &l.Runs[ri], nil
+	return &l.Strips[ri], nil
 }
 
 func findController(l *layout.Layout, id string) (*layout.Controller, error) {
@@ -255,24 +292,83 @@ func findController(l *layout.Layout, id string) (*layout.Controller, error) {
 	return nil, notFound("no controller %q", id)
 }
 
-func anchorOn(l *layout.Layout, r *layout.Run, node string) (layout.Anchor, bool) {
-	n, ok := l.NodeIndex(node)
+func anchorOn(l *layout.Layout, r *layout.Strip, node string) (layout.Anchor, bool) {
+	n, ok := l.CornerIndex(node)
 	if !ok {
 		return layout.Anchor{}, false
 	}
 	for _, a := range r.Anchors {
-		if a.Node == n {
+		if a.Corner == n {
 			return a, true
 		}
 	}
 	return layout.Anchor{}, false
 }
 
-func runCursor(l *layout.Layout, r *layout.Run, node string, index int, source string) Cursor {
-	ctl := l.Controllers[r.Controller].ID
-	return Cursor{Label: node, Run: r.ID, Node: node, Controller: ctl,
-		Index: index, Estimate: index, Source: source, Min: min(r.First, r.Last), Max: max(r.First, r.Last),
-		Light: index - dataStart(r) + 1, Dead: deadAt(l, ctl, index)}
+func runCursor(l *layout.Layout, r *layout.Strip, a layout.Anchor) Cursor {
+	node := l.Corners[a.Corner].ID
+	ctl := l.Controllers[a.Controller].ID
+	c := Cursor{Label: node, Run: r.ID, Node: node, Controller: ctl,
+		Index: a.Index, Estimate: a.Index, estLight: lightAt(r, ctl, a.Index), Source: a.Source}
+	lo, hi := lightSpan(r)
+	c.bound(l, r, lo, hi)
+	return c
+}
+
+// bound keeps run cursor c within lights lo to hi of r.
+func (c *Cursor) bound(l *layout.Layout, r *layout.Strip, lo, hi int) {
+	c.first, c.last = lo, hi
+	_, a := ledAt(r, lo)
+	_, b := ledAt(r, hi)
+	c.Min, c.Max = min(a, b), max(a, b)
+	n := lightAt(r, c.Controller, c.Index)
+	c.put(l, r, max(lo, min(hi, n)))
+}
+
+// put moves run cursor c to light n of r.
+func (c *Cursor) put(l *layout.Layout, r *layout.Strip, n int) {
+	c.Controller, c.Index = ledAt(r, n)
+	c.Light, c.Dead = n, deadAt(l, c.Controller, c.Index)
+	c.Moved = c.Light != c.estLight
+}
+
+// endLights are the lights a run end may move between: its configured
+// terminal stretch and any free controller LEDs outward past that end.
+func endLights(l *layout.Layout, r *layout.Strip, end string) (lo, hi int) {
+	s := r.Stretches[0]
+	if end == EndLast {
+		s = r.Stretches[len(r.Stretches)-1]
+	}
+	ctl := l.Controllers[s.Controller]
+	a, b := lightAt(r, ctl.ID, s.First), lightAt(r, ctl.ID, s.Last)
+	lo, hi = min(a, b), max(a, b)
+	if r.Config == nil {
+		return lo, hi
+	}
+	wantLast := (end == EndLast) != r.Config.Reverse
+	k := 0
+	if wantLast {
+		k = configLights(r) - 1
+	}
+	cs, base := r.Config.StretchAt(k)
+	lo, hi = min(lo, base+1), max(hi, base+cs.Len())
+	step, idx := -cs.Step(), cs.From
+	if wantLast {
+		step, idx = cs.Step(), cs.To
+	}
+	ext := 0
+	for next := idx + step; next >= 0 && next < ctl.Pixels; next += step {
+		if _, on := r.Config.OffsetOf(ctl.ID, next); on {
+			break
+		}
+		ext++
+	}
+	if wantLast {
+		hi = max(hi, base+cs.Len()+ext)
+	} else {
+		lo = min(lo, base+1-ext)
+	}
+	return lo, hi
 }
 
 // nodeCursor places a link's or gap's node: at its anchor on the run whose
@@ -280,13 +376,13 @@ func runCursor(l *layout.Layout, r *layout.Run, node string, index int, source s
 // nowhere.
 func nodeCursor(l *layout.Layout, node string, gap bool) Cursor {
 	var end *Cursor
-	for i := range l.Runs {
-		r := &l.Runs[i]
+	for i := range l.Strips {
+		r := &l.Strips[i]
 		a, ok := anchorOn(l, r, node)
 		if !ok {
 			continue
 		}
-		c := runCursor(l, r, node, a.Index, a.Source)
+		c := runCursor(l, r, a)
 		if a.Source != layout.SourceEnd {
 			c.Fixed = gap // a gap is measured with a tape, not by moving its ends
 			return c
@@ -324,25 +420,26 @@ func layers(l *layout.Layout, t Target, cs []Cursor, side int) []spec {
 		c, _ := findController(l, controller)
 		return int(c.Base)
 	}
-	ruler := func(r *layout.Run, focus int) map[string]any {
+	// ruler is drawn on the stretch of r that cursor c is on.
+	ruler := func(r *layout.Strip, c Cursor) map[string]any {
+		s := stretchOf(l, r, c.Light)
 		return map[string]any{
-			"mode": ModeRuler, "base": base(l.Controllers[r.Controller].ID), "focus": focus, "dir": r.Step,
-			"lo": min(r.First, r.Last), "hi": max(r.First, r.Last),
+			"mode": ModeRuler, "base": int(l.Controllers[s.Controller].Base), "focus": c.Index, "dir": s.Step(),
+			"lo": min(s.First, s.Last), "hi": max(s.First, s.Last),
 		}
 	}
 	switch t.Kind {
 	case KindAnchor:
 		r, _ := findRun(l, cs[0].Run)
-		return []spec{{layout.AreaRunPrefix + r.ID, ruler(r, cs[0].Index)}}
+		return []spec{{layout.AreaRunPrefix + r.ID, ruler(r, cs[0])}}
 	case KindEnd:
 		// Over the whole controller, so the ruler reaches past a measured
 		// end up to the config's; lights outside the config's span are
 		// black.
 		r, _ := findRun(l, cs[0].Run)
-		p := ruler(r, cs[0].Index)
-		if r.Config != nil {
-			p["lo"], p["hi"] = r.Config.Span()
-		}
+		p := ruler(r, cs[0])
+		s, _ := r.Config.StretchAt(cs[0].Light - 1)
+		p["lo"], p["hi"] = min(s.From, s.To), max(s.From, s.To)
 		return []spec{{layout.AreaControllerPrefix + cs[0].Controller, p}}
 	case KindGap:
 		return gapSpecs(l, cs)
@@ -361,12 +458,14 @@ func layers(l *layout.Layout, t Target, cs []Cursor, side int) []spec {
 			if c.Run == "" || c.Index < 0 {
 				continue
 			}
+			r, _ := findRun(l, c.Run)
+			p := ruler(r, c)
 			if j := slices.IndexFunc(out, func(s spec) bool { return s.target == layout.AreaRunPrefix+c.Run }); j >= 0 {
-				out[j].params["also"] = c.Index
+				if out[j].params["base"] == p["base"] {
+					out[j].params["also"] = c.Index
+				}
 				continue
 			}
-			r, _ := findRun(l, c.Run)
-			p := ruler(r, c.Index)
 			if i != side {
 				p["reach"] = 0
 			}
@@ -380,7 +479,7 @@ func layers(l *layout.Layout, t Target, cs []Cursor, side int) []spec {
 	case KindBands:
 		if t.Run != "" {
 			r, _ := findRun(l, t.Run)
-			return []spec{{layout.AreaRunPrefix + r.ID, map[string]any{"mode": ModeBands, "base": base(l.Controllers[r.Controller].ID)}}}
+			return []spec{{layout.AreaRunPrefix + r.ID, map[string]any{"mode": ModeBands, "base": int(l.Controllers[r.Controller].Base)}}}
 		}
 		return []spec{{layout.AreaControllerPrefix + t.Controller, map[string]any{"mode": ModeBands, "base": base(t.Controller)}}}
 	}
@@ -392,12 +491,13 @@ func controllersOf(l *layout.Layout, specs []spec) []string {
 	var out []string
 	for _, s := range specs {
 		a, ok := l.Area(s.target)
-		if !ok || len(a.Pixels) == 0 {
+		if !ok {
 			continue
 		}
-		id := l.Controllers[l.Pixels[a.Pixels[0]].Controller].ID
-		if !slices.Contains(out, id) {
-			out = append(out, id)
+		for _, g := range a.Pixels {
+			if id := l.Controllers[l.Pixels[g].Controller].ID; !slices.Contains(out, id) {
+				out = append(out, id)
+			}
 		}
 	}
 	return out
@@ -417,23 +517,23 @@ type Item struct {
 // progress lists every anchor in run order, then links and gaps.
 func progress(l *layout.Layout, cfg *config.Config) []Item {
 	var out []Item
-	for _, r := range l.Runs {
+	for _, r := range l.Strips {
 		for _, a := range r.Anchors {
 			if a.Source == layout.SourceEnd {
 				continue
 			}
 			idx := a.Index
-			node := l.Nodes[a.Node].ID
+			node := l.Corners[a.Corner].ID
 			out = append(out, Item{Target: Target{Kind: KindAnchor, Run: r.ID, Node: node},
 				Label: r.ID + " · " + node, Index: &idx, Source: a.Source, Done: a.Source == layout.SourceMeasured})
 		}
 	}
 	for _, e := range l.Edges {
-		if e.Kind == layout.Strip {
+		if e.Kind == layout.EdgeStrip {
 			continue
 		}
-		from, to := l.Nodes[e.From].ID, l.Nodes[e.To].ID
-		if e.Kind == layout.Link {
+		from, to := l.Corners[e.From].ID, l.Corners[e.To].ID
+		if e.Kind == layout.EdgeLink {
 			done, some := true, false
 			for _, n := range []string{from, to} {
 				c := nodeCursor(l, n, false)

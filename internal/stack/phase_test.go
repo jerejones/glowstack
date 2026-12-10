@@ -15,9 +15,9 @@ import (
 	"github.com/jerejones/glowstack/internal/journal"
 )
 
-// speedAnchors is a Reanchor that records the change of the raw "speed"
-// as an anchor, so the stack's part can be tested without an engine.
-func speedAnchors(calls *int) func(was Layer, l *Layer, now time.Time) {
+// speedPhases is a Rephase that records the change of the raw "speed"
+// as an phase, so the stack's part can be tested without an engine.
+func speedPhases(calls *int) func(was Layer, l *Layer, now time.Time) {
 	return func(was Layer, l *Layer, now time.Time) {
 		*calls++
 		if was.Params["speed"] == l.Params["speed"] {
@@ -25,24 +25,24 @@ func speedAnchors(calls *int) func(was Layer, l *Layer, now time.Time) {
 		}
 		a := l.Phase.Clone()
 		if a == nil {
-			a = clock.Anchors{}
+			a = clock.Phases{}
 		}
 		a["speed"] = a["speed"].Move(1, 2, now.Sub(l.Created).Seconds(), 0, 0)
 		l.Phase = a
 	}
 }
 
-func TestAnchorsFollowEditsAndReinstate(t *testing.T) {
+func TestPhasesFollowEditsAndReinstate(t *testing.T) {
 	s, c := newStack()
 	calls := 0
-	s.Reanchor = speedAnchors(&calls)
+	s.Rephase = speedPhases(&calls)
 	l, err := s.Push(journal.API, Layer{Target: "fence", Effect: "chase", Params: map[string]any{"speed": "1 m/s"},
-		Phase: clock.Anchors{"speed": {Offset: 9}}})
+		Phase: clock.Phases{"speed": {Offset: 9}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if l.Phase != nil {
-		t.Errorf("a pushed layer kept the anchors it came with: %+v", l.Phase)
+		t.Errorf("a pushed layer kept the phases it came with: %+v", l.Phase)
 	}
 	snap := s.Snapshot()
 	c.Advance(3 * time.Second)
@@ -50,16 +50,16 @@ func TestAnchorsFollowEditsAndReinstate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := s.Get(l.ID); got.Phase != nil || calls != 1 {
-		t.Errorf("an edit of the color: anchors %+v after %d calls", got.Phase, calls)
+		t.Errorf("an edit of the color: phases %+v after %d calls", got.Phase, calls)
 	}
 	edited, err := s.Edit(journal.API, l.ID, func(x *Layer) { x.Params["speed"] = "2 m/s" })
 	if err != nil {
 		t.Fatal(err)
 	}
 	if a := edited.Phase["speed"]; a.Change != -1 || a.Offset != -3 {
-		t.Errorf("anchor after the edit: %+v", a)
+		t.Errorf("phase after the edit: %+v", a)
 	}
-	// A failed edit leaves them, and Reanchor isn't asked.
+	// A failed edit leaves them, and Rephase isn't asked.
 	s.Validate = func(l *Layer) error {
 		if l.Params["speed"] == "bad" {
 			return errors.New("bad speed")
@@ -71,7 +71,7 @@ func TestAnchorsFollowEditsAndReinstate(t *testing.T) {
 		t.Fatal("the bad edit went through")
 	}
 	if got, _ := s.Get(l.ID); got.Phase["speed"].Change != -1 || calls != before {
-		t.Errorf("a failed edit changed the anchors: %+v (%d calls)", got.Phase, calls-before)
+		t.Errorf("a failed edit changed the phases: %+v (%d calls)", got.Phase, calls-before)
 	}
 	// Undo to the snapshot changes the speed back from where it is.
 	c.Advance(time.Second)
@@ -79,14 +79,14 @@ func TestAnchorsFollowEditsAndReinstate(t *testing.T) {
 		t.Fatal(w)
 	}
 	if got, _ := s.Get(l.ID); got.Phase["speed"].Change != -2 {
-		t.Errorf("anchors after undo: %+v", got.Phase)
+		t.Errorf("phases after undo: %+v", got.Phase)
 	}
 }
 
-func TestAnchorsAreSavedBesideTheLayer(t *testing.T) {
+func TestPhasesAreSavedBesideTheLayer(t *testing.T) {
 	s, c := newStack()
 	calls := 0
-	s.Reanchor = speedAnchors(&calls)
+	s.Rephase = speedPhases(&calls)
 	l, err := s.Push(journal.API, Layer{Target: "fence", Effect: "chase", Params: map[string]any{"speed": "1 m/s"}})
 	if err != nil {
 		t.Fatal(err)
@@ -107,12 +107,12 @@ func TestAnchorsAreSavedBesideTheLayer(t *testing.T) {
 		t.Fatal(err)
 	}
 	if st.Schema != 1 || st.Layers[0]["phase"] == nil {
-		t.Fatalf("state.json: schema %d, anchors %s", st.Schema, st.Layers[0]["phase"])
+		t.Fatalf("state.json: schema %d, phases %s", st.Schema, st.Layers[0]["phase"])
 	}
-	// The layer's own JSON (the API's) has no anchors.
+	// The layer's own JSON (the API's) has no phases.
 	got, _ := s.Get(l.ID)
 	if b, _ := json.Marshal(got); strings.Contains(string(b), "phase") {
-		t.Errorf("the layer's JSON has its anchors: %s", b)
+		t.Errorf("the layer's JSON has its phases: %s", b)
 	}
 
 	r, _ := newStack()
@@ -121,11 +121,11 @@ func TestAnchorsAreSavedBesideTheLayer(t *testing.T) {
 	}
 	back, _ := r.Get(l.ID)
 	if a, want := back.Phase["speed"], got.Phase["speed"]; a.Offset != want.Offset || a.Change != want.Change || a.Dir != want.Dir || a.Last != want.Last {
-		t.Errorf("restored anchor %+v, want %+v", a, want)
+		t.Errorf("restored phase %+v, want %+v", a, want)
 	}
 }
 
-func TestStateWithoutAnchorsLoads(t *testing.T) {
+func TestStateWithoutPhasesLoads(t *testing.T) {
 	old := `{"schema": 1, "layers": [{"id": "4", "target": "fence", "effect": "chase",
 		"params": {"speed": "1 m/s"}, "seed": 3, "created": "2026-01-01T17:00:00Z", "updated": "2026-01-01T17:30:00Z"}]}`
 	s, _ := newStack()

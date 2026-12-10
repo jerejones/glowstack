@@ -97,12 +97,12 @@ type Layer struct {
 	ChangedBy journal.By `json:"-"`
 	ChangedAt time.Time  `json:"-"`
 	// Phase keeps the layer's patterns where they were when one of its
-	// speeds (or other rates) changed while it was on: a clock.Anchor per
-	// parameter path. The stack sets it through Reanchor on every Edit and
+	// speeds (or other rates) changed while it was on: a clock.Phase per
+	// parameter path. The stack sets it through Rephase on every Edit and
 	// Reinstate; a pushed layer starts without. Like ChangedBy it is saved
 	// beside the layer in state.json (as phase), not in its own JSON.
 	// Treat the map as immutable.
-	Phase clock.Anchors `json:"-"`
+	Phase clock.Phases `json:"-"`
 	// Base is the saved look a layer that names one (Preset) was put on
 	// with: its pattern and settings as they were then, which the layer's
 	// own Params override. The layer owns it: what it shows never follows
@@ -275,12 +275,12 @@ type Stack struct {
 	// restored. The engine sets it.
 	Validate func(*Layer) error
 
-	// Reanchor, if set, sets l.Phase so that a live layer changing from
-	// was to l at now keeps its patterns where they are (clock.Anchor).
+	// Rephase, if set, sets l.Phase so that a live layer changing from
+	// was to l at now keeps its patterns where they are (clock.Phase).
 	// Edit and Reinstate call it once the change has passed Validate. The
 	// engine provides it; without it a change of speed moves the pattern
 	// as it always did.
-	Reanchor func(was Layer, l *Layer, now time.Time)
+	Rephase func(was Layer, l *Layer, now time.Time)
 
 	// Fill, if set, gives a layer that names a saved look and has no base
 	// for it (pushed, put back without one, given another look, or
@@ -528,10 +528,10 @@ func (s *Stack) Prune(by journal.By, check func(*Layer) error) (warnings []strin
 	return warnings
 }
 
-// Rebase lets fn re-anchor each live layer (Layer.Phase) after
+// Rebase lets fn re-phase each live layer (Layer.Phase) after
 // something other than a change to the layer made it resolve differently:
 // a config reload that changed a look's speed in the library. fn reports
-// whether it changed the layer's anchors. Nobody made the change, so no
+// whether it changed the layer's phases. Nobody made the change, so no
 // event is sent and who changed the layer last stays; it is saved.
 func (s *Stack) Rebase(fn func(l *Layer, now time.Time) bool) {
 	s.lock()
@@ -908,12 +908,12 @@ type state struct {
 // schema number stays 1.
 type savedLayer struct {
 	Layer
-	ChangedBy *journal.By   `json:"changed_by,omitempty"`
-	ChangedAt *time.Time    `json:"changed_at,omitempty"`
-	Phase     clock.Anchors `json:"phase,omitempty"`
-	Base      *Base         `json:"base,omitempty"`
-	Timed     *Timed        `json:"timed,omitempty"`
-	Show      *ShowCopy     `json:"show,omitempty"`
+	ChangedBy *journal.By  `json:"changed_by,omitempty"`
+	ChangedAt *time.Time   `json:"changed_at,omitempty"`
+	Phase     clock.Phases `json:"phase,omitempty"`
+	Base      *Base        `json:"base,omitempty"`
+	Timed     *Timed       `json:"timed,omitempty"`
+	Show      *ShowCopy    `json:"show,omitempty"`
 }
 
 func toSaved(l Layer) savedLayer {
@@ -1097,8 +1097,8 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 			// Still on: the change keeps its patterns where they are,
 			// as an Edit does.
 			e.Layer.Phase = old.Phase
-			if s.Reanchor != nil {
-				s.Reanchor(old.Layer, &e.Layer, now)
+			if s.Rephase != nil {
+				s.Rephase(old.Layer, &e.Layer, now)
 			}
 			next := *old
 			next.Layer = e.Layer

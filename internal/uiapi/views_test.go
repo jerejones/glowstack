@@ -23,16 +23,16 @@ func line(rows ...[][4]float64) (*layout.Layout, *layout.Mapping) {
 	l := &layout.Layout{}
 	mp := &layout.Mapping{}
 	for k, row := range rows {
-		e := layout.Edge{Kind: layout.Strip, Run: k}
+		e := layout.Edge{Kind: layout.EdgeStrip, Strip: k}
 		first := len(l.Pixels)
 		for _, p := range row {
 			g := int32(len(l.Pixels))
-			l.Pixels = append(l.Pixels, layout.Pixel{Run: int32(k), Edge: int32(len(l.Edges)), Placed: true, X: float32(p[0]), Y: float32(p[1]), Z: float32(p[2]), Dl: 0.5})
+			l.Pixels = append(l.Pixels, layout.Pixel{Strip: int32(k), Edge: int32(len(l.Edges)), Placed: true, X: float32(p[0]), Y: float32(p[1]), Z: float32(p[2]), Dl: 0.5})
 			e.Pixels = append(e.Pixels, g)
 			mp.U = append(mp.U, float32(p[3]))
 			mp.Stretch = append(mp.Stretch, 1)
 		}
-		l.Runs = append(l.Runs, layout.Run{ID: string(rune('a' + k)), First: first, Last: len(l.Pixels) - 1, Step: 1, Count: len(row)})
+		l.Strips = append(l.Strips, layout.Strip{ID: string(rune('a' + k)), First: first, Last: len(l.Pixels) - 1, Step: 1, Count: len(row)})
 		l.Edges = append(l.Edges, e)
 	}
 	return l, mp
@@ -201,9 +201,9 @@ func TestTheTravelViewOnTheLargeSite(t *testing.T) {
 		lv := levelsOf(t, pv)
 		carries := false
 		for _, id := range mp.Flow.Unreached {
-			k := slices.IndexFunc(l.Runs, func(r layout.Run) bool { return r.ID == id })
+			k := slices.IndexFunc(l.Strips, func(r layout.Strip) bool { return r.ID == id })
 			for i := range l.Pixels {
-				if int(l.Pixels[i].Run) == k && mp.U[i] == mp.U[i] {
+				if int(l.Pixels[i].Strip) == k && mp.U[i] == mp.U[i] {
 					carries = true
 				}
 			}
@@ -211,7 +211,7 @@ func TestTheTravelViewOnTheLargeSite(t *testing.T) {
 				t.Errorf("unreached %s (%d) is not listed: %v", id, k, pv.Unreached)
 			}
 			for i := range l.Pixels {
-				if int(l.Pixels[i].Run) == k && lv[i] != pathOff {
+				if int(l.Pixels[i].Strip) == k && lv[i] != pathOff {
 					t.Fatalf("light %d of unreached %s has level %d", i, id, lv[i])
 				}
 			}
@@ -254,7 +254,7 @@ func TestTheTravelViewOnTheLargeSite(t *testing.T) {
 		mp, _ := v.Mappings.Get("falling")
 		first := -1
 		for i := range mp.U {
-			if mp.U[i] == mp.U[i] && l.Pixels[i].Run >= 0 && (first < 0 || mp.U[i] < mp.U[first]) {
+			if mp.U[i] == mp.U[i] && l.Pixels[i].Strip >= 0 && (first < 0 || mp.U[i] < mp.U[first]) {
 				first = i
 			}
 		}

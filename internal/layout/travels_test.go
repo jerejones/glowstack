@@ -67,7 +67,7 @@ deleted: [gone, east-west]
 			t.Errorf("%s is %s, want %s", id, got, want)
 		}
 	}
-	if m, _ := ms.Get("from-gate"); m.Flow == nil || l.Nodes[m.Flow.Origin].ID != "gate-w" {
+	if m, _ := ms.Get("from-gate"); m.Flow == nil || l.Corners[m.Flow.Origin].ID != "gate-w" {
 		t.Error("a changed config travel that doesn't fit did not fall back to the config's")
 	}
 	if got := ms.Warnings.Error(); !strings.Contains(got, "from-gate as saved here doesn't fit") || !strings.Contains(got, "lost as saved here doesn't fit") {

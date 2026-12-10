@@ -29,11 +29,11 @@ func (p piecewise) at(x, base float64) float64 {
 	return d
 }
 
-func TestAnchorKeepsTravelContinuous(t *testing.T) {
+func TestPhaseKeepsTravelContinuous(t *testing.T) {
 	const base = 1.7e9 // the layer's creation time: the effect reads frame time
 	rng := rand.New(rand.NewPCG(1, 2))
 	p := piecewise{rates: []float64{0.5}}
-	var a Anchor
+	var a Phase
 	age := 0.0
 	for range 200 {
 		age += rng.Float64() * 0.2
@@ -56,8 +56,8 @@ func TestAnchorKeepsTravelContinuous(t *testing.T) {
 	}
 }
 
-func TestAnchorWithoutChangesIsPlainTravel(t *testing.T) {
-	var a Anchor
+func TestPhaseWithoutChangesIsPlainTravel(t *testing.T) {
+	var a Phase
 	for _, x := range []struct{ r, t float64 }{{0.5, 1.7e9 + 0.123}, {-3, 12.5}, {0, 99}} {
 		if got := a.Travel(x.r, x.t, 4); got != x.r*x.t {
 			t.Errorf("Travel(%g, %g) = %g, want exactly %g", x.r, x.t, got, x.r*x.t)
@@ -74,11 +74,11 @@ func TestAnchorWithoutChangesIsPlainTravel(t *testing.T) {
 		}
 	}
 	if b := a.Move(2, 2, 10, 0, 0); b.Change != 0 || b.Offset != 0 || b.Dir != 0 {
-		t.Errorf("an unchanged rate moved the anchor: %+v", b)
+		t.Errorf("an unchanged rate moved the phase: %+v", b)
 	}
 }
 
-func TestAnchorWay(t *testing.T) {
+func TestPhaseWay(t *testing.T) {
 	type change struct{ age, to float64 }
 	for _, tc := range []struct {
 		name    string
@@ -97,7 +97,7 @@ func TestAnchorWay(t *testing.T) {
 		{"back before done", 1, []change{{5, -1}, {5 + TurnTime/4, 1}}, 5 + TurnTime/4, 1, 0.75},
 		{"stopped while turning", 1, []change{{5, -1}, {5 + TurnTime/4, 0}}, 5 + TurnTime/2, -1, 0.5},
 	} {
-		var a Anchor
+		var a Phase
 		r := tc.from
 		for _, c := range tc.changes {
 			a, r = a.Move(r, c.to, c.age, 0, 0), c.to
@@ -111,7 +111,7 @@ func TestAnchorWay(t *testing.T) {
 
 // tails is what a chase-like effect draws behind its motion: the weight
 // each way, up and down.
-func tails(a Anchor, r, age float64, lap uint64) (up, down float64) {
+func tails(a Phase, r, age float64, lap uint64) (up, down float64) {
 	dir, w := a.Way(r, age, lap)
 	if dir > 0 {
 		return w, 1 - w
@@ -119,14 +119,14 @@ func tails(a Anchor, r, age float64, lap uint64) (up, down float64) {
 	return 1 - w, w
 }
 
-// TestAnchorHoldsUpOverTensOfThousandsOfChanges: a finger on the speed for
+// TestPhaseHoldsUpOverTensOfThousandsOfChanges: a finger on the speed for
 // six minutes at 120 changes a second (slow swings through zero, held at
 // zero with a tremble, reversing, sign flipping every change, fast): at
 // every change the travel, the tails and a shell's size are what they were
 // just before; between changes the tails change no faster than a turn; and
-// the anchor is no bigger at the end than after a minute, its track's
+// the phase is no bigger at the end than after a minute, its track's
 // array included.
-func TestAnchorHoldsUpOverTensOfThousandsOfChanges(t *testing.T) {
+func TestPhaseHoldsUpOverTensOfThousandsOfChanges(t *testing.T) {
 	const base = 1.7e9
 	const every = 1.0 / 120
 	rng := rand.New(rand.NewPCG(5, 6))
@@ -144,7 +144,7 @@ func TestAnchorHoldsUpOverTensOfThousandsOfChanges(t *testing.T) {
 			return 25 * math.Sin(m*2*math.Pi/7)
 		}
 	}
-	var a Anchor
+	var a Phase
 	r, age := 0.3, 3.0
 	size, tracked, held := 0, 0, 0
 	for i := range 360 * 120 {
@@ -177,7 +177,7 @@ func TestAnchorHoldsUpOverTensOfThousandsOfChanges(t *testing.T) {
 		held = max(held, cap(a.Track))
 	}
 	if end := jsonSize(a); end > size+24 {
-		t.Errorf("the anchor grew: %d bytes saved after a minute, %d at the end", size, end)
+		t.Errorf("the phase grew: %d bytes saved after a minute, %d at the end", size, end)
 	}
 	// The track covers the reach (8 s, and a second) at two points per
 	// step of 10 ms, however many changes there were.
@@ -193,17 +193,17 @@ func TestAnchorHoldsUpOverTensOfThousandsOfChanges(t *testing.T) {
 	t.Logf("%d changes; %d bytes saved; at most %d track points, in at most %d", 360*120, jsonSize(a), tracked, held)
 }
 
-func jsonSize(a Anchor) int {
+func jsonSize(a Phase) int {
 	b, _ := json.Marshal(a)
 	return len(b)
 }
 
-// TestAnchorSinceSpansChanges: a shell's travel across changes, against
+// TestPhaseSinceSpansChanges: a shell's travel across changes, against
 // the true motion, after many changes at frame rate.
-func TestAnchorSinceSpansChanges(t *testing.T) {
+func TestPhaseSinceSpansChanges(t *testing.T) {
 	const base = 1000.0
 	p := piecewise{rates: []float64{2}}
-	var a Anchor
+	var a Phase
 	age := 10.0
 	for range 6000 {
 		age += 1.0 / 60
@@ -220,11 +220,11 @@ func TestAnchorSinceSpansChanges(t *testing.T) {
 	}
 }
 
-// TestAnchorLapsAreTheirOwn: a cue of a looping show, changed in one lap,
+// TestPhaseLapsAreTheirOwn: a cue of a looping show, changed in one lap,
 // starts the next as the look now is, and keeps to it through the age at
 // which the change was made.
-func TestAnchorLapsAreTheirOwn(t *testing.T) {
-	var a Anchor
+func TestPhaseLapsAreTheirOwn(t *testing.T) {
+	var a Phase
 	a = a.Move(1, -1, 8, 7, 8) // turned round at cue age 8 in lap 7
 	for _, age := range []float64{0, 7.999, 8, 8.2, 12} {
 		if dir, w := a.Way(-1, age, 8); dir != -1 || w != 1 {
@@ -242,11 +242,11 @@ func TestAnchorLapsAreTheirOwn(t *testing.T) {
 	}
 }
 
-// TestAnchorAppliesToAFrameStampedEarly: a frame stamped up to Slack
+// TestPhaseAppliesToAFrameStampedEarly: a frame stamped up to Slack
 // before the latest change, drawn after it, gets the state the change left
 // (holding a turn at its start), not the state of no change at all.
-func TestAnchorAppliesToAFrameStampedEarly(t *testing.T) {
-	var a Anchor
+func TestPhaseAppliesToAFrameStampedEarly(t *testing.T) {
+	var a Phase
 	a = a.Move(1, -1, 10, 0, 8)   // turned round
 	a = a.Move(-1, 1, 10.2, 0, 8) // and back, 0.2 s in
 	for _, early := range []float64{0.005, 0.03, Slack * 0.99} {

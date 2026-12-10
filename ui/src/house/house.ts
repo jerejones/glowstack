@@ -47,7 +47,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseColor } from '../styles/color.ts';
 import { behind, clearWindow, clipFor, corners, coveredEdges, coveredKey, DEFAULT_FOV, fitPoints, homeAlong, POLAR_MAX, POLAR_MIN, merge, poseFor, ringLevel, turned, type Covered, type Home, type Pose, type SiteCamera, type Vec } from './camera.ts';
 import { applyFrame, inkColors, inkOf, litStrips, type Ink, type Range } from './frame.ts';
-import { bounds, neighbors, nextDead, NO_STRIP, placed, prevDead, spacing, type Box, type Geometry } from './geometry.ts';
+import { bounds, neighbors, nextDead, NO_STRIP, placed, prevDead, spacing, stripLights, stripRanges, type Box, type Geometry } from './geometry.ts';
 import { nearest } from './pick.ts';
 import { createSites } from './newest.ts';
 import * as S from './shaders.ts';
@@ -55,7 +55,7 @@ import { keyOf, NOT_WIRED_LAYER, sameLooks, stripLook, type Condition, type KeyE
 
 /** What the renderer needs of the site document (api/types.gen.ts Site). */
 export interface SiteInfo {
-  strips: readonly { id: string; place: string; first: number; last: number; condition: Condition }[];
+  strips: readonly { id: string; place: string; spans: readonly (readonly [number, number])[] | null; condition: Condition }[];
   places: readonly { id: string; spans: readonly (readonly [number, number])[] | null }[];
   cameras: readonly ({ id: string } & SiteCamera)[];
   /** The model's drawing layers and how the config shows them (where a device has made no choice: setLayers). */
@@ -897,7 +897,14 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       if (c === 'not_wired' && !notWiredShown) return;
       const unanswered = byId.get(st.id)?.answers === false;
       const pts: number[] = [];
-      for (let i = st.first; i <= st.last && i < g.count; i++) if (g.strip[i] === si && placed(g, i)) pts.push(i);
+      // Its lights in strip order, with each one's place along the strip (n).
+      const ns: number[] = [];
+      stripLights(st).forEach((i, n) => {
+        if (i < g.count && g.strip[i] === si && placed(g, i)) {
+          pts.push(i);
+          ns.push(n);
+        }
+      });
       if (pts.length === 0) return;
       const P = (i: number): Vec => [g.positions[i * 3]!, g.positions[i * 3 + 1]!, g.positions[i * 3 + 2]!];
       if (c !== 'working') {
@@ -943,11 +950,11 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
         }
       }
       if (unanswered) {
-        for (const i of pts) {
+        pts.forEach((i, j) => {
           rpos.push(...P(i));
-          ridx.push(i - st.first);
+          ridx.push(ns[j]!);
           rcol.push(...T.warn.rgb);
-        }
+        });
       }
     });
     dashGeo.setAttribute('position', new BufferAttribute(new Float32Array(dpos), 3));
@@ -989,7 +996,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     const p = site.places.find((x) => x.id === id);
     if (p?.spans) return p.spans.map(([a, b]) => [a, b]);
     const s = site.strips.find((x) => x.place === id || x.id === id);
-    return s ? [[s.first, s.last]] : [];
+    return s ? stripRanges(s) : [];
   }
 
   function remark() {

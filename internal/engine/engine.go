@@ -216,31 +216,31 @@ func (e *Engine) ResolveWith(ms *layout.Mappings, active []stack.Active, dst []*
 	return dst
 }
 
-// Reanchor sets l.Phase so that a live layer changing from was to l at
+// Rephase sets l.Phase so that a live layer changing from was to l at
 // now keeps its patterns where they are: install it as
-// stack.Stack.Reanchor. The rates that changed (speeds, and the
-// parameters marked render.Param.Moves) get their anchors moved
-// (render.Reanchor); the others keep theirs. A layer whose effect changes
-// starts again without anchors. If either can't be resolved, l keeps the
-// anchors it has. It may be called from any goroutine.
-func (e *Engine) Reanchor(was stack.Layer, l *stack.Layer, now time.Time) {
-	e.reanchor(e, was, l, now)
+// stack.Stack.Rephase. The rates that changed (speeds, and the
+// parameters marked render.Param.Moves) get their phases moved
+// (render.Rephase); the others keep theirs. A layer whose effect changes
+// starts again without phases. If either can't be resolved, l keeps the
+// phases it has. It may be called from any goroutine.
+func (e *Engine) Rephase(was stack.Layer, l *stack.Layer, now time.Time) {
+	e.rephase(e, was, l, now)
 }
 
-// ReanchorFrom is Reanchor for a layer that is unchanged but now resolves
+// RephaseFrom is Rephase for a layer that is unchanged but now resolves
 // differently, after a reload replaced old with e (a look's speed changed
-// in the library). It reports whether l's anchors changed.
-func (e *Engine) ReanchorFrom(old *Engine, l *stack.Layer, now time.Time) bool {
+// in the library). It reports whether l's phases changed.
+func (e *Engine) RephaseFrom(old *Engine, l *stack.Layer, now time.Time) bool {
 	before := l.Phase
-	e.reanchor(old, *l, l, now)
-	return !maps.EqualFunc(before, l.Phase, func(a, b clock.Anchor) bool {
+	e.rephase(old, *l, l, now)
+	return !maps.EqualFunc(before, l.Phase, func(a, b clock.Phase) bool {
 		return a.Offset == b.Offset && a.Change == b.Change && a.Last == b.Last
 	})
 }
 
-// reanchor resolves was with old and l with e and moves l's anchors from
+// rephase resolves was with old and l with e and moves l's phases from
 // was's.
-func (e *Engine) reanchor(old *Engine, was stack.Layer, l *stack.Layer, now time.Time) {
+func (e *Engine) rephase(old *Engine, was stack.Layer, l *stack.Layer, now time.Time) {
 	a, _, err := old.build(&was, nil, false, old.mappings.Load())
 	if err != nil {
 		return
@@ -254,7 +254,7 @@ func (e *Engine) reanchor(old *Engine, was stack.Layer, l *stack.Layer, now time
 		l.Phase = nil
 		return
 	}
-	l.Phase = render.Reanchor(a.Def, a.Params, b.Params, now.Sub(l.Created).Seconds())
+	l.Phase = render.Rephase(a.Def, a.Params, b.Params, now.Sub(l.Created).Seconds())
 }
 
 // Travels are the travels a layer draws with, by id, as the renderer
@@ -328,8 +328,7 @@ func (e *Engine) ownerSegment(owner string) (*config.Zone, *config.Segment) {
 		return nil, nil
 	}
 	zid, sn, _ := strings.Cut(rest, "/")
-	for i := range e.cfg.Zones {
-		z := &e.cfg.Zones[i]
+	for _, z := range e.cfg.Dimmers() {
 		if z.ID != zid {
 			continue
 		}
@@ -344,17 +343,17 @@ func (e *Engine) ownerSegment(owner string) (*config.Zone, *config.Segment) {
 // zoneFor finds the first zone with a segment on area, or else the first
 // zone whose own area is area.
 func (e *Engine) zoneFor(area string) (*config.Zone, *config.Segment) {
-	for i := range e.cfg.Zones {
-		z := &e.cfg.Zones[i]
+	zones := e.cfg.Dimmers()
+	for _, z := range zones {
 		for j := range z.Segments {
 			if z.Segments[j].Area == area {
 				return z, &z.Segments[j]
 			}
 		}
 	}
-	for i := range e.cfg.Zones {
-		if e.cfg.Zones[i].Area == area {
-			return &e.cfg.Zones[i], nil
+	for _, z := range zones {
+		if z.Area == area {
+			return z, nil
 		}
 	}
 	return nil, nil
@@ -403,7 +402,7 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool, ms *layout.Mappi
 	if err != nil {
 		return nil, shape{}, fmt.Errorf("effect %s: %w", def.ID, err)
 	}
-	values.SetAnchors(l.Phase)
+	values.SetPhases(l.Phase)
 	L := &render.Layer{
 		ID: l.ID, Def: def, Params: values, Common: common, Seed: l.Seed,
 		Created: clock.Seconds(l.Created), Pitch: env.Pitch,
@@ -738,13 +737,13 @@ func (e *Engine) implicitPitch(id string, pixels []int32) float64 {
 func (e *Engine) areaPitch(pixels []int32) float64 {
 	count := map[int32]int{}
 	for _, p := range pixels {
-		if r := e.layout.Pixels[p].Run; r >= 0 {
+		if r := e.layout.Pixels[p].Strip; r >= 0 {
 			count[r]++
 		}
 	}
 	best, bestN := e.layout.Pitch, 0
 	for r, n := range count {
-		pitch := e.layout.Runs[r].Pitch
+		pitch := e.layout.Strips[r].Pitch
 		if n > bestN || n == bestN && pitch < best {
 			best, bestN = pitch, n
 		}

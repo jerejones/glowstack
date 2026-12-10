@@ -104,7 +104,7 @@ type incidence struct {
 // max_stretch exceeded) separately from errors.
 func SolveFlow(l *Layout, f *config.Flow) (*Mapping, config.Errors, error) {
 	s := &flowSolver{l: l, f: f, oriented: map[int]int{}, refEdge: map[int]bool{}}
-	origin, ok := l.nodeByID[f.Origin]
+	origin, ok := l.cornerByID[f.Origin]
 	if !ok {
 		return nil, nil, config.Errorf(f.Pos, "flow %s: unknown origin node %q", f.ID, f.Origin)
 	}
@@ -138,7 +138,7 @@ func (s *flowSolver) warnf(format string, args ...any) {
 
 // groups merges link-connected nodes.
 func (s *flowSolver) groups() {
-	n := len(s.l.Nodes)
+	n := len(s.l.Corners)
 	parent := make([]int, n)
 	for i := range parent {
 		parent[i] = i
@@ -152,7 +152,7 @@ func (s *flowSolver) groups() {
 		return i
 	}
 	for _, e := range s.l.Edges {
-		if e.Kind == Link {
+		if e.Kind == EdgeLink {
 			parent[find(e.From)] = find(e.To)
 		}
 	}
@@ -172,7 +172,7 @@ func (s *flowSolver) groups() {
 	s.ngroups = len(ids)
 	s.incident = make([][]incidence, s.ngroups)
 	for ei, e := range s.l.Edges {
-		if e.Kind == Link {
+		if e.Kind == EdgeLink {
 			continue
 		}
 		s.incident[s.group[e.From]] = append(s.incident[s.group[e.From]], incidence{ei, 0})
@@ -183,9 +183,9 @@ func (s *flowSolver) groups() {
 // edgesBetween lists strip and gap edges joining nodes a and b.
 func (s *flowSolver) edgesBetween(a, b int) []int {
 	var out []int
-	for _, ei := range s.l.Nodes[a].Edges {
+	for _, ei := range s.l.Corners[a].Edges {
 		e := &s.l.Edges[ei]
-		if e.Kind != Link && ((e.From == a && e.To == b) || (e.From == b && e.To == a)) {
+		if e.Kind != EdgeLink && ((e.From == a && e.To == b) || (e.From == b && e.To == a)) {
 			out = append(out, ei)
 		}
 	}
@@ -194,7 +194,7 @@ func (s *flowSolver) edgesBetween(a, b int) []int {
 
 func (s *flowSolver) overrides() {
 	node := func(pos config.Pos, id string) (int, bool) {
-		n, ok := s.l.nodeByID[id]
+		n, ok := s.l.cornerByID[id]
 		if !ok {
 			s.errorf(pos, "unknown node %q", id)
 		}
@@ -217,12 +217,12 @@ func (s *flowSolver) overrides() {
 	}
 	for _, r := range s.f.Reference {
 		if r.Run != "" {
-			ri, ok := s.l.runByID[r.Run]
+			ri, ok := s.l.stripByID[r.Run]
 			if !ok {
 				s.errorf(r.Pos, "reference: unknown run %q", r.Run)
 				continue
 			}
-			for _, ei := range s.l.Runs[ri].Edges {
+			for _, ei := range s.l.Strips[ri].Edges {
 				s.refEdge[ei] = true
 			}
 			continue
@@ -251,7 +251,7 @@ type flowPin struct {
 func (s *flowSolver) pins(origin int) map[int]flowPin {
 	pins := map[int]flowPin{s.group[origin]: {0, 0}}
 	for i, p := range s.f.Pin {
-		n, ok := s.l.nodeByID[p.Node]
+		n, ok := s.l.cornerByID[p.Node]
 		if !ok {
 			s.errorf(p.Pos, "pin: unknown node %q", p.Node)
 			continue
@@ -272,7 +272,7 @@ func (s *flowSolver) breakPoints(pins map[int]flowPin) {
 		_, pinned := pins[g]
 		s.bp[g] = pinned || len(s.incident[g]) != 2 || len(s.members[g]) > 1
 		for _, n := range s.members[g] {
-			if s.l.Nodes[n].Sync {
+			if s.l.Corners[n].Sync {
 				s.bp[g] = true
 			}
 		}
@@ -346,7 +346,7 @@ func (s *flowSolver) buildChains() {
 		// Rings with no break point: make one and go again.
 		done := true
 		for ei, e := range s.l.Edges {
-			if e.Kind != Link && !visited[ei] {
+			if e.Kind != EdgeLink && !visited[ei] {
 				s.bp[s.group[e.From]] = true
 				done = false
 				break
@@ -423,7 +423,7 @@ func (s *flowSolver) buildBundles() {
 func (s *flowSolver) groupName(g int) string {
 	var ids []string
 	for _, n := range s.members[g] {
-		ids = append(ids, s.l.Nodes[n].ID)
+		ids = append(ids, s.l.Corners[n].ID)
 	}
 	return strings.Join(ids, "=")
 }
@@ -483,7 +483,7 @@ func (s *flowSolver) fill(origin int) *Mapping {
 	m := &Mapping{ID: s.f.ID, Kind: config.KindFlow, U: newCoords(n, nan32), Stretch: newCoords(n, 1)}
 	info := &FlowInfo{
 		Origin:      origin,
-		NodeU:       make([]float64, len(l.Nodes)),
+		NodeU:       make([]float64, len(l.Corners)),
 		EdgeStretch: make([]float64, len(l.Edges)),
 		EdgeMode:    make([]string, len(l.Edges)),
 	}
@@ -557,8 +557,8 @@ func (s *flowSolver) fill(origin int) *Mapping {
 	}
 
 	// Unreached runs.
-	for ri := range l.Runs {
-		r := &l.Runs[ri]
+	for ri := range l.Strips {
+		r := &l.Strips[ri]
 		if info.EdgeMode[r.Edges[0]] != "unreached" {
 			continue
 		}
@@ -567,8 +567,8 @@ func (s *flowSolver) fill(origin int) *Mapping {
 			continue
 		}
 		for k := range r.Count {
-			g := r.Pixel(l, k)
-			m.U[g] = l.Pixels[g].RunDist
+			g := r.Pixels[k]
+			m.U[g] = l.Pixels[g].StripDist
 		}
 	}
 	if len(info.Unreached) > 0 && s.f.Unreached == config.UnreachedError {

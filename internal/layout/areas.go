@@ -5,34 +5,40 @@
 package layout
 
 import (
+	"math"
 	"slices"
 
 	"github.com/jerejones/glowstack/internal/config"
 )
 
-// areas resolves every area to a sorted set of global pixel ids. Areas may
-// include other areas; cycles are errors.
+// areas resolves every zone to a sorted set of global pixel ids. Zones
+// may include other zones; config validation rejects cycles. A zone that
+// shows another's lights (Area != ID) gets no Area of its own.
 func (b *builder) areas() {
-	cfgByID := map[string]*config.Area{}
-	for i := range b.cfg.Areas {
-		cfgByID[b.cfg.Areas[i].ID] = &b.cfg.Areas[i]
+	cfgByID := map[string]*config.Zone{}
+	for i := range b.cfg.Zones {
+		cfgByID[b.cfg.Zones[i].ID] = &b.cfg.Zones[i]
 	}
 	resolved := map[string][]int32{}
 	visiting := map[string]bool{}
-	var resolve func(a *config.Area) []int32
-	resolve = func(a *config.Area) []int32 {
-		if px, ok := resolved[a.ID]; ok {
+	var resolve func(z *config.Zone) []int32
+	resolve = func(z *config.Zone) []int32 {
+		if px, ok := resolved[z.ID]; ok {
 			return px
 		}
-		if visiting[a.ID] {
-			b.errorf(a.Pos, "area %s includes itself", a.ID)
-			return nil
+		if visiting[z.ID] {
+			return nil // reported by config validation
 		}
-		visiting[a.ID] = true
+		visiting[z.ID] = true
 		var px []int32
-		for _, part := range a.Include {
-			if part.Area != "" {
-				if sub, ok := cfgByID[part.Area]; ok {
+		if z.Area != "" && z.Area != z.ID {
+			if sub, ok := cfgByID[z.Area]; ok {
+				px = resolve(sub)
+			}
+		}
+		for _, part := range z.Include {
+			if part.Zone != "" {
+				if sub, ok := cfgByID[part.Zone]; ok {
 					px = append(px, resolve(sub)...)
 				}
 				continue
@@ -41,13 +47,16 @@ func (b *builder) areas() {
 		}
 		slices.Sort(px)
 		px = slices.Compact(px)
-		resolved[a.ID] = px
+		resolved[z.ID] = px
 		return px
 	}
-	for i := range b.cfg.Areas {
-		a := &b.cfg.Areas[i]
-		b.l.areaByID[a.ID] = len(b.l.Areas)
-		b.l.Areas = append(b.l.Areas, Area{ID: a.ID, Pixels: resolve(a)})
+	for i := range b.cfg.Zones {
+		z := &b.cfg.Zones[i]
+		if z.Area != "" && z.Area != z.ID {
+			continue
+		}
+		b.l.areaByID[z.ID] = len(b.l.Areas)
+		b.l.Areas = append(b.l.Areas, Area{ID: z.ID, Pixels: resolve(z)})
 	}
 }
 
@@ -55,30 +64,37 @@ func (b *builder) areas() {
 // include their pixel; `after` and `before` exclude it, stepping one pixel
 // along the walk from the start to the end (so a range written against the
 // run direction works too). A range left empty is an error.
-func (b *builder) runPart(part config.AreaPart) []int32 {
-	ri, ok := b.l.runByID[part.Run]
+func (b *builder) runPart(part config.ZonePart) []int32 {
+	ri, ok := b.l.stripByID[part.Strip]
 	if !ok {
 		return nil // reported by config validation
 	}
-	r := &b.l.Runs[ri]
+	r := &b.l.Strips[ri]
 	end := func(x *config.NodeOrIndex, dflt int) (int, bool) {
 		if x == nil {
 			return dflt, true
 		}
 		if x.IsIndex {
-			lo, _ := r.Config.Span()
-			k := r.Offset(lo + x.Index)
-			if k < 0 || x.Index < 0 {
-				b.errorf(part.Pos, "run %s has no offset %d", r.ID, x.Index)
+			// LED counts on past the run's last LED; an offset there must
+			// still map back to itself, not to another output's LED.
+			k := -1
+			ctl, idx := r.Config.LED(x.Index)
+			if back, ok := r.Config.OffsetAt(ctl, idx); ok && back == x.Index && x.Index >= 0 {
+				if ci := b.controller(ctl); ci >= 0 {
+					k = r.K(b.l.Controllers[ci].Base + int32(idx))
+				}
+			}
+			if k < 0 {
+				b.errorf(part.Pos, "run %s has no offset %d (it has 0–%d)", r.ID, x.Index, r.Config.Count()-1)
 				return 0, false
 			}
 			return k, true
 		}
-		n, ok := b.l.nodeByID[x.Node]
+		n, ok := b.l.cornerByID[x.Node]
 		if ok {
 			for _, a := range r.Anchors {
-				if a.Node == n {
-					return r.Offset(a.Index), true
+				if a.Corner == n {
+					return max(0, min(r.Count-1, int(math.Floor(a.At)))), true
 				}
 			}
 		}
@@ -111,7 +127,7 @@ func (b *builder) runPart(part config.AreaPart) []int32 {
 	}
 	px := make([]int32, 0, to-from+1)
 	for k := from; k <= to; k++ {
-		px = append(px, r.Pixel(b.l, k))
+		px = append(px, r.Pixels[k])
 	}
 	return px
 }
@@ -127,12 +143,9 @@ func (b *builder) implicitAreas() {
 		id := AreaControllerPrefix + c.ID
 		b.l.implicit[id] = &Area{ID: id, Pixels: px}
 	}
-	for i := range b.l.Runs {
-		r := &b.l.Runs[i]
-		px := make([]int32, r.Count)
-		for k := range px {
-			px[k] = r.Pixel(b.l, k)
-		}
+	for i := range b.l.Strips {
+		r := &b.l.Strips[i]
+		px := slices.Clone(r.Pixels)
 		slices.Sort(px)
 		id := AreaRunPrefix + r.ID
 		b.l.implicit[id] = &Area{ID: id, Pixels: px}

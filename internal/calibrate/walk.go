@@ -110,8 +110,8 @@ type cache struct {
 
 // canLight reports whether a strip can light: it is not recorded as not
 // wired yet, and a real controller feeds it.
-func canLight(l *layout.Layout, r *layout.Run) bool {
-	if app.Unassigned(r.ID) || app.Unassigned(l.Controllers[r.Controller].ID) {
+func canLight(l *layout.Layout, r *layout.Strip) bool {
+	if app.Unassigned(r.ID) || slices.ContainsFunc(r.Stretches, func(s layout.Stretch) bool { return app.Unassigned(l.Controllers[s.Controller].ID) }) {
 		return false
 	}
 	if r.Shape != nil && l.Scene != nil {
@@ -151,8 +151,8 @@ func dist(a, b *Position) float64 {
 func (m *Manager) walkPoints() []WalkStep {
 	l, cfg := m.view.Layout, m.view.Config
 	var out []WalkStep
-	for i := range l.Runs {
-		r := &l.Runs[i]
+	for i := range l.Strips {
+		r := &l.Strips[i]
 		if !canLight(l, r) {
 			continue
 		}
@@ -160,16 +160,15 @@ func (m *Manager) walkPoints() []WalkStep {
 			if c.measured {
 				continue
 			}
-			ctl := l.Controllers[r.Controller].ID
 			out = append(out, WalkStep{Target: Target{Kind: KindAnchor, Run: r.ID, Node: c.node}, Kind: "corner",
-				Strip: r.ID, Name: m.cornerName(r.ID, c.node), Corner: c.number, Light: c.light, At: position(l, ctl, c.index)})
+				Strip: r.ID, Name: m.cornerName(r.ID, c.node), Corner: c.number, Light: c.light, At: position(l, c.ctl, c.index)})
 		}
 	}
 	for _, e := range l.Edges {
-		if e.Kind != layout.Gap {
+		if e.Kind != layout.EdgeGap {
 			continue
 		}
-		from, to := l.Nodes[e.From].ID, l.Nodes[e.To].ID
+		from, to := l.Corners[e.From].ID, l.Corners[e.To].ID
 		if slices.ContainsFunc(cfg.Gaps, func(g config.GapOverride) bool { return sameGap(g, from, to) }) {
 			continue
 		}
@@ -333,8 +332,8 @@ func (m *Manager) cornerName(run, node string) string {
 
 func (m *Manager) nodeName(id string) string {
 	l := m.view.Layout
-	if i, ok := l.NodeIndex(id); ok {
-		return app.NodeName(id, l.Nodes[i].Label)
+	if i, ok := l.CornerIndex(id); ok {
+		return app.NodeName(id, l.Corners[i].Label)
 	}
 	return app.Humanize(id)
 }
@@ -357,10 +356,10 @@ func (m *Manager) gapName(t Target) string {
 	name := "The gap from " + a + " to " + b
 	n, i := 0, 0
 	for _, e := range l.Edges {
-		if e.Kind != layout.Gap {
+		if e.Kind != layout.EdgeGap {
 			continue
 		}
-		from, to := l.Nodes[e.From].ID, l.Nodes[e.To].ID
+		from, to := l.Corners[e.From].ID, l.Corners[e.To].ID
 		if side(from) == a && side(to) == b || side(from) == b && side(to) == a {
 			n++
 			if from == t.From && to == t.To || from == t.To && to == t.From {
@@ -425,7 +424,7 @@ type StripInfo struct {
 	Green string `json:"green"`
 }
 
-func (m *Manager) cornerInfos(r *layout.Run) []CornerInfo {
+func (m *Manager) cornerInfos(r *layout.Strip) []CornerInfo {
 	l := m.view.Layout
 	out := []CornerInfo{}
 	for _, c := range corners(l, r) {
@@ -433,8 +432,8 @@ func (m *Manager) cornerInfos(r *layout.Run) []CornerInfo {
 		if c.measured {
 			ci.Source = config.SourceMeasured
 		}
-		if i, ok := l.NodeIndex(c.node); ok && l.Nodes[i].Label != "" {
-			ci.Name = app.NodeName(c.node, l.Nodes[i].Label)
+		if i, ok := l.CornerIndex(c.node); ok && l.Corners[i].Label != "" {
+			ci.Name = app.NodeName(c.node, l.Corners[i].Label)
 		}
 		if m.pass != nil && m.pass.run == r.ID {
 			if pc := m.pass.find(c.node); pc != nil {
@@ -460,21 +459,24 @@ func (m *Manager) stripInfo() *StripInfo {
 		return nil
 	}
 	first, last := lightSpan(r)
+	_, firstIndex := ledAt(r, 1)
 	s := &StripInfo{Run: r.ID, Name: m.stripName(r.ID), Controller: l.Controllers[r.Controller].ID, Lights: r.Count,
-		ConfigLights: configLights(r), First: first, Last: last, FirstIndex: dataStart(r), Numbering: "strip",
+		ConfigLights: configLights(r), First: first, Last: last, FirstIndex: firstIndex, Numbering: "strip",
 		Corners: m.cornerInfos(r)}
-	s.Red, s.Green = m.toward(r, c.Index)
+	s.Red, s.Green = m.toward(r, c.Light)
 	return s
 }
 
-// toward names what lies each way along run r from controller index idx:
-// toward the run's start (the ruler's red side) and toward its end (green).
-func (m *Manager) toward(r *layout.Run, idx int) (red, green string) {
+// toward names what lies each way along run r from light n: toward the
+// run's start (the ruler's red side) and toward its end (green).
+func (m *Manager) toward(r *layout.Strip, n int) (red, green string) {
 	l := m.view.Layout
-	k := r.Offset(idx)
-	if k < 0 {
-		k = max(0, min(r.Count-1, (idx-r.First)*r.Step))
+	first, last := pathLights(r)
+	k := n - first
+	if last < first {
+		k = -k
 	}
+	k = max(0, min(r.Count-1, k))
 	areas := m.runAreas(r)
 	here := map[string]bool{}
 	for _, a := range areas[k] {
@@ -492,27 +494,25 @@ func (m *Manager) toward(r *layout.Run, idx int) (red, green string) {
 		if dir > 0 {
 			end = r.Path[len(r.Path)-1]
 		}
-		return app.NodeName(l.Nodes[end].ID, l.Nodes[end].Label)
+		return app.NodeName(l.Corners[end].ID, l.Corners[end].Label)
 	}
 	return look(-1), look(1)
 }
 
 // runAreas lists, for each light of r in run order, the named places it
 // is in (bookkeeping areas left out).
-func (m *Manager) runAreas(r *layout.Run) [][]string {
+func (m *Manager) runAreas(r *layout.Strip) [][]string {
 	if a, ok := m.cache.areas[r.ID]; ok {
 		return a
 	}
 	l := m.view.Layout
 	out := make([][]string, r.Count)
-	base := l.Controllers[r.Controller].Base
 	for _, a := range l.Areas {
 		if a.ID == layout.AreaAll || app.InternalArea(a.ID) {
 			continue
 		}
 		for k := range r.Count {
-			g := base + int32(r.First+k*r.Step)
-			if _, found := slices.BinarySearch(a.Pixels, g); found {
+			if _, found := slices.BinarySearch(a.Pixels, r.Pixels[k]); found {
 				out[k] = append(out[k], a.ID)
 			}
 		}
@@ -570,8 +570,8 @@ type EndInfo struct {
 func (m *Manager) stripProgress() []StripProgress {
 	l, cfg := m.view.Layout, m.view.Config
 	out := []StripProgress{}
-	for i := range l.Runs {
-		r := &l.Runs[i]
+	for i := range l.Strips {
+		r := &l.Strips[i]
 		s := StripProgress{Run: r.ID, Name: m.stripName(r.ID), Lights: canLight(l, r), LeftNow: m.walk.left[r.ID], Corners: m.cornerInfos(r)}
 		for _, c := range s.Corners {
 			s.Total++
@@ -585,20 +585,16 @@ func (m *Manager) stripProgress() []StripProgress {
 		if endMeasured(cfg, r.ID, end) {
 			s.End.Source = config.SourceMeasured
 		}
-		if r.Controller >= 0 && r.Controller < len(l.Controllers) {
-			ctl := l.Controllers[r.Controller].ID
-			lo, hi := min(r.First, r.Last), max(r.First, r.Last)
-			for _, d := range cfg.MeasuredDead {
-				if d.Controller != ctl {
+		for _, d := range cfg.MeasuredDead {
+			for idx := d.Indices[0]; idx <= d.Indices[1]; idx++ {
+				if g, ok := l.PixelID(d.Controller, idx); !ok || r.K(g) < 0 {
 					continue
 				}
-				for idx := max(lo, d.Indices[0]); idx <= min(hi, d.Indices[1]); idx++ {
-					if len(s.Out) == maxOut {
-						s.OutMore++
-						continue
-					}
-					s.Out = append(s.Out, OutLight{Light: idx - dataStart(r) + 1, Controller: ctl, Index: idx})
+				if len(s.Out) == maxOut {
+					s.OutMore++
+					continue
 				}
+				s.Out = append(s.Out, OutLight{Light: lightAt(r, d.Controller, idx), Controller: d.Controller, Index: idx})
 			}
 		}
 		switch {
@@ -631,10 +627,10 @@ func (m *Manager) gapProgress() []GapProgress {
 	l, cfg := m.view.Layout, m.view.Config
 	out := []GapProgress{}
 	for _, e := range l.Edges {
-		if e.Kind != layout.Gap {
+		if e.Kind != layout.EdgeGap {
 			continue
 		}
-		from, to := l.Nodes[e.From].ID, l.Nodes[e.To].ID
+		from, to := l.Corners[e.From].ID, l.Corners[e.To].ID
 		t := Target{Kind: KindGap, From: from, To: to}
 		g := GapProgress{Target: t, Name: m.gapName(t), Length: e.Length, Config: m.configGap(from, to, e.Length), Source: "config"}
 		if slices.ContainsFunc(cfg.Gaps, func(o config.GapOverride) bool { return sameGap(o, from, to) }) {
@@ -659,13 +655,10 @@ func (m *Manager) configGap(from, to string, now float64) float64 {
 }
 
 // runAt is the run of controller (by id) that holds controller index idx.
-func runAt(l *layout.Layout, controller string, idx int) (*layout.Run, bool) {
-	for i := range l.Runs {
-		r := &l.Runs[i]
-		if r.Controller < 0 || r.Controller >= len(l.Controllers) || l.Controllers[r.Controller].ID != controller {
-			continue
-		}
-		if idx >= min(r.First, r.Last) && idx <= max(r.First, r.Last) {
+func runAt(l *layout.Layout, controller string, idx int) (*layout.Strip, bool) {
+	for i := range l.Strips {
+		r := &l.Strips[i]
+		if g, ok := l.PixelID(controller, idx); ok && r.K(g) >= 0 {
 			return r, true
 		}
 	}

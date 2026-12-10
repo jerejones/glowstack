@@ -147,7 +147,7 @@ func TestShowVersionsAndBuilding(t *testing.T) {
 }
 
 // A show's time is never negative. A change of its speed made just after
-// it starts leaves an anchor whose travel is a hair below zero at age 0,
+// it starts leaves a phase whose travel is a hair below zero at age 0,
 // and a frame's age, worked out from Unix-epoch seconds, can round to
 // exactly 0: the show must still be at its start, with a cue that starts
 // at 0 drawn, not before its start with every cue off.
@@ -161,7 +161,7 @@ func TestAShowsTimeIsNeverNegative(t *testing.T) {
 	}
 	v := resolve(t, d, map[string]any{"rate": 2.0}, s.pitch)
 	// As the rate was moved from 1 to 2 at age 1.5e-7.
-	v.SetAnchors(clock.Anchors{"rate": {Offset: -1.5e-7, Change: -1, Last: 1.5e-7, Dir: 1, From: 1, Turned: 1.5e-7}})
+	v.SetPhases(clock.Phases{"rate": {Offset: -1.5e-7, Change: -1, Last: 1.5e-7, Dir: 1, From: 1, Turned: 1.5e-7}})
 	if tr := v.Travel("rate", 0, 0); tr >= 0 {
 		t.Fatalf("the setup draws nothing: travel at 0 is %v", tr)
 	}

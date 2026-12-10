@@ -14,12 +14,12 @@ import (
 
 func node(id string) *config.NodeOrIndex          { return &config.NodeOrIndex{Node: id} }
 func index(i int) *config.NodeOrIndex             { return &config.NodeOrIndex{Index: i, IsIndex: true} }
-func areaOf(parts ...config.AreaPart) config.Area { return config.Area{ID: "x", Include: parts} }
+func areaOf(parts ...config.ZonePart) config.Zone { return config.Zone{ID: "x", Include: parts} }
 
 // offsets lists an area's pixels as positions along run r.
 func offsets(l *Layout, a *Area, run string) []int {
-	ri, _ := l.RunIndex(run)
-	r := &l.Runs[ri]
+	ri, _ := l.StripIndex(run)
+	r := &l.Strips[ri]
 	var ks []int
 	for _, p := range a.Pixels {
 		ks = append(ks, r.Offset(int(l.Pixels[p].Index)))
@@ -41,25 +41,25 @@ func TestAreaRangeEnds(t *testing.T) {
 	// run "q" is wired from its far end, so its offsets count down in index.
 	tests := []struct {
 		name string
-		part config.AreaPart
+		part config.ZonePart
 		want []int
 	}{
-		{"inclusive", config.AreaPart{Run: "r", From: node("b"), To: node("c")}, span(5, 12)},
-		{"after", config.AreaPart{Run: "r", After: node("b"), To: node("c")}, span(6, 12)},
-		{"before", config.AreaPart{Run: "r", From: node("b"), Before: node("c")}, span(5, 11)},
-		{"both exclusive", config.AreaPart{Run: "r", After: node("b"), Before: node("c")}, span(6, 11)},
-		{"after to the end", config.AreaPart{Run: "r", After: node("c")}, span(13, 19)},
-		{"start before", config.AreaPart{Run: "r", Before: node("b")}, span(0, 4)},
-		{"run end nodes", config.AreaPart{Run: "r", After: node("a"), Before: node("d")}, span(1, 18)},
-		{"indices", config.AreaPart{Run: "r", After: index(2), Before: index(4)}, []int{3}},
-		{"against the run", config.AreaPart{Run: "r", After: node("c"), Before: node("b")}, span(6, 11)},
-		{"against the run, inclusive end", config.AreaPart{Run: "r", After: node("c"), To: node("b")}, span(5, 11)},
-		{"one pixel", config.AreaPart{Run: "r", From: node("b"), To: node("b")}, []int{5}},
+		{"inclusive", config.ZonePart{Strip: "r", From: node("b"), To: node("c")}, span(5, 12)},
+		{"after", config.ZonePart{Strip: "r", After: node("b"), To: node("c")}, span(6, 12)},
+		{"before", config.ZonePart{Strip: "r", From: node("b"), Before: node("c")}, span(5, 11)},
+		{"both exclusive", config.ZonePart{Strip: "r", After: node("b"), Before: node("c")}, span(6, 11)},
+		{"after to the end", config.ZonePart{Strip: "r", After: node("c")}, span(13, 19)},
+		{"start before", config.ZonePart{Strip: "r", Before: node("b")}, span(0, 4)},
+		{"run end nodes", config.ZonePart{Strip: "r", After: node("a"), Before: node("d")}, span(1, 18)},
+		{"indices", config.ZonePart{Strip: "r", After: index(2), Before: index(4)}, []int{3}},
+		{"against the run", config.ZonePart{Strip: "r", After: node("c"), Before: node("b")}, span(6, 11)},
+		{"against the run, inclusive end", config.ZonePart{Strip: "r", After: node("c"), To: node("b")}, span(5, 11)},
+		{"one pixel", config.ZonePart{Strip: "r", From: node("b"), To: node("b")}, []int{5}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			g := newGraph(t).run("r", 20, "a", "b@5", "c@12", "d")
-			g.cfg.Areas = []config.Area{areaOf(tt.part)}
+			g.cfg.Zones = []config.Zone{areaOf(tt.part)}
 			l := g.build()
 			a, _ := l.Area("x")
 			if got := offsets(l, a, "r"); !slices.Equal(got, tt.want) {
@@ -72,7 +72,7 @@ func TestAreaRangeEnds(t *testing.T) {
 func TestAreaRangeReversedRun(t *testing.T) {
 	// Indices 19…0 in run direction: offset k is index 19-k.
 	g := newGraph(t).run("-q", 20, "a", "b@5", "c@12", "d")
-	g.cfg.Areas = []config.Area{areaOf(config.AreaPart{Run: "q", After: node("b"), Before: index(19 - 12)})}
+	g.cfg.Zones = []config.Zone{areaOf(config.ZonePart{Strip: "q", After: node("b"), Before: index(19 - 12)})}
 	l := g.build()
 	a, _ := l.Area("x")
 	if got := offsets(l, a, "q"); !slices.Equal(got, span(6, 11)) {
@@ -82,9 +82,9 @@ func TestAreaRangeReversedRun(t *testing.T) {
 
 func TestAreasMeetAtANode(t *testing.T) {
 	g := newGraph(t).run("r", 20, "a", "b@5", "c")
-	g.cfg.Areas = []config.Area{
-		{ID: "left", Include: []config.AreaPart{{Run: "r", To: node("b")}}},
-		{ID: "right", Include: []config.AreaPart{{Run: "r", After: node("b")}}},
+	g.cfg.Zones = []config.Zone{
+		{ID: "left", Include: []config.ZonePart{{Strip: "r", To: node("b")}}},
+		{ID: "right", Include: []config.ZonePart{{Strip: "r", After: node("b")}}},
 	}
 	l := g.build()
 	left, _ := l.Area("left")
@@ -95,13 +95,13 @@ func TestAreasMeetAtANode(t *testing.T) {
 }
 
 func TestAreaRangeEmpty(t *testing.T) {
-	for _, part := range []config.AreaPart{
-		{Run: "r", After: node("b"), Before: index(6)},
-		{Run: "r", After: node("d")},
-		{Run: "r", Before: node("a")},
+	for _, part := range []config.ZonePart{
+		{Strip: "r", After: node("b"), Before: index(6)},
+		{Strip: "r", After: node("d")},
+		{Strip: "r", Before: node("a")},
 	} {
 		g := newGraph(t).run("r", 20, "a", "b@5", "c@12", "d")
-		g.cfg.Areas = []config.Area{areaOf(part)}
+		g.cfg.Zones = []config.Zone{areaOf(part)}
 		if err := g.cfg.Validate(); err != nil {
 			t.Fatal(err)
 		}

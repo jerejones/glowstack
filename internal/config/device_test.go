@@ -45,7 +45,7 @@ func TestDevices(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				d := c.Zones[0].Device
+				d := c.Dimmers()[0].Device
 				if d.Name != "z1" || d.Port != DefaultDevicePort {
 					t.Errorf("defaults: name %q port %d", d.Name, d.Port)
 				}

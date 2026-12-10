@@ -153,8 +153,8 @@ func (api *API) areas(w http.ResponseWriter, r *http.Request) error {
 	var list []Area
 	for _, a := range v.Layout.Areas {
 		out := Area{ID: a.ID, Pixels: len(a.Pixels), Runs: areaRuns(v.Layout, a.Pixels), Zones: []string{}}
-		for _, z := range v.Config.Zones {
-			if zoneShows(&z, a.ID) {
+		for _, z := range v.Config.Dimmers() {
+			if zoneShows(z, a.ID) {
 				out.Zones = append(out.Zones, z.ID)
 			}
 		}
@@ -167,9 +167,9 @@ func areaRuns(l *layout.Layout, pixels []int32) []string {
 	seen := map[int32]bool{}
 	runs := []string{}
 	for _, p := range pixels {
-		if r := l.Pixels[p].Run; r >= 0 && !seen[r] {
+		if r := l.Pixels[p].Strip; r >= 0 && !seen[r] {
 			seen[r] = true
-			runs = append(runs, l.Runs[r].ID)
+			runs = append(runs, l.Strips[r].ID)
 		}
 	}
 	return runs
@@ -213,7 +213,7 @@ func (api *API) zones(w http.ResponseWriter, r *http.Request) error {
 	bri := api.app.Brightness()
 	onLevels := api.app.WLEDOnLevels()
 	var list []Zone
-	for _, z := range cfg.Zones {
+	for _, z := range cfg.Dimmers() {
 		on, ok := onLevels[z.ID]
 		if !ok {
 			on = 1
@@ -244,8 +244,8 @@ func (api *API) mappings(w http.ResponseWriter, r *http.Request) error {
 		m, _ := v.Mappings.Get(id)
 		out := Mapping{ID: m.ID, Kind: m.Kind, Summary: m.Describe(v.Layout)}
 		if f := m.Flow; f != nil {
-			if f.Origin >= 0 && f.Origin < len(v.Layout.Nodes) {
-				out.Origin = v.Layout.Nodes[f.Origin].ID
+			if f.Origin >= 0 && f.Origin < len(v.Layout.Corners) {
+				out.Origin = v.Layout.Corners[f.Origin].ID
 			}
 			out.Unreached = f.Unreached
 		}

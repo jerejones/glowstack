@@ -20,7 +20,7 @@ func routeGrid() (*Layout, map[string]int) {
 	at := map[string]int{}
 	add := func(name string, x, y float32) {
 		at[name] = len(l.Pixels)
-		l.Pixels = append(l.Pixels, Pixel{X: x, Y: y, Z: 3, Placed: true, Run: -1, Edge: -1})
+		l.Pixels = append(l.Pixels, Pixel{X: x, Y: y, Z: 3, Placed: true, Strip: -1, Edge: -1})
 	}
 	add("start", 0, 0)
 	add("bottom-mid", 1, 0.05) // within snap
@@ -28,7 +28,7 @@ func routeGrid() (*Layout, map[string]int) {
 	add("top-mid", 1, 1)
 	add("spill-in", 1, -0.25)  // on the crossing strip, 0.25 m out
 	add("spill-edge", 1, -0.6) // 0.6 m out: past snap + spread
-	l.Pixels = append(l.Pixels, Pixel{Run: -1, Edge: -1})
+	l.Pixels = append(l.Pixels, Pixel{Strip: -1, Edge: -1})
 	return l, at
 }
 

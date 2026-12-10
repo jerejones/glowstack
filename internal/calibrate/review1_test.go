@@ -86,8 +86,8 @@ func TestALengthBetweenTheLightsIsConvertedOnlyInLine(t *testing.T) {
 	op := f.m.As(screenA)
 	l := f.app.Current().Layout
 	nodeAt := func(id string) *Position {
-		i, _ := l.NodeIndex(id)
-		return &Position{X: l.Nodes[i].X, Y: l.Nodes[i].Y, Z: l.Nodes[i].Z}
+		i, _ := l.CornerIndex(id)
+		return &Position{X: l.Corners[i].X, Y: l.Corners[i].Y, Z: l.Corners[i].Z}
 	}
 	lights := func(st State) float64 {
 		g := st.Gap
@@ -120,8 +120,8 @@ func TestALengthBetweenTheLightsIsConvertedOnlyInLine(t *testing.T) {
 	gl := g.app.Current().Layout
 	steps := Target{Kind: KindGap, From: "rail-steps-w", To: "rail-steps-e"}
 	nodeAtL := func(id string) *Position {
-		i, _ := gl.NodeIndex(id)
-		return &Position{X: gl.Nodes[i].X, Y: gl.Nodes[i].Y, Z: gl.Nodes[i].Z}
+		i, _ := gl.CornerIndex(id)
+		return &Position{X: gl.Corners[i].X, Y: gl.Corners[i].Y, Z: gl.Corners[i].Z}
 	}
 	litApart := func(st State) float64 {
 		gp := st.Gap

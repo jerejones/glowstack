@@ -164,7 +164,7 @@ func (a *App) PlaceWord(id string) string {
 	if ar, ok := v.Layout.Area(id); ok && len(ar.Pixels) > 0 && slices.Equal(ar.Pixels, all.Pixels) {
 		return "Everything"
 	}
-	for _, z := range v.Config.Zones {
+	for _, z := range v.Config.Dimmers() {
 		if z.Area == id {
 			return ZoneNameFrom(z.ID, z.Device.Name)
 		}

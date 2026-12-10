@@ -284,7 +284,7 @@ func (p *preparedReload) swap(by journal.By) *ReloadResult {
 	return res
 }
 
-// settle does what follows a swap from old: the looks' anchors, the
+// settle does what follows a swap from old: the looks' phases, the
 // looks the new config can't show, fades, the frame rate, and the
 // listeners.
 func (p *preparedReload) settle(h Held, by journal.By, old View, res *ReloadResult, f followed) {
@@ -298,10 +298,10 @@ func (p *preparedReload) settle(h Held, by journal.By, old View, res *ReloadResu
 		if b, ok := f.new[l.Preset]; ok && f.attached(l) {
 			was := *l
 			l.Base = b
-			eng.Reanchor(was, l, now)
+			eng.Rephase(was, l, now)
 			return true
 		}
-		return eng.ReanchorFrom(old.Engine, l, now)
+		return eng.RephaseFrom(old.Engine, l, now)
 	}
 	a.Stack.Rebase(rebase)
 

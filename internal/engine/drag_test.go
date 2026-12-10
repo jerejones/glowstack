@@ -17,9 +17,9 @@ import (
 
 // engineHeld is the size of what an engine keeps from frame to frame:
 // a render layer per look, the looks seen in the last frame, the places
-// and inline mappings resolved, and the anchors of the looks' values.
+// and inline mappings resolved, and the phases of the looks' values.
 type engineHeld struct {
-	cache, seen, places, inline, anchors int
+	cache, seen, places, inline, phases int
 }
 
 func heldByEngine(e *Engine) engineHeld {
@@ -32,7 +32,7 @@ func heldByEngine(e *Engine) engineHeld {
 	e.inlineMu.Unlock()
 	for _, c := range e.cache {
 		if c.layer != nil {
-			h.anchors += len(c.layer.Params.Anchors())
+			h.phases += len(c.layer.Params.Phases())
 		}
 	}
 	return h
@@ -48,7 +48,7 @@ func heldByEngine(e *Engine) engineHeld {
 func TestALongDragKeepsTheEngineItsSize(t *testing.T) {
 	t.Parallel()
 	e, s, c := setup(t)
-	s.Reanchor = e.Reanchor
+	s.Rephase = e.Rephase
 	type drag struct {
 		id string
 		fn func(l *stack.Layer, x float64)

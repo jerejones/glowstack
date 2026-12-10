@@ -35,7 +35,7 @@
 // A pattern that moves at a rate (a speed, or a parameter marked
 // Param.Moves) reads how far it has gone from Values.Travel, never as
 // rate × time by hand: a change of the rate while the layer is on then
-// keeps the pattern where it is (clock.Anchor). Without a change, Travel
+// keeps the pattern where it is (clock.Phase). Without a change, Travel
 // is exactly rate × time. An effect that runs parts on clocks of its own
 // (a show) says so with Def.PartAge.
 package render
@@ -106,7 +106,7 @@ type Def struct {
 	// lap (Context.LayerT, Context.Lap) that the part reading parameter
 	// path sees when the layer is age seconds old in lap, with the layer's
 	// values v. nil means every parameter is read at the layer's own age
-	// and lap. See AgeOf and Reanchor.
+	// and lap. See AgeOf and Rephase.
 	PartAge func(v *Values, age float64, lap uint64, path string) (float64, uint64)
 	// Gaps says whether the effect leaves some of its lights transparent,
 	// so that what is under it shows there with blend over. The zero

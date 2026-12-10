@@ -51,8 +51,8 @@ func EncodeGeometry(v app.View, st *wire.Site) []byte {
 			b = binary.LittleEndian.AppendUint32(b, math.Float32bits(f))
 		}
 		strip := uint16(NoStrip)
-		if px.Run >= 0 && int(px.Run) < maxStrips {
-			strip = uint16(px.Run)
+		if px.Strip >= 0 && int(px.Strip) < maxStrips {
+			strip = uint16(px.Strip)
 		}
 		var flags uint16
 		if px.Dead {

@@ -42,7 +42,7 @@ func renderBreathe(ctx *render.Context, out []color.Color) {
 	v := ctx.Params
 	period, lo, hi := v.Duration("period"), v.Fraction("min"), v.Fraction("max")
 	level := breathLevel(ctx.T, period, lo, hi)
-	if v.Anchored("period") && period > 0 {
+	if v.Phased("period") && period > 0 {
 		// The period has changed while on: carry on from the same point
 		// of the breath (Travel counts breaths).
 		level = breathAt(wrap(v.Travel("period", ctx.T, ctx.LayerT), 1), lo, hi)

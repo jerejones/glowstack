@@ -57,9 +57,9 @@ func towerTop(t *testing.T, dir, data string) (int, config.Errors) {
 		t.Fatal(err)
 	}
 	r, _ := findRun(l, "tower")
-	n, _ := l.NodeIndex("tower-top")
+	n, _ := l.CornerIndex("tower-top")
 	for _, a := range r.Anchors {
-		if a.Node == n {
+		if a.Corner == n {
 			return a.Index, l.Warnings
 		}
 	}

@@ -209,9 +209,9 @@ func (d *Devices) Addrs() map[string]net.Addr {
 // deviceZones lists the zones that have a device, in config order.
 func deviceZones(cfg *config.Config) []*config.Zone {
 	var out []*config.Zone
-	for i := range cfg.Zones {
-		if cfg.Zones[i].Device.Present() {
-			out = append(out, &cfg.Zones[i])
+	for _, z := range cfg.Dimmers() {
+		if z.Device.Present() {
+			out = append(out, z)
 		}
 	}
 	return out

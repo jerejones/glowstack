@@ -128,7 +128,7 @@ function site(strips: number, per = 30): [Geometry, SiteInfo] {
     strip[i] = Math.floor(i / per);
   }
   const info: SiteInfo = {
-    strips: Array.from({ length: strips }, (_, i) => ({ id: `s${i}`, place: `p${i}`, first: i * per, last: i * per + per - 1, condition: CONDITIONS[i % 4]! })),
+    strips: Array.from({ length: strips }, (_, i) => ({ id: `s${i}`, place: `p${i}`, spans: [[i * per, i * per + per - 1] as [number, number]], condition: CONDITIONS[i % 4]! })),
     places: [], cameras: [], layers: [],
   };
   return [{ gen: 1, count, strips, positions, strip, flags: new Uint16Array(count) }, info];

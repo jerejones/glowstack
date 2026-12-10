@@ -59,7 +59,7 @@ type rehearsal struct {
 // slotState is a rehearsal's layer and what it was built from. It is
 // never changed once made. It is built again when the show as the
 // session has it changes (asHad's version, or the config's generation),
-// with its anchors carried on from the one before at the rehearsal's
+// with its phases carried on from the one before at the rehearsal's
 // time, so a change to the show, or a save by someone else of a show
 // inside it, doesn't make anything jump.
 type slotState struct {
@@ -127,7 +127,7 @@ func (u *ui) built(s *session, r *rehearsal) (stack.Layer, config.Show, bool, st
 }
 
 // buildSlot is r's state for show r.show as ed has it on v: was's layer
-// kept when what it draws is the same, else built again and anchored
+// kept when what it draws is the same, else built again and phased
 // from was's at the rehearsal's time now. Memory work only, with no lock.
 func (u *ui) buildSlot(v app.View, ed *editing, r *rehearsal, was *slotState) *slotState {
 	if was == nil {
@@ -149,7 +149,7 @@ func (u *ui) buildSlot(v app.View, ed *editing, r *rehearsal, was *slotState) *s
 			break
 		}
 		if was.ok {
-			eng.Reanchor(was.layer, &l, r.clock.Now())
+			eng.Rephase(was.layer, &l, r.clock.Now())
 		} else {
 			l.Phase = nil
 		}
@@ -165,8 +165,8 @@ func (u *ui) buildSlot(v app.View, ed *editing, r *rehearsal, was *slotState) *s
 
 // slotFor is session s's rehearsal's next state, if it has one, for the
 // editing ed a command stages: built now, inside the command, so its
-// commit only swaps it in, and anchored at the moment the command is made.
-// renamed carries the anchors of a cue renamed by the command (its old
+// commit only swaps it in, and phased at the moment the command is made.
+// renamed carries the phases of a cue renamed by the command (its old
 // and new names, in show key), since the layer keeps them by the cue's
 // name. nil for no rehearsal.
 func (u *ui) slotFor(s *session, ed *editing, renamed *[3]string) (*rehearsal, *slotState) {
@@ -177,7 +177,7 @@ func (u *ui) slotFor(s *session, ed *editing, renamed *[3]string) (*rehearsal, *
 	was := r.state.Load()
 	if was != nil && renamed != nil && renamed[0] == r.show && len(was.layer.Phase) > 0 {
 		c := *was
-		ph := clock.Anchors{}
+		ph := clock.Phases{}
 		for k, val := range was.layer.Phase {
 			if rest, ok := strings.CutPrefix(k, renamed[1]+"."); ok {
 				k = renamed[2] + "." + rest
@@ -319,7 +319,7 @@ func (u *ui) showValues(id string) (*render.Values, error) {
 var errNoShowDef = errors.New("no such show")
 
 // layerValues are layer l's values as the rehearsal draws them, with its
-// anchors, and its age at clock time now.
+// phases, and its age at clock time now.
 func (u *ui) layerValues(l stack.Layer, now time.Time) (*render.Values, float64, bool) {
 	r, err := u.privEngine().Inspect(&l)
 	if err != nil {
@@ -693,7 +693,7 @@ func (u *ui) cueLight(g *genData, all map[string]config.Show, c config.ShowCue, 
 // moved is r as a rehearsal of show to: the same clock, loop and layer,
 // for a new show saved under a new id with its draft (show.save with a
 // name), so the rehearsal goes on where it was. Its state is built again
-// on its next read, under its new id, anchored from the one it had.
+// on its next read, under its new id, phased from the one it had.
 func (r *rehearsal) moved(to string) *rehearsal {
 	m := &rehearsal{show: to, clock: r.clock, origin: r.origin, seed: r.seed}
 	m.loop.Store(r.loop.Load())

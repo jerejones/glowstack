@@ -63,10 +63,11 @@ type Config struct {
 	Dir     string // config folder
 	DataDir string // data folder; may be empty
 
-	Settings       Settings
-	Controllers    []Controller
-	Layout         Layout
-	Areas          []Area
+	Settings    Settings
+	Controllers []Controller
+	Layout      Layout
+	// Zones is every zone, from areas.yaml's areas: list and then the
+	// zones: entries that don't merge into one of those (see mergeZones).
 	Zones          []Zone
 	DefaultMapping string
 	Flows          []Flow
@@ -186,7 +187,7 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	c.Settings = settings.Settings
 	c.Controllers = controllers.Controllers
 	c.Layout = layout.Layout
-	c.Areas, c.Zones = areas.Areas, areas.Zones
+	c.Zones = mergeZones(areas.Areas, areas.Zones)
 	c.DefaultMapping, c.Flows, c.Mappings = mappings.Default, mappings.Flows, mappings.Mappings
 	c.Palettes = palettes.Palettes
 	c.ownPresets, c.ownComposites = presets.Presets, presets.Composites
@@ -285,4 +286,37 @@ func (c *Config) SavedFile() (*PresetsFile, error) {
 		return &PresetsFile{Schema: 1}, nil
 	}
 	return DecodePresetsFile(SavedPresetsFileName, c.SavedPresetsRead)
+}
+
+// mergeZones joins areas.yaml's two lists. A zones: entry in the older
+// form, `{id, area}` with no include, is a dimmer; one whose area is its
+// own id adds its dimmer, device and segments to that areas: entry. Every
+// other entry is a zone of its own, after the areas: ones.
+func mergeZones(areas, zones []Zone) []Zone {
+	out := slices.Clone(areas)
+	for _, z := range zones {
+		z.Dimmer = z.Dimmer || len(z.Include) == 0
+		i := slices.IndexFunc(out[:len(areas)], func(a Zone) bool { return a.ID == z.ID })
+		if z.Area != z.ID || len(z.Include) > 0 || i < 0 || out[i].Dimmer || out[i].Device.Present() {
+			out = append(out, z)
+			continue
+		}
+		// The zones: entry gives its place in the dimmer order, and its
+		// line to the device, mapping and segment messages.
+		a := &out[i]
+		a.Pos, a.Dimmer, a.Device, a.Mapping, a.Segments = z.Pos, true, z.Device, z.Mapping, z.Segments
+	}
+	return out
+}
+
+// Dimmers lists the zones with a dimmer, in the order the file gives them.
+func (c *Config) Dimmers() []*Zone {
+	var out []*Zone
+	for i := range c.Zones {
+		if z := &c.Zones[i]; z.Dimmer || z.Device.Present() {
+			out = append(out, z)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b *Zone) int { return a.Line - b.Line })
+	return out
 }

@@ -155,6 +155,16 @@ zones:
       - { area: shed-north }
 ```
 
+Areas and zones are one thing: a zone is a named set of lights that
+`include`s strips, strip ranges and other zones (`{ zone: id }`, or the
+older `{ area: id }`), any number of levels deep, and in more than one
+parent; a zone that includes itself is an error. A zone has its own
+dimmer when it says `dimmer: true` or has a `device:`, and dimmers
+multiply down the graph. The older `zones:` list still works: an entry
+`{ id: porch, area: porch }` adds a dimmer to that area, and one naming a
+different area (`{ id: front, area: everything }`) is a zone of its own
+showing those lights.
+
 1. **Give each device its own IP on the Glowstack host.** Home Assistant's
    WLED integration only talks to port 80, so two devices can't share an
    address. With Docker, a macvlan network with one address per device

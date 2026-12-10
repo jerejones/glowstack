@@ -87,7 +87,7 @@ func (u *ui) pathNow(g *genData) *pathHouse {
 	b := u.app.Brightness()
 	h.levels, h.now = b, u.app.Stack.List()
 	h.master = b.Master
-	for _, z := range g.view.Config.Zones {
+	for _, z := range g.view.Config.Dimmers() {
 		if lvl, ok := b.Zones[z.ID]; ok && lvl == 0 {
 			h.zones = append(h.zones, zoneAt{id: z.ID, lights: g.lights.zoneLights[z.ID]})
 		}
@@ -701,7 +701,7 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 	}
 	b := h.u.app.Brightness()
 	var zones []zoneFactor
-	for _, z := range h.v.Config.Zones {
+	for _, z := range h.v.Config.Dimmers() {
 		if zl := h.x.zoneLights[z.ID]; len(zl) > 0 && h.touches(r, zl) {
 			zones = append(zones, zoneFactor{name: h.u.app.PlaceWord(z.Area), level: percentText(b.Zones[z.ID])})
 		}
@@ -720,7 +720,7 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 		// A dimmer over these lights under 100% and above 0 lowers them: not "Fine" (FX1c, PT15). The step says which
 		// and to what, in a tone that is neither the break nor a fault (cause "lowered" on a fine step).
 		var lowered []string
-		for _, z := range h.v.Config.Zones {
+		for _, z := range h.v.Config.Dimmers() {
 			if zl := h.x.zoneLights[z.ID]; len(zl) > 0 && h.touches(r, zl) && b.Zones[z.ID] < 1 {
 				lowered = append(lowered, h.u.app.PlaceWord(z.Area)+" at "+percentText(b.Zones[z.ID]))
 			}

@@ -35,12 +35,12 @@ func (v *Values) Sub(prefix string) *Values {
 			s.vals[name] = x
 		}
 	}
-	for k, a := range v.anchors {
+	for k, a := range v.phases {
 		if name, ok := strings.CutPrefix(k, pre); ok {
-			if s.anchors == nil {
-				s.anchors = clock.Anchors{}
+			if s.phases == nil {
+				s.phases = clock.Phases{}
 			}
-			s.anchors[name] = a
+			s.phases[name] = a
 		}
 	}
 	return s

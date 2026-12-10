@@ -70,10 +70,10 @@ type GapInfo struct {
 func gapPoint(l *layout.Layout, node string) GapPoint {
 	c := nodeCursor(l, node, true)
 	g := GapPoint{Node: node, Name: node, Run: c.Run, Controller: c.Controller, Index: c.Index, LitIndex: c.Index, Light: c.Light, Lit: c.Light}
-	if i, ok := l.NodeIndex(node); ok {
-		g.Name = l.Nodes[i].ID
-		if l.Nodes[i].Label != "" {
-			g.Name = l.Nodes[i].Label
+	if i, ok := l.CornerIndex(node); ok {
+		g.Name = l.Corners[i].ID
+		if l.Corners[i].Label != "" {
+			g.Name = l.Corners[i].Label
 		}
 	}
 	if c.Run == "" || c.Index < 0 {
@@ -84,7 +84,10 @@ func gapPoint(l *layout.Layout, node string) GapPoint {
 		return g
 	}
 	g.Strip = r.ID
-	k := r.Offset(c.Index)
+	k := -1
+	if px, ok := l.PixelID(c.Controller, c.Index); ok {
+		k = r.K(px)
+	}
 	g.Measure = "center"
 	inward := 0 // the way into the strip from an end
 	switch {
@@ -95,8 +98,12 @@ func gapPoint(l *layout.Layout, node string) GapPoint {
 	}
 	// The nearest light that works: into the strip from an end, either
 	// way from a corner (the nearer, the lower first).
+	works := func(j int) bool { // on the point's controller and not out
+		p := l.Pixels[r.Pixels[j]]
+		return l.Controllers[p.Controller].ID == c.Controller && !p.Dead
+	}
 	lit := k
-	if deadAt(l, c.Controller, c.Index) {
+	if k >= 0 && deadAt(l, c.Controller, c.Index) {
 		lit = -1
 		for d := 1; d < r.Count && lit < 0; d++ {
 			for _, s := range []int{-1, 1} {
@@ -104,7 +111,7 @@ func gapPoint(l *layout.Layout, node string) GapPoint {
 					continue
 				}
 				j := k + s*d
-				if j >= 0 && j < r.Count && !deadAt(l, c.Controller, r.First+j*r.Step) {
+				if j >= 0 && j < r.Count && works(j) {
 					lit = j
 					break
 				}
@@ -115,8 +122,11 @@ func gapPoint(l *layout.Layout, node string) GapPoint {
 		}
 	}
 	g.In = abs(lit - k)
-	g.LitIndex = r.First + lit*r.Step
-	g.Lit = g.LitIndex - dataStart(r) + 1
+	g.LitIndex = c.Index
+	if lit >= 0 {
+		g.LitIndex = int(l.Pixels[r.Pixels[lit]].Index)
+	}
+	g.Lit = lightAt(r, c.Controller, g.LitIndex)
 	cell := r.Length / float64(max(r.Count, 1))
 	if px, ok := l.PixelID(c.Controller, g.LitIndex); ok && l.Pixels[px].Dl > 0 {
 		cell = float64(l.Pixels[px].Dl)
@@ -135,15 +145,15 @@ func gapPoint(l *layout.Layout, node string) GapPoint {
 
 // nodePosition is a node's position, or nil when it is not known.
 func nodePosition(l *layout.Layout, node string) *Position {
-	i, ok := l.NodeIndex(node)
-	if !ok || math.IsNaN(l.Nodes[i].X) || math.IsNaN(l.Nodes[i].Y) {
+	i, ok := l.CornerIndex(node)
+	if !ok || math.IsNaN(l.Corners[i].X) || math.IsNaN(l.Corners[i].Y) {
 		return nil
 	}
-	z := l.Nodes[i].Z
+	z := l.Corners[i].Z
 	if math.IsNaN(z) {
 		z = 0
 	}
-	return &Position{X: l.Nodes[i].X, Y: l.Nodes[i].Y, Z: z}
+	return &Position{X: l.Corners[i].X, Y: l.Corners[i].Y, Z: z}
 }
 
 // inLine reports whether a length between the centers of the two lit
@@ -201,7 +211,7 @@ func (m *Manager) gapInfo(t Target) *GapInfo {
 	}
 	length := 0.0
 	for _, e := range l.Edges {
-		if e.Kind == layout.Gap && (l.Nodes[e.From].ID == t.From && l.Nodes[e.To].ID == t.To || l.Nodes[e.From].ID == t.To && l.Nodes[e.To].ID == t.From) {
+		if e.Kind == layout.EdgeGap && (l.Corners[e.From].ID == t.From && l.Corners[e.To].ID == t.To || l.Corners[e.From].ID == t.To && l.Corners[e.To].ID == t.From) {
 			length = e.Length
 		}
 	}
@@ -231,7 +241,8 @@ func where(p GapPoint) string {
 }
 
 // gapSpecs lights a gap's two points: green and pink, the rest of their
-// strips dim.
+// strips dim. Global pixel IDs (base=0, lo/hi=-1) let both points light
+// even when they sit on different stretches or controllers of one strip.
 func gapSpecs(l *layout.Layout, cs []Cursor) []spec {
 	var out []spec
 	for i, c := range cs {
@@ -243,6 +254,11 @@ func gapSpecs(l *layout.Layout, cs []Cursor) []spec {
 		if err != nil {
 			continue
 		}
+		ctl, idx := ledAt(r, g.Lit)
+		px, ok := l.PixelID(ctl, idx)
+		if !ok {
+			continue
+		}
 		key := layout.AreaRunPrefix + r.ID
 		j := -1
 		for k := range out {
@@ -251,15 +267,14 @@ func gapSpecs(l *layout.Layout, cs []Cursor) []spec {
 			}
 		}
 		if j < 0 {
-			base, _ := findController(l, l.Controllers[r.Controller].ID)
-			out = append(out, spec{key, map[string]any{"mode": ModeGap, "base": int(base.Base), "focus": -1, "also": -1,
-				"lo": min(r.First, r.Last), "hi": max(r.First, r.Last)}})
+			out = append(out, spec{key, map[string]any{"mode": ModeGap, "base": 0, "focus": -1, "also": -1,
+				"lo": -1, "hi": -1}})
 			j = len(out) - 1
 		}
 		if i == 0 {
-			out[j].params["focus"] = g.LitIndex
+			out[j].params["focus"] = int(px)
 		} else {
-			out[j].params["also"] = g.LitIndex
+			out[j].params["also"] = int(px)
 		}
 	}
 	return out

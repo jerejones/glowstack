@@ -179,7 +179,7 @@ func (tx *Tx) Push(by journal.By, l Layer) (Layer, error) {
 		l.Seed = rand.Uint64() | 1
 	}
 	l = l.Clone()
-	// A new layer's age starts now, so anchors made for another can't
+	// A new layer's age starts now, so phases made for another can't
 	// apply.
 	l.Phase = nil
 	l.Created, l.Updated = now, now
@@ -339,8 +339,8 @@ func (tx *Tx) edit(by journal.By, id string, owner *string, fn func(*Layer)) (La
 		return Layer{}, was, err
 	}
 	l.Phase = e.Phase
-	if s.Reanchor != nil {
-		s.Reanchor(e.Layer, &l, now)
+	if s.Rephase != nil {
+		s.Rephase(e.Layer, &l, now)
 	}
 	next := *e
 	next.Layer = l

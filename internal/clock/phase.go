@@ -11,13 +11,13 @@ import (
 	"sort"
 )
 
-// Anchor keeps a moving pattern where it is when the rate it moves at
+// Phase keeps a moving pattern where it is when the rate it moves at
 // changes: a speed, a show's playback rate, a breath's period.
 //
 // Without one, a pattern moving at rate r has moved r·t by time t, where t
 // is the time its effect reads (the frame time, or the layer's age). That
 // keeps every layer of a look in step across strips and controllers, but a
-// change of r moves the pattern at once by the change times t. An anchor
+// change of r moves the pattern at once by the change times t. A phase
 // adds back what each change would have moved: after changes at ages
 // a₁…aₙ, each by Δᵢ (the rate before less the rate after),
 //
@@ -30,17 +30,17 @@ import (
 // wall times, because a show's cues read the show's own clock, which the
 // show's rate drives (render.Def.PartAge).
 //
-// A layer whose rates never changed has no anchors, and moves exactly as
-// r·t did before anchors existed: in step with every other layer of the
+// A layer whose rates never changed has no phases, and moves exactly as
+// r·t did before phases existed: in step with every other layer of the
 // same look. Two layers whose rates were changed separately are each kept
 // where they were, so they are no longer in step.
 //
-// An anchor is the state the pattern is in now, carried forward from
+// A phase is the state the pattern is in now, carried forward from
 // change to change, never a list of the changes: what a frame draws
 // depends on that state and the rate, so no drag, however long or however
 // many changes it makes, can outrun it. The one exception is Track, which
 // covers a window of time (a firework's life), not a number of changes.
-type Anchor struct {
+type Phase struct {
 	Offset float64 `json:"offset"`
 	Change float64 `json:"change"`
 
@@ -92,20 +92,20 @@ const TurnTime = 0.5
 // it again.
 const Slack = 0.25
 
-// Anchors are a layer's anchors by parameter path ("speed",
+// Phases are a layer's phases by parameter path ("speed",
 // "gradient.speed", "comets.speed"). Treat them as immutable: Move returns
-// a new Anchor, and changing a layer's anchors replaces the map.
-type Anchors map[string]Anchor
+// a new Phase, and changing a layer's phases replaces the map.
+type Phases map[string]Phase
 
-// Clone returns a copy of the map (the anchors themselves are values).
-func (a Anchors) Clone() Anchors { return maps.Clone(a) }
+// Clone returns a copy of the map (the phases themselves are values).
+func (a Phases) Clone() Phases { return maps.Clone(a) }
 
 // pos is the position at age, moving at r since the latest change.
-func (a Anchor) pos(r, age float64) float64 { return r*age + a.Offset }
+func (a Phase) pos(r, age float64) float64 { return r*age + a.Offset }
 
 // current reports whether the state describes the time at age in lap: the
 // lap the latest change was made in, from that change on.
-func (a Anchor) current(age float64, lap uint64) bool {
+func (a Phase) current(age float64, lap uint64) bool {
 	return a.Dir != 0 && lap == a.Lap && age >= a.Last-Slack
 }
 
@@ -120,7 +120,7 @@ func sign(x float64) float64 {
 // weight (0 to 1) of what it draws behind it that way; the other way's has
 // 1 − w. Without a turn round in this lap, w is 1 and the way is r's (at a
 // rate of 0, the way it last went, or +1).
-func (a Anchor) Way(r, age float64, lap uint64) (dir, w float64) {
+func (a Phase) Way(r, age float64, lap uint64) (dir, w float64) {
 	if !a.current(age, lap) {
 		return a.fresh(r), 1
 	}
@@ -128,22 +128,22 @@ func (a Anchor) Way(r, age float64, lap uint64) (dir, w float64) {
 }
 
 // fresh is the way of a pattern moving at r with no turn round to go by.
-func (a Anchor) fresh(r float64) float64 {
+func (a Phase) fresh(r float64) float64 {
 	if r == 0 && a.Dir != 0 {
 		return a.Dir
 	}
 	return sign(r)
 }
 
-// Move returns the anchor after the rate changes from was to now at age,
+// Move returns the phase after the rate changes from was to now at age,
 // in lap. reach is how far back an effect reads the travel (0 for none):
 // see Track.
-func (a Anchor) Move(was, now, age float64, lap uint64, reach float64) Anchor {
+func (a Phase) Move(was, now, age float64, lap uint64, reach float64) Phase {
 	d := was - now
 	if d == 0 {
 		return a
 	}
-	out := Anchor{Offset: a.Offset + d*age, Change: a.Change + d, Last: age, Lap: lap, Reach: reach}
+	out := Phase{Offset: a.Offset + d*age, Change: a.Change + d, Last: age, Lap: lap, Reach: reach}
 	dir, w := a.Way(was, age, lap)
 	out.Dir, out.Turned, out.From = dir, age, w
 	if a.current(age, lap) && w < 1 {
@@ -196,20 +196,20 @@ func lerpAt(p, q Point, age float64) float64 {
 
 // Travel is how far a pattern moving at rate r has gone by time t, when
 // the layer's age at t is age.
-func (a Anchor) Travel(r, t, age float64) float64 {
+func (a Phase) Travel(r, t, age float64) float64 {
 	return r*t + a.Offset + (t-age)*a.Change
 }
 
 // Since is how far a pattern moving at rate r went between t0 and t, when
 // the layer's age at t is age in lap: from the Track, so a change within
 // the reach is counted at the time it was made.
-func (a Anchor) Since(r, t0, t, age float64, lap uint64) float64 {
+func (a Phase) Since(r, t0, t, age float64, lap uint64) float64 {
 	return a.posAt(r, age, lap, age) - a.posAt(r, age, lap, age-(t-t0))
 }
 
 // posAt is the position at age x, now that the layer is age seconds old
 // in lap and moving at r.
-func (a Anchor) posAt(r, age float64, lap uint64, x float64) float64 {
+func (a Phase) posAt(r, age float64, lap uint64, x float64) float64 {
 	if !a.current(age, lap) || len(a.Track) == 0 || x >= a.Last {
 		return a.pos(r, x)
 	}

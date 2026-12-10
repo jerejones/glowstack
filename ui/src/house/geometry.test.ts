@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bounds, DEAD, neighbors, NEXT, nextDead, NO_STRIP, parseGeometry, placed, PREV, prevDead, spacing } from './geometry.ts';
+import { bounds, DEAD, neighbors, NEXT, nextDead, NO_STRIP, parseGeometry, placed, PREV, prevDead, spacing, stripLights, stripRanges } from './geometry.ts';
 
 /** table writes a light table as uiapi's geometry.go does. */
 export function table(lights: { x: number; y: number; z: number; strip: number; dead?: boolean }[], strips: number, gen = 7): ArrayBuffer {
@@ -83,4 +83,15 @@ test('neighbors: each strip by its own spacing, so a strip of lights far apart b
   const sparse = [0, 2, 4, 34].map((x) => ({ x, y: 50, z: 2, strip: 1 }));
   const g = parseGeometry(table([...row(20, 0), ...sparse], 2));
   assert.deepEqual([...neighbors(g)].slice(20), [NEXT, PREV | NEXT, PREV, 0]);
+});
+
+test('a strip over several outputs: its lights in strip order, backwards spans included', () => {
+  // Output 2 of one controller backwards (14..10), then another controller's first output (30..34).
+  const st = { spans: [[14, 10], [30, 34]] as [number, number][] };
+  assert.deepEqual(stripLights(st), [14, 13, 12, 11, 10, 30, 31, 32, 33, 34], 'the n-th light is the strip\'s n-th, across the gap');
+  assert.deepEqual(stripRanges(st), [[10, 14], [30, 34]]);
+  // Outputs 1 and 3, skipping 2: nothing between them is the strip's.
+  assert.deepEqual(stripLights({ spans: [[0, 2], [6, 7]] }), [0, 1, 2, 6, 7]);
+  assert.deepEqual(stripLights({ spans: [[5, 5]] }), [5], 'one light');
+  assert.deepEqual(stripLights({ spans: null }), [], 'no lights');
 });

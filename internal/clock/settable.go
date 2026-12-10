@@ -18,15 +18,15 @@ import (
 // ticks at the system's rate, as a period of time, not an instant.
 type Settable struct {
 	mu     sync.Mutex
-	base   time.Time // the clock's time at anchor
-	anchor time.Time // the system's monotonic time at base
+	base   time.Time // the clock's time at since
+	since  time.Time // the system's monotonic time at base
 	timers map[*settableTimer]struct{}
 	onSet  []func()
 }
 
 // NewSettable returns a Settable reading t now.
 func NewSettable(t time.Time) *Settable {
-	return &Settable{base: t, anchor: time.Now(), timers: map[*settableTimer]struct{}{}}
+	return &Settable{base: t, since: time.Now(), timers: map[*settableTimer]struct{}{}}
 }
 
 // Now implements Source.
@@ -36,14 +36,14 @@ func (s *Settable) Now() time.Time {
 	return s.nowLocked()
 }
 
-func (s *Settable) nowLocked() time.Time { return s.base.Add(time.Since(s.anchor)) }
+func (s *Settable) nowLocked() time.Time { return s.base.Add(time.Since(s.since)) }
 
 // Set moves the clock to t: every pending AfterFunc is armed again for
 // what is left to its instant (at once, if t is past it), then each OnSet
 // function is called.
 func (s *Settable) Set(t time.Time) {
 	s.mu.Lock()
-	s.base, s.anchor = t, time.Now()
+	s.base, s.since = t, time.Now()
 	for st := range s.timers {
 		st.armLocked(s)
 	}

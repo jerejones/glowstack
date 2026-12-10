@@ -388,10 +388,10 @@ func TestAnchorsYAMLOverridesLayoutOnReloadAndRestart(t *testing.T) {
 
 func gapEdge(t *testing.T, l *layout.Layout, from, to string) layout.Edge {
 	t.Helper()
-	a, _ := l.NodeIndex(from)
-	b, _ := l.NodeIndex(to)
+	a, _ := l.CornerIndex(from)
+	b, _ := l.CornerIndex(to)
 	for _, e := range l.Edges {
-		if e.Kind == layout.Gap && (e.From == a && e.To == b || e.From == b && e.To == a) {
+		if e.Kind == layout.EdgeGap && (e.From == a && e.To == b || e.From == b && e.To == a) {
 			return e
 		}
 	}

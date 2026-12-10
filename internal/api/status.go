@@ -98,9 +98,9 @@ func (api *API) status(w http.ResponseWriter, r *http.Request) error {
 func solve(v app.View) Solve {
 	l := v.Layout
 	s := Solve{Pixels: len(l.Pixels), Controllers: len(l.Controllers), Areas: len(l.Areas),
-		Zones: len(v.Config.Zones), Mappings: len(v.Mappings.IDs()), Runs: []Run{}, Warnings: []string{}}
-	for i := range l.Runs {
-		r := &l.Runs[i]
+		Zones: len(v.Config.Dimmers()), Mappings: len(v.Mappings.IDs()), Runs: []Run{}, Warnings: []string{}}
+	for i := range l.Strips {
+		r := &l.Strips[i]
 		out := Run{ID: r.ID, Controller: l.Controllers[r.Controller].ID, Pixels: r.Count,
 			Length: round(r.Length, 3), Drawn: round(r.DrawnLength, 3), Mismatch: round(r.LengthMismatch, 3)}
 		for _, an := range r.Anchors {
@@ -212,7 +212,7 @@ func level(raw json.RawMessage) (float64, error) {
 }
 
 func hasZone(cfg *config.Config, id string) bool {
-	for _, z := range cfg.Zones {
+	for _, z := range cfg.Dimmers() {
 		if z.ID == id {
 			return true
 		}

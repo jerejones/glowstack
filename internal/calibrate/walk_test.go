@@ -392,7 +392,7 @@ func TestShorteningAStrip(t *testing.T) {
 	g.ok(gop.Confirm(ConfirmOptions{}))
 	l := g.app.Current().Layout
 	wr, _ := findRun(l, "west-fence-stretch")
-	out4 := wr.Config.Outputs[1]
+	out4 := wr.Config.Outputs[1].Output
 	if wr.Count != 1700 || wr.Last >= wr.First+1803-1 {
 		t.Fatalf("west fence: %d lights, last %d", wr.Count, wr.Last)
 	}

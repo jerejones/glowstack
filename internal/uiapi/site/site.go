@@ -8,6 +8,7 @@ package site
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -73,8 +74,8 @@ func Build(v app.View, effects *render.Registry, travels func(app.View) ([]wire.
 				}
 			}
 		}
-		for k := range l.Runs {
-			if l.Runs[k].Controller == i {
+		for k := range l.Strips {
+			if l.Strips[k].Controller == i {
 				cj.Strips = append(cj.Strips, k)
 			}
 		}
@@ -184,7 +185,7 @@ type placeGraph struct {
 }
 
 type stripInfo struct {
-	run    *layout.Run
+	run    *layout.Strip
 	pixels []int32 // sorted
 }
 
@@ -205,9 +206,9 @@ type zoneInfo struct {
 
 func newPlaceGraph(cfg *config.Config, l *layout.Layout) *placeGraph {
 	g := &placeGraph{cfg: cfg, l: l, byID: map[string]*areaInfo{}}
-	for i := range l.Runs {
-		a, _ := l.Area(layout.AreaRunPrefix + l.Runs[i].ID)
-		g.runs = append(g.runs, stripInfo{run: &l.Runs[i], pixels: a.Pixels})
+	for i := range l.Strips {
+		a, _ := l.Area(layout.AreaRunPrefix + l.Strips[i].ID)
+		g.runs = append(g.runs, stripInfo{run: &l.Strips[i], pixels: a.Pixels})
 	}
 	for i, a := range l.Areas {
 		if app.InternalArea(a.ID) {
@@ -227,8 +228,7 @@ func newPlaceGraph(cfg *config.Config, l *layout.Layout) *placeGraph {
 	if g.everything == nil {
 		g.everything = g.info(layout.AreaAll, -1, all.Pixels)
 	}
-	for i := range cfg.Zones {
-		z := &cfg.Zones[i]
+	for _, z := range cfg.Dimmers() {
 		a := g.byID[z.Area]
 		if a == nil { // a zone on a bookkeeping area
 			ar, _ := l.Area(z.Area)
@@ -242,7 +242,7 @@ func newPlaceGraph(cfg *config.Config, l *layout.Layout) *placeGraph {
 func (g *placeGraph) info(id string, order int, pixels []int32) *areaInfo {
 	ai := &areaInfo{id: id, order: order, pixels: pixels, per: map[int]int{}, whole: true}
 	for _, p := range pixels {
-		if r := g.l.Pixels[p].Run; r >= 0 {
+		if r := g.l.Pixels[p].Strip; r >= 0 {
 			ai.per[int(r)]++
 		} else {
 			ai.whole = false // lights on no strip
@@ -468,12 +468,19 @@ func (g *placeGraph) strips(cols []wire.Column) []wire.Strip {
 	out := make([]wire.Strip, 0, len(g.runs))
 	for k, si := range g.runs {
 		r := si.run
-		c := l.Controllers[r.Controller]
 		place, _ := g.stripPlace(k)
 		st := wire.Strip{
 			ID: r.ID, Name: g.stripName(k), Renamed: g.given(layout.AreaRunPrefix+r.ID) != "", Unassigned: app.Unassigned(r.ID), Place: place, Controller: r.Controller,
-			First: c.Base + int32(min(r.First, r.Last)), Last: c.Base + int32(max(r.First, r.Last)),
-			Reversed: r.Step < 0, Lights: r.Count, Length: r.Length, Condition: ConditionWorking,
+			First: math.MaxInt32, Last: -1, Reversed: r.Step < 0, Lights: r.Count, Length: r.Length, Condition: ConditionWorking,
+		}
+		for _, s := range r.Stretches {
+			base := l.Controllers[s.Controller].Base
+			from, to := base+int32(s.First), base+int32(s.Last)
+			st.Spans = append(st.Spans, [2]int32{from, to})
+			st.First, st.Last = min(st.First, from, to), max(st.Last, from, to)
+		}
+		if st.Spans == nil {
+			st.Spans, st.First = [][2]int32{}, 0
 		}
 		for _, p := range si.pixels {
 			if l.Pixels[p].Dead {

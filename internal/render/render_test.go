@@ -22,7 +22,7 @@ func tenPixels(t *testing.T) (*layout.Layout, *layout.Mapping) {
 	t.Helper()
 	cfg := &config.Config{
 		Controllers: []config.Controller{{ID: "c", Host: "192.0.2.1", Pixels: 10}},
-		Layout: config.Layout{Pitch: units.Length{Value: 0.1}, Runs: []config.Run{
+		Layout: config.Layout{Pitch: units.Length{Value: 0.1}, Strips: []config.Strip{
 			{ID: "r", Controller: "c", Indices: [2]int{0, 9}, Path: []string{"a", "b"}},
 		}},
 	}

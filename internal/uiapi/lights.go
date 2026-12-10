@@ -52,9 +52,10 @@ func lightAt(g *genData, p int) Light {
 			}
 		}
 	}
-	if px.Run >= 0 {
-		run := &l.Runs[px.Run]
-		out.Number = (int(px.Index)-run.First)*run.Step + 1
+	if px.Strip >= 0 {
+		run := &l.Strips[px.Strip]
+		k := run.K(int32(p))
+		out.Number = k + 1
 		out.Of = run.Count
 		for i, s := range g.site.Strips {
 			if s.ID == run.ID {
@@ -63,7 +64,7 @@ func lightAt(g *genData, p int) Light {
 			}
 		}
 		if !math.IsNaN(float64(px.X)) {
-			out.Position = positionKnown(run.Anchors, int(px.Index), run.Step)
+			out.Position = positionKnown(run, k)
 		}
 	}
 	// The smallest named place that holds it; Everything does not count.
@@ -82,25 +83,25 @@ func lightAt(g *genData, p int) Light {
 	return out
 }
 
-// positionKnown says how a light at controller index i on a run is placed:
+// positionKnown says how light i along a run is placed:
 // measured when it is at a measured point or between two, else estimated.
-func positionKnown(anchors []layout.Anchor, i, step int) string {
-	along := func(x int) int { return x * step }
+func positionKnown(run *layout.Strip, i int) string {
+	along := func(a *layout.Anchor) int { return max(0, min(run.Count-1, int(math.Floor(a.At)))) }
 	var before, after *layout.Anchor
-	for k := range anchors {
-		a := &anchors[k]
-		switch d := along(a.Index) - along(i); {
+	for k := range run.Anchors {
+		a := &run.Anchors[k]
+		switch d := along(a) - i; {
 		case d == 0:
 			if a.Source == "measured" {
 				return "measured"
 			}
 			before, after = a, a
 		case d < 0:
-			if before == nil || along(a.Index) > along(before.Index) {
+			if before == nil || along(a) > along(before) {
 				before = a
 			}
 		default:
-			if after == nil || along(a.Index) < along(after.Index) {
+			if after == nil || along(a) < along(after) {
 				after = a
 			}
 		}

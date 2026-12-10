@@ -529,7 +529,7 @@ func lightsOutNeeds(v app.View, st *wire.Site) []wire.Need {
 			continue
 		}
 		for k := 0; k <= d.Indices[1]-d.Indices[0]; k++ {
-			if r := v.Layout.Pixels[base+int32(k)].Run; r >= 0 {
+			if r := v.Layout.Pixels[base+int32(k)].Strip; r >= 0 {
 				out[int(r)]++
 			}
 		}

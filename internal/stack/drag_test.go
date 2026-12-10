@@ -16,10 +16,10 @@ import (
 
 // stackHeld is the size of what a stack holds: its entries (length and
 // capacity), its listeners, the order keys' top, and what its live
-// layers hold (parameters, places, anchors).
+// layers hold (parameters, places, phases).
 type stackHeld struct {
 	entries, capacity, onChange, onEvent int
-	keyBits, params, places, anchors     int
+	keyBits, params, places, phases      int
 }
 
 func heldByStack(s *Stack) stackHeld {
@@ -32,7 +32,7 @@ func heldByStack(s *Stack) stackHeld {
 	for _, e := range s.entries {
 		h.params += len(e.Params)
 		h.places += len(e.Targets) + len(e.Except)
-		h.anchors += len(e.Phase)
+		h.phases += len(e.Phase)
 	}
 	return h
 }
@@ -44,15 +44,15 @@ func heldByStack(s *Stack) stackHeld {
 // the first 1,200 changes, the next 1,200 leave the stack what it was
 // (stackHeld): every change replaces an entry, never adds one; a
 // transaction's copies and events are let go of at its commit; the
-// looks' anchors, values and places are one of each, not one per change.
+// looks' phases, values and places are one of each, not one per change.
 func TestALongDragKeepsTheStackItsSize(t *testing.T) {
 	t.Parallel()
 	s, c := newStack()
 	s.OnChange(func() {})
 	s.OnEvent(func(Event) {})
-	// The engine's Reanchor gives a look an anchor per rate changed.
-	s.Reanchor = func(_ Layer, l *Layer, now time.Time) {
-		l.Phase = clock.Anchors{"speed": {Last: now.Sub(l.Created).Seconds()}}
+	// The engine's Rephase gives a look an phase per rate changed.
+	s.Rephase = func(_ Layer, l *Layer, now time.Time) {
+		l.Phase = clock.Phases{"speed": {Last: now.Sub(l.Created).Seconds()}}
 	}
 	var ids []string
 	for _, target := range []string{"fence", "porch", "shed", "yard"} {

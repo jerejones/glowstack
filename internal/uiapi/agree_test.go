@@ -797,7 +797,7 @@ func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) 
 		for p := range out {
 			out[p] = 1
 		}
-		for _, z := range v.Config.Zones {
+		for _, z := range v.Config.Dimmers() {
 			if lv, ok := zones[z.ID]; ok {
 				for _, p := range g.lights.zoneLights[z.ID] {
 					out[p] *= float32(lv)
@@ -830,7 +830,7 @@ func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) 
 		r.clock.Set(start)
 		a.Stack.Frame(start.Add(time.Hour), nil) // drops what was taken off
 		zones := map[string]float64{}
-		for _, z := range v.Config.Zones {
+		for _, z := range v.Config.Dimmers() {
 			zones[z.ID] = 1
 			if c.half {
 				zones[z.ID] = 0.5
@@ -1325,7 +1325,7 @@ func setLevels(t *testing.T, a *app.App, master float64, zones map[string]float6
 	if err := a.SetMaster(journal.API, master); err != nil {
 		t.Fatal(err)
 	}
-	for _, z := range a.Current().Config.Zones {
+	for _, z := range a.Current().Config.Dimmers() {
 		lv, ok := zones[z.ID]
 		if !ok {
 			lv = 1

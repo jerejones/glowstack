@@ -61,7 +61,7 @@ func TestWLEDPresetWithTargetsExceptAndNonMainsegPS(t *testing.T) {
 	// Also verify st.PS reports a shared preset when seg 0 is off and segs 1 & 2 share it.
 	f.a.Stack.Clear(journal.API)
 	for _, segIdx := range []int{1, 2} {
-		area := f.a.Current().Config.Zones[0].Segments[segIdx].Area
+		area := f.a.Current().Config.Dimmers()[0].Segments[segIdx].Area
 		if _, err := f.a.Stack.Push(journal.API, stack.Layer{
 			Owner: stack.WLEDOwner("front", segIdx), Target: area, Preset: "shed-only",
 		}); err != nil {

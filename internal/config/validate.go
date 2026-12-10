@@ -39,9 +39,9 @@ func (c *Config) Validate() error {
 	v.presets(c.Presets)
 	v.composites(c.Composites)
 	v.shows(c)
-	runs := map[string]*Run{}
-	for i := range c.Layout.Runs {
-		runs[c.Layout.Runs[i].ID] = &c.Layout.Runs[i]
+	runs := map[string]*Strip{}
+	for i := range c.Layout.Strips {
+		runs[c.Layout.Strips[i].ID] = &c.Layout.Strips[i]
 	}
 	seenAnchors := map[[2]string]Pos{}
 	for i := range c.Anchors {
@@ -56,8 +56,8 @@ func (c *Config) Validate() error {
 		seenAnchors[key] = a.Pos
 		if r, ok := runs[a.Run]; !ok {
 			v.errorf(a.Pos, "anchor: unknown run %q", a.Run)
-		} else if lo, hi := r.Span(); a.Index < lo || a.Index > hi {
-			v.errorf(a.Pos, "anchor %q: offset %d outside run %q's 0–%d", a.Node, a.Index-lo, a.Run, hi-lo)
+		} else if a.Offset < 0 || a.Offset >= r.Count() {
+			v.errorf(a.Pos, "anchor %q: offset %d outside run %q's 0–%d", a.Node, a.Offset, a.Run, r.Count()-1)
 		}
 	}
 	return v.errs.Err()
@@ -287,23 +287,30 @@ func (v *validator) layout(c *Config) {
 	if l.Pitch.PX || l.Pitch.Value <= 0 {
 		v.errorf(l.Pos, "pitch must be a positive length in meters, e.g. `pitch: 1/60 m`")
 	}
-	unique(v, "node", l.Nodes, func(n *Node) (string, Pos) { return n.ID, n.Pos })
-	unique(v, "run", l.Runs, func(r *Run) (string, Pos) { return r.ID, r.Pos })
+	unique(v, "node", l.Corners, func(n *Corner) (string, Pos) { return n.ID, n.Pos })
+	unique(v, "run", l.Strips, func(r *Strip) (string, Pos) { return r.ID, r.Pos })
 	if l.Scene != nil {
 		if v.required(l.Scene.Pos, "glb", l.Scene.GLB) && !filepath.IsLocal(l.Scene.GLB) {
 			v.errorf(l.Scene.Pos, "glb %q must be a relative path inside the config folder", l.Scene.GLB)
 		}
 	}
-	for i := range l.Runs {
-		r := &l.Runs[i]
+	for i := range l.Strips {
+		r := &l.Strips[i]
 		ctl, ok := c.Controller(r.Controller)
 		if v.required(r.Pos, "controller", r.Controller) && !ok {
 			v.errorf(r.Pos, "run %q: unknown controller %q", r.ID, r.Controller)
 		}
 		if ok {
-			for _, idx := range r.Indices {
-				if idx < 0 || idx >= ctl.Pixels {
-					v.errorf(r.Pos, "run %q: index %d outside controller %q's 0–%d", r.ID, idx, ctl.ID, ctl.Pixels-1)
+			ends := r.PathStretches()
+			for i, idx := range r.Indices {
+				end, ok := ctl, true
+				if id := ends[i*(len(ends)-1)].Controller; id != ctl.ID {
+					if end, ok = c.Controller(id); !ok {
+						continue
+					}
+				}
+				if idx < 0 || idx >= end.Pixels {
+					v.errorf(r.Pos, "run %q: index %d outside controller %q's 0–%d", r.ID, idx, end.ID, end.Pixels-1)
 				}
 			}
 		}
@@ -317,6 +324,17 @@ func (v *validator) layout(c *Config) {
 			v.errorf(r.Pos, "run %q: give a path, or a model whose vertices are labeled", r.ID)
 		}
 		lo, hi := min(r.Indices[0], r.Indices[1]), max(r.Indices[0], r.Indices[1])
+		onStrip := func(a *Anchor) bool {
+			if len(r.Stretches) <= 1 {
+				return *a.Index >= lo && *a.Index <= hi
+			}
+			id := a.Controller
+			if id == "" {
+				id = r.Controller
+			}
+			_, ok := r.OffsetOf(id, *a.Index)
+			return ok
+		}
 		for j := range r.Anchors {
 			a := &r.Anchors[j]
 			v.required(a.Pos, "node", a.Node)
@@ -324,7 +342,7 @@ func (v *validator) layout(c *Config) {
 				a.Source = SourceEstimated
 			}
 			v.oneOf(a.Pos, "source", &a.Source, SourceMeasured, SourceEstimated)
-			if a.Index != nil && (*a.Index < lo || *a.Index > hi) {
+			if a.Index != nil && !onStrip(a) {
 				v.errorf(a.Pos, "anchor %q: index %d outside run %q's %d–%d", a.Node, *a.Index, r.ID, r.Indices[0], r.Indices[1])
 			}
 		}
@@ -381,29 +399,52 @@ func (v *validator) layout(c *Config) {
 }
 
 func (v *validator) areas(c *Config) {
-	areaIDs := unique(v, "area", c.Areas, func(a *Area) (string, Pos) { return a.ID, a.Pos })
-	runIDs := map[string]bool{}
-	for _, r := range c.Layout.Runs {
-		runIDs[r.ID] = true
-	}
-	for _, a := range c.Areas {
-		if len(a.Include) == 0 {
-			v.errorf(a.Pos, "area %q includes nothing", a.ID)
+	byID := map[string]*Zone{}
+	unique(v, "zone", c.Zones, func(z *Zone) (string, Pos) { return z.ID, z.Pos })
+	for i := range c.Zones {
+		if z := &c.Zones[i]; byID[z.ID] == nil {
+			byID[z.ID] = z
 		}
-		for _, p := range a.Include {
+	}
+	stripIDs := map[string]bool{}
+	for _, r := range c.Layout.Strips {
+		stripIDs[r.ID] = true
+	}
+	mappingIDs := map[string]bool{}
+	for _, id := range c.MappingIDs() {
+		mappingIDs[id] = true
+	}
+	known := func(pos Pos, what, id string) {
+		if byID[id] == nil {
+			v.errorf(pos, "%s: unknown zone %q", what, id)
+		}
+	}
+	for i := range c.Zones {
+		z := &c.Zones[i]
+		z.Dimmer = z.Dimmer || z.Device.Present()
+		switch {
+		case z.Area == "":
+			z.Area = z.ID
+		case z.Area != z.ID && len(z.Include) > 0:
+			v.errorf(z.Pos, "zone %q: give area or include, not both", z.ID)
+		case z.Area != z.ID && byID[z.Area] == nil:
+			v.errorf(z.Pos, "zone %q: unknown area %q", z.ID, z.Area)
+		}
+		if z.Area == z.ID && len(z.Include) == 0 {
+			v.errorf(z.Pos, "zone %q includes nothing", z.ID)
+		}
+		for _, p := range z.Include {
 			switch {
-			case p.Run != "" && p.Area != "":
-				v.errorf(p.Pos, "give run or area, not both")
-			case p.Area != "":
-				if !areaIDs[p.Area] {
-					v.errorf(p.Pos, "unknown area %q", p.Area)
-				}
+			case p.Strip != "" && p.Zone != "":
+				v.errorf(p.Pos, "give a strip or a zone, not both")
+			case p.Zone != "":
+				known(p.Pos, "include", p.Zone)
 				if p.From != nil || p.After != nil || p.To != nil || p.Before != nil {
-					v.errorf(p.Pos, "from/after/to/before apply to runs, not areas")
+					v.errorf(p.Pos, "from/after/to/before apply to strips, not zones")
 				}
-			case p.Run != "":
-				if !runIDs[p.Run] {
-					v.errorf(p.Pos, "unknown run %q", p.Run)
+			case p.Strip != "":
+				if !stripIDs[p.Strip] {
+					v.errorf(p.Pos, "unknown strip %q", p.Strip)
 				}
 				if p.From != nil && p.After != nil {
 					v.errorf(p.Pos, "give one start, from (inclusive) or after (exclusive), not both")
@@ -412,31 +453,69 @@ func (v *validator) areas(c *Config) {
 					v.errorf(p.Pos, "give one end, to (inclusive) or before (exclusive), not both")
 				}
 			default:
-				v.errorf(p.Pos, "include entry needs a run or an area")
+				v.errorf(p.Pos, "include entry needs a strip or a zone")
 			}
-		}
-	}
-	mappingIDs := map[string]bool{}
-	for _, id := range c.MappingIDs() {
-		mappingIDs[id] = true
-	}
-	unique(v, "zone", c.Zones, func(z *Zone) (string, Pos) { return z.ID, z.Pos })
-	v.devices(c.Zones)
-	for _, z := range c.Zones {
-		if v.required(z.Pos, "area", z.Area) && !areaIDs[z.Area] {
-			v.errorf(z.Pos, "zone %q: unknown area %q", z.ID, z.Area)
 		}
 		if z.Mapping != "" && !mappingIDs[z.Mapping] {
 			v.errorf(z.Pos, "zone %q: unknown mapping %q", z.ID, z.Mapping)
 		}
 		for _, s := range z.Segments {
-			if v.required(s.Pos, "area", s.Area) && !areaIDs[s.Area] {
-				v.errorf(s.Pos, "segment: unknown area %q", s.Area)
+			if v.required(s.Pos, "area", s.Area) {
+				known(s.Pos, "segment", s.Area)
 			}
 			if s.Mapping != "" && !mappingIDs[s.Mapping] {
 				v.errorf(s.Pos, "segment: unknown mapping %q", s.Mapping)
 			}
 		}
+	}
+	v.devices(c.Zones)
+	v.cycles(c.Zones, byID)
+	// A zone that shows another's lights may name one that shows a third's:
+	// follow the chain, so Area is always an area of its own.
+	for i := range c.Zones {
+		z := &c.Zones[i]
+		for range c.Zones {
+			next := byID[z.Area]
+			if next == nil || next.Area == "" || next.Area == next.ID {
+				break
+			}
+			z.Area = next.Area
+		}
+	}
+}
+
+// cycles reports each zone that includes itself, through any chain of
+// includes, with the chain.
+func (v *validator) cycles(zones []Zone, byID map[string]*Zone) {
+	const (
+		unseen = iota
+		open
+		done
+	)
+	state := map[string]int{}
+	var path []string
+	var walk func(z *Zone)
+	walk = func(z *Zone) {
+		switch state[z.ID] {
+		case done:
+			return
+		case open:
+			i := slices.Index(path, z.ID)
+			v.errorf(z.Pos, "zone %q includes itself: %s", z.ID, strings.Join(append(path[i:], z.ID), " → "))
+			return
+		}
+		state[z.ID] = open
+		path = append(path, z.ID)
+		for _, child := range z.children() {
+			if c := byID[child]; c != nil {
+				walk(c)
+			}
+		}
+		path = path[:len(path)-1]
+		state[z.ID] = done
+	}
+	for i := range zones {
+		walk(&zones[i])
 	}
 }
 
@@ -444,9 +523,6 @@ func (v *validator) areas(c *Config) {
 // integration only uses port 80.
 const DefaultDevicePort = 80
 
-// devices checks the zones' WLED device blocks: Home Assistant identifies
-// a device by its MAC, so each needs one of its own, and no two devices
-// can listen on the same address.
 func (v *validator) devices(zones []Zone) {
 	type bound struct {
 		ip  string
@@ -726,11 +802,13 @@ func (v *validator) composites(cs []Composite) {
 // implicit all, run:<id> and controller:<id> areas.
 func targetIDs(c *Config) map[string]bool {
 	ids := map[string]bool{"all": true}
-	for i := range c.Areas {
-		ids[c.Areas[i].ID] = true
+	for i := range c.Zones {
+		if z := &c.Zones[i]; z.Area == z.ID {
+			ids[z.ID] = true
+		}
 	}
-	for i := range c.Layout.Runs {
-		ids["run:"+c.Layout.Runs[i].ID] = true
+	for i := range c.Layout.Strips {
+		ids["run:"+c.Layout.Strips[i].ID] = true
 	}
 	for i := range c.Controllers {
 		ids["controller:"+c.Controllers[i].ID] = true

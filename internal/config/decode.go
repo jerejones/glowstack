@@ -208,7 +208,7 @@ func (d *decoder) decodeStruct(n *yaml.Node, v reflect.Value) {
 	}
 	fields := map[string][]int{}
 	d.collectFields(n, v, nil, fields)
-	seen := map[string]bool{}
+	seen := map[string]string{} // field index path → the key that set it
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k, val := n.Content[i], n.Content[i+1]
 		idx, ok := fields[k.Value]
@@ -216,11 +216,15 @@ func (d *decoder) decodeStruct(n *yaml.Node, v reflect.Value) {
 			d.errorf(k, "unknown field %q", k.Value)
 			continue
 		}
-		if seen[k.Value] {
-			d.errorf(k, "field %q given twice", k.Value)
+		if prev, ok := seen[fmt.Sprint(idx)]; ok {
+			if prev == k.Value {
+				d.errorf(k, "field %q given twice", k.Value)
+			} else {
+				d.errorf(k, "give %q or %q, not both", prev, k.Value)
+			}
 			continue
 		}
-		seen[k.Value] = true
+		seen[fmt.Sprint(idx)] = k.Value
 		if val.Tag == "!!null" && v.Type().FieldByIndex(idx).Tag.Get("required") == "true" {
 			d.errorf(val, "missing %s", k.Value)
 			continue
@@ -228,7 +232,7 @@ func (d *decoder) decodeStruct(n *yaml.Node, v reflect.Value) {
 		d.decode(val, v.FieldByIndex(idx))
 	}
 	for name, idx := range fields {
-		if !seen[name] && v.Type().FieldByIndex(idx).Tag.Get("required") == "true" {
+		if _, ok := seen[fmt.Sprint(idx)]; !ok && v.Type().FieldByIndex(idx).Tag.Get("required") == "true" {
 			d.errorf(n, "missing %s", name)
 		}
 	}
@@ -236,6 +240,7 @@ func (d *decoder) decodeStruct(n *yaml.Node, v reflect.Value) {
 
 // collectFields maps YAML keys to field index paths, descending into
 // `,inline` structs, and sets every Pos field it passes to n's position.
+// An `alias:"…"` tag names a second key for the same field.
 func (d *decoder) collectFields(n *yaml.Node, v reflect.Value, prefix []int, fields map[string][]int) {
 	t := v.Type()
 	for i := range t.NumField() {
@@ -257,6 +262,9 @@ func (d *decoder) collectFields(n *yaml.Node, v reflect.Value, prefix []int, fie
 			name = strings.ToLower(f.Name)
 		}
 		fields[name] = idx
+		if alias := f.Tag.Get("alias"); alias != "" {
+			fields[alias] = idx
+		}
 	}
 }
 

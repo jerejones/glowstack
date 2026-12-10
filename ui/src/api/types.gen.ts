@@ -694,6 +694,7 @@ export interface Strip {
   place: string;
   unassigned?: boolean;
   controller: number;
+  spans: [number, number][] | null;
   first: number;
   last: number;
   reversed?: boolean;

@@ -106,7 +106,7 @@ func (o Op) Photo(opts PhotoOptions) (State, error) {
 			}
 			ps.scope, ps.id = "strip", run
 		case opts.Scope == "zone":
-			if !slices.ContainsFunc(m.view.Config.Zones, func(z config.Zone) bool { return z.ID == opts.Zone }) {
+			if !slices.ContainsFunc(m.view.Config.Dimmers(), func(z *config.Zone) bool { return z.ID == opts.Zone }) {
 				return notFound("no zone %q", opts.Zone)
 			}
 			ps.scope, ps.id = "zone", opts.Zone
@@ -127,19 +127,19 @@ func (o Op) Photo(opts PhotoOptions) (State, error) {
 }
 
 // photoRuns are the strips wall photo mode lights.
-func (m *Manager) photoRuns() []*layout.Run {
+func (m *Manager) photoRuns() []*layout.Strip {
 	l := m.view.Layout
-	var out []*layout.Run
+	var out []*layout.Strip
 	var zone *layout.Area
 	if m.photo.scope == "zone" {
-		for _, z := range m.view.Config.Zones {
+		for _, z := range m.view.Config.Dimmers() {
 			if z.ID == m.photo.id {
 				zone, _ = l.Area(z.Area)
 			}
 		}
 	}
-	for i := range l.Runs {
-		r := &l.Runs[i]
+	for i := range l.Strips {
+		r := &l.Strips[i]
 		if !canLight(l, r) {
 			continue
 		}
@@ -159,10 +159,9 @@ func (m *Manager) photoRuns() []*layout.Run {
 }
 
 // touches reports whether any light of r is in area a.
-func touches(l *layout.Layout, r *layout.Run, a *layout.Area) bool {
-	base := l.Controllers[r.Controller].Base
-	for k := range r.Count {
-		if _, found := slices.BinarySearch(a.Pixels, base+int32(r.First+k*r.Step)); found {
+func touches(l *layout.Layout, r *layout.Strip, a *layout.Area) bool {
+	for _, g := range r.Pixels {
+		if _, found := slices.BinarySearch(a.Pixels, g); found {
 			return true
 		}
 	}
@@ -173,7 +172,11 @@ func (m *Manager) photoSpecs() []spec {
 	l := m.view.Layout
 	var out []spec
 	for _, r := range m.photoRuns() {
-		base := int(l.Controllers[r.Controller].Base) + dataStart(r)
+		// Bands count global ids from the strip's light 1, so they number
+		// the stretch that light is on.
+		ctl, idx := ledAt(r, 1)
+		g, _ := l.PixelID(ctl, idx)
+		base := int(g)
 		out = append(out, spec{layout.AreaRunPrefix + r.ID, map[string]any{"mode": ModeBands, "base": base, "bright": m.photo.bright}})
 	}
 	return out
@@ -184,7 +187,7 @@ func (m *Manager) photoName() string {
 	case "strip":
 		return m.stripName(m.photo.id)
 	case "zone":
-		for _, z := range m.view.Config.Zones {
+		for _, z := range m.view.Config.Dimmers() {
 			if z.ID == m.photo.id {
 				return m.app.PlaceWord(z.Area)
 			}
@@ -219,30 +222,31 @@ func (m *Manager) startFlash(t Target, cs []Cursor) {
 		return
 	}
 	l := m.view.Layout
-	var run string
+	var run, ctl string
 	idx := -1
 	switch {
 	case len(cs) > 0 && cs[0].Run != "":
-		run, idx = cs[0].Run, cs[0].Index
+		run, ctl, idx = cs[0].Run, cs[0].Controller, cs[0].Index
 	case t.Kind == KindAnchor:
 		r, err := findRun(l, t.Run)
 		if err != nil {
 			return
 		}
 		if a, ok := anchorOn(l, r, t.Node); ok {
-			run, idx = r.ID, a.Index
+			run, ctl, idx = r.ID, l.Controllers[a.Controller].ID, a.Index
 		}
 	}
 	r, err := findRun(l, run)
 	if err != nil || idx < 0 {
 		return
 	}
-	c := l.Controllers[r.Controller]
+	st := stretchOf(l, r, lightAt(r, ctl, idx))
+	c := l.Controllers[st.Controller]
 	area := layout.AreaRunPrefix + r.ID
 	if t.Kind == KindEnd {
 		area = layout.AreaControllerPrefix + c.ID
 	}
-	m.flash = &flashSpec{spec: spec{area, map[string]any{"mode": ModeFlash, "base": int(c.Base), "focus": idx, "dir": r.Step, "reach": 2,
-		"lo": min(r.First, r.Last), "hi": max(r.First, r.Last)}}, until: m.now().Add(flashFor)}
+	m.flash = &flashSpec{spec: spec{area, map[string]any{"mode": ModeFlash, "base": int(c.Base), "focus": idx, "dir": st.Step(), "reach": 2,
+		"lo": min(st.First, st.Last), "hi": max(st.First, st.Last)}}, until: m.now().Add(flashFor)}
 	m.timers.AfterFunc(flashFor+50*time.Millisecond, func() { _ = m.Keep() })
 }

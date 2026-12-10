@@ -8,6 +8,7 @@
 // called from the same rule.
 
 import { check, type Named } from './check.ts';
+import { stripLights } from '../house/geometry.ts';
 import { heading, screenKey, type Match, type Param, type Shell } from './routes.ts';
 import type { Location } from './router.ts';
 import { WORDS } from '../words.ts';
@@ -57,9 +58,11 @@ function ownName(m: Match, names: Record<string, string>, site: Named | null, lo
       return names.place ? whyTitle(names.place) : null;
     case 'light': {
       const p = Number(m.params.pixel);
-      const s = site?.strips?.find((x) => x.first !== undefined && x.last !== undefined && p >= x.first && p <= x.last);
-      if (!s || s.first === undefined || s.last === undefined) return null;
-      return lightTitle(s.name, s.reversed ? s.last - p + 1 : p - s.first + 1);
+      for (const s of site?.strips ?? []) {
+        const n = stripLights({ spans: s.spans ?? null }).indexOf(p);
+        if (n >= 0) return lightTitle(s.name, n + 1);
+      }
+      return null;
     }
     case 'look':
     case 'eyes-up':

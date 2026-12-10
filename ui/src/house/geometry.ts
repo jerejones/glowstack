@@ -166,3 +166,24 @@ export function neighbors(g: Geometry): Uint8Array {
   }
   return out;
 }
+
+/** A strip's lights: global-id spans in strip order, [from, to] inclusive, from > to where it runs backwards (wire Strip.spans). */
+export type StripSpans = { spans: readonly (readonly [number, number])[] | null };
+
+/** stripLights lists a strip's global ids in strip order, so the n-th is its n-th light (0-based). */
+export function stripLights(st: StripSpans): number[] {
+  const out: number[] = [];
+  for (const [from, to] of st.spans ?? []) {
+    const step = to < from ? -1 : 1;
+    for (let i = from; ; i += step) {
+      out.push(i);
+      if (i === to) break;
+    }
+  }
+  return out;
+}
+
+/** stripRanges gives a strip's lights as [low, high] global-id ranges, for tests of which lights it has. */
+export function stripRanges(st: StripSpans): [number, number][] {
+  return (st.spans ?? []).map(([a, b]) => [Math.min(a, b), Math.max(a, b)]);
+}

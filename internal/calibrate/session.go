@@ -634,8 +634,10 @@ func (m *Manager) rebound() {
 	if m.wide {
 		if m.target.Kind == KindEnd && len(m.plan.cursors) > 0 {
 			c := &m.plan.cursors[0]
-			if ctl, err := findController(m.view.Layout, c.Controller); err == nil {
-				c.Min, c.Max, c.Lo, c.Hi = 0, ctl.Pixels-1, nil, nil
+			if r, err := findRun(m.view.Layout, c.Run); err == nil {
+				c.Lo, c.Hi = nil, nil
+				lo, hi := endLights(m.view.Layout, r, m.target.End)
+				c.bound(m.view.Layout, r, lo, hi)
 			}
 		}
 		return
@@ -1356,32 +1358,42 @@ func (m *Manager) nextAnchor(dir int) (Target, bool) {
 // Nudge moves cursor side (-1: the active one) by delta pixels along the
 // run (positive: towards the run's end). It goes as far as it can.
 func (o Op) Nudge(side, delta int) (State, error) {
-	return o.move(side, func(m *Manager, c *Cursor) int { return c.Index + delta*m.step(c) })
+	return o.move(side, func(r *layout.Strip, c *Cursor) int {
+		if r == nil {
+			return c.Index + delta
+		}
+		if first, last := pathLights(r); first > last {
+			return c.Light - delta
+		}
+		return c.Light + delta
+	})
 }
 
-// Set puts cursor side (-1: the active one) at controller index index.
+// Set puts cursor side (-1: the active one) at controller index index (on
+// a run, on the cursor's controller).
 func (o Op) Set(side, index int) (State, error) {
-	return o.move(side, func(*Manager, *Cursor) int { return index })
+	return o.move(side, func(r *layout.Strip, c *Cursor) int {
+		if r == nil {
+			return index
+		}
+		return lightAt(r, c.Controller, index)
+	})
 }
 
 // SetLight puts the active cursor on light n of its strip, counted from 1
 // where its data comes in.
 func (o Op) SetLight(n int) (State, error) {
-	return o.move(-1, func(m *Manager, c *Cursor) int { return c.Index - c.Light + n })
+	return o.move(-1, func(r *layout.Strip, c *Cursor) int {
+		if r == nil {
+			return c.Index - c.Light + n
+		}
+		return n
+	})
 }
 
-// step is +1 if the cursor's run counts up (or it isn't on a run).
-func (m *Manager) step(c *Cursor) int {
-	if c.Run == "" {
-		return 1
-	}
-	if r, err := findRun(m.view.Layout, c.Run); err == nil {
-		return r.Step
-	}
-	return 1
-}
-
-func (o Op) move(side int, to func(*Manager, *Cursor) int) (State, error) {
+// move moves a cursor to where to says: a light on its run r, or for a
+// cursor on no run (r nil), a controller index.
+func (o Op) move(side int, to func(r *layout.Strip, c *Cursor) int) (State, error) {
 	m := o.m
 	return o.do(func() error {
 		c, err := m.cursor(side)
@@ -1394,17 +1406,22 @@ func (o Op) move(side int, to func(*Manager, *Cursor) int) (State, error) {
 		if err := o.check(); err != nil {
 			return err
 		}
-		from, idx := c.Index, max(c.Min, min(c.Max, to(m, c)))
-		c.Index, c.Moved = idx, idx != c.Estimate
-		c.Light = lightOf(m.view.Layout, c.Run, idx)
-		c.Dead = deadAt(m.view.Layout, c.Controller, idx)
+		from := c.Index
+		if r, err := findRun(m.view.Layout, c.Run); err == nil {
+			c.put(m.view.Layout, r, max(c.first, min(c.last, to(r, c))))
+		} else {
+			idx := max(c.Min, min(c.Max, to(nil, c)))
+			c.Index, c.Moved = idx, idx != c.Estimate
+			c.Dead = deadAt(m.view.Layout, c.Controller, idx)
+		}
+		idx := c.Index
 		if m.target.Kind == KindDead && m.plan.cursors[0].Index > m.plan.cursors[1].Index {
 			// Keep from ≤ to; the cursor being moved stays active.
 			m.plan.cursors[0], m.plan.cursors[1] = m.plan.cursors[1], m.plan.cursors[0]
 			m.plan.cursors[0].Label, m.plan.cursors[1].Label = "from", "to"
 			m.side = 1 - m.side
 		}
-		m.message = fmt.Sprintf("%s at %s:%d (%+d from the layout's %d)", c.Label, c.Controller, idx, (idx-c.Estimate)*m.step(c), c.Estimate)
+		m.message = fmt.Sprintf("%s at %s:%d (the layout's %d)", c.Label, c.Controller, idx, c.Estimate)
 		if idx != from {
 			m.flash = nil // the mark moved: the ruler shows at once
 		}
@@ -1482,7 +1499,7 @@ func (m *Manager) confirm(o Op, opts ConfirmOptions) error {
 	write := func(ms *measurements) error {
 		switch t.Kind {
 		case KindAnchor:
-			ms.setAnchor(cs[0].Run, cs[0].Node, cs[0].Index)
+			ms.setAnchor(cs[0].Run, cs[0].Node, cs[0].Controller, cs[0].Index)
 			what = fmt.Sprintf("%s on %s measured at %s:%d", cs[0].Node, cs[0].Run, cs[0].Controller, cs[0].Index)
 			done = fmt.Sprintf("%s measured at light %s", m.cornerName(cs[0].Run, cs[0].Node), lightText(cs[0].Light))
 		case KindEnd:
@@ -1493,7 +1510,7 @@ func (m *Manager) confirm(o Op, opts ConfirmOptions) error {
 			n := 0
 			for _, c := range cs {
 				if !c.Fixed && c.Run != "" {
-					ms.setAnchor(c.Run, c.Node, c.Index)
+					ms.setAnchor(c.Run, c.Node, c.Controller, c.Index)
 					n++
 				}
 			}
@@ -1744,7 +1761,7 @@ func (o Op) Forget(t *Target) (State, error) {
 		if tt.Kind == KindDead && len(tt.Indices) == 1 {
 			// "That light works after all", from outside the walk (the Strips detail).
 			if r, ok := runAt(v.Layout, tt.Controller, tt.Indices[0]); ok {
-				done = fmt.Sprintf("Light %s on %s works after all", lightText(tt.Indices[0]-dataStart(r)+1), m.stripName(r.ID))
+				done = fmt.Sprintf("Light %s on %s works after all", lightText(lightAt(r, tt.Controller, tt.Indices[0])), m.stripName(r.ID))
 			}
 		}
 		err := m.saveStep(o, done, func(ms *measurements) error {
@@ -1865,9 +1882,15 @@ func (m *Manager) refresh() {
 	}
 	for i := range m.plan.cursors {
 		o, c := old.cursors[i], &m.plan.cursors[i]
-		if o.Moved && !c.Fixed && o.Index >= c.Min && o.Index <= c.Max {
+		if !o.Moved || c.Fixed {
+			continue
+		}
+		if r, err := findRun(v.Layout, c.Run); err == nil {
+			if n := lightAt(r, o.Controller, o.Index); n >= c.first && n <= c.last {
+				c.put(v.Layout, r, n)
+			}
+		} else if o.Index >= c.Min && o.Index <= c.Max {
 			c.Index, c.Moved = o.Index, o.Index != c.Estimate
-			c.Light = lightOf(v.Layout, c.Run, c.Index)
 			c.Dead = deadAt(v.Layout, c.Controller, c.Index)
 		}
 	}
@@ -1965,7 +1988,7 @@ func (m *Manager) specs() []spec {
 			}
 		}
 		if m.pass != nil && m.target.Kind == KindAnchor && m.target.Run == m.pass.run && len(specs) == 1 {
-			specs[0].params["held"] = m.pass.heldList()
+			specs[0].params["held"] = m.pass.heldList(m.plan.cursors[0].Controller)
 		}
 		for _, s := range specs {
 			if !slices.ContainsFunc(out, func(o spec) bool { return o.target == s.target }) {

@@ -49,11 +49,11 @@ func Adjust(configDir, dataDir string, adj Adjustment) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ri, ok := lay.RunIndex(adj.Run)
+	ri, ok := lay.StripIndex(adj.Run)
 	if !ok {
 		return "", fmt.Errorf("unknown run %q", adj.Run)
 	}
-	count := lay.Runs[ri].Config.Count()
+	count := lay.Strips[ri].Config.Count()
 	f, err := config.ReadAnchors(dataDir)
 	if err != nil {
 		return "", err

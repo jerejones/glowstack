@@ -264,15 +264,15 @@ func TestTheAuditSeesEveryRetainedField(t *testing.T) {
 		return f
 	}
 	probes := map[string]func(m *Manager){
-		"pass.origin":              func(m *Manager) { m.pass.origin += "x" },
-		"pass.before":              func(m *Manager) { m.pass.before = &Target{Kind: KindAnchor, Run: "x"} },
-		"pass.before's run":        func(m *Manager) { t := *m.pass.before; t.Run += "x"; m.pass.before = &t },
-		"pass.corners[0].oldIndex": func(m *Manager) { m.pass.corners[0].oldIndex++ },
-		"pass.corners[0].index":    func(m *Manager) { m.pass.corners[0].index++ },
-		"pass.order":               func(m *Manager) { m.pass.order = append(m.pass.order, 2) },
-		"steps[0].text":            func(m *Manager) { m.steps[0].text += "x" },
-		"steps[0].target":          func(m *Manager) { tt := *m.steps[0].target; tt.Node += "x"; m.steps[0].target = &tt },
-		"steps[0].before":          func(m *Manager) { m.steps[0].before["x"] = 1 },
+		"pass.origin":           func(m *Manager) { m.pass.origin += "x" },
+		"pass.before":           func(m *Manager) { m.pass.before = &Target{Kind: KindAnchor, Run: "x"} },
+		"pass.before's run":     func(m *Manager) { t := *m.pass.before; t.Run += "x"; m.pass.before = &t },
+		"pass.corners[0].ctl":   func(m *Manager) { m.pass.corners[0].ctl += "x" },
+		"pass.corners[0].index": func(m *Manager) { m.pass.corners[0].index++ },
+		"pass.order":            func(m *Manager) { m.pass.order = append(m.pass.order, 2) },
+		"steps[0].text":         func(m *Manager) { m.steps[0].text += "x" },
+		"steps[0].target":       func(m *Manager) { tt := *m.steps[0].target; tt.Node += "x"; m.steps[0].target = &tt },
+		"steps[0].before":       func(m *Manager) { m.steps[0].before["x"] = 1 },
 		"steps[0].after, a value": func(m *Manager) {
 			for k := range m.steps[0].after {
 				m.steps[0].after[k] = 7

@@ -155,11 +155,11 @@ func pathView(l *layout.Layout, f *config.Flow, m *config.Mapping, mp *layout.Ma
 	}
 	n := len(l.Pixels)
 	// Which strips the path reaches: the engine's list of unreached strips is not on it, whatever it carries.
-	off := make([]bool, len(l.Runs))
+	off := make([]bool, len(l.Strips))
 	if mp.Flow != nil {
 		for _, id := range mp.Flow.Unreached {
-			for k := range l.Runs {
-				if l.Runs[k].ID == id {
+			for k := range l.Strips {
+				if l.Strips[k].ID == id {
 					off[k] = true
 				}
 			}
@@ -168,7 +168,7 @@ func pathView(l *layout.Layout, f *config.Flow, m *config.Mapping, mp *layout.Ma
 	on := func(i int) bool {
 		u := mp.U[i]
 		px := &l.Pixels[i]
-		return u == u && px.Run >= 0 && !off[px.Run] && !math.IsInf(float64(u), 0)
+		return u == u && px.Strip >= 0 && !off[px.Strip] && !math.IsInf(float64(u), 0)
 	}
 	// Laps, and the scale's ends.
 	switch {
@@ -258,15 +258,15 @@ func pathView(l *layout.Layout, f *config.Flow, m *config.Mapping, mp *layout.Ma
 	}
 	acc := map[int]*stripAcc{}
 	for _, e := range l.Edges {
-		if e.Kind != layout.Strip || e.Run < 0 || off[e.Run] {
+		if e.Kind != layout.EdgeStrip || e.Strip < 0 || off[e.Strip] {
 			continue
 		}
 		var run []int32
 		flush := func() {
 			if p, ok := piece(l, d, run); ok {
-				p.Strip = e.Run
+				p.Strip = e.Strip
 				pv.Pieces = append(pv.Pieces, p)
-				a := acc[e.Run]
+				a := acc[e.Strip]
 				if p.Arrow {
 					// Data runs the way the global ids rise.
 					first, last := run[0], run[len(run)-1]
@@ -288,8 +288,8 @@ func pathView(l *layout.Layout, f *config.Flow, m *config.Mapping, mp *layout.Ma
 				dir = 0
 				continue
 			}
-			if acc[e.Run] == nil {
-				acc[e.Run] = &stripAcc{sLo: math.Inf(1), sHi: math.Inf(-1)}
+			if acc[e.Strip] == nil {
+				acc[e.Strip] = &stripAcc{sLo: math.Inf(1), sHi: math.Inf(-1)}
 			}
 			if len(run) > 0 {
 				prev := int(run[len(run)-1])
@@ -323,7 +323,7 @@ func pathView(l *layout.Layout, f *config.Flow, m *config.Mapping, mp *layout.Ma
 		if !on(i) {
 			continue
 		}
-		k := int(l.Pixels[i].Run)
+		k := int(l.Pixels[i].Strip)
 		a := acc[k]
 		if a == nil {
 			a = &stripAcc{sLo: math.Inf(1), sHi: math.Inf(-1)}
@@ -337,7 +337,7 @@ func pathView(l *layout.Layout, f *config.Flow, m *config.Mapping, mp *layout.Ma
 		s := float64(mp.Stretch[i])
 		a.sLo, a.sHi = min(a.sLo, s), max(a.sHi, s)
 	}
-	for k := range l.Runs {
+	for k := range l.Strips {
 		a := acc[k]
 		if a == nil || len(a.vals) == 0 {
 			pv.Unreached = append(pv.Unreached, k)
@@ -467,7 +467,7 @@ func joins(l *layout.Layout, mp *layout.Mapping) []PathJoin {
 	if mp.Flow == nil {
 		return out
 	}
-	for ni, nd := range l.Nodes {
+	for ni, nd := range l.Corners {
 		u := mp.Flow.NodeU[ni]
 		if math.IsNaN(u) || !nd.Placed || math.IsNaN(nd.X) || math.IsNaN(nd.Y) {
 			continue
@@ -475,8 +475,8 @@ func joins(l *layout.Layout, mp *layout.Mapping) []PathJoin {
 		runs := map[int]bool{}
 		for _, ei := range nd.Edges {
 			e := &l.Edges[ei]
-			if e.Kind == layout.Strip && !math.IsNaN(mp.Flow.NodeU[e.From]) && !math.IsNaN(mp.Flow.NodeU[e.To]) {
-				runs[e.Run] = true
+			if e.Kind == layout.EdgeStrip && !math.IsNaN(mp.Flow.NodeU[e.From]) && !math.IsNaN(mp.Flow.NodeU[e.To]) {
+				runs[e.Strip] = true
 			}
 		}
 		if len(runs) >= 2 {

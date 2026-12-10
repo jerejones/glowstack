@@ -52,8 +52,8 @@ type Layout struct {
 	Pitch       float64 // default pitch, meters
 	Controllers []Controller
 	Pixels      []Pixel // indexed by global pixel id
-	Runs        []Run
-	Nodes       []Node
+	Strips      []Strip
+	Corners     []Corner
 	Edges       []Edge
 	Areas       []Area
 	Scene       *scene.Scene // the scene model, or nil
@@ -63,10 +63,10 @@ type Layout struct {
 	// Warnings too.
 	Density []DensityIssue
 
-	nodeByID map[string]int
-	runByID  map[string]int
-	areaByID map[string]int
-	implicit map[string]*Area // run:<id>, controller:<id> and all; see Area
+	cornerByID map[string]int
+	stripByID  map[string]int
+	areaByID   map[string]int
+	implicit   map[string]*Area // run:<id>, controller:<id> and all; see Area
 }
 
 // Controller is a controller's slice of the global id space. Its pixels are
@@ -82,24 +82,29 @@ type Controller struct {
 type Pixel struct {
 	Controller int16   // index into Layout.Controllers
 	Index      int32   // index on the controller
-	Run        int32   // index into Layout.Runs, or -1
+	Strip      int32   // index into Layout.Runs, or -1
 	Edge       int32   // index into Layout.Edges, or -1
 	Dist       float32 // meters along the edge from Edge.From
-	RunDist    float32 // meters along the run from its start
+	StripDist  float32 // meters along the run from its start
 	Dl         float32 // physical size of the pixel, meters
 	X, Y, Z    float32 // position, meters, Z up; NaN if unknown
 	Placed     bool    // X, Y, Z come from the run's shape
 	Dead       bool    // physically present but unlit or hidden
 }
 
-// Run is a solved run.
-type Run struct {
-	ID         string
+// Strip is a solved run: an ordered list of pixels, on one or more
+// stretches of one or more controllers.
+type Strip struct {
+	ID string
+	// Controller, First, Last and Step describe the strip's first stretch
+	// in path direction, which is the whole strip when it is Contiguous.
 	Controller int     // index into Layout.Controllers
 	First      int     // controller index of the first pixel in run direction
-	Last       int     // controller index of the last pixel
+	Last       int     // controller index of the first stretch's last pixel
 	Step       int     // +1 or -1
 	Count      int     // pixels
+	Pixels     []int32 // global pixel ids in path order
+	Stretches  []Stretch
 	Pitch      float64 // meters
 	Length     float64 // physical length, meters (sum of its strip edges)
 	Path       []int   // node indices in run order
@@ -110,21 +115,53 @@ type Run struct {
 	DrawnLength    float64     // the shape's length, meters; 0 without one
 	LengthMismatch float64     // DrawnLength / Length - 1; 0 without a shape
 
-	Config *config.Run
+	Config *config.Strip
 }
 
-// Pixel returns the global id of the run's k-th pixel (in run direction).
-func (r *Run) Pixel(l *Layout, k int) int32 {
-	return l.Controllers[r.Controller].Base + int32(r.First+k*r.Step)
+// Stretch is consecutive pixels of a strip on one controller, in path
+// order.
+type Stretch struct {
+	Controller  int // index into Layout.Controllers
+	First, Last int // controller indices
+	K           int // offset of First along the strip
+	g           int32
 }
 
-// Offset returns k for a controller index on this run, or -1.
-func (r *Run) Offset(index int) int {
-	k := (index - r.First) * r.Step
-	if k < 0 || k >= r.Count {
+// Len is the stretch's pixel count.
+func (s Stretch) Len() int { return max(s.First-s.Last, s.Last-s.First) + 1 }
+
+// Step is +1 or -1.
+func (s Stretch) Step() int {
+	if s.Last < s.First {
 		return -1
 	}
-	return k
+	return 1
+}
+
+// Contiguous says the strip is one stretch of one controller, so First,
+// Last and Step describe all of it.
+func (r *Strip) Contiguous() bool { return len(r.Stretches) <= 1 }
+
+// K returns the offset along the strip of global pixel g, or -1.
+func (r *Strip) K(g int32) int {
+	for _, s := range r.Stretches {
+		if k := int(g-s.g) * s.Step(); k >= 0 && k < s.Len() {
+			return s.K + k
+		}
+	}
+	return -1
+}
+
+// Offset returns k for an index on the strip's first controller, or -1.
+func (r *Strip) Offset(index int) int {
+	for _, s := range r.Stretches {
+		if s.Controller == r.Controller {
+			if k := (index - s.First) * s.Step(); k >= 0 && k < s.Len() {
+				return s.K + k
+			}
+		}
+	}
+	return -1
 }
 
 // Anchor sources as solved. Run ends are SourceEnd.
@@ -137,16 +174,17 @@ const (
 // Anchor places a path node on a run. Every path node has one, including
 // the two ends.
 type Anchor struct {
-	Node   int
-	Index  int     // controller index of the pixel at the node (the end pixel for run ends)
-	At     float64 // position along the run in pixel cells (see package doc)
-	Dist   float64 // meters along the run
-	Source string  // measured | estimated | end
-	Pos    config.Pos
+	Corner     int
+	Controller int     // index into Layout.Controllers of Index's controller
+	Index      int     // controller index of the pixel at the node (the end pixel for run ends)
+	At         float64 // position along the run in pixel cells (see package doc)
+	Dist       float64 // meters along the run
+	Source     string  // measured | estimated | end
+	Pos        config.Pos
 }
 
-// Node is a point in the layout graph.
-type Node struct {
+// Corner is a point in the layout graph.
+type Corner struct {
 	ID     string
 	Label  string
 	Sync   bool
@@ -160,9 +198,9 @@ type Node struct {
 type EdgeKind uint8
 
 const (
-	Strip EdgeKind = iota
-	Gap
-	Link
+	EdgeStrip EdgeKind = iota
+	EdgeGap
+	EdgeLink
 )
 
 func (k EdgeKind) String() string {
@@ -175,7 +213,7 @@ type Edge struct {
 	From, To  int     // node indices; strips run From→To in run direction
 	Length    float64 // meters
 	Measured  bool    // strip length came from a `lengths:` entry
-	Run       int     // strip: run index; otherwise -1
+	Strip     int     // strip: run index; otherwise -1
 	StartAt   float64 // strip: run cell position of From
 	EndAt     float64 // strip: run cell position of To
 	StartDist float64 // strip: meters along the run at From
@@ -185,9 +223,9 @@ type Edge struct {
 
 // Name describes the edge for messages, e.g. "shed-eave shed-sw–shed-nw".
 func (e *Edge) Name(l *Layout) string {
-	ends := l.Nodes[e.From].ID + "–" + l.Nodes[e.To].ID
-	if e.Kind == Strip {
-		return l.Runs[e.Run].ID + " " + ends
+	ends := l.Corners[e.From].ID + "–" + l.Corners[e.To].ID
+	if e.Kind == EdgeStrip {
+		return l.Strips[e.Strip].ID + " " + ends
 	}
 	return e.Kind.String() + " " + ends
 }
@@ -214,24 +252,24 @@ func BuildWith(cfg *config.Config, loadScene SceneLoader) (*Layout, error) {
 		cfg:       cfg,
 		loadScene: loadScene,
 		l: &Layout{
-			Pitch:    cfg.Layout.Pitch.Value,
-			nodeByID: map[string]int{},
-			runByID:  map[string]int{},
-			areaByID: map[string]int{},
-			implicit: map[string]*Area{},
+			Pitch:      cfg.Layout.Pitch.Value,
+			cornerByID: map[string]int{},
+			stripByID:  map[string]int{},
+			areaByID:   map[string]int{},
+			implicit:   map[string]*Area{},
 		},
 	}
 	b.l.Warnings = append(b.l.Warnings, cfg.Warnings...)
 	b.controllers()
-	b.nodes()
+	b.corners()
 	b.loadSceneModel()
-	for i := range cfg.Layout.Runs {
-		b.run(&cfg.Layout.Runs[i])
+	for i := range cfg.Layout.Strips {
+		b.run(&cfg.Layout.Strips[i])
 	}
 	b.unusedSceneRuns()
 	if len(b.errs) == 0 {
 		b.lengthMismatch()
-		for i := range b.l.Runs {
+		for i := range b.l.Strips {
 			b.placeRun(i)
 			b.checkDensity(i)
 		}
@@ -247,15 +285,15 @@ func BuildWith(cfg *config.Config, loadScene SceneLoader) (*Layout, error) {
 	return b.l, nil
 }
 
-// NodeIndex returns the index of the node with the given id.
-func (l *Layout) NodeIndex(id string) (int, bool) {
-	i, ok := l.nodeByID[id]
+// CornerIndex returns the index of the node with the given id.
+func (l *Layout) CornerIndex(id string) (int, bool) {
+	i, ok := l.cornerByID[id]
 	return i, ok
 }
 
-// RunIndex returns the index of the run with the given id.
-func (l *Layout) RunIndex(id string) (int, bool) {
-	i, ok := l.runByID[id]
+// StripIndex returns the index of the run with the given id.
+func (l *Layout) StripIndex(id string) (int, bool) {
+	i, ok := l.stripByID[id]
 	return i, ok
 }
 
@@ -309,8 +347,8 @@ func (l *Layout) PixelID(controller string, index int) (int32, bool) {
 func (l *Layout) Describe(p int32) string {
 	px := &l.Pixels[p]
 	s := fmt.Sprintf("%s:%d", l.Controllers[px.Controller].ID, px.Index)
-	if px.Run >= 0 {
-		s += " (run " + l.Runs[px.Run].ID + ")"
+	if px.Strip >= 0 {
+		s += " (run " + l.Strips[px.Strip].ID + ")"
 	}
 	return s
 }
@@ -345,27 +383,27 @@ func (b *builder) controllers() {
 	for ci, c := range b.l.Controllers {
 		for k := range c.Pixels {
 			b.l.Pixels[c.Base+int32(k)] = Pixel{
-				Controller: int16(ci), Index: int32(k), Run: -1, Edge: -1, X: nan, Y: nan, Z: nan,
+				Controller: int16(ci), Index: int32(k), Strip: -1, Edge: -1, X: nan, Y: nan, Z: nan,
 			}
 			b.owner[c.Base+int32(k)] = -1
 		}
 	}
 }
 
-// node returns the index of node id, creating it if needed.
-func (b *builder) node(id string) int {
-	if i, ok := b.l.nodeByID[id]; ok {
+// corner returns the index of corner id, creating it if needed.
+func (b *builder) corner(id string) int {
+	if i, ok := b.l.cornerByID[id]; ok {
 		return i
 	}
-	b.l.Nodes = append(b.l.Nodes, Node{ID: id, X: math.NaN(), Y: math.NaN(), Z: math.NaN()})
-	b.l.nodeByID[id] = len(b.l.Nodes) - 1
-	return len(b.l.Nodes) - 1
+	b.l.Corners = append(b.l.Corners, Corner{ID: id, X: math.NaN(), Y: math.NaN(), Z: math.NaN()})
+	b.l.cornerByID[id] = len(b.l.Corners) - 1
+	return len(b.l.Corners) - 1
 }
 
-func (b *builder) nodes() {
-	for _, n := range b.cfg.Layout.Nodes {
-		i := b.node(n.ID)
-		b.l.Nodes[i].Label, b.l.Nodes[i].Sync = n.Label, n.Sync
+func (b *builder) corners() {
+	for _, n := range b.cfg.Layout.Corners {
+		i := b.corner(n.ID)
+		b.l.Corners[i].Label, b.l.Corners[i].Sync = n.Label, n.Sync
 	}
 }
 
@@ -389,7 +427,7 @@ func (b *builder) unusedSceneRuns() {
 		return
 	}
 	used := map[string]bool{}
-	for _, r := range b.cfg.Layout.Runs {
+	for _, r := range b.cfg.Layout.Strips {
 		if r.Model != nil {
 			_, id, _ := strings.Cut(r.Model.GLB, "#")
 			used[id] = true
@@ -404,8 +442,8 @@ func (b *builder) unusedSceneRuns() {
 
 // lengthMismatch compares each run's drawn length with its pixel length.
 func (b *builder) lengthMismatch() {
-	for ri := range b.l.Runs {
-		if r := &b.l.Runs[ri]; r.DrawnLength > 0 {
+	for ri := range b.l.Strips {
+		if r := &b.l.Strips[ri]; r.DrawnLength > 0 {
 			r.LengthMismatch = r.DrawnLength/r.Length - 1
 		}
 	}
@@ -413,8 +451,8 @@ func (b *builder) lengthMismatch() {
 
 func (b *builder) nonStripEdges() {
 	for _, e := range b.cfg.Layout.Edges {
-		from, ok1 := b.l.nodeByID[e.From]
-		to, ok2 := b.l.nodeByID[e.To]
+		from, ok1 := b.l.cornerByID[e.From]
+		to, ok2 := b.l.cornerByID[e.To]
 		if !ok1 || !ok2 {
 			missing := e.From
 			if ok1 {
@@ -423,20 +461,20 @@ func (b *builder) nonStripEdges() {
 			b.errorf(e.Pos, "%s edge: unknown node %q (nodes come from run paths, anchors or `nodes:`)", e.Kind, missing)
 			continue
 		}
-		kind, length := Gap, e.Length.Value
+		kind, length := EdgeGap, e.Length.Value
 		if e.Kind == config.EdgeLink {
-			kind, length = Link, 0
+			kind, length = EdgeLink, 0
 		}
-		b.addEdge(Edge{Kind: kind, From: from, To: to, Length: length, Run: -1, Pos: e.Pos})
+		b.addEdge(Edge{Kind: kind, From: from, To: to, Length: length, Strip: -1, Pos: e.Pos})
 	}
 }
 
 func (b *builder) addEdge(e Edge) int {
 	b.l.Edges = append(b.l.Edges, e)
 	i := len(b.l.Edges) - 1
-	b.l.Nodes[e.From].Edges = append(b.l.Nodes[e.From].Edges, i)
+	b.l.Corners[e.From].Edges = append(b.l.Corners[e.From].Edges, i)
 	if e.To != e.From {
-		b.l.Nodes[e.To].Edges = append(b.l.Nodes[e.To].Edges, i)
+		b.l.Corners[e.To].Edges = append(b.l.Corners[e.To].Edges, i)
 	}
 	return i
 }
@@ -456,7 +494,7 @@ func (b *builder) unassigned() {
 		var ranges []string
 		start := -1
 		for k := 0; k <= c.Pixels; k++ {
-			free := k < c.Pixels && b.l.Pixels[c.Base+int32(k)].Run < 0 && !b.l.Pixels[c.Base+int32(k)].Dead
+			free := k < c.Pixels && b.l.Pixels[c.Base+int32(k)].Strip < 0 && !b.l.Pixels[c.Base+int32(k)].Dead
 			switch {
 			case free && start < 0:
 				start = k

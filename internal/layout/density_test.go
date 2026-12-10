@@ -23,8 +23,8 @@ func loop(t *testing.T, at int) *Layout {
 	t.Helper()
 	g := sceneGraph(t)
 	g.cfg.Controllers[0].Pixels = 540
-	g.cfg.Layout.Runs[0].Indices = [2]int{0, 539}
-	g.cfg.Layout.Runs[0].Anchors = []config.Anchor{{Node: "c1", Index: &at, Source: config.SourceMeasured}}
+	g.cfg.Layout.Strips[0].Indices = [2]int{0, 539}
+	g.cfg.Layout.Strips[0].Anchors = []config.Anchor{{Node: "c1", Index: &at, Source: config.SourceMeasured}}
 	l, err := buildScene(t, g, loopDoc)
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestAllArea(t *testing.T) {
 // lowest LED, not the controller's first.
 func TestAreaOffsetsCountFromTheRun(t *testing.T) {
 	g := newGraph(t).run("r", 10, "a", "b").run("q", 10, "c", "d")
-	g.cfg.Areas = []config.Area{areaOf(config.AreaPart{Run: "q", From: index(2), To: index(4)})}
+	g.cfg.Zones = []config.Zone{areaOf(config.ZonePart{Strip: "q", From: index(2), To: index(4)})}
 	l := g.build()
 	a, _ := l.Area("x")
 	if !slices.Equal(a.Pixels, []int32{12, 13, 14}) {

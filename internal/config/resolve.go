@@ -51,22 +51,23 @@ func (c *Config) resolve() error {
 	for i := range c.Controllers {
 		outputStarts(&c.Controllers[i])
 	}
-	runs := map[string]*Run{}
-	for i := range c.Layout.Runs {
-		r := &c.Layout.Runs[i]
+	runs := map[string]*Strip{}
+	for i := range c.Layout.Strips {
+		r := &c.Layout.Strips[i]
 		v.resolveRun(c, r)
 		if r.ID != "" {
 			runs[r.ID] = r
 		}
 	}
 	for i := range c.Layout.Dead {
-		v.resolveDead(c, runs, &c.Layout.Dead[i], false)
+		more, _ := v.resolveDead(c, runs, &c.Layout.Dead[i], false)
+		c.Layout.Dead = append(c.Layout.Dead, more...)
 	}
 
 	// anchors.yaml
 	stale := map[string]*staleRun{}
 	var staleOrder []string
-	measuredAt := func(r *Run, pixels int, pos Pos) {
+	measuredAt := func(r *Strip, pixels int, pos Pos) {
 		if pixels == 0 {
 			v.errorf(pos, "run %q: missing pixels (the run's LED count when this was measured)", r.ID)
 			return
@@ -91,8 +92,7 @@ func (c *Config) resolve() error {
 		if r == nil {
 			continue // Validate reports unknown runs
 		}
-		lo, _ := r.Span()
-		a.Index = lo + a.Offset
+		a.Controller, a.Index = r.LED(a.Offset)
 		measuredAt(r, a.Pixels, a.Pos)
 	}
 	for i := range c.Ends {
@@ -101,20 +101,34 @@ func (c *Config) resolve() error {
 		if r == nil {
 			continue // applyMeasured reports unknown runs
 		}
-		lo, _ := r.Span()
-		if e.First != nil {
-			x := lo + *e.First
-			e.FirstIndex = &x
+		segs := r.stretches()
+		if len(segs) == 0 {
+			continue
 		}
-		if e.Last != nil {
-			x := lo + *e.Last
-			e.LastIndex = &x
+		firstBase, lastBase := 0, r.Count()-segs[len(segs)-1].Len()
+		if r.Reverse {
+			firstBase, lastBase = lastBase, firstBase
 		}
+		end := func(off *int, wantBase int, which string) *int {
+			if off == nil {
+				return nil
+			}
+			if _, base := r.StretchAt(*off); base != wantBase {
+				v.errorf(e.Pos, "ends for run %q: %s %d isn't on the output at that end of its path", e.Run, which, *off)
+				return nil
+			}
+			_, x := r.LED(*off)
+			return &x
+		}
+		e.FirstIndex = end(e.First, firstBase, "first")
+		e.LastIndex = end(e.Last, lastBase, "last")
 		measuredAt(r, e.Pixels, e.Pos)
 	}
-	for i := range c.MeasuredDead {
+	for i, n := 0, len(c.MeasuredDead); i < n; i++ {
 		d := &c.MeasuredDead[i]
-		if v.resolveDead(c, runs, d, true) && d.Run != "" {
+		more, ok := v.resolveDead(c, runs, d, true)
+		c.MeasuredDead = append(c.MeasuredDead, more...)
+		if d = &c.MeasuredDead[i]; ok && d.Run != "" {
 			measuredAt(runs[d.Run], d.Pixels, d.Pos)
 		}
 	}
@@ -149,13 +163,10 @@ func (s *staleRun) warning() *Error {
 		s.run, what, strings.Join(then, " or "), s.now, s.run, s.run, s.run)
 }
 
-// resolveRun derives r.Indices from its outputs and LEDs.
-func (v *validator) resolveRun(c *Config, r *Run) {
-	ctl, ok := c.Controller(r.Controller)
-	if !ok {
-		return // Validate reports it
-	}
-	first, last := r.Output, r.Output
+// resolveRun derives r.Stretches and r.Indices from its outputs and LEDs,
+// and its anchors' indices from their offsets.
+func (v *validator) resolveRun(c *Config, r *Strip) {
+	entries := r.Outputs
 	switch {
 	case r.Output != 0 && r.Outputs != nil:
 		v.errorf(r.Pos, "run %q: give output or outputs, not both", r.ID)
@@ -165,52 +176,119 @@ func (v *validator) resolveRun(c *Config, r *Run) {
 			v.errorf(r.Pos, "run %q: outputs is empty", r.ID)
 			return
 		}
-		for i := 1; i < len(r.Outputs); i++ {
-			if r.Outputs[i] != r.Outputs[i-1]+1 {
-				v.errorf(r.Pos, "run %q: outputs %v aren't consecutive", r.ID, r.Outputs)
-				return
-			}
-		}
-		first, last = r.Outputs[0], r.Outputs[len(r.Outputs)-1]
 	case r.Output == 0:
 		v.errorf(r.Pos, "run %q: missing output (WLED's output number, from 1)", r.ID)
 		return
+	default:
+		entries = []StripOutput{{Pos: r.Pos, Output: r.Output}}
 	}
-	lo, hi, ok := outputRange(ctl, first, last)
-	if !ok {
-		v.errorf(r.Pos, "run %q: controller %q has no output %d (it has %d)", r.ID, ctl.ID, max(first, last), len(ctl.Outputs))
-		return
+	var segs []Stretch
+	for _, o := range entries {
+		id := o.Controller
+		if id == "" {
+			id = r.Controller
+		}
+		ctl, ok := c.Controller(id)
+		if !ok {
+			if o.Controller != "" {
+				v.errorf(o.Pos, "run %q: unknown controller %q", r.ID, o.Controller)
+			}
+			return // Validate reports the strip's own controller
+		}
+		lo, hi, ok := outputRange(ctl, o.Output, o.Output)
+		if !ok {
+			v.errorf(o.Pos, "run %q: controller %q has no output %d (it has %d)", r.ID, ctl.ID, o.Output, len(ctl.Outputs))
+			return
+		}
+		if o.LEDs != nil {
+			a, b := o.LEDs[0], o.LEDs[1]
+			if a < 0 || b < a || lo+b > hi {
+				v.errorf(o.Pos, "run %q: leds [%d, %d] outside %s's 0–%d (low to high; reverse sets direction)", r.ID, a, b, ctl.Outputs[o.Output-1].Name(), hi-lo)
+				return
+			}
+			lo, hi = lo+a, lo+b
+		}
+		s := Stretch{Controller: id, From: lo, To: hi}
+		if o.Reverse {
+			s.From, s.To = hi, lo
+		}
+		if n := len(segs); n > 0 && segs[n-1].Controller == id && s.Step() == segs[n-1].Step() && segs[n-1].To+s.Step() == s.From {
+			segs[n-1].To = s.To // consecutive outputs make one stretch
+		} else {
+			segs = append(segs, s)
+		}
 	}
 	if r.LEDs != nil {
 		a, b := r.LEDs[0], r.LEDs[1]
-		if a < 0 || b < a || lo+b > hi {
-			v.errorf(r.Pos, "run %q: leds [%d, %d] outside the output's 0–%d (low to high; reverse sets direction)", r.ID, a, b, hi-lo)
+		n := 0
+		for _, s := range segs {
+			n += s.Len()
+		}
+		if a < 0 || b < a || b >= n {
+			v.errorf(r.Pos, "run %q: leds [%d, %d] outside the output's 0–%d (low to high; reverse sets direction)", r.ID, a, b, n-1)
 			return
 		}
-		lo, hi = lo+a, lo+b
+		segs = trimStretches(segs, a, b)
 	}
-	r.span = &[2]int{lo, hi}
-	r.Indices = [2]int{lo, hi}
+	if r.Controller == "" {
+		r.Controller = segs[0].Controller
+	}
+	r.Stretches = segs
+	r.span = nil
+	if len(segs) == 1 {
+		r.span = &[2]int{min(segs[0].From, segs[0].To), max(segs[0].From, segs[0].To)}
+	}
+	r.Indices = [2]int{segs[0].From, segs[len(segs)-1].To}
 	if r.Reverse {
-		r.Indices = [2]int{hi, lo}
+		r.Indices = [2]int{r.Indices[1], r.Indices[0]}
 	}
+	n := r.Count()
 	for j := range r.Anchors {
 		a := &r.Anchors[j]
 		if a.Offset == nil {
 			continue
 		}
-		if *a.Offset < 0 || *a.Offset > hi-lo {
-			v.errorf(a.Pos, "anchor %q: offset %d outside run %q's 0–%d", a.Node, *a.Offset, r.ID, hi-lo)
+		if *a.Offset < 0 || *a.Offset >= n {
+			v.errorf(a.Pos, "anchor %q: offset %d outside run %q's 0–%d", a.Node, *a.Offset, r.ID, n-1)
 			continue
 		}
-		idx := lo + *a.Offset
-		a.Index = &idx
+		ctl, idx := r.LED(*a.Offset)
+		a.Controller, a.Index = ctl, &idx
 	}
 }
 
+// trimStretches keeps offsets a…b of segs.
+func trimStretches(segs []Stretch, a, b int) []Stretch {
+	var out []Stretch
+	base := 0
+	for _, s := range segs {
+		n := s.Len()
+		if lo, hi := max(a-base, 0), min(b-base, n-1); lo <= hi {
+			out = append(out, Stretch{Controller: s.Controller, From: s.From + lo*s.Step(), To: s.From + hi*s.Step()})
+		}
+		base += n
+	}
+	return out
+}
+
+// runRange resolves offsets a…b on r to controller index ranges, one per
+// stretch they cover, lowest first in each.
+func runRange(r *Strip, a, b int) []Stretch {
+	if a < 0 || b < a || b >= r.Count() {
+		return nil
+	}
+	out := trimStretches(r.stretches(), a, b)
+	for i, s := range out {
+		out[i].From, out[i].To = min(s.From, s.To), max(s.From, s.To)
+	}
+	return out
+}
+
 // resolveDead derives d.Controller and d.Indices. measured says d is from
-// anchors.yaml. It returns false if d couldn't be resolved.
-func (v *validator) resolveDead(c *Config, runs map[string]*Run, d *Dead, measured bool) bool {
+// anchors.yaml. It returns false if d couldn't be resolved. A run range
+// over more than one stretch resolves to its first; the rest come back as
+// more entries.
+func (v *validator) resolveDead(c *Config, runs map[string]*Strip, d *Dead, measured bool) (more []Dead, ok bool) {
 	switch {
 	case d.Run != "" && (d.Controller != "" || d.Output != 0 || d.LEDs != nil):
 		v.errorf(d.Pos, "dead: give {run, offsets} or {controller, output, leds}, not both")
@@ -218,20 +296,28 @@ func (v *validator) resolveDead(c *Config, runs map[string]*Run, d *Dead, measur
 		r := runs[d.Run]
 		if r == nil {
 			v.errorf(d.Pos, "dead: unknown run %q", d.Run)
-			return false
+			return nil, false
 		}
 		if d.Offsets == nil {
 			v.errorf(d.Pos, "dead on run %q: missing offsets", d.Run)
-			return false
+			return nil, false
 		}
-		lo, hi := r.Span()
 		a, b := d.Offsets[0], d.Offsets[1]
-		if a < 0 || b < a || lo+b > hi {
-			v.errorf(d.Pos, "dead: offsets [%d, %d] outside run %q's 0–%d", a, b, d.Run, hi-lo)
-			return false
+		segs := runRange(r, a, b)
+		if segs == nil {
+			v.errorf(d.Pos, "dead: offsets [%d, %d] outside run %q's 0–%d", a, b, d.Run, r.Count()-1)
+			return nil, false
 		}
-		d.Controller, d.Indices = r.Controller, [2]int{lo + a, lo + b}
-		return true
+		for i, s := range segs {
+			x := *d
+			x.Controller, x.Indices = s.Controller, [2]int{s.From, s.To}
+			if i == 0 {
+				*d = x
+			} else {
+				more = append(more, x)
+			}
+		}
+		return more, true
 	case d.Controller != "":
 		if measured && d.Pixels != 0 {
 			v.errorf(d.Pos, "dead: pixels applies to run ranges only")
@@ -239,26 +325,26 @@ func (v *validator) resolveDead(c *Config, runs map[string]*Run, d *Dead, measur
 		ctl, ok := c.Controller(d.Controller)
 		if !ok {
 			v.errorf(d.Pos, "dead: unknown controller %q", d.Controller)
-			return false
+			return nil, false
 		}
 		if d.LEDs == nil || d.Output == 0 {
 			v.errorf(d.Pos, "dead on controller %q: give output and leds", d.Controller)
-			return false
+			return nil, false
 		}
 		lo, hi, ok := outputRange(ctl, d.Output, d.Output)
 		if !ok {
 			v.errorf(d.Pos, "dead: controller %q has no output %d", d.Controller, d.Output)
-			return false
+			return nil, false
 		}
 		a, b := d.LEDs[0], d.LEDs[1]
 		if a < 0 || b < a || lo+b > hi {
 			v.errorf(d.Pos, "dead: leds [%d, %d] outside %s's 0–%d", a, b, ctl.Outputs[d.Output-1].Name(), hi-lo)
-			return false
+			return nil, false
 		}
 		d.Indices = [2]int{lo + a, lo + b}
-		return true
+		return nil, true
 	default:
 		v.errorf(d.Pos, "dead: give {run, offsets} or {controller, output, leds}")
 	}
-	return false
+	return nil, false
 }

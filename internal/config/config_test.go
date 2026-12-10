@@ -29,21 +29,21 @@ func TestLoadExample(t *testing.T) {
 	if got := c.Layout.Pitch.Value; got < 0.0333 || got > 0.0334 {
 		t.Errorf("pitch = %v", got)
 	}
-	eave := c.Layout.Runs[0]
+	eave := c.Layout.Strips[0]
 	if eave.ID != "shed-eave" || eave.Pos.Line == 0 || eave.Pos.File != LayoutFileName {
 		t.Errorf("eave pos = %v", eave.Pos)
 	}
 	if eave.Anchors[0].Source != SourceEstimated || eave.Anchors[1].Source != SourceMeasured || *eave.Anchors[1].Index != 305 {
 		t.Errorf("anchors = %+v", eave.Anchors)
 	}
-	if c.Layout.Runs[4].Indices != [2]int{479, 390} || c.Layout.Runs[4].Model == nil {
-		t.Errorf("porch = %+v", c.Layout.Runs[4])
+	if c.Layout.Strips[4].Indices != [2]int{479, 390} || c.Layout.Strips[4].Model == nil {
+		t.Errorf("porch = %+v", c.Layout.Strips[4])
 	}
 	if len(c.Anchors) != 1 || c.Anchors[0].Index != 186 {
 		t.Errorf("data anchors = %+v", c.Anchors)
 	}
-	if c.Areas[3].Include[0].From.Node != "shed-nw" || c.Areas[4].Include[1].Area != "yard" {
-		t.Errorf("areas = %+v", c.Areas)
+	if c.Zones[3].Include[0].From.Node != "shed-nw" || c.Zones[4].Include[1].Zone != "yard" {
+		t.Errorf("zones = %+v", c.Zones)
 	}
 	f := c.Flows[0]
 	if f.Pace != PaceReference || f.Unreached != UnreachedLocal || f.Orient[0].Into != "tower-top" {
@@ -116,7 +116,7 @@ func TestLoadErrorsNameFileAndLine(t *testing.T) {
 		{"two area ends", map[string]string{AreasFileName: "schema: 1\nareas:\n  - id: z\n    include: [{ run: a, to: 5, before: 6 }]\n"},
 			`areas.yaml:4: give one end, to (inclusive) or before (exclusive), not both`},
 		{"range on an area", map[string]string{AreasFileName: "schema: 1\nareas:\n  - { id: y, include: [a] }\n  - id: z\n    include: [{ area: y, before: x }]\n"},
-			`areas.yaml:5: from/after/to/before apply to runs, not areas`},
+			`areas.yaml:5: from/after/to/before apply to strips, not zones`},
 		{"bad color", map[string]string{PalettesFileName: "schema: 1\npalettes:\n  - id: p\n    stops: [[0, \"#zz0000\"]]\n"},
 			`palettes.yaml:4: bad color "#zz0000"`},
 		{"wrong shape", map[string]string{ControllersFileName: "schema: 1\ncontrollers: shed\n"},
@@ -269,7 +269,7 @@ func TestRejectNonFiniteConfigNumbers(t *testing.T) {
 func TestRunReferencesStillMarshalAsYAML(t *testing.T) {
 	for _, value := range []any{
 		AnchorsFile{Schema: 1, Anchors: []AnchorOverride{{Run: "a", Node: "corner", Offset: 5}}},
-		LayoutFile{Schema: 1, Layout: Layout{Runs: []Run{{ID: "a", Output: 1}}}},
+		LayoutFile{Schema: 1, Layout: Layout{Strips: []Strip{{ID: "a", Output: 1}}}},
 	} {
 		data, err := yaml.Marshal(value)
 		if err != nil {

@@ -358,8 +358,14 @@ type Strip struct {
 	Unassigned bool `json:"unassigned,omitempty"`
 	// Controller is the index in Site.Controllers of the one it is on.
 	Controller int `json:"controller"`
-	// Lights are its global ids, First to Last inclusive. Reversed is set
-	// when it runs from Last to First.
+	// Spans are its lights as global ids in strip order: each [from, to]
+	// inclusive, with from > to where it runs backwards. A strip on one
+	// output has one span; one over several outputs or controllers has
+	// one per stretch.
+	Spans [][2]int32 `json:"spans" ts:"[number, number][]"`
+	// First and Last bound its global ids; they are all of its lights
+	// only when it has one span. Reversed is set when its first span runs
+	// backwards.
 	First    int32 `json:"first"`
 	Last     int32 `json:"last"`
 	Reversed bool  `json:"reversed,omitempty"`

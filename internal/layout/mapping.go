@@ -219,14 +219,14 @@ func SolveSpatial(l *Layout, m *config.Mapping) (*Mapping, error) {
 	switch m.Kind {
 	case config.KindLocal:
 		for i := range l.Pixels {
-			if px := &l.Pixels[i]; px.Run >= 0 {
-				out.U[i] = px.RunDist
+			if px := &l.Pixels[i]; px.Strip >= 0 {
+				out.U[i] = px.StripDist
 			}
 		}
 	case config.KindIndex:
-		order := make([]int, 0, len(l.Runs))
+		order := make([]int, 0, len(l.Strips))
 		for _, id := range m.Order {
-			ri, ok := l.runByID[id]
+			ri, ok := l.stripByID[id]
 			if !ok {
 				return nil, config.Errorf(m.Pos, "index mapping %s: unknown run %q", m.ID, id)
 			}
@@ -235,21 +235,21 @@ func SolveSpatial(l *Layout, m *config.Mapping) (*Mapping, error) {
 			}
 			order = append(order, ri)
 		}
-		for ri := range l.Runs {
+		for ri := range l.Strips {
 			if !slices.Contains(order, ri) {
 				order = append(order, ri)
 			}
 		}
 		total := 0
 		for _, ri := range order {
-			total += l.Runs[ri].Count
+			total += l.Strips[ri].Count
 		}
 		denom := float32(max(total-1, 1))
 		ord := 0
 		for _, ri := range order {
-			r := &l.Runs[ri]
+			r := &l.Strips[ri]
 			for k := range r.Count {
-				out.U[r.Pixel(l, k)] = float32(ord) / denom
+				out.U[r.Pixels[k]] = float32(ord) / denom
 				ord++
 			}
 		}
@@ -453,11 +453,11 @@ func (l *Layout) point(p *config.PointRef) (v vec, hasZ bool, err error) {
 	if p.Node == "" {
 		return vec{p.X.Value, p.Y.Value, p.Z.Value}, p.HasZ, nil
 	}
-	ni, ok := l.nodeByID[p.Node]
+	ni, ok := l.cornerByID[p.Node]
 	if !ok {
 		return v, false, config.Errorf(p.Pos, "unknown node %q", p.Node)
 	}
-	n := &l.Nodes[ni]
+	n := &l.Corners[ni]
 	if !n.Placed {
 		return v, false, config.Errorf(p.Pos, "node %q has no position (no drawn run passes it)", p.Node)
 	}

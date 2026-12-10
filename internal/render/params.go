@@ -66,7 +66,7 @@ type Param struct {
 	// Moves marks a TRate, TNumber or TDuration parameter as a rate the
 	// pattern moves at (noise's evolve, a show's rate, a breath's period,
 	// which is the inverse of one), like every TSpeed. Changing one keeps
-	// the pattern where it is: see Reanchor.
+	// the pattern where it is: see Rephase.
 	Moves bool
 	// Unsigned marks a TSpeed whose sign doesn't matter (a firework's
 	// shell grows at the speed's size either way), so the travel Values
@@ -74,7 +74,7 @@ type Param struct {
 	Unsigned bool
 	// Reach names a TDuration parameter beside a moving one (burst's
 	// life beside its speed): how far back in time the effect reads that
-	// rate's travel (Values.TravelSince), so the anchor keeps a track of
+	// rate's travel (Values.TravelSince), so the phase keeps a track of
 	// that long.
 	Reach string
 }
@@ -105,10 +105,10 @@ type Env struct {
 // the typed getters; asking for the wrong type is a programming error and
 // panics.
 type Values struct {
-	params  []Param
-	raw     map[string]any
-	vals    map[string]any
-	anchors clock.Anchors // by parameter name; see Travel
+	params []Param
+	raw    map[string]any
+	vals   map[string]any
+	phases clock.Phases // by parameter name; see Travel
 }
 
 // Raw returns the explicitly set raw values (for persistence and the API).

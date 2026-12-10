@@ -800,7 +800,7 @@ func TestARooflinesPathRunsTheWayThePatternMoves(t *testing.T) {
 	nearest := func(at Point, strip int) float32 {
 		best, u := math.Inf(1), float32(math.NaN())
 		for _, e := range l.Edges {
-			if e.Run != strip {
+			if e.Strip != strip {
 				continue
 			}
 			for _, px := range e.Pixels {

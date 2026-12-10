@@ -224,7 +224,7 @@ func checkPlaces(cfg *config.Config, l *layout.Layout, log func(msg string, args
 // the one made from its id and its WLED device's name.
 func (a *App) ZoneName(zone string) string {
 	cfg := a.Current().Config
-	for _, z := range cfg.Zones {
+	for _, z := range cfg.Dimmers() {
 		if z.ID == zone {
 			if n := cfg.Places.Names[z.Area]; n != "" {
 				return n
