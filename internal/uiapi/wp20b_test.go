@@ -5,18 +5,18 @@
 package uiapi
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/config"
 )
 
 // WP20b: a cue's brightness through the engine. show.cue.change sets it
 // (0–1; 1 is full, written as none), the view says it, this screen's own
 // rehearsal draws it, the one undo list takes it back, and Save keeps it
-// in shows.saved.yaml, from which the saved show reads it again.
+// in library.yaml's shows, from which the saved show reads it again.
 func TestACuesBrightnessIsChangedDrawnUndoneAndSaved(t *testing.T) {
 	t.Parallel()
 	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
@@ -82,8 +82,8 @@ func TestACuesBrightnessIsChangedDrawnUndoneAndSaved(t *testing.T) {
 	// Saved, it is in the file and in the saved show.
 	a.do("show.cue.change", "", a.of(newShow, map[string]any{"cue": cue, "brightness": 0.25})).must(t)
 	saved := a.do("show.save", "", a.saving(newShow, "Dim walk")).must(t).Look
-	if b, err := os.ReadFile(r.dataFile("shows.saved.yaml")); err != nil || !strings.Contains(string(b), "brightness: 0.25") {
-		t.Fatalf("shows.saved.yaml: %v\n%s", err, b)
+	if b, err := config.ReadSection(r.data, config.LibShows); err != nil || !strings.Contains(string(b), "brightness: 0.25") {
+		t.Fatalf("shows: %v\n%s", err, b)
 	}
 	for _, s := range r.a.Current().Config.ShowsInEffect() {
 		if s.ID == saved {

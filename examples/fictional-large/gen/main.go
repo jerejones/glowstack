@@ -30,15 +30,17 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/jerejones/glowstack/internal/config"
 )
 
 // options say which optional fields to write.
 type options struct {
 	// bare leaves out every optional field a later change adds to the
-	// config (a look's and a show's describe, slice E2), and the data file
-	// the app keeps beside it: the places overlay (places.yaml, which holds
-	// the expected-to-be-off marks too), and where the house is and its
-	// schedule (slice E8).
+	// config (a look's and a show's describe, slice E2), and the library
+	// sections the app keeps beside it: the places overlay (which holds the
+	// expected-to-be-off marks too), the travels, and where the house is
+	// and its schedule (slice E8).
 	bare bool
 	// standIn makes the controller with this id a stand-in, as a config
 	// gives strips no controller feeds yet ("unassigned-…"): a fixture for
@@ -79,15 +81,20 @@ func generate(o options) map[string][]byte {
 		"config/presets.yaml":     presetsYAML(o),
 		"config/site.glb":         sceneGLB(s),
 		"data/anchors.yaml":       anchorsYAML(s),
-		"data/presets.saved.yaml": savedYAML(),
 		"busy.sh":                 busyScript(),
 		"fake/fakewled.flags":     fakeFlags(s),
 	}
+	lib := map[string][]byte{config.LibPresets: savedYAML()}
 	if !o.bare {
-		files["data/places.yaml"] = placesYAML()
-		files["data/schedule.json"] = scheduleJSON()
-		files["data/mappings.saved.yaml"] = travelsYAML()
+		lib[config.LibPlaces] = placesYAML()
+		lib[config.LibSchedule] = scheduleJSON()
+		lib[config.LibTravels] = travelsYAML()
 	}
+	data, err := config.JoinLibrary(lib)
+	if err != nil {
+		panic(err)
+	}
+	files["data/"+config.LibraryFileName] = data
 	return files
 }
 

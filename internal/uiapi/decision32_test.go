@@ -248,7 +248,7 @@ func TestD32ASaveOfTwoShowsIsOneWriteAndItsRefusalLeavesBoth(t *testing.T) {
 	// Refused: B saved Inner since.
 	b.do("show.set", "", b.of(inner, map[string]any{"speed": 3.0})).must(t)
 	b.do("show.save", "", b.saving(inner, "")).must(t)
-	path := filepath.Join(r.data, config.SavedShowsFileName)
+	path := filepath.Join(r.data, config.LibShows)
 	file, wasIn, wasOut := readOr(path), a.draft(inner), a.draft(outer)
 	a.do("show.save", "", save).refused(t, "changed")
 	if !bytes.Equal(readOr(path), file) || a.draft(inner) != wasIn || a.draft(outer) != wasOut {
@@ -324,13 +324,13 @@ func TestD32TheEditorsUndo(t *testing.T) {
 	// After a save: changed again, the library untouched.
 	sc.do("show.set", "", sc.of(outer, map[string]any{"speed": 2.0})).must(t)
 	sc.do("show.save", "", sc.saving(outer, "")).must(t)
-	file := readOr(filepath.Join(r.data, config.SavedShowsFileName))
+	file := readOr(filepath.Join(r.data, config.LibShows))
 	undo()
 	lib := showsByID(r.a.Current().Config.ShowsInEffect())
 	if st := sc.draft(outer); st == nil || !unsaved(lib, st) || *lib[outer].Speed != 2 {
 		t.Fatalf("an undo after a save: draft %+v, library speed %v", st, lib[outer].Speed)
 	}
-	if !bytes.Equal(readOr(filepath.Join(r.data, config.SavedShowsFileName)), file) {
+	if !bytes.Equal(readOr(filepath.Join(r.data, config.LibShows)), file) {
 		t.Fatal("the editor's undo wrote the library")
 	}
 	// A discard, and its undo.

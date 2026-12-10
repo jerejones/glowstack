@@ -5,8 +5,6 @@
 package layout_test
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -33,7 +31,7 @@ travels:
   - { id: lost, kind: radial, center: no-such-node }
 deleted: [gone, east-west]
 `
-	if err := os.WriteFile(filepath.Join(data, config.TravelsFileName), []byte(saved), 0o644); err != nil {
+	if err := config.WriteSection(data, config.LibTravels, []byte(saved)); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.Load("../../examples/fictional/config", data)

@@ -44,5 +44,5 @@ func (c *HouseCapture) onFrame(f clock.Frame, buf *render.Buffer) {
 	}
 	c.last = f.Time
 	o := c.app.Observed()
-	c.publish(Capture(f, o.View, buf, o.Compositor, false))
+	c.publish(Capture(f, o.Snapshot, buf, o.Compositor, false))
 }

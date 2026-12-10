@@ -339,11 +339,12 @@ export async function startGlowstack(site = SITE, opts = {}) {
   // by the wall clock (the large site's at sunset, 18:00, 22:00 in its zone), and one that went on in the middle of a
   // test changed what that test reads (WP18: a landing run that spanned the site's sunset). A test's own timed looks
   // (made through the page) are its own.
-  const scheduleFile = join(data, 'schedule.json');
-  if (!opts.data && !opts.liveSchedule && existsSync(scheduleFile)) {
-    const doc = JSON.parse(readFileSync(scheduleFile, 'utf8'));
-    for (const e of doc.entries ?? []) e.on = false;
-    writeFileSync(scheduleFile, JSON.stringify(doc, null, 2) + '\n');
+  // The schedule is library.yaml's schedule section, written by Glowstack as block YAML: each entry's
+  // "on: true" there is switched off.
+  const libraryFile = join(data, 'library.yaml');
+  if (!opts.data && !opts.liveSchedule && existsSync(libraryFile)) {
+    const text = readFileSync(libraryFile, 'utf8');
+    writeFileSync(libraryFile, text.replace(/^schedule:\n(?: .*\n|\n)*/m, (section) => section.replace(/^(\s+)on: true$/gm, '$1on: false')));
   }
   let out = ['--output', 'none'];
   let fake = null;

@@ -9,20 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
-
-// PlacesFileName is the places overlay in the data folder (slice E7):
-// what the app keeps about places over areas.yaml. Which lights make a
-// place, and its zone, stay areas.yaml's; this file only names, orders
-// and groups them.
-const PlacesFileName = "places.yaml"
 
 // Places is the places overlay. Its zero value is no overlay: every place
 // keeps the name made from its id and the config's order.
@@ -113,22 +105,22 @@ func (p Places) Group(id string) *PlaceGroup {
 	return nil
 }
 
-// PlacesFile is places.yaml.
+// PlacesFile is library.yaml's places.
 type PlacesFile struct {
 	Schema int `yaml:"schema"`
 	Places `yaml:",inline"`
 }
 
-// DecodePlacesFile reads places.yaml strictly: exactly one YAML document
+// DecodePlacesFile reads library.yaml's places strictly: exactly one YAML document
 // of the expected shape (Load's checks: schema 1, no unknown field), a
 // group's id unique and its places named, nothing after the document.
 // Anything else is an error naming the line, and the file is not used.
 func DecodePlacesFile(data []byte) (*PlacesFile, error) {
-	if err := strictDocument(PlacesFileName, data); err != nil {
+	if err := strictDocument(LibPlaces, data); err != nil {
 		return nil, err
 	}
 	var f PlacesFile
-	if err := decodeFile(PlacesFileName, data, &f).Err(); err != nil {
+	if err := decodeFile(LibPlaces, data, &f).Err(); err != nil {
 		return nil, err
 	}
 	seen := map[string]Pos{}
@@ -158,36 +150,27 @@ const placesHeader = `# Written by Glowstack: places named, ordered and grouped 
 # Which lights make a place, and its zone, are set in areas.yaml.
 `
 
-// EncodePlacesFile writes p as places.yaml, readable by Load.
+// EncodePlacesFile writes p as library.yaml's places, readable by Load.
 func EncodePlacesFile(p Places) ([]byte, error) {
 	return encodeYAML(placesHeader, PlacesFile{Schema: 1, Places: p})
 }
 
-// loadPlaces reads places.yaml from the data dir. A file that does not
+// loadPlaces reads library.yaml's places from the data dir. A file that does not
 // load is a warning, never an error: it is the app's and the owner's
 // notes, and must never stop the lights. Its bytes are kept either way.
 func (c *Config) loadPlaces() {
-	if c.DataDir == "" {
+	data, ok := c.Library[LibPlaces]
+	if !ok {
 		return
 	}
-	data, err := readFile(filepath.Join(c.DataDir, PlacesFileName))
-	if errors.Is(err, fs.ErrNotExist) {
-		return
-	}
-	if err != nil {
-		c.PlacesErr = err
-		c.PlacesRead = []byte{}
+	c.PlacesRead = data
+	if f, err := DecodePlacesFile(data); err == nil {
+		c.Places = f.Places
 	} else {
-		c.PlacesRead = data
-		var f *PlacesFile
-		if f, err = DecodePlacesFile(data); err == nil {
-			c.Places = f.Places
-		} else {
-			c.PlacesErr = err
-		}
+		c.PlacesErr = err
 	}
 	if c.PlacesErr != nil {
-		c.Warnings = append(c.Warnings, &Error{Pos: Pos{File: PlacesFileName},
+		c.Warnings = append(c.Warnings, &Error{Pos: Pos{File: LibPlaces},
 			Msg: "doesn't load, so places keep their config names and order, and the app won't write over it: " + c.PlacesErr.Error()})
 	}
 }
@@ -210,7 +193,7 @@ func strictDocument(file string, data []byte) error {
 }
 
 // strictNodes refuses, anywhere in the document, a key given twice in one
-// mapping (naming both lines) and an empty value: places.yaml is read
+// mapping (naming both lines) and an empty value: library.yaml's places are read
 // whole or not at all, so nothing in it is ever silently dropped or made
 // up when the app writes it again (WP12 review 3, M1).
 func strictNodes(file string, n *yaml.Node) error {

@@ -897,8 +897,8 @@ const SchemaVersion = 1
 // StateFile is the stack's file in the data folder.
 const StateFile = config.StateFileName
 
-// state is state.json: the live layers, bottom first.
-type state struct {
+// State is state.json's layers: the live layers, bottom first.
+type State struct {
 	Schema int          `json:"schema"`
 	Layers []savedLayer `json:"layers"`
 }
@@ -945,15 +945,16 @@ func (sl savedLayer) layer() Layer {
 // Marshal returns the live stack as state.json. Layers fading out are left
 // out: they're already gone as far as anyone is concerned.
 func (s *Stack) Marshal() ([]byte, error) {
-	s.lock()
-	st := state{Schema: SchemaVersion, Layers: []savedLayer{}}
-	for _, e := range s.entries {
-		if e.removedAt.IsZero() && !e.Ephemeral {
-			st.Layers = append(st.Layers, toSaved(e.Layer))
-		}
+	return json.MarshalIndent(StateOf(s.Snapshot()), "", "  ")
+}
+
+// StateOf is state.json's layers for a Snapshot.
+func StateOf(layers []Layer) State {
+	st := State{Schema: SchemaVersion, Layers: make([]savedLayer, len(layers))}
+	for i, l := range layers {
+		st.Layers[i] = toSaved(l)
 	}
-	s.mu.Unlock()
-	return json.MarshalIndent(st, "", "  ")
+	return st
 }
 
 // Restore replaces the stack with state.json's layers. Layers that no
@@ -965,7 +966,7 @@ func (s *Stack) Marshal() ([]byte, error) {
 // off, Drop for the rest, each by journal.Start, with the place the layer
 // would have had.
 func (s *Stack) Restore(data []byte) (warnings []string, err error) {
-	var st state
+	var st State
 	if err := json.Unmarshal(data, &st); err != nil {
 		return nil, fmt.Errorf("state: %w", err)
 	}
@@ -1213,7 +1214,7 @@ func (s *Stack) FreezePreset(by journal.By, id, name string, expand func(*Layer)
 // look and has no base of its own (one written before bases). A file it
 // can't decode is an error, not a file that needs nothing.
 func NeedsBases(data []byte) (bool, error) {
-	var st state
+	var st State
 	if err := json.Unmarshal(data, &st); err != nil {
 		return false, err
 	}

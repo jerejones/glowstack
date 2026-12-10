@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,7 +30,7 @@ import (
 //     nothing. Each change it makes is made in F5a's one transaction
 //     (the house, the dimmers and a try-on, through App.Change and
 //     House.Also) or, for the library, under the library's lock, with the
-//     deadline checked at the moment of the write.
+//     deadline checked just before library.yaml is written.
 //   - TestEveryRefusalChangesNothing: a command refused for any of its
 //     reasons leaves the session, its try-on and undo, the house, the
 //     dimmers, the library's files and the history exactly as they were.
@@ -48,42 +49,15 @@ type opStore struct {
 	hold   string
 	held   chan struct{}
 	freed  chan struct{}
-	// onStage, when set for a file, is called as its staged write starts;
-	// failStage fails it with nothing written.
-	onStage   map[string]func()
-	failStage map[string]bool
-	onCommit  map[string]func()
+	// failWrite fails the next write of a file with nothing written.
+	failWrite map[string]bool
 }
 
-// commitHook sets what happens as file's staged write is about to be put
-// in place.
-func (s *opStore) commitHook(file string, fn func()) {
+// failWriting makes the next write of library.yaml fail.
+func (s *opStore) failWriting() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.onCommit == nil {
-		s.onCommit = map[string]func(){}
-	}
-	s.onCommit[file] = fn
-}
-
-// stageHook sets what happens as file's staged write starts.
-func (s *opStore) stageHook(file string, fn func()) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.onStage == nil {
-		s.onStage = map[string]func(){}
-	}
-	s.onStage[file] = fn
-}
-
-// failStaging makes file's next staged write fail.
-func (s *opStore) failStaging(file string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.failStage == nil {
-		s.failStage = map[string]bool{}
-	}
-	s.failStage[file] = true
+	s.failWrite = map[string]bool{config.LibraryFileName: true}
 }
 
 func (s *opStore) Read(name string) ([]byte, error) {
@@ -107,7 +81,12 @@ func (s *opStore) Write(name string, data []byte) error {
 	s.ops = append(s.ops, "w:"+name)
 	block := name == s.hold
 	held, freed := s.held, s.freed
+	fail := s.failWrite[name]
+	delete(s.failWrite, name)
 	s.mu.Unlock()
+	if fail {
+		return errors.New("the disk is full")
+	}
 	if block {
 		close(held)
 		<-freed
@@ -187,7 +166,7 @@ func (w *world) snapshot() string {
 	if v := s.undo.Load(); v != nil && v.text != nil {
 		enc("undo", *v.text)
 	}
-	for _, f := range []string{config.SavedPresetsFileName, libraryFile} {
+	for _, f := range []string{config.LibPresets, libraryFile} {
 		raw, _ := w.store.Store.Read(f)
 		enc(f, string(raw))
 	}
@@ -214,12 +193,6 @@ type newCommand struct {
 	name    string
 	fields  map[string]any
 	library bool // writes the library: blocks on its lock and its file
-	// first is set when library.json is written before the saved file (a
-	// hash kept for a config look first changed here): late there, the
-	// command is refused. A command whose hash is unchanged writes no
-	// library.json, and one that forgets a hash writes it after the saved
-	// file, once the change is made (app.Companion).
-	first bool
 }
 
 var newCommands = []newCommand{
@@ -231,7 +204,7 @@ var newCommands = []newCommand{
 	{name: "tryon.put_on"},
 	{name: "dimmer.raise", fields: map[string]any{"tryon": true}},
 	{name: "looks.save", fields: map[string]any{"item": "t1", "name": "Kept look"}, library: true},
-	{name: "looks.rename", fields: map[string]any{"look": "glitter", "name": "Sparkles"}, library: true, first: true},
+	{name: "looks.rename", fields: map[string]any{"look": "glitter", "name": "Sparkles"}, library: true},
 	{name: "looks.duplicate", fields: map[string]any{"look": "glitter"}, library: true},
 	{name: "looks.delete", fields: map[string]any{"look": "glitter-copy"}, library: true},
 	{name: "looks.favorite", fields: map[string]any{"look": "glitter", "favorite": true}, library: true},
@@ -244,10 +217,7 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 	for _, c := range newCommands {
 		points := []string{"admitted", "the house's locks", "committing"}
 		if c.library {
-			points = []string{"admitted", "the library's lock", "staging the saved file", "putting the saved file in place"}
-			if c.first {
-				points = append(points, "staging "+libraryFile)
-			}
+			points = []string{"admitted", "the library's lock"}
 		}
 		for _, point := range points {
 			t.Run(c.name+" at "+point, func(t *testing.T) {
@@ -304,15 +274,6 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 					close(freed)
 					<-done
 					<-wrote
-				case "staging the saved file":
-					w.store.stageHook(config.SavedPresetsFileName, late)
-					send()
-				case "staging " + libraryFile:
-					w.store.stageHook(libraryFile, late)
-					send()
-				case "putting the saved file in place":
-					w.store.commitHook(config.SavedPresetsFileName, late)
-					send()
 				}
 				w.u.clock.skew.Store(0)
 				a.refused(t, "stale")
@@ -418,10 +379,10 @@ func refusals() []refusalCase {
 			// after the first two were staged.
 			w.sc.do("tryon.add", "", map[string]any{"look": "glitter", "lifetime": map[string]any{"until": pastUntil}}).must(w.t)
 		}},
-		{"looks.save", map[string]any{"item": "t1", "name": "Kept"}, "bad_request", func(w *world) { w.store.failStaging(config.SavedPresetsFileName) }},
-		{"looks.rename", map[string]any{"look": "glitter", "name": "Sparkles"}, "bad_request", func(w *world) { w.store.failStaging(libraryFile) }},
-		{"looks.favorite", map[string]any{"look": "glitter", "favorite": true}, "bad_request", func(w *world) { w.store.failStaging(config.SavedPresetsFileName) }},
-		{"undo", nil, "cannot_undo", func(w *world) { w.store.failStaging(config.SavedPresetsFileName) }},
+		{"looks.save", map[string]any{"item": "t1", "name": "Kept"}, "bad_request", func(w *world) { w.store.failWriting() }},
+		{"looks.rename", map[string]any{"look": "glitter", "name": "Sparkles"}, "bad_request", func(w *world) { w.store.failWriting() }},
+		{"looks.favorite", map[string]any{"look": "glitter", "favorite": true}, "bad_request", func(w *world) { w.store.failWriting() }},
+		{"undo", nil, "cannot_undo", func(w *world) { w.store.failWriting() }},
 	}
 }
 
@@ -596,7 +557,7 @@ func TestARefusalLeavesNothingBehind(t *testing.T) {
 				}
 				// A fault armed for the refusal is spent either way.
 				w.store.mu.Lock()
-				w.store.failStage, w.store.onStage = nil, nil
+				w.store.failWrite = nil
 				w.store.mu.Unlock()
 				return afterwards(t, w)
 			}

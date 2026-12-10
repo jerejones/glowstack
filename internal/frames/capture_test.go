@@ -44,7 +44,7 @@ func TestCaptureHouse(t *testing.T) {
 		t.Errorf("captured %d frames in half a second at 20 fps, want about 10", len(got))
 	}
 	fr := got[len(got)-1]
-	if fr.Preview || len(fr.RGB) != 3*len(a.Layout.Pixels) || fr.Gen != a.Current().Gen {
-		t.Errorf("frame: preview %v, %d bytes for %d lights, gen %d", fr.Preview, len(fr.RGB), len(a.Layout.Pixels), fr.Gen)
+	if fr.Preview || len(fr.RGB) != 3*len(a.Current().Layout.Pixels) || fr.Gen != a.Current().Gen {
+		t.Errorf("frame: preview %v, %d bytes for %d lights, gen %d", fr.Preview, len(fr.RGB), len(a.Current().Layout.Pixels), fr.Gen)
 	}
 }

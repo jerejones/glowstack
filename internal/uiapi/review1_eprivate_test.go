@@ -5,14 +5,15 @@
 package uiapi
 
 import (
-	"github.com/jerejones/glowstack/internal/clock"
-	"github.com/jerejones/glowstack/internal/stack"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/stack"
 )
 
 func TestReviewPrivateCommitAfterReloadPrune(t *testing.T) {

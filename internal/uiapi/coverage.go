@@ -32,7 +32,7 @@ type lightIndex struct {
 	lights int
 }
 
-func newLightIndex(v app.View, site *Site) *lightIndex {
+func newLightIndex(v app.Snapshot, site *Site) *lightIndex {
 	x := &lightIndex{lights: len(v.Layout.Pixels), zoneLights: map[string][]int32{}}
 	x.strip = make([]int32, x.lights)
 	for i := range x.strip {

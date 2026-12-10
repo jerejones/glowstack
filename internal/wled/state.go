@@ -193,7 +193,7 @@ const (
 
 // view is one zone device as of one config generation.
 type view struct {
-	app.View
+	app.Snapshot
 	zone  *config.Zone
 	segs  []segView
 	count int
@@ -234,7 +234,7 @@ func (d *Devices) view(zone string) (*view, error) {
 	if zm.mainseg >= len(z.Segments) {
 		zm.mainseg = 0
 	}
-	v := &view{View: cur, zone: z}
+	v := &view{Snapshot: cur, zone: z}
 	// The device's LEDs are the zone's pixels in global id order, then any
 	// segment pixels outside the zone's area. A segment spans its first to
 	// its last pixel in that order.

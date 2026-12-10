@@ -48,7 +48,7 @@ func Condition(status string) string {
 }
 
 // buildSite makes the site document for v.
-func Build(v app.View, effects *render.Registry, travels func(app.View) ([]wire.Travel, []wire.SiteNode)) *wire.Site {
+func Build(v app.Snapshot, effects *render.Registry, travels func(app.Snapshot) ([]wire.Travel, []wire.SiteNode)) *wire.Site {
 	l := v.Layout
 	s := &wire.Site{
 		Gen: v.Gen, Lights: len(l.Pixels), DefaultTravel: v.Mappings.Default,
@@ -154,7 +154,7 @@ func settings(ps []render.Param) []wire.Setting {
 }
 
 // SceneInfo says what GET /scene serves for v.
-func SceneInfo(v app.View) wire.Scene {
+func SceneInfo(v app.Snapshot) wire.Scene {
 	l := v.Layout
 	sc := wire.Scene{Kind: "none", Layers: []wire.SceneLayer{}, AutoRotate: v.Config.Settings.Map.AutoRotate}
 	if l.Scene == nil {

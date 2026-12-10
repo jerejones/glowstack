@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -63,7 +64,7 @@ func dragLooks() []dragLook {
 func largeApp(tb testing.TB, c clock.Source) *App {
 	tb.Helper()
 	dir := tb.TempDir()
-	for _, f := range []string{"anchors.yaml", "presets.saved.yaml"} {
+	for _, f := range []string{"anchors.yaml", config.LibraryFileName} {
 		b, err := os.ReadFile(filepath.Join("../../examples/fictional-large/data", f))
 		if err != nil {
 			tb.Fatal(err)

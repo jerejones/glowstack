@@ -300,7 +300,7 @@ func TestTwoScreensEachHaveTheirOwnRedo(t *testing.T) {
 }
 
 // A kept file's step across a reload between the undo and the redo: a hand
-// edit of places.yaml read by the reload marks the entry, so the redo asks;
+// edit of the places read by the reload marks the entry, so the redo asks;
 // confirmed, it puts back the renamed place and the hand edit stays.
 func TestARedoOfAKeptFileAcrossAReload(t *testing.T) {
 	t.Parallel()
@@ -308,12 +308,7 @@ func TestARedoOfAKeptFileAcrossAReload(t *testing.T) {
 	sc.do("place.rename", "", map[string]any{"place": "yard", "name": "Garden"}).must(t)
 	sc.do("undo", "", nil).must(t)
 	// By hand: another place's name, then a reload.
-	path := r.dataFile(config.PlacesFileName)
-	f, err := config.DecodePlacesFile(readOr(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pl := f.Places
+	pl := r.a.Current().Config.Places.Clone()
 	if pl.Names == nil {
 		pl.Names = map[string]string{}
 	}
@@ -322,7 +317,7 @@ func TestARedoOfAKeptFileAcrossAReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, path, string(b))
+	r.setPlaces(t, string(b))
 	if _, err := r.a.Reload(); err != nil {
 		t.Fatal(err)
 	}

@@ -82,7 +82,7 @@ func walkInternalGo(t *testing.T, mode parser.Mode, fn func(pkg, rel string, fse
 			return err
 		}
 		if d.IsDir() {
-			if d.Name() == "testdata" || d.Name() == "static" || strings.HasPrefix(d.Name(), ".") {
+			if path != root && (d.Name() == "testdata" || d.Name() == "static" || strings.HasPrefix(d.Name(), ".")) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -143,7 +143,9 @@ func TestGoPackageLayering(t *testing.T) {
 			if (pkg == "uiapi" || strings.HasPrefix(pkg, "uiapi/")) && target == "api" {
 				t.Errorf("%s: %s (v2) must not import legacy api (v1); extract shared domain logic instead", rel, pkg)
 			}
-			if strings.HasPrefix(pkg, "uiapi/") && target == "uiapi" {
+			// tsgen generates the UI's types from uiapi's: it is the one
+			// subpackage that reads its parent.
+			if strings.HasPrefix(pkg, "uiapi/") && pkg != "uiapi/tsgen" && target == "uiapi" {
 				t.Errorf("%s: uiapi subpackage %q must not import parent uiapi", rel, pkg)
 			}
 			if pkg == "uiapi/wire" && target != "calibrate" {
@@ -268,6 +270,86 @@ func TestNoDirectCompositorBrightness(t *testing.T) {
 	})
 }
 
+// TestAppLocks enforces the app's lock design: the house is published as
+// an atomic Snapshot, and the app has two locks, dataMu (the data gate)
+// then stateMu (the levels). The only other mutexes are leaves that
+// guard their own bookkeeping and never take another lock, and
+// Scheduler.tick, taken before every other. The frame loop (RenderFrame)
+// never takes the data gate.
+func TestAppLocks(t *testing.T) {
+	allowed := map[string]bool{
+		"App.dataMu":     true,
+		"levels.stateMu": true,
+		"stats.mu":       true, // leaf: the frame counters
+		"Scheduler.mu":   true, // leaf: the runner's bookkeeping
+		"Scheduler.tick": true, // one tick at a time; taken first, held across the hooks (dataMu, stateMu)
+	}
+	sawSnap := false
+	walkInternalGo(t, 0, func(pkg, rel string, _ *token.FileSet, file *ast.File) {
+		if pkg != "app" {
+			return
+		}
+		for _, d := range file.Decls {
+			switch d := d.(type) {
+			case *ast.GenDecl:
+				for _, sp := range d.Specs {
+					ts, ok := sp.(*ast.TypeSpec)
+					if !ok {
+						continue
+					}
+					st, ok := ts.Type.(*ast.StructType)
+					if !ok {
+						continue
+					}
+					for _, f := range st.Fields.List {
+						typ := types(f.Type)
+						if ts.Name.Name == "App" && typ == "atomic.Pointer[Snapshot]" {
+							sawSnap = true
+						}
+						if typ != "sync.Mutex" && typ != "sync.RWMutex" {
+							continue
+						}
+						for _, n := range f.Names {
+							if key := ts.Name.Name + "." + n.Name; !allowed[key] {
+								t.Errorf("%s: mutex %s; the app has two locks, dataMu then stateMu", rel, key)
+							}
+						}
+					}
+				}
+			case *ast.FuncDecl:
+				if d.Name.Name != "RenderFrame" || d.Body == nil {
+					continue
+				}
+				ast.Inspect(d.Body, func(n ast.Node) bool {
+					if sel, ok := n.(*ast.SelectorExpr); ok && (sel.Sel.Name == "dataMu" || sel.Sel.Name == "LockData") {
+						t.Errorf("%s: RenderFrame takes the data gate", rel)
+					}
+					return true
+				})
+			}
+		}
+	})
+	if !sawSnap {
+		t.Error("app.App has no snap atomic.Pointer[Snapshot]; the frame loop reads the house without a lock")
+	}
+}
+
+// types renders a field type as source text (selectors, pointers and one
+// level of generic instantiation, which is all TestAppLocks needs).
+func types(e ast.Expr) string {
+	switch e := e.(type) {
+	case *ast.Ident:
+		return e.Name
+	case *ast.SelectorExpr:
+		return types(e.X) + "." + e.Sel.Name
+	case *ast.StarExpr:
+		return "*" + types(e.X)
+	case *ast.IndexExpr:
+		return types(e.X) + "[" + types(e.Index) + "]"
+	}
+	return ""
+}
+
 // TestStorageWritesThroughStore enforces that persisted runtime writes go
 // through internal/storage's atomic Store rather than raw os file writes.
 func TestStorageWritesThroughStore(t *testing.T) {
@@ -286,6 +368,11 @@ func TestStorageWritesThroughStore(t *testing.T) {
 			return
 		}
 		ast.Inspect(file, func(n ast.Node) bool {
+			// config.WriteSection stands in for the owner's editor in
+			// tests: a hand edit, not a persisted runtime write.
+			if fd, ok := n.(*ast.FuncDecl); ok && rel == "config/library.go" && fd.Name.Name == "WriteSection" {
+				return false
+			}
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
 				return true

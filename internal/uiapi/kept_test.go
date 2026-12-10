@@ -5,7 +5,6 @@
 package uiapi
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,7 +19,6 @@ import (
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
-	"github.com/jerejones/glowstack/internal/schedule"
 	"github.com/jerejones/glowstack/internal/storage"
 )
 
@@ -51,87 +49,6 @@ func reloadWaiting(t *testing.T, r *rig) (wait func()) {
 	}
 }
 
-// replaceIn is st's Replace, for a test store that wraps one.
-func replaceIn(st storage.Store, name string, data, want []byte, present bool, last func() error) (after, err error) {
-	r, ok := st.(storage.Replacer)
-	if !ok {
-		return nil, errors.New("the wrapped store can't replace a file")
-	}
-	return r.Replace(name, data, want, present, last)
-}
-
-// Replace is the saved file's write as a kept file is written (app.Held
-// Keep): its faults where its staged write had them, "late" as it starts,
-// "before" with nothing written, "after" once it is in place (reported
-// with the file replaced, as a folder that can't be synced is).
-func (f *faultStore) Replace(name string, data, want []byte, present bool, last func() error) (after, err error) {
-	if name != config.SavedPresetsFileName {
-		return replaceIn(f.Store, name, data, want, present, last)
-	}
-	late, failAfter, before := f.take()
-	if late != nil {
-		late()
-	}
-	if before {
-		return nil, errInjected
-	}
-	after, err = replaceIn(f.Store, name, data, want, present, last)
-	if err == nil && failAfter {
-		after = errInjected
-	}
-	return after, err
-}
-
-// Replace records a kept file's write as a staged write and its commit
-// ("s:<file>", then "c:<file>" just before the deadline and the
-// comparison), with the same hooks.
-func (s *opStore) Replace(name string, data, want []byte, present bool, last func() error) (after, err error) {
-	s.mu.Lock()
-	s.ops = append(s.ops, "s:"+name)
-	fire, fail := s.onStage[name], s.failStage[name]
-	delete(s.onStage, name)
-	delete(s.failStage, name)
-	s.mu.Unlock()
-	if fire != nil {
-		fire()
-	}
-	if fail {
-		return nil, errInjected
-	}
-	commit := func() error {
-		s.mu.Lock()
-		s.ops = append(s.ops, "c:"+name)
-		fire := s.onCommit[name]
-		delete(s.onCommit, name)
-		s.mu.Unlock()
-		if fire != nil {
-			fire()
-		}
-		if last != nil {
-			return last()
-		}
-		return nil
-	}
-	return replaceIn(s.Store, name, data, want, present, commit)
-}
-
-// Replace is the wrapped store's; its comparison reads the file, so it
-// counts as a read of it (arm).
-func (d *delayedReads) Replace(name string, data, want []byte, present bool, last func() error) (after, err error) {
-	d.mu.Lock()
-	var late func()
-	if d.armed && name == d.file {
-		if d.n--; d.n == 0 {
-			d.armed, late = false, d.late
-		}
-	}
-	d.mu.Unlock()
-	if late != nil {
-		late()
-	}
-	return replaceIn(d.Store, name, data, want, present, last)
-}
-
 // The build's decision 25, as the frame loop, the history and the house
 // meet it: for each writer of a file the app keeps, the write is held
 // just after its rename (where a folder's sync could stall), and while it
@@ -139,7 +56,7 @@ func (d *delayedReads) Replace(name string, data, want []byte, present bool, las
 // listeners run, as on a recording goroutine), and another hand changes
 // the house (both house locks); each returns. Then the write goes on. A
 // writer that held a house lock across its file work would stop the
-// first or the third. (A reload is held at its read of places.yaml.)
+// first or the third. (A reload is held at its read of library.yaml's places.)
 //
 // Not parallel: it sets the storage and config packages' hooks.
 func TestAKeptWriteHeldOnTheDiskHoldsUpNoFrame(t *testing.T) {
@@ -148,31 +65,31 @@ func TestAKeptWriteHeldOnTheDiskHoldsUpNoFrame(t *testing.T) {
 		prep       func(sc *screen)
 		write      func(r *rig, sc *screen) error
 	}{
-		{"looks.describe", descriptionsFile, nil, func(r *rig, sc *screen) error {
+		{"looks.describe", config.LibraryFileName, nil, func(r *rig, sc *screen) error {
 			return answered(sc.r.send("looks.describe", sc.req(""), map[string]any{"look": "glitter", "line": "Sparkles"}))
 		}},
-		{"looks.rename", config.SavedPresetsFileName, nil, func(r *rig, sc *screen) error {
+		{"looks.rename", config.LibraryFileName, nil, func(r *rig, sc *screen) error {
 			return answered(sc.r.send("looks.rename", sc.req(""), map[string]any{"look": "glitter", "name": "Sparkles"}))
 		}},
-		{"show.save", config.SavedShowsFileName, func(sc *screen) {
+		{"show.save", config.LibraryFileName, func(sc *screen) {
 			sc.do("show.set", "", sc.of("evening", map[string]any{"speed": 2.0})).must(sc.r.t)
 		}, func(r *rig, sc *screen) error {
 			return answered(sc.r.send("show.save", sc.req(""), sc.saving("evening", "")))
 		}},
-		{"place.rename", config.PlacesFileName, nil, func(r *rig, sc *screen) error {
+		{"place.rename", config.LibraryFileName, nil, func(r *rig, sc *screen) error {
 			return answered(sc.r.send("place.rename", sc.req(""), map[string]any{"place": "yard", "name": "Garden"}))
 		}},
-		{"travel.rename", config.TravelsFileName, nil, func(r *rig, sc *screen) error {
+		{"travel.rename", config.LibraryFileName, nil, func(r *rig, sc *screen) error {
 			return answered(sc.r.send("travel.rename", sc.req(""), map[string]any{"travel": "front-sweep", "name": "Sweep"}))
 		}},
-		{"schedule.save", schedule.File, nil, func(r *rig, sc *screen) error {
+		{"schedule.save", config.LibraryFileName, nil, func(r *rig, sc *screen) error {
 			return answered(sc.r.send("schedule.save", sc.req(""), map[string]any{"draft": draftOf(timed("", "aurora-drift", "porch", "18:00", "1 h"))}))
 		}},
-		{"the old API's save", config.SavedPresetsFileName, nil, func(r *rig, sc *screen) error {
+		{"the old API's save", config.LibraryFileName, nil, func(r *rig, sc *screen) error {
 			_, _, err := r.a.SavePreset(journal.API, config.Preset{ID: "old-api", Effect: "solid", Params: map[string]any{"color": "#00ff00"}})
 			return err
 		}},
-		{"reload", config.PlacesFileName, nil, func(r *rig, sc *screen) error {
+		{"reload", config.LibraryFileName, nil, func(r *rig, sc *screen) error {
 			_, err := r.a.Reload()
 			return err
 		}},
@@ -276,9 +193,9 @@ func answered(a answer) error {
 }
 
 // keptFiles are the files the app keeps in the data folder (the build's
-// decision 25), and calibration's anchors.yaml, written the same way.
-var keptFiles = []string{config.SavedPresetsFileName, config.PlacesFileName, config.TravelsFileName, config.SavedShowsFileName,
-	descriptionsFile, libraryFile, schedule.File, config.AnchorsFileName}
+// decision 25): library.yaml, and calibration's anchors.yaml, written
+// the same way.
+var keptFiles = []string{config.LibraryFileName, config.AnchorsFileName}
 
 // watchedStore is the data folder's store with each read, write, stage and
 // replace of a kept file told to see, on the goroutine that makes it,
@@ -304,13 +221,8 @@ func (w *watchedStore) Write(name string, data []byte) error {
 	return w.Store.Write(name, data)
 }
 
-func (w *watchedStore) Replace(name string, data, want []byte, present bool, last func() error) (error, error) {
-	w.look("replace", name)
-	return w.Store.(storage.Replacer).Replace(name, data, want, present, last)
-}
-
 // No file the app keeps is read, written, or replaced while the
-// dimmers', the stack's, the previews', the app's config (a.mu) or the
+// dimmers' (stateMu), the stack's, the previews' or the
 // schedule's publication lock is held, and each is touched with the data
 // gate held, both its mutexes (the build's decision 25). One case for each
 // caller that reaches a kept file by its own code: each kind of command's
@@ -345,8 +257,6 @@ func TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock(t *testing.T) {
 		switch {
 		case s.a.HouseHeld():
 			t.Errorf("%s: a house lock is held", at)
-		case s.a.ConfigHeld():
-			t.Errorf("%s: the app's config lock is held", at)
 		case !s.a.DataHeld():
 			t.Errorf("%s: the data gate is not held", at)
 		}
@@ -396,7 +306,8 @@ func TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock(t *testing.T) {
 		seen = nil
 		return out
 	}
-	written := func(file string) []string { return []string{"replace " + file, "staged " + file, "renamed " + file} }
+	lib := config.LibraryFileName
+	written := func() []string { return []string{"write " + lib, "staged " + lib, "renamed " + lib} }
 	undo := func() { a.do("undo", "", nil).must(t) }
 	for _, c := range []struct {
 		name string
@@ -404,27 +315,27 @@ func TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock(t *testing.T) {
 		want []string
 		not  []string
 	}{
-		{"looks.describe", func() { a.do("looks.describe", "", map[string]any{"look": "glitter", "line": "Sparkles"}).must(t) }, written(descriptionsFile), nil},
+		{"looks.describe", func() { a.do("looks.describe", "", map[string]any{"look": "glitter", "line": "Sparkles"}).must(t) }, written(), nil},
 		{"looks.rename", func() { a.do("looks.rename", "", map[string]any{"look": "glitter", "name": "Sparkles"}).must(t) },
-			append(written(config.SavedPresetsFileName), written(libraryFile)...), nil},
-		{"the library's undo", undo, written(config.SavedPresetsFileName), nil},
-		{"show.save", func() { a.do("show.save", "", a.saving("evening", "")).must(t) }, written(config.SavedShowsFileName), nil},
-		{"a show's undo", undo, written(config.SavedShowsFileName), nil},
+			written(), nil},
+		{"the library's undo", undo, written(), nil},
+		{"show.save", func() { a.do("show.save", "", a.saving("evening", "")).must(t) }, written(), nil},
+		{"a show's undo", undo, written(), nil},
 		{"place.rename", func() { a.do("place.rename", "", map[string]any{"place": "yard", "name": "Back garden"}).must(t) },
-			written(config.PlacesFileName), []string{"read " + schedule.File, "read " + descriptionsFile}},
-		{"places' undo", undo, written(config.PlacesFileName), nil},
+			written(), nil},
+		{"places' undo", undo, written(), nil},
 		{"travel.rename", func() { a.do("travel.rename", "", map[string]any{"travel": "front-sweep", "name": "Sweep"}).must(t) },
-			written(config.TravelsFileName), nil},
-		{"travels' undo", undo, written(config.TravelsFileName), nil},
+			written(), nil},
+		{"travels' undo", undo, written(), nil},
 		{"schedule.switch", func() {
 			a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": false, "expect": s.timedLook("t1").Rev}).must(t)
-		}, written(schedule.File), nil},
-		{"the schedule's undo", undo, written(schedule.File), nil},
+		}, written(), nil},
+		{"the schedule's undo", undo, written(), nil},
 		{"the old API's library write", func() {
 			if _, _, err := s.a.SavePreset(journal.API, config.Preset{ID: "old-api", Effect: "solid", Params: map[string]any{"color": "#00ff00"}}); err != nil {
 				t.Fatal(err)
 			}
-		}, []string{"read " + config.SavedPresetsFileName, "replace " + config.SavedPresetsFileName, "load " + config.SavedPresetsFileName}, nil},
+		}, []string{"write " + lib, "load " + lib}, nil},
 		{"a data config write (calibration's)", func() {
 			data, err := os.ReadFile(s.dataFile(config.AnchorsFileName)) // the test's own read
 			if err != nil {
@@ -434,8 +345,7 @@ func TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, []string{"read " + config.AnchorsFileName, "write " + config.AnchorsFileName, "load " + config.AnchorsFileName}, nil},
-		{"a reload", func() { s.reload() }, []string{"load " + config.PlacesFileName, "load " + config.SavedShowsFileName,
-			"read " + descriptionsFile, "read " + schedule.File}, nil},
+		{"a reload", func() { s.reload() }, []string{"load " + lib}, nil},
 	} {
 		took()
 		c.do()
@@ -453,154 +363,90 @@ func TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock(t *testing.T) {
 	}
 }
 
-// A descriptions file that a reload read and that does not load (not
-// JSON, or another schema) is kept as it is: describing a look is refused,
-// saying to fix it and reload, and writes nothing; once it is fixed and
-// reloaded, a describe works and keeps what the owner wrote (K1 review 1,
-// M2). A missing file is an empty one (TestLooksDescribe).
+// A descriptions section that a reload read and that does not load
+// (another schema) is kept as it is: describing a look is refused, saying
+// to fix it and reload, and writes nothing; once it is fixed and reloaded,
+// a describe works and keeps what the owner wrote (K1 review 1, M2). A
+// missing section is an empty one (TestLooksDescribe).
 func TestADescriptionsFileThatDoesNotLoadIsNeverWrittenOver(t *testing.T) {
 	t.Parallel()
-	for name, text := range map[string]string{
-		"not JSON":       "{\"schema\": 1, \"looks\": {\"glitter\": {\"line\": \"Owner typing",
-		"another schema": "{\"schema\": 2, \"looks\": {\"glitter\": {\"line\": \"Owner's\"}}}\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newRig(t, rigOptions{quiet: true})
-			sc := r.screen("")
-			path := filepath.Join(r.data, descriptionsFile)
-			writeFile(t, path, text)
-			if _, err := r.a.Reload(); err != nil {
-				t.Fatal(err)
-			}
-			a := sc.do("looks.describe", "", map[string]any{"look": "warm-white", "line": "Soft"})
-			a.refused(t, "descriptions_unreadable")
-			if !strings.Contains(a.err.Fix, "reload") {
-				t.Errorf("the refusal doesn't say what to do: %+v", a.err)
-			}
-			if got := readFile(t, path); got != text {
-				t.Fatalf("written over:\n%s", got)
-			}
-			fixed := "{\"schema\": 1, \"looks\": {\"glitter\": {\"line\": \"Owner's\"}}}\n"
-			writeFile(t, path, fixed)
-			if _, err := r.a.Reload(); err != nil {
-				t.Fatal(err)
-			}
-			sc.do("looks.describe", "", map[string]any{"look": "warm-white", "line": "Soft"}).must(t)
-			if got := readFile(t, path); !strings.Contains(got, "Owner's") || !strings.Contains(got, "Soft") {
-				t.Fatalf("after the fix: %s", got)
-			}
-		})
+	r := newRig(t, rigOptions{quiet: true})
+	sc := r.screen("")
+	text := "{\"schema\": 2, \"looks\": {\"glitter\": {\"line\": \"Owner's\"}}}\n"
+	writeSection(t, r.data, descriptionsFile, text)
+	if _, err := r.a.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	was := readSection(t, r.data, descriptionsFile)
+	a := sc.do("looks.describe", "", map[string]any{"look": "warm-white", "line": "Soft"})
+	a.refused(t, "descriptions_unreadable")
+	if !strings.Contains(a.err.Fix, "reload") {
+		t.Errorf("the refusal doesn't say what to do: %+v", a.err)
+	}
+	if got := readSection(t, r.data, descriptionsFile); got != was {
+		t.Fatalf("written over:\n%s", got)
+	}
+	writeSection(t, r.data, descriptionsFile, "{\"schema\": 1, \"looks\": {\"glitter\": {\"line\": \"Owner's\"}}}\n")
+	if _, err := r.a.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	sc.do("looks.describe", "", map[string]any{"look": "warm-white", "line": "Soft"}).must(t)
+	if got := readSection(t, r.data, descriptionsFile); !strings.Contains(got, "Owner's") || !strings.Contains(got, "Soft") {
+		t.Fatalf("after the fix: %s", got)
 	}
 }
 
-// library.json is a kept file like any other (K1 review 1, M3): an edit a
-// reload read is kept by the next write, which adds to it; one not yet
-// read is never written over (library_changed); one that does not load
-// refuses every write that would change it (library_unreadable). Written
-// before the saved file (a hash kept: renaming a config look), it is put
-// back if the saved file is then refused, only if it is still what was
-// written; written after (a hash forgotten: restoring), an edit made
-// meanwhile is kept, and the reply says it wasn't changed.
-//
-// Not parallel: it sets the storage package's hooks.
+// The originals section is kept like any other (K1 review 1, M3): an edit
+// a reload read is kept by the next write, which adds to it; one that does
+// not load refuses every write that would change it (library_unreadable).
 func TestLibraryJSONIsAKeptFile(t *testing.T) {
-	edited := "{\"schema\": 1, \"originals\": {\"by-hand\": \"abc\"}}\n"
+	t.Parallel()
 	rename := func(sc *screen, name string) answer {
 		return sc.r.send("looks.rename", sc.req(""), map[string]any{"look": "glitter", "name": name})
 	}
-	setup := func(t *testing.T) (*rig, *screen, string) {
-		r := newRig(t, rigOptions{quiet: true})
-		return r, r.screen(""), filepath.Join(r.data, libraryFile)
-	}
 	t.Run("an edit a reload read is kept", func(t *testing.T) {
-		r, sc, path := setup(t)
-		writeFile(t, path, edited)
+		r := newRig(t, rigOptions{quiet: true})
+		sc := r.screen("")
+		writeSection(t, r.data, libraryFile, "{\"schema\": 1, \"originals\": {\"by-hand\": \"abc\"}}\n")
 		if _, err := r.a.Reload(); err != nil {
 			t.Fatal(err)
 		}
 		rename(sc, "Sparkles").must(t)
-		if got := readFile(t, path); !strings.Contains(got, "by-hand") || !strings.Contains(got, "glitter") {
-			t.Fatalf("library.json: %s", got)
+		if got := readSection(t, r.data, libraryFile); !strings.Contains(got, "by-hand") || !strings.Contains(got, "glitter") {
+			t.Fatalf("originals: %s", got)
 		}
 	})
-	t.Run("an edit not yet read is not written over", func(t *testing.T) {
-		_, sc, path := setup(t)
-		writeFile(t, path, edited)
-		rename(sc, "Sparkles").refused(t, "library_changed")
-		if got := readFile(t, path); got != edited {
-			t.Fatalf("written over: %s", got)
-		}
-	})
-	t.Run("a file that does not load is not written over", func(t *testing.T) {
-		r, sc, path := setup(t)
-		writeFile(t, path, "{\"schema\": 1, \"originals\": {")
+	t.Run("a section that does not load is not written over", func(t *testing.T) {
+		r := newRig(t, rigOptions{quiet: true})
+		sc := r.screen("")
+		writeSection(t, r.data, libraryFile, "{\"schema\": 2, \"originals\": {}}\n")
 		if _, err := r.a.Reload(); err != nil {
 			t.Fatal(err)
 		}
+		was := readSection(t, r.data, libraryFile)
 		rename(sc, "Sparkles").refused(t, "library_unreadable")
-		if got := readFile(t, path); got != "{\"schema\": 1, \"originals\": {" {
+		if got := readSection(t, r.data, libraryFile); got != was {
 			t.Fatalf("written over: %s", got)
 		}
 	})
-	// The saved file changed by hand while it is written: refused there.
-	editSaved := func(r *rig, also func()) {
-		saved := filepath.Join(r.data, config.SavedPresetsFileName)
-		hook := func(p string) {
-			if p == saved {
-				writeFile(t, saved, "schema: 1\n")
-				if also != nil {
-					also()
-				}
-			}
-		}
-		storage.Replacing.Store(&hook)
+}
+
+// readSection and writeSection read and hand-edit one section of the data
+// folder's library.yaml.
+func readSection(t *testing.T, dir, name string) string {
+	t.Helper()
+	b, err := config.ReadSection(dir, name)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { storage.Replacing.Store(nil) })
-	t.Run("written first, put back when the saved file is refused", func(t *testing.T) {
-		r, sc, path := setup(t)
-		was, _ := os.ReadFile(path)
-		editSaved(r, nil)
-		rename(sc, "Sparkles").refused(t, "library_changed")
-		storage.Replacing.Store(nil)
-		if got, _ := os.ReadFile(path); string(got) != string(was) && !(len(was) == 0 && !strings.Contains(string(got), "glitter")) {
-			t.Fatalf("not put back: %q, was %q", got, was)
-		}
-	})
-	t.Run("written first, an edit made meanwhile is not put back over", func(t *testing.T) {
-		r, sc, path := setup(t)
-		editSaved(r, func() { writeFile(t, path, edited) })
-		rename(sc, "Sparkles").refused(t, "library_changed")
-		storage.Replacing.Store(nil)
-		if got := readFile(t, path); got != edited {
-			t.Fatalf("written over: %s", got)
-		}
-		// Not known now: refused until a reload reads it.
-		rename(sc, "Shiny").refused(t, "library_unreadable")
-		if _, err := r.a.Reload(); err != nil {
-			t.Fatal(err)
-		}
-		rename(sc, "Shiny").must(t)
-	})
-	t.Run("written after, an edit made meanwhile is kept and said", func(t *testing.T) {
-		r, sc, path := setup(t)
-		rename(sc, "Sparkles").must(t) // warm-white's hash is kept now; glitter's too
-		sc.do("looks.save", "", map[string]any{"look": "", "replace": "warm-white", "name": "Warm"})
-		saved := filepath.Join(r.data, config.SavedPresetsFileName)
-		hook := func(p string) {
-			if p == saved {
-				writeFile(t, path, edited)
-			}
-		}
-		storage.Replacing.Store(&hook)
-		a := sc.r.send("looks.restore", sc.req(""), map[string]any{"look": "glitter"}).must(t)
-		storage.Replacing.Store(nil)
-		if !strings.Contains(a.Text, libraryFile) {
-			t.Errorf("the reply doesn't say %s wasn't changed: %q", libraryFile, a.Text)
-		}
-		if got := readFile(t, path); got != edited {
-			t.Fatalf("written over: %s", got)
-		}
-	})
+	return string(b)
+}
+
+func writeSection(t *testing.T, dir, name, text string) {
+	t.Helper()
+	if err := config.WriteSection(dir, name, []byte(text)); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Nothing is told with the data gate held (K1 review 1, S3): a reload's
@@ -638,69 +484,4 @@ func TestNothingIsToldWithTheGateHeld(t *testing.T) {
 			t.Errorf("never told: %s (told %v)", want, told)
 		}
 	}
-}
-
-// A problem once a kept file is in place (the folder not synced) is said,
-// not dropped, and the change stands (K1 review 1, S4): in the reply of a
-// describe, and in an old API save's warnings.
-//
-// Not parallel: it sets the storage package's hooks.
-func TestADurabilityProblemIsSaid(t *testing.T) {
-	r := newRig(t, rigOptions{quiet: true})
-	sc := r.screen("")
-	fail := func(string) error { return errors.New("sync directory: injected") }
-	storage.Renamed.Store(&fail)
-	t.Cleanup(func() { storage.Renamed.Store(nil) })
-	if rep := sc.do("looks.describe", "", map[string]any{"look": "glitter", "line": "Sparkles"}).must(t); !strings.Contains(rep.Text, "power cut") {
-		t.Errorf("describe: %q", rep.Text)
-	}
-	res, err := func() (*app.ReloadResult, error) {
-		_, res, err := r.a.SavePreset(journal.API, config.Preset{ID: "old-api", Effect: "solid", Params: map[string]any{"color": "#00ff00"}})
-		return res, err
-	}()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.Contains(w, "power cut") }) {
-		t.Errorf("the old API's save: %v", res.Warnings)
-	}
-}
-
-// library.json's own durability problems are said, as the other files'
-// are (K1 review 2, S2): written before the saved file, in the reply; put
-// back after the saved file was refused, as put back (logged), not as a
-// refusal of its own: the file is known, and the next write goes on.
-//
-// Not parallel: it sets the storage package's hooks.
-func TestLibraryJSONsDurabilityIsSaid(t *testing.T) {
-	fail := func(p string) error {
-		if filepath.Base(p) == libraryFile {
-			return errors.New("sync directory: companion injection")
-		}
-		return nil
-	}
-	storage.Renamed.Store(&fail)
-	t.Cleanup(func() { storage.Renamed.Store(nil) })
-	t.Run("written first", func(t *testing.T) {
-		r := newRig(t, rigOptions{quiet: true})
-		a := r.screen("").do("looks.rename", "", map[string]any{"look": "glitter", "name": "Sparkles"}).must(t)
-		if !strings.Contains(a.Text, "power cut") {
-			t.Fatalf("the companion's durability problem was dropped: %q", a.Text)
-		}
-	})
-	t.Run("put back", func(t *testing.T) {
-		r := newRig(t, rigOptions{quiet: true})
-		saved := filepath.Join(r.data, config.SavedPresetsFileName)
-		edit := func(p string) {
-			if p == saved {
-				writeFile(t, saved, "schema: 1\n")
-			}
-		}
-		storage.Replacing.Store(&edit)
-		defer storage.Replacing.Store(nil)
-		r.screen("").do("looks.rename", "", map[string]any{"look": "glitter", "name": "Sparkles"}).refused(t, "library_changed")
-		if doc := r.uiOf().lib.now(); doc.err != nil {
-			t.Fatalf("put back, but published as not known: %v", doc.err)
-		}
-	})
 }

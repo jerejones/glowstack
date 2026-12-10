@@ -129,7 +129,7 @@ func (u *ui) built(s *session, r *rehearsal) (stack.Layer, config.Show, bool, st
 // buildSlot is r's state for show r.show as ed has it on v: was's layer
 // kept when what it draws is the same, else built again and phased
 // from was's at the rehearsal's time now. Memory work only, with no lock.
-func (u *ui) buildSlot(v app.View, ed *editing, r *rehearsal, was *slotState) *slotState {
+func (u *ui) buildSlot(v app.Snapshot, ed *editing, r *rehearsal, was *slotState) *slotState {
 	if was == nil {
 		was = &slotState{}
 	}
@@ -470,7 +470,7 @@ func (u *ui) showLength(cp *stack.ShowCopy, spec config.Show) float64 {
 // showView is show key as a screen draws it: draft st, or with st nil the
 // library's show, with what is drawn (lights, what it contains) as ed has
 // it. lib is the library's shows by id.
-func (u *ui) showView(v app.View, lib map[string]config.Show, ed *editing, key string, st *draftState) ShowView {
+func (u *ui) showView(v app.Snapshot, lib map[string]config.Show, ed *editing, key string, st *draftState) ShowView {
 	all := overlay(v.Config, ed)
 	spec := all[effectID(key)]
 	cues, acts := libraryKeys(lib, key)

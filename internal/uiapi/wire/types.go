@@ -222,7 +222,7 @@ type Site struct {
 	// Everything is the place that is every strip.
 	Everything string `json:"everything"`
 	// Places are the named places, Everything first, then the order
-	// given in the app (places.yaml) and, for the rest, the config's.
+	// given in the app (library.yaml's places) and, for the rest, the config's.
 	// Each is what a look's place set takes. Bookkeeping areas
 	// ("status-…", "_…") are left out.
 	Places []Place `json:"places"`
@@ -291,7 +291,7 @@ type Place struct {
 	// then the name it has without that ("Use the config's name").
 	Renamed    bool   `json:"renamed,omitempty"`
 	ConfigName string `json:"config_name,omitempty"`
-	// Also are other names it is found by in a search (places.yaml's also;
+	// Also are other names it is found by in a search (the places section's also;
 	// FX1, D19).
 	Also []string `json:"also,omitempty"`
 }
@@ -453,7 +453,7 @@ type Point struct {
 }
 
 // Travel is a way a pattern moves across the house: one of the config's
-// (mappings.yaml), one made in the app (mappings.saved.yaml, slice E4), or
+// (mappings.yaml), one made in the app (library.yaml's travels, slice E4), or
 // a built-in. The site document lists them in the order given in the app,
 // then the config's; a travel deleted here is not listed.
 type Travel struct {
@@ -2020,7 +2020,7 @@ type PlaceRename struct {
 }
 
 // PlaceAlso is place.also (WP18, after FX1): the other names Place is
-// found by (places.yaml's also), set whole; none clears them. Each is 1 to
+// found by (the places section's also), set whole; none clears them. Each is 1 to
 // 40 characters, not blank, and none is the name of a place, a group or a
 // zone, whatever the capitals, nor said twice. Expect, when given, is the
 // list the screen showed: refused "changed" if it is not the list now. It
@@ -2823,7 +2823,7 @@ type ScheduleTopic struct {
 	// it, never in its own (WP18 review 1, M5).
 	TimeZone     string `json:"time_zone"`
 	TimeZoneFrom string `json:"time_zone_from" ts:"'site' | 'server' | 'server_offset'"`
-	// Problem, when set, is why schedule.json does not load: nothing in
+	// Problem, when set, is why library.yaml's schedule does not load: nothing in
 	// it runs and nothing is written over it until it is fixed.
 	Problem *ErrorDetail `json:"problem"`
 	// Timed are the timed looks, in the order they were added.

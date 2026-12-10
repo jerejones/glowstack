@@ -4,12 +4,12 @@
 
 package config
 
-// savedHeader starts presets.saved.yaml when Glowstack writes it.
+// savedHeader starts library.yaml's presets when Glowstack writes it.
 const savedHeader = `# Written by Glowstack: presets saved through the API. Adds to (and may
 # shadow) presets.yaml. Copy it into the config repo to keep it versioned.
 `
 
-// DecodePresetsFile reads presets.saved.yaml (or presets.yaml) with the
+// DecodePresetsFile reads library.yaml's presets (or presets.yaml) with the
 // same checks as Load, so a file Glowstack is about to rewrite is known to
 // be valid first.
 func DecodePresetsFile(name string, data []byte) (*PresetsFile, error) {
@@ -20,7 +20,7 @@ func DecodePresetsFile(name string, data []byte) (*PresetsFile, error) {
 	return &f, nil
 }
 
-// EncodePresetsFile writes f as presets.saved.yaml, readable by Load.
+// EncodePresetsFile writes f as library.yaml's presets, readable by Load.
 func EncodePresetsFile(f *PresetsFile) ([]byte, error) {
 	type preset struct {
 		ID      string         `yaml:"id"`

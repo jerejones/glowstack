@@ -99,7 +99,7 @@ func (s *pausedPresetStore) Write(name string, data []byte) error {
 	if err := s.Store.Write(name, data); err != nil {
 		return err
 	}
-	if name == config.SavedPresetsFileName {
+	if name == config.LibraryFileName {
 		s.once.Do(func() { close(s.written); <-s.resume })
 	}
 	return nil
@@ -158,5 +158,35 @@ func TestConcurrentReloadCannotPublishARolledBackPreset(t *testing.T) {
 	}
 	if _, ok := loaded.Preset("transactional"); ok {
 		t.Error("failed save left the preset on disk")
+	}
+}
+
+// A library write keeps a hand edit of another section made since the
+// last reload: only the sections written are replaced.
+func TestLibraryWriteKeepsHandEdit(t *testing.T) {
+	t.Parallel()
+	data := dataDir(t)
+	a, err := New(Options{ConfigDir: exampleConfig, DataDir: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := []byte(`{"schema":1,"entries":[]}`)
+	if err := config.WriteSection(data, config.LibSchedule, edit); err != nil {
+		t.Fatal(err)
+	}
+	want, err := config.ReadSection(data, config.LibSchedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := a.Current().Config.Presets[0].ID
+	if _, err := a.PinPreset(journal.Reload, id, true); err != nil {
+		t.Fatal(err)
+	}
+	got, err := config.ReadSection(data, config.LibSchedule)
+	if err != nil || string(got) != string(want) {
+		t.Fatalf("schedule after a pin: %s (%v), want the hand edit %s", got, err, want)
+	}
+	if _, err := config.ReadSection(data, config.LibPresets); err != nil {
+		t.Fatalf("presets after a pin: %v", err)
 	}
 }

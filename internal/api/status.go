@@ -95,7 +95,7 @@ func (api *API) status(w http.ResponseWriter, r *http.Request) error {
 	return httpserver.WritePrettyJSON(w, http.StatusOK, s)
 }
 
-func solve(v app.View) Solve {
+func solve(v app.Snapshot) Solve {
 	l := v.Layout
 	s := Solve{Pixels: len(l.Pixels), Controllers: len(l.Controllers), Areas: len(l.Areas),
 		Zones: len(v.Config.Dimmers()), Mappings: len(v.Mappings.IDs()), Runs: []Run{}, Warnings: []string{}}

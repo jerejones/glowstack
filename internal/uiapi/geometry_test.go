@@ -7,10 +7,11 @@ package uiapi
 import (
 	"encoding/binary"
 	"encoding/json"
-	"github.com/jerejones/glowstack/internal/uiapi/site"
 	"math"
 	"net/http"
 	"testing"
+
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 // light is one row of the geometry table, read back.

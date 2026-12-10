@@ -22,7 +22,7 @@
 //	GET    /api/v1/palettes               palettes
 //	GET    /api/v1/presets                presets, with source saved|config
 //	GET    /api/v1/presets/{id}           one preset
-//	PUT    /api/v1/presets/{id}           save a preset (presets.saved.yaml)
+//	PUT    /api/v1/presets/{id}           save a preset (library.yaml's presets)
 //	DELETE /api/v1/presets/{id}           delete a saved preset
 //	GET    /api/v1/areas                  areas
 //	GET    /api/v1/zones                  zones

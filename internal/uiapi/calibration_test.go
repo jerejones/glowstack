@@ -122,7 +122,7 @@ func (r *rig) cal() *calibrate.Manager { return calibrate.For(r.a) }
 func TestCalibrationStepsAreTheSessions(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{live: true})
-	file := filepath.Join(r.a.Config.DataDir, config.AnchorsFileName)
+	file := filepath.Join(r.a.Current().Config.DataDir, config.AnchorsFileName)
 	before, _ := os.ReadFile(file)
 	a, b := r.screen("Phone"), r.screen("Laptop")
 	a.do("cal.aim", "", map[string]any{"target": eaveMid}).must(t)
@@ -159,7 +159,7 @@ func TestCalibrationStepsAreTheSessions(t *testing.T) {
 	a.do("cal.stop", "", nil).must(t)
 
 	p := newRig(t, rigOptions{})
-	pfile := filepath.Join(p.a.Config.DataDir, config.AnchorsFileName)
+	pfile := filepath.Join(p.a.Current().Config.DataDir, config.AnchorsFileName)
 	pbefore, _ := os.ReadFile(pfile)
 	ps := p.screen("")
 	ps.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)

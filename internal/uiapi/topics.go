@@ -229,7 +229,7 @@ type facts struct {
 
 // lookFacts reads a look's facts on the view v, naming its places as the
 // site document does.
-func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
+func (u *ui) lookFacts(v app.Snapshot, site *Site, l stack.Layer) facts {
 	// Names come from the app's one rule, which the history's sentences
 	// use too and which names places as the site document does.
 	ref := func(ids []string) []PlaceRef {

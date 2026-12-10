@@ -6,11 +6,12 @@ package uiapi
 
 import (
 	"bytes"
-	"github.com/jerejones/glowstack/internal/app"
 	"log/slog"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/jerejones/glowstack/internal/app"
 )
 
 // Only instrumentation: pause built between its input snapshot and its state load.

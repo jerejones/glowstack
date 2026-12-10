@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
@@ -663,7 +664,7 @@ func fictionalWith(t *testing.T, areas, zones string) *Site {
 	return fictionalWithPlaces(t, areas, zones, "")
 }
 
-// fictionalWithPlaces is fictionalWith with places.yaml in its data dir
+// fictionalWithPlaces is fictionalWith with library.yaml's places in its data dir
 // (names given in the app) when places is not empty.
 func fictionalWithPlaces(t *testing.T, areas, zones, places string) *Site {
 	t.Helper()
@@ -687,7 +688,7 @@ func fictionalWithPlaces(t *testing.T, areas, zones, places string) *Site {
 		t.Fatal(err)
 	}
 	if places != "" {
-		if err := os.WriteFile(filepath.Join(data, "places.yaml"), []byte(places), 0o644); err != nil {
+		if err := config.WriteSection(data, config.LibPlaces, []byte(places)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -849,7 +850,7 @@ func TestCommonSettingsCarryTheSiteFade(t *testing.T) {
 }
 
 // TestAPlaceCarriesItsOtherNames holds FX1's D19: the other names a place
-// is given in places.yaml are in the site document, for a search to find
+// is given in library.yaml's places are in the site document, for a search to find
 // it by; a place given none has none.
 func TestAPlaceCarriesItsOtherNames(t *testing.T) {
 	s := siteOf(t, newSiteApp(t, "fictional-large"))

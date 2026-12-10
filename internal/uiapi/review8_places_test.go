@@ -5,7 +5,6 @@
 package uiapi
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,7 +104,7 @@ func TestAReloadMarksOnlyPlacesThings(t *testing.T) {
 }
 
 // Review 8, M1: a reload of the config removes places an app group holds.
-// A's undo of making the group asks, leaving places.yaml and the step as
+// A's undo of making the group asks, leaving library.yaml's places and the step as
 // they were; confirmed, it is done. The group keeps one place of its two,
 // or none and is no longer shown.
 func TestReloadThatChangesAGroupMarksIt(t *testing.T) {
@@ -147,10 +146,10 @@ func TestReloadThatChangesAGroupMarksIt(t *testing.T) {
 		if shown == gone {
 			t.Fatalf("gone %v: the group is shown: %v", gone, shown)
 		}
-		file, _ := os.ReadFile(r.placesFile())
+		file := r.places(t)
 		a.do("undo", "", nil).refused(t, "needs_confirm")
-		if now, _ := os.ReadFile(r.placesFile()); !bytes.Equal(now, file) || r.a.Current().Config.Places.Group(id) == nil {
-			t.Fatalf("gone %v: the refused undo changed places.yaml", gone)
+		if now := r.places(t); now != file || r.a.Current().Config.Places.Group(id) == nil {
+			t.Fatalf("gone %v: the refused undo changed the places", gone)
 		}
 		req := a.req("")
 		req.Confirm = true

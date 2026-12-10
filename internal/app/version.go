@@ -25,7 +25,7 @@ func (v HouseVersion) String() string { return fmt.Sprintf("%d.%d.%d", v.Gen, v.
 func (a *App) HouseVersion() HouseVersion {
 	lv := &a.levels
 	lv.lock()
-	defer lv.mu.Unlock()
+	defer lv.stateMu.Unlock()
 	return HouseVersion{Gen: a.Current().Gen, Stack: a.Stack.Version(), Dimmers: lv.version}
 }
 

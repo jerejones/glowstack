@@ -5,19 +5,16 @@
 package uiapi
 
 import (
-	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/jerejones/glowstack/internal/storage"
+	"github.com/jerejones/glowstack/internal/config"
 )
 
 // WP12 review 3: one test per finding, and decision 16's previous
 // generation.
 
-// M1: places.yaml is read whole or not at all. A key given twice in any
+// M1: library.yaml's places are read whole or not at all. A key given twice in any
 // mapping the schema has (the file, names in block and flow form, order,
 // a group), or an empty value where a name or a list item goes, refuses
 // the file at load and at reload, naming the line; commands then write
@@ -41,14 +38,13 @@ func TestPlacesFileWithAKeyTwiceIsRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			data := t.TempDir()
 			copyTree(t, "../../examples/fictional/data", data)
-			if err := os.WriteFile(filepath.Join(data, "places.yaml"), []byte(text), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			writeSection(t, data, config.LibPlaces, text)
 			r := newRig(t, rigOptions{data: data})
+			text := r.places(t)
 			check := func(when string) {
 				t.Helper()
 				err := r.a.Current().Config.PlacesErr
-				if err == nil || !strings.Contains(err.Error(), "places.yaml:") {
+				if err == nil || !strings.Contains(err.Error(), "places:") {
 					t.Errorf("%s: loaded (%v)", when, err)
 				}
 				if sitePlace(r.site(), t, "yard").Renamed || sitePlace(r.site(), t, "shed").Renamed {
@@ -60,86 +56,11 @@ func TestPlacesFileWithAKeyTwiceIsRefused(t *testing.T) {
 			sc.do("place.rename", "r1", map[string]any{"place": "porch", "name": "Veranda"}).refused(t, "places_unreadable")
 			r.do("POST", r.url+"/api/v1/reload", nil, nil)
 			check("after a reload")
-			if got := readFile(t, r.placesFile()); got != text {
+			if got := r.places(t); got != text {
 				t.Errorf("written over:\n%s", got)
 			}
 		})
 	}
-}
-
-// M2: what can fail comes before the rename, and the rename is the
-// commit. Here the data folder can't be opened for its sync (as the
-// review's chmod did): the command is refused before anything is
-// replaced, and the file, the app and the house agree; once the folder is
-// readable again the same command is done. The same for an undo of a
-// name (a places step: it never holds a look, K1).
-func TestAFailureBeforeTheRenameChangesNothing(t *testing.T) {
-	// Not parallel: it sets the storage package's hooks, which every
-	// test's writes would reach.
-	r := newRig(t, rigOptions{})
-	sc := r.screen("Hall phone")
-	on := sc.do("quick_light", "q1", map[string]any{"place": "yard", "color": "white"}).must(t).IDs[0]
-	sc.do("place.rename", "r1", map[string]any{"place": "yard", "name": "Garden"}).must(t)
-	unreadable := func(string) { os.Chmod(r.data, 0o300) }
-	t.Cleanup(func() { os.Chmod(r.data, 0o755) })
-	for _, c := range []struct {
-		name   string
-		fields map[string]any
-	}{{"place.rename", map[string]any{"place": "shed", "name": "Barn"}}, {"undo", nil}} {
-		disk := readFile(t, r.placesFile())
-		onReplace(t, unreadable)
-		a := sc.do(c.name, "x-"+c.name, c.fields)
-		storage.Replacing.Store(nil)
-		os.Chmod(r.data, 0o755)
-		if a.status == 200 {
-			t.Fatalf("%s answered %s with the folder unreadable", c.name, a.raw)
-		}
-		if got := readFile(t, r.placesFile()); got != disk {
-			t.Errorf("%s was refused, but the file changed:\n%s", c.name, got)
-		}
-		if got := string(r.a.Current().Config.PlacesRead); got != disk {
-			t.Errorf("%s: the app and the file disagree", c.name)
-		}
-		if _, still := r.a.Stack.Get(on); !still || sitePlace(r.site(), t, "yard").Name != "Garden" {
-			t.Errorf("%s: a refused command changed the house", c.name)
-		}
-	}
-	sc.do("undo", "u2", nil).must(t)
-	if _, still := r.a.Stack.Get(on); !still || sitePlace(r.site(), t, "yard").Name == "Garden" {
-		t.Errorf("the undo did not take back the name, and only it")
-	}
-}
-
-// M2: after the rename nothing fails the command. If the folder's sync
-// then fails, the change stands, the reply says it is not yet safe from a
-// power cut, and the file, the app and the house agree: for a command and
-// for an undo of it.
-func TestAFailureAfterTheRenameIsNotARefusal(t *testing.T) {
-	// Not parallel: it sets the storage package's hooks, which every
-	// test's writes would reach.
-	r := newRig(t, rigOptions{})
-	sc := r.screen("Hall phone")
-	fail := func(string) error { return errors.New("sync directory: injected") }
-	storage.Renamed.Store(&fail)
-	t.Cleanup(func() { storage.Renamed.Store(nil) })
-	on := sc.do("quick_light", "q1", map[string]any{"place": "yard", "color": "white"}).must(t).IDs[0]
-	rep := sc.do("place.rename", "r1", map[string]any{"place": "yard", "name": "Garden"}).must(t)
-	if !strings.Contains(rep.Text, "power cut") {
-		t.Errorf("the reply doesn't say the change may not be safe: %q", rep.Text)
-	}
-	agree := func(when string) {
-		t.Helper()
-		if got := readFile(t, r.placesFile()); got != string(r.a.Current().Config.PlacesRead) {
-			t.Errorf("%s: the file and the app disagree:\n%s", when, got)
-		}
-	}
-	agree("after the rename")
-	sc.do("undo", "u1", nil).must(t)
-	agree("after the undo")
-	if _, still := r.a.Stack.Get(on); !still || sitePlace(r.site(), t, "yard").Renamed {
-		t.Errorf("the undo did not take back the name, and only it")
-	}
-	sc.do("place.rename", "r2", map[string]any{"place": "shed", "name": "Barn"}).must(t)
 }
 
 // M3: undoing the making of a group deletes it only if it is as this
@@ -171,30 +92,6 @@ func TestUndoingAGroupsMakingAsksIfItWasMoved(t *testing.T) {
 	}
 }
 
-// Decision 16: each write keeps the file it replaced as places.yaml.prev,
-// one generation; the first write, with no file before, keeps none.
-func TestAWriteKeepsThePreviousFile(t *testing.T) {
-	t.Parallel()
-	data := t.TempDir()
-	copyTree(t, "../../examples/fictional/data", data)
-	r := newRig(t, rigOptions{data: data})
-	sc := r.screen("Hall phone")
-	sc.do("place.rename", "r1", map[string]any{"place": "yard", "name": "Garden"}).must(t)
-	if _, err := os.Stat(r.placesFile() + ".prev"); !os.IsNotExist(err) {
-		t.Errorf("a .prev with no file before: %v", err)
-	}
-	first := readFile(t, r.placesFile())
-	sc.do("place.rename", "r2", map[string]any{"place": "shed", "name": "Barn"}).must(t)
-	if got := readFile(t, r.placesFile()+".prev"); got != first {
-		t.Errorf(".prev is not the file the write replaced:\n%s", got)
-	}
-	second := readFile(t, r.placesFile())
-	sc.do("place.rename", "r3", map[string]any{"place": "porch", "name": "Veranda"}).must(t)
-	if got := readFile(t, r.placesFile()+".prev"); got != second {
-		t.Errorf(".prev is not one generation:\n%s", got)
-	}
-}
-
 // WP12 review 4.
 
 // M1: two keys that decode to the same name are one key given twice,
@@ -216,15 +113,14 @@ func TestKeysThatDecodeToOneNameAreRefused(t *testing.T) {
 			// refuse to write it too.
 			on := sc.do("quick_light", "q0", map[string]any{"place": "porch", "color": "white"}).must(t).IDs[0]
 			sc.do("place.rename", "r0", map[string]any{"place": "porch", "name": "Veranda"}).must(t)
-			if err := os.WriteFile(r.placesFile(), []byte(text), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			r.setPlaces(t, text)
+			text := r.places(t)
 			r.do("POST", r.url+"/api/v1/reload", nil, nil)
 			// Refused, at the second key's line, naming the first's where the
 			// two decode to one name (a key that decodes to no name at all is
 			// refused at its own line).
 			err := r.a.Current().Config.PlacesErr
-			if err == nil || !strings.Contains(err.Error(), "places.yaml:4") ||
+			if err == nil || !strings.Contains(err.Error(), "places:4") ||
 				!strings.Contains(err.Error(), "line 3") && !strings.Contains(err.Error(), "a key must be a name") {
 				t.Fatalf("after a reload: %v", err)
 			}
@@ -235,7 +131,7 @@ func TestKeysThatDecodeToOneNameAreRefused(t *testing.T) {
 			if _, still := r.a.Stack.Get(on); !still {
 				t.Errorf("a refused undo took the look off")
 			}
-			if got := readFile(t, r.placesFile()); got != text {
+			if got := r.places(t); got != text {
 				t.Errorf("written over:\n%s", got)
 			}
 			// And at a start.

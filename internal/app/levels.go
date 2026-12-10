@@ -5,9 +5,7 @@
 package app
 
 import (
-	"encoding/json"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -18,12 +16,7 @@ import (
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/render"
-	"github.com/jerejones/glowstack/internal/storage"
 )
-
-// LevelsFile holds the master and zone brightness in the data folder, so
-// a restart doesn't jump back to full brightness.
-const LevelsFile = "brightness.json"
 
 // Brightness is the global master and per-zone brightness, each 0–1. They
 // multiply: a pixel's gain is master × the brightness of every zone whose
@@ -36,20 +29,19 @@ type Brightness struct {
 // levels is the App's brightness state, safe for concurrent use.
 // lock locks the dimmers, telling contended first when it must wait.
 func (lv *levels) lock() {
-	if lv.mu.TryLock() {
+	if lv.stateMu.TryLock() {
 		return
 	}
 	if f := lv.contended.Load(); f != nil {
 		(*f)()
 	}
-	lv.mu.Lock()
+	lv.stateMu.Lock()
 }
 
 // OnContended has fn told (tests) each time a caller finds one of the
-// app's locks held and waits for it: "dimmers" (the levels, which a
-// change of the house takes first), "library" (the data gate's first
-// mutex, which a reload and every kept file's writer take) or "config"
-// (a.mu, read by the frame loop and Current). nil stops it.
+// app's locks held and waits for it: "dimmers" (stateMu, which a
+// change of the house takes first) or "library" (the data gate, which a
+// reload and every kept file's writer take). nil stops it.
 //
 // fn runs on the waiting caller's goroutine, before it waits, and that
 // caller may already hold other locks (a change of the house holds the
@@ -59,25 +51,11 @@ func (a *App) OnContended(fn func(lock string)) {
 	if fn == nil {
 		a.levels.contended.Store(nil)
 		a.presetsContended.Store(nil)
-		a.configContended.Store(nil)
 		return
 	}
-	dimmers, library, config := func() { fn("dimmers") }, func() { fn("library") }, func() { fn("config") }
+	dimmers, library := func() { fn("dimmers") }, func() { fn("library") }
 	a.levels.contended.Store(&dimmers)
 	a.presetsContended.Store(&library)
-	a.configContended.Store(&config)
-}
-
-// rlockConfig takes a.mu to read (the frame loop's view, Current),
-// telling the hook first when it must wait (OnContended, "config").
-func (a *App) rlockConfig() {
-	if a.mu.TryRLock() {
-		return
-	}
-	if f := a.configContended.Load(); f != nil {
-		(*f)()
-	}
-	a.mu.RLock()
 }
 
 // lockData locks the data gate (dataMu), telling the contention hook
@@ -96,44 +74,32 @@ type levels struct {
 	// contended, when set (tests), is told each time a caller finds the
 	// dimmers locked and waits for them (App.OnContended).
 	contended atomic.Pointer[func()]
-	mu        sync.Mutex
-	master    float64
-	zones     map[string]float64 // only zones not at 1
-	version   uint64
-	saver     *storage.Saver
-	// who set each dimmer and when, by zone id ("" is the whole house);
-	// saved in DimmersFile.
-	setters     map[string]Setter
-	setterSaver *storage.Saver
+	// stateMu is the app's state lock: the dimmers, the last-lit levels
+	// and the WLED state, all of state.json but the layers; it is also
+	// held to publish a Snapshot (App).
+	stateMu sync.Mutex
+	master  float64
+	zones   map[string]float64 // only zones not at 1
+	version uint64
+	// who set each dimmer and when, by zone id ("" is the whole house).
+	setters map[string]Setter
 	// lit is each dimmer's level before it was last set to 0, by zone id
-	// ("" is the whole house); saved in DimmersFile.
-	lit      map[string]float64
+	// ("" is the whole house).
+	lit map[string]float64
+	// wled is the WLED devices' state (App.WLEDState).
+	wled     []byte
 	onChange []func(BrightnessEvent)
 	// watch is told of each change with mu held (WatchDimmers).
 	watch func(BrightnessEvent)
 }
 
-// DimmersFile records who set each dimmer and when, beside LevelsFile
-// (whose schema doesn't change, so an older Glowstack still reads it).
-const DimmersFile = "dimmers.json"
-
 // Setter is who last set a dimmer, and when.
 type Setter struct {
 	By journal.By `json:"by"`
 	At time.Time  `json:"at"`
-	// Level is the level they set. If brightness.json no longer has it (an
-	// older Glowstack changed it, and doesn't write this file), who set it
-	// is no longer known and the setter is dropped on load.
+	// Level is the level they set. If the dimmer is no longer at it, who
+	// set it is no longer known and the setter is dropped on load.
 	Level float64 `json:"level"`
-}
-
-type dimmersFile struct {
-	Schema int               `json:"schema"`
-	Master *Setter           `json:"master,omitempty"`
-	Zones  map[string]Setter `json:"zones,omitempty"`
-	// Lit is each dimmer's level before it was last set to 0 (LastLit), by
-	// zone id; "" is the whole house.
-	Lit map[string]float64 `json:"lit,omitempty"`
 }
 
 // BrightnessEvent is a change of the whole-house or a zone's brightness.
@@ -159,116 +125,6 @@ type Dimmers struct {
 	Zones  map[string]Dimmer `json:"zones"`
 }
 
-type levelsFile struct {
-	Schema int                `json:"schema"`
-	Master float64            `json:"master"`
-	Zones  map[string]float64 `json:"zones,omitempty"`
-}
-
-func (a *App) loadLevels() error {
-	lv := &a.levels
-	// Version 1 makes the first frame compute the gains.
-	lv.master, lv.zones, lv.version = 1, map[string]float64{}, 1
-	lv.saver = storage.NewSaver(SaveInterval, a.saveLevels,
-		func(err error) { a.Log.Error("saving brightness", "err", err) })
-	lv.setters = map[string]Setter{}
-	lv.lit = map[string]float64{}
-	lv.setterSaver = storage.NewSaver(SaveInterval, a.saveDimmers,
-		func(err error) { a.Log.Error("saving who set the dimmers", "err", err) })
-	data, err := a.Store.Read(LevelsFile)
-	if storage.IsNotExist(err) {
-		a.loadDimmers()
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var f levelsFile
-	if err := json.Unmarshal(data, &f); err != nil {
-		return fmt.Errorf("%s: %w", LevelsFile, err)
-	}
-	if f.Schema != 1 {
-		return fmt.Errorf("%s: schema %d, want 1", LevelsFile, f.Schema)
-	}
-	if validLevel(f.Master) == nil {
-		lv.master = f.Master
-	}
-	for z, v := range f.Zones {
-		if validLevel(v) == nil && hasZone(a.Config, z) {
-			lv.zones[z] = v
-		}
-	}
-	a.loadDimmers()
-	return nil
-}
-
-func (a *App) saveLevels() error {
-	a.levels.lock()
-	f := levelsFile{Schema: 1, Master: a.levels.master, Zones: maps.Clone(a.levels.zones)}
-	a.levels.mu.Unlock()
-	data, err := json.MarshalIndent(f, "", "  ")
-	if err != nil {
-		return err
-	}
-	return a.Store.Write(LevelsFile, data)
-}
-
-// loadDimmers reads dimmers.json. It's a record, not state: a file that
-// doesn't read is a warning and the record starts empty.
-func (a *App) loadDimmers() {
-	data, err := a.Store.Read(DimmersFile)
-	if storage.IsNotExist(err) {
-		return
-	}
-	var f dimmersFile
-	if err == nil {
-		err = json.Unmarshal(data, &f)
-	}
-	if err == nil && f.Schema != 1 {
-		err = fmt.Errorf("schema %d, want 1", f.Schema)
-	}
-	if err != nil {
-		a.Log.Warn("who set the dimmers is not known", "file", DimmersFile, "err", err)
-		return
-	}
-	lv := &a.levels
-	if f.Master != nil && f.Master.Level == lv.master {
-		lv.setters[""] = *f.Master
-	}
-	for z, s := range f.Zones {
-		level, ok := lv.zones[z]
-		if !ok {
-			level = 1
-		}
-		if hasZone(a.Config, z) && s.Level == level {
-			lv.setters[z] = s
-		}
-	}
-	for z, v := range f.Lit {
-		if validLevel(v) == nil && v > 0 && (z == "" || hasZone(a.Config, z)) {
-			lv.lit[z] = v
-		}
-	}
-}
-
-func (a *App) saveDimmers() error {
-	a.levels.lock()
-	f := dimmersFile{Schema: 1, Zones: map[string]Setter{}, Lit: maps.Clone(a.levels.lit)}
-	for z, s := range a.levels.setters {
-		if z == "" {
-			f.Master = &s
-		} else {
-			f.Zones[z] = s
-		}
-	}
-	a.levels.mu.Unlock()
-	data, err := json.MarshalIndent(f, "", "  ")
-	if err != nil {
-		return err
-	}
-	return a.Store.Write(DimmersFile, data)
-}
-
 // WatchDimmers sets fn to be told of every change of a dimmer with the
 // dimmers' lock held, at the one point every change passes, before any
 // listener and before anyone else can change a dimmer: the dimmers'
@@ -277,7 +133,7 @@ func (a *App) saveDimmers() error {
 func (a *App) WatchDimmers(fn func(BrightnessEvent)) {
 	a.levels.lock()
 	a.levels.watch = fn
-	a.levels.mu.Unlock()
+	a.levels.stateMu.Unlock()
 }
 
 // OnBrightness registers fn to run after the whole-house or a zone's
@@ -286,10 +142,10 @@ func (a *App) WatchDimmers(fn func(BrightnessEvent)) {
 func (a *App) OnBrightness(fn func(BrightnessEvent)) {
 	a.levels.lock()
 	a.levels.onChange = append(a.levels.onChange, fn)
-	a.levels.mu.Unlock()
+	a.levels.stateMu.Unlock()
 }
 
-// setLevelLocked sets one dimmer's level with lv.mu held, and returns the
+// setLevelLocked sets one dimmer's level with lv.stateMu held, and returns the
 // level it had and the change to tell, nil when it already had that level.
 func (a *App) setLevelLocked(by journal.By, zone string, to float64) (float64, *BrightnessEvent) {
 	lv := &a.levels
@@ -323,31 +179,26 @@ func (a *App) setLevelLocked(by journal.By, zone string, to float64) (float64, *
 	return from, ev
 }
 
-// levelsSet unlocks lv.mu after changes made with it held, saves, and
+// levelsSet unlocks lv.stateMu after changes made with it held, saves, and
 // tells the listeners of each change.
 func (a *App) levelsSet(evs ...*BrightnessEvent) { a.levelsDone(evs...)() }
 
-// levelsDone unlocks lv.mu after changes made with it held, and returns
+// levelsDone unlocks lv.stateMu after changes made with it held, and returns
 // what tells of them: the saves, and each listener, each contained so one
 // that panics neither undoes the change nor stops the others.
 func (a *App) levelsDone(evs ...*BrightnessEvent) func() {
 	lv := &a.levels
 	fns := slices.Clone(lv.onChange)
-	lv.mu.Unlock()
+	lv.stateMu.Unlock()
 	return func() {
-		lv.saver.Trigger()
-		changed := false
+		a.saver.Trigger()
 		for _, ev := range evs {
 			if ev == nil {
 				continue
 			}
-			changed = true
 			for _, fn := range fns {
 				a.tell(func() { fn(*ev) })
 			}
-		}
-		if changed {
-			lv.setterSaver.Trigger()
 		}
 	}
 }
@@ -366,7 +217,7 @@ func (a *App) tell(fn func()) {
 func (a *App) Dimmers() Dimmers {
 	cfg := a.Current().Config
 	a.levels.lock()
-	defer a.levels.mu.Unlock()
+	defer a.levels.stateMu.Unlock()
 	m := a.levels.setters[""]
 	d := Dimmers{Master: Dimmer{Level: a.levels.master, By: m.By, At: m.At}, Zones: map[string]Dimmer{}}
 	for _, z := range cfg.Dimmers() {
@@ -401,7 +252,7 @@ func hasZone(cfg *config.Config, id string) bool {
 func (a *App) Brightness() Brightness {
 	cfg := a.Current().Config
 	a.levels.lock()
-	defer a.levels.mu.Unlock()
+	defer a.levels.stateMu.Unlock()
 	b := Brightness{Master: a.levels.master, Zones: map[string]float64{}}
 	for _, z := range cfg.Dimmers() {
 		b.Zones[z.ID] = 1
@@ -454,7 +305,7 @@ func (a *App) SetDimmers(by journal.By, changes []DimmerChange, guard func() err
 	a.levels.lock()
 	if guard != nil {
 		if err := guard(); err != nil {
-			a.levels.mu.Unlock()
+			a.levels.stateMu.Unlock()
 			return nil, err
 		}
 	}
@@ -472,7 +323,7 @@ func (a *App) SetDimmers(by journal.By, changes []DimmerChange, guard func() err
 // was recorded. Raising a dimmer that hides a look goes back to it.
 func (a *App) LastLit(zone string) (float64, bool) {
 	a.levels.lock()
-	defer a.levels.mu.Unlock()
+	defer a.levels.stateMu.Unlock()
 	v, ok := a.levels.lit[zone]
 	return v, ok
 }
@@ -483,7 +334,7 @@ func (a *App) LastLit(zone string) (float64, bool) {
 func (a *App) applyLevels(gen uint64, comp *render.Compositor, cfg *config.Config, l *layout.Layout) uint64 {
 	lv := &a.levels
 	lv.lock()
-	defer lv.mu.Unlock()
+	defer lv.stateMu.Unlock()
 	comp.Master = float32(lv.master)
 	if gen == a.gainGen && lv.version == a.gainLevels {
 		return lv.version
@@ -542,6 +393,6 @@ func (a *App) GainsFor(master float64, zones map[string]float64) (float32, []flo
 // at the one place a level is set.
 func (a *App) LevelsVersion() uint64 {
 	a.levels.lock()
-	defer a.levels.mu.Unlock()
+	defer a.levels.stateMu.Unlock()
 	return a.levels.version
 }

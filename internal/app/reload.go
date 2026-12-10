@@ -21,8 +21,11 @@ import (
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
-// View is a consistent set of the parts a reload replaces.
-type View struct {
+// Snapshot is a consistent set of the parts a reload or a library write
+// replaces. The published one is held in an atomic pointer: the frame
+// loop and every reader load it without a lock. Publishers (publish)
+// replace it whole, under stateMu with the data gate held.
+type Snapshot struct {
 	Config   *config.Config
 	Layout   *layout.Layout
 	Mappings *layout.Mappings
@@ -30,32 +33,55 @@ type View struct {
 	Engine   *engine.Engine
 	// Gen increases on every reload.
 	Gen uint64
+
+	// The frame loop's buffers for this layout, and the presets that
+	// can't be used as of the last load.
+	compositor     *render.Compositor
+	buf            *render.Buffer
+	frames         []output.Frame
+	presetWarnings []string
 }
 
-// Current returns the current config, layout, mappings, palettes and
-// engine. It's safe to call from any goroutine, but not from an OnFrame
-// observer (which already runs inside a frame).
-func (a *App) Current() View {
-	a.rlockConfig()
-	defer a.mu.RUnlock()
-	return View{Config: a.Config, Layout: a.Layout, Mappings: a.Mappings, Palettes: a.Palettes, Engine: a.Engine, Gen: a.gen}
+// Current returns the published snapshot. It's safe to call from any
+// goroutine and takes no lock.
+func (a *App) Current() Snapshot { return *a.snap.Load() }
+
+// publish replaces the published snapshot with a copy changed by fn,
+// under stateMu. The data gate is held, so publications never race.
+func (a *App) publish(fn func(*Snapshot)) {
+	a.levels.lock()
+	defer a.levels.stateMu.Unlock()
+	a.publishLocked(fn)
+}
+
+// publishLocked is publish with stateMu already held.
+func (a *App) publishLocked(fn func(*Snapshot)) {
+	s := *a.snap.Load()
+	fn(&s)
+	a.snap.Store(&s)
+}
+
+// publishHouse is publish with the house stack's lock held too, so a
+// change of the house lands wholly before or after it (App.Change).
+func (a *App) publishHouse(fn func(*Snapshot)) {
+	a.levels.lock()
+	defer a.levels.stateMu.Unlock()
+	a.Stack.WithLock(func() { a.publishLocked(fn) })
 }
 
 // WhileConfig runs fn while cfg is the published config, with none
 // published until fn returns, and reports whether it ran: when another
 // was published since cfg was read (a library write, a reload), fn does
-// not run. fn is given the view as Current has it, and must not call
-// Current or anything that takes the config's lock. The frame path reads
-// its view under the same lock, and a publication waiting behind fn holds
-// later frame reads until fn returns: fn does memory work only, never a
-// build, a file or a wait.
-func (a *App) WhileConfig(cfg *config.Config, fn func(View)) bool {
-	a.rlockConfig()
-	defer a.mu.RUnlock()
-	if a.Config != cfg {
+// not run. It holds stateMu, which every publication takes: fn does
+// memory work only, and must not take stateMu (the dimmers) again.
+func (a *App) WhileConfig(cfg *config.Config, fn func(Snapshot)) bool {
+	a.levels.lock()
+	defer a.levels.stateMu.Unlock()
+	s := a.snap.Load()
+	if s.Config != cfg {
 		return false
 	}
-	fn(View{Config: a.Config, Layout: a.Layout, Mappings: a.Mappings, Palettes: a.Palettes, Engine: a.Engine, Gen: a.gen})
+	fn(*s)
 	return true
 }
 
@@ -63,19 +89,11 @@ func (a *App) WhileConfig(cfg *config.Config, fn func(View)) bool {
 // data gate still held (h), before the OnReload listeners: a kept file of
 // another package is read there, where every read of one is made. fn must
 // not take the gate again.
-func (a *App) OnReloadHeld(fn func(h Held)) {
-	a.obsMu.Lock()
-	a.onReloadHeld = append(a.onReloadHeld, fn)
-	a.obsMu.Unlock()
-}
+func (a *App) OnReloadHeld(fn func(h Held)) { a.onReloadHeld.add(fn) }
 
 // OnReload registers fn to run after each successful Reload, on the
 // goroutine that called Reload.
-func (a *App) OnReload(fn func()) {
-	a.obsMu.Lock()
-	a.onReload = append(a.onReload, fn)
-	a.obsMu.Unlock()
-}
+func (a *App) OnReload(fn func()) { a.onReload.add(fn) }
 
 // Rebuilder is implemented by an output stage or sink that depends on the
 // layout or the controllers. After a reload, Rebuild is called on the frame
@@ -110,7 +128,7 @@ type ReloadResult struct {
 // sink are told through Rebuilder (the default output.Pipeline implements
 // it), on the frame loop before the next frame is processed.
 func (a *App) Reload() (*ReloadResult, error) {
-	// Under the data gate (kept.go): data config writes include their
+	// Under the data gate (library.go): data config writes include their
 	// reload and any rollback, and a competing reload must never publish a
 	// file that has not committed yet.
 	h, unlock := a.LockData()
@@ -140,6 +158,10 @@ type preparedReload struct {
 	pal *palette.Registry
 	eng *engine.Engine
 	pw  []string
+	// The frame loop's buffers, made here so the swap only sets pointers.
+	comp   *render.Compositor
+	buf    *render.Buffer
+	frames []output.Frame
 }
 
 // prepareReload does everything of a reload that reads files or can fail,
@@ -162,9 +184,11 @@ func (a *App) prepareReload(over map[string][]byte) (*preparedReload, error) {
 	pal := palette.NewRegistry(cfg.Palettes)
 	eng := engine.New(cfg, lay, ms, a.Effects, pal)
 	eng.Catalog = a.catalog
-	eng.OnError = a.Engine.OnError
-	pw := a.checkPresets(View{Config: cfg, Layout: lay, Mappings: ms, Palettes: pal, Engine: eng})
-	return &preparedReload{a: a, cfg: cfg, lay: lay, ms: ms, pal: pal, eng: eng, pw: pw}, nil
+	eng.OnError = a.Current().Engine.OnError
+	pw := a.checkPresets(Snapshot{Config: cfg, Layout: lay, Mappings: ms, Palettes: pal, Engine: eng})
+	n := len(lay.Pixels)
+	return &preparedReload{a: a, cfg: cfg, lay: lay, ms: ms, pal: pal, eng: eng, pw: pw,
+		comp: render.NewCompositor(n), buf: render.NewBuffer(n), frames: output.Frames(lay)}, nil
 }
 
 // publish puts a prepared reload in use. It reads no file and cannot fail.
@@ -183,6 +207,7 @@ func (p *preparedReload) publish(h Held, by journal.By, preserve []string) *Relo
 	// The shows in effect, registered again (E9b): a show on the house
 	// plays its own copy, so this changes nothing that is on.
 	a.syncShows(by, p.cfg)
+	a.lib = p.cfg.Library
 	res := p.swap(by)
 	p.settle(h, by, old, res, p.follow(old.Config))
 	return res
@@ -256,26 +281,25 @@ func canonical(params map[string]any) string {
 // It is published holding the house stack's lock, which a change to the
 // house holds from its first read to its commit (App.Change): a reload
 // lands wholly before or wholly after such a change, never between what
-// it read and what it commits (WP1 review 8, R12c). The order is the
-// stack's lock, then a.mu, as a layer's validation inside a stack
-// transaction already takes them.
+// it read and what it commits (WP1 review 8, R12c). stateMu is taken
+// first, as App.Change takes the dimmers before the stack.
 func (p *preparedReload) swap(by journal.By) *ReloadResult {
 	a := p.a
 	n := len(p.lay.Pixels)
 	var res *ReloadResult
+	a.levels.lock()
+	defer a.levels.stateMu.Unlock()
 	a.Stack.WithLock(func() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		res = &ReloadResult{Config: p.cfg, Pixels: n, PixelsWere: len(a.Layout.Pixels)}
-		a.Config, a.Layout, a.Mappings, a.Palettes, a.Engine = p.cfg, p.lay, p.ms, p.pal, p.eng
-		a.presetWarnings = p.pw
-		a.Compositor = render.NewCompositor(n)
-		a.buf = render.NewBuffer(n)
-		a.frames = output.Frames(p.lay)
-		a.gen++
+		res = &ReloadResult{Config: p.cfg, Pixels: n, PixelsWere: len(a.Current().Layout.Pixels)}
+		a.publishLocked(func(s *Snapshot) {
+			s.Config, s.Layout, s.Mappings, s.Palettes, s.Engine = p.cfg, p.lay, p.ms, p.pal, p.eng
+			s.presetWarnings = p.pw
+			s.compositor, s.buf, s.frames = p.comp, p.buf, p.frames
+			s.Gen++
+		})
 		// Every reload is told to the places' watch, whatever it changed, at
 		// the publication, with the house's stack and the data held: a hand
-		// edit of places.yaml or of the config files is a change nobody
+		// edit of library.yaml's places or of the config files is a change nobody
 		// compares (decision 18; WP12 review 8). The watch takes only the
 		// marks' lock.
 		a.placesChanged(PlacesChange{By: by, Reload: true})
@@ -287,7 +311,7 @@ func (p *preparedReload) swap(by journal.By) *ReloadResult {
 // settle does what follows a swap from old: the looks' phases, the
 // looks the new config can't show, fades, the frame rate, and the
 // listeners.
-func (p *preparedReload) settle(h Held, by journal.By, old View, res *ReloadResult, f followed) {
+func (p *preparedReload) settle(h Held, by journal.By, old Snapshot, res *ReloadResult, f followed) {
 	a := p.a
 	cfg, lay, ms, eng, pw := p.cfg, p.lay, p.ms, p.eng, p.pw
 	// A look that shows a saved look this reload changed takes the new
@@ -329,10 +353,7 @@ func (p *preparedReload) settle(h Held, by journal.By, old View, res *ReloadResu
 		res.Warnings = append(res.Warnings, e.Error())
 	}
 	res.Warnings = append(res.Warnings, pw...)
-	a.obsMu.RLock()
-	held := append([]func(Held){}, a.onReloadHeld...)
-	fns := append([]func(){}, a.onReload...)
-	a.obsMu.RUnlock()
+	held, fns := a.onReloadHeld.all(), a.onReload.all()
 	for _, fn := range held {
 		fn(h)
 	}
@@ -368,7 +389,7 @@ func (a *App) Sink() output.Sink { return a.sink }
 // checkPresets checks every preset in v against the effects, palettes and
 // mappings, logging and returning the problems. A preset that fails isn't
 // an error: layers can't use it, and the API says why.
-func (a *App) checkPresets(v View) []string {
+func (a *App) checkPresets(v Snapshot) []string {
 	var out []string
 	for _, err := range checkPresetList(v.Config.Presets, a.Effects, v.Palettes, v.Layout.Pitch, v.Engine.CheckMapping) {
 		a.Log.Warn("preset can't be used", "err", err)
@@ -380,17 +401,11 @@ func (a *App) checkPresets(v View) []string {
 // PresetWarnings lists the presets that can't be used and why (an unknown
 // effect, palette or mapping, or a bad parameter), as of the last load.
 func (a *App) PresetWarnings() []string {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return slices.Clone(a.presetWarnings)
+	return slices.Clone(a.snap.Load().presetWarnings)
 }
 
 // Stage returns the output stage.
-func (a *App) Stage() output.Stage {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return a.stage
-}
+func (a *App) Stage() output.Stage { return a.stage }
 
 // HealthReporter returns the active controller health reporter (checking
 // the output sink first, then the output stage), or nil when unmonitored.

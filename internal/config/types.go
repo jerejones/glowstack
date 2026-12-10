@@ -891,9 +891,9 @@ func (s *Stop) unmarshalNode(d *decoder, n *yaml.Node) error {
 	return s.Color.UnmarshalText([]byte(n.Content[1].Value))
 }
 
-// ---- presets.yaml / presets.saved.yaml ----
+// ---- presets.yaml / library.yaml's presets ----
 
-// PresetsFile is presets.yaml (config dir) or presets.saved.yaml (data dir).
+// PresetsFile is presets.yaml (config dir) or library.yaml's presets (data dir).
 type PresetsFile struct {
 	Hidden     []string        `yaml:"hidden,omitempty" json:"hidden,omitempty"`
 	Pins       map[string]bool `yaml:"pins,omitempty" json:"pins,omitempty"`
@@ -919,7 +919,7 @@ type Preset struct {
 	// Describe is how the look is described to a person, optional: what
 	// is set replaces what is worked out from its pattern.
 	Describe *Describe `yaml:"describe" json:"describe,omitempty"`
-	Saved    bool      `yaml:"-" json:"-"` // came from presets.saved.yaml
+	Saved    bool      `yaml:"-" json:"-"` // came from library.yaml's presets
 }
 
 // Describe is how a look or a show is described to a person (slice E2):
@@ -969,7 +969,7 @@ type Show struct {
 	// Optional (slice E9a).
 	Acts []ShowAct `yaml:"acts,omitempty" json:"acts,omitempty"`
 	Cues []ShowCue `yaml:"cues" json:"cues"`
-	// Saved is set for a show from the data folder's shows.saved.yaml
+	// Saved is set for a show from the data folder's library.yaml's shows
 	// (slice E9b): made or changed in the app.
 	Saved bool `yaml:"-" json:"-"`
 	// Describe is how the show is described to a person, optional.

@@ -366,7 +366,7 @@ func litStrips(st *wire.Site, strips []int, lit []bool) *int {
 }
 
 // Topic builds the health topic snapshot for view v and site st.
-func (m *Model) Topic(v app.View, st *wire.Site, measured *claim.Store) wire.Health {
+func (m *Model) Topic(v app.Snapshot, st *wire.Site, measured *claim.Store) wire.Health {
 	cfg := v.Config
 	checks := HealthOf(m.a)
 	pwr := PowerOf(m.a)
@@ -521,7 +521,7 @@ func (m *Model) Topic(v app.View, st *wire.Site, measured *claim.Store) wire.Hea
 	return out
 }
 
-func lightsOutNeeds(v app.View, st *wire.Site) []wire.Need {
+func lightsOutNeeds(v app.Snapshot, st *wire.Site) []wire.Need {
 	out := map[int]int{}
 	for _, d := range v.Config.MeasuredDead {
 		base, ok := v.Layout.PixelID(d.Controller, d.Indices[0])

@@ -222,7 +222,7 @@ func TestInfo(t *testing.T) {
 		}
 	}
 	leds := in["leds"].(map[string]any)
-	front, _ := f.a.Layout.Area("everything")
+	front, _ := f.a.Current().Layout.Area("everything")
 	if num(leds["count"]) != len(front.Pixels) {
 		t.Errorf("leds.count = %v, want %d", leds["count"], len(front.Pixels))
 	}
@@ -631,5 +631,23 @@ func TestWLEDCrossOriginBlocked(t *testing.T) {
 	if conn, _, err := websocket.Dial(t.Context(), "ws://"+addr+"/ws", &websocket.DialOptions{HTTPHeader: hdr}); err == nil {
 		conn.CloseNow()
 		t.Fatal("cross-origin WebSocket connected; want rejection")
+	}
+}
+
+// An older data folder's wled.json is moved into state.json at the start,
+// and the WLED preset ids it kept are the ones the devices answer to.
+func TestMigratedPresetIDs(t *testing.T) {
+	f := &fixture{t: t, config: copyDir(t, exampleDir+"/config"), data: copyDir(t, exampleDir+"/data")}
+	if err := os.WriteFile(filepath.Join(f.data, "wled.json"), []byte(`{"schema": 1, "presets": {"glitter": 7}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.start()
+	_, out := f.do(f.front, "GET", "/presets.json", "")
+	if p7, _ := out.(map[string]any)["7"].(map[string]any); p7 == nil {
+		t.Fatalf("presets.json 7 = %v", out.(map[string]any)["7"])
+	}
+	f.post(`{"ps":7}`)
+	if l := f.layer("front", 0); l == nil || l.Preset != "glitter" {
+		t.Fatalf("ps 7: layer %+v, want preset glitter", l)
 	}
 }

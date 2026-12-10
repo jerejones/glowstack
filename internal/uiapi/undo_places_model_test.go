@@ -23,7 +23,7 @@ import (
 // looks (the build's decision 18, item 8, and its addendum). The things:
 // Porch's name; the group "third" (its existence, places and name); the
 // groups' order; the zones' order; one zone's places' order. The sources:
-// screens A, B and C; hand edits of places.yaml, each read by a reload.
+// screens A, B and C; hand edits of library.yaml's places, each read by a reload.
 // Every sequence of a set's operations up to
 // its length runs through real HTTP and through a reference model, and
 // after every operation the two agree on the class of reply and on the
@@ -352,7 +352,7 @@ func (w *pWorld) send(who, name string, fields map[string]any, group string, con
 	return w.r.send(name, req, fields)
 }
 
-// edit writes places.yaml by hand with fn applied to it, and reloads.
+// edit writes the places by hand with fn applied to it, and reloads.
 func (w *pWorld) edit(fn func(*config.Places)) {
 	p := w.r.a.Current().Config.Places.Clone()
 	fn(&p)
@@ -360,7 +360,7 @@ func (w *pWorld) edit(fn func(*config.Places)) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if err := os.WriteFile(w.r.placesFile(), data, 0o644); err != nil {
+	if err := config.WriteSection(w.r.data, config.LibPlaces, data); err != nil {
 		w.t.Fatal(err)
 	}
 	if _, err := w.r.a.Reload(); err != nil {
@@ -423,7 +423,7 @@ func sameRead(a, b map[string]any) bool {
 //	zone <p> first|last   a zone (by its place) moves
 //	place <p> first|last  a place moves among its zone's
 //	hand name, hand delete, hand reorder
-//	                      places.yaml edited by hand (Porch's name; third
+//	                      library.yaml's places edited by hand (Porch's name; third
 //	                      deleted; third's record put first), then reloaded
 //	undo, undo!           (confirmed)
 //

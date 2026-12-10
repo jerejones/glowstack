@@ -5,10 +5,11 @@
 package uiapi
 
 import (
-	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"

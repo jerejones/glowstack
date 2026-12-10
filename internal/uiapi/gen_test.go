@@ -7,13 +7,14 @@ package uiapi
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/jerejones/glowstack/internal/uiapi/site"
 	"log/slog"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 func TestNoneMatch(t *testing.T) {

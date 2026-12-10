@@ -18,7 +18,7 @@ import (
 
 // Places kept by the app (slice E7, decisions E7.1 to E7.6 in
 // docs/architecture.md). The overlay (config.Places, the data folder's
-// places.yaml) gives names, an order and groups over areas.yaml. Which
+// library.yaml's places) gives names, an order and groups over areas.yaml. Which
 // lights a place is never changes here, so the stack, the outputs and
 // the WLED devices are untouched; only the site document's words and
 // order, and the sentences, follow it.

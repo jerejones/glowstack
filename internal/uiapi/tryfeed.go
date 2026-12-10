@@ -342,7 +342,7 @@ func (d *tryDraw) frame() *frames.Frame {
 	d.prev = now
 	d.layers = d.eng.Resolve(d.active, d.layers[:0])
 	d.comp.Render(f, d.layers, d.buf)
-	fr := frames.Capture(f, app.View{Config: v.Config, Layout: v.Layout, Mappings: v.Mappings, Palettes: v.Palettes, Engine: d.eng, Gen: v.Gen},
+	fr := frames.Capture(f, app.Snapshot{Config: v.Config, Layout: v.Layout, Mappings: v.Mappings, Palettes: v.Palettes, Engine: d.eng, Gen: v.Gen},
 		d.buf, d.comp, true)
 	if r != nil {
 		fr.Paused = r.clock.Paused()
@@ -402,7 +402,7 @@ type privEngines struct {
 	base *engine.Engine
 	cfg  *config.Config
 	ms   *layout.Mappings
-	view app.View // the view it was made on, with it as its engine
+	view app.Snapshot // the view it was made on, with it as its engine
 }
 
 // privEngine is the private builders' engine for the house as it is now.
@@ -412,7 +412,7 @@ func (u *ui) privEngine() *engine.Engine { return u.privCurrent().Engine }
 // builders' engine in place of the house's: what a private builder reads
 // its config, layout, palettes and engine from, all one view (E-private
 // review 1, S1).
-func (u *ui) privCurrent() app.View {
+func (u *ui) privCurrent() app.Snapshot {
 	v := u.app.Current()
 	p := &u.priv
 	p.mu.Lock()

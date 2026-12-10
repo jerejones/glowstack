@@ -10,7 +10,7 @@
 // row. While a group is being made or changed, each place and zone has
 // "Add" where its menu was, or reads "In the group".
 //
-// Every command here changes the places overlay (places.yaml) and no
+// Every command here changes the places overlay (library.yaml's places) and no
 // light: place.rename, place.group, place.ungroup, and place.move through
 // the row's own sender (useMoveSender). Each names the place open here,
 // the row's subject (decision 31), and each is one step for Undo. Which

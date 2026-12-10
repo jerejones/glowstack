@@ -189,7 +189,7 @@ func TestMeasuredMeansAFrameBehindIt(t *testing.T) {
 	// An observation made up by hand, with no frame or capture behind it.
 	lay := a.Current().Layout
 	made := claim.NewSnap(a, app.Observed{Sampled: true, Version: a.HouseVersion(), Seq: 7,
-		View: app.View{Gen: gen, Layout: lay}, Compositor: render.NewCompositor(len(lay.Pixels))})
+		Snapshot: app.Snapshot{Gen: gen, Layout: lay}, Compositor: render.NewCompositor(len(lay.Pixels))})
 	if store.Add(made) {
 		t.Error("a made-up observation entered the record")
 	}

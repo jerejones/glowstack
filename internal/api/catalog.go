@@ -289,7 +289,7 @@ type Health struct {
 
 // health asks the output sink, then the stage, and fills unmonitored ids
 // from the same layout snapshot used by the enclosing response.
-func (api *API) health(v app.View) Health {
+func (api *API) health(v app.Snapshot) Health {
 	var reported map[string]output.ControllerHealth
 	if h := api.app.HealthReporter(); h != nil {
 		reported = h.Health()

@@ -15,24 +15,18 @@ import (
 )
 
 // Places kept by the app (slice E7): the overlay in the data folder's
-// places.yaml names, orders and groups places over areas.yaml. It never
+// library.yaml's places names, orders and groups places over areas.yaml. It never
 // changes which lights a place is, so the stack, the outputs and the WLED
 // devices' segments are as they were; only the words and the order a
-// screen shows change. The file is the owner's too (decision 16 in the
-// records): one that does not load is never written; a hand edit that is
-// on disk at the app's final comparison is never overwritten (the command
-// is refused, the file left alone). An edit landing in the instant between
-// that comparison and the rename can be lost; each write keeps the file it
-// replaced as places.yaml.prev.
+// screen shows change. The section is the owner's too (decision 16 in the
+// records): one that does not load is never written over. A hand edit of
+// library.yaml not yet reloaded is written over by the next write.
 
 // Errors a places write refuses with. Neither writes anything.
 var (
-	// ErrPlacesUnreadable: places.yaml does not load, so it is not
+	// ErrPlacesUnreadable: library.yaml's places does not load, so it is not
 	// written over; the owner's file is kept as it is.
-	ErrPlacesUnreadable = errors.New("places.yaml doesn't load")
-	// ErrPlacesChanged: places.yaml changed on disk since Glowstack read
-	// it, so it is not written over until the config is reloaded.
-	ErrPlacesChanged = errors.New("places.yaml changed on disk since Glowstack read it")
+	ErrPlacesUnreadable = errors.New("library.yaml's places don't load")
 	// ErrPlacesShadow: the overlay would give an id the config already
 	// defines a meaning of its own.
 	ErrPlacesShadow = errors.New("that id is the config's")
@@ -43,10 +37,10 @@ var (
 // file's read or write must never happen with one held, decision 25). It
 // takes none for longer than a moment.
 func (a *App) HouseHeld() bool {
-	if !a.levels.mu.TryLock() {
+	if !a.levels.stateMu.TryLock() {
 		return true
 	}
-	a.levels.mu.Unlock()
+	a.levels.stateMu.Unlock()
 	return a.Stack.Held()
 }
 
@@ -59,18 +53,8 @@ func (a *App) DataHeld() bool {
 	return true
 }
 
-// ConfigHeld reports whether someone holds the app's config lock now, to
-// read or to write (tests).
-func (a *App) ConfigHeld() bool {
-	if !a.mu.TryLock() {
-		return true
-	}
-	a.mu.Unlock()
-	return false
-}
-
-// ErrPlacesWrite: places.yaml could not be written; nothing changed.
-var ErrPlacesWrite = errors.New("places.yaml couldn't be written")
+// ErrPlacesWrite: library.yaml's places could not be written; nothing changed.
+var ErrPlacesWrite = errors.New("library.yaml couldn't be written")
 
 // PlacesWrite is one write of the overlay (slice E7: names, order,
 // groups, and E5's marks): the overlay as it is to be, and its change for
@@ -94,7 +78,7 @@ type PlacesWrite struct {
 	Commit func()
 }
 
-// SetPlaces writes places.yaml and puts the overlay in use, under the data
+// SetPlaces writes library.yaml's places and puts the overlay in use, under the data
 // gate and no house lock (the build's decision 25). First everything that
 // can fail: the file must load (one that doesn't is never written over),
 // no group may take an id the config defines, the overlay is encoded.
@@ -131,12 +115,7 @@ func (h Held) SetPlaces(w PlacesWrite) (note string, told func(), err error) {
 	next := *cur.Config
 	next.Places, next.PlacesRead = p, data
 	publish := func() {
-		a.Stack.WithLock(func() {
-			a.mu.Lock()
-			a.Config = &next
-			a.gen++
-			a.mu.Unlock()
-		})
+		a.publishHouse(func(s *Snapshot) { s.Config = &next; s.Gen++ })
 	}
 	commit := func() {
 		a.placesChanged(PlacesChange{By: w.By, Things: w.Things, Words: w.Words})
@@ -144,16 +123,9 @@ func (h Held) SetPlaces(w PlacesWrite) (note string, told func(), err error) {
 			w.Commit()
 		}
 	}
-	after, err := h.Keep(config.PlacesFileName, cur.Config.PlacesRead, data, w.Last, publish, commit)
-	switch {
-	case errors.Is(err, ErrKeptChanged):
-		return "", nil, fmt.Errorf("%w, so it wasn't written over: reload the config to read it, then try again", ErrPlacesChanged)
-	case err != nil:
+	if err := h.Keep(config.LibPlaces, data, w.Last, publish, commit); err != nil {
 		return "", nil, err
 	}
-	// Replaced: the change is made. Nothing from here fails it; what the
-	// replace could not do after it is reported (WP12 review 3, M2).
-	note = h.warnDurability(config.PlacesFileName, after)
 	return note, func() { a.notifyOverlayWritten(w.By, journal.Place, w.IDs, w.Text) }, nil
 }
 
@@ -163,7 +135,7 @@ func (h Held) SetPlaces(w PlacesWrite) (note string, told func(), err error) {
 type PlacesChange struct {
 	By journal.By
 	// Reload is set for every reload, whatever it changed, nothing
-	// included: the config files, places.yaml or both may have changed,
+	// included: the config files, library.yaml's places or both may have changed,
 	// and nothing compares them (the build's decision 18; WP12 review 8).
 	Reload bool
 	// Things and Words are a command's write's, as it gave them to
@@ -194,10 +166,7 @@ func (a *App) placesChanged(c PlacesChange) {
 // the journal and notifies reload listeners once the change is committed.
 func (a *App) notifyOverlayWritten(by journal.By, what journal.What, ids []string, text string) {
 	a.Journal.Record(journal.Entry{By: by, What: what, IDs: ids, Text: text})
-	a.obsMu.RLock()
-	fns := append([]func(){}, a.onReload...)
-	a.obsMu.RUnlock()
-	for _, fn := range fns {
+	for _, fn := range a.onReload.all() {
 		fn()
 	}
 }
@@ -216,7 +185,7 @@ func checkPlaces(cfg *config.Config, l *layout.Layout, log func(msg string, args
 		}
 	}
 	if cfg.PlacesErr != nil {
-		log("places.yaml doesn't load, so places keep their config names and order, and Glowstack won't write it until it is fixed", "err", cfg.PlacesErr.Error())
+		log("library.yaml's places don't load, so places keep their config names and order, and Glowstack won't write library.yaml until it is fixed", "err", cfg.PlacesErr.Error())
 	}
 }
 

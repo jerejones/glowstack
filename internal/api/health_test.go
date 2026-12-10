@@ -69,7 +69,7 @@ runs:
 			if selection != "discard" {
 				opts.NewSink = func(a *app.App) (output.Sink, error) {
 					var err error
-					out, err = wire.New(a.Layout, wire.Options{Select: selection, Log: a.Log})
+					out, err = wire.New(a.Current().Layout, wire.Options{Select: selection, Log: a.Log})
 					return out, err
 				}
 			}

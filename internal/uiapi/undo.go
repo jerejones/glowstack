@@ -109,7 +109,7 @@ type undoItem struct {
 
 	dimmer *dimmerItem
 	// value is a value of the places overlay (E7) or a controller's mark
-	// (E5), kept in places.yaml (values.go). Its footprint is its things.
+	// (E5), kept in library.yaml's places (values.go). Its footprint is its things.
 	value *valueItem
 	// lib is a change to the library (library.go).
 	lib *libItem
@@ -796,7 +796,7 @@ func (u *ui) settingWord(l stack.Layer, name string, v any) string {
 		}
 	case render.TPalette:
 		if id, ok := v.(string); ok {
-			if p, ok := u.app.Palettes.Get(id); ok && p.Name != "" {
+			if p, ok := u.app.Current().Palettes.Get(id); ok && p.Name != "" {
 				return p.Name
 			}
 		}
@@ -1045,7 +1045,7 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 // is marked (every change of the places, a reload included, marks under
 // the same gate, so the answer cannot go stale before the write);
 // confirmed, or not asked, it puts back each value not already as it was,
-// orders last, and the command writes places.yaml once (keepPlaces). The
+// orders last, and the command writes library.yaml's places once (keepPlaces). The
 // step is consumed either way.
 func placesUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
@@ -1054,9 +1054,9 @@ func placesUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, bad
 	}
 	w := x.words()
-	// A places value can't be put back while places.yaml doesn't load
+	// A places value can't be put back while library.yaml's places doesn't load
 	// (the app runs without it): the undo is refused until the owner
-	// fixes the file. So with a travel and mappings.saved.yaml.
+	// fixes the file. So with a travel and library.yaml's travels.
 	if err := x.u.app.Current().Config.PlacesErr; err != nil && slices.ContainsFunc(step.items, func(it undoItem) bool { return !isTravelKey(it.value.key) }) {
 		return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was %s", app.ErrPlacesUnreadable, err, w.done))
 	}

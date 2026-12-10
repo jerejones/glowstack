@@ -617,7 +617,7 @@ func TestConfirmDoesNotWriteWhenSavedPresetsCannotBeRead(t *testing.T) {
 	f.ok(f.m.Nudge(-1, 1))
 	// The real reload will reject an unreadable saved-presets path. The
 	// scratch validation must reject it before replacing anchors.yaml.
-	if err := os.Mkdir(filepath.Join(f.data, config.SavedPresetsFileName), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(f.data, config.LibraryFileName), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.m.Confirm(ConfirmOptions{}); err == nil {

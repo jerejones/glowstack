@@ -7,8 +7,9 @@ package uiapi
 import (
 	"testing"
 
-	"github.com/jerejones/glowstack/internal/app"
 	"time"
+
+	"github.com/jerejones/glowstack/internal/app"
 
 	"github.com/jerejones/glowstack/internal/clock"
 )

@@ -257,31 +257,18 @@ func TestTravelUndoAsksWhenAnotherChangedIt(t *testing.T) {
 	}
 }
 
-// mappings.saved.yaml is written as places.yaml is (decision 16): a hand
-// edit on disk at the write refuses the command and leaves the file; one
-// that does not load is never written; each write keeps the one before.
+// The travels section is written as places is (decision 16): one that
+// does not load is never written over.
 func TestTravelsFileIsTheOwners(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	sc.do("travel.save", "m", map[string]any{"name": "Drift", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t)
-	first, _ := os.ReadFile(r.dataFile(config.TravelsFileName))
-	sc.do("travel.save", "n", map[string]any{"name": "Sweep", "def": map[string]any{"kind": "axis", "angle": "0 deg"}}).must(t)
-	if prev, _ := os.ReadFile(r.dataFile(config.TravelsFileName + ".prev")); !bytes.Equal(prev, first) {
-		t.Errorf("the file before is not kept as .prev:\n%s", prev)
-	}
-	edited := []byte("schema: 1\nnames: { drift: By hand }\n")
-	if err := os.WriteFile(r.dataFile(config.TravelsFileName), edited, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	sc.do("travel.rename", "o", map[string]any{"travel": "sweep", "name": "Wide sweep"}).refused(t, "travels_changed")
-	if now, _ := os.ReadFile(r.dataFile(config.TravelsFileName)); !bytes.Equal(now, edited) {
-		t.Error("a hand edit was written over")
-	}
 	broken := []byte("schema: 1\ntravels: [ { id: x, kind: nonsense } ]\n")
-	if err := os.WriteFile(r.dataFile(config.TravelsFileName), broken, 0o644); err != nil {
+	if err := config.WriteSection(r.data, config.LibTravels, broken); err != nil {
 		t.Fatal(err)
 	}
+	broken, _ = config.ReadSection(r.data, config.LibTravels)
 	if _, err := r.a.Reload(); err != nil {
 		t.Fatal(err)
 	}
@@ -289,8 +276,8 @@ func TestTravelsFileIsTheOwners(t *testing.T) {
 		t.Error("with the file not loading, the config's travels alone are not the ones used")
 	}
 	sc.do("travel.save", "p", map[string]any{"name": "Another", "def": map[string]any{"kind": "axis", "angle": "0 deg"}}).refused(t, "travels_unreadable")
-	if now, _ := os.ReadFile(r.dataFile(config.TravelsFileName)); !bytes.Equal(now, broken) {
-		t.Error("a file that doesn't load was written over")
+	if now, _ := config.ReadSection(r.data, config.LibTravels); !bytes.Equal(now, broken) {
+		t.Errorf("a file that doesn't load was written over:\n%s", now)
 	}
 }
 
@@ -408,14 +395,14 @@ func TestTravelHandles(t *testing.T) {
 	}
 }
 
-// examples/fictional has no mappings.saved.yaml (section 3.7): its
+// examples/fictional has no library.yaml's travels (section 3.7): its
 // travels are the config's and the built-ins, none changed here, in the
 // config's order, and no look names a travel it does not have.
 func TestTravelsWithNoSavedFile(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{})
-	if _, err := os.Stat(r.dataFile(config.TravelsFileName)); !os.IsNotExist(err) {
-		t.Fatalf("examples/fictional has a %s", config.TravelsFileName)
+	if _, err := os.Stat(r.dataFile(config.LibTravels)); !os.IsNotExist(err) {
+		t.Fatalf("examples/fictional has a %s", config.LibTravels)
 	}
 	var got []string
 	for _, tr := range r.site().Travels {
@@ -490,7 +477,7 @@ func TestATravelThatFellBackIsRepairedUnderItsID(t *testing.T) {
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
 	saved := "schema: 1\ntravels:\n  - { id: lost, kind: radial, center: missing-node }\n"
-	if err := os.WriteFile(data+"/"+config.TravelsFileName, []byte(saved), 0o644); err != nil {
+	if err := config.WriteSection(data, config.LibTravels, []byte(saved)); err != nil {
 		t.Fatal(err)
 	}
 	r := newRig(t, rigOptions{data: data})
@@ -565,7 +552,7 @@ func TestTheQuestionCountsALookOnItsPlacesDefault(t *testing.T) {
 	r.pushLook("shed-north", "evening", nil)
 	id := r.pushLook("shed-north", "gradient", map[string]any{"mapping": "", "span": "3 m"})
 	l, _ := r.a.Stack.Get(id)
-	def := r.a.Engine.Mapping(&l)
+	def := r.a.Current().Engine.Mapping(&l)
 	clk.Advance(time.Second)
 	before := r.frame()
 	tr := siteTravel(r.site(), t, def)
@@ -651,7 +638,7 @@ func TestAShowInsideAShowFollowsItsSavedPath(t *testing.T) {
 
 // A show saved in the app, not in the config files, is a use of the
 // travels its cues name like any other show (WP11's report left it
-// untested): Dusk, a copy of Evening kept in shows.saved.yaml, travels
+// untested): Dusk, a copy of Evening kept in library.yaml's shows, travels
 // front-sweep. In the library only, the question names it; on the house,
 // it names it and says it will change at once.
 func TestAShowSavedHereUsesItsTravels(t *testing.T) {
@@ -744,7 +731,7 @@ func TestALookPutOnDuringATravelsWriteFollowsIt(t *testing.T) {
 					before = w.r.frame()["yard"]
 					w.r.clear()
 				}
-				file := filepath.Join(w.r.data, config.TravelsFileName)
+				file := filepath.Join(w.r.data, config.LibraryFileName)
 				var once sync.Once
 				hook := func(p string) {
 					if during && p == file {

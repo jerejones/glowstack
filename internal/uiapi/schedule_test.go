@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/schedule"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -74,7 +75,7 @@ func docOf(loc *schedule.Location, es ...schedule.Entry) *schedule.Doc {
 }
 
 // schedRig is the whole program on examples/fictional at a test's clock,
-// with schedule.json holding doc (none when doc is nil).
+// with library.yaml's schedule holding doc (none when doc is nil).
 type schedRig struct {
 	*rig
 	u  *ui
@@ -89,7 +90,7 @@ func newSchedRig(t *testing.T, at time.Time, doc *schedule.Doc, o rigOptions) *s
 		copyTree(t, "../../examples/fictional/data", o.data)
 	}
 	if doc != nil {
-		if err := os.WriteFile(filepath.Join(o.data, schedule.File), schedule.Encode(*doc), 0o644); err != nil {
+		if err := config.WriteSection(o.data, schedule.File, schedule.Encode(*doc)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -116,14 +117,14 @@ func (s *schedRig) startAfter(t time.Time, before func()) {
 	s.mc.Set(t)
 	before()
 	close(gate)
-	s.u.schedTick(t)
+	s.a.Schedule.Tick(t)
 	s.u.hooks.admitted.Store(nil)
 }
 
 // tick sets the clock to t and ticks the schedule there.
 func (s *schedRig) tick(t time.Time) {
 	s.mc.Set(t)
-	s.u.schedTick(t)
+	s.a.Schedule.Tick(t)
 }
 
 // endAt sets the clock to t and draws a frame there: a lifetime that has
@@ -157,10 +158,10 @@ func (s *schedRig) runs(date string) map[string][]TimedRun {
 	return out
 }
 
-// file is schedule.json as it is on disk, read as the loader reads it.
+// file is library.yaml's schedule as it is on disk, read as the loader reads it.
 func (s *schedRig) file() schedule.Doc {
 	s.t.Helper()
-	b, err := os.ReadFile(s.dataFile(schedule.File))
+	b, err := config.ReadSection(s.data, schedule.File)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -173,20 +174,26 @@ func (s *schedRig) file() schedule.Doc {
 
 func (s *schedRig) handEdit(d *schedule.Doc) {
 	s.t.Helper()
-	if err := os.WriteFile(s.dataFile(schedule.File), schedule.Encode(*d), 0o644); err != nil {
+	if err := config.WriteSection(s.data, schedule.File, schedule.Encode(*d)); err != nil {
 		s.t.Fatal(err)
 	}
 }
 
 // publish is a reload's part in the schedule, from a goroutine of its
 // own with the data gate held, as a reload has it, while the caller (a
-// hook inside a command) waits: schedule.json read again and published.
+// hook inside a command) waits: library.yaml's schedule read again and published.
 // The rest of a reload (its settling of the stack) can't run while a
 // start holds the house's locks.
 func (s *schedRig) publish() {
 	done := make(chan struct{})
 	go func() {
 		h, unlock := s.a.LockData()
+		// What a reload reads into the app's library: the section on disk.
+		if b, err := config.ReadSection(s.data, schedule.File); err == nil {
+			if err := h.Write(schedule.File, b); err != nil {
+				s.t.Error(err)
+			}
+		}
 		s.u.loadSchedule(h, true)
 		unlock()
 		close(done)
@@ -456,7 +463,7 @@ func TestOtherHandsInTheSameMinute(t *testing.T) {
 	}
 }
 
-// The commands change only schedule.json, each a step of the screen's
+// The commands change only library.yaml's schedule, each a step of the screen's
 // undo, which asks when another screen has changed the same timed look
 // since and puts back only what its step changed. A look a run put on
 // keeps its own end whatever is done to its timed look. A late write, a
@@ -535,27 +542,15 @@ func TestTheScheduleCommands(t *testing.T) {
 		t.Errorf("history: %q", said)
 	}
 
-	// Late at the write: refused, the file as it was.
-	was, _ := os.ReadFile(s.dataFile(schedule.File))
-	late := func(string) { s.u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
-	storage.Replacing.Store(&late)
-	tl = s.timedLook("t1")
-	a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": true, "expect": tl.Rev}).refused(t, "stale")
-	storage.Replacing.Store(nil)
-	s.u.clock.skew.Add(-commandMaxAge.Milliseconds() - 100)
-	if got, _ := os.ReadFile(s.dataFile(schedule.File)); string(got) != string(was) {
-		t.Fatal("a late command wrote the file")
-	}
-	// A hand edit since it was read: refused, then read at a reload.
+	// A hand edit, read at a reload.
 	hand := docOf(nil, timed("t9", "glitter", "yard", "20:00", "1 h"))
 	s.handEdit(hand)
-	a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": true, "expect": tl.Rev}).refused(t, "schedule_changed")
 	s.reload()
 	if tp := topic(); len(tp.Timed) != 1 || tp.Timed[0].ID != "t9" {
 		t.Fatalf("after the reload: %+v", tp.Timed)
 	}
 	// A file that doesn't load: nothing runs, nothing is written over.
-	if err := os.WriteFile(s.dataFile(schedule.File), []byte(`{"schema":1,"entries":[],"x":1}`), 0o644); err != nil {
+	if err := config.WriteSection(s.data, schedule.File, []byte(`{"schema":1,"entries":[],"x":1}`)); err != nil {
 		t.Fatal(err)
 	}
 	s.reload()
@@ -617,7 +612,7 @@ func TestAReloadMarksWhatItChanged(t *testing.T) {
 	a.do("undo", "", nil).refused(t, "needs_confirm")
 }
 
-// No command and no undo leaves a schedule.json Glowstack can't load. An
+// No command and no undo leaves a schedule section Glowstack can't load. An
 // undo whose fields, put back on another screen's change, would make an
 // entry with the same start and end is refused, and so is one that would
 // bring back a 201st timed look; the file and the step stay as they were.
@@ -631,13 +626,13 @@ func TestUndoNeverLeavesAScheduleThatDoesNotLoad(t *testing.T) {
 	a.do("schedule.save", "", map[string]any{"timed": "t1", "expect": s.timedLook("t1").Rev, "draft": d}).must(t)
 	d.End.At = "18:00" // 19:00 until 18:00, overnight: allowed
 	b.do("schedule.save", "", map[string]any{"timed": "t1", "expect": s.timedLook("t1").Rev, "draft": d}).must(t)
-	was, _ := os.ReadFile(s.dataFile(schedule.File))
+	was, _ := config.ReadSection(s.data, schedule.File)
 	rep := a.do("undo", "", map[string]any{"confirm": true})
 	rep.refused(t, "cannot_undo")
 	if !strings.Contains(rep.err.Text, "It needs to end at a different time") {
 		t.Errorf("why: %q", rep.err.Text)
 	}
-	if got, _ := os.ReadFile(s.dataFile(schedule.File)); string(got) != string(was) {
+	if got, _ := config.ReadSection(s.data, schedule.File); string(got) != string(was) {
 		t.Fatal("the file changed")
 	}
 	a.do("undo", "", map[string]any{"confirm": true}).refused(t, "cannot_undo") // the step is still there
@@ -655,47 +650,6 @@ func TestUndoNeverLeavesAScheduleThatDoesNotLoad(t *testing.T) {
 	a.do("undo", "", map[string]any{"confirm": true}).refused(t, "cannot_undo")
 	if n := len(s.file().Entries); n != schedule.MaxEntries {
 		t.Fatalf("%d timed looks", n)
-	}
-}
-
-// A reload comes wholly before or after a schedule command: one that
-// lands while the command is preparing its write waits for it, so the
-// command's comparison is with the file it read, the hand edit is not
-// written over, and the reload then reads it. (Plant: the command without
-// the data gate; the reload then lands inside it.)
-func TestAReloadComesWhollyBeforeOrAfterACommand(t *testing.T) {
-	now := time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t))
-	s := newSchedRig(t, now, docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
-	a := s.screen("Phone")
-	rev := s.timedLook("t1").Rev
-	s.handEdit(docOf(&fictionalSite, timed("t1", "glitter", "yard", "20:00", "2 h")))
-	var waited atomic.Bool
-	reloaded := make(chan error, 1)
-	land := func() {
-		// The reload, at the moment the command is about to write: it
-		// lands now if the data gate lets it, and waits otherwise.
-		if !s.a.DataHeld() {
-			_, err := s.a.Reload()
-			reloaded <- err
-			return
-		}
-		waited.Store(true)
-		go func() { _, err := s.a.Reload(); reloaded <- err }()
-	}
-	s.u.hooks.schedWriting.Store(&land)
-	a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": false, "expect": rev}).refused(t, "schedule_changed")
-	s.u.hooks.schedWriting.Store(nil)
-	if err := <-reloaded; err != nil {
-		t.Fatal(err)
-	}
-	if !waited.Load() {
-		t.Error("the reload landed inside the command")
-	}
-	if got := s.file().Entries[0]; got.Look != "glitter" || !got.On {
-		t.Fatalf("the hand edit was written over: %+v", got)
-	}
-	if tl := s.timedLook("t1"); tl.Look != "glitter" {
-		t.Fatalf("not read: %+v", tl)
 	}
 }
 
@@ -724,7 +678,7 @@ func TestADueStartIsWorkedOutAgainAtItsCommand(t *testing.T) {
 			r, _ := c.e.RunOn(schedule.DateOf(start), schedule.Site{Zone: z, Where: &fictionalSite})
 			s.mc.Set(r.Start.Add(-time.Minute)) // the runner must not find it due itself
 			s.send("schedule.locate", CommandRequest{}, map[string]any{"location": c.moved}).must(t)
-			s.u.fire(dueRun{entry: c.e, run: r})
+			s.a.Schedule.Fire(c.e, r)
 			if on := s.timedOn(); len(on) != 0 {
 				t.Fatalf("on at the old time %v: %+v", r.Start, on)
 			}
@@ -914,7 +868,7 @@ func TestALateRunIsMissed(t *testing.T) {
 	}
 }
 
-// schedule.json is written at one point, schedChange's Keep, where every
+// library.yaml's schedule is written at one point, schedChange's Keep, where every
 // other screen's undo items it overlaps are marked (decision 18): no other
 // code in the package replaces or writes it.
 func TestTheScheduleIsWrittenAtOnePoint(t *testing.T) {
@@ -931,7 +885,7 @@ func TestTheScheduleIsWrittenAtOnePoint(t *testing.T) {
 		for _, line := range strings.Split(string(b), "\n") {
 			if strings.Contains(line, "schedule.File") && (strings.Contains(line, "Replace(") || strings.Contains(line, "Write(") || strings.Contains(line, "Keep(")) {
 				n++
-				if f != "schedule.go" || !strings.Contains(line, "x.held.Keep(schedule.File, v.read, data") {
+				if f != "schedule.go" || !strings.Contains(line, "x.held.Keep(schedule.File, data") {
 					t.Errorf("%s writes the schedule: %s", f, strings.TrimSpace(line))
 				}
 			}
@@ -968,7 +922,7 @@ func TestAReloadCannotFallBetweenAWriteAndItsMark(t *testing.T) {
 		waited.Store(true)
 		go func() { _, err := s.a.Reload(); reloaded <- err }()
 	}
-	path := s.dataFile(schedule.File)
+	path := s.dataFile(config.LibraryFileName)
 	renamed := func(p string) error {
 		if p == path {
 			land()
@@ -1025,7 +979,7 @@ func TestAStartThatWaitedPastItsMinuteIsMissed(t *testing.T) {
 	s.u.hooks.commandsContended.Store(&contended)
 	ticked := make(chan struct{})
 	s.mc.Set(start)
-	go func() { s.u.schedTick(start); close(ticked) }()
+	go func() { s.a.Schedule.Tick(start); close(ticked) }()
 	<-waiting // the start, due, waits for the command lock
 	s.u.hooks.commandsContended.Store(nil)
 	s.mc.Set(start.Add(2 * time.Minute))
@@ -1057,7 +1011,7 @@ func TestAStartThatWaitedPastItsMinuteIsMissed(t *testing.T) {
 	start = next.Start
 	r, _ := e.RunOn(schedule.DateOf(start).AddDays(1), schedule.Site{Zone: z, Where: &fictionalSite})
 	s.mc.Set(r.Start.Add(2 * time.Minute))
-	s.u.fire(dueRun{entry: e, run: r})
+	s.a.Schedule.Fire(e, r)
 	if on := s.timedOn(); len(on) != 0 {
 		t.Fatalf("on past its minute: %+v", on)
 	}
@@ -1094,10 +1048,10 @@ func TestAKeyAndAnIDAreNeverGivenTwice(t *testing.T) {
 }
 
 // onScheduleFile runs fn at each of a schedule write's file steps on this
-// rig's schedule.json: once it is staged (written and synced), and just
+// rig's library.yaml's schedule: once it is staged (written and synced), and just
 // after its rename.
 func (s *schedRig) onScheduleFile(fn func(step string)) {
-	path := s.dataFile(schedule.File)
+	path := s.dataFile(config.LibraryFileName)
 	staged := func(p string) {
 		if p == path {
 			fn("staged")
@@ -1151,7 +1105,7 @@ func TestASaveAtItsRenameDoesNotHoldAFrame(t *testing.T) {
 	}
 }
 
-// A reload held at its read of schedule.json, with the data gate held,
+// A reload held at its read of library.yaml's schedule, with the data gate held,
 // does not hold a due start or the frame loop: the start commits, and a
 // frame drawn then returns (review 3, F1). (Plant: the publication lock
 // taken before the read.)
@@ -1320,7 +1274,7 @@ func TestAMissedStartsLogDoesNotHoldAFrame(t *testing.T) {
 	}
 	s.log.writing.Store(&hold)
 	fired := make(chan struct{})
-	go func() { s.u.fire(dueRun{entry: doc.Entries[0], run: next}); close(fired) }()
+	go func() { s.a.Schedule.Fire(doc.Entries[0], next); close(fired) }()
 	<-parked
 	s.frame() // the frame loop, while the log line is being written
 	close(release)

@@ -46,8 +46,8 @@ func TestSavePreset(t *testing.T) {
 	id := f.must(http.StatusCreated, "POST", "/api/v1/layers", map[string]any{"target": "porch", "use": "red", "fade_out": "0s"})["id"].(string)
 	f.render(0)
 	f.expect(f.porch, "100", "the saved preset")
-	b, err := os.ReadFile(filepath.Join(f.data, config.SavedPresetsFileName))
-	if err != nil || !strings.HasPrefix(string(b), "# Written by Glowstack") || !strings.Contains(string(b), "id: red") {
+	b, err := config.ReadSection(f.data, config.LibPresets)
+	if err != nil || !strings.Contains(string(b), "id: red") {
 		t.Fatalf("presets.saved.yaml: %v\n%s", err, b)
 	}
 
@@ -118,7 +118,7 @@ func TestSavePresetErrors(t *testing.T) {
 			t.Errorf("%s %s %v: %d %v, want %d %q", tt.method, tt.path, tt.body, code, out, tt.status, tt.want)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(f.data, config.SavedPresetsFileName)); err == nil {
+	if _, err := config.ReadSection(f.data, config.LibPresets); err == nil {
 		t.Error("a failed save wrote presets.saved.yaml")
 	}
 }
@@ -127,8 +127,8 @@ func TestSavePresetErrors(t *testing.T) {
 // edits and deletes the saved one, and the configured one comes back.
 func TestSavedPresetShadowsConfig(t *testing.T) {
 	f := newFixture(t, nil)
-	os.WriteFile(filepath.Join(f.data, config.SavedPresetsFileName),
-		[]byte("schema: 1\npresets:\n  - { id: warm-white, effect: solid, params: { color: \"#0000ff\" } }\n"), 0o644)
+	config.WriteSection(f.data, config.LibPresets,
+		[]byte("schema: 1\npresets:\n  - { id: warm-white, effect: solid, params: { color: \"#0000ff\" } }\n"))
 	f.must(http.StatusOK, "POST", "/api/v1/reload", nil)
 	p := f.must(http.StatusOK, "GET", "/api/v1/presets/warm-white", nil)
 	if p["source"] != SourceSaved || p["shadows"] != true {

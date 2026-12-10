@@ -22,7 +22,7 @@ func TestARedosSettingWordsAreTheScreens(t *testing.T) {
 	r, _, _ := d32(t)
 	u := r.uiOf()
 	cfg := r.a.Current().Config
-	rainbow, ok := r.a.Palettes.Get("Rainbow")
+	rainbow, ok := r.a.Current().Palettes.Get("Rainbow")
 	if !ok {
 		t.Fatal("no Rainbow palette")
 	}

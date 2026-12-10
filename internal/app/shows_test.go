@@ -7,6 +7,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -144,10 +145,9 @@ func TestASavedShowIsOnAtOnceAndWhatIsOnKeepsIt(t *testing.T) {
 	_ = a.Close()
 }
 
-// shows.saved.yaml is written as places.yaml is (decision 16): a file
-// that doesn't load is never written over; one changed on disk since it
-// was read is refused; a reload reads it again and registers its shows
-// without a restart.
+// The library's shows section: a file that doesn't load is never written
+// over; a reload reads a hand edit and registers its shows without a
+// restart.
 func TestTheSavedShowsFile(t *testing.T) {
 	data := dataDir(t)
 	a, err := New(Options{ConfigDir: exampleConfig, DataDir: data})
@@ -155,7 +155,6 @@ func TestTheSavedShowsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	path := filepath.Join(data, config.SavedShowsFileName)
 	put := func(s *config.Show) error {
 		_, err := setSavedShow(a, journal.API, ShowChange{ID: "porch-glow", Show: s, What: journal.SaveShow})
 		return err
@@ -163,16 +162,10 @@ func TestTheSavedShowsFile(t *testing.T) {
 	if err := put(porchShow("#ff0000")); err != nil {
 		t.Fatal(err)
 	}
-	// A hand edit while running: refused, and the file left as edited.
+	// A hand edit while running.
 	edited := "schema: 1\nshows:\n  - id: hand-made\n    cues:\n      - effect: solid\n        params: { color: \"#00ff00\" }\n"
-	if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
+	if err := config.WriteSection(data, config.LibShows, []byte(edited)); err != nil {
 		t.Fatal(err)
-	}
-	if err := put(porchShow("#0000ff")); !errors.Is(err, ErrShowsChanged) {
-		t.Fatalf("a write over a hand edit: %v, want ErrShowsChanged", err)
-	}
-	if b, _ := os.ReadFile(path); string(b) != edited {
-		t.Fatal("the hand edit was written over")
 	}
 	// A reload reads it, and registers its show at once.
 	if _, err := a.Reload(); err != nil {
@@ -185,7 +178,7 @@ func TestTheSavedShowsFile(t *testing.T) {
 		t.Error("a reload left a show the file no longer has")
 	}
 	// A file that doesn't load: a warning; the app won't write over it.
-	if err := os.WriteFile(path, []byte("schema: 1\nshows: [ {id: x, colour: red} ]\n"), 0o644); err != nil {
+	if err := config.WriteSection(data, config.LibShows, []byte("schema: 1\nshows: [ {id: x, colour: red} ]\n")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.Reload(); err != nil {
@@ -200,7 +193,7 @@ func TestTheSavedShowsFile(t *testing.T) {
 		"no such place":   {Cues: []config.ShowCue{{Effect: "solid", Target: "no-such-place"}}},
 		"inside itself":   {Cues: []config.ShowCue{{Effect: "porch-glow"}}},
 	} {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		if err := config.WriteSection(data, config.LibShows, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := a.Reload(); err != nil {
@@ -209,7 +202,7 @@ func TestTheSavedShowsFile(t *testing.T) {
 		if err := put(bad); !errors.Is(err, ErrBadShow) {
 			t.Errorf("%s: %v, want ErrBadShow", name, err)
 		}
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
+		if _, err := config.ReadSection(data, config.LibShows); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s: written all the same", name)
 		}
 	}

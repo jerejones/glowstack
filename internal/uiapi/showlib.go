@@ -24,7 +24,7 @@ import (
 // show.save keeps a screen's draft, show.restore gives a config show its
 // original back, show.delete takes a show made here out, and show.put_on
 // puts a saved show on the house. Each of the first three is one change
-// to one show's entry in the data folder's shows.saved.yaml
+// to one show's entry in the data folder's library.yaml's shows
 // (app.SetSavedShow), made outside the house transaction as the library's
 // commands are, its deadline checked at the write; its inverse is the
 // entry as it was, which undo puts back. The config files are never
@@ -37,12 +37,12 @@ import (
 //
 // Undo asks first when anyone else has changed the show since (the
 // build's decision 18): each item's footprint is "show:<id>", and every
-// change of the shows in effect (a write of shows.saved.yaml by any
+// change of the shows in effect (a write of library.yaml's shows by any
 // screen, its undo included, and every reload that changed a show) marks
 // the items it overlaps at its one marking point (app.WatchShows), with
 // the shows' lock held. Nothing is compared.
 
-// showEntry is one show's entry in shows.saved.yaml: its saved version
+// showEntry is one show's entry in library.yaml's shows: its saved version
 // (nil for none) and its original's hash.
 type showEntry struct {
 	show *config.Show
@@ -127,12 +127,9 @@ func showRefusal(err error) *ErrorDetail {
 		return &errLateAtChange
 	case errors.Is(err, app.ErrNoDataDir):
 		return &ErrorDetail{Code: "no_data", Text: "Glowstack was started without a data folder, so shows can't be kept.", Fix: "Start it with --data."}
-	case errors.Is(err, app.ErrShowsChanged):
-		return &ErrorDetail{Code: "shows_changed", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed.",
-			Fix: "Reload the config to read " + config.SavedShowsFileName + " again, then try again."}
 	case errors.Is(err, app.ErrShowsUnreadable):
 		return &ErrorDetail{Code: "shows_unreadable", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed.",
-			Fix: "Fix " + config.SavedShowsFileName + " in the data folder, then reload the config."}
+			Fix: "Fix " + config.LibShows + " in the data folder, then reload the config."}
 	case errors.Is(err, app.ErrBadShow):
 		return &ErrorDetail{Code: "bad_request", Text: "That show can't be kept: " + strings.TrimPrefix(err.Error(), app.ErrBadShow.Error()+": ") + "."}
 	}

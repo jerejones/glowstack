@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package describe manages saved look descriptions (descriptions.json) and
+// Package describe manages saved look descriptions (library.yaml's describe) and
 // resolves each look's description, tags, main settings, and travel kind.
 package describe
 
@@ -23,9 +23,9 @@ import (
 	"github.com/jerejones/glowstack/internal/uiapi/wire"
 )
 
-// File is where looks.describe saves, in the data folder. It is a new file,
-// so presets.saved.yaml, which the old program reads, keeps its schema.
-const File = "descriptions.json"
+// File is where looks.describe saves: its section of the library, apart
+// from the presets section, whose decoder is strict.
+const File = config.LibDescribe
 
 const schemaVersion = 1
 
@@ -90,12 +90,11 @@ var ErrUnreadable = errors.New(File + " doesn't load")
 
 // Set saves id's description (nil removes it), with the data gate held, at
 // the deadline (last) or not at all, and publishes it. A file that does
-// not load, or changed on disk since it was read, is not written over.
-// after is what could not be done once it was replaced.
-func (d *Store) Set(h app.Held, id string, to *config.Describe, last func() error) (after, err error) {
+// not load is not written over.
+func (d *Store) Set(h app.Held, id string, to *config.Describe, last func() error) error {
 	cur := d.cur.Load()
 	if cur.err != nil {
-		return nil, fmt.Errorf("%w (%v), so it wasn't written over", ErrUnreadable, cur.err)
+		return fmt.Errorf("%w (%v), so it wasn't written over", ErrUnreadable, cur.err)
 	}
 	next := maps.Clone(cur.looks)
 	if next == nil {
@@ -108,10 +107,10 @@ func (d *Store) Set(h app.Held, id string, to *config.Describe, last func() erro
 	}
 	b, err := json.MarshalIndent(fileDoc{Schema: schemaVersion, Looks: next}, "", "  ")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	data := append(b, '\n')
-	return h.Keep(File, cur.read, data, last, func() {
+	return h.Keep(File, data, last, func() {
 		d.cur.Store(&doc{looks: next, read: data})
 	}, nil)
 }
@@ -171,7 +170,7 @@ func About(l *render.Layer, name, travel, kind string, given ...*config.Describe
 // TravelOf is the travel a look names and the kind of the travel it moves
 // along: the one it names (by id or inline), else its place's (the
 // engine's choice, Engine.Mapping).
-func TravelOf(v app.View, l *render.Layer, sl *stack.Layer) (named, kind string) {
+func TravelOf(v app.Snapshot, l *render.Layer, sl *stack.Layer) (named, kind string) {
 	if l != nil {
 		switch c := l.Common; {
 		case c.Inline != nil:

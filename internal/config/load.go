@@ -9,7 +9,7 @@
 // glowstack.yaml (optional settings), controllers.yaml, layout.yaml,
 // areas.yaml, mappings.yaml, palettes.yaml and presets.yaml. The data folder
 // is written by Glowstack: anchors.yaml (measured anchors that override
-// layout.yaml), presets.saved.yaml, places.yaml and mappings.saved.yaml. Every file carries `schema: 1`.
+// layout.yaml), library.yaml's presets, library.yaml's places and library.yaml's travels. Every file carries `schema: 1`.
 //
 // Load checks everything that can be checked per file and across files by
 // id (controllers, areas, mappings). Graph checks (nodes, anchors, overlaps)
@@ -39,16 +39,16 @@ func readFile(path string) ([]byte, error) {
 
 // File names in the config and data folders.
 const (
-	SettingsFileName     = "glowstack.yaml"
-	ControllersFileName  = "controllers.yaml"
-	LayoutFileName       = "layout.yaml"
-	AreasFileName        = "areas.yaml"
-	MappingsFileName     = "mappings.yaml"
-	PalettesFileName     = "palettes.yaml"
-	PresetsFileName      = "presets.yaml"
-	AnchorsFileName      = "anchors.yaml"       // data dir
-	SavedPresetsFileName = "presets.saved.yaml" // data dir
-	StateFileName        = "state.json"         // data dir; owned by package stack
+	SettingsFileName    = "glowstack.yaml"
+	ControllersFileName = "controllers.yaml"
+	LayoutFileName      = "layout.yaml"
+	AreasFileName       = "areas.yaml"
+	MappingsFileName    = "mappings.yaml"
+	PalettesFileName    = "palettes.yaml"
+	PresetsFileName     = "presets.yaml"
+	AnchorsFileName     = "anchors.yaml" // data dir
+	// LibraryFileName (library.go) is the data dir's third file.
+	StateFileName = "state.json" // data dir; owned by package stack
 )
 
 // Built-in mapping ids, available without declaring them.
@@ -78,14 +78,14 @@ type Config struct {
 	// ones hide or shadow them (WithSaved).
 	ownPresets    []Preset
 	ownComposites []Composite
-	Presets       []Preset // presets.yaml then presets.saved.yaml (Saved set)
-	// SavedPresetsRead is presets.saved.yaml's bytes as Load read them
+	Presets       []Preset // presets.yaml then library.yaml's presets (Saved set)
+	// SavedPresetsRead is the presets section's bytes as Load read them
 	// (nil: there was no file), so a write can tell that it changed on
 	// disk since (the build's decision 16).
 	SavedPresetsRead []byte
-	Composites       []Composite // presets.yaml then presets.saved.yaml
+	Composites       []Composite // presets.yaml then library.yaml's presets
 	Shows            []Show      // presets.yaml
-	// SavedShows is the data folder's shows.saved.yaml (slice E9b): shows
+	// SavedShows is the data folder's library.yaml's shows (slice E9b): shows
 	// made or changed in the app. SavedShowsRead is its bytes as Load read
 	// them (nil: there was no file), so a write can tell that it changed on
 	// disk since; SavedShowsErr is why it does not load, and the app then
@@ -103,20 +103,24 @@ type Config struct {
 	Ends         []EndOverride
 	Gaps         []GapOverride
 	MeasuredDead []Dead
-	// Places is places.yaml from the data dir: names, order and groups
+	// Places is library.yaml's places from the data dir: names, order and groups
 	// kept by the app (slice E7). Load does not check it against the
 	// areas; a reader skips an id that no longer names a place.
 	Places Places
-	// PlacesRead is places.yaml's bytes as Load read them (nil: there was
+	// PlacesRead is the places section's bytes as Load read them (nil: there was
 	// no file), so a write can tell that the file changed on disk since.
 	// PlacesErr is why it does not load: the overlay is then empty, the
 	// file is never written over, and the config loads all the same.
 	PlacesRead []byte
 	PlacesErr  error
-	// Travels is mappings.saved.yaml from the data dir (slice E4): the
+	// Travels is library.yaml's travels from the data dir (slice E4): the
 	// travels kept by the app, already merged into Flows and Mappings.
 	// TravelsRead is its bytes as read (nil: no file), TravelsErr why it
 	// does not load (then it is not used and never written over).
+	// Library is library.yaml's sections as read (SplitLibrary), with any
+	// staged in over put in their place.
+	Library map[string][]byte
+
 	Travels     Travels
 	TravelsRead []byte
 	TravelsErr  error
@@ -179,7 +183,17 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	load(dir, PalettesFileName, false, &palettes)
 	load(dir, PresetsFileName, false, &presets)
 	anchorsRead := load(dataDir, AnchorsFileName, false, &anchors)
-	savedRead := load(dataDir, SavedPresetsFileName, false, &saved)
+	if err := c.loadLibrary(over); err != nil {
+		var e *Error
+		if !errors.As(err, &e) {
+			e = &Error{Pos: Pos{File: LibraryFileName}, Msg: err.Error()}
+		}
+		errs = append(errs, e)
+	}
+	savedRead, hasSaved := c.Library[LibPresets]
+	if hasSaved {
+		errs = append(errs, decodeFile(LibraryFileName+" "+LibPresets, savedRead, &saved)...)
+	}
 	if len(errs) > 0 {
 		return nil, errs
 	}
@@ -192,7 +206,7 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	c.Palettes = palettes.Palettes
 	c.ownPresets, c.ownComposites = presets.Presets, presets.Composites
 	c.setSaved(&saved)
-	if savedRead != nil {
+	if hasSaved {
 		c.SavedPresetsRead = savedRead
 	}
 	c.Shows = presets.Shows
@@ -211,7 +225,7 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	}
 	// The app's travels go over the config's once the config stands on
 	// its own: the config files never depend on the data folder's.
-	c.loadTravels(mappingsRead, over)
+	c.loadTravels(mappingsRead)
 	return c, nil
 }
 
@@ -255,7 +269,7 @@ func ReadAnchors(dataDir string) (*AnchorsFile, error) {
 	return &f, nil
 }
 
-// setSaved puts the data folder's saved looks (presets.saved.yaml) over
+// setSaved puts the data folder's saved looks (library.yaml's presets) over
 // the config folder's.
 func (c *Config) setSaved(saved *PresetsFile) {
 	c.Presets = slices.Clone(c.ownPresets)
@@ -279,13 +293,13 @@ func (c *Config) WithSaved(saved *PresetsFile, read []byte) *Config {
 	return &out
 }
 
-// SavedFile is presets.saved.yaml as Load read it (or a library write
+// SavedFile is library.yaml's presets as Load read it (or a library write
 // left it): an empty file when there was none.
 func (c *Config) SavedFile() (*PresetsFile, error) {
 	if c.SavedPresetsRead == nil {
 		return &PresetsFile{Schema: 1}, nil
 	}
-	return DecodePresetsFile(SavedPresetsFileName, c.SavedPresetsRead)
+	return DecodePresetsFile(LibPresets, c.SavedPresetsRead)
 }
 
 // mergeZones joins areas.yaml's two lists. A zones: entry in the older

@@ -202,9 +202,7 @@ func TestMissingRequiredFile(t *testing.T) {
 func TestSavedPresetShadows(t *testing.T) {
 	dir := writeConfig(t, map[string]string{PresetsFileName: "schema: 1\npresets:\n  - { id: p, effect: solid }\n"})
 	data := t.TempDir()
-	if err := os.WriteFile(filepath.Join(data, SavedPresetsFileName), []byte("schema: 1\npresets:\n  - { id: p, effect: bands }\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeLibrary(t, data, map[string]string{LibPresets: "schema: 1\npresets:\n  - { id: p, effect: bands }\n"})
 	c, err := Load(dir, data)
 	if err != nil {
 		t.Fatal(err)

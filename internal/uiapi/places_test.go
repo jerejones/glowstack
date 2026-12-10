@@ -307,7 +307,7 @@ func TestOverlayColumns(t *testing.T) {
 	head += "\n  - id: shed-and-yard\n    include: [{ area: shed }, { area: yard }]\n"
 	os.WriteFile(filepath.Join(cfg, "areas.yaml"), []byte(head+"\nzones:"+tail), 0o644)
 	data := t.TempDir()
-	os.WriteFile(filepath.Join(data, config.PlacesFileName), []byte("schema: 1\ncolumns: [shed-and-yard, shed-north, everything, no-such]\n"), 0o644)
+	config.WriteSection(data, config.LibPlaces, []byte("schema: 1\ncolumns: [shed-and-yard, shed-north, everything, no-such]\n"))
 	a, err := app.New(app.Options{ConfigDir: cfg, DataDir: data, Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
@@ -325,14 +325,14 @@ func TestOverlayColumns(t *testing.T) {
 }
 
 // A config with no overlay loads unchanged: examples/fictional has none,
-// and its document is the same with an empty places.yaml.
+// and its document is the same with an empty library.yaml's places.
 func TestNoOverlayLoadsUnchanged(t *testing.T) {
 	t.Parallel()
 	load := func(empty bool) *app.App {
 		data := t.TempDir()
 		copyTree(t, "../../examples/fictional/data", data)
 		if empty {
-			os.WriteFile(filepath.Join(data, config.PlacesFileName), []byte("schema: 1\n"), 0o644)
+			config.WriteSection(data, config.LibPlaces, []byte("schema: 1\n"))
 		}
 		a, err := app.New(app.Options{ConfigDir: "../../examples/fictional/config", DataDir: data, Log: slog.New(slog.DiscardHandler)})
 		if err != nil {
@@ -342,8 +342,8 @@ func TestNoOverlayLoadsUnchanged(t *testing.T) {
 		return a
 	}
 	plain, a := load(false), load(true)
-	if !plain.Config.Places.IsZero() {
-		t.Fatalf("examples/fictional has an overlay: %+v", plain.Config.Places)
+	if !plain.Current().Config.Places.IsZero() {
+		t.Fatalf("examples/fictional has an overlay: %+v", plain.Current().Config.Places)
 	}
 	if got, want := withoutGen(siteOf(t, a)), withoutGen(siteOf(t, plain)); got != want {
 		t.Errorf("an empty overlay changed the document")

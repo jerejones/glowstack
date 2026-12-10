@@ -188,7 +188,7 @@ func TestARedoOfASavedLookOverAHandEditSaysWhatItPutsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, r.dataFile(config.SavedPresetsFileName), string(data))
+	writeSection(t, r.data, config.LibPresets, string(data))
 	if _, err := r.a.Reload(); err != nil {
 		t.Fatal(err)
 	}
@@ -253,17 +253,17 @@ func TestARefusedScheduleRedoSaysRedo(t *testing.T) {
 	}
 }
 
-// A place's redo while places.yaml doesn't load is refused as a redo, with
+// A place's redo while library.yaml's places doesn't load is refused as a redo, with
 // the code an undo has there.
 func TestARefusedPlacesRedoSaysRedo(t *testing.T) {
 	t.Parallel()
 	r, _, a := d32(t)
 	a.do("place.rename", "", map[string]any{"place": "yard", "name": "Garden"}).must(t)
 	a.do("undo", "", nil).must(t)
-	writeFile(t, r.placesFile(), "names: [\n")
+	r.setPlaces(t, "names: []\n")
 	r.do("POST", r.url+"/api/v1/reload", nil, nil)
 	if r.a.Current().Config.PlacesErr == nil {
-		t.Fatal("places.yaml still loads")
+		t.Fatal("the places still load")
 	}
 	a.redo(nil).refused(t, "needs_confirm") // the reload marked it
 	rep := a.redo(map[string]any{"confirm": true})

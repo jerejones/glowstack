@@ -209,7 +209,7 @@ var errNoCues = ErrorDetail{Code: "no_cues", Text: "It has no cues yet."}
 // checked by the engine. It refuses a show there is none of, one with no
 // cues (errNoCues), and one that can't be drawn, with the reason. The
 // drawer, the seek, what is published and every change's check use it.
-func (u *ui) asHad(v app.View, ed *editing, key string) (*stack.ShowCopy, *ErrorDetail) {
+func (u *ui) asHad(v app.Snapshot, ed *editing, key string) (*stack.ShowCopy, *ErrorDetail) {
 	all := overlay(v.Config, ed)
 	id := effectID(key)
 	spec, ok := all[id]

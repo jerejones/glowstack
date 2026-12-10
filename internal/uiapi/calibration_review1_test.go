@@ -292,7 +292,7 @@ func (w *walker) final() {
 func TestPracticeWritesNothing(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{}) // practice
-	file := filepath.Join(r.a.Config.DataDir, config.AnchorsFileName)
+	file := filepath.Join(r.a.Current().Config.DataDir, config.AnchorsFileName)
 	// A real step first, by the old API, which practice mode doesn't
 	// govern, so there is a saved step to undo.
 	r.do("POST", r.url+calibrate.Prefix+"/start", map[string]any{"target": eaveMid}, nil)
@@ -357,7 +357,7 @@ func TestALateCalibrationCommandChangesNothing(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{live: true})
 	u := r.uiOf()
-	file := filepath.Join(r.a.Config.DataDir, config.AnchorsFileName)
+	file := filepath.Join(r.a.Current().Config.DataDir, config.AnchorsFileName)
 	sc := r.screen("")
 	// The session on the test's clock from the start: the flash a confirm sets would otherwise end by
 	// itself, on the real clock, part way through the loop below on a loaded machine (the layer turned

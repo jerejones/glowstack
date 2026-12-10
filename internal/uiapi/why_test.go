@@ -6,11 +6,12 @@ package uiapi
 
 import (
 	"fmt"
-	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"

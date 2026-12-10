@@ -19,10 +19,10 @@ import (
 )
 
 // The place commands (slice E7): place.rename, place.move, place.group and
-// place.ungroup. Each changes the places overlay (places.yaml) and nothing
+// place.ungroup. Each changes the places overlay (library.yaml's places) and nothing
 // else: no light changes, the WLED devices keep their names and segments.
 // The overlay is written at the house transaction's commit, as one
-// replace of places.yaml, and swapped into the config with no reload
+// replace of library.yaml's places, and swapped into the config with no reload
 // (decision E7.2).
 
 // maxPlaceName is the longest name a place takes, in characters.

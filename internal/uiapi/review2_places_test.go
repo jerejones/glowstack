@@ -8,12 +8,12 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/storage"
 )
@@ -27,38 +27,6 @@ func onReplace(t *testing.T, fn func(path string)) {
 	t.Cleanup(func() { storage.Replacing.Store(nil) })
 }
 
-// M1, as decision 16 states the promise: a hand edit that is on disk at
-// the app's final comparison (here, saved after the new file was written
-// and synced) is never overwritten; the command is refused and the file
-// left alone. The same for a file there was none of. (An edit landing in
-// the instant between the comparison and the rename can be lost; no test
-// claims otherwise.)
-func TestAnEditDuringTheWriteIsKept(t *testing.T) {
-	// Not parallel: it sets the storage package's hooks, which every
-	// test's writes would reach.
-	for _, existing := range []bool{true, false} {
-		r := newRig(t, rigOptions{})
-		sc := r.screen("Hall phone")
-		if existing {
-			sc.do("place.rename", "r0", map[string]any{"place": "shed", "name": "Barn"}).must(t)
-		}
-		edit := "schema: 1\ncolumns: [shed] # the owner's\n"
-		once := false
-		onReplace(t, func(path string) {
-			if !once {
-				once = true
-				os.WriteFile(path, []byte(edit), 0o644)
-			}
-		})
-		sc.do("place.rename", "r1", map[string]any{"place": "yard", "name": "Garden"}).refused(t, "places_changed")
-		if got := readFile(t, r.placesFile()); got != edit {
-			t.Errorf("existing %v: the edit is gone:\n%s", existing, got)
-		}
-		storage.Replacing.Store(nil)
-		r.stop()
-	}
-}
-
 // M1: an undo refused at the commit (here, too late) leaves an edit the
 // owner saved meanwhile as they saved it: nothing of the app's is
 // written, before or after.
@@ -68,9 +36,10 @@ func TestARefusedUndoLeavesTheOwnersEdit(t *testing.T) {
 	sc := r.screen("Hall phone")
 	sc.do("place.rename", "r1", map[string]any{"place": "shed", "name": "Barn"}).must(t)
 	u := r.uiOf()
-	edit := "schema: 1\nnames: [the owner is typing\n"
+	lib := r.dataFile(config.LibraryFileName)
+	edit := "schema: 1\nplaces: {names: [the owner is typing\n"
 	hold := func(string) {
-		os.WriteFile(r.placesFile(), []byte(edit), 0o644)
+		os.WriteFile(lib, []byte(edit), 0o644)
 		u.clock.skew.Add(int64(2 * commandMaxAge.Milliseconds()))
 	}
 	r.uiOf().hooks.committing.Store(&hold)
@@ -80,37 +49,8 @@ func TestARefusedUndoLeavesTheOwnersEdit(t *testing.T) {
 	if a.status == 200 {
 		t.Fatalf("undo answered %s", a.raw)
 	}
-	if got := readFile(t, r.placesFile()); got != edit {
+	if got := readFile(t, lib); got != edit {
 		t.Errorf("the owner's edit is gone:\n%s", got)
-	}
-}
-
-// M2: a places.yaml with more than one document, or anything after the
-// first, is refused whole at load and at reload, says which line, and is
-// never written over.
-func TestPlacesFileIsOneDocument(t *testing.T) {
-	t.Parallel()
-	for _, text := range []string{
-		"schema: 1\n---\nnames: [unfinished owner edit\n",
-		"schema: 1\nnames: {yard: Garden}\n---\nschema: 1\n",
-	} {
-		data := t.TempDir()
-		copyTree(t, "../../examples/fictional/data", data)
-		os.WriteFile(filepath.Join(data, "places.yaml"), []byte(text), 0o644)
-		r := newRig(t, rigOptions{data: data})
-		if err := r.a.Current().Config.PlacesErr; err == nil || !strings.Contains(err.Error(), "places.yaml") {
-			t.Errorf("%q loaded: %v", text, err)
-		}
-		if sitePlace(r.site(), t, "yard").Renamed {
-			t.Errorf("%q: its first document was used", text)
-		}
-		sc := r.screen("Hall phone")
-		sc.do("place.rename", "r1", map[string]any{"place": "yard", "name": "Garden"}).refused(t, "places_unreadable")
-		r.do("POST", r.url+"/api/v1/reload", nil, nil)
-		sc.do("place.rename", "r2", map[string]any{"place": "yard", "name": "Garden"}).refused(t, "places_unreadable")
-		if got := readFile(t, r.placesFile()); got != text {
-			t.Errorf("written over:\n%s", got)
-		}
 	}
 }
 
@@ -122,8 +62,9 @@ func TestDuplicateGroupIDsAreRefused(t *testing.T) {
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
 	text := "schema: 1\ngroups:\n  - id: group:entry\n    places: [shed, yard]\n  - id: group:entry\n    places: [porch, yard]\n"
-	os.WriteFile(filepath.Join(data, "places.yaml"), []byte(text), 0o644)
+	writeSection(t, data, config.LibPlaces, text)
 	r := newRig(t, rigOptions{data: data})
+	text = r.places(t)
 	err := r.a.Current().Config.PlacesErr
 	if err == nil || !strings.Contains(err.Error(), ":5") || !strings.Contains(err.Error(), "line 3") {
 		t.Errorf("duplicate ids: %v", err)
@@ -139,7 +80,7 @@ func TestDuplicateGroupIDsAreRefused(t *testing.T) {
 	if r.a.Current().Config.PlacesErr == nil || len(r.site().Groups) != 0 {
 		t.Errorf("after a reload the duplicate loads")
 	}
-	if got := readFile(t, r.placesFile()); got != text {
+	if got := r.places(t); got != text {
 		t.Errorf("written over")
 	}
 }
@@ -151,7 +92,7 @@ func TestAGroupWithAConfigIDRefusesTheOverlay(t *testing.T) {
 	cfg := withArea(t, "  - id: group:entry\n    include: [porch]")
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
-	os.WriteFile(filepath.Join(data, "places.yaml"), []byte("schema: 1\nnames: {yard: Garden}\ngroups:\n  - id: group:entry\n    places: [shed, yard]\n"), 0o644)
+	writeSection(t, data, config.LibPlaces, "schema: 1\nnames: {yard: Garden}\ngroups:\n  - id: group:entry\n    places: [shed, yard]\n")
 	r := newRig(t, rigOptions{config: cfg, data: data})
 	if err := r.a.Current().Config.PlacesErr; err == nil || !strings.Contains(err.Error(), ":4") {
 		t.Errorf("a config id: %v", err)
@@ -265,24 +206,5 @@ func TestAConfigPlaceWithAGroupIDGetsItsNameBack(t *testing.T) {
 	sc.do("place.rename", "r2", map[string]any{"place": "group:entry", "name": ""}).must(t)
 	if p := sitePlace(r.site(), t, "group:entry"); p.Renamed || p.Name != name {
 		t.Errorf("after the config's name: %+v", p)
-	}
-}
-
-// S2: a place command whose deadline passes while its file is written is
-// refused, and the file is not replaced: the deadline is the last check
-// before the rename.
-func TestAWriteAfterItsDeadlineIsRefused(t *testing.T) {
-	// Not parallel: it sets the storage package's hooks, which every
-	// test's writes would reach.
-	r := newRig(t, rigOptions{})
-	sc := r.screen("Hall phone")
-	u := r.uiOf()
-	onReplace(t, func(string) { u.clock.skew.Add(int64(2 * commandMaxAge.Milliseconds())) })
-	sc.do("place.rename", "r1", map[string]any{"place": "yard", "name": "Garden"}).refused(t, "stale")
-	if got := readFile(t, r.placesFile()); strings.Contains(got, "Garden") {
-		t.Errorf("written after its deadline:\n%s", got)
-	}
-	if sitePlace(r.site(), t, "yard").Renamed {
-		t.Errorf("renamed after its deadline")
 	}
 }

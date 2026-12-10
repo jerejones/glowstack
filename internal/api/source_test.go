@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -149,8 +150,8 @@ func TestReloadDroppingALook(t *testing.T) {
 	}
 }
 
-// The history and who set the dimmers survive a restart; brightness.json
-// keeps its schema.
+// The history and who set the dimmers survive a restart, in state.json's
+// dimmers.
 func TestHistoryAndDimmersSurviveARestart(t *testing.T) {
 	f := newFixture(t, nil)
 	f.push("porch", "#ff0000", nil)
@@ -162,19 +163,20 @@ func TestHistoryAndDimmersSurviveARestart(t *testing.T) {
 	if d := f.app.Dimmers(); d.Zones["porch"].By != journal.API || d.Zones["porch"].Level != 0.25 {
 		t.Errorf("dimmers after restart %+v", d)
 	}
-	b, err := os.ReadFile(filepath.Join(f.data, "brightness.json"))
+	b, err := os.ReadFile(filepath.Join(f.data, app.StateFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var raw map[string]any
-	_ = json.Unmarshal(b, &raw)
+	var doc struct{ Dimmers map[string]any }
+	_ = json.Unmarshal(b, &doc)
+	raw := doc.Dimmers
 	var keys []string
 	for k := range raw {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	if !slices.Equal(keys, []string{"master", "schema", "zones"}) || raw["schema"] != 1.0 {
-		t.Errorf("brightness.json %s", b)
+	if !slices.Equal(keys, []string{"master", "set_by", "zones"}) {
+		t.Errorf("state.json %s", b)
 	}
 }
 
@@ -252,17 +254,29 @@ func TestPinAndUnpinSaySo(t *testing.T) {
 	}
 }
 
-// If an older Glowstack changed a level (it doesn't write dimmers.json),
-// who set that dimmer is no longer known.
+// If a level was changed by hand in state.json, who set that dimmer is no
+// longer known.
 func TestDimmerSetterDroppedWhenTheLevelMoved(t *testing.T) {
 	f := newFixture(t, nil)
 	f.must(http.StatusOK, "PUT", "/api/v1/brightness", map[string]any{"master": 0.5, "zones": map[string]any{"porch": 0.25, "front": 0.75}})
 	if err := f.app.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// What the old binary would write after someone set porch to 40%.
-	if err := os.WriteFile(filepath.Join(f.data, "brightness.json"),
-		[]byte(`{"schema": 1, "master": 0.5, "zones": {"porch": 0.4, "front": 0.75}}`), 0o644); err != nil {
+	// A hand edit that sets porch to 40%.
+	path := filepath.Join(f.data, app.StateFile)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["dimmers"].(map[string]any)["zones"].(map[string]any)["porch"] = 0.4
+	if b, err = json.Marshal(doc); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	f.start()

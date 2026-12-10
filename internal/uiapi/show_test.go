@@ -20,7 +20,6 @@ import (
 	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
-	"github.com/jerejones/glowstack/internal/storage"
 	"github.com/jerejones/glowstack/internal/units"
 )
 
@@ -321,7 +320,7 @@ func (sc *screen) libraryShowWhere(id string, ok func(LibraryShow) bool) Library
 // show.put_on changes the house, and its undo takes exactly it off. Each
 // is one path: a draft or clock change staged at the house transaction's
 // commit with nothing in the house changed, or a write of
-// shows.saved.yaml, which touches no house lock.
+// library.yaml's shows, which touches no house lock.
 func TestEveryShowCommandLeavesTheHouseAlone(t *testing.T) {
 	r := newRig(t, rigOptions{fakes: true})
 	r.push("porch", "#ff0000")
@@ -615,27 +614,23 @@ func TestShowUndoAsksIffSomeoneElseChangedTheShow(t *testing.T) {
 // show command changes something: a draft's change (every draft command
 // stages the editing with House.Also, at the house transaction's commit),
 // the rehearsal's clock (staged the same way), a discard (likewise), a
-// put-on (the house transaction's own commit), a write of
-// shows.saved.yaml (save, restore and delete all write through setShow,
-// at the replace before the rename), and an undo's write (showUndoStep,
-// likewise).
+// put-on (the house transaction's own commit). A save, restore, delete or
+// undo writing library.yaml asks its deadline before the write, as every
+// library change does (class_test.go).
 func TestEveryShowCommandIsRefusedWhenLate(t *testing.T) {
 	type late struct {
 		name   string
-		write  bool // made at the replace of shows.saved.yaml
 		fields func(sc *screen) map[string]any
 	}
 	cases := []late{
-		{"show.cue.add", false, func(sc *screen) map[string]any { return sc.of("evening", map[string]any{"pattern": "solid"}) }},
-		{"rehearse", false, func(*screen) map[string]any { return map[string]any{"show": "evening", "play": true, "at": 3.0} }},
-		{"show.discard", false, func(sc *screen) map[string]any {
+		{"show.cue.add", func(sc *screen) map[string]any { return sc.of("evening", map[string]any{"pattern": "solid"}) }},
+		{"rehearse", func(*screen) map[string]any { return map[string]any{"show": "evening", "play": true, "at": 3.0} }},
+		{"show.discard", func(sc *screen) map[string]any {
 			return map[string]any{"show": "evening", "expect": sc.shownOf("evening")}
 		}},
-		{"show.put_on", false, func(sc *screen) map[string]any {
+		{"show.put_on", func(sc *screen) map[string]any {
 			return map[string]any{"show": "kept", "expect": sc.libraryShow("kept").Version}
 		}},
-		{"show.save", true, func(sc *screen) map[string]any { return sc.saving("evening", "") }},
-		{"undo", true, func(*screen) map[string]any { return nil }}, // of the save of evening
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -654,24 +649,17 @@ func TestEveryShowCommandIsRefusedWhenLate(t *testing.T) {
 			sc.do("rehearse", "", map[string]any{"show": "evening", "at": 1.0}).must(t)
 			fields := c.fields(sc)
 			clockWas, loopWas := sc.slot().clock.Now(), sc.slot().loop.Load()
-			path := filepath.Join(r.data, config.SavedShowsFileName)
+			path := filepath.Join(r.data, config.LibraryFileName)
 			editing, file, version := sc.sess().editingOf(), readOr(path), r.a.Stack.Version()
 			registered := map[string]string{}
 			for _, d := range r.a.Effects.All() {
 				registered[d.ID] = d.Version
 			}
 			makeLate := func() { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
-			if c.write {
-				hold := func(string) { makeLate() }
-				storage.Replacing.Store(&hold)
-				defer storage.Replacing.Store(nil)
-			} else {
-				hook := func(string) { makeLate() }
-				u.hooks.committing.Store(&hook)
-				defer u.hooks.committing.Store(nil)
-			}
+			hook := func(string) { makeLate() }
+			u.hooks.committing.Store(&hook)
+			defer u.hooks.committing.Store(nil)
 			a := sc.do(c.name, "", fields)
-			storage.Replacing.Store(nil)
 			a.refused(t, "stale")
 			u.clock.skew.Store(0)
 			if sc.sess().editingOf() != editing {
@@ -681,7 +669,7 @@ func TestEveryShowCommandIsRefusedWhenLate(t *testing.T) {
 				t.Error("the rehearsal's clock changed")
 			}
 			if !bytes.Equal(readOr(path), file) {
-				t.Errorf("%s changed", config.SavedShowsFileName)
+				t.Errorf("%s changed", config.LibraryFileName)
 			}
 			if r.a.Stack.Version() != version {
 				t.Error("the house changed")

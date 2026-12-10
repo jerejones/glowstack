@@ -173,7 +173,7 @@ func (p *Sample) ComputeFigures(st *wire.Site) *Figures {
 // Figures returns the latest sample's figures for v, computed once per
 // sample; nil when none are known (no sample yet, a stage that does not
 // say, or a sample from before a reload).
-func (s *Sampler) Figures(v app.View, st *wire.Site) *Figures {
+func (s *Sampler) Figures(v app.Snapshot, st *wire.Site) *Figures {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.latest
@@ -187,7 +187,7 @@ func (s *Sampler) Figures(v app.View, st *wire.Site) *Figures {
 }
 
 // Topic builds the power topic for the looks currently on the house.
-func (s *Sampler) Topic(v app.View, st *wire.Site, measured *claim.Store, sampling bool) wire.Power {
+func (s *Sampler) Topic(v app.Snapshot, st *wire.Site, measured *claim.Store, sampling bool) wire.Power {
 	out := wire.Power{Looks: []wire.LookPower{}}
 	win := measured.Window(v.Gen)
 	if m := win.Newest(); m != nil {

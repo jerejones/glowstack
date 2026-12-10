@@ -620,7 +620,7 @@ func TestAScreensWorksAfterAllNamesARevision(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		file := filepath.Join(r.a.Config.DataDir, config.AnchorsFileName)
+		file := filepath.Join(r.a.Current().Config.DataDir, config.AnchorsFileName)
 		before, _ := os.ReadFile(file)
 		step := r.cal().State().UndoStep
 		same := func(what string) {

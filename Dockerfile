@@ -49,7 +49,7 @@ COPY --from=build --chown=65532:65532 /out/data /data
 
 # /config is mounted read-only by the operator and holds site data, which is
 # never built into the image. /data holds state.json, anchors.yaml and
-# presets.saved.yaml.
+# library.yaml's presets.
 VOLUME ["/config", "/data"]
 
 # 8080: control API (/api/v1/) and the web UI (/).

@@ -127,7 +127,7 @@ func SolveMappings(l *Layout, cfg *config.Config) (*Mappings, error) {
 	return ms, nil
 }
 
-// savedFallback is what a travel kept by the app (mappings.saved.yaml)
+// savedFallback is what a travel kept by the app (library.yaml's travels)
 // that no longer solves on this layout (a hand edit removed a node it
 // names) is used as instead, with a warning: the config's own travel of
 // that id, else each strip by itself. The app's file never stops the
@@ -136,7 +136,7 @@ func savedFallback(l *Layout, cfg *config.Config, id string, err error, warn *co
 	if !cfg.TravelSaved(id) {
 		return nil, false
 	}
-	pos := config.Pos{File: config.TravelsFileName}
+	pos := config.Pos{File: config.LibTravels}
 	if f, m, _, ok := cfg.TravelOriginal(id); ok {
 		var fb *Mapping
 		var ferr error

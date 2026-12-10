@@ -8,9 +8,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-
-	"github.com/jerejones/glowstack/internal/config"
-	"github.com/jerejones/glowstack/internal/storage"
 )
 
 // WP1 review 1's four findings, each as it was found.
@@ -29,61 +26,15 @@ func TestARefusedStartKeepsTheTryOn(t *testing.T) {
 	}
 }
 
-// delayedReads is a store that, once armed, moves the hub's clock past
-// every deadline on the nth read of a file.
-type delayedReads struct {
-	storage.Store
-	mu    sync.Mutex
-	file  string
-	n     int
-	late  func()
-	armed bool
-}
-
-func (d *delayedReads) Read(name string) ([]byte, error) {
-	d.mu.Lock()
-	if d.armed && name == d.file {
-		d.n--
-		if d.n == 0 {
-			d.armed = false
-			d.late()
-		}
-	}
-	d.mu.Unlock()
-	return d.Store.Read(name)
-}
-
-func (d *delayedReads) arm(file string, n int, late func()) {
-	d.mu.Lock()
-	d.file, d.n, d.late, d.armed = file, n, late, true
-	d.mu.Unlock()
-}
-
-// R2. A library change that is held up inside its write (here, reading
-// the saved file, after the command's own checks) past its deadline is
-// refused and changes nothing; so is a try-on change held up past it.
-func TestLateLibraryAndTryOnChangesAreRefused(t *testing.T) {
+// R2. A try-on change held up past its deadline is refused and changes
+// nothing.
+func TestALateTryOnChangeIsRefused(t *testing.T) {
 	t.Parallel()
-	var store *delayedReads
-	r := newRig(t, rigOptions{store: func(s storage.Store) storage.Store { store = &delayedReads{Store: s}; return store }})
+	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	u := r.uiOf()
 	late := func() { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
 	back := func() { u.clock.skew.Store(0) }
-
-	// A rename reads nothing from the disk before it writes: it decides
-	// from the library as last published, under the data gate (the
-	// build's decision 25). Its write's comparison is its one read of
-	// presets.saved.yaml, after the command's own checks.
-	for n := 1; n <= 1; n++ {
-		store.arm(config.SavedPresetsFileName, n, late)
-		a := sc.do("looks.rename", "", map[string]any{"look": "glitter", "name": "Late name"})
-		back()
-		if p, _ := r.a.Current().Config.Preset("glitter"); p.Name != "Glitter" {
-			t.Fatalf("a rename held at read %d went through (%d %s)", n, a.status, a.raw)
-		}
-		a.refused(t, "stale")
-	}
 
 	start := sc.do("tryon.start", "", map[string]any{"look": "glitter"}).must(t)
 	hold := func(string) { late() }

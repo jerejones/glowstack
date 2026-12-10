@@ -722,7 +722,7 @@ func (api *API) effectIDs() []string {
 	return ids
 }
 
-func presetIDs(v app.View) []string {
+func presetIDs(v app.Snapshot) []string {
 	var ids []string
 	for _, p := range v.Config.Presets {
 		ids = append(ids, p.ID)

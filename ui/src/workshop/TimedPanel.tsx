@@ -12,7 +12,7 @@
 // what is on. "Add a timed look" opens a new one with "Choose a look".
 // With no location it offers to set where the house is.
 //
-// Every command here changes the schedule (schedule.json) and names the
+// Every command here changes the schedule (library.yaml's schedule) and names the
 // timed look open here, its subject (decision 31), and the version shown
 // (decision 19). Nothing here puts light on the house when it is pressed.
 

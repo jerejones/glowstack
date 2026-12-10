@@ -20,7 +20,7 @@ import (
 // to the commit, so another writer comes wholly before or after it. The
 // frame loop takes the same two locks, so a change does no file work: a
 // file the app keeps is written under the data gate, before or without
-// the house's locks (kept.go).
+// the house's locks (library.go).
 type House struct {
 	a *App
 	// Stack is the stack's transaction: read and change the layers here.
@@ -82,7 +82,7 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 		if !done {
 			h.Stack.Abort()
 			held()
-			lv.mu.Unlock()
+			lv.stateMu.Unlock()
 		}
 	}()
 	err = fn(h)
@@ -94,7 +94,7 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 	if err != nil {
 		h.Stack.Abort()
 		held()
-		lv.mu.Unlock()
+		lv.stateMu.Unlock()
 		return nothing, err
 	}
 	for _, commit := range h.also {
@@ -103,7 +103,7 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 	stackDone, err := h.Stack.Commit(nil)
 	held()
 	if err != nil {
-		lv.mu.Unlock()
+		lv.stateMu.Unlock()
 		return nothing, err
 	}
 	var evs []*BrightnessEvent
@@ -120,7 +120,7 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 	if len(evs) > 0 {
 		dimmersDone = a.levelsDone(evs...)
 	} else {
-		lv.mu.Unlock()
+		lv.stateMu.Unlock()
 	}
 	return func() {
 		dimmersDone()

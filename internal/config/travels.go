@@ -11,9 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,13 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TravelsFileName is the travels kept by the app (slice E4), in the data
-// folder: travels made here, config travels changed here, the names and
-// the order given them, and the ids of travels deleted here. It is read
-// over mappings.yaml; mappings.yaml itself is never written.
-const TravelsFileName = "mappings.saved.yaml"
-
-// travelsHeader starts mappings.saved.yaml when Glowstack writes it.
+// travelsHeader starts library.yaml's travels when Glowstack writes it.
 const travelsHeader = `# Written by Glowstack: travels saved in the app, over mappings.yaml.
 # Each entry under travels takes a mappings.yaml entry's fields; one with
 # the id of a mappings.yaml entry is that travel changed here.
@@ -43,7 +35,7 @@ type SavedTravel struct {
 	Mapping *Mapping
 }
 
-// Travels is what mappings.saved.yaml holds. Its zero value is no file.
+// Travels is what library.yaml's travels holds. Its zero value is no file.
 type Travels struct {
 	// Saved are the travels made here, and the config's changed here (an
 	// entry with a mappings.yaml id), in the file's order.
@@ -115,7 +107,7 @@ func TravelVersion(fields map[string]any) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// travelsDoc is mappings.saved.yaml as written.
+// travelsDoc is library.yaml's travels as written.
 type travelsDoc struct {
 	Schema  int               `yaml:"schema"`
 	Travels []map[string]any  `yaml:"travels,omitempty"`
@@ -124,14 +116,14 @@ type travelsDoc struct {
 	Deleted []string          `yaml:"deleted,omitempty"`
 }
 
-// DecodeTravelsFile reads mappings.saved.yaml strictly: one YAML document
+// DecodeTravelsFile reads library.yaml's travels strictly: one YAML document
 // with schema 1 and no unknown field, each travel with an id of its own
 // that is not a built-in's or a deleted one's, and fields that decode as
 // a mappings.yaml entry's. Anything else is an error, and the file is not
 // used.
 func DecodeTravelsFile(data []byte) (Travels, error) {
 	at := func(msg string, args ...any) error {
-		return &Error{Pos: Pos{File: TravelsFileName}, Msg: fmt.Sprintf(msg, args...)}
+		return &Error{Pos: Pos{File: LibTravels}, Msg: fmt.Sprintf(msg, args...)}
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -141,7 +133,7 @@ func DecodeTravelsFile(data []byte) (Travels, error) {
 	}
 	var more yaml.Node
 	if err := dec.Decode(&more); !errors.Is(err, io.EOF) {
-		return Travels{}, at("more than one YAML document; %s is one document", TravelsFileName)
+		return Travels{}, at("more than one YAML document; %s is one document", LibTravels)
 	}
 	if doc.Schema != 1 {
 		return Travels{}, at("schema: want 1, got %d", doc.Schema)
@@ -171,7 +163,7 @@ func DecodeTravelsFile(data []byte) (Travels, error) {
 	return t, nil
 }
 
-// EncodeTravelsFile writes t as mappings.saved.yaml, readable by
+// EncodeTravelsFile writes t as library.yaml's travels, readable by
 // DecodeTravelsFile.
 func EncodeTravelsFile(t Travels) ([]byte, error) {
 	doc := travelsDoc{Schema: 1, Names: t.Names, Order: t.Order, Deleted: t.Deleted}
@@ -187,11 +179,11 @@ func EncodeTravelsFile(t Travels) ([]byte, error) {
 }
 
 // loadTravels reads mappings.yaml's entries as written (for each config
-// travel's fields) and the data folder's mappings.saved.yaml (from over
-// when it holds it). A saved file that does not load is a warning, never
+// travel's fields) and library.yaml's travels section. A saved section
+// that does not load is a warning, never
 // an error: the config's travels are used, and the file is never written
 // over until it is fixed. Its bytes are kept either way.
-func (c *Config) loadTravels(mappingsRead []byte, over map[string][]byte) {
+func (c *Config) loadTravels(mappingsRead []byte) {
 	c.ownFlows, c.ownMappings = slices.Clone(c.Flows), slices.Clone(c.Mappings)
 	c.ownFields = map[string]map[string]any{}
 	if len(mappingsRead) > 0 {
@@ -213,25 +205,16 @@ func (c *Config) loadTravels(mappingsRead []byte, over map[string][]byte) {
 		c.mergeTravels()
 		return
 	}
-	data, ok := over[TravelsFileName]
+	data, ok := c.Library[LibTravels]
 	if !ok {
-		var err error
-		data, err = readFile(filepath.Join(c.DataDir, TravelsFileName))
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			c.mergeTravels()
-			return
-		case err != nil:
-			c.TravelsErr, c.TravelsRead = err, []byte{}
-		}
+		c.mergeTravels()
+		return
 	}
-	if c.TravelsErr == nil {
-		c.TravelsRead = data
-		c.Travels, c.TravelsErr = DecodeTravelsFile(data)
-	}
+	c.TravelsRead = data
+	c.Travels, c.TravelsErr = DecodeTravelsFile(data)
 	if c.TravelsErr != nil {
 		c.Travels = Travels{}
-		c.Warnings = append(c.Warnings, &Error{Pos: Pos{File: TravelsFileName},
+		c.Warnings = append(c.Warnings, &Error{Pos: Pos{File: LibTravels},
 			Msg: "doesn't load, so the config's travels are used, and the app won't write over it: " + c.TravelsErr.Error()})
 	}
 	c.mergeTravels()
@@ -250,7 +233,7 @@ func (c *Config) mergeTravels() {
 		mi := slices.IndexFunc(c.Mappings, func(m Mapping) bool { return m.ID == s.ID })
 		if s.Flow != nil {
 			f := *s.Flow
-			f.Pos = Pos{File: TravelsFileName}
+			f.Pos = Pos{File: LibTravels}
 			if fi >= 0 {
 				c.Flows[fi] = f
 				continue
@@ -262,7 +245,7 @@ func (c *Config) mergeTravels() {
 			continue
 		}
 		m := *s.Mapping
-		m.Pos = Pos{File: TravelsFileName}
+		m.Pos = Pos{File: LibTravels}
 		if mi >= 0 {
 			c.Mappings[mi] = m
 			continue
@@ -276,7 +259,7 @@ func (c *Config) mergeTravels() {
 		if c.TravelFromConfig(id) || c.Travels.Find(id) >= 0 {
 			continue
 		}
-		c.Mappings = append(c.Mappings, Mapping{Pos: Pos{File: TravelsFileName}, ID: id, Kind: KindLocal})
+		c.Mappings = append(c.Mappings, Mapping{Pos: Pos{File: LibTravels}, ID: id, Kind: KindLocal})
 	}
 }
 

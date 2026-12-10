@@ -64,7 +64,7 @@ func main() {
 		os.Exit(anchorsMain(os.Args[2:]))
 	}
 	configDir := flag.String("config", "/config", "config folder (read-only)")
-	dataDir := flag.String("data", "/data", "data folder (writable): state.json, anchors.yaml, presets.saved.yaml")
+	dataDir := flag.String("data", "/data", "data folder (writable): state.json, anchors.yaml, library.yaml")
 	fps := flag.Float64("fps", 0, "frame rate (default: glowstack.yaml's fps, else 40)")
 	check := flag.Bool("check", false, "load, solve and print the summary, then exit")
 	httpAddr := flag.String("http", ":8080", "HTTP listen address for the control API (/api/v1/) and the web UI (/)")
@@ -91,7 +91,7 @@ func main() {
 	var out *wire.Outputs
 	// noSampling is the page's sampling seam (SIGUSR2 below, --loopback only).
 	var noSampling atomic.Bool
-	opts := app.Options{ConfigDir: *configDir, DataDir: *dataDir, FPS: *fps, Log: log}
+	opts := app.Options{ConfigDir: *configDir, DataDir: *dataDir, FPS: *fps, Log: log, ReadOnly: *check}
 	// A test server's one clock (FX5c review 1, M1): what the app reads its
 	// time from (the schedule, Calibrate, the frames, the pong's wall), set
 	// by the test, only with --loopback; a deployed Glowstack never runs
@@ -118,7 +118,7 @@ func main() {
 			return nil, nil
 		}
 		var err error
-		out, err = wire.New(a.Layout, wire.Options{Select: *outputs, Loopback: *loopback, Log: log})
+		out, err = wire.New(a.Current().Layout, wire.Options{Select: *outputs, Loopback: *loopback, Log: log})
 		return out, err
 	}
 	opts.Services = append(opts.Services, func(ctx context.Context, a *app.App) error {
@@ -128,7 +128,7 @@ func main() {
 		return out.Run(ctx)
 	})
 	page := uiapi.Mount(uiapi.Options{Practice: *outputs == "none", NoSampling: &noSampling})
-	opts.Services = append(opts.Services, httpserver.New(*httpAddr, api.Mount, calibrate.Mount, page).Service())
+	opts.Services = append(opts.Services, httpserver.New(*httpAddr, api.Mount, calibrate.Mount, page).Service(), app.RunSchedule)
 	if *wledBind != "off" {
 		opts.Services = append(opts.Services, wled.New(wled.Options{Bind: *wledBind, MDNS: *mdnsOn}).Service())
 	}
@@ -145,7 +145,7 @@ func main() {
 		exit(1)
 	}
 	a.Summary(os.Stdout)
-	for _, w := range output.Check(a.Layout, a.Ticker.FPS()) {
+	for _, w := range output.Check(a.Current().Layout, a.Ticker.FPS()) {
 		fmt.Fprintln(os.Stdout, "warning:", w)
 	}
 	if *check {

@@ -5,9 +5,10 @@
 package uiapi
 
 import (
-	"github.com/jerejones/glowstack/internal/uiapi/site"
 	"slices"
 	"testing"
+
+	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
 // TestPlaceShowsWhatIsTrueOfTheWholePlace holds FX1's D2 on the large

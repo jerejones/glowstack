@@ -314,7 +314,9 @@ func TestTheVersionCoversEverythingPutOnAndRaiseRead(t *testing.T) {
 func changeWaits(r *rig, change string) (waits <-chan struct{}, stop func()) {
 	switch change {
 	case "a reload":
-		return contendedIn("app.(*App).Reload", func(fn func()) { r.a.Stack.Contended.Store(&fn) }), func() { r.a.Stack.Contended.Store(nil) }
+		// A reload publishes under stateMu, which the command holds.
+		return contendedIn("app.(*App).Reload", func(fn func()) { r.a.OnContended(func(lock string) { onlyIf(lock == "dimmers", fn) }) }),
+			func() { r.a.OnContended(nil) }
 	case "the try-on":
 		// Only commands take the command lock, and the one held has it.
 		return contended(func(fn func()) { r.uiOf().hooks.commandsContended.Store(&fn) }), func() { r.uiOf().hooks.commandsContended.Store(nil) }

@@ -91,7 +91,7 @@ func TestALookSavedHereIsEverywhere(t *testing.T) {
 }
 
 // R10. A look is the same look whatever its settings' types became on the
-// way through presets.saved.yaml and state.json: after a restart, a look
+// way through library.yaml's presets and state.json: after a restart, a look
 // put on from the library still names it, an /api/v1 save over it changes
 // it, and an /api/v1 delete takes it off.
 func TestALooksSettingsKeepTheirIdentityAcrossARestart(t *testing.T) {

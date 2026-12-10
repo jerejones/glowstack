@@ -104,7 +104,7 @@ func TestEndToEndWithFakes(t *testing.T) {
 			return calibrate.Register(r)
 		},
 		NewSink: func(a *app.App) (output.Sink, error) {
-			return wire.New(a.Layout, wire.Options{Select: "shed", Log: slog.New(slog.DiscardHandler)})
+			return wire.New(a.Current().Layout, wire.Options{Select: "shed", Log: slog.New(slog.DiscardHandler)})
 		},
 	})
 	if err != nil {

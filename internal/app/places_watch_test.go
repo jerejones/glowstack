@@ -9,7 +9,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,7 +31,7 @@ func TestEveryPlacesChangeIsWatched(t *testing.T) {
 			a.dataMu.Unlock()
 			t.Error("watched without the data lock held")
 		}
-		seen = append(seen, fmt.Sprint(c.By.Kind, ":", c.Reload, c.Things, c.Words, ":", a.Config.Places.Names["yard"]))
+		seen = append(seen, fmt.Sprint(c.By.Kind, ":", c.Reload, c.Things, c.Words, ":", a.Current().Config.Places.Names["yard"]))
 	})
 	// A command's write.
 	h, unlock := a.LockData()
@@ -48,7 +47,7 @@ func TestEveryPlacesChangeIsWatched(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A hand edit, read by a reload.
-	if err := os.WriteFile(filepath.Join(a.Config.DataDir, config.PlacesFileName), []byte("schema: 1\nnames: {yard: Lawn}\n"), 0o644); err != nil {
+	if err := config.WriteSection(a.Current().Config.DataDir, config.LibPlaces, []byte("schema: 1\nnames: {yard: Lawn}\n")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.Reload(); err != nil {
@@ -61,7 +60,7 @@ func TestEveryPlacesChangeIsWatched(t *testing.T) {
 
 // No writer of the overlay can bypass the watch: in this package, every
 // function that puts a config in place (a.Config = …) after New, or
-// replaces places.yaml (a Replace or a Keep not named as another kept
+// replaces library.yaml's places (a Replace or a Keep not named as another kept
 // file; Keep itself is the shared replace, its callers are checked),
 // also tells the watch (placesChanged). One kind is
 // not a writer of places: a library save (SetSavedLook), which puts in
@@ -69,7 +68,7 @@ func TestEveryPlacesChangeIsWatched(t *testing.T) {
 // (Config.WithSaved), read and published under the data lock a places
 // write also takes, and replaces no file through a Replacer; and a show
 // save (SetSavedShow) the same way (Config.WithSavedShows), which
-// replaces shows.saved.yaml, not places.yaml. The effects registry's
+// replaces library.yaml's shows, not library.yaml's places. The effects registry's
 // Replace puts no config in place.
 func TestNoPlacesWriterBypassesTheWatch(t *testing.T) {
 	t.Parallel()
@@ -109,7 +108,7 @@ func TestNoPlacesWriterBypassesTheWatch(t *testing.T) {
 								break // the registry's
 							}
 							if len(n.Args) > 0 {
-								if f, ok := n.Args[0].(*ast.SelectorExpr); ok && f.Sel.Name != "PlacesFileName" {
+								if f, ok := n.Args[0].(*ast.SelectorExpr); ok && f.Sel.Name != "LibPlaces" {
 									break // another kept file, named
 								}
 							}

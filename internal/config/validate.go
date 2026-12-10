@@ -741,7 +741,7 @@ func (v *validator) palettes(ps []Palette) {
 }
 
 func (v *validator) presets(ps []Preset) {
-	// presets.saved.yaml may redefine a presets.yaml id; the saved one wins.
+	// library.yaml's presets may redefine a presets.yaml id; the saved one wins.
 	var cfg, saved []Preset
 	for _, p := range ps {
 		if p.Saved {
@@ -894,7 +894,7 @@ func (v *validator) show(s *Show, targets map[string]bool) {
 	}
 }
 
-// CheckShow checks a show made or changed in the app (shows.saved.yaml)
+// CheckShow checks a show made or changed in the app (library.yaml's shows)
 // as Load checks one in presets.yaml: its times, acts, blends and areas.
 // Whether its cues' patterns exist is the effects registry's to say.
 func (c *Config) CheckShow(s *Show) error {

@@ -590,7 +590,7 @@ type session struct {
 	// kept, worked out from the steps the session holds (FX5b, WR5).
 	lit     litSteps
 	stopped *Stopped
-	view    app.View // config generation the plan was resolved against
+	view    app.Snapshot // config generation the plan was resolved against
 }
 
 func (m *Manager) save() session {
@@ -2100,7 +2100,7 @@ func (m *Manager) change(fn func(*measurements) error, guard func() error) error
 
 // write is change's disk work, with the data gate held and the session's
 // lock not held: it returns the layout the write published.
-func (m *Manager) write(v app.View, data []byte, guard func() error) (*layout.Layout, error) {
+func (m *Manager) write(v app.Snapshot, data []byte, guard func() error) (*layout.Layout, error) {
 	h, unlock := m.app.LockData()
 	defer unlock()
 	if hook := writeHook.Load(); hook != nil {
@@ -2111,17 +2111,8 @@ func (m *Manager) write(v app.View, data []byte, guard func() error) (*layout.La
 		// the measurements were worked out from the one before it.
 		return nil, refused("changed", "the config was reloaded while this was being saved; nothing was written. Press again")
 	}
-	_, after, err := h.KeepAnchors(journal.Reload, v.Config.AnchorsRead, data, guard)
-	switch {
-	case errors.Is(err, app.ErrKeptChanged):
-		return nil, refused("file_changed", "%s was changed by hand since Glowstack last read it, so nothing was written over it. Reload the config to read it, then press again", config.AnchorsFileName)
-	case err != nil:
+	if _, err := h.KeepAnchors(journal.Reload, data, guard); err != nil {
 		return nil, configErr(err)
-	}
-	if after != nil {
-		h.Later(func() {
-			m.app.Log.Warn("calibration saved "+config.AnchorsFileName+", but it may not survive a power cut", "err", after)
-		})
 	}
 	return m.app.Current().Layout, nil
 }

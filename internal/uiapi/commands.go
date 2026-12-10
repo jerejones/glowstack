@@ -86,7 +86,7 @@ type command struct {
 	// places steps, which never share a group with any other kind.
 	places bool
 	// sched is set for the schedule's commands (schedule.go), which write
-	// schedule.json: kept commands whose steps are schedule steps.
+	// library.yaml's schedule: kept commands whose steps are schedule steps.
 	sched bool
 	// direct, set instead of run, is a command on the calibration session
 	// (calibration.go): it writes anchors.yaml and reloads itself, taking
@@ -254,7 +254,7 @@ type run struct {
 	// refused, recording nothing (WP E-show review 1, M1). at is the view
 	// the commit holds, for what it stages to read (view).
 	libRead *config.Config
-	at      *app.View
+	at      *app.Snapshot
 	// redoing is set for redo (decision 33): the step it applies is the
 	// newest of the session's redo list (run.target). redoAfter changes
 	// that list, as after the undo list; pushUndo and pushRedo, when set,
@@ -314,7 +314,7 @@ var errLibraryMoved = errors.New("the library changed while the command went on"
 
 // view is the house's view a staged change reads at the commit: the one
 // the commit holds (run.at), else the current one.
-func (x *run) view() app.View {
+func (x *run) view() app.Snapshot {
 	if x.at != nil {
 		return *x.at
 	}
@@ -704,7 +704,7 @@ func (u *ui) do(ctx context.Context, name string, cmd command, req CommandReques
 			}
 			if x.libRead == nil {
 				commit()
-			} else if !u.app.WhileConfig(x.libRead, func(v app.View) { x.at = &v; commit() }) {
+			} else if !u.app.WhileConfig(x.libRead, func(v app.Snapshot) { x.at = &v; commit() }) {
 				err = errLibraryMoved
 			}
 		}()
@@ -1104,7 +1104,7 @@ type hooks struct {
 	// before it reads what it compares the file with: a test lands a
 	// reload there.
 	schedWriting atomic.Pointer[func()]
-	// schedReading is told when schedule.json is about to be read (at a
+	// schedReading is told when library.yaml's schedule is about to be read (at a
 	// reload): a test holds the read there.
 	schedReading atomic.Pointer[func()]
 	// detached is told of each session whose socket has ended, once the
@@ -1167,7 +1167,7 @@ type hooks struct {
 }
 
 // keepPlaces writes the file a places or travel command leaves
-// (places.yaml or mappings.saved.yaml, never both: two renames can't be
+// (library.yaml's places or library.yaml's travels, never both: two renames can't be
 // one change) and puts it in use, under the data gate the command holds,
 // at its deadline or not at all. At the write's marking point, once it is
 // published, what goes with it beyond the house is made (x.kept, a
@@ -1184,7 +1184,7 @@ func (u *ui) keepPlaces(x *run) *ErrorDetail {
 	var err error
 	switch {
 	case x.places != nil && x.travels != nil:
-		err = fmt.Errorf("%w: a change writes places.yaml or mappings.saved.yaml, not both", app.ErrTravelsWrite)
+		err = fmt.Errorf("%w: a change writes places or travels, not both", app.ErrTravelsWrite)
 	case x.places != nil:
 		note, told, err = x.held.SetPlaces(app.PlacesWrite{Places: *x.places, Last: x.guard, By: x.by, Text: x.placesText,
 			IDs: x.placesIDs, Things: x.placesThings, Words: joinAnd(x.placesSaid), Commit: commit})
@@ -1225,16 +1225,12 @@ func notSaved(err error) *ErrorDetail {
 	}
 	e := &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
 	switch {
-	case errors.Is(err, app.ErrPlacesChanged):
-		e.Code, e.Fix = "places_changed", "Reload the config to read places.yaml again, then try again."
 	case errors.Is(err, app.ErrPlacesUnreadable):
-		e.Code, e.Fix = "places_unreadable", "Fix places.yaml in the data folder, then reload the config."
+		e.Code, e.Fix = "places_unreadable", "Fix the places in library.yaml in the data folder, then reload the config."
 	case errors.Is(err, app.ErrPlacesShadow):
 		e.Code = "id_taken"
-	case errors.Is(err, app.ErrTravelsChanged):
-		e.Code, e.Fix = "travels_changed", "Reload the config to read mappings.saved.yaml again, then try again."
 	case errors.Is(err, app.ErrTravelsUnreadable):
-		e.Code, e.Fix = "travels_unreadable", "Fix mappings.saved.yaml in the data folder, then reload the config."
+		e.Code, e.Fix = "travels_unreadable", "Fix the travels in library.yaml in the data folder, then reload the config."
 	case errors.Is(err, app.ErrTravelFit):
 		e.Code = "doesnt_fit"
 	}

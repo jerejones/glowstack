@@ -103,19 +103,19 @@ func TestLoadsCleanly(t *testing.T) {
 	for _, o := range []options{{}, {bare: true}} {
 		a, _ := startSite(t, o)
 		var warnings []string
-		for _, e := range a.Layout.Warnings {
+		for _, e := range a.Current().Layout.Warnings {
 			warnings = append(warnings, e.Error())
 		}
-		for _, e := range a.Mappings.Warnings {
+		for _, e := range a.Current().Mappings.Warnings {
 			warnings = append(warnings, e.Error())
 		}
 		warnings = append(warnings, a.PresetWarnings()...)
-		warnings = append(warnings, output.Check(a.Layout, a.Ticker.FPS())...)
+		warnings = append(warnings, output.Check(a.Current().Layout, a.Ticker.FPS())...)
 		warnings = append(warnings, a.Restored...)
 		if len(warnings) > 0 {
 			t.Errorf("bare=%v: warnings:\n%s", o.bare, strings.Join(warnings, "\n"))
 		}
-		if a.Layout.Scene == nil {
+		if a.Current().Layout.Scene == nil {
 			t.Errorf("bare=%v: no scene", o.bare)
 		}
 	}
@@ -124,7 +124,7 @@ func TestLoadsCleanly(t *testing.T) {
 // The site is the worst case the plan asks for.
 func TestWorstCase(t *testing.T) {
 	a, dir := startSite(t, options{})
-	cfg, lay := a.Config, a.Layout
+	cfg, lay := a.Current().Config, a.Current().Layout
 	sc, err := scene.ParseFile(filepath.Join(dir, "config", "site.glb"))
 	if err != nil {
 		t.Fatal(err)
@@ -368,13 +368,13 @@ func TestBusy(t *testing.T) {
 	for _, l := range layers {
 		byID[l.ID] = l
 	}
-	if l := byID["busy-07"]; l.Owner != stack.WLEDOwner("porch", 1) || cfgZone(a.Config, "porch").Segments[1].Area != l.Target {
+	if l := byID["busy-07"]; l.Owner != stack.WLEDOwner("porch", 1) || cfgZone(a.Current().Config, "porch").Segments[1].Area != l.Target {
 		t.Errorf("busy-07 is owned by %q on %s, want the porch device's segment 1", l.Owner, l.Target)
 	}
 	if l := byID[busyTwo.id]; !slices.Equal(l.Targets, []string{"shed", busyTwo.add}) || l.ChangedBy != journal.CLI {
 		t.Errorf("%s is on %q, changed by %+v; want the shed and %s, by the command line", busyTwo.id, l.Areas(), l.ChangedBy, busyTwo.add)
 	}
-	for _, ar := range a.Layout.Areas {
+	for _, ar := range a.Current().Layout.Areas {
 		if sameLights(ar.Pixels, mustPixels(t, a, byID[busyTwo.id])) {
 			t.Errorf("%s's two places are one area, %s", busyTwo.id, ar.ID)
 		}
@@ -382,16 +382,16 @@ func TestBusy(t *testing.T) {
 	if byID["busy-09"].Lifetime.For == 0 {
 		t.Error("busy-09 is not timed")
 	}
-	if p := presetName(a.Config, byID["busy-01"].Preset); len(p) != 40 {
+	if p := presetName(a.Current().Config, byID["busy-01"].Preset); len(p) != 40 {
 		t.Errorf("busy-01's name %q isn't 40 characters", p)
 	}
 	covered, cover := byID["busy-02"], byID["busy-06"]
-	ca, _ := a.Layout.Area(covered.Target)
-	cb, _ := a.Layout.Area(cover.Target)
+	ca, _ := a.Current().Layout.Area(covered.Target)
+	cb, _ := a.Current().Layout.Area(cover.Target)
 	if !within(ca.Pixels, cb.Pixels) {
 		t.Errorf("busy-02 on %s isn't covered by busy-06 on %s", covered.Target, cover.Target)
 	}
-	if blend := presetParam(a.Config, byID["busy-12"].Preset, "blend"); blend != "over" {
+	if blend := presetParam(a.Current().Config, byID["busy-12"].Preset, "blend"); blend != "over" {
 		t.Errorf("busy-12 has blend %v, want see-through (over)", blend)
 	}
 	s := build()
@@ -485,7 +485,7 @@ func overlaps(a, b []int32) bool {
 
 func mustPixels(t *testing.T, a *app.App, l stack.Layer) []int32 {
 	t.Helper()
-	pix, err := a.Engine.Pixels(&l)
+	pix, err := a.Current().Engine.Pixels(&l)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,18 +508,22 @@ func TestTheSchedule(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range doc.Entries {
-		if _, ok := a.Config.Preset(e.Look); !ok {
+		if _, ok := a.Current().Config.Preset(e.Look); !ok {
 			t.Errorf("%s: no look %s", e.ID, e.Look)
 		}
-		if _, ok := a.Layout.Area(e.Place); !ok && a.Config.Places.Group(e.Place) == nil {
+		if _, ok := a.Current().Layout.Area(e.Place); !ok && a.Current().Config.Places.Group(e.Place) == nil {
 			t.Errorf("%s: no place %s", e.ID, e.Place)
 		}
 	}
-	if l := a.Config.Settings.Location; l == nil || l.TimeZone == "" {
+	if l := a.Current().Config.Settings.Location; l == nil || l.TimeZone == "" {
 		t.Errorf("location: %+v", l)
 	}
 	files := generate(options{bare: true})
-	if _, ok := files["data/schedule.json"]; ok || strings.Contains(string(files["config/glowstack.yaml"]), "location") {
+	sections, err := config.SplitLibrary(files["data/"+config.LibraryFileName])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := sections[config.LibSchedule]; ok || strings.Contains(string(files["config/glowstack.yaml"]), "location") {
 		t.Error("the bare form has a schedule or a location")
 	}
 }

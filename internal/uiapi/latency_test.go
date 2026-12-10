@@ -29,7 +29,7 @@ func TestAPushShowsInTheNextFrameOrTheOneAfter(t *testing.T) {
 	watchAll(c, frameFPS)
 	c.until("frames flowing", func() bool { return len(c.frames) >= 10 })
 
-	porch, _ := r.a.Layout.Area("porch")
+	porch, _ := r.a.Current().Layout.Area("porch")
 	p := int(porch.Pixels[len(porch.Pixels)/2])
 	at := func(m []byte) []byte { o := frames.HeaderSize + 3*p; return m[o : o+3] }
 	// Orange by hue, not by level: the power limit may hold the lights back.

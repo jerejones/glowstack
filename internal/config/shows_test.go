@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// A show written as shows.saved.yaml reads back as it was, and the file
+// A show written as library.yaml's shows reads back as it was, and the file
 // is read strictly: anything not of its shape is refused, never guessed.
 func TestSavedShowsRoundTripAndStrictness(t *testing.T) {
 	hold, op := false, 0.5
@@ -64,7 +64,7 @@ func TestSavedShowsRoundTripAndStrictness(t *testing.T) {
 	} {
 		if _, err := DecodeShowsFile([]byte(bad)); err == nil {
 			t.Errorf("%s: read", name)
-		} else if !strings.Contains(err.Error(), SavedShowsFileName) {
+		} else if !strings.Contains(err.Error(), LibShows) {
 			t.Errorf("%s: %v doesn't name the file", name, err)
 		}
 	}

@@ -39,7 +39,7 @@
 // The device's own `on` and `bri` are the zone brightness (App.SetZoneBrightness):
 // off sets it to 0, which darkens the zone without removing any layer, so
 // turning the device on again shows what was there. The last brightness
-// is kept in wled.json in the data folder for that. Because it's the zone
+// is kept in state.json's wled in the data folder for that. Because it's the zone
 // brightness, the device reports whatever the native API sets too.
 //
 // `transition` (the device default) and `tt` (this request) are the fade
@@ -48,7 +48,7 @@
 // segment (by name, so the layer shows the preset; its first slider change
 // copies it into the layer), `psave` saves the main segment's look with
 // App.SavePreset and `pdel` deletes a saved preset. Glowstack presets get
-// WLED preset ids 1–250 in order of first sight, kept in wled.json so they
+// WLED preset ids 1–250 in order of first sight, kept in state.json so they
 // don't move. Nightlight, UDP sync, live override and per-LED colors are
 // accepted and ignored, and reported as off.
 //
@@ -98,7 +98,7 @@ type Devices struct {
 	mu    sync.Mutex
 	segs  map[string]*segMem // by owner
 	zones map[string]*zoneMem
-	saved savedFile // wled.json
+	saved savedFile // state.json's wled
 	pmt   int64     // presets modified time (Unix seconds)
 	pkey  string    // what the presets list looked like at pmt
 

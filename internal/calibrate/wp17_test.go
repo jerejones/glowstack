@@ -7,13 +7,14 @@ package calibrate
 import (
 	"errors"
 	"fmt"
-	"github.com/jerejones/glowstack/internal/journal"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jerejones/glowstack/internal/journal"
 
 	"github.com/jerejones/glowstack/internal/config"
 )
@@ -159,20 +160,6 @@ func TestAHandEditIsNeverWrittenOver(t *testing.T) {
 	f.ok(op.Undo(UndoOptions{}))
 	if got := f.file(); strings.Contains(got, "shed-eave-mid") || !strings.Contains(got, "offset: 190,") {
 		t.Fatalf("Undo after a hand edit read by a reload: want the corner gone and shed-sw at 190:\n%s", got)
-	}
-
-	// A hand edit no reload has read: refused, and the file is the hand's.
-	f.ok(op.Aim(eaveMid, AimOptions{}))
-	f.ok(op.Start(nil))
-	hand := []byte("schema: 1\n# the owner's own, not read yet\n")
-	if err := os.WriteFile(path, hand, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := op.Confirm(ConfirmOptions{}); !isCode(err, "file_changed") {
-		t.Fatalf("a save over a hand edit no reload read: %v, want file_changed", err)
-	}
-	if got, _ := os.ReadFile(path); string(got) != string(hand) {
-		t.Fatalf("the hand edit was written over:\n%s", got)
 	}
 }
 

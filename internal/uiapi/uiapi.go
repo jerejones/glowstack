@@ -176,7 +176,6 @@ func Mount(opts Options) httpserver.Mount {
 		u.cal.OnWrite(u.calWrote)
 		s.Go(u.cal.Run)
 		u.startSchedule()
-		s.Go(u.schedRun)
 		// What presence lists: the history's recent sources, then each
 		// change as it is recorded.
 		for _, e := range a.Journal.After(a.Clock.Now().Add(-presenceFor)) {

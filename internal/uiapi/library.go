@@ -28,7 +28,7 @@ import (
 // The library's commands (plan 3.2, the library family; decision F5c.1 in
 // docs/architecture.md): looks.save, rename, duplicate, delete, favorite
 // and restore. Each one is a change to one look's entry in the data
-// folder's presets.saved.yaml (app.SetSavedLook), so each one's inverse
+// folder's library.yaml's presets (app.SetSavedLook), so each one's inverse
 // is the entry as it was, which undo puts back. The config files are
 // never written (decision O4): changing a look from them saves the app's
 // version in its place ("Changed here", LibraryLook.Shadows), with the
@@ -44,21 +44,21 @@ import (
 // library is what was last published, and nothing else can change it
 // before its write. Each item's footprint is "library:<id>", marked at
 // the write's one marking point (app.WatchLibrary) by every write of
-// presets.saved.yaml (another screen's, its undo, /api/v1's, glowctl's,
+// library.yaml's presets (another screen's, its undo, /api/v1's, glowctl's,
 // the WLED devices') and by every reload: undo asks if its item is
 // marked, and compares nothing (the build's decision 18).
 
 // libraryFile is the data folder's file of what the app keeps about its
-// library beyond presets.saved.yaml, which the old program reads and
+// library beyond library.yaml's presets, which the old program reads and
 // whose schema stays as it is.
-const libraryFile = "library.json"
+const libraryFile = config.LibOriginals
 
 // library is libraryFile as published: for each config look changed
 // here, the hash of its original as it was when first changed. It is a
 // kept file like any other (the build's decision 25): read at the start
 // and at each reload under the data gate, published whole (never changed
-// in place), and written with the library's change, compared with the
-// bytes last read (app.Companion).
+// in place), and written in the same write as the library's change
+// (app.LibraryChange.Also).
 type library struct {
 	cur atomic.Pointer[libraryDoc]
 }
@@ -133,14 +133,8 @@ func (l *library) now() *libraryDoc {
 // original is the hash kept for id ("" for none).
 func (l *library) original(id string) string { return l.now().originals[id] }
 
-// published is app.Companion.Published for a write made from was: what
-// the file holds now, or that it is no longer known, with the hashes as
-// they were before the write.
-func (l *library) published(was *libraryDoc, data []byte, err error) {
-	if err != nil {
-		l.cur.Store(&libraryDoc{originals: was.originals, read: was.read, err: err})
-		return
-	}
+// published is what the section holds now, once written.
+func (l *library) published(data []byte) {
 	o, derr := decodeLibrary(data)
 	if derr != nil {
 		o = map[string]string{}
@@ -148,10 +142,10 @@ func (l *library) published(was *libraryDoc, data []byte, err error) {
 	l.cur.Store(&libraryDoc{originals: o, read: data, err: derr})
 }
 
-// companion is libraryFile's write that goes with id's entry becoming
+// companion is libraryFile's content that goes with id's entry becoming
 // hash ("" forgets it): nil when it would change nothing, a refusal when
-// the file does not load.
-func (l *library) companion(id, hash string) (*app.Companion, *ErrorDetail) {
+// the section does not load.
+func (l *library) companion(id, hash string) ([]byte, *ErrorDetail) {
 	cur := l.now()
 	if cur.originals[id] == hash {
 		return nil, nil
@@ -166,14 +160,8 @@ func (l *library) companion(id, hash string) (*app.Companion, *ErrorDetail) {
 	} else {
 		next[id] = hash
 	}
-	back := cur.read
-	if back == nil {
-		back = encodeLibrary(cur.originals)
-	}
-	// A hash kept goes in before the saved file changes, so it is there
-	// whenever the saved entry is; one forgotten goes only after.
-	return &app.Companion{Name: libraryFile, Read: cur.read, Data: encodeLibrary(next), Back: back, Before: hash != "",
-		Published: func(data []byte, err error) { l.published(cur, data, err) }}, nil
+	// Written in the same write as the saved presets.
+	return encodeLibrary(next), nil
 }
 
 // presetHash names a look's definition: its name, pattern and settings.
@@ -249,10 +237,6 @@ func (x *run) libSet(id string, _, s libState, what journal.What, text string) *
 		if errors.Is(err, app.ErrNoDataDir) {
 			return &errNoData
 		}
-		if errors.Is(err, app.ErrLibraryChanged) {
-			return &ErrorDetail{Code: "library_changed", Text: "That couldn't be saved (" + strings.TrimPrefix(err.Error(), app.ErrLibraryChanged.Error()+": ") + "), so nothing changed.",
-				Fix: "Reload the config to read " + config.SavedPresetsFileName + " again, then try again."}
-		}
 		return &ErrorDetail{Code: "bad_request", Text: "That look can't be kept: " + err.Error() + "."}
 	}
 	return nil
@@ -272,9 +256,16 @@ func (u *ui) libChange(x *run, id string, s libState, what journal.What, text st
 	}
 	// The original's hash as it was before this change, read under the gate.
 	orig := u.lib.original(id)
+	var also map[string][]byte
+	if comp != nil {
+		also = map[string][]byte{libraryFile: comp}
+	}
 	change := app.LibraryChange{ID: id, Look: app.SavedLook{Preset: s.saved, Pinned: s.pinned}, What: what, Text: text, Guard: x.guard,
-		Companion: comp,
+		Also: also,
 		Commit: func(was, _ app.SavedLook) {
+			if comp != nil {
+				u.lib.published(comp)
+			}
 			commit(libState{saved: was.Preset, pinned: was.Pinned, orig: orig})
 		}}
 	told, note, err := x.held.SetSavedLook(x.by, change)
@@ -615,7 +606,7 @@ func libraryUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	return CommandReply{IDs: ids, Text: x.by.Name() + " " + w.verb + ": " + app.LowerFirst(text)}, nil
 }
 
-// watchLibrary is app.App.WatchLibrary: every change of presets.saved.yaml
+// watchLibrary is app.App.WatchLibrary: every change of library.yaml's presets
 // marks the items on those looks; a reload marks every item on a look,
 // whatever it changed, compared with nothing (as for places and shows).
 func (u *ui) watchLibrary(c app.SavedLooksChange) {

@@ -188,7 +188,7 @@ func TestR1ADraftsVersionsAndKeysAreNeverReused(t *testing.T) {
 	note(a, "after an undo")
 }
 
-// handEditShows changes shows.saved.yaml on disk with fn and reloads.
+// handEditShows changes the shows section on disk with fn and reloads.
 func handEditShows(t *testing.T, r *rig, fn func(*config.ShowsFile)) {
 	t.Helper()
 	editShows(t, r, fn)
@@ -197,11 +197,11 @@ func handEditShows(t *testing.T, r *rig, fn func(*config.ShowsFile)) {
 	}
 }
 
-// editShows changes shows.saved.yaml by hand, without a reload.
+// editShows changes the shows section by hand, without a reload.
 func editShows(t *testing.T, r *rig, fn func(*config.ShowsFile)) {
 	t.Helper()
-	path := r.dataFile(config.SavedShowsFileName)
-	f, err := config.DecodeShowsFile(readOr(path))
+	data, _ := config.ReadSection(r.data, config.LibShows) // a missing section is none
+	f, err := config.DecodeShowsFile(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func editShows(t *testing.T, r *rig, fn func(*config.ShowsFile)) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, path, string(b))
+	writeSection(t, r.data, config.LibShows, string(b))
 }
 
 // R2: a reload is a source. It marks every retained undo item on a show,
@@ -281,13 +281,11 @@ func TestR3TheWriteAndItsMarksAreOne(t *testing.T) {
 			sc.do(s.name, "", s.fields(sc)).must(t)
 			hook := touch(r)
 			r.uiOf().hooks.beforeShowUndoWrite.Store(&hook)
-			// The hand edit is on disk at the undo's final comparison:
-			// refused, the file left alone (decision 16).
-			sc.do("undo", "", nil).refused(t, "cannot_undo")
+			// A hand edit no reload has read is written over (there is
+			// no compare-and-swap); the reload comes wholly after.
+			sc.do("undo", "", nil).must(t)
 			r.uiOf().hooks.beforeShowUndoWrite.Store(nil)
 			wait()
-			// The reload came after it, and marked the step.
-			sc.do("undo", "", nil).refused(t, "needs_confirm")
 		})
 	}
 }

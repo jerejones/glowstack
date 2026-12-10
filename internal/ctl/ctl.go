@@ -53,7 +53,7 @@ commands:
   presets | palettes | areas | zones | mappings | controllers
   save-preset <id> <effect> [--name N] [k=v ...]
   save-preset <id> --from-layer L [--name N] [k=v ...]
-                                          save a preset (presets.saved.yaml);
+                                          save a preset (library.yaml);
                                           from a layer, k=v override (k= removes)
   rm-preset <id>                          delete a saved preset
   status                                  frame rate, layout solve, health

@@ -17,7 +17,7 @@ import (
 )
 
 // Travels kept by the app (slice E4): the data folder's
-// mappings.saved.yaml, over mappings.yaml. A travel saved, restored or
+// library.yaml's travels, over mappings.yaml. A travel saved, restored or
 // deleted here changes every look that moves along it at once, on the
 // house and in the try-ons, a look inside a show
 // included: the travel's new solve is put in the engine in place of the
@@ -25,29 +25,23 @@ import (
 // new path from its next frame, its pattern carrying on. Nothing is
 // reloaded, and no other look changes.
 //
-// The file is written as places.yaml is (decision 16 in the records;
+// The section is written as the places are (decision 16 in the records;
 // SetTravels, under the data gate, never in a house transaction): one
-// that does not load is never written; a hand edit that is on disk at the
-// app's final comparison is never overwritten (the command is refused,
-// the file left alone); each write keeps the file it replaced as
-// mappings.saved.yaml.prev.
+// that does not load is never written over.
 
 // Errors a travels write refuses with. None writes anything.
 var (
-	// ErrTravelsUnreadable: mappings.saved.yaml does not load, so it is
+	// ErrTravelsUnreadable: library.yaml's travels does not load, so it is
 	// not written over.
-	ErrTravelsUnreadable = errors.New("mappings.saved.yaml doesn't load")
-	// ErrTravelsChanged: mappings.saved.yaml changed on disk since
-	// Glowstack read it.
-	ErrTravelsChanged = errors.New("mappings.saved.yaml changed on disk since Glowstack read it")
+	ErrTravelsUnreadable = errors.New("library.yaml's travels don't load")
 	// ErrTravelsWrite: it could not be written; nothing changed.
-	ErrTravelsWrite = errors.New("mappings.saved.yaml couldn't be written")
+	ErrTravelsWrite = errors.New("library.yaml couldn't be written")
 	// ErrTravelFit: a travel doesn't solve on the layout (a node it names
 	// isn't there).
 	ErrTravelFit = errors.New("that travel doesn't fit the house")
 )
 
-// TravelsWrite is one write of mappings.saved.yaml: the travels as they
+// TravelsWrite is one write of library.yaml's travels: the travels as they
 // are to be, and its change for the history and the watch (the places'
 // watch, the data folder's one).
 type TravelsWrite struct {
@@ -143,7 +137,7 @@ func solveChanged(l *layout.Layout, cur, next *config.Config) (map[string]*layou
 	return out, nil
 }
 
-// SetTravels writes mappings.saved.yaml and puts the travels in use,
+// SetTravels writes library.yaml's travels and puts the travels in use,
 // under the data gate and no house lock (the build's decision 25), as
 // places are written (SetPlaces). First everything that can fail: the
 // file must load (one that doesn't is never written over), the travels it
@@ -184,16 +178,14 @@ func (h Held) SetTravels(w TravelsWrite) (note string, told func(), err error) {
 		return "", nil, err
 	}
 	publish := func() {
-		a.Stack.WithLock(func() {
-			a.mu.Lock()
-			ms := a.Mappings.Replace(solved)
-			a.Config, a.Mappings = next, ms
+		a.publishHouse(func(s *Snapshot) {
+			ms := s.Mappings.Replace(solved)
+			s.Config, s.Mappings = next, ms
 			// The same engine, so every pattern carries on; each look on a
 			// travel that changed is drawn along the new one from its next
 			// frame.
-			a.Engine.SetMappings(ms)
-			a.gen++
-			a.mu.Unlock()
+			s.Engine.SetMappings(ms)
+			s.Gen++
 		})
 	}
 	commit := func() {
@@ -202,13 +194,8 @@ func (h Held) SetTravels(w TravelsWrite) (note string, told func(), err error) {
 			w.Commit()
 		}
 	}
-	after, err := h.Keep(config.TravelsFileName, cur.Config.TravelsRead, data, w.Last, publish, commit)
-	switch {
-	case errors.Is(err, ErrKeptChanged):
-		return "", nil, fmt.Errorf("%w, so it wasn't written over: reload the config to read it, then try again", ErrTravelsChanged)
-	case err != nil:
+	if err := h.Keep(config.LibTravels, data, w.Last, publish, commit); err != nil {
 		return "", nil, err
 	}
-	note = h.warnDurability(config.TravelsFileName, after)
 	return note, func() { a.notifyOverlayWritten(w.By, journal.Travel, w.IDs, w.Text) }, nil
 }

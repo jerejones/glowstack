@@ -25,7 +25,7 @@ import (
 // genData is what the API serves for one config generation: built once,
 // the first time a request asks after a reload.
 type genData struct {
-	view     app.View
+	view     app.Snapshot
 	site     *Site
 	siteJSON blob
 	// siteErr is why the site document could not be encoded, if it
@@ -86,7 +86,7 @@ func (c *genCache) get(a *app.App) *genData {
 
 // newGenData encodes site for v: the geometry, the drawings and the site
 // document, with the geometry's and the drawings' versions in it.
-func newGenData(v app.View, st *Site, log *slog.Logger) *genData {
+func newGenData(v app.Snapshot, st *Site, log *slog.Logger) *genData {
 	d := &genData{view: v, site: st, lights: newLightIndex(v, st)}
 	geom := site.EncodeGeometry(v, st)
 	d.geometry = newBlob(geom)

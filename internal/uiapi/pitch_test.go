@@ -21,7 +21,7 @@ func TestHouseLookPitchIsTheRenderers(t *testing.T) {
 	u := (&rig{a: a}).uiOf()
 	site := siteOf(t, a)
 	runPitch := map[string]float64{}
-	for _, r := range a.Layout.Strips {
+	for _, r := range a.Current().Layout.Strips {
 		runPitch[r.ID] = r.Pitch
 	}
 	type look struct {

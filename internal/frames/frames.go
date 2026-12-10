@@ -63,7 +63,7 @@ type Frame struct {
 // Capture copies a rendered buffer into a frame: display RGB with W
 // folded in and the layer showing at each pixel. v is the view buf was
 // rendered on; preview marks a frame that is not the house's.
-func Capture(f clock.Frame, v app.View, buf *render.Buffer, comp *render.Compositor, preview bool) *Frame {
+func Capture(f clock.Frame, v app.Snapshot, buf *render.Buffer, comp *render.Compositor, preview bool) *Frame {
 	n := len(buf.Pix)
 	s := &Frame{Gen: v.Gen, T: f.T, Time: f.Time, Preview: preview, RGB: make([]byte, 3*n), Top: make([]int32, n)}
 	for p, c := range buf.Pix {

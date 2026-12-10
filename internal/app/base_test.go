@@ -43,7 +43,7 @@ presets:
       fractional: 0.25
       list: [{a: 1, b: x}, {a: 2.5, b: [1, 2]}]
 `
-	f, err := config.DecodePresetsFile(config.SavedPresetsFileName, []byte(yaml))
+	f, err := config.DecodePresetsFile(config.LibPresets, []byte(yaml))
 	if err != nil {
 		t.Fatal(err)
 	}

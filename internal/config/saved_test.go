@@ -5,8 +5,6 @@
 package config
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -32,7 +30,7 @@ func TestPresetsFileRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("\n%s", b)
-	out, err := DecodePresetsFile(SavedPresetsFileName, b)
+	out, err := DecodePresetsFile(LibPresets, b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +44,7 @@ func TestPresetsFileRoundTrip(t *testing.T) {
 	}
 	// Load reads it back as saved presets.
 	dir, data := writeConfig(t, nil), t.TempDir()
-	os.WriteFile(filepath.Join(data, SavedPresetsFileName), b, 0o644)
+	writeLibrary(t, data, map[string]string{LibPresets: string(b)})
 	c, err := Load(dir, data)
 	if err != nil {
 		t.Fatal(err)

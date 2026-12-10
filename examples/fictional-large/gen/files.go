@@ -403,7 +403,7 @@ func anchorsYAML(s *site) []byte {
 	return t.Bytes()
 }
 
-// savedYAML is presets.saved.yaml as Glowstack itself writes it.
+// savedYAML is library.yaml's presets as Glowstack itself writes it.
 func savedYAML() []byte {
 	f := &config.PresetsFile{Schema: 1}
 	for _, l := range savedLooks() {
@@ -489,7 +489,7 @@ func fakeFlags(s *site) []byte {
 // reads the site as before. It also marks the east fence's controller as
 // switched off on purpose (slice E5): it answers and lights nothing, so it
 // reads as idle, noted "expected to be off".
-// travelsYAML is mappings.saved.yaml as Glowstack itself writes it: the
+// travelsYAML is library.yaml's travels as Glowstack itself writes it: the
 // travels kept by the app (slice E4). One of each sort the app keeps: a
 // path made here, an arrow straight down (no length on the ground: the
 // studio's start mark for it is D6's rule), a config travel changed here,

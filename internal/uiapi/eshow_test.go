@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"testing"
 
@@ -68,7 +67,7 @@ type libraryState struct {
 }
 
 func (r *rig) libraryState() libraryState {
-	b, _ := os.ReadFile(r.dataFile(config.SavedShowsFileName))
+	b, _ := config.ReadSection(r.data, config.LibShows)
 	return libraryState{file: b, cfg: r.a.Current().Config, house: r.a.Stack.Version()}
 }
 

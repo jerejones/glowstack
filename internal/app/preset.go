@@ -13,7 +13,7 @@ import (
 )
 
 // A preset is a saved look from presets.yaml or the data folder's
-// presets.saved.yaml: a layer without a target, an effect and raw
+// library.yaml's presets: a layer without a target, an effect and raw
 // parameters, which may include common layer parameters (blend, opacity,
 // mapping, …). A stack.Layer with Preset set refers to one by id, and the
 // engine expands it whenever the layer is resolved.
@@ -21,11 +21,11 @@ import (
 // Preset sources.
 const (
 	SourceConfig = "config" // presets.yaml in the config folder: read-only
-	SourceSaved  = "saved"  // presets.saved.yaml in the data folder
+	SourceSaved  = "saved"  // library.yaml's presets in the data folder
 )
 
 // PresetList is the effective set of presets in config.Config.Presets:
-// those in presets.yaml, with any from presets.saved.yaml replacing ones
+// those in presets.yaml, with any from library.yaml's presets replacing ones
 // with the same id in place and the rest added after.
 func PresetList(presets []config.Preset) []config.Preset {
 	var list []config.Preset

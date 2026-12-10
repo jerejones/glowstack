@@ -207,7 +207,7 @@ func TestLibraryChangeOfSpeedKeepsThePlace(t *testing.T) {
 	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a := newFramer(t, c)
-	p, ok := a.Config.Preset("comet-chase")
+	p, ok := a.Current().Config.Preset("comet-chase")
 	if !ok {
 		t.Fatal("no comet-chase")
 	}
@@ -820,7 +820,7 @@ func TestFrameStampedBeforeAChange(t *testing.T) {
 				// turn's blend by the lead's share of its 0.5 s: not a tail
 				// or a shell flipping (over 0.5 on most lights).
 				pitch := math.Inf(1)
-				for _, px := range a.Layout.Pixels {
+				for _, px := range a.Current().Layout.Pixels {
 					if px.Dl > 0 {
 						pitch = min(pitch, float64(px.Dl))
 					}

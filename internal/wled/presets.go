@@ -16,13 +16,11 @@ import (
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/render"
-	"github.com/jerejones/glowstack/internal/storage"
 )
 
-// SavedFile is the devices' file in the data folder: the WLED preset id
-// of every Glowstack preset seen, so they don't move, and each device's
-// last brightness, so it turns on where it was after a restart.
-const SavedFile = app.WLEDSavedFile
+// The devices' state, kept in state.json's wled (App.WLEDState): the WLED
+// preset id of every Glowstack preset seen, so they don't move, and each
+// device's last brightness, so it turns on where it was after a restart.
 
 // maxPreset is WLED's highest preset id.
 const maxPreset = 250
@@ -39,21 +37,17 @@ type savedZone struct {
 
 func (d *Devices) loadSaved() {
 	d.saved = savedFile{Schema: 1, Presets: map[string]int{}, Zones: map[string]savedZone{}}
-	h, unlock := d.a.LockData()
-	data, err := h.Read(SavedFile)
-	unlock()
-	if storage.IsNotExist(err) {
+	data := d.a.WLEDState()
+	if data == nil {
 		return
 	}
 	var f savedFile
-	if err == nil {
-		err = json.Unmarshal(data, &f)
-	}
+	err := json.Unmarshal(data, &f)
 	if err == nil && f.Schema != 1 {
 		err = fmt.Errorf("schema %d, want 1", f.Schema)
 	}
 	if err != nil {
-		d.log.Warn("ignoring "+SavedFile, "err", err)
+		d.log.Warn("ignoring the WLED devices' saved state", "err", err)
 		return
 	}
 	for id, n := range f.Presets {
@@ -71,14 +65,10 @@ func (d *Devices) loadSaved() {
 func (d *Devices) writeSaved() {
 	data, err := json.MarshalIndent(d.saved, "", "  ")
 	if err != nil {
-		d.log.Error("writing "+SavedFile, "err", err)
+		d.log.Error("saving the WLED devices' state", "err", err)
 		return
 	}
-	h, unlock := d.a.LockData()
-	defer unlock()
-	if err := h.Write(SavedFile, data); err != nil {
-		h.Later(func() { d.log.Error("writing "+SavedFile, "err", err) })
-	}
+	d.a.SetWLEDState(data)
 }
 
 // setLastBri remembers the brightness a device turns on at.

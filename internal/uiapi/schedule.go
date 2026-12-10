@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
-	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/schedule"
@@ -30,19 +29,19 @@ import (
 )
 
 // Looks that start themselves (slice E8; decisions E8.1 to E8.9 in
-// docs/architecture.md). The schedule is schedule.json in the data
+// docs/architecture.md). The schedule is library.yaml's schedule in the data
 // folder, read strictly at the start and at each reload. Its times are
-// internal/schedule's; this file runs them.
+// internal/schedule's; the runner is app.Scheduler, which this file
+// attaches with the published schedule and how a run goes on.
 //
-// The runner (schedRun) wakes at the next start, and at least every
-// schedWake, and ticks (schedTick) at the app's clock, which a test
-// drives. A tick puts on each run whose start fell after the last tick and
-// no later than now, and no more than schedGrace ago: one more than that
-// late (the clock jumped, the machine slept) is missed, never made up.
-// The first tick of a run of Glowstack counts from its start, so a start
-// while it was down is missed, and nothing lights after a restart until
-// its time. A run is put on at most once in a run of Glowstack, whatever
-// the clock does.
+// The runner wakes at the next start, and at least every 30 seconds, and
+// ticks at the app's clock, which a test drives. A tick puts on each run
+// whose start fell after the last tick and no later than now, and no more
+// than app.ScheduleGrace ago: one more than that late (the clock jumped,
+// the machine slept) is missed, never made up. The first tick of a run of
+// Glowstack counts from its start, so a start while it was down is missed,
+// and nothing lights after a restart until its time. A run is put on at
+// most once in a run of Glowstack, whatever the clock does.
 //
 // A run goes on through the command transaction like a person's look,
 // with no session, as the schedule (journal.ScheduleOf): the deadline at
@@ -54,8 +53,8 @@ import (
 // look, and Layer.Timed makes that end the schedule's in the history.
 //
 // The schedule's own commands (schedule.save, switch, remove, locate)
-// change only schedule.json: one replace, the deadline checked last
-// before it (storage.Replacer), a hand edit since it was read refused.
+// change only library.yaml's schedule: one write, the deadline checked
+// just before it.
 // They run outside the house transaction, under the data gate (decision
 // 25; schedState), and each is a step of the screen's undo with a sticky
 // mark (decision 18): another source's change to the same timed look, or
@@ -63,13 +62,6 @@ import (
 
 // topicSchedule is the schedule topic, sent only to screens that watch it.
 const topicSchedule = "schedule"
-
-// schedGrace is how late a start may be put on: within its minute.
-const schedGrace = time.Minute
-
-// schedWake is the longest the runner sleeps, so a clock set forward or
-// back is noticed within it.
-const schedWake = 30 * time.Second
 
 // schedState is the schedule: the file as last read or written, and what
 // this run of Glowstack did with it (decisions E8.9 and 25).
@@ -79,7 +71,7 @@ const schedWake = 30 * time.Second
 // taken only after the ones before it.
 //
 //   - The data gate serializes everything that reads or writes
-//     schedule.json: the schedule's commands (do holds it for the whole of
+//     library.yaml's schedule: the schedule's commands (do holds it for the whole of
 //     a schedule command, undo included, from reading the published
 //     document, through its file work and its publication, to the
 //     registration of its undo item's mark, and lets it go before anyone
@@ -105,7 +97,7 @@ type schedState struct {
 	// contended, when set (tests), is told each time a caller finds mu
 	// held and waits for it (lock).
 	contended atomic.Pointer[func()]
-	// doc is schedule.json as published; read its bytes (nil: no file),
+	// doc is library.yaml's schedule as published; read its bytes (nil: no file),
 	// for the replace's comparison; err why it does not load.
 	doc  schedule.Doc
 	read []byte
@@ -118,23 +110,6 @@ type schedState struct {
 	siteKey  string
 	// gen is the generation (written under mu, read anywhere).
 	gen atomic.Uint64
-	// boot is when this run of Glowstack began; since is the moment the
-	// runner has ticked through.
-	boot, since time.Time
-	// fired are the runs this boot put on (their look's id), missed the
-	// ones it did not (why), by runKey; both let go of a run a week old.
-	fired  map[string]runNote
-	missed map[string]runNote
-	// timedLooks are the looks on the house a run put on, so a change to
-	// one marks the topic; a look no longer on is let go at the next tick.
-	timedLooks map[string]bool
-	// tick holds one tick at a time, from working out its runs to putting
-	// the last on, so the runner's tick and a test's never interleave. It
-	// is taken before the command lock, and only by a tick.
-	tick sync.Mutex
-	// timers are the runner's: the app clock's, taken at the mount (as
-	// the hub takes its own), so nothing set on the ui later reaches it.
-	timers clock.Timers
 }
 
 // schedView is the published schedule, as one reading of it.
@@ -162,13 +137,6 @@ func (st *schedState) publish(doc schedule.Doc, read []byte, err error, site sch
 	st.site, st.siteFrom, st.siteKey = site, from, siteKey(site)
 }
 
-// runNote is what came of a run this boot: its start, and the look it put
-// on or why it did not go on.
-type runNote struct {
-	start time.Time
-	said  string
-}
-
 // lock takes mu, telling contended first when it must wait.
 func (st *schedState) lock() {
 	if st.mu.TryLock() {
@@ -180,10 +148,7 @@ func (st *schedState) lock() {
 	st.mu.Lock()
 }
 
-// runKey names one run of a timed look.
-func runKey(id string, start time.Time) string { return id + "@" + start.UTC().Format(time.RFC3339) }
-
-// loadSchedule reads schedule.json at the mount and at each reload
+// loadSchedule reads library.yaml's schedule at the mount and at each reload
 // (App.OnReloadHeld), with the data gate held (h), as every read of a kept
 // file is (the build's decision 25). A missing file is an
 // empty schedule; one that does not load is kept as its error, runs
@@ -230,7 +195,7 @@ func (u *ui) loadSchedule(h app.Held, reload bool) {
 	}
 	st.gen.Add(1)
 	if len(things) > 0 {
-		u.marks.touched(touch{by: journal.Reload, what: "schedule", words: "read schedule.json again"}, things)
+		u.marks.touched(touch{by: journal.Reload, what: "schedule", words: "read the schedule again"}, things)
 	}
 }
 
@@ -265,64 +230,27 @@ func changedTimed(a, b schedule.Doc) []string {
 
 // startSchedule is called at the mount, once the hub is made (the
 // schedule was read before it, so its first topic is the schedule as
-// read): the runner's count started now, and the listeners.
+// read): the runner attached, and the listeners.
 func (u *ui) startSchedule() {
-	st := &u.sched
-	st.timers = u.timers
-	now := u.app.Clock.Now()
-	st.boot, st.since = now, now
-	st.fired, st.missed, st.timedLooks = map[string]runNote{}, map[string]runNote{}, map[string]bool{}
-	for _, l := range u.app.Stack.List() {
-		if l.Timed != nil {
-			st.timedLooks[l.ID] = true
-		}
-	}
+	mark := func() { u.hub.Mark(topicSchedule) }
+	u.app.Schedule.Attach(app.ScheduleHooks{
+		Published: func() (schedule.Doc, schedule.Site, error) {
+			v := u.published()
+			return v.doc, v.site, v.err
+		},
+		Fire:   u.fire,
+		Mark:   mark,
+		Timers: u.timers,
+	})
 	// At every reload, with the data gate held (App.OnReloadHeld); the
 	// screens are told once the reload is done.
 	u.app.OnReloadHeld(func(h app.Held) { u.loadSchedule(h, true) })
-	u.app.OnReload(func() { u.hub.Mark(topicSchedule) })
+	u.app.OnReload(mark)
 	// A test server's clock moved (clock.Settable, --clock-at with
 	// --loopback only): what each timed look is doing is said again for the
 	// new time. The runner's timer is armed again by the clock itself.
 	if c, ok := u.app.Clock.(interface{ OnSet(func()) }); ok {
-		c.OnSet(func() { u.hub.Mark(topicSchedule) })
-	}
-	// Any change to a look a run put on changes that run's status. This
-	// runs on the recording goroutine (the frame loop's, for an expiry): it
-	// waits on mu, memory only.
-	u.app.Journal.OnRecord(func(e journal.Entry) {
-		st.lock()
-		hit := false
-		for _, id := range e.IDs {
-			hit = hit || st.timedLooks[id]
-		}
-		st.mu.Unlock()
-		if hit {
-			u.hub.Mark(topicSchedule)
-		}
-	})
-}
-
-// schedRun is the runner: tick, then sleep on the app clock's timers until
-// the next start or schedWake, and again.
-func (u *ui) schedRun(ctx context.Context) error {
-	wake := make(chan struct{}, 1)
-	for {
-		now := u.app.Clock.Now()
-		u.schedTick(now)
-		d := max(min(schedWake, u.nextStart(now).Sub(now)), 10*time.Millisecond)
-		t := u.sched.timers.AfterFunc(d, func() {
-			select {
-			case wake <- struct{}{}:
-			default:
-			}
-		})
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return nil
-		case <-wake:
-		}
+		c.OnSet(mark)
 	}
 }
 
@@ -345,114 +273,6 @@ func (u *ui) siteOf(doc schedule.Doc) (schedule.Site, string) {
 		z = time.Local // never: both are checked when read
 	}
 	return schedule.Site{Zone: z, Where: where}, from
-}
-
-// nextStart is the earliest start after now of any timed look that is on.
-func (u *ui) nextStart(now time.Time) time.Time {
-	v := u.published()
-	next := now.Add(schedWake)
-	for _, e := range v.doc.Entries {
-		if !e.On {
-			continue
-		}
-		if r, ok := e.Next(now.Add(time.Second), v.site); ok && r.Start.Before(next) {
-			next = r.Start
-		}
-	}
-	return next
-}
-
-// dueRun is a run a tick puts on.
-type dueRun struct {
-	entry schedule.Entry
-	run   schedule.Run
-}
-
-// schedTick puts on every run whose start fell after the last tick and
-// no later than now, in order of start and then of the schedule's order
-// (its key); a run more than schedGrace late is missed. The runs are
-// worked out from the published schedule, under mu (memory only), then
-// each is put on as its own command without it, and worked out again
-// there.
-func (u *ui) schedTick(now time.Time) {
-	st := &u.sched
-	st.tick.Lock()
-	defer st.tick.Unlock()
-	st.lock()
-	since := st.since
-	if now.After(st.since) {
-		st.since = now
-	}
-	var due []dueRun
-	// Whether a status may have moved: a start, or the end of its
-	// minute, passed, or the night changed. Only then is the topic marked,
-	// so a tick with nothing to say raises no version.
-	moved := false
-	if st.err == nil && now.After(since) {
-		site := st.site
-		// Runs further back than the history keeps are not looked for: a
-		// clock that jumps a month is a month of nothing.
-		from := since
-		if oldest := now.Add(-journal.MaxAge); from.Before(oldest) {
-			from = oldest
-		}
-		for _, e := range st.doc.Entries {
-			if !e.On {
-				continue
-			}
-			for d := schedule.DateOf(from.In(site.Zone)).AddDays(-1); !schedule.DateOf(now.In(site.Zone)).AddDays(1).Before(d); d = d.AddDays(1) {
-				r, ok := e.RunOn(d, site)
-				if ok && !r.Start.IsZero() && r.Start.Add(schedGrace).After(from.Add(-schedGrace)) && !r.Start.After(now) {
-					moved = true
-				}
-				if !ok || !r.Runs || !r.Start.After(from) || r.Start.After(now) || r.Start.Before(e.Armed) {
-					continue
-				}
-				key := runKey(e.ID, r.Start)
-				if _, done := st.fired[key]; done {
-					continue
-				}
-				if _, done := st.missed[key]; done {
-					continue
-				}
-				if now.Sub(r.Start) > schedGrace {
-					st.missed[key] = runNote{r.Start, fmt.Sprintf("Glowstack didn't get to it until %s", schedule.Words(now.In(site.Zone)))}
-					continue
-				}
-				due = append(due, dueRun{entry: e.Clone(), run: r})
-			}
-		}
-		moved = moved || schedule.NightOf(since, site.Zone).Date != schedule.NightOf(now, site.Zone).Date
-	}
-	// What a week-old run came to is let go.
-	for _, m := range []map[string]runNote{st.fired, st.missed} {
-		maps.DeleteFunc(m, func(_ string, n runNote) bool { return n.start.Before(now.Add(-journal.MaxAge)) })
-	}
-	looks := slices.Collect(maps.Keys(st.timedLooks))
-	st.mu.Unlock()
-	// And the looks no longer on: the stack is read without mu (the order
-	// of the locks, schedState).
-	var gone []string
-	for _, id := range looks {
-		if _, live := u.app.Stack.Get(id); !live {
-			gone = append(gone, id)
-		}
-	}
-	if len(gone) > 0 {
-		st.lock()
-		for _, id := range gone {
-			delete(st.timedLooks, id)
-		}
-		st.mu.Unlock()
-	}
-	// The schedule's order is its keys': stable on the start.
-	slices.SortStableFunc(due, func(a, b dueRun) int { return a.run.Start.Compare(b.run.Start) })
-	for _, d := range due {
-		u.fire(d)
-	}
-	if moved {
-		u.hub.Mark(topicSchedule) // a start passing changes a run's status
-	}
 }
 
 // schedFireArgs is the run a command puts on: its timed look, and its
@@ -482,61 +302,32 @@ func (e *timedRefusal) Error() string { return e.text }
 // schedule moves under it.
 const schedTries = 3
 
-// fire puts one run on through the command transaction, as the schedule,
-// and keeps what came of it. Every attempt carries the one arrival read
+// fire puts one run on through the command transaction, as the schedule
+// (app.ScheduleHooks.Fire). Every attempt carries the one arrival read
 // before the first (so a retry never renews the command's deadline) and
-// the run's own start and end (so never its minute).
-//
-//   - moved: worked out again from the published schedule, outside the
-//     house's locks, and put on only if it is still the same run;
-//   - early (the clock went back): neither fired nor missed, and since
-//     goes back to before its start, so the tick finds it again when its
-//     time comes (fired stops a second firing);
-//   - late, or moved every time: missed, with why;
-//   - changed: no longer this run (a later start is the tick's).
-func (u *ui) fire(d dueRun) {
-	key := runKey(d.entry.ID, d.run.Start)
+// the run's own start and end (so never its minute). A run the schedule
+// moved under is worked out again from the published schedule, outside
+// the house's locks, up to schedTries times.
+func (u *ui) fire(e schedule.Entry, r schedule.Run) (id, code, text string) {
 	arrived := u.clock.ms()
 	var reply []byte
 	var refused *ErrorDetail
 	for range schedTries {
-		reply, refused = u.do(context.Background(), "schedule.fire", fireCommand, CommandRequest{}, &schedFireArgs{entry: d.entry.ID, run: d.run}, "",
-			journal.ScheduleOf(d.entry.ID), arrived)
+		reply, refused = u.do(context.Background(), "schedule.fire", fireCommand, CommandRequest{}, &schedFireArgs{entry: e.ID, run: r}, "",
+			journal.ScheduleOf(e.ID), arrived)
 		if refused == nil || refused.Code != "moved" {
 			break
 		}
 	}
-	id := ""
-	if refused == nil {
-		var out CommandReply
-		_ = json.Unmarshal(reply, &out)
-		if len(out.IDs) > 0 {
-			id = out.IDs[0]
-		}
+	if refused != nil {
+		return "", refused.Code, refused.Text
 	}
-	// Bookkeeping only under the publication lock: the log is written
-	// after it is let go (a logger can wait on its output, and the frame
-	// loop's history listener takes this lock).
-	missed := false
-	st := &u.sched
-	st.lock()
-	switch {
-	case refused == nil:
-		st.fired[key] = runNote{d.run.Start, id}
-		st.timedLooks[id] = true
-	case refused.Code == "changed":
-	case refused.Code == "early":
-		if !st.since.Before(d.run.Start) {
-			st.since = d.run.Start.Add(-time.Nanosecond)
-		}
-	default:
-		st.missed[key] = runNote{d.run.Start, refused.Text}
-		missed = true
+	var out CommandReply
+	_ = json.Unmarshal(reply, &out)
+	if len(out.IDs) > 0 {
+		id = out.IDs[0]
 	}
-	st.mu.Unlock()
-	if missed {
-		u.log.Info("a timed look did not go on", "timed", d.entry.ID, "why", refused.Text)
-	}
+	return id, "", ""
 }
 
 // schedFire is a run's command. Inside the house transaction it works the
@@ -574,7 +365,7 @@ func schedFire(x *run, a any) (CommandReply, *ErrorDetail) {
 			return &timedRefusal{"early", "Its start, " + schedule.Words(r.Start.In(zone)) + ", has not come"}
 		case !now.Before(r.End):
 			return &timedRefusal{"late", "Glowstack couldn't put it on until " + schedule.Words(now.In(zone)) + ", when its end, " + schedule.Words(r.End.In(zone)) + ", had come"}
-		case now.Sub(r.Start) > schedGrace:
+		case now.Sub(r.Start) > app.ScheduleGrace:
 			return &timedRefusal{"late", "Glowstack couldn't put it on until " + schedule.Words(now.In(zone)) + ", past its minute"}
 		}
 		return nil
@@ -635,10 +426,10 @@ func schedCommands() map[string]command {
 	}
 }
 
-// errScheduleUnreadable refuses a change while schedule.json does not load.
+// errScheduleUnreadable refuses a change while library.yaml's schedule does not load.
 func scheduleUnreadable(err error) *ErrorDetail {
-	return &ErrorDetail{Code: "schedule_unreadable", Text: "schedule.json doesn't load (" + err.Error() + "), so it isn't written over.",
-		Fix: "Fix schedule.json in the data folder, then reload the config."}
+	return &ErrorDetail{Code: "schedule_unreadable", Text: "library.yaml's schedule doesn't load (" + err.Error() + "), so it isn't written over.",
+		Fix: "Fix the schedule in library.yaml in the data folder, then reload the config."}
 }
 
 // toEntry is a draft as an entry, with its id, order key, switch and
@@ -710,7 +501,7 @@ const errNotValid = "not_valid"
 // schedChange makes the schedule next, at the command's deadline or not at
 // all, records each item for undo and marks every other screen's items it
 // overlaps. It is the one way the schedule is written (the marking point
-// for schedule.json). Called with the command lock and the data gate held
+// for library.yaml's schedule). Called with the command lock and the data gate held
 // (do takes the gate for a schedule command), so what is published is
 // what the file holds and nobody else can publish until the gate goes.
 // In order: what it replaces is read from the published schedule; the
@@ -731,7 +522,7 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 	if v.err != nil {
 		return scheduleUnreadable(v.err)
 	}
-	if _, ok := u.app.Store.(storage.Replacer); !ok {
+	if !u.app.HasDataDir() {
 		return &ErrorDetail{Code: "no_data", Text: "Glowstack was started without a data folder, so a schedule can't be kept.", Fix: "Start it with --data."}
 	}
 	// The keys and ids of the timed looks it replaces stay given, so one
@@ -762,23 +553,17 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 		u.marks.touched(touch{by: x.by, what: "schedule", words: app.LowerFirst(text)}, things)
 		st.mu.Unlock()
 	}
-	after, err := x.held.Keep(schedule.File, v.read, data, x.guard, publish, x.register)
+	err := x.held.Keep(schedule.File, data, x.guard, publish, x.register)
 	if err != nil {
 		x.undo = x.undo[:n]
 	}
 	switch {
 	case errors.Is(err, errTooLate):
 		return &errLateAtChange
-	case errors.Is(err, storage.ErrChanged):
-		return &ErrorDetail{Code: "schedule_changed", Text: "schedule.json was changed by hand since Glowstack read it, so it wasn't written over.",
-			Fix: "Reload the config to read it, then try again."}
 	case err != nil:
 		return &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
 	}
 	// Replaced: the commit. Nothing from here fails it.
-	if after != nil {
-		u.log.Warn(schedule.File+" was replaced, but not all of it was kept safe", "problem", after)
-	}
 	by := x.by
 	x.told = func() {
 		u.app.Journal.Record(journal.Entry{By: by, What: journal.Timed, IDs: ids, Text: by.Name() + " " + app.LowerFirst(text)})
@@ -1238,21 +1023,14 @@ func (u *ui) night(d schedule.Date, doc schedule.Doc, site schedule.Site, now ti
 			out.Sunset = &s
 		}
 	}
-	st := &u.sched
-	st.lock()
-	missed := make(map[string]string, len(st.missed))
-	for k, v := range st.missed {
-		missed[k] = v.said
-	}
-	boot := st.boot
-	st.mu.Unlock()
+	missed, boot := u.app.Schedule.Missed(), u.app.Schedule.Boot()
 	ran := map[string]bool{}
 	for i, en := range entries {
 		if en.What != journal.PutOn || en.By.Kind != journal.KindSchedule || en.Run == nil || len(en.IDs) == 0 ||
 			en.Run.Start.Before(n.From) || !en.Run.Start.Before(n.To) {
 			continue
 		}
-		ran[runKey(en.By.Timed, en.Run.Start)] = true
+		ran[app.RunKey(en.By.Timed, en.Run.Start)] = true
 		start, end := en.Run.Start, en.Run.End
 		r := TimedRun{Timed: en.By.Timed, Date: schedule.DateOf(start.In(site.Zone)).String(), Start: &start, End: &end, Look: en.IDs[0]}
 		r.Status, r.Off = "on", nil
@@ -1278,7 +1056,7 @@ func (u *ui) night(d schedule.Date, doc schedule.Doc, site schedule.Site, now ti
 	full := len(entries) >= journal.MaxEntries
 	for _, e := range doc.Entries {
 		for _, r := range e.Runs(n, site) {
-			if !r.Start.IsZero() && ran[runKey(e.ID, r.Start)] {
+			if !r.Start.IsZero() && ran[app.RunKey(e.ID, r.Start)] {
 				continue
 			}
 			if tr, show := runStatus(e, r, site, now, boot, oldest, full, missed); show {
@@ -1332,7 +1110,7 @@ func runStatus(e schedule.Entry, r schedule.Run, site schedule.Site, now, boot, 
 	}
 	out := runOf(e, r, "missed", site)
 	at := schedule.Words(r.Start.In(site.Zone))
-	why, ok := missed[runKey(e.ID, r.Start)]
+	why, ok := missed[app.RunKey(e.ID, r.Start)]
 	switch {
 	case ok:
 		out.Why = why
@@ -1346,7 +1124,7 @@ func runStatus(e schedule.Entry, r schedule.Run, site schedule.Site, now, boot, 
 		// What came of a start before this run of Glowstack is not kept,
 		// only what went on: it did not, and why is not known.
 		out.Why = fmt.Sprintf("It didn't go on at %s, and why wasn't kept: Glowstack has restarted since", at)
-	case now.Sub(r.Start) <= schedGrace:
+	case now.Sub(r.Start) <= app.ScheduleGrace:
 		out.Status = "upcoming" // its tick is on its way
 	default:
 		out.Why = "Glowstack didn't get to it in its minute"

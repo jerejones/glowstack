@@ -206,7 +206,7 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 
 // over are the looks on the house, top first, that share a light with
 // lights, leaving out the looks the try-on changes.
-func (u *ui) over(v app.View, house []stack.Layer, lights []int32, edits []string) []LookRef {
+func (u *ui) over(v app.Snapshot, house []stack.Layer, lights []int32, edits []string) []LookRef {
 	out := []LookRef{}
 	for _, l := range house {
 		if slices.Contains(edits, l.ID) {

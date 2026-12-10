@@ -6,21 +6,10 @@ package config
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
-	"io/fs"
-	"path/filepath"
 )
 
-// SavedShowsFileName is the data folder's file of shows made or changed in
-// the app (slice E9b). It is a file of its own: the old program reads
-// presets.saved.yaml, whose schema stays as it is, and never reads this
-// one, so a deploy can be rolled back. A show here with the id of one in
-// presets.yaml is the app's version of it ("Changed here"); the config
-// files are never written.
-const SavedShowsFileName = "shows.saved.yaml"
-
-// ShowsFile is shows.saved.yaml.
+// ShowsFile is library.yaml's shows.
 type ShowsFile struct {
 	Schema int    `yaml:"schema"`
 	Shows  []Show `yaml:"shows"`
@@ -30,16 +19,16 @@ type ShowsFile struct {
 	Originals map[string]string `yaml:"originals,omitempty"`
 }
 
-// DecodeShowsFile reads shows.saved.yaml strictly: one YAML document of
+// DecodeShowsFile reads library.yaml's shows strictly: one YAML document of
 // the expected shape (schema 1, no unknown field, no key twice, no empty
 // value), each show with an id given once and checked as Load checks the
 // config's (times, acts, blends; not its areas, which CheckShow does).
 func DecodeShowsFile(data []byte) (*ShowsFile, error) {
-	if err := strictDocument(SavedShowsFileName, data); err != nil {
+	if err := strictDocument(LibShows, data); err != nil {
 		return nil, err
 	}
 	var f ShowsFile
-	if err := decodeFile(SavedShowsFileName, data, &f).Err(); err != nil {
+	if err := decodeFile(LibShows, data, &f).Err(); err != nil {
 		return nil, err
 	}
 	seen := map[string]Pos{}
@@ -73,7 +62,7 @@ const showsHeader = `# Written by Glowstack: shows made or changed in the app. A
 # with the id of one in presets.yaml is the app's version of it.
 `
 
-// EncodeShowsFile writes f as shows.saved.yaml, readable by Load.
+// EncodeShowsFile writes f as library.yaml's shows, readable by Load.
 func EncodeShowsFile(f ShowsFile) ([]byte, error) {
 	f.Schema = 1
 	if f.Shows == nil {
@@ -82,32 +71,23 @@ func EncodeShowsFile(f ShowsFile) ([]byte, error) {
 	return encodeYAML(showsHeader, f)
 }
 
-// loadSavedShows reads shows.saved.yaml from the data dir. A file that
-// does not load is a warning, never an error, as places.yaml's is: the
+// loadSavedShows reads library.yaml's shows from the data dir. A file that
+// does not load is a warning, never an error, as the places section's is: the
 // config's shows still load, and the app won't write over it. Its bytes
 // are kept either way, so a write can tell it changed on disk since.
 func (c *Config) loadSavedShows() {
-	if c.DataDir == "" {
+	data, ok := c.Library[LibShows]
+	if !ok {
 		return
 	}
-	data, err := readFile(filepath.Join(c.DataDir, SavedShowsFileName))
-	if errors.Is(err, fs.ErrNotExist) {
-		return
-	}
-	if err != nil {
-		c.SavedShowsErr = err
-		c.SavedShowsRead = []byte{}
+	c.SavedShowsRead = data
+	if f, err := DecodeShowsFile(data); err == nil {
+		c.SavedShows = *f
 	} else {
-		c.SavedShowsRead = data
-		var f *ShowsFile
-		if f, err = DecodeShowsFile(data); err == nil {
-			c.SavedShows = *f
-		} else {
-			c.SavedShowsErr = err
-		}
+		c.SavedShowsErr = err
 	}
 	if c.SavedShowsErr != nil {
-		c.Warnings = append(c.Warnings, &Error{Pos: Pos{File: SavedShowsFileName},
+		c.Warnings = append(c.Warnings, &Error{Pos: Pos{File: LibShows},
 			Msg: "doesn't load, so the shows made in the app aren't there, and the app won't write over it: " + c.SavedShowsErr.Error()})
 	}
 }
@@ -122,7 +102,7 @@ func (c *Config) ConfigShow(id string) (*Show, bool) {
 	return nil, false
 }
 
-// SavedShow is the show id as shows.saved.yaml has it.
+// SavedShow is the show id as library.yaml's shows has it.
 func (c *Config) SavedShow(id string) (*Show, bool) {
 	for i := range c.SavedShows.Shows {
 		if c.SavedShows.Shows[i].ID == id {
@@ -151,7 +131,7 @@ func (c *Config) ShowsInEffect() []Show {
 	return out
 }
 
-// WithSavedShows is c with f as the data folder's shows.saved.yaml, read
+// WithSavedShows is c with f as the data folder's library.yaml's shows, read
 // as read, and nothing else changed: the shows a show command publishes,
 // without a reload.
 func (c *Config) WithSavedShows(f ShowsFile, read []byte) *Config {

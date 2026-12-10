@@ -45,7 +45,7 @@ const (
 // scale per controller.
 type pathHouse struct {
 	u      *ui
-	v      app.View
+	v      app.Snapshot
 	site   *Site
 	x      *lightIndex
 	master float64

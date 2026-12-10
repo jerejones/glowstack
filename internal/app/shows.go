@@ -26,7 +26,7 @@ import (
 //
 // A show is an effect. The shows in effect are presets.yaml's, each in the
 // app's version where it was changed here, then the shows made here
-// (config.Config.ShowsInEffect, from the data folder's shows.saved.yaml).
+// (config.Config.ShowsInEffect, from the data folder's library.yaml's shows).
 // They are registered at start, again at each reload, and at once when a
 // show is saved, without a restart: the registry is changed in place,
 // with the house left alone.
@@ -42,11 +42,9 @@ import (
 
 // Errors from SetSavedShow.
 var (
-	// ErrShowsUnreadable: shows.saved.yaml doesn't load, so it is never
+	// ErrShowsUnreadable: the shows section doesn't load, so it is never
 	// written over until it is fixed and the config reloaded.
-	ErrShowsUnreadable = errors.New(config.SavedShowsFileName + " doesn't load")
-	// ErrShowsChanged: shows.saved.yaml changed on disk since it was read.
-	ErrShowsChanged = errors.New(config.SavedShowsFileName + " changed on disk since Glowstack read it")
+	ErrShowsUnreadable = errors.New(config.LibShows + " doesn't load")
 	// ErrBadShow: the show doesn't check out, or would leave a show that
 	// doesn't.
 	ErrBadShow = errors.New("the show can't be kept")
@@ -97,7 +95,7 @@ func showsByID(shows []config.Show) map[string]config.Show {
 }
 
 // ShowsChange is a change of the shows in effect the watch is told of: a
-// command's write of shows.saved.yaml, with the shows whose version it
+// command's write of library.yaml's shows, with the shows whose version it
 // changed; or a reload (Reload), whatever it changed: a reload is a
 // source, and nothing compares what it read (the build's decision 18;
 // WP19 review 1, R2).
@@ -109,7 +107,7 @@ type ShowsChange struct {
 
 // WatchShows sets fn to be told of every change of the shows in effect,
 // with the shows' lock held, at the one point each passes, before anyone
-// else can change them: a write of shows.saved.yaml, at its rename, and
+// else can change them: a write of library.yaml's shows, at its rename, and
 // every reload, whatever it changed. It is the equivalent of
 // stack.Stack.Watch, for undo's marks (the build's decision 18). fn must
 // be quick.
@@ -190,11 +188,9 @@ func (a *App) registerShows(defs map[string]*render.Def, order []string) (change
 // one that doesn't build is left out, with a warning. It tells the watch
 // of every show whose version changed. reloadMu is held.
 func (a *App) syncShows(by journal.By, cfg *config.Config) {
-	a.showMu.Lock()
 	defs, order, errs := a.showDefs(cfg)
 	changed, problems := a.registerShows(defs, order)
 	a.showsChanged(ShowsChange{By: by, IDs: changed, Reload: true})
-	a.showMu.Unlock()
 	// Said with no lock held but the gate.
 	for _, e := range errs {
 		a.Log.Warn("a show can't be played, so it is left out", "err", e)
@@ -204,7 +200,7 @@ func (a *App) syncShows(by journal.By, cfg *config.Config) {
 	}
 }
 
-// SavedShowEntry is one show's entry in shows.saved.yaml: its version
+// SavedShowEntry is one show's entry in library.yaml's shows: its version
 // there (nil for none) and the hash kept of its original, for a config
 // show changed here ("" for none).
 type SavedShowEntry struct {
@@ -213,7 +209,7 @@ type SavedShowEntry struct {
 	Original string
 }
 
-// entryOf is show id's entry in cfg's shows.saved.yaml, as a copy.
+// entryOf is show id's entry in cfg's library.yaml's shows, as a copy.
 func entryOf(cfg *config.Config, id string) SavedShowEntry {
 	e := SavedShowEntry{ID: id}
 	if s, ok := cfg.SavedShow(id); ok {
@@ -268,7 +264,7 @@ func ShowHash(s config.Show) string {
 }
 
 // ShowEdit is one show's entry change in a write of the shows kept in the
-// app: show ID's entry in shows.saved.yaml becomes Show (nil takes it
+// app: show ID's entry in library.yaml's shows becomes Show (nil takes it
 // out: a show made here deleted, or a config show's original restored).
 // The original's hash kept beside it is worked out under the shows'
 // lock: kept as it is when the show was already changed here, the config
@@ -337,7 +333,7 @@ func (c ShowChange) edits() []ShowEdit {
 // above). First everything that reads, waits or can fail: the shows in
 // effect after the change built and checked (a show that contains another
 // keeps building, a show can't go inside itself, its areas exist), the
-// file encoded. Then one Keep of shows.saved.yaml (kept.go; decision 16),
+// file encoded. Then one Keep of library.yaml's shows (library.go; decision 16),
 // whose last steps are Guard, the comparison with the file as Glowstack
 // read it, and the rename. Then, with nothing left that can fail, the
 // registry and the published config are changed, the watch told and
@@ -358,9 +354,7 @@ func (h Held) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 		}
 	}
 	// The data gate is held (h), so the config this publishes has every
-	// other change in it; then the shows' registry's lock.
-	a.showMu.Lock()
-	defer a.showMu.Unlock()
+	// other change in it, and the shows' registry is this write's alone.
 	cur := a.Current()
 	for i, e := range edits {
 		if !e.Create {
@@ -464,7 +458,6 @@ func (h Held) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 	if _, err := config.DecodeShowsFile(data); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadShow, err) // what would be written wouldn't read back
 	}
-	read := cur.Config.SavedShowsRead
 	a.saveStep("staged")
 	// Replaced, then, with nothing left that can fail: the registry and
 	// the published config changed, the watch told, Commit called. What
@@ -478,9 +471,7 @@ func (h Held) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 		a.saveStep("renamed")
 		var changed []string
 		changed, problems = a.registerShows(defs, order)
-		a.mu.Lock()
-		a.Config = next.WithSavedShows(file, data)
-		a.mu.Unlock()
+		a.publish(func(s *Snapshot) { s.Config = next.WithSavedShows(file, data) })
 		for _, id := range ids {
 			if !slices.Contains(changed, id) {
 				changed = append(changed, id) // a name or its acts: a change all the same
@@ -500,11 +491,7 @@ func (h Held) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 			c.Commit(was, now)
 		}
 	}
-	after, err := h.Keep(config.SavedShowsFileName, read, data, c.Guard, publish, commit)
-	switch {
-	case errors.Is(err, ErrKeptChanged):
-		return nil, fmt.Errorf("%w, so it wasn't written over: reload the config to read it, then try again", ErrShowsChanged)
-	case err != nil:
+	if err := h.Keep(config.LibShows, data, c.Guard, publish, commit); err != nil {
 		return nil, err
 	}
 	h.Later(func() {
@@ -512,7 +499,6 @@ func (h Held) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 			fn()
 		}
 	})
-	h.warnDurability(config.SavedShowsFileName, after)
 	a.saveStep("published")
 	return func() {
 		a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: ids, Text: c.Text})

@@ -5,6 +5,8 @@
 package uiapi
 
 import (
+	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,14 +19,29 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/output"
 )
 
 // WP12 review 1: one test per finding, each through the commands as a
 // screen sends them.
 
-// placesFile is places.yaml in the rig's data folder.
-func (r *rig) placesFile() string { return r.dataFile("places.yaml") }
+// places is the places section of the rig's library.yaml, as its own
+// document ("" for none).
+func (r *rig) places(t *testing.T) string {
+	t.Helper()
+	b, err := config.ReadSection(r.data, config.LibPlaces)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// setPlaces hand-edits the places section, as the owner would.
+func (r *rig) setPlaces(t *testing.T, text string) {
+	t.Helper()
+	writeSection(t, r.data, config.LibPlaces, text)
+}
 
 func readFile(t *testing.T, path string) string {
 	t.Helper()
@@ -35,21 +52,20 @@ func readFile(t *testing.T, path string) string {
 	return string(b)
 }
 
-// M1: a places.yaml that does not load is never written over: the command
+// M1: a places section that does not load is never written over: the command
 // is refused, says why, and the owner's bytes stay as they were.
 func TestPlacesFileThatDoesNotLoadIsNotWrittenOver(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
-	broken := "schema: 1\nnames: [unfinished owner edit\n"
-	if err := os.WriteFile(r.placesFile(), []byte(broken), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	r.setPlaces(t, "schema: 1\nnames: [unfinished owner edit]\n")
+	r.do("POST", r.url+"/api/v1/reload", nil, nil)
+	broken := r.places(t)
 	a := sc.do("place.rename", "r1", map[string]any{"place": "yard", "name": "Back garden"})
-	if a.status == 200 || readFile(t, r.placesFile()) != broken {
-		t.Fatalf("%d %s; the file is now:\n%s", a.status, a.raw, readFile(t, r.placesFile()))
+	if a.status == 200 || r.places(t) != broken {
+		t.Fatalf("%d %s; the file is now:\n%s", a.status, a.raw, r.places(t))
 	}
-	if !strings.Contains(a.err.Text, "places.yaml") {
+	if !strings.Contains(a.err.Text, "places") {
 		t.Errorf("the refusal doesn't say which file: %+v", a.err)
 	}
 	// Loaded that way it is a warning, never a failed start, and still
@@ -58,34 +74,8 @@ func TestPlacesFileThatDoesNotLoadIsNotWrittenOver(t *testing.T) {
 	if a := r2.screen("Phone").do("place.rename", "r2", map[string]any{"place": "yard", "name": "Back garden"}); a.status == 200 || a.err.Code != "places_unreadable" {
 		t.Errorf("after a start with it: %d %s", a.status, a.raw)
 	}
-	if readFile(t, r.placesFile()) != broken {
+	if r.places(t) != broken {
 		t.Errorf("written over after a start")
-	}
-}
-
-// M1: a places.yaml the owner changed on disk since it was read is never
-// written over: not by a command, not by undo. After a reload the edit is
-// read and kept.
-func TestPlacesFileChangedOnDiskIsNotWrittenOver(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, rigOptions{})
-	sc := r.screen("Hall phone")
-	sc.do("place.rename", "r1", map[string]any{"place": "yard", "name": "Back garden"}).must(t)
-	edited := readFile(t, r.placesFile()) + "columns: [shed]\n"
-	if err := os.WriteFile(r.placesFile(), []byte(edited), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	sc.do("place.rename", "r2", map[string]any{"place": "shed", "name": "Barn"}).refused(t, "places_changed")
-	sc.do("undo", "u1", nil).refused(t, "places_changed")
-	if got := readFile(t, r.placesFile()); got != edited {
-		t.Fatalf("the owner's edit was written over:\n%s", got)
-	}
-	if code := r.do("POST", r.url+"/api/v1/reload", nil, nil); code != 200 {
-		t.Fatalf("reload: %d", code)
-	}
-	sc.do("place.rename", "r3", map[string]any{"place": "shed", "name": "Barn"}).must(t)
-	if got := readFile(t, r.placesFile()); !strings.Contains(got, "columns:") || !strings.Contains(got, "Barn") || !strings.Contains(got, "Back garden") {
-		t.Errorf("after the reload the edit is gone:\n%s", got)
 	}
 }
 
@@ -125,16 +115,14 @@ func TestAGroupNeverTakesAConfigID(t *testing.T) {
 	}
 }
 
-// M2: a places.yaml whose group has an id the config defines (written by
+// M2: a places section whose group has an id the config defines (written by
 // hand, or before the owner added the area) is read without it.
 func TestAGroupFromDiskNeverShadowsTheConfig(t *testing.T) {
 	t.Parallel()
 	cfg := withArea(t, "  - id: group:entry\n    include: [porch]")
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
-	if err := os.WriteFile(filepath.Join(data, "places.yaml"), []byte("schema: 1\nnames: {\"group:entry\": Entry}\ngroups:\n  - id: group:entry\n    places: [shed, yard]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeSection(t, data, config.LibPlaces, "schema: 1\nnames: {\"group:entry\": Entry}\ngroups:\n  - id: group:entry\n    places: [shed, yard]\n")
 	r := newRig(t, rigOptions{config: cfg, data: data})
 	s := r.site()
 	area := sitePlace(s, t, "group:entry")
@@ -237,16 +225,17 @@ func TestAFailedUndoChangesNothing(t *testing.T) {
 	sc.r.send("place.rename", sc.reqGroup("r1", "mixed"), map[string]any{"place": "shed", "name": "Barn"}).must(t)
 	sc.r.send("quick_light", sc.reqGroup("q1", "mixed"), map[string]any{"place": "shed", "color": "white"}).refused(t, "bad_request")
 	stack, history := r.a.Stack.List(), len(r.history())
-	saved := readFile(t, r.placesFile())
-	if err := os.Remove(r.placesFile()); err != nil {
+	lib := r.dataFile(config.LibraryFileName)
+	saved := readFile(t, lib)
+	if err := os.Remove(lib); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(r.placesFile(), 0o755); err != nil {
+	if err := os.Mkdir(lib, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a := sc.do("undo", "u1", nil)
 	if a.status == 200 {
-		t.Fatalf("undo answered %s with places.yaml unwritable", a.raw)
+		t.Fatalf("undo answered %s with library.yaml unwritable", a.raw)
 	}
 	if _, still := r.a.Stack.Get(on.IDs[0]); !still || len(r.a.Stack.List()) != len(stack) {
 		t.Errorf("a refused undo took the look off")
@@ -257,8 +246,8 @@ func TestAFailedUndoChangesNothing(t *testing.T) {
 	if sitePlace(r.site(), t, "shed").Name != "Barn" {
 		t.Errorf("a refused undo renamed the shed back")
 	}
-	os.Remove(r.placesFile())
-	os.WriteFile(r.placesFile(), []byte(saved), 0o644)
+	os.Remove(lib)
+	os.WriteFile(lib, []byte(saved), 0o644)
 	sc.do("undo", "u2", nil).must(t)
 	if _, still := r.a.Stack.Get(on.IDs[0]); !still || sitePlace(r.site(), t, "shed").Name == "Barn" {
 		t.Errorf("the undo did not take back the rename, and only it")

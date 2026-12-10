@@ -6,7 +6,7 @@
 // controller that is not answering and has a strip recorded as working,
 // and of any controller that carries the mark (the health topic's
 // can_mark). It sends controller.mark_off, a note for Glowstack kept in
-// places.yaml: it switches nothing, sends nothing to any controller, and
+// library.yaml's places: it switches nothing, sends nothing to any controller, and
 // is one step for Undo. Its own line says so. A press is a completed
 // action; while the link is not live it is
 // disabled with the reason, as every command is, and a refusal is said in

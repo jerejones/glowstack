@@ -98,8 +98,8 @@ func (f *fixture) start() {
 	}
 	f.h = srv.Handler()
 	a.OnFrame(func(_ clock.Frame, buf *render.Buffer) { f.pix = append(f.pix[:0], buf.Pix...) })
-	porch, _ := a.Layout.Area("porch")
-	shed, _ := a.Layout.Area("shed")
+	porch, _ := a.Current().Layout.Area("porch")
+	shed, _ := a.Current().Layout.Area("shed")
 	f.porch, f.shed = porch.Pixels[0], shed.Pixels[0]
 }
 
@@ -677,9 +677,7 @@ func TestZonesReportTheLevelTheyTurnOnAt(t *testing.T) {
 		t.Errorf("with nothing remembered, want 1: %v", got)
 	}
 	saved := `{"schema":1,"presets":{},"zones":{"porch":{"bri":51}}}`
-	if err := f.app.Store.Write(app.WLEDSavedFile, []byte(saved)); err != nil {
-		t.Fatal(err)
-	}
+	f.app.SetWLEDState([]byte(saved))
 	if got := levels(); math.Abs(got["porch"]-0.2) > 1e-9 || got["front"] != 1 {
 		t.Errorf("remembered level: %v", got)
 	}

@@ -287,7 +287,7 @@ func (m *marks) touched(t touch, things []string) {
 
 // reloaded marks every item of every screen, its own source's included,
 // whose footprint is a place's, a group's, an order's or a controller
-// mark's (all kept in places.yaml or read from the config): a reload
+// mark's (all kept in library.yaml's places or read from the config): a reload
 // marks them whatever it changed (WP12 review 8).
 func (m *marks) reloaded(t touch) {
 	m.list(t.by, []string{"reload:places"})

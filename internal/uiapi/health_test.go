@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/jerejones/glowstack/internal/clock"
 	"log/slog"
 	"maps"
 	"math/rand/v2"
@@ -24,6 +23,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jerejones/glowstack/internal/clock"
 
 	"github.com/coder/websocket"
 
@@ -197,7 +198,7 @@ func healthRig(t *testing.T, data string, opts ...rigOptions) (*rig, *fleet) {
 	var out *wire.Outputs
 	sink := func(a *app.App) (output.Sink, error) {
 		var err error
-		out, err = wire.New(a.Layout, wire.Options{Select: "all", Loopback: f.base, HealthInterval: 20 * time.Millisecond,
+		out, err = wire.New(a.Current().Layout, wire.Options{Select: "all", Loopback: f.base, HealthInterval: 20 * time.Millisecond,
 			Client: &http.Client{Transport: f, Timeout: time.Second}, Log: slog.New(slog.DiscardHandler)})
 		return out, err
 	}
@@ -294,8 +295,8 @@ func TestHealthWithNothingWrong(t *testing.T) {
 		"porch": "lighting", "awning": "lighting", "fence-east": "idle",
 		"shed-side": "powered_off", "tower-top": "powered_off", "hoops": "powered_off",
 	}
-	if len(h.Controllers) != len(r.a.Config.Controllers) || len(h.Controllers) != len(want) {
-		t.Fatalf("%d controllers, the config has %d", len(h.Controllers), len(r.a.Config.Controllers))
+	if len(h.Controllers) != len(r.a.Current().Config.Controllers) || len(h.Controllers) != len(want) {
+		t.Fatalf("%d controllers, the config has %d", len(h.Controllers), len(r.a.Current().Config.Controllers))
 	}
 	for id, state := range want {
 		c := healthController(h, t, id)
@@ -342,9 +343,7 @@ func TestHealthWhenAControllerStopsAnswering(t *testing.T) {
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional-large/data", data)
 	// No mark yet: the overlay as the site has it, less its mark.
-	if err := os.WriteFile(filepath.Join(data, "places.yaml"), []byte("schema: 1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeSection(t, data, config.LibPlaces, "schema: 1\n")
 	r, f := healthRig(t, data)
 	r.waitHealth("checked every started fake", func(h Health) bool {
 		return healthController(h, t, "awning").Answers != nil && healthController(h, t, "porch").Answers != nil
@@ -387,7 +386,7 @@ func TestHealthWhenAControllerStopsAnswering(t *testing.T) {
 			t.Errorf("a marked controller is still in Needs: %+v", n)
 		}
 	}
-	if b, err := os.ReadFile(filepath.Join(data, "places.yaml")); err != nil || !strings.Contains(string(b), "expected_off:\n  - awning") {
+	if b, err := config.ReadSection(data, config.LibPlaces); err != nil || !strings.Contains(string(b), "expected_off:\n  - awning") {
 		t.Errorf("the mark was not kept: %v %s", err, b)
 	}
 	// It answers again while marked: its real state, with the note.
@@ -651,7 +650,7 @@ func TestRegistrationKeepsTheAnsweredRoundAroundIt(t *testing.T) {
 			var once sync.Once
 			sink := func(a *app.App) (output.Sink, error) {
 				var err error
-				out, err = wire.New(a.Layout, wire.Options{Select: "all", Loopback: f.base, HealthInterval: time.Hour, Client: &http.Client{Transport: f}, Log: slog.New(slog.DiscardHandler)})
+				out, err = wire.New(a.Current().Layout, wire.Options{Select: "all", Loopback: f.base, HealthInterval: time.Hour, Client: &http.Client{Transport: f}, Log: slog.New(slog.DiscardHandler)})
 				if err != nil {
 					return nil, err
 				}

@@ -134,7 +134,7 @@ export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, house
 
 /**
  * search finds a place by its name, then by any other name it is given
- * (places.yaml's also), then by the name of a place inside it, each said
+ * (the places section's also), then by the name of a place inside it, each said
  * as such (FX1, D19): flat, in that order. Everything is never found
  * only for holding a match: it holds them all.
  */

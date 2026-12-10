@@ -5,7 +5,7 @@
 // Package schedule is looks that start themselves (slice E8): timed looks,
 // each a look on a place from a start (a time of day, or sunset with an
 // offset) to an end (a time of day, or a length), on some days of the
-// week, kept in the data folder's schedule.json with where the house is.
+// week, kept in the data folder's library.yaml's schedule with where the house is.
 //
 // This package only works out times. It knows nothing of the stack, the
 // commands or the clock: given an entry, a calendar date, the site's time
@@ -48,10 +48,11 @@ import (
 	"github.com/jerejones/glowstack/internal/units"
 )
 
-// File is the schedule's file in the data folder.
-const File = "schedule.json"
+// File is the schedule's section of the data folder's library.yaml
+// (config.LibSchedule; package schedule imports no config).
+const File = "schedule"
 
-// SchemaVersion is schedule.json's schema.
+// SchemaVersion is the schedule section's schema.
 const SchemaVersion = 1
 
 // MaxEntries is the most timed looks a schedule holds.
@@ -67,7 +68,7 @@ const (
 // MaxLength is a length's limit: a length is under 24 hours.
 const MaxLength = 24 * time.Hour
 
-// Doc is schedule.json: where the house is, if it was set here, and the
+// Doc is library.yaml's schedule: where the house is, if it was set here, and the
 // timed looks in the order they were added.
 type Doc struct {
 	Schema   int       `json:"schema"`
@@ -275,7 +276,7 @@ func (l *Location) Zone() (*time.Location, error) {
 	return z, nil
 }
 
-// Decode reads schedule.json strictly: an unknown field, a wrong schema,
+// Decode reads library.yaml's schedule strictly: an unknown field, a wrong schema,
 // two entries with one id, or an entry with a problem is an error, and
 // nothing of the file is used.
 func Decode(data []byte) (Doc, error) {

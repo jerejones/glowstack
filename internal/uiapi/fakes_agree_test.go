@@ -11,6 +11,9 @@ import (
 	"slices"
 	"strings"
 
+	"testing"
+	"time"
+
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/color"
@@ -18,8 +21,6 @@ import (
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
-	"testing"
-	"time"
 )
 
 // The cases review 1 of WP2 reproduced, against what the fake controllers

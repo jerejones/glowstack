@@ -35,7 +35,7 @@ type Preset struct {
 	Effect  string         `json:"effect"`
 	Params  map[string]any `json:"params,omitempty"`
 	// Source is "saved" for presets saved through the API (or written into
-	// presets.saved.yaml), "config" for presets.yaml's, which the API can't
+	// library.yaml's presets), "config" for presets.yaml's, which the API can't
 	// change.
 	Source string `json:"source"`
 	// Shadows is true for a saved preset that hides a configured one with

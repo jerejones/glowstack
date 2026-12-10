@@ -35,7 +35,7 @@ const (
 )
 
 // encodeGeometry writes the geometry table for v. The strips are site's.
-func EncodeGeometry(v app.View, st *wire.Site) []byte {
+func EncodeGeometry(v app.Snapshot, st *wire.Site) []byte {
 	l := v.Layout
 	b := make([]byte, 0, GeometryHeader+geometryStride*len(l.Pixels))
 	b = append(b, geometryMagic...)

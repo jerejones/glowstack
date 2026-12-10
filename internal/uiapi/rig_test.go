@@ -114,7 +114,7 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	}
 	r := &rig{t: t, log: &logRecorder{}, wled: map[string]string{}, data: o.data}
 	srv := httpserver.New("127.0.0.1:0", api.Mount, calibrate.Mount, Mount(Options{Practice: !o.live}))
-	services := append([]app.Service{srv.Service()}, o.services...)
+	services := append([]app.Service{srv.Service(), app.RunSchedule}, o.services...)
 	if o.wled {
 		services = append(services, wled.New(wled.Options{Bind: "127.0.0.1:0"}).Service())
 	}
@@ -225,7 +225,7 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	if o.wled {
 		// Each device logs that it listens: read the log at each record.
 		devices := 0
-		for _, z := range a.Config.Dimmers() {
+		for _, z := range a.Current().Config.Dimmers() {
 			if z.Device.Present() {
 				devices++
 			}

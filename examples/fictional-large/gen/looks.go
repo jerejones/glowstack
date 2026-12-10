@@ -167,7 +167,7 @@ func shows() []show {
 	return out
 }
 
-// savedLooks are the 200 looks in the data folder's presets.saved.yaml,
+// savedLooks are the 200 looks in the data folder's library.yaml's presets,
 // as the app would have saved them: every color with every pattern.
 func savedLooks() []look {
 	shades := []struct{ name, color string }{

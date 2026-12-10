@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/config"
 	lookdesc "github.com/jerejones/glowstack/internal/describe"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -184,7 +185,7 @@ func TestLooksDescribe(t *testing.T) {
 		t.Error("describing a look changed the house")
 	}
 	// Kept in the data folder, read again by a new start.
-	b, err := r.a.Store.Read(descriptionsFile)
+	b, err := config.ReadSection(r.data, descriptionsFile)
 	if err != nil || !strings.Contains(string(b), line) {
 		t.Errorf("%s: %q, %v", descriptionsFile, b, err)
 	}

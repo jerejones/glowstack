@@ -17,76 +17,32 @@ import (
 
 // WP1 review 2's two findings, as it found them.
 
-// faultStore is the real store with the saved-looks file's write held up
-// or failed, through Replace (kept_test.go) or Write.
+// faultStore is the real store with the next write of library.yaml
+// failed, with nothing written.
 type faultStore struct {
 	storage.Store
-	mu sync.Mutex
-	// late, when set, runs as the saved file's write starts: before it
-	// writes anything.
-	late func()
-	// failAfter makes the saved file's write fail once it is in place, as
-	// a folder that can't be synced after the rename does; failBefore
-	// makes it fail with nothing written.
-	failAfter, failBefore bool
-}
-
-func (f *faultStore) take() (late func(), after, before bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	late, after, before = f.late, f.failAfter, f.failBefore
-	f.late, f.failAfter, f.failBefore = nil, false, false
-	return
+	mu   sync.Mutex
+	fail bool
 }
 
 var errInjected = errors.New("injected I/O error")
 
 func (f *faultStore) Write(name string, data []byte) error {
-	if name != config.SavedPresetsFileName {
-		return f.Store.Write(name, data)
+	f.mu.Lock()
+	fail := f.fail && name == config.LibraryFileName
+	if fail {
+		f.fail = false
 	}
-	late, after, before := f.take()
-	if late != nil {
-		late()
-	}
-	if before {
+	f.mu.Unlock()
+	if fail {
 		return errInjected
 	}
-	if err := f.Store.Write(name, data); err != nil {
-		return err
-	}
-	if after {
-		return errInjected
-	}
-	return nil
+	return f.Store.Write(name, data)
 }
 
-// R2. A save held up inside its own write, past its deadline, is refused
-// and changes nothing.
-func TestALibraryChangeHeldInItsWriteIsRefused(t *testing.T) {
-	t.Parallel()
-	var fs *faultStore
-	r := newRig(t, rigOptions{store: func(s storage.Store) storage.Store { fs = &faultStore{Store: s}; return fs }})
-	sc := r.screen("")
-	u := r.uiOf()
-	fs.mu.Lock()
-	fs.late = func() { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
-	fs.mu.Unlock()
-	a := sc.do("looks.rename", "", map[string]any{"look": "glitter", "name": "Late library change"})
-	u.clock.skew.Store(0)
-	if p, _ := r.a.Current().Config.Preset("glitter"); p.Name != "Glitter" {
-		t.Fatalf("a rename held in its write was made (%d %s)", a.status, a.raw)
-	}
-	a.refused(t, "stale")
-	if raw, _ := r.a.Store.Read(config.SavedPresetsFileName); len(raw) > 0 {
-		t.Fatalf("the saved file was written: %s", raw)
-	}
-}
-
-// R5. A save whose write fails can never reach the lights later: a write
-// that failed with nothing written is refused and leaves nothing for a
-// later reload, and one that failed once in place is a save made, with
-// the look on the house kept as it was.
+// R5. A save whose write fails can never reach the lights later: it is
+// refused and leaves nothing for a later reload, with the look on the
+// house kept as it was.
 func TestAFailedSaveNeverReachesTheLights(t *testing.T) {
 	t.Parallel()
 	var fs *faultStore
@@ -111,41 +67,16 @@ func TestAFailedSaveNeverReachesTheLights(t *testing.T) {
 	}
 	red := map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#ff0000"}, "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}
 
-	for _, c := range []struct {
-		name   string
-		before bool
-	}{{"failed before it was written", true}, {"failed once in place", false}} {
-		try := a.do("tryon.start", "", red).must(t)
-		fs.mu.Lock()
-		fs.failBefore, fs.failAfter = c.before, !c.before
-		fs.mu.Unlock()
-		save := a.do("looks.save", "", map[string]any{"item": try.Item, "replace": "warm-white"})
-		p, _ := r.a.Current().Config.Preset("warm-white")
-		if c.before {
-			save.refused(t, "bad_request")
-			if p.Params["color"] == "#ff0000" {
-				t.Fatalf("%s: the refused save is in the library", c.name)
-			}
-		} else {
-			save.must(t) // it is in place: a save made, and kept
-			if p.Params["color"] != "#ff0000" {
-				t.Fatalf("%s: the save in place isn't in the library: %v", c.name, p.Params)
-			}
-		}
-		stillWarm(c.name)
-		// An unrelated change to the library reloads it.
-		b.do("looks.favorite", "", map[string]any{"look": "glitter", "favorite": !c.before}).must(t)
-		stillWarm(c.name + ", then an unrelated favorite")
-	}
-	// Its undo, failing once in place, is an undo made, and the lights
-	// stay as they are.
+	try := a.do("tryon.start", "", red).must(t)
 	fs.mu.Lock()
-	fs.failAfter = true
+	fs.fail = true
 	fs.mu.Unlock()
-	a.do("undo", "", nil).must(t)
+	a.do("looks.save", "", map[string]any{"item": try.Item, "replace": "warm-white"}).refused(t, "bad_request")
 	if p, _ := r.a.Current().Config.Preset("warm-white"); p.Params["color"] == "#ff0000" {
-		t.Fatalf("the undo in place isn't in the library: %v", p.Params)
+		t.Fatal("the refused save is in the library")
 	}
-	b.do("looks.favorite", "", map[string]any{"look": "glitter", "favorite": false}).must(t)
-	stillWarm("after the undo and an unrelated favorite")
+	stillWarm("a refused save")
+	// An unrelated change to the library reloads it.
+	b.do("looks.favorite", "", map[string]any{"look": "glitter", "favorite": true}).must(t)
+	stillWarm("a refused save, then an unrelated favorite")
 }

@@ -533,7 +533,7 @@ func envelope(t, start, end, in, out float64) float64 {
 }
 
 // RegisterShows adds shows (presets.yaml `shows:`, then the app's in
-// shows.saved.yaml) to r. A cue may use any registered effect, including
+// library.yaml's shows) to r. A cue may use any registered effect, including
 // composites and shows registered earlier (so RegisterComposites comes
 // first), and shows may use each other in any order; a cycle is an error.
 // Each gets a WLED fx id from FXCustom upwards while there are any (an

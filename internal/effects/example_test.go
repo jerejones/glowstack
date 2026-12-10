@@ -38,8 +38,8 @@ func TestExamplePresetsRender(t *testing.T) {
 			}
 		}
 	})
-	for _, p := range a.Config.Presets {
-		for _, area := range a.Layout.Areas {
+	for _, p := range a.Current().Config.Presets {
+		for _, area := range a.Current().Layout.Areas {
 			a.Stack.Clear(journal.API)
 			if _, err := a.Stack.Push(journal.API, stack.Layer{Target: area.ID, Preset: p.ID}); err != nil {
 				t.Fatalf("%s on %s: %v", p.ID, area.ID, err)

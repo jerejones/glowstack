@@ -26,7 +26,7 @@ import (
 
 // Travels made here (slice E4; decision E4.1 in docs/architecture.md).
 // The commands travel.save, .rename, .delete, .restore, .duplicate and
-// .move change the data folder's mappings.saved.yaml, staged as values
+// .move change the data folder's library.yaml's travels, staged as values
 // (values.go: travel/<id>, tname/<id>, order/travel), each an undo item
 // with its footprint, and written as one replace under the data gate,
 // outside the house transaction (app.Held.SetTravels; the build's
@@ -116,7 +116,7 @@ func travelSource(cfg *config.Config, id string) string {
 }
 
 // buildTravels is the site document's travels and nodes for v.
-func buildTravels(v app.View) ([]Travel, []SiteNode) {
+func buildTravels(v app.Snapshot) ([]Travel, []SiteNode) {
 	cfg, l := v.Config, v.Layout
 	out := []Travel{}
 	for _, id := range listedTravels(cfg) {
@@ -361,7 +361,7 @@ func (u *ui) isShow(effect string) bool {
 // layerTravels are the travels a look on the house draws with, as the
 // renderer chooses them (engine.Engine.Travels): its own or its place's
 // default, and its show's cues'.
-func (u *ui) layerTravels(v app.View, l stack.Layer) []string {
+func (u *ui) layerTravels(v app.Snapshot, l stack.Layer) []string {
 	travels, _, err := v.Engine.Travels(&l)
 	if err != nil || travels == nil {
 		return []string{}
@@ -373,7 +373,7 @@ func (u *ui) layerTravels(v app.View, l stack.Layer) []string {
 // show by its pattern) names: what the renderer would draw it with on
 // everything, less the default it falls to, since a look not on the house
 // has no place of its own.
-func (u *ui) libraryTravels(v app.View, preset, effect string) []string {
+func (u *ui) libraryTravels(v app.Snapshot, preset, effect string) []string {
 	l := stack.Layer{Preset: preset, Effect: effect, Target: layout.AreaAll}
 	travels, fell, err := v.Engine.Travels(&l)
 	out := []string{}
@@ -408,7 +408,7 @@ func (u *ui) travelUses(id string, layers []stack.Layer) []travelUse {
 	v := u.app.Current()
 	cfg := v.Config
 	// Every show in effect: the config's, each in the app's version where
-	// it was changed here, and those made here (shows.saved.yaml).
+	// it was changed here, and those made here (library.yaml's shows).
 	shows := cfg.ShowsInEffect()
 	var out []travelUse
 	livePreset, liveShow := map[string]bool{}, map[string]bool{}

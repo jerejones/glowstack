@@ -7,11 +7,12 @@ package uiapi
 import (
 	"errors"
 	"fmt"
-	"github.com/jerejones/glowstack/internal/schedule"
 	"math"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jerejones/glowstack/internal/schedule"
 
 	"github.com/jerejones/glowstack/internal/engine"
 	"github.com/jerejones/glowstack/internal/journal"

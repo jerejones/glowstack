@@ -57,7 +57,7 @@ type By struct {
 	Session string `json:"session,omitempty"`
 	Step    string `json:"step,omitempty"`
 	// Timed, for the schedule only, is the timed look that made the
-	// change (its id in schedule.json): the history says which run put a
+	// change (its id in library.yaml's schedule): the history says which run put a
 	// look on and which ended it. Is does not compare it.
 	Timed string `json:"timed,omitempty"`
 }

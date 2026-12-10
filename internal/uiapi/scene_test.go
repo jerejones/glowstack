@@ -50,7 +50,7 @@ func TestSceneModel(t *testing.T) {
 // so.
 func TestSceneNone(t *testing.T) {
 	t.Parallel()
-	v := app.View{Config: &config.Config{}, Layout: &layout.Layout{}, Gen: 4}
+	v := app.Snapshot{Config: &config.Config{}, Layout: &layout.Layout{}, Gen: 4}
 	if sc := site.SceneInfo(v); sc.Kind != "none" || sc.URL != "" || sc.Layers == nil {
 		t.Errorf("scene %+v", sc)
 	}

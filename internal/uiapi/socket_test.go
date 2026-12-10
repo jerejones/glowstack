@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jerejones/glowstack/internal/clock"
 	"io"
 	"net"
 	"os"
@@ -20,6 +19,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jerejones/glowstack/internal/clock"
 
 	"github.com/coder/websocket"
 
@@ -443,7 +444,7 @@ func TestFrames(t *testing.T) {
 	c := r.dial(r.session(SessionRequest{}).Session)
 	c.first()
 	w := watchAll(c, 20)
-	n := len(r.a.Layout.Pixels)
+	n := len(r.a.Current().Layout.Pixels)
 	if w.Count != n || len(w.Ranges) != 1 || w.Ranges[0] != [2]int32{0, int32(n - 1)} || w.FPS != 20 || w.Show != "house" {
 		t.Fatalf("watching %+v", w)
 	}
@@ -502,7 +503,7 @@ func TestFrames(t *testing.T) {
 	c.mu.Lock()
 	w = c.watch[1]
 	c.mu.Unlock()
-	porch, _ := r.a.Layout.Area("porch")
+	porch, _ := r.a.Current().Layout.Area("porch")
 	if w.Count != len(porch.Pixels) || !slices.Equal(w.Unknown, []string{"nowhere"}) || w.FPS != 5 || !slices.Equal(w.Topics, allTopics) {
 		t.Errorf("watching porch %+v", w)
 	}

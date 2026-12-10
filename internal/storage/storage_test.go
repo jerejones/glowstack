@@ -272,8 +272,5 @@ func TestDirRejectsNonLocalNames(t *testing.T) {
 		if err := d.Write(bad, []byte("x")); err == nil {
 			t.Errorf("Write(%q): want error", bad)
 		}
-		if _, err := d.Replace(bad, []byte("x"), nil, false, nil); err == nil {
-			t.Errorf("Replace(%q): want error", bad)
-		}
 	}
 }

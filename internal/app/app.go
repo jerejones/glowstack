@@ -19,7 +19,7 @@
 //   - App.OnReload: told after a config reload replaced the layout.
 //   - Options.Effects: effect registration (default effects.Register).
 //   - App.SavePreset and App.DeletePreset: presets saved through the API
-//     (or the WLED devices) go to presets.saved.yaml, then the config
+//     (or the WLED devices) go to library.yaml's presets, then the config
 //     reloads.
 //
 // Brightness (App.SetMaster, App.SetZoneBrightness) and Reload are safe to
@@ -68,41 +68,48 @@ type Service func(ctx context.Context, a *App) error
 // Options configures New.
 type Options struct {
 	ConfigDir string
-	DataDir   string  // "" keeps state in memory only
-	FPS       float64 // 0 = glowstack.yaml's fps
-	Clock     clock.Source
-	Sink      output.Sink  // nil = NewSink, else output.Discard
-	Stage     output.Stage // nil = output.NewPipeline
-	Effects   func(*render.Registry) error
-	Services  []Service
-	Log       *slog.Logger
+	DataDir   string // "" keeps state in memory only
+	// ReadOnly (--check) reads the data folder and writes nothing to it:
+	// no migration, and every write kept in memory.
+	ReadOnly bool
+	FPS      float64 // 0 = glowstack.yaml's fps
+	Clock    clock.Source
+	Sink     output.Sink  // nil = NewSink, else output.Discard
+	Stage    output.Stage // nil = output.NewPipeline
+	Effects  func(*render.Registry) error
+	Services []Service
+	Log      *slog.Logger
 
 	// NewSink makes the sink once the layout is known, when Sink is nil.
 	NewSink func(*App) (output.Sink, error)
 }
 
-// App is a running Glowstack. Its exported fields are read-only after New,
-// except that Reload replaces Config, Layout, Mappings, Palettes, Engine
-// and Compositor. Code on other goroutines that may run during a reload
-// should read those through Current.
+// App is a running Glowstack. Its exported fields are read-only after New.
+// The config, layout, mappings, palettes and engine, which a reload or a
+// library write replaces, are read through Current.
+//
+// It has two locks, taken in the order dataMu, then stateMu:
+//   - dataMu, the data gate (LockData), serializes every read and write
+//     of library.yaml and anchors.yaml, every reload and so every
+//     publication of a new Snapshot;
+//   - stateMu (levels.go) guards the dimmers and the rest of state.json
+//     but the layers (the stack keeps its own), and is held to publish a
+//     Snapshot. The frame loop takes it, briefly, never dataMu.
 type App struct {
-	Config     *config.Config
-	Layout     *layout.Layout
-	Mappings   *layout.Mappings
-	Palettes   *palette.Registry
-	Effects    *render.Registry
-	Stack      *stack.Stack
-	Engine     *engine.Engine
-	Compositor *render.Compositor
-	Ticker     *clock.Ticker
-	Clock      clock.Source
-	Store      storage.Store
-	Log        *slog.Logger
+	Effects *render.Registry
+	Stack   *stack.Stack
+	Ticker  *clock.Ticker
+	Clock   clock.Source
+	Store   storage.Store
+	Log     *slog.Logger
 	// Restored lists warnings from restoring state.json.
 	Restored []string
 	// Journal is who changed what: the house stack, the dimmers and the
 	// library, kept in history.json.
 	Journal *journal.Journal
+	// Schedule is the timed looks' runner (schedule.go), run by the
+	// RunSchedule service once a screen attaches it.
+	Schedule *Scheduler
 	// SaveStep, when set (tests), is told each step of SetSavedLook as it
 	// is passed: "staged" (everything is ready; nothing has changed),
 	// "renamed" (the saved file is in place), "published" (the new library
@@ -112,11 +119,10 @@ type App struct {
 	SaveStep atomic.Pointer[func(step string)]
 
 	opts   Options
+	snap   atomic.Pointer[Snapshot]
 	saver  *storage.Saver
 	sink   output.Sink
 	stage  output.Stage
-	buf    *render.Buffer
-	frames []output.Frame
 	active []stack.Active
 	layers []*render.Layer
 	// Frame-loop only: what the frame being observed was rendered with.
@@ -124,19 +130,13 @@ type App struct {
 	// sampleNext asks the next frame to be a sample (RequestSample).
 	sampleNext atomic.Bool
 
-	// mu guards the fields Reload replaces (see Current), gen and
-	// presetWarnings.
-	mu             sync.RWMutex
-	gen            uint64 // increases on every reload
-	presetWarnings []string
-	// dataMu is the data gate (LockData, kept.go).
-	dataMu     sync.Mutex
-	showMu     sync.Mutex // the shows in effect: registered and written (shows.go)
+	// dataMu is the data gate (LockData, library.go).
+	dataMu sync.Mutex
+	// lib is library.yaml's sections as last read or written, under dataMu.
+	lib        map[string][]byte
 	showsWatch atomic.Pointer[func(ShowsChange)]
 	// presetsContended is told when a caller waits for dataMu (OnContended).
 	presetsContended atomic.Pointer[func()]
-	// configContended is told when a reader waits for mu (OnContended).
-	configContended atomic.Pointer[func()]
 	// held, when set (tests and benchmarks), is told how long each
 	// Change held the house's locks (OnHeld).
 	held atomic.Pointer[func(time.Duration)]
@@ -149,13 +149,13 @@ type App struct {
 	// outputs and gains were last set up for.
 	outGen, gainGen, gainLevels uint64
 
-	obsMu     sync.RWMutex
-	observers []func(clock.Frame, *render.Buffer)
-	onReload  []func()
-	onClose   []func()
+	// Listeners, each a copy-on-write list (listeners.go).
+	observers listeners[func(clock.Frame, *render.Buffer)]
+	onReload  listeners[func()]
+	onClose   listeners[func()]
 	// onReloadHeld are told of a reload with the data gate held.
-	onReloadHeld []func(Held)
-	// libraryWatch is told of each change of presets.saved.yaml with the
+	onReloadHeld listeners[func(Held)]
+	// libraryWatch is told of each change of library.yaml's presets with the
 	// data gate held (WatchLibrary).
 	libraryWatch atomic.Pointer[func(SavedLooksChange)]
 	// placesWatch is told of each change of the places overlay with the
@@ -167,21 +167,34 @@ type App struct {
 // and restores the stack.
 func New(opts Options) (*App, error) {
 	a := &App{opts: opts, Log: cmp.Or(opts.Log, slog.Default()), Clock: opts.Clock}
+	a.Schedule = newScheduler(a)
 	if a.Clock == nil {
 		a.Clock = clock.Real{}
 	}
+	if !opts.ReadOnly {
+		did, err := Migrate(opts.DataDir)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range did {
+			a.Log.Info("migrated the data folder", "did", d)
+		}
+	}
 	var err error
-	if a.Config, err = config.Load(opts.ConfigDir, opts.DataDir); err != nil {
+	snap := &Snapshot{}
+	a.snap.Store(snap)
+	if snap.Config, err = config.Load(opts.ConfigDir, opts.DataDir); err != nil {
 		return nil, err
 	}
-	if a.Layout, err = layout.Build(a.Config); err != nil {
+	a.lib = snap.Config.Library
+	if snap.Layout, err = layout.Build(snap.Config); err != nil {
 		return nil, err
 	}
-	checkPlaces(a.Config, a.Layout, a.Log.Warn)
-	if a.Mappings, err = layout.SolveMappings(a.Layout, a.Config); err != nil {
+	checkPlaces(snap.Config, snap.Layout, a.Log.Warn)
+	if snap.Mappings, err = layout.SolveMappings(snap.Layout, snap.Config); err != nil {
 		return nil, err
 	}
-	a.Palettes = palette.NewRegistry(a.Config.Palettes)
+	snap.Palettes = palette.NewRegistry(snap.Config.Palettes)
 	a.Effects = render.NewRegistry()
 	register := opts.Effects
 	if register == nil {
@@ -190,21 +203,21 @@ func New(opts Options) (*App, error) {
 	if err := register(a.Effects); err != nil {
 		return nil, err
 	}
-	if err := effects.RegisterComposites(a.Effects, a.Config.Composites); err != nil {
+	if err := effects.RegisterComposites(a.Effects, snap.Config.Composites); err != nil {
 		return nil, err
 	}
-	if err := effects.RegisterShows(a.Effects, a.Config.Shows); err != nil {
+	if err := effects.RegisterShows(a.Effects, snap.Config.Shows); err != nil {
 		return nil, err
 	}
 	// The shows made or changed in the app (E9b): one that can't be played
 	// is left out with a warning; the config's own still load as they are.
-	a.syncShows(journal.Start, a.Config)
-	a.Engine = engine.New(a.Config, a.Layout, a.Mappings, a.Effects, a.Palettes)
-	a.Engine.Catalog = a.catalog
-	a.Engine.OnError = func(id string, err error) { a.Log.Error("layer can't be rendered", "layer", id, "err", err) }
-	a.presetWarnings = a.checkPresets(a.Current())
+	a.syncShows(journal.Start, snap.Config)
+	snap.Engine = engine.New(snap.Config, snap.Layout, snap.Mappings, a.Effects, snap.Palettes)
+	snap.Engine.Catalog = a.catalog
+	snap.Engine.OnError = func(id string, err error) { a.Log.Error("layer can't be rendered", "layer", id, "err", err) }
+	snap.presetWarnings = a.checkPresets(*snap)
 
-	s := a.Config.Settings
+	s := snap.Config.Settings
 	fades := stack.Fades{In: time.Duration(*s.Fade.In), Out: time.Duration(*s.Fade.Out)}
 	a.Stack = stack.New(a.Clock, fades)
 	a.Stack.ListenerPanicked = a.listenerPanicked
@@ -218,31 +231,26 @@ func New(opts Options) (*App, error) {
 	// A change of speed keeps the pattern where it is.
 	rephase := func(was stack.Layer, l *stack.Layer, now time.Time) { a.Current().Engine.Rephase(was, l, now) }
 	a.Stack.Rephase = rephase
-	if opts.DataDir != "" {
+	if opts.DataDir != "" && opts.ReadOnly {
+		a.Store = &readOnly{disk: storage.Dir(opts.DataDir)}
+	} else if opts.DataDir != "" {
 		a.Store = storage.Dir(opts.DataDir)
 	} else {
 		a.Store = &storage.Memory{}
 	}
 	a.openJournal()
-	if s.Boot != BootDark {
-		var restored []string
-		if restored, err = a.Stack.Load(a.Store); err != nil {
-			return nil, err
-		}
-		a.Restored = append(a.Restored, restored...)
-	}
-	a.migrateBases()
-	a.saver = storage.NewSaver(SaveInterval, func() error { return a.Stack.Save(a.Store) },
-		func(err error) { a.Log.Error("saving the stack", "err", err) })
-	a.Stack.OnChange(a.saver.Trigger)
-	if err := a.loadLevels(); err != nil {
+	a.saver = storage.NewSaver(SaveInterval, a.saveState,
+		func(err error) { a.Log.Error("saving "+StateFile, "err", err) })
+	if err := a.loadState(); err != nil {
 		return nil, err
 	}
+	a.migrateBases()
+	a.Stack.OnChange(a.saver.Trigger)
 	a.recordDimmers()
 
 	a.stage = opts.Stage
 	if a.stage == nil {
-		if a.stage, err = output.NewPipeline(a.Layout, a.Config); err != nil {
+		if a.stage, err = output.NewPipeline(snap.Layout, snap.Config); err != nil {
 			return nil, err
 		}
 	}
@@ -255,21 +263,17 @@ func New(opts Options) (*App, error) {
 	if a.sink == nil {
 		a.sink = output.Discard{}
 	}
-	n := len(a.Layout.Pixels)
-	a.Compositor = render.NewCompositor(n)
-	a.buf = render.NewBuffer(n)
-	a.frames = output.Frames(a.Layout)
+	n := len(snap.Layout.Pixels)
+	snap.compositor = render.NewCompositor(n)
+	snap.buf = render.NewBuffer(n)
+	snap.frames = output.Frames(snap.Layout)
 	a.Ticker = clock.NewTicker(cmp.Or(opts.FPS, s.FPS), a.Clock)
 	return a, nil
 }
 
 // OnFrame registers fn to see every rendered frame, on the frame loop's
 // goroutine. fn must be quick and must not keep buf after returning.
-func (a *App) OnFrame(fn func(clock.Frame, *render.Buffer)) {
-	a.obsMu.Lock()
-	a.observers = append(a.observers, fn)
-	a.obsMu.Unlock()
-}
+func (a *App) OnFrame(fn func(clock.Frame, *render.Buffer)) { a.observers.add(fn) }
 
 // RequestSample asks for the next frame to be a sample, whole: drawn with
 // covered lights too (render.Compositor.DrawCovered), seen by the
@@ -280,7 +284,7 @@ func (a *App) RequestSample() { a.sampleNext.Store(true) }
 
 // Observed is what a frame was rendered with.
 type Observed struct {
-	View
+	Snapshot
 	// Compositor rendered the frame; its Top says which layer shows at
 	// each pixel.
 	Compositor *render.Compositor
@@ -306,12 +310,11 @@ func (a *App) Observed() Observed { return a.observed }
 // tick; tests call it directly.
 func (a *App) RenderFrame(f clock.Frame) error {
 	start := time.Now()
-	// Take this frame's view; a concurrent Reload swaps in a new one for
-	// the next frame and never touches these.
-	a.rlockConfig()
-	gen, eng, comp, buf, frames, stage := a.gen, a.Engine, a.Compositor, a.buf, a.frames, a.stage
-	cfg, lay, mappings, palettes := a.Config, a.Layout, a.Mappings, a.Palettes
-	a.mu.RUnlock()
+	// Take this frame's snapshot; a concurrent Reload publishes a new one
+	// for the next frame and never touches this one.
+	snap := a.snap.Load()
+	gen, eng, comp, buf, frames, stage := snap.Gen, snap.Engine, snap.compositor, snap.buf, snap.frames, a.stage
+	cfg, lay, mappings := snap.Config, snap.Layout, snap.Mappings
 	if gen != a.outGen {
 		a.outGen = gen
 		a.rebuildOutputs(stage, cfg, lay)
@@ -329,13 +332,10 @@ func (a *App) RenderFrame(f clock.Frame) error {
 	comp.DrawCovered = sampled
 	a.layers = outputPath(f, eng, mappings, a.active, a.layers, comp, buf, stage, frames, func() {
 		comp.DrawCovered = false
-		a.observed = Observed{View: View{Config: cfg, Layout: lay, Mappings: mappings, Palettes: palettes, Engine: eng, Gen: gen},
-			Compositor: comp, Active: a.active, Sampled: sampled, Seq: f.Seq, Version: ver}
-		a.obsMu.RLock()
-		for _, fn := range a.observers {
+		a.observed = Observed{Snapshot: *snap, Compositor: comp, Active: a.active, Sampled: sampled, Seq: f.Seq, Version: ver}
+		for _, fn := range a.observers.all() {
 			fn(f, buf)
 		}
-		a.obsMu.RUnlock()
 		if c, ok := stage.(output.Capturer); ok && sampled {
 			c.CaptureFrame()
 		}
@@ -379,8 +379,7 @@ func (a *App) Run(ctx context.Context) error {
 	return errors.Join(<-errc, a.Close())
 }
 
-// SaveState flushes the stack's pending changes to state.json through
-// the stack's saver, after any save already under way, so no save that
+// SaveState flushes pending changes to state.json through the saver, after any save already under way, so no save that
 // began earlier can land after it; with nothing pending it writes
 // nothing. Tests call it to read a settled data folder; writing the stack
 // directly instead races the saver, whose older write can land last.
@@ -388,23 +387,14 @@ func (a *App) SaveState() error { return a.saver.Flush() }
 
 // OnClose registers fn to run when Close is called (for releasing
 // resources attached to the App, such as per-App calibration managers).
-func (a *App) OnClose(fn func()) {
-	a.obsMu.Lock()
-	a.onClose = append(a.onClose, fn)
-	a.obsMu.Unlock()
-}
+func (a *App) OnClose(fn func()) { a.onClose.add(fn) }
 
 // Close saves pending stack changes and closes the sink.
 func (a *App) Close() error {
-	a.obsMu.Lock()
-	fns := a.onClose
-	a.onClose = nil
-	a.obsMu.Unlock()
-	for _, fn := range fns {
+	for _, fn := range a.onClose.take() {
 		fn()
 	}
-	return errors.Join(a.saver.Close(), a.levels.saver.Close(), a.levels.setterSaver.Close(),
-		a.Journal.Close(), a.sink.Close())
+	return errors.Join(a.saver.Close(), a.Journal.Close(), a.sink.Close())
 }
 
 // Summary writes a human-readable description of the installation.
@@ -482,18 +472,18 @@ func baseOf(p config.Preset) *stack.Base {
 // understood blocks the library's commands too, with the reason, and is
 // left as it is; only a state file that isn't there needs nothing.
 func (a *App) migrateBases() {
-	raw, err := a.Store.Read(stack.StateFile)
+	raw, err := a.Store.Read(StateFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return
 	}
 	if err != nil {
-		a.libraryBlocked = fmt.Errorf("the looks on the house (%s) can't be read, so the library can't be changed until they can: %w", stack.StateFile, err)
+		a.libraryBlocked = fmt.Errorf("the looks on the house (%s) can't be read, so the library can't be changed until they can: %w", StateFile, err)
 		a.Log.Warn("reading the looks on the house at start", "err", err)
 		return
 	}
 	needs, err := stack.NeedsBases(raw)
 	if err != nil {
-		a.libraryBlocked = fmt.Errorf("the looks on the house (%s) can't be understood, so the library can't be changed until they can: %w", stack.StateFile, err)
+		a.libraryBlocked = fmt.Errorf("the looks on the house (%s) can't be understood, so the library can't be changed until they can: %w", StateFile, err)
 		a.Log.Warn("reading the looks on the house at start", "err", err)
 		return
 	}
@@ -501,16 +491,15 @@ func (a *App) migrateBases() {
 		return
 	}
 	st := a.Stack
-	if a.Config.Settings.Boot == BootDark {
-		s := a.Config.Settings
+	if s := a.Current().Config.Settings; s.Boot == BootDark {
 		st = stack.New(a.Clock, stack.Fades{In: time.Duration(*s.Fade.In), Out: time.Duration(*s.Fade.Out)})
 		st.Validate, st.Fill = a.Stack.Validate, a.FillBase
-		if _, err := st.Load(a.Store); err != nil {
+		if _, err := st.Restore(raw); err != nil {
 			a.libraryBlocked = err
 			return
 		}
 	}
-	if err := st.Save(a.Store); err != nil {
+	if err := a.writeState(st); err != nil {
 		a.libraryBlocked = fmt.Errorf("the looks on the house couldn't be written with their own settings: %w", err)
 		a.Log.Warn("writing the looks' own settings at start", "err", err)
 	}
