@@ -4,15 +4,50 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTrees } from './ast.ts';
-import { archProblems } from './arch.ts';
+import { archProblems, specifiers } from './arch.ts';
 
 function check(files: [string, string][], opts?: Parameters<typeof archProblems>[2]): string[] {
-  const scripts = files.filter(([f]) => !f.endsWith('.css'));
+  const scripts = new Map(files.filter(([f]) => !f.endsWith('.css')));
   const css = new Map(files.filter(([f]) => f.endsWith('.css')));
-  const trees = new Map(parseTrees(scripts).map((t) => [t.file, t]));
-  return archProblems(trees, css, { shellMounts: {}, debtEdges: {}, ...opts });
+  return archProblems(scripts, css, { shellMounts: {}, debtEdges: {}, ...opts });
 }
+
+test('specifiers reads static, re-export, type and dynamic imports, not ones in comments or templates', () => {
+  const src = `import a from './a.ts';
+import type { B } from "./b.ts";
+import{foo}from "./compact.ts";
+import './side.css';
+import {
+  c,
+  type D,
+} from '../c.tsx';
+export { e } from './e.ts';
+export * as f from './f.ts';
+import x from 'react';
+const g = lazy(() => import('./g.tsx'));
+const gTpl = lazy(() => import(\`./tpl.tsx\`));
+const dynamicTpl = import(\`./pages/\${"../studio/b"}.tsx\`);
+const interp = \`before \${await import('./interp.ts')} \${\`nested \${(() => { return import('./nested.ts'); })()}\`} after\`;
+// import h from './h.ts';
+/* import('./i.ts') */
+const j = \`import k from './k.ts'\`;
+const l = 'import m from "./m.ts"';
+export const n = './n.ts';
+`;
+  assert.deepEqual(specifiers(src), [
+    './a.ts',
+    './b.ts',
+    './compact.ts',
+    './side.css',
+    '../c.tsx',
+    './e.ts',
+    './f.ts',
+    './g.tsx',
+    './tpl.tsx',
+    './interp.ts',
+    './nested.ts',
+  ]);
+});
 
 test('arch: clean layered DAG passes', () => {
   const problems = check([

@@ -110,7 +110,7 @@ export interface Binding<T> {
   lapse(how: 'release' | 'abandon', later?: (tell: () => void) => void): void;
 }
 
-/** The key press.ts reaches a setting's feed by. Only press.ts imports it (tools/pointers.ts). */
+/** The key press.ts reaches a setting's feed by. Only press.ts imports it. */
 export const FEED: unique symbol = Symbol('feed');
 
 export interface Setting<T> {

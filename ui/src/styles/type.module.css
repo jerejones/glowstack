@@ -4,7 +4,7 @@
 
 /* The six type styles, from the tokens. A component uses one of these
  * classes, or `composes: b from '…/styles/type.module.css'` in its own
- * module; no other font size exists (ui/tools/style.ts). Each is written in
+ * module; no other font size exists. Each is written in
  * longhands: the `font` shorthand would reset the tabular numbers the body
  * turns on.
  *

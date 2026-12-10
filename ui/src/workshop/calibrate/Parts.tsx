@@ -23,7 +23,7 @@ import type { Site, StripProgress, GapProgress, CornerInfo } from '../../api/typ
 import { Button } from '../../kit/Button.tsx';
 import { BrightnessStrip } from '../../kit/BrightnessStrip.tsx';
 import { Choice } from '../../kit/Choice.tsx';
-import { Guarded, Reasoned, useGated, type Demo } from '../../kit/control.tsx';
+import { Guarded, Reasoned, useGated } from '../../kit/control.tsx';
 import { upperFirst } from '../../kit/labels.ts';
 import { Icon } from '../../kit/Icon.tsx';
 import { MARKS } from '../../kit/marks.ts';
@@ -633,9 +633,9 @@ export function Answers({ s, shell, onDone }: { s: Session; shell: Shell; onDone
 }
 
 /** One answer to "Can't see it": what it is and what it does to this corner, in the words of its case (drawn on /kit too). */
-export function AnswerButton({ a, shell, busy = false, error, onPress, demo, disabled }: { a: Answer; shell: Shell; busy?: boolean; error?: string | null | undefined; onPress?: () => void; demo?: Demo | undefined; disabled?: string | null }) {
+export function AnswerButton({ a, shell, busy = false, error, onPress, disabled }: { a: Answer; shell: Shell; busy?: boolean; error?: string | null | undefined; onPress?: () => void; disabled?: string | null }) {
   return (
-    <Button tone="gray" size="lg" block className={cx(styles.answer, shell === 'phone' && styles.big)} changesLights busy={busy} error={error} demo={demo} disabled={disabled ?? null} {...(onPress ? { onPress } : {})}>
+    <Button tone="gray" size="lg" block className={cx(styles.answer, shell === 'phone' && styles.big)} changesLights busy={busy} error={error} disabled={disabled ?? null} {...(onPress ? { onPress } : {})}>
       {/* Its mark at the icon family's standard size, readable at arm's length (FX3b, WS59). */}
       <Icon name={a.icon} className={cx(styles.answerMark)} />
       <span className={cx(styles.answerWords)} data-answer={a.id}>
@@ -1086,9 +1086,9 @@ export function StripHead({ p, place, open, onOpen }: { p: StripProgress; place:
 }
 
 /** A corner's (or a strip's end's) tile in progress by strip: its words; outlined while still estimated (drawn on /kit too). */
-export function TileButton({ title, sub, outlined, shell, busy = false, error, changesLights = false, onPress, demo }: { title: string; sub: string; outlined: boolean; shell: Shell; busy?: boolean; error?: string | null | undefined; changesLights?: boolean; onPress?: () => void; demo?: Demo | undefined }) {
+export function TileButton({ title, sub, outlined, shell, busy = false, error, changesLights = false, onPress }: { title: string; sub: string; outlined: boolean; shell: Shell; busy?: boolean; error?: string | null | undefined; changesLights?: boolean; onPress?: () => void }) {
   return (
-    <Button tone={outlined ? 'quiet' : 'gray'} size={shell === 'phone' ? 'lg' : 'md'} block className={cx(styles.tile, shell === 'phone' && styles.big)} changesLights={changesLights} busy={busy} error={error} demo={demo} {...(onPress ? { onPress } : {})}>
+    <Button tone={outlined ? 'quiet' : 'gray'} size={shell === 'phone' ? 'lg' : 'md'} block className={cx(styles.tile, shell === 'phone' && styles.big)} changesLights={changesLights} busy={busy} error={error} {...(onPress ? { onPress } : {})}>
       <span className={cx(styles.tileWords)}>
         <span className={text.h}>{title}</span>
         <span className={cx(text.m, styles.tileSub)}>{sub}</span>

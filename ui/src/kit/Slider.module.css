@@ -108,8 +108,7 @@
   background: linear-gradient(90deg, transparent calc(var(--mark) - 1px), var(--t1) calc(var(--mark) - 1px), var(--t1) calc(var(--mark) + 1px), transparent calc(var(--mark) + 1px)) content-box no-repeat center / 100% calc(var(--t) + 10px);
 }
 
-.grip:hover .range::-webkit-slider-thumb,
-.range[data-demo='hover']::-webkit-slider-thumb {
+.grip:hover .range::-webkit-slider-thumb {
   background: var(--real-hover);
 }
 
@@ -117,8 +116,7 @@
   background: var(--real-hover);
 }
 
-.range[data-dragging]::-webkit-slider-thumb,
-.range[data-demo='pressed']::-webkit-slider-thumb {
+.range[data-dragging]::-webkit-slider-thumb {
   background: var(--real-press);
 }
 
@@ -127,8 +125,7 @@
 }
 
 /* Keyboard focus: the warm ring, 3 px outside the painted slider. */
-.range:focus-visible,
-.range[data-demo='focus'] {
+.range:focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: calc(var(--focus-offset) - var(--p));
 }

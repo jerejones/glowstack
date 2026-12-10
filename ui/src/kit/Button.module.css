@@ -48,9 +48,7 @@
 }
 
 .btn[data-hovered]::before,
-.btn[data-pressed]::before,
-.btn[data-demo='hover']::before,
-.btn[data-demo='pressed']::before {
+.btn[data-pressed]::before {
   opacity: 1;
 }
 
@@ -147,13 +145,11 @@
 
 /* Pointer over it and pressed: the surface steps one tone. Pressed also
  * shrinks a little on the phone while it is held. */
-.gray[data-hovered],
-.gray[data-demo='hover'] {
+.gray[data-hovered] {
   --over: var(--s4);
 }
 
-.gray[data-pressed],
-.gray[data-demo='pressed'] {
+.gray[data-pressed] {
   --over: var(--s2);
 }
 
@@ -162,8 +158,7 @@
 }
 
 /* Keyboard focus: the warm ring, 3 px out. It never replaces the fill. */
-.btn[data-focus-visible],
-.btn[data-demo='focus'] {
+.btn[data-focus-visible] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }
@@ -175,13 +170,11 @@
   box-shadow: 0 0 28px var(--real-glow);
 }
 
-.primary[data-hovered],
-.primary[data-demo='hover'] {
+.primary[data-hovered] {
   --over: var(--real-hover);
 }
 
-.primary[data-pressed],
-.primary[data-demo='pressed'] {
+.primary[data-pressed] {
   --over: var(--real-press);
 }
 
@@ -221,13 +214,11 @@
   border-color: var(--edge);
 }
 
-.quiet[data-hovered],
-.quiet[data-demo='hover'] {
+.quiet[data-hovered] {
   --over: var(--s2);
 }
 
-.quiet[data-pressed],
-.quiet[data-demo='pressed'] {
+.quiet[data-pressed] {
   --over: var(--s1);
 }
 
@@ -237,13 +228,11 @@
   color: var(--screen);
 }
 
-.cool[data-hovered],
-.cool[data-demo='hover'] {
+.cool[data-hovered] {
   --over: var(--screen-hover);
 }
 
-.cool[data-pressed],
-.cool[data-demo='pressed'] {
+.cool[data-pressed] {
   --over: var(--screen-press);
 }
 
@@ -253,13 +242,11 @@
   color: var(--on-warn);
 }
 
-.warn:not(.pill)[data-hovered],
-.warn:not(.pill)[data-demo='hover'] {
+.warn:not(.pill)[data-hovered] {
   --over: var(--warn-hover);
 }
 
-.warn:not(.pill)[data-pressed],
-.warn:not(.pill)[data-demo='pressed'] {
+.warn:not(.pill)[data-pressed] {
   --over: var(--warn-press);
 }
 
@@ -285,13 +272,11 @@
   color: var(--t2);
 }
 
-.pill[data-hovered],
-.pill[data-demo='hover'] {
+.pill[data-hovered] {
   --over: var(--s3);
 }
 
-.pill[data-pressed],
-.pill[data-demo='pressed'] {
+.pill[data-pressed] {
   --over: var(--s1);
 }
 

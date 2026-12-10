@@ -42,7 +42,7 @@ import { Stepper } from './Settings.tsx';
 import { add, move, moveEdge, moveTo, MOST_BANDS, remove, setWidth, total, WORDS, type Band } from './bands.ts';
 import { colorWords, onScreen, parseLed, type RGB } from './ledColor.ts';
 import { lights as lightsWords, line, meters, feet } from './units.ts';
-import { defined, demoAttrs, Guarded, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, Guarded, Reasoned, useGated, type Gated } from './control.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
@@ -83,10 +83,9 @@ interface StripProps extends Gated {
   setting?: Setting<Band[]> | undefined;
   /** The chosen band's place after a move. */
   onMoved?: (at: number) => void;
-  demo?: Demo | undefined;
 }
 
-export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, setting, onMoved, demo, ...gate }: StripProps) {
+export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, setting, onMoved, ...gate }: StripProps) {
   const { isDisabled, reason, report, claim, touched, guard } = useGated(gate);
   // What a press reads when it acts: the bands and the chosen band as drawn now.
   const now = useRef({ bands, chosen });
@@ -218,7 +217,7 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, set
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
-        <div ref={box} className={cx(styles.strip, isDisabled && styles.off)} data-drag {...demoAttrs(demo)}>
+        <div ref={box} className={cx(styles.strip, isDisabled && styles.off)} data-drag>
           <div
             ref={strip.ref}
             className={styles.bands}
@@ -260,7 +259,6 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, set
                   onKeyDown={key(side)}
                   onPointerDown={d.onPointerDown}
                   {...defined({ 'aria-describedby': describedBy })}
-                  {...demoAttrs(side === 'right' ? demo : undefined)}
                 >
                   <span className={styles.grip} />
                 </span>
@@ -402,11 +400,10 @@ export interface BandsProps extends Gated {
   top?: ReactNode;
   /** The row open at first. */
   initialOpen?: number | null;
-  demo?: Demo | undefined;
 }
 
 /** The bands screen's body: the repeat and the strip, pinned, then the rows. */
-export function Bands({ bands, widths = true, perMeter, setting, onRecolor, recolorOpens, top, initialOpen = null, demo, ...gate }: BandsProps) {
+export function Bands({ bands, widths = true, perMeter, setting, onRecolor, recolorOpens, top, initialOpen = null, ...gate }: BandsProps) {
   const [open, setOpen] = useState<number | null>(initialOpen);
   const n = bands.length;
   const o = open !== null && open < n ? open : null;
@@ -425,7 +422,6 @@ export function Bands({ bands, widths = true, perMeter, setting, onRecolor, reco
           bands={bands}
           chosen={o}
           widths={widths}
-          demo={demo}
           onChoose={setOpen}
           onOpen={(i) => onRecolor?.(i)}
           setting={setting}

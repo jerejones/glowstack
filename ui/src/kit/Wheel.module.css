@@ -56,18 +56,15 @@
     0 2px 8px var(--shadow); /* not text: the thumb's ring and shadow */
 }
 
-.thumb[data-dragging],
-.thumb[data-demo='pressed'] {
+.thumb[data-dragging] {
   cursor: grabbing;
 }
 
-.thumb[data-dragging]::after,
-.thumb[data-demo='pressed']::after {
+.thumb[data-dragging]::after {
   scale: 1.08;
 }
 
-.disc:hover .thumb::after,
-.thumb[data-demo='hover']::after {
+.disc:hover .thumb::after {
   box-shadow:
     0 0 0 3px var(--real-hover),
     0 0 0 5px var(--knob-ring),
@@ -75,8 +72,7 @@
 }
 
 /* Keyboard focus: the warm ring, 3 px outside the ivory ring. */
-.thumb:focus-visible,
-.thumb[data-demo='focus'] {
+.thumb:focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: calc((var(--thumb) - var(--hit-phone)) / 2 + 3px + var(--focus-offset));
 }

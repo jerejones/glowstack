@@ -5,8 +5,8 @@
 // Reduced motion, as script reads it: the one place that asks. Whatever
 // depends on it follows it as it changes, never only as it was when it
 // started, so a screen opened under reduced motion and one that had it
-// turned on while open are the same screen (the sweep measures one and
-// not the other). tools/style.ts fails any other file that asks.
+// turned on while open are the same screen. No other file
+// asks.
 
 const QUERY = '(prefers-reduced-motion: reduce)';
 

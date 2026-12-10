@@ -4,8 +4,8 @@
 
 // Which page a location is, and its name: what both shells draw and title
 // it by (Screens.tsx's usePage), as a plain function of the route, the
-// site and the shell, so the sweep can say what each screen should be
-// called (ui/e2e/sweep/app.mjs) from the same rule.
+// site and the shell, so a test can say what each screen should be
+// called from the same rule.
 
 import { check, type Named } from './check.ts';
 import { heading, screenKey, type Match, type Param, type Shell } from './routes.ts';

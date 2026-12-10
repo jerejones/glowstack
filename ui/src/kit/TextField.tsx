@@ -16,7 +16,7 @@
 
 import { useId, type KeyboardEvent, type Ref } from 'react';
 import { Icon, type IconName } from './Icon.tsx';
-import { defined, demoAttrs, Reasoned, useGated, useSharedReason, type Demo, type Gated } from './control.tsx';
+import { defined, Reasoned, useGated, useSharedReason, type Gated } from './control.tsx';
 import styles from './TextField.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -43,10 +43,9 @@ export interface TextFieldProps extends Gated {
    */
   onEnter?: ((offer: unknown) => void) | undefined;
   enterOffer?: unknown;
-  demo?: Demo | undefined;
 }
 
-export function TextField({ label, showLabel = false, value, onChange, placeholder, icon, error, invalid = false, numeric = false, decimal = false, inputRef, type = 'text', onEnter, enterOffer, demo, ...gate }: TextFieldProps) {
+export function TextField({ label, showLabel = false, value, onChange, placeholder, icon, error, invalid = false, numeric = false, decimal = false, inputRef, type = 'text', onEnter, enterOffer, ...gate }: TextFieldProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   const change = report('change', onChange);
   const enter = onEnter && enterOffer !== undefined ? report('enter', onEnter, enterOffer) : null;
@@ -84,7 +83,6 @@ export function TextField({ label, showLabel = false, value, onChange, placehold
               {...(decimal ? { inputMode: 'decimal' as const } : numeric ? { inputMode: 'numeric' as const } : {})}
               {...(inputRef ? { ref: inputRef } : {})}
               {...defined({ placeholder, 'aria-describedby': describedBy ?? (invalid ? shared : undefined) })}
-              {...demoAttrs(demo)}
             />
           </span>
         </span>

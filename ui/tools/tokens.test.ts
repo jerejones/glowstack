@@ -11,8 +11,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { contrast, over, parseColor, resolve, rootTokens, tokenColor, type RGBA } from './tokens.ts';
-import { readCss, walk, type CssBlock } from './css.ts';
+import { contrast, over, parseColor, readCss, resolve, rootTokens, tokenColor, type CssItem, type RGBA } from './tokens.ts';
+
+type CssBlock = Extract<CssItem, { kind: 'block' }>;
 
 const css = readFileSync(join(import.meta.dirname, '../src/styles/tokens.css'), 'utf8');
 const tokens = rootTokens(css);
@@ -205,7 +206,7 @@ test('every motion token is 0s under reduced motion', () => {
   assert.equal(reduced.get('--press-scale'), '1');
 });
 
-/** reducedRoot: the custom properties tokens.css's :root sets under @media (prefers-reduced-motion: reduce), read from css.ts's tree. */
+/** reducedRoot: the custom properties tokens.css's :root sets under @media (prefers-reduced-motion: reduce), read with readCss. */
 function reducedRoot(): Map<string, string> {
   const media = readCss(css).filter((it): it is CssBlock => it.kind === 'block' && it.prelude === '@media (prefers-reduced-motion: reduce)');
   assert.equal(media.length, 1, 'one reduced-motion block');
@@ -234,12 +235,16 @@ test('parseColor and contrast', () => {
 test('tokens.css holds the tokens and nothing else', () => {
   const items = readCss(css);
   // the top-level blocks, by their selector or at-rule, and nothing else at the top
-  assert.deepEqual(items.map((it) => (it.kind === 'block' ? it.prelude : `${it.kind} at line ${it.line}`)), [':root', '@media (prefers-reduced-motion: reduce)']);
+  assert.deepEqual(items.map((it) => (it.kind === 'block' ? it.prelude : `${it.kind}: ${it.kind === 'decl' ? it.name : it.text}`)), [':root', '@media (prefers-reduced-motion: reduce)']);
   // every declaration in the file is a custom property, and nothing else is in a block
-  walk(items, (it) => {
-    if (it.kind === 'decl') assert.match(it.name, /^--/, `${it.name} in tokens.css`);
-    assert.notEqual(it.kind, 'statement', `line ${it.line} of tokens.css is not a declaration`);
-  });
+  const walk = (list: readonly CssItem[]): void => {
+    for (const it of list) {
+      if (it.kind === 'decl') assert.match(it.name, /^--/, `${it.name} in tokens.css`);
+      else if (it.kind === 'statement') throw new Error(`${it.text} in tokens.css is not a declaration`);
+      else walk(it.items);
+    }
+  };
+  walk(items);
   // the reduced-motion block sets only durations and the pressed scale
   for (const k of reducedRoot().keys()) assert.match(k, /^--(?:dur-[\w-]+|press-scale)$/, `${k} under reduced motion`);
   // exactly six sizes, six lines, three weights, two families, and nothing else of the type

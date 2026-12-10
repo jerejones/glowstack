@@ -11,7 +11,6 @@
 
 import { Link } from '../app/Link.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
-import { demoAttrs, type Demo } from '../kit/control.tsx';
 import { WORDS } from '../words.ts';
 import { tabsFor, useDevice, type TabId } from '../app/device.ts';
 import styles from './TabBar.module.css';
@@ -39,10 +38,10 @@ export function TabBar({ current }: { current: TabId | undefined }) {
   );
 }
 
-/** One tab. /kit draws its states with `demo`; `dot` says something behind it needs you. */
-export function Tab({ to, label, icon, current, dot = false, demo }: { to: string; label: string; icon: IconName; current: boolean; dot?: boolean; demo?: Demo | undefined }) {
+/** One tab. `dot` says something behind it needs you. */
+export function Tab({ to, label, icon, current, dot = false }: { to: string; label: string; icon: IconName; current: boolean; dot?: boolean }) {
   return (
-    <Link to={to} className={cx(styles.tab)} current={current} {...demoAttrs(demo)}>
+    <Link to={to} className={cx(styles.tab)} current={current}>
       <span className={styles.iconBox}>
         <Icon name={icon} />
         {dot && <span className={styles.dot} aria-hidden="true" />}

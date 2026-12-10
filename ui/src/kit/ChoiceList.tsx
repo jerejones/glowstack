@@ -17,7 +17,7 @@ import type { ReactNode } from 'react';
 import type { Key } from 'react-aria-components';
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { Icon } from './Icon.tsx';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, Reasoned, useGated, type Gated } from './control.tsx';
 import styles from './ChoiceList.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -36,10 +36,9 @@ export interface ChoiceListProps extends Gated {
   value: string;
   onChange?: (id: string) => void;
   /** Draws a state on one row (/kit only). */
-  demo?: { id: string; state: Demo } | undefined;
 }
 
-export function ChoiceList({ label, rows, value, onChange, demo, ...gate }: ChoiceListProps) {
+export function ChoiceList({ label, rows, value, onChange, ...gate }: ChoiceListProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
@@ -60,7 +59,7 @@ export function ChoiceList({ label, rows, value, onChange, demo, ...gate }: Choi
           {...defined({ 'aria-describedby': describedBy })}
         >
           {rows.map((r) => (
-            <ToggleButton key={r.id} id={r.id} className={cx(styles.row)} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} {...demoAttrs(demo?.id === r.id ? demo.state : undefined)}>
+            <ToggleButton key={r.id} id={r.id} className={cx(styles.row)} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })}>
               <span className={cx(styles.slot)} aria-hidden="true">
                 {r.id === value && <Icon name="check" size={18} />}
               </span>

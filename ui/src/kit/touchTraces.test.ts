@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The touch paths as Chrome orders their events (touchTraces.json, recorded
-// from Chrome by kit.test.mjs): a vertical swipe and a slow start then up
+// from Chrome): a vertical swipe and a slow start then up
 // are the page's scroll, and report nothing; a sideways swipe and a slow
 // start then sideways are the slider's drag, and report each value and
 // the last at the lift. On a slow start, several pointermoves reach the

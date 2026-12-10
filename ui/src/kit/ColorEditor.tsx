@@ -28,7 +28,7 @@ import { Wheel } from './Wheel.tsx';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
 import { Swatches, WMark, type Swatch } from './Settings.tsx';
 import { colorWords, formatLed, fromWheel, onScreen, parseLed, toWheel, usesWhite, WARM, warmPercent, withWarm, type LedColor, type RGB, type WheelPoint, led } from './ledColor.ts';
-import type { Demo, Gated } from './control.tsx';
+import type { Gated } from './control.tsx';
 import { derive, type Setting } from './setting.ts';
 import styles from './ColorEditor.module.css';
 import text from '../styles/type.module.css';
@@ -88,10 +88,9 @@ export interface ColorEditorProps extends Gated {
   /** The wheel's drawn size. */
   wheelSize?: number;
   /** /kit: a state drawn on the wheel. */
-  demo?: Demo | undefined;
 }
 
-export function ColorEditor({ value, setting, strip, wheelSize = 264, demo, ...gate }: ColorEditorProps) {
+export function ColorEditor({ value, setting, strip, wheelSize = 264, ...gate }: ColorEditorProps) {
   const c = parseLed(value) ?? { rgb: [0, 0, 0] as RGB, w: null };
   // The wheel's point is the value's, never a copy of its own (WP5 review 3): it shows what
   // `value` says, which is the server's except while a gesture holds it. The one thing kept is
@@ -145,7 +144,6 @@ export function ColorEditor({ value, setting, strip, wheelSize = 264, demo, ...g
         <Wheel
         size={wheelSize}
         value={point}
-        demo={demo}
         setting={parts?.wheel}
         {...gate}
       />

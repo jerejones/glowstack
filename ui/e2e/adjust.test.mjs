@@ -16,7 +16,7 @@
 //     (decision 18, as a drag's), the news ends the adjustment, the keys after are a new step;
 //   - Raise after keys down to zero: the level the adjustment began at; after two visits, the second visit's start.
 //
-// The stepper's taps and holds are kit.test.mjs's (K2e). Undo and Redo are sent as the screen sends them (its
+// Undo and Redo are sent as the screen sends them (its
 // commands), naming the step the screen shows.
 
 import { after, before, describe, test } from 'node:test';

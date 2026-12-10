@@ -15,7 +15,7 @@
 import type { Key } from 'react-aria-components';
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { Icon } from './Icon.tsx';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, Reasoned, useGated, type Gated } from './control.tsx';
 import styles from './Choice.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -31,12 +31,11 @@ export interface ChoiceProps<K extends string> extends Gated {
   value: K;
   onChange?: (value: K) => void;
   /** Draws a state on the chosen segment (/kit only). */
-  demo?: Demo | undefined;
   /** Equal widths, where the segments are units of one value (3 m · 10 ft · 180 lights). */
   equal?: boolean;
 }
 
-export function Choice<K extends string>({ label, options, value, onChange, demo, equal = false, ...gate }: ChoiceProps<K>) {
+export function Choice<K extends string>({ label, options, value, onChange, equal = false, ...gate }: ChoiceProps<K>) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
@@ -56,7 +55,7 @@ export function Choice<K extends string>({ label, options, value, onChange, demo
           {...defined({ 'aria-describedby': describedBy })}
         >
           {options.map((o) => (
-            <ToggleButton key={o.id} id={o.id} className={cx(styles.seg)} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} {...demoAttrs(o.id === value ? demo : undefined)}>
+            <ToggleButton key={o.id} id={o.id} className={cx(styles.seg)} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })}>
               <span className={cx(styles.slot)} aria-hidden="true">
                 {o.id === value && <Icon name="check" size={14} />}
               </span>

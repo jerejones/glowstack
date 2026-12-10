@@ -23,7 +23,7 @@ import { Icon } from './Icon.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Ribbon } from './Ribbon.tsx';
 import type { RGB } from './ledColor.ts';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, Reasoned, useGated, type Gated } from './control.tsx';
 import { vars } from '../styles/vars.ts';
 import styles from './PaletteList.module.css';
 import { cx } from '../styles/cx.ts';
@@ -53,7 +53,6 @@ export interface PaletteListProps extends Gated {
   onChange?: (id: string) => void;
   onFavorite?: (id: string, on: boolean) => void;
   /** Draws a state on one row (/kit only). */
-  demo?: { id: string; state: Demo } | undefined;
   /**
    * The look's own palette, as its stops (review 4, N1): drawn first, with
    * its strip and OWN_PALETTE for its name, chosen while the value names no
@@ -65,7 +64,7 @@ export interface PaletteListProps extends Gated {
   lookColors?: readonly RGB[] | undefined;
 }
 
-export function PaletteList({ label, palettes, value, favorites, onChange, onFavorite, demo, own, lookColors, disabled, ...gate }: PaletteListProps) {
+export function PaletteList({ label, palettes, value, favorites, onChange, onFavorite, own, lookColors, disabled, ...gate }: PaletteListProps) {
   const { isDisabled, reason, report, guard } = useGated({ disabled, ...gate });
   const named = ordered(palettes, favorites);
   const list: Palette[] = own ? [{ id: OWN, name: OWN_PALETTE, stops: [...own] }, ...named] : named;
@@ -90,7 +89,7 @@ export function PaletteList({ label, palettes, value, favorites, onChange, onFav
             {...defined({ 'aria-describedby': describedBy })}
           >
             {list.map((p) => (
-              <ToggleButton key={p.id} id={p.id} className={cx(styles.row)} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} {...demoAttrs(demo?.id === p.id ? demo.state : undefined)}>
+              <ToggleButton key={p.id} id={p.id} className={cx(styles.row)} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })}>
                 <span className={styles.slot} aria-hidden="true">
                   {p.id === chosen && <Icon name="check" size={18} />}
                 </span>

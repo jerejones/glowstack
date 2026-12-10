@@ -47,7 +47,6 @@ const TABLE: [string, string][] = [
   ['workshop/schedule', 'schedule'],
   ['device', 'device'],
   ['card', 'card'],
-  ['kit', 'kit'],
 ];
 
 test('every path in the route table answers', () => {
@@ -166,8 +165,8 @@ test('the phone has three tabs: Tonight, Looks and the Workshop (W1), whose scre
   assert.equal(at('shows/1')?.route.tab, undefined, 'a show is not the Workshop’s');
 });
 
-test('the card and the specimen have no shell', () => {
-  assert.deepEqual(ROUTES.filter((r) => r.bare).map((r) => r.name), ['card', 'kit']);
+test('the card has no shell', () => {
+  assert.deepEqual(ROUTES.filter((r) => r.bare).map((r) => r.name), ['card']);
 });
 
 test("a setting's own screen is named for the setting", () => {

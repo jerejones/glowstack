@@ -14,7 +14,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, execFileSync } from 'node:child_process';
 import { test as nodeTest } from 'node:test';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import dgram from 'node:dgram';
 import http from 'node:http';
 import net from 'node:net';
@@ -24,8 +24,6 @@ import { join, resolve } from 'node:path';
 import { launch, webkit } from './launch.mjs';
 import { leases } from './leases.mjs';
 import { follow } from './navigate.mjs';
-import { begin, checkpoint, fail } from './progress.mjs';
-export { begin, checkpoint, fail } from './progress.mjs';
 
 export { webkit };
 
@@ -689,7 +687,6 @@ export function restFonts(requests) {
  * sorted. The page's own pan and pinch are auto, and manipulation (pan-x
  * pan-y pinch-zoom), which React Aria's usePress gives every pressable
  * element in a style it adds to the page: only double-tap zoom is off.
- * tools/kitcss.test.ts says what each listed one must be, and why.
  */
 export function touchActions(page) {
   return page.evaluate(() => {
@@ -875,7 +872,7 @@ const PAUSE_TRIES = 20;
  * paused runs fn with the page's clock stopped (Playwright's, installed on the context before the page loads,
  * running as real time does otherwise), then lets it run again (in finally): no timer of the page fires and no
  * time passes as the page sees it inside fn, however long this process is held up (review 9 of WP5, finding 6).
- * It is the one place a test stops a page's clock (ui/tools/holds.test.ts).
+ * It is the one place a test stops a page's clock.
  *
  * pauseAt needs a time ahead of the page's: it stops the clock, moves every timer already overdue to that time
  * and services each once (it does not replay missed intervals as runFor does), then pauses there, so the page's
@@ -998,8 +995,8 @@ export async function failAnswer(page, pattern, { times = 1 } = {}) {
 }
 
 /**
- * commandAnswer is the one way a test holds or fakes a command's answer
- * (ui/tools/holds.test.ts holds every test file to it). name is a command
+ * commandAnswer is the one way a test holds or fakes a command's answer.
+ * name is a command
  * ("tryon.change"); form is one of:
  *   { hold: true }                  the server does it at once; its answer reaches the page on release()
  *   { refuse: { code, text, fix? }, hold? }
@@ -1077,7 +1074,6 @@ export const DIAGNOSE_MS = 1000;
  * wait with no page (a process's exit, a probe's socket: WP20 review 2, M3).
  */
 export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = DIAGNOSE_MS } = {}) {
-  const op = begin(what); // the operation in flight, should the watchdog's ceiling come first (progress.mjs)
   let timer;
   let quiet;
   /** What the page shows now (its address, readiness and the reason, its try-on, its main text), bounded: best-effort. */
@@ -1114,7 +1110,6 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
     try {
       out = await Promise.race([promise, late]);
     } catch (e) {
-      fail(what, op);
       // What it waited for is named whichever bound came first (K2e review 2, S1r): an inner wait's own timeout
       // (Playwright's, its 20 s against ours) said only "page.waitForFunction: Timeout 20000ms exceeded". The inner
       // error is kept as the cause, its words after the name, then what the page still waits for (T-unroute: its own
@@ -1124,7 +1119,6 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
       const said = page ? await showing() : null;
       throw new Error(`${what}: ${inner.message}${said ? `; ${said}` : ''}`, { cause: inner });
     }
-    checkpoint(what, op); // a wait met is an operation done (progress.mjs)
     return out;
   } finally {
     clearTimeout(timer);
@@ -1145,10 +1139,7 @@ export async function until(fn, what, ms = 15_000) {
     const late = new Promise((ok) => (timer = setTimeout(() => ok('late'), left)));
     const got = await Promise.race([Promise.resolve().then(fn), late]).finally(() => clearTimeout(timer));
     if (got === 'late') break;
-    if (got) {
-      checkpoint(what); // a wait met is an operation done (progress.mjs)
-      return;
-    }
+    if (got) return;
     await new Promise((ok) => setTimeout(ok, Math.min(200, Math.max(0, end - Date.now()))));
   }
   throw new Error(`timed out: ${what} (not within ${ms / 1000} s)`);

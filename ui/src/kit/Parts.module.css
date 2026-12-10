@@ -22,19 +22,16 @@
   transition: background-color var(--dur-step);
 }
 
-.add[data-hovered],
-.add[data-demo='hover'] {
+.add[data-hovered] {
   background: var(--s2);
   color: var(--t1);
 }
 
-.add[data-pressed],
-.add[data-demo='pressed'] {
+.add[data-pressed] {
   background: var(--s1);
 }
 
-.add[data-focus-visible],
-.add[data-demo='focus'] {
+.add[data-focus-visible] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }
@@ -166,18 +163,15 @@
   color: var(--t2);
 }
 
-.tile[data-hovered],
-.tile[data-demo='hover'] {
+.tile[data-hovered] {
   background: var(--s2);
 }
 
-.tile[data-pressed],
-.tile[data-demo='pressed'] {
+.tile[data-pressed] {
   background: var(--bg);
 }
 
-.tile[data-focus-visible],
-.tile[data-demo='focus'] {
+.tile[data-focus-visible] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }

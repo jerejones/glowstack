@@ -59,7 +59,7 @@ export interface Route {
   query?: readonly string[];
   /** Of those, the ones a page may be visited without (routes.sh leaves them out). */
   optional?: readonly string[];
-  /** No shell around it: the dashboard card and the specimen at /kit. */
+  /** No shell around it: the dashboard card. */
   bare?: boolean;
   phoneShape: Shape;
   deskShape: Shape;
@@ -120,7 +120,6 @@ export const ROUTES: readonly Route[] = [
   { name: 'schedule', path: 'workshop/schedule', title: 'Schedule', phone: 'deskJob', desk: 'workshop', tab: 'workshop', query: ['date'], optional: ['date'], phoneShape: 'list', deskShape: 'workshop' },
   { name: 'device', path: 'device', title: 'This phone', deskTitle: 'This device', phone: 'screen', desk: 'later', query: ['tools'], phoneShape: 'list', deskShape: 'studio' },
   { name: 'card', path: 'card', title: 'Glowstack', phone: 'screen', desk: 'studio', bare: true, phoneShape: 'card', deskShape: 'card' },
-  { name: 'kit', path: 'kit', title: 'Every control', phone: 'screen', desk: 'studio', bare: true, phoneShape: 'list', deskShape: 'list' },
 ];
 
 export interface Match {

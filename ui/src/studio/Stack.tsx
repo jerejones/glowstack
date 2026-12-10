@@ -1184,8 +1184,6 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       const line = key ? b.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(key)}"]`) : null;
       // What is drawn, and nothing unseen (FX2b-room, item 4): the rows and their headings, a few pixels under the last
       // row; the chosen row with the heading drawn over it, if one is.
-      let all = 0;
-      for (const c of b.firstElementChild?.children ?? []) if (!(c as HTMLElement).classList.contains(styles.filler ?? '')) all += (c as HTMLElement).offsetHeight;
       const head = line?.previousElementSibling?.hasAttribute('data-section') ? (line.previousElementSibling as HTMLElement).offsetHeight : 0;
       // As tall as it draws, exactly, as main's flex-basis auto took it (its border and its parts' rounding too), read
       // without changing anything (a change of its size here would clamp the rows' scroll): its parts outside the rows'

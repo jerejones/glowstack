@@ -13,13 +13,12 @@ const html = `<script type="module" crossorigin src="./assets/index-a1.js"></scr
 /** A build as it should be: every later chunk reached only through import(), three.js only in the house's. */
 const good = () =>
   new Map([
-    ['index-a1.js', 'import{a}from"./Screens-b2.js";import"./control-d4.js";const D=()=>import(`./DesktopShell-e5.js`),K=()=>import("./KitPage-f6.js"),H=()=>import(`./house-g7.js`);'],
+    ['index-a1.js', 'import{a}from"./Screens-b2.js";import"./control-d4.js";const D=()=>import(`./DesktopShell-e5.js`),H=()=>import(`./house-g7.js`);'],
     ['Screens-b2.js', 'import{c}from"./control-d4.js";export const a=1;'],
     ['control-d4.js', 'export const c=1;'],
     ['DesktopShell-e5.js', 'import{a}from"./Screens-b2.js";const S=()=>import(`./ShowEditor-h8.js`),W=()=>import(`./WorkshopPage-i9.js`);'],
     ['ShowEditor-h8.js', 'import{c}from"./control-d4.js";'],
     ['WorkshopPage-i9.js', 'export default 1;'],
-    ['KitPage-f6.js', 'export default 1;'],
     ['house-g7.js', 'class R{constructor(){this.isWebGLRenderer=!0}}class G{constructor(){this.isBufferGeometry=!0}}'],
   ]);
 
@@ -64,8 +63,8 @@ test('the desktop bringing the show editor, or the house, with it; the show edit
 
 test('a later module with no chunk of its own was built into another', () => {
   const b = good();
-  b.delete('KitPage-f6.js');
-  assert.match(chunkProblems(b, html).join('\n'), /no chunk of its own for KitPage/);
+  b.delete('WorkshopPage-i9.js');
+  assert.match(chunkProblems(b, html).join('\n'), /no chunk of its own for WorkshopPage/);
 });
 
 // Review 10, finding 3: the inventory reads every script the build emitted, at any depth and with any

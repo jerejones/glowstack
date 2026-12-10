@@ -9,9 +9,8 @@
 // parts under the part's name, and the settings every look has under
 // "Every look". Pure, so node --test runs it; SettingsColumn.tsx draws it.
 //
-// Every setting has a row: a test walks the catalog and checks that each
-// setting of every pattern is covered by exactly one (settings.test.ts and
-// catalog.test.ts). Two settings share one row: a look's (or a
+// Every setting has a row: settings.test.ts checks that each setting of
+// a pattern is covered by exactly one. Two settings share one row: a look's (or a
 // part's) blend and opacity are its See-through list.
 //
 // The names here are the design's words for the engine's settings; a

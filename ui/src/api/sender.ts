@@ -56,7 +56,7 @@
 // pointer down again. A pointer's release gives the adapter its last word
 // first, in the same listener. A screen going calls leave().
 // Tonight's swipe is such a gesture, release-only (phone/Tonight.tsx). The
-// source check (tools/senders.ts) holds the boundary: the transport is
+// boundary: the transport is
 // called by its own name, nothing under src/ sends a command from a gesture
 // except through this sender, a completed action it lists is reached by no
 // gesture's handler, and a component that takes an end takes a cancel and

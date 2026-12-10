@@ -64,14 +64,12 @@
   place-items: center;
 }
 
-.seg[data-hovered],
-.seg[data-demo='hover'] {
+.seg[data-hovered] {
   background: var(--s3);
   color: var(--t1);
 }
 
-.seg[data-pressed],
-.seg[data-demo='pressed'] {
+.seg[data-pressed] {
   background: var(--s1);
 }
 
@@ -81,19 +79,16 @@
   color: var(--on-chosen);
 }
 
-.seg[data-selected][data-hovered],
-.seg[data-selected][data-demo='hover'] {
+.seg[data-selected][data-hovered] {
   background: var(--chosen-hover);
 }
 
-.seg[data-selected][data-pressed],
-.seg[data-selected][data-demo='pressed'] {
+.seg[data-selected][data-pressed] {
   background: var(--chosen-press);
 }
 
 /* Focus: the warm ring, 3 px out, over the fill. */
-.seg[data-focus-visible],
-.seg[data-demo='focus'] {
+.seg[data-focus-visible] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }

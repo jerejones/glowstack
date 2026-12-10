@@ -4,9 +4,8 @@
 
 // The subject boundary (subject.ts, decision 31), rendered on the server's
 // renderer: a hook asking with none open throws, naming itself; boundaries
-// nest, the innermost of a kind answering useSubjectOf. That a change of id
-// remounts its children is read in a browser (kit.test.mjs, the /kit
-// page's Subject demo): this renderer draws once.
+// nest, the innermost of a kind answering useSubjectOf. This renderer draws
+// once, so a change of id remounting its children is not read here.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

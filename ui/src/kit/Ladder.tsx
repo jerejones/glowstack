@@ -15,7 +15,7 @@ import { Icon } from './Icon.tsx';
 import { ChipRow } from './Chip.tsx';
 import { startFor } from './chipRow.ts';
 import type { Option } from './Choice.tsx';
-import { defined, demoAttrs, Guarded, useGated, useSharedReason, type Demo, type Gated } from './control.tsx';
+import { defined, Guarded, useGated, useSharedReason, type Gated } from './control.tsx';
 import styles from './Ladder.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -27,28 +27,26 @@ export interface LadderProps extends Gated {
   onChange?: (id: string) => void;
   /** Bring the chosen rung into the row's view (a place's screen, WP4's P5.2). */
   showChosen?: boolean;
-  demo?: Demo | undefined;
 }
 
-export function Ladder({ label, rungs, value, onChange, showChosen = false, demo, ...gate }: LadderProps) {
+export function Ladder({ label, rungs, value, onChange, showChosen = false, ...gate }: LadderProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   return (
     <ChipRow label={label} reason={reason}>
       <Guarded guard={guard}>
-      <Rungs label={label} rungs={rungs} value={value} isDisabled={isDisabled} showChosen={showChosen} {...defined({ onChange: onChange && report('change', onChange), demo })} />
+      <Rungs label={label} rungs={rungs} value={value} isDisabled={isDisabled} showChosen={showChosen} {...defined({ onChange: onChange && report('change', onChange) })} />
       </Guarded>
     </ChipRow>
   );
 }
 
 /** The rungs, inside the ChipRow so they are described by its reason line. */
-function Rungs({ label, rungs, value, isDisabled, showChosen, onChange, demo }: { label: string; rungs: readonly Option[]; value: string; isDisabled: boolean; showChosen: boolean; onChange?: (id: string) => void; demo?: Demo }) {
+function Rungs({ label, rungs, value, isDisabled, showChosen, onChange }: { label: string; rungs: readonly Option[]; value: string; isDisabled: boolean; showChosen: boolean; onChange?: (id: string) => void }) {
   const why = useSharedReason();
   // With showChosen, the chosen rung is scrolled into the row's view, clear of its fade: when it changes,
   // and when the rungs' own size changes (the fonts arriving, the text size). Not when the row's size
   // changes (its arrows come and go with its scroll, ChipRow), and never while focus is in the row. Only
-  // where asked (a place's screen): on /kit's demo ladders, scrolled so when they mount, /kit's Tab walk
-  // fell to the page at one of them (WP4, the merge of 2026-11-13; the cause is not found).
+  // where asked (a place's screen).
   const group = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const g = group.current;
@@ -94,7 +92,7 @@ function Rungs({ label, rungs, value, isDisabled, showChosen, onChange, demo }: 
         {rungs.map((r, i) => (
           <Fragment key={r.id}>
             {i > 0 && <Icon name="right" size={18} className={cx(styles.arrow)} />}
-            <ToggleButton id={r.id} className={cx(styles.rung)} {...defined({ 'aria-describedby': isDisabled ? why : undefined })} {...demoAttrs(r.id === value ? demo : undefined)}>
+            <ToggleButton id={r.id} className={cx(styles.rung)} {...defined({ 'aria-describedby': isDisabled ? why : undefined })}>
               {r.id === value && <Icon name="check" size={14} />}
               <span>{r.label}</span>
             </ToggleButton>

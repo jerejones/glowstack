@@ -251,7 +251,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     assert.match(await page.locator('canvas[role="img"]').getAttribute('aria-label'), /As it looked at \d{1,2}:\d\d [ap]m\./);
     // The screen is stale; the tabs are never disabled.
     assert.equal(await page.locator('[data-stale]').count(), 1, 'the screen takes the stale treatment');
-    // and its words step down a level, as the cascade gives them (kitcss.test.ts read the rule; the
+    // and its words step down a level, as the cascade gives them (the
     // deleted sheet case read the color): the gate's own color, and --t1 and --t2 inside it.
     const stepped = await page.evaluate(() => {
       const gate = document.querySelector('[data-gate][data-stale]');

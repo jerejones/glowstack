@@ -39,7 +39,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Icon, type IconName } from './Icon.tsx';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, Reasoned, useGated, type Gated } from './control.tsx';
 import styles from './Button.module.css';
 import { cx } from '../styles/cx.ts';
 import { CUT_LEAST, middleCut } from './cut.ts';
@@ -79,7 +79,6 @@ export interface ButtonProps extends Gated {
    */
   offer?: unknown;
   onPress?: (offer?: unknown) => void;
-  demo?: Demo | undefined;
   className?: string | undefined;
   buttonRef?: Ref<HTMLButtonElement> | undefined;
   children: ReactNode;
@@ -99,7 +98,6 @@ export function Button({
   opens,
   onPress,
   offer,
-  demo,
   className,
   buttonRef,
   cut,
@@ -120,7 +118,6 @@ export function Button({
           {...(submit ? { type: 'submit' as const } : {})}
           {...(opens === 'dialog' ? { 'aria-haspopup': 'dialog' as const } : opens === 'editor' ? { 'data-opens': 'editor' } : {})}
           {...defined({ ref: buttonRef, 'aria-label': label ?? (fitted.cut ? whole ?? undefined : undefined), 'data-cut': fitted.cut ? cut : undefined, 'aria-describedby': describedBy, onPress: onPress && report<unknown[]>('press', onPress, ...((offer === undefined ? [] : [offer]) as [])) })}
-          {...demoAttrs(demo)}
         >
           {busy ? <span className={styles.spin} aria-hidden="true" /> : error ? <Icon name="alert" size={18} /> : icon && <Icon name={icon} size={18} />}
           {whole !== null ? (

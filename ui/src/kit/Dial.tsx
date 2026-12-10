@@ -24,7 +24,7 @@ import type { Point } from './arbiter.ts';
 import type { Setting } from './setting.ts';
 import { Button as AriaButton } from 'react-aria-components';
 import { NumberEditor } from './Settings.tsx';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, Reasoned, useGated, type Gated } from './control.tsx';
 import { vars } from '../styles/vars.ts';
 import styles from './Dial.module.css';
 import text from '../styles/type.module.css';
@@ -38,7 +38,6 @@ export interface DialProps extends Gated {
   setting?: Setting<number> | undefined;
   /** What 0° points at on this house: "0° points at the back yard". */
   zero?: string | undefined;
-  demo?: Demo | undefined;
 }
 
 const wrap = (d: number) => ((Math.round(d) % 360) + 360) % 360;
@@ -50,7 +49,7 @@ export function angleAt(dx: number, dy: number): number {
 
 const TICKS = Array.from({ length: 12 }, (_, i) => i * 30);
 
-export function Dial({ label, value, setting, zero, demo, ...gate }: DialProps) {
+export function Dial({ label, value, setting, zero, ...gate }: DialProps) {
   const { isDisabled, reason, why, report, claim, touched, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -166,7 +165,6 @@ export function Dial({ label, value, setting, zero, demo, ...gate }: DialProps) 
               onKeyDown={isDisabled ? undefined : key}
               {...defined({ 'aria-describedby': describedBy })}
               {...(dragging ? { 'data-dragging': '' } : {})}
-              {...demoAttrs(demo)}
             />
           </div>
           {zero && <p className={cx(text.m, styles.zero)}>{zero}</p>}

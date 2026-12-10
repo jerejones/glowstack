@@ -25,18 +25,15 @@
   min-height: var(--h-chip);
 }
 
-.hold[data-hovered],
-.hold[data-demo='hover'] {
+.hold[data-hovered] {
   background: var(--s3);
 }
 
-.hold[data-pressed],
-.hold[data-demo='pressed'] {
+.hold[data-pressed] {
   background: var(--s2);
 }
 
-.hold[data-focus-visible],
-.hold[data-demo='focus'] {
+.hold[data-focus-visible] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }

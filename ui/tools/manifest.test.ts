@@ -4,7 +4,7 @@
 
 // The manifest and its icons, from wherever the page is mounted (slice
 // F1b): every link index.html writes to the manifest and the icons, and
-// every URL in the manifest, is relative (tools/style.ts, pageProblems);
+// every URL in the manifest, is relative;
 // here, each names a file the build ships from public/, each PNG is the
 // size the manifest says (its IHDR: 24 bytes, no decoder), and the
 // manifest starts and stays at its own folder. Serving the page and

@@ -18,7 +18,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { ToggleButton } from 'react-aria-components';
 import { Icon } from './Icon.tsx';
 import { IconButton } from './IconButton.tsx';
-import { defined, demoAttrs, Guarded, Reasoned, useGated, useSharedReason, type Demo, type Gated } from './control.tsx';
+import { defined, Guarded, Reasoned, useGated, useSharedReason, type Gated } from './control.tsx';
 import { vars } from '../styles/vars.ts';
 import styles from './Chip.module.css';
 import { cx } from '../styles/cx.ts';
@@ -31,7 +31,6 @@ export interface ChipProps extends Gated {
   onChange?: (chosen: boolean) => void;
   /** The spoken name, when the words shown are short for it (a day's letter). */
   label?: string | undefined;
-  demo?: Demo | undefined;
 }
 
 /** A row whose chips are one Tab stop (its chosen chip), the arrows moving between them (FX2, S26). */
@@ -39,13 +38,13 @@ const Roving = createContext(false);
 
 /** A chip draws no reason of its own: it is always in a ChipRow, whose one line says why and describes it. */
 /** Its offer is the state it shows it will go to (committed.ts, decision 34): a press does that. */
-export function Chip({ children, chosen, onChange, label, demo, ...gate }: ChipProps) {
+export function Chip({ children, chosen, onChange, label, ...gate }: ChipProps) {
   const { isDisabled, report, guard } = useGated(gate);
   const why = useSharedReason();
   const roving = useContext(Roving);
   return (
     <Guarded guard={guard}>
-    <ToggleButton className={cx(styles.chip)} isSelected={chosen} isDisabled={isDisabled} excludeFromTabOrder={roving && !chosen} {...defined({ onChange: onChange && report('change', onChange, !chosen), 'aria-label': label, 'aria-describedby': isDisabled ? why : undefined })} {...demoAttrs(demo)}>
+    <ToggleButton className={cx(styles.chip)} isSelected={chosen} isDisabled={isDisabled} excludeFromTabOrder={roving && !chosen} {...defined({ onChange: onChange && report('change', onChange, !chosen), 'aria-label': label, 'aria-describedby': isDisabled ? why : undefined })}>
       {chosen && <Icon name="check" size={14} />}
       <span>{children}</span>
     </ToggleButton>

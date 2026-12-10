@@ -9,7 +9,6 @@
 //   - Who makes one: only the kit's stepped-value code (useAdjustment, in a
 //     slider's and a strip's keys, a dial's keys (arrows, Page, Home), a stepper's plus and minus,
 //     tapped or held, and a stepper's typed value), on the control instance.
-//     A source rule holds it (tools/style.ts, adjustmentProblems).
 //   - It begins at the control's first stepped value, and is sent with that
 //     command and each later one. Nothing is sent when it begins or ends. A
 //     pause of any length ends nothing, and neither does a release: ten taps

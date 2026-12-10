@@ -3,13 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // T-seed: a route whose load sends a command (a link's try-on: tryon.start) is read only after that command is
-// answered (sweep.mjs, loadRoute; harness.mjs, loadCommands). Read at once, it is read in its lock's window, where
-// what waits for it is drawn disabled: the sweep's dark read failed on that (Raise in #968d82 on amber, 1.81 to 1),
+// answered (load.mjs, loadRoute; harness.mjs, loadCommands). Read at once, it is read in its lock's window, where
+// what waits for it is drawn disabled: an old dark-mode read failed on that (Raise in #968d82 on amber, 1.81 to 1),
 // at 390 px in one run and at 768 px in another, by when it happened to read.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadRoute } from '../sweep/sweep.mjs';
+import { loadRoute } from '../load.mjs';
 
 const flush = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();

@@ -17,7 +17,7 @@ import { useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { ChoiceList } from './ChoiceList.tsx';
 import { Slider } from './Slider.tsx';
 import { amount, choose, LEAST, reconcile, rowOf, ROWS, type Reading, type Row } from './seeThrough.ts';
-import type { Demo, Gated } from './control.tsx';
+import type { Gated } from './control.tsx';
 import { derive, type Setting } from './setting.ts';
 import styles from './SeeThrough.module.css';
 
@@ -28,10 +28,9 @@ export interface SeeThroughProps extends Gated {
   /** What it feeds (setting.ts): a choice is one completed change; the slider's press changes it as it moves and ends once. */
   setting?: Setting<{ blend: string; opacity: number }> | undefined;
   label?: string;
-  demo?: { id: string; state: Demo } | undefined;
 }
 
-export function SeeThrough({ blend, opacity, reading, setting, label = 'See-through', demo, ...gate }: SeeThroughProps) {
+export function SeeThrough({ blend, opacity, reading, setting, label = 'See-through', ...gate }: SeeThroughProps) {
   const [chosen, setChosen] = useState<Row>(() => rowOf(blend, opacity, reading));
   // The row is the person's while the house agrees with it; when the house
   // has another blend (another screen, or this choice refused) it is the
@@ -53,7 +52,6 @@ export function SeeThrough({ blend, opacity, reading, setting, label = 'See-thro
         label={label}
         rows={ROWS}
         value={row}
-        demo={demo}
         onChange={(id) => {
           const to = id as Row;
           const w = choose(row, opacity, to);

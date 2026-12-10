@@ -18,17 +18,17 @@
 import type { ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Icon } from './Icon.tsx';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, Reasoned, useGated, type Gated } from './control.tsx';
 import { vars } from '../styles/vars.ts';
 import styles from './Parts.module.css';
 import { cx } from '../styles/cx.ts';
 
-export function AddRow({ children, onPress, demo, ...gate }: Gated & { children: ReactNode; onPress?: () => void; demo?: Demo | undefined }) {
+export function AddRow({ children, onPress, ...gate }: Gated & { children: ReactNode; onPress?: () => void }) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
-        <AriaButton className={cx(styles.add)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })} {...demoAttrs(demo)}>
+        <AriaButton className={cx(styles.add)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })}>
           <Icon name="plus" />
           <span>{children}</span>
         </AriaButton>
@@ -55,15 +55,14 @@ export interface TileProps extends Gated {
   /** Last known: the number is kept, its words step down, and the reason says how old it is. */
   stale?: string | null | undefined;
   onPress?: () => void;
-  demo?: Demo | undefined;
 }
 
-export function Tile({ name, value, of, error, stale, onPress, demo, ...gate }: TileProps) {
+export function Tile({ name, value, of, error, stale, onPress, ...gate }: TileProps) {
   const { isDisabled, reason, report, guard } = useGated({ ...gate, disabled: gate.disabled ?? stale });
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} error={error}>
       {(describedBy) => (
-        <AriaButton className={cx(styles.tile, error && styles.tileBad)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })} {...demoAttrs(demo)}>
+        <AriaButton className={cx(styles.tile, error && styles.tileBad)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })}>
           <span className={cx(styles.tileName)}>{name}</span>
           <span className={cx(styles.tileValue)}>
             <span className={cx(styles.tileNum)}>{value ?? '?'}</span>

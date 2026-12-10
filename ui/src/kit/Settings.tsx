@@ -40,7 +40,7 @@ import { TextField } from './TextField.tsx';
 import { useValueThings } from './members.ts';
 import { useSetting } from './useSetting.ts';
 import type { Setting } from './setting.ts';
-import { defined, demoAttrs, Guarded, Reasoned, useGated, type Claim, type Demo, type Gated, type GuardProps, type Taken } from './control.tsx';
+import { defined, Guarded, Reasoned, useGated, type Claim, type Gated, type GuardProps, type Taken } from './control.tsx';
 import { inUnit, others, readLength, readWhole, seedOf, spoken, stepLimits, typedDecimal, UNIT_LABEL, UNIT_WORD, UNITS_SHOWN, type Unit } from './units.ts';
 import type { RGB } from './BrightnessStrip.tsx';
 import { cssColor } from '../styles/color.ts';
@@ -63,7 +63,7 @@ function single(onChange: ((id: string) => void) | undefined) {
  * tiles are disabled, and one line under the grid says why (F6.1: disabled
  * is a reason), naming them.
  */
-export function TravelTiles({ value, onChange, missing = [], demo, ...gate }: Gated & { value: IconName; onChange?: (travel: IconName) => void; missing?: readonly IconName[]; demo?: Demo | undefined }) {
+export function TravelTiles({ value, onChange, missing = [], ...gate }: Gated & { value: IconName; onChange?: (travel: IconName) => void; missing?: readonly IconName[] }) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   const words = TRAVELS.filter((t) => missing.includes(t.icon)).map((t) => t.word);
   const none = words.length ? `This house has no travel for ${words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`} yet.` : null;
@@ -82,7 +82,7 @@ export function TravelTiles({ value, onChange, missing = [], demo, ...gate }: Ga
         >
           {TRAVELS.map((t) => {
             const tile = (
-              <ToggleButton key={t.icon} id={t.icon} className={cx(styles.tile)} isDisabled={isDisabled || missing.includes(t.icon)} {...defined({ 'aria-describedby': isDisabled || missing.includes(t.icon) ? describedBy : undefined })} {...demoAttrs(t.icon === value ? demo : undefined)}>
+              <ToggleButton key={t.icon} id={t.icon} className={cx(styles.tile)} isDisabled={isDisabled || missing.includes(t.icon)} {...defined({ 'aria-describedby': isDisabled || missing.includes(t.icon) ? describedBy : undefined })}>
                 <Icon name={t.icon} size={18} />
                 <span>{t.word}</span>
                 {t.icon === value && <Icon name="check" size={14} className={cx(styles.cornerCheck)} />}
@@ -126,7 +126,7 @@ export interface Swatch {
   white?: boolean;
 }
 
-export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: Gated & { swatches: readonly Swatch[]; value: string | null; onChange?: (id: string) => void; onMore?: () => void; demo?: Demo | undefined }) {
+export function Swatches({ swatches, value, onChange, onMore, ...gate }: Gated & { swatches: readonly Swatch[]; value: string | null; onChange?: (id: string) => void; onMore?: () => void }) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
@@ -149,7 +149,6 @@ export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: G
                 aria-label={sw.white ? `${sw.name}, with the white LED` : sw.name}
                 {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })}
                 style={vars({ '--c': cssColor(...sw.rgb) })}
-                {...demoAttrs(sw.id === value ? demo : undefined)}
               >
                 {sw.id === value && (
                   <span className={cx(styles.disc)}>
@@ -318,7 +317,6 @@ function useReturnFocus(open: boolean) {
   return trigger;
 }
 
-/** `demo` (/kit only) draws pointer-over and pressed on the one-more button, and focus on the number. */
 /**
  * A stepper's keys (decision 36): Enter and Space on its minus and plus (a tap), Tab between its own parts, and any key
  * typing its number but Escape. Any other key on it ends its adjustment; focus leaving it does too.
@@ -326,7 +324,7 @@ function useReturnFocus(open: boolean) {
 const stepperKey = (e: { key: string; target: EventTarget }) =>
   e.key === 'Enter' || e.key === ' ' || e.key === 'Tab' || (e.target instanceof HTMLInputElement && e.key !== 'Escape');
 
-export function Stepper({ label, value, min = 1, max = Infinity, words, minReason, maxReason, onChange, things = [], demo, ...gate }: Gated & { label: string; value: number; min?: number; max?: number; words: (n: number) => string; minReason?: string; maxReason?: string; /** Each tap, hold step and typed number, with its adjustment (decision 36: one visit is one undo step). */ onChange?: (n: number, meta?: StepMeta) => void; /** What its value is, as the server names its writes: another hand's write of one ends its adjustment. */ things?: readonly string[]; demo?: Demo | undefined }) {
+export function Stepper({ label, value, min = 1, max = Infinity, words, minReason, maxReason, onChange, things = [], ...gate }: Gated & { label: string; value: number; min?: number; max?: number; words: (n: number) => string; minReason?: string; maxReason?: string; /** Each tap, hold step and typed number, with its adjustment (decision 36: one visit is one undo step). */ onChange?: (n: number, meta?: StepMeta) => void; /** What its value is, as the server names its writes: another hand's write of one ends its adjustment. */ things?: readonly string[] }) {
   const { isDisabled, reason, why, report, guard } = useGated(gate);
   // One visit's taps, holds and typed number are one undo step (decision 36): its root holds the steps and the typing.
   const adjust = useAdjustment(things, stepperKey);
@@ -374,12 +372,12 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
               </AriaButton>
             </span>
           </Guarded>
-          <AriaButton ref={trigger} className={cx(styles.stepValue)} aria-label={`${words(value)}. Type a number`} data-opens="editor" isDisabled={isDisabled} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} {...demoAttrs(demo === 'focus' ? demo : undefined)} onPress={() => setTyping(true)}>
+          <AriaButton ref={trigger} className={cx(styles.stepValue)} aria-label={`${words(value)}. Type a number`} data-opens="editor" isDisabled={isDisabled} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} onPress={() => setTyping(true)}>
             {words(value)}
           </AriaButton>
           <Guarded guard={moreGate.guard}>
             <span className={styles.hold} onPointerDownCapture={moreHold}>
-              <AriaButton className={cx(styles.step)} aria-label={`One more: ${words(value + 1)}`} isDisabled={isDisabled || atMax} {...defined({ 'aria-describedby': atMax || isDisabled ? describedBy : undefined })} {...demoAttrs(demo !== 'focus' ? demo : undefined)} {...more}>
+              <AriaButton className={cx(styles.step)} aria-label={`One more: ${words(value + 1)}`} isDisabled={isDisabled || atMax} {...defined({ 'aria-describedby': atMax || isDisabled ? describedBy : undefined })} {...more}>
                 <Icon name="plus" />
               </AriaButton>
             </span>
@@ -436,9 +434,8 @@ export function Seed({ value, onChange, onCancel, ...gate }: Gated & { value: nu
   );
 }
 
-/** `demo` (/kit only) draws a state on the slider. */
 /** Its setting takes a press's steps and end, a key's step and a typed length applied, each a completed change. */
-export function Length({ label, meters, min, max, perMeter, unit, onUnit, setting, demo, density, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; setting?: Setting<number> | undefined; demo?: Demo | undefined; /** 'compact' (K-dense): at a desk, the units and "Type it in" on one line. */ density?: 'regular' | 'compact' | undefined }) {
+export function Length({ label, meters, min, max, perMeter, unit, onUnit, setting, density, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; setting?: Setting<number> | undefined; /** 'compact' (K-dense): at a desk, the units and "Type it in" on one line. */ density?: 'regular' | 'compact' | undefined }) {
   const { isDisabled, reason, why, report, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const trigger = useReturnFocus(typing);
@@ -473,7 +470,7 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, settin
       {() => (
         <div className={cx(styles.length)}>
           {/* The chosen unit's value is the one shown with the name; the other two smaller under it (FX1b, P26, P27). */}
-          <Slider label={label} valueText={inUnit(meters, perMeter, unit)} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} setting={setting} demo={demo} {...shared} />
+          <Slider label={label} valueText={inUnit(meters, perMeter, unit)} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} setting={setting} {...shared} />
           <p className={cx(text.m, styles.otherUnits)} aria-hidden="true">
             {others(meters, perMeter, unit)}
           </p>
@@ -496,12 +493,12 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, settin
   );
 }
 
-export function Token({ children, picture, onPress, demo, ...gate }: Gated & { children: ReactNode; picture?: ReactNode; onPress?: () => void; demo?: Demo | undefined }) {
+export function Token({ children, picture, onPress, ...gate }: Gated & { children: ReactNode; picture?: ReactNode; onPress?: () => void }) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
       {(describedBy) => (
-        <AriaButton className={cx(styles.token)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })} {...demoAttrs(demo)}>
+        <AriaButton className={cx(styles.token)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })}>
           {picture}
           <span className={cx(styles.tokenWords)}>{children}</span>
           <Icon name="down" size={18} className={cx(styles.tokenArrow)} />

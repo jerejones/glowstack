@@ -13,7 +13,7 @@
 
 import { useId } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, Reasoned, useGated, type Gated } from './control.tsx';
 import styles from './Switch.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -26,10 +26,9 @@ export interface SwitchProps extends Gated {
   words?: readonly [string, string];
   /** Named by an element drawn elsewhere (a list row's name): the switch alone is drawn, with no name or words of its own. */
   labelledBy?: string | undefined;
-  demo?: Demo | undefined;
 }
 
-export function Switch({ label, on, onChange, words = ['Off', 'On'], labelledBy, demo, busy = false, ...gate }: SwitchProps) {
+export function Switch({ label, on, onChange, words = ['Off', 'On'], labelledBy, busy = false, ...gate }: SwitchProps) {
   const { isDisabled, reason, report, guard } = useGated({ ...gate, busy });
   const id = useId();
   return (
@@ -55,7 +54,6 @@ export function Switch({ label, on, onChange, words = ['Off', 'On'], labelledBy,
             isPending={busy}
             aria-labelledby={labelledBy ?? id}
             {...defined({ 'aria-describedby': describedBy })}
-            {...demoAttrs(demo)}
             // Its offer is the state it shows it will go to (committed.ts, decision 34): a press does that, even if
             // another hand turned it while the press was down.
             onPress={report('change', (next: boolean) => onChange?.(next), !on)}

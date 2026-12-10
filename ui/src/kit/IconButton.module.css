@@ -26,18 +26,15 @@
   color: var(--t2);
 }
 
-.ib[data-hovered],
-.ib[data-demo='hover'] {
+.ib[data-hovered] {
   background: var(--s2);
 }
 
-.filled[data-hovered],
-.filled[data-demo='hover'] {
+.filled[data-hovered] {
   background: var(--s3);
 }
 
-.ib[data-pressed],
-.ib[data-demo='pressed'] {
+.ib[data-pressed] {
   background: var(--s1);
 }
 
@@ -45,8 +42,7 @@
   transform: scale(var(--press-scale));
 }
 
-.ib[data-focus-visible],
-.ib[data-demo='focus'] {
+.ib[data-focus-visible] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }

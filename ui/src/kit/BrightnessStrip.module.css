@@ -107,18 +107,15 @@
     0 2px 6px var(--shadow); /* not text: the thumb's ring and shadow */
 }
 
-.grip:hover .strip::-webkit-slider-thumb,
-.strip[data-demo='hover']::-webkit-slider-thumb {
+.grip:hover .strip::-webkit-slider-thumb {
   background: radial-gradient(circle at center, var(--knob-dot) 22%, transparent 24%), var(--real-hover);
 }
 
-.strip[data-dragging]::-webkit-slider-thumb,
-.strip[data-demo='pressed']::-webkit-slider-thumb {
+.strip[data-dragging]::-webkit-slider-thumb {
   background: radial-gradient(circle at center, var(--knob-dot) 22%, transparent 24%), var(--real-press);
 }
 
-.strip:focus-visible,
-.strip[data-demo='focus'] {
+.strip:focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: calc(var(--focus-offset) - var(--p));
 }

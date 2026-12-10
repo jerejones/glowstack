@@ -56,7 +56,7 @@ async function check(browser, ctxOptions, c) {
 }
 
 // In Chrome: the phone's chain (tryon.test.mjs, C1) loads at a deep path behind the proxy and keeps
-// every request under it; every URL the page writes is relative (tools/style.ts); <base> is uiapi's
+// every request under it; every URL the page writes is relative; <base> is uiapi's
 // (TestBaseFor, TestBehindProxy). <base> always ./ was red in all three; an API path written from the
 // host's root, in the style rule, C1 and here.
 

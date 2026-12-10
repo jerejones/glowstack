@@ -4,7 +4,7 @@
 
 /* Every color, the six type styles, the spacing scale, the radii and the
  * durations of the web UI. The only file where a color or a font size is
- * written as a value; everything else names a token (ui/tools/style.ts).
+ * written as a value; everything else names a token.
  *
  * Ported from the mockup system as slice M1a left it, glowstack-ui-design's
  * ui.css and desk.css, keeping their names where they had one. Colors the
@@ -155,7 +155,7 @@
   --focus-width: 2px;
   --focus-offset: 3px;
   /* pointer-over and pressed: the control steps one tone, over --dur-step. Transient, so
-     they are the one filter allowed on a control with words (ui/tools/style.ts) */
+     they are the one filter allowed on a control with words */
   --hover: brightness(1.22);
   --press: brightness(0.8);
   --press-scale: 0.98; /* pressed, on the phone (the state sheet draws 0.97; the plan says 0.98) */
@@ -203,7 +203,7 @@
      scales them (16 px to the rem). Nothing is set smaller than 12 px. A style is applied
      with its class in type.module.css (or `composes:` from it), which sets family, weight,
      size, line and tracking as longhands: the `font` shorthand would reset the tabular
-     numbers, so no rule uses it (ui/tools/style.ts). */
+     numbers, so no rule uses it. */
   --display: 'Red Hat Display', 'Inter', system-ui, sans-serif;
   --text: 'Inter', system-ui, sans-serif;
   --weight-regular: 400;

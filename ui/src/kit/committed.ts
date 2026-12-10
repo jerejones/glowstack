@@ -6,8 +6,8 @@
 // a timer or an effect reads of a render goes through one door, opened at
 // that render's commit: useCommitted keeps the value its render was given
 // and publishes it in a layout effect, so a render React abandons,
-// suspends or throws away publishes nothing. tools/style.ts
-// (renderWriteProblems) refuses every other write in a render.
+// suspends or throws away publishes nothing. Nothing else
+// writes in a render.
 
 import { useCallback, useLayoutEffect, useRef } from 'react';
 

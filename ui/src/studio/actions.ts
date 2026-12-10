@@ -3,8 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The studio's completed actions (decision 27): each is one press, never a
-// gesture's value, listed in tools/senders.ts's COMPLETED_ACTIONS by the
-// function it is in. The settings panel's changes go through the one
+// gesture's value. The settings panel's changes go through the one
 // sender instead (useTryEdit.ts).
 
 import { act } from '../api/client.ts';

@@ -12,7 +12,7 @@
 import type { Ref } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Icon, type IconName } from './Icon.tsx';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, Reasoned, useGated, type Gated } from './control.tsx';
 import styles from './IconButton.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -26,7 +26,6 @@ export interface IconButtonProps extends Gated {
   /** A small amber dot: something behind it needs you. */
   dot?: boolean;
   onPress?: () => void;
-  demo?: Demo | undefined;
   className?: string | undefined;
   buttonRef?: Ref<HTMLButtonElement> | undefined;
   /** For a button that shows and hides a part of the screen: whether it is shown, and that part's id. */
@@ -36,7 +35,7 @@ export interface IconButtonProps extends Gated {
   tabStop?: boolean;
 }
 
-export function IconButton({ icon, label, filled = false, on, dot = false, onPress, demo, className, buttonRef, tabStop = true, expanded, controls, ...gate }: IconButtonProps) {
+export function IconButton({ icon, label, filled = false, on, dot = false, onPress, className, buttonRef, tabStop = true, expanded, controls, ...gate }: IconButtonProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
@@ -50,7 +49,6 @@ export function IconButton({ icon, label, filled = false, on, dot = false, onPre
           {...(on !== undefined ? { 'aria-pressed': on } : {})}
           {...(expanded !== undefined ? { 'aria-expanded': expanded } : {})}
           {...(controls !== undefined ? { 'aria-controls': controls } : {})}
-          {...demoAttrs(demo)}
         >
           <Icon name={icon} filled={on === true} />
           {dot && <span className={styles.dot} aria-hidden="true" />}

@@ -131,9 +131,8 @@ scripts/check.sh --ui   # UI source, styles and assets
 scripts/check.sh        # Go, API contract, dependencies, build or test infrastructure
 ```
 
-For a browser integration change, set `GLOWSTACK_E2E=1` and `PLAYWRIGHT`
-on the repository-wide check. Before a push or cutover run every browser file
-with `GLOWSTACK_E2E_ALL=1 PLAYWRIGHT=/path/to/node_modules/playwright scripts/check.sh`.
+For a browser integration change or before a push, run the browser tests
+with `GLOWSTACK_E2E=1 PLAYWRIGHT=/path/to/node_modules/playwright scripts/check.sh`.
 
 Every browser the checks and tools start draws WebGL on the GPU when
 there is one, and says which renderer it got in a line beginning `GL:`.

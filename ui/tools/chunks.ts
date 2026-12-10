@@ -8,15 +8,15 @@
 // the code that asks for it runs. So, from the chunk graph:
 //
 //  - the phone's first load holds no desktop shell, no show editor, no
-//    Workshop, no /kit page, no picture of the house and no three.js;
+//    Workshop, no picture of the house and no three.js;
 //  - three.js is in the house's own chunk and nowhere else;
 //  - the desktop shell does not bring the show editor or the Workshop
 //    with it, nor three.js; the show editor brings no three.js.
 //
 // What it cannot see is when an import() runs: one called as a module
-// loads would fetch its chunk at once. tools/style.ts holds that side:
-// an import() in src/ is the body of a function (lazy(() => import(…)),
-// later(…), or an await inside one), never a statement of its own.
+// loads would fetch its chunk at once, so keep each import() in src/ the
+// body of a function (lazy(() => import(…)), later(…), or an await
+// inside one).
 //
 // Run by tools/first-load.ts after the build (scripts/check.sh).
 import { readdirSync, readFileSync } from 'node:fs';
@@ -50,7 +50,7 @@ export function closure(chunks: Map<string, string>, roots: readonly string[]): 
 const THREE = /\bisWebGLRenderer\b|\bisBufferGeometry\b/;
 
 /** The chunks that load only when used, by the name Vite gives them (the module's file name). */
-export const LATER = ['DesktopShell', 'ShowEditor', 'WorkshopPage', 'KitPage', 'house'] as const;
+export const LATER = ['DesktopShell', 'ShowEditor', 'WorkshopPage', 'house'] as const;
 
 /** named says whether a chunk file was built from a module, by its name ("house" is house-<hash>.js). */
 export const named = (file: string, module: string) => new RegExp(`^${module}-[\\w-]+\\.js$`).test(file);

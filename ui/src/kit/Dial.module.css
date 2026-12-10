@@ -102,23 +102,19 @@
   box-shadow: 0 0 0 3px var(--knob-ring), 0 2px 6px var(--shadow); /* not text: the thumb's ring and shadow */
 }
 
-.dial:hover .thumb::after,
-.thumb[data-demo='hover']::after {
+.dial:hover .thumb::after {
   background: var(--real-hover);
 }
 
-.thumb[data-dragging],
-.thumb[data-demo='pressed'] {
+.thumb[data-dragging] {
   cursor: grabbing;
 }
 
-.thumb[data-dragging]::after,
-.thumb[data-demo='pressed']::after {
+.thumb[data-dragging]::after {
   background: var(--real-press);
 }
 
-.thumb:focus-visible,
-.thumb[data-demo='focus'] {
+.thumb:focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: calc((var(--thumb) - var(--box)) / 2 + 3px + var(--focus-offset));
 }

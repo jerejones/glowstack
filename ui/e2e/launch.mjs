@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Every browser this repo starts is started here: the end-to-end tests'
-// harness, the sweep, scripts/shots.sh and
+// harness, the smoke check, scripts/shots.sh and
 // ui/tools/icons.mjs (docs/architecture.md, C2.1). This is the only file
-// that names WebGL flags; ui/tools/gl-flags.test.ts fails if another does.
+// that names WebGL flags.
 //
 //   GLOWSTACK_GL=gpu        (the default) hardware WebGL through ANGLE on
 //                           BACKEND. If no WebGL context is made, or the
@@ -20,20 +20,15 @@
 //
 // Every launch prints one line on standard error naming the mode and the
 // WebGL renderer it got ("GL: gpu (gl-egl); renderer ANGLE (…)"), and the
-// browser carries it as browser.gl, which the sweep's report and each set
+// browser carries it as browser.gl, which each set
 // of shots record. The browser is $CHROME, else /usr/bin/google-chrome if
 // it exists, else Playwright's own.
-import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
-import { recordPages, recordTool, recordUnwatched } from './select/pages.mjs';
 
 /**
  * Playwright, the package $PLAYWRIGHT names, bound here once: Chromium
- * starts from it, so the end-to-end selector can tell that the
- * environment handed to its launch goes to a browser (select/digest.mjs,
- * jsEnvNames, which knows a launch by its binding, not its name). A
+ * starts from it. A
  * caller hands in the same package (harness.mjs's playwright(), or its
  * chromium), and launch checks that it did.
  */
@@ -56,12 +51,12 @@ export const BACKEND = 'gl-egl';
  * In gpu mode WebGL (the house) draws on the GPU, and the page itself is
  * rasterized and composited on the CPU (docs/architecture.md, C2.6). The
  * card held each page's tiles and each screenshot's buffers otherwise: one
- * /kit at desk size held 128 MiB and holds 11; eight pages in eight browsers
+ * route at desk size held 128 MiB and holds 11; eight pages in eight browsers
  * 1,159 and 88; a full end-to-end run, every file at once, rose 3.1 GB over
  * the desktop's own and rises about 1. Several work packages check at once
  * on one card, and three such runs once exhausted it. A full run's CPU is
  * about the same. With no GPU raster, C3.1's stale tiles have no ground,
- * and the sweep's pages share browsers again (sweep.mjs, lanes).
+ * and pages can share browsers again.
  */
 const RASTER = ['--disable-gpu-rasterization', '--disable-gpu-compositing'];
 
@@ -142,94 +137,13 @@ export async function launch(pw, { gl = process.env.GLOWSTACK_GL || 'gpu', backe
     (fellBack ? `. gpu was asked for and is not available (${fellBack}), so this runs in software` : '');
   browser.gl = { mode, asked: gl, backend: mode === 'gpu' ? backend : null, renderer: found, fellBack, raster: 'cpu', line };
   log(line);
-  if (process.env.GLOWSTACK_JS_COVERAGE) covered(browser, process.env.GLOWSTACK_JS_COVERAGE);
-  else if (recording()) recordPages(browser, recording());
   return browser;
-}
-
-/**
- * recording is where this process records what its pages used, for
- * ui/e2e/select/run.mjs ($GLOWSTACK_E2E_TRACE, under a test file the run
- * started), or null.
- */
-function recording() {
-  const dir = process.env.GLOWSTACK_E2E_TRACE;
-  const file = process.env.GLOWSTACK_E2E_FILE;
-  return dir && file ? { dir, file } : null;
-}
-
-/**
- * covered records the JavaScript coverage of every page the browser opens
- * into dir, one file per page, when $GLOWSTACK_JS_COVERAGE names a folder
- * (ui/tools/coverage.mjs reads them). It measures; it changes nothing a
- * test sees.
- */
-function covered(browser, dir) {
-  mkdirSync(dir, { recursive: true });
-  const live = new Set();
-  const first = new WeakMap(); // each page's first address: the route it was opened at
-  const start = async (page) => {
-    page.on('framenavigated', (f) => { if (f === page.mainFrame() && !first.has(page)) first.set(page, f.url()); });
-    try {
-      await page.coverage.startJSCoverage({ resetOnNavigation: false, reportAnonymousScripts: false });
-      live.add(page);
-    } catch {}
-  };
-  const stop = async (page) => {
-    if (!live.delete(page)) return;
-    try {
-      const at = first.get(page) ?? page.url();
-      const entries = (await page.coverage.stopJSCoverage()).filter((e) => /\/assets\/.*\.js(\?|$)/.test(e.url));
-      // Each script's source (with its inline source map) is written once, beside the counts.
-      for (const e of entries) {
-        const src = join(dir, `source-${createHash('sha1').update(e.url).digest('hex')}.js`);
-        if (!existsSync(src)) writeFileSync(src, e.source);
-        delete e.source;
-        e.page = at; // where the page was opened, for a coverage of one route (ui/e2e/select/holes.mjs)
-      }
-      if (entries.length) writeFileSync(join(dir, `${process.pid}-${randomUUID()}.json`), JSON.stringify(entries));
-    } catch {}
-  };
-  const wrapContext = (ctx) => {
-    const newPage = ctx.newPage.bind(ctx);
-    ctx.newPage = async (...a) => {
-      const page = await newPage(...a);
-      await start(page);
-      const close = page.close.bind(page);
-      page.close = async (...b) => { await stop(page); return close(...b); };
-      return page;
-    };
-    const close = ctx.close.bind(ctx);
-    ctx.close = async (...a) => {
-      await Promise.all(ctx.pages().map(stop));
-      return close(...a);
-    };
-    return ctx;
-  };
-  const newContext = browser.newContext.bind(browser);
-  browser.newContext = async (...a) => wrapContext(await newContext(...a));
-  browser.newPage = async (...a) => {
-    const ctx = await browser.newContext(...a);
-    const page = await ctx.newPage();
-    const close = page.close.bind(page);
-    page.close = async (...b) => { await close(...b); await ctx.close(); };
-    return page;
-  };
-  const close = browser.close.bind(browser);
-  browser.close = async (...a) => {
-    await Promise.all([...live].map(stop));
-    return close(...a);
-  };
 }
 
 /** webkit launches WebKit, or returns null when Playwright has none installed. It takes no GL flags; its line names the renderer it got. */
 export async function webkit(pw, { log = (line) => console.error(line) } = {}) {
-  // Whether WebKit is installed decides what runs: a recorded run notes that this file asked.
-  if (recording()) recordTool(recording(), 'webkit');
   if (!existsSync(pw.webkit.executablePath())) return null;
   const browser = await pw.webkit.launch({ headless: true });
-  // Its pages are not recorded (pages.mjs reads Chrome's coverage), so a recorded run counts the whole app.
-  if (recording()) recordUnwatched(recording());
   const found = await renderer(browser);
   const line = `GL: WebKit's own; renderer ${found ?? 'none (no WebGL context)'}`;
   browser.gl = { mode: 'webkit', asked: null, backend: null, renderer: found, fellBack: null, line };

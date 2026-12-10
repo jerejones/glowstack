@@ -16,7 +16,7 @@ import type { ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Link } from '../app/Link.tsx';
 import { Icon } from './Icon.tsx';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, Reasoned, useGated, type Gated } from './control.tsx';
 import styles from './ListRow.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -33,12 +33,11 @@ export interface ListRowProps extends Gated {
   current?: boolean;
   to?: string | undefined;
   onPress?: () => void;
-  demo?: Demo | undefined;
   /** 'compact' (K-dense): 40 px tall at a desk (--h-row-sm), growing with its words; a phone's row is as always. */
   density?: 'regular' | 'compact' | undefined;
 }
 
-export function ListRow({ name, sub, picture, value, arrow = true, current = false, to, onPress, demo, density, ...gate }: ListRowProps) {
+export function ListRow({ name, sub, picture, value, arrow = true, current = false, to, onPress, density, ...gate }: ListRowProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   const body = (
     <>
@@ -56,11 +55,11 @@ export function ListRow({ name, sub, picture, value, arrow = true, current = fal
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) =>
         to !== undefined && !isDisabled ? (
-          <Link to={to} className={cls} current={current} {...defined({ 'aria-describedby': describedBy })} {...demoAttrs(demo)}>
+          <Link to={to} className={cls} current={current} {...defined({ 'aria-describedby': describedBy })}>
             {body}
           </Link>
         ) : (
-          <AriaButton className={cls} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })} {...(current ? { 'aria-current': 'true' as const } : {})} {...demoAttrs(demo)}>
+          <AriaButton className={cls} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })} {...(current ? { 'aria-current': 'true' as const } : {})}>
             {body}
           </AriaButton>
         )

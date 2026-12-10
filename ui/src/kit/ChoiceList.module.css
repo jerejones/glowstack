@@ -63,13 +63,11 @@
   line-height: var(--type-m-line);
 }
 
-.row[data-hovered],
-.row[data-demo='hover'] {
+.row[data-hovered] {
   background: var(--s2);
 }
 
-.row[data-pressed],
-.row[data-demo='pressed'] {
+.row[data-pressed] {
   background: var(--s1);
 }
 
@@ -83,18 +81,15 @@
   color: var(--on-chosen);
 }
 
-.row[data-selected][data-hovered],
-.row[data-selected][data-demo='hover'] {
+.row[data-selected][data-hovered] {
   background: var(--chosen-hover);
 }
 
-.row[data-selected][data-pressed],
-.row[data-selected][data-demo='pressed'] {
+.row[data-selected][data-pressed] {
   background: var(--chosen-press);
 }
 
-.row[data-focus-visible],
-.row[data-demo='focus'] {
+.row[data-focus-visible] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }

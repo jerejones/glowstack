@@ -196,8 +196,7 @@ export function useEditsUnsettled(): boolean {
 // Decision 31 and K2: a command names what it changes from the subject open
 // around the control that sends it, never from a prop read at the press.
 // The editor opens `root` (the show it was opened for), `show` (the show in
-// view), and inside the timeline and the panel `cue` and `act` (kit/subject.ts;
-// tools/subjects.ts lists each site). Each hook below asks for its subject and
+// view), and inside the timeline and the panel `cue` and `act` (kit/subject.ts). Each hook below asks for its subject and
 // its commands use that subject's id. `base` is not a destination: it is the
 // version the screen shows (decision 32's first change), given by the caller.
 

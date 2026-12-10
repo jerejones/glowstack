@@ -11,12 +11,6 @@
 // `changesLights`; while this screen has no live connection it is disabled
 // with the gate's reason (LightsGate's useLights()), so a change is never
 // queued or sent late. A reason given by the screen wins over the gate's.
-//
-// `demo` draws a state that is otherwise transient (pointer over it,
-// pressed, keyboard focus) so /kit can show every state side by side. It
-// sets data-demo, which each control's stylesheet reads beside React Aria's
-// own data-hovered, data-pressed and data-focus-visible. Screens never pass
-// it.
 
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useLights } from '../app/LightsGate.tsx';
@@ -28,9 +22,6 @@ import { useSubjectPath } from './subject.ts';
 import { listenHeld } from './heldKey.ts';
 import { createPresses, type ClaimSpec, type Presses } from './press.ts';
 import { store } from '../api/store.ts';
-
-/** A state /kit draws on purpose. */
-export type Demo = 'hover' | 'pressed' | 'focus';
 
 /** What a control takes beside its own props. */
 export interface Gated {
@@ -381,11 +372,6 @@ export function Reasoned({
       )}
     </span>
   );
-}
-
-/** demoAttrs gives the data attribute that draws a demo state. */
-export function demoAttrs(demo: Demo | undefined): { 'data-demo'?: Demo } {
-  return demo ? { 'data-demo': demo } : {};
 }
 
 /** defined drops the props whose value is undefined, for components typed with exact optional props. */

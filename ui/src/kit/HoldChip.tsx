@@ -14,13 +14,13 @@
 // ended by its screen (the studio ends a hold when the link is lost).
 
 import { Button as AriaButton } from 'react-aria-components';
-import { demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { Reasoned, useGated, type Gated } from './control.tsx';
 import { Icon } from './Icon.tsx';
 import styles from './HoldChip.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-export function HoldChip({ cap = false, onHold, demo, ...gate }: Gated & { cap?: boolean; onHold?: (held: boolean) => void; demo?: Demo | undefined }) {
+export function HoldChip({ cap = false, onHold, ...gate }: Gated & { cap?: boolean; onHold?: (held: boolean) => void }) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
@@ -31,7 +31,6 @@ export function HoldChip({ cap = false, onHold, demo, ...gate }: Gated & { cap?:
           data-hold
           {...(describedBy ? { 'aria-describedby': describedBy } : {})}
           {...(onHold ? { onPressStart: report('holdStart', () => onHold(true)), onPressEnd: report('holdEnd', () => onHold(false)) } : {})}
-          {...demoAttrs(demo)}
         >
           {cap ? (
             <kbd className={cx(text.m, styles.kbd)} data-cap="space">

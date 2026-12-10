@@ -27,7 +27,7 @@ import { usePointerDrag } from './usePointerDrag.ts';
 import type { Point } from './arbiter.ts';
 import type { Setting } from './setting.ts';
 import { colorName, fromWheel, type WheelPoint } from './ledColor.ts';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, Reasoned, useGated, type Gated } from './control.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Wheel.module.css';
@@ -39,7 +39,6 @@ export interface WheelProps extends Gated {
   setting?: Setting<WheelPoint> | undefined;
   /** The drawn size in px; the phone's is 264. */
   size?: number;
-  demo?: Demo | undefined;
 }
 
 /** Dots across the disc. */
@@ -60,7 +59,7 @@ export function pointAt(dx: number, dy: number): WheelPoint {
 const wrap = (h: number) => ((h % 360) + 360) % 360;
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
-export function Wheel({ value, setting, size = 264, demo, ...gate }: WheelProps) {
+export function Wheel({ value, setting, size = 264, ...gate }: WheelProps) {
   const { isDisabled, reason, report, claim, touched, guard } = useGated(gate);
   const canvas = useRef<HTMLCanvasElement>(null);
   const disc = useRef<HTMLDivElement>(null);
@@ -194,7 +193,6 @@ export function Wheel({ value, setting, size = 264, demo, ...gate }: WheelProps)
             onKeyDown={isDisabled ? undefined : key}
             {...defined({ 'aria-describedby': describedBy })}
             {...(dragging ? { 'data-dragging': '' } : {})}
-            {...demoAttrs(demo)}
           />
         </div>
       )}

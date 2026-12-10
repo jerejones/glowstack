@@ -13,7 +13,7 @@
 // stays under the prefix. The rules behind each step are unit and Go tests'
 // (putting.test.ts, router, shell.test.ts, pageEvents.test.ts,
 // internal/uiapi); this holds that the page wires them, once.
-import { atRest } from './sweep/inspect.mjs';
+import { atRest } from './load.mjs';
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -21,7 +21,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { rowOf, spanOf } from '../src/show/timeline.ts';
 import { movesOnOf } from '../src/show/around.ts';
-import { livePage, paused, routed, ROOT, SITE_FPS, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave, until, within } from './harness.mjs';
+import { paused, routed, ROOT, SITE_FPS, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave, until, within } from './harness.mjs';
 import { chooseShell, DESKTOP_MIN } from '../src/app/shell.ts';
 import { ROUTES } from '../src/app/routes.ts';
 
@@ -387,7 +387,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await live(page);
       await page.getByRole('option', { name: 'Try on Candy stripes' }).click();
       await page.getByText('Not on the house yet').waitFor();
-      // The try-on's touches as the cascade gave them (kit.test.mjs reads the kit's; tools/kitcss.test.ts says why each):
+      // The try-on's touches as the cascade gave them:
       // the house's canvas and the hold button take every touch, the brightness strip's grip drags sideways.
       await page.locator('canvas').waitFor({ state: 'attached' });
       assert.deepEqual(await touchActions(page), ['<button> "Hold to see what\'s on now": none', "a range's grip: pan-y", "the house's canvas: none"], 'touch-action on the try-on, as computed');
@@ -1167,7 +1167,6 @@ describe('the try-on', { concurrency: 16 }, () => {
       // No Undo or Redo control in the bar: no button, link or step of either, whatever its words.
       const noStepControl = async (what) => assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('header button, header a, header [role="button"], header [data-step-button]')].map((b) => b.getAttribute('aria-label') ?? b.textContent.trim()).filter((t) => /^(Undo|Redo|Undone|Redone|Nothing to)\b/.test(t))), [], `${what}: no Undo or Redo control in the top bar`);
       // What the line says, as assistive technology hears it (its live region), and what it draws.
-      const lineSaid = () => page.evaluate(() => document.querySelector('header [data-house-steps] [role="status"]')?.textContent ?? null);
       const lineSays = (re, what) => within(page, `the line says ${what}`, page.waitForFunction((src) => new RegExp(src).test(document.querySelector('header [data-house-steps] [role="status"]')?.textContent ?? ''), re.source));
       let quietPlaces = '';
       const lineGone = (what) => within(page, `the line gone: ${what}`, page.waitForFunction(() => document.querySelector('header [data-house-steps] [role="status"]')?.textContent === '' && document.querySelector('header [data-house-steps] [data-step-words]')?.textContent === ''));
@@ -1398,8 +1397,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.locator('[data-put-on] [data-cap="enter"]').waitFor();
         // With the page's clock stopped (paused, on a live page): the change is unanswered for as long as the read
         // takes, never given up by its 5 s confirm timer (review 2, R2). The answer is staged and served, and the
-        // screen has taken it (Put on's cap back), before the clock runs again. The hold is made just before it
-        // (ui/tools/holds.test.ts): nothing is pressed between.
+        // screen has taken it (Put on's cap back), before the clock runs again. The hold is made just before it:
+        // nothing is pressed between.
         const held = await commandAnswer(page, 'tryon.change', answer === 'done' ? { hold: true } : { hold: true, refuse: { code: 'busy', text: 'Another change to this look is still being made.' } });
         const from = await paused(page, async () => {
           await page.keyboard.press(Number(await range.inputValue()) > 10 ? 'ArrowLeft' : 'ArrowRight');
@@ -2317,7 +2316,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
   // WP5's settings screens of a look that is on, on a phone, once: the screens wire what unit tests hold
   // (kit/gesture.ts, api/sender.ts, phone/settings/visit.ts, kit/settings.ts, kit/seeThrough.ts) and
-  // what /kit's reads show of each control (kit.test.mjs, settingKinds), to the house: the site document
+  // what each control shows, to the house: the site document
   // refused and Try again (review 1, S2); the house's value shown, a key's step sent, a change from
   // elsewhere shown, a refusal said at its control with the house's value (review 2, R1); Color's swatch on
   // its own screen; lights at the renderer's pitch (review 1, M6); See-through's row following a blend
@@ -4964,7 +4963,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const open = (p) => page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, p);
       const sentence = (look) => page.locator(`[data-part="look"][data-look="${look}"]`);
       // A link arriving during Discard: the Discard's answer leaves the link's address, and the link starts.
-      // Each hold is made and released inside a live pause (harness.mjs, holds.test.ts).
+      // Each hold is made and released inside a live pause (harness.mjs).
       await paused(page, async () => {
         const clearHeld = await commandAnswer(page, 'tryon.clear', { hold: true });
         await page.getByRole('button', { name: 'Leave, and drop the try-on' }).click();
@@ -7166,7 +7165,6 @@ describe('the try-on', { concurrency: 16 }, () => {
       const forIs = (want, what) => within(page, what, page.waitForFunction((w) => new URLSearchParams(location.search).get('for') === w, want));
       const said = () => page.locator('[data-chosen-said]').innerText();
       const marked = () => page.evaluate(() => window.glowstack.house().marked());
-      const tag = () => page.locator('[data-point-tag]').innerText();
       const tagIs = (want, what) => within(page, what, page.waitForFunction((w) => document.querySelector('[data-point-tag]')?.textContent === w, want));
       const looksFor = (name, what) => within(page, what, page.locator('#looks-title').getByText(`Looks for ${name}`, { exact: true }).waitFor());
       // What a choice could move (H): the canvas's box, the camera, and where two fixed points are drawn.
@@ -9198,7 +9196,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         const cuesOf = async (show) => (await view(show)).cues.filter((c) => c.pattern === b.show).map((c) => c.key);
         await addShow(b.show);
         const [held] = await cuesOf('new');
-        let v0 = await versions();
+        const v0 = await versions();
         await page.locator(`[data-show-part=cue][data-cue="${held}"]`).focus();
         await page.keyboard.press('Delete');
         await within(page, 'B taken out of A', changedFrom(v0));

@@ -7,7 +7,7 @@
 // (BAR_KEY). Each change of the reading or the highlight is a step: paced,
 // the newest winning, each press a whole value (tryon.bar). Closing the
 // bar cancels the unsent steps in the same task and sends one completed
-// "none" at once (dropBarTry, listed in tools/senders.ts): the server's
+// "none" at once (dropBarTry): the server's
 // order makes a set that lands after it harmless, and a close does not
 // wait behind a lost answer. After a Put on the bar closes with no "none":
 // the Put on took the look.

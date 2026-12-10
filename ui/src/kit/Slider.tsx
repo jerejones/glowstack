@@ -24,7 +24,7 @@
 // on release) is the one sender's (api/sender.ts).
 
 import { useId, type ReactNode } from 'react';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, Reasoned, useGated, type Gated } from './control.tsx';
 import { filled } from './range.ts';
 import { useRangeInput } from './rangeInput.ts';
 import type { Setting } from './setting.ts';
@@ -39,7 +39,6 @@ export interface RangeProps extends Gated {
   step?: number;
   /** What it feeds (setting.ts): a press's values, and a key's step. */
   setting?: Setting<number> | undefined;
-  demo?: Demo | undefined;
 }
 
 export interface SliderProps extends RangeProps {
@@ -57,7 +56,7 @@ export interface SliderProps extends RangeProps {
   aside?: ReactNode;
 }
 
-export function Slider({ label, valueText, spoken, value, min = 0, max = 100, step = 1, signed = false, ends, aside, setting, demo, ...gate }: SliderProps) {
+export function Slider({ label, valueText, spoken, value, min = 0, max = 100, step = 1, signed = false, ends, aside, setting, ...gate }: SliderProps) {
   const { isDisabled, reason, report, claim, touched, guard } = useGated(gate);
   const id = useId();
   const { inputRef, gripProps, dragging, onInput } = useRangeInput({ min, max, step, claim, touched, report, setting });
@@ -92,7 +91,6 @@ export function Slider({ label, valueText, spoken, value, min = 0, max = 100, st
             onChange={(e) => onInput(Number(e.currentTarget.value))}
             {...defined({ 'aria-describedby': describedBy })}
             {...(dragging ? { 'data-dragging': '' } : {})}
-            {...demoAttrs(demo)}
           />
           </span>
           {ends && (

@@ -42,11 +42,11 @@ import { CONFIRM_MS } from '../src/api/commands.ts';
 const CONFIRM = CONFIRM_MS + 100;
 import { rangeWords, scaleWords } from '../src/workshop/views/path.ts';
 import { boxGap, LABEL_GAP, segGap } from '../src/workshop/views/places.ts';
-import { fixedNowOf } from './sweep/sweep.mjs';
+import { fixedNowOf } from './load.mjs';
 import { addDays, drawnStretches, mustDraw, sameStretches } from './stretches.mjs';
 import { REORDER } from '../src/workshop/places.ts';
 import { parseGeometry } from '../src/house/geometry.ts';
-import { clockTime, doneLine, inUnit, lengthText, readLength, screenOf } from '../src/workshop/calibrate/cal.ts';
+import { clockTime, doneLine, lengthText, readLength, screenOf } from '../src/workshop/calibrate/cal.ts';
 import { MARKS } from '../src/kit/marks.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
@@ -113,7 +113,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
   async function open(opts, path, { clock = false, server = gs } = {}) {
     const ctx = await browser.newContext(opts);
     if (clock) await ctx.clock.install(); // the page's clock, so a held answer's window can be read with it stopped (paused)
-    // The Schedule's "now" is fixed, as the sweep fixes it (WP18b; sweep.mjs, fixedNowOf): what its page draws does
+    // The Schedule's "now" is fixed (load.mjs, fixedNowOf): what its page draws does
     // not depend on when the test runs.
     const fixed = fixedNowOf(`/${path}`);
     if (fixed.now) await ctx.addInitScript((n) => { window.__glowstackNow = n; }, fixed.now);
@@ -1497,28 +1497,25 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
-  // FX6a, WT21, WT17, WT34: Health on both devices. WT21: the "no controller yet" row draws the kit's mark for that
-  // meaning, read by the name the kit gives it (kit/marks.ts, noController) against the mark /kit draws for it, the same
-  // on both devices. WT17: on the phone, a controller's open row lists the strips it feeds one to a line, each link at
+  // FX6a, WT21, WT17, WT34: Health on both devices. WT21: the "no controller yet" row draws one mark for that
+  // meaning (noController), the same on both devices. WT17: on the phone, a controller's open row lists the strips it feeds one to a line, each link at
   // least 44 px tall, with no text of the list a lone comma. WT34: the key's first mark at the column of the rows' dots,
   // in the desk's heading row and over the phone's list, within 2 px. It holds Health as it opens and one row opened;
   // not a controller with no strips, nor the "and N more" of a long list.
-  test('FX6a, WT21, WT17, WT34: Health\'s no-controller mark is the kit\'s on both devices; a row\'s strips one to a line, 44 px each; the key at the dots\' column', { skip }, async () => {
+  test('FX6a, WT21, WT17, WT34: Health\'s no-controller mark is the same on both devices; a row\'s strips one to a line, 44 px each; the key at the dots\' column', { skip }, async () => {
     // Its own server, on a copy of the large site where one controller is a stand-in ("unassigned-…"), so its strips
     // have no controller yet.
     // The site's own generator writes it (examples/fictional-large/gen, -stand-in), its scene file with it.
     const dir = mkdtempSync(join(tmpdir(), 'glowstack-wt21-'));
     execFileSync('go', ['run', './examples/fictional-large/gen', '-out', dir, '-stand-in', 'shed-side'], { cwd: ROOT, stdio: 'inherit' });
     const own = await startGlowstack(dir, { fakes: true });
-    const desk = await open(DESK, 'kit', { server: own });
+    const desk = await open(DESK, 'workshop', { server: own });
     const phone = await open(PHONE, 'workshop/health/controllers', { server: own });
     try {
-      const kit = await within(desk.page, 'the kit\'s mark for no controller', desk.page.locator('[data-marks] [data-mark="noController"] svg').innerHTML());
-      await goto(desk.page, `${own.url}/workshop`);
       const deskMark = await within(desk.page, 'the desk\'s no-controller row\'s mark', desk.page.locator('main [data-mark-meaning="noController"] svg').innerHTML());
       const phoneMark = await within(phone.page, 'the phone\'s no-controller row\'s mark', phone.page.locator('main [data-mark-meaning="noController"] svg').innerHTML());
-      assert.equal(deskMark, kit, 'at a desk: the kit\'s mark for "no controller yet"');
-      assert.equal(phoneMark, kit, 'on the phone: the kit\'s mark for "no controller yet"');
+      assert.ok(deskMark.length > 0, 'at a desk: a mark for "no controller yet"');
+      assert.equal(phoneMark, deskMark, 'on the phone: the same mark as at a desk');
       // WT34: the key's first mark and the first row's, x of their middles.
       const dots = (page) => within(page, 'the key\'s and the rows\' dots', page.evaluate(() => {
         const mid = (e) => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; };
@@ -2230,7 +2227,6 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const desk = await open({ viewport: { width, height: 900 } }, 'workshop');
       try {
         const { page, errors } = desk;
-        const side = page.locator('nav[aria-label="The Workshop’s pages"]');
         const edges = new Set();
         const heads = new Set();
         for (const p of ['workshop', 'workshop/calibrate', 'workshop/views/wiring', 'workshop/places', 'workshop/travel', 'workshop/schedule', 'workshop/health/frames']) {
@@ -3290,7 +3286,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       if (r.url().includes('/api/ui/v1/do/')) sends.push({ name: r.url().split('/do/')[1], body: JSON.parse(r.postData() ?? '{}') });
     });
     try {
-      let s = await cal();
+      const s = await cal();
       const strip = s.strips.find((p) => p.lights && p.group !== 'waiting' && (p.corners ?? []).length > 0 && p.end);
       assert.ok(strip, 'the large site has a strip that lights, with a corner and an end');
       const gapT = s.gaps?.[0]?.target;

@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// UI module architecture check (run by tools/style.ts and standalone via
-// `node tools/arch.ts`). Enforces:
+// UI module architecture check (run by scripts/check.sh, or `node tools/arch.ts`).
+// Enforces:
 //
 //   1. Zero file-level circular dependencies across ui/src/ (static imports,
 //      re-exports, dynamic import(), and CSS @import).
 //   2. Layered dependency DAG and feature isolation:
-//        styles <- api <- { house, kit } <- app <- { phone, studio, show, workshop, kitpage } <- main.tsx
+//        styles <- api <- { house, kit } <- app <- { phone, studio, show, workshop } <- main.tsx
 //      Feature surfaces do not import sibling feature surfaces except through
 //      explicitly documented shell routing mounts (SHELL_MOUNTS) or the
 //      shrink-only migration list (DEBT_EDGES).
@@ -17,9 +17,8 @@
 
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { field, list, parseTrees, str, SyntaxKind, unwrap, type Tree } from './ast.ts';
 
-type Layer = 'styles' | 'api' | 'root' | 'house' | 'kit' | 'app' | 'phone' | 'studio' | 'show' | 'workshop' | 'kitpage' | 'main';
+type Layer = 'styles' | 'api' | 'root' | 'house' | 'kit' | 'app' | 'phone' | 'studio' | 'show' | 'workshop' | 'main';
 
 const ALLOWED_LAYERS: Record<Layer, ReadonlySet<Layer>> = {
   styles: new Set<Layer>(['styles']),
@@ -32,8 +31,7 @@ const ALLOWED_LAYERS: Record<Layer, ReadonlySet<Layer>> = {
   studio: new Set<Layer>(['studio', 'app', 'kit', 'house', 'api', 'styles', 'root']),
   show: new Set<Layer>(['show', 'app', 'kit', 'house', 'api', 'styles', 'root']),
   workshop: new Set<Layer>(['workshop', 'app', 'kit', 'house', 'api', 'styles', 'root']),
-  kitpage: new Set<Layer>(['kitpage', 'app', 'kit', 'house', 'api', 'styles', 'root']),
-  main: new Set<Layer>(['main', 'app', 'kit', 'house', 'api', 'styles', 'root', 'phone', 'studio', 'show', 'workshop', 'kitpage']),
+  main: new Set<Layer>(['main', 'app', 'kit', 'house', 'api', 'styles', 'root', 'phone', 'studio', 'show', 'workshop']),
 };
 
 /**
@@ -41,7 +39,6 @@ const ALLOWED_LAYERS: Record<Layer, ReadonlySet<Layer>> = {
  * kit/house integration points. Every entry must exist in src/.
  */
 export const SHELL_MOUNTS: Record<string, string> = {
-  'app/App.tsx -> kitpage/KitPage.tsx': 'top-level app shell lazy-mounts the /kit design-system specimen page',
   'app/App.tsx -> phone/DashCard.tsx': 'top-level app shell renders dashboard cards for the overview',
   'app/App.tsx -> phone/PhoneShell.tsx': 'top-level app shell mounts the phone shell',
   'app/App.tsx -> studio/DesktopShell.tsx': 'top-level app shell lazy-mounts the desktop shell',
@@ -50,10 +47,6 @@ export const SHELL_MOUNTS: Record<string, string> = {
   'kit/Overlays.tsx -> app/LightsGate.tsx': 'modal overlays gate light-changing actions via LightsGate',
   'kit/Sheet.tsx -> app/LightsGate.tsx': 'sheets gate light-changing actions via LightsGate',
   'kit/control.tsx -> app/LightsGate.tsx': 'gated kit controls read LightsGate connection/lock state',
-  'kitpage/KitCalibrate.tsx -> workshop/calibrate/Parts.tsx': '/kit specimen renders Calibrate parts in isolation',
-  'kitpage/KitCalibrate.tsx -> workshop/calibrate/cal.ts': '/kit specimen reads Calibrate helper definitions',
-  'kitpage/KitHandles.tsx -> workshop/paths/TravelPaths.module.css': '/kit specimen renders moved-path tag styles',
-  'kitpage/KitPage.tsx -> phone/TabBar.tsx': '/kit specimen renders phone TabBar states',
   'phone/PhoneShell.tsx -> workshop/HealthDetail.tsx': 'phone shell lazy-mounts Workshop health detail route',
   'phone/PhoneShell.tsx -> workshop/Workshop.tsx': 'phone shell lazy-mounts Workshop overview route',
   'phone/PhoneShell.tsx -> workshop/calibrate/Calibrate.tsx': 'phone shell lazy-mounts Workshop calibration route',
@@ -95,25 +88,83 @@ function resolveImport(fromRel: string, spec: string, known: ReadonlySet<string>
   return base;
 }
 
-/** specifiersFromTree returns every relative module specifier imported by t (static, re-export, or dynamic import()). */
-function specifiersFromTree(t: Tree): string[] {
-  const K = SyntaxKind;
-  const out: string[] = [];
-  for (const st of list(t.sf, 'statements')) {
-    if (st.kind === K.ImportDeclaration || st.kind === K.ExportDeclaration) {
-      const mod = field(st, 'moduleSpecifier');
-      const s = mod ? str(mod) : null;
-      if (s && s.startsWith('.')) out.push(s);
+/**
+ * blank returns a script with its comments and template literal text blanked
+ * (while preserving `${...}` interpolations) and each string literal replaced
+ * by \0<index>\0 into strings, so an import written inside comments or string
+ * content is not read. A regular expression literal holding a quote can still
+ * fool it, as far as the end of its line.
+ */
+function blank(src: string, strings: string[]): string {
+  let out = '';
+  let i = 0;
+  const exprBraces: number[] = [];
+  const scanTemplate = (literalStart: number | null) => {
+    while (i < src.length) {
+      const ch = src[i]!;
+      if (ch === '\\') {
+        i += 2;
+      } else if (ch === '`') {
+        out += literalStart === null ? ' ' : `\0${strings.push(src.slice(literalStart, i)) - 1}\0`;
+        i++;
+        return;
+      } else if (ch === '$' && src[i + 1] === '{') {
+        exprBraces.push(0);
+        i += 2;
+        out += '{';
+        return;
+      } else {
+        i++;
+      }
     }
-  }
-  for (const n of t.all) {
-    if (n.kind === K.CallExpression && unwrap(field(n, 'expression'))?.kind === K.ImportKeyword) {
-      const arg = list(n, 'arguments')[0];
-      const s = arg ? str(arg) : null;
-      if (s && s.startsWith('.')) out.push(s);
+  };
+  while (i < src.length) {
+    const c = src[i]!;
+    const next = src[i + 1];
+    if (c === '/' && (next === '/' || next === '*')) {
+      const end = next === '/' ? src.indexOf('\n', i) : src.indexOf('*/', i + 2) + 1;
+      i = end <= 0 ? src.length : end + 1;
+      out += ' ';
+    } else if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c && src[j] !== '\n') j += src[j] === '\\' ? 2 : 1;
+      out += `\0${strings.push(src.slice(i + 1, j)) - 1}\0`;
+      i = j + 1;
+    } else if (c === '`') {
+      i++;
+      scanTemplate(i);
+    } else if (c === '{' && exprBraces.length > 0) {
+      exprBraces[exprBraces.length - 1]!++;
+      out += c;
+      i++;
+    } else if (c === '}' && exprBraces.length > 0) {
+      const depth = exprBraces[exprBraces.length - 1]!;
+      if (depth > 0) {
+        exprBraces[exprBraces.length - 1] = depth - 1;
+        out += c;
+        i++;
+      } else {
+        exprBraces.pop();
+        out += '}';
+        i++;
+        scanTemplate(null);
+      }
+    } else {
+      out += c;
+      i++;
     }
   }
   return out;
+}
+
+/** specifiers returns every relative module specifier a script imports (static, re-export, or dynamic import()). */
+export function specifiers(src: string): string[] {
+  const strings: string[] = [];
+  const code = blank(src, strings);
+  const out: string[] = [];
+  for (const m of code.matchAll(/\b(?:import|export)\b\s*(?:type\b\s*)?(?:[\w$*{},\s]+?\bfrom\s*)?\0(\d+)\0/g)) out.push(strings[Number(m[1])]!);
+  for (const m of code.matchAll(/\bimport\s*\(\s*\0(\d+)\0/g)) out.push(strings[Number(m[1])]!);
+  return out.filter((s) => s.startsWith('.'));
 }
 
 function specifiersFromCss(text: string): string[] {
@@ -179,7 +230,7 @@ export interface ArchRuleOptions {
  * boundaries across all non-test files in ui/src/.
  */
 export function archProblems(
-  trees: ReadonlyMap<string, Tree>,
+  scripts: ReadonlyMap<string, string>,
   cssTexts: ReadonlyMap<string, string> = new Map(),
   opts: ArchRuleOptions = {},
 ): string[] {
@@ -187,7 +238,7 @@ export function archProblems(
   const debtEdges = opts.debtEdges ?? DEBT_EDGES;
 
   const known = new Set<string>();
-  for (const f of trees.keys()) {
+  for (const f of scripts.keys()) {
     if (f.startsWith('src/') && !/\.test\.tsx?$/.test(f)) known.add(stripSrc(f));
   }
   for (const f of cssTexts.keys()) {
@@ -195,11 +246,11 @@ export function archProblems(
   }
 
   const graph = new Map<string, string[]>();
-  for (const [f, t] of trees) {
+  for (const [f, text] of scripts) {
     if (!f.startsWith('src/') || /\.test\.tsx?$/.test(f)) continue;
     const rel = stripSrc(f);
     const targets = new Set<string>();
-    for (const s of specifiersFromTree(t)) {
+    for (const s of specifiers(text)) {
       const target = resolveImport(rel, s, known);
       if (target) targets.add(target);
     }
@@ -256,15 +307,13 @@ function main(ui: string): number {
     .map((f) => 'src/' + String(f).replaceAll('\\', '/'))
     .filter((f) => /\.(css|ts|tsx|js|jsx|mjs)$/.test(f) && !/\.test\.tsx?$/.test(f))
     .sort();
-  const scripts: [string, string][] = [];
+  const scripts = new Map<string, string>();
   const cssTexts = new Map<string, string>();
   for (const f of files) {
     const text = readFileSync(join(ui, f), 'utf8');
-    if (f.endsWith('.css')) cssTexts.set(f, text);
-    else scripts.push([f, text]);
+    (f.endsWith('.css') ? cssTexts : scripts).set(f, text);
   }
-  const trees = new Map(parseTrees(scripts).map((t) => [t.file, t]));
-  const problems = archProblems(trees, cssTexts);
+  const problems = archProblems(scripts, cssTexts);
   if (problems.length) {
     console.error('arch:\n  ' + problems.join('\n  '));
     return 1;

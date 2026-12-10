@@ -27,14 +27,12 @@
   padding: 0 var(--space-12);
 }
 
-.chip[data-hovered],
-.chip[data-demo='hover'] {
+.chip[data-hovered] {
   background: var(--s3);
   color: var(--t1);
 }
 
-.chip[data-pressed],
-.chip[data-demo='pressed'] {
+.chip[data-pressed] {
   background: var(--s1);
 }
 
@@ -49,18 +47,15 @@
   padding-left: 9px; /* ui.css's .chip.on */
 }
 
-.chip[data-selected][data-hovered],
-.chip[data-selected][data-demo='hover'] {
+.chip[data-selected][data-hovered] {
   background: var(--chosen-hover);
 }
 
-.chip[data-selected][data-pressed],
-.chip[data-selected][data-demo='pressed'] {
+.chip[data-selected][data-pressed] {
   background: var(--chosen-press);
 }
 
-.chip[data-focus-visible],
-.chip[data-demo='focus'] {
+.chip[data-focus-visible] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }

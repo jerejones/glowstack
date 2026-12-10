@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Whether the screen is the route's own, not its loading shape (review 1,
-// S5): the one signal the sweep and the shots wait for (e2e/sweep/
-// inspect.mjs atRest; window.glowstack.ready, main.tsx). A screen is
+// S5): the one signal the smoke check and the shots wait for (e2e/load.mjs
+// atRest; window.glowstack.ready, main.tsx). A screen is
 // ready when its shell has arrived and drawn something, no loading shape
 // is on screen (a lazy chunk, a topic not in yet: every Shape that is not
 // a still picture counts itself, Shape.tsx), its gates are live (the first
@@ -54,8 +54,7 @@ export function whyNotReady(doc: Document, houses: readonly HouseFacts[]): strin
   // is let go, so a page still showing the lock's words is not at rest either: a read there met Put on and Raise in
   // their held words, and pixels taken a moment later met the enabled fill under them (K2e's landing run, the dark
   // sweep: "Raise 7 dimmers" 1.81 to 1, #968d82 on #ffb224). Its words are read for a start's or a discard's hold
-  // (WORDS.waitForEnd, a seed's): "Wait for the house to answer." is also any busy control's, and /kit's demo of a
-  // disabled row says it at rest.
+  // (WORDS.waitForEnd, a seed's): "Wait for the house to answer." is also any busy control's.
   if (lockedFor() !== null) return "the try-on's lock holds (a start, a Put on or a discard unanswered)";
   if ((doc.body?.textContent ?? '').includes(WORDS.waitForEnd)) return "the try-on's lock is still drawn (its words on the page)";
   if (doc.querySelector('[data-house="loading"]')) return 'the house is loading';

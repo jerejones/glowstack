@@ -1,0 +1,52 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": { "includes": ["**", "!src/api/types.gen.ts"] },
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "css": { "parser": { "cssModules": true } },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "a11y": "off",
+      "complexity": {
+        "noCommaOperator": "off",
+        "noUselessFragments": "off",
+        "noUselessLoneBlockStatements": "off",
+        "noUselessUndefinedInitialization": "off",
+        "useLiteralKeys": "off",
+        "useOptionalChain": "off",
+        "noArguments": "off",
+        "useArrowFunction": "off",
+        "useIndexOf": "off",
+        "useMathMinMax": "off",
+        "noAdjacentSpacesInRegex": "off"
+      },
+      "correctness": {
+        "useExhaustiveDependencies": "off",
+        "useHookAtTopLevel": "off",
+        "noComponentHookFactories": "off",
+        "useJsxKeyInIterable": "off",
+        "noVoidTypeReturn": "off",
+        "noUnusedFunctionParameters": "off"
+      },
+      "performance": { "useDomNodeTextContent": "off" },
+      "style": {
+        "noNonNullAssertion": "off",
+        "noDescendingSpecificity": "off",
+        "useTemplate": "off",
+        "useImportType": "off"
+      },
+      "suspicious": {
+        "noArrayIndexKey": "off",
+        "noAssignInExpressions": "off",
+        "noThenProperty": "off",
+        "noImplicitAnyLet": "off",
+        "noShadowRestrictedNames": "off",
+        "noRedeclare": "off",
+        "useIterableCallbackReturn": "off",
+        "noTemplateCurlyInString": "off",
+        "noExplicitAny": "off"
+      }
+    }
+  }
+}

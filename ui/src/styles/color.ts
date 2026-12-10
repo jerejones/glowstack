@@ -56,7 +56,7 @@ export function contrast(a: RGBA, b: RGBA): number {
 /**
  * cssColor writes a color that comes from data (a look's own colors, a
  * swatch, a thumbnail's dots) as CSS. It is the one place outside
- * tokens.css that writes a color function (ui/tools/style.ts). Pass the
+ * tokens.css that writes a color function. Pass the
  * result to a stylesheet through a custom property:
  *
  *   <span className={s.swatch} style={{ '--swatch': cssColor(r, g, b) }} />

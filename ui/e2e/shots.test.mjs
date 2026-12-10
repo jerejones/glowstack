@@ -12,8 +12,8 @@
 //
 // The pages are static ones served here, not the app: what is tested is
 // the tool (shots.mjs, cli.mjs, shots.sh), so this runs only when the tool
-// changes. scripts/routes.sh, which lists the app's screens for a set, is
-// ui/e2e/sweep/routes-shapes.test.mjs's.
+// changes. scripts/routes.sh lists the app's screens for a set
+// (ui/tools/routes.test.ts).
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chrome, playwright, ROOT } from './harness.mjs';
 import { compare, takeShots } from './shots/shots.mjs';
-import { WIDTHS } from './sweep/sweep.mjs';
+import { WIDTHS } from './load.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';

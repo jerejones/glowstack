@@ -4,7 +4,7 @@
 
 // Every concrete path of the route table for a running instance (plan 3.4,
 // "Routes"): one path per row, with real ids, plus the forms a reviewer
-// must also see. scripts/routes.sh prints them; the sweep (ui/e2e/sweep)
+// must also see. scripts/routes.sh prints them; the smoke check (ui/e2e/smoke.test.mjs)
 // and scripts/shots.sh visit them. A new row in src/app/routes.ts is
 // listed the day it lands; a row whose parameter or query this file does
 // not know how to fill fails loudly here, so nobody adds a screen the
@@ -154,8 +154,8 @@ export function concretePaths(src: Sources): string[] {
   }
   // An open row: Health's Controllers with the busiest controller's row open (its strips' names and links).
   if (src.controller) out.push(`workshop/health/controllers?row=${encodeURIComponent(src.controller)}`);
-  // The Schedule with its "now" fixed (WP18b): the sweep reads #now= and sets the page's test seam before it loads
-  // (sweep.mjs, measureLoad); the page never reads the address for it. Now at the page's sunset, twenty minutes
+  // The Schedule with its "now" fixed (WP18b): the smoke check reads #now= and sets the page's test seam before it loads
+  // (e2e/load.mjs, loadRoute); the page never reads the address for it. Now at the page's sunset, twenty minutes
   // either side of it, and at the page's two ends: the day's flags laid out where they would touch.
   for (const now of ['sunset', 'sunset+20', 'sunset-20', 'from+0', 'from+1435']) out.push(`workshop/schedule#now=${now}`);
   out.splice(1, 0, '?tools=off');

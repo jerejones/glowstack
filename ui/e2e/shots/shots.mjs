@@ -6,7 +6,7 @@
 // rule 6: "Nothing else moved"). scripts/shots.sh drives this through
 // cli.mjs; see it for use.
 //
-// A set is a folder: one full-page PNG per route and width, at the sweep's
+// A set is a folder: one full-page PNG per route and width, at load.mjs's
 // four widths, 100% text, reduced motion, CSS animations stopped, the
 // page's clock fixed at SHOT_TIME and whatever is marked VOLATILE masked,
 // after measure.js's settling time; and shots.json, which lists them. Comparing
@@ -16,9 +16,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { atRest } from '../sweep/inspect.mjs';
-import { WIDTHS, parallel } from '../sweep/sweep.mjs';
-import { loadRoute } from '../sweep/sweep.mjs';
+import { atRest, loadRoute, parallel, pool, WIDTHS } from '../load.mjs';
 
 /**
  * The page's clock in every shot: Date and its kin always say this time,
@@ -48,20 +46,7 @@ export function slug(route, mount = '/') {
   return (rel || 'index').replace(/[^\w.-]+/g, '_');
 }
 
-async function pool(jobs, n) {
-  const out = new Array(jobs.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < jobs.length) {
-      const i = next++;
-      out[i] = await jobs[i]();
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, worker));
-  return out;
-}
-
-/** restState runs in the page: each part atRest (inspect.mjs) waits for, as it stands, for a shot that never got there. */
+/** restState runs in the page: each part a page waits on before it is at rest (load.mjs, atRest), as it stands, for a shot that never got there. */
 function restState() {
   return {
     fonts: document.fonts.status,
@@ -85,11 +70,9 @@ export async function takeShots(browser, base, routes, out, { mount = '/', label
     const file = join(String(w.width), slug(route, mount) + '.png');
     const shot = { route, width: w.width, file };
     try {
-      // Loaded as the sweep loads it (loadRoute: the fixed now, the route's own commands answered, T-seed), once the
-      // page says it is ready (inspect.mjs, atRest); its clock is fixed, so not on its frames. The wait is
-      // Playwright's own, as every other wait in these tests: it only stops a page that never gets there. The
-      // sweep's readyCapMs is a judgment (a screen not settled by then is a finding), not a shot's: alone / is at
-      // rest 0.2 to 1.3 s after load, but beside the whole step, the GPU at its peak, a shot took over 8 s.
+      // Loaded by loadRoute (the fixed now, the route's own commands answered, T-seed), once the page says it is
+      // ready (load.mjs, atRest); its clock is fixed, so not on its frames. The wait is Playwright's own: it only
+      // stops a page that never gets there (beside a whole step, the GPU at its peak, a shot took over 8 s).
       const loaded = await loadRoute(page, base, route, { rest: (p) => p.waitForFunction(atRest, null, { polling: 50 }) });
       // A page that never came to rest is no shot of the screen: it fails with what the wait said (K2d review 3, S2).
       if (!loaded.rested) throw new Error(loaded.why ?? 'not at rest');

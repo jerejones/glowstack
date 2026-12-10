@@ -9,9 +9,8 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VIEWPORTS, chrome, playwright, restFonts, startGlowstack, watch, goto } from './harness.mjs';
 
-// Its two tests read one page: /kit at a desk, which shows every type style (nothing in the type
-// styles asks for a width: tools/kitcss.test.ts), loaded once; the fonts first, as the first load
-// fetched them, then the bare elements put on it.
+// Its two tests read one page: the Looks screen at a desk, loaded once; the fonts first, as the first
+// load fetched them, then the bare elements put on it.
 describe('the styles tests', { concurrency: 1 }, () => {
   const pw = playwright();
   const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -27,13 +26,26 @@ describe('the styles tests', { concurrency: 1 }, () => {
     await gs?.stop();
   });
 
-  /** open loads /kit once, and gives the same page to each test. */
+  /** open loads the page once, and gives the same page to each test. */
   async function open(options, url) {
     if (kit) return kit;
     const ctx = await browser.newContext(options);
     const page = await ctx.newPage();
     const seen = watch(page);
     await goto(page, url, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.glowstack?.ready?.() === true);
+    // The screen's own text in each face: the first element with words of its own set in the display face, and
+    // the first in the text face's regular weight.
+    await page.evaluate(() => {
+      const own = (e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() !== '');
+      for (const [face, family, weight] of [['display', 'Red Hat Display', '700'], ['text', 'Inter', '400']]) {
+        const el = [...document.querySelectorAll('main *')].find((e) => {
+          const st = getComputedStyle(e);
+          return own(e) && st.fontFamily.replace(/["']/g, '').startsWith(family) && st.fontWeight === weight;
+        });
+        el?.setAttribute('data-face', face);
+      }
+    });
     await page.evaluate(() => document.fonts.ready);
     kit = { ctx, page, seen };
     return kit;
@@ -50,18 +62,15 @@ describe('the styles tests', { concurrency: 1 }, () => {
     return fonts.map((f) => `${f.familyName}${f.isCustomFont ? '' : ' (installed)'}`);
   }
 
-  // One page: /kit, which shows every type style, at one width (nothing in the type styles asks for one:
-  // tools/kitcss.test.ts). That no other first load fetches a rest file is the sweep's, on every route.
+  // One page at one width (nothing in the type styles asks for one).
   test('text is drawn in the shipped fonts, fetched from this host only', { skip }, async (t) => {
     for (const vp of [VIEWPORTS[1]]) {
-      for (const path of ['/kit']) {
+      for (const path of ['/looks']) {
         await t.test(`${vp.name}: ${path}`, async () => {
           const { ctx, page, seen } = await open(vp, gs.url + path);
           try {
-            if (path === '/') await page.locator('main h1').waitFor();
-            else await page.getByText('Loaded fonts, all from this server: Inter').waitFor();
-            assert.deepEqual(await rendered(page, 'h1'), ['Red Hat Display']);
-            assert.deepEqual(await rendered(page, 'p'), ['Inter']);
+            assert.deepEqual(await rendered(page, '[data-face="display"]'), ['Red Hat Display']);
+            assert.deepEqual(await rendered(page, '[data-face="text"]'), ['Inter']);
             const fonts = seen.requests.filter((u) => /\.woff2$/.test(u));
             assert.ok(fonts.length >= 2, 'fetched the fonts');
             for (const u of fonts) {
@@ -72,7 +81,7 @@ describe('the styles tests', { concurrency: 1 }, () => {
             assert.deepEqual(restFonts(seen.requests), [], 'a first load fetches no rest file');
             assert.deepEqual(seen.requests.filter((u) => !u.startsWith(gs.url + '/')), [], 'no request leaves the host');
             assert.deepEqual(seen.errors, []);
-            const features = await page.evaluate(() => getComputedStyle(document.querySelector('p')).fontFeatureSettings);
+            const features = await page.evaluate(() => getComputedStyle(document.querySelector('[data-face="text"]')).fontFeatureSettings);
             assert.match(features, /"tnum"/, 'tabular numbers survive the type styles');
           } finally {
             void ctx; // the page is the file's (after)
@@ -88,17 +97,15 @@ describe('the styles tests', { concurrency: 1 }, () => {
   // browser's. The command key left out of the latin range was red there and here.
 
   // At 130% every type style scales: the six styles are in rem (tokens.test.ts, "six type styles, in
-  // rem…"), and nothing else sets a size (tools/style.ts, rule 2); nothing scrolls sideways at 130% is
-  // the sweep's, on every route. Reduced motion makes every chrome transition instant: every motion
-  // token is 0s under it (tokens.test.ts), and every transition and animation names one or is set to
-  // none under it (tools/style.ts, rule 4). A type token in px, and a motion token left moving, were
+  // rem…"); nothing scrolls sideways is the smoke check's, on every route. Reduced motion makes every chrome transition instant: every motion
+  // token is 0s under it (tokens.test.ts), and transitions are set to none under it. A type token in px, and a motion token left moving, were
   // each red here and in tokens.test.ts.
 
   // Thumbnails follow reduced motion as it changes: thumbMotion.ts follows the page's setting itself
   // (thumbMotion.test.ts, with a matchMedia stand-in), and Thumb gives it nothing of its own (the same
   // test reads Thumb.tsx). The setting read once, and a follow of Thumb's own, were red there and here.
 
-  // The manifest and its icons from wherever the page is mounted: every URL relative (tools/style.ts),
+  // The manifest and its icons from wherever the page is mounted: every URL relative,
   // every icon shipped and each PNG the size the manifest says (tools/manifest.test.ts), the page and its
   // files under a proxy's prefix Go's TestBehindProxy; an icon from the host's root, one not shipped and
   // one said to be 256 px were red there (the last was green here, which read the PNG, not the manifest).
@@ -108,13 +115,12 @@ describe('the styles tests', { concurrency: 1 }, () => {
   // Chrome computes is checked: one of the six sizes, a shipped family and
   // weight, upright, a text or meaning token's color, fully opaque, and
   // (review 3, S4) a background, border and accent color from the tokens.
-  // At one width: base.css has no width rule (tools/kitcss.test.ts).
+  // At one width: base.css has no width rule.
   test('bare elements draw on the type scale, in the tokens', { skip }, async (t) => {
     for (const vp of [VIEWPORTS[1]]) {
       await t.test(vp.name, async () => {
-        const { ctx, page, seen } = await open(vp, gs.url + '/kit');
+        const { ctx, page, seen } = await open(vp, gs.url + '/looks');
         try {
-          await page.getByText('d1, display: 30 px').waitFor();
           const report = await page.evaluate(() => {
             const markup = `
               <small>small</small> <big>big</big> <sub>sub</sub> <sup>sup</sup>

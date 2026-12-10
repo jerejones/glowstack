@@ -8,7 +8,7 @@
 // released, so it leaves nothing behind. Pure, so newest.test.ts can run
 // every order of preparations finishing.
 
-export interface Sites<I, P> {
+export interface Sites<I> {
   /** set prepares input and commits it, unless something newer came first; then it releases it. */
   set(input: I): Promise<void>;
   /** superseded says a site went on screen another way (a direct commit): every set still preparing is older. */
@@ -16,7 +16,7 @@ export interface Sites<I, P> {
 }
 
 /** createSites makes setSite's rule over the renderer's prepare, commit and release; gone says it was disposed. */
-export function createSites<I, P>(r: { prepare(input: I): Promise<P>; commit(p: P): void; release(p: P): void; gone(): boolean }): Sites<I, P> {
+export function createSites<I, P>(r: { prepare(input: I): Promise<P>; commit(p: P): void; release(p: P): void; gone(): boolean }): Sites<I> {
   let calls = 0;
   return {
     async set(input) {

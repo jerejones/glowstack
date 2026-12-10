@@ -11,7 +11,8 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit -p .",
     "test": "node --test \"src/**/*.test.ts\" \"tools/**/*.test.ts\"",
-    "first-load": "node tools/first-load.ts"
+    "first-load": "node tools/first-load.ts",
+    "lint": "biome check ."
   },
   "dependencies": {
     "react": "19.3.1",
@@ -20,11 +21,11 @@
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.9",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@types/three": "0.187.0",
     "@vitejs/plugin-react": "6.2.1",
-    "monocart-coverage-reports": "3.2.0",
     "typescript": "7.0.2",
     "vite": "8.3.7"
   }

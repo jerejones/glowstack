@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// What Calibrate's presses send (W3a, W3b, W8). Each is a completed press
-// (tools/senders.ts's COMPLETED_ACTIONS), named for the point its screen
+// What Calibrate's presses send (W3a, W3b, W8). Each is a completed press,
+// named for the point its screen
 // showed: the point is the screen's subject (decision 31; <Subject
 // kind="cal" id={pointKey(…)}>), so another point is another instance, and
 // every press names it in `expect` (decision 19), so a press that reaches

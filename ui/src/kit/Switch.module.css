@@ -90,29 +90,24 @@
   background: var(--on-chosen);
 }
 
-.switch[data-hovered]::before,
-.switch[data-demo='hover']::before {
+.switch[data-hovered]::before {
   background: var(--s4);
 }
 
-.on[data-hovered]::before,
-.on[data-demo='hover']::before {
+.on[data-hovered]::before {
   background: var(--chosen-hover);
 }
 
-.switch[data-pressed]::before,
-.switch[data-demo='pressed']::before {
+.switch[data-pressed]::before {
   background: var(--s2);
 }
 
-.on[data-pressed]::before,
-.on[data-demo='pressed']::before {
+.on[data-pressed]::before {
   background: var(--chosen-press);
 }
 
 /* The ring follows the drawn switch: 3 px outside it, inside the box. */
-.switch[data-focus-visible],
-.switch[data-demo='focus'] {
+.switch[data-focus-visible] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: calc(var(--focus-offset) - 6px);
 }

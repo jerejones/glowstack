@@ -16,7 +16,7 @@
 // release is posted as a task of its own (a MessageChannel message: no delay, no clock) and runs once every event of
 // that lift has been dispatched. Released sooner, a look another hand took off meanwhile would leave the page before
 // the click, and the press would be lost with it. A pointer's next down or move with no button held ends a hold
-// whose lift was never heard. A view (tools/pointers.ts, VIEWS): it moves nothing itself and imports nothing that
+// whose lift was never heard. A view: it moves nothing itself and imports nothing that
 // sends.
 
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';

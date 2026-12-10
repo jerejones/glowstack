@@ -13,8 +13,7 @@
 //   style={vars(on ? { '--w': w } : {})}      not  style={on ? vars(…) : undefined}
 //
 // Its type takes only names that start with "--", so a color, an opacity or
-// a font size cannot be set inline (ui/tools/style.ts refuses any other
-// `style=`). Never set a type, text or meaning token this way; those live in
+// a font size cannot be set inline (no other `style=` is used). Never set a type, text or meaning token this way; those live in
 // tokens.css.
 import type { CSSProperties } from 'react';
 

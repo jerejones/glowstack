@@ -677,7 +677,7 @@ test('a claim one of whose settings is refused unbinds the others it had bound',
 /**
  * twoLooks: one control and its setting whose consumer's send closes over a sender, each look with its own
  * (review 7, M1): what a render's send points at may change, and a gesture's destination is still its claim's.
- * (A change of subject itself is another instance, decision 31: kit/subject.ts, and the walk in kit.test.mjs.)
+ * (A change of subject itself is another instance, decision 31: kit/subject.ts.)
  */
 function twoLooks() {
   const c = clock();

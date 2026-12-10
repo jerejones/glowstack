@@ -8,8 +8,7 @@ import type { Setting } from '../api/types.gen.ts';
 import { covered, humanize, labelFor, lengthScale, read, readStops, releaseOnly, rowFor, scale, sections, speedScale, steady } from './settings.ts';
 
 // The settings every look has, and three patterns, as the large fictional
-// site's document gives them. catalog.test.ts walks the whole catalog,
-// as the server gives it (testdata/catalog.json).
+// site's document gives them.
 const COMMON: Setting[] = [
   { name: 'mapping', type: 'mapping', default: '' },
   { name: 'reverse', type: 'bool', default: false },

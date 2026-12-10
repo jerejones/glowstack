@@ -124,21 +124,18 @@
   left: 0;
 }
 
-.handle:hover .grip,
-.handle[data-demo='hover'] .grip {
+.handle:hover .grip {
   background: var(--real-hover);
 }
 
-.handle:active .grip,
-.handle[data-demo='pressed'] .grip {
+.handle:active .grip {
   background: var(--real-press);
 }
 
 /* Keyboard focus: the warm ring on the handle's own box, which is what
  * takes the keyboard (a ring drawn on the bar alone would be on an element
  * that has no focus, which assistive technology and the checks cannot see). */
-.handle:focus-visible,
-.handle[data-demo='focus'] {
+.handle:focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: calc(var(--focus-offset) * -1);
 }

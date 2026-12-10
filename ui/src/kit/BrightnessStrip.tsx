@@ -24,7 +24,7 @@ import type { ReactNode } from 'react';
 import { Icon } from './Icon.tsx';
 import type { RangeProps } from './Slider.tsx';
 import { useRangeInput } from './rangeInput.ts';
-import { demoAttrs, Reasoned, useGated } from './control.tsx';
+import { Reasoned, useGated } from './control.tsx';
 import { fraction, shiftStep, spokenPercent } from './range.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './BrightnessStrip.module.css';
@@ -55,7 +55,7 @@ export interface BrightnessStripProps extends RangeProps {
   aside?: ReactNode;
 }
 
-export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, shows, lowered, noSun = false, noNumber = false, aside, setting, demo, ...gate }: BrightnessStripProps) {
+export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, shows, lowered, noSun = false, noNumber = false, aside, setting, ...gate }: BrightnessStripProps) {
   const { isDisabled, reason, report, claim, touched, guard } = useGated(gate);
   const { inputRef, gripProps, dragging, onInput } = useRangeInput({ min, max, step, claim, touched, report, setting });
   const pct = Math.round(value);
@@ -92,7 +92,6 @@ export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, co
         }}
         {...(describedBy ? { 'aria-describedby': describedBy } : {})}
         {...(dragging ? { 'data-dragging': '' } : {})}
-        {...demoAttrs(demo)}
       />
     </span>
   );
